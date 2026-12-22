@@ -56,7 +56,7 @@ await setLang("ru");
 const node = { id: "box", name: "Test", online: true, servers: made.servers, cpu: { ram: { totalGb: 128, usedGb: 40 }, loadPct: 20 },
   gpus: [0, 1].map((index) => ({ index, name: `NVIDIA RTX ${index}`, memoryTotalMiB: 24576, memoryUsedMiB: 512, memoryFreeMiB: 21000 })) };
 const topology = { nodes: [node], modelRatings: made.ratings };
-setState({ models: made.rows, artifacts: made.folders, runners: [] });
+setState({ models: made.rows, artifacts: made.folders, runners: made.runners || [] });
 setTopology(topology);
 const root = document.getElementById("topologyLlamaServers"), live = new MachineHeadLive();
 const draw = () => {
@@ -88,7 +88,8 @@ models.bind(document, { redraw: draw, admin: () => true, notify, leave: () => { 
     sent.push({ model, field, note });
     if (page.slow) await new Promise((done) => { page.answer = done; });
     if (page.refuses) throw new Error(page.refuses);
-    made.notes[maps[field]][model] = note.trim();
+    if (field === "engineNote") made.notes.runners.find((row) => row.id === model).note = note.trim();   // an engine's note stands in its row
+    else made.notes[maps[field]][model] = note.trim();
     return { ok: true, note: note.trim() };
   } });
 const node$ = (step) => document.querySelector(`[data-build-step="${step}"]`);
@@ -922,9 +923,15 @@ class TextCases(Cases):
 
 
 class Runner:
+    NAME = "model card"
     CASES = {"name": (NameCases, ("desk", "moves", "fits", "still", "survives", "another", "pressed", "tongues", "phone")),
              "card": (CardCases, ("facts", "links", "one_card", "rooms", "rating", "writes", "unread", "keys", "tongues", "phone")),
              "text": (TextCases, ("marks", "command", "fold", "sight", "links", "kept", "tongues", "phone"))}
+
+    @staticmethod
+    def page():
+        """What the page is made of: its made-up models and its script."""
+        return MadeUp().html() + PAGE
 
     def run(self, only="", shots=None):
         binary = Chrome.find()
@@ -939,7 +946,7 @@ class Runner:
             server.daemon_threads = True
             server.harness = Path(folder, "page.html")
             server.harness.write_text('<!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-                                      + links + MadeUp().html() + PAGE, encoding="utf-8")
+                                      + links + self.page(), encoding="utf-8")
             threading.Thread(target=server.serve_forever, daemon=True).start()
             chrome = Chrome(binary)
             try:
@@ -957,7 +964,7 @@ class Runner:
             finally:
                 chrome.close()
                 server.shutdown()
-        print("model card FAILED: " + ", ".join(failed) if failed else "model card OK")
+        print(f"{self.NAME} FAILED: " + ", ".join(failed) if failed else f"{self.NAME} OK")
         return 1 if failed else 0
 
 

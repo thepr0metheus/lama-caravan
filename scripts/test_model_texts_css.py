@@ -83,7 +83,7 @@ class ModelTexts:
                 bad.append(f"no keyboard ring of the page's token: {sel}")
         if "var(--ui-act-strong)" not in declared(parts_css, ".stage-press:focus-visible").get("outline", ""):
             bad.append("the presses of the card have no keyboard ring of the page's token: .stage-press:focus-visible")
-        bad += cls.box(path_css) + cls.note(path_css, settings_css)
+        bad += cls.box(path_css) + cls.note(parts_css, path_css, settings_css)
         for css, sels in ((parts_css, (*cls.CARD, ".stage-part-head", ".stage-part-mark", ".stage-press", ".stage-press.is-mark")),
                           (path_css, (".launch-text-box", ".launch-text-input", ".launch-text-btn"))):
             for sel in sels:
@@ -130,17 +130,16 @@ class ModelTexts:
         return bad
 
     @staticmethod
-    def note(path_css, settings_css):
-        """The engine's note (issues #143, #279): #747 changed the model's texts alone."""
-        bad = []
-        lines = declared(settings_css, ".launch-text-prose p")
-        if lines.get("white-space") != "pre-wrap" or lines.get("overflow-wrap") != "anywhere":
-            bad.append("the engine's note loses its line breaks or cannot wrap a long word: .launch-text-prose p")
-        press = declared(path_css, ".launch-text-btn")
-        if press.get("justify-self") != "end" or press.get("border-radius") != "999px":
-            bad.append("the press of the engine's note is not the pill at the end of its line: .launch-text-btn needs justify-self: end and its radius")
-        if declared(path_css, ".launch-engine-note .launch-text-box").get("grid-column") != "1 / -1":
-            bad.append("the box of the engine's note does not take its whole width: .launch-engine-note .launch-text-box needs grid-column: 1 / -1")
+    def note(parts_css, *others):
+        """The engine's note (issues #143, #279): since #748 a part of the card of its step, so its prose is the texts' own (`.stage-part-body > p`) and
+        its press the card's. Over the tiles of the engines it keeps to one line, cut by «…»: no tile moves when an ID is picked."""
+        bad = [f"the engine's note has a look of its own again: {sel} (its prose is .stage-part-body > p)"
+               for sel, _ in CssRules.rules(parts_css + "".join(others)) if ".launch-text-prose" in sel or ".launch-engine-note" in sel]
+        cut = declared(parts_css, ".stage-part-cut")
+        if (cut.get("white-space"), cut.get("overflow"), cut.get("text-overflow"), cut.get("min-width")) != ("nowrap", "hidden", "ellipsis", "0"):
+            bad.append("the note over the tiles takes more than one line, or is cut with no sign: .stage-part-cut")
+        if declared(parts_css, ".stage-part-head:has(> .stage-part-cut)").get("flex-wrap") != "nowrap":
+            bad.append("the presses of the note over the tiles may fall under it, and the tiles would move: .stage-part-head:has(> .stage-part-cut) needs flex-wrap: nowrap")
         return bad
 
 
@@ -189,13 +188,12 @@ def main():
           "negative: the field of a comment is one line high — named (a comment is not a word)")
     check(named(".launch-text-btn:disabled { opacity: 0.5; cursor: default; }", ".launch-text-btn:disabled { cursor: default; }", "told apart", "launch-path"),
           "negative: a save already on its way is not told apart from a press — named (the operator would press it again)")
-    check(named(".launch-text-prose p { margin: 0 0 var(--ui-s3); overflow-wrap: anywhere; white-space: pre-wrap; }",
-                ".launch-text-prose p { margin: 0 0 var(--ui-s3); overflow-wrap: anywhere; white-space: normal; }", "engine's note loses", "launch-settings"),
-          "negative: the engine's note collapses its line breaks — named")
-    check(named(".launch-text-btn { justify-self: end;", ".launch-text-btn { justify-self: start;", "pill at the end", "launch-path"),
-          "negative: the press of the engine's note moved — named (#747 leaves the note as it was)")
-    check(named(".launch-engine-note .launch-text-box { grid-column: 1 / -1; }", "", "whole width", "launch-path"),
-          "negative: the box of the engine's note in one column of two — named")
+    check(named(".launch-text-actions {", ".launch-text-prose p { white-space: pre-wrap; }\n.launch-text-actions {", "look of its own", "launch-path"),
+          "negative: the engine's note takes prose of its own back — named (issue #748: it is a part of the card, as the texts are)")
+    check(named(".stage-part-cut { flex: 1 1 0; min-width: 0; overflow: hidden;", ".stage-part-cut { flex: 1 1 0; min-width: 0;", "more than one line"),
+          "negative: the note over the tiles is not cut — named (it would push its presses off the row)")
+    check(named(".stage-part-head:has(> .stage-part-cut) { flex-wrap: nowrap; }", "", "the tiles would move"),
+          "negative: the presses of the note over the tiles fall under it — named (issue #748: no tile moves when an ID is picked)")
     for rule in (".launch-text { display: grid; }", ".launch-text.is-empty { border-style: dashed; }", ".launch-text-tabs { display: flex; }", ".launch-texts { display: grid; }"):
         check(named(".launch-text-actions {", rule + "\n.launch-text-actions {", "old rows", "launch-path"), f"negative: a rule of the old look back — named: {rule}")
 

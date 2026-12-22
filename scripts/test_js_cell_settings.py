@@ -207,7 +207,7 @@ const { CellSettings } = await import(pathToFileURL(root + "/cell-settings.js").
 const { ModelFitsReading } = await import(pathToFileURL(root + "/model-fits.js").href);
 const { SettingsIdGrid } = await import(pathToFileURL(root + "/settings-id-grid.js").href);
 const en = (await import(pathToFileURL(root + "/i18n/en.js").href)).default;
-const out = { en: Object.fromEntries(Object.entries(en).filter(([k]) => /^(bv|cwSet|cwDirty|launchSaveAs|cloudTryAgain|paramsStarTip|lastStopUnknown|engineIdsNoVersion$|engineIdsMissingOn$|machineBuildOwnWeights$|fit|savedAfterRestart$)/.test(k))) };
+const out = { en: Object.fromEntries(Object.entries(en).filter(([k]) => /^(bv|cwSet|cwDirty|launchSaveAs|cloudTryAgain|paramsStarTip|lastStopUnknown|engineIdsNoVersion$|engineIdsMissingOn$|engineFactRan$|engineTileOwnModel$|jobAsr$|machineBuildOwnWeights$|fit|savedAfterRestart$)/.test(k))) };
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 // The answer of GET /api/aliases the tab reads: the controller's table — and E5, a second ID of llama.cpp with commands of five aliases,
@@ -383,15 +383,19 @@ const said = (html, id) => (rowOf(html, id).match(/<code class="bv-result[^"]*">
 const command = (html, id) => (rowOf(html, id).match(/<code class="bv-command">([^<]*)<\/code>/) || [])[1] ?? null;
 // What a trial says, in order: its paragraphs and the items of its list of the aliases that leave the line; the picker's grid after it aside.
 const trialWords = (html) => [...String(html).split('<div class="fit-grid-box"')[0].matchAll(/<(p|li)(?: class="[^"]*")?>([^<]*)<\/\1>/g)].map((m) => m[2]);
-// The cards of the picker's grid (issue #720), in order: the ID, its state, whether it is disabled, and its words in order — the engine,
-// the ID, the version, the badges, the reason or the refusal, the count of its aliases and «now».
+// The IDs of the picker's grid (issue #720), in order: the ID, its state, whether it is shut, the words an eye reads on it — its number, its
+// version, the day it started, the count of its aliases, «now» or «trial» —, what a screen reader calls it, and what the hover says after that.
 const cardWords = (inner) => String(inner).replace(/<[^>]+>/g, "|").split("|").map((one) => one.trim()).filter(Boolean);
-const idCards = (html) => [...String(html).matchAll(/data-cell-settings-pick="([^"]+)" data-t="cell-settings-pick" data-t-id="[^"]+" data-t-state="([a-z]+)" aria-pressed="(?:true|false)"( disabled)?>(.*?)<\/button>/g)]
-  .map((m) => [m[1], m[2], !!m[3], cardWords(m[4])]);
-// The grid's filters as drawn: [filter, pressed, words]; its stars: [ID, model, what a press says]; the cards the search hides.
-const pills = (html) => [...String(html).matchAll(/data-fit-filter="([a-z]+)" aria-pressed="(true|false)"[^>]*>([^<]*)<\/button>/g)].map((m) => [m[1], m[2] === "true", m[3]]);
+const idCards = (html) => [...String(html).matchAll(/data-cell-settings-pick="([^"]+)" data-t="cell-settings-pick" data-t-id="[^"]+" data-t-state="([a-z]+)" aria-pressed="(?:true|false)"( disabled)? aria-label="([^"]*)" title="([^"]*)">(.*?)<\/button>/g)]
+  .map((m) => [m[1], m[2], !!m[3], cardWords(m[6]), m[4], m[5].startsWith(m[4]) ? m[5].slice(m[4].length) : null]);
+// Its tiles, an engine each (issue #748): the engine, its name, its state, what stands at the right of the name, its IDs in order.
+const idTiles = (html) => String(html).split(/<div class="engine-tile(?=[" ])/).slice(1).map((one) => [(one.match(/ data-t-id="([^"]*)"/) || [])[1],
+  (one.match(/data-t="engine-tile-name"[^>]*>(.*?)<\/b><\/span>/) || ["", ""])[1].replace(/<[^>]*>/g, "").trim(), (one.match(/ data-t-state="([a-z]+)"/) || [])[1],
+  (one.match(/data-t="engine-tile-said"[^>]*>([^<]*)</) || [])[1] ?? "", [...one.matchAll(/data-cell-settings-pick="([^"]+)"/g)].map((m) => m[1])]);
+// The grid's filters as drawn: [filter, pressed, words, count]; its stars: [ID, model, what a press says]; the IDs the search hides.
+const pills = (html) => [...String(html).matchAll(/data-fit-filter="([a-z]+)" aria-pressed="(true|false)"[^>]*>([^<]*) <i>(\d+)<\/i><\/button>/g)].map((m) => [m[1], m[2] === "true", m[3], Number(m[4])]);
 const fitStars = (html) => [...String(html).matchAll(/data-fit-set="([^"]+)" data-fit-for="([^"]+)" data-fit-to="(on|off)"/g)].map((m) => [m[1], m[2], m[3]]);
-const unfound = (html) => [...String(html).matchAll(/<div class="fit-card-wrap" data-fit-words="[^"]*"( hidden)?><button type="button" class="[^"]*" data-cell-settings-pick="([^"]+)"/g)]
+const unfound = (html) => [...String(html).matchAll(/<span class="engine-version-box" data-fit-words="[^"]*"( hidden)?><button type="button" class="[^"]*" data-cell-settings-pick="([^"]+)"/g)]
   .filter((m) => m[1]).map((m) => m[2]);
 // What the trial says the line is made from after the choice (#650 round 3): "values", "fields" or "unknown"; null with no trial drawn.
 const trialState = (html) => (String(html).match(/data-t="cell-settings-trial" data-t-id="[^"]*" data-t-state="([a-z]+)"/) || [])[1] ?? null;
@@ -868,6 +872,9 @@ form.onWrite = null;
   out.picker.state = state(html);
   out.picker.cards = idCards(html);
   out.picker.pills = pills(html);
+  out.picker.tiles = idTiles(html);
+  out.picker.legend = cardWords((html.match(/<div class="fit-grid-legend"[^>]*>(.*?)<\/div>/) || [])[1]);
+  out.picker.menus = (html.match(/class="ui-menu/g) || []).length;
   out.picker.grid = (html.match(/data-fit-grid="([^"]+)"/) || [])[1] ?? null;
   const calls = form.calls.length;
   out.picker.refused = [cs.pickId("E6", P.doc), cs.pickId("E9", P.doc), form.calls.length - calls];
@@ -892,7 +899,9 @@ form.onWrite = null;
   out.picker.sameState = trialState(sameTrial);
   out.picker.sameWords = trialWords(sameTrial);
   out.picker.sameAbove = sameTrial.indexOf('class="cws-trial"') > 0 && sameTrial.indexOf('class="cws-trial"') < sameTrial.indexOf('class="fit-grid-box"');
-  out.picker.sameMarked = /class="fit-card cws-eid-card[^"]* is-trial[^"]*" data-cell-settings-pick="E5"/.test(sameTrial);
+  out.picker.sameMarked = { trial: [...sameTrial.matchAll(/class="engine-version[^"]* is-trial[^"]*" data-cell-settings-pick="([^"]+)"/g)].map((m) => m[1]),
+                            now: [...sameTrial.matchAll(/class="engine-version[^"]* is-on[^"]*" data-cell-settings-pick="([^"]+)"/g)].map((m) => m[1]),
+                            words: idCards(sameTrial).filter(([id]) => ["E1", "E5"].includes(id)).map((card) => [card[0], card[1], card[3].at(-1), card[4].split(" · ").at(-1)]) };
   out.picker.sameButtons = [/data-cell-settings-take="E5"/.test(sameTrial), /data-cell-settings-trial-cancel="c1"/.test(sameTrial)];
   out.picker.same = { took: cs.takeId("E5", P.doc), calls: form.calls.slice(calls), picking: cs.picking, dirty: cs.dirty(), values: cs.valuesDirty(),
                       idChanged: cs.idChanged(), foot: A.foot.innerHTML };
@@ -983,14 +992,17 @@ form.onWrite = null;
   const G = page();
   const GC = G.cell("c1");
   let admin = true;
-  const cg = new CellSettings({ catalog: cat, aliases: new Aliases(ghost), admin: () => admin, basis: () => new Promise(() => {}), fits: reader });
+  // The engines' catalog says what each engine does and what the owner wrote of it; of basalt it says nothing.
+  const engines = new Catalog({ meanings: DICT, engineCatalog: [{ id: "vllm", labelKey: "runnerVllm", registered: true, jobs: ["llm", "asr"], note: "Loads whole" },
+                                                                     { id: "llama-server", labelKey: "runnerLlama", registered: true, jobs: ["llm"] }] });
+  const cg = new CellSettings({ catalog: engines, aliases: new Aliases(ghost), admin: () => admin, basis: () => new Promise(() => {}), fits: reader });
   cg.bind(G.doc, { form: fg, confirm });
   await cg.open("c1", G.doc);
   const opened = cg.togglePicker(G.doc);
   const before = idCards(GC.layer("engine-id")._outer).map(([id]) => id);
   await tick();
   const html = GC.layer("engine-id")._outer;
-  out.grid = { opened, before, state: reader.state, cards: idCards(html), pills: pills(html), stars: fitStars(html),
+  out.grid = { opened, before, state: reader.state, cards: idCards(html), tiles: idTiles(html), pills: pills(html), stars: fitStars(html),
                lit: (html.match(/class="fit-card-star is-on"/g) || []).length, empty: /data-t="fit-grid-empty"[^>]*data-t-state="filter" data-fit-none hidden/.test(html) };
   const box = { dataset: { fitGrid: "settings:c1" }, querySelectorAll: () => [], querySelector: () => null };
   const view = { dataset: { cellSettingsView: "c1" } };
@@ -1045,7 +1057,8 @@ form.onWrite = null;
   cg.paint(G.doc);
   const bare = GC.layer("engine-id")._outer;
   out.grid.noModel = { order: idCards(bare).map(([id]) => id), stars: fitStars(bare).length, lit: (bare.match(/fit-card-star/g) || []).length,
-                       pills: pills(bare), marked: (bare.match(/class="fit-badge is-(auto|manual)"/g) || []).length };
+                       pills: pills(bare), marked: (bare.match(/class="engine-(tile|version) is-fit/g) || []).length,
+                       said: idCards(bare).filter((card) => card[4].includes(en.fitNone)).length };
   fg.fields.MODEL_FILE = SAVED.c1.MODEL_FILE;
   cg.togglePicker(G.doc);
   out.grid.closed = [cg.picking, /data-fit-grid=/.test(GC.layer("engine-id")._outer)];
@@ -1055,9 +1068,9 @@ form.onWrite = null;
   globalThis.__stubReturns["llama-edit.runnerRegistry"] = () => [...REGISTRY, { id: "ghost", editorTab: false }];
   cg.togglePicker(G.doc);
   await tick();
-  const ownCard = idCards(GC.layer("engine-id")._outer).find(([id]) => id === "E10");
+  const ownCard = idCards(GC.layer("engine-id")._outer).find(([id]) => id === "E10"), ownTile = idTiles(GC.layer("engine-id")._outer).find(([engine]) => engine === "ghost");
   globalThis.__stubReturns["llama-edit.runnerRegistry"] = () => [...REGISTRY, { id: "ghost", sharedPicker: "ignored" }];
-  out.grid.own = { card: ownCard, ignored: SettingsIdGrid.offer({ engine: "ghost" }), plain: SettingsIdGrid.offer({ engine: "vllm" }) };
+  out.grid.own = { card: ownCard, tile: ownTile, ignored: SettingsIdGrid.offer({ engine: "ghost" }), plain: SettingsIdGrid.offer({ engine: "vllm" }) };
   globalThis.__stubReturns["llama-edit.runnerRegistry"] = registry;
   cg.togglePicker(G.doc);
 }
@@ -2020,20 +2033,27 @@ def main():
     print("айдишник движка: выбор, проба, взятие:")
     pk = got["picker"]
     n_on = {eid: len(on(eid)) for eid in ("E1", "E2", "E3", "E4")}
-    none, maybe, novers = en["fitNone"], en["fitReasonNone"], esc(en["engineIdsNoVersion"])
+    novers = esc(en["engineIdsNoVersion"])
+    counted = lambda n: esc(f"{n} alias{'' if n == 1 else 'es'} with a command")  # noqa: E731
     check(pk["opened"] is True and pk["state"] == "open" and pk["grid"] == "settings:c1"
-          and pk["pills"] == [["all", True, "All · 5"], ["fit", False, "Fitting · 0"], ["host", False, "On h1 · 2"]],
+          and pk["pills"] == [["all", True, "All", 5], ["fit", False, "Fitting", 0], ["host", False, "On h1", 2]],
           "issue #720: выбор открыт — сетка айдишников, как в окне сборки: поиск и три фильтра с числами; «На h1» — машина сборки "
           f"(получено {pk['pills']})")
-    check(pk["cards"] == [["E1", "current", False, ["llama.cpp", "E1", "v1.1.0", none, maybe, f"{n_on['E1']} aliases · now"]],
-                          ["E5", "offered", False, ["llama.cpp", "E5 · probe", "b9000", none, maybe, "5 aliases"]],
-                          ["E2", "offered", False, ["vLLM", "E2", novers, none, maybe, f"{n_on['E2']} aliases"]],
-                          ["E3", "offered", False, ["Basalt", "E3", novers, none, maybe, f"{n_on['E3']} aliases"]],
-                          ["E4", "offered", False, ["strata", "E4", novers, none, maybe, f"{n_on['E4']} aliases"]]],
-          "у каждой карточки: движок, айдишник, версия, «не отмечен», «можно выбрать и попробовать», число алиасов; у нынешнего — «сейчас»; "
-          "первыми — айдишники, чья версия есть на машине сборки; negative: Basalt и Strata, которых правило формы не пускает к этому "
-          "файлу, предлагаются — отказа по файлу нет (#720); айдишник без движка (E6) не нарисован. Strata названа по id: строка реестра "
-          f"теста старая, без labelKey (получено {pk['cards']})")
+    check(pk["tiles"] == [["llama-server", "llama.cpp", "open", "", ["E5", "E1"]], ["vllm", "vLLM", "open", "", ["E2"]],
+                          ["basalt", "Basalt", "open", "", ["E3"]], ["strata", "strata", "open", "", ["E4"]]] and pk["menus"] == 0,
+          "issue #748: те же плитки, что в новой сборке: движок и его айдишники, новая версия первой; первыми — движки, чья версия есть на "
+          "машине сборки; negative: Basalt и Strata, которых правило формы не пускает к этому файлу, предлагаются — отказа по файлу нет (#720); "
+          "айдишник без движка (E6) не нарисован; меню «⋯» у плиток здесь нет. Strata названа по id: строка реестра теста старая, без labelKey "
+          f"(получено {pk['tiles']}, {pk['menus']})")
+    check(pk["cards"] == [["E5", "offered", False, ["E5", "· probe", "b9000", "5"], f"E5 · probe · llama.cpp b9000 · {counted(5)}", ""],
+                          ["E1", "current", False, ["E1", "v1.1.0", str(n_on["E1"]), en["bvIdNow"]], f"E1 · llama.cpp v1.1.0 · {counted(n_on['E1'])} · {en['bvIdNow']}", ""],
+                          ["E2", "offered", False, ["E2", novers, str(n_on["E2"])], f"E2 · vLLM {novers} · {counted(n_on['E2'])}", ""],
+                          ["E3", "offered", False, ["E3", novers, str(n_on["E3"])], f"E3 · Basalt {novers} · {counted(n_on['E3'])}", ""],
+                          ["E4", "offered", False, ["E4", novers, str(n_on["E4"])], f"E4 · strata {novers} · {counted(n_on['E4'])}", ""]],
+          "на кнопке: айдишник, версия, серое число алиасов с командой, у нынешнего — «сейчас»; читалке экрана число названо словами; "
+          f"negative: слов «не отмечен» и «можно выбрать и попробовать» нет — отметки ещё не прочитаны, выбрать можно любой (получено {pk['cards']})")
+    check(pk["legend"] == ["12", counted(12).removeprefix("12 "), "⟦done⟧ " + en["fitAuto"], en["engineIdsMissingOn"].replace("{machines}", "h1")],
+          f"справа от фильтров — что значат серое число, галочка и пунктир (получено {pk['legend']})")
     check(pk["refused"] == [False, False, 0], "negative: айдишник без движка и несуществующий айдишник не выбираются")
     check(pk["current"] == [True, False, "", 0], "айдишник, на котором сборка, закрывает выбор: ни пробы, ни смены")
     check(pk["sameTried"] == {"tried": True, "trial": "E5", "calls": 0, "idChanged": False},
@@ -2062,8 +2082,10 @@ def main():
           "(«… — выкл», «… — 12») — остаются в сборке, уходят из строки; значение, которого E5 не берёт (top-p 1.5), названо — «Взять» "
           "его не оставит; советы, что E5 не запишет, и что работающая возьмёт со следующего старта "
           f"(получено {pk['sameState']}, {pk['sameWords']})")
-    check(pk["sameAbove"] and pk["sameMarked"] and pk["sameButtons"] == [True, True],
-          "предупреждение и кнопки «Взять E5» и «Отмена» стоят над сеткой — видны сразу; выбранный в сетке отмечен")
+    check(pk["sameAbove"] and pk["sameButtons"] == [True, True]
+          and pk["sameMarked"] == {"trial": ["E5"], "now": ["E1"], "words": [["E5", "offered", en["bvIdTrial"], en["bvIdTrial"]], ["E1", "current", en["bvIdNow"], en["bvIdNow"]]]},
+          "предупреждение и кнопки «Взять E5» и «Отмена» стоят над сеткой — видны сразу; в сетке E5 назван пробой, E1 — нынешним, глазу и читалке экрана "
+          f"(получено {pk['sameMarked']})")
     sm = pk["same"]
     c1_values = {"context": "32768", "parallel": "2", "flash-attention": True, "kv-cache": "f16", "all-experts-in-ram": False, "expert-layers-in-ram": "12"}
     check(sm["took"] is True and sm["calls"] == [["pick", "E5", "llama-server"], ["values", c1_values]] and sm["picking"] is False
@@ -2126,50 +2148,57 @@ def main():
     print("сетка айдишников в настройках сборки (#720, вариант Б владельца):")
     gr = got["grid"]
     order = [c[0] for c in gr["cards"]]
-    check(gr["opened"] is True and gr["state"] == "read" and gr["before"] == ["E1", "E5", "E10", "E2", "E3", "E4"]
-          and order == ["E4", "E2", "E1", "E5", "E10", "E3"],
-          "отметки модели спрошены, когда выбор открыт; пока их нет — порядок таблицы, айдишники с версией на машине первыми; пришли — "
+    check(gr["opened"] is True and gr["state"] == "read" and gr["before"] == ["E5", "E1", "E10", "E2", "E3", "E4"]
+          and order == ["E4", "E2", "E5", "E1", "E10", "E3"],
+          "отметки модели спрошены, когда выбор открыт; пока их нет — порядок таблицы, движки с версией на машине первыми; пришли — "
           f"сначала «запускалась», потом «отмечен», потом остальные (получено {gr['before']}, {order})")
-    e4, e2, e10 = gr["cards"][0], gr["cards"][1], gr["cards"][4]
-    check(e4[3][3].startswith("⟦done⟧ " + en["fitAuto"] + " · ") and e4[3][4] == en["fitReasonAuto"]
-          and e2[3][3:5] == ["⟦favorite⟧ " + en["fitManual"], en["fitReasonManual"]],
-          f"метки и причины карточек: значок «запускалась · день» и значок «отмечен», иконками (получено {e4}, {e2})")
-    check(e10 == ["E10", "refused", True, ["ghost", "E10", "v9", en["fitNone"], en["bvIdNoRunner"].replace("{engine}", "ghost"), "0 aliases"]],
-          f"движка нет в реестре — карточка закрыта и говорит почему, на месте причины (получено {e10})")
-    check(gr["pills"] == [["all", True, "All · 6"], ["fit", False, "Fitting · 2"], ["host", False, "On h1 · 3"]] and gr["empty"] is True,
+    e4, e2, e5, e10 = gr["cards"][0], gr["cards"][1], gr["cards"][2], gr["cards"][4]
+    day = e4[3][2].removeprefix("⟦done⟧ ")
+    check(re.fullmatch(r"[\d./]+", day) and e4[4] == f"E4 · strata {novers} · {en['engineFactRan'].replace('{day}', day)} · {counted(n_on['E4'])}"
+          and e2[3] == ["E2", novers, str(n_on["E2"])] and e2[4] == f"E2 · vLLM {novers} · LLM · {en['jobAsr']} · {en['fitManual']} · {counted(n_on['E2'])}" and f" · {en['fitNone']} · " in e5[4],
+          "отметка: запускавшийся — галочка и день на кнопке и слова для читалки; отмеченный и не отмеченный — словами для читалки, на кнопке их "
+          f"говорят рамка и звезда (получено {e4}, {e2}, {e5})")
+    why = en["bvIdNoRunner"].replace("{engine}", "ghost")
+    check(e10 == ["E10", "refused", True, ["E10", "v9", "0"], f"E10 · ghost v9 · {en['fitNone']} · {counted(0)} · {why}", ""] and gr["tiles"][3] == ["ghost", "ghost", "refused", why, ["E10"]],
+          f"движка нет в реестре — айдишник закрыт, причина целиком в плитке и в подсказке (получено {e10}, {gr['tiles'][3]})")
+    check([tile[3] for tile in gr["tiles"]] == ["", f"LLM · {en['jobAsr']}", "LLM", why, ""] and e2[5] == "\nLoads whole" and e5[5] == "",
+          "справа в плитке — что движок умеет, словами каталога; заметка о движке — в подсказке айдишника с новой строки; negative: каталог о "
+          f"движке не говорит — справа пусто (получено {gr['tiles']}, {e2[5]!r})")
+    check(gr["pills"] == [["all", True, "All", 6], ["fit", False, "Fitting", 2], ["host", False, "On h1", 3]] and gr["empty"] is True,
           f"фильтры с числами; пустое состояние нарисовано скрытым — его показывает поиск на месте (получено {gr['pills']})")
-    check(gr["stars"] == [["E4", "m", "off"], ["E2", "m", "off"], ["E1", "m", "on"], ["E5", "m", "on"], ["E10", "m", "on"], ["E3", "m", "on"]]
+    check(gr["stars"] == [["E4", "m", "off"], ["E2", "m", "off"], ["E5", "m", "on"], ["E1", "m", "on"], ["E10", "m", "on"], ["E3", "m", "on"]]
           and gr["lit"] == 2,
-          f"звезда у каждой карточки — для модели сборки (папка её файла, m); у отмеченных горит и снимает отметку (получено {gr['stars']})")
-    check(gr["fit"] == [True, ["E4", "E2"], [["all", False, "All · 6"], ["fit", True, "Fitting · 2"], ["host", False, "On h1 · 3"]]]
-          and gr["host"] == [True, ["E1", "E5", "E10"]] and gr["reset"] == [True, "all", ["E4", "E2", "E1", "E5", "E10", "E3"]],
-          f"фильтры «Подходят» и «На h1» показывают свои карточки; «Показать все» возвращает все (получено {gr['fit']}, {gr['host']}, {gr['reset']})")
-    check(gr["search"] == ["basalt", None, "basalt"] and gr["found"] == ["E4", "E2", "E1", "E5", "E10"],
-          "слово в поиске запомнено, и при следующей отрисовке скрыты карточки, которых оно не находит; negative: поиск чужой сетки "
+          f"звезда у каждого айдишника — для модели сборки (папка её файла, m); у отмеченных горит и снимает отметку (получено {gr['stars']})")
+    check(gr["fit"] == [True, ["E4", "E2"], [["all", False, "All", 6], ["fit", True, "Fitting", 2], ["host", False, "On h1", 3]]]
+          and gr["host"] == [True, ["E5", "E1", "E10"]] and gr["reset"] == [True, "all", ["E4", "E2", "E5", "E1", "E10", "E3"]],
+          f"фильтры «Подходят» и «На h1» показывают свои айдишники; «Показать все» возвращает все (получено {gr['fit']}, {gr['host']}, {gr['reset']})")
+    check(gr["search"] == ["basalt", None, "basalt"] and gr["found"] == ["E4", "E2", "E5", "E1", "E10"],
+          "слово в поиске запомнено, и при следующей отрисовке скрыты айдишники, которых оно не находит; negative: поиск чужой сетки "
           f"(окна сборки) вкладка не слышит (получено {gr['search']}, {gr['found']})")
     st = gr["star"]
     check(st["pressed"] is True and st["held"] is True and st["trial"] == "" and st["picks"] == 0 and st["picksAfter"] == 0
           and st["posts"] == [["/api/model-fits", {"model": "m", "engineId": "E1", "fit": True}],
                               ["/api/model-fits", {"model": "m", "engineId": "E2", "fit": False}]]
-          and st["order"] == ["E4", "E1", "E2", "E5", "E10", "E3"] and st["off"] is True and st["after"] == ["E4", "E1", "E5", "E10", "E2", "E3"],
+          and st["order"] == ["E4", "E5", "E1", "E2", "E10", "E3"] and st["off"] is True and st["after"] == ["E4", "E5", "E1", "E10", "E2", "E3"],
           "звезда ставит отметку модели у контроллера, кнопка ждёт ответа, и ничего не выбрано: ни пробы, ни смены айдишника; сетка "
-          f"перерисована — E1 среди отмеченных; снятая отметка возвращает E2 к остальным (получено {st})")
+          f"перерисована — движок E1 среди отмеченных; снятая отметка возвращает E2 к остальным (получено {st})")
     check(gr["viewer"] == {"buttons": 0, "lit": 2, "press": False, "posts": 0},
           f"negative: зритель видит горящие звёзды отметок и нажать их не может (получено {gr['viewer']})")
     check(gr["tried"] == [True, "E3", True, False],
           "issue #720: Basalt, которого правило формы не пускает к этому файлу, выбирается в пробу, как любой айдишник; negative: движок, "
           f"которого нет в реестре, не выбирается (получено {gr['tried']})")
     nm = gr["noModel"]
-    check(nm == {"order": ["E1", "E5", "E10", "E2", "E3", "E4"], "stars": 0, "lit": 0, "marked": 0,
-                 "pills": [["all", True, "All · 6"], ["fit", False, "Fitting · 0"], ["host", False, "On h1 · 3"]]},
-          "сборка без файла модели (15 из 91 на живом караване, 19.12.2026): ни отметок, ни звёзд, ни слов об ошибке — сначала айдишники "
-          f"на машине (получено {nm})")
+    check(nm == {"order": ["E5", "E1", "E10", "E2", "E3", "E4"], "stars": 0, "lit": 0, "marked": 0, "said": 0,
+                 "pills": [["all", True, "All", 6], ["fit", False, "Fitting", 0], ["host", False, "On h1", 3]]},
+          "сборка без файла модели (15 из 91 на живом караване, 19.12.2026): ни отметок, ни звёзд, ни слов «не отмечен» или об ошибке — сначала "
+          f"движки на машине (получено {nm})")
     check(gr["closed"] == [False, False], "выбор закрыт — сетки нет")
     own = gr["own"]
-    check(own["card"] == ["E10", "offered", False, ["ghost", "E10", "v9", en["fitNone"], en["machineBuildOwnWeights"], "0 aliases"]]
-          and own["ignored"] == {"ok": True, "why": en["machineBuildOwnWeights"]} and own["plain"] == {"ok": True},
-          "движок своих весов (нет вкладки в редакторе или выбор файла ему не нужен) предложен, и карточка говорит об этом на месте причины "
-          "теми же словами, что карточка окна сборки; negative: обычный движок причины не получает "
+    check(own["card"][:4] == ["E10", "offered", False, ["E10", "v9", "0"]] and own["card"][4].endswith(f" · {en['machineBuildOwnWeights']}")
+          and own["tile"] == ["ghost", "ghost", "open", en["engineTileOwnModel"], ["E10"]]
+          and own["ignored"] == {"ok": True, "why": "", "ownModel": True} and own["plain"] == {"ok": True, "why": "", "ownModel": False},
+          "движок своих весов (нет вкладки в редакторе или выбор файла ему не нужен) предложен: плитка говорит «модель своя», подсказка — теми же "
+          "словами целиком, что в окне сборки; это не отказ; negative: обычный движок такого не говорит "
           f"(получено {own})")
 
     print("сборка на полях: черновик значений (#651 шаг 5):")

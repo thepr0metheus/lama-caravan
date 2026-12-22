@@ -60,8 +60,10 @@ export class SwitchState {
    *   start has got, the board's reason)
    * @param action what a press does, in words, for the hover of a switch that may be pressed
    * @param reason why a press is not allowed, for the hover, when the line does not say it already
+   * @param stops whether a press of the power stops the model; a power that may start is pressed as well, so whoever draws a press called
+   *   «Stop» asks this and not whether the switch may be pressed (issue #748)
    */
-  constructor(kind, state, { attrs = "", words = "", action = "", reason = "", retry = null, note = "" } = {}) {
+  constructor(kind, state, { attrs = "", words = "", action = "", reason = "", retry = null, note = "", stops = false } = {}) {
     const known = Object.hasOwn(SwitchState.LOOKS, state);
     const look = SwitchState.LOOKS[known ? state : "unknown"];
     this.kind = kind;
@@ -71,6 +73,8 @@ export class SwitchState {
     this.lamp = look.lamp;
     this.attrs = String(attrs || "");
     this.live = this.attrs !== "";
+    this.stops = stops && this.live;
+    this.about = String((this.live ? action : reason) || "");
     this.open = this.live || kind === "power" && SwitchState.SHOWN.includes(this.state);
     // Red and white only while a press would start or stop the model: a cover that may not be lifted is grey, with a lock.
     this.armed = kind === "power" && this.live;
@@ -79,7 +83,7 @@ export class SwitchState {
     // off its note — and it goes where there is room for it: in the line of a switch that waits, in the hover (`note`) of one that is
     // loading, in the path's sentence and the card's ⚠.
     this.retryTry = Number(retry?.try) > 0 ? Number(retry.try) : null;
-    this.why = [this.words, this.live ? action : reason, note].filter(Boolean).join("\n");
+    this.why = [this.words, this.about, note].filter(Boolean).join("\n");
   }
 
   /** The line of a power that may start: "ready to start", and where the start puts the cell when that is known ("· GPU 1"). */
@@ -158,7 +162,7 @@ export class SwitchState {
    */
   static powerOfCell({ phase = "", stopping = false, starting = false, busy = false, planned = false, canStart = false, planStart = "",
                        stop = "", launch = "", stopWhy = "", playWhy = "", where = "", load = null, lacks = "", code = "", retry = null } = {}) {
-    const stopIt = { attrs: stop, action: stopWhy || t("stop") };
+    const stopIt = { attrs: stop, action: stopWhy || t("stop"), stops: true };
     if (stopping || phase === "stopping") return new SwitchState("power", "stopping");
     if (phase === "running") return new SwitchState("power", "running", stopIt);
     if (phase === "broken") return new SwitchState("power", "broken", stopIt);
@@ -172,7 +176,7 @@ export class SwitchState {
     // the press that is true here — it is the one that takes the attempts away (issue #162, the owner: «остановить повторные попытки тем
     // же Стопом»). No start is offered over the one that is coming, whatever the library or a plan would say of it.
     if (retry && phase === "error")
-      return new SwitchState("power", "retry", { attrs: stop, action: stopWhy || t("stop"), retry, words: SwitchState.retryWords(retry) });
+      return new SwitchState("power", "retry", { ...stopIt, retry, words: SwitchState.retryWords(retry) });
     // A start that failed stays a failure on its lamp; neither it nor a stopped one is offered a start the library cannot feed, nor one the
     // engine will not load until the assembly trusts the model's own code (issue #167: it came back as the controller's refusal in English).
     const withheld = lacks || code;

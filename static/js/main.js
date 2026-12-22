@@ -26,8 +26,6 @@ import { MODEL_TEXT } from "./model-text.js";
 import { QUANT_CAROUSEL } from "./quant-carousel.js";
 import { MACHINE_MODELS } from "./machine-models.js";
 import { ON_DEMAND } from "./on-demand-view.js";
-import { EngineGroups } from "./engine-groups.js";
-import { EngineNote } from "./engine-note.js";
 import { MACHINE_BUILD, MachineBuild } from "./machine-build.js";
 import { LaunchSafety } from "./launch-safety.js";
 import { LaunchConfig } from "./launch-config.js";
@@ -246,12 +244,8 @@ document.addEventListener("DOMContentLoaded", async () => {
                                   // the controller's own words, which are said as they are.
                                   write: async (model, field, note) => {
                                      if (field !== "engineNote") return api("/api/model-notes", { method: "POST", body: { model, field, note } });
-                                     // The engine's note lives in the catalog (issue #52, #279): the one endpoint /engines writes it with. A put states the engine's
-                                     // name as kept (its catalog label); the answer's row carries the note as the controller cleaned it, and the row is drawn from that.
-                                     const row = EngineNote.rowOf(MACHINE_MODELS.engineRows, model);
-                                     const answer = await api("/api/engine-catalog/put", { method: "POST", body: { id: model, name: EngineGroups.label(row || { id: model }), note } });
-                                     const kept = (answer?.engines || []).find((one) => one && one.id === model);
-                                     return { ok: true, note: kept?.note ?? "" };
+                                     // The engine's note lives in the catalog (issue #52, #279): the one endpoint /engines writes it with.
+                                     return MACHINE_BUILD.writeEngineNote(model, note, (body) => api("/api/engine-catalog/put", { method: "POST", body }));
                                    },
                                   notify: toast,
                                   leave: () => {

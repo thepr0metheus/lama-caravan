@@ -1,20 +1,25 @@
-// The grid of engine IDs in the Engine node of a machine's build window (issue #720, the owner's variant Б): machine-build.js draws its
-// engine step by the one grid of engine-id-grid.js (box `build`), with the builder's card round each face, ordered by the marks of the
-// model shown. Which cards may be picked, the pick and the carry stay the builder's (MachineBuild `engines`, `put`, `down`); the marks, the
-// grid's filter and search, the card and its star are this class's — its own module, so the builder's long file does not grow (#677).
+// The engine IDs in the Engine node of a machine's build window (issue #720, the owner's variant Б; the tiles are #748's): machine-build.js draws
+// its engine step by the one grid of engine-id-grid.js (box `build`), an engine a tile (BuildTile), ordered by the marks of the model shown. Which
+// IDs may be picked, the pick and the carry stay the builder's (MachineBuild `engines`, `put`, `down`); the marks, the grid's filter and search, the
+// tiles with their «⋯», and whether the note of the engine picked is open are this class's — its own module, so the builder's long file does not
+// grow (#677).
 import { CaravanIcon } from "./caravan-icons.js";
+import { EngineGroups } from "./engine-groups.js";
 import { EngineIdGrid } from "./engine-id-grid.js";
-import { EngineNote } from "./engine-note.js";
-import { lang, t } from "./i18n.js";
+import { BuildTile } from "./engine-tile.js";
+import { t } from "./i18n.js";
 import { ModelFits, ModelFitsReading } from "./model-fits.js";
+import { Menu } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
 
 export class BuildIdGrid {
-  /** `builder` is the build window (MachineBuild): the line it draws, its machine, the card its inspector opens, who looks, its drawing. */
+  /** `builder` is the build window (MachineBuild): the line it draws, its machine, who looks, its drawing. */
   constructor(builder) {
     this.builder = builder;
     // Its filter and its search, kept for the page across drawings and drafts — the operator's way of looking, not a pick.
     this.grid = new EngineIdGrid("build");
+    // The engine whose note is shown whole: another engine picked shows its own on one line.
+    this.opened = "";
   }
 
   /** The model the marks are kept by (model-fits.js): the line's own folder; "" for a file that lies straight in the library, which a
@@ -25,37 +30,69 @@ export class BuildIdGrid {
   }
 
   /** The marks of the model shown (`model`), from the page's one reading of them (ModelFitsReading.PAGE, asked once while the builder is
-   *  bound): none while it is not read — no mark is no opinion, and the cards stand in the table's order. */
+   *  bound; what they change is drawn as the IDs' own table is, MachineBuild `catalogChanged`): none while it is not read — no mark is no
+   *  opinion, and the IDs stand in the table's order. */
   marks() {
     const reading = ModelFitsReading.PAGE, b = this.builder;
-    if (b.bound && !reading.fits && reading.state === "") reading.read().then(() => b.redraw(), () => b.redraw());
+    if (b.bound && !reading.fits && reading.state === "") reading.read().then(b.catalogChanged, b.catalogChanged);
     return ModelFits.of(reading.fits, this.model());
   }
 
-  /** An engine ID's card (MachineBuild `engines`) in its state `state` (MachineBuild.cardState), the one picked where `on`: its face by the
-   *  grid (EngineIdGrid.innerHtml: the engine and the ID, the version and the badges, the reason — or why the page refuses it, in the
-   *  reason's place), the tick of the one picked; beside the button its star (an administrator's press, which marks and picks nothing) and
-   *  its ⋯. Pressed or carried to the path it is put in its place; a refused one says so to a screen reader and is not taken into the hand
-   *  (MachineBuild `down`). Its outer node carries the words the search finds it by (EngineIdGrid.wordsAttr). */
-  cardHtml(card, on, state) {
-    const b = this.builder, id = escapeHtml(`engine:${card.key}`);
-    const title = [EngineNote.join(`${card.name} · ${card.named.label}`, card.note), card.why].filter(Boolean).join(" · ");
-    const cls = `machine-build-card is-engine fit-card${card.fit ? ` is-${card.fit.source}` : ""}${on ? " is-on" : ""}${card.ok ? "" : card.unwanted ? " is-blocked" : " is-dim"}`;
-    const more = `<button type="button" class="launch-card-more" data-launch-more="${escapeHtml(card.key)}" data-launch-kind="engine" data-t="machine-build-card-more"`
-      + ` data-t-id="${id}" aria-label="${escapeHtml(t("launchDetails"))}" aria-expanded="${b.panel.card === card.key}">${CaravanIcon.html("more")}</button>`;
-    const star = EngineIdGrid.starHtml(this.model(), card, { editable: !!b.admin?.(), words: t });
-    return `<div class="launch-card-wrap is-engine is-fit"${this.grid.wordsAttr(card)}><button type="button" class="${cls}" data-build-card="engine"`
-      + ` data-build-key="${escapeHtml(card.key)}" data-t="machine-build-card" data-t-id="${id}" data-t-state="${state}"`
-      + ` title="${escapeHtml(title)}" aria-pressed="${on}"${card.ok ? "" : ' aria-disabled="true"'}>`
-      + EngineIdGrid.innerHtml(card, { host: b.host, words: t, day: ModelFits.day(lang), why: card.why })
-      + `${on ? `<span class="machine-build-tick" aria-hidden="true">${CaravanIcon.html("done")}</span>` : ""}</button>${star}${more}</div>`;
+  /** Whether the marks are known: "read", "reading", or "unread" when the asking failed. A mark not read is not «not marked» (issue #748). */
+  reading() {
+    const { fits, state } = ModelFitsReading.PAGE;
+    return fits ? "read" : state === "failed" ? "unread" : "reading";
   }
 
-  /** A star of the grid pressed: the model's mark for that ID set or taken off at the controller (POST /api/model-fits, an administrator's),
-   *  and the grid drawn again in the order the marks put it now. A refusal is said; nothing else changes — the star only marks, it picks
-   *  nothing. Whether a word went. */
+  /** What is said over the search while no ID is picked: that the marked ones come first, that there are no marks and how one comes, or — while the
+   *  marks are not known, or are never kept for this file — only that any ID can be picked. */
+  hint() {
+    if (this.reading() !== "read" || !this.model()) return t("engineHintAny");
+    return t(this.builder.engines().some((card) => card.fit) ? "engineHintMarked" : "engineHintNoMarks");
+  }
+
+  /** The grid (EngineIdGrid.html), an engine a tile; `notes` are the rows the engines' notes are read from. */
+  html(notes) {
+    const b = this.builder, { grid } = this;
+    const at = { builder: b, grid, host: b.host, catalog: b.engineCatalog, notes, model: this.model(), editable: !!b.admin?.(), marked: this.reading() === "read" };
+    return grid.html(b.engines(), { host: b.host, words: t, tile: (tile) => new BuildTile(tile, at).html() });
+  }
+
+  /** The item that opens the engine's parameters on /params, in this tab: the launch being built is there on the way back (MachineBuild
+   *  `rememberReturn`). */
+  static paramsItem(runner) {
+    return { text: t("launchJumpParams"), mark: CaravanIcon.html("params"), href: EngineGroups.href("parameters", runner), title: t("launchJumpParamsHint"),
+             attrs: `data-launch-catalog data-t="engine-menu-params" data-t-id="${escapeHtml(runner)}"` };
+  }
+
+  /** The «⋯» of an engine — its tile's, and the one over the grid while its ID is picked (`hook`, `id`: whose it is) — with `items` and the owner's
+   *  block of it for the model shown, set or taken off (LaunchSettingsPanel.blockEngine): offered to an administrator, of an engine the registry
+   *  has, once the blocks are read; shut while a launch starts or while the last word of it is on its way. "" with nothing to offer. */
+  static menuHtml(builder, card, { hook, name, id = card.runner, note = "", items = [] }) {
+    const own = escapeHtml(id), blocks = card.blockable && builder.admin?.() && builder.warnings !== null;
+    const busy = builder.starting() || builder.panel.blocks(card.runner);
+    const block = { text: t(card.unwanted ? "launchEngineUnblock" : "machineBuildBlockEngine"), mark: CaravanIcon.html(card.unwanted ? "restore" : "blocked"), disabled: busy,
+                    title: busy ? t("launchSafetyBusy") : "", attrs: `data-launch-warning="${escapeHtml(card.runner)}" data-t="engine-menu-block" data-t-id="${own}"` };
+    const all = [...items, ...(blocks ? [block] : [])];
+    return all.length ? new Menu({ label: t("engineTileActs", { engine: name }), items: all, note, over: true, toggle: `data-t="${hook}" data-t-id="${own}"` }).html() : "";
+  }
+
+  /** The note of engine `runner` shown whole, or put back to its one line. */
+  openNote(runner) { this.opened = this.opened === runner ? "" : runner; }
+
+  /** A press of the step's own: a filter, «Show all», a star — the model's mark set or taken off (`star`) —, the note opened; null for any other. */
+  clicked(target) {
+    const star = target?.closest?.('[data-fit-grid="build"] [data-fit-set]'), note = target?.closest?.("[data-engine-note-open]");
+    if (star) return this.star(star);
+    if (note) this.openNote(note.dataset.engineNoteOpen);
+    else if (!this.grid.clicked(target)) return null;
+    this.builder.redraw();
+    return true;
+  }
+
+  /** A star of the grid pressed (EngineIdGrid.star). */
   star(node) {
     const b = this.builder;
-    return ModelFitsReading.PAGE.press(node, { editable: !!b.admin(), done: () => b.redraw() });
+    return this.grid.star(node, ModelFitsReading.PAGE, { editable: !!b.admin(), draw: () => b.redraw() });
   }
 }

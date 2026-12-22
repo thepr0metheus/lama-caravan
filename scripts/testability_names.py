@@ -41,7 +41,11 @@ COMPOSED = {
     "engines-card-trial": "engine-card.js: EngineCard.trialButtonHtml(…, \"engines-card-trial\") — the band's «Run the trial again» (#227)",
     "models-shelf-copy": "model-places.js: ShelfWords.chipHtml() with the model row's default hook",
     "launch-parameter-picker": "launch-set-editor.js: native dialog for adding explicit parameter blocks",
-    "machine-build-settings": "launch-settings.js: stable settings root remounted in the workspace; engine inspector above the page",
+    "machine-build-settings": "launch-settings.js: stable settings root remounted in the workspace",
+    # static/js/launch-engine-stage.js — the «Engine ID» step of the launch block (#748)
+    "machine-build-engine-hint": "launch-engine-stage.js: EngineStage.linePart, said(hook, …) — how to choose, or that the blocks are not read",
+    "machine-build-engine-menu": "launch-engine-stage.js: BuildIdGrid.menuHtml(…, {hook}) — the «⋯» of the engine picked, over the tiles",
+    "engine-tile-menu": "build-id-grid.js: BuildIdGrid.menuHtml(…, {hook}) — the «⋯» of an engine's tile",
     "launch-set-editor": "launch-set-editor.js: native dialog owned by the shared editor",
     "param-group-editor": "param-group-editor.js: native dialog owned by the group editor",
     # static/js/alias-values-pane.js — the rows of the notes of values (#692): AliasValuesPane.HOOKS, by the row's field or act

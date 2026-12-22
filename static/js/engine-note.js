@@ -30,6 +30,12 @@ export class EngineNote {
     return (Array.isArray(rows) ? rows : []).find((one) => one && one.id === id) || null;
   }
 
+  /** The rows a machine's page reads the notes from: the registry's `rows`, joined with the notes (null while nobody read them), and after them the
+   *  catalog's of an engine the registry has no row of — its note is with its catalog entry alone (issue #748: an engine only its ID names). */
+  static rows(rows, catalog) {
+    return Array.isArray(rows) ? [...rows, ...(Array.isArray(catalog) ? catalog : []).filter((one) => !EngineNote.rowOf(rows, one?.id))] : rows;
+  }
+
   /** The owner's note of engine `id` from the registry rows (the one store, issue #52), or null when there is none. The rows are the
    *  /api/model-notes "runners" answer with the note joined by Permanent ID; a reading that brought no rows, or a row that states no
    *  note, is absence — null, not an empty text and not a guess. */

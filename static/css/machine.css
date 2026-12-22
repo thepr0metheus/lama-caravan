@@ -219,7 +219,6 @@
 .machine-build-card .machine-build-words strong { flex: 0 1 auto; min-width: 0; }
 .machine-build-card .machine-build-words small { flex: 0 100 auto; min-width: 0; }
 .machine-build-card .machine-build-words small::before { content: "· "; }
-.machine-build-mark { flex: none; display: grid; place-items: center; width: var(--build-mark); height: var(--build-mark); font-size: var(--ui-fs-row); }
 /* A quiet option: its one identifying mark, a plain name, and an inline tick when selected. */
 .machine-build-card { position: relative; flex: none; display: flex; align-items: center; gap: 10px; max-width: 300px; min-width: 0; min-height: 0; margin: 0;
   padding-block: var(--build-card-pad); padding-inline: 12px 16px; border: 1px solid var(--ui-line); border-radius: var(--ui-r3); background: color-mix(in srgb, var(--build-kind) 7%, var(--ui-surface)); color: var(--build-ink);
@@ -231,10 +230,7 @@
 /* A quant whose last load on this machine failed (issue #155): dim as a refused one, and still taken — the operator may try it on purpose. */
 .machine-build-card.is-failed { color: var(--ui-muted); background: transparent; }
 .machine-build-card.is-failed.is-on { border-color: var(--build-kind); }
-.machine-build-card.is-dim .machine-build-mark { filter: grayscale(1); opacity: .65; }
 .machine-build-card.is-dim:hover { transform: none; box-shadow: none; }
-.machine-build .machine-build-card.is-blocked { --build-kind: var(--ui-bad); --build-ink: var(--ui-bad); color: var(--ui-bad); border-color: var(--ui-bad); background: color-mix(in srgb, var(--ui-bad) 10%, var(--ui-raised)); cursor: not-allowed; }
-.machine-build-card.is-blocked:hover { transform: none; box-shadow: none; border-color: var(--ui-bad); }
 .machine-build-card .machine-build-words small.machine-build-block::before { content: none; }
 .machine-build-card.is-lifted { opacity: .25; transform: none; box-shadow: none; }
 .machine-build-card:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: -2px; }

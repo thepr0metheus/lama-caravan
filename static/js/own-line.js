@@ -27,12 +27,6 @@ export class OwnLine {
     this.said = said;
   }
 
-  /** Only the number on this record can identify its engine. */
-  static engineStep(id) {
-    const number = String(id || "");
-    return { words: number || t("pathCellUnsaid"), done: !!number, number };
-  }
-
   /** Permission to try a text request, not a declaration of protocol support. */
   get trial() {
     return this.said.tryTextChat === true;

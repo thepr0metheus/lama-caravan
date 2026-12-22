@@ -73,9 +73,10 @@ export class LaunchWorkspace {
 
   /** The press that makes an absence a box: the one word that adds a text with none (`ADD`), or the pencil over the words there already
    *  (`edit`) — the same mark /models opens its editor with, under the same word. Three parts have the same presses, so each says to a screen
-   *  reader which text is its own; the pencil says it in its hover too. */
-  static openHtml(name, f, which) {
-    const add = which === "add", word = t(add ? LaunchWorkspace.ADD : "edit"), said = escapeHtml(`${t(f.word)}: ${word}`);
+   *  reader which text is its own; the pencil says it in its hover too. `adds`: the word that adds where the part is not headed with the name of
+   *  the text (the engine's own description, `enginePart`). */
+  static openHtml(name, f, which, adds = LaunchWorkspace.ADD) {
+    const add = which === "add", word = t(add ? adds : "edit"), said = escapeHtml(`${t(f.word)}: ${word}`);
     const hook = add ? 'data-t="machine-build-text-add"' : 'data-t="machine-build-text-edit"';
     return `<button type="button" class="stage-press${add ? "" : " is-mark"}" data-model-text="edit" ${LaunchWorkspace.who(name, f)}`
       + ` ${hook} data-t-id="${f.id}" aria-label="${said}"${add ? "" : ` title="${said}"`}>`
@@ -135,46 +136,36 @@ export class LaunchWorkspace {
     return true;
   }
 
-  /** The engine's note as its panel body (issue #53), with the absence named: the owner's description of the runner the assembly runs
-    *  on, the same text the engine editor keeps (issue #52). The note is read from the one store — the /api/model-notes "runners"
-    *  rows the engine-icon rows already carry — by the engine's Permanent ID, never a second copy. Until the owner writes one, the
-    *  engine's own description stands there (issue #143, `default`: InferSSD's — what it takes and what to expect). A reading not made
-    *  yet says so; a read engine with neither says so in its own words, never invented text. `empty` says the panel holds nothing.
+  /** The engine's note as a part of its step's card (issue #53, drawn as the model's texts are since #748): the owner's text on the engine the
+    *  build runs on, the same one the engine editor keeps (issue #52), one for all the versions of the engine. It is read from the one store — the
+    *  /api/model-notes "runners" rows — by the engine's Permanent ID, never a second copy. Until the owner writes one, the engine's own
+    *  description stands there under its own name (issue #143: InferSSD's — what it takes and what to expect), with the press that adds a note. A
+    *  reading not made yet says so and offers nothing to write; a read engine with neither says that none was added, never invented text.
     *
-    *  The note is written here too (issue #279, the owner's variant 3: «заметка — одной строкой с кнопкой»), by the same box the model's
-    *  texts open (`editPanel`): the absence is one line with its press (`＋ Add note`), a note already kept wears the ✎ that opens the box
-    *  over it. `notes` carries the page's open box and the lengths the controller keeps; the engine's note shares the owner-note limit
-    *  the model's comment has (notes.rs: one limit for both, issue #52). The press names the engine by its Permanent ID and the field
-    *  `engineNote`, so the page's one text handler (machine-models.js) answers it as it answers a model's text. */
-  static ENGINE_FIELD = { id: "engineNote", word: "engineGroupNote", hint: "engineGroupNotePlaceholder" };
+    *  It is written here too (issue #279), by the same box the model's texts open (`editPanel`), by an administrator (`editable`): the press names
+    *  the engine by its Permanent ID and the field `engineNote`, so the page's one text handler (machine-models.js) answers it as it answers a
+    *  model's text. `notes` carries the page's open box and the lengths the controller keeps: the engine's note shares the limit of the model's
+    *  comment (notes.rs, issue #52). */
+  static ENGINE_FIELD = { id: "engineNote", word: "engineNoteTitle", hint: "engineNoteHint" };
 
-  static enginePanel(id, rows, notes = null) {
-    const attrs = `data-t="cell-engine-note" data-t-id="${escapeHtml(id)}"`;
-    if (!Array.isArray(rows)) return { html: `<p class="cw-empty" ${attrs} data-t-state="reading">${escapeHtml(t("cwEngineNoteReading"))}</p>`, empty: false };
+  /** `line`: the part keeps to one line (the build window's, over its tiles, which nothing moves but the person's own press): what is written is
+   *  cut there, with the press that shows it whole; `open` is whether it was pressed — the page keeps that (build-id-grid.js `openNote`). */
+  static enginePart(id, rows, notes, { editable = false, line = null } = {}) {
     const f = LaunchWorkspace.ENGINE_FIELD;
+    const part = (state, over) => ({ mark: CaravanIcon.html("note"), word: t(f.word), ...over, attrs: `data-t="machine-build-engine-note" data-t-id="${escapeHtml(id)}" data-t-state="${state}"` });
+    if (!Array.isArray(rows)) return part("reading", { beside: `<span data-t-state="reading">${escapeHtml(t("cwEngineNoteReading"))}</span>` });
     if (notes && LaunchWorkspace.boxOpen(notes, id, f.id)) {
-      const limits = { ...(notes.limits || {}), engineNote: notes.limits?.comment };
-      return LaunchWorkspace.editPanel(id, { ...notes, limits }, f);
+      const { state, html } = LaunchWorkspace.editPanel(id, { ...notes, limits: { ...(notes.limits || {}), engineNote: notes.limits?.comment } }, f);
+      return part(state, { body: html });
     }
-    const own = EngineNote.noteOf(rows, id);
-    const note = own ?? EngineNote.ownWords(EngineNote.rowOf(rows, id), t);
-    const press = LaunchWorkspace.engineOpenHtml(id, own === null ? "add" : "edit");
-    if (note === null) return { html: `<p class="cw-empty" ${attrs} data-t-state="empty">${escapeHtml(t("cwEngineNoteEmpty"))}</p>${press}`, empty: true };
-    const prose = note.split(/\n+/).filter((part) => part.trim()).map((part) => `<p>${escapeHtml(part.trim())}</p>`).join("");
-    return { html: `<div class="launch-text-prose" ${attrs} data-t-state="${own === null ? "default" : "said"}">${prose}</div>${press}`, empty: false };
-  }
-
-  /** The press that writes the engine's note (issue #279): the one word that adds a note with none (`launchEngineNoteAdd` — the line has no
-    *  head naming the text, so the button carries the name), or the ✎ over a note already kept — the same mark the model's texts and /models
-    *  open their editor with. It names the engine and the field `engineNote`, the hooks the page's one text handler answers. */
-  static engineOpenHtml(id, which) {
-    const who = `data-model-text-for="${escapeHtml(id)}" data-model-text-field="engineNote"`;
-    if (which === "add") {
-      return `<button type="button" class="launch-text-btn" data-model-text="edit" ${who} data-t="machine-build-engine-note-add" data-t-id="${escapeHtml(id)}">`
-        + `${CaravanIcon.html("add")} ${escapeHtml(t("launchEngineNoteAdd"))}</button>`;
-    }
-    return `<button type="button" class="launch-text-btn is-mark" data-model-text="edit" ${who} data-t="machine-build-engine-note-edit" data-t-id="${escapeHtml(id)}"`
-      + ` title="${escapeHtml(t("edit"))}" aria-label="${escapeHtml(t("edit"))}">${CaravanIcon.html("edit")}</button>`;
+    const press = (which, adds) => (editable ? LaunchWorkspace.openHtml(id, f, which, adds) : "");
+    const own = EngineNote.noteOf(rows, id), text = own ?? EngineNote.ownWords(EngineNote.rowOf(rows, id), t);
+    if (text === null) return part("empty", { beside: `<span data-t-state="empty">${escapeHtml(t("engineNoteNone"))}</span>${press("add")}`, quiet: true });
+    const said = text.split(/\n+/).map((words) => words.trim()).filter(Boolean).map(escapeHtml);
+    const head = own === null ? { word: t("engineAboutTitle") } : {}, change = own === null ? press("add", "launchEngineNoteAdd") : press("edit");
+    const whole = line ? `<button type="button" class="stage-press" data-engine-note-open="${escapeHtml(id)}" data-t="machine-build-engine-note-open" data-t-id="${escapeHtml(id)}" aria-expanded="${!!line.open}">${escapeHtml(t(line.open ? "collapse" : "mdlShowAll"))}</button>` : "";
+    return part(own === null ? "default" : "said", line && !line.open ? { ...head, quiet: true, beside: `<span class="stage-part-cut">${said.join(" ")}</span>${whole}${own === null ? "" : change}` }
+      : { ...head, beside: change + whole, body: said.map((words) => `<p>${words}</p>`).join("") });
   }
 
   /** Jump links from the selected model to the two pages that already take ?q= (issue #18, the owner: "чтобы вот я выбрал

@@ -26,6 +26,7 @@ import { EngineWords } from "./engine-words.js";
 import { modelsByPath } from "./form.js";
 import { LAUNCH_CATALOG } from "./launch-catalog.js";
 import { LaunchFields } from "./launch-fields.js";
+import { LaunchKeys } from "./launch-path.js";
 import { LaunchSetEditor } from "./launch-set-editor.js";
 import { LaunchSetNames } from "./launch-set-names.js";
 import { LastStop } from "./last-stop.js";
@@ -96,21 +97,20 @@ export class CellSettings {
     return globalThis.CSS?.escape ? globalThis.CSS.escape(value) : String(value).replace(/["\\]/g, "\\$&");
   }
 
-  /** Draws with `paint` and gives the typing back: an input of the tab that had the focus gets it again, caret and all, when the
-   *  drawing replaced it — with the text the hand typed, where the drawing says the same value without the spaces at its edges (a value
-   *  is read trimmed, as the line builder reads a field): the space typed before the next word stays in the box. A value another hand
-   *  wrote meanwhile is drawn as it is. */
+  /** Draws with `paint` and gives the keyboard back: an input of the tab that had it gets it again, caret and all, when the drawing replaced it —
+   *  with the text the hand typed, where the drawing says the same value without the spaces at its edges (a value is read trimmed, as the line
+   *  builder reads a field): the space typed before the next word stays in the box; a value another hand wrote meanwhile is drawn as it is. The
+   *  search of the engine IDs' grid has no id: it is given back by its grid's name (FitPicker, issue #720), a press of the grid by its hook. */
   static keepFocus(doc, paint) {
     const el = doc?.activeElement;
     const id = el?.id && el.closest?.("[data-cell-settings-view]") ? el.id : "";
     const at = id && typeof el.selectionStart === "number" ? [el.selectionStart, el.selectionEnd] : null;
     const typed = id && typeof el.value === "string" ? el.value : null;
-    // The search of the engine IDs' grid has no id: it is given back by its grid's name (FitPicker, issue #720).
-    const searched = FitPicker.typedIn(doc);
+    const searched = FitPicker.typedIn(doc), held = LaunchKeys.held(doc);
     paint();
     FitPicker.resume(doc, searched);
-    if (!id) return;
-    const again = doc.getElementById?.(id);
+    LaunchKeys.resume(doc, held);
+    const again = id ? doc.getElementById?.(id) : null;
     if (!again || again === el) return;
     if (typed !== null && again.value === typed.trim()) again.value = typed;
     again.focus?.({ preventScroll: true });
@@ -750,7 +750,7 @@ export class CellSettings {
       // The trial first, under the row: what changes and its buttons stand in sight, not under the long list (the owner's mockup 3).
       + (held && this.trial ? this.trialHtml(key, reading) : "")
       + (held && this.picking ? this.ids.html(key, reading, { model: CellSettings.fitModel(reading.fields), host: String(this.form?.held?.hostId || ""),
-                                                              trial: this.trial, editable: !!this.admin(), hook: H.pick }) : "");
+                                                              trial: this.trial, editable: !!this.admin(), hook: H.pick, catalog: this.catalog.data?.engineCatalog }) : "");
   }
 
   /** The name of engine `engine` by the page's one rule for it (`EngineWords.label`: its package's name, a label the row still carries,
@@ -1394,7 +1394,7 @@ export class CellSettings {
     // The picker's grid (issue #720): a filter or «Show all» draws it again; a star sets the model's mark or takes it off, and picks nothing.
     if (this.mine(target) && this.grid.clicked(target)) { this.paint(doc); return true; }
     const fit = target?.closest?.("[data-fit-set]");
-    if (fit && this.mine(fit) && this.grid.boxOf(fit)) return this.ids.fits.press(fit, { editable: !!this.admin(), done: () => this.paint(doc) });
+    if (fit && this.mine(fit) && this.grid.boxOf(fit)) return this.grid.star(fit, this.ids.fits, { editable: !!this.admin(), draw: () => this.paint(doc) });
     const pick = target?.closest?.("[data-cell-settings-pick]");
     if (pick && this.mine(pick)) return this.pickId(pick.dataset.cellSettingsPick, doc);
     const take = target?.closest?.("[data-cell-settings-take]");

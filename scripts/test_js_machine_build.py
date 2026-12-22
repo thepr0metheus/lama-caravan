@@ -17,9 +17,9 @@ while it runs). What the path says beside its switches is decided in launch-path
 Pinned by value, each claim with its negative:
   * nothing is drawn when no engines were told; with no model picked, every step is shut and the stage says how a launch is made;
   * the path: its steps in order, numbered, each with its value, the first step shown; the stage holds the node shown and no other;
-  * every engine ID with an engine stands in one grid: marked first, then those on the machine, then the rest; three filters with their
-    counts, a filter with nothing saying so, a word typed hiding the cards it does not find; the star of a card marks the model for the
-    engine ID at the controller and the grid stands in the new order; a viewer has no star; quants by their folder and weight, none refused
+  * every engine ID with an engine stands in one grid, an engine a tile (issue #748): marked first, then those on the machine, then the rest;
+    three filters with their counts, a filter with nothing saying so, a word typed hiding the IDs it does not find; the star of an ID marks the
+    model for it at the controller and the grid stands in the new order; a viewer has no star; quants by their folder and weight, none refused
     for the engine ID; settings only after an engine;
   * a node pressed shows its content, the model, the place, the power, the talk too; a node nobody named is refused;
   * a card put in its place moves the stage on to the next step not done; a card refused is dim, says why in its reason's place, and is
@@ -207,9 +207,16 @@ const page = ({ ask = null, models = null, admin = false } = {}) => {
   const whole = async () => { await b.readOnce(); draw(); click(card("engine", "E1")); draw(); click(card("quant", Q4)); draw(); log.length = 0; };
   return { b, log, plan, at, panel, rail, stage, ghosts, listeners, doc, fire, draw, whole, card, step, x, click };
 };
-// The engine IDs' cards a typed word hides (issue #720): their outer node says it, by the words the search finds them by.
-const hiddenOf = (html) => [...html.matchAll(/<div class="launch-card-wrap is-engine is-fit" data-fit-words="[^"]*" hidden><button[^>]*data-build-key="([^"]+)"/g)].map((m) => m[1]);
-const cardsOf = (html, kind) => [...html.matchAll(new RegExp(`data-build-card="${kind}" data-build-key="([^"]*)"[^>]*data-t-state="([a-z]+)"(?: title="([^"]*)")?`, "g"))].map((m) => [m[1], m[2], m[3] || ""]);
+// The engine IDs a typed word hides (issue #720): the node each stands in says it, by the words the search finds it by.
+const hiddenOf = (html) => [...html.matchAll(/<span class="engine-version-box" data-fit-words="[^"]*" hidden><button[^>]*data-build-key="([^"]+)"/g)].map((m) => m[1]);
+const attr = (tag, name) => (new RegExp(` ${name}="([^"]*)"`).exec(tag) || [])[1] ?? "";
+const cardsOf = (html, kind) => [...html.matchAll(new RegExp(`data-build-card="${kind}" data-build-key="([^"]*)"[^>]*>`, "g"))].map((m) => [m[1], attr(m[0], "data-t-state"), attr(m[0], "title")]);
+// The tiles of the engines (issue #748), each `[engine, its name as it is drawn, its state, what stands at the right of the name, the IDs in it]`.
+const tilesOf = (html) => html.split(/<div class="engine-tile(?=[" ])/).slice(1).map((one) => [attr(one, "data-t-id"),
+  one.split('data-t="engine-tile-name"')[1].split(">").slice(1).join(">").split("</b></span>")[0].replace(/<[^>]*>/g, ""), attr(one, "data-t-state"),
+  unescape((one.match(/data-t="engine-tile-said"[^>]*>([^<]*)</) || [])[1] || ""), [...one.matchAll(/data-build-key="([^"]*)"/g)].map((m) => m[1])]);
+// The facts of the ID picked, over the tiles (issue #748), as they are read: the caption and the value.
+const factsOf = (html) => [...html.matchAll(/data-t="machine-build-fact" data-t-id="([a-z]+)"[^>]*><dt>[^<]*<\/dt><dd>([\s\S]*?)<\/dd>/g)].map((m) => [m[1], unescape(m[2].replace(/<[^>]*>/g, ""))]);
 const words = (html, id) => [...html.matchAll(new RegExp(`data-t="machine-build-none" data-t-id="${id}(?:-\\d+)?">([^<]*)<`, "g"))].map((m) => m[1]);
 const unescape = (s) => String(s).replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 // A step of the path: its kind, its mark, whether the stage shows it, its state, what it says.
@@ -241,7 +248,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   // machine first —, its filters with how many each shows, a filter that shows nothing saying so, «Show all», a word typed, and a press in
   // another grid's box, which is not this one's.
   const grid = (h) => ({ cards: cardsOf(h, "engine").map(([key, state]) => [key, state]), hidden: hiddenOf(h),
-    pills: [...h.matchAll(/data-fit-filter="([a-z]+)" aria-pressed="(true|false)" data-t="fit-grid-filter" data-t-id="[a-z]+">([^<]*)</g)].map((m) => [m[1], m[2] === "true", m[3]]),
+    pills: [...h.matchAll(/data-fit-filter="([a-z]+)" aria-pressed="(true|false)" data-t="fit-grid-filter" data-t-id="[a-z]+">([^<]*) <i>(\d+)<\/i></g)].map((m) => [m[1], m[2] === "true", m[3], Number(m[4])]),
     empty: (h.match(/data-t="fit-grid-empty" data-t-state="([a-z]+)"( data-fit-none)?( hidden)?/) || []).slice(1).map((one) => one || "") });
   const inGrid = (data, at, id = "build") => element(data, { "[data-fit-grid]": { dataset: { fitGrid: id } }, [at]: "self" });
   const seen = { first: grid(html) };
@@ -259,7 +266,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   seen.other = { filter: A.b.ids.grid.filter, log: A.log.splice(0) };
   out.grid = seen;
   const all = A.draw();
-  out.fresh = { steps: steps(html), stage: stageOf(html), engines: cardsOf(all, "engine"), quantCards: cardsOf(html, "quant").length, paramCards: cardsOf(html, "params").length,
+  out.fresh = { steps: steps(html), stage: stageOf(html), engines: cardsOf(all, "engine"), tiles: tilesOf(all), facts: factsOf(all), quantCards: cardsOf(html, "quant").length, paramCards: cardsOf(html, "params").length,
                 state: (html.match(/data-t="machine-build" data-t-id="[^"]*" data-t-state="([a-z]+)"/) || [])[1], next: nexts(html), shut: shut(html), cargo: cargo(html) !== "",
                 path: /<nav class="launch-path" aria-label="The launch path" data-t="machine-build-path"/.test(html), workspace: /data-launch-workspace/.test(html),
                 parts: partsSame, wizard: /data-machine-model-new/.test(A.draw(LINE, { fresh: '<button data-machine-model-new="">x</button>' })) };
@@ -382,10 +389,9 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   C.click(C.step("engine"));
   html = C.draw();
   out.engineAgain = { unwanted: cardsOf(html, "engine").find(([key]) => key === "E4"), llama: cardsOf(html, "engine").find(([key]) => key === "E1")?.[1],
-                      tick: /data-build-key="E1"[^>]*>[\s\S]*?machine-build-tick/.test(html.split('data-build-key="E3"')[0]),
-                      picked: (html.match(/<div class="launch-stage-picked"><span>Picked: <b>([^<]*)<\/b><\/span><button type="button" class="launch-stage-empty" data-build-empty="engine" data-machine-own data-t="machine-build-empty" data-t-id="engine">/) || [])[1] ?? null,
-                      press: (html.match(/data-build-empty="engine"[^>]*>([\s\S]*?)<\/button>/) || [])[1] ?? null,
-                      why: (html.match(/data-build-key="E4"[\s\S]*?<span class="fit-card-reason is-why">([^<]*)<\/span>/) || [])[1] ?? null };
+                      pressed: [...html.matchAll(/data-build-card="engine" data-build-key="([^"]*)"[^>]* aria-pressed="true"/g)].map((m) => m[1]),
+                      facts: factsOf(html), tile: tilesOf(html).find(([engine]) => engine === "strata"),
+                      press: (html.match(/<button type="button" class="stage-link" data-build-empty="engine" data-machine-own data-t="machine-build-empty" data-t-id="engine">([\s\S]*?)<\/button>/) || [])[1] ?? null };
   // Issue #132: what the press over a step's cards says in each language, beside the two things its old words were taken for — the «4 · Place»
   // node of the path and the disk clean-up's «Free up space…».
   out.pressWords = {};
@@ -767,7 +773,8 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   out.patchPath = { writes: writes.map(([w]) => w), bound: bindings.length, nodesTop: writtenNodes.scrollTop };
   // The stage's content changed on the same node: the stage is written again and keeps its scroll.
   writes.length = 0; bindings.length = 0;
-  build.engineCatalog = [{ id: "llama-server", name: "My llama", note: "fast", labelKey: "runnerLlama", registered: true }];
+  // A note alone: an engine's own name is said by the path too (issue #748), and both would be written.
+  build.engineCatalog = [{ id: "llama-server", note: "fast", labelKey: "runnerLlama", registered: true }];
   models.patchBuild(root, (el) => bindings.push(el));
   out.patchStage = { writes: writes.map(([w]) => w), scroll: written.stage.scrollTop, bound: bindings.length, opened: writtenRows.map((row) => row.open) };
   // The same with the settings of a saved assembly shown: their list is what scrolls (issue #652), and it stays where it was.
@@ -778,7 +785,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   stage.querySelector = (sel) => (sel === "[data-stage-list]" ? lists.old : null);
   Object.defineProperty(stage, "outerHTML", { configurable: true, set(html) { writes.push(["stage", html.slice(0, 60)]); } });
   written.stage = { scrollTop: 0, dataset: { tId: "engine" }, querySelectorAll: () => [], querySelector: (sel) => (sel === "[data-stage-list]" ? lists.written : null) };
-  build.engineCatalog = [{ id: "llama-server", name: "My llama", note: "faster", labelKey: "runnerLlama", registered: true }];
+  build.engineCatalog = [{ id: "llama-server", note: "faster", labelKey: "runnerLlama", registered: true }];
   models.patchBuild(root, () => {});
   out.patchList = { writes: writes.map(([w]) => w), list: lists.written.scrollTop, stage: written.stage.scrollTop };
   written.stage = said;
@@ -792,7 +799,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
                                               : sel === "[data-reasoning-request]" ? writtenRows : []);
   root.ownerDocument.activeElement = { matches: (sel) => sel === "[data-model-text-input]", dataset: { modelTextFor: "Zeta-GGUF", modelTextField: "comment" },
                                        selectionStart: 5, selectionEnd: 5 };
-  build.engineCatalog = [{ id: "llama-server", name: "My llama", note: "fast", labelKey: "runnerLlama", registered: true },
+  build.engineCatalog = [{ id: "llama-server", note: "fast", labelKey: "runnerLlama", registered: true },
                          { id: "vllm", name: "vLLM", note: "batches", labelKey: "runnerVllm", registered: true }];
   models.patchBuild(root, () => {});
   out.patchTyped = { writes: writes.map(([w]) => w), ...typed };
@@ -802,7 +809,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const bySelector = section.querySelector;
   section.querySelector = (sel) => (sel === "[data-build-trust]" ? { focus() { trusted += 1; } } : bySelector(sel));
   root.ownerDocument.activeElement = { matches: (sel) => sel === "[data-build-trust]" };
-  build.engineCatalog = [{ id: "llama-server", name: "My llama", note: "slow", labelKey: "runnerLlama", registered: true }];
+  build.engineCatalog = [{ id: "llama-server", note: "slow", labelKey: "runnerLlama", registered: true }];
   models.patchBuild(root, () => {});
   out.patchTrust = { writes: writes.map(([w]) => w), focused: trusted };
   // The block's own tag changed (now locked): the block is written whole, its room where the operator left it, and the node that held the
@@ -833,9 +840,9 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const quantWords = words(H.b.html(alpha, "box", { cells: CELLS, runners }), "quant");
   out.noFiles = { engines: engineWords, quants: quantWords };
 }
-// issue #52: the owner's engine note rides on the catalog rows; an engine ID's card names its engine as the catalog does — the owner's own
-// name first — and its hover says that name, the ID and the note; no note is the name alone. Issue #156: an engine with no icon of its own
-// wears the one neutral mark of every page that draws an engine (engine-mark.js).
+// issue #52: the owner's engine note rides on the catalog rows; the tile of an engine is named as the catalog names it — the owner's own
+// name first — and its hover says that name, the ID and the note; no note is the name alone. An engine with no icon of its own has none before
+// its name (issue #748: the tile keeps no empty place for one).
 {
   const N = page();
   N.b.engineCatalog = [
@@ -845,9 +852,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   ];
   const html = N.draw();
   out.engineNotes = cardsOf(html, "engine");
-  out.engineNames = [...html.matchAll(/data-build-key="(E\d)"[^>]*><span class="fit-card-top"><span class="fit-card-name">([^<]*)<\/span><span class="fit-card-eid">([^<]*)</g)].map((m) => m.slice(1));
-  out.engineMarks = { cards: Object.fromEntries(N.b.engines().map((card) => [card.key, card.mark])),
-                      neutral: (await import("../static/js/engine-mark.js")).EngineMark.NEUTRAL };
+  out.engineNames = tilesOf(html).map(([engine, name, , , ids]) => [engine, name, ids]);
 }
 // Issue #720 over #482 and #484: the engine IDs stand in the order of the table and the marks — whatever the order of the registry and
 // whatever the model's header says —, and the Qwen4 file of #484 is taken under llama.cpp: no engine is refused for a file.
@@ -868,17 +873,17 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   out.anyFile = { ordered, reversed, quants, picked: N.b.picked.quant, state: N.b.state() };
   setState({ runners: [], models: [], artifacts: [] });
 }
-// The machine's trial gate of an engine's version (#223) refuses a card, saying why in the reason's place: the controller refuses that start
-// too. Its card is dim and not picked.
+// The machine's trial gate of an engine's version (#223) refuses an ID, saying why in its engine's tile: the controller refuses that start
+// too. Its button is shut and it is not picked.
 {
   const G2 = page();
   const closed = { rows: ROWS, gate: (row) => (row.id === "strata" ? { ok: false, reason: "Strata v0.2.33 failed its trial here" } : { ok: true }) };
   const html = G2.draw(LINE, { runners: closed });
-  out.gated = { card: cardsOf(html, "engine").find(([key]) => key === "E4"), why: (html.match(/data-build-key="E4"[\s\S]*?<span class="fit-card-reason is-why">([^<]*)</) || [])[1] ?? null,
+  out.gated = { card: cardsOf(html, "engine").find(([key]) => key === "E4"), tile: tilesOf(html).find(([engine]) => engine === "strata"),
                 pick: G2.b.pick("engine", "E4"), picked: G2.b.picked.engine };
 }
-// Issue #720: the star of a card marks the model for the engine ID at the controller (POST /api/model-fits) and the grid stands in the order
-// the marks put it now — the marked card first; the star again takes the mark off. A viewer has no star to press.
+// Issue #720: the star of an ID marks the model for it at the controller (POST /api/model-fits) and the grid stands in the order
+// the marks put it now — the marked ID first; the star again takes the mark off. A viewer has no star to press.
 {
   const S2 = page({ admin: true });
   const first = S2.draw();
@@ -889,7 +894,8 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   await pause(0);
   const after = S2.draw();
   out.star = { first: stars(first), said: fitsSaid.splice(0), log: S2.log.splice(0), order: cardsOf(after, "engine").map(([key]) => key), stars: stars(after),
-               badge: (after.match(/data-build-key="E2"[\s\S]*?<span class="fit-badge is-manual">([^<]*)</) || [])[1] ?? null };
+               marked: [...after.matchAll(/class="engine-version is-fit[^"]*" data-build-card="engine" data-build-key="([^"]*)"/g)].map((m) => m[1]),
+               called: cardsOf(after, "engine").find(([key]) => key === "E2")?.[2] };
   S2.click(star("E2", "off"));
   await pause(0);
   out.starOff = { said: fitsSaid.splice(0), order: cardsOf(S2.draw(), "engine").map(([key]) => key) };
@@ -1154,12 +1160,13 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
                       other: stageOf(other), otherKept: S.b.nodes.has("c22012"), named: S.b.nodeOf("c22011"), draftStep: S.b.step === draftStep };
   // What each node of a working one says.
   const at = (node, inspection = insp("running"), extra = {}) => { S.b.nodes.set(inspection.id, node); return drawCell(inspection, extra); };
-  const eng = at("engine");
-  const stoppedEngine = at("engine", insp("stopped"));
-  const noRunner = at("engine", insp("running", { cell: { details: details({ runner: "" }) } }));
-  out.cells.engine = [(eng.match(/data-t="machine-build-locked" data-t-state="([a-z]+)"><span>([^<]*)<\/span>/) || []).slice(1), eng.includes("My llama"),
-                      (stoppedEngine.match(/data-t="machine-build-locked" data-t-state="([a-z]+)"/) || [])[1],
-                      noRunner.includes('data-t="cell-engine-note" data-t-state="none"') && !noRunner.includes("My llama")];
+  const llama = { cell: { runnerId: "llama-server" } };
+  const eng = at("engine", insp("running", llama));
+  const stoppedEngine = at("engine", insp("stopped", llama));
+  const noRunner = at("engine", insp("running", { cell: { details: details({ runner: "" }), runner: "", runnerId: "" } }));
+  out.cells.engine = [(eng.match(/data-t="machine-build-change-words" data-t-state="([a-z]+)">([^<]*)</) || []).slice(1), eng.includes("My llama"),
+                      (stoppedEngine.match(/data-t="machine-build-change-words" data-t-state="([a-z]+)"/) || [])[1],
+                      noRunner.includes(`<dd>${en.pathCellUnsaid}</dd>`) && !noRunner.includes('data-t="machine-build-engine-note"') && !noRunner.includes("My llama")];
   const quant = at("quant");
   const unsaid = at("quant", insp("running", { facts: { quant: "" } }));
   out.cells.quant = [quant.includes('launch-quant-selrow-name">Q8_0<') && quant.includes('class="machine-quant-chip') && quant.includes('aria-current="true"'),
@@ -1584,7 +1591,6 @@ const sentBy = async (L, deps) => {
 {
   const { setState } = await import("../static/js/state.js");
   const { LaunchConfig } = await import("../static/js/launch-config.js");
-  const { LaunchEngineCard } = await import("../static/js/launch-engine-card.js");
   const { PlannedBuild } = await import("../static/js/build-values.js");
   const lined = (number, ownLine) => ({ number, engine: "lineengine", name: null, missingMachines: [], resolvedVersion: "v1.0",
     launch: { command: "bash {adapter}/run.sh --model {model} -- {commands}", health: "/health" }, fromCommands: true,
@@ -1608,9 +1614,12 @@ const sentBy = async (L, deps) => {
   await L.b.readOnce();
   draw();
   const engines = L.b.engines();
-  const cards = Object.fromEntries(engines.map((card) => [card.key, [card.ok, card.registered, card.blockable, card.why]]));
-  const inspector = (key) => new LaunchEngineCard(L.b).html(engines.find((card) => card.key === key), { admin: true, pending: false });
-  const offers = (key) => ({ pick: /data-launch-pick/.test(inspector(key)), block: /data-launch-warning/.test(inspector(key)) });
+  const cards = Object.fromEntries(engines.map((card) => [card.key, [card.ok, card.blockable, card.refusal]]));
+  // What the tile of an engine offers: its IDs' buttons as they stand — open or shut — and the items of its «⋯» (issue #748).
+  const drawn = draw();
+  const offers = (engine) => { const tile = drawn.split('data-t="engine-tile" ').find((one) => one.startsWith(`data-t-id="${engine}"`)) || "";
+    return { ids: Object.fromEntries([...tile.matchAll(/data-build-key="([^"]*)"[^>]*>/g)].map((m) => [m[1], !/aria-disabled/.test(m[0])])),
+             menu: [...tile.matchAll(/role="menuitem"[^>]* data-t="engine-menu-([a-z]+)"/g)].map((m) => m[1]) }; };
   const quantsOf = () => Object.fromEntries(cardsOf(draw(), "quant").map(([key, state, title]) => [key, [state, unescape(title)]]));
   L.click(L.card("engine", "E5"));
   draw();
@@ -1659,7 +1668,7 @@ const sentBy = async (L, deps) => {
   L.click(L.card("engine", "E9"));
   draw();
   const quantsE9 = quantsOf();
-  out.ownLine = { cards, offers: { E5: offers("E5"), E1: offers("E1") }, quant: quant && quant.slice(0, 2), picked, state,
+  out.ownLine = { cards, offers: { line: offers("lineengine"), llama: offers("llama-server") }, quant: quant && quant.slice(0, 2), picked, state,
                   launch: launch && { runner: launch.runner, engineId: launch.engineId, file: launch.file }, made, quantsE5, quantsE9, e9: L.b.picked.engine,
                   sentEmpty, sentFilled, switched, switchedFit, keptBuilds };
   PAGE_ALIASES.PAGE.data = ON_FIELDS;
@@ -1688,7 +1697,7 @@ const sentBy = async (L, deps) => {
   let host = null;
   const draw = () => G.draw(OWN, { runners: { rows: ROWS, gate: (row) => TrialGate.takes(host, row, { ok: true }) }, choice, on: true });
   const onCase = (gateCase) => { host = { ...TG.record, engineGate: gateCase.gate }; return draw(); };
-  const verdict = () => { const card = G.b.engines().find((one) => one.key === ID.number); return card ? [card.ok, card.registered, card.blockable, card.why] : null; };
+  const verdict = () => { const card = G.b.engines().find((one) => one.key === ID.number); return card ? [card.ok, card.blockable, card.refusal] : null; };
   const faceOf = (html) => unescape((html.match(new RegExp(`<button[^>]*data-build-key="${ID.number}"[\\s\\S]*?</button>`)) || [""])[0]);
   await G.b.readOnce();
   const cases = TG.cases.map((gateCase) => { const html = onCase(gateCase); return { say: gateCase.say, gate: gateCase.gate.polystrata, card: verdict(), face: faceOf(html) }; });
@@ -1703,7 +1712,7 @@ const sentBy = async (L, deps) => {
   const placed = draw();
   stages.push(stageOf(placed));
   const deps = { ...LaunchConfig.deps(), runners: () => ROWS, rowOf: () => null, artifactOf: () => null, defaults: () => ({}) };
-  out.trialGate = { cases, reason: (html.match(new RegExp(`data-build-key="${ID.number}"[\\s\\S]*?<span class="fit-card-reason[^"]*">([^<]*)<`)) || [])[1] || null,
+  out.trialGate = { cases, tile: tilesOf(html).find(([engine]) => engine === ID.engine),
                     stages, picked: { ...G.b.picked }, state: G.b.state(), cargo: /data-machine-pick="new"/.test(cargo(placed)), sent: await sentBy(G, deps) };
   PAGE_ALIASES.PAGE.data = ON_FIELDS;
   setState({ runners: [], models: [], artifacts: [] });
@@ -1738,25 +1747,29 @@ def section_drawing(got):
     check([s[4] for s in f["steps"]] == ["Zeta-GGUF", "Select engine ID", "Select quant", "No set", "after the lock", "when it runs"]
           and [s[3] for s in f["steps"]] == ["done", "next", "open", "open", "open", "open"],
           f"узел модели называет модель; шаги говорят, что не выбрано; негатив: место «после фиксации», разговор «когда заработает» (получено {f['steps']})")
-    check(f["engines"] == [["E1", "ok", "llama.cpp · E1"], ["E3", "dim", "basalt · E3 · Launch is not connected"], ["E4", "ok", "Strata · E4"],
-                           ["E2", "ok", "vLLM · E2"]],
+    check(f["engines"] == [["E1", "ok", "E1 · llama.cpp v1.1.1 · not marked"], ["E3", "dim", "E3 · basalt 0.8.0 · not marked · Launch is not connected"],
+                           ["E4", "ok", "E4 · Strata v0.2.33 · not marked"], ["E2", "ok", "E2 · vLLM 0.30.0 · not marked · not on box"]],
           "issue #720: в сцене — единая сетка всех айдишников с движком, без групп и сворачивания; сначала те, чья версия есть на машине, "
-          "айдишник без движка в реестре — тусклый и говорит почему; наведение называет движок и айдишник "
+          "айдишник без движка в реестре закрыт и говорит почему; наведение называет айдишник, движок, версию, отметку и машину, где версии нет "
           f"(получено {f['engines']})")
+    check(f["tiles"] == [["llama-server", "🦙 llama.cpp", "open", "", ["E1"]], ["basalt", "basalt", "refused", "Launch is not connected", ["E3"]],
+                         ["strata", "Strata", "open", "", ["E4"]], ["vllm", "⚡ vLLM", "open", "", ["E2"]]] and f["facts"] == [["engine", "not picked"]],
+          "issue #748: движок — плитка со своим именем и айдишниками; у закрытой причина стоит в ней самой; negative: у открытых её нет; "
+          f"над плитками сказано, что айдишник не выбран (получено {f['tiles']}, {f['facts']})")
     g = got["grid"]
     check(g["first"]["cards"] == [["E1", "ok"], ["E3", "dim"], ["E4", "ok"], ["E2", "ok"]] and g["first"]["hidden"] == []
-          and g["first"]["pills"] == [["all", True, "All · 4"], ["fit", False, "Fitting · 0"], ["host", False, "On box · 3"]],
+          and g["first"]["pills"] == [["all", True, "All", 4], ["fit", False, "Fitting", 0], ["host", False, "On box", 3]],
           "issue #720: над сеткой три фильтра со счётом — «все», «подходят», «на машине»; сначала «все» "
           f"(получено {g['first']})")
     check(g["host"]["cards"] == [["E1", "ok"], ["E3", "dim"], ["E4", "ok"]] and g["host"]["log"] == [["redraw"]]
           and [one[1] for one in g["host"]["pills"]] == [False, False, True],
           f"issue #720: фильтр «на машине» оставляет айдишники, чья версия на машине есть, — vLLM нет на box (получено {g['host']})")
     check(g["fit"]["cards"] == [] and g["fit"]["empty"][0] == "filter" and g["fit"]["log"] == [["redraw"]],
-          f"issue #720: фильтр без единой карточки говорит это словами и предлагает «Показать все» (получено {g['fit']})")
+          f"issue #720: фильтр без единого айдишника говорит это словами и предлагает «Показать все» (получено {g['fit']})")
     check(g["reset"]["cards"] == g["first"]["cards"] and g["reset"]["filter"] == "all" and g["reset"]["log"] == [["redraw"]],
-          f"issue #720: «Показать все» возвращает фильтр «все» и все карточки (получено {g['reset']})")
+          f"issue #720: «Показать все» возвращает фильтр «все» и все айдишники (получено {g['reset']})")
     check(g["typed"]["hidden"] == ["E1", "E3", "E2"] and [one[0] for one in g["typed"]["cards"]] == ["E1", "E3", "E4", "E2"],
-          "issue #720: набранное слово прячет карточки, что под него не подходят, — по словам самой карточки; карточки остаются в разметке, "
+          "issue #720: набранное слово прячет айдишники, что под него не подходят, — по словам самого айдишника; они остаются в разметке, "
           f"чтобы поиск работал на месте без перерисовки (получено {g['typed']})")
     check(g["other"] == {"filter": "all", "log": []},
           f"negative: нажатие в сетке другого окна (настроек сборки c22011) этой сетки не трогает (получено {g['other']})")
@@ -2123,13 +2136,15 @@ def section_picking(got):
           f"issue #88: рамка идёт за выбором — после движка квант, после кванта настройки (их можно не выбирать, но выбрать дальше — их); "
           f"negative: всё выбрано — рамки нет (получено {e['next']}, {got['nextAfterQuant']}, {got['upcomingAll']!r})")
     ea = got["engineAgain"]
-    check(ea["unwanted"] == ["E4", "blocked", "Strata · E4 · Blocked for this model"] and ea["llama"] == "on" and ea["tick"],
-          "ручная блокировка запрещает выбор: карточка остаётся в сетке красной, подсказка называет движок, айдишник и причину; выбранный разрешённый айдишник отмечен галкой "
-          f"(получено {ea['unwanted']}, {ea['llama']!r}, {ea['tick']})")
-    check(ea["picked"] == "E1 · llama.cpp v1.1.1" and ea["why"] == "Blocked for this model",
-          f"над карточками — что выбрано и «✕ Убрать выбор»; причина неподходящего движка видна под его именем (получено {ea['picked']!r}, {ea['why']!r})")
+    check(ea["unwanted"] == ["E4", "blocked", "E4 · Strata v0.2.33 · not marked · blocked for this model"] and ea["tile"] == ["strata", "Strata", "blocked", "blocked for this model", ["E4"]],
+          "ручная блокировка запрещает выбор: плитка движка остаётся в сетке красной и говорит причину, подсказка закрытой кнопки называет айдишник, движок и причину "
+          f"(получено {ea['unwanted']}, {ea['tile']})")
+    check(ea["llama"] == "on" and ea["pressed"] == ["E1"],
+          f"выбранный айдишник отмечен и глазу, и читалке экрана; negative: нажатым назван он один (получено {ea['llama']!r}, {ea['pressed']})")
+    check(ea["facts"] == [["engine", "E1 🦙 llama.cpp"], ["version", "v1.1.1"], ["fit", "not marked"]],
+          f"над плитками — что выбрано: айдишник, движок, версия, отметка (получено {ea['facts']})")
     check(ea["press"] == '<span aria-hidden="true">⟦close⟧</span> Clear the pick',
-          f"issue #132: кнопка над карточками говорит, что она делает с выбором, — «✕ Clear the pick» (получено {ea['press']!r})")
+          f"issue #132: кнопка над плитками говорит, что она делает с выбором, — «✕ Clear the pick» (получено {ea['press']!r})")
     press_words = got["pressWords"]
 
     def place_noun(lang, place):
@@ -2357,20 +2372,16 @@ def section_life(got):
           "другая модель — выбранное для прежней не переносится, сцена с начала")
     check(got["noFiles"] == {"engines": ["The library holds no file of this model."], "quants": ["The library holds no file of this model."]},
           "у модели нет файлов в библиотеке — об этом сказано на обоих шагах, движки остаются видны")
-    check(got["engineNotes"] == [["E1", "ok", "My llama · E1\nRuns on the GPU"],
-                                 ["E3", "dim", "Basalt · E3\nA group of my own · Launch is not connected"],
-                                 ["E4", "ok", "Strata · E4"],
-                                 ["E2", "ok", "vLLM · E2"]],
-          "issue #52 и #720: подсказка карточки айдишника — имя движка, как его назвал владелец в каталоге, айдишник и пометка владельца; "
+    check(got["engineNotes"] == [["E1", "ok", "E1 · My llama v1.1.1 · not marked\nRuns on the GPU"],
+                                 ["E3", "dim", "E3 · Basalt 0.8.0 · not marked · Launch is not connected\nA group of my own"],
+                                 ["E4", "ok", "E4 · Strata v0.2.33 · not marked"],
+                                 ["E2", "ok", "E2 · vLLM 0.30.0 · not marked · not on box"]],
+          "issue #52 и #720: подсказка айдишника — номер, имя движка, как его назвал владелец в каталоге, версия и пометка владельца с новой строки; "
           "negative: без пометки — только имя и айдишник, причина отказа остаётся рядом "
           f"(получено {got['engineNotes']})")
-    check(got["engineNames"] == [["E1", "🦙 My llama", "E1"], ["E3", "Basalt", "E3"], ["E4", "Strata", "E4"], ["E2", "⚡ vLLM", "E2"]],
-          "issue #720: на карточке — значок движка реестра, имя движка из каталога (своё имя владельца первым, иначе слово реестра) и айдишник "
-          f"(получено {got['engineNames']})")
-    em = got["engineMarks"]
-    check(em["neutral"] == "◌" and em["cards"] == {"E1": "🦙", "E2": "⚡", "E3": em["neutral"], "E4": em["neutral"]},
-          "issue #156: движок, которого нет в реестре этой страницы (группа каталога без раннера), носит один нейтральный знак — тот же, "
-          f"что у строки сборки на машине (engine-mark.js); negative: у движка реестра — его собственный значок (получено {em!r})")
+    check(got["engineNames"] == [["llama-server", "🦙 My llama", ["E1"]], ["basalt", "Basalt", ["E3"]], ["strata", "Strata", ["E4"]], ["vllm", "⚡ vLLM", ["E2"]]],
+          "issue #720 и #748: на плитке — значок движка реестра и имя движка из каталога (своё имя владельца первым, иначе слово реестра); "
+          f"negative: у движка без значка перед именем нет ни знака, ни пустого места (получено {got['engineNames']})")
     fl = got["failed"]
     check(fl["read"] == "failed" and fl["words"] == ["The saved sets could not be read."] and fl["cards"] == ["maker", "defaults", "cell:c22011", "cell:c3f9a02b1"],
           "наборы не прочитались — сказано рядом с настройками ячеек; negative: сетка с одними ячейками не читается как «наборов нет»")
@@ -2602,9 +2613,9 @@ def section_cells(got):
           f"#737 замечание 7: настроек назвать нечего — в шаге «3 · Настройки» заголовок и галочка: без «Без набора», без пустого значения и без "
           f"хвоста в подсказке; строка карточки «4 · Место» — без этой части и без её разделителя (получено {c['bare']})")
     ei = c["engineId"]
-    check(ei["onE2"] == [["⟦done⟧", False, "done", "E2 · probe · 🦙 llama.cpp b12854"], "1 · Engine ID"],
-          f"#650: шаг 1 сохранённой сборки — её айдишник движка, движок и версия этого айдишника, и назван «Айдишник движка» (получено {ei['onE2']})")
-    check(ei["stray"] == ["⟦done⟧", False, "done", "E1 · 🦙 llama.cpp v1.1.0"],
+    check(ei["onE2"] == [["⟦done⟧", False, "done", "E2 · probe · llama.cpp b12854"], "1 · Engine ID"],
+          f"#650: шаг 1 сохранённой сборки — её айдишник движка, движок и версия этого айдишника словами его плитки (#748), и назван «Айдишник движка» (получено {ei['onE2']})")
+    check(ei["stray"] == ["⟦done⟧", False, "done", "E1 · llama.cpp v1.1.0"],
           f"запись держит айдишник другого движка — шаг называет первый айдишник движка сборки, как контроллер (получено {ei['stray']})")
     check(ei["unread"] == [["⟦done⟧", False, "done", "🦙 llama.cpp"], "1 · Engine ID"],
           f"negative: алиасы не прочитаны — шаг называет движок, как раньше, и не выдумывает айдишник (получено {ei['unread']})")
@@ -2621,10 +2632,9 @@ def section_cells(got):
           "другая сборка открывается на своём узле «Сводка и разговор» (а не на узле первой, issue #264); узел по ссылке — тот, что назван; negative: имя не узла не держится, "
           "шаг собираемой сборки не тронут")
     e = c["engine"]
-    check(e[0] == ["working", "It is working: stop it with “Power”, then release it with “Lock assembly” to change it in a draft."] and e[1]
-          and e[2] == "releasable" and e[3],
+    check(e[0] == ["running", "stop the assembly first, then release it"] and e[1] and e[2] == "releasable" and e[3],
           "узел «Движок»: как менять (работающую — остановить и снять фиксацию; остановленную — снять фиксацию) и заметка о её движке из одного "
-          "хранилища; negative: сборка без движка говорит, что он не назван, а не чужую заметку")
+          "хранилища; negative: сборка без движка говорит, что он не назван, и чужой заметки не показывает (весь узел — test_js_engine_step.py)")
     check(c["quant"] == [True, True, True],
           "узел «Квант» сохранённой сборки рисует весь ряд: имя кванта с чипом и карточкой на его карточке (issue #73), свой квант отмечен (issue #263); "
           "negative: квант сборки не назван — ни шкалы, ни отмеченной карточки")
@@ -2695,21 +2705,23 @@ def section_own_line(got):
     """Issue #721: an engine ID with its own start line, of an engine the page's registry has no row of."""
     ol = got["ownLine"]
     c = ol["cards"]
-    check(c["E5"] == [True, True, False, ""],
-          "#721: айдишник со строкой запуска без строки реестра — карточка открыта (registered, ok), причины нет, блокировки владельца нет "
+    check(c["E5"] == [True, False, ""],
+          "#721: айдишник со строкой запуска без строки реестра — открыт (ok), причины нет, блокировки владельца нет "
           f"(получено {c['E5']})")
-    check(c["E6"][:2] == [False, True] and c["E6"][3] == "The adapter awaits review by another agent. Assemblies on this engine ID will not start until reviewed.",
-          f"#721 negative: переходник без отметки «проверено» — карточка тусклая и говорит причину словами строки (получено {c['E6']})")
-    check(c["E7"][:2] == [False, True] and "has none" in c["E7"][3],
-          f"#721 negative: строка берёт переходник, а его нет — карточка тусклая, причина своя (получено {c['E7']})")
-    check(c["E8"][:2] == [False, True] and c["E8"][3] == "The controller refuses a start by the launch command of this engine ID.",
+    check(c["E6"] == [False, False, "The adapter awaits review by another agent. Assemblies on this engine ID will not start until reviewed."],
+          f"#721 negative: переходник без отметки «проверено» — айдишник закрыт и говорит причину словами строки (получено {c['E6']})")
+    check(c["E7"][:2] == [False, False] and "has none" in c["E7"][2],
+          f"#721 negative: строка берёт переходник, а его нет — айдишник закрыт, причина своя (получено {c['E7']})")
+    check(c["E8"] == [False, False, "The controller refuses a start by the launch command of this engine ID."],
           f"#721 negative: контроллер не сказал о строке ничего — это не старт, а отказ (получено {c['E8']})")
-    check(c["E3"][:3] == [False, False, False] and c["E3"][3] == "Launch is not connected",
-          f"#721 negative: айдишник без строки запуска и без строки реестра — карточка закрыта, «Launch is not connected», как раньше (получено {c['E3']})")
-    check(c["E1"] == [True, True, True, ""],
+    check(c["E3"] == [False, False, "Launch is not connected"],
+          f"#721 negative: айдишник без строки запуска и без строки реестра — закрыт, «Launch is not connected», как раньше (получено {c['E3']})")
+    check(c["E1"] == [True, True, ""],
           f"#721: движок с описанием в коде — как раньше: открыт, блокировку владельца предлагает (получено {c['E1']})")
-    check(ol["offers"] == {"E5": {"pick": True, "block": False}, "E1": {"pick": True, "block": True}},
-          f"#721: в окошке карточки строки — кнопка выбора и нет блокировки; у движка реестра — обе (получено {ol['offers']})")
+    check(ol["offers"] == {"line": {"ids": {"E10": True, "E9": True, "E8": False, "E7": False, "E6": False, "E5": True}, "menu": ["params"]},
+                           "llama": {"ids": {"E1": True}, "menu": ["params", "block"]}},
+          "#721: у движка со строкой открыт каждый айдишник, который стартует, закрыт каждый, которому отказано; в меню «⋯» плитки параметры на /params и нет "
+          f"блокировки; negative: у движка реестра в меню есть и она (получено {ol['offers']})")
     check(ol["quant"] == [Q4, "ok"] and ol["picked"] == "E5" and ol["state"] == "whole",
           f"#721: окно проходит шаги «Айдишник» и «Квант», сборка целая (получено {ol['quant']}, {ol['picked']!r}, {ol['state']!r})")
     check(ol["launch"] == {"runner": "lineengine", "engineId": "E5", "file": Q4},
@@ -2766,22 +2778,22 @@ def section_trial_gate(got):
     its own line as GET /api/aliases says it — the window offers the ID and goes to the body of the save."""
     tg = got["trialGate"]
     untried, refused, failed = tg["cases"]
-    check(untried["gate"] == {"offered": True, "trial": "untried", "version": "v0.2.20-poly.15"} and untried["card"] == [True, True, False, ""],
-          "#721: версия движка со своей строкой установлена целиком, пробного запуска не было — ворота контроллера пускают, карточка E34 "
-          f"открыта, причины нет (получено {untried['gate']}, {untried['card']})")
+    check(untried["gate"] == {"offered": True, "trial": "untried", "version": "v0.2.20-poly.15"} and untried["card"] == [True, False, ""],
+          "#721: версия движка со своей строкой установлена целиком, пробного запуска не было — ворота контроллера пускают, айдишник E34 "
+          f"открыт, причины нет (получено {untried['gate']}, {untried['card']})")
     face = untried["face"]
     words = ["added by link", "has no trial run yet", "trial", "Launch is not connected", "does not run this file", "adapter",
              "refuses a start", "Blocked for this model"]
-    check(not [word for word in words if word in face] and 'aria-disabled' not in face and "is-dim" not in face,
-          "#721: на карточке E34 нет слов отказа, «добавлен по ссылке» и слов о пробном запуске — как у Strata и Basalt "
+    check(face and not [word for word in words if word in face] and 'aria-disabled' not in face,
+          "#721: на кнопке E34 и в её подсказке нет слов отказа, «добавлен по ссылке» и слов о пробном запуске — как у Strata и Basalt "
           f"(получено {face!r})")
-    check(tg["reason"] == "Can be picked and tried",
-          f"#721: строка причины E34 — та же, что у карточки без отметки: «Can be picked and tried» (получено {tg['reason']!r})")
-    check(refused["gate"]["offered"] is True and refused["gate"]["trial"] == "refused" and refused["card"] == [True, True, False, ""],
-          f"#721: пробный запуск отказан — это не провал: карточка E34 открыта (получено {refused['gate']}, {refused['card']})")
-    check(failed["gate"]["offered"] is False and failed["card"][:3] == [False, True, False]
-          and "failed on this machine" in failed["card"][3] and "exit code 3" in failed["card"][3],
-          f"#721 negative: пробный запуск версии провален — карточка E34 тусклая и говорит причину (получено {failed['gate']}, {failed['card']})")
+    check(tg["tile"] == ["polystrata", "polystrata", "open", "", ["E34"]],
+          f"#721: плитка движка E34 открыта и причины не называет — как у любого другого без отметки (получено {tg['tile']!r})")
+    check(refused["gate"]["offered"] is True and refused["gate"]["trial"] == "refused" and refused["card"] == [True, False, ""],
+          f"#721: пробный запуск отказан — это не провал: айдишник E34 открыт (получено {refused['gate']}, {refused['card']})")
+    check(failed["gate"]["offered"] is False and failed["card"][:2] == [False, False]
+          and "failed on this machine" in failed["card"][2] and "exit code 3" in failed["card"][2],
+          f"#721 negative: пробный запуск версии провален — айдишник E34 закрыт и говорит причину (получено {failed['gate']}, {failed['card']})")
     check(tg["stages"] == ["quant", "params", "place"] and tg["picked"].get("engine") == "E34" and tg["picked"].get("quant") == Q4
           and tg["state"] == "whole" and tg["cargo"],
           "#721: окно проходит шаги «Квант», «Настройки», «Место»: сборка целая, её карточку несут на линию "
@@ -2825,17 +2837,19 @@ def main():
           "issue #720: файл Qwen4 #484 под llama.cpp берётся — ни один движок не отвергает файл по имени или виду; "
           f"сборка целая (получено {af['quants']}, {af['picked']!r}, {af['state']!r})")
     gd = got["gated"]
-    check(gd["card"][:2] == ["E4", "dim"] and gd["why"] == "Strata v0.2.33 failed its trial here" and gd["picked"] == "",
-          "#223 остаётся: пробный пуск машины отказывает айдишнику — карточка тусклая, причина стоит на месте строки «почему здесь», "
-          f"выбрать её нельзя (получено {gd})")
+    check(gd["card"] == ["E4", "dim", "E4 · Strata v0.2.33 · not marked · Strata v0.2.33 failed its trial here"]
+          and gd["tile"] == ["strata", "Strata", "refused", "Strata v0.2.33 failed its trial here", ["E4"]] and gd["pick"] is False and gd["picked"] == "",
+          "#223 остаётся: пробный пуск машины отказывает айдишнику — его кнопка закрыта, причина стоит в плитке движка и в подсказке, "
+          f"выбрать его нельзя (получено {gd})")
     st = got["star"]
     check(len(st["first"]) == 4 and all(to == "on" and model == "Zeta-GGUF" for _, model, to in st["first"]),
-          f"issue #720: у администратора звёздочка на каждой карточке айдишника, все погашены (получено {st['first']})")
+          f"issue #720: у администратора звёздочка у каждого айдишника, все погашены (получено {st['first']})")
     check(st["said"] == [["/api/model-fits", {"model": "Zeta-GGUF", "engineId": "E2", "fit": True}]] and ["redraw"] in st["log"],
           f"issue #720: звёздочка отмечает модель для айдишника у контроллера (POST /api/model-fits) и перерисовывает сетку (получено {st['said']}, {st['log']})")
-    check(st["order"] == ["E2", "E1", "E3", "E4"] and ["E2", "Zeta-GGUF", "off"] in st["stars"] and st["badge"] == "⟦favorite⟧ marked",
+    check(st["order"] == ["E2", "E1", "E3", "E4"] and ["E2", "Zeta-GGUF", "off"] in st["stars"] and st["marked"] == ["E2"]
+          and st["called"] == "E2 · vLLM 0.30.0 · marked · not on box",
           "issue #720: отмеченный айдишник встаёт первым — даже тот, которого нет на машине; его звёздочка горит и снимает отметку, "
-          f"на карточке значок «marked» с иконкой звезды (получено {st['order']}, {st['stars']}, {st['badge']!r})")
+          f"рамка его кнопки — отмеченного, подсказка говорит «marked» (получено {st['order']}, {st['stars']}, {st['marked']}, {st['called']!r})")
     so = got["starOff"]
     check(so["said"] == [["/api/model-fits", {"model": "Zeta-GGUF", "engineId": "E2", "fit": False}]] and so["order"] == ["E1", "E3", "E4", "E2"],
           f"issue #720: звёздочка ещё раз снимает отметку, айдишник уходит на своё место (получено {so})")

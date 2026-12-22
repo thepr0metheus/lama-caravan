@@ -19,10 +19,12 @@ form since the old strip went (issue #104). Pinned here, each claim with its neg
   * the quant step's scale of quality (issue #210): the five bands, worst first, the picked file's band marked, and
     both absences said — no file picked, and a file the one table of bits does not weigh; a saved assembly's step draws
     the same whole row and scale (issue #263), its own quant marked, the row read and not picked;
-  * the keyboard stays, across a drawing, on the node, the press of the trust, a link of the facts or a press of the card (issue #747) that held it;
+  * the keyboard stays, across a drawing, on the node, the press of the trust, a link of the facts or a press of the card (issue #747) that held it,
+    and goes to the node shown when nothing of that is left (issue #748);
   * a saved assembly (stage 2): its state line read off its power switch in every state that switch has — running, on its way in or out,
     failed, not answering, stopped, laid by a plan — with the switch's lamp, a stopped one that may start said stopped, not ready; its one
-    number with what it is in its hover; its stage a node a drawing, a node nobody named its Power node.
+    number with what it is in its hover; its stage a node a drawing, a node nobody named its Power node. What its Engine node holds — its facts, its
+    card, the presses of its two switches (issue #279) — is test_js_engine_step.py's (issue #748).
 
 The modules are loaded FOR REAL; i18n (the English words) is a stand-in.
 
@@ -418,7 +420,51 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
     [["machine-build-text-edit", "note"], ["machine-build-text-edit", "comment"]], "a press gone with its box or its absence: the part's own press has the keyboard, not another part's");
   const lost = card(link, pencil("note"));
   assert.deepEqual([carried(card(...three), pencil("")[0], "comment", lost), lost.moved], [null, []], "negative: a part the drawing has no more gives the keyboard to nobody else's press");
+  // A build being stopped (issue #748): its «Stop» is gone and the press of its lock is shut, so its part has nothing to hold the keyboard.
+  const change = (id, more) => ["machine-build-switch", id, "change", more];
+  const stopping = card(link, change("fix", { disabled: true }), pencil("note"));
+  const node = { focus: () => { stopping.activeElement = node; } };
+  stopping.querySelector = (sel) => (sel === '[data-build-nodes] [data-build-step][aria-pressed="true"]' ? node : null);
+  LaunchKeys.resume(stopping, LaunchKeys.held(card(link, change("power"), change("fix", { disabled: true })).hold("machine-build-switch", "power")));
+  assert.equal(stopping.activeElement, node, "a press gone with nothing left of its part: the node the stage shows has the keyboard, not the top of the page");
   assert.equal(LaunchKeys.held(card(...box("note")).hold("machine-build-text-input", "note")), null, "negative: the box itself is not named here: launch-workspace.js keeps its caret as well");
+}
+
+// ── an open «⋯» of the stage, across a drawing (issue #748): it is drawn shut, and is open again after, with the keyboard where it was ──
+{
+  // Two engines' menus: the button, its list, two items. `open` names the engine whose list is open.
+  const block = (open, { ids = ["zeta", "iota"], shut = [] } = {}) => {
+    const doc = { activeElement: null, moved: [] }, els = [];
+    const put = (hook, id, menu, item) => {
+      const el = { dataset: { t: hook, tId: id }, disabled: false, attrs: {}, matches: (sel) => sel === LaunchKeys.PRESS, setAttribute: (name, value) => { el.attrs[name] = value; },
+        closest: (sel) => (sel === ".ui-menu" ? menu : sel === "[hidden]" && item && menu.list.hidden ? menu.list : null), focus: () => { doc.activeElement = el; doc.moved.push([hook, id]); } };
+      els.push(el);
+      return el;
+    };
+    for (const id of ids) {
+      const menu = { list: { hidden: id !== open }, querySelector: (sel) => (sel === ".ui-menu-list" ? menu.list : null) };
+      menu.toggle = put("engine-tile-menu", id, menu);
+      menu.toggle.disabled = shut.includes(id);
+      for (const hook of ["engine-menu-params", "engine-menu-block"]) put(hook, id, menu, true);
+    }
+    doc.querySelector = (sel) => (sel === LaunchKeys.MENU ? els.find((el) => el.dataset.tId === open && el.dataset.t === "engine-tile-menu") || null : null);
+    doc.querySelectorAll = (sel) => (sel === LaunchKeys.PRESS ? els : []);
+    doc.hold = (hook, id) => { doc.activeElement = els.find((el) => el.dataset.t === hook && el.dataset.tId === id) || null; return doc; };
+    doc.opened = () => els.filter((el) => el.dataset.t === "engine-tile-menu" && !el.closest(".ui-menu").list.hidden).map((el) => [el.dataset.tId, el.attrs["aria-expanded"]]);
+    return doc;
+  };
+  const carried = (before, after) => { LaunchKeys.resume(after, LaunchKeys.held(before)); const at = after.activeElement?.dataset; return [after.opened(), at ? [at.t, at.tId] : null]; };
+  assert.deepEqual(carried(block("iota").hold("engine-menu-block", "iota"), block("")), [[["iota", "true"]], ["engine-menu-block", "iota"]],
+    "a press of the open list has the keyboard: the list is open again first, then the same press takes it");
+  assert.deepEqual(carried(block("zeta").hold("engine-tile-menu", "zeta"), block("")), [[["zeta", "true"]], ["engine-tile-menu", "zeta"]], "the keyboard on «⋯» itself: it stays there, with its list open");
+  assert.deepEqual(carried(block("zeta"), block("")), [[["zeta", "true"]], null], "opened by the mouse, the keyboard nowhere: the list is open again, the keyboard is given to nobody");
+  assert.deepEqual([carried(block("iota"), block("", { ids: ["zeta"] })), carried(block("iota"), block("", { shut: ["iota"] }))], [[[], null], [[], null]],
+    "negative: a tile the drawing has no more, or whose «⋯» is shut, opens nothing, and nobody else's list");
+  assert.deepEqual(carried(block("").hold("engine-tile-menu", "zeta"), block("")), [[], ["engine-tile-menu", "zeta"]], "negative: a list that was shut stays shut");
+  // The press is in a list the drawing left shut: a hidden press is not one the keyboard can stand on.
+  const shut = block("");
+  assert.deepEqual([LaunchKeys.pressOf(shut, { hook: "engine-menu-block", id: "zeta" }), LaunchKeys.pressOf(shut, { hook: "engine-tile-menu", id: "zeta" })?.dataset.tId], [undefined, "zeta"],
+    "negative: a press nobody sees is passed by, its neighbour in sight is found");
 }
 
 // ── the stage ──
@@ -492,58 +538,7 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
     "negative: a saved assembly's line is read, not picked — its quant is changed by the lock, not by a press on a card");
   assert.ok(cell.indexOf("Q4_K_M") < cell.indexOf("Q8_0"), "the line is worst first, as the draft's is");
 }
-// ── the saved assembly's Engine node (issue #279, the owner's variant 3 «Слова и кнопки вместе») ──
-{
-  const { MachineBuild } = await import('../static/js/machine-build.js');
-  const { LaunchWorkspace } = await import('../static/js/launch-workspace.js');
-  const b = new MachineBuild();
-  // The catalog's row as the program says it: what the engine does is its package's word (`jobs`, `engine.jobs`, #363).
-  b.engineCatalog = [{ id: "basalt", name: "Basalt", registered: true, icon: "🌋", jobs: ["llm"] }];
-  const at = (over = {}) => CellStage.engineHtml({
-    builder: b, key: "cell-1", releasable: false,
-    details: { runner: "basalt", via: ":22001" }, nodes: { engine: { words: "Basalt", number: "E7" } },
-    engineRows: [{ id: "basalt", icon: "🌋", labelKey: "runnerBasalt" }], notes: { editing: null, limits: { comment: 1000 } },
-    power: SwitchState.powerOfCell({ phase: "running", stop: 'data-machine-stop="cell-1"' }),
-    fix: SwitchState.lockOfCell({ releasable: false }), ...over,
-  });
-  const btn = (html, kind) => (html.match(new RegExp(`<button[^>]*data-t-id="${kind}"[^>]*>`)) || [""])[0];
-  const working = at();
-  // The two switches the lock words name stand beside them as presses carrying the rail toggle's own actions — not a second mechanism.
-  assert.ok(working.includes('data-t="machine-build-switch" data-t-id="power"') && working.includes('data-machine-stop="cell-1"'),
-    "the Power press stands by the lock words and carries the rail toggle's own stop action");
-  assert.ok(working.includes('data-t="machine-build-switch" data-t-id="fix"'), "the Lock assembly press stands beside it");
-  assert.ok(btn(working, "fix").includes("disabled"), "negative: a working cell's lock may not be released — its press is shut");
-  // The engine card carries the catalog's mark and the jobs it does, and the «…» that opens the inspector (the draft card's own hooks) —
-  // of the build's engine ID, keyed by its number since issue #720.
-  assert.ok(working.includes("🌋") && working.includes("LLM") && working.includes('data-launch-more="E7" data-launch-kind="engine"'),
-    "the engine card wears the catalog's mark and kind and the inspector's «…» of its engine ID");
-  const unread = at({ nodes: { engine: { words: "Basalt", number: "" } } });
-  assert.ok(unread.includes("🌋") && !unread.includes("data-launch-more="),
-    "negative: while the aliases are unread the build has no engine ID's card to open — the card is drawn, no «…»");
-  // The note's absence is one line with the press that writes it, naming the engine and the field the page's one text handler answers.
-  assert.ok(working.includes('data-t-state="empty"') && working.includes('data-t="machine-build-engine-note-add"') && working.includes("⟦add⟧ Add note"),
-    "the engine note's absence is named with the ⟦add⟧ Add note press");
-  assert.ok(working.includes('data-model-text-for="basalt" data-model-text-field="engineNote"'),
-    "the press names the engine and the engineNote field");
-  // A stopped, releasable cell: the lock press carries the release action and is not shut.
-  const stopped = at({ releasable: true, fix: SwitchState.lockOfCell({ releasable: true }) });
-  assert.ok(btn(stopped, "fix").includes("data-build-fix") && !btn(stopped, "fix").includes("disabled"),
-    "a stopped cell's lock press carries the release action and is not shut");
-  // A note already kept wears the ✎ that opens the box over it, not the add press.
-  const said = at({ engineRows: [{ id: "basalt", icon: "🌋", note: "runs hot" }] });
-  assert.ok(said.includes('data-t-state="said"') && said.includes('data-t="machine-build-engine-note-edit"') && said.includes("runs hot"),
-    "a kept note is shown with the ⟦edit⟧ that edits it");
-  assert.ok(!said.includes('data-t="machine-build-engine-note-add"'), "negative: a kept note offers edit, not add");
-  // The open box stands over the note (the page's editing state), with the engine's field and the shared owner-note limit.
-  const editing = at({ notes: { editing: { model: "basalt", field: "engineNote", draft: "runs", saving: false }, limits: { comment: 1000 } } });
-  assert.ok(editing.includes('data-t="machine-build-text-box" data-t-id="engineNote"') && editing.includes('maxlength="1000"') && editing.includes("data-model-text-input"),
-    "the open box stands over the engine note with the controller's owner-note limit");
-  // A reading not made yet says so and offers nothing to write.
-  const reading = LaunchWorkspace.enginePanel("basalt", null, { editing: null, limits: {} });
-  assert.ok(reading.html.includes('data-t-state="reading"') && !reading.html.includes("data-model-text"),
-    "negative: a reading not made yet offers nothing to write");
-}
-console.log("launch path OK: the state line of every draft state and of every state of a saved assembly's power, the list of what a start waits for told against the power switch in every case, the estimate with the RAM, the switch in the path, the path's nodes and marks, the stage's nodes, the saved Engine node's presses and card and writable note (issue #279)");
+console.log("launch path OK: the state line of every draft state and of every state of a saved assembly's power, the list of what a start waits for told against the power switch in every case, the estimate with the RAM, the switch in the path, the path's nodes and marks, the stage's nodes");
 '''
 
 
@@ -591,7 +586,7 @@ MEASURE_PROBE = r'''
 
 class PathWords:
     """The words of the path read whole (the live page, 2026-11-15: «put the assembly on a…», cut by an ellipsis): a switch's line and a node's
-    value — the model's name apart (`ONE_LINE`) — wrap to two lines, never cut on one (launch-path.css), and two lines hold every one of them in the six languages — measured on the
+    value — a name apart (`ONE_LINE`) — wrap to two lines, never cut on one (launch-path.css), and two lines hold every one of them in the six languages — measured on the
     stand (Chrome at 1389 × 868, the owner's window) in the narrowest place each has: the power switch's line, 132 px beside its ⟦right⟧, and a node's
     value, 184 px — with a start's figures («starting… 44% · ~20 s»), a place's («ready to start · GPU 0 · GPU 1») and a watchdog's restart
     («restarting… · try 2», issue #162) and the copy a machine holds («Q8_0 · copy on the machine», issue #170). MEASURED holds, a language, the most lines a switch's line and a node's value took and a digest of the
@@ -618,7 +613,7 @@ class PathWords:
         table = {k: json.loads(v) for k, v in re.findall(r'^\s*([A-Za-z0-9_]+):\s*("(?:[^"\\]|\\.)*")', text, re.M)}
         return hashlib.sha256("\n".join(table.get(k, "") for k in cls.KEYS).encode("utf-8")).hexdigest()[:16]
 
-    #: The model's name is no reason to read but a name (issue #747; the owner, 2026-12-22: «еще не нравится что если название модели длинное - то
+    #: The model's name, and the engine ID with its engine and version (issue #748), is no reason to read but a name (issue #747; the owner, 2026-12-22: «еще не нравится что если название модели длинное - то
     #: оно в несколько строк», and the choice of «Многоточие»): one line, cut by «…», the place of a mark given to it while no mark stands there. The
     #: rules by their selectors, each with what it must say; test_js_model_card_chrome.py measures the same in Chrome.
     ONE_LINE = ((".launch-path-words .launch-path-line", ("display: block", "white-space: nowrap")),
@@ -628,7 +623,7 @@ class PathWords:
     @classmethod
     def one_line(cls, flat):
         said = {sel: (re.search(r"(?:^|\})\s*" + re.escape(sel) + r"\s*\{([^}]*)\}", flat) or [None, ""])[1] for sel, _ in cls.ONE_LINE}
-        return [f"the model's name does not keep to one line: {sel} needs {one}" for sel, all_of in cls.ONE_LINE for one in all_of if one not in said[sel]]
+        return [f"a name of the path does not keep to one line: {sel} needs {one}" for sel, all_of in cls.ONE_LINE for one in all_of if one not in said[sel]]
 
     @classmethod
     def problems(cls, css):
@@ -674,15 +669,17 @@ class LaunchPathTest:
             if not PathWords.problems(css.replace(sel + " {", sel + "-gone {", 1)):
                 print(f"launch path words FAILED: the model's name without {sel} is not seen")
                 return 1
-        # The saved Engine node keeps its own room (issue #279, variant 3: 202 px — the lock row with its two presses, the card, the note's
-        # one line), not the Model node's 274. A guard that cannot go red is decoration: taking the rule away must be seen.
+        # The saved Engine node keeps its own room, for what it holds since issue #748: 225 px — the row of facts and the card's three parts in the
+        # language that takes the most (test_js_engine_step_chrome.py measures it). Two negatives: taking the rule away — the node then takes the
+        # Model node's 274 px — must be seen, and so must the 202 px of what stood there before, under which the last part is scrolled out of sight.
         def room_ok(sheet, node, px):
             room = f'.machine-build.is-path.is-cell:has(.launch-stage[data-t-id="{node}"])'
             flat = re.sub(r"/\*.*?\*/", "", sheet, flags=re.S)
             m = re.search(re.escape(room) + r"\s*\{([^}]*)\}", flat)
             return bool(m) and f"--stage-height: {px}px" in m.group(1)
-        if not room_ok(css, "engine", 202) or room_ok(css.replace("--stage-height: 202px", "--stage-height: 274px", 1), "engine", 202):
-            print("launch path words FAILED: the saved Engine node's own 202 px room is missing, or its removal is not seen")
+        if (not room_ok(css, "engine", 225) or room_ok(css.replace("--stage-height: 225px", "--stage-height: 274px", 1), "engine", 225)
+                or room_ok(css.replace("--stage-height: 225px", "--stage-height: 202px", 1), "engine", 225)):
+            print("launch path words FAILED: the saved Engine node's own 225 px room is missing, or its removal is not seen")
             return 1
         # The saved Place node keeps its own room too (issue #281, variant B: the dense card), raised for the table of the assembly's parts
         # (issue #504, the owner on 2026-12-06: «Поднять ради таблицы»): 440 px — the card and a table of four parts with its advice and

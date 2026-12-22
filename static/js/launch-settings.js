@@ -1,11 +1,10 @@
 import { CaravanIcon } from "./caravan-icons.js";
 // The same settings root is remounted into the reserved workspace after a page drawing. Focused fields defer that drawing.
-// Only the engine inspector lives above the page; the parameter carousel and command stay inside the workspace.
+// The parameter carousel, the card of a set and the command stay inside the workspace.
 import { EngineWords } from "./engine-words.js";
 import { DefaultCard, LaunchCards } from "./launch-cards.js";
 import { LaunchSetEditor } from "./launch-set-editor.js";
 import { LaunchParameterShelf } from "./launch-parameter-shelf.js";
-import { LaunchEngineCard } from "./launch-engine-card.js";
 import { EngineGroups } from "./engine-groups.js";
 import { appConfirm } from "./dialogs.js";
 import { AliasSettings } from "./alias-settings.js";
@@ -22,14 +21,12 @@ export class LaunchSettingsPanel {
     this.builder = builder;
     this.shown = false;
     this.card = "";
-    this.kind = "params";
     this.request = 0;
     this.commandKey = "";
     this.commandState = { state: "idle" };
     this.root = null;
     this.deps = {};
     this.shelf = new LaunchParameterShelf(() => this.root);
-    this.engineCard = new LaunchEngineCard(builder);
     this.blocking = new Set();
     this.contents = "";
     this.inline = false;
@@ -50,9 +47,6 @@ export class LaunchSettingsPanel {
     doc.addEventListener("keydown", (event) => { if (event.key === "Escape" && !this.editor.dialog?.open) this.dismiss(); });
     doc.addEventListener("input", (event) => this.input(event));
     doc.addEventListener("change", (event) => { if (event.target?.matches?.("select[data-launch-value]")) this.input(event); });
-    doc.addEventListener("pointerdown", (event) => {
-      if (this.card && this.kind === "engine" && !this.root?.contains(event.target) && !event.target?.closest?.("[data-t=\"machine-build\"], .launch-editor, #confirmOverlay")) this.close();
-    });
     doc.addEventListener("scroll", () => this.position(), true);
     doc.defaultView?.addEventListener?.("resize", () => this.position());
   }
@@ -76,22 +70,17 @@ export class LaunchSettingsPanel {
   close() { this.shown = false; this.card = ""; this.request += 1; if (this.commandState.state === "asking") this.commandKey = ""; if (this.root) this.root.hidden = true; }
   dismiss() {
     if (!this.card) return;
-    const params = this.kind === "params";
     this.close();
-    if (params && this.builder.step === "params") this.open();
+    if (this.builder.step === "params") this.open();
   }
-  showCard(kind, key) { this.kind = kind; this.card = this.card === key ? "" : key; this.shown = !this.card && kind === "params" && this.builder.step === "params"; this.paint(); }
+  showCard(key) { this.card = this.card === key ? "" : key; this.shown = !this.card && this.builder.step === "params"; this.paint(); }
   invalidate() { this.commandKey = ""; this.request += 1; }
 
   mounted(doc) {
-    if (!doc?.querySelector?.('[data-t="machine-build"]')) { this.close(); return; }
-    // A saved assembly reads its engine through the same inspector (issue #279): the engine card stays while its engine node is shown, and
-    // goes when another node is. The params surface is still the cell's own (cell-settings), never this panel's, while a cell is inspected.
-    const engineCard = !!this.card && this.kind === "engine";
-    if (this.builder.inspected && !engineCard) { this.close(); return; }
-    const shown = this.builder.inspected ? this.builder.nodeOf(this.builder.inspected) : this.builder.step;
-    if (this.card && shown !== (this.kind === "engine" ? "engine" : "params")) this.close();
-    this.shown = !this.card && !this.builder.inspected && this.builder.step === "params" && !!this.builder.picked.engine;
+    // The settings of a saved assembly are the cell's own (cell-settings), never this panel's.
+    if (!doc?.querySelector?.('[data-t="machine-build"]') || this.builder.inspected) { this.close(); return; }
+    if (this.card && this.builder.step !== "params") this.close();
+    this.shown = !this.card && this.builder.step === "params" && !!this.builder.picked.engine;
     if (this.root && !this.shown && !this.card) this.root.hidden = true;
     if (!this.shown && !this.card) return;
     this.paint();
@@ -115,13 +104,12 @@ export class LaunchSettingsPanel {
     root.hidden = !this.shown && !this.card;
     if (root.hidden) return;
     const slot = this.doc.querySelector?.("[data-launch-workspace-params]");
-    this.inline = !!slot?.hasAttribute?.("data-launch-workspace-params") && !(this.card && this.kind === "engine");
+    this.inline = !!slot?.hasAttribute?.("data-launch-workspace-params");
     const into = this.inline ? slot : this.doc.body;
     if (into && root.parentElement !== into) into.appendChild?.(root);
     root.classList?.toggle("is-inline", this.inline);
-    root.classList?.toggle("has-parameters", this.shown || this.inline && this.kind === "params");
-    root.classList?.toggle("is-engine-card", !!this.card && this.kind === "engine");
-    root.setAttribute?.("aria-label", t(this.card && this.kind === "engine" ? "machineBuildEngine" : "launchReceives"));
+    root.classList?.toggle("has-parameters", this.shown || this.inline);
+    root.setAttribute?.("aria-label", t("launchReceives"));
     // While the keyboard stands in a field of this surface, drawing the panel leaves that field, and its undo history, untouched. A drawing of the
     // page is another matter: it replaces the lane, this panel's field with it, and MachinePanes.resume gives the keyboard and the caret to
     // the fresh field (issue #682) — the field is a new element, its undo history starts again.
@@ -132,14 +120,13 @@ export class LaunchSettingsPanel {
     if (!this.shown && !this.card) { root.hidden = true; return; }
     this.shelf.restore();
     this.position();
-    if (this.shown || this.inline && this.kind === "params") this.readCommand();
+    if (this.shown || this.inline) this.readCommand();
   }
 
   position() {
     const root = this.root;
     if (!root || root.hidden) return;
     if (this.inline) { root.style.left = ""; root.style.top = ""; root.style.width = ""; root.style.maxHeight = ""; return; }
-    if (this.card && this.kind === "engine") { this.engineCard.place(root, this.doc, this.card); return; }
     const anchor = this.doc.querySelector('[data-t="machine-build"]')?.getBoundingClientRect();
     if (anchor) {
       const height = this.doc.defaultView?.innerHeight || 800;
@@ -250,11 +237,9 @@ export class LaunchSettingsPanel {
   }
 
   cardHtml() {
-    const b = this.builder, card = b.cards(this.kind).find((card) => card.key === this.card);
+    const b = this.builder, card = b.cards("params").find((card) => card.key === this.card);
     if (!card) { this.card = ""; return ""; }
-    const rows = this.kind === "params" ? LaunchCards.rows(card, b) : [];
-    const admin = this.deps.admin?.();
-    if (this.kind === "engine") return this.engineCard.html(card, { admin, pending: this.blocking.has(JSON.stringify([b.model, card.runner])), saved: !!b.inspected });
+    const rows = LaunchCards.rows(card, b), admin = this.deps.admin?.();
     return `<header><h3>${escapeHtml(LaunchCards.name(card, b))}</h3><button type="button" data-launch-close aria-label="${escapeHtml(t("close"))}">${CaravanIcon.html("close")}</button></header><div class="launch-body">`
       + `${rows.length ? `<dl>${rows.map((row) => `<dt${row.why ? ' class="is-off"' : ""}>${escapeHtml(row.label)}</dt><dd${row.why ? ' class="is-off"' : ""}>${escapeHtml(row.value)} <small>${escapeHtml(row.why || t("launchApplies"))}</small></dd>`).join("")}</dl>` : ""}`
       + `${card.detail ? `<p>${escapeHtml(card.detail)}</p>` : ""}${!card.ok && card.why ? `<p class="launch-warning">${escapeHtml(card.why)}</p>` : ""}${card.text ? `<details><summary>${escapeHtml(t("machineBuildMaker"))}</summary><p class="launch-maker-text">${escapeHtml(card.text)}</p></details>` : ""}`
@@ -351,23 +336,23 @@ export class LaunchSettingsPanel {
   clicked(event) {
     const target = event.target;
     const more = target?.closest?.("[data-launch-more]");
-    if (more) { this.showCard(more.dataset.launchKind, more.dataset.launchMore); return true; }
-    const action = target?.closest?.("[data-launch-retry], [data-launch-open], [data-launch-close], [data-launch-pick], [data-launch-set], [data-launch-reset], [data-launch-save], [data-launch-new], [data-launch-edit], [data-launch-delete], [data-launch-restore], [data-launch-warning], [data-launch-add], [data-launch-remove], [data-launch-rename], [data-launch-discard], [data-launch-trust]");
+    if (more) { this.showCard(more.dataset.launchMore); return true; }
+    const action = target?.closest?.("[data-launch-retry], [data-launch-open], [data-launch-close], [data-launch-set], [data-launch-reset], [data-launch-save], [data-launch-new], [data-launch-edit], [data-launch-delete], [data-launch-restore], [data-launch-warning], [data-launch-add], [data-launch-remove], [data-launch-rename], [data-launch-discard], [data-launch-trust]");
     if (!action) return false;
     const b = this.builder;
-    if (action.hasAttribute("data-launch-retry")) this.reload();
+    // Asked again: what the page says of it meanwhile — the sets' step, the line over the engines — says so.
+    if (action.hasAttribute("data-launch-retry")) { this.reload(); b.redraw(); }
     // The trust of the model's own code, offered beside its warning (`codeHtml`): turned on by this press alone, in the alias that holds it.
     if (action.hasAttribute("data-launch-trust")) b.edit(action.dataset.launchTrust, true);
     if (action.hasAttribute("data-launch-open")) this.open();
     if (action.hasAttribute("data-launch-close")) this.dismiss();
-    if (action.hasAttribute("data-launch-pick") && this.kind === "engine" && b.put("engine", this.card)) this.close();
     if (action.hasAttribute("data-launch-set")) b.edit(action.dataset.launchSet, action.dataset.launchWord === "1");
     if (action.hasAttribute("data-launch-reset")) b.resetEdit(action.dataset.launchReset);
     if (action.hasAttribute("data-launch-remove")) this.confirmRemove(action.dataset.launchRemove);
     // «Add to this run» locks the aliases a row holds, and only those: a value no row holds is offered again (the review's Important F).
     if (action.hasAttribute("data-launch-add")) this.editor.choose({ runner: b.runner, values: Object.fromEntries(b.fields().map((row) => [row.id, row.value])),
       takes: (id) => Qwen4Build.takes(DefaultCard.catalog()?.alias(id)?.role || "", b.row(b.runner), b.picked.quant), apply: values => b.addParameters(values) });
-    const card = this.card ? b.cards(this.kind).find((card) => card.key === this.card) : b.held.params;
+    const card = this.card ? b.cards("params").find((card) => card.key === this.card) : b.held.params;
     if (action.hasAttribute("data-launch-save")) {
       const model = b.model, runner = b.runner, held = this.card ? card : b.held.params;
       const snapshot = JSON.stringify(b.preferences.draft(model, runner));
@@ -395,20 +380,24 @@ export class LaunchSettingsPanel {
     if (b.model === model && b.runner === runner && b.picked.params === selection) b.removeParameter(id);
   }
 
+  /** Whether the owner's block of engine `runner` for the model shown is being written now. */
+  blocks(runner) { return this.blocking.has(JSON.stringify([this.builder.model, runner])); }
+
+  /** The owner's block of an engine for the model shown (`input`: the item of an engine's «⋯», build-id-grid.js), set or taken off at the
+   *  controller. The items of the engine are shut while the word is on its way, and the page is drawn again whichever way it went. */
   async blockEngine(input) {
     if (!this.deps.admin() || input.disabled || this.builder.starting() || this.builder.warnings === null) return;
     const b = this.builder, model = b.model, runner = input.dataset.launchWarning;
     const key = JSON.stringify([model, runner]), blocked = !b.warnings[model]?.[runner];
     if (this.blocking.has(key)) return;
     this.blocking.add(key);
-    input.disabled = true;
-    this.paint();
+    b.redraw();
     try {
       await this.deps.write("/api/model-runner-warning", { model, runner, unwanted: blocked });
       b.engineBlock(model, runner, blocked);
       await this.reload();
     } catch (error) {
       toast(error.message);
-    } finally { this.blocking.delete(key); input.disabled = false; this.paint(); }
+    } finally { this.blocking.delete(key); b.redraw(); }
   }
 }

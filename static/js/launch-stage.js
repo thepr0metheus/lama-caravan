@@ -7,6 +7,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // still waits for. Nothing is decided here; the absence of each fact is said in its own words (launch-workspace.js, the builder's
 // `noneWords` and `setsWords`), never drawn as an empty card.
 import { t } from "./i18n.js";
+import { EngineStage } from "./launch-engine-stage.js";
 import { LaunchWorkspace } from "./launch-workspace.js";
 import { ModelRating } from "./model-rating.js";
 import { QuantCarousel } from "./quant-carousel.js";
@@ -54,7 +55,7 @@ export class LaunchStage {
         + `<span aria-hidden="true">${CaravanIcon.html("close")}</span> ${escapeHtml(t("machineBuildEmptyIt"))}</button></div>`;
     }
     if (!card || !b.editable()) return "";
-    const name = escapeHtml(kind === "engine" ? view.nodes.engine.words : b.constructor.named(card, b));
+    const name = escapeHtml(b.constructor.named(card, b));
     const title = kind === "params" ? ` title="${name}"` : "";
     return `<div class="launch-stage-picked"><span${title}>${escapeHtml(t("pathPicked"))} <b>${name}</b></span>`
       + `<button type="button" class="launch-stage-empty" data-build-empty="${kind}" data-machine-own data-t="machine-build-empty" data-t-id="${kind}">`
@@ -81,20 +82,12 @@ export class LaunchStage {
       + LaunchWorkspace.rows(line.name, view.notes);
   }
 
-  /** The engine IDs (issue #720, the owner's variant Б): one grid of every engine ID with an engine (engine-id-grid.js) — the ones the model
-   *  is marked for first, a search, three filters, a star on each card —, each card the builder's (`cardHtml`). While the aliases are not
-   *  read there is no grid, and which absence that is is said: reading, or failed. Under them the owner's note on the engine picked (issue
-   *  #53), or that one is to be picked. */
+  /** The engine IDs (launch-engine-stage.js, issue #748): the facts of the one picked, how to choose, and the tiles of the engines. Under them what
+   *  is missing: the IDs while the aliases are being read or were not, the model's files. */
   static engineHtml(view) {
-    const b = view.builder;
-    const reader = b.aliasesRead();
-    const grid = reader.data ? b.ids.grid.html(b.cards("engine"), { host: b.host, words: t, card: (card) => b.cardHtml(card) }) : "";
+    const b = view.builder, reader = b.aliasesRead();
     const words = [...(reader.data ? [] : [reader.unreadWords()]), ...(view.line?.files?.length ? [] : [b.noneWords("quant")])];
-    const id = b.runner;
-    const note = id ? LaunchWorkspace.enginePanel(id, view.engineRows, view.notes).html
-      : `<p class="cw-empty" data-t="cell-engine-note" data-t-state="none">${escapeHtml(t("pathEngineNoteFirst"))}</p>`;
-    return `${LaunchStage.pickedHtml(view, "engine")}${LaunchStage.headHtml("bvEngineId", "pathEngineHint")}${grid}`
-      + `${LaunchStage.wordsHtml("engine", words)}<div class="launch-stage-note" data-t="machine-build-engine-note">${note}</div>`;
+    return EngineStage.draftHtml(view) + LaunchStage.wordsHtml("engine", words);
   }
 
   /** The quants: the whole line of the model's quants, worst first (issue #263), drawn as the owner's carousel (issue #268, «Микс A2») —

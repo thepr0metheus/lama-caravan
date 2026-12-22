@@ -340,6 +340,9 @@ of the issue) is `type="submit"`, so Enter in the form's line sends it too; ever
   `var(--ui-…)` must be declared; every `ui-` class the parts draw — node draws every part in every kind — must be styled;
   no colour in an inline style a part writes. A screen moved onto the parts joins its `UI_CSS` list and takes no colour of
   its own either. Its breakages are in `test_guards_fail.py`; the parts' values in `scripts/test_js_ui_parts.py`.
+- An item of `Menu` may be a link (`href`) and wear an icon (`mark`). A menu in a room that scrolls stands over the whole page (`over`, issue
+  #748): its list is a `popover`, in the browser's top layer while it is open, so nothing cuts it. ui.css keeps it by its button — under it, or
+  over it where there is no room under (CSS anchor positioning); a browser without that shows it in the middle of the window.
 - `docs/ui-parts.html` shows every part in every state, on the board's own stylesheets, in both themes. It is a
   developer's page, not served by the controller: open it through a static server started at the repository's root
   (`python3 -m http.server 8768`, then `http://localhost:8768/docs/ui-parts.html`).
@@ -354,7 +357,8 @@ A menu opens by its button (`[data-ui-menu-toggle]`, `aria-expanded`) and closes
 on its button, and that Escape the menu's: `stopImmediatePropagation`, so no listener after it sees it —, by a click outside
 it, and when one of its items is chosen (the item's own listener, the board's, runs too: the menu only steps aside). One menu is
 open at a time. An open menu is a layer over a cell's window (`FoldPeek.LAYERS`, card-fold.js), so Escape over a window closes
-the menu first. Pinned by `scripts/test_js_ui_menus.py`.
+the menu first. A list that stands over the page (`popover`) is taken to the browser's top layer when it opens; an item chosen in it gives the
+keyboard back to its button, as Escape does. Pinned by `scripts/test_js_ui_menus.py`.
 
 - Owns: `UI_MENUS` (whether it is bound).
 - Key exports: `UiMenus`, `UI_MENUS`.
@@ -584,8 +588,9 @@ The head of a machine's page — variant В «Карта памяти» of the s
   page as the other panes are: a full one (`MachinePanes.PANES`), and the live patch's path written again or block written whole
   (`patchBuild`). So is the keyboard (launch-path.js `LaunchKeys`, issue #703): on a node of the path it stays by the node's step; on the
   press that trusts a model's code it stays while the press is offered, and once the press is made, and gone, it stands on the node shown; on a
-  press of the Model step it stays on that press, or, where that one is gone, on the first one of the same text (issue #747). A
-  drawing that gives the keyboard back scrolls no room. On the live page a new draft's first step had stood hidden above a room left scrolled to its end by the draft before it,
+  press or a link of the facts and the card (the Model step, the Engine ID step) it stays on it, or, where that one is gone or shut, on the first
+  one of the same part (issue #747), and with none left on the node shown, never at the top of the page. The «⋯» of the stage whose list stands
+  open is open again after a drawing (`LaunchKeys.MENU`, issue #748). A drawing that gives the keyboard back scrolls no room. On the live page a new draft's first step had stood hidden above a room left scrolled to its end by the draft before it,
   whose first step had the same name, so it was taken for the node already brought there. There is ONE
   navigation, the path: its state line (a lamp, a phase word, an optional sentence — `PathPhase`), then the nodes on a rail — Model → 1 Engine →
   2 Quant → 3 Settings → the «Lock assembly» switch → 4 Place → the «Power» switch with its ▸ → Talk — each with its value, a dot of its
@@ -593,15 +598,15 @@ The head of a machine's page — variant В «Карта памяти» of the s
   `MachineBuild.step` is the node the stage shows (`LaunchPath.STEPS`); a node pressed shows it (`show`), a card put moves the stage on to the
   next step not done (`nextStep`), the lock moves it to the place. The stage draws a node a method (`LaunchStage.DRAW`; a node nobody named
   draws the how-to): with no model the three steps of a launch (`LaunchWorkspace.howHtml`, issue #86) and every step shut; the Model node the
-  model's facts in a row over the three texts kept on it, the parts of one card (issue #747, «The Model step» below); the Engine, Quant and Settings nodes their
-  cards in a grid (`cardHtml`: an engine's reason under its name, a quant's chip and card of issue #73 — the chip on a row of the card's own,
+  model's facts in a row over the three texts kept on it, the parts of one card (issue #747, «The Model step» below); the Engine node the facts of the ID
+  picked over a line and the tiles of the engines (issue #748, «The Engine ID step» below); the Quant and Settings nodes their
+  cards in a grid (`cardHtml`: a quant's chip and card of issue #73 — the chip on a row of the card's own,
   launch-path.css lays the card's rows out as a subgrid of its wrap, so a chip that wraps makes the card taller, issue #131), the axis of
   the model's quants with a dot per quant at its average, each wearing its band's colour (`QuantCarousel.axisHtml`, issue #268 — the bands,
   their colour and their words are `QuantName`'s, the same the chip of the card says and the Band column of `/quants` prints (the `/quants`
   scale of 44 chips and the steps beside the launch's files are gone — issue #274); the verdict
   itself is `HfQuant.band` by the AVERAGE bits, issue #274), «✕ Clear the pick» over them while
-  the assembly may be changed, the engine catalog's and the quant names' tiles last, the engine picked's note under the engines
-  (`LaunchWorkspace.enginePanel`), and the settings panel (`LaunchSettingsPanel`) mounted under the sets; the Place node the assembly as a
+  the assembly may be changed, the quant names' tile last, and the settings panel (`LaunchSettingsPanel`) mounted under the sets; the Place node the assembly as a
   card carried onto a lane once it is locked (`data-machine-pick` under `MachineBuild.KEY`), the map's plan line with its Cancel
   (`MachineMap.choiceHtml`, which the live patch writes anew while a drag lays a plan — the words of no plan stand after it and launch-path.css
   hides them once it is a plan) and what it takes on the cards and in RAM (`PlaceEstimate`, issue #100; a share of RAM nobody weighs said as
@@ -614,8 +619,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   (scripts/test_js_launch_path.py runs both against one table of every case); what is no line of the list — the model's code to be trusted
   (#703), the kept copy's group — stands under it and keeps it from being ready. The switches keep `SwitchState` and are drawn in one form
   (`LaunchSafety.html`: the case, and at its right the label over the line of what is happening now; the column form of the old strip went
-  with it, issue #104). A mouse carries a card onto the path (`gesture`), an engine between its
-  groups (`data-engine-group`); a finger is the stage's own scroll. The block is drawn three parts apart (`parts`: its own tag, the path, the
+  with it, issue #104). A mouse carries a card, or an engine ID's button, onto the path (`gesture`); a finger is
+  the stage's own scroll. The block is drawn three parts apart (`parts`: its own tag, the path, the
   stage) and the live patch writes again only the part that changed (`MachineModels.patchBuild`), the stage keeping its scroll; a full drawing
   keeps a scrolled stage of the same node (`MachinePanes.PANES`), and another node starts at the top (`leave`). What scrolls in the
   Settings node of a saved assembly is its list, over the bar of what is not applied (`LaunchStage.scroller`, `data-stage-list`, issue #652).
@@ -645,8 +650,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   refusal the library alone gives. Its foot has its one number, the record's (issue #110), and its ⋯ (`CellDetails.moreHtml`:
   autostart, address, command, note, delete with the reason it is shut). Its stage (`CellStage`, launch-cell-stage.js) opens on the Power node —
   the overview (its note, tiles, alerts, the requests it answers) beside the log — and keeps the node pressed for that assembly
-  (`MachineBuild.nodes`); the Engine node says how it is changed (stopped: release the lock, issue #49; working: stop it first) and the note on its
-  engine, the Quant node its quant's chip and card (issue #73), the Settings node its settings editor with what is not applied and its command
+  (`MachineBuild.nodes`); the Engine node says what it runs on, the engine's other versions on the machine, the note on the engine and how it is
+  changed (issue #748, «The Engine ID step» below), the Quant node its quant's chip and card (issue #73), the Settings node its settings editor with what is not applied and its command
   (`CellDetails.panel`, the board's builder makes the panels from what the cell's card has), the Place node the assembly as a card carried onto a
   lane (`data-machine-pick`, the row's gesture), the map's line of what it holds or where it would go, the plan's line with its Start or Restart —
   the way a working one is moved — and what it takes where a plan lays it, the Talk node its chat. Its shell carries its live figures
@@ -680,15 +685,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   its start. Nothing is said of a file never tried: not checked, never «it loads». The engine is named by its row (`EngineWords`); the
   version is the one the machine's chip of llama.cpp says (#429, `EngineStanding.runsAs`: the version of its package in use, else its
   build of before by its number, `LlamaBuild.tag`, the one reading the chip has too), trusted over the version the controller kept the
-  failure by, which is said where the machine's line says none. The engine's ellipsis
-  opens `LaunchEngineCard` (`launch-engine-card.js`) through `LaunchSettingsPanel`: a 370 px inspector anchored to that card, clamped to the
-  viewport and repositioned on scroll and resize; the block button uses the stored model/runner choice, with one pending write per pair.
-  The Engine step is the grid of every engine ID with an engine (engine-id-grid.js, the owner's variant Б of issue #720; drawn by
-  build-id-grid.js `BuildIdGrid` — the model's marks, the grid's filter and search, the card and its star —, made on its first use): a search, the
-  filters «all», «marked», «on this machine» with their counts, the cards in the order of the model's marks — seen working, said, the rest,
-  the ones whose version is on the machine first — and a star on each card, an administrator's press that sets the mark or takes it off and
-  picks nothing. The registry comes from the board's builder (`machineHeadOf`, `runners`): with nothing told no block is drawn. An engine and a quant make
-  the launch whole — when that engine reads that file, the one `whole()` answer the lock, the state line, the start list and the switch read
+  failure by, which is said where the machine's line says none. The registry comes from the board's builder (`machineHeadOf`, `runners`): with
+  nothing told no block is drawn. An engine and a quant make the launch whole — when that engine reads that file, the one `whole()` answer the lock, the state line, the start list and the switch read
   (issue #168); locked, it is a cell not made yet, with no name and no port (it stands on the map and in the plan under
   `MachineBuild.KEY`, "new"), carried as a cell is; while it is carried the page leans at the window's edge as the list's pane does
   (`MachineDrag.pageOf`). The board's builder tells its facts as a stopped cell's (`LaunchFacts`, the way `CellWay` lays a cell of the list
@@ -916,6 +914,40 @@ The head of a machine's page — variant В «Карта памяти» of the s
   with its words and says the controller's reason; Escape or «Cancel» lets the words go. Saved or let go, the keyboard is back on the press that
   opened the box. Pinned by `test_js_machine_models.py` and, in a real Chrome, by `test_js_model_card_chrome.py`.
 
+  The Engine ID step (issue #748, the owner's choice of 2026-12-22: «Б · И другие версии» for a saved assembly, «2 · Движок и его версии» for a new
+  one) is drawn of the same three parts (launch-engine-stage.js `EngineStage`). What a build stands on is one answer for the path at the left and
+  the stage at the right (engine-step.js `EngineStep.of`), so they never name one engine two ways: the ID's number, the engine's mark, name and type,
+  the ID's version. A saved assembly is told by the board and by its own record; one that starts by its ID's own line (`OwnLine`) has the number
+  alone until the table of the aliases is read, and the engine, the version and the name come from the ID's row then. The row of facts: the ID, the
+  version, the type, that the machine lacks the version, and how the ID did with this model — «ran on 21.12», marked by hand, not marked —, in words of
+  this row (`engineFactRan`; `/models` and `/hf` keep `fitAutoOn`). A mark, a version, a block that nobody read yet is said to be read or not to be
+  known, never to be absent. An engine that picks its model itself says that in the mark's place. At the row's end «On /params» — its press keeps the
+  launch being built, as the engine's old window did (`rememberReturn`) — and, in a new launch, «Clear the pick» and the engine's «⋯». On a narrow
+  stage the row keeps one line: the version and the type give up their room first, then the two facts after them, the ID last
+  (stage-parts.css, `cut`); each is whole in its hover.
+
+  A saved assembly's card (`EngineStage.savedHtml`) has up to three parts: the versions of its engine on its machine, its own said so — only where
+  there are two or more, and seen, not picked —; the note on the engine (`LaunchWorkspace.enginePart`: the owner's, or the engine's own description
+  under its own name, or that none was added), written in the box the model's texts use, by an administrator — it is kept with the engine's entry of the
+  catalog, which an engine the registry lacks is read from (`EngineNote.rows`), and a save sends the entry's name back as it is
+  (`EngineStep.writeNote`) —; and how the engine is changed
+  (stage-change.js `StageChange`, a part the Quant step takes next, #749: the step hands in the heading, the two switches say the rest). Its words are
+  the state's: stopped — release the lock, the assembly opens as a draft; running, starting, stopping, not answering, waiting for a retry, state
+  unknown — what has to end first; failed, or a place kept for one — that it is changed in «Settings». «Stop» stands only where the power switch's
+  press stops (`power.stops`): the same press starts an assembly that failed or is ready.
+
+  A new launch's card (`EngineStage.draftHtml`) is a line and the tiles. The line is one line high whatever it says, the first of these that is so:
+  the launch is locked and how to unlock it; nobody read which engines are blocked for the model, with «Try again» where the asking failed; the note of
+  the engine picked, cut there, with «Show all» that opens it in place (`BuildIdGrid.opened`); how to choose (`BuildIdGrid.hint`). So a pick moves no
+  tile: only «Show all» does. The tiles are the grid of engine-id-grid.js, an engine a tile (engine-tile.js, `BuildTile`): a press on an ID's button
+  picks it and goes on to the Quant step, a mouse carries it to the path, the ID picked pressed again is let go; the star beside it is a button of its
+  own and picks nothing. «⋯» of a tile (`BuildIdGrid.menuHtml`) has «On /params» and, for an administrator and an engine of the registry, the owner's
+  block of the engine for the model (`LaunchSettingsPanel.blockEngine`, one pending write per pair, shut while a launch starts); a blocked engine's
+  tile says so, and the ID picked of it is let go while the page stays on the step. Marked or not, an ID may be
+  picked: only the reasons of `LaunchEngineVerdict` shut a button, and each is said on the tile. The styles are launch-engine.css; a saved
+  assembly's node is 225 px high (launch-path.css says how that was measured). Pinned by `scripts/test_js_engine_step.py`,
+  `scripts/test_js_version_order.py`, `scripts/test_js_machine_build.py` and, by hand in a real Chrome, by `scripts/test_js_engine_step_chrome.py`.
+
   What is shown is one rule, `MachineModelsChoice.keeps`: the filters (all, with a cell here, 👍), the work and the words typed, all at once, in place,
   with no drawing; the word says when none is left. The head is one row in every language (issue #115, the owner: «это давай в одну строку, а не
   в 3. Пусть прокрутка будет»; `MachineModels.headHtml`): the title, a strip that scrolls sideways (ui-parts.js `Strip`, ui.css `.ui-strip`) with the
@@ -996,6 +1028,7 @@ port's with no model left as drawn), the band drawn whole only when its tone cha
   `MACHINE_PICK`, `MachineHeadLive`, `MACHINE_HEAD_LIVE`; machine-models.js `MachineModels`, `MachineModelsChoice`, `MACHINE_MODELS`;
   machine-models-sort.js `MachineModelsSort` (its own module since #720: the list's file stays under its ceiling, #677; the choice makes it
   on its first use, `sort`); machine-build.js `MachineBuild`, `MACHINE_BUILD`; build-id-grid.js `BuildIdGrid`; launch-target.js `LaunchTarget`; launch-path.js `LaunchPath`, `LaunchKeys`; launch-path-line.js `PathLine`, `PATH_LINE`; launch-stage.js `LaunchStage`; stage-parts.js `StageParts`;
+  engine-step.js `EngineStep`; launch-engine-stage.js `EngineStage`; stage-change.js `StageChange`; version-order.js `VersionOrder`;
   launch-workspace.js `LaunchWorkspace`; model-text.js `ModelText`, `MODEL_TEXT`; launch-command.js `LaunchCommand`; launch-trust.js `LaunchTrust`; launch-cell-stage.js `CellStage`;
   cell-details.js `CellDetails`; cell-details-control.js `CellDetailsControl`, `CELL_DETAILS`; launch-path-state.js `PathPhase`,
   `PowerChecks`, `PlaceEstimate`; runner-offer.js `RunnerOffer`.
@@ -2085,24 +2118,39 @@ Models list, its build window and a saved build's settings read it, so a star pr
 - Owns: `ModelFitsReading.PAGE` (the machine page's marks); a page's `FitPicker`.
 - Key exports: `ModelFits`, `FitPicker`, `FitHands`, `ModelFitsReading`.
 
-## engine-id-grid.js
+## engine-id-grid.js / engine-tile.js / version-order.js
 
 `EngineIdGrid` — the one grid of every engine ID a build can run by (issue #720, the owner's variant Б of 2026-12-19): the build window's
 Engine step on a machine's page (`machine-build.js` through build-id-grid.js `BuildIdGrid`, box `build`) and the «Engine ID» field of a saved
-build's settings (`cell-settings.js` through settings-id-grid.js `SettingsIdGrid`, box `settings:<key>`) draw their choice by it. No engine ID with an engine is refused for the model's file: the marks only order the cards —
-seen working, said, the rest, the ones whose version is on the machine before the others (`ModelFits.ordered`) — and a star on each card
-(`starHtml`, an administrator's press with the chips' own `data-fit-set`) sets the mark or takes it off where it stands. A search and three
-filters — all, marked, on this machine — say how many each shows; a filter that shows nothing says so and how to get back (`emptyHtml`:
-`none`, `host`, `filter`). What a page refuses on its own — the owner's block of an engine for a model, the machine's trial gate (#223), an
-engine the registry lacks — it hands in as the card's reason (`why`); the grid decides nothing of it. The card itself — the button the page
-picks by, its hooks, its ⋯ — is the page's (`card` of `html`), drawn round `innerHtml` and `starHtml` with `wordsAttr` on its outer node, so
-a search typed into the grid (`typed`) hides the cards it does not find in place, by the rule the drawing hides them by. An ID with no
-resolved version is not «on this machine». The machine is handed in by its id (`host`), which its versions are found by; the badge «not on …»,
-the filter and the empty box name it as the board does (`HostWords.nameOf`, issue #736). Pinned by `test_js_engine_id_grid.py`, and on its pages by `test_js_machine_build.py` and
-`test_js_cell_settings.py`.
+build's settings (`cell-settings.js` through settings-id-grid.js `SettingsIdGrid`, box `settings:<key>`) draw their choice by it. No engine ID
+with an engine is refused for the model's file: the marks only order the IDs — seen working, said, the rest, the ones whose version is on the
+machine before the others (`ModelFits.ordered`) — and a star on each ID (`starHtml`, an administrator's press with the chips' own
+`data-fit-set`) sets the mark or takes it off where it stands. A search and three filters — all, marked, on this machine — say how many IDs each
+shows; a filter that shows nothing says so and how to get back (`emptyHtml`: `none`, `host`, `filter`).
+
+An engine is one tile with all its IDs in it (`tiles`, issue #748; a card an ID until then). They are put together by the engine's id, never by its
+name. A tile's place is its first ID's in the whole list, so no filter and no word of the search moves one; in it the newest version stands first
+(version-order.js `VersionOrder`: the numbers of the version, one after another, a commit's hash not one of them; equal ones, or none — the ID made
+later first). A name the page takes from the registry, else from the engines' catalog; an engine that neither knows is called as its ID's own name
+calls it, without the version at its end (`EngineIdLabel.engineOf`), and its ID by the number alone — as is any ID whose own name says no more than its
+engine and its version.
+
+`EngineTile` (engine-tile.js) draws a tile: the mark and the name, at the right what the engine does, or why its IDs cannot be taken, and a button an
+ID — the number, the version, «✓» and the day of one that started with the model, a dashed frame where the machine lacks the version — with its star
+beside it. A button is called by all of it, its mark or that it has none among the words (`called`: the accessible name and the hover), so what is not
+written on every tile any more is still said. What a page refuses on its own — the owner's block of an engine for a model, the machine's trial gate
+(#223), an engine the registry lacks — is the page's, a method each (`blocked`, `why`, `ownModel`; `BuildTile`, `SettingsTile`, in the module of the
+class they extend, or the ring of the page's imports would not start: `test_js_boot.py`); the grid decides nothing of it. A search typed into the grid (`typed`) hides the IDs it does not find in place (`wordsAttr`), by the rule the drawing hides them by;
+a tile left with one takes one column, a tile left with none is not there, by the styles alone (launch-engine.css). A star (`star`) is shut while
+its word is on its way, and a shut button lets go of the keyboard: the same star has it back in the drawing after the answer, unless the person has
+gone on. The tiles stand in the order of
+the markup, a small one never pulled up into a hole before it: Tab goes over them as the eye does. An ID with no resolved version is not «on this
+machine». The machine is handed in by its id (`host`), which its versions are found by; the sign's words, the filter and the empty box name it as the
+board does (`HostWords.nameOf`, issue #736). Pinned by `test_js_engine_id_grid.py` and `test_js_version_order.py`, and on its pages by
+`test_js_machine_build.py` and `test_js_cell_settings.py`.
 
 - Owns: its filter and its search, per box.
-- Key exports: `EngineIdGrid`.
+- Key exports: `EngineIdGrid`; engine-tile.js `EngineTile`, `BuildTile`, `SettingsTile`; version-order.js `VersionOrder`.
 
 ## engines-page.js / engine-list.js / engine-card.js / engine-standing.js / engine-installed.js / engine-catalog-page.js / machine-engines.js / engine-comments.js / engine-version-acts.js / engine-install-job.js / engine-trial-view.js / engine-trial-gate.js
 
@@ -2544,12 +2592,14 @@ the build's file (`format` of its library row, `MachineModels.build`) is none of
 library counts as a model, as any engine since #720; a registry row is never refused by them. An agent's draft says the same
 (`engine_id_format`, `DraftLine::format_reason`).
 
-`LaunchEngineVerdict` — what the build window says of one engine ID's card (`MachineBuild.engines`): `registered` — the registry has the
-engine's row, or the ID's line starts it —, `ok`, `why` and `blockable`. A card is refused only by what the controller refuses as well:
-an engine the registry lacks and no line of its ID starts («Launch is not connected»), a line the controller refuses (`OwnLine.why`), the
-owner's block of the engine for the model, the machine's trial gate (#223). The owner's block is kept by the registry's engines
-(`domain/runner_presets.rs`): an engine without a row of it is never blocked, and its inspector (`launch-engine-card.js`) offers no
-block. Pinned by `test_js_machine_build.py` (`section_own_line`; its negative: `registered` read off the registry row alone fails it).
+`LaunchEngineVerdict` — what the build window says of one engine ID (`MachineBuild.engines`): `ok`, whether it may be picked; `refusal`, why the ID
+or its engine cannot be by itself; `unwanted`, that the owner blocked its engine for the model; `blockable`; and `ownModel`, that its engine picks
+its model itself — which is said, and refuses nothing. An ID is refused only by what the controller refuses as well: an engine the registry lacks
+and no line of its ID starts («Launch is not connected»), a line the controller refuses (`OwnLine.why`), the owner's block of the engine for the
+model, the machine's trial gate (#223). While nobody read which engines are blocked no ID may be picked (`unread`): it is no engine's own reason, so
+it is said once, over the search. The owner's block is kept by the registry's engines (`domain/runner_presets.rs`): an engine without a row of it
+is never blocked, and its tile's «⋯» offers no block. Pinned by `test_js_machine_build.py` (`section_own_line`; its negative: an ID judged by the
+registry's row alone fails it).
 
 - Owns: the reading of a line's word; the verdict of an engine card.
 - Key exports: `OwnLine`, `LaunchEngineVerdict`.
@@ -2647,13 +2697,13 @@ builds start from their fields the second half shows every field. The page reads
 `scripts/check_front_dictionary_reads.py`): on a build on fields a field is an alias's only as the field of a role the alias holds.
 
 The picker of engine IDs is the build window's grid (engine-id-grid.js, issue #720, the owner's variant Б; `settings:<key>` its box),
-drawn by `SettingsIdGrid` (settings-id-grid.js: the marks it orders by, the grid, the cards and `offer`, what the picker offers; made on
-its first use, `ids`, as a member of `CELL_SETTINGS` must be — test_js_boot.py):
-a search, the filters «all», «marked», «on this machine» with their counts, a card per engine ID with an engine — its engine (named by the
-page's one rule, `EngineWords.label`), its version and the version's rule, «package version» or «exact version»
-(`CellSettings.engineWords`), or «no version» —, the ones the build's model is marked for first, then the ones whose version is on the
-build's machine, and a star on each card for an administrator. No ID is refused for the model's file any more (`runnerAvailability` is
-not asked); an ID whose engine the registry lacks is dim, with why, and an ID of commands only starts nothing and is not drawn. A build of
+drawn by `SettingsIdGrid` (settings-id-grid.js: the marks it orders by, the grid, the tiles and `offer`, what the picker offers; made on
+its first use, `ids`, as a member of `CELL_SETTINGS` must be — test_js_boot.py): the search, the filters and the tiles of a new launch
+(`SettingsTile`, issue #748), with no «⋯» — the engine's block belongs to a new launch, and a reason why an ID cannot be taken stands on the tile
+whole. Each ID says how many aliases have a command on it, a grey number the end of the toolbar explains (`legendHtml`); the one the build is on
+says «now», the one tried «trial», in yellow. It is a card of its own, whatever stands over it. No ID is refused for the model's file any more
+(`runnerAvailability` is not asked); an ID whose engine the registry lacks is shut, with why, and an ID of commands only starts nothing and is
+not drawn. A build of
 no model file (an empty `MODEL_FILE`) has no model, so no marks and no stars, and that is no fault. The row of the build's ID says the same, and so does step 1 of the build's path on the machine page
 (machine-build.js `engineStep`: «E1 · llama.cpp v1.1.0», the catalog read once by `AliasCatalogReader.PAGE`). Any ID but the current one
 is tried first, one of the build's own engine too (the owner's mockup 3: E1 → E2, both llama.cpp); the trial stands above the long list,
@@ -2717,7 +2767,7 @@ form moving between hosts — `moved` — redraws the tab so the button reads ho
   `dirty`, `idChanged`, `pending`, `reading`, `numberOf`, `open`, `adopt`, `release`, `refill`, `settle`, `leave`, `setValue`, `takeAdvice`,
   `sync`, `apply`, `discard`, `fields`, `saveAsSet`, `togglePicker`, `pickId`, `takeId`, `cancelTrial`, `html`, `valuesHtml`, `footHtml`,
   `followBoard`, `paint`, `paintFoot`, `askLine`, `mounted`, `bind`), `CELL_SETTINGS`; settings-id-grid.js `SettingsIdGrid` (`fits`, `read`, `grid`,
-  `offer`, `html`, `cardHtml`).
+  `offer`, `legendHtml`, `html`).
 
 ## settings-bar.js / settings-run.js
 

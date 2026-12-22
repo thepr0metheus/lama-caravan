@@ -1,12 +1,15 @@
-// The grid of engine IDs in a saved build's settings (issue #720, the owner's variant Б): the picker of cell-settings.js draws its choice by
-// the build window's own grid (engine-id-grid.js, box `settings:<key>`) with the settings' card round each face, ordered by the marks of the
+// The grid of engine IDs in a saved build's settings (issue #720, the owner's variant Б; the tiles are #748's): the picker of cell-settings.js draws
+// its choice by the build window's own grid (engine-id-grid.js, box `settings:<key>`), an engine a tile (SettingsTile), ordered by the marks of the
 // models this class reads. Which ID the build is on, the trial and «Взять» stay the settings' (CellSettings); the marks, the grid's filter
-// and search, the cards and what the picker offers are this class's — its own module, so the settings' long file does not grow (#677).
+// and search, the tiles and what the picker offers are this class's — its own module, so the settings' long file does not grow (#677). It is a card
+// of its own, whatever stands over it.
 import { EngineIdGrid } from "./engine-id-grid.js";
+import { SettingsTile } from "./engine-tile.js";
 import { lang as pageLang, t } from "./i18n.js";
 import { runnerRegistry } from "./llama-edit.js";
 import { ModelFits, ModelFitsReading } from "./model-fits.js";
 import { RunnerOffer } from "./runner-offer.js";
+import { StageParts } from "./stage-parts.js";
 import { escapeHtml } from "./utils.js";
 
 export class SettingsIdGrid {
@@ -39,43 +42,28 @@ export class SettingsIdGrid {
     return this.box;
   }
 
-  /** Whether a build may be put on engine ID `row`: an ID with an engine the registry has. No ID is refused for the build's model file
-   *  (the owner's variant Б): the marks order the grid, and the engine says at its start, in the build's log, what it cannot read. {ok,
-   *  why}: why is the words of a refusal — or, on an offered ID, of an engine that takes no file of the library (RunnerOffer: its own
-   *  weights, an engine of its own), said in the card's reason as the build window's card says it (machine-build.js `engines`), so one
-   *  card says one thing on both pages. */
+  /** Whether a build may be put on engine ID `row`: an ID with an engine the registry has, else `why` in words. No ID is refused for the build's
+   *  model file (the owner's variant Б): the marks order the grid, and the engine says at its start, in the build's log, what it cannot read.
+   *  `ownModel`: its engine takes no file of the library (RunnerOffer: its own weights, an engine of its own) — no refusal, the tile says it. */
   static offer(row) {
     if (!row?.engine) return { ok: false, why: t("bvIdNoEngine") };
     const runner = runnerRegistry().find((one) => one.id === row.engine);
-    if (!runner) return { ok: false, why: t("bvIdNoRunner", { engine: row.engine }) };
-    return RunnerOffer.offered(runner) ? { ok: true } : { ok: true, why: t("machineBuildOwnWeights") };
+    return runner ? { ok: true, why: "", ownModel: !RunnerOffer.offered(runner) } : { ok: false, why: t("bvIdNoRunner", { engine: row.engine }) };
+  }
+
+  /** What the grey number on an ID is, for the end of the toolbar: a number of aliases as it stands there, with its words. */
+  static legendHtml() {
+    return `<span>${escapeHtml(t("bvIdAliases", { n: 12 })).replace(/\p{Nd}+/u, (n) => `<b class="engine-version-count">${n}</b>`)}</span>`;
   }
 
   /** The grid of the engine IDs build `key` (its reading `reading`) can be put on: every ID with an engine, the ones model `model` is
    *  marked for first, then the ones whose version is on the build's machine `host`; a search, the filters with their counts and a star on
-   *  each card where the person may set marks (`editable`). Each card is the settings' (`cardHtml`). An ID of no engine is not drawn. */
-  html(key, reading, { model, host, trial, editable, hook }) {
-    const grid = this.grid(key);
-    const cards = EngineIdGrid.cards(reading.catalog.engineIds, { marks: ModelFits.of(this.fits.fits, model), host, runners: runnerRegistry(),
-                                                                    words: t, language: pageLang });
-    return grid.html(cards, { host, words: t, card: (card) => SettingsIdGrid.cardHtml(grid, key, reading, card, { model, host, trial, editable, hook }) });
-  }
-
-  /** An engine ID's card: its face by the grid (EngineIdGrid.innerHtml — the engine and the ID, the version and the badges, the reason,
-   *  or the refusal in the reason's place), then how many aliases have a command on it and whether the build is on it now; beside the
-   *  button its star. The ID the build is on and the one tried (`trial`) stand out; a refused one is disabled. `hook` is the card's test
-   *  hook, the settings' own. */
-  static cardHtml(grid, key, reading, card, { model, host, trial, editable, hook }) {
-    const said = SettingsIdGrid.offer(card.row);
-    const current = card.key === reading.number;
-    const n = reading.catalog.aliases.filter((alias) => alias.commands?.[card.key]).length;
-    const state = current ? "current" : said.ok ? "offered" : "refused";
-    const cls = `fit-card cws-eid-card${card.fit ? ` is-${card.fit.source}` : ""}${current ? " is-current" : ""}${card.key === trial ? " is-trial" : ""}`
-      + (said.ok ? "" : " is-dim");
-    const count = [t("bvIdAliases", { n }), current ? t("bvIdNow") : ""].filter(Boolean).join(" · ");
-    return `<div class="fit-card-wrap"${grid.wordsAttr(card)}><button type="button" class="${cls}" data-cell-settings-pick="${escapeHtml(card.key)}"`
-      + ` data-t="${hook}" data-t-id="${escapeHtml(`${key}:${card.key}`)}" data-t-state="${state}" aria-pressed="${current}"${said.ok ? "" : " disabled"}>`
-      + EngineIdGrid.innerHtml(card, { host, words: t, day: ModelFits.day(pageLang), why: said.why || "" })
-      + `<span class="cws-eid-count">${escapeHtml(count)}</span></button>${EngineIdGrid.starHtml(model, card, { editable, words: t })}</div>`;
+   *  each ID where the person may set marks (`editable`). `trial` is the ID tried, `catalog` the engines' catalog, which says what each engine does;
+   *  `hook` the test hook of an ID, the settings' own. An ID of no engine is not drawn. */
+  html(key, reading, { model, host, trial, editable, hook, catalog = null }) {
+    const grid = this.grid(key), marks = this.fits.fits;
+    const cards = EngineIdGrid.cards(reading.catalog.engineIds, { marks: ModelFits.of(marks, model), host, runners: runnerRegistry(), catalog, words: t, language: pageLang });
+    const at = { build: key, reading, trial, hook, grid, host, catalog, model, editable, marked: !!marks };
+    return StageParts.cardHtml([{ body: grid.html(cards, { host, words: t, legend: SettingsIdGrid.legendHtml(), tile: (tile) => new SettingsTile(tile, at).html() }) }]);
   }
 }

@@ -887,6 +887,13 @@ button.ui-legend-cap:focus-visible { outline: 2px solid var(--ui-act-strong); ou
   gap: 2px;
 }
 .ui-menu-list[hidden] { display: none; }
+/* A list over the page (ui-parts.js, Menu `over`) stands in the browser's top layer, where no room that scrolls cuts it. It keeps by its button: under
+   it, over it where there is no room under; it goes out of sight with it. A browser that cannot keep it there shows it in the middle of the window. */
+.ui-menu-list[popover] { position: fixed; inset: 0; box-sizing: border-box; width: fit-content; height: fit-content; margin: auto; max-width: min(360px, 100vw - 16px); max-height: calc(100dvh - 16px); overflow: auto; color: var(--ui-text); }
+.ui-menu:has(> .ui-menu-list[popover]) > [aria-expanded="true"] { anchor-name: --ui-menu; }
+@supports (position-area: bottom span-left) {
+  .ui-menu-list[popover] { position-anchor: --ui-menu; position-area: bottom span-left; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; position-visibility: anchors-visible; inset: auto; margin: var(--ui-s1) 0; }
+}
 .ui-menu-item {
   display: flex;
   align-items: center;
@@ -901,6 +908,8 @@ button.ui-legend-cap:focus-visible { outline: 2px solid var(--ui-act-strong); ou
   text-align: left;
   cursor: pointer;
 }
+a.ui-menu-item { box-sizing: border-box; text-decoration: none; }
+.ui-menu-item > span { display: inline-grid; margin-inline-end: var(--ui-s2); color: var(--ui-muted); }
 .ui-menu-item:hover, .ui-menu-item:focus-visible { background: color-mix(in srgb, var(--ui-text) 8%, transparent); }
 .ui-menu-item:focus-visible { outline: 2px solid var(--ui-act); outline-offset: -2px; }
 .ui-menu-item--danger { color: color-mix(in srgb, var(--ui-bad) 72%, var(--ui-text)); }

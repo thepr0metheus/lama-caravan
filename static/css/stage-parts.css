@@ -1,19 +1,47 @@
 /* The parts the steps of the launch block are drawn of (stage-parts.js, issue #747): the row of facts, and the card whose parts stand one under
-   another. Colours, font sizes and radii are the tokens of ui.css (scripts/check_ui_tokens.py). */
+   another; how a saved build's part is changed (stage-change.js, #748). Colours, font sizes and radii are the tokens of ui.css (scripts/check_ui_tokens.py). */
 
 /* The facts: a small caption, as the path's steps have theirs, and its value under it. A long value keeps to its line, cut by «…». */
-.stage-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s5); }
+.stage-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s5); container: stage-facts / inline-size; }
 .stage-facts dl { display: flex; flex-wrap: wrap; gap: var(--ui-s2) var(--ui-s5); min-width: 0; margin: 0; }
 .stage-facts dl > div { min-width: 0; }
 .stage-facts dt { font: 700 var(--ui-fs-caption)/1.25 var(--ui-font); letter-spacing: .06em; text-transform: uppercase; color: var(--ui-muted); }
 .stage-facts dd { margin: 0; font: 600 var(--ui-fs-body)/1.35 var(--ui-font); font-variant-numeric: tabular-nums; color: var(--ui-text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stage-facts [data-t-state]:not([data-t-state="known"]) > dd { font-weight: 500; color: var(--ui-muted); }
+/* A value with a mark in it — an engine's, the one of its run — is as high as one of words alone, and as bold. */
+.stage-facts dd b { font-weight: inherit; }
+.stage-facts dd :is(.caravan-icon, .engine-mark-image) { width: 14px; height: 14px; margin-top: -2px; }
+.stage-fact-mark { margin-inline: 2px; }
+.stage-facts .is-good > dd { color: var(--ui-good); }
+.stage-facts .is-bad > dd { color: var(--ui-bad); }
+.stage-facts .is-warn > dd { color: var(--ui-busy); }
 /* The mark's buttons have a room of their own around the glyph: the glyph, not the room, stands a step after the facts. */
 .stage-facts > .model-mark-box { margin-inline-start: -6px; }
-.stage-facts > nav { display: flex; flex-wrap: wrap; gap: var(--ui-s1) var(--ui-s4); margin-inline-start: auto; }
+.stage-facts > nav, .stage-facts > .stage-ends { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1) var(--ui-s4); margin-inline-start: auto; }
+/* A row with facts that give up their room (`is-cut`: a version, a type) is one line, whatever stands in it, so what is under it does not move
+   when a fact comes or goes. Those are cut by «…» first; the rest only where they have given all they can, and the first fact, what the row is of,
+   the last: the shares are that far apart so that nobody loses a hair before its turn. On a phone the row wraps, as every row does. */
+@container stage-facts (min-width: 540px) {
+  .stage-facts > dl:has(> .is-cut) { flex: 1 1 0; flex-wrap: nowrap; }
+  .stage-facts > dl:has(> .is-cut) > div { flex: 0 100000 auto; min-width: 40px; }
+  .stage-facts > dl:has(> .is-cut) > div:first-child { flex-shrink: 1; }
+  .stage-facts > dl:has(> .is-cut) > .is-cut { flex-shrink: 10000000000; }
+  .stage-facts > dl:has(> .is-cut) + .stage-ends { flex-wrap: nowrap; }
+  .stage-facts > dl:has(> .is-cut) dt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@container stage-facts (max-width: 860px) {
+  .stage-facts > dl:has(> .is-cut) { column-gap: var(--ui-s3); }
+}
 .stage-link { display: inline-flex; align-items: center; gap: 6px; color: var(--ui-text-dim); font: 550 var(--ui-fs-fact)/1.4 var(--ui-font); text-decoration: none; }
 .stage-link > span { color: var(--ui-muted); }
+.stage-link > b { font: inherit; }
+button.stage-link { min-height: 0; margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer; }
+/* Beside the press that undoes the pick a narrow row has no room for the words of the link: its mark stays, its hover says them. */
+@container stage-facts (max-width: 860px) {
+  .stage-ends:has(> button) > a.stage-link > b { display: none; }
+}
+.stage-ends > .ui-menu > .ui-btn { width: 26px; height: 26px; min-height: 0; margin-inline: -4px; padding: 0; border: 0; background: transparent; color: var(--ui-muted); }
 .stage-link:hover { color: var(--ui-act-strong); text-decoration: underline; text-underline-offset: 3px; }
 
 /* The card. Its own width decides what its parts give up on a narrow stage: there a body begins at the card's edge, not under its name. */
@@ -26,7 +54,17 @@
 .stage-part-mark { display: inline-grid; color: var(--ui-act-strong); }
 .stage-part.is-quiet b, .stage-part.is-quiet .stage-part-mark { color: var(--ui-muted); }
 .stage-part-head > [data-t-state="unread"] { color: var(--ui-busy); }
+/* A part with no name: words alone, as high as a line with a name, or what it holds, from edge to edge. */
+.stage-part-head > span:first-child:not(.stage-part-mark) { color: var(--ui-text-dim); font: 400 var(--ui-fs-body)/1.4 var(--ui-font); }
+.stage-part-head > span[data-t-state="unread"]:first-child { color: var(--ui-busy); }
+/* A text kept to one line, with the press that shows it whole: beside the part's name, or, where a phone would leave it a letter there, on a line of its own. */
+@container stage-card (min-width: 561px) {
+  .stage-part-head:has(> .stage-part-cut) { flex-wrap: nowrap; }
+}
+.stage-part-cut { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--ui-text-dim); font: 400 var(--ui-fs-body)/1.4 var(--ui-font); text-overflow: ellipsis; white-space: nowrap; }
+.stage-part-head:has(> .stage-part-cut) > .stage-press, .stage-part-head:has(> .stage-part-cut) > b { flex: none; }
 .stage-part-body { padding: 2px 0 0 24px; }
+.stage-part-body:first-child { padding: 0; }
 /* What is written there: a line is as long as an eye follows, not as the card is wide, and a word with no break in it stays inside. */
 .stage-part-body > p, .model-text-line { max-width: 92ch; margin: 0; font: 400 var(--ui-fs-body)/1.6 var(--ui-font); color: var(--ui-text-dim); white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; }
 .stage-part-body > p + p { margin-top: var(--ui-s2); }
@@ -35,7 +73,12 @@
 .stage-text-link:hover { text-decoration-color: currentColor; }
 @container stage-card (max-width: 560px) {
   .stage-part-body { padding-inline-start: 0; }
+  .stage-part-cut { order: 1; flex-basis: 100%; }
 }
+
+/* Words and presses beside a part's name, as one: where they do not fit beside it they go under it together, and the presses stay by the words. */
+.stage-change { display: flex; flex: 1 1 250px; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; }
+.stage-acts { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 
 /* A press inside the card: words with no frame, or a mark alone (`is-mark`), so that a part never reads as a row of buttons. */
 .stage-press { display: inline-flex; align-items: center; gap: 5px; min-height: 0; margin: 0; padding: 2px 6px; border: 0; border-radius: var(--ui-r1); background: transparent;

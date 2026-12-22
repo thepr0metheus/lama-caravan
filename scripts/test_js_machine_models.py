@@ -117,6 +117,7 @@ const { ModelCode } = await import("../static/js/model-code.js");
 const { LlamaBuild } = await import("../static/js/llama-build.js");
 const { LaunchWorkspace } = await import("../static/js/launch-workspace.js");
 const { EngineNote } = await import("../static/js/engine-note.js");
+const { MACHINE_BUILD } = await import("../static/js/machine-build.js");
 const { escapeHtml } = await import("../static/js/utils.js");
 const { MachineHead, MachineHeadLive, MachineMap, MachinePanes, MachinePick } = await import("../static/js/machine-head.js");
 const { JOB_MARKS } = await import("../static/js/model-jobs.js");
@@ -1184,6 +1185,12 @@ pin(LaunchWorkspace.jumps({ name: "Zeta-GGUF", sources: ["author/Zeta-GGUF"] }).
     ec.engineRows = [{ id: "basalt", icon: "🌋", note: "runs hot" }];
     ec.openText("basalt", "engineNote");
     eq(ec.editing.draft, "runs hot", "a kept engine note opens the box over its own words");
+    // An engine the registry lacks has its note with its catalog entry alone: a box opened empty over it would lose it at the save (issue #748).
+    const catalog = MACHINE_BUILD.engineCatalog;
+    MACHINE_BUILD.engineCatalog = [{ id: "lineengine", name: "LineEngine", registered: false, note: "set up by hand" }];
+    ec.openText("lineengine", "engineNote");
+    MACHINE_BUILD.engineCatalog = catalog;
+    eq(ec.editing.draft, "set up by hand", "the note of an engine only its ID names is opened from its catalog entry");
   }
   // Escape, and the keyboard of a box the page draws again under the operator's hands.
   c.closeText();
@@ -1247,7 +1254,7 @@ const cellOf = (details, node, notes, line, engineRows = null, phase = "stopped"
   const build = new MachineBuild();
   build.nodes.set(details.key, node);
   const server = { cellId: details.key, phase, slotConfig: {} };
-  const inspection = { id: details.key, name: line.name, line, server, cell: { details, runner: details.runner, quant: "Q4" }, title: details.title,
+  const inspection = { id: details.key, name: line.name, line, server, cell: { details, runner: details.runner, runnerId: details.runner, quant: "Q4" }, title: details.title,
                        facts: { quant: "Q4", sets: "", verdict: "fits GPU 0", bench: "<BENCH>", requests: "" } };
   return build.html(null, "hotel", { runners: { rows: [], takes: () => ({ ok: false }) }, inspection, notes, engineRows, modelFacts: MachineModels.factsOf(line) });
 };
@@ -1278,40 +1285,42 @@ const cellOf = (details, node, notes, line, engineRows = null, phase = "stopped"
 {
   const { CellDetails } = await import("../static/js/cell-details.js");
   const rows = [{ id: "ollama", labelKey: "engineOllama", note: "Runs on the GPU\nand likes long context" }, { id: "vllm", labelKey: "runnerVllm" }, { id: "basalt", labelKey: "runnerBasalt", note: "The caravan's own runner" }];
-  const said = LaunchWorkspace.enginePanel("ollama", rows);
-  pin(said.html.includes("Runs on the GPU") && said.html.includes("and likes long context") && said.empty === false, "issue #53: the engine note stands as prose, the same text the editor keeps");
-  pin(said.html.includes('data-t="cell-engine-note"') && said.html.includes('data-t-state="said"'), "issue #53: the note body keeps its hook and its state");
-  const empty = LaunchWorkspace.enginePanel("vllm", rows);
-  pin(empty.empty === true && empty.html.includes(en.cwEngineNoteEmpty) && empty.html.includes('data-t-state="empty"'), "issue #53: no note is said in its own words, never invented text");
-  const reading = LaunchWorkspace.enginePanel("ollama", null);
-  pin(reading.html.includes(en.cwEngineNoteReading) && reading.html.includes('data-t-state="reading"') && reading.empty === false, "issue #53: a reading not made yet says so, not drawn as empty");
-  const escaped = LaunchWorkspace.enginePanel("x", [{ id: "x", note: "<script>alert(1)</script>" }]);
-  pin(escaped.html.includes("&lt;script&gt;") && !escaped.html.includes("<script>"), "issue #53: the note is escaped, never drawn as markup");
+  // A part of its step's card since #748: its state, its name, what stands beside the name and what is written under it.
+  const partOf = (...asked) => { const part = LaunchWorkspace.enginePart(...asked); return { ...part, state: (part.attrs.match(/data-t-state="([a-z]+)"/) || [])[1], all: `${part.word}${part.beside || ""}${part.body || ""}` }; };
+  const said = partOf("ollama", rows);
+  pin(said.body === "<p>Runs on the GPU</p><p>and likes long context</p>" && said.word === en.engineNoteTitle, "issue #53: the engine note stands as prose, a paragraph a line, the same text the editor keeps");
+  pin(said.attrs === 'data-t="machine-build-engine-note" data-t-id="ollama" data-t-state="said"', "issue #53: the note keeps its hook, its engine and its state");
+  const empty = partOf("vllm", rows);
+  pin(empty.state === "empty" && empty.all.includes(en.engineNoteNone) && !empty.body && empty.quiet === true, "issue #53: no note is said in its own words, on one quiet line, never invented text");
+  const reading = partOf("ollama", null);
+  pin(reading.state === "reading" && reading.all.includes(en.cwEngineNoteReading) && !reading.all.includes(en.engineNoteNone) && !reading.quiet, "issue #53: a reading not made yet says so, not drawn as empty");
+  const escaped = partOf("x", [{ id: "x", note: "<script>alert(1)</script>" }]);
+  pin(escaped.all.includes("&lt;script&gt;") && !escaped.all.includes("<script>"), "issue #53: the note is escaped, never drawn as markup");
   // Issue #143: InferSSD's card said «No description has been added» where an operator needs to know it takes a whole card. Until the owner
-  // writes his note, the engine's own description stands there, by the word its row names; his note, once written, takes its place.
-  const own = LaunchWorkspace.enginePanel("inferssd", [{ id: "inferssd", labelKey: "runnerInferssd", noteKey: "runnerInferssdNote" }]);
+  // writes a note, the engine's own description stands there, by the word its row names; the note, once written, takes its place.
+  const own = partOf("inferssd", [{ id: "inferssd", labelKey: "runnerInferssd", noteKey: "runnerInferssdNote" }]);
   const ownFirst = en.runnerInferssdNote.split("\n")[0].replaceAll("'", "&#39;");
-  pin(own.empty === false && own.html.includes('data-t-state="default"') && own.html.includes(ownFirst) && !own.html.includes(en.cwEngineNoteEmpty)
-      && (own.html.match(/<p>/g) || []).length === en.runnerInferssdNote.split("\n").length,
-      "issue #143: the engine's own description stands as prose, a paragraph a line, marked default; negative: not «no description»");
-  const owners = LaunchWorkspace.enginePanel("inferssd", [{ id: "inferssd", noteKey: "runnerInferssdNote", note: "Mine" }]);
-  pin(owners.html.includes('data-t-state="said"') && owners.html.includes("<p>Mine</p>") && !owners.html.includes(ownFirst),
+  pin(own.state === "default" && own.body.includes(ownFirst) && !own.all.includes(en.engineNoteNone) && own.word === en.engineAboutTitle
+      && (own.body.match(/<p>/g) || []).length === en.runnerInferssdNote.split("\n").length,
+      "issue #143: the engine's own description stands as prose under its own name, a paragraph a line, marked default; negative: not «no note»");
+  const owners = partOf("inferssd", [{ id: "inferssd", noteKey: "runnerInferssdNote", note: "Mine" }]);
+  pin(owners.state === "said" && owners.body === "<p>Mine</p>" && !owners.all.includes(ownFirst) && owners.word === en.engineNoteTitle,
       "issue #143 negative: the owner's note, once written, stands alone in its place");
-  const other = LaunchWorkspace.enginePanel("vllm", [{ id: "inferssd", noteKey: "runnerInferssdNote" }, { id: "vllm", labelKey: "runnerVllm" }]);
-  pin(other.empty === true && other.html.includes('data-t-state="empty"') && !other.html.includes(ownFirst),
+  const other = partOf("vllm", [{ id: "inferssd", noteKey: "runnerInferssdNote" }, { id: "vllm", labelKey: "runnerVllm" }]);
+  pin(other.state === "empty" && !other.all.includes(ownFirst),
       "issue #143 negative: an engine with no description of its own says so in its words, never another engine's description");
   const line = list({ choice: read }).lines().find((l) => l.name === "Zeta-GGUF");
   const notes = { texts: {}, params: {}, comments: {}, unread: false };
   const engineCell = cellOf(new CellDetails({ key: "cE", name: "Engine cell", runner: "ollama", overview: {}, log: [], settings: {} }), "engine", notes, line, rows);
   pin(engineCell.includes('data-t="machine-build-engine-note"') && engineCell.includes("Runs on the GPU"), "issue #53: a saved assembly's Engine node shows its runner's note from the one store");
   const noRunner = cellOf(new CellDetails({ key: "cN", name: "No runner", overview: {}, log: [], settings: {} }), "engine", notes, line, rows);
-  pin(noRunner.includes('data-t="cell-engine-note" data-t-state="none"') && !noRunner.includes("Runs on the GPU"),
+  pin(noRunner.includes(`<dd>${en.pathCellUnsaid}</dd>`) && !noRunner.includes('data-t="machine-build-engine-note"') && !noRunner.includes("Runs on the GPU"),
       "issue #53 negative: an assembly that names no runner says so, never another engine's note");
   const ownRunner = cellOf(new CellDetails({ key: "cB", name: "Basalt cell", runner: "basalt", overview: {}, log: [], settings: {} }), "engine", notes, line, rows);
   pin(ownRunner.includes("The caravan&#39;s own runner"), "issue #53: a caravan runner (basalt) with no launcher engine still shows its note in its Engine node");
   const engineNode = blockOf({ choice: read }, "engine");
-  pin(!engineNode.includes('data-cell-window-panel=') && engineNode.includes('data-t="cell-engine-note" data-t-state="none"'),
-      "issue #53 negative: the assembly being built has no panels of a saved one: its Engine node says the note of the engine picked, and that one is to be picked first");
+  pin(!engineNode.includes('data-cell-window-panel=') && !engineNode.includes('data-t="machine-build-engine-note"') && engineNode.includes(`data-t-id="engine" data-t-state="none" title="${en.engineFactNone}"`),
+      "issue #53 negative: the assembly being built has no panels of a saved one: its Engine node says the note of the engine picked (issue #748: over the tiles), and none is picked yet");
 }
 
 // A new assembly: the wizard and its button are gone (issue #11).
@@ -2078,8 +2087,8 @@ def check_wiring():
                               (main, 'MACHINE_MODELS.bind(document, { read: () => api("/api/model-notes"), redraw: renderTopology', "the listeners are bound"),
                               (main, 'if (field !== "engineNote") return api("/api/model-notes", { method: "POST", body: { model, field, note } });',
                                "issue #186: a text of the model picked is written by the one endpoint every page writes it with, on the machine's page too"),
-                              (main, 'api("/api/engine-catalog/put", { method: "POST", body: { id: model, name: EngineGroups.label(row || { id: model }), note } })',
-                               "issue #279: the engine's note is written by the catalog's one endpoint, the engine named by its Permanent ID and its kept label"),
+                              (main, 'return MACHINE_BUILD.writeEngineNote(model, note, (body) => api("/api/engine-catalog/put", { method: "POST", body }));',
+                               "issue #279: the engine's note is written by the catalog's one endpoint; what an entry says is test_js_engine_step.py's (#748)"),
                               (main, "notify: toast,\n                                  leave:", "and what came of that write is said in the page's own word"),
                               (main, "marked: (model, presses) => MACHINE_MODELS.marked(document, model, presses)", "the list hears how deep a mark is (issue #180)"),
                               (main, "save: async (model, kind) => {\n                                  const res = await api(\"/api/model-rating\", { method: \"POST\", body: { model, rating: kind } });",

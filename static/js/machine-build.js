@@ -6,7 +6,6 @@ import { AliasRoles } from "./alias-roles.js";
 import { AliasCatalogReader, BuildAliasValues, PlannedBuild } from "./build-values.js";
 import { AliasSettings } from "./alias-settings.js";
 import { BuildIdGrid } from "./build-id-grid.js";
-import { EngineIdLabel } from "./engine-id-label.js";
 import { NewCellDefaults } from "./cell-defaults.js";
 import { SetOnEngine } from "./launch-sets.js";
 import { Qwen4Build } from "./cell-config.js";
@@ -14,6 +13,8 @@ import { DefaultCard, LaunchCards } from "./launch-cards.js";
 import { LaunchSettingsPanel } from "./launch-settings.js";
 import { LaunchPreferences } from "./launch-preferences.js";
 import { EngineIdGrid } from "./engine-id-grid.js";
+import { EngineNote } from "./engine-note.js";
+import { EngineStep } from "./engine-step.js";
 import { OwnLine } from "./own-line.js";
 import { LaunchEngineVerdict } from "./launch-engine-verdict.js";
 import { LaunchAssembly } from "./launch-safety.js";
@@ -292,7 +293,7 @@ export class MachineBuild {
   engines() {
     const runners = this.drawn.runners?.rows || [];
     const verdict = new LaunchEngineVerdict(this);
-    return EngineIdGrid.cards(this.aliasesRead().data?.engineIds, { marks: this.ids.marks(), host: this.host, runners, words: t, language: lang })
+    return EngineIdGrid.cards(this.aliasesRead().data?.engineIds, { marks: this.ids.marks(), host: this.host, runners, catalog: this.engineCatalog, words: t, language: lang })
       .map((card) => verdict.of(card));
   }
 
@@ -800,10 +801,6 @@ export class MachineBuild {
     return card.kind === "params" ? LaunchCards.name(card, builder) : card.name;
   }
 
-  static cardIcon(card) {
-    return card.kind === "engine" && card.mark ? `<span class="machine-build-mark" aria-hidden="true">${card.markHtml || escapeHtml(card.mark)}</span>` : MachineBuild.icon(card.kind);
-  }
-
   /** A card's state as the step's drawings say it — one rule for the grid's card and the carousel's short card (issue #268): an engine the
    *  owner blocked for the model is blocked, a card not ok is dim, the picked one is on, a last load that failed is failed (still taken),
    *  else ok. */
@@ -811,13 +808,12 @@ export class MachineBuild {
     return card.unwanted ? "blocked" : !card.ok ? "dim" : on ? "on" : card.failed ? "failed" : "ok";
   }
 
-  /** A card of a step in the stage's grid: pressed or carried to the path it is put in its place, pressed again it leaves it. Its "…" opens
-   *  what it holds (an engine's inspector over the page, a set's values in the settings' room); a quant's card has the quant's chip and card
+  /** A card of a step in the stage's grid (an engine's ID is drawn in its engine's tile: engine-tile.js): pressed or carried to the path it is put
+   *  in its place, pressed again it leaves it. A set's "…" opens its values in the settings' room; a quant's card has the quant's chip and card
    *  instead (issue #73): what its name means, read as /quants reads it. `on` overrides which card stands picked (a saved assembly marks its
    *  own quant, issue #263); `pressable:false` draws the same card as a still thing — a saved assembly's row is read, its quant changed by
    *  the lock, not by a press here — so it carries no pick hook and is not taken into the hand. */
   cardHtml(card, { on = this.picked[card.kind] === card.key, pressable = true } = {}) {
-    if (card.kind === "engine") return this.ids.cardHtml(card, on, MachineBuild.cardState(card, on));
     const title = [card.why, card.kind === "params" ? LaunchCards.detail(card, this) : ""].filter(Boolean).join(" · ");
     // A quant whose last load here failed (issue #155) is dim and still taken: "failed", its words under its name and in its hover.
     const state = MachineBuild.cardState(card, on);
@@ -830,7 +826,7 @@ export class MachineBuild {
     const detail = card.kind === "params" ? (card.key === "defaults" ? DefaultCard.summary(card, this)
       : card.source === "cell" ? escapeHtml([card.detail, card.ok ? "" : card.why].filter(Boolean).join(" · ")) : "")
       : escapeHtml(card.detail || "");
-    const more = card.kind !== "quant" ? `<button type="button" class="launch-card-more" data-launch-more="${escapeHtml(card.key)}" data-launch-kind="${card.kind}" data-t="machine-build-card-more" data-t-id="${escapeHtml(`${card.kind}:${card.key}`)}" aria-label="${escapeHtml(t("launchDetails"))}" aria-expanded="${this.panel.card === card.key}">${CaravanIcon.html("more")}</button>` : "";
+    const more = card.kind !== "quant" ? `<button type="button" class="launch-card-more" data-launch-more="${escapeHtml(card.key)}" data-t="machine-build-card-more" data-t-id="${escapeHtml(`${card.kind}:${card.key}`)}" aria-label="${escapeHtml(t("launchDetails"))}" aria-expanded="${this.panel.card === card.key}">${CaravanIcon.html("more")}</button>` : "";
     const quant = card.kind === "quant" ? QUANT_CARD.pieces(card.name, `quant:${card.key}`) : { chip: "", card: "" };
     // A quant that cannot be put in its place says so to a screen reader and is not taken into the hand (`down`): a quant of parts missing
     // (issue #136). A set that is no set of numbers stays a press — it opens its words (`press`).
@@ -841,7 +837,7 @@ export class MachineBuild {
       ? `<button type="button" class="${cls}" data-build-card="${escapeHtml(card.kind)}" data-build-key="${escapeHtml(card.key)}" data-t="machine-build-card" data-t-id="${id}" data-t-state="${state}"${title ? ` title="${escapeHtml(title)}"` : ""} aria-pressed="${on}"${refused ? ' aria-disabled="true"' : ""}>`
       : `<div class="${cls}" data-t="machine-build-card" data-t-id="${id}" data-t-state="${state}"${title ? ` title="${escapeHtml(title)}"` : ""}${on ? ' aria-current="true"' : ""}>`;
     const close = pressable ? "</button>" : "</div>";
-    return `<div class="launch-card-wrap is-${escapeHtml(card.kind)}${card.key === "maker" ? " is-maker" : ""}${card.source === "draft" ? " is-draft" : ""}">${open}${MachineBuild.cardIcon(card)}`
+    return `<div class="launch-card-wrap is-${escapeHtml(card.kind)}${card.key === "maker" ? " is-maker" : ""}${card.source === "draft" ? " is-draft" : ""}">${open}${MachineBuild.icon(card.kind)}`
       + `<span class="machine-build-words"><strong>${escapeHtml(MachineBuild.named(card, this))}</strong>`
       + (detail ? `<small>${detail}</small>` : "")
       + `</span>`
@@ -1025,26 +1021,13 @@ export class MachineBuild {
     };
   }
 
-  /** For a saved line its own number stands even before aliases load. Registry labels still use the catalog version. */
-  engineStep(cell, server) {
-    if (OwnLine.of(server)) return OwnLine.engineStep(server.engineId);
-    const engine = String(cell.runner || "");
-    if (!engine) return { words: t("pathCellUnsaid"), done: false, number: "" };
-    const row = this.idOf(String(cell.runnerId || ""), server?.engineId);
-    if (!row) return { words: engine, done: true, number: "" };
-    return { words: `${new EngineIdLabel(row).text} · ${engine} ${row.resolvedVersion || t("engineIdsNoVersion")}`, done: true, number: row.number };
-  }
+  /** What a build runs on, one answer for the path and for the stage (engine-step.js, issue #748). */
+  engineStep(cell, server) { return new EngineStep(this).of(cell, server); }
 
-  idOf(runner, said) {
-    const reader = this.aliasesRead();
-    if (!runner || !reader.data) return null;
-    let catalog;
-    try { catalog = new AliasCatalog(reader.data); } catch { return null; }
-    const number = catalog.buildId(String(said || ""), runner);
-    return number ? catalog.engineId(number) : null;
-  }
+  /** The owner's note of an engine written where it is read, on that step (EngineStep.writeNote). */
+  writeEngineNote(runner, note, put) { return new EngineStep(this).writeNote(runner, note, put); }
 
-  /** Both readers can await the same catalog. Keep the train mounted under the pointer (#694). */
+  /** Both readers can await the same catalog, and the step of the IDs their marks (#748). Keep the train mounted under the pointer (#694). */
   catalogChanged = () => this.inspected && this.train ? this.patch() : this.redraw();
 
   aliasesRead() {
@@ -1101,8 +1084,8 @@ export class MachineBuild {
     this.follow(line, host);
     this.restore();
     const title = escapeHtml(t("machineBuildTitle"));
-    const view = inspection ? this.cellView({ inspection, choice, on, canStart, where, place, unweighed, gb, notes, engineRows, modelFacts })
-      : this.pathView({ choice, on, canStart, where, place, unweighed, gb, notes, engineRows, modelFacts });
+    const said = { choice, on, canStart, where, place, unweighed, gb, notes, engineRows: EngineNote.rows(engineRows, this.engineCatalog), modelFacts };
+    const view = inspection ? this.cellView({ inspection, ...said }) : this.pathView(said);
     this.drawn.estimate = view.estimate;
     this.leave(inspection ? `${inspection.id}:${view.shown}` : view.shown);
     this.leaveRoom();
@@ -1238,10 +1221,9 @@ export class MachineBuild {
     if (this.carry?.moved) return undefined;
     if (e.target?.closest?.("[data-build-fix]")) return this.fix();
     if (e.target?.closest?.("[data-build-trust]")) return this.trust.press();
-    // The grid of the engine IDs (issue #720): a filter, «Show all», a star — the mark set or taken off, and the cards ordered again.
-    if (this.ids.grid.clicked(e.target)) { this.redraw(); return true; }
-    const star = e.target?.closest?.("[data-fit-grid=\"build\"] [data-fit-set]");
-    if (star) return this.ids.star(star);
+    // The step of the engine IDs (issues #720, #748): a filter, «Show all», a star, the engine's note opened.
+    const ids = this.ids.clicked(e.target);
+    if (ids !== null) return ids;
     if (this.panel.clicked(e)) return true;
     const x = e.target?.closest?.("[data-build-empty]");
     if (x) return this.starting() ? false : this.empty(x.dataset.buildEmpty);
@@ -1314,7 +1296,7 @@ export class MachineBuild {
     this.models?.pick(this.model);
     this.drawn = { ...this.drawn, line: inspection.line || this.drawn.line, inspection: null };
     // The build's own engine ID (issue #720), as its record names it while that ID is of its engine — else its engine's first.
-    this.pick("engine", this.idOf(engine, inspection.server.engineId)?.number || "");
+    this.pick("engine", new EngineStep(this).idOf(engine, inspection.server.engineId)?.number || "");
     this.pick("quant", String(config.MODEL_FILE || ""));
     // The cell's own settings card where the settings' step offers it, made a draft; otherwise the settings still go into a draft, never
     // dropped — its fields and its values, as its card holds them (`ownCard`), the card's verdict aside: a build on its fields on an engine
@@ -1338,7 +1320,7 @@ export class MachineBuild {
   /** A card pressed: put in its place, or taken out of it when it stands there already (its pressed state says so). */
   press(kind, key) {
     if (!this.editable()) return false;
-    if (kind === "params" && !this.cards(kind).find((card) => card.key === key)?.ok) { this.panel.showCard(kind, key); return true; }
+    if (kind === "params" && !this.cards(kind).find((card) => card.key === key)?.ok) { this.panel.showCard(key); return true; }
     return this.picked[kind] === key ? this.empty(kind) : this.put(kind, key);
   }
 

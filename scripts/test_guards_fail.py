@@ -2229,7 +2229,9 @@ BREAKAGES = {
         ([], "static/js/ui-parts.js", 'class="ui-menu-note ui-menu-note--error" role="alert"', 'class="ui-menu-note ui-menu-note--error"'),
     ],
     "test_js_ui_menus": [
-        ([], "static/js/ui-menus.js", 'if (!item.hasAttribute("data-ui-menu-keep-open")) this.closeAll();', "this.closeAll();"),
+        ([], "static/js/ui-menus.js", 'if (!item.hasAttribute("data-ui-menu-keep-open")) this.closeAll(', "this.closeAll("),
+        ([], "static/js/ui-menus.js", "!!item.closest(UiMenus.LIST)?.popover", ""),
+        ([], "static/js/ui-menus.js", "    if (list.popover) list.showPopover?.();\n", ""),
         ([], "static/js/ui-menus.js", '    if (this.doc.querySelector?.("#confirmOverlay:not([hidden])")) return;\n', ""),
         ([], "static/js/ui-menus.js", '    if (target?.closest?.("#confirmOverlay")) return;\n', ""),
     ],

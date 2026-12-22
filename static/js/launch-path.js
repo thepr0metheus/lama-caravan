@@ -9,13 +9,15 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { t } from "./i18n.js";
 import { PathLine } from "./launch-path-line.js";
 import { LaunchSafety } from "./launch-safety.js";
+import { UI_MENUS, UiMenus } from "./ui-menus.js";
 import { escapeHtml } from "./utils.js";
 
 export class LaunchPath {
   /** The nodes in their order: the steps a press shows in the stage (`step`), the switches between them (`switch`). A step's word is its
    *  label, its number the order an assembly is built in; the model and the talk have no number — they are no step of a build. The power
    *  switch has a step of its own as well, shown by the ▸ at its end: what a start waits for, or what the running assembly does. `line`: what
-   *  stands there is a name, kept on one line (launch-path-line.js); what another step says is a reason, read whole on two. */
+   *  stands there is a name, kept on one line (launch-path-line.js); what another step says is a reason, read whole on two. A step that says
+   *  the one or the other by turns — an engine ID, or that one is to be picked — says so with its words (EngineStep.of, issue #748). */
   static NODES = [
     { step: "model", word: "pathNodeModel", line: true },
     { step: "engine", word: "bvEngineId", n: 1 },
@@ -55,7 +57,7 @@ export class LaunchPath {
     const word = t(value.word || node.word);
     const cap = node.n ? `${node.n} · ${word}` : word;
     const mark = LaunchPath.mark(node, value);
-    const words = !value.words ? "" : node.line ? PathLine.html(value.words) : `<strong>${escapeHtml(value.words)}</strong>`;   // no words, no empty line under the label (#737)
+    const words = !value.words ? "" : value.line ?? node.line ? PathLine.html(value.words) : `<strong>${escapeHtml(value.words)}</strong>`;   // no words, no empty line under the label (#737)
     return `<button type="button" class="launch-path-node is-${node.step}${shown ? " is-shown" : ""}${value.next ? " is-next" : ""}${value.done ? " is-done" : ""}`
       + `${value.bad ? " is-bad" : ""}${value.dim ? " is-dim" : ""}" data-build-step="${node.step}" data-machine-own aria-pressed="${shown}"${shut ? " disabled" : ""}`
       + ` data-t="machine-build-step" data-t-id="${node.step}" data-t-state="${LaunchPath.stateOf(value)}" title="${escapeHtml([cap, value.words].filter(Boolean).join(" · "))}">`
@@ -110,33 +112,41 @@ export class LaunchPath {
 
 /** The keyboard in the launch block, across a drawing that writes the block again (machine-head.js MachinePanes, machine-models.js
  *  `patchBuild`): on a node of the path it stays by the node's step; on the press that trusts a model's code (launch-stage.js `trustHtml`,
- *  issue #703) it stays while the press is offered, and goes to the node the stage shows when the press is made and gone with its warning; on a
- *  press or a link of the facts and the card (stage-parts.js, issue #747) it stays by its hook, and goes to the first press of its part when the
- *  drawing has it no more or shut. */
+ *  issue #703) it stays while the press is offered; on a press or a link of the facts and the card (stage-parts.js, issue #747) it stays by its hook,
+ *  and goes to the first press of its part when the drawing has it no more or shut. Where nothing of that is left — the trust is given, the build is
+ *  being stopped (issue #748) — it goes to the node the stage shows, never to the top of the page. */
 export class LaunchKeys {
   static TRUST = "[data-build-trust]";
   static NODE = "[data-build-nodes] [data-build-step]";
   static PART = ".stage-part";
   static PRESS = ":is(.stage-facts, .stage-card) :is(button, a, textarea)";
+  static MENU = ":is(.stage-facts, .stage-card) [data-ui-menu-toggle][aria-expanded=\"true\"]";
 
   /** What of the block holds the keyboard now: `{trust}` — the press —, `{step}` — a node —, `{hook, id, part}` — a press of the facts or of the
-   *  card —, or null: nothing of it. The box of a text is not named here: it keeps its caret as well (launch-workspace.js `typedIn`). */
+   *  card —, or null: nothing of it. The box of a text is not named here: it keeps its caret as well (launch-workspace.js `typedIn`). With
+   *  them, whatever has the keyboard, the «⋯» of the stage whose list stands open (`menu`, issue #748): it is drawn shut, and is open again after. */
   static held(doc) {
-    const el = doc?.activeElement;
+    const menu = doc?.querySelector?.(LaunchKeys.MENU), at = LaunchKeys.keyboard(doc?.activeElement);
+    return menu ? { ...at, menu: { hook: menu.dataset.t, id: menu.dataset.tId } } : at;
+  }
+
+  static keyboard(el) {
     if (el?.matches?.(LaunchKeys.TRUST)) return { trust: true };
     if (el?.matches?.(LaunchKeys.PRESS) && !el.matches("textarea")) return { hook: el.dataset.t, id: el.dataset.tId, part: el.closest(LaunchKeys.PART)?.dataset.tId };
     return el?.matches?.(LaunchKeys.NODE) ? { step: el.dataset.buildStep } : null;
   }
 
   static pressOf(root, { hook, id, part }) {
-    const open = [...root.querySelectorAll(LaunchKeys.PRESS)].filter((el) => !el.disabled);
+    const open = [...root.querySelectorAll(LaunchKeys.PRESS)].filter((el) => !el.disabled && !el.closest("[hidden]"));
     return open.find((el) => el.dataset.t === hook && el.dataset.tId === id) || (part && open.find((el) => el.closest(LaunchKeys.PART)?.dataset.tId === part));
   }
 
   static resume(root, held) {
-    if (!held) return;
+    const menu = held?.menu && LaunchKeys.pressOf(root, held.menu);
+    if (menu) UI_MENUS.show(menu.closest(".ui-menu").querySelector(UiMenus.LIST), menu);
+    if (!held?.trust && !held?.hook && !held?.step) return;
     const node = (which) => root.querySelector(`${LaunchKeys.NODE}[${which}]`);
-    const el = held.trust ? root.querySelector(LaunchKeys.TRUST) || node('aria-pressed="true"') : held.hook ? LaunchKeys.pressOf(root, held) : node(`data-build-step="${held.step}"`);
+    const el = (held.trust ? root.querySelector(LaunchKeys.TRUST) : held.hook ? LaunchKeys.pressOf(root, held) : node(`data-build-step="${held.step}"`)) || node('aria-pressed="true"');
     // A node that takes the keyboard is brought into sight in the path's room (machine-build.js `bring`): right for a key, not for a drawing.
     const room = el?.closest?.("[data-build-nodes]"), top = room?.scrollTop;
     el?.focus({ preventScroll: true });

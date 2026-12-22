@@ -274,10 +274,10 @@ export class MachineModelsChoice {
    *  field the table does not name has no map and no box of it is ever drawn. */
   openText(model, field) {
     if (this.editing?.model === model && this.editing?.field === field) return false;
-    // The engine's note (issue #279) lives once, on its registry row (`engineRows`), not in a model-text map: the box opens over the owner's
+    // The engine's note (issue #279) lives once, with its catalog entry (EngineNote.rows), not in a model-text map: the box opens over the owner's
     // note as kept there, never over the engine's own default description (which is not the owner's to edit until he writes his).
     if (field === "engineNote") {
-      this.editing = { model, field, draft: EngineNote.noteOf(this.engineRows, model) ?? "", saving: false };
+      this.editing = { model, field, draft: EngineNote.noteOf(EngineNote.rows(this.engineRows, MACHINE_BUILD.engineCatalog), model) ?? "", saving: false };
       return true;
     }
     const map = MachineModelsChoice.TEXT_MAP[field];

@@ -524,7 +524,6 @@ themselves.
 - `cell-details-panel`
 - `cell-details-tile`
 - `cell-engine-model`
-- `cell-engine-note`
 - `cell-gpu`
 - `cell-job-asr`
 - `cell-job-embed`
@@ -840,6 +839,8 @@ themselves.
 - `engine-install-no-machine`
 - `engine-install-refusal`
 - `engine-install-text`
+- `engine-menu-block`
+- `engine-menu-params`
 - `engine-model`
 - `engine-model-reserve`
 - `engine-offers-changed`
@@ -853,6 +854,10 @@ themselves.
 - `engine-offers-take`
 - `engine-package`
 - `engine-shelf`
+- `engine-tile`
+- `engine-tile-menu`
+- `engine-tile-name`
+- `engine-tile-said`
 
 **engines**
 - `engines-card`
@@ -1144,14 +1149,20 @@ themselves.
 - `machine-build-card-more`
 - `machine-build-cargo`
 - `machine-build-ceiling`
+- `machine-build-change-words`
 - `machine-build-check`
 - `machine-build-checks`
 - `machine-build-code-warning`
 - `machine-build-command`
 - `machine-build-empty`
+- `machine-build-engine-card`
+- `machine-build-engine-facts`
+- `machine-build-engine-hint`
+- `machine-build-engine-menu`
 - `machine-build-engine-note`
-- `machine-build-engine-note-add`
-- `machine-build-engine-note-edit`
+- `machine-build-engine-note-open`
+- `machine-build-engine-params`
+- `machine-build-engine-retry`
 - `machine-build-estimate`
 - `machine-build-fact`
 - `machine-build-how`
@@ -1210,6 +1221,7 @@ themselves.
 - `machine-build-trust-code`
 - `machine-build-trust-now`
 - `machine-build-values`
+- `machine-build-version`
 - `machine-edge-drawer`
 - `machine-edge-panel`
 - `machine-edge-tab`
@@ -2190,18 +2202,22 @@ right), `:settings` (the Settings node) or `:talk` (the Talk node, only for an a
 `machine-build-summary` — the short line model · engine · quant · window, always, in every state (issue #264); a stopped one that does not fit
 says the reason in numbers under `machine-build-talk-fit`, with a start button `machine-build-talk-start` (the power switch's own press, withheld
 when it does not fit). `machine-build-part` (`data-t-id` =
-`engine` or `quant`) is what it stands on in the Engine and Quant nodes, with `machine-build-locked` saying how it is changed
+`quant`) is what it stands on in the Quant node, with `machine-build-locked` saying how it is changed
 (`data-t-state` = `releasable` for a stopped one, `working` for one that runs). Beside those words stand the two switches they name as their own
 presses, `machine-build-switch` (`data-t-id` = `power` or `fix`, `data-t-state` = the switch's own state; issue #279, the owner's variant 3): a press
-allowed carries the rail toggle's action, one not allowed is `disabled` and says why in its title. The Engine node's runner stands as its own card
-(`machine-build-card`, `data-t-id` = `engine:<id>`) with the catalog's mark and the jobs it does, and the «…» `machine-build-card-more`
-(`data-launch-more`/`data-launch-kind`) that opens the same inspector the draft's card does — now for a saved assembly too, while its engine node is
-shown; since issue #720 the inspector is keyed by the engine ID's number, and while the aliases are unread there is no «…». The Engine node says the owner's note on its runner, the same
-text the engine editor keeps (issue #52), and until he writes one the engine's own description, by the word its runner's row names (issue #143,
-InferSSD's); `cell-engine-note` marks its body `said`, `default` (the engine's own description), `empty`, `reading` or `none`, and the note is
-read from the one engine store, never a second copy. The note is written here too (issue #279), one line with its press: `machine-build-engine-note-add`
-(«＋ Add note») where none is kept, `machine-build-engine-note-edit` (the ✎) over a kept one — either names the engine and the field `engineNote`
-(`data-model-text-for`/`data-model-text-field`) and opens the same box the model's texts use, written by the catalog's one endpoint. The ⋯ at the foot of its path is `cell-details-more`, its menu `cell-details-menu`, its items
+allowed carries the rail toggle's action, one not allowed is `disabled` and says why in its title. The Engine node (issue #748) is the row
+`machine-build-engine-facts` (`data-t-id` = the engine ID's number, "" while none is known) and the card `machine-build-engine-card`. The row's
+`machine-build-fact`s have the `data-t-id` `engine`, `version`, `job` (the type), `host` (only where the machine lacks the version), `fit` (how the ID
+did with the model) or, in its place, `model` (the engine picks its own), and `address`; `data-t-state` is `known`, `none` (nothing there: not
+marked, no engine ID), `reading` or `unread`; at the row's end `machine-build-engine-params`, the link to /params. The card's parts are
+`machine-build-part`s with the `data-t-id` `versions` — a `machine-build-version` per version of the engine on the machine (`data-t-id` = the ID's
+number, `data-t-state` = `own` or `other`), there only for two or more — and `change`, how the engine is changed: its words are
+`machine-build-change-words` (`data-t-state` = `releasable`, else the power switch's state) with the same two `machine-build-switch`es, `power` there only
+where its press stops the assembly. Between them stands the note on the engine, `machine-build-engine-note` (`data-t-id` = the engine, `data-t-state` =
+`said`, `default` — the engine's own description, by the word its runner's row names (issue #143, InferSSD's) —, `empty`, `reading`, and `editing` or
+`saving` with its box), the text the engine editor keeps (issue #52), read from the one engine store, never a second copy. It is written here too (issue #279),
+by an administrator: the presses and the box are the model's texts' own — `machine-build-text-add`, `machine-build-text-edit`, `machine-build-text-box` —, each
+naming the engine and the field `engineNote` (`data-model-text-for`/`data-model-text-field`). The ⋯ at the foot of its path is `cell-details-more`, its menu `cell-details-menu`, its items
 `cell-details-item` (`:boot`, `:copy`, `:detail`, `:note`, `:delete`); the foot's `machine-build-number` is its one number, the record's.
 Memory has no node or duplicate editor. The node pressed and pending input survive polling. `cell-details-tile` adds `:speed`, `:context` or `:window`, `:gpu` and `:ram`. The Model node reads the assembly's own model,
 independently of the model selected for a new launch.
@@ -2495,7 +2511,7 @@ power switch — named by the switch's own label, issue #86). The two switches s
 `machine-build-show-power`, shows the `power` node; the row of the switch the state line asks to turn says `data-build-waits` (= `fix` on
 «Assembled», `power` on «Ready», issue #133), and the path's room brings it into sight. The stage of a step of the build holds its cards: `machine-build-card`s (`data-t-id` =
 `engine:<number>` — the engine ID's, e.g. `engine:E2`, since issue #720 —, `quant:<file>` or `params:maker` / `params:set:<name>` / `params:cell:<cell id>` — `params:maker` is what the model's maker
-stated once, first on its step; `data-t-state` = `ok`, `on` or `dim`, a dim one's reason in its hover and, for an engine, under its name; a
+stated once, first on its step; `data-t-state` = `ok`, `on` or `dim`, a dim one's reason in its hover; a
 dim engine or quant says `aria-disabled` and is not carried; a quant the library holds only some parts of is dim with «1 of 9 parts» under its
 name, issue #136; a quant whose last load on this machine failed with the engine picked is `failed` — dim, its error under its name, and
 taken all the same, no `aria-disabled`, issue #155); a
@@ -2513,18 +2529,27 @@ stand together; where it has words, the press `machine-build-text-edit` (the ✎
 line on its plate — its text is the command as it is kept — and `machine-build-text-copy` the press that copies it (`data-t-id` of both = the
 line's number, from 1); `machine-build-text-more` (`data-t-id` = `params`, `aria-expanded`) shows a text of more than four lines whole or folds it;
 `machine-build-text-link` (`data-t-id` = the address) is an address in any of the three texts. A box belongs to one model and one text — `data-model-text-for` and
-`data-model-text-field` say which, and they are what the page's presses and its caret look for; in the Engine node the cards are the engine IDs a
-build can run by, in `fit-grid` (`data-t-id` = `build`; issue #720, the owner's variant Б): the search `fit-grid-search`, the filters
+`data-model-text-field` say which, and they are what the page's presses and its caret look for. The Engine node (issue #748) is the row
+`machine-build-engine-facts` — the facts of the engine ID picked, as a saved assembly's node says them, or one that says none is picked — with
+`machine-build-engine-params`, `machine-build-empty` and the menu `machine-build-engine-menu` (`data-t-id` = the number of the ID picked) at its end, over the card `machine-build-engine-card`,
+which is not there while the aliases are not read. Its first part is one line high: `machine-build-engine-hint` (`data-t-state` = `said` — how to choose —,
+`reading`, or `unread` with `machine-build-engine-retry`: the engines blocked for the model are not known, so none can be picked), or, once an engine
+is picked, `machine-build-engine-note` as in a saved assembly's node, cut to the line with the press `machine-build-engine-note-open` (`aria-expanded`) that shows it
+whole; `machine-build-locked` (`data-t-state` = `locked`) stands there once the launch is locked. Its second part is `fit-grid` (`data-t-id` =
+`build`; issue #720, the owner's variant Б), every engine ID a build can run by: the search `fit-grid-search`, the filters
 `fit-grid-filter` (`data-t-id` = `all`, `fit` — the IDs the model is marked for — or `host` — the IDs whose version is on this machine;
-`aria-pressed` on the one that stands, each saying how many it shows), the cards in the order of the marks (seen working, then said, then the
-IDs whose version is on the machine, then the rest), each with its star `model-fit-star` (an administrator's press: `data-t-id` =
-`<model>:<number>`, `aria-pressed` = marked; it sets the mark or takes it off and picks nothing; a viewer sees a lit ★ and nothing to press),
-and `fit-grid-empty` where the grid shows nothing (`data-t-state` = `none` — no engine ID with an engine, with the link `fit-grid-engines` to
+`aria-pressed` on the one that stands, each saying how many IDs it shows), and an `engine-tile` per engine (`data-t-id` = the engine's id, `data-t-state` = `open`,
+`refused` — none of its IDs can be taken — or `blocked` — the owner's block of the engine for the model), in the order of the marks (seen working, then
+said, then the IDs whose version is on the machine, then the rest; a tile stands where its first ID does). A tile has its name `engine-tile-name`, what is said of it `engine-tile-said`
+(`data-t-state` = `kind`, `own` — it picks its model itself —, `why` or `blocked`), its menu `engine-tile-menu` with `engine-menu-params` and
+`engine-menu-block`, and a `machine-build-card` per ID, the newest version first, whose accessible name says all of it: the number, the engine, the version, the type,
+the mark or that there is none, that the machine lacks the version, why it cannot be taken. Each has its star `model-fit-star` beside it (an administrator's press: `data-t-id` =
+`<model>:<number>`, `aria-pressed` = marked; it sets the mark or takes it off and picks nothing; a viewer sees a lit ★ and nothing to press).
+`fit-grid-empty` stands where the grid shows nothing (`data-t-state` = `none` — no engine ID with an engine, with the link `fit-grid-engines` to
 /engines —, `host` — none whose version is on this machine, with `fit-grid-reset` «Show all · N» and the link —, or `filter` — none under the
-filter or found by the search, with `fit-grid-reset`; where the filter draws cards it waits `hidden` for a search that finds none). No card is
-refused for the model's file any more: a card is dim only for an engine the registry lacks or the machine's trial gate, and `blocked` for the
-owner's block of the engine for the model, the reason in the place of the card's own; and its foot is `machine-build-engine-note` (the engine picked's `cell-engine-note`, `data-t-state` = `none` before one
-is). In the Settings node a set with no value says so in words, `machine-build-values` (`data-t-state` = `none`), not as an empty box; the memory
+filter or found by the search, with `fit-grid-reset`; where the filter draws tiles it waits `hidden` for a search that finds none). No ID is
+refused for the model's file any more: an ID is dim only for an engine the registry lacks, a line the controller refuses or the machine's trial gate, and `blocked` for the
+owner's block of the engine for the model. In the Settings node a set with no value says so in words, `machine-build-values` (`data-t-state` = `none`), not as an empty box; the memory
 ceiling of the launch being built (issue #207) is `machine-build-ceiling` (`data-t-state` = `incomplete` while the engine or its file is not
 picked, `asking` while the controller counts it, `ceiling` with the figure in the title, `memory` where the machine has not told of its memory,
 `none` where the engine weighs nothing in the machine's memory, `failed` where the question did not come through — an absence is always said,
@@ -3017,9 +3042,9 @@ note's row (`hardware-note-edit`) and says why in `hardware-slot-unknown-board`;
 - Markup restructuring. This contract adds attributes; it does not move
   anything.
 
-Launch settings: `machine-build-card-more` identifies the inspector trigger by card kind and key.
+Launch settings: `machine-build-card-more` identifies the press that opens a set's values by the card's kind and key (`params:<key>`).
 No window stands under the launch block (issue #104): the Settings node's stage of the assembly being built mounts `machine-build-settings`
-directly, and a saved assembly's Settings node holds its own editor; only engine inspectors remain above the page. `machine-build-settings-open` was removed. `machine-build-setting` identifies values by meaning id.
+directly, and a saved assembly's Settings node holds its own editor. The engine's inspector over the page is gone (issue #748): the engine's «⋯» is a menu. `machine-build-settings-open` was removed. `machine-build-setting` identifies values by meaning id.
 `machine-build-command` is always shown directly under the horizontal parameter carousel, named by its accessible label without a separate caption row. Actions stand beside the carousel. Its tokens link to the config fields by actual builder ownership and the runner dictionary; hovering or focusing a parameter highlights its flag and value tokens. The carousel keeps its scroll position across board polling. A launch whose engine ID starts from its values is shown the line of those values (#651 step 5.4c), and under it each `machine-build-not-sent` names one value its start does not send: a value of the launch the ID's aliases do not take (no command there, or a word the template refuses), or a role or an advice of the model pick no alias takes there. It stays when the line could not be read: the save leaves the value out all the same.
 `launch-set-editor` is the machine page's. `/params` (issue #649, the owner's mockup a5) is a list and the editor of one alias, of aliases,
 engine IDs and groups only. The strip of engine IDs: `params-strip` with `params-eid` each and `params-eid-link`. The list: `params-list`, its head

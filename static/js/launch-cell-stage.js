@@ -12,13 +12,11 @@ import { t } from "./i18n.js";
 import { escapeHtml, formatCtxTokens } from "./utils.js";
 import { Button } from "./ui-parts.js";
 import { CellNote } from "./cell-note.js";
-import { EngineGroups } from "./engine-groups.js";
-import { EngineMark } from "./engine-mark.js";
-import { EngineNote } from "./engine-note.js";
+import { EngineStage } from "./launch-engine-stage.js";
 import { LaunchStage } from "./launch-stage.js";
-import { LaunchWorkspace } from "./launch-workspace.js";
 import { PartPlanAsk, PartRows } from "./part-places.js";
 import { QuantCarousel } from "./quant-carousel.js";
+import { StageChange } from "./stage-change.js";
 
 export class CellStage {
   /** The node shown → the method that draws it. A node nobody named draws the Summary & talk node, the one a saved assembly opens on (issue #264). */
@@ -42,55 +40,12 @@ export class CellStage {
     const words = view.releasable ? t("pathLockedNote", { fix: t("launchSafetyFix") })
       : t("pathCellStopFirst", { power: t("launchSafetyPower"), fix: t("launchSafetyFix") });
     return `<div class="launch-stage-locked" data-t="machine-build-locked" data-t-state="${view.releasable ? "releasable" : "working"}">`
-      + `<span>${escapeHtml(words)}</span>${CellStage.switchBtn(view.power, "power")}${CellStage.switchBtn(view.fix, "fix")}</div>`;
+      + `<span>${escapeHtml(words)}</span>${view.power ? StageChange.pressHtml(view.power, "power") : ""}${view.fix ? StageChange.pressHtml(view.fix, "fix") : ""}</div>`;
   }
 
-  /** A switch's press beside the words that name it (issue #279): its label never changes (SwitchState), a press allowed carries the action
-   *  the state hands in (the rail toggle's own attrs), one not allowed is shut and says why in its hover. Nothing is decided here. */
-  static switchBtn(state, kind) {
-    if (!state) return "";
-    return `<button type="button" class="launch-stage-switch is-${kind}${state.on ? " is-on" : ""}" ${state.live ? state.attrs : "disabled"} data-machine-own`
-      + ` title="${escapeHtml(state.why)}" data-t="machine-build-switch" data-t-id="${kind}" data-t-state="${escapeHtml(state.state)}">${escapeHtml(state.label)}</button>`;
-  }
-
-  /** A part it stands on, said as the path says it, with what goes with it. */
-  static partHtml(kind, words, more = "") {
-    return `<div class="launch-cell-part is-${kind}" data-t="machine-build-part" data-t-id="${kind}"><i class="launch-path-dot" aria-hidden="true"></i>`
-      + `<strong>${escapeHtml(words)}</strong>${more}</div>`;
-  }
-
-  /** The engine it runs on, the address of an engine's port when it runs in one, and the owner's note on the engine (issue #53). The engine
-   *  stands as its own card — the catalog's mark and the jobs it does beside its name, with the «…» that opens its inspector (issue #279,
-   *  variant 3) — and the note is written here, one line with its press. */
+  /** The engine it runs on (launch-engine-stage.js, issue #748). */
   static engineHtml(view) {
-    const runner = view.details?.runner || "";
-    const note = runner ? LaunchWorkspace.enginePanel(runner, view.engineRows, view.notes).html
-      : `<p class="cw-empty" data-t="cell-engine-note" data-t-state="none">${escapeHtml(t("pathCellUnsaid"))}</p>`;
-    return `${CellStage.changeHtml(view)}${LaunchStage.headHtml("bvEngineId", "pathCellEngineHint")}`
-      + `${CellStage.engineCardHtml(view)}<div class="launch-stage-note launch-engine-note" data-t="machine-build-engine-note">${note}</div>`;
-  }
-
-  /** The engine as its own card (issue #279, variant 3): the catalog's mark and the jobs it does beside its name, and the «…» that opens the
-   *  inspector of its engine ID — the same hooks the draft's card carries (`data-launch-more`/`data-launch-kind`, keyed by the ID's number
-   *  since issue #720), so one inspector answers both; while the aliases are unread there is no ID's card to open, and no «…». The facts
-   *  are the catalog row's (EngineMark, EngineGroups), read by the engine's Permanent ID; a row the catalog does not name falls back to the
-   *  registry rows the page already carries. The port address it runs in (`via`) stays beside the name. No engine named: the path's own
-   *  part line, as before. */
-  static engineCardHtml(view) {
-    const runner = String(view.details?.runner || "");
-    const words = view.nodes.engine.words;
-    const number = String(view.nodes.engine.number || "");
-    const via = view.details?.via ? `<span class="launch-cell-part-more">${escapeHtml(view.details.via)}</span>` : "";
-    if (!runner) return CellStage.partHtml("engine", words, via);
-    const row = (view.builder.engineCatalog || []).find((one) => one && one.id === runner) || EngineNote.rowOf(view.engineRows, runner);
-    const mark = EngineMark.from(row, { id: runner, name: words });
-    const name = words || (row && EngineGroups.label(row));
-    const kind = EngineGroups.jobsSaid(row);
-    const id = escapeHtml(runner);
-    return `<div class="launch-card-wrap is-engine is-cell-engine"><div class="machine-build-card is-engine is-on launch-cell-engine" data-t="machine-build-card" data-t-id="engine:${id}" data-t-state="on" aria-current="true">`
-      + `<span class="machine-build-mark" aria-hidden="true">${mark.html()}</span>`
-      + `<span class="machine-build-words"><strong>${escapeHtml(name)}</strong>${kind ? `<small>${escapeHtml(kind)}</small>` : ""}${via}</span></div>`
-      + `${number ? `<button type="button" class="launch-card-more" data-launch-more="${escapeHtml(number)}" data-launch-kind="engine" data-t="machine-build-card-more" data-t-id="engine:${id}" aria-label="${escapeHtml(t("launchDetails"))}" aria-expanded="${view.builder.panel.card === number}">${CaravanIcon.html("more")}</button>` : ""}</div>`;
+    return EngineStage.savedHtml(view);
   }
 
   /** The quant it loads, as the whole line the draft's step shows (issue #263), drawn as the carousel (issue #268): every quant of the model,

@@ -3,13 +3,14 @@
 field of a saved build's settings (issue #720, the owner's variant Б of 19.12.2026), by value.
 
 The grid offers every engine ID with an engine and refuses none of them by the model's file: the IDs the model is marked for stand first
-(seen working, then said), the ones on the machine next. A search and three filters — all, marked, on this machine — with how many each
-shows; a star on each card sets the mark or takes it off (model-fits.js, POST /api/model-fits); a filter that shows nothing says so, with
-the way back to all of them, and the machine's filter with the way to the Engines page. What is pinned, on the real module: the cards and
-their facts (the ID, its engine, its version, its mark, whether its version is on the machine, the words a search finds it by), the counts,
-which cards each filter draws and which the search hides — the drawing and the filter in place of a typed word ask one rule —, what a card
-says (its badges and its reason; a refusal of the page in place of the reason), its star (an admin's press; a viewer's sign; none for a
-build with no model), the toolbar, the empty states, the presses of the toolbar and «Show all», and the search typed in place.
+(seen working, then said), the ones on the machine next. An engine is one tile with all its IDs in it (issue #748), in the place of its first
+one, the newest version first. A search and three filters — all, marked, on this machine — with how many IDs each shows; a star on each ID sets
+the mark or takes it off (model-fits.js, POST /api/model-fits); a filter that shows nothing says so, with the way back to all of them, and the
+machine's filter with the way to the Engines page. What is pinned, on the real module: the IDs and their facts (the engine, the version, the mark,
+whether the version is on the machine, the words a search finds it by), how an engine nobody knows is named, the tiles and their order, the counts,
+which IDs each filter draws and which the search hides — the drawing and the filter in place of a typed word ask one rule —, the star (an admin's
+press; a viewer's sign; none for a build with no model), the toolbar, the empty states, the presses of the toolbar and «Show all», and the search
+typed in place. What a tile says is test_js_engine_step.py's and test_js_cell_settings.py's, page by page.
 
 Run: python3 scripts/test_js_engine_id_grid.py
 """
@@ -35,7 +36,6 @@ const pin = (what, got, want) => {
   if (a !== b) failed.push(what);
 };
 const words = (key, vars = {}) => `<${key}${Object.entries(vars).map(([k, v]) => ` ${k}=${v}`).join("")}>`;
-const day = (at) => `day(${at})`;
 const RUNNERS = [
   { id: "llama-server", icon: "🦙", labelKey: "runnerLlama" },
   { id: "basalt", icon: "🌋", labelKey: "runnerBasalt" },
@@ -77,30 +77,35 @@ pin("поиск: слово находит по номеру, движку и в
 pin("negative: то же слово — не перемена; «Показать все» — фильтр «Все» и пустой поиск, второй раз — не перемена",
   [grid.search("zzz"), (grid.choose("fit"), grid.reset()), grid.filter, grid.query, grid.reset()], [false, true, "all", "", false]);
 
-pin("лицо карточки: запускавшийся — значок и движок, номер, версия, метка с днём, причина",
-  EngineIdGrid.innerHtml(byKey("E3"), { host: "box", words, day }),
-  '<span class="fit-card-top"><span class="fit-card-name">🌋 &lt;runnerBasalt></span><span class="fit-card-eid">E3</span></span>'
-  + '<span class="fit-card-meta"><code>0.8.0</code><span class="fit-badge is-auto">⟦done⟧ &lt;fitAutoOn day=day(1797552000)></span></span>'
-  + '<span class="fit-card-reason">&lt;fitReasonAuto></span>');
-pin("лицо карточки: отмеченный без значка движка; неотмеченный на машине; без версии на машине — «нет на», причина про версию; без версии вовсе",
-  ["E5", "E1", "E2", "E6"].map((key) => EngineIdGrid.innerHtml(byKey(key), { host: "box", words, day })),
-  ['<span class="fit-card-top"><span class="fit-card-name">PolyStrata</span><span class="fit-card-eid">E5</span></span>'
-   + '<span class="fit-card-meta"><code>v0.2.20-poly.15</code><span class="fit-badge is-manual">⟦favorite⟧ &lt;fitManual></span></span><span class="fit-card-reason">&lt;fitReasonManual></span>',
-   '<span class="fit-card-top"><span class="fit-card-name">🦙 &lt;runnerLlama></span><span class="fit-card-eid">E1</span></span>'
-   + '<span class="fit-card-meta"><code>v1.1.1</code><span class="fit-badge">&lt;fitNone></span></span><span class="fit-card-reason">&lt;fitReasonNone></span>',
-   '<span class="fit-card-top"><span class="fit-card-name">🦙 &lt;runnerLlama></span><span class="fit-card-eid">E2 · probe</span></span>'
-   + '<span class="fit-card-meta"><code>v1.1.0</code><span class="fit-badge is-off">&lt;engineIdsMissingOn machines=box></span></span><span class="fit-card-reason">&lt;fitReasonOff></span>',
-   '<span class="fit-card-top"><span class="fit-card-name">🌋 &lt;runnerBasalt></span><span class="fit-card-eid">E6</span></span>'
-   + '<span class="fit-card-meta"><code>&lt;engineIdsNoVersion></code><span class="fit-badge">&lt;fitNone></span></span><span class="fit-card-reason">&lt;fitReasonNone></span>']);
-const offMarked = byKey("E2", EngineIdGrid.cards(IDS, { marks: { E2: { source: "auto", at: null } }, host: "box", runners: RUNNERS, words }));
-pin("отмеченный без версии на машине: обе метки, причина про версию; отказ страницы — на месте причины",
-  [EngineIdGrid.innerHtml(offMarked, { host: "box", words, day }).split('<span class="fit-card-meta">')[1],
-   EngineIdGrid.innerHtml(byKey("E1"), { host: "box", words, day, why: "Blocked <here>" }).split("</code>")[1]],
-  ['<code>v1.1.0</code><span class="fit-badge is-auto">⟦done⟧ &lt;fitAuto></span><span class="fit-badge is-off">&lt;engineIdsMissingOn machines=box></span></span><span class="fit-card-reason">&lt;fitReasonOff></span>',
-   '<span class="fit-badge">&lt;fitNone></span></span><span class="fit-card-reason is-why">Blocked &lt;here></span>']);
-pin("negative: машина не названа — «нет на» не пишется, причина по метке",
-  EngineIdGrid.innerHtml(byKey("E2"), { host: "", words, day }).split("</code>")[1],
-  '<span class="fit-badge">&lt;fitNone></span></span><span class="fit-card-reason">&lt;fitReasonNone></span>');
+pin("плитка — движок со всеми своими айдишниками, на месте первого из них; новая версия первой, без версии — последней",
+  EngineIdGrid.tiles(cards).map((tile) => [tile.runner, tile.name, tile.mark, tile.cards.map((card) => card.key)]),
+  [["basalt", "<runnerBasalt>", "🌋", ["E3", "E6"]], ["polystrata", "PolyStrata", "", ["E5"]], ["llama-server", "<runnerLlama>", "🦙", ["E1", "E2"]]]);
+const id = (number, engine, resolvedVersion, name = null) => ({ number, name, engine, resolvedVersion, missingMachines: [] });
+const tilesOf = (rows, over = {}) => EngineIdGrid.tiles(EngineIdGrid.cards(rows, { host: "box", runners: RUNNERS, words, language: "en", ...over }))
+  .map((tile) => [tile.runner, tile.name, tile.cards.map((card) => card.named.label)]);
+pin("порядок версий в плитке: по числам, хэш — не число; равные, без чисел и без версии вовсе — больший номер первым",
+  [[id("E21", "a", "0.6.0"), id("E33", "a", "0.8.0"), id("E22", "a", "0.10.0")], [id("E4", "a", "p-b10743-adfffbe"), id("E5", "a", "p-b12232-f702476")],
+   [id("E7", "a", "v1.0"), id("E9", "a", "v1.0"), id("E8", "a", "v1.0")], [id("E7", "a", "f702476"), id("E9", "a", "adfffbe"), id("E10", "a", null)]].map((rows) => tilesOf(rows)[0][2]),
+  [["E22", "E33", "E21"], ["E5", "E4"], ["E9", "E8", "E7"], ["E10", "E9", "E7"]]);
+pin("плитка собрана по id движка, а не по имени: два движка с одним именем — две плитки",
+  tilesOf([id("E1", "llama-server", "v1"), id("E2", "llama-fork", "v2"), id("E3", "llama-server", "v3")], { catalog: [{ id: "llama-fork", name: "<runnerLlama>" }] }),
+  [["llama-server", "<runnerLlama>", ["E3", "E1"]], ["llama-fork", "<runnerLlama>", ["E2"]]]);
+pin("движок, которого нет ни в реестре, ни в каталоге, назван именем своего айдишника без версии, а айдишник — одним номером; другое своё имя остаётся у айдишника",
+  tilesOf([id("E34", "line", "v0.2.20", "LineEngine v0.2.20"), id("E36", "line", "v0.3.0", "spare"), id("E40", "bare", "v1")]),
+  [["line", "LineEngine", ["E36 · spare", "E34"]], ["bare", "bare", ["E40"]]]);
+pin("negative: известный движок назван реестром, иначе каталогом; имя, данное хозяином, — прежде обоих; своё имя айдишника — при номере",
+  [tilesOf([id("E2", "llama-server", "v1", "llama.cpp v1")]), tilesOf([id("E30", "ik", "t2")], { catalog: [{ id: "ik", labelKey: "runnerIk" }] }),
+   tilesOf([id("E3", "basalt", "v1")], { catalog: [{ id: "basalt", name: "Mine" }] })],
+  [[["llama-server", "<runnerLlama>", ["E2 · llama.cpp v1"]]], [["ik", "<runnerIk>", ["E30"]]], [["basalt", "Mine", ["E3"]]]]);
+pin("айдишник целиком в словах: номер, движок, версия — или что её нет",
+  ["E3", "E2", "E6"].map((key) => EngineIdGrid.said(byKey(key), words)),
+  ["E3 · <runnerBasalt> 0.8.0", "E2 · probe · <runnerLlama> v1.1.0", "E6 · <runnerBasalt> <engineIdsNoVersion>"]);
+pin("номер и своё имя айдишника читаются слева направо на любом языке",
+  ["E3", "E2"].map((key) => EngineIdGrid.labelHtml(byKey(key))),
+  ['<bdi dir="ltr"><b class="eid-number">E3</b></bdi>', '<bdi dir="ltr"><b class="eid-number">E2</b> <span class="eid-name">· probe</span></bdi>']);
+pin("версии нет на машине: названная версия, которой там нет; негативы — версии нет вовсе, машина не названа, версия на машине",
+  [EngineIdGrid.missing(byKey("E2"), "box"), EngineIdGrid.missing(byKey("E6"), "box"), EngineIdGrid.missing(byKey("E2"), ""), EngineIdGrid.missing(byKey("E1"), "box")],
+  [true, false, false, false]);
 
 pin("звезда админа: горит у отмеченного и снимает; пустая у остальных и ставит",
   [EngineIdGrid.starHtml("Qwen", byKey("E3"), { editable: true, words }), EngineIdGrid.starHtml("Qwen", byKey("E1"), { editable: true, words })],
@@ -112,23 +117,26 @@ pin("negative: смотрящему — знак у отмеченного и н
   ['<span class="fit-card-star is-on" aria-hidden="true">⟦favorite⟧</span>', "", ""]);
 
 grid.search("llama");
-pin("слова карточки для поиска на месте; карточку, которую слово не находит, рисует скрытой",
+pin("слова айдишника для поиска на месте; тот, который слово не находит, нарисован скрытым",
   [grid.wordsAttr(byKey("E1")), grid.wordsAttr(byKey("E3"))],
   [' data-fit-words="e1 &lt;runnerllama> llama-server v1.1.1"', ' data-fit-words="e3 &lt;runnerbasalt> basalt 0.8.0" hidden']);
 grid.reset();
 
-pin("панель: поиск со словом, три фильтра со счётом, нажатый горит",
-  (grid.search("e3"), grid.choose("fit"), grid.toolbarHtml(cards, { host: "box", words })),
-  '<div class="fit-grid-bar"><input type="search" class="fit-grid-search" data-fit-grid-search data-t="fit-grid-search" value="e3" placeholder="&lt;fitGridSearch>" aria-label="&lt;fitGridSearch>" autocomplete="off">'
-  + '<button type="button" class="fit-pill" data-fit-filter="all" aria-pressed="false" data-t="fit-grid-filter" data-t-id="all">&lt;fitFilterAll n=5></button>'
-  + '<button type="button" class="fit-pill is-on" data-fit-filter="fit" aria-pressed="true" data-t="fit-grid-filter" data-t-id="fit">&lt;fitFilterFit n=2></button>'
-  + '<button type="button" class="fit-pill" data-fit-filter="host" aria-pressed="false" data-t="fit-grid-filter" data-t-id="host">&lt;fitFilterHost host=box n=3></button></div>');
-pin("negative: машины нет — фильтра машины нет", grid.toolbarHtml(cards, { host: "", words }).includes('data-fit-filter="host"'), false);
+const toolbar = ({ value = "", on = "all", host = true, legend = "" } = {}) => {
+  const pill = (filter, said, n) => `<button type="button" class="fit-pill${filter === on ? " is-on" : ""}" data-fit-filter="${filter}" aria-pressed="${filter === on}" data-t="fit-grid-filter" data-t-id="${filter}">${said} <i>${n}</i></button>`;
+  return `<div class="fit-grid-bar"><label class="fit-grid-find">⟦search⟧<input type="search" class="fit-grid-search" data-fit-grid-search data-t="fit-grid-search" value="${value}" placeholder="&lt;fitGridSearch>" aria-label="&lt;fitGridSearch>" autocomplete="off"></label>`
+    + `<div class="fit-pills">${pill("all", "&lt;fitFilterAll>", 5)}${pill("fit", "&lt;fitFilterFit>", 2)}${host ? pill("host", "&lt;fitFilterHost host=box>", 3) : ""}</div>`
+    + `<div class="fit-grid-legend" aria-hidden="true">${legend}<span>⟦done⟧ &lt;fitAuto></span>${host ? "<span><i></i> &lt;engineIdsMissingOn machines=box></span>" : ""}</div></div>`;
+};
+pin("панель: поиск со словом, три фильтра со счётом айдишников, нажатый горит, справа — что значат знаки и что добавила страница",
+  [(grid.search("e3"), grid.choose("fit"), grid.toolbarHtml(cards, { host: "box", words, legend: "<b>12</b>" }))], [toolbar({ value: "e3", on: "fit", legend: "<b>12</b>" })]);
+grid.reset();
+pin("negative: машины нет — нет её фильтра и её знака", grid.toolbarHtml(cards, { host: "", words }), toolbar({ host: false }));
 grid.reset();
 
 const FILTER_EMPTY = '<div class="fit-grid-empty" data-t="fit-grid-empty" data-t-state="filter"%s><div><strong>&lt;fitGridNoMatch></strong><span>&lt;fitGridNoMatchHint></span></div>'
   + '<button type="button" class="ui-btn ui-btn--sm" data-fit-reset data-t="fit-grid-reset">&lt;fitShowAll></button></div>';
-pin("пусто по фильтру «Подходят»: слова и «Показать все»; карточки есть — тот же блок скрыт, его показывает поиск на месте",
+pin("пусто по фильтру «Подходят»: слова и «Показать все»; айдишники есть — тот же блок скрыт, его показывает поиск на месте",
   [(() => { const g = new EngineIdGrid("x"); g.choose("fit"); return g.emptyHtml(EngineIdGrid.cards(IDS, { host: "box", runners: RUNNERS, words }), { host: "box", words }); })(),
    grid.emptyHtml(cards, { host: "box", words }), (grid.search("zzz"), grid.emptyHtml(cards, { host: "box", words }))],
   [FILTER_EMPTY.replace("%s", ""), FILTER_EMPTY.replace("%s", " data-fit-none hidden"), FILTER_EMPTY.replace("%s", " data-fit-none")]);
@@ -144,12 +152,20 @@ pin("пусто вовсе: айдишников с движком нет — с
   '<div class="fit-grid-empty" data-t="fit-grid-empty" data-t-state="none"><div><span>&lt;fitGridNone></span></div><div class="fit-grid-empty-acts">'
   + '<a class="ui-btn ui-btn--sm" href="/engines" data-t="fit-grid-engines">&lt;fitOpenEngines></a></div></div>');
 
-pin("сетка целиком: коробка с именем, панель, карточки страницы под фильтром, пустое состояние",
-  (() => { const g = new EngineIdGrid("c1"); g.choose("fit"); return g.html(cards, { host: "box", words, card: (card) => `[${card.key}]` }); })(),
-  '<div class="fit-grid-box" data-fit-grid="c1" data-t="fit-grid" data-t-id="c1">'
-  + new EngineIdGrid("c1").toolbarHtml(cards, { host: "box", words }).replace('class="fit-pill is-on" data-fit-filter="all" aria-pressed="true"', 'class="fit-pill" data-fit-filter="all" aria-pressed="false"')
-    .replace('class="fit-pill" data-fit-filter="fit" aria-pressed="false"', 'class="fit-pill is-on" data-fit-filter="fit" aria-pressed="true"')
-  + '<div class="fit-grid">[E3][E5]</div>' + FILTER_EMPTY.replace("%s", " data-fit-none hidden") + "</div>");
+const drawn = (filter, query = "") => {
+  const g = new EngineIdGrid("c1"), tiles = [];
+  g.choose(filter); g.search(query);
+  const html = g.html(cards, { host: "box", words, tile: (tile) => { tiles.push([tile.runner, tile.cards.map((card) => card.key), tile.shown.map((card) => card.key)]); return `[${tile.runner}]`; } });
+  return { html, tiles };
+};
+pin("сетка целиком: коробка с именем, панель, плитки страницы, у которых под фильтром есть айдишник, пустое состояние",
+  drawn("fit").html, '<div class="fit-grid-box" data-fit-grid="c1" data-t="fit-grid" data-t-id="c1">' + toolbar({ on: "fit" })
+  + '<div class="fit-grid">[basalt][polystrata]</div>' + FILTER_EMPTY.replace("%s", " data-fit-none hidden") + "</div>");
+pin("плитке отданы все айдишники движка и те из них, что под фильтром; поиск плиток не убирает — он прячет их на месте; место плитки не зависит ни от того, ни от другого",
+  [drawn("all").tiles, drawn("host").tiles, drawn("all", "llama").tiles],
+  [[["basalt", ["E3", "E6"], ["E3", "E6"]], ["polystrata", ["E5"], ["E5"]], ["llama-server", ["E1", "E2"], ["E1", "E2"]]],
+   [["basalt", ["E3", "E6"], ["E3"]], ["polystrata", ["E5"], ["E5"]], ["llama-server", ["E1", "E2"], ["E1"]]],
+   [["basalt", ["E3", "E6"], ["E3", "E6"]], ["polystrata", ["E5"], ["E5"]], ["llama-server", ["E1", "E2"], ["E1", "E2"]]]]);
 
 // A press and a typed word, as the page's listener hands them: the node pressed, inside its grid's box or another's.
 const node = (data, inside) => ({ dataset: data, closest: (sel) => inside[sel] || null, matches: (sel) => !!inside[`=${sel}`] });
@@ -168,7 +184,7 @@ pin("нажатия: фильтр в своей коробке меняет се
    press.clicked(node({}, {})), press.clicked(null)],
   [true, "host", false, true, "all", false, "all", false, false]);
 const input = (value, inside) => ({ value, closest: (sel) => inside[sel] || null, matches: (sel) => sel === "[data-fit-grid-search]" });
-pin("слово в поиске своей коробки: держится в сетке, карточки фильтруются на месте, «не нашлось» — когда не осталось ни одной",
+pin("слово в поиске своей коробки: держится в сетке, айдишники фильтруются на месте, «не нашлось» — когда не осталось ни одной",
   [press.typed(input("llama", { "[data-fit-grid]": box })), press.query, box.rows.map((row) => row.hidden), box.none.hidden,
    press.typed(input("zzz", { "[data-fit-grid]": box })), box.none.hidden],
   [true, "llama", [true, true, false, false, true], true, true, false]);
@@ -181,18 +197,17 @@ const named = (nodes) => {
   setTopology(nodes && { nodes });
   const said = (html) => [...html.matchAll(/(?:machines|host)=([^ >]*)/g)].map(([, name]) => name);
   const off = new EngineIdGrid("x"); off.choose("host");
-  const at = { host: "box", words, day };
-  const out = { badge: said(EngineIdGrid.badges(byKey("E2"), at)), pill: said(off.toolbarHtml(cards, at)), none: said(off.emptyHtml(bare, at)),
-                whole: said(off.html(bare, { ...at, card: (card) => EngineIdGrid.innerHtml(card, at) })) };
+  const at = { host: "box", words };
+  const out = { bar: said(off.toolbarHtml(cards, at)), none: said(off.emptyHtml(bare, at)), whole: said(off.html(bare, { ...at, tile: () => "" })) };
   setTopology(null);
   return out;
 };
-pin("#736: машину с именем с доски карточка, фильтр и пустая сетка называют этим именем, а версию на ней ищут по прежнему id",
+pin("#736: машину с именем с доски фильтр, знак и пустая сетка называют этим именем, а версию на ней ищут по прежнему id",
   [named([{ id: "far", name: "Чужая" }, { id: "box", name: "Студия" }]), byKey("E2").onHost, byKey("E1").onHost],
-  [{ badge: ["Студия"], pill: ["Студия"], none: ["Студия"], whole: ["Студия", "Студия"] }, false, true]);
+  [{ bar: ["Студия", "Студия"], none: ["Студия"], whole: ["Студия", "Студия", "Студия"] }, false, true]);
 pin("negative #736: имени нет или доска такой машины не знает — стоит её id",
   [[{ id: "box" }], [{ id: "box", name: "" }], [{ id: "far", name: "Чужая" }], null].map((nodes) => named(nodes)),
-  Array(4).fill({ badge: ["box"], pill: ["box"], none: ["box"], whole: ["box", "box"] }));
+  Array(4).fill({ bar: ["box", "box"], none: ["box"], whole: ["box", "box", "box"] }));
 
 if (failed.length) { console.log(`\nFAILED (${failed.length}):`); process.exit(1); }
 console.log(`js engine id grid OK: настоящий модуль в node, ${pins} пинов значениями`);

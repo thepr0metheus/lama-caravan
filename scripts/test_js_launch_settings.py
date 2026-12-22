@@ -21,7 +21,6 @@ globalThis.__stubReturns = { 'i18n.fieldHelp': (field) => en.fieldHelp[field], '
 const { MachineBuild } = await import('../static/js/machine-build.js');
 const { LaunchParameterShelf } = await import('../static/js/launch-parameter-shelf.js');
 const { LaunchCards, DefaultCard } = await import('../static/js/launch-cards.js');
-const { LaunchEngineCard } = await import('../static/js/launch-engine-card.js');
 // The aliases the page has read (GET /api/aliases, #651 step 5.4c): the contract's catalog, each role held by the alias of its name, and
 // llama.cpp's first engine ID starting from its values. A set, the window and the caravan's defaults are read by them, no dictionary: a
 // value's help in this step is its alias's comment (/params), where #197 had the dictionary's words.
@@ -107,7 +106,7 @@ b.notes=()=>({texts:null,unread:true}); assert.equal(b.makerSet(line,'llama-serv
   b.notes=()=>({texts:{Model:'Manufacturer text'},unread:false});
   b.makerNow={Model:{temperature:1}}; b.makerEngineId='E1';
   b.makerSkipped={Model:[{words:['--temp','0.6'],why:'none',flag:'--temp'},{words:['--top-k','20'],why:'many',aliases:['top-k','top-k-2']}]};
-  b.panel.kind='params'; b.panel.card='maker';
+  b.panel.card='maker';
   const said=b.panel.cardHtml();
   assert.ok(said.includes('--temp 0.6 — no alias on E1 has the flag --temp.'), `the flag no alias takes is named with its ID: ${said}`);
   assert.ok(said.includes('--top-k 20 — several aliases write it: top-k, top-k-2.'), `a flag two aliases write is named with them: ${said}`);
@@ -122,7 +121,7 @@ b.panel.deps.admin=()=>false; assert.ok(!b.panel.html().includes('data-launch-sa
 b.panel.deps.admin=()=>true; assert.ok(b.panel.html().includes('data-launch-save'));
 assert.ok(b.panel.html().includes('data-t="machine-build-command"'));
 assert.ok(!b.panel.html().includes('data-launch-command'));
-b.panel.kind='params';b.panel.card='set:s-test';assert.ok(b.panel.cardHtml().includes('data-t="machine-build-command"'));b.panel.card='';
+b.panel.card='set:s-test';assert.ok(b.panel.cardHtml().includes('data-t="machine-build-command"'));b.panel.card='';
 let passed=null;
 // Issue #207: the settings step asks the memory ceiling through ram-plan.js. The debounced question is stilled for the command pins below
 // (it must not reach the network here); the ceiling block after the shelf pins drives the asking by hand.
@@ -209,7 +208,7 @@ assert.ok(!b.panel.commandState.tokens.some(tok=>/Portable|s-test/.test(String(t
     'three on the card, «+N» for the rest');
   assert.ok(b.cardHtml(card()).includes(`<small>${summary}</small>`),
     'the card in the grid says them under its name: the coordinator\'s point 3, «на карточке до 3 значений и «+N»»');
-  b.panel.kind='params'; b.panel.card='defaults';
+  b.panel.card='defaults';
   const open=b.panel.cardHtml();
   assert.ok(['Context window','Parallel requests','KV cache type','Flash attention','Batch size','Temperature'].every(name=>open.includes(`<dt>${name}</dt>`)),
     'the open card says every value');
@@ -372,16 +371,24 @@ shelf.hover(null);
     'issue #207: the node\'s line is the asking\'s ceilingLine() (ceilingWords() inside it); no second arithmetic of the ceiling lives in the page (it would be a second copy of the fact)');
 }
 // A stored block is per model, shared with another machine, and cannot be bypassed by a direct pick or carry's put. The engine IDs are
-// the grid's cards (issue #720): the contract's four and one each for an engine of its own weights, one with no editor tab and one that
-// once took no file — none of them refused for that: only the owner's block and what the controller refuses too refuse a card.
+// the grid's (issue #720), an engine a tile (issue #748): the contract's four and one each for an engine of its own weights, one with no editor tab
+// and one that once took no file — none of them refused for that: only the owner's block and what the controller refuses too refuse an ID. The
+// block is a press of the tile's «⋯»; while nobody read which engines are blocked no ID can be picked, and that is said once, over the tiles.
 const WIDER={...ALIASES,engineIds:[...ALIASES.engineIds,{number:'E5',engine:'self'},{number:'E6',engine:'own'},{number:'E7',engine:'incompatible'}]};
 bvm.AliasCatalogReader.PAGE.data=WIDER;
 const blocked=new MachineBuild();blocked.read='read';
-blocked.html(line,'other-box',{runners:{rows:[...rows,{id:'self',sharedPicker:'ignored'},{id:'own',editorTab:false},{id:'incompatible'}],gate:()=>({ok:true})}});
+blocked.show('engine');
+const drawn=()=>blocked.html(line,'other-box',{runners:{rows:[...rows,{id:'self',sharedPicker:'ignored'},{id:'own',editorTab:false},{id:'incompatible'}],gate:()=>({ok:true})}});
+// The tile of an engine as the page draws it, and the item of its «⋯» that blocks it: whether it is there, what it says, whether it is shut.
+const tileOf=(engine)=>drawn().split('data-t="engine-tile" ').find(one=>one.startsWith(`data-t-id="${engine}"`))||'';
+const blockOf=(engine)=>{const item=(tileOf(engine).match(/<button[^>]*data-launch-warning="[^"]*"[^>]*>[\s\S]*?<\/button>/)||[''])[0];
+  return item&&{says:item.replace(/<[^>]*>/g,'').trim(),shut:/ disabled/.test(item)};};
+drawn();
 assert.equal(blocked.pick('engine','E1'),false); // Unknown choices cannot appear as permission.
 blocked.read='failed';assert.equal(blocked.pick('engine','E1'),false);
-blocked.panel.kind='engine';blocked.panel.card='E1';assert.ok(blocked.panel.cardHtml().includes('data-launch-retry'));
-blocked.panel.card='';blocked.read='read';
+assert.ok(drawn().includes('data-launch-retry')&&drawn().includes(en.machineBuildEnginesUnread)&&blockOf('strata')==='',
+  'the blocks could not be read: that is said over the tiles with the press that asks again, and no block is offered');
+blocked.read='read';
 blocked.warnings={Model:{strata:true}};
 assert.equal(blocked.engines().length,7);
 assert.deepEqual(blocked.engines().map(card=>card.key),['E1','E2','E3','E4','E5','E6','E7']);
@@ -390,15 +397,20 @@ assert.equal(blocked.pick('engine','E4'),false);
 assert.equal(blocked.put('engine','E4'),false);
 assert.equal(blocked.press('engine','E4'),false);
 assert.equal(blocked.pick('engine','E5'),true);
-assert.equal(blocked.engines().find(card=>card.key==='E5').why,en.machineBuildOwnWeights,'an engine of its own weights says so, and is not refused');
+assert.deepEqual((({ok,refusal,ownModel})=>[ok,refusal,ownModel])(blocked.engines().find(card=>card.key==='E5')),[true,'',true],'an engine of its own weights says so, and is not refused');
+assert.ok(tileOf('self').includes(en.engineTileOwnModel)&&!tileOf('incompatible').includes(en.engineTileOwnModel),'its tile says it picks its model itself; negative: another engine\'s does not');
 assert.equal(blocked.pick('engine','E6'),true);
 assert.equal(blocked.pick('engine','E7'),true);
-assert.ok(blocked.cardHtml(blocked.engines().find(card=>card.key==='E4')).includes('is-blocked'));
-assert.ok(blocked.cardHtml(blocked.engines().find(card=>card.key==='E4')).includes('aria-disabled="true"'));
+assert.ok(tileOf('strata').includes('data-t-state="blocked"')&&tileOf('strata').includes(en.engineTileBlocked)&&/data-build-key="E4"[^>]* aria-disabled="true"/.test(tileOf('strata')));
+assert.ok(!tileOf('llama-server').includes('data-t-state="blocked"')&&!tileOf('llama-server').includes('aria-disabled'),'negative: an engine nobody blocked is open');
 blocked.engineBlock('Other','llama-server',true);
 blocked.engineBlock('Model','llama-server',true);
 assert.deepEqual(blocked.engines().map(card=>[card.key,card.unwanted]).slice(0,2),[['E1',true],['E2',false]],
   'issue #720: a blocked engine\'s ID keeps its place in the grid — the marks and the machine order it — and stands red');
+blocked.engineBlock('Model','llama-server',false);
+assert.equal(blocked.pick('engine','E1'),true);
+blocked.step='quant';blocked.engineBlock('Model','llama-server',true);
+assert.deepEqual([blocked.picked.engine,blocked.step],['','engine'],'the engine picked is blocked: it leaves the launch, and the stage shows where another is picked, whichever step it stood on');
 blocked.engineBlock('Model','llama-server',false);
 assert.equal(blocked.pick('engine','E1'),true);
 blocked.pick('quant',line.files[0]);assert.ok(blocked.launch());
@@ -415,39 +427,28 @@ assert.equal(blocked.picked.engine,'');assert.equal(blocked.picked.quant,line.fi
 assert.equal(blocked.pick('engine','E1'),false);
 await blocked.panel.blockEngine(toggle);assert.equal(blocked.pick('engine','E1'),true);assert.ok(blocked.launch());
 blocked.panel.deps.admin=()=>false;await blocked.panel.blockEngine(toggle);assert.equal(writes.length,2);
-blocked.panel.kind='engine';blocked.panel.card='E4';assert.ok(!blocked.panel.cardHtml().includes('data-launch-warning'));
-blocked.panel.deps.admin=()=>true;assert.ok(blocked.panel.cardHtml().includes('data-launch-warning'));
-const compact=blocked.panel.cardHtml();
-assert.ok(!compact.includes('<dl>')&&!compact.includes('type="checkbox"'));
-assert.ok(compact.includes('aria-pressed="true"')&&compact.includes(en.launchEngineUnblock));
-blocked.panel.card='E1';assert.ok(blocked.panel.cardHtml().includes('data-launch-pick'));
-blocked.panel.card='E7';assert.ok(blocked.panel.cardHtml().includes('data-launch-pick'));
+// The builder asks who looks as the panel does (machine-build.js `bind`): one word of the page for both.
+blocked.admin=()=>blocked.panel.deps.admin();
+assert.equal(blockOf('strata'),'','negative: a person who is no administrator is offered no block');
+blocked.panel.deps.admin=()=>true;
+assert.deepEqual([blockOf('strata'),blockOf('llama-server')],[{says:en.launchEngineUnblock,shut:false},{says:en.machineBuildBlockEngine,shut:false}],
+  'the item says what it does now: a blocked engine is let go, another is blocked');
+assert.ok(!/data-build-key="E[17]"[^>]* aria-disabled/.test(drawn()),'the engines nobody blocked are there to pick');
 // Polling may replace the button during a write. A second button must not send the same pending choice again.
 let finishWrite;
 blocked.panel.deps.write=async(path,body)=>{writes.push({path,...body});await new Promise(resolve=>{finishWrite=resolve});stored={...stored,[body.model]:{...stored[body.model],[body.runner]:body.unwanted}}};
 const pending=blocked.panel.blockEngine(toggle);
 await blocked.panel.blockEngine({dataset:{launchWarning:'llama-server'},disabled:false});
 assert.equal(writes.length,3);assert.equal(blocked.panel.blocking.size,1);
-blocked.panel.card='E1';assert.ok(blocked.panel.cardHtml().includes(' disabled'));
-finishWrite();await pending;assert.equal(blocked.panel.blocking.size,0);
+assert.deepEqual([blockOf('llama-server').shut,blockOf('strata').shut],[true,false],'while the word is on its way its item is shut, whatever draws the page; negative: another engine\'s is not');
+finishWrite();await pending;assert.equal(blocked.panel.blocking.size,0);assert.equal(blockOf('llama-server').shut,false);
 globalThis.__fields={toast:{textContent:'',classList:{add(){},remove(){}}}};
 blocked.panel.deps.write=async()=>{throw new Error('Save failed')};
 await blocked.panel.blockEngine(toggle);
 assert.equal(globalThis.__fields.toast.textContent,'Save failed');
 assert.equal(blocked.engineState('Model','llama-server'),'blocked');
-assert.ok(!toggle.disabled&&blocked.panel.blocking.size===0);
+assert.ok(blocked.panel.blocking.size===0&&blockOf('llama-server').says===en.launchEngineUnblock&&!blockOf('llama-server').shut,'a word that did not go leaves the block as it was, and the item to press again');
 globalThis.__fields={};
-// Anchor geometry, not fixed guessed heights: right edge, short screen, and a scrolled shelf all remain on screen.
-const engineCard=new LaunchEngineCard(blocked), surface={style:{},getBoundingClientRect:()=>({height:220})};
-let anchor={left:180,top:160,bottom:196};
-const anchorDoc={defaultView:{innerWidth:1280,innerHeight:800},querySelectorAll:()=>[{dataset:{launchMore:'E1'},closest:()=>({getBoundingClientRect:()=>anchor})}],querySelector:()=>null};
-engineCard.place(surface,anchorDoc,'E1');
-assert.deepEqual(surface.style,{width:'370px',maxHeight:'776px',left:'180px',top:'204px'});
-anchor={left:1200,top:720,bottom:758};engineCard.place(surface,anchorDoc,'E1');
-assert.equal(surface.style.left,'902px');assert.equal(surface.style.top,'492px');
-anchorDoc.defaultView={innerWidth:320,innerHeight:280};anchor={left:-200,top:100,bottom:138};
-engineCard.place(surface,anchorDoc,'E1');
-assert.deepEqual(surface.style,{width:'304px',maxHeight:'256px',left:'8px',top:'12px'});
 bvm.AliasCatalogReader.PAGE.data=ALIASES;
 const unknown=new MachineBuild();unknown.ask=async()=>({sets:[]});
 unknown.html(line,'box',{runners:{rows,gate:()=>({ok:true})}});await unknown.readOnce();
@@ -469,16 +470,16 @@ assert.ok(liveRoot.html.includes('machine-build-command')&&!liveRoot.html.includ
 const firstWrites=writesToRoot;slot=makeSlot();embedded.panel.mounted(embeddedDoc);
 assert.equal(embedded.panel.root,liveRoot);assert.equal(liveRoot.parentElement,slot);assert.equal(writesToRoot,firstWrites);
 embedded.show('engine');embedded.panel.mounted(embeddedDoc);assert.ok(liveRoot.hidden);
-embedded.panel.showCard('engine','E1');assert.ok(!embedded.panel.inline&&liveRoot.parentElement===body&&!liveRoot.hidden);
 embedded.show('params');embedded.panel.mounted(embeddedDoc);assert.ok(embedded.panel.inline&&embedded.panel.shown&&!liveRoot.hidden);
 embedded.panel.dismiss();assert.ok(!liveRoot.hidden); // Escape is not a close action for a permanent section.
-// A saved assembly reads its engine through the same inspector (issue #279, variant 3): the engine card stays while its engine node is shown,
-// and goes when another node is — the params surface is still the cell's own, never this panel's.
-embedded.inspected="c1";embedded.nodes.set("c1","engine");
-embedded.panel.showCard('engine','E1');embedded.panel.mounted(embeddedDoc);
-assert.ok(!liveRoot.hidden,"issue #279: a saved assembly's engine card stays open in the inspector while its engine node is shown");
-embedded.nodes.set("c1","params");embedded.panel.mounted(embeddedDoc);
-assert.ok(liveRoot.hidden,"negative: another node of the saved assembly closes the engine inspector");
+// The card of a set opens in the same slot, and another step closes it: the engine's step has no window of this panel (issue #748: an engine's
+// own small window is gone, its tile has a «⋯»).
+embedded.panel.showCard('defaults');assert.ok(embedded.panel.inline&&liveRoot.parentElement===slot&&!liveRoot.hidden&&liveRoot.html.includes('data-launch-close'));
+embedded.show('engine');embedded.panel.mounted(embeddedDoc);assert.ok(liveRoot.hidden&&embedded.panel.card==='','another step closes the card of a set');
+embedded.show('params');embedded.panel.mounted(embeddedDoc);assert.ok(embedded.panel.shown&&!liveRoot.hidden,'and the settings are back with their step');
+// A saved assembly's nodes are its own: its engine is read in the stage's card, its settings are the cell's (cell-settings.js) — never this panel's.
+for(const node of ['engine','params']){embedded.inspected='c1';embedded.nodes.set('c1',node);embedded.panel.open();embedded.panel.mounted(embeddedDoc);
+  assert.ok(liveRoot.hidden,`negative: the panel of a new launch does not stand over the ${node} node of a saved assembly`);}
 embedded.inspected="";
 // The detached draft survives preset browsing, explicit none, engine switches and a fresh browser session.
 const { LaunchPreferences } = await import('../static/js/launch-preferences.js');

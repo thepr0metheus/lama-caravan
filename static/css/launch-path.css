@@ -12,16 +12,19 @@
 .machine-build.is-path { --stage-height: 274px; display: grid; grid-template-columns: 272px minmax(0, 1fr);
   grid-template-rows: minmax(var(--stage-height), 1fr);
   column-gap: 0; row-gap: 0; align-items: stretch; padding: 0; border-bottom: 1px solid var(--ui-line); }
-/* A saved assembly's Engine node holds less than the Model node's three texts (issue #279, the owner's variant 3: 202 px — the lock row with
-   its two presses, the engine's card, the note's one line): its room is its own, so the step says what it holds and no more. */
-.machine-build.is-path.is-cell:has(.launch-stage[data-t-id="engine"]) { --stage-height: 202px; }
+/* A saved assembly's Engine node holds less than the Model node's three texts (issue #279), so its room is its own: the row of facts and the card's
+   three parts — the engine's versions on the machine, its note, how it is changed — in sight without scrolling (issue #748). 225 px is what they take
+   in Russian and in German, where the words and the presses of the last part stand on two lines; the other four languages take 204. Measured in
+   headless Chrome on a stage 738 px wide, a window of 1440 px (scripts/test_js_engine_step_chrome.py). It was 202 px, measured for the lock row, the
+   engine's card and the note's one line that stood here before. */
+.machine-build.is-path.is-cell:has(.launch-stage[data-t-id="engine"]) { --stage-height: 225px; }
 /* A saved assembly's Place node is one dense card (issue #281, the owner's variant B «Плотная карточка»: the card's header, parts, presses,
    volume and service line) with the table of the assembly's parts under it. It was the card's 189 px; on 2026-12-06 the owner raised it for the
    table (issue #504, epic #500: «Поднять ради таблицы»): the table is where a part is taken to be carried onto a lane, so it stands in sight
    whole. 440 px holds the card and a table of four parts with its advice and its press (the mock-up's 3Б·1) in each of the six languages —
    measured in headless Chrome on a stage 738 px wide, a window of 1440 px: 383 px in Russian, 434 in Arabic, the widest — and some seven rows
-   of one line in Russian. A longer table scrolls with the stage. His decision on the other nodes stands: the Model node's 274 and the Engine
-   node's 202 are not raised. */
+   of one line in Russian. A longer table scrolls with the stage. His decision on the other nodes stands: the Model node's 274 is not raised, and the
+   Engine node's is what it holds. */
 .machine-build.is-path.is-cell:has(.launch-stage[data-t-id="place"]) { --stage-height: 440px; }
 
 /* The path. Its nodes stand on a rail (the line at their start) with a dot of each one's colour on it: hollow until it is done. The state line
@@ -182,19 +185,6 @@
 .launch-stage-grid .machine-build-card .machine-build-words strong, .launch-stage-grid .machine-build-card .machine-build-words small { max-width: 100%; white-space: normal;
   overflow-wrap: anywhere; }
 .launch-stage-grid .machine-build-card .machine-build-words small::before { content: none; }
-/* The engine IDs' grid of the first step (issue #720, engine-id-grid.js; the mockup's #final-build): a card a cell of the grid, its words in
-   three lines — the engine and its ID, the version and the marks, why it may be picked —, its star in the top corner (base.css), its "…"
-   under the star and the tick of the card picked at the bottom. A card seen working wears the good colour, one said by a person the
-   accent's; the card picked keeps the engine's colour round it. */
-.fit-grid > .launch-card-wrap { max-width: none; }
-.fit-grid .launch-card-wrap .machine-build-card { flex: 1 1 auto; max-width: none; flex-direction: column; align-items: stretch; gap: var(--ui-s1);
-  padding: 9px 10px; padding-inline-end: 36px; border-radius: var(--ui-r2); }
-.fit-grid .machine-build-card.is-auto:not(.is-blocked, .is-dim) { border-color: color-mix(in srgb, var(--ui-good) 48%, var(--ui-line));
-  background: color-mix(in srgb, var(--ui-good) 6%, var(--ui-surface)); }
-.fit-grid .machine-build-card.is-manual:not(.is-blocked, .is-dim) { border-color: color-mix(in srgb, var(--ui-act) 48%, var(--ui-line));
-  background: color-mix(in srgb, var(--ui-act) 7%, var(--ui-surface)); }
-.fit-grid .machine-build-card.is-on { box-shadow: 0 0 0 1.5px var(--build-kind); }
-.fit-grid .machine-build-card .machine-build-tick { position: absolute; inset-inline-end: 12px; bottom: 9px; }
 .launch-stage-tile { display: flex; align-items: center; justify-content: center; gap: var(--ui-s2); min-height: 44px; box-sizing: border-box; padding: var(--ui-s2) var(--ui-s3);
   border: 1px dashed var(--ui-line-strong); border-radius: var(--ui-r3); color: var(--ui-text-dim); text-decoration: none; font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); }
 .launch-stage-tile > span:first-child { font: 700 var(--ui-fs-section)/1 var(--ui-font); }
@@ -323,7 +313,7 @@ div.launch-quant-card { cursor: default; }
    presses at its foot, and the press of the engine's note that turns an absence into a box — a model's texts have theirs in the card
    (stage-parts.css `.stage-press`). Nothing here is drawn before the press came. The pill is the stage's own shape (`.launch-stage-empty`
    above): a press inside a row must not read as a card. */
-.launch-text-btn { justify-self: end; min-height: 0; padding: 2px 10px; border: 1px solid var(--ui-line-strong); border-radius: 999px;
+.launch-text-btn { min-height: 0; padding: 2px 10px; border: 1px solid var(--ui-line-strong); border-radius: 999px;
   background: var(--ui-well); color: var(--ui-text-dim); font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); cursor: pointer; }
 .launch-text-btn:hover { border-color: var(--ui-text-dim); color: var(--ui-text); }
 .launch-text-btn:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
@@ -455,26 +445,6 @@ div.launch-quant-card { cursor: default; }
 .machine-build.is-cell .cwh-menu { top: auto; right: auto; bottom: 44px; inset-inline-start: var(--ui-s3); z-index: 50; }
 .launch-path-number[title] { cursor: help; }
 .launch-path-foot .cell-details-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-/* What it stands on: its engine, its quant — with the quant's chip and card (issue #73). */
-.launch-cell-part { --path-kind: var(--ui-text-dim); position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s3);
-  padding: var(--ui-s3) var(--ui-s4); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-well); }
-.launch-cell-part.is-engine { --path-kind: var(--ui-build-engine); }
-.launch-cell-part.is-quant { --path-kind: var(--ui-build-quant); }
-.launch-cell-part .launch-path-dot { position: static; translate: none; flex: none; background: var(--path-kind); }
-.launch-cell-part > strong { font: 600 var(--ui-fs-row)/1.3 var(--ui-font); overflow-wrap: anywhere; }
-.launch-cell-part-more { color: var(--ui-muted); font: 500 var(--ui-fs-fact)/1.35 var(--ui-mono); }
-.launch-cell-part .machine-quant-card { flex: 1 1 100%; }
-/* The engine as its own card (issue #279, variant 3): the catalog's mark and the jobs it does beside its name, the «…» at its end — the same
-   card chrome the draft's engine card wears, read here, not picked. It takes the stage's width, not a grid cell's. */
-.launch-card-wrap.is-cell-engine { flex: 1 1 auto; max-width: none; }
-.launch-card-wrap.is-cell-engine .machine-build-card { flex: 1 1 auto; max-width: none; }
-.launch-cell-engine .machine-build-words small { color: var(--ui-muted); }
-/* The engine's note (issue #279): one line — its words (or the absence named) and the press that writes it; the box, when open, takes the whole
-   width under them. The prose and the empty word keep the stage note's quiet colour. */
-.launch-engine-note { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ui-s2) var(--ui-s3); }
-.launch-engine-note .cw-empty, .launch-engine-note .launch-text-prose { margin: 0; min-width: 0; }
-.launch-engine-note .launch-text-btn { justify-self: end; }
-.launch-engine-note .launch-text-box { grid-column: 1 / -1; }
 /* Its Power node: what it does now at the left, its log at the right; each column scrolls with the stage. */
 .launch-cell-power { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--ui-s4); align-items: start; }
 .launch-cell-column { display: flex; flex-direction: column; gap: var(--ui-s2); min-width: 0; container-type: inline-size; }

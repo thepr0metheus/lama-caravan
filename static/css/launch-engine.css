@@ -1,0 +1,132 @@
+/* The «Engine ID» step of the launch block (launch-engine-stage.js, issue #748): the versions of an engine, and the grid of the engines, an engine a
+   tile with its IDs in it (engine-id-grid.js, engine-tile.js) — a saved build's settings draw the grid too (settings-id-grid.js). One version is drawn
+   one way wherever it stands: in the card of a saved build it is seen, in a tile it is pressed. Colours, font sizes and radii are the tokens of ui.css
+   (scripts/check_ui_tokens.py); the yellow of a lit star is base.css's, as every star's. */
+.engine-versions { display: flex; flex: 1 1 250px; flex-wrap: wrap; gap: 6px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.engine-version { display: inline-flex; align-items: baseline; gap: 6px; box-sizing: border-box; min-width: 0; max-width: 100%; height: 28px; min-height: 0; margin: 0; padding: 0 var(--ui-s2);
+  border: 1px solid var(--ui-line); border-radius: var(--ui-r1); background: var(--ui-well); color: var(--ui-text-dim); font: 400 var(--ui-fs-fact)/26px var(--ui-mono); text-align: start; white-space: nowrap; }
+.engine-version .eid-number { font-weight: 600; color: var(--ui-muted); }
+.engine-version > small { flex: none; font: 400 var(--ui-fs-label)/1 var(--ui-font); color: var(--ui-good); }
+.engine-version.is-on { border-color: var(--ui-act-strong); background: color-mix(in srgb, var(--ui-act) 20%, var(--ui-surface)); }
+
+/* The search, the filters, and at the end what the signs on the tiles mean. */
+.fit-grid-box { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.fit-grid-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fit-grid-find { position: relative; display: block; flex: 0 1 270px; min-width: 170px; color: var(--ui-muted); }
+.fit-grid-find > .caravan-icon { position: absolute; top: 8px; left: 10px; width: 14px; height: 14px; pointer-events: none; }
+.fit-grid-search { box-sizing: border-box; width: 100%; height: 30px; margin: 0; padding: 0 10px 0 31px; border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-ground); color: var(--ui-text);
+  font: 400 var(--ui-fs-fact)/1 var(--ui-font); }
+.fit-grid-search:focus { outline: none; border-color: var(--ui-act); }
+.fit-pills { display: flex; flex-wrap: wrap; gap: var(--ui-s1); }
+.fit-pill { min-height: 0; margin: 0; padding: 4px 10px; border: 1px solid transparent; border-radius: var(--ui-r2); background: transparent; color: var(--ui-muted); font: 600 var(--ui-fs-fact)/20px var(--ui-font);
+  white-space: nowrap; cursor: pointer; }
+.fit-pill > i { margin-inline-start: 3px; font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; opacity: .8; }
+.fit-pill:hover { background: color-mix(in srgb, var(--ui-text) 6%, transparent); color: var(--ui-text); }
+.fit-pill.is-on { border-color: color-mix(in srgb, var(--ui-act) 70%, transparent); background: color-mix(in srgb, var(--ui-act) 16%, transparent); color: var(--ui-text); }
+.fit-grid-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-inline-start: auto; color: var(--ui-muted); font: 400 var(--ui-fs-fact)/18px var(--ui-font); }
+.fit-grid-legend .caravan-icon { width: 12px; height: 12px; color: var(--ui-good); vertical-align: -2px; }
+.fit-grid-legend i { display: inline-block; width: 16px; height: 11px; margin-inline-end: 4px; border: 1px dashed var(--ui-line-strong); vertical-align: -1px; }
+
+/* The tiles. An engine with two IDs or more to show takes two columns, one with none — the search found none of its IDs — takes no place at all. The tiles
+   stand in their order, a small one never pulled up into a hole before it: the keyboard goes over them as the eye does. */
+.fit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: var(--ui-s2); }
+.engine-tile { position: relative; min-width: 0; padding: 7px 8px 8px; border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-surface); }
+.engine-tile:not(:has(.engine-version-box:not([hidden]))) { display: none; }
+@container stage-card (min-width: 440px) {
+  .engine-tile:has(.engine-version-box:not([hidden]) ~ .engine-version-box:not([hidden])) { grid-column: span 2; }
+}
+.engine-tile.is-fit { border-color: color-mix(in srgb, var(--ui-good) 42%, var(--ui-line)); }
+.engine-tile.is-blocked { border-color: color-mix(in srgb, var(--ui-bad) 50%, var(--ui-line)); }
+
+/* Its head: the mark and the name, and at the right what the engine does. What does not fit there goes to a second line, which is cut off: it is in the
+   hover. That an engine is blocked, or cannot be taken, is read on the tile: under the name where it does not fit beside it. */
+.engine-tile-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; height: 18px; margin-bottom: 5px; padding: 0 3px; overflow: hidden; }
+.engine-tile-name { display: flex; flex: none; align-items: baseline; gap: 6px; max-width: 100%; }
+.engine-tile-name > b { min-width: 0; overflow: hidden; font: 650 var(--ui-fs-body)/18px var(--ui-font); color: var(--ui-text); text-overflow: ellipsis; white-space: nowrap; }
+.engine-tile-mark { flex: none; font: 400 var(--ui-fs-body)/18px var(--ui-font); color: var(--ui-text-dim); }
+.engine-tile-mark :is(.caravan-icon, .engine-mark-image) { width: 14px; height: 14px; vertical-align: -2px; }
+.engine-tile-said { margin-inline-start: auto; color: var(--ui-muted); font: 400 var(--ui-fs-label)/18px var(--ui-font); white-space: nowrap; }
+.engine-tile-said.is-blocked { color: color-mix(in srgb, var(--ui-bad) 72%, var(--ui-text)); }
+.engine-tile-said.is-why { color: color-mix(in srgb, var(--ui-busy) 70%, var(--ui-text)); }
+.engine-tile.is-why > .engine-tile-head { align-items: center; justify-content: space-between; gap: 0 10px; height: auto; min-height: 18px; }
+.engine-tile.is-why .engine-tile-said { margin-inline-start: 0; line-height: 16px; white-space: normal; overflow-wrap: anywhere; }
+/* The build window has the menu to read a long reason in; a saved build's settings have none, and the reason is whole. */
+.engine-tile:has(> .ui-menu) .engine-tile-said.is-why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
+/* «⋯» stands where the type does while the pointer or the keyboard is on the tile, always on one that is blocked and where there is no pointer to hover. */
+.engine-tile > .ui-menu { position: absolute; top: 2px; right: 4px; }
+.engine-tile > .ui-menu > .ui-btn { width: 24px; height: 22px; min-height: 0; padding: 0; border: 0; background: var(--ui-surface); color: var(--ui-muted); opacity: 0; }
+.engine-tile:is(:hover, .is-blocked, :has(:focus-visible), :has([aria-expanded="true"])) > .ui-menu > .ui-btn { opacity: 1; }
+.engine-tile:not(.is-why):is(:hover, :has(:focus-visible), :has([aria-expanded="true"])):has(> .ui-menu) .engine-tile-said { visibility: hidden; }
+.engine-tile.is-why:has(> .ui-menu) > .engine-tile-head { padding-inline-end: 26px; }
+
+/* An ID: its button, and the star beside it in the same frame — pressed apart, for it picks nothing. */
+.engine-tile-versions { display: flex; flex-wrap: wrap; gap: 5px; }
+.engine-tile-versions:not(:has(> :nth-child(3))) { flex-wrap: nowrap; }   /* two stand on one line, each giving up its room */
+.engine-version-box { position: relative; display: flex; min-width: 0; max-width: 100%; }
+.engine-version-box[hidden] { display: none; }
+.engine-version-box > .engine-version { cursor: pointer; }
+.engine-version-box:has(> .fit-card-star) > .engine-version { padding-inline-end: 28px; }
+/* A long version gives up its room, and a long name of the ID's own; the number never does. */
+.engine-version > bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.engine-version > bdi:first-child { flex: none; }
+.engine-version > bdi:first-child:has(.eid-name) { flex: 0 1 auto; min-width: 6ch; }
+.engine-version-box .engine-version-of { color: var(--ui-text); }
+.engine-version-ran { flex: none; color: var(--ui-good); font: 400 var(--ui-fs-label)/1 var(--ui-font); }
+.engine-version-ran .caravan-icon { width: 12px; height: 12px; vertical-align: -2px; }
+.engine-version-count { flex: none; padding: 0 5px; border-radius: var(--ui-r1); background: color-mix(in srgb, var(--ui-muted) 14%, transparent); color: var(--ui-muted); font: 500 var(--ui-fs-label)/16px var(--ui-font); font-variant-numeric: tabular-nums; }
+.engine-version.is-fit { border-color: color-mix(in srgb, var(--ui-good) 42%, var(--ui-line)); background: color-mix(in srgb, var(--ui-good) 9%, var(--ui-well)); }
+.engine-version.is-off { border-style: dashed; border-color: var(--ui-line-strong); }
+.engine-version.is-off .engine-version-of { color: var(--ui-muted); }
+.engine-version-box > .engine-version:hover { border-color: var(--ui-act); }
+.engine-version-box > .engine-version.is-on { border-color: var(--ui-act-strong); background: color-mix(in srgb, var(--ui-act) 20%, var(--ui-surface)); box-shadow: 0 0 0 1px var(--ui-act-strong); }
+.engine-version-box > .engine-version.is-trial { border-color: var(--ui-busy); box-shadow: 0 0 0 1px var(--ui-busy); }
+.engine-version.is-trial > small { color: color-mix(in srgb, var(--ui-busy) 70%, var(--ui-text)); }
+.engine-version-box > .engine-version:is(:disabled, [aria-disabled="true"]) { border-color: var(--ui-line); cursor: not-allowed; }
+.engine-version:is(:disabled, [aria-disabled="true"]) > bdi { opacity: .5; }
+.engine-tile.is-blocked .engine-version-box > .engine-version { border-color: color-mix(in srgb, var(--ui-bad) 55%, var(--ui-line)); }
+.engine-version:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+.fit-card-star { position: absolute; top: 1px; right: 1px; display: grid; place-items: center; width: 26px; height: 26px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--ui-r1); background: transparent;
+  color: color-mix(in srgb, var(--ui-muted) 62%, var(--ui-surface)); line-height: 1; cursor: pointer; }
+button.fit-card-star:hover { background: color-mix(in srgb, var(--ui-text) 9%, transparent); color: var(--ui-text); }
+span.fit-card-star { cursor: default; }
+
+/* The low block of a large window: the tiles are lower, and wider where there is room, so that all the rows of a new build stand in it without scrolling
+   (1568 px wide, 490 high), and the first five of a saved build's settings (1187 px), whose head and row of the ID stand over them. */
+@container stage-card (min-width: 1158px) {
+  .fit-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+}
+@container stage-card (min-width: 1120px) {
+  .fit-grid { gap: 6px; }
+  .engine-tile { padding: 4px 7px; }
+  .engine-tile-head { height: 17px; margin-bottom: 3px; }
+  .engine-tile.is-why > .engine-tile-head { min-height: 17px; }
+  .engine-tile-name > b, .engine-tile-mark, .engine-tile-said { line-height: 17px; }
+  .engine-version-box > .engine-version { height: 24px; line-height: 22px; }
+  .engine-version-box:has(> .fit-card-star) > .engine-version { padding-inline-end: 25px; }
+  .fit-card-star { width: 22px; height: 22px; }
+}
+
+/* A finger: the version, its star and «⋯» are as large as it needs, and stand apart. */
+@media (hover: none) {
+  .engine-tile > .ui-menu > .ui-btn { opacity: 1; }
+  .engine-tile:not(.is-why):has(> .ui-menu) .engine-tile-said { visibility: visible; }
+  .engine-tile:has(> .ui-menu) > .engine-tile-head { padding-inline-end: 34px; }
+}
+@media (pointer: coarse) {
+  .engine-tile > .ui-menu > .ui-btn { width: 36px; height: 30px; }
+  .engine-version-box > .engine-version { height: 36px; line-height: 34px; }
+  .engine-version-box:has(> .fit-card-star) > .engine-version { padding-inline-end: 40px; }
+  .fit-card-star { width: 34px; height: 34px; }
+}
+
+/* A version in the hand: it is taken by the mouse, its copy goes under the pointer (machine-build.js `lift`), outside the tiles. */
+.engine-version[data-build-card] { cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y; }
+.engine-version.is-lifted { opacity: .25; }
+.engine-version.machine-build-ghost { background: var(--ui-raised); }
+
+.fit-grid-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px dashed var(--ui-line-strong); border-radius: var(--ui-r2); background: var(--ui-ground);
+  color: var(--ui-muted); font: 400 var(--ui-fs-label)/1.4 var(--ui-font); }
+.fit-grid-empty[hidden] { display: none; }
+.fit-grid-empty[data-t-state="host"] { border-color: color-mix(in srgb, var(--ui-busy) 48%, var(--ui-line)); }
+.fit-grid-empty-acts { display: flex; flex: none; gap: 6px; }

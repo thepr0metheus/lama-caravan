@@ -2,7 +2,8 @@
 // once by the page's entry. A menu opens by its button, and closes by its button again, by Escape (the focus back on its
 // button), by a click anywhere outside it, and when one of its items is chosen — the item's own listener, the board's,
 // runs as well: the menu only steps out of the way. A choice that stays in the menu may ask for confirmation above it.
-// The confirmation takes its own clicks and Escape. One menu is open at a time.
+// The confirmation takes its own clicks and Escape. One menu is open at a time. A list that stands over the page (`popover`, Menu `over`) goes to the
+// browser's top layer while it is open: a room that scrolls does not cut it, and ui.css keeps it by its button.
 //
 // Escape that closes a menu is the menu's: no listener after this one sees it, and the cell window's own Escape stands
 // aside while a menu is open over it (card-fold.js, FoldPeek.LAYERS) — a menu over a window closes before the window does.
@@ -32,12 +33,14 @@ export class UiMenus {
   show(list, toggle) {
     list.hidden = false;
     toggle?.setAttribute("aria-expanded", "true");
+    if (list.popover) list.showPopover?.();
   }
 
   /** Close every open menu; the focus goes back to the button of the last one when `refocus`. */
   closeAll(refocus = false) {
     const open = this.open();
     for (const { list, toggle } of open) {
+      if (list.popover) list.hidePopover?.();
       list.hidden = true;
       toggle?.setAttribute("aria-expanded", "false");
     }
@@ -58,7 +61,8 @@ export class UiMenus {
     }
     const item = target?.closest?.(".ui-menu-item");
     if (item) {
-      if (!item.hasAttribute("data-ui-menu-keep-open")) this.closeAll();
+      // A list over the page goes with the keyboard in it: its button takes that, as after Escape.
+      if (!item.hasAttribute("data-ui-menu-keep-open")) this.closeAll(!!item.closest(UiMenus.LIST)?.popover);
       return;
     }
     if (!target?.closest?.(UiMenus.LIST)) this.closeAll();

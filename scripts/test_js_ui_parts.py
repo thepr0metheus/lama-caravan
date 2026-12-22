@@ -225,6 +225,8 @@ out.menu = {
   empty: new P.Menu({ label: "x" }).html(),
   choice: new P.Menu({ label: "Group GPU 1", open: true, error: "shelf <full>", note: "No other <cells>",
     items: [{ text: "Assembly <A>", label: "Assembly <A> on GPU 1", detail: "needs <more>", disabled: true }] }).html(),
+  over: new P.Menu({ label: "Engine", over: true, toggle: 'data-t="acts" data-t-id="zeta"', items: [{ text: "On <params>", href: "/params?engine=a&b", mark: "<svg>", attrs: 'data-t="go"' },
+    { text: "Block", attrs: 'data-t="block"' }] }).html(),
   noLabel: err(() => new P.Menu({ items: [] })),
   noWords: err(() => new P.Menu({ label: "x", items: [{ attrs: "data-x" }] })),
 };
@@ -714,6 +716,13 @@ def main():
           "меню: кнопка «⋯» с подписью для чтеца, закрытый список role=menu, пункт с атрибутами доски, черта, красный закрытый пункт")
     check(mn["empty"].endswith('<div class="ui-menu-list" role="menu" aria-label="x" hidden></div></div>'),
           "boundary: меню без пунктов — пустой список, а не исключение")
+    check(mn["over"].startswith('<div class="ui-menu"><button type="button" class="ui-btn ui-btn--icon" aria-label="Engine" data-ui-menu-toggle aria-haspopup="menu" '
+                                'aria-expanded="false" data-t="acts" data-t-id="zeta">')
+          and '<div class="ui-menu-list" role="menu" aria-label="Engine" popover="manual" hidden>' in mn["over"]
+          and '<a href="/params?engine=a&amp;b" role="menuitem" class="ui-menu-item" data-t="go"><span aria-hidden="true"><svg></span> On &lt;params&gt;</a>' in mn["over"]
+          and '<button type="button" role="menuitem" class="ui-menu-item" data-t="block">Block</button>' in mn["over"],
+          "меню поверх страницы (#748): список идёт в верхний слой браузера, у кнопки свои крючки, пункт с адресом — ссылка со значком, соседний — кнопка")
+    check(not any("popover" in mn[name] or "<a " in mn[name] for name in ("full", "empty", "choice")), "negative: без `over` и `href` меню прежнее: ни верхнего слоя, ни ссылок")
     check('aria-expanded="true"' in mn["choice"] and 'role="menu" aria-label="Group GPU 1">' in mn["choice"]
           and 'role="alert">shelf &lt;full&gt;' in mn["choice"] and 'No other &lt;cells&gt;' in mn["choice"]
           and 'aria-label="Assembly &lt;A&gt; on GPU 1" aria-description="needs &lt;more&gt;" disabled>Assembly &lt;A&gt;<small>needs &lt;more&gt;</small>' in mn["choice"],

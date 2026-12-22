@@ -159,6 +159,9 @@ jobs:
           python3 scripts/test_js_stage_parts.py
           # What a person wrote of a model, as the block shows it: a line's name, its numbers, its command, its addresses (issue #747).
           python3 scripts/test_js_model_text.py
+          # The «Engine ID» step as a person reads it, a saved build in each of its states, and which version of an engine is the newer one (issue #748).
+          python3 scripts/test_js_engine_step.py
+          python3 scripts/test_js_version_order.py
           python3 scripts/test_js_catalog_workspace.py
           # /params as a list and a card (issue #496): the search, the card, the form in the card, the flag checked, the sets applied to an assembly.
           python3 scripts/test_js_params_page.py

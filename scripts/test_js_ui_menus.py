@@ -5,7 +5,8 @@ A menu opens by its button and closes by its button again, by Escape (the focus 
 menu's — no listener after it sees it), by a click outside it, and when one of its items is chosen; one menu is open at a time.
 Pinned on a document of stand-ins, each claim with its negative: a click inside the open list that is no item keeps it open,
 Escape with nothing open is nobody's, binding twice listens once. And the cell window stands aside for an open menu
-(card-fold.js, FoldPeek.LAYERS): Escape closes the menu over a window before the window.
+(card-fold.js, FoldPeek.LAYERS): Escape closes the menu over a window before the window. A list that stands over the page (Menu
+`over`, issue #748) is in the browser's top layer exactly while it is open, and an item chosen there leaves the keyboard on the button.
 
 Run: python3 scripts/test_js_ui_menus.py
 """
@@ -106,6 +107,21 @@ const wdoc = { querySelectorAll: (sel) => page.all().filter((n) => sel.split(","
 out.layerClosed = FoldPeek.layerAbove(wdoc);
 click(a.toggle);
 out.layerOpen = FoldPeek.layerAbove(wdoc);
+click(a.toggle);
+// A list over the page (Menu `over`, issue #748): the browser's top layer has it while it is open, and what leaves by an item leaves the keyboard on the button.
+const top = menu("top"), calls = [];
+top.list.popover = "manual";
+top.list.showPopover = () => calls.push("show");
+top.list.hidePopover = () => calls.push("hide");
+const taken = () => [state().a, !top.list.hidden, top.toggle.attrs["aria-expanded"], calls.splice(0), top.toggle.focused];
+const fresh = () => { top.toggle.focused = false; };
+click(top.toggle); out.topOpen = taken();
+click(top.kept); out.topKept = taken();
+click(top.item); out.topItem = taken();
+fresh(); click(top.toggle); click(outside); out.topOutside = taken();
+click(top.toggle); click(a.toggle); out.topOther = taken();
+click(top.toggle); key("Escape"); out.topEscape = taken();
+a.toggle.focused = false; click(a.toggle); click(a.item); out.plainItem = [state().a, a.toggle.focused];
 ''' + emit("out")
 
 
@@ -149,6 +165,16 @@ def main():
           "negative: другая клавиша меню не трогает")
     check(got["layerClosed"] is False and got["layerOpen"] is True,
           "открытое меню — слой над окном ячейки (FoldPeek.LAYERS): Escape сначала закрывает меню, окно остаётся; закрытое — не слой")
+
+    # Поверх страницы (#748): открыто ли соседнее, открыто ли своё, что сказано кнопкой, что просили у браузера, на кнопке ли клавиатура.
+    check(got["topOpen"] == [False, True, "true", ["show"], False], "список поверх страницы открыт: браузер поднял его в верхний слой")
+    check(got["topKept"] == [False, True, "true", [], False], "negative: пункт, который меню не закрывает, — слой тот же")
+    check(got["topItem"] == [False, False, "false", ["hide"], True],
+          "пункт выбран: слой убран, клавиатура на кнопке «⋯» — пункта, где она была, на экране уже нет")
+    check(got["topOutside"] == [False, False, "false", ["show", "hide"], False], "щелчок мимо закрывает, клавиатуру не забирает: она там, куда нажали")
+    check(got["topOther"] == [True, False, "false", ["show", "hide"], False], "открыли соседнее — этот список закрыт и из верхнего слоя ушёл")
+    check(got["topEscape"] == [False, False, "false", ["show", "hide"], True], "Escape — слой убран, клавиатура на кнопке")
+    check(got["plainItem"] == [False, False], "negative: у обычного меню выбранный пункт клавиатуру не переносит")
 
     print()
     if _fail:
