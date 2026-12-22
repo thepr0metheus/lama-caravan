@@ -10,10 +10,11 @@ use crate::config::shell::ShellSplit;
 use crate::config::shown::ShownLine;
 use crate::domain::aliases::{AliasLine, BuildValues, CaravanValues, OwnPlace, ServicePart, ZeroWindow};
 use crate::domain::build_fields::{BuildFields, Field};
-use crate::domain::engine_choices::{EngineChoices, EnginePins, EngineUse};
+use crate::domain::engine_choices::{EnginePins, EngineUse};
 use crate::domain::engine_ids::{
     AdapterFile, AdapterStore, EngineIdAdapter, EngineIdLaunch, EngineIdRow, EngineIds, LineRefusal,
 };
+use crate::domain::host::HostRecord;
 use crate::domain::installed_engines::InstalledEngines;
 use crate::domain::runner::MODELS_ROOT;
 use crate::fleet::build_line::BuildLine;
@@ -108,7 +109,8 @@ impl<'app> AdapterAssets<'app> {
         let version = row.version.resolved(pins.pin(engine));
         if pins.packaged(engine) {
             let found = EngineUse::of(host.get("installedEngines"), engine, pins.pin(engine), row.version.exact());
-            if let Some(refused) = found.refusal(engine, &EngineChoices::machine(host, host_id)) {
+            let machine = self.app.admin.read(|doc| HostRecord::shown_name(doc, host_id));
+            if let Some(refused) = found.refusal(engine, &machine) {
                 return Err(refused);
             }
             return Ok(found.folder().map(str::to_string));

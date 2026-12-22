@@ -14,6 +14,7 @@ mod tests;
 use super::engine_catalog::EngineCatalog;
 use super::runner::{LinkedPackages, RunnerRegistry};
 use crate::domain::build_fields::BuildFields;
+use crate::domain::host::HostRecord;
 use crate::store::admin::AdminStore;
 use crate::store::base::Document;
 use crate::store::topology::Topology;
@@ -130,10 +131,10 @@ impl EngineAdds {
     }
 
     /// The machines that report a version of engine `id` installed, in any state of its install, each with its versions: `box (v1, v2)`.
-    fn installed_on(doc: &mut Document, id: &str) -> Vec<String> {
-        let hosts = Topology::of(doc).hosts().clone();
-        hosts
-            .iter()
+    fn installed_on(doc: &Document, id: &str) -> Vec<String> {
+        Topology::hosts_in(doc)
+            .into_iter()
+            .flatten()
             .filter_map(|(host_id, record)| {
                 let rows = record.get("installedEngines").and_then(Value::as_array)?;
                 let versions: Vec<String> = rows
@@ -141,9 +142,7 @@ impl EngineAdds {
                     .filter(|row| row.get("engine").and_then(Value::as_str) == Some(id))
                     .map(|row| Coerce::text(row.get("version")))
                     .collect();
-                let name = Coerce::text(record.get("name"));
-                let name = if name.is_empty() { host_id.clone() } else { name };
-                (!versions.is_empty()).then(|| format!("{name} ({})", versions.join(", ")))
+                (!versions.is_empty()).then(|| format!("{} ({})", HostRecord::shown_name(doc, host_id), versions.join(", ")))
             })
             .collect()
     }

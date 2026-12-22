@@ -892,9 +892,13 @@ Key functions: `parse_llamacpp_metrics`, `runtime_metrics_sample`.
 HuggingFace REST browser over the public API, with a 5-minute `TtlCache` and optional bearer auth
 from `admin_state["hfToken"]` (token participates in the cache key). Every read of the hub takes its
 headers from `_hf_headers`, `config.json` of a repository (`_fetch_repo_config`, the checkpoint's label comes
-from it) included: a gated repository refuses any file to a request with no token whose owner has the terms. `hf_search` returns
-GGUF-filtered repos sorted by downloads with modality hints (pipeline_tag/tags) straight from the
-search response; a query containing `/` is treated as a direct repo id. `hf_list_files` lists a repo
+from it) included: a gated repository refuses any file to a request with no token whose owner has the terms.
+`HubBrowser::search` answers two lists as one, by downloads, with modality hints (pipeline_tag/tags) straight from the
+search response: the GGUF repositories the words find, and the models of any format of the author the word names (issue #745).
+Hugging Face's `author=` tells capitals apart and its `search=` does not, so the author's models are taken from a hundred of what
+`search=` finds without a filter, by the part of the id before `/`; where others' models crowd them out, the author is asked for by
+the name their own model bears. Both questions are on their way at once; a refused one is said in `partial`. A query containing
+`/` is a direct repo id unless it holds a `%`, which stands for any ending. `hf_list_files` lists a repo
 tree (read to its end, page by page: `HubPages`), classifying `.gguf` files by the one rule the library
 reads (`ModelListing::gguf_kind`; its words here: `model`, `mmproj`, `mtp` for the library's `draft`, `vocab`,
 `tokenizer`, `vocoder` — issue #169: this page kept a copy of the rule, reading names alone, and the copies had

@@ -146,6 +146,13 @@ export class HostWords {
     return { key: addr, name: addr, address: addr };
   }
 
+  // The name the board says machine `hostId` by: its node's — the one a person gave it there, else what its scout reports —, or the id
+  // itself where the board has no such machine (#736).
+  static nameOf(hostId) {
+    const node = (topology?.nodes || []).find((n) => String(n.id) === String(hostId));
+    return String(node?.name || hostId || "");
+  }
+
   static hostPowerTextKey(hostId, what) {
     const [own, other] = HOST_POWER_TEXT[what];
     return HostWords.isControllerMachine(hostId) ? own : other;

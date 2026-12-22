@@ -11,6 +11,7 @@ use super::start::ScoutVersion;
 use crate::app::App;
 use crate::domain::engine_choices::{EngineChoices, EnginePins};
 use crate::domain::engine_trials::EngineTrials;
+use crate::domain::host::HostRecord;
 use crate::domain::installed_engines::InstalledEngines;
 use crate::store::topology::Topology;
 use rules::{AppError, Coerce, ScoutPlatform};
@@ -90,26 +91,27 @@ impl<'app> EngineInstalls<'app> {
     /// there (`EngineUse::json`).
     pub fn installed(&self) -> Result<Value, AppError> {
         let hosts = FleetReads::of(self.app).hosts();
-        let uses: Vec<(Value, Value)> = self.app.admin.read(|doc| {
+        let said: Vec<(String, Value, Value)> = self.app.admin.read(|doc| {
             let pins = EnginePins::of(doc, &self.app.runners)?;
             hosts
                 .iter()
                 .map(|host| {
                     let id = Coerce::text(host.get("id"));
-                    Ok((EngineChoices::uses(doc, &pins, &id, host)?, EngineTrials::of_host(doc, &id)?))
+                    let uses = EngineChoices::uses(doc, &pins, &id, host)?;
+                    Ok((HostRecord::shown_name(doc, &id), uses, EngineTrials::of_host(doc, &id)?))
                 })
                 .collect::<Result<_, AppError>>()
         })?;
         let machines: Vec<Value> = hosts
             .iter()
-            .zip(uses)
-            .map(|(host, (uses, trials))| {
+            .zip(said)
+            .map(|(host, (name, uses, trials))| {
                 let id = Coerce::text(host.get("id"));
                 let version = Coerce::text(host.get("scoutVersion"));
                 let platform = ScoutPlatform::read(&Coerce::text(host.get("scoutPlatform"))).unwrap_or(ScoutPlatform::UNSAID);
                 json!({
                     "hostId": id,
-                    "name": EngineChoices::machine(host, &id),
+                    "name": name,
                     "online": host.get("state").and_then(Value::as_str) == Some("online"),
                     "scoutVersion": version,
                     "platform": platform.word(),

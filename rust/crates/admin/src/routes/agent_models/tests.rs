@@ -290,6 +290,11 @@ fn an_agent_downloads_a_file_the_check_compares_it_with_the_hub_and_a_repeat_nam
     );
     let (status, found) = stand.as_agent(&token, "GET", "/api/agent/models/search?storeId=local&q=m-GGUF", None);
     assert_eq!((status, found["repos"][0]["id"].clone()), (200, json!(REPO)), "{found}");
+    let (status, supplied) = stand.as_agent(&token, "GET", "/api/agent/models/search?storeId=local&q=ACME", None);
+    let repos = supplied["repos"].as_array().unwrap();
+    assert_eq!((status, repos.len(), repos[0]["id"].clone()), (200, 1, json!(REPO)), "by the supplier's name, once: {supplied}");
+    let of_any_format = "/api/models?search=ACME&limit=100&sort=downloads&direction=-1";
+    assert!(stand.hub.asked().iter().any(|asked| asked == of_any_format), "the /hf page's search: {:?}", stand.hub.asked());
 
     let (status, files) = stand.as_agent(&token, "GET", &format!("{FILES}?storeId=local&repo={REPO}"), None);
     assert_eq!(status, 200, "{files}");

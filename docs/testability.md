@@ -1057,6 +1057,7 @@ themselves.
 - `hf-repo-star`
 - `hf-result`
 - `hf-search-input`
+- `hf-search-partial`
 - `hf-search-submit`
 - `hf-selection-clear`
 - `hf-selection-plan`

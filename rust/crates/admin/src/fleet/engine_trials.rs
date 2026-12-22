@@ -34,6 +34,7 @@ use crate::domain::build_fields::BuildFields;
 use crate::domain::engine_adds::EngineAdds;
 use crate::domain::engine_trials::EngineTrials;
 use crate::domain::engine_versions::EnginePackage;
+use crate::domain::host::HostRecord;
 use crate::domain::installed_engines::InstalledEngines;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::domain::runner::{MemoryRule, RunnerRegistry, RunnerRow};
@@ -94,7 +95,7 @@ impl<'app> EngineTrialRuns<'app> {
             self.app.admin.read(|doc| doc.get("topology").and_then(|topology| topology.get("hosts")?.get(&host_id)).cloned());
         let record = record.unwrap_or_else(|| json!({})); // absent-ok: the scout's call found the machine; a record gone since has no installs.
         if InstalledEngines::folder(record.get("installedEngines"), &engine, &version).is_none() {
-            let machine = crate::domain::engine_choices::EngineChoices::machine(&record, &host_id);
+            let machine = self.app.admin.read(|doc| HostRecord::shown_name(doc, &host_id));
             return Err(AppError::with_status(
                 format!("{engine} {version} is not installed whole on {machine}: install it first"),
                 409,

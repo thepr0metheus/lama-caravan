@@ -130,6 +130,8 @@ export class HfPage {
     this.repoStates = new Map();
     this.searching = false;
     this.searchError = "";
+    // Why the results are not the whole list: Hugging Face refused one of the search's two questions (issue #745).
+    this.searchPartial = "";
     this.filesToken = 0;
     this.filesPending = new Map();
     this.filesDone = 0;
@@ -543,6 +545,7 @@ export class HfPage {
     const limit = this.el.limit.value || "20";
     this.searching = true;
     this.searchError = "";
+    this.searchPartial = "";
     this.catalog.tab = "results";
     this.el.searchBtn.disabled = true;
     this.renderAll();
@@ -550,6 +553,7 @@ export class HfPage {
       const data = await this.getJson(`/api/hf/search?q=${encodeURIComponent(query)}&limit=${encodeURIComponent(limit)}`);
       if (data && data.ok) {
         this.catalog.setResults(data.repos || []);
+        this.searchPartial = String(data.partial || "");
         // An exact "author/repo" is one repository: open it. A wildcard query (issue #63) is a list of matches, never one repo to open.
         if (query.includes("/") && !query.includes("%") && (data.repos || []).length === 1) this.select(data.repos[0].id);
       } else {
@@ -1078,7 +1082,9 @@ export class HfPage {
     else if (this.catalog.tab === "favorites" && !view.total) html = `<div class="hfp-empty">${CaravanIcon.tour(escapeHtml(hfT("favEmpty")))}</div>`;
     else if (!view.items.length) html = `<div class="hfp-empty">${escapeHtml(hfT("noFilterMatches"))}</div>`;
     else html = view.items.map((facts) => this.rowHtml(facts)).join("");
-    this.paint(this.el.list, html);
+    const partial = this.catalog.tab === "results" && this.searchPartial
+      ? `<div class="hfp-partial" data-t="hf-search-partial">${escapeHtml(hfT("searchPartial", { error: this.searchPartial }))}</div>` : "";
+    this.paint(this.el.list, partial + html);
   }
 
   rowHtml(facts) {
@@ -1098,14 +1104,18 @@ export class HfPage {
     const library = facts.libraryCount
       ? `<span class="hfp-lib" data-t="hf-in-library" data-t-id="${escapeHtml(facts.id)}" title="${escapeHtml(hfT("libraryCount", { n: facts.libraryCount, places: facts.libraryNames.join(", ") }))}">${CaravanIcon.html("library")} ${facts.libraryCount}</span>`
       : "";
+    // The owner's 👍/👎 and the engine IDs of the model: they stand on a line of their own, so they never take the room of the facts (issue #727).
+    const model = HfDownloads.modelOf(facts.id);
+    const marks = ModelRating.markHtml(ModelRating.of(this.ratings, model), hfT)
+      + ModelFits.chipsHtml(model, ModelFits.of(this.fits.reading.fits, model), this.engineIds, this.engineRows, hfT, { language: hfText.lang, day: ModelFits.day(hfText.lang) });
     const name = facts.id.includes("/") ? `<span class="hfp-author">${escapeHtml(facts.author)}/</span><b>${escapeHtml(facts.model)}</b>` : `<b>${escapeHtml(facts.id)}</b>`;
     return `<div class="hfp-row${on ? " is-active" : ""}" data-repo="${escapeHtml(facts.id)}" data-t="hf-result" data-t-id="${escapeHtml(facts.id)}" role="button" tabindex="0" aria-current="${on}">`
       + `<div class="hfp-row-top"><span class="hfp-name" title="${escapeHtml(facts.id)}">${name}</span>`
       + (facts.format ? `<span class="hfp-badge is-fmt">${escapeHtml(facts.format)}</span>` : "")
       + `<span class="hfp-icons">${caps}</span>`
       + `<button type="button" class="hfp-star${fav ? " is-on" : ""}" data-act="star" data-t="hf-star" data-t-id="${escapeHtml(facts.id)}" aria-pressed="${fav}" title="${escapeHtml(hfT(fav ? "favRemove" : "favAdd"))}" aria-label="${escapeHtml(hfT(fav ? "favRemove" : "favAdd"))}">${fav ? CaravanIcon.html("favorite") : CaravanIcon.html("favorite-add")}</button></div>`
-      + `<div class="hfp-row-bot"><span class="hfp-meta">${meta.join(`<span class="hfp-dot">·</span>`)}</span><span class="grow"></span>${ModelRating.markHtml(ModelRating.of(this.ratings, HfDownloads.modelOf(facts.id)), hfT)}${ModelFits.chipsHtml(HfDownloads.modelOf(facts.id), ModelFits.of(this.fits.reading.fits, HfDownloads.modelOf(facts.id)), this.engineIds, this.engineRows, hfT, { language: hfText.lang, day: ModelFits.day(hfText.lang) })}${local}${shelf}${library}${this.bench.rowHtml(facts.id)}</div>`
-      + `</div>`;
+      + `<div class="hfp-row-bot"><span class="hfp-meta">${meta.join(`<span class="hfp-dot">·</span>`)}</span>${local}${shelf}${library}<span class="hfp-scores">${this.bench.rowHtml(facts.id)}</span></div>`
+      + (marks ? `<div class="hfp-row-marks">${marks}</div>` : "") + `</div>`;
   }
 
   renderProgress() {

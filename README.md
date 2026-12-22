@@ -690,10 +690,10 @@ nothing pointed at or pinned the strip is hidden:
 
 ![Routing](docs/screenshots/routing.png)
 
-The built-in Hugging Face GGUF browser: a search with size buckets and tags, and the files of a
-repository by quantization, with their sizes. Beside the files-on-disk count, the repository row
-names any machines that reported shelf copies of those files. The tooltip shows their paths and
-any reported sizes.
+The built-in Hugging Face browser: a search by words, by author or by exact name, with size buckets
+and tags, and the files of a repository by quantization, with their sizes. Beside the files-on-disk
+count, the repository row names any machines that reported shelf copies of those files. The tooltip
+shows their paths and any reported sizes.
 
 ![HF browser](docs/screenshots/hf.png)
 

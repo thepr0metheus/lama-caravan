@@ -290,7 +290,7 @@ PINS = [
      J({"paths": sorted(["GET /api/auth/me", f"GET {BENCH_G}", "GET /api/hf/download/jobs", "GET /api/hf/favorites", f"GET {FILES_G}", f"GET {LOCAL_G}",
                          "GET /api/hf/reference-models", "GET /api/hf/token", "GET /api/model-notes", "GET /api/model-stores", "GET /health",
                          "GET /api/engine-ids", "GET /api/model-fits"]),
-        "text": ["author/repo or search words…", "Search Hugging Face", "Number of results", "Number of results", "Search", "Model size", "Capabilities", "name contains…",
+        "text": ["author or model", "Search Hugging Face", "Number of results", "Number of results", "Search", "Model size", "Capabilities", "name contains…",
                  "Filter by file name", "Sort order", "Hugging Face access token", "Save", "Change", "Clear", "Pages"],
         "bar": [["headerMachinesBtn", "Machines — The machines connected to the caravan", True, "Machines"],
                 ["headerHardwareLink", "Hardware map — What this machine is made of and how fast its parts are linked", True, "Hardware map"],
@@ -405,6 +405,39 @@ PINS = [
         return [wildcard, exact]; })()""",
      J([[None, ["Qwen/Qwen2.5-7B-GGUF"]], "Qwen/Qwen2.5-7B-GGUF"]),
      "issue #63: запрос с wildcard — список совпадений, не открывает ни один, даже единственный результат; точный author/repo без wildcard по-прежнему открывает репозиторий"),
+
+    # Issue #745: a supplier's models are of any format. A Basalt repository names no format the page has a badge for, and its row says none;
+    # what opens from the list is what the exact name opens, its download too.
+    ("a_suppliers_models_of_other_formats", "",
+     r"""await (async () => {
+        const B = "jesdga/Qwen3.8-Flash-Next-Basalt", N = "jesdga/Qwen3.8-27B-QUASAR-DFlash2-nvfp4-NInfer";
+        const found = [{ id: B, downloads: 8031116, likes: 213, createdAt: "2026-08-10T00:00:00.000Z", tags: ["basalt", "moe"] }, { id: N, downloads: 202, likes: 8, createdAt: "2026-08-10T00:00:00.000Z", tags: ["ninfer", "nvfp4"] }];
+        const weight = { name: "part-00001.basalt", path: "Q4_K_XL/part-00001.basalt", size: 7 * GB };
+        const files = { ok: true, files: [], otherWeights: [weight], otherFiles: [] };
+        await boot({ [SEARCH("jesdga")]: { ok: true, repos: found }, [FILES_URL(B)]: files, [FILES_URL(N)]: files }); const e = page.el;
+        e.searchInput.value = "jesdga"; await page.search(); await settle();
+        const rows = e.list.innerHTML.split(/(?=<div class="hfp-row" data-repo=)/);
+        const list = [page.activeId, results(e.list.innerHTML), rows[0].includes("<b>Qwen3.8-Flash-Next-Basalt</b></span><span class=\"hfp-icons\">"), rows[1].includes("</b></span><span class=\"hfp-badge is-fmt\">NVFP4</span>"), /undefined|null/.test(e.list.innerHTML)];
+        await fire(node(node(e.list, { repo: B }), {}), "click"); const fromList = e.repo.innerHTML;
+        reset(); await boot({ [SEARCH(B)]: { ok: true, repos: [found[0]] }, [FILES_URL(B)]: files }, `?q=${encodeURIComponent(B)}`);
+        return [...list, page.activeId === B, fromList === page.el.repo.innerHTML, fromList.includes(weight.name), /undefined|null/.test(fromList)]; })()""",
+     J([None, ["jesdga/Qwen3.8-Flash-Next-Basalt", "jesdga/Qwen3.8-27B-QUASAR-DFlash2-nvfp4-NInfer"], True, True, False, True, True, True, False]),
+     "issue #745: модели поставщика в других форматах — строка без значка формата, без пустого места и слова undefined; карточка из списка та же, что по точному имени, с теми же файлами для скачивания"),
+
+    # Issue #745: a search asks Hugging Face two questions, and one refused leaves the other's rows. The page says the list is not whole and why.
+    ("a_search_only_partly_answered", "",
+     r"""await (async () => { await boot(); const e = page.el, line = () => (e.list.innerHTML.match(/^<div class="hfp-partial" data-t="hf-search-partial">([^<]*)<\/div>/) || [])[1] ?? null;
+        const ask = async (words, reply) => { replies[SEARCH(words)] = reply; e.searchInput.value = words; await page.search(); await settle(); return [line(), results(e.list.innerHTML).length]; };
+        const partly = await ask("jesdga", { ok: true, repos: REPOS(), partial: "HTTP 503 <busy>" });
+        e.mask.value = "none of them"; await fire(e.mask, "input"); const hidden = [line(), e.list.innerHTML.includes("No matches for the filter")]; e.mask.value = ""; await fire(e.mask, "input");
+        await fire(node(e.tabs, { tab: "favorites" }), "click"); const favorites = line(); await fire(node(e.tabs, { tab: "results" }), "click"); const back = line();
+        const release = gate(SEARCH("gemma")); replies[SEARCH("gemma")] = { ok: true, repos: REPOS() }; e.searchInput.value = "gemma"; const running = page.search(); await settle(); const during = line();
+        release(); await running; await settle(); const whole = [line(), results(e.list.innerHTML).length];
+        const refused = await ask("x", { ok: false, error: "rate limited" });
+        return [partly, hidden, favorites, back, during, whole, refused]; })()""",
+     J([["The list is not whole: Hugging Face did not answer everything — HTTP 503 &lt;busy&gt;", 3], ["The list is not whole: Hugging Face did not answer everything — HTTP 503 &lt;busy&gt;", True], None,
+        "The list is not whole: Hugging Face did not answer everything — HTTP 503 &lt;busy&gt;", None, [None, 3], [None, 0]]),
+     "issue #745: на один из двух вопросов Hugging Face не ответил — над найденным строка «список неполный» с причиной; она остаётся, когда фильтр скрыл все строки, и не видна в избранном, во время нового поиска, после целого ответа и при отказе"),
 
     ("background_bar_counts_files_then_benchmarks", "",
      r"""await (async () => { await boot(); const e = page.el; const bar = () => [e.load.hidden, e.loadText.textContent, e.loadFill.style.width];
@@ -962,6 +995,21 @@ PINS = [
      "/hf: строка репозитория показывает айдишники движков, на которые помечена модель его папки (issue #720): «видели в работе» раньше «сказано»; "
      "negative: непрочитанные пометки — никаких фишек, не падение; у айдишника без движка, у другой модели и у пометки #23 из /api/model-notes фишек нет"),
 
+    ("a_row_says_its_marks_on_a_line_of_their_own", "",
+     r"""await (async () => { const of = (id, model) => page.rowHtml({ id, author: "x", model, has: () => false, countLabel: () => "1", localCount: 2, libraryCount: 1, libraryNames: [] });
+        const PIECES = ["hfp-name", "hfp-meta", "hfp-local", "hfp-lib", "hfp-scores", "model-rating", "model-fits"];
+        const lines = (html) => html.split(/(?=<div class="hfp-row-)/).slice(1).map((line) => `${line.match(/hfp-row-([a-z]+)/)[1]}: ${PIECES.filter((name) => line.includes(`class="${name}`)).join(" ")}`);
+        await boot({ "/api/model-notes": { ok: true, ratings: { [GM]: 3, "rated-GGUF": -1 }, runners: RUNNERS() }, ...FIT_READS() });
+        const waiting = of(G, GM), still = (html) => html.replace(/(<span class="hfp-scores">).*?(<\/span><\/div>)/, "$1$2"), come = [];
+        for (const said of [{ ok: true, scores: { aa_intelligence: 14.2 }, inline: ["aa_intelligence"] }, null]) { page.bench.cache.set(G, said); come.push(of(G, GM)); }
+        return [lines(waiting), lines(of("x/rated-GGUF", "rated-GGUF")), lines(of("x/none-GGUF", "none-GGUF")),
+          come.map((row) => [row !== waiting, still(row) === still(waiting)]), new Set([waiting, ...come]).size]; })()""",
+     J([["top: hfp-name", "bot: hfp-meta hfp-local hfp-lib hfp-scores", "marks: model-rating model-fits"],
+        ["top: hfp-name", "bot: hfp-meta hfp-local hfp-lib hfp-scores", "marks: model-rating"], ["top: hfp-name", "bot: hfp-meta hfp-local hfp-lib hfp-scores"],
+        [[True, True], [True, True]], 3]),
+     "/hf: оценка и айдишники движков стоят в строке списка отдельной линией и не отнимают место у сведений (issue #727); бенчмарки меняют только своё место в конце линии сведений: "
+     "ждём, пришёл показатель, «нет данных» — остальная разметка строки та же; negative: у модели без оценки и без айдишников третьей линии нет. Ширину и высоту мерит test_js_hf_page_chrome.py"),
+
     ("an_engine_id_marked_in_the_head_is_kept_for_the_model", "",
      r"""await (async () => { await boot({ [FILES_URL(G)]: FILES(), "/api/model-notes": { ok: true, runners: RUNNERS() }, ...FIT_READS() });
         const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle();
@@ -1107,7 +1155,7 @@ PINS = [
         return [e.searchInput.placeholder, e.searchInput.attrs["aria-label"], e.searchBtn.textContent, e.tokenSave.textContent, e.tokenEdit.textContent, e.tokenClear.textContent,
                 e.pages.querySelectorAll(".topbar-page").map((icon) => [icon.kids[".topbar-page-label"].textContent, icon.title]), e.sort.innerHTML.split("</option>")[0], e.tabResults.innerHTML, e.tabFavs.innerHTML,
                 e.sizeChips.innerHTML.includes('aria-pressed="true">Все <em>0</em></button>'), e.list.innerHTML.includes("Search to browse"), e.tokenBtn.kids[".hfp-token-label"].textContent]; })()""",
-     J(["автор/репозиторий или слова для поиска…", "Поиск по Hugging Face", "Найти", "Сохранить", "Изменить", "Очистить",
+     J(["поставщик или модель", "Поиск по Hugging Face", "Найти", "Сохранить", "Изменить", "Очистить",
         [["Машины", "Машины — Машины, подключённые к каравану"],
          ["Схема железа", "Схема железа — Из чего собрана эта машина и как быстро связаны её части"],
          ["Схема железа", "Схема железа — Выбрать машину: из чего она собрана и как быстро связаны её части"],

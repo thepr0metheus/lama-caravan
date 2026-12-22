@@ -896,6 +896,17 @@ mod tests {
         for word in ["moonshine", "0.1.4", "box", "/engines"] {
             assert!(refused.message.contains(word), "the refusal names {word}: {}", refused.message);
         }
+        app.admin.saving(|doc| Topology::of(doc).aliases().insert("h".to_string(), json!("Студия")));
+        let own_line = json!({"command": "{home}/run --port {port}"});
+        for (launch, whose) in [(Value::Null, "the engine's line"), (own_line, "the ID's own line")] {
+            app.admin.saving(|doc| Coerce::put(&mut doc["engineIds"]["ids"][1], "launch", launch));
+            let named = line(&body).unwrap_err().message;
+            assert!(
+                named.contains("moonshine 0.1.4 is not installed whole on Студия:"),
+                "{whose}, by its name on the board (#736): {named}"
+            );
+        }
+        app.admin.saving(|doc| Coerce::put(&mut doc["engineIds"]["ids"][1], "launch", Value::Null));
         let other = json!({"hostId": "h", "cellId": "c3f9a02b2", "engineId": "E1", "config": {"RUNNER": "moonshine", "MOONSHINE_MODEL": "en"}});
         assert!(line(&other).unwrap().contains(&export(&pin)), "negative: another engine ID's version moves nothing here");
     }

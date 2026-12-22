@@ -3,8 +3,9 @@
 
 use super::ScoutStart;
 use crate::domain::engine_adds::EngineAdds;
-use crate::domain::engine_choices::{EngineChoices, EnginePins, EngineUse};
+use crate::domain::engine_choices::{EnginePins, EngineUse};
 use crate::domain::engine_ids::EngineIds;
+use crate::domain::host::HostRecord;
 use crate::domain::runner::Runner;
 use crate::fleet::adapter_assets::AdapterAssets;
 use rules::{AppError, Coerce};
@@ -60,10 +61,9 @@ impl ScoutStart<'_> {
         if !pins.packaged(engine) {
             return Ok(None);
         }
-        let host_id = Coerce::text(body.get("hostId"));
         let pin = pins.pin(engine);
         let found = EngineUse::of(host.get("installedEngines"), engine, pin, chosen.as_deref());
-        if let Some(refused) = found.refusal(engine, &EngineChoices::machine(host, &host_id)) {
+        if let Some(refused) = found.refusal(engine, &self.machine_of(body)) {
             return Err(refused);
         }
         Ok(found.folder().map(str::to_string))
@@ -73,7 +73,12 @@ impl ScoutStart<'_> {
     /// runs from that folder (`{home}` of its package's line, #398) never leaves with none — it would start from no folder at all.
     pub(super) fn line_home(&self, body: &Value, host: &Value, runner: &dyn Runner) -> Result<Option<String>, AppError> {
         let folder = self.version_folder(body, host, runner.row().id)?;
-        Self::home_of_line(runner, folder, || EngineChoices::machine(host, &Coerce::text(body.get("hostId"))))
+        Self::home_of_line(runner, folder, || self.machine_of(body))
+    }
+
+    /// The machine of `body` as the board calls it, for a refusal's words.
+    fn machine_of(&self, body: &Value) -> String {
+        self.app.admin.read(|doc| HostRecord::shown_name(doc, &Coerce::text(body.get("hostId"))))
     }
 
     /// `folder`, the folder of the version in use, for a line of `runner`: refused where it is none and the line runs from it, in words

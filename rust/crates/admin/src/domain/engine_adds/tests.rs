@@ -164,6 +164,19 @@ fn an_engine_leaves_the_caravan_only_when_no_machine_has_a_version_of_it() {
     assert_eq!(row(&EngineCatalog::rows(&doc, &registry).unwrap(), "custom")["added"], json!(false), "in the catalog, not added");
 }
 
+/// #736: the refusal the page «Движки» shows names the machine as the board does; one nobody named, by the name its scout reports.
+#[test]
+fn an_engine_that_stays_is_said_on_machines_by_their_names_on_the_board() {
+    let mut doc = Document::new();
+    added_by_link(&mut doc, "v2");
+    let installed = |name: &str| json!({"name": name, "installedEngines": [{"engine": "fast-engine", "version": "v2", "state": "installed"}]});
+    let mut topology = Topology::of(&mut doc);
+    topology.hosts().extend([("c".to_string(), installed("Charlie")), ("d".to_string(), installed("Delta"))]);
+    topology.aliases().insert("c".to_string(), json!("Студия"));
+    let kept = EngineAdds::remove(&mut doc, &json!({"engine": "fast-engine"})).unwrap_err();
+    assert_eq!(kept.message, "fast-engine is installed on Студия (v2), Delta (v2): remove its versions there first");
+}
+
 #[test]
 fn the_catalog_s_own_door_does_not_take_a_package_by_link_away() {
     let (registry, mut doc) = (registry(), Document::new());

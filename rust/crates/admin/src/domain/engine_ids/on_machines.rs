@@ -8,7 +8,7 @@
 //! and a write's answer keeps `missingMachines` alone. The page reads the list again after each write.
 
 use super::{EngineIdRow, EngineIds};
-use crate::domain::engine_choices::{EngineChoices, EnginePins};
+use crate::domain::engine_choices::EnginePins;
 use crate::domain::host::HostRecord;
 use crate::domain::installed_engines::{InstalledEngines, Standing};
 use crate::domain::runner::RunnerRegistry;
@@ -34,9 +34,10 @@ impl MachinesSeenAt {
     }
 }
 
-/// One machine and what its list says of the version.
+/// One machine, what the board calls it, and what its list says of the version.
 struct OnMachine<'a> {
     host_id: &'a str,
+    name: String,
     record: &'a Value,
     standing: Standing,
 }
@@ -59,6 +60,7 @@ impl<'a> OnMachines<'a> {
             .filter(|(_, record)| Self::runs_assemblies(record))
             .map(|(host_id, record)| OnMachine {
                 host_id,
+                name: HostRecord::shown_name(doc, host_id),
                 record,
                 standing: InstalledEngines::standing(record.get("installedEngines"), engine, version),
             })
@@ -77,7 +79,7 @@ impl<'a> OnMachines<'a> {
         self.machines
             .iter()
             .filter(|on| !matches!(on.standing, Standing::Installed(_)))
-            .map(|on| json!({"hostId": on.host_id, "name": EngineChoices::machine(on.record, on.host_id)}))
+            .map(|on| json!({"hostId": on.host_id, "name": on.name}))
             .collect()
     }
 
@@ -88,7 +90,7 @@ impl<'a> OnMachines<'a> {
             .map(|on| {
                 json!({
                     "hostId": on.host_id,
-                    "name": EngineChoices::machine(on.record, on.host_id),
+                    "name": on.name,
                     "online": at.online(on.record),
                     "state": on.standing.word(),
                 })

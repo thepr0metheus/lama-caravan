@@ -45,7 +45,7 @@ export const SORT_KEYS = [
   { id: "downloads", label: () => hfT("sortDownloads") },
   { id: "likes", label: () => hfT("sortLikes") },
   { id: "params", label: () => hfT("sortSize") },
-  { id: "date", label: () => hfT("sortDate") },
+  { id: "date", label: () => hfT("colDate") },
   { id: "aa", label: () => hfT("sortAa") },
   { id: "olb", label: () => hfT("sortOlb") },
 ];

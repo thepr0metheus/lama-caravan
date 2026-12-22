@@ -130,6 +130,35 @@ fn missing_machines_are_every_machine_without_a_whole_install_and_writes_say_no_
     assert_eq!(written["engineId"]["missingMachines"], row["missingMachines"]);
 }
 
+/// #736: a machine is called what a person called it on the board (`topology.clientAliases`) wherever the page «Движки» names one: the
+/// column «Машины без версии» (`missingMachines` of the list), each machine's word (`onMachines`), the window that moves assemblies to
+/// another version (`preview`) and the answer of a write. A machine nobody named keeps the name its scout reports, a name of spaces alone
+/// is no name, and a machine whose scout reports none is called by its id.
+#[test]
+fn a_machine_is_called_what_the_board_calls_it_in_every_list_of_the_page() {
+    let folder = TestFolder::new("on-machines-names");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(NOW as u64));
+    let number = engine_id(&app);
+    app.admin.saving(|doc| {
+        let mut topology = Topology::of(doc);
+        topology.hosts().insert("n".to_string(), json!({"scoutPlatform": "linux-x86_64", "lastSeen": NOW - 5}));
+        topology.aliases().extend([("b".to_string(), json!("Студия")), ("c".to_string(), json!("  "))]);
+    });
+    let called = |machines: &Value| -> Vec<String> {
+        let of = |id: &str| machines.as_array().unwrap().iter().find(|said| said["hostId"] == json!(id)).cloned().unwrap();
+        ["b", "c", "d", "n"].map(|id| of(id)["name"].as_str().unwrap().to_string()).to_vec()
+    };
+    let want = ["Студия", "Charlie", "Delta", "n"];
+    let seen = app.admin.read(|doc| EngineIds::list_seen(doc, &app.runners, MachinesSeenAt::new(NOW, TTL))).unwrap();
+    assert_eq!(called(&row_of(&seen, &number)["missingMachines"]), want, "the column of the machines without the version");
+    assert_eq!(called(&row_of(&seen, &number)["onMachines"]), want, "each machine's word");
+    let other = json!({"number": number, "version": {"kind": "exact", "value": "v0.2.21-poly.1"}});
+    let moves = app.admin.read(|doc| EngineIds::preview(doc, &app.runners, &other)).unwrap();
+    assert_eq!(called(&moves["missingMachines"]), want, "the window that moves assemblies to another version");
+    let written = app.admin.saving(|doc| EngineIds::put(doc, &app.runners, &other)).unwrap();
+    assert_eq!(called(&written["engineId"]["missingMachines"]), want, "the answer of the move");
+}
+
 #[test]
 fn an_engine_id_without_a_version_is_on_no_machine() {
     let folder = TestFolder::new("on-machines-no-version");

@@ -44,6 +44,11 @@ impl<'doc> Topology<'doc> {
         Self::named_in(doc, Self::HOSTS)
     }
 
+    /// The names people gave the machines on the board, by the machine's id, as a reader sees them: none where the document has none.
+    pub fn aliases_in(doc: &Document) -> Option<&Document> {
+        Self::named_in(doc, Self::ALIASES)
+    }
+
     /// The map under `name` as a reader sees it: what `named` gives a writer, without the repair that marks the document changed.
     fn named_in<'read>(doc: &'read Document, name: &str) -> Option<&'read Document> {
         doc.get("topology").and_then(|topology| topology.get(name)).and_then(Value::as_object)

@@ -1,5 +1,7 @@
 //! A machine with a scout, as the controller keeps it. A scout's report is the whole of its host record: the scout owns it and may replace it. A client is the operator's record in its own section, which no report touches. A machine that is both is two records under one id.
 
+use crate::store::base::Document;
+use crate::store::topology::Topology;
 use rules::Coerce;
 use serde_json::{Map, Value, json};
 use std::net::IpAddr;
@@ -60,13 +62,30 @@ impl HostRecord {
             let name = row.get("name").filter(|said| Coerce::truthy(Some(*said)));
             name.or_else(|| row.get("id").filter(|said| Coerce::truthy(Some(*said)))).cloned().unwrap_or_else(|| json!(""))
         };
-        let alias = Coerce::stripped(row.get("id").and_then(|id| aliases.get(&Coerce::str_of(Some(id)))));
+        let given = row.get("id").and_then(|id| Self::given_name(aliases, &Coerce::str_of(Some(id))));
         Coerce::put(&mut row, "reportedName", reported);
-        Coerce::put(&mut row, "alias", json!(alias));
-        if !alias.is_empty() {
-            Coerce::put(&mut row, "name", json!(alias));
+        Coerce::put(&mut row, "alias", json!(given.as_deref().unwrap_or_default())); // absent-ok: "" is the page's word for no name given.
+        if let Some(given) = given {
+            Coerce::put(&mut row, "name", json!(given));
         }
         row
+    }
+
+    /// What machine `host_id` is called in words and in the lists of a page: the name a person gave it on the board, else the one its
+    /// scout reports, else its id. The same names as in the rows of the pages (`aliased`): a person looks for a machine by the name the
+    /// board shows, so a refusal and a list name it by that one too (#736).
+    pub fn shown_name(doc: &Document, host_id: &str) -> String {
+        if let Some(given) = Topology::aliases_in(doc).and_then(|aliases| Self::given_name(aliases, host_id)) {
+            return given;
+        }
+        let record = Topology::hosts_in(doc).and_then(|hosts| hosts.get(host_id));
+        let reported = Coerce::text(record.and_then(|record| record.get("name")));
+        if reported.is_empty() { host_id.to_string() } else { reported }
+    }
+
+    /// The name a person gave machine `id` on the board, of `topology.clientAliases`; none where nobody named it, spaces alone included.
+    fn given_name(aliases: &Map<String, Value>, id: &str) -> Option<String> {
+        Some(Coerce::stripped(aliases.get(id))).filter(|name| !name.is_empty())
     }
 
     /// Where a machine stands in the board's "Machines" section: by its address as a number, then by name. Not by liveness: a machine that goes silent keeps its place. One with no address, or with one that is no IP, stands after the addressed ones, by name.
@@ -134,6 +153,23 @@ mod tests {
         assert!(at("10.0.30.9", "b") < at("10.0.30.20", "a"));
         assert!(at("10.0.30.20", "z") < at("nonsense", "a"));
         assert!(at("", "a") < at("", "b"));
+    }
+
+    /// #736: one rule names a machine, for the words and the lists (`shown_name`) and for the rows of the pages (`aliased`).
+    #[test]
+    fn a_machine_is_called_by_the_board_then_by_its_scout_then_by_its_id() {
+        let hosts = json!({"one": {"name": "box-1"}, "two": {"name": "box-2"}, "three": {"name": ""}, "four": {}});
+        let aliases = json!({"one": " Студия ", "two": "  ", "four": "Чердак", "client": "Ноутбук"});
+        let doc = Document::from_iter([("topology".to_string(), json!({"hosts": hosts, "clientAliases": aliases}))]);
+        let called = ["one", "two", "three", "four", "nowhere"].map(|id| HostRecord::shown_name(&doc, id));
+        assert_eq!(called, ["Студия", "box-2", "three", "Чердак", "nowhere"]);
+        assert_eq!(HostRecord::shown_name(&Document::new(), "one"), "one", "a document that holds no machine");
+        let names = Topology::hosts_and_aliases(&doc).1;
+        for id in ["one", "two", "four"] {
+            let mut row = hosts[id].clone();
+            Coerce::put(&mut row, "id", json!(id));
+            assert_eq!(HostRecord::aliased(row, &names)["name"], json!(HostRecord::shown_name(&doc, id)), "{id}: a page's row");
+        }
     }
 
     #[test]

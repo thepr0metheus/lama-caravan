@@ -59,6 +59,8 @@ pub struct HubBrowser<'app> {
 impl<'app> HubBrowser<'app> {
     pub(crate) const SKIP_REPO_FILES: [&'static str; 5] = [".gitattributes", "readme.md", "license", "license.txt", "notice.txt"];
     pub(crate) const NOT_WEIGHTS: [&'static str; 7] = [".md", ".png", ".jpg", ".jpeg", ".gif", ".pdf", ".svg"];
+    /// What holds a question about the hub's models to GGUF repositories.
+    const GGUF_ALONE: &'static str = "&filter=gguf";
     const ST_NAME_HINTS: [&'static str; 9] = ["NVFP4", "MXFP4", "AWQ", "GPTQ", "AUTOROUND", "FP8", "INT4", "W4A16", "BNB"];
     /// The endings of the formats the frameworks write weights in besides the caravan's own. Beside a safetensors checkpoint a file of
     /// one is a copy of its weights, which the plan leaves grey; in a repository with no checkpoint it is a weight of a format the
@@ -130,12 +132,14 @@ impl<'app> HubBrowser<'app> {
         }
     }
 
+    /// `^[\w.\-]+$`: a supplier's name, or a model's.
+    fn is_name(word: &str) -> bool {
+        !word.is_empty() && word.chars().all(|letter| letter.is_alphanumeric() || matches!(letter, '_' | '.' | '-'))
+    }
+
     /// `^[\w.\-]+/[\w.\-]+$`.
     pub fn is_repo_id(repo_id: &str) -> bool {
-        let word = |part: &str| {
-            !part.is_empty() && part.chars().all(|letter| letter.is_alphanumeric() || matches!(letter, '_' | '.' | '-'))
-        };
-        repo_id.split_once('/').is_some_and(|(author, name)| word(author) && word(name))
+        repo_id.split_once('/').is_some_and(|(author, name)| Self::is_name(author) && Self::is_name(name))
     }
 
     /// A repository's files: GGUFs, a checkpoint's parts, the weights of a format the caravan does not read (issue #483), and the rest.
@@ -275,54 +279,97 @@ impl<'app> HubBrowser<'app> {
         json!({"id": or("id", json!("")), "downloads": or("downloads", json!(0)), "likes": or("likes", json!(0)), "createdAt": or("createdAt", json!("")), "pipelineTag": Coerce::text(row.get("pipeline_tag")), "tags": tags})
     }
 
-    /// A search; a query that looks like a repository's id is that repository. A `%` is a wildcard for any ending (issue #63, the owner:
+    /// What the hub says to one question about its models, most downloaded first, `limit` at most; its refusal in its words.
+    fn listed(&self, question: &str, limit: usize) -> Result<Vec<Value>, Value> {
+        match self.request(&format!("models?{question}&limit={limit}&sort=downloads&direction=-1"), false) {
+            Value::Array(rows) => Ok(rows),
+            said => Err(said.get("_error").cloned().unwrap_or_else(|| json!("search failed"))),
+        }
+    }
+
+    /// Whether a model's id starts with `start`, whatever its capitals.
+    fn starts(row: &Value, start: &str) -> bool {
+        Coerce::text(row.get("id")).to_lowercase().starts_with(&start.to_lowercase())
+    }
+
+    /// The `limit` most downloaded models whose id starts with `start`: a supplier's name and its `/`, and after it the beginning of a
+    /// model's name or nothing. `filter` holds them to a format, or is empty.
+    ///
+    /// `author=` tells capitals apart, and `qwen` is nobody there; `search=` does not, and finds the supplier's models among others' that
+    /// bear its word. A hundred hold enough of them for most names, in one question. Where others' models crowd them out (`intel`,
+    /// 2026-12-22: 5 of the hundred), the supplier is asked for by the name its own model bears.
+    fn starting(&self, start: &str, filter: &str, limit: usize) -> Result<Vec<Value>, Value> {
+        const PAGE: usize = 100;
+        let own =
+            |rows: Vec<Value>| -> Vec<Value> { rows.into_iter().filter(|row| Self::starts(row, start)).take(limit).collect() };
+        let rows = self.listed(&format!("search={}{filter}", Percent::encode_path(start.trim_end_matches('/'))), PAGE)?;
+        let every = rows.len() < PAGE;
+        let found = own(rows);
+        if every || found.len() == limit {
+            return Ok(found);
+        }
+        let first = found.first().map(|row| Coerce::text(row.get("id")));
+        let Some((author, _)) = first.as_deref().and_then(|id| id.split_once('/')) else {
+            return Ok(found);
+        };
+        let name = match start.split_once('/') {
+            Some((_, name)) if !name.is_empty() => format!("&search={}", Percent::encode_path(name)),
+            _ => String::new(),
+        };
+        self.listed(&format!("author={}{name}{filter}", Percent::encode_path(author)), limit).map(own)
+    }
+
+    /// A search. A query that looks like a repository's id is that repository. A `%` is a wildcard for any ending (issue #63, the owner:
     /// «хотелось бы добавить бы возможность чтобы как то можно было искать и не точные совпадения. А к примеру любое окончание после %»):
     /// such a query is a prefix to search — `qwen/qwen%` asks for every repository starting `qwen/qwen` — never an id to open.
+    ///
+    /// Anything else is two lists, asked for at once: the GGUF repositories the word finds, and the models of the supplier it names, of any
+    /// format (issue #745, the owner: «хочу чтобы можно было в строке искать … и по поставщикам»). `limit` is each list's. A list the hub
+    /// refused is said in `partial` beside what the other found, and is the search's refusal when that is nothing.
     pub fn search(&self, query: &str, limit: i64) -> Value {
-        let query = Coerce::strip(query);
+        let query = Coerce::strip(query).trim_matches('/');
         if query.is_empty() {
             return json!({"ok": false, "error": "missing query"});
         }
         let wildcard = query.contains('%');
         if query.contains('/') && !wildcard {
-            let repo_id = query.trim_matches('/');
-            let info = self.request(&format!("models/{}", Percent::encode_path(repo_id)), false);
+            let info = self.request(&format!("models/{}", Percent::encode_path(query)), false);
             if info.is_object() && !Coerce::truthy(info.get("_error")) && Coerce::truthy(info.get("id")) {
                 return json!({"ok": true, "repos": [Self::repo_record(&info)]});
             }
-            return json!({"ok": true, "repos": [{"id": repo_id}]});
+            return json!({"ok": true, "repos": [{"id": query}]});
         }
-        let limit = limit.clamp(5, 100);
-        // A wildcard searches its prefix — the part before the first `%`, any ending after it; an author/repo prefix searches that author's
-        // models by the repo's start. A plain query is itself. The prefix is kept to hold the results to it, case aside.
-        let prefix = if wildcard { query.split('%').next().unwrap_or("").trim_matches('/') } else { "" };
-        let url = if wildcard {
-            match prefix.split_once('/') {
-                Some((author, name)) => format!(
-                    "models?author={}&search={}&filter=gguf&limit={limit}&sort=downloads&direction=-1",
-                    Percent::encode_path(author),
-                    Percent::encode_path(name)
-                ),
-                None => format!(
-                    "models?search={}&filter=gguf&limit={limit}&sort=downloads&direction=-1",
-                    Percent::encode_path(prefix)
-                ),
-            }
-        } else {
-            format!("models?search={}&filter=gguf&limit={limit}&sort=downloads&direction=-1", Percent::encode_path(query))
-        };
-        let raw = self.request(&url, false);
-        let Some(rows) = raw.as_array() else {
-            return json!({"ok": false, "error": raw.get("_error").cloned().unwrap_or_else(|| json!("search failed"))});
-        };
-        let start = prefix.to_lowercase();
-        let repos = rows
-            .iter()
-            .filter(|row| Coerce::truthy(row.get("id")))
-            .filter(|row| !wildcard || Coerce::text(row.get("id")).to_lowercase().starts_with(&start))
-            .map(Self::repo_record)
-            .collect::<Vec<_>>();
-        json!({"ok": true, "repos": repos})
+        let limit = limit.clamp(5, 100) as usize;
+        // What a wildcard searches is the part before the first `%`; a plain query is itself.
+        let word = query.split('%').next().unwrap_or("").trim_matches('/');
+        let named = word.contains('/');
+        // What the ids of the supplier's list start with; none for words no supplier is called by.
+        let supplier = if named { Some(word.to_string()) } else { Self::is_name(word).then(|| format!("{word}/")) };
+        let (found, supplied) = std::thread::scope(|scope| {
+            let supplied = scope.spawn(|| supplier.map_or_else(|| Ok(Vec::new()), |start| self.starting(&start, "", limit)));
+            let found = if named {
+                self.starting(word, Self::GGUF_ALONE, limit)
+            } else {
+                self.listed(&format!("search={}{}", Percent::encode_path(word), Self::GGUF_ALONE), limit)
+            };
+            (found, supplied.join().unwrap_or_else(|_| Err(json!("the supplier's question failed"))))
+        });
+        let refused = found.as_ref().err().or(supplied.as_ref().err()).cloned();
+        let mut seen = BTreeSet::new();
+        let mut repos: Vec<Value> = [found, supplied]
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|row| Coerce::truthy(row.get("id")) && (!wildcard || Self::starts(row, word)))
+            .filter(|row| seen.insert(Coerce::text(row.get("id"))))
+            .map(|row| Self::repo_record(&row))
+            .collect();
+        repos.sort_by_key(|repo| std::cmp::Reverse(Coerce::whole(repo.get("downloads"))));
+        match refused {
+            Some(words) if repos.is_empty() => json!({"ok": false, "error": words}),
+            Some(words) => json!({"ok": true, "repos": repos, "partial": words}),
+            None => json!({"ok": true, "repos": repos}),
+        }
     }
 
     fn model_name(repo_id: &str) -> &str {

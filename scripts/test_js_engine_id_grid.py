@@ -25,6 +25,7 @@ globalThis.__stubReturns = { "utils.escapeHtml": (x) => String(x ?? "").replaceA
 const { IconSnapshot } = await import("./_icon_snapshot.mjs");
 IconSnapshot.useNames();
 const { EngineIdGrid } = await import("../static/js/engine-id-grid.js");
+const { setTopology } = await import("../static/js/state.js");
 const failed = [];
 let pins = 0;
 const pin = (what, got, want) => {
@@ -175,6 +176,24 @@ pin("negative: слово в чужой коробке и не в поиске �
   [press.typed(input("x", { "[data-fit-grid]": boxOf("c7") })), press.typed({ value: "x", closest: () => box, matches: () => false }), press.query],
   [false, false, "zzz"]);
 
+// #736: the machine is told apart by its id and named as the board names it — `name` of its node, where the name a person gave it stands.
+const named = (nodes) => {
+  setTopology(nodes && { nodes });
+  const said = (html) => [...html.matchAll(/(?:machines|host)=([^ >]*)/g)].map(([, name]) => name);
+  const off = new EngineIdGrid("x"); off.choose("host");
+  const at = { host: "box", words, day };
+  const out = { badge: said(EngineIdGrid.badges(byKey("E2"), at)), pill: said(off.toolbarHtml(cards, at)), none: said(off.emptyHtml(bare, at)),
+                whole: said(off.html(bare, { ...at, card: (card) => EngineIdGrid.innerHtml(card, at) })) };
+  setTopology(null);
+  return out;
+};
+pin("#736: машину с именем с доски карточка, фильтр и пустая сетка называют этим именем, а версию на ней ищут по прежнему id",
+  [named([{ id: "far", name: "Чужая" }, { id: "box", name: "Студия" }]), byKey("E2").onHost, byKey("E1").onHost],
+  [{ badge: ["Студия"], pill: ["Студия"], none: ["Студия"], whole: ["Студия", "Студия"] }, false, true]);
+pin("negative #736: имени нет или доска такой машины не знает — стоит её id",
+  [[{ id: "box" }], [{ id: "box", name: "" }], [{ id: "far", name: "Чужая" }], null].map((nodes) => named(nodes)),
+  Array(4).fill({ badge: ["box"], pill: ["box"], none: ["box"], whole: ["box", "box"] }));
+
 if (failed.length) { console.log(`\nFAILED (${failed.length}):`); process.exit(1); }
 console.log(`js engine id grid OK: настоящий модуль в node, ${pins} пинов значениями`);
 '''
@@ -186,7 +205,7 @@ probe.write_text(PROBE)
 try:
     harness = ROOT / 'scripts' / '_js_harness.mjs'
     result = subprocess.run(probe_args(node, harness, probe), cwd=ROOT,
-                            env={**os.environ, 'JS_ROOT': str(ROOT / 'static/js'), 'JS_STUBS': 'utils'}, capture_output=True, text=True, timeout=120)
+                            env={**os.environ, 'JS_ROOT': str(ROOT / 'static/js'), 'JS_STUBS': 'utils,i18n'}, capture_output=True, text=True, timeout=120)
     print(result.stdout, end='')
     print(result.stderr, end='', file=sys.stderr)
 finally:

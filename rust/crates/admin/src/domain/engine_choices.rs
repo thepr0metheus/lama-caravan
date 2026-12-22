@@ -227,10 +227,4 @@ impl EngineChoices {
         let said = engines.into_iter().map(|engine| (engine.to_string(), Self::standing(doc, registry, host_id, record, engine)));
         Value::Object(said.filter(|(_, standing)| !standing.is_null()).collect())
     }
-
-    /// A machine's name, as a page says it: its own, else its id.
-    pub fn machine(record: &Value, host_id: &str) -> String {
-        let name = Coerce::text(record.get("name"));
-        if name.is_empty() { host_id.to_string() } else { name }
-    }
 }

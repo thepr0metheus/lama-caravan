@@ -1219,14 +1219,18 @@ fn words_are_escaped_held_to_five_and_a_hundred_and_ask_for_gguf_by_downloads() 
     let rows = vec![TestHub::json("/api/models?search=", &json!([model_page(), {"downloads": 1}, {"id": "acme/bare-GGUF"}]))];
     let (_folder, hub, app) = stand("search-words", rows);
     let got = HubBrowser::of(&app).search("gemma 4", 1);
-    assert_eq!(hub.targets(), ["/api/models?search=gemma%204&filter=gguf&limit=5&sort=downloads&direction=-1"]);
+    assert_eq!(
+        hub.targets(),
+        ["/api/models?search=gemma%204&filter=gguf&limit=5&sort=downloads&direction=-1"],
+        "one question: no supplier's name has a space in it"
+    );
     let repos = got["repos"].as_array().unwrap();
     assert_eq!(repos.len(), 2, "a record with no id is dropped: {got}");
     assert_eq!(
         repos[1],
         json!({"id": "acme/bare-GGUF", "downloads": 0, "likes": 0, "createdAt": "", "pipelineTag": "", "tags": []})
     );
-    HubBrowser::of(&app).search("gemma", 500);
+    HubBrowser::of(&app).search("gemma two", 500);
     assert!(hub.targets().last().unwrap().contains("limit=100&"), "{:?}", hub.targets());
     HubBrowser::of(&app).search("gemma three", 20);
     assert!(hub.targets().last().unwrap().contains("limit=20&"), "{:?}", hub.targets());
@@ -1237,60 +1241,283 @@ fn a_failed_search_is_a_refusal_with_its_reason_and_an_empty_query_asks_nobody()
     let (_folder, hub, app) = stand("search-fails", vec![TestHub::refused("/api/models?search=", "429 Too Many Requests")]);
     let said = HubBrowser::of(&app).search("gemma", 20);
     assert_eq!(said, json!({"ok": false, "error": "HTTP Error 429: Too Many Requests"}));
-    assert_eq!(HubBrowser::of(&app).search("   ", 20), json!({"ok": false, "error": "missing query"}));
-    assert_eq!(hub.targets().len(), 1);
+    let asked = hub.targets().len();
+    for nothing in ["   ", " / "] {
+        assert_eq!(HubBrowser::of(&app).search(nothing, 20), json!({"ok": false, "error": "missing query"}));
+    }
+    assert_eq!(hub.targets().len(), asked);
+}
+
+/// A hub that searches its models as the site did on 2026-12-22, asked without a key. `search=` reads the whole id, whatever its capitals, and takes
+/// a `/`, `-`, `_` or `.` for a space: a supplier's name finds another supplier's model too. `author=` is the part before the `/`, letter for
+/// letter. `filter=gguf` drops every other format. The rows come most downloaded first, `limit` of them.
+struct SearchHub;
+
+impl SearchHub {
+    fn model(id: &str, downloads: i64, format: &str) -> Value {
+        json!({"_id": "6", "id": id, "modelId": id, "likes": 1, "private": false, "downloads": downloads, "tags": [format, "region:us"],
+               "library_name": format, "createdAt": "2026-10-06T00:00:00.000Z"})
+    }
+
+    /// What the tests of a supplier's name search: two suppliers with models of other formats than GGUF, and models of others that bear their word.
+    fn shelf() -> Vec<Value> {
+        [
+            ("Qwen/Qwen3-8B", 9_000_000, "safetensors"),
+            ("jesdga/Qwen3.8-Flash-Next-Basalt", 8_031_116, "basalt"),
+            ("jesdga/Qwen4-35B-A3B-Basalt", 5_110_936, "basalt"),
+            ("google/gemma-4-12B-it", 3_000_000, "safetensors"),
+            ("unsloth/gemma-4-31B-it-GGUF", 900_000, "gguf"),
+            ("unsloth/Qwen3-8B-bnb-4bit", 850_000, "safetensors"),
+            ("unsloth/Qwen3-8B-GGUF", 800_000, "gguf"),
+            ("Qwen/Qwen3-8B-GGUF", 700_000, "gguf"),
+            ("jesdga/Mistral-5-Nano-Basalt", 605_154, "basalt"),
+            ("bartowski/Qwen_Qwen3-8B-GGUF", 90_000, "gguf"),
+            ("bartowski/gemma-4-12B-it-GGUF", 33_831, "gguf"),
+            ("Qwen/CodeQwen1.5-7B-Chat-GGUF", 5_000, "gguf"),
+            ("jesdga/Qwen3.8-27B-QUASAR-DFlash2-nvfp4-NInfer", 202, "ninfer"),
+        ]
+        .map(|(id, downloads, format)| Self::model(id, downloads, format))
+        .to_vec()
+    }
+
+    fn words(text: &str) -> String {
+        text.to_lowercase()
+            .split(|letter: char| !letter.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    fn found(models: &[Value], query: &str) -> Vec<Value> {
+        let said = |name: &str| query.split('&').find_map(|pair| pair.strip_prefix(&format!("{name}="))).map(Percent::decode);
+        let (search, author, filter) = (said("search"), said("author"), said("filter"));
+        let mut rows: Vec<Value> = models
+            .iter()
+            .filter(|row| {
+                let id = row["id"].as_str().unwrap();
+                search.as_ref().is_none_or(|words| Self::words(id).contains(&Self::words(words)))
+                    && author.as_ref().is_none_or(|name| id.split('/').next() == Some(name.as_str()))
+                    && filter.as_ref().is_none_or(|tag| row["tags"].as_array().unwrap().contains(&json!(tag)))
+            })
+            .cloned()
+            .collect();
+        rows.sort_by_key(|row| std::cmp::Reverse(row["downloads"].as_i64()));
+        rows.truncate(said("limit").unwrap().parse().unwrap());
+        rows
+    }
+
+    /// Serving `models`; a question `refuses` names is refused.
+    fn over(models: Vec<Value>, refuses: fn(&str) -> bool) -> StandIn {
+        StandIn::serving(move |head| {
+            let target = head.split_whitespace().nth(1).unwrap_or_default();
+            if refuses(target) {
+                return StandIn::answer("503 Service Unavailable", "", b"{\"error\": \"busy\"}");
+            }
+            let said = match target.split_once('?') {
+                Some((_, query)) => Some(json!(Self::found(&models, query))),
+                None => models.iter().find(|row| target.strip_prefix("/api/models/") == row["id"].as_str()).cloned(),
+            };
+            match said {
+                Some(said) => StandIn::answer("200 OK", "", said.to_string().as_bytes()),
+                None => StandIn::answer("404 Not Found", "", b"{\"error\": \"Repository not found\"}"),
+            }
+        })
+    }
+
+    /// A controller over a hub of `models` that refuses what `refuses` names.
+    fn stand(name: &str, models: Vec<Value>, refuses: fn(&str) -> bool) -> (TestFolder, StandIn, Arc<App>) {
+        let folder = TestFolder::new(&format!("hf-{name}"));
+        let hub = Self::over(models, refuses);
+        let app = TestApp::over(&folder.path, &[("CARAVAN_HUB_URL", hub.address())]);
+        (folder, hub, app)
+    }
+
+    /// The ids a search answered, in its order.
+    fn ids(said: &Value) -> Vec<&str> {
+        said["repos"].as_array().unwrap_or_else(|| panic!("{said}")).iter().map(|row| row["id"].as_str().unwrap()).collect()
+    }
+}
+
+const JESDGA: [&str; 4] = [
+    "jesdga/Qwen3.8-Flash-Next-Basalt",
+    "jesdga/Qwen4-35B-A3B-Basalt",
+    "jesdga/Mistral-5-Nano-Basalt",
+    "jesdga/Qwen3.8-27B-QUASAR-DFlash2-nvfp4-NInfer",
+];
+
+#[test]
+fn a_suppliers_name_lists_its_models_of_any_format_in_any_case_of_its_letters() {
+    let (_folder, _hub, app) = SearchHub::stand("supplier", SearchHub::shelf(), |_| false);
+    for name in ["jesdga", "JESDGA", " Jesdga ", "jesdga/"] {
+        let said = HubBrowser::of(&app).search(name, 20);
+        assert_eq!(SearchHub::ids(&said), JESDGA, "{name}: none of them is a GGUF");
+        assert!(said.get("partial").is_none(), "{name}: both questions were answered: {said}");
+    }
 }
 
 #[test]
-fn a_percent_wildcard_searches_the_prefix_and_never_opens_a_repository() {
-    let rows = vec![TestHub::json(
-        "/api/models?author=",
-        &json!([
-            {"id": "Qwen/Qwen2.5-7B-Instruct-GGUF", "downloads": 10},
-            {"id": "Qwen/Qwen3-8B-GGUF", "downloads": 20},
-            {"id": "Qwen/Llama-3-8B-GGUF", "downloads": 5},
-            {"id": "other/Qwen2.5-7B-GGUF", "downloads": 3}
-        ]),
-    )];
-    let (_folder, hub, app) = stand("search-wildcard", rows);
-    let got = HubBrowser::of(&app).search("qwen/qwen%", 20);
+fn a_word_that_is_a_supplier_and_a_part_of_others_names_lists_both_and_each_model_once() {
+    let (_folder, _hub, app) = SearchHub::stand("supplier-word", SearchHub::shelf(), |_| false);
     assert_eq!(
-        hub.targets(),
-        ["/api/models?author=qwen&search=qwen&filter=gguf&limit=20&sort=downloads&direction=-1"],
-        "the wildcard searches the author's models by the repo's start — never a repository's page opened as an exact id"
-    );
-    let ids: Vec<&str> = got["repos"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect();
-    assert_eq!(
-        ids,
-        ["Qwen/Qwen2.5-7B-Instruct-GGUF", "Qwen/Qwen3-8B-GGUF"],
-        "only the repositories starting qwen/qwen, case aside: the author's other model and another author's do not come"
+        SearchHub::ids(&HubBrowser::of(&app).search("qwen", 20)),
+        [
+            "Qwen/Qwen3-8B",
+            "unsloth/Qwen3-8B-GGUF",
+            "Qwen/Qwen3-8B-GGUF",
+            "bartowski/Qwen_Qwen3-8B-GGUF",
+            "Qwen/CodeQwen1.5-7B-Chat-GGUF"
+        ],
+        "the supplier's models of any format and every GGUF the word found before, most downloaded first; another's model of another format does not come"
     );
 }
 
 #[test]
-fn a_bare_wildcard_searches_the_word_and_holds_the_results_to_the_prefix() {
-    let rows = vec![TestHub::json(
-        "/api/models?search=",
-        &json!([
-            {"id": "qwen/Qwen2.5-7B-GGUF"}, {"id": "qwenxyz/other"}, {"id": "acme/qwen-thing"}
-        ]),
-    )];
-    let (_folder, hub, app) = stand("search-wildcard-bare", rows);
-    let got = HubBrowser::of(&app).search("qwen%", 20);
-    assert_eq!(hub.targets(), ["/api/models?search=qwen&filter=gguf&limit=20&sort=downloads&direction=-1"]);
-    let ids: Vec<&str> = got["repos"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect();
+fn a_word_that_is_no_suppliers_name_finds_gguf_repositories_alone() {
+    let mut models = SearchHub::shelf();
+    models.push(SearchHub::model("gemma-lab/gemma-4-1B", 7_000_000, "safetensors"));
+    let (_folder, _hub, app) = SearchHub::stand("no-supplier", models, |_| false);
     assert_eq!(
-        ids,
-        ["qwen/Qwen2.5-7B-GGUF", "qwenxyz/other"],
+        SearchHub::ids(&HubBrowser::of(&app).search("gemma", 20)),
+        ["unsloth/gemma-4-31B-it-GGUF", "bartowski/gemma-4-12B-it-GGUF"],
+        "a supplier whose name only begins with the word is not the one it names"
+    );
+    assert_eq!(HubBrowser::of(&app).search("nobody", 20), json!({"ok": true, "repos": []}));
+}
+
+#[test]
+fn a_wildcard_after_a_suppliers_name_holds_its_models_of_any_format_to_the_prefix() {
+    let (_folder, hub, app) = SearchHub::stand("supplier-wildcard", SearchHub::shelf(), |_| false);
+    let found = |query: &str| HubBrowser::of(&app).search(query, 20);
+    let qwen =
+        ["jesdga/Qwen3.8-Flash-Next-Basalt", "jesdga/Qwen4-35B-A3B-Basalt", "jesdga/Qwen3.8-27B-QUASAR-DFlash2-nvfp4-NInfer"];
+    assert_eq!(SearchHub::ids(&found("jesdga/Qwen%")), qwen);
+    assert_eq!(SearchHub::ids(&found("JESDGA/qwen%")), qwen, "case aside");
+    assert_eq!(
+        SearchHub::ids(&found("qwen/qwen%")),
+        ["Qwen/Qwen3-8B", "Qwen/Qwen3-8B-GGUF"],
+        "only what starts qwen/qwen: neither the supplier's CodeQwen nor bartowski's Qwen_Qwen3"
+    );
+    for whole in ["jesdga%", "jesdga/%"] {
+        assert_eq!(SearchHub::ids(&found(whole)), JESDGA, "{whole}");
+    }
+    assert!(
+        hub.targets().iter().all(|target| target.contains('?')),
+        "never a repository's page opened as an exact id: {:?}",
+        hub.targets()
+    );
+}
+
+#[test]
+fn a_bare_wildcard_holds_what_the_word_found_to_the_prefix() {
+    let mut models = SearchHub::shelf();
+    models.push(SearchHub::model("qwenxyz/other-GGUF", 60_000, "gguf"));
+    let (_folder, _hub, app) = SearchHub::stand("search-wildcard-bare", models, |_| false);
+    assert_eq!(
+        SearchHub::ids(&HubBrowser::of(&app).search("qwen%", 20)),
+        ["Qwen/Qwen3-8B", "Qwen/Qwen3-8B-GGUF", "qwenxyz/other-GGUF", "Qwen/CodeQwen1.5-7B-Chat-GGUF"],
         "the prefix holds, case aside; a name that only contains the word does not come"
     );
+}
+
+#[test]
+fn the_limit_is_each_questions_so_a_word_loses_nothing_to_its_supplier() {
+    let own = (0..8).map(|at| SearchHub::model(&format!("Qwen/Qwen3-{at}B"), 1000 - at, "safetensors"));
+    let others = (0..8).map(|at| SearchHub::model(&format!("acme/Qwen3-{at}B-GGUF"), 100 - at, "gguf"));
+    let (_folder, _hub, app) = SearchHub::stand("supplier-limit", own.chain(others).collect(), |_| false);
+    let said = HubBrowser::of(&app).search("qwen", 5);
+    let wanted: Vec<String> =
+        (0..5).map(|at| format!("Qwen/Qwen3-{at}B")).chain((0..5).map(|at| format!("acme/Qwen3-{at}B-GGUF"))).collect();
+    assert_eq!(SearchHub::ids(&said), wanted);
+}
+
+/// Suppliers whose word more popular models of others bear, as `intel` on the site: a hundred of them stand before all but one of its own.
+fn crowded() -> Vec<Value> {
+    let others = (0..120).map(|at| SearchHub::model(&format!("acme/intel-neural-{at}"), 900_000 - at, "safetensors"));
+    let own = (0..9)
+        .map(|at| SearchHub::model(&format!("Intel/neural-chat-{at}"), if at == 0 { 1_000_000 } else { 90 - at }, "autoround"));
+    others.chain(own).chain([SearchHub::model("Intel/dpt-neural", 80, "safetensors")]).collect()
+}
+
+#[test]
+fn a_supplier_crowded_out_by_others_is_asked_for_by_its_own_name_in_the_hubs_letters() {
+    let (_folder, hub, app) = SearchHub::stand("supplier-crowded", crowded(), |_| false);
+    let wanted: Vec<String> = (0..6).map(|at| format!("Intel/neural-chat-{at}")).collect();
+    assert_eq!(SearchHub::ids(&HubBrowser::of(&app).search("intel", 6)), wanted);
+    let by_name = "/api/models?author=Intel&limit=6&sort=downloads&direction=-1".to_string();
+    assert!(hub.targets().contains(&by_name), "{:?}", hub.targets());
+    let wanted: Vec<String> = (0..9).map(|at| format!("Intel/neural-chat-{at}")).collect();
+    assert_eq!(SearchHub::ids(&HubBrowser::of(&app).search("intel/neural%", 20)), wanted, "held to the prefix: no dpt-neural");
+}
+
+/// Whether a question asks for GGUF alone: the one the search asked before a supplier's name was one.
+fn asks_for_gguf(target: &str) -> bool {
+    target.contains("filter=gguf")
+}
+
+#[test]
+fn a_question_that_fails_leaves_what_the_other_found_and_says_the_list_is_not_whole() {
+    let why = json!("HTTP Error 503: Service Unavailable");
+    let (_folder, _hub, app) = SearchHub::stand("supplier-refused", SearchHub::shelf(), |target| !asks_for_gguf(target));
+    let said = HubBrowser::of(&app).search("qwen", 20);
+    assert_eq!(
+        SearchHub::ids(&said),
+        ["unsloth/Qwen3-8B-GGUF", "Qwen/Qwen3-8B-GGUF", "bartowski/Qwen_Qwen3-8B-GGUF", "Qwen/CodeQwen1.5-7B-Chat-GGUF"],
+        "what the word found"
+    );
+    assert_eq!((&said["ok"], &said["partial"]), (&json!(true), &why));
+    assert_eq!(
+        HubBrowser::of(&app).search("jesdga", 20),
+        json!({"ok": false, "error": why}),
+        "nothing found and half of it unasked is no «no results»"
+    );
+
+    let (_folder, _hub, app) = SearchHub::stand("words-refused", SearchHub::shelf(), asks_for_gguf);
+    let said = HubBrowser::of(&app).search("qwen", 20);
+    assert_eq!(
+        SearchHub::ids(&said),
+        ["Qwen/Qwen3-8B", "Qwen/Qwen3-8B-GGUF", "Qwen/CodeQwen1.5-7B-Chat-GGUF"],
+        "what the supplier has"
+    );
+    assert_eq!(said["partial"], why);
+
+    let (_folder, _hub, app) = SearchHub::stand("both-refused", SearchHub::shelf(), |_| true);
+    assert_eq!(HubBrowser::of(&app).search("qwen", 20), json!({"ok": false, "error": why}));
+}
+
+#[test]
+fn the_two_questions_are_on_their_way_at_once() {
+    // The hub answers nobody before both have come. A search that asks for one and then for the other leaves it with one, and it gives up.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let hub = std::thread::spawn(move || {
+        let patience = std::time::Instant::now() + Duration::from_secs(5);
+        let mut asked = Vec::new();
+        while asked.len() < 2 && std::time::Instant::now() < patience {
+            match listener.accept() {
+                Ok((stream, _)) => asked.push(stream),
+                Err(_) => std::thread::sleep(Duration::from_millis(2)),
+            }
+        }
+        for stream in &mut asked {
+            stream.set_nonblocking(false).unwrap();
+            assert!(std::io::Read::read(stream, &mut [0; 16 * 1024]).unwrap() > 0);
+            std::io::Write::write_all(stream, &StandIn::answer("200 OK", "", b"[]")).unwrap();
+        }
+        asked.len()
+    });
+    let folder = TestFolder::new("hf-search-at-once");
+    let app = TestApp::over(&folder.path, &[("CARAVAN_HUB_URL", &address)]);
+    let said = HubBrowser::of(&app).search("gemma", 20);
+    assert_eq!(hub.join().unwrap(), 2, "both questions came before either had its answer");
+    assert_eq!(said, json!({"ok": true, "repos": []}));
 }
 
 #[test]
 fn a_search_is_read_one_page_and_a_tree_to_its_end() {
     let (_folder, hub, app) =
         stand("search-page", vec![TestHub::json("/api/models?search=", &json!([])), TestHub::tree("o/m", Vec::new())]);
-    HubBrowser::of(&app).search("gemma", 20);
+    HubBrowser::of(&app).search("gemma 4", 20);
     HubBrowser::of(&app).list_files("o/m");
     let targets = hub.targets();
     assert_eq!(targets[0].matches("limit=").count(), 1, "a search names its own size and reads what comes");

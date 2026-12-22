@@ -9,7 +9,6 @@
 //! uses its own token. Since #715 these words are the one way an engine gets installed: the caravan installs none itself.
 
 use super::{AdapterFile, AdapterRevision, CommandOffers, OnMachines};
-use crate::domain::engine_choices::EngineChoices;
 use crate::domain::host::HostRecord;
 use crate::store::base::Document;
 use crate::store::topology::Topology;
@@ -66,7 +65,7 @@ impl GitHubProject {
     }
 }
 
-/// The machine the words name: its name as the pages say it (`HostRecord::aliased`, the name a person gave it, review I2 of !1205), its
+/// The machine the words name: its name as the pages say it (`HostRecord::shown_name`, the name a person gave it, review I2 of !1205), its
 /// `hostId`, which `onMachines` names it by, and its address, when the caravan knows one.
 struct BriefMachine {
     name: String,
@@ -77,15 +76,15 @@ struct BriefMachine {
 impl BriefMachine {
     /// Machine `host_id` of the board, refused when it is not there or its scout runs no assemblies: no engine runs on it.
     fn of(doc: &Document, host_id: &str) -> Result<Self, AppError> {
-        let (hosts, aliases) = Topology::hosts_and_aliases(doc);
-        let record = hosts.get(host_id).filter(|record| OnMachines::runs_assemblies(record));
-        let record =
-            record.ok_or_else(|| AppError::with_status(format!("no machine {host_id} whose scout runs assemblies"), 404))?;
-        let mut row = record.clone();
-        Coerce::put(&mut row, "id", json!(host_id));
-        let shown = HostRecord::aliased(row, &aliases);
-        let name = EngineChoices::machine(&shown, host_id);
-        Ok(Self { name, host_id: host_id.to_string(), address: Coerce::stripped(record.get("ip")) })
+        let record = Topology::hosts_in(doc).and_then(|hosts| hosts.get(host_id));
+        let record = record
+            .filter(|record| OnMachines::runs_assemblies(record))
+            .ok_or_else(|| AppError::with_status(format!("no machine {host_id} whose scout runs assemblies"), 404))?;
+        Ok(Self {
+            name: HostRecord::shown_name(doc, host_id),
+            host_id: host_id.to_string(),
+            address: Coerce::stripped(record.get("ip")),
+        })
     }
 
     fn said(&self) -> String {

@@ -379,6 +379,12 @@ fn a_trial_is_refused_by_name_before_the_machine_is_asked() {
     assert_eq!(refused(json!({"hostId": "far", "engine": "basalt", "version": "0.5.5"})).status, 404, "no such machine");
     let missing = refused(json!({"hostId": "box", "engine": "basalt", "version": "0.6.0"}));
     assert_eq!((missing.status, missing.message.as_str()), (409, "basalt 0.6.0 is not installed whole on Box: install it first"));
+    app.admin.saving(|doc| Topology::of(doc).aliases().insert("box".to_string(), json!("Студия")));
+    let named = refused(json!({"hostId": "box", "engine": "basalt", "version": "0.6.0"}));
+    assert_eq!(
+        named.message, "basalt 0.6.0 is not installed whole on Студия: install it first",
+        "by its name on the board (#736)"
+    );
     let (_old_folder, old) = controller("trial-old-scout", &scout.address, "2.64.0");
     let older = EngineTrialRuns::of(&old).start(&json!({"hostId": "box", "engine": "basalt", "version": "0.5.5"})).unwrap_err();
     assert_eq!((older.status, older.message.contains("update the scout to 2.65.0")), (409, true), "{}", older.message);

@@ -432,7 +432,7 @@ Agent accounts: действие `models.download`, поле `storeId`. Спис
 
 | HTTP | Инструмент MCP | Что делает |
 | --- | --- | --- |
-| `GET /api/agent/models/search` | `model_search` | Ищет репозитории на хабе тем же поиском, что страница `/hf`. |
+| `GET /api/agent/models/search` | `model_search` | Ищет репозитории на хабе тем же поиском, что страница `/hf`: по словам, по поставщику, по точному имени. |
 | `GET /api/agent/models/files` | `model_files` | Файлы репозитория: размер, sha256 хаба, место в библиотеке, состояние копии и место на диске. |
 | `POST /api/agent/models/download` | `model_download` | Ставит загрузку недостающих файлов или проверку лежащих. Готовую копию и идущую задачу называет. |
 | `GET /api/agent/models/downloads` | `model_download_status` | Задачи загрузки на разрешённых хранилищах: автор, прогресс, проверка содержимого, `ready`. |

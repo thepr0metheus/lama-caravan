@@ -8,7 +8,9 @@
 //
 // The grid is the box, the toolbar, the empty states and the face of a card; the card itself — the button the page picks by, its hooks,
 // its ⋯ — is the page's (`card` of `html`), drawn round `innerHtml` and `starHtml` with `wordsAttr` on its outer node, so the search
-// typed into the grid (`typed`) hides the cards it does not find in place, by the rule the drawing hides them by.
+// typed into the grid (`typed`) hides the cards it does not find in place, by the rule the drawing hides them by. A machine is handed in by
+// its id (`host`), which its versions are found by; the words name it as the board does (HostWords.nameOf, #736).
+import { HostWords } from "./host-words.js";
 import { FitPicker, ModelFits } from "./model-fits.js";
 import { escapeHtml } from "./utils.js";
 
@@ -90,7 +92,7 @@ export class EngineIdGrid {
   static badges(card, { host = "", words, day = null }) {
     const out = [];
     if (card.fit) out.push(`<span class="fit-badge is-${card.fit.source}">${ModelFits.signHtml(card.fit.source)} ${escapeHtml(ModelFits.sourceWords(card.fit, words, day))}</span>`);
-    if (EngineIdGrid.missing(card, host)) out.push(`<span class="fit-badge is-off">${escapeHtml(words("engineIdsMissingOn", { machines: host }))}</span>`);
+    if (EngineIdGrid.missing(card, host)) out.push(`<span class="fit-badge is-off">${escapeHtml(words("engineIdsMissingOn", { machines: HostWords.nameOf(host) }))}</span>`);
     if (!out.length) out.push(`<span class="fit-badge">${escapeHtml(words("fitNone"))}</span>`);
     return out.join("");
   }
@@ -137,7 +139,7 @@ export class EngineIdGrid {
     const pills = EngineIdGrid.FILTERS.filter((filter) => filter !== "host" || host).map((filter) => {
       const on = filter === this.filter;
       return `<button type="button" class="fit-pill${on ? " is-on" : ""}" data-fit-filter="${filter}" aria-pressed="${on}" data-t="fit-grid-filter"`
-        + ` data-t-id="${filter}">${escapeHtml(words(EngineIdGrid.PILLS[filter], filter === "host" ? { host, n: counts.host } : { n: counts[filter] }))}</button>`;
+        + ` data-t-id="${filter}">${escapeHtml(words(EngineIdGrid.PILLS[filter], filter === "host" ? { host: HostWords.nameOf(host), n: counts.host } : { n: counts[filter] }))}</button>`;
     }).join("");
     return `<div class="fit-grid-bar"><input type="search" class="fit-grid-search" data-fit-grid-search data-t="fit-grid-search" value="${escapeHtml(this.query)}"`
       + ` placeholder="${search}" aria-label="${search}" autocomplete="off">${pills}</div>`;
@@ -153,7 +155,7 @@ export class EngineIdGrid {
     if (!cards.length) return box("none", `<span>${escapeHtml(words("fitGridNone"))}</span>`, `<div class="fit-grid-empty-acts">${engines}</div>`);
     const shown = this.shown(cards);
     if (!shown.length && this.filter === "host") {
-      return box("host", `<span>${escapeHtml(words("fitGridHostNone", { host }))}</span>`, `<div class="fit-grid-empty-acts">${all(cards.length)}${engines}</div>`);
+      return box("host", `<span>${escapeHtml(words("fitGridHostNone", { host: HostWords.nameOf(host) }))}</span>`, `<div class="fit-grid-empty-acts">${all(cards.length)}${engines}</div>`);
     }
     const found = shown.some((card) => this.found(card));
     const extra = shown.length ? ` data-fit-none${found ? " hidden" : ""}` : "";

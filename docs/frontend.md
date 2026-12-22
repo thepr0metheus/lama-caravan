@@ -1998,7 +1998,8 @@ filters — all, marked, on this machine — say how many each shows; a filter t
 engine the registry lacks — it hands in as the card's reason (`why`); the grid decides nothing of it. The card itself — the button the page
 picks by, its hooks, its ⋯ — is the page's (`card` of `html`), drawn round `innerHtml` and `starHtml` with `wordsAttr` on its outer node, so
 a search typed into the grid (`typed`) hides the cards it does not find in place, by the rule the drawing hides them by. An ID with no
-resolved version is not «on this machine». Pinned by `test_js_engine_id_grid.py`, and on its pages by `test_js_machine_build.py` and
+resolved version is not «on this machine». The machine is handed in by its id (`host`), which its versions are found by; the badge «not on …»,
+the filter and the empty box name it as the board does (`HostWords.nameOf`, issue #736). Pinned by `test_js_engine_id_grid.py`, and on its pages by `test_js_machine_build.py` and
 `test_js_cell_settings.py`.
 
 - Owns: its filter and its search, per box.
@@ -3058,7 +3059,8 @@ no dimness of its own, so the board and the page cannot come to say different th
   `scripts/test_js_machine_head.py`.
 
 **The lane is classes too (#687, step 2).** What topology-nodes.js built besides the card is one class a part, each in a file of its own:
-`HostWords` (host-words.js: the age of a report, the silence of a machine, the firewall badge, the uptime, `machineAt`, the power words),
+`HostWords` (host-words.js: the age of a report, the silence of a machine, the firewall badge, the uptime, `machineAt`, a machine's name by its id
+(`nameOf`), the power words),
 `NodeGpu` (node-gpu.js: a GPU's row, its sparkline and who holds its memory), `NodeEngines` (node-engines.js: the strip and the shelf of each
 engine of a machine, the filter of cells), `NodeLaunchers` (node-launchers.js: the llama.cpp build chip, the group of caravan models, the
 driver warnings, the squeeze of memory), `MachineLane` (machine-lane.js: a machine's compute row, its head, its side and the view of its page),
@@ -5354,7 +5356,15 @@ repository; along the bottom the selection plan and the downloads. The header is
   it is read again when the page comes back into view (they are written at /models too, most likely in
   another tab), and when a repository is opened after a reading that failed. A repository's
   file list and on-disk check are one request pair however many callers ask. Loads the token,
-  the favorites and the jobs at start and marks the page ready with how many got nothing.
+  the favorites and the jobs at start and marks the page ready with how many got nothing. A search
+  Hugging Face answered only in part (`partial` of `/api/hf/search`, issue #745) keeps what was found
+  and says over it that the list is not whole, and why. The hint of the search box is read whole with
+  the column at its narrowest, 360 px, in every language: `scripts/test_js_hf_page_chrome.py` measures it.
+  A row of the list (`rowHtml`) is drawn before its files and its benchmarks come, and neither moves it (issue #727): the first
+  line is the name, its format and the icons; the second one the facts (downloads, likes, size, age), whole at any width, what of
+  the model lies here, and the scores in the room that is left — a score is there whole or not at all, the bar gives up its length
+  first; the owner's 👍/👎 and the marks of engine IDs stand on a third line, which a model without them does not have. The same
+  test measures the row at 360, 400 and 452 px.
 - **hf-catalog.js** — `HfCheckpoint` (one folder a repository downloads whole, issue #441: a row of the answer's
   `table` — a package's table of models that lists the repository, #437, the folder its runner reads — or the safetensors
   checkpoint; what the row and the question before its download call it, its format or the word of its runner's field, and

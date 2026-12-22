@@ -1709,7 +1709,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Words of the repository's name, or `author/name`; `%` stands for any ending, as on the /hf page."
+            "description": "Words of the repository's name, an author's name, or `author/name`; `%` stands for any ending, as on the /hf page."
           },
           {
             "name": "limit",
@@ -1721,7 +1721,7 @@
               "maximum": 100,
               "default": 20
             },
-            "description": "The most repositories answered."
+            "description": "The most repositories of each list, those the words find and the author's own: an author's name may answer twice as many."
           }
         ],
         "responses": {
@@ -1760,6 +1760,10 @@
                           }
                         }
                       }
+                    },
+                    "partial": {
+                      "type": "string",
+                      "description": "Why the hub refused one of the two lists; `repos` is what the other found. Absent from a whole answer."
                     }
                   }
                 }
@@ -1799,7 +1803,7 @@
             "agentToken": []
           }
         ],
-        "description": "Searches the hub as the /hf page does: GGUF repositories by downloads. Requires `models.download` on `storeId`; the search writes nothing.",
+        "description": "Searches the hub as the /hf page does: GGUF repositories by words, and an author's models of any format by the author's name, most downloaded first. Requires `models.download` on `storeId`; the search writes nothing.",
         "x-caravan-agent-tool": "model_search",
         "x-caravan-agent-actions": [
           "models.download"
@@ -2850,7 +2854,7 @@
             "agentToken": []
           }
         ],
-        "description": "List engine IDs, version selections, optional `launch` / adapter metadata (without file contents), and optional `weightFormats` (omitted when empty). Available to an authenticated agent. Each row also says `rowId` (the key of the row's making: `r-` and 16 hex digits, or `legacy-<number>` for a row made before keys, #714) and `commandOffers` (`[{alias, command | none, state}]`, `state` one of `waiting`, `taken`, `declined`; `[]` when none). `onMachines` says, for each machine whose scout runs assemblies, `{hostId, name, online, state}`: `state` is `installed` (the machine's list names the version `installed` in a full path), `installing`, `failed`, `interrupted`, `unreadable` (the list's word; `installed` without a full path reads `unreadable`), `absent` (the list is known and does not name it) or `unknown` (no list, or a list of 64 rows without it); `online` whether the machine's last report is fresh. `missingMachines` is read from the same words: every machine whose state is not `installed`. Write answers carry no `onMachines`: liveness is counted at a reading.",
+        "description": "List engine IDs, version selections, optional `launch` / adapter metadata (without file contents), and optional `weightFormats` (omitted when empty). Available to an authenticated agent. Each row also says `rowId` (the key of the row's making: `r-` and 16 hex digits, or `legacy-<number>` for a row made before keys, #714) and `commandOffers` (`[{alias, command | none, state}]`, `state` one of `waiting`, `taken`, `declined`; `[]` when none). `onMachines` says, for each machine whose scout runs assemblies, `{hostId, name, online, state}`: `state` is `installed` (the machine's list names the version `installed` in a full path), `installing`, `failed`, `interrupted`, `unreadable` (the list's word; `installed` without a full path reads `unreadable`), `absent` (the list is known and does not name it) or `unknown` (no list, or a list of 64 rows without it); `online` whether the machine's last report is fresh; `name` what a person called the machine on the board, else the name its scout reports, else its id (#736). `missingMachines` (`[{hostId, name}]`, the same names) is read from the same words: every machine whose state is not `installed`. Write answers carry no `onMachines`: liveness is counted at a reading.",
         "x-caravan-agent-tool": "engine_ids_list",
         "x-caravan-agent-actions": []
       }
@@ -6867,7 +6871,7 @@
           "admin",
           "viewer"
         ],
-        "description": "Returns `engineIds` sorted by `place`: `number` (`E1`, `E2`, ...; a deleted row's number goes to the next new row), optional `name`, `engine` (`null` for a command-only group), `version` (`package`, `exact`, or `none`), `resolvedVersion`, `assemblies` count, `commands` count, `missingMachines`, optional `launch` (`command`, `health`, and `adapter` metadata without file contents), and optional `weightFormats` (omitted when empty). Each row also says `rowId` (the key of the row's making: `r-` and 16 hex digits, or `legacy-<number>` for a row made before keys, #714) and `commandOffers` (`[{alias, command | none, state}]`, `state` one of `waiting`, `taken`, `declined`; `[]` when none). `onMachines` says, for each machine whose scout runs assemblies, `{hostId, name, online, state}`: `state` is `installed` (the machine's list names the version `installed` in a full path), `installing`, `failed`, `interrupted`, `unreadable` (the list's word; `installed` without a full path reads `unreadable`), `absent` (the list is known and does not name it) or `unknown` (no list, or a list of 64 rows without it); `online` whether the machine's last report is fresh. `missingMachines` is read from the same words: every machine whose state is not `installed`. Write answers carry no `onMachines`: liveness is counted at a reading."
+        "description": "Returns `engineIds` sorted by `place`: `number` (`E1`, `E2`, ...; a deleted row's number goes to the next new row), optional `name`, `engine` (`null` for a command-only group), `version` (`package`, `exact`, or `none`), `resolvedVersion`, `assemblies` count, `commands` count, `missingMachines`, optional `launch` (`command`, `health`, and `adapter` metadata without file contents), and optional `weightFormats` (omitted when empty). Each row also says `rowId` (the key of the row's making: `r-` and 16 hex digits, or `legacy-<number>` for a row made before keys, #714) and `commandOffers` (`[{alias, command | none, state}]`, `state` one of `waiting`, `taken`, `declined`; `[]` when none). `onMachines` says, for each machine whose scout runs assemblies, `{hostId, name, online, state}`: `state` is `installed` (the machine's list names the version `installed` in a full path), `installing`, `failed`, `interrupted`, `unreadable` (the list's word; `installed` without a full path reads `unreadable`), `absent` (the list is known and does not name it) or `unknown` (no list, or a list of 64 rows without it); `online` whether the machine's last report is fresh; `name` what a person called the machine on the board, else the name its scout reports, else its id (#736). `missingMachines` (`[{hostId, name}]`, the same names) is read from the same words: every machine whose state is not `installed`. Write answers carry no `onMachines`: liveness is counted at a reading."
       }
     },
     "/api/engine-ids/preview": {
@@ -7503,7 +7507,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`engine` names an engine added to the caravan. Refused: no `engine` (400), an engine not added (404), a machine that reports a\nversion of it installed, in any state of its install (409, each machine with its versions). A package added by link leaves\nwholly: its row, its name and notes of the catalog, the carriers of /params bound to it. An engine of the catalog stays in\nthe catalog, not added: its saved assemblies stay, its carriers are kept for when it comes back. Answers `{ok, engine}`."
+        "description": "`engine` names an engine added to the caravan. Refused: no `engine` (400), an engine not added (404), a machine that reports a\nversion of it installed, in any state of its install (409, each machine by its name on the board, with its versions). A package added by link leaves\nwholly: its row, its name and notes of the catalog, the carriers of /params bound to it. An engine of the catalog stays in\nthe catalog, not added: its saved assemblies stay, its carriers are kept for when it comes back. Answers `{ok, engine}`."
       }
     },
     "/api/engines/start": {
@@ -9506,7 +9510,7 @@
     "/api/hf/search": {
       "get": {
         "operationId": "get_api_hf_search",
-        "summary": "Search Hugging Face for GGUF repositories, most downloaded first",
+        "summary": "Search Hugging Face for models by words, by an author or by an exact repository",
         "tags": [
           "hf"
         ],
@@ -9552,7 +9556,7 @@
           "admin",
           "viewer"
         ],
-        "description": "`q` — search words; a query containing `/` is an exact `author/repo` and answers\nthat repository's own record (just `{id}` when Hugging Face cannot give it). `limit`\n— number of results, held to 5 to 100, default 20. Answers `{ok, repos}` with `{id,\ndownloads, likes, createdAt, pipelineTag, tags}` per repo, or `{ok: false, error}`\nwith status 200 for an empty query or a failed search."
+        "description": "`q` — words, an author's name or an exact `author/repo`. Words find GGUF\nrepositories. One word is asked for as an author's name too, whatever its capitals: that\nauthor's models of any format join the list, each model once. An author is found by\nname when one of their models is among the 100 most downloaded the word finds. `%`\nstands for any ending: `author/name%` lists that author's models, of any format, whose\nnames start so. An exact `author/repo` answers that repository's own record (just `{id}`\nwhen Hugging Face cannot give it). `limit` — how many of each list, held to 5 to 100,\ndefault 20, so an author's name may answer twice as many. Answers `{ok, repos}`, most\ndownloaded first, with `{id, downloads, likes, createdAt, pipelineTag, tags}` per repo.\n`partial` beside them says why Hugging Face refused one of the two lists: `repos` is\nwhat the other found. `{ok: false, error}` with status 200 is an empty query, or a\nsearch that was refused and found nothing."
       }
     },
     "/api/hf/token": {
