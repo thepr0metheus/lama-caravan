@@ -28,6 +28,7 @@ EXEMPT = {
     "test_js_alias_notes_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#692): the keys of the build form's list and the pictures.
     "test_js_hf_page_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#745, #727): the words of the left column of /hf, measured.
     "test_js_models_heads_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#725): the heads over the list of /models, measured.
+    "test_js_settings_bar_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#652): the bar of a build's settings, where it stands.
 }
 
 problems = []

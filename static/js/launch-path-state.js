@@ -15,6 +15,7 @@ export class PathPhase {
   /** Each phase: its lamp — "" grey, "on" green, "moving" amber and blinking, "trouble" red, the switches' own vocabulary — and its word. */
   static LOOKS = {
     none: { lamp: "", word: "pathPhaseNone" },
+    absent: { lamp: "", word: "pathPhaseAbsent" },
     building: { lamp: "", word: "pathPhaseBuilding" },
     assembled: { lamp: "", word: "pathPhaseAssembled" },
     locked: { lamp: "", word: "pathPhaseLocked" },
@@ -74,15 +75,17 @@ export class PathPhase {
   }
 
   /** The state line of the assembly being built.
+   *  @param absent the assembly the page's link names and its machine does not have, {cell, host} in the page's words (issue #652): said while
+   *  no model is picked
    *  @param model a model is picked; @param whole an engine and a quant stand there and make a launch; @param picked what stands in each step
    *  @param fixed it is locked; @param planned a plan lays it on the machine; @param canStart the plan's place holds it
    *  @param admin the operator may start models; @param busy its start is being made
    *  @param trust what its model wants trusted first (LaunchTrust.wanted, issue #703): the line says the switch's few words, the warning
    *  with its press stands in the stage; @param where where the plan lays it, in the map's words; @param estimate what it takes there, in
    *  words (PlaceEstimate) */
-  static ofDraft({ uncertainty = "", trust = null, group = null, model = false, whole = false, picked = {}, fixed = false, planned = false, canStart = false, admin = false, busy = false,
+  static ofDraft({ absent = null, uncertainty = "", trust = null, group = null, model = false, whole = false, picked = {}, fixed = false, planned = false, canStart = false, admin = false, busy = false,
                    where = "", estimate = "" } = {}) {
-    if (!model) return new PathPhase("none", t("pathSayNone"));
+    if (!model) return absent ? new PathPhase("absent", t("pathSayAbsent", absent)) : new PathPhase("none", t("pathSayNone"));
     if (busy) return new PathPhase("starting", t("pathSayStarting"));
     if (!fixed) {
       const step = PathPhase.stepOf({ whole, picked });

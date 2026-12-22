@@ -133,6 +133,9 @@ export class MachineBuild {
     this.bound = false;
     this.carry = null;
     this.returning = null;
+    // Whether anything was picked since the page opened, and, said until then, the assembly its link names and this machine lacks (issue #652).
+    this.everPicked = false;
+    this.absent = null;
     // The node the last drawing showed in the stage, so that another node starts at the top of the stage and the same one stays scrolled.
     this.shown = "";
     // What the path's own scroll showed when it was last looked at (`reveal`): the path (`pathKey`), the node the stage shows and what waits
@@ -157,15 +160,12 @@ export class MachineBuild {
     this.idsAsked = null;
     this.plan = null;
     // The model list's choice (machine-models.js MachineModelsChoice): an assembly shown picks its model there (`inspect`, issue #152), and so
-    // does a released configuration, so the builder keeps building it across drawings. Null until bound — a detached builder (the tests) picks
-    // nothing.
+    // does a released configuration, so the builder keeps building it across drawings. Null until bound: a detached builder picks nothing.
     this.models = null;
     // The whole row of the model's quants (issue #263): the files that are here and the ones the hub has but the machine lacks, ordered
     // worst-first by the one table of bits. It owns its reading of the hub and its fetches; the page's redraw, admin gate and toast are
     // wired in `bind`, as the panel's are. A detached builder (the tests) reads nothing and offers no fetch. Made on first use, not here:
-    // `MACHINE_BUILD` is built as this module runs, and `QuantRow` belongs to a module of the ring that leads back here (quant-row.js reads
-    // hf-repo-view.js, whose graph reaches this one), so a page entering the ring from that side would die at "Cannot access 'QuantRow'
-    // before initialization" — the same trap as the panel below (issue #206). The late row is the same row the early one would have been.
+    // quant-row.js stands in the ring of imports that leads back to this module (by hf-repo-view.js) — the trap of the panel below (issue #206).
     this.admin = () => false;
     // The group's row over a saved assembly's conversation (issue #335): written by the on-demand screen, which this module does not import
     // (its graph reaches the page's whole state). A builder with no page draws no row: no group is read, none is claimed.
@@ -177,9 +177,8 @@ export class MachineBuild {
     // The rows of the parts the Place node drew last, by the assembly they are of: the part a press on a row's grip takes is read here
     // (`carryOf`), so the drag carries what the operator sees. Null until a saved assembly's Place node is drawn.
     this.partsDrawn = null;
-    // The quant step's viewed absent quant (issue #268): a quant the machine lacks may be pressed to view it — the line below names it and
-    // offers the single «download» that opens /hf. It is a view, not a build pick: `picked.quant` stays a file that is here, so nothing
-    // absent is ever locked or started. "" when the step follows the build pick; cleared whenever a file is picked or let go.
+    // The quant step's viewed absent quant (issue #268, `focusQuant`): a view, not a build pick — `picked.quant` stays a file that is here, so
+    // nothing absent is ever locked or started. "" when the step follows the build pick; cleared whenever a file is picked or let go.
     this.quantView = "";
     this.quantViewName = "";
   }
@@ -627,6 +626,7 @@ export class MachineBuild {
     if (name !== this.model || String(host || "") !== this.host) {
       this.reset();
       this.model = name;
+      this.everPicked ||= !!name;
       this.host = String(host || "");
     }
   }
@@ -874,7 +874,7 @@ export class MachineBuild {
     const placed = planned && !this.starting();
     const trust = placed ? this.trust.wanted() : null;
     const group = placed && !waiting && !trust ? this.launchGroup?.preview(this.plan, this.launch(), where) : null;
-    return { trust, group, model: !!this.drawn.line, whole: this.whole(), picked: { ...this.picked }, fixed: this.assembly.fixed,
+    return { trust, group, absent: this.everPicked ? null : this.absent, model: !!this.drawn.line, whole: this.whole(), picked: { ...this.picked }, fixed: this.assembly.fixed,
              planned, uncertainty, canStart: !!canStart && !waiting, admin: !!this.panel.deps.admin?.(),
              busy: this.starting(), where: String(where || ""), estimate: String(estimate || "") };
   }
@@ -1078,7 +1078,7 @@ export class MachineBuild {
    *  its top before the page reads where it stood — the drawing is made before the page is written. */
   leave(node) {
     if (this.shown !== node) {
-      const stage = this.doc?.querySelector?.("[data-build-stage]");
+      const stage = LaunchStage.scroller(this.doc?.querySelector?.("[data-build-stage]"));
       if (stage) stage.scrollTop = 0;
     }
     this.shown = node;
@@ -1205,7 +1205,7 @@ export class MachineBuild {
    *  last drawing showed, unless the caller holds a fresher one — a link opens its assembly before the builder's first drawing. */
   inspect(cellId, node = "", cells = this.drawn.cells) {
     const id = cellId === MachineBuild.KEY ? "" : String(cellId || "");
-    if (id) this.pickModelOf(cells?.get?.(id));
+    if (id) { this.everPicked = true; this.pickModelOf(cells?.get?.(id)); }
     if (id && this.plan?.cellId === MachineBuild.KEY && !this.starting()) this.plan.clear();
     this.inspected = id;
     if (this.inspected && LaunchPath.STEPS.includes(node)) this.nodes.set(this.inspected, node);

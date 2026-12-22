@@ -91,6 +91,9 @@ const rc = await import(pathToFileURL(process.env.JS_ROOT + "/remote-cells.js").
 // The page's one reader of the aliases (#651 step 5): the form reads the role words of the values it holds through it.
 const bv = await import(pathToFileURL(process.env.JS_ROOT + "/build-values.js").href);
 const cst = await import(pathToFileURL(process.env.JS_ROOT + "/constants.js").href);
+// What was saved over which process (#652): the page's memory, which each reading of the board keeps up with. Two pins share no process.
+const { SettingsRun } = await import(pathToFileURL(process.env.JS_ROOT + "/settings-run.js").href);
+const { SavedRun } = await import(pathToFileURL(process.env.JS_ROOT + "/saved-run.js").href);
 const ui = st.ui;
 const norm = (s) => String(s).replace(/\s+/g, " ").trim();
 const toastEl = () => ({ textContent: "", classList: { add() {}, remove() {} } });
@@ -112,7 +115,7 @@ const movable = (el) => {
   return el;
 };
 const F = (fields) => { globalThis.__fields = { toast: toastEl(), ...fields }; for (const v of Object.values(globalThis.__fields)) movable(v); };
-const reset = () => { st.setState({ config: {}, runners: [], artifacts: [], models: [], paths: {} });
+const reset = () => { SettingsRun.kept.clear(); SavedRun.seen.clear(); st.setState({ config: {}, runners: [], artifacts: [], models: [], paths: {} });
   st.setTopology({ proxies: [], clients: [], routers: [], assignments: {}, nodes: [] });
   F({}); globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = {}; globalThis.__stubReturns = { "dialogs.appConfirm": async () => true, "dialogs.appConfirmTyped": async () => true };
   for (const c of [rc._stoppingHosts, rc._stoppingCells, rc._deletingSlots, rc._newReservedCells, rc._pendingCellActions, rc._reservingCells]) c.clear();
@@ -177,6 +180,21 @@ CACHE_PANEL = (
     '"tr-purgeCacheNote": panel.note, "tr-purgeCacheStatus": panel.status, "tr-cacheList": panel.list }); ')
 PURGED = "⟦done⟧ " + en("topologyPurgeCacheDone") + ": " + en("topologyPurgeCacheResult", n=3, gb="12.34")
 PURGED_RU = "⟦done⟧ " + ru("topologyPurgeCacheDone") + ": " + ru("topologyPurgeCacheResult", n=3, gb="12.34")
+# A stop pressed over the board's own reports, one a step: [what the card uses, MiB, the cell's row, true for the same report read once more];
+# the last one is said again by every later report. The first is what the board holds when the stop is pressed. The answer: at which reading the
+# word "stopping" went, "held" while it is still there. The rows are the scout's: a process has a pid and the moment it began, a start that has
+# no process yet only the moment it was asked, and `loading` with no pid is such a start (issue #652, cells/view.rs `status_of`).
+STOP_OF = (
+    'globalThis.__stopOf = async (first, ...rest) => { let seen = 100, n = 0, t = 0;'
+    ' const put = ([used, row, again]) => { seen += again ? 0 : 5; st.setTopology({ ...st.topology, nodes: [{ id: "h1", role: "host", online: true, lastSeen: seen,'
+    ' gpus: [{ index: 0, memoryTotalMiB: 24576, memoryUsedMiB: used }], servers: [{ isSlot: true, clientId: "h1", cellId: "c22001", ...row }] }] }); };'
+    ' put(first); let last = first; Object.assign(rc.CELL_STOP_HOLD, { refresh: async () => { n += 1; last = rest.shift() || last.slice(0, 2); put(last); },'
+    ' pause: async (ms) => { t += ms; }, now: () => t });'
+    ' await rc.cellServiceAction("c22001", "stop");'
+    ' for (let i = 0; i < 3000 && rc._stoppingCells.size; i++) await Promise.resolve();'
+    ' return rc._stoppingCells.size || rc._pendingCellActions.size || rc.CELL_STOP_HOLD.stops.size ? "held" : n; };'
+    ' globalThis.__run = (pid, startedAt, phase = "running") => ({ phase, pid, startedAt, gpuMem: pid ? { 0: 816 } : {} }); const STOPPED = { phase: "stopped", pid: null };'
+)
 # The page in Russian for the length of a pin, and English again after it, whatever the pin does.
 IN_RUSSIAN = ('const i18n = await import(new URL("i18n.js", "file://" + process.env.JS_ROOT + "/").href); await i18n.setLang("ru"); '
               'try { return {BODY}; } finally { await i18n.setLang("en"); }')
@@ -398,6 +416,42 @@ PINS = [
      '{"asked": [["c22001"], {"1": 31636}], "refused": [], "failed": [], "start": []}',
      'issue #124: что ячейка держит, взято до того, как стоп попросили (её цифры уходят из топологии раньше её памяти), — и запись живёт, пока стоп '
      'идёт; negative: отказанный стоп, стоп, не дошедший до машины (500), и старт записи не оставляют'),
+    # Issue #652: an on-demand group starts the model again by itself after a Stop. The hold waited for «stopped and the memory free» alone, so
+    # a run that began before the card let go kept the word for 120 s over a model that already answered.
+    ('csh_another_run_ends_the_hold', STOP_OF,
+     '''await (async () => { const run = globalThis.__run, stopOf = globalThis.__stopOf; return {
+       letGoThenStarts: await stopOf([816, run(7, 100)], [816, run(7, 100)], [816, STOPPED], [816, run(8, 130, "starting")]),
+       letGoThenRuns: await stopOf([816, run(7, 100)], [816, STOPPED], [816, run(8, 130)]),
+       letGoThenCopies: await stopOf([816, run(7, 100)], [816, STOPPED], [816, run(null, 130, "downloading")]),
+       letGoThenRunsUnnamed: await stopOf([816, run(7, 100)], [816, STOPPED], [816, { phase: "running" }]),
+       anotherProcess: await stopOf([816, run(7, 100)], [816, run(8, 130, "warming")]),
+       aStartWithNoProcess: await stopOf([816, run(7, 100)], [816, run(7, 100)], [816, run(null, 130, "resolving")]),
+       samePidLater: await stopOf([816, run(7, 100)], [816, run(7, 190)]),
+       anotherPidAtOnce: await stopOf([816, run(7, 100)], [816, run(8, 100, "warming")]) }; })()''',
+     '{"letGoThenStarts": 3, "letGoThenRuns": 2, "letGoThenCopies": 2, "letGoThenRunsUnnamed": 2, "anotherProcess": 1, "aStartWithNoProcess": 2, "samePidLater": 1, "anotherPidAtOnce": 1}',
+     'issue #652: ту же сборку запустили снова — слово «останавливается» уходит при первом же чтении, где доска говорит о другом запуске: после «остановлена» '
+     'сборка снова запускается, работает или копирует модель, хотя карта ещё держит память прежнего процесса; или «остановлена» не попала в чтение, а процесс уже '
+     'другой (pid, startedAt), или у запуска ещё нет процесса; negative: раньше слово держалось 120 с'),
+    ('csh_the_run_asked_to_stop_keeps_the_hold', STOP_OF,
+     '''await (async () => { const run = globalThis.__run, stopOf = globalThis.__stopOf; return {
+       stillRunning: await stopOf([816, run(7, 100)], [816, run(7, 100)], [816, run(7, 100)], [816, run(7, 100)], [816, STOPPED], [0, STOPPED]),
+       lateReport: await stopOf([816, run(7, 100)], [816, STOPPED], [816, run(7, 100)], [816, STOPPED], [0, STOPPED]),
+       namesNoProcess: await stopOf([816, run(7, 100)], [816, { phase: "running", pid: 0, gpuMem: {} }], [816, STOPPED], [0, STOPPED]),
+       forever: await stopOf([816, run(7, 100)]) }; })()''',
+     '{"stillRunning": 5, "lateReport": 4, "namesNoProcess": 3, "forever": 81}',
+     'issue #652, negative: пока доска говорит о том же процессе, слово держится: «running» ещё три чтения (#87), карта ещё полна после «остановлена» (#124), '
+     'отчёт, снятый до остановки, пришёл после неё (#734), строка не называет процесс (#145); 120 с остаются границей — 81 чтение'),
+    ('csh_a_stop_while_the_model_loads', STOP_OF,
+     '''await (async () => { const run = globalThis.__run, stopOf = globalThis.__stopOf; return {
+       sameProcessLoads: await stopOf([816, run(7, 100, "warming")], [816, run(7, 100, "warming")], [816, run(7, 100, "warming")], [816, STOPPED], [816, run(null, 150, "loading")]),
+       sameCopy: await stopOf([0, run(null, 100, "downloading")], [0, run(null, 100, "downloading")], [0, run(null, 100, "loading")], [0, STOPPED]),
+       nextCopy: await stopOf([0, run(null, 100, "downloading")], [0, run(null, 100, "downloading")], [0, run(null, 160, "downloading")]),
+       itsOwnProcess: await stopOf([0, run(null, 100, "loading")], [0, run(null, 100, "loading")], [816, run(7, 103, "warming")],
+                                   [816, run(7, 103, "warming"), true], [816, STOPPED], [0, STOPPED]),
+       nextProcess: await stopOf([0, run(null, 100, "loading")], [0, run(null, 100, "loading")], [816, run(8, 140, "warming")], [816, run(8, 140)]) }; })()''',
+     '{"sameProcessLoads": 4, "sameCopy": 3, "nextCopy": 2, "itsOwnProcess": 5, "nextProcess": 3}',
+     'issue #652: «Стоп» во время загрузки. «loading» и «downloading» ещё говорит прежний запуск — слово держится; начался новый — уходит. У запуска не было процесса, '
+     'а отчёт назвал процесс: он может быть этого же запуска (отчёт снят до остановки), поэтому решает следующий отчёт, а не первый'),
     ('csa_start_clears_pending',
      '',
      'await (async () => { await rc.cellServiceAction("c22001", "start"); return ({ calls: calls(), toast: toastText(), pending: rc._pendingCellActions.get("c22001") ?? null, stopping: [...rc._stoppingCells] }); })()',
@@ -1157,15 +1211,17 @@ PINS = [
      ' const sure = await rc.submitRemoteLlamaStart({ confirmed: true }); return [before, sure, globalThis.__asked.length, calls().map((c) => c.path)]; })()',
      json.dumps([[False, 1, 0], True, 1, ["/api/topology/server-cell/save-config"]]),
      'negative: Apply спрашивает, и «нет» не сохраняет ничего; positive: вызов, уже спросивший сам (confirmed), не спрашивает второй раз и сохраняет'),
-    ('apply_of_a_running_cell_says_it_keeps_its_old_settings',
+    ('apply_over_a_running_process_leaves_the_word_to_the_settings_bar',
      'st.setTopology({ ...st.topology, hosts: [{ id: "h1", name: "box-a", ip: "192.0.2.21", gpus: [] }],'
-     ' nodes: [{ id: "h1", role: "host", servers: [{ isSlot: true, clientId: "h1", cellId: "c22013", port: 22013, phase: "running", gpuMem: { "0": 18350, "1": 24364 } }] }] });'
+     ' nodes: [{ id: "h1", role: "host", servers: [{ isSlot: true, clientId: "h1", cellId: "c22013", port: 22013, phase: "running", pid: 41, startedAt: 1000,'
+     ' slotConfig: { RUNNER: "llama-server", MODEL_FILE: "m/model.gguf" }, gpuMem: { "0": 18350, "1": 24364 } }] }] }); SettingsRun.follow();'
      ' try { rc.fillCellForm("h1", "gpu0", [], "c22013"); } catch (e) {}'
-     ' F({ "tr-MODEL_FILE": { value: "m/model.gguf" } }); globalThis.__fetchCalls.length = 0;',
-     'await (async () => { await rc.submitRemoteLlamaStart(); return [toastText(), calls().map((c) => c.path)]; })()',
-     json.dumps([en("savedKeepsRunning"), ["/api/topology/server-cell/save-config"]]),
-     'defect-history (2026-10-17): Apply работающей ячейки уходил на «Saved.», будто изменение вступило в силу, — а запущенный сервер держит '
-     'прежние настройки до перезапуска (выбранное на 70B деление между картами «ничего не сделало»); теперь тост говорит это словами'),
+     ' F({ "tr-MODEL_FILE": { value: "m/model.gguf" }, "tr-THREADS": { value: "8" } }); globalThis.__fetchCalls.length = 0;',
+     'await (async () => { await rc.submitRemoteLlamaStart(); return [toastText(), SettingsRun.line("c22013"), calls().map((c) => c.path)]; })()',
+     json.dumps(["", "savedAfterRestart", ["/api/topology/server-cell/save-config"]]),
+     'defect-history (2026-10-17, #652): Apply работающей ячейки уходил на «Saved.», будто изменение вступило в силу, потом говорил о прежних настройках '
+     'сообщением на 3,2 с. Теперь о них говорит строка в полосе настроек, пока работает тот же процесс (слово владельца 22.12.2026), и второго сообщения '
+     'другими словами нет'),
     ('apply_of_a_cell_that_runs_nothing_yet_says_saved',
      'st.setTopology({ ...st.topology, hosts: [{ id: "h1", name: "box-a", ip: "192.0.2.21", gpus: [] }],'
      ' nodes: [{ id: "h1", role: "host", servers: [{ isSlot: true, clientId: "h1", cellId: "c22013", port: 22013, phase: "starting", gpuMem: {} },'
@@ -1590,7 +1646,7 @@ PINS += [
 # (`renderField`) and the projector's own (`CELL_FORM.bindOffload`) — a press marked by the test itself hid a switch whose listener marks nothing (the review's
 # I1 on !1155). An optional switch the build does not state is not written at all (CellConfig.of): the engine decides.
 KEPT_FORM = r"""
-globalThis.__kept = async (saved, { press = [], set = [], models = [], ctx = "", pick = false, reopen = false } = {}) => {
+globalThis.__kept = async (saved, { press = [], set = [], models = [], ctx = "", pick = false, reopen = false, run = {}, story = null } = {}) => {
   globalThis.__withLlama();
   const modelsWere = st.state.models; st.setState({ ...st.state, models });
   const fm = await import(pathToFileURL(process.env.JS_ROOT + "/form.js").href);
@@ -1618,11 +1674,12 @@ globalThis.__kept = async (saved, { press = [], set = [], models = [], ctx = "",
   globalThis.document.createElement = () => fake("__made" + (nth++));
   try {
     st.setTopology({ proxies: [], clients: [], routers: [], assignments: {}, nodes: [{ id: "h1", role: "host", servers: saved ? [{ isSlot: true, clientId: "h1", cellId: "c22031",
-      port: null, phase: "stopped", model: "a", slotConfig: saved }] : [] }] });
+      port: null, phase: "stopped", model: "a", slotConfig: saved, ...run }] : [] }] });
     wired = rc.CELL_FORM.wired; rc.CELL_FORM.wired = true;
     // The listeners the page binds to its switches when it is drawn: the form's own for the ones it draws, the projector's for the one the page holds.
     for (const field of cst.toggleFields.filter((one) => one !== "OFFLOAD_MMPROJ")) fm.renderField(field, "tr-");
     rc.CELL_FORM.bindOffload();
+    if (story) return await story(fake);
     rc.fillCellForm("h1", "gpu0", [], saved ? "c22031" : "");
     const shown = (field) => (cst.toggleFields.includes(field) ? fake("tr-" + field).checked : fake("tr-" + field).value);
     const screen = Object.fromEntries(["PARALLEL", "N_GPU_LAYERS", "CACHE_TYPE_K", "BATCH_SIZE", "ENABLE_FLASH_ATTN", "ENABLE_JINJA", "ENABLE_WEBUI"].map((f) => [f, shown(f)]));
@@ -1652,6 +1709,39 @@ globalThis.__kept = async (saved, { press = [], set = [], models = [], ctx = "",
 globalThis.__sent = (kept, fields) => fields.map((field) => kept.config?.[field] ?? null);
 globalThis.__keys = (kept, fields) => fields.filter((field) => Object.hasOwn(kept.config || {}, field));
 """
+# Issue #652: the whole way of a save over a running process, with nothing of it made up but the page's elements and the controller: the form filled and read
+# as the page does it, the tab's own Apply and Discard, the save, the toast, and the readings of the board. The assembly is one of the launch: its record names
+# three fields, and the first save writes every field of the form. `ENABLE_MLOCK` is sent and not kept, as on the stand. A step says what the bar's slot
+# reads, how many buttons are in it, and the toast that came in it.
+SAVED_OVER = KEPT_FORM + r"""
+const { CellSettings } = await import(pathToFileURL(process.env.JS_ROOT + "/cell-settings.js").href);
+globalThis.__savedOver = (hands, build = {}) => __kept({ RUNNER: "llama-server", MODEL_FILE: "m/a.gguf", CTX_SIZE: "4096" }, { run: { phase: "running", pid: 41, startedAt: 1000, ...build }, story: async (fake) => {
+  const slot = { innerHTML: "", dataset: { cellWindowFoot: "c22031", running: "1" }, querySelector: (one) => (slot.innerHTML.includes(one.slice(1, -1)) ? {} : null) };
+  const doc = { querySelector: (one) => (one.startsWith("[data-cell-window-foot") && !one.endsWith("> *") ? slot : null), querySelectorAll: () => [], getElementById: () => null, addEventListener() {} };
+  const tab = new CellSettings({ aliases: { data: null, read: async () => { throw new Error("none"); } }, catalog: { data: {}, read: async () => ({}) }, line: async () => null });
+  tab.bind(doc, { form: rc.CELL_FORM, confirm: async () => true });
+  const seen = [];
+  const say = () => {
+    const toast = fake("toast");
+    seen.push([slot.innerHTML.replace(/<button.*?<\/button>/g, "").replace(/<[^>]*>/g, ""), (slot.innerHTML.match(/<button/g) || []).length, toast.innerHTML || toast.textContent]);
+    Object.assign(toast, { innerHTML: "", textContent: "" });
+  };
+  const land = (number, row) => { st.TOPOLOGY_READINGS.land(number, { ...st.topology, nodes: [{ id: "h1", role: "host", servers: [row] }] }); tab.followBoard(doc); };
+  const row = () => st.topology.nodes[0].servers[0];
+  let kept = {};
+  const reads = (run = {}) => land(st.TOPOLOGY_READINGS.setOut(), { ...row(), ...kept, ...run });
+  const threads = (value) => { rc.CELL_FORM.set("THREADS", value); tab.sync(doc); };
+  const apply = async () => {
+    await tab.apply(doc);
+    const { config: { ENABLE_MLOCK, ...slotConfig }, values: slotValues, engineId } = JSON.parse(globalThis.__fetchCalls.filter((c) => c.path.endsWith("/save-config")).pop().body);
+    kept = { slotConfig, ...(slotValues && { slotValues }), ...(engineId && { engineId }) };
+  };
+  reads();
+  await tab.open("c22031", doc);
+  await hands({ tab, doc, say, reads, land, row, threads, apply });
+  return seen;
+} });
+"""
 FIELDS_OF_A_NEW_BUILD = ["PARALLEL", "N_GPU_LAYERS", "CACHE_TYPE_K", "CACHE_TYPE_V", "BATCH_SIZE", "UBATCH_SIZE", "ENABLE_JINJA", "ENABLE_FLASH_ATTN", "ENABLE_WEBUI"]
 KEPT = '{ RUNNER: "llama-server", MODEL_FILE: "m/a.gguf", CTX_SIZE: "4096" }'
 OPTIONAL_SWITCHES = ["ENABLE_JINJA", "ENABLE_FLASH_ATTN", "ENABLE_CONT_BATCHING", "ENABLE_WEBUI", "OFFLOAD_MMPROJ"]
@@ -1659,6 +1749,39 @@ PROJECTOR = '{ RUNNER: "llama-server", MODEL_FILE: "m/a.gguf", MMPROJ_FILE: "m/m
 SUGGESTS = '[{ path: "m/a.gguf", suggestedMmproj: "m/mm.gguf" }]'
 
 PINS += [
+    ('settings_saved_over_a_running_process_say_so_until_it_ends', SAVED_OVER,
+     'await __savedOver(async ({ tab, doc, say, reads, threads, apply }) => { say(); threads("8"); say(); await apply(); say(); reads(); reads(); say();'
+     ' threads("6"); say(); tab.discard(); say(); reads({ pid: 42, startedAt: 2000 }); say(); })',
+     json.dumps([["", 0, ""], [en("cwDirtyText", fields="THREADS") + " " + en("cwDirtyRunning"), 2, ""], [en("savedAfterRestart"), 0, ""], [en("savedAfterRestart"), 0, ""],
+                 [en("cwDirtyText", fields="THREADS") + " " + en("cwDirtyRunning"), 2, ""], [en("savedAfterRestart"), 0, ""], ["", 0, ""]]),
+     "#652: the number changed and applied over a running process: the bar's place says «Saved. Takes effect after the model restarts.», with no button and no toast; the next "
+     "readings of the board keep it; changed again, the bar with its buttons; «Discard», the line again; another process, no line"),
+    ('settings_brought_back_to_the_process_wait_for_nothing', SAVED_OVER,
+     'await __savedOver(async ({ say, reads, threads, apply, row }) => { const first = Object.keys(row().slotConfig).length; threads("8"); await apply(); say(); reads(); threads(""); await apply(); say(); reads(); say();'
+     ' if (Object.keys(row().slotConfig).length < first + 10) throw new Error("the record was to come back in other words"); threads("8"); await apply(); say(); })',
+     json.dumps([[en("savedAfterRestart"), 0, ""], ["", 0, en("saved")], ["", 0, ""], [en("savedAfterRestart"), 0, ""]]),
+     "#652: the value the process runs brought back and applied: no line — nothing is left to change —, and «Saved.» by the short toast, though the record of the board now names "
+     "every field of the form and named three when the process began"),
+    ('settings_saved_while_the_model_stands_say_saved_in_a_toast', SAVED_OVER,
+     'await __savedOver(async ({ say, reads, threads, apply }) => { reads({ phase: "stopped", pid: null, startedAt: null }); threads("8"); await apply(); say(); reads(); say();'
+     ' reads({ phase: "running", pid: 50, startedAt: 5000 }); say(); })',
+     json.dumps([["", 0, en("saved")], ["", 0, ""], ["", 0, ""]]),
+     "#652: applied while the model stands: «Saved.» and not a word of a restart, neither then nor once it is started"),
+    ('settings_saved_while_the_model_loads_wait_for_its_restart', SAVED_OVER,
+     'await __savedOver(async ({ say, reads, threads, apply }) => { reads({ phase: "stopped", pid: null, startedAt: null }); reads({ phase: "loading", pid: null, startedAt: 4990 }); threads("8"); await apply();'
+     ' say(); reads(); reads({ phase: "running", pid: 50, startedAt: 5000 }); say(); threads(""); await apply(); say(); reads(); say(); })',
+     json.dumps([[en("savedAfterRestart"), 0, ""], [en("savedAfterRestart"), 0, ""], ["", 0, en("saved")], ["", 0, ""]]),
+     "#652: applied while the model loads: its start had read the settings of before, so the bar's place names the restart, with no toast, then and once the model runs; "
+     "the value it was started with brought back: no line, and «Saved.» by the toast"),
+    ('a_late_reading_of_the_old_settings_does_not_blink_the_line', SAVED_OVER,
+     'await __savedOver(async ({ say, reads, land, row, threads, apply }) => { const late = st.TOPOLOGY_READINGS.setOut(), before = row(); threads("8"); await apply(); land(late, before); say(); reads(); say(); })',
+     json.dumps([[en("savedAfterRestart"), 0, ""], [en("savedAfterRestart"), 0, ""]]),
+     "#652: a reading of the board that set out before the save and lands after it says the settings of before: the line stays"),
+    ('settings_saved_are_told_of_the_build_they_were_saved_for', SAVED_OVER,
+     'await __savedOver(async ({ say, threads, apply }) => { threads("8"); globalThis.__fetchReply["/api/topology/server-cell/save-config"] = () => { rc.CELL_FORM.held.cellId = "c9"; return { ok: true }; };'
+     ' await apply(); say(); })',
+     json.dumps([[en("savedAfterRestart"), 0, ""]]),
+     "#652: the form was filled for another build before the controller answered: the line is of the build that was saved, and no «Saved.» of the other one"),
     ('kept_build_saves_none_of_a_new_build_s_defaults', KEPT_FORM,
      f'await (async () => {{ const k = await __kept({KEPT}); return [__sent(k, {json.dumps(FIELDS_OF_A_NEW_BUILD)}), k.config.CTX_SIZE]; }})()',
      json.dumps([[""] * 6 + [None] * 3, "4096"]),
@@ -1994,6 +2117,12 @@ PINS += [
                  [["m/model.gguf", {"context": "8192", "flash-attention": True}], ["m/model.gguf", None]], en("saved")]),
      'Apply отправляет значения формы как есть (#651 шаг 5): контроллер их хранит и не пишет из них ни одного поля; «saved» '
      'говорит вкладке и конфиг, и значения; negative: слова ролей в конфиг сохранения не попадают; без значений — без поля значений'),
+    ('values_brought_back_to_the_process_wait_for_nothing',
+     SAVED_OVER + ' bv.AliasCatalogReader.PAGE.data = ' + VALUES_CATALOG + ';',
+     'await __savedOver(async ({ tab, doc, say, reads, apply }) => { const context = (value) => { rc.CELL_FORM.putValues({ context: value }); tab.sync(doc); };'
+     ' context("8192"); await apply(); say(); reads(); say(); context("4096"); await apply(); say(); reads(); say(); }, { engineId: "E1", slotValues: { context: "4096" } })',
+     json.dumps([[en("savedAfterRestart"), 0, ""], [en("savedAfterRestart"), 0, ""], ["", 0, en("saved")], ["", 0, ""]]),
+     "#652: a build kept on values and an engine ID: the values sent and the ID are weighed with the fields, so the value of the process brought back leaves nothing to wait for"),
     ('apply_holding_values_reads_the_aliases_first_and_without_them_says_why',
      APPLY_ON_VALUES,
      'await (async () => { const f = rc.CELL_FORM; f.engine = { number: "E1", runner: "llama-server" }; f.values = { context: "8192" };'

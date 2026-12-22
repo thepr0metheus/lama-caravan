@@ -2492,14 +2492,14 @@ export const MACHINE_HEAD_LIVE = new MachineHeadLive();
  */
 export class MachinePanes {
   /** What scrolls by itself on the page: the list of models, the column, the page on a wide window, the list beside the rack, the stage
-   *  of the launch block (a node's grid of cards, its texts) and the room of its path's nodes.
+   *  of the launch block (a node's grid of cards, its texts), a saved assembly's settings in it, and the room of its path's nodes.
    *  Asked for when a pane is read, not while this class is built. `MachineDrag` belongs to machine-plan.js, and machine-head.js stands
    *  in the ring of imports that leads back into it: a read in a static field is a read of a binding the ring has entered but not
    *  finished, and the module that entered the ring first dies there. `machine-plan.js` and `cell-stop.js` died on this very line when
    *  booted first — the same trap that killed the board on 2026-11-20 (93d2bcae). The list says the same thing whenever it is asked:
    *  `MachineDrag.PAGE` is a constant of its class, so the late answer is the early one, and there is nothing to keep. */
   static get PANES() {
-    return [MachineDrag.PANE, MachineDrawer.DISK, MachineDrag.PAGE, "[data-machine-legend]", ".launch-stage", "[data-build-nodes]"];
+    return [MachineDrag.PANE, MachineDrawer.DISK, MachineDrag.PAGE, "[data-machine-legend]", ".launch-stage", "[data-stage-list]", "[data-build-nodes]"];
   }
 
   static read(root) {

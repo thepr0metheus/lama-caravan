@@ -498,27 +498,30 @@ PINS += [
 # Issue #377: the cell editor's aside says what the cell has saved from the cell's row of the board, and the board's reading is what moves that row
 # — so the reading that landed tells the editor's form to follow it (CellForm.followBoard; what the form then draws is pinned in
 # scripts/test_js_remote_cells.py). «Apply» is the moment the operator's hands are in the editor: a field of it may hold the focus, and a focused field
-# holds the board's drawing back (topologyInteractionActive) — the aside is not the board, and follows all the same. The two pins below hold the
-# drawing back the way the refresh pins above do, with a spy where the form's method stands.
+# holds the board's drawing back (topologyInteractionActive) — the aside is not the board, and follows all the same. So does the Settings tab (issue
+# #652): what a process runs is known from the readings, and the line «saved, after the restart» goes with the process, drawing or no drawing. The two
+# pins below hold the drawing back the way the refresh pins above do, with a spy where each method stands.
 _FOLLOW_SPY = (
     ' const rc = await import(pathToFileURL(process.env.JS_ROOT + "/remote-cells.js").href); globalThis.__followed = 0;'
-    ' rc.CELL_FORM.followBoard = () => { globalThis.__followed += 1; return true; };')
+    ' rc.CELL_FORM.followBoard = () => { globalThis.__followed += 1; return true; };'
+    ' const cs = await import(pathToFileURL(process.env.JS_ROOT + "/cell-settings.js").href); globalThis.__settings = [];'
+    ' cs.CELL_SETTINGS.followBoard = (doc) => { globalThis.__settings.push(doc === document); };')
 _FOLLOW_DONE = (
-    ' finally { delete rc.CELL_FORM.followBoard; Object.defineProperty(document, "activeElement", { configurable: true, writable: true, value: undefined });'
+    ' finally { delete rc.CELL_FORM.followBoard; delete cs.CELL_SETTINGS.followBoard; Object.defineProperty(document, "activeElement", { configurable: true, writable: true, value: undefined });'
     ' delete globalThis.__fetchReply["/api/topology"]; delete globalThis.__fetchReply["/api/models/rows"]; } })()')
 PINS += [
     ("a_reading_that_landed_tells_the_cell_editor_to_follow_the_board",
      'st.setState({ config: {}, models: [], modelsStamp: "s2" }); ' + _REFRESH_SETUP + _FOLLOW_SPY,
-     'await (async () => { try { await m.refreshTopology(); await m.refreshTopology(); return globalThis.__followed; }' + _FOLLOW_DONE,
-     '2',
+     'await (async () => { try { await m.refreshTopology(); await m.refreshTopology(); return [globalThis.__followed, globalThis.__settings]; }' + _FOLLOW_DONE,
+     '[2, [true, true]]',
      "defect-history #377: after «Apply» the «Current command» of a cell's window kept the old line until the page was reloaded — the board was read and the "
      "editor's form did not listen; now every reading that lands tells the form to follow the board, also while a focused field holds the board's "
-     "drawing back (as in these pins)"),
+     "drawing back (as in these pins); and it tells the Settings tab, which drops the line of what waits for a restart once another process runs (#652)"),
     ("an_outdated_reading_is_not_followed",
      'st.setState({ config: {}, models: [], modelsStamp: "s1" }); ' + _REFRESH_SETUP + _FOLLOW_SPY,
      'await (async () => { try { const way = m.refreshTopology(); st.setTopology({ of: "write" }); await way;'
-     ' return [globalThis.__followed, st.topology.of]; }' + _FOLLOW_DONE,
-     '[0, "write"]',
+     ' return [globalThis.__followed, globalThis.__settings, st.topology.of]; }' + _FOLLOW_DONE,
+     '[0, [], "write"]',
      "negative: a reading left before the answer to a write and came after it — the page does not apply it, and the editor follows what the page holds, "
      "not that reading"),
 ]

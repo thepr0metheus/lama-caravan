@@ -20,21 +20,38 @@ export class CellDetailsControl {
 
   constructor() {
     this.arrived = false;
+    // The assembly the link names was looked for among this machine's and was not there: what is picked after that is the person's answer to it.
+    this.sought = false;
     this.bound = false;
     // The assembly whose launch command the operator keeps open (the ⋯'s Command opens it, its summary folds it): a drawing keeps it open.
     this.command = "";
   }
 
   /** A link to /machine?host=…&cell=…&tab=… opens that assembly in the block, once a page, on the node the tab names — and so picks its model
-   *  on the list (MachineBuild.inspect, issue #152), by the cells the board has just told of: the builder has drawn none yet. */
-  arrive(host, cells, build, href = globalThis.location?.href) {
+   *  on the list (MachineBuild.inspect, issue #152), by the cells the board has just told of: the builder has drawn none yet.
+   *
+   *  `node`, the machine as the board tells it, may have no such assembly: deleted, or never its own (issue #652). The path then says so
+   *  (`build.absent`), while the machine is on the line — of a silent one the page does not know it. The link waits on, and opens the assembly
+   *  if it comes to the board, until the person picks a model or an assembly: that ends it, so the words do not come back and nothing opens
+   *  over what they picked. A model put back from /params before the first drawing is no such answer: an assembly that is here opens over it. */
+  arrive(node, cells, build, href = globalThis.location?.href) {
+    build.absent = null;
     if (this.arrived || !href) return false;
     const url = new URL(href, "http://localhost");
     const id = url.searchParams.get("cell");
-    if (url.searchParams.get("host") !== String(host) || !cells.has(id)) return false;
-    this.arrived = true;
-    build.inspect(id, CellDetailsControl.nodeOf(url.searchParams.get("tab")), cells);
-    return true;
+    if (!id || url.searchParams.get("host") !== String(node.id)) return false;
+    const here = cells.has(id);
+    this.sought ||= !here;
+    if (this.sought && build.everPicked) {
+      this.arrived = true;
+    } else if (here) {
+      this.arrived = true;
+      build.inspect(id, CellDetailsControl.nodeOf(url.searchParams.get("tab")), cells);
+      return true;
+    } else if (node.online) {
+      build.absent = { cell: id, host: node.name || node.id };
+    }
+    return false;
   }
 
   /** The assembly's settings asked for from elsewhere (the board's card): its Settings node on this machine's page, or that page opened on it. */

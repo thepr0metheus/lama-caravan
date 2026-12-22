@@ -658,6 +658,7 @@ themselves.
 - `cell-window-apply`
 - `cell-window-dirty`
 - `cell-window-discard`
+- `cell-window-saved`
 - `cell-yarn-chip`
 
 **client**
@@ -2243,6 +2244,11 @@ differs from what the form was filled with, the window's foot shows
 `cell-window-dirty` (`data-t-state` dirty, or busy while saving) with
 `cell-window-discard` and `cell-window-apply` — the dialog's own Apply, with its
 question. Edits not applied ask before the form is filled for another cell.
+Applied over a running process, the foot shows `cell-window-saved` instead (issue #652): `role="status"`, no buttons, `data-t-state` the key of its
+words (`savedAfterRestart`). It stands until the board's record names another process; a change gives its place back to `cell-window-dirty`, and
+«Discard» brings it again. With the values of the process brought back and applied, or with no process, there is no `cell-window-saved` and the
+toast says «Saved.». A reload of the page may end it. On the machine's page the foot stands at the lower edge of what is seen of the block: check
+that both buttons can be pressed without a scroll, and that the field with the keyboard is not under them.
 The line under the meanings about the set the cell was launched from is
 `cell-settings-provenance` (`data-t-state` absent when the config keeps no mark
 of a set, named when the mark's set resolves by its id; a mark whose set was
@@ -2388,7 +2394,8 @@ lane, a cell's own piece of the RAM (on no card, or a runner that keeps weights 
 whose RSS nobody said has no block and the lane says «RAM not measured: …» under it — a cell on its
 way whose process holds memory already (starting, loading; issue #98) too, its block marked `is-loading` and its row showing
 the measured figure as it starts; and a cell being stopped (issue #124), from the confirmed stop until the topology says it let go
-AND its card says its memory is free (remote-cells.js `CellStopHold`, cell-stop.js `CellStop`): its blocks keep its colour, marked
+AND its card says its memory is free, or tells of another run of the same cell (issue #652: another `pid`, or a start after the stop — `stopping`
+then gives way to `starting` and `running` at that reading) (remote-cells.js `CellStopHold`, cell-stop.js `CellStop`): its blocks keep its colour, marked
 `is-freeing`, sized by what its machine has not freed yet — never «other processes», also while its card says more than its process
 does and while its process is one nvidia-smi cannot name (issue #142), and while its row names no process but the card's list still names
 the process holding its memory — that named process is the cell's block too, never its program's name (issue #145) — its row keeps that
@@ -2472,8 +2479,9 @@ says `data-machine-target` = `ok` or `no`, whether it may lie there.
 Under the map is the launch block, `machine-build` (`data-t-id` = the model it builds for; `data-t-state` = `building`, `whole`, or `none` when no
 model is picked), drawn since issue #104 as the owner's form 2 «Путь сбоку» (2026-11-14): `machine-build-path` at the left (`data-t-state` = the
 state line's phase) and `machine-build-stage` at the right (`data-t-id` = the node it shows), one height in every state (`--stage-height` is
-its floor, the block reaches the window's bottom since issue #492; the ⤢ that made it taller is gone, issue #497). The path's state line is `machine-build-phase` (`data-t-state` = `none`, `building`, `assembled`, `locked`,
-`ready`, `nofit` or `starting`, launch-path-state.js PathPhase). Its steps are `machine-build-step` buttons (`data-t-id` = `model`, `engine`,
+its floor, the block reaches the window's bottom since issue #492; the ⤢ that made it taller is gone, issue #497). The path's state line is `machine-build-phase` (`data-t-state` = `none`, `absent`, `building`, `assembled`, `locked`,
+`ready`, `nofit` or `starting`, launch-path-state.js PathPhase). `absent` answers a link `?cell=…` to an assembly this machine does not have
+(issue #652): `.launch-path-says` names the assembly and the machine, the steps are those of `none`, and the first pick ends it for good. Its steps are `machine-build-step` buttons (`data-t-id` = `model`, `engine`,
 `quant`, `params`, `place` or `talk`; `aria-pressed` on the one the stage shows; `data-t-state` = `done`, `next` — the step still to choose,
 framed, issue #88 — `bad` (a place too small) or `open`); with no model every step is shut (`disabled`) and the stage is `howto`: it holds
 `machine-build-how` with three `machine-build-how-step`s (`data-t-id` = `1`, `2`, `3`: pick a model, engine and quant, onto a lane then the

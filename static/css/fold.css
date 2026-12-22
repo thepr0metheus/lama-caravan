@@ -330,10 +330,17 @@ a.cw-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .bv-src-build { color: var(--yellow); }
 .bv-src-alias { color: var(--accent); }
 .bv-src-own { color: var(--good); }
-.cw-foot { flex: none; padding: 10px 16px 12px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
+/* The bar of what is not applied, under the settings of a saved assembly (issue #652; where it stands is launch-path.css's): the accent's line on
+   its upper edge and a shade over the list that goes under it. Its words are two lines at most — three where the bar is narrow and the buttons
+   stand in a row of their own, for there two do not hold what it says of one value — and scroll inside them: long names push neither button
+   away. */
+.cw-foot { container: settings-bar / inline-size; flex: none; padding: 10px 16px 12px; border-top: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel)); box-shadow: 0 -12px 16px -14px #000; }
 .cw-foot:empty { display: none; }
 .cw-dirty { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.cw-dirty-text { flex: 1 1 260px; min-width: 0; font-size: 12.5px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.cw-dirty-text { flex: 1 1 260px; min-width: 0; max-height: 36.25px; overflow-y: auto; scrollbar-width: thin; font-size: 12.5px; line-height: 1.45; color: var(--text);
+  overflow-wrap: anywhere; }
+@container settings-bar (max-width: 520px) { .cw-dirty-text { max-height: 54.375px; } }
 
 @media (max-width: 560px) {
   .cwm { flex-wrap: wrap; }

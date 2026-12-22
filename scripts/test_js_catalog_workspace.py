@@ -110,19 +110,45 @@ assert.ok(!html.includes('role="dialog"')&&!html.includes('backdrop')&&!html.inc
 assert.equal(details.title,'Selected <model>');assert.equal(details.talkable,true);
 for(const fact of ['ACTUAL COMMAND','ACTUAL LOG','OWN CHAT','VOICE LIVE PAGE','PENDING APPLY','data-boot="c-test"','Only stopped','SLOTS','EXISTING EDITOR']) assert.ok(html.includes(fact),fact);
 assert.ok(!new CellDetails({key:'c2'}).talkable,'no invented talk capability');
+// The Settings node (issue #652): its head and the settings stand in the list that scrolls; the bar of what is not applied under it, not in it.
+const {CellStage}=await import('../static/js/launch-cell-stage.js');
+const [scrolls,...bar]=CellStage.html({shown:'params',details}).split('<div class="cw-foot"');
+assert.ok(scrolls.startsWith('<div class="launch-stage-list" data-stage-list>')&&scrolls.includes('launch-stage-head')&&scrolls.includes('EXISTING EDITOR'),'the head and the settings are in what scrolls');
+assert.deepEqual([(scrolls.match(/<div\b/g)||[]).length-(scrolls.match(/<\/div>/g)||[]).length,bar],[0,[' data-cell-window-foot="c-test" data-running="">PENDING APPLY</div>']],'the bar stands after what scrolls, never inside it');
+assert.ok(!CellStage.html({shown:'params',details:new CellDetails({key:'c3',settings:{rows:[]}})}).includes('cw-foot'),'negative: settings that may not be edited have no bar');
 // A link's ?tab= by the old window's words opens the node that holds that panel now; a node's own name opens it; `params` keeps its old
 // meaning, the model's parameters (the Model node), and the settings are `settings`.
 const control=new CellDetailsControl();
 assert.deepEqual(['overview','log','description','params','comment','engine','settings','talk','quant','place','power','model','nope','',null].map((tab)=>CellDetailsControl.nodeOf(tab)),
   ['power','power','model','model','model','engine','params','talk','quant','place','power','model','','','']);
-let shown=null;const builder={inspect:(id,node)=>{shown=[id,node];}};
-assert.equal(control.arrive('h',new Map([['a',{}]]),builder,'http://local/machine?host=h&cell=a&tab=description'),true);
+let shown=null;const builder={inspect:(id,node)=>{shown=[id,node];}};const machine={id:'h',name:'Box',online:true};
+assert.equal(control.arrive(machine,new Map([['a',{}]]),builder,'http://local/machine?host=h&cell=a&tab=description'),true);
 assert.deepEqual(shown,['a','model'],'the old Description tab opens the Model node');
-assert.equal(control.arrive('h',new Map([['a',{}]]),builder,'http://local/machine?host=h&cell=a&tab=log'),false,'once a page');
+assert.equal(control.arrive(machine,new Map([['a',{}]]),builder,'http://local/machine?host=h&cell=a&tab=log'),false,'once a page');
 const fresh=new CellDetailsControl();shown=null;
-assert.equal(fresh.arrive('h',new Map([['a',{}]]),builder,'http://local/machine?host=h&cell=a'),true);
+assert.equal(fresh.arrive(machine,new Map([['a',{}]]),builder,'http://local/machine?host=h&cell=a'),true);
 assert.deepEqual(shown,['a',''],'no tab: the assembly opens on its usual node');
-assert.equal(new CellDetailsControl().arrive('h',new Map(),{},'http://local/machine?host=h&cell=a'),false,'negative: an assembly the machine does not have is opened nowhere');
+// A link to an assembly the machine does not have (issue #652). A page on it, drawn reading after reading: what the builder is told is not here,
+// and what is opened. `has` — the assemblies the board tells of; `silent` — the machine is not on the line; `picks` — something is picked before it.
+const page=(link)=>{const c=new CellDetailsControl();const b={everPicked:false,absent:null,inspect:(id,node)=>{b.opened=[id,node];}};
+ return (has,{silent=false,picks=false,node={}}={})=>{b.everPicked||=picks;b.opened=null;
+  c.arrive({...machine,online:!silent,...node},new Map(has.map((id)=>[id,{}])),b,`http://local/machine?${link}`);return b.opened??b.absent;};};
+const gone={cell:'cdead0001',host:'Box'};
+let at=page('host=h&cell=cdead0001&tab=power');
+assert.deepEqual([at(['a']),at(['a'])],[gone,gone],'the machine answers and has no such assembly: said, drawing after drawing');
+assert.deepEqual(at([],{node:{name:''}}),{cell:'cdead0001',host:'h'},'a machine with no name of its own is said by its id');
+assert.deepEqual([at(['a'],{silent:true}),at(['a'])],[null,gone],'negative: of a silent machine the page does not know it, and says nothing until it answers again');
+assert.deepEqual([at(['a','cdead0001']),at(['a'])],[['cdead0001','power'],null],'the assembly comes later, nothing was picked: it opens, once');
+at=page('host=h&cell=cdead0001');
+assert.deepEqual([at(['a']),at(['a'],{picks:true}),at(['a']),at(['a','cdead0001'])],[gone,null,null,null],'something was picked: the words do not come back, and the assembly come later opens over nothing');
+at=page('host=h&cell=cdead0001');
+assert.deepEqual([at(['a']),at(['a','cdead0001'],{picks:true})],[gone,null],'picked by the drawing that brings the assembly: what was picked stays');
+at=page('host=h&cell=cdead0001');
+assert.deepEqual([at([],{silent:true}),at([],{silent:true,picks:true}),at([]),at(['cdead0001'])],[null,null,null,null],'picked while the machine was silent: the same');
+at=page('host=h&cell=cdead0001');
+assert.deepEqual(at(['cdead0001'],{picks:true}),['cdead0001',''],'a model put back from /params before the first drawing is no answer to the link: an assembly that is here opens, as before');
+for(const [link,why] of [['host=other&cell=cdead0001','a link to another machine'],['host=h','a page with no link to an assembly'],['host=h&cell=','a link that names none']])
+ assert.equal(page(link)([]),null,`negative: ${why} says nothing is missing`);
 let redrawn=0;shown=null;
 new CellDetailsControl().open('a','h',{inspect:(id,node)=>{shown=[id,node];},redraw:()=>{redrawn+=1;}},'http://local/machine?host=h');
 assert.deepEqual([shown,redrawn],[['a','params'],1],'the settings asked for on this machine\'s page: its Settings node, drawn');

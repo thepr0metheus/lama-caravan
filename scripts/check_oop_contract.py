@@ -63,7 +63,7 @@ LONG_MODULES = {
     "build-values.js": 893,
     "canvas.js": 2649,
     "cell-config.js": 611,
-    "cell-settings.js": 1469,
+    "cell-settings.js": 1466,
     "charts.js": 1575,
     "cloud.js": 1120,
     "form.js": 1858,

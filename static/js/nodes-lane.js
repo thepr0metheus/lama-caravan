@@ -93,7 +93,7 @@ export class NodesLane {
           const launch = MACHINE_BUILD.launch();
           if (launch && MACHINE_BUILD.server() && !picks.has(MachineBuild.KEY)) picks.set(MachineBuild.KEY, LaunchFacts.of(launch, n));
           MACHINE_PICK.know(picks);
-          CELL_DETAILS.arrive(n.id, picks, MACHINE_BUILD);
+          CELL_DETAILS.arrive(n, picks, MACHINE_BUILD);
         }
         // The machine this controller runs on carries its Server stats (CPU,
         // RAM, network, disk, processes — the controller's own monitor, mounted,

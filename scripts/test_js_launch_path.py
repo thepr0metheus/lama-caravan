@@ -6,7 +6,8 @@ The block under the rack is a path at the left — Model → 1 Engine → 2 Quan
 states are (launch-switch-state.js): launch-path-state.js decides the state line (PathPhase), what a start still waits for (PowerChecks) and
 what a placed assembly takes (PlaceEstimate); launch-path.js draws the path, launch-stage.js the stage, launch-safety.js the switches — one
 form since the old strip went (issue #104). Pinned here, each claim with its negative:
-  * the state line of every draft state: no model, the three steps, assembled, locked, ready, too small, viewer, a start being made;
+  * the state line of every draft state: no model, the assembly of a link the machine does not have (issue #652), the three steps, assembled,
+    locked, ready, too small, viewer, a start being made;
   * the switch the line asks the operator to turn (issue #133): the lock once assembled, the power once ready — a saved assembly's too —
     marked on its row in the path, and no switch in any other phase;
   * the list of what a start waits for is all ticked exactly when the power switch is ready to start — one table of every case, the two
@@ -56,6 +57,23 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
   const at = (facts) => { const p = PathPhase.ofDraft(facts); return [p.state, p.lamp, p.word, p.says]; };
   const parts = { engine: "llama-server", quant: "q4.gguf", params: "" };
   assert.deepEqual(at({}), ["none", "", "No model picked", "Open Models and pick a model."]);
+  // The assembly a link names and the machine does not have (issue #652): said where «No model picked» stood, and no longer once a model is picked.
+  const absent = { cell: "cdead0001", host: "Box" };
+  assert.deepEqual(at({ absent }), ["absent", "", "No such assembly here", "Box has no assembly cdead0001. It may have been deleted."]);
+  assert.equal(at({ absent, model: true, picked: { engine: "", quant: "", params: "" } })[0], "building", "negative: with a model picked its own step is said");
+  assert.equal(PathPhase.ofDraft({ absent }).waits, "", "it asks for no switch");
+  // Anybody writes an address: both names go to the page as words, in the sentence and in its hover.
+  const typed = LaunchPath.phaseHtml(PathPhase.ofDraft({ absent: { cell: '<img src=x onerror=alert(1)>', host: '"><b id=x>' } }));
+  assert.deepEqual([typed.includes("<img"), typed.includes("<b id"), typed.match(/&lt;img src=x onerror=alert\(1\)&gt;/g).length, typed.match(/&quot;&gt;&lt;b id=x&gt;/g).length], [false, false, 2, 2]);
+  // Six languages: the word is another one than «No model picked», and the sentence names the assembly and the machine; in Russian the owner's words.
+  const said = {};
+  for (const lang of ["en", "zh", "es", "de", "ru", "ar"]) {
+    const words = (await import(`../static/js/i18n/${lang}.js`)).default;
+    said[lang] = [words.pathPhaseAbsent, words.pathSayAbsent];
+    assert.ok(words.pathPhaseAbsent && words.pathPhaseAbsent !== words.pathPhaseNone && words.pathSayAbsent.includes("{cell}") && words.pathSayAbsent.includes("{host}"), lang);
+  }
+  assert.equal(new Set(Object.values(said).map(String)).size, 6, "each language in its own words");
+  assert.deepEqual(said.ru, ["Такой сборки здесь нет", "Сборки {cell} на {host} нет. Возможно, её удалили."]);
   assert.deepEqual(at({ model: true, picked: { engine: "", quant: "", params: "" } }), ["building", "", "Building", "step 1 of 3 · choose an engine ID"]);
   assert.deepEqual(at({ model: true, picked: { engine: "llama-server", quant: "", params: "" } }), ["building", "", "Building", "step 2 of 3 · choose a quant"]);
   // Whole, no set chosen: the settings are optional, and the line says so — the step is still the third, not "assembled".

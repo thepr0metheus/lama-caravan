@@ -44,7 +44,7 @@ import {
 } from "./llama-edit.js";
 import { MachinePlanStart } from "./machine-plan.js";
 import { PeakMark } from "./peak-mark.js";
-import { cellHolds, machineGpuLabel, mountPlacementMap, refreshComputeTarget } from "./memory.js";
+import { machineGpuLabel, mountPlacementMap, refreshComputeTarget } from "./memory.js";
 import { startMonitor, TOPOLOGY_PACE } from "./polling.js";
 import { setTopology, state, topology, ui } from "./state.js";
 import { topologyAssignmentsByAgent } from "./topology-activity.js";
@@ -57,6 +57,7 @@ import { TalkCell, TalkWindow } from "./voice-talk.js";
 import { cellRunnerId } from "./model-jobs.js";
 import { LiveCell, LiveWindow } from "./voice-live.js";
 import { PackageFields } from "./package-fields.js";
+import { SettingsRun } from "./settings-run.js";
 
 // The machine a scout reports, by its id: GPUs, CPU, address, liveness. Its
 // own record (topology.hosts) — not the client that may share the id, which
@@ -154,12 +155,12 @@ export class CellButton {
  * A stop asked of a cell holds the board's word that the cell is stopping (`_stoppingCells`, `_pendingCellActions`) until the topology
  * says it let go of its memory — stopped, failed, a reserved place, or gone from the board (machine-plan.js MachinePlanStart.letGo) — and
  * its machine's readings say that memory is free (issue #124, cell-stop.js CellStop: "stopped" came ~4 s before the card let go of 31 GB),
- * not a fixed beat after the controller answered. That beat was 1.2 s: the topology then still said "running" for ~7 s, and every switch of
- * the cell flipped back on before it went off (issue #87, seen live 2026-11-14). The topology is read anew every TICK_MS while it waits
- * (the plan's own beat), and the hold lets go after WAIT_MS whatever the topology says: a stop the scout never reports must not keep the
- * cell "stopping" for good. What each cell held when its stop was asked is kept (`stops`) for the machine's page, which draws the machine
- * as the stops leave it (`over`); each record leaves on every way out — done, timed out, refused, failed. Everything it touches is handed
- * in, so a test drives it without a page or a clock.
+ * or that another run began in it (`began`, issue #652) — not a fixed beat after the controller answered. That beat was 1.2 s: the topology
+ * still said "running" for ~7 s, and every switch of the cell flipped back on before it went off (issue #87). The topology is read anew
+ * every TICK_MS while it waits (the plan's own beat), and the hold lets go after WAIT_MS whatever the topology says: a stop the scout never
+ * reports must not keep the cell "stopping" for good. What each cell held when its stop was asked is kept (`stops`) for the machine's page,
+ * which draws the machine as the stops leave it (`over`); each record leaves on every way out — done, timed out, refused, failed. All it
+ * touches is handed in, so a test drives it without a page or a clock.
  */
 export class CellStopHold {
   /** @param refresh () → the topology read anew; @param phaseOf (cellId) → the cell's phase as the board holds it, "" for a cell it does
@@ -180,8 +181,8 @@ export class CellStopHold {
     this.stops.delete(String(cellId));
   }
 
-  /** Until the topology says the cell let go and its machine's readings say its memory is free, or the time is up. True when they said so;
-   *  false when the time ran out. A stop asked without `begin` is taken at the first reading. */
+  /** Until the topology says the cell let go and its machine's readings say its memory is free, or that it runs again; or the time is up. True
+   *  when they said so; false when the time ran out. A stop asked without `begin` is taken at the first reading. */
   async until(cellId) {
     const id = String(cellId);
     const end = this.now() + MachinePlanStart.WAIT_MS;
@@ -189,10 +190,10 @@ export class CellStopHold {
       for (;;) {
         try { await this.refresh(); } catch { /* a reading that failed says nothing of the cell: the next one is asked */ }
         const node = this.nodeOf(id);
-        const stop = (this.stops.get(id) || CellStop.taken(node, id)).moved(node);
-        this.stops.set(id, stop);
         const gone = MachinePlanStart.letGo(this.phaseOf(id));
-        if (gone && stop.freed(node, { gone })) return true;
+        const stop = (this.stops.get(id) || CellStop.taken(node, id)).moved(node, { gone });
+        this.stops.set(id, stop);
+        if (gone ? stop.freed(node, { gone }) : stop.began(node)) return true;
         if (this.now() >= end) return false;
         await this.pause(MachinePlanStart.TICK_MS);
       }
@@ -1658,7 +1659,7 @@ export async function submitRemoteLlamaStart({ confirmed = false, recovery = nul
   if (!confirmed && !(await appConfirm(t("dlgApplyCellConfig"), { danger: false, confirmLabel: "OK", scene: "start" }))) return false;
 
   let saved = false;
-  const held = cellHolds("tr-");        // does the cell run? — asked before the request, while the form still names it
+  const cellId = CELL_FORM.held.cellId, sent = { config: read, values, engineId: CELL_FORM.engineId() };   // by the answer the form may hold another cell
   try {
     const res = await api("/api/topology/server-cell/save-config", {
       method: "POST",
@@ -1674,12 +1675,11 @@ export async function submitRemoteLlamaStart({ confirmed = false, recovery = nul
     });
     // A new cell is held by the id the controller gave it: the next Apply saves it again rather than making another.
     if (!CELL_FORM.held.cellId && res?.cellId) CELL_FORM.held.cellId = String(res.cellId);
-    // Saved is not applied: a running cell keeps the settings it started with until it restarts, and the editor used to
-    // close on "Saved." as if the change had landed (2026-10-17: a split mode picked on the running 70B, nothing happened).
-    toast(held.live ? t("savedKeepsRunning") : t("saved"));
-    // A cell this editor saves is the caravan's: a chip that hides the
-    // caravan's cells gives way, or a cell just made from a shelf's "+" would
-    // be saved out of sight.
+    // Saved is not applied: a running cell keeps the settings it started with (2026-10-17: a split mode picked on the running 70B, nothing
+    // happened). The Settings tab says so for as long as it is so (settings-run.js); the short word is for a save nothing waits for.
+    if (!SettingsRun.saved(cellId, sent)) toast(t("saved"));
+    // A cell this editor saves is the caravan's: a chip that hides the caravan's cells gives way, or a cell just made from a shelf's "+"
+    // would be saved out of sight.
     CARD_FOLD.reveal(CELL_FORM.held.hostId, "caravan");
     // Pulse the cell card so the eye lands where the chip flips to CONFIGURED.
     flashCell(CELL_FORM.held.cellId, 2600);

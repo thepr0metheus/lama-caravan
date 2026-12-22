@@ -207,7 +207,7 @@ const { CellSettings } = await import(pathToFileURL(root + "/cell-settings.js").
 const { ModelFitsReading } = await import(pathToFileURL(root + "/model-fits.js").href);
 const { SettingsIdGrid } = await import(pathToFileURL(root + "/settings-id-grid.js").href);
 const en = (await import(pathToFileURL(root + "/i18n/en.js").href)).default;
-const out = { en: Object.fromEntries(Object.entries(en).filter(([k]) => /^(bv|cwSet|cwDirty|launchSaveAs|cloudTryAgain|paramsStarTip|lastStopUnknown|engineIdsNoVersion$|engineIdsMissingOn$|machineBuildOwnWeights$|fit)/.test(k))) };
+const out = { en: Object.fromEntries(Object.entries(en).filter(([k]) => /^(bv|cwSet|cwDirty|launchSaveAs|cloudTryAgain|paramsStarTip|lastStopUnknown|engineIdsNoVersion$|engineIdsMissingOn$|machineBuildOwnWeights$|fit|savedAfterRestart$)/.test(k))) };
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 // The answer of GET /api/aliases the tab reads: the controller's table — and E5, a second ID of llama.cpp with commands of five aliases,
@@ -348,7 +348,9 @@ const page = () => {
     return e;
   };
   const doc = { els, paints, activeElement: null, ids: new Map(), listeners: [], byKind: {},
-    querySelector: (s) => els.get(s) || null,
+    // A bar that says something (issue #652): the foot of a build with anything drawn in it.
+    querySelector: (s) => (s === "[data-cell-window-foot] > *" ? [...els].find(([sel, e]) => sel.startsWith("[data-cell-window-foot") && e._inner)?.[1]
+      : s === "[data-cell-window-foot]" ? [...els].find(([sel]) => sel.startsWith(s.slice(0, -1)))?.[1] : els.get(s)) || null,
     querySelectorAll: (s) => (s === "[data-cell-settings-view]" ? [...els.values()].filter((e) => e.dataset.cellSettingsView) : []),
     getElementById: (id) => doc.ids.get(id) || null,
     addEventListener(kind, fn) { this.listeners.push(kind); (this.byKind[kind] ||= []).push(fn); } };
@@ -365,7 +367,8 @@ const page = () => {
       view.layers[`[data-cw-layer="${name}"]`] = l;
     }
     view.layers[".cw-lead"] = mk(`lead ${k}`);
-    const foot = mk(`[data-cell-window-foot="${k}"]`, { dataset: { running: "" } });
+    const foot = mk(`[data-cell-window-foot="${k}"]`, { dataset: { running: "", cellWindowFoot: k } });
+    foot.querySelector = (one) => (foot._inner.includes(one.slice(1, -1)) ? {} : null);
     return { view, foot, layer: (n) => view.layers[`[data-cw-layer="${n}"]`], lead: () => view.layers[".cw-lead"]._outer };
   };
   return { doc, cell, paints };
@@ -737,7 +740,9 @@ let writes = 0;
 form.onWrite = () => { writes += 1; cs.sync(P.doc); };
 const valuesSel = 'layer values c1 |inner';
 const beforePaint = P.paints[valuesSel] || 0;
-P.doc.activeElement = { id: "bv-context", selectionStart: 4, selectionEnd: 4, closest: (s) => (s === "[data-cell-settings-view]" ? A.view : null) };
+const inSight = [];
+P.doc.activeElement = { id: "bv-context", selectionStart: 4, selectionEnd: 4, closest: (s) => (["[data-cell-settings-view]", "[data-stage-list]"].includes(s) ? A.view : null),
+                        matches: (s) => s.split(", ").includes("input"), scrollIntoView: (how) => { inSight.push(how); } };
 P.doc.ids.set("bv-context", { focus() { this.focused = (this.focused || 0) + 1; }, setSelectionRange(a, b) { this.range = [a, b]; } });
 out.setContext = cs.setValue("context", "8192", P.doc);
 {
@@ -747,9 +752,38 @@ out.setContext = cs.setValue("context", "8192", P.doc);
                    dirty: cs.dirty(), values: cs.valuesDirty(), foot: A.foot.innerHTML, paints: (P.paints[valuesSel] || 0) - beforePaint, writes,
                    focus: [P.doc.ids.get("bv-context").focused, P.doc.ids.get("bv-context").range] };
 }
+// Issue #652: the bar never lies over the field with the keyboard. Drawn, it brings that field in sight; so does a press on that very field while
+// it stands. A press on anything else moves nothing: «▾» of another row leaves the keyboard where it was, a star of the list has it itself. It moves
+// nothing for a keyboard elsewhere, and nothing once there is no bar.
+{
+  const field = P.doc.activeElement, press = (target) => P.doc.byKind.click[1]({ target }), seen = [inSight.length], moved = [];
+  press(field);
+  seen.push(inSight.length);
+  press({ matches: () => false });
+  press({ matches: field.matches });   // a field that takes no keyboard, shut as it is
+  const other = (name, matches, closest) => { const el = { matches, closest, scrollIntoView: () => { moved.push(name); } }; P.doc.activeElement = el; press(el); };
+  other("a star of the list", () => false, field.closest);
+  other("a field outside the list", field.matches, () => null);
+  P.doc.activeElement = field;
+  seen.push(inSight.length);
+  cs.setValue("context", "32768", P.doc);
+  press(field);
+  seen.push(inSight.length);
+  out.inSight = { seen, moved, how: inSight[0], bar: A.foot.innerHTML };
+}
 P.doc.activeElement = null;
-cs.setValue("context", "32768", P.doc);
 out.back = { dirty: cs.dirty(), values: cs.valuesDirty(), foot: A.foot.innerHTML };
+// Issue #652: what the bar says — four names and how many more, whole in its hover too; of a build that runs, that it keeps its old settings; its
+// two buttons by their words, shut while a save is on its way. Nothing changed: nothing.
+{
+  const { SettingsBar } = await import("../static/js/settings-bar.js");
+  const read = (changed, state) => {
+    const html = SettingsBar.html("c1", changed, state);
+    return { tip: (html.match(/class="cw-dirty-text" title="([^"]*)"/) || [])[1], words: (html.match(/class="cw-dirty-text"[^>]*>([^<]*)</) || [])[1],
+             buttons: [...html.matchAll(/<button[^>]*?( disabled)?>([^<]*)</g)].map((m) => [m[2], !m[1]]) };
+  };
+  out.barSays = [read(["a<1>", "b", "c", "d", "e", "f"], { running: true }), read(["a", "b", "c", "d"]), read(["a"], { busy: true }), SettingsBar.html("c1", [], { running: true })];
+}
 
 // A space typed before the next word stays in the box: the value is read trimmed, and the box the hand types in gets the hand's text
 // back; a value another hand wrote meanwhile is drawn as it is.
@@ -1522,6 +1556,76 @@ out.openGone = [await cs.open("c0ffee", P.doc), cs.key, cs.holds("c1")];
   await tab.open("c1", Q.doc);
   out.recovery.next = await tab.apply(Q.doc);
 }
+// Issue #652: settings saved over a running process say so where «Apply» was pressed, for as long as that process runs. The form is this test's; its
+// save tells what the controller took, as the real one does (remote-cells.js submitRemoteLlamaStart). `saw`: what stands in the bar's slot — the
+// words, the buttons —, and how many times it was drawn since.
+{
+  const { SettingsRun } = await import(pathToFileURL(root + "/settings-run.js").href);
+  const st = await import(pathToFileURL(root + "/state.js").href);
+  const Q = page(), slot = Q.cell("c1").foot, F = new Form(structuredClone(SAVED), { c1: { context: "32768", parallel: "2" }, c2: { threads: "8" } });
+  slot.dataset.running = "1";
+  const run = { phase: "running", pid: 41, startedAt: 1000 };
+  const rowOfBoard = (key) => ({ clientId: "h1", cellId: key, ...(key === "c1" ? run : { phase: "stopped", pid: null }), slotConfig: F.saved[key], slotValues: F.savedValues[key], engineId: KEPT_ON[key] });
+  globalThis.__stubReturns["remote-cells.boardCell"] = (key) => (key in SAVED ? rowOfBoard(key) : null);
+  F.duringSave = async () => { SettingsRun.saved(F.key, { config: F.read(), values: F.valuesNow(), engineId: F.engineId() }); };
+  const tab = new CellSettings({ catalog: new Catalog({ meanings: DICT }), aliases: new Aliases(ANSWER), line: async () => null, draft: async () => null });
+  tab.bind(Q.doc, { form: F, confirm: async () => true });
+  F.onWrite = () => tab.sync(Q.doc);
+  const reads = () => { st.setTopology({ nodes: [{ id: "h1", servers: [rowOfBoard("c1"), rowOfBoard("c2")] }] }); tab.followBoard(Q.doc); };
+  const drawn = () => Q.paints['[data-cell-window-foot="c1"] |inner'] || 0;
+  let before = 0;
+  const saw = () => {
+    const html = slot.innerHTML, times = drawn() - before;
+    before = drawn();
+    return { words: (html.match(/class="cw-dirty-text"[^>]*>([^<]*)</) || [])[1] ?? "", buttons: [...html.matchAll(/<button[^>]*>([^<]*)</g)].map((m) => m[1]),
+             hook: (html.match(/data-t="([^"]+)" data-t-id="c1" data-t-state="([^"]+)"/) || []).slice(1), role: (html.match(/role="([^"]+)"/) || [])[1] ?? "", times };
+  };
+  reads();
+  await tab.open("c1", Q.doc);
+  reads();
+  const seen = out.savedOver = { opened: saw() };
+  tab.setValue("context", "8192", Q.doc);
+  seen.changed = saw();
+  reads();
+  seen.changedAndRead = saw();
+  await tab.apply(Q.doc);
+  seen.applied = saw();
+  reads(); reads();
+  seen.read = saw();
+  tab.setValue("context", "4096", Q.doc);
+  seen.changedAgain = saw();
+  tab.discard();
+  seen.discarded = saw();
+  await tab.open("c2", Q.doc);
+  reads();
+  seen.another = [saw(), tab.footHtml("c1", { running: true }) !== "", tab.footHtml("c2", { running: true })];
+  await tab.open("c1", Q.doc);
+  seen.cameBack = saw();
+  tab.setValue("context", "32768", Q.doc);
+  await tab.apply(Q.doc);
+  seen.broughtBack = saw();
+  tab.setValue("context", "8192", Q.doc);
+  await tab.apply(Q.doc);
+  reads();
+  seen.appliedAgain = saw();
+  Object.assign(run, { pid: 42, startedAt: 2000 });
+  reads();
+  seen.restarted = saw();
+  Object.assign(run, { phase: "stopped", pid: null, startedAt: null });
+  reads();
+  tab.setValue("context", "2048", Q.doc);
+  await tab.apply(Q.doc);
+  reads();
+  seen.stands = saw();
+  delete globalThis.__stubReturns["remote-cells.boardCell"];
+  st.setTopology(null);
+  // A browser hands the slot's HTML back in its own spelling: an apostrophe of a name as itself, not as the entity it was written by.
+  const { SettingsBar } = await import(pathToFileURL(root + "/settings-bar.js").href);
+  const own = SettingsBar.html("c1", ["Model's window"], { running: true }), asBrowser = own.replaceAll("&#39;", "'");
+  const bar = { innerHTML: asBrowser, querySelector: (one) => (bar.innerHTML.includes(one.slice(1, -1)) ? {} : null) };
+  SettingsBar.follow(Q.doc, bar, own);
+  seen.spelled = [own !== asBrowser, bar.innerHTML === asBrowser];
+}
 out.arity = ARITY;
 
 """ + emit("out")
@@ -1734,7 +1838,7 @@ def main():
     check(pv["rule"] == ["absent", "named", "gone", "gone"], "правило трёх состояний — значениями")
 
     print("открытие:")
-    check(got["bound"] == {"listeners": {"filled": 1, "saved": 1, "moved": 1}, "doc": ["click", "keydown", "mousedown", "click", "input", "change", "focusin"], "editor": True},
+    check(got["bound"] == {"listeners": {"filled": 1, "saved": 1, "moved": 1}, "doc": ["click", "click", "keydown", "mousedown", "click", "input", "change", "focusin"], "editor": True},
           "bind: вкладка слышит «заполнена», «сохранена», «переехал»; слушатели страницы — один раз (negative: второй bind не добавляет)")
     check(got["noKeeper"] == ["undefined", "undefined"], "negative: хранитель правок диалога ушёл вместе с диалогом — вопрос задаёт вкладка")
     check(got["readState"] == {"reads": [False, True], "data": True},
@@ -1853,7 +1957,37 @@ def main():
           "подвал называет алиас по имени, а не поле, и даёт «Отменить» и «Применить»")
     check(a["writes"] == 1 and a["paints"] == 1 and a["focus"] == [1, [4, 4]],
           "одна запись — одна перерисовка строк; слушатель формы не рисует второй раз; поле ввода и каретка возвращены руке")
+    check(got["inSight"] == {"seen": [1, 2, 2, 2], "moved": [], "how": {"block": "nearest"}, "bar": ""},
+          "#652: полоса встала — поле под рукой остаётся на виду, и нажатие на само поле под полосой его открывает; negative: нажали «▾» другой строки "
+          f"или звезду, клавиатура не в списке, полосы нет — ничего не двигается (получено {got['inSight']})")
     check(got["back"] == {"dirty": [], "values": [], "foot": ""}, "вернул как было — правок нет, подвал пуст")
+    says = lambda words, live=True: {"tip": words, "words": words, "buttons": [["Discard", live], ["Apply", live]]}  # noqa: E731
+    check(got["barSays"] == [says("Not applied: a&lt;1&gt;, b, c, d and 2 more. The assembly runs with its old settings until it restarts."),
+                             says("Not applied: a, b, c, d."), says("Not applied: a.", live=False), ""],
+          "#652: полоса называет 4 изменённых имени и сколько ещё, целиком и в подсказке; у работающей сборки — что до перезапуска та держит прежние "
+          f"настройки; кнопки названы словами и закрыты, пока идёт запись; negative: ничего не изменено — полосы нет (получено {got['barSays']})")
+    print("сохранено поверх работающего процесса (#652):")
+    so = got["savedOver"]
+    nothing = lambda times=0: {"words": "", "buttons": [], "hook": [], "role": "", "times": times}  # noqa: E731
+    line = lambda times=0: {"words": en["savedAfterRestart"], "buttons": [], "hook": ["cell-window-saved", "savedAfterRestart"], "role": "status", "times": times}  # noqa: E731
+    bar = lambda times=0: {"words": "Not applied: Context window. " + en["cwDirtyRunning"], "buttons": ["Discard", "Apply"], "hook": ["cell-window-dirty", "dirty"],  # noqa: E731
+                           "role": "status", "times": times}
+    still = lambda said: {**said, "times": 0}  # noqa: E731
+    check(so["opened"]["words"] == "" and still(so["changed"]) == bar(), f"открыта — в полосе ничего; изменено — «Не применено» и две кнопки (получено {so['opened']}, {so['changed']})")
+    check(so["changedAndRead"] == bar(), "чтение доски полосу с кнопками не перерисовывает: кнопка под клавиатурой остаётся той же (получено "
+          f"{so['changedAndRead']})")
+    check(so["spelled"] == [True, True], "имя с апострофом браузер отдаёт в своём написании: чтение доски и тогда не перерисовывает полосу с кнопками (получено "
+          f"{so['spelled']})")
+    check(still(so["applied"]) == line(), f"применено над работающим процессом: в той же полосе — «{en['savedAfterRestart']}», кнопок нет (получено {so['applied']})")
+    check(so["read"] == line(), f"доска прочитана ещё два раза, процесс тот же: строка стоит и не перерисована (получено {so['read']})")
+    check(still(so["changedAgain"]) == bar() and still(so["discarded"]) == line(), "снова изменено — строка уступает место «Не применено» с кнопками; «Отменить» — строка "
+          f"вернулась (получено {so['changedAgain']}, {so['discarded']})")
+    check(still(so["another"][0]) == line() and so["another"][1:] == [True, ""] and still(so["cameBack"]) == line(),
+          f"выбрана другая сборка и снова эта — строка стоит; negative: у другой сборки строки нет (получено {so['another']}, {so['cameBack']})")
+    check(still(so["broughtBack"]) == nothing(), f"прежние значения процесса возвращены и применены: строки нет (получено {so['broughtBack']})")
+    check(still(so["appliedAgain"]) == line() and still(so["restarted"]) == nothing(), "процесс сменился — чтение доски строку убрало (получено "
+          f"{so['appliedAgain']}, {so['restarted']})")
+    check(still(so["stands"]) == nothing(), f"negative: применено, когда модель стоит, — о перезапуске ни слова (получено {so['stands']})")
     check(got["space"] == ["chatml ", "chatml", [7, 7], "chatml"] and got["spaceBack"] == [],
           "пробел перед следующим словом остаётся в поле: значение читается без пробелов по краям, а поле, в котором печатают, "
           "получает набранный текст и каретку назад")

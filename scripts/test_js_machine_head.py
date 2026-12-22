@@ -2098,7 +2098,7 @@ const DISK_PANEL = '[data-t="machine-edge-panel"][data-t-id="disk"]';
 const paneRoot = () => {
   const made = { ".machine-main": { scrollTop: 640, written: 0 }, [DISK_PANEL]: { scrollTop: 37, written: 0 }, [PAGE_BODY]: { scrollTop: 300, written: 0 },
                  [LIST]: { scrollTop: 23, written: 0 }, ".launch-model-prose": { scrollTop: 72, written: 0 }, ".launch-stage": { scrollTop: 88, written: 0 },
-                 "[data-build-nodes]": { scrollTop: 61, written: 0 } };
+                 "[data-build-nodes]": { scrollTop: 61, written: 0 }, "[data-stage-list]": { scrollTop: 54, written: 0 } };
   // The prose of the window that stood under the launch block is gone (issue #104, stage 2): a pane by that name, scrolled, is no pane of the page.
   const root = { drawn: "", querySelector: (sel) => made[sel] || null,
                  set innerHTML(html) { this.drawn = html;
@@ -2116,7 +2116,7 @@ const paneRoot = () => {
   M.MachinePanes.replace(root, "<new>");
   out.panes = { tops, drawn: root.drawn, main: made[".machine-main"].scrollTop, side: made[DISK_PANEL].scrollTop, body: made[PAGE_BODY].scrollTop,
                 list: [made[LIST].scrollTop, made[LIST].props["--legend-scroll"] ?? null], mainFollowed: made[".machine-main"].props["--legend-scroll"] ?? null,
-                description: made[".launch-model-prose"].scrollTop, stage: made[".launch-stage"].scrollTop, nodes: made["[data-build-nodes]"].scrollTop,
+                description: made[".launch-model-prose"].scrollTop, stage: made[".launch-stage"].scrollTop, nodes: made["[data-build-nodes]"].scrollTop, settings: made["[data-stage-list]"].scrollTop,
                 noPage: M.MachinePanes.read({ querySelector: () => null }),
                 noRoot: M.MachinePanes.read(null) };
   const bare = { drawn: "", querySelector: () => null, set innerHTML(html) { this.drawn = html; } };
@@ -3861,7 +3861,7 @@ def main():
     check(lv["empty"] == "quiet", "negative: на странице без головы машины патч молчит, не падает")
     print("панели страницы машины:")
     pn = got["panes"]
-    check(pn["tops"] == [640, 37, 300, 23, 88, 61] and pn["drawn"] == "<new>" and pn["main"] == 640 and pn["side"] == 37,
+    check(pn["tops"] == [640, 37, 300, 23, 88, 54, 61] and pn["drawn"] == "<new>" and pn["main"] == 640 and pn["side"] == 37,
           "доска нарисовала страницу заново: панели моделей и диска сохранили свою прокрутку")
     check(pn["body"] == 300,
           "defect-history (живая проверка, 2026-11-07): и тело страницы на широком экране осталось на месте — раньше каждая карточка, "
@@ -3872,8 +3872,9 @@ def main():
     check(pn["description"] == 0,
           "negative (issue #104, этап 2): окна под блоком с его описанием больше нет — его прокрутка не читается и не пишется; тексты модели — в узле «Модель» сцены")
     check(pn["stage"] == 88, "issue #104: сцена блока сборки — сетка карточек узла, его тексты — сохраняет прокрутку при перерисовке")
+    check(pn["settings"] == 54, "issue #652: и список настроек сборки, который крутится сам над полосой «Не применено», остаётся на месте")
     check(pn["nodes"] == 61, "issue #104 (низкий блок): комната узлов пути, пролистанная оператором, остаётся на месте при перерисовке")
-    check(pn["noPage"] == [0, 0, 0, 0, 0, 0] and pn["noRoot"] == [0, 0, 0, 0, 0, 0] and pn["boardDrawn"] == "<cards>",
+    check(pn["noPage"] == [0, 0, 0, 0, 0, 0, 0] and pn["noRoot"] == [0, 0, 0, 0, 0, 0, 0] and pn["boardDrawn"] == "<cards>",
           "negative: на главной доске панелей нет: она рисуется как рисовалась")
     check(got["planLines"] == [["c22020", False, "<c22020 start=true>"], ["c22020", True, "<c22020 start=true>"], ["new", True, "<new start=false>"]],
           "план меняется — каждая копия его строки пишется заново: у строки списка и у сохранённой сборки в узле «Место» — с «Запустить»/«Перезапустить» "

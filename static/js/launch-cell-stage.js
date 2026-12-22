@@ -102,11 +102,12 @@ export class CellStage {
       + QuantCarousel.html(view, { pressable: false, onName: quant });
   }
 
-  /** Its settings: the editor while they may be changed, else what they are; what is not applied of them; its launch command. */
+  /** Its settings: the editor while they may be changed, else what they are; its launch command. They scroll in a list of their own, over the bar
+   *  of what is not applied of them (issue #652): its buttons are on the screen wherever the list stands. */
   static paramsHtml(view) {
     const d = view.details;
     if (!d) return LaunchStage.wordsHtml("params", [t("pathCellUnsaid")]);
-    return `${LaunchStage.headHtml("machineBuildParams", "pathCellParamsHint")}${d.panel("settings")}${d.footHtml()}`;
+    return `<div class="launch-stage-list" data-stage-list>${LaunchStage.headHtml("machineBuildParams", "pathCellParamsHint")}${d.panel("settings")}</div>${d.footHtml()}`;
   }
 
   /** Where it lies, as one dense card (issue #281, the owner's variant B «Плотная карточка»): the assembly carried onto another lane of the

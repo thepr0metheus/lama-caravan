@@ -701,6 +701,16 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   W.click(W.step("quant"));
   W.draw();
   out.scroll = { same, other: W.stage.scrollTop };
+  // The settings of a saved assembly scroll in their own list, over the bar of what is not applied (issue #652): the list is what is kept and
+  // what starts at its top.
+  const list = { scrollTop: 90 };
+  W.stage.querySelector = (sel) => (sel === "[data-stage-list]" ? list : null);
+  W.draw();
+  out.scroll.list = [list.scrollTop];
+  W.click(W.step("engine"));
+  W.draw();
+  out.scroll.list.push(list.scrollTop);
+  delete W.stage.querySelector;
   W.log.length = 0;
   const before = W.draw();
   W.click(element({}, { "[data-build-wide]": "self" }));
@@ -760,6 +770,18 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   build.engineCatalog = [{ id: "llama-server", name: "My llama", note: "fast", labelKey: "runnerLlama", registered: true }];
   models.patchBuild(root, (el) => bindings.push(el));
   out.patchStage = { writes: writes.map(([w]) => w), scroll: written.stage.scrollTop, bound: bindings.length, opened: writtenRows.map((row) => row.open) };
+  // The same with the settings of a saved assembly shown: their list is what scrolls (issue #652), and it stays where it was.
+  writes.length = 0;
+  const lists = { old: { scrollTop: 41 }, written: { scrollTop: 0 } };
+  const said = written.stage;
+  stage = written.stage;
+  stage.querySelector = (sel) => (sel === "[data-stage-list]" ? lists.old : null);
+  Object.defineProperty(stage, "outerHTML", { configurable: true, set(html) { writes.push(["stage", html.slice(0, 60)]); } });
+  written.stage = { scrollTop: 0, dataset: { tId: "engine" }, querySelectorAll: () => [], querySelector: (sel) => (sel === "[data-stage-list]" ? lists.written : null) };
+  build.engineCatalog = [{ id: "llama-server", name: "My llama", note: "faster", labelKey: "runnerLlama", registered: true }];
+  models.patchBuild(root, () => {});
+  out.patchList = { writes: writes.map(([w]) => w), list: lists.written.scrollTop, stage: written.stage.scrollTop };
+  written.stage = said;
   // A box of the model's comment is open in the stage and holds the keyboard (issue #186): the board's beat writes the stage
   // again under the operator's hands, and the keyboard and the caret come back to the box that was drawn.
   writes.length = 0;
@@ -1459,8 +1481,20 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   // A link opens its assembly before the builder's first drawing: the cells the board has just told of pick its model; with none told, nothing.
   const fresh = new MachineModelsChoice();
   const L = page({ models: fresh });
-  const opened = new CellDetailsControl().arrive("box", told, L.b, "http://local/machine?host=box&cell=c22021&tab=overview");
+  const opened = new CellDetailsControl().arrive({ id: "box", online: true }, told, L.b, "http://local/machine?host=box&cell=c22021&tab=overview");
   const link = [opened, fresh.picked, L.b.inspected, L.b.nodeOf("c22021")];
+  // Issue #652: a link to an assembly the machine does not have. The path says it while nothing was picked since the page opened: a model picked or an
+  // assembly shown ends it for good, let go again or not; the builder shown again, or nothing, is no pick.
+  const absent = { cell: "cdead0001", host: "Box" };
+  const saidOf = (html) => { const [, state, word, says] = html.match(/data-t="machine-build-phase" data-t-state="([a-z]+)"[^>]*>.*?<b>([^<]*)<\/b>(?:<span class="launch-path-says" title="[^"]*">([^<]*))?/) || [];
+    return [state, word, says]; };
+  const lost = (pick) => {
+    const N = page({ models: new MachineModelsChoice() });
+    const read = (line = null, extra = {}) => { N.b.absent = absent; const html = N.b.html(line, "box", { cells: told, runners, ...extra }); return [...saidOf(html), html.match(/data-build-step="[a-z]+"[^>]* disabled/g)?.length || 0]; };
+    const before = [read(), (N.b.inspect(""), N.b.inspect(B.MachineBuild.KEY), read())];
+    return [...before, pick(N.b, read), (N.b.inspect(""), N.b.models.drop(), read())];
+  };
+  out.linkAbsent = { model: lost((b, read) => read(LINE)), assembly: lost((b) => { b.inspect("c22050"); return b.inspected; }) };
   const blind = new MachineModelsChoice();
   page({ models: blind }).b.inspect("c22021");
   out.followsPick = { draft, same, other, kept, none, unsaid, untold, back, starting, pressed, link, blind: blind.picked };
@@ -2020,6 +2054,9 @@ def section_room():
           and "overscroll-behavior: contain" in nodes and "flex: none" in phase and "flex: none" in foot and "overflow" not in phase + foot,
           "листается только комната узлов: строка состояния наверху и подвал внизу стоят на месте, и прокрутка комнаты не уходит в страницу; "
           "negative: сам путь не листается — строку состояния не унести вверх")
+    says = room.rule(".launch-path-says")
+    check("overflow-wrap: anywhere" in says and "max-height: 5.4em" in says and "overflow: auto" in says and "minmax(0, 1fr)" in phase,
+          "#652: имя сборки из адреса любой длины не ломает колонку: слово рвётся где угодно, пояснение выше 4 строк крутится внутри себя, узлы под ним остаются")
     block = room.rule(".machine-build.is-path")
     check("grid-template-columns: 272px minmax(0, 1fr)" in block and "grid-template-rows: minmax(var(--stage-height), 1fr)" in block
           and "contain: size" in room.rule(".launch-stage") and "contain: size" in room.rule(".launch-path")
@@ -2285,7 +2322,8 @@ def section_carry(got):
 
 def section_stage(got):
     print("сцена и живой патч:")
-    check(got["scroll"] == {"same": 120, "other": 0}, f"тот же узел — сцена там, куда её пролистали; другой узел — сцена с начала (получено {got['scroll']})")
+    check((got["scroll"]["same"], got["scroll"]["other"]) == (120, 0), f"тот же узел — сцена там, куда её пролистали; другой узел — сцена с начала (получено {got['scroll']})")
+    check(got["scroll"]["list"] == [90, 0], f"#652: у настроек сборки крутится свой список: тот же узел — он на месте, другой — с начала (получено {got['scroll']['list']})")
     wd = got["wide"]
     check(wd == {"log": [], "drawn": [[], []], "same": True, "widen": False},
           f"кнопки ⤢ нет (#497): блок её не рисует, нажатие на её прежнем месте ничего не перерисовывает и ничего не меняет (получено {wd})")
@@ -2298,6 +2336,7 @@ def section_stage(got):
           and got["patchStage"]["opened"] == [True, False],
           f"сменилось содержимое сцены того же узла — переписана сцена, прокрутка сохранена, раскрытые оператором запросы сборки остались раскрытыми; "
           f"negative: нераскрытые не раскрылись (получено {got['patchStage']})")
+    check(got["patchList"] == {"writes": ["stage"], "list": 41, "stage": 0}, f"#652: сцена с настройками сборки записана заново — список настроек остался там, куда его пролистали (получено {got['patchList']})")
     check(got["patchTyped"] == {"writes": ["stage"], "focused": 1, "caret": [5, 5]},
           "в сцене стоит поле комментария с клавиатурой — переписанная сцена живого патча вернула ему и клавиатуру, и место каретки "
           "(побитие доски не рвёт набранное) (получено {got['patchTyped']})")
@@ -2387,6 +2426,14 @@ def section_follows_pick(got):
     check(f["link"] == [True, "Gemma-GGUF", "c22021", "power"],
           f"ссылка на сборку до первого рисунка сборщика выбирает её модель по ячейкам, о которых доска только что сказала (получено {f['link']})")
     check(f["blind"] == "", "negative: без этих ячеек сборщик, ничего не рисовавший, модель не выбирает — ячейки ссылки нужны")
+    a = got["linkAbsent"]
+    gone = ["absent", "No such assembly here", "Box has no assembly cdead0001. It may have been deleted.", 7]
+    none = ["none", "No model picked", "Open Models and pick a model.", 7]
+    check(a["model"][:2] == [gone, gone] and a["assembly"][:2] == [gone, gone],
+          "#652: ссылка на сборку, которой на машине нет, — строка состояния говорит об этом вместо «модель не выбрана», остальные шаги закрыты, как и были; "
+          f"показ сборщика (пусто или его ключ) выбором не считается (получено {a})")
+    check(a["model"][2][:2] == ["building", "Building"] and a["model"][3] == none and a["assembly"][2:] == ["c22050", none],
+          f"#652: выбрана модель или показана сборка — слова ушли; выбор снят — «модель не выбрана», слова не возвращаются (получено {a})")
 
 
 def section_distinct(got):

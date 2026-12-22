@@ -38,12 +38,23 @@ The claims below hold the rack and builder's layout and the lock they stand in:
     no rule of the old room (`.launch-workspace`) is left in machine.css or launch-settings.css to give a height back to
     something the page no longer writes.
 
+  the settings of a saved assembly (static/css/launch-path.css, static/css/fold.css; issue #652, `SettingsBar`)
+  - their list scrolls by itself and the bar of what is not applied stands under it, outside what scrolls: «Discard» and «Apply» are on
+    the screen wherever the list stands; the bar with nothing to say takes no room;
+  - in a window lower than the stack, where the page's body scrolls with the block, the bar is held at the lower edge of what is seen
+    (`position: sticky`), over the list and whatever the list raises; what scrolls there keeps the bar's room when it brings a field into
+    sight, so Tab leaves none under it — and that room is no less than the bar can be, by the sizes the rules themselves give it;
+  - the bar's words are two lines at most, three where the bar is narrow, and scroll inside them, so long names push no button away.
+
 Each claim has a positive and a negative pin. A browser is not in CI, so the stylesheets are read from their text
 (scripts/_css_rules.py); the fit itself was measured in headless Chrome at 1600×900, 2000×1125, 1280×800 and 1600×768,
 with nothing picked and with a model picked (changelog.d/2026-11-12-machine-inner-scroll.md), and again on 2026-12-05 at
 1440×900, 1440×1200 and 1440×600 (viewports 813, 1113 and 513 px) with nothing picked, with a model picked and with a saved
 assembly open: the top block's bottom is the window's bottom (a dead field of 355 px at 1440×900 became 0), and the low window
-keeps the stack's own height and scrolls, as before the change.
+keeps the stack's own height and scrolls, as before the change. On 2026-12-22 (issue #652) at 1680×1000, 1432×900, 1440×300 and
+393×852 with a saved assembly's settings open and a value changed: the bar's bottom is the bottom of what is seen of the block
+(999 of 1000 px at 1680×1000; before, the bar began at 1108). scripts/test_js_settings_bar_chrome.py measures those four again where
+Chrome stands.
 
 Run: python3 scripts/test_machine_page_fit_css.py
 """
@@ -178,6 +189,77 @@ class MachinePageFit:
         return bad
 
 
+class SettingsBar:
+    """The bar of what is not applied under a saved assembly's settings (issue #652): on the screen wherever the list is scrolled."""
+
+    STAGE = ".launch-stage:has(> .launch-stage-list)"
+    LIST = ".launch-stage > .launch-stage-list"
+    BAR = ".launch-stage > .cw-foot"
+    #: What scrolls around the block, and in which windows: the page's body in a wide window, the document in a narrower one.
+    HOLDERS = ((None, ".machine-page > .ui-win--page > .ui-win-body:has([data-cell-window-foot] > *)", False),
+               ("(max-width: 1100px)", "html:has([data-cell-window-foot] > *)", True))
+
+    @staticmethod
+    def parted(fold_css):
+        """The bar's rules at rest, without a block of any width; and the text of its own narrow block (`@container settings-bar`)."""
+        rest, narrow = CssRules.split(CssRules.split(fold_css)[0], "container")
+        return rest, "\n".join(body for query, body in narrow if query.startswith("settings-bar "))
+
+    @classmethod
+    def height(cls, fold_css, folded):
+        """How tall the bar can be by its own rules, in px: its words at their most, its paddings and its line; `folded`: a narrow bar, as on
+        a phone — its own most for the words, its buttons in a row of their own under them. None where a size cannot be read."""
+        fold, narrow = cls.parted(fold_css)
+        foot, dirty, words, button = (declared(fold, sel) for sel in (".cw-foot", ".cw-dirty", ".cw-dirty-text", ".cw-btn"))
+        if folded:
+            words = {**words, **declared(narrow, ".cw-dirty-text")}
+        sides = CssRules.sides(foot.get("padding"))
+        line = CssRules.px((foot.get("border-top") or "").split(" ")[0])
+        most, gap, press = CssRules.px(words.get("max-height")), CssRules.px(dirty.get("gap")), CssRules.px(button.get("height"))
+        if None in (sides, line, most, gap, press):
+            return None
+        return sides[0] + sides[2] + line + (most + gap + press if folded else max(most, press))
+
+    @classmethod
+    def problems(cls, path_css, fold_css):
+        path, blocks = CssRules.split(path_css)
+        fold, _ = cls.parted(fold_css)
+        stage, room, bar = (declared(path, sel) for sel in (cls.STAGE, cls.LIST, cls.BAR))
+        empty, words = declared(fold, ".cw-foot:empty"), declared(fold, ".cw-dirty-text")
+        bad = []
+        if stage.get("overflow") != "visible" or stage.get("padding") != "0" or stage.get("gap") != "0":
+            bad.append(f"the stage scrolls the settings and their bar as one: `{cls.STAGE}` needs overflow: visible, padding: 0, gap: 0")
+        if room.get("flex") != "1 1 0" or room.get("min-height") != "0" or room.get("overflow") != "auto":
+            bad.append(f"the list does not scroll by itself over the bar: `{cls.LIST}` needs flex: 1 1 0, min-height: 0, overflow: auto")
+        if bar.get("position") != "sticky" or bar.get("bottom") != "0":
+            bad.append(f"a window lower than the stack scrolls the bar out of sight: `{cls.BAR}` needs position: sticky, bottom: 0")
+        if not (CssRules.px(bar.get("z-index")) or 0) > 0 or room.get("isolation") != "isolate":
+            bad.append(f"what the list raises lies over the bar: `{cls.BAR}` needs a z-index and `{cls.LIST}` isolation: isolate")
+        if empty.get("display") != "none":
+            bad.append("nothing changed, and the bar's room is kept: `.cw-foot:empty` needs display: none")
+        if words.get("overflow-y") != "auto" or CssRules.px(words.get("max-height")) is None:
+            bad.append("long names push the buttons away or are cut: `.cw-dirty-text` needs a max-height in px and overflow-y: auto")
+        for query, holder, folded in cls.HOLDERS:
+            text = path if query is None else "\n".join(body for said, body in blocks if said == query)
+            kept, needed = CssRules.px(declared(text, holder).get("scroll-padding-block-end")), cls.height(fold_css, folded)
+            if kept is None or needed is None or kept < needed:
+                bad.append(f"a field reached by Tab can stand under the bar: `{holder}` keeps {kept} px of room, the bar can be {needed} px tall")
+        return bad
+
+
+GOOD_BAR = """.launch-stage:has(> .launch-stage-list) { gap: 0; padding: 0; overflow: visible; }
+.launch-stage > .launch-stage-list { flex: 1 1 0; min-height: 0; overflow: auto; isolation: isolate; }
+.launch-stage > .cw-foot { position: sticky; bottom: 0; z-index: 1; }
+.machine-page > .ui-win--page > .ui-win-body:has([data-cell-window-foot] > *) { scroll-padding-block-end: 60px; }
+@media (max-width: 1100px) { html:has([data-cell-window-foot] > *) { scroll-padding-block-end: 122px; } }"""
+
+GOOD_FOLD = """.cw-btn { height: 34px; }
+.cw-foot { padding: 10px 16px 12px; border-top: 1px solid var(--line); }
+.cw-foot:empty { display: none; }
+.cw-dirty { display: flex; gap: 10px; flex-wrap: wrap; }
+.cw-dirty-text { max-height: 36.25px; overflow-y: auto; }
+@container settings-bar (max-width: 520px) { .cw-dirty-text { max-height: 54.375px; } }"""
+
 GOOD_MACHINE = """.machine-grid { display: grid; grid-template-columns: minmax(0, 1fr); }
 .machine-rack-list { contain: size; flex: 1 1 auto; }
 @media (min-width: 1101px) {
@@ -285,6 +367,36 @@ def test_fit():
     check(real == [], "the page fits the window: the map and builder share one full-width column" + (f" — {'; '.join(real)}" if real else ""))
 
 
+def test_settings_bar():
+    print("the bar of a saved assembly's settings — on samples of its own:")
+    check(SettingsBar.problems(GOOD_BAR, GOOD_FOLD) == [], "the list scrolls over the bar, the bar is held in sight, its room is kept — no remarks")
+
+    def named(old, new, part):
+        assert old in GOOD_BAR + GOOD_FOLD, old
+        got = SettingsBar.problems(GOOD_BAR.replace(old, new), GOOD_FOLD.replace(old, new))
+        return any(part in line for line in got)
+
+    for what, old, new, part in (
+            ("the stage scrolls whole, the bar with it", "overflow: visible;", "overflow: auto;", "as one"),
+            ("the list has no scroll of its own", "min-height: 0; overflow: auto;", "min-height: 0;", "by itself"),
+            ("the list keeps its content's height", "flex: 1 1 0;", "flex: none;", "by itself"),
+            ("the bar is not held in a low window", "position: sticky; bottom: 0;", "position: static;", "out of sight"),
+            ("the bar lies under what the list raises", " z-index: 1;", "", "lies over the bar"),
+            ("the list raises its own over the bar", " isolation: isolate;", "", "lies over the bar"),
+            ("the empty bar keeps its room", ".cw-foot:empty { display: none; }", "", "room is kept"),
+            ("long names have no end", " max-height: 36.25px;", "", "push the buttons away"),
+            ("long names are cut", "overflow-y: auto;", "overflow-y: hidden;", "push the buttons away"),
+            ("a wide window keeps less room than the bar takes", "scroll-padding-block-end: 60px;", "scroll-padding-block-end: 59px;", "under the bar"),
+            ("a phone keeps less room than the bar takes", "scroll-padding-block-end: 122px;", "scroll-padding-block-end: 104px;", "under the bar"),
+            ("the narrow bar says more lines and its room did not grow", "max-height: 54.375px;", "max-height: 72.5px;", "under the bar"),
+            ("the bar grew and its room did not", "padding: 10px 16px 12px;", "padding: 14px 16px 12px;", "under the bar")):
+        check(named(old, new, part), f"negative: {what} — named")
+    print("the bar of a saved assembly's settings (static/css/launch-path.css, static/css/fold.css):")
+    real = SettingsBar.problems((ROOT / "static" / "css" / "launch-path.css").read_text(encoding="utf-8"),
+                                (ROOT / "static" / "css" / "fold.css").read_text(encoding="utf-8"))
+    check(real == [], "«Discard» and «Apply» are on the screen wherever the list stands, and cover no field Tab reaches" + (f" — {'; '.join(real)}" if real else ""))
+
+
 def test_on_demand_drop():
     """A drag replaces the assembly rows without changing the group's height (#465)."""
     css = (ROOT / "static" / "css" / "machine.css").read_text(encoding="utf-8")
@@ -317,6 +429,7 @@ def test_on_demand_drop():
 
 
 test_fit()
+test_settings_bar()
 test_on_demand_drop()
 print()
 if _fail:

@@ -24,6 +24,7 @@ import { ModelRating } from "./model-rating.js";
 import { MachineModelsSort } from "./machine-models-sort.js";
 import { ModelSources } from "./model-sources.js";
 import { LaunchKeys } from "./launch-path.js";
+import { LaunchStage } from "./launch-stage.js";
 import { LaunchWorkspace } from "./launch-workspace.js";
 import { FitHands, FitPicker, ModelFits, ModelFitsReading } from "./model-fits.js";
 import { EngineNote } from "./engine-note.js";
@@ -981,13 +982,13 @@ export class MachineModels {
       }
       if (parts.stage !== before.parts.stage) {
         const same = stage.dataset?.tId === MachineModels.nodeOf(parts.stage);
-        const top = Number(stage.scrollTop) || 0;
+        const top = Number(LaunchStage.scroller(stage).scrollTop) || 0;
         // The requests a saved assembly answers, opened by the operator in its Power node, stay open across the writing (request-reasoning.js).
         const opened = new Set([...(stage.querySelectorAll?.("[data-reasoning-request][open]") || [])].map((row) => row.dataset.reasoningRequest));
         stage.outerHTML = parts.stage;
         const written = old.querySelector("[data-build-stage]");
         for (const row of written?.querySelectorAll?.("[data-reasoning-request]") || []) row.open = opened.has(row.dataset.reasoningRequest);
-        if (same && written) written.scrollTop = top;
+        if (same && written) LaunchStage.scroller(written).scrollTop = top;
         keepText(written);
         this.build.mounted(root.ownerDocument);
         bindCellControls(written);

@@ -528,6 +528,8 @@
 "machinepage_launch_and_a_cell_apart": [["nodesLaneHtml", 30243, "61f5869afc882eb5"]],
 "machinepage_launch_keeps_its_plan": [],
 "machinepage_reads_a_stop_under_way": [["machinePageView", 475, "1a50f61087dd224d"], ["machinePageView", 341, "6b388b7f290b19d7"]],
+"machinepage_a_build_started_again_after_a_stop": [["nodesLaneHtml", 34877, "dd07cd0fba6b277c"], ["nodeServerCardHtml", 3200, "019048581dd24693"], ["nodesLaneHtml", 34877, "dd07cd0fba6b277c"], ["nodeServerCardHtml", 3200, "019048581dd24693"], ["nodesLaneHtml", 33904, "9137c0867884095b"], ["nodeServerCardHtml", 3145, "23d78527a3fc4f0a"], ["nodesLaneHtml", 34161, "9c71cb1b4dc6131a"], ["nodeServerCardHtml", 3315, "bb3713eb51901b07"], ["nodesLaneHtml", 35200, "f586642fcdbbd7a8"], ["nodeServerCardHtml", 4891, "9baff8b71f5ca1e9"]],
+"machinepage_a_link_to_a_build_that_is_not_here": [["nodesLaneHtml", 32585, "0637cf5e2d1df22e"], ["nodesLaneHtml", 32259, "96042fc3a5b5e95a"], ["nodesLaneHtml", 32240, "6debd21152530c33"], ["nodesLaneHtml", 37021, "5e062be9a277b7d4"], ["nodesLaneHtml", 32240, "6debd21152530c33"], ["nodesLaneHtml", 31926, "949c3db959bde3c4"], ["nodesLaneHtml", 32172, "a0949121a60fa2ad"], ["nodesLaneHtml", 34738, "79ba78928e1df772"], ["nodesLaneHtml", 32386, "3924e5ab7683c315"], ["nodesLaneHtml", 32386, "3924e5ab7683c315"]],
 "machinepage_stop_keeps_nameless_memory": [],
 "machinepage_stop_keeps_named_memory": [],
 "machinepage_pick_facts": [["nodesLaneHtml", 36667, "6f60e6942093721d"]],

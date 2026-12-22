@@ -1389,9 +1389,9 @@ BREAKAGES = {
         # A static initialiser reads `MachineDrag.PAGE` while machine-head.js evaluates: the page boots, `machine-plan.js` dies.
         ([], "static/js/machine-head.js",
          "  static get PANES() {\n"
-         "    return [MachineDrag.PANE, MachineDrawer.DISK, MachineDrag.PAGE, \"[data-machine-legend]\", \".launch-stage\", \"[data-build-nodes]\"];\n"
+         "    return [MachineDrag.PANE, MachineDrawer.DISK, MachineDrag.PAGE, \"[data-machine-legend]\", \".launch-stage\", \"[data-stage-list]\", \"[data-build-nodes]\"];\n"
          "  }",
-         "  static PANES = [MachineDrag.PANE, MachineDrawer.DISK, MachineDrag.PAGE, \"[data-machine-legend]\", \".launch-stage\", \"[data-build-nodes]\"];"),
+         "  static PANES = [MachineDrag.PANE, MachineDrawer.DISK, MachineDrag.PAGE, \"[data-machine-legend]\", \".launch-stage\", \"[data-stage-list]\", \"[data-build-nodes]\"];"),
         # The board's singleton builds `ServerOrder` as its module evaluates: `server-order.js` dies, the page does not notice.
         ([], "static/js/pool-board.js", "    this._sources = null;          //",
          "    this._sources = new ServerOrder();  //"),

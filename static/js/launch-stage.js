@@ -22,6 +22,12 @@ export class LaunchStage {
     return LaunchStage[LaunchStage.DRAW[view.shown] || LaunchStage.DRAW.howto](view);
   }
 
+  /** What scrolls of a drawn stage: the list of a saved assembly's settings, which stands over the bar of what is not applied (issue #652), or the
+   *  stage itself. Asked wherever the stage's scroll is kept or let go. */
+  static scroller(stage) {
+    return stage?.querySelector?.("[data-stage-list]") || stage;
+  }
+
   /** A step's head: its name and what it is for, in one line. */
   static headHtml(word, hint, selection = null) {
     const slot = selection === null ? "" : `<div class="launch-stage-selection">${selection}</div>`;

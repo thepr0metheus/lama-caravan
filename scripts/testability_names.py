@@ -205,9 +205,10 @@ COMPOSED = {
     "cell-settings-add": "cell-settings.js: CellSettings.HOOKS.add (add an alias: the way to the /params page; admin)",
     "cell-settings-save-set": "cell-settings.js: CellSettings.HOOKS.saveSet (keep these values as a saved set; admin)",
     "cell-settings-provenance": "cell-settings.js: CellSettings.HOOKS.provenance (the line about the set the cell was launched from; state absent|named, a mark whose set is gone draws no line — issue #205)",
-    "cell-window-dirty": "cell-settings.js: CellSettings.HOOKS.dirty (the foot: what is not applied)",
-    "cell-window-apply": "cell-settings.js: CellSettings.HOOKS.apply",
-    "cell-window-discard": "cell-settings.js: CellSettings.HOOKS.discard",
+    "cell-window-dirty": "settings-bar.js: SettingsBar.HOOKS.dirty (the foot: what is not applied)",
+    "cell-window-apply": "settings-bar.js: SettingsBar.HOOKS.apply",
+    "cell-window-discard": "settings-bar.js: SettingsBar.HOOKS.discard",
+    "cell-window-saved": "settings-bar.js: SettingsBar.HOOKS.saved (the foot: what was saved and waits for a restart; state = the key of its words)",
     # static/js/cell-chips.js — passed to mbadge() as its testId argument
     "cell-source-stale": "cell-chips.js: mbadge(..., 'cell-source-stale')",
     "cell-crashed": "cell-chips.js: mbadge(..., 'cell-crashed')",

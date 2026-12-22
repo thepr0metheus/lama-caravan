@@ -34,7 +34,9 @@ import { runnerRegistry, usesLlamaConfig } from "./llama-edit.js";
 import { MachineBuild } from "./machine-build.js";
 import { FitPicker } from "./model-fits.js";
 import { LaunchThreads } from "./placement.js";
+import { SettingsBar } from "./settings-bar.js";
 import { SettingsIdGrid } from "./settings-id-grid.js";
+import { SettingsRun } from "./settings-run.js";
 import { Icon } from "./ui-parts.js";
 import { ValueCombo } from "./value-combo.js";
 export class CellSettings {
@@ -50,16 +52,13 @@ export class CellSettings {
    *  named (it keeps one, and the set resolves); a mark whose set is gone draws no line at all (issue #205). */
   static HOOKS = {
     view: "cell-settings", open: "cell-settings-open", query: "cell-settings-query", only: "cell-settings-only",
-    star: "cell-settings-star", dirty: "cell-window-dirty", apply: "cell-window-apply", discard: "cell-window-discard",
-    alias: "cell-settings-alias", group: "cell-settings-group", advice: "cell-settings-advice", unplaced: "cell-settings-unplaced",
+    star: "cell-settings-star", alias: "cell-settings-alias", group: "cell-settings-group", advice: "cell-settings-advice", unplaced: "cell-settings-unplaced",
     engineId: "cell-settings-engine-id", pick: "cell-settings-pick", trial: "cell-settings-trial", take: "cell-settings-take",
     line: "cell-settings-line", fields: "cell-settings-fields", fieldsHost: "cell-settings-fields-host",
     add: "cell-settings-add", saveSet: "cell-settings-save-set", provenance: "cell-settings-provenance", draft: "cell-settings-draft",
   };
   /** The note of a build that keeps no values, while the form holds none for it (`draft`). */
   static NO_DRAFT = Object.freeze({ state: "none", values: null, reasons: [], error: "" });
-  /** How many names of what is not applied the foot says before "and N more". */
-  static NAMED = 4;
   /** Where the engine editor stands while the tab of a build holds it: one host per build key. The home is the markup's own place for
    *  the node (`#cellEditorHome`), hidden between mounts — no screen shows it there (issue #195). */
   static ENGINE = "cws-engine-";
@@ -393,6 +392,7 @@ export class CellSettings {
     this.baseValues = held ? this.form.valuesNow() : null;
     this.nowValues = this.baseValues ? { ...this.baseValues } : null;
     this.baseId = held ? this.idOfForm() : "";
+    if (held) SettingsRun.filled(this.key, { config: this.baseFields, values: this.baseValues, engineId: this.baseId });
     // Snapshot the public refusal at filling. A board redraw must not renew an edit in progress.
     const refusal = held && this.form.held?.startRefusal;
     this.recovery = refusal?.key === "buildAdoptRefused" ? { id: this.key, hostId: this.form.held.hostId, version: refusal.version } : null;
@@ -1102,22 +1102,18 @@ export class CellSettings {
     return names;
   }
 
-  /** The tab's foot of build `key`: what is not applied, Discard and Apply; empty while nothing is. `running`: the build keeps the
-   *  settings it started with until it restarts, and the foot says so. */
+  /** The tab's foot of build `key` (settings-bar.js): what is not applied, Discard and Apply — `running`: the build keeps the settings it
+   *  started with until it restarts, and the foot says so —; else what was saved here and waits for that restart (settings-run.js). */
   footHtml(key, { running = false } = {}) {
-    if (!this.holds(key)) return "";
-    const changed = this.changedNames(key);
-    if (!changed.length) return "";
-    const k = escapeHtml(String(key));
-    const H = CellSettings.HOOKS;
-    const named = changed.slice(0, CellSettings.NAMED).join(", ");
-    const more = changed.length > CellSettings.NAMED ? ` ${t("cwDirtyMore", { n: String(changed.length - CellSettings.NAMED) })}` : "";
-    const busy = this.busy ? " disabled" : "";
-    return `<div class="cw-dirty" role="status" data-t="${H.dirty}" data-t-id="${k}" data-t-state="${this.busy ? "busy" : "dirty"}">`
-      + `<span class="cw-dirty-text">${escapeHtml(t("cwDirtyText", { fields: named + more }))}`
-      + `${running ? ` ${escapeHtml(t("cwDirtyRunning"))}` : ""}</span>`
-      + `<button type="button" class="cw-btn" data-cell-window-discard="${k}" data-t="${H.discard}" data-t-id="${k}"${busy}>${escapeHtml(t("cwDirtyDiscard"))}</button>`
-      + `<button type="button" class="cw-btn primary" data-cell-window-apply="${k}" data-t="${H.apply}" data-t-id="${k}"${busy}>${escapeHtml(t("cwDirtyApply"))}</button></div>`;
+    const bar = this.holds(key) ? SettingsBar.html(key, this.changedNames(key), { running, busy: this.busy }) : "";
+    return bar || SettingsBar.savedHtml(key, SettingsRun.line(key));
+  }
+
+  /** A reading of the board landed, drawn or held back (topology-render.js): another process, and the foot's line goes. */
+  followBoard(doc = globalThis.document) {
+    SettingsRun.follow();
+    const slot = doc?.querySelector?.("[data-cell-window-foot]");
+    if (slot) SettingsBar.follow(doc, slot, this.footHtml(slot.dataset.cellWindowFoot, { running: slot.dataset.running === "1" }));
   }
 
   /** Redraw the values and their pending changes without replacing chat or log content — and never the host of the editor. */
@@ -1234,7 +1230,7 @@ export class CellSettings {
   paintFoot(doc, key = this.key) {
     if (!key) return;
     const slot = doc?.querySelector?.(`[data-cell-window-foot="${CellSettings.css(key)}"]`);
-    if (slot) slot.innerHTML = this.footHtml(key, { running: slot.dataset?.running === "1" });
+    if (slot) SettingsBar.paint(doc, slot, this.footHtml(key, { running: slot.dataset?.running === "1" }));
   }
 
   /** The line asked of the controller again, a moment after the last edit; the answer drawn when it is still the latest. While it is
@@ -1354,6 +1350,7 @@ export class CellSettings {
       });
     }
     doc.addEventListener("click", (e) => this.onClick(e, doc));
+    SettingsBar.bind(doc);
     ValueCombo.bind(doc);   // the list of a value (#692): its keys, its presses, its outside click
     doc.addEventListener("input", (e) => this.onInput(e, doc));
     doc.addEventListener("change", (e) => this.onChange(e, doc));

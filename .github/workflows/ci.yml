@@ -330,6 +330,7 @@ jobs:
           python3 scripts/test_js_machine_train.py
           # Saved, and the process still runs on what it was started with: where the page says it and when it stops (issues #704, #652).
           python3 scripts/test_js_saved_run.py
+          python3 scripts/test_js_settings_run.py
           python3 scripts/test_stand.py
           python3 scripts/test_js_command_preview.py
           python3 scripts/test_js_form.py

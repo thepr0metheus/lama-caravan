@@ -7,7 +7,9 @@
 // the model would not fit while the card was full of its own memory. What a cell held when its stop was asked is kept here, with its
 // machine as the board read it then; what a lane holds later past its other cells and past what was no cell's there then is what the
 // stopping cell still holds, up to what it held. Nothing here touches a page: the board's stop hold (remote-cells.js CellStopHold) keeps
-// one of these for each stop and lets go by `freed`, and the machine's page reads the machine as `over` leaves it.
+// one of these for each stop and lets go by `freed` or by `began` — the cell runs again, whoever started it (issue #652) —, and the
+// machine's page reads the machine as `over` leaves it.
+import { CellMemory } from "./cell-memory.js";
 import { CellRam, MachinePlanStart } from "./machine-plan.js";
 import { CardRoom } from "./placement.js";
 
@@ -24,17 +26,28 @@ export class CellStop {
    * @param cellId the cell stopped
    * @param then its machine as the board read it when the stop was asked: what was nobody's cell's on each lane is read off it
    * @param cards {index: MiB} the most its processes were measured to hold on each card since the stop was asked
+   * @param left whether a reading since said that the cell let go: what runs in it later is another start's
+   * @param told when the first report came that did not name the run asked to stop, null while every one did
    */
-  constructor(cellId, then = null, cards = {}) {
+  constructor(cellId, then = null, cards = {}, { left = false, told = null } = {}) {
     this.cellId = String(cellId ?? "");
     this.then = then || null;
     this.cards = { ...cards };
+    this.run = CellStop.runOf(CellStop.row(this.then, this.cellId));
+    Object.assign(this, { left, told });
   }
 
   /** The row of cell `cellId` in a machine's reading, null where the reading names it no more. */
   static row(node, cellId) {
     const id = String(cellId ?? "");
     return (id && (node?.servers || []).find((s) => String(s?.cellId ?? "") === id)) || null;
+  }
+
+  /** Which run of its cell a row tells of: its process, by the pid and the moment it began, or a start that has no process yet, by the
+   *  moment it was asked (`process` false). null for a row that names neither: nothing runs, or nobody names its process (issue #145). */
+  static runOf(server) {
+    const pid = Number(server?.pid || 0);
+    return pid || CellMemory.onItsWay(server?.phase) ? { process: pid !== 0, name: `${pid}@${server.startedAt ?? ""}` } : null;
   }
 
   /** What a row's processes hold on each card, as the controller summed them (`gpuMem`): {index: MiB}, a card it says nothing of left out. */
@@ -118,11 +131,32 @@ export class CellStop {
     return new CellStop(cellId, node, CellStop.cardsOf(CellStop.row(node, cellId)));
   }
 
-  /** The record after a later reading `now`: a card that measures the cell holding more than before raises what it held there. */
-  moved(now) {
+  /** The record after a later reading `now`: a card that measures the cell holding more than before raises what it held there. `gone`: the
+   *  reading says the cell let go of its process. */
+  moved(now, { gone = false } = {}) {
     const cards = { ...this.cards };
     for (const [index, mib] of Object.entries(CellStop.cardsOf(CellStop.row(now, this.cellId)))) cards[index] = Math.max(cards[index] || 0, mib);
-    return new CellStop(this.cellId, this.then, cards);
+    const told = this.names(now) ? null : this.told ?? now?.lastSeen ?? null;
+    return new CellStop(this.cellId, this.then, cards, { left: this.left || gone, told });
+  }
+
+  /** Whether the reading `now` names the run asked to stop. */
+  names(now) {
+    const run = CellStop.runOf(CellStop.row(now, this.cellId));
+    return run !== null && run.name === this.run?.name;
+  }
+
+  /** Whether the reading `now`, in which the cell is up or on its way, tells of another run than the one asked to stop: somebody started it
+   *  again — an on-demand group does so by itself — and what the cell does is that run's (issue #652: the page said "stopping" for 120 s over
+   *  a model that answered). The phase alone does not say it: a stop asked while the model loads leaves "loading" to the run it stops. Once
+   *  the cell had let go, whatever runs is another run; before that, another process is, and a start made anew. A stop asked before its start
+   *  had a process does not know that process: the first report that names one may be of that very start, made before the stop ended and come
+   *  after it (issue #734), so the next report decides. */
+  began(now) {
+    if (this.names(now)) return false;
+    if (this.left) return true;
+    const run = CellStop.runOf(CellStop.row(now, this.cellId));
+    return run !== null && (!run.process || !!this.run?.process || (now.lastSeen ?? null) !== this.told);
   }
 
   /** What it still holds on each card it held, by the reading `now`: {index: {mib, live}}. A card that still measures it says its figure

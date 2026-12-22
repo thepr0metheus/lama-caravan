@@ -3254,6 +3254,81 @@ PINS = [
      "issue #124: голова страницы читает машину так, как её оставляет стоп доски: топология уже «stopped», карта ещё держит 2 ГБ — ячейка "
      "«останавливается», её блок — её, с пометкой «освобождается», шапка — «Stopping»; negative: стопа нет — страница читает сам замер, "
      "тот же объект, и «No assembly is running»"),
+    # Issue #652: an on-demand group starts the model again by itself after a Stop. The reports are the stand's (2026-12-22, a real controller and
+    # scout): pid 18999 stopped, its card still full, pid 22083 on its way 2.4 s later, then up. The page is read after every reading of the
+    # board, by the words a person sees on it: the head's band, the path, the power switch with whether it may be pressed, and the cell's card.
+    ("machinepage_a_build_started_again_after_a_stop",
+     "globalThis.__put = (used, row) => st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, lastSeen: globalThis.__beat = (globalThis.__beat || 0) + 5,"
+     " gpus: [{ index: 0, name: \"RTX\", memoryTotalMiB: 24576, memoryUsedMiB: used }], cpu: { ram: { totalGb: 64, usedGb: 8 } }, servers: [mk(row)] }] });"
+     " globalThis.__put(816, { phase: \"running\", pid: 18999, startedAt: 1797941877, gpuMem: { 0: 816 } });"
+     " mb.MACHINE_BUILD.follow({ name: mmods.MACHINE_MODELS.picked }, \"h1\"); mb.MACHINE_BUILD.inspect(\"c22001\", \"power\");",
+     r'''await (async () => {
+       const text = (html) => String(html || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+       const said = (html, re) => text((html.match(re) || [])[1]) || null;
+       const read = () => {
+         const page = norm(m.nodesLaneHtml("h1")), card = norm(m.nodeServerCardHtml(st.topology.nodes[0], st.topology.nodes[0].servers[0]));
+         const power = (page.match(/<button[^>]*data-t-id="c22001:power"[^>]*>/) || [""])[0];
+         return [m.machineHeadOf(st.topology.nodes[0]).band.title(), said(page, /data-t="machine-build-phase"[^>]*>(.*?)<\/div>/),
+           (power.match(/aria-label="([^"]*)"/) || [])[1] ?? null, !/ disabled/.test(power), said(card, /<div class="node-model-row2 model-status-line[^"]*">(.*?)<\/div>/)];
+       };
+       let report = () => {};
+       const hold = { refresh: rc.CELL_STOP_HOLD.refresh, pause: rc.CELL_STOP_HOLD.pause };
+       const landed = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
+       try {
+         Object.assign(rc.CELL_STOP_HOLD, { refresh: () => new Promise((done) => { report = done; }), pause: async () => {} });
+         await rc.cellServiceAction("c22001", "stop"); await landed();
+         const seen = [read()];
+         for (const [used, row] of [[816, { phase: "running", pid: 18999, startedAt: 1797941877, gpuMem: { 0: 816 } }], [816, { phase: "stopped", pid: null }],
+           [816, { phase: "starting", pid: 22083, startedAt: 1797941898, gpuMem: {} }], [1632, { phase: "running", pid: 22083, startedAt: 1797941898, gpuMem: { 0: 816 } }]]) {
+           globalThis.__put(used, row); report(); await landed(); seen.push(read());
+         }
+         return seen;
+       } finally { Object.assign(rc.CELL_STOP_HOLD, hold); rc.CELL_STOP_HOLD.stops.clear(); }
+     })()''',
+     json.dumps([["Stopping a.gguf · running 0 of 1", "Stopping it is letting its memory go", "Power: stopping…", False, "STOPPING…"]] * 3
+                + [["Starting a.gguf · running 0 of 1", "Starting the start is being made", "Power: starting…", True, "starting"],
+                   ["Assemblies running: 1 of 1", "Running", "Power: running", True, None]], ensure_ascii=False),
+     "issue #652: сборку остановили, а группа «По запросу» запустила её снова. Пока процесс прежний и карта полна, шапка, путь, «Питание» и карточка сборки "
+     "говорят «останавливается»; первое же чтение с новым процессом — «запускается», потом «работает», счёт верный, и «Питание» снова нажимается; "
+     "negative: раньше слово и счёт «0 из 1» стояли 120 с над работающей моделью"),
+    # Issue #652: the machine page opened by a link to an assembly that is not there, read as a person reads it, drawing after drawing: the state line
+    # of the path, what stage stands beside it, which assembly the block shows, whether the path's first step may be pressed. The names in the link
+    # and the machine's are anybody's words.
+    ("machinepage_a_link_to_a_build_that_is_not_here",
+     "st.setState({ ...st.state, runners: [{ id: \"llama-server\", llamaConfig: true, artifacts: [\"llm-gguf\"] }], models: [{ kind: \"model\", path: \"a/x/Q4/a-Q4.gguf\", sizeGb: 4 }] });",
+     r'''await (async () => {
+       const { CELL_DETAILS: link } = await import(pathToFileURL(process.env.JS_ROOT + "/cell-details-control.js").href);
+       const was = globalThis.location, build = mb.MACHINE_BUILD;
+       const text = (html) => String(html || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+       const draw = (ids, over = {}) => {
+         st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, cpu: { ram: { totalGb: 64, usedGb: 8 } }, ...over, servers: ids.map((cellId) => mk({ cellId, phase: "stopped" })) }] });
+         const page = norm(m.nodesLaneHtml("h1"));
+         return [text((page.match(/data-t="machine-build-phase"[^>]*>(.*?)<\/div>/) || [])[1]), (page.match(/data-t="machine-build-stage" data-t-id="([a-z]*)"/) || [])[1],
+           (page.match(/data-cell-details-live data-cell-id="([^"]*)"/) || [])[1] || null, !/data-build-step="model"[^>]* disabled/.test(page)];
+       };
+       const open = (cell) => { globalThis.location = { ...was, href: `http://localhost/machine?host=h1&cell=${encodeURIComponent(cell)}` };
+         Object.assign(link, { arrived: false, sought: false }); Object.assign(build, { everPicked: false, absent: null }); build.inspect(""); mmods.MACHINE_MODELS.drop(); };
+       try {
+         open("cdead0001");
+         const waits = [draw(["c22001"], { online: false, waiting: true }), draw(["c22001"], { online: false }), draw(["c22001"]), draw(["c22001", "cdead0001"])];
+         open("cdead0001");
+         const picks = [draw(["c22001"]), (mmods.MACHINE_MODELS.press("a"), draw(["c22001"])), (mmods.MACHINE_MODELS.press("a"), draw(["c22001"])), draw(["c22001", "cdead0001"])];
+         open("<img src=x onerror=1>");
+         draw(["c22001"], { name: "<b id=x>" });
+         const page = m.nodesLaneHtml("h1");
+         return { waits, picks, words: [page.includes("<img src=x"), page.includes("<b id=x>"), text((norm(page).match(/data-t="machine-build-phase"[^>]*>(.*?)<\/div>/) || [])[1])] };
+       } finally { globalThis.location = was; Object.assign(link, { arrived: false, sought: false }); Object.assign(build, { everPicked: false, absent: null }); build.inspect(""); mmods.MACHINE_MODELS.drop(); }
+     })()''',
+     json.dumps({"waits": [["No model picked Open Models and pick a model.", "howto", None, False]] * 2
+                 + [["No such assembly here Host has no assembly cdead0001. It may have been deleted.", "howto", None, False],
+                    ["Stopped time not known · turn on “Power” to start it, or drag it onto another lane", "talk", "cdead0001", True]],
+                 "picks": [["No such assembly here Host has no assembly cdead0001. It may have been deleted.", "howto", None, False],
+                           ["Building step 1 of 3 · choose an engine ID", "engine", None, True],
+                           ["No model picked Open Models and pick a model.", "howto", None, False], ["No model picked Open Models and pick a model.", "howto", None, False]],
+                 "words": [False, False, "No such assembly here &lt;b id=x&gt; has no assembly &lt;img src=x onerror=1&gt;. It may have been deleted."]}, ensure_ascii=False),
+     "issue #652: ссылка на сборку, которой на машине нет. Машина не на связи или ещё не отчиталась — страница этого не знает и говорит «модель не выбрана»; "
+     "машина ответила — «такой сборки здесь нет», остальное слева прежнее; сборка появилась, а никто ничего не выбирал — открылась; выбрали модель — слова ушли, "
+     "выбор снят — не вернулись, и сборка, появившаяся позже, ничего не открывает; negative: имена из адреса и имя машины — только слова, тегов нет"),
     # Issue #142: the stopping cell's process gone between two reads — nvidia-smi names it nothing, so the controller lists it outside the
     # cells — while its card still holds its memory. The head, with the board's own owners (gpuOutsideOwners), draws it as the cell's block.
     ("machinepage_stop_keeps_nameless_memory",

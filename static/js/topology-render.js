@@ -555,11 +555,11 @@ export async function refreshTopology() {
     _boardRenderedOnce = true;
     markPageState("ready");
   }
-  // The cell editor's aside says what its cell has SAVED from the cell's row of this reading, and the board's drawing does not reach it: the editor is one
-  // node that stands in a window's Settings tab, not part of the lanes. So the editor's form follows every reading that landed — drawn at once or held back (a
-  // focused field of the editor holds the drawing back, and «Apply» is the moment the hands are there). Without it «Current command» kept the line a cell had
-  // before its Apply until the page was reloaded (issue #377). After the board's own drawing: nothing of the board waits on it.
+  // The cell editor is one node in a window's Settings tab and no part of the lanes: the board's drawing does not reach it. So its form, and the tab with its
+  // line of what waits for a restart (issue #652), follow every reading that landed, drawn at once or held back by a focused field. Without it «Current command»
+  // kept the line of before an Apply until the page was reloaded (issue #377). After the board's own drawing: nothing of the board waits on them.
   CELL_FORM.followBoard();
+  CELL_SETTINGS.followBoard(document);
   // Daily spend is a DAILY aggregate and it rode this tick — which fires every
   // 1.5-5s, so the board asked for yesterday's totals up to forty times a
   // minute. main.js owns it on a 60s timer; that is the right cadence for a

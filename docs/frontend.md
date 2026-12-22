@@ -595,7 +595,12 @@ The head of a machine's page — variant В «Карта памяти» of the s
   with it, issue #104). A mouse carries a card onto the path (`gesture`), an engine between its
   groups (`data-engine-group`); a finger is the stage's own scroll. The block is drawn three parts apart (`parts`: its own tag, the path, the
   stage) and the live patch writes again only the part that changed (`MachineModels.patchBuild`), the stage keeping its scroll; a full drawing
-  keeps a scrolled stage of the same node (`MachinePanes.PANES`), and another node starts at the top (`leave`).
+  keeps a scrolled stage of the same node (`MachinePanes.PANES`), and another node starts at the top (`leave`). What scrolls in the
+  Settings node of a saved assembly is its list, over the bar of what is not applied (`LaunchStage.scroller`, `data-stage-list`, issue #652).
+  A link may name an assembly this machine does not have: deleted, or never its own. The state line then says «No such assembly here» and
+  names both (`PathPhase` `absent`, issue #652); the steps are those of an empty draft. Only a machine on the line is said to lack it. The
+  link waits on, and the assembly opens if it comes to the board. The first pick of a model or of an assembly ends that
+  (`MachineBuild.everPicked`): the words do not come back, and nothing opens over what was picked (`CellDetailsControl.arrive`).
   A saved assembly shown — its row pressed, a link `?cell=…&tab=…` (`CellDetailsControl.nodeOf` maps the old tabs to the nodes), the start that
   made it — has the same block (issue #104, stage 2; `MachineBuild.cellView`): no window stands under the block and no tab strip any more. Its
   path says what it stands on — its model, its engine, its quant, its settings (`SettingsLine.of`, settings-line.js), where it lies (`MachineMap.whereOf`, the
@@ -2644,8 +2649,9 @@ headless fill, launch-config.js) is handed here with `adopt(key)`, and `release(
 
 What differs from what the form was filled with is said at the tab's foot by name — the engine ID picked, an alias's field by the alias's
 name, any other field by its own (four, then "and N more") — with Discard (the form filled again) and Apply (the form's own save, its
-question and its answer; a running build keeps its old settings until it restarts, and the foot says so). While the save is on its way
-the foot is busy. The config sent becomes the new start: a field typed while the save was on its way stays not applied. The form is one,
+question and its answer; a running build keeps its old settings until it restarts, and the foot says so — before the save, and after it).
+How the foot is drawn and what it says after a save is settings-bar.js and settings-run.js, below. While the save is on its way the foot is
+busy. The config sent becomes the new start: a field typed while the save was on its way stays not applied. The form is one,
 and holds one build: the tab keeps its edits and asks about them itself (`leave`), and a tab of another build does not fill the form while
 a field or an engine ID here is not applied. When the form is filled for another build by any hand, the tab held before is drawn idle.
 
@@ -2656,11 +2662,55 @@ form moving between hosts — `moved` — redraws the tab so the button reads ho
 - Owns: `CELL_SETTINGS` — the build the form holds for its window (`key`), the config and the engine ID it was filled with (`base`,
   `baseId`) and what the form says now (`values`), the search, «only set or advised», the picker and its trial, the line as last answered,
   whether a save is under way, and whether it is bound. The rules it draws with are build-values.js's.
-- Key exports: `CellSettings` (`HOOKS`, `NAMED`, `ENGINE`, `HOME`, `LINE_WAIT`, `changed`, `provenance`, `keepFocus`, `holds`, `fieldsOpen`,
+- Key exports: `CellSettings` (`HOOKS`, `ENGINE`, `HOME`, `LINE_WAIT`, `changed`, `provenance`, `keepFocus`, `holds`, `fieldsOpen`,
   `dirty`, `idChanged`, `pending`, `reading`, `numberOf`, `open`, `adopt`, `release`, `refill`, `settle`, `leave`, `setValue`, `takeAdvice`,
   `sync`, `apply`, `discard`, `fields`, `saveAsSet`, `togglePicker`, `pickId`, `takeId`, `cancelTrial`, `html`, `valuesHtml`, `footHtml`,
-  `paint`, `paintFoot`, `askLine`, `mounted`, `bind`), `CELL_SETTINGS`; settings-id-grid.js `SettingsIdGrid` (`fits`, `read`, `grid`,
+  `followBoard`, `paint`, `paintFoot`, `askLine`, `mounted`, `bind`), `CELL_SETTINGS`; settings-id-grid.js `SettingsIdGrid` (`fits`, `read`, `grid`,
   `offer`, `html`, `cardHtml`).
+
+## settings-bar.js / settings-run.js
+
+The foot of the Settings tab (issue #652). `SettingsBar` draws it and keeps it out of the way of the hands. The foot used to be the last line
+of what the stage scrolls: on a window of 1877 × 952 its buttons lay 590 px under what was seen. The Settings node now has two parts
+(`CellStage.paramsHtml`): the list, which scrolls by itself (`data-stage-list`), and the foot under it, which sticks to the lower edge of what
+is seen of the block (launch-path.css). So the buttons are on the screen wherever the list or the page is scrolled. With nothing to say the
+foot is empty and takes no room. Its coming moves nothing, with one exception: a field that has the keyboard and would lie under the foot is
+brought clear of it (`keep`), by just what the foot hides of it. A press moves the list only when it is on such a field itself, half under the
+foot: the whole field comes in sight. A press in any other row leaves the list where it is — «▾» (it takes no keyboard, so the field typed into
+may be far out of sight), a value of an open list, a star, the row's name. The words take two lines at most, three in a narrow block; the rest
+is scrolled to inside them and is whole in the hover.
+
+After «Apply» over a running process the same place says «Saved. Takes effect after the model restarts.» (`savedHtml`), with no button: the
+owner decided on 2026-12-22 that the page offers no restart there. It stands as long as that process runs. A new change takes its place with
+the two buttons, and «Discard» gives it back. A model on its way is no different: its start had read the settings before the model was copied
+or read, so a save made meanwhile waits for the next one. An assembly that stands gets the toast «Saved.», as before.
+
+`SettingsRun` decides whether there is such a line. When the page says it and when it stops is `SavedRun` (saved-run.js), the page's one memory
+of what a process runs; the train under the map keeps its own place in it, and the line stands only where «Apply» was pressed last. What is
+compared there is told by `SettingsRun`: two records of the board cannot be compared as text. The first «Apply» of the settings writes the
+default of every field of the form into the record, and the form reads the record of before and the one of after alike. So a record and what
+the form reads of it are the same settings (`filled`), and so are what the form sent and the record that came of it (`read`). The values of
+the process brought back and applied leave nothing to wait for: no line, and the toast. An empty field is no field, the order of the fields
+says nothing, and the role words the controller lays over a record (`AliasRoles.KEY`) are left out. The cache switch is not counted, as the
+tab does not count it as a change.
+
+A reading of the board that set out before the controller's answer may still say the settings of before the save. It is told by the numbers of
+the readings (`TOPOLOGY_READINGS`, state.js) and is not believed, so the line does not blink. Every reading that landed is followed
+(`CellSettings.followBoard`), for every assembly, also with the tab closed. A reading never redraws the foot while its buttons are there: one
+of them may have the keyboard.
+
+What the page cannot know: with which settings a process was started. No field of the board's row says it. `savedCommand` is the line of the
+next start, `slotConfig` and `slotValues` are what is saved now, `commandHistory` is kept for a typed command only, and `startedAt` is a moment
+without settings. The page takes the first record it hears of a process for what the process runs. So a reload of the page ends the line, and
+settings saved before the page was opened are not told from those of the process.
+
+Pinned in `scripts/test_js_settings_run.py` (which settings are the same, and the readings), `scripts/test_js_cell_settings.py` (the tab's foot),
+`scripts/test_js_remote_cells.py` (`settings_*`: the whole way with the real form and save), and in a real Chrome, by hand,
+`scripts/test_js_settings_bar_chrome.py` (where the foot stands in four windows and six languages).
+
+- Owns: `SettingsRun.kept` (one per assembly the board named: which words are the same settings, and what was saved and not read back yet).
+- Key exports: `SettingsBar` (`HOOKS`, `NAMED`, `html`, `savedHtml`, `follow`, `paint`, `keep`, `bind`), `SettingsRun` (`follow`, `filled`,
+  `saved`, `line`, `words`).
 
 ## build-values.js
 
@@ -2934,7 +2984,9 @@ still scrolls the whole board sideways, and its bar keeps the board's width and 
 The cell editor is not part of the lanes: one node that stands in a cell window's Settings tab, so neither the full drawing nor the live
 patch reaches it. `refreshTopology` therefore ends by telling the editor's form that the board was read again (`CELL_FORM.followBoard`, issue
 #377): the aside's saved command and history are drawn from the new row — drawn at once or held back, since a focused field of the editor holds the
-board's drawing back and «Apply» is the moment the hands are there. A reading outdated on its way is not followed. Pinned in `test_js_topology_render.py`.
+board's drawing back and «Apply» is the moment the hands are there. The Settings tab is told the same way (`CELL_SETTINGS.followBoard`, issue
+#652): what was saved over a running process is said until another process runs, and the readings are how the page knows that. A reading
+outdated on its way is not followed. Pinned in `test_js_topology_render.py`.
 
 - Owns: `activeView`, `_topologyRenderPending` (setter `markTopologyRenderPending`), `_lastStructureFingerprint`, `_lastRuntimePanelHtml`.
 - Key exports: `renderAll`, `renderTopology`, `refreshTopology`, `applyTopologyUpdate`, `syncTopologyLive`, `topologyStructureFingerprint`, `topologyInteractionActive`, `flushPendingTopologyRender`.
@@ -4175,7 +4227,8 @@ its overlay, its header Apply and Cancel, `openCellForm`, `show`, the `hidden` e
 The card's ⚙ and every other door lead to the machine's page with the Settings node of the cell
 (topology-nodes.js `openNodeServerDetail`); the tab asks about edits not applied itself (`CellSettings.leave`) before a filling.
 The form's Apply button is the tab's foot's (`data-cell-window-apply`); the busy signal while a save is on its way is the
-foot's own (its buttons disabled), not a header button's.
+foot's own (its buttons disabled), not a header button's. A save over a running process is said in the foot's place for as long as that
+process runs (`SettingsRun.saved`, settings-run.js), any other one by the toast «Saved.».
 
 The editor's DOM is one node, `#cellEditor` (index.html), waiting in its hidden home `#cellEditorHome` between mounts,
 and `mount(hostId)` is the only hand that places it; `hostId()` says where it stands ("" while nothing has placed it — an absence,
@@ -4192,8 +4245,8 @@ picker, its swap, the exclusions and the scan went with the port a cell held whe
 
 A confirmed stop is held by `CELL_STOP_HOLD` (`CellStopHold`, issues #87 and #124): `begin` takes what the cell holds from the board's
 topology before the stop is asked (its figures leave the topology before its memory does), `until` reads the topology anew every 1.5 s
-until it says the cell let go and its card says the memory is free (cell-stop.js `CellStop.freed`) or 120 s pass, and `end` drops a
-refused or failed stop. Its records (`stops`) leave on every way out; the machine's page reads the machine through `over`
+until it says the cell let go and its card says the memory is free (cell-stop.js `CellStop.freed`), or that another run of the cell began
+(`CellStop.began`, issue #652), or 120 s pass, and `end` drops a refused or failed stop. Its records (`stops`) leave on every way out; the machine's page reads the machine through `over`
 (topology-nodes.js `machinePageView`).
 
 - Owns: the pending-op collections — `_stoppingHosts`, `_deletingSlots`, `_reservingCells` (by machine: a reserve has no cell yet), `_newReservedCells`, `_stoppingCells`, `_pendingCellActions` (by cell id) — plus `_remoteStartWatchTimer`, `_nvidiaSmiSource`, `CELL_FORM` (its hearers and what the form holds: `held` of cell id, machine, cards and CPU, `openedOn`, `wired`, `cachedModels`, `purging`, the editor's `node` and `host`), and `CELL_STOP_HOLD` (the stops under way and what each cell held).
@@ -4221,7 +4274,12 @@ process holding the cell's memory — the controller binds it to no cell and lis
 2.3 GB» for a second where the stopping assembly's block stood). Such a name — no engine's, and not one the card's outside carried when the
 stop was asked (`namedThen`) — is taken like what no name is on, up to what the cell held, in the order the cells were made; the card's
 `outside` keeps what no piece took. A row that still names its process keeps every named owner outside: the controller put only other pids
-there. Pure: nothing here touches a page.
+there. Issue #652: the stopped assembly may be started again before its card is free — an on-demand group does so by itself — and the page
+said «stopping» for 120 s over a model that answered. `began` says that the row tells of another run than the one asked to stop. A run is
+its process (`runOf`: the pid and the moment it began), or a start that has no process yet; the phase alone does not say it, since a stop
+asked while the model loads leaves «loading» to the run it stops. Once a reading said that the cell let go, whatever runs in it is another
+run. A stop asked before its start had a process does not know that process: the first report that names one may still be of that start, so
+the next report decides (`told`). Pure: nothing here touches a page.
 Pinned in `scripts/test_js_machine_head.py` (the issues' timelines, raw and as the page reads it), `scripts/test_js_topology_nodes.py` (the
 head through `machinePageView` with the board's owners) and `scripts/test_js_remote_cells.py`.
 
@@ -5580,7 +5638,8 @@ else, in one form — in the launch path among its steps (launch-path.js); `Mach
 launch alone supplies a virtual map cell. Power uses the existing plan or cell action and its confirmation, with no new API;
 a saved assembly has no Start or Stop of its own beside its power switch, and a cell dragged off the lanes presses that switch. A confirmed stop
 holds "stopping…" until the topology says the cell let go and its card says its memory is free (remote-cells.js `CellStopHold`, issue
-#124), so the switch never flips back on and no "ready to start" comes while the card still holds the cell's memory.
+#124), so the switch never flips back on and no "ready to start" comes while the card still holds the cell's memory. The word goes at the
+first reading that tells of another run of the same assembly (issue #652): the switch then shows that run.
 The live machine patch writes again only the part of the block that changed (`MachineModels.patchBuild`: its own tag, the path, the
 stage) when placement or observed cell phase changes. The fixation cover closes while the saved assembly shown runs, and the circuit
 animation requires phase `running`.
