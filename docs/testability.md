@@ -1145,6 +1145,7 @@ themselves.
 - `machine-build-ceiling`
 - `machine-build-check`
 - `machine-build-checks`
+- `machine-build-code-warning`
 - `machine-build-command`
 - `machine-build-empty`
 - `machine-build-engine-note`
@@ -1200,6 +1201,7 @@ themselves.
 - `machine-build-text-save`
 - `machine-build-texts`
 - `machine-build-trust-code`
+- `machine-build-trust-now`
 - `machine-build-values`
 - `machine-edge-drawer`
 - `machine-edge-panel`
@@ -2495,7 +2497,7 @@ is). In the Settings node a set with no value says so in words, `machine-build-v
 ceiling of the launch being built (issue #207) is `machine-build-ceiling` (`data-t-state` = `incomplete` while the engine or its file is not
 picked, `asking` while the controller counts it, `ceiling` with the figure in the title, `memory` where the machine has not told of its memory,
 `none` where the engine weighs nothing in the machine's memory, `failed` where the question did not come through — an absence is always said,
-never a nought); what the model's config.json says of its own Python code (issue #154) is `machine-build-model-code` (`data-t-state` = `needs` — the start is refused until the assembly trusts it, `role=alert` —, `trusted` or `unknown`; none for an engine that carries no trust or a model that names no code), with `machine-build-trust-code` beside it, the press that turns the trust on. The Place node holds the assembly as `machine-build-cargo`
+never a nought); what the model's config.json says of its own Python code (issue #154) is `machine-build-model-code` (`data-t-state` = `needs` — the start is refused until the assembly trusts it, `role=alert` —, `trusted` or `unknown`; none for an engine that carries no trust or a model that names no code), with `machine-build-trust-code` beside it, the press that turns the trust on. While a launch laid on its place wants that trust, the Place node and the Power node say it once as `machine-build-code-warning` (issue #703; `data-t-state` = `offered`, with the press `machine-build-trust-now` in it, or `no-holder`: no alias holds the trust on the engine ID, said in place of the press); the state line and the power switch say the few words, the switch in its state `trust`. The Place node holds the assembly as `machine-build-cargo`
 (`data-t-id` = `new`: the cell is not made until its Start, which makes it and answers its id) — carried onto a lane as a cell's row is once
 it is locked (`data-machine-pick`), shut before — the map's last line for it, `machine-build-place` while no plan lays it (`data-t-state` =
 `unlocked` or `unplaced`), `machine-build-place-hint` (`data-t-id` = the hint's key) once one does, and `machine-build-estimate`
@@ -2522,7 +2524,7 @@ saved assembly (its own quant marked `aria-current="true"`), picked on a draft. 
 `machine-plan-start` is the power switch's press, which makes the cell and starts it. While a saved assembly is shown the block is its own
 (`data-t-state` = `cell`, `data-t-id` = the cell's id): its path and its stage (issue #104, stage 2), no window under it. Each switch says its state the same way for a draft and a cell (issue
 #87, launch-switch-state.js): its `launch-safety-toggle` (`data-t-id` = `<key>:fix` or `<key>:power`, the key `new` or the cell's id) has
-`data-t-state` = the state — the lock `missing`, `lockable` or `locked`; the power `lockFirst`, `place`, `admin`, `room`, `ready`, `starting`,
+`data-t-state` = the state — the lock `missing`, `lockable` or `locked`; the power `lockFirst`, `place`, `trust`, `admin`, `room`, `ready`, `starting`,
 `running`, `stopping`, `broken`, `failed`, `standing` or `unknown` — and its `launch-safety-state` (same `data-t-id`) is the line under its label, at
 the right of its case, which is also the toggle's `title`. The label never changes («Lock assembly», «Power»). A confirmed stop reads `stopping` until the topology says the
 cell let go and its card says its memory is free (issue #124): a test waits for `ready` (or the cell's row) after it, not for the switch to leave `running`. The lock of a STOPPED ready configuration is releasable (issue #49):

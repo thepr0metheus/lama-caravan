@@ -45,7 +45,7 @@ import assert from 'node:assert/strict';
 const en = (await import('../static/js/i18n/en.js')).default;
 globalThis.__stubReturns = { 'i18n.t': (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (m, name) => vars[name] ?? m) };
 const { PathPhase, PowerChecks, PlaceEstimate } = await import('../static/js/launch-path-state.js');
-const { LaunchPath } = await import('../static/js/launch-path.js');
+const { LaunchKeys, LaunchPath } = await import('../static/js/launch-path.js');
 const { LaunchStage } = await import('../static/js/launch-stage.js');
 const { CellStage } = await import('../static/js/launch-cell-stage.js');
 const { LaunchSafety } = await import('../static/js/launch-safety.js');
@@ -79,6 +79,16 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
     ["ready", "", "Ready", "starts on GPU 1 · RAM · ≈31.0 GiB on GPU 1 + ≈41.0 GiB in RAM"]);
   assert.equal(at({ ...locked, planned: true, canStart: true, where: "GPU 1", admin: true }).at(3), "starts on GPU 1", "negative: no estimate is left out, not drawn as \" · \"");
   assert.deepEqual(at({ ...locked, planned: true, canStart: true, admin: true, busy: true }), ["starting", "moving", "Starting", "the start is being made"]);
+  // Issue #703: placed, and the model's own Python code is not trusted. That is the one thing said until it is, whatever else the place or
+  // another refusal has to say, and it asks for no switch: the press stands in the warning beside the card. Negative: with no place yet the
+  // place is asked first, a start being made is told as itself, and with nothing to trust the line is what it was.
+  const trust = { words: "the whole warning", alias: "u-trust", why: "" };
+  const placed = { ...locked, planned: true, canStart: true, admin: true, where: "GPU 0" };
+  for (const over of [{}, { canStart: false }, { admin: false }, { uncertainty: "unknown size" }, { group: { words: "another refusal", label: "x" } }])
+    assert.deepEqual(at({ ...placed, ...over, trust }), ["locked", "", "Locked", "trust the model's code first"], `the few words first: ${JSON.stringify(over)}`);
+  assert.equal(PathPhase.ofDraft({ ...placed, trust }).waits, "");
+  assert.deepEqual([at({ ...locked, trust }).at(3), at({ ...placed, trust, busy: true }).at(3), at({ ...placed, trust: null }).at(3)],
+    ["drag it onto GPU or RAM above", "the start is being made", "starts on GPU 0"]);
   // A phase nobody named is no phase at all: it says nothing is built, never a state guessed from its name.
   assert.equal(new PathPhase("cooking").state, "none");
   assert.equal(new PathPhase("ready", "x").state, "ready", "negative: a phase of the table is kept");
@@ -166,17 +176,19 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
 // ── what a start waits for: all ticked exactly when the power switch is ready ──
 {
   let cases = 0;
-  for (const whole of [false, true]) for (const fixed of [false, true]) for (const planned of [false, true]) for (const canStart of [false, true]) for (const admin of [false, true]) {
-    // What the page can be in: a lock needs a whole launch, a plan a lock, a place that holds it a plan.
-    if ((fixed && !whole) || (planned && !fixed) || (canStart && !planned)) continue;
+  const wanted = { words: "the whole warning", alias: "u-trust", why: "" };
+  for (const whole of [false, true]) for (const fixed of [false, true]) for (const planned of [false, true]) for (const canStart of [false, true]) for (const admin of [false, true]) for (const trust of [null, wanted]) {
+    // What the page can be in: a lock needs a whole launch, a plan a lock, a place that holds it a plan; the trust is asked for beside a
+    // placed card only (issue #703).
+    if ((fixed && !whole) || (planned && !fixed) || (canStart && !planned) || (trust && !planned)) continue;
     cases += 1;
-    const facts = { whole, fixed, planned, canStart, admin, where: "GPU 1" };
+    const facts = { whole, fixed, planned, canStart, admin, trust, where: "GPU 1" };
     const checks = PowerChecks.ofDraft(facts);
     const power = SwitchState.powerOfDraft({ ...facts, start: 'data-machine-plan-start="new"' });
     assert.equal(checks.ready, power.state === "ready", `the list and the switch tell one story: ${JSON.stringify(facts)}`);
     assert.equal(checks.rows.every((row) => row.ok === (row.why === "")), true, "a row met says no reason, a row not met says its reason");
   }
-  assert.equal(cases, 10, "every case the page can be in is read");
+  assert.equal(cases, 14, "every case the page can be in is read");
   const none = PowerChecks.ofDraft({});
   assert.deepEqual(none.rows.map((row) => [row.id, row.ok, row.words, row.why]), [
     ["parts", false, "Engine and quant chosen", "choose them in steps 1 and 2"],
@@ -190,6 +202,9 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
   assert.deepEqual(small.rows.find((row) => row.id === "fits"), { id: "fits", ok: false, words: "It fits there", why: "GPU 0 cannot hold it" });
   assert.equal(small.ready, false);
   assert.equal(PowerChecks.ofDraft({ whole: true, fixed: true, planned: true, canStart: true, admin: true }).ready, true, "negative: all met is ready");
+  // Issue #703: every line ticked and the trust missing is no readiness; the warning under the list says what is missing (LaunchStage.trustHtml).
+  const untrusted = PowerChecks.ofDraft({ whole: true, fixed: true, planned: true, canStart: true, admin: true, trust: wanted });
+  assert.deepEqual([untrusted.ready, untrusted.rows.every((row) => row.ok)], [false, true]);
 }
 
 // ── what a placed assembly takes ──
@@ -312,6 +327,43 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
     && where('data-t="machine-build-phase"') < where("data-build-nodes") && where("data-build-nodes") < where('class="launch-path-foot"')
     && (html.split("data-build-nodes")[1].split('class="launch-path-foot"')[0].match(/data-t="machine-build-step"/g) || []).length === 6,
     "the room holds the rail with every node; the state line stands before it, the foot after it — neither scrolls with the nodes");
+}
+
+// ── the keyboard in the block, through a drawing of it (issue #703) ──
+{
+  // Elements by their attributes, asked by the selectors the module really uses; a node of the path stands in the path's room, and the page
+  // scrolls that room to a node the keyboard reaches (machine-build.js `bring`).
+  const has = (attrs, part) => [...part.matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g)].every(([, name, value]) => name in attrs && (value === undefined || attrs[name] === value));
+  const page = (...all) => {
+    const doc = { activeElement: null, room: { scrollTop: 40 }, moved: [] };
+    const els = all.map((attrs) => {
+      const inRoom = "data-build-step" in attrs;
+      const el = { attrs, dataset: { buildStep: attrs["data-build-step"] },
+        matches: (sel) => { const parts = sel.split(" "); return has(attrs, parts.pop()) && parts.every((part) => has(inRoom ? { "data-build-nodes": "" } : {}, part)); },
+        closest: (sel) => (inRoom && sel === "[data-build-nodes]" ? doc.room : null),
+        focus: (how) => { doc.activeElement = el; doc.moved.push(how); if (inRoom) doc.room.scrollTop = 0; } };
+      return el;
+    });
+    doc.querySelector = (sel) => els.find((el) => el.matches(sel)) || null;
+    doc.hold = (sel) => { doc.activeElement = doc.querySelector(sel); return doc; };
+    return doc;
+  };
+  const press = { "data-build-trust": "" };
+  const node = (step, shown = false) => ({ "data-build-step": step, "aria-pressed": String(shown) });
+  const nodes = [node("engine"), node("place", true), node("power")];
+  // From one drawing to the next: what holds the keyboard after it, how it was given, and where the path's room stands.
+  const carried = (before, sel, after) => { const held = LaunchKeys.held(before.hold(sel)); LaunchKeys.resume(after, held);
+    return [after.activeElement?.attrs ?? null, after.moved, after.room.scrollTop]; };
+  const still = [{ preventScroll: true }];
+  assert.deepEqual(carried(page(press, ...nodes), "[data-build-trust]", page(press, ...nodes)), [press, still, 40], "the warning written again: its press keeps the keyboard");
+  assert.deepEqual(carried(page(press, ...nodes), "[data-build-trust]", page(...nodes)), [node("place", true), still, 40],
+    "the press made and gone with its warning: the node the stage shows has the keyboard, never the body");
+  for (const step of ["engine", "place", "power"])
+    assert.deepEqual(carried(page(...nodes), `[data-build-step="${step}"]`, page(...nodes))[0]["data-build-step"], step, "a node keeps it by its step, whichever is shown");
+  assert.deepEqual(carried(page(...nodes), '[data-build-step="place"]', page(...nodes)), [node("place", true), still, 40], "and a drawing moves no room: the path stays where the operator scrolled it");
+  assert.deepEqual([carried(page(press, ...nodes), "[data-other]", page(press, ...nodes)), carried(page(press), "[data-build-trust]", page())], [[null, [], 40], [null, [], 40]],
+    "negative: the keyboard elsewhere is not taken; with nothing to give it to, nothing is done");
+  assert.equal(LaunchKeys.held(null), null);
 }
 
 // ── the stage ──
@@ -446,7 +498,7 @@ MEASURE_PROBE = r'''
 (async () => {
   const STATE_KEYS = ["launchSafetyMissing", "launchLockReady", "launchSafetyFixed", "launchSafetyFrozenFirst", "launchSafetyPickPlace", "launchSafetyReadOnly",
     "launchSafetyNoRoom", "launchPowerReady", "launchPowerFailed", "launchPowerStarting", "launchPowerRunning", "launchPowerBroken", "launchPowerStopping",
-    "launchPowerCannot", "launchPowerUnknown", "launchPowerRetry", "launchRetryTry"];
+    "launchPowerCannot", "launchPowerUnknown", "launchPowerRetry", "launchRetryTry", "launchTrustFirst"];
   const NODE_KEYS = ["pathModelNone", "pathPlaceAfterLock", "pathPlaceDrag", "pathPlaceTooSmall", "pathTalkWhen", "pathTalkNone", "pathTalkNow",
     "machineBuildNoParams", "pathCellUnsaid", "machineBuildCacheCopyShort"];
   const fill = (text) => text.replace("{where}", "GPU 0 · GPU 1").replace("{n}", "2");
@@ -494,14 +546,16 @@ class PathWords:
     of the same CSS holding those two widths (132 px and 184 px) on the same fonts, which repeats the recorded maxima of every word above; such a stand says
     nothing about a font it does not carry, so it is not the place to measure a word that sits close to a line. «choose engine ID and quant» (issue #724,
     the switch's line naming the engine ID in the six languages) was measured so too, by MEASURE_PROBE as it is over the CSS of index.html in its
-    order in headless Chrome: the words before it repeated every maximum below, and the words after it left them as they were."""
+    order in headless Chrome: the words before it repeated every maximum below, and the words after it left them as they were. «trust the model's
+    code first» (issue #703) was measured by MEASURE_PROBE on the stand's own page in headless Chrome at 1389 × 868: the two widths were 132 px and
+    184 px, every maximum below came out again, and the new word takes two lines at most (one in Chinese and in Arabic)."""
     KEYS = ["launchSafetyMissing", "launchLockReady", "launchSafetyFixed", "launchSafetyFrozenFirst", "launchSafetyPickPlace", "launchSafetyReadOnly",
             "launchSafetyNoRoom", "launchPowerReady", "launchPowerFailed", "launchPowerStarting", "launchPowerRunning", "launchPowerBroken",
-            "launchPowerStopping", "launchPowerCannot", "launchPowerUnknown", "launchPowerRetry", "launchRetryTry",
+            "launchPowerStopping", "launchPowerCannot", "launchPowerUnknown", "launchPowerRetry", "launchRetryTry", "launchTrustFirst",
             "pathModelNone", "pathPlaceAfterLock", "pathPlaceDrag", "pathPlaceTooSmall",
             "pathTalkWhen", "pathTalkNone", "pathTalkNow", "machineBuildNoParams", "pathCellUnsaid", "machineBuildCacheCopyShort"]
-    MEASURED = {"en": (2, 1, "72c710699aa9c742"), "ru": (2, 1, "2e88ba7328b1d409"), "de": (2, 2, "a46caeb9e9771c8a"),
-                "es": (2, 1, "9db659b22c874b64"), "zh": (1, 1, "4838f2ba1d46d1a4"), "ar": (2, 1, "5f212b9fb6e708ee")}
+    MEASURED = {"en": (2, 1, "4cb969b381fb750b"), "ru": (2, 1, "efcd78359b5c2354"), "de": (2, 2, "ebabeabf026e0e44"),
+                "es": (2, 1, "58b7becedd30ae14"), "zh": (1, 1, "52af49b6825afe36"), "ar": (2, 1, "f4cb9bf924e84356")}
 
     @classmethod
     def digest(cls, lang):

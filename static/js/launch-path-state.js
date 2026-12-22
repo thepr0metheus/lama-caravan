@@ -77,8 +77,10 @@ export class PathPhase {
    *  @param model a model is picked; @param whole an engine and a quant stand there and make a launch; @param picked what stands in each step
    *  @param fixed it is locked; @param planned a plan lays it on the machine; @param canStart the plan's place holds it
    *  @param admin the operator may start models; @param busy its start is being made
-   *  @param where where the plan lays it, in the map's words; @param estimate what it takes there, in words (PlaceEstimate) */
-  static ofDraft({ uncertainty = "", group = null, model = false, whole = false, picked = {}, fixed = false, planned = false, canStart = false, admin = false, busy = false,
+   *  @param trust what its model wants trusted first (LaunchTrust.wanted, issue #703): the line says the switch's few words, the warning
+   *  with its press stands in the stage; @param where where the plan lays it, in the map's words; @param estimate what it takes there, in
+   *  words (PlaceEstimate) */
+  static ofDraft({ uncertainty = "", trust = null, group = null, model = false, whole = false, picked = {}, fixed = false, planned = false, canStart = false, admin = false, busy = false,
                    where = "", estimate = "" } = {}) {
     if (!model) return new PathPhase("none", t("pathSayNone"));
     if (busy) return new PathPhase("starting", t("pathSayStarting"));
@@ -91,6 +93,7 @@ export class PathPhase {
       return new PathPhase("assembled", t("pathSayAssembled"));
     }
     if (!planned) return new PathPhase("locked", t("pathSayLocked"));
+    if (trust) return new PathPhase("locked", t("launchTrustFirst"));
     if (group) return new PathPhase("locked", group.words);
     if (uncertainty) return new PathPhase("unknown", uncertainty);
     if (!canStart) return new PathPhase("nofit", t("pathSayNoFit", { where }));
@@ -147,8 +150,9 @@ export class PowerChecks {
   }
 
   /** The list for the assembly being built, from the facts the switches are drawn from (PathPhase.ofDraft has the same). The fit is not
-   *  known before a place is chosen: then it says so, never "it fits". */
-  static ofDraft({ uncertainty = "", group = null, whole = false, fixed = false, planned = false, canStart = false, admin = false, where = "" } = {}) {
+   *  known before a place is chosen: then it says so, never "it fits". What stands beside the list and not in it — the model's code to be
+   *  trusted, the kept copy's group — keeps it from being ready. */
+  static ofDraft({ uncertainty = "", trust = null, group = null, whole = false, fixed = false, planned = false, canStart = false, admin = false, where = "" } = {}) {
     const ok = { parts: whole, locked: fixed, place: planned, fits: planned && canStart && !uncertainty, admin };
     const fix = t("launchSafetyFix");
     const why = {
@@ -156,7 +160,7 @@ export class PowerChecks {
       fits: uncertainty || (planned ? t("pathCheckFitsNo", { where }) : t("pathCheckFitsWhy")), admin: t("pathCheckAdminWhy"),
     };
     const checks = new PowerChecks(PowerChecks.ROWS.map((row) => ({ id: row.id, ok: ok[row.id], words: t(row.words), why: ok[row.id] ? "" : why[row.id] })));
-    if (group) checks.ready = false;
+    if (trust || group) checks.ready = false;
     return checks;
   }
 }

@@ -61,12 +61,17 @@ const cell = (over) => face(SwitchState.powerOfCell({ stop, launch, planStart, s
     { kind: 'power', state: 'ready', label: 'Power', on: false, live: true, open: true, armed: true, lamp: '', words: 'ready to start · GPU 1', why: 'ready to start · GPU 1\nStart', attrs: 'data-machine-plan-start="new"' });
   assert.equal(draft({ where: '' }).words, 'ready to start', 'a place nobody can name is left out, not drawn as "· "');
   for (const [over, state, words] of [[{ admin: false }, 'admin', 'administrator only'], [{ fixed: false }, 'lockFirst', 'lock the assembly first'],
-                                      [{ planned: false }, 'place', 'put the assembly on a lane'], [{ canStart: false }, 'room', 'does not fit there']]) {
+                                      [{ planned: false }, 'place', 'put the assembly on a lane'], [{ canStart: false }, 'room', 'does not fit there'],
+                                      [{ trust: {} }, 'trust', "trust the model's code first"]]) {
     const f = draft(over);
     assert.deepEqual([f.state, f.words, f.why, f.live, f.open, f.armed, f.attrs, f.lamp, f.on], [state, words, words, false, false, false, '', '', false],
       `${state}: the reason is the line and the hover; negative: the cover is grey and shut, no stripes, nothing a press would do`);
   }
   assert.equal(draft({ admin: false, fixed: false }).state, 'admin', 'a viewer is told the role first: the lock is not theirs to try');
+  // Issue #703: the trust in the model's own code is wanted of a placed assembly before anything else is asked about it. Another refusal, a
+  // size not known and a place too small wait for their turn; the role, the lock and the place keep theirs, and a start being made is told.
+  assert.deepEqual([{ group: { off: true, label: 'x' } }, { uncertainty: 'x' }, { canStart: false }, { admin: false }, { fixed: false }, { planned: false }, { busy: true }]
+    .map((over) => draft({ ...over, trust: {} }).state), ['trust', 'trust', 'trust', 'admin', 'lockFirst', 'place', 'starting']);
   const making = draft({ busy: true });
   assert.deepEqual([making.state, making.on, making.lamp, making.live, making.open, making.words], ['starting', true, 'moving', false, true, 'starting…'],
     'its start being made: the lever at I, the amber lamp, "starting…"; negative: not green, and not pressed a second time');

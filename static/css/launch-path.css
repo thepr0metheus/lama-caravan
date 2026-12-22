@@ -524,4 +524,8 @@ div.launch-quant-card { cursor: default; }
   .launch-path-switch::before { display: none; }
   .launch-path-foot { margin-top: 0; }
 }
-.launch-group { color: var(--ui-bad); overflow-wrap: anywhere; }
+/* What stands between a placed launch and its start: the group of its kept copy, or its model's own Python code (issue #703) — the warning
+   and, under it, the one press that trusts the code. */
+.launch-group, .launch-trust { color: var(--ui-bad); overflow-wrap: anywhere; }
+.launch-trust { display: grid; justify-items: start; gap: var(--ui-s2); }
+.launch-trust > p { margin: 0; }

@@ -9,7 +9,6 @@ import { LaunchEngineCard } from "./launch-engine-card.js";
 import { EngineGroups } from "./engine-groups.js";
 import { appConfirm } from "./dialogs.js";
 import { AliasSettings } from "./alias-settings.js";
-import { AliasRoles } from "./alias-roles.js";
 import { BuildLineSources, ModelAdvicePlaces } from "./build-values.js";
 import { SetOnEngine } from "./launch-sets.js";
 import { Qwen4Build } from "./cell-config.js";
@@ -189,19 +188,18 @@ export class LaunchSettingsPanel {
       + `</div></fieldset>${this.commandWrap()}`;
   }
 
-  /** What the Settings step says of the model's own Python code (issue #154, MachineBuild.code): that the model needs it and its start is
+  /** What the Settings step says of the model's own Python code (issue #154, LaunchTrust.code): that the model needs it and its start is
    *  refused until the assembly trusts it, with the trust offered beside the warning — a press of the operator's, never the page's own; that
    *  the assembly trusts it, so the code will run; or that nobody read whether the model needs it, never left unsaid as if it needed none.
    *  Nothing for an engine that carries no trust or a model that names no code. The offer writes the value of the alias that holds the trust
    *  on the launch's engine ID into the draft, as a value the operator sets does, so it stands among the settings under the alias's name,
    *  where it is turned off or taken out; where no alias holds the trust there, nothing is offered. */
   codeHtml() {
-    const b = this.builder, code = b.code();
+    const b = this.builder, code = b.trust.code();
     if (!code.state) return "";
     const engine = EngineWords.label(b.row(b.runner), lang, t) || b.runner;
     const words = t({ needs: "launchCodeNeeds", trusted: "launchCodeTrusted", unknown: "launchCodeUnknown" }[code.state], { engine });
-    const aliases = b.launchAliases();
-    const holder = aliases ? AliasRoles.holderOf(aliases.catalog, aliases.number, AliasRoles.TRUST_MODEL_CODE) : null;
+    const holder = b.trust.holder();
     const offer = code.state !== "trusted" && holder
       ? `<button type="button" data-launch-trust="${escapeHtml(holder.id)}" data-t="machine-build-trust-code">${Icon.svg("plus")}<span>${escapeHtml(t("pmTrustModelCode"))}</span></button>` : "";
     return `<div class="launch-code ${code.state === "needs" ? "launch-warning" : "launch-sub"}" data-t="machine-build-model-code" data-t-state="${code.state}"`

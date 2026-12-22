@@ -7,7 +7,6 @@ import { AliasCatalogReader, BuildAliasValues, PlannedBuild } from "./build-valu
 import { AliasSettings } from "./alias-settings.js";
 import { BuildIdGrid } from "./build-id-grid.js";
 import { EngineIdLabel } from "./engine-id-label.js";
-import { EngineWords } from "./engine-words.js";
 import { NewCellDefaults } from "./cell-defaults.js";
 import { SetOnEngine } from "./launch-sets.js";
 import { Qwen4Build } from "./cell-config.js";
@@ -22,11 +21,11 @@ import { SwitchState } from "./launch-switch-state.js";
 import { LaunchPath } from "./launch-path.js";
 import { PathPhase, PlaceEstimate, PowerChecks } from "./launch-path-state.js";
 import { LaunchStage } from "./launch-stage.js";
+import { LaunchTrust } from "./launch-trust.js";
 import { CellStage } from "./launch-cell-stage.js";
 import { QUANT_CARD } from "./quant-card.js";
 import { QuantRow, PAIR } from "./quant-row.js";
 import { QuantCarousel, QUANT_CAROUSEL } from "./quant-carousel.js";
-import { ModelCode } from "./model-code.js";
 import { ModelCopy, ModelLoad } from "./model-copy.js";
 // #104, #651. A launch owns its settings by alias ID until Start assigns a cell ID and the scout leases a port.
 // A fixed launch and an open saved build each have a train. It shares the rack drag with the Place step.
@@ -202,6 +201,9 @@ export class MachineBuild {
    *  made on first use and kept, as the panel is, and for its reason: a page that enters the ring from build-id-grid.js runs this module
    *  before that class exists. */
   get ids() { return this._ids ??= new BuildIdGrid(this); }
+
+  /** The operator's trust in the launch model's own code (launch-trust.js, issue #703): what wants it, and the press that gives it. */
+  get trust() { return this._trust ??= new LaunchTrust(this); }
 
   /** The start line's change a plan that moves a part makes (part-places.js PartLine), made on first use and kept. */
   get partLine() {
@@ -746,7 +748,7 @@ export class MachineBuild {
   }
 
   /** The role words of a launch on values (#651 step 5.4c), as the controller lays them on a saved build (AliasRoles.laidOf): what the
-   *  readers of a role read the launch by — the trust of the model's code (`code`), the map's facts of it (`config`) —, its values by alias
+   *  readers of a role read the launch by — the trust of the model's code (`trust`), the map's facts of it (`config`) —, its values by alias
    *  ID over the caravan's defaults under them. null where its engine ID starts from its fields, or the aliases are not read: the readers
    *  read its fields then. A view, never saved (PlannedBuild drops it). */
   laid(values, under) {
@@ -755,26 +757,18 @@ export class MachineBuild {
     return AliasRoles.laidOf(aliases.catalog, aliases.number, BuildAliasValues.written(BuildAliasValues.stored(under), BuildAliasValues.stored(values)));
   }
 
-  /** What the launch's model says of its own Python code, against what the launch's fields say of the trust (ModelCode, issue #154): the quant
-   *  card it was picked with, the engine's registry row and the fields — the launch's own, or `config`, what a start keeps of them. */
-  code(config = null) {
-    const launch = this.launch();
-    const card = this.held.quant && (!launch || this.held.quant.key === launch.file) ? this.held.quant : null;
-    return new ModelCode(card?.customCode, this.row(launch?.runner || this.runner), config || (launch ? MachineBuild.config(launch) : this.settings().fields));
-  }
-
   /** Why a start of the launch is refused before anything is saved. A word the operator typed that its alias's template refuses (`fields`):
    *  the start would go without it, and without the caravan's value under it (the review's Important F on 0558c3771), so it is said with the
    *  alias, the word and the reason that stands beside its field. Then a model that loads with its own code that `config` — what the
-   *  start keeps of the launch — does not trust, in words that say where the trust is turned on; the controller refuses that start too
-   *  (rust/crates/admin/src/domain/own_code.rs), by the same table of cases. "" when nothing here refuses it. */
+   *  start keeps of the launch — does not trust: the last gate, for the page offers no start of such a launch at all (`trust`); the
+   *  controller refuses that start too (rust/crates/admin/src/domain/own_code.rs), by the same table of cases. "" when nothing here
+   *  refuses it. */
   refusal(config) {
     const launch = this.launch();
     if (!launch) return "";
     const wrong = this.fields().find((row) => row.refusal);
     if (wrong) return t("launchValueRefused", { alias: String(wrong.alias.name || wrong.id), word: LaunchCards.value(wrong.value, wrong.alias), why: AliasSettings.why(wrong) });
-    if (!this.code(config).refused) return "";
-    return t("launchCodeRefused", { model: launch.name, trust: t("pmTrustModelCode"), engine: EngineWords.label(this.row(launch.runner), lang, t) || launch.runner });
+    return this.trust.code(config).refused ? this.trust.words(launch) : "";
   }
 
   /** The locked assembly as the map reads a cell (MachineMap `launch`): one that stands, under the builder's key, which no list of the machine
@@ -872,12 +866,15 @@ export class MachineBuild {
 
   /** What the assembly being built is now, read once a drawing: what the two switches (`switches`), the state line (PathPhase) and the
    *  list of what a start waits for (PowerChecks) are decided from, so the four never tell two stories. `canStart` and `where` are the map's
-   *  verdict on its place; `estimate` what it takes there in words. */
+   *  verdict on its place; `estimate` what it takes there in words. The trust its model's code wants (LaunchTrust) comes before the kept copy
+   *  and its group: a launch the start would refuse is not asked about. */
   draftFacts({ canStart = false, where = "", estimate = "" } = {}) {
     const planned = !!this.plan?.on && this.plan.cellId === MachineBuild.KEY;
     const { waiting, uncertainty } = PathPhase.forecast(planned && this.train && this.plan);
-    const group = planned && !waiting && !this.starting() ? this.launchGroup?.preview(this.plan, this.launch(), where) : null;
-    return { group, model: !!this.drawn.line, whole: this.whole(), picked: { ...this.picked }, fixed: this.assembly.fixed,
+    const placed = planned && !this.starting();
+    const trust = placed ? this.trust.wanted() : null;
+    const group = placed && !waiting && !trust ? this.launchGroup?.preview(this.plan, this.launch(), where) : null;
+    return { trust, group, model: !!this.drawn.line, whole: this.whole(), picked: { ...this.picked }, fixed: this.assembly.fixed,
              planned, uncertainty, canStart: !!canStart && !waiting, admin: !!this.panel.deps.admin?.(),
              busy: this.starting(), where: String(where || ""), estimate: String(estimate || "") };
   }
@@ -912,7 +909,7 @@ export class MachineBuild {
     const facts = this.draftFacts({ canStart, where });
     return {
       fix: SwitchState.lockOfDraft({ whole: facts.whole, fixed: facts.fixed, busy: facts.busy }),
-      power: SwitchState.powerOfDraft({ uncertainty: facts.uncertainty, group: facts.group, admin: facts.admin, fixed: facts.fixed, planned: facts.planned, canStart: facts.canStart, busy: facts.busy,
+      power: SwitchState.powerOfDraft({ uncertainty: facts.uncertainty, trust: facts.trust, group: facts.group, admin: facts.admin, fixed: facts.fixed, planned: facts.planned, canStart: facts.canStart, busy: facts.busy,
         start: `data-machine-plan-start="${MachineBuild.KEY}"`, where: facts.where }),
     };
   }
@@ -1240,6 +1237,7 @@ export class MachineBuild {
   clicked(e) {
     if (this.carry?.moved) return undefined;
     if (e.target?.closest?.("[data-build-fix]")) return this.fix();
+    if (e.target?.closest?.("[data-build-trust]")) return this.trust.press();
     // The grid of the engine IDs (issue #720): a filter, «Show all», a star — the mark set or taken off, and the cards ordered again.
     if (this.ids.grid.clicked(e.target)) { this.redraw(); return true; }
     const star = e.target?.closest?.("[data-fit-grid=\"build\"] [data-fit-set]");

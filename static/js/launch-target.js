@@ -2,7 +2,7 @@
 // word on which saved assembly that config is (issue #110, #122). The decision is here; the cell form, the controller and the words to the
 // operator are handed in.
 import { PlannedBuild } from "./build-values.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 import { MachineMap } from "./machine-head.js";
 import { OnDemand } from "./on-demand.js";
 import { MachinePlanStart } from "./machine-plan.js";
@@ -19,7 +19,8 @@ import { MachinePlanStart } from "./machine-plan.js";
  *   - a kept cell that works or is on its way, or still stops as the page reads it (issue #124): said by its number, and nothing starts;
  *   - no answer, or a kept cell this page does not show: said, and nothing starts — never a second copy made on a guess.
  * Before any of it, a launch whose start the controller would refuse for its model's own code (issue #154: MachineBuild.refusal) is said
- * and nothing is saved: a refused start made a stopped assembly nobody asked for.
+ * and nothing is saved: a refused start made a stopped assembly nobody asked for. The page asks nothing of such a launch and offers no start
+ * of it (issue #703: LaunchTrust.wanted), so this is the last gate, not the one the operator meets.
  */
 export class LaunchTarget {
   /**
@@ -152,7 +153,8 @@ export class LaunchGroup {
 
   preview(plan, launch, where) {
     this.where = where;
-    const key = JSON.stringify([plan.key(), launch]);
+    // The reason is kept in words, so the page's language is a part of the question: a reason said in the last one is asked for anew.
+    const key = JSON.stringify([lang, plan.key(), launch]);
     if (this.previewKey !== key) {
       this.previewKey = key;
       this.current = null;

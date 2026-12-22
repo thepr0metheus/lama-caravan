@@ -16,8 +16,13 @@ Pinned by value, each claim with its negative:
     written by the operator's press alone — the launch carries no trust before it, nor the caravan's defaults — and the quiet line after
     it; a model nobody read said as not known, with the offer; nothing for a model that names no code or an engine that carries no trust;
     the offer disabled with the rest of a locked assembly;
-  * the Power refused before anything is saved, in words that name the model and where the trust is turned on (MachineBuild.refusal,
-    LaunchTarget): the controller is not asked for the assembly and nothing is made; negative: a launch that trusts the code goes on;
+  * the last gate of a start, before anything is saved (MachineBuild.refusal, LaunchTarget): the controller is not asked for the assembly and
+    nothing is made; negative: a launch that trusts the code goes on;
+  * a launch laid on its place without the trust (issue #703), on the page wired as main.js wires it: one warning beside its card with the
+    press that trusts the code in it, the same few words at the left and at the Power, which is shut, and nobody asked. The press keeps the
+    lock and the place and has the forecast asked again; the start's request carries the trust — of a card just laid, of parts applied, of a
+    card moved after that. The words of every refusal there follow the page's language. No alias holds the trust: the reason stands in place
+    of the press. Nothing but the press turns it on, and a press during the start changes nothing;
   * the cell the machine keeps of the launch (issue #110) is started as the plan's Start saves it (#651 step 5, LaunchTarget `build`):
     its build goes to the start — its values kept —, what the plan leaves unwritten said before the question; a build refused, or one
     that could not be read, is said, and nothing starts;
@@ -25,7 +30,7 @@ Pinned by value, each claim with its negative:
     whether it loads with its own code, a name no row is (another folder, an HF repo id) is not known and refuses nothing, and the words
     that say there is no start — the ▶'s and the controller's answer — are one key with the model and the trust's field in them.
 
-The modules are loaded FOR REAL with the i18n stub (the English words).
+The modules are loaded FOR REAL with the i18n stub (the English words, and each language's own where a case speaks it).
 
 Run: python3 scripts/test_js_model_code.py
 """
@@ -47,8 +52,10 @@ import "./_js_globals.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const en = (await import("../static/js/i18n/en.js")).default;
-globalThis.__stubReturns = { "i18n.fieldHelp": (field) => en.fieldHelp[field],
-  "i18n.t": (key, vars = {}) => String(en[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? `{${name}}`) };
+// The words of the language the page speaks now: English, until a case speaks another (`speak`).
+const speech = { table: en };
+const say = (key, vars = {}, table = speech.table) => String(table[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? `{${name}}`);
+globalThis.__stubReturns = { "i18n.fieldHelp": (field) => en.fieldHelp[field], "i18n.t": (key, vars) => say(key, vars) };
 const { ModelCode } = await import("../static/js/model-code.js");
 const { AliasRoles } = await import("../static/js/alias-roles.js");
 const { MachineModels } = await import("../static/js/machine-models.js");
@@ -154,8 +161,7 @@ const trustButton = { dataset: { launchTrust: "u-trust" }, hasAttribute: (name) 
      "negative: the caravan's card of defaults, picked, carries no trust either: the caravan's defaults are llama.cpp's, by their roles");
   b.unpick("params");
   const refused = b.refusal({ RUNNER: "vllm", VLLM_MODEL: files.needs, TRUST_REMOTE_CODE: "" });
-  pin(refused === en.launchCodeRefused.replace("{model}", "MiniCPM-o-4_5-awq · AWQ").replace("{engine}", "vLLM").replace("{trust}", en.pmTrustModelCode),
-      "the Power is refused before anything is saved, naming the model and where the trust is turned on");
+  pin(refused === en.launchCodeRefused.replace("{engine}", "vLLM"), "the last gate refuses the start before anything is saved, in the words of the warning");
   pin(b.refusal() !== "", "the launch on values is refused by its own values too: no value of the trust says it");
   pin(b.panel.clicked({ target: trustButton }), "the offer is a press of the panel's");
   eq([b.launch().values["u-trust"], b.launch().laid?.[AliasRoles.TRUST_MODEL_CODE], b.launch().fields.TRUST_REMOTE_CODE], [true, "true", undefined],
@@ -273,6 +279,358 @@ eq(built("llama-server", files.needs).refusal({}), "", "negative: an engine that
   eq([await reuse(async () => { throw new Error("no registry"); }).of({ fields: {} }), said], [null, ["no registry"]],
      "a kept build that could not be read is said, and nothing starts");
 }
+
+// ── the warning beside the placed assembly, and the one press in it (issue #703) ──
+// The machine page as main.js wires it around the real builder: the plan of the map, the editor of the parts (MachineTrain), the reading of
+// the kept copy (LaunchTarget, LaunchGroup) and the plan's Start. The controller is a stand-in that writes down all it is asked and answers
+// when told to (`settled`). The operator's side is read off the drawing: its text, and its presses by the name each one has.
+const { LaunchConfig } = await import("../static/js/launch-config.js");
+const { LaunchGroup } = await import("../static/js/launch-target.js");
+const { MachinePlan, MachinePlanStart } = await import("../static/js/machine-plan.js");
+const { OnDemand } = await import("../static/js/on-demand.js");
+(await import("../static/js/state.js")).setState({ config: {}, runners: registry, models: [], artifacts: [], paths: {} });
+const GIB = 2 ** 30;
+const tables = { en };
+for (const id of ["zh", "es", "de", "ru", "ar"]) tables[id] = (await import(`../static/js/i18n/${id}.js`)).default;
+const speak = (id) => { speech.table = tables[id]; globalThis.__stubSetters["i18n.lang"](id); };
+const decoded = (html) => html.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+const read = (html) => decoded(html.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+const times = (text, words) => text.split(words).length - 1;
+
+class Desk {
+  static ALIASES = { ...ALIASES, aliases: [...ALIASES.aliases, { id: "u-wave", name: "Experts in RAM", comment: "", group: "run", place: 3,
+    template: { type: "number", integer: true, min: 0 }, commands: { E3: { places: { ram: ["--experts-in-ram", "{v}"] } } } }] };
+
+  constructor({ file = files.needs, aliases = Desk.ALIASES, rows = registry, sets = [], set = "", same = () => ({ cellId: null }) } = {}) {
+    Object.assign(this, { rows, html: "", questions: [], asked: [], sames: [], saved: [], acted: [], said: [], heard: [] });
+    AliasCatalogReader.PAGE.data = aliases;
+    const panel = { querySelector: () => null, querySelectorAll: () => [] };
+    this.doc = { addEventListener: (type, hear) => this.heard.push([type, hear]), querySelectorAll: () => [],
+                 querySelector: (selector) => (selector === "[data-machine-train]" ? panel : null) };
+    const node = { id: "box", online: true, servers: [], cpu: { ram: { totalGb: 64 } },
+                   gpus: [0, 1].map((index) => ({ index, memoryTotalMiB: 24576, memoryFreeMiB: 20480 })) };
+    const plan = this.plan = new MachinePlan();
+    const b = this.b = new MachineBuild();
+    Object.assign(b, { read: "read", warnings: {}, sets });
+    const redraw = () => this.draw();
+    const config = async (launch) => LaunchConfig.of(launch, { ...LaunchConfig.deps(), runners: () => rows, rowOf: () => undefined, defaults: () => ({}) });
+    // The caravan's defaults say the trust here: they are nobody's press, and turn nothing on.
+    b.bind(this.doc, { plan, config, redraw, admin: () => true, trainNode: () => node, defaults: () => ({ TRUST_REMOTE_CODE: "1" }),
+      write: (path, body) => new Promise((done) => { this.asked.push(body); this.questions.push(() => done(Desk.train(body))); }) });
+    const target = new LaunchTarget({ launch: () => b.launch(), config, seen: () => null, notify: (words) => this.said.push(words),
+      same: async (host, one, values) => { this.sames.push(values); return same(); }, refused: (one) => b.refusal(one),
+      map: () => ({ node, launch: {}, planQuestion: () => "start it?" }) });
+    const demand = { admin: () => true, read: () => ({ answer: { groups: [] } }), groups: () => OnDemand.of({ groups: [] }), refresh: async () => true };
+    b.launchGroup = new LaunchGroup({ demand, redraw, confirm: async () => true, match: (one, notify) => target.match(one, notify) });
+    new MachinePlanStart({ save: async (body) => { this.saved.push(body); return { ok: true, cellId: "c3f9a02b1" }; }, phase: async () => "starting",
+                           act: async (cellId, action) => { this.acted.push(action); return true; } })
+      .bind(this.doc, { plan, redraw, notify: (words) => this.said.push(words), target: async (one) => {
+        const made = b.train.ready(one) ? await target.of(one) : null;
+        return made && b.launchGroup.allow(one, made);
+      } });
+    this.draw();
+    assert.ok(b.pick("engine", "E3") && b.pick("quant", file) && (!set || b.pick("params", set)), "the condition of these pins: the launch stands");
+    assert.ok(b.fix(), "the condition of these pins: it is locked");
+  }
+
+  /** The controller's plan of the parts, by its protocol: the config and the values it was asked with come back with what a gesture moved. */
+  static train(body) {
+    const moved = body.placement || {};
+    const card = moved.kind === "model" ? moved.cards[0] : body.config.trainLayout?.card ?? 0;
+    const values = moved.kind === "part" ? { ...body.values, [moved.aliasId]: { place: moved.place, value: moved.value } } : body.values;
+    return { parts: [{ kind: "part", aliasId: "u-wave", name: "Experts in RAM", bytes: GIB, now: { place: "ram" }, places: [{ place: "ram", may: true }] }],
+      train: { engineId: body.engineId, config: { ...body.config, trainLayout: { card } }, values, changes: [], ramShortGiB: 0,
+        layout: { cards: [card], primary: card, mode: "layer", modes: [], shares: [1] },
+        memory: { modelBytes: 4 * GIB, ramWeightsBytes: GIB, ramCacheBytes: 0,
+          cards: [{ card, weightsBytes: 4 * GIB, partsBytes: 0, cacheBytes: 0, totalBytes: 4 * GIB, freeMiB: 20480, shortGiB: 0 }] } } };
+  }
+
+  /** The page drawn: the block, then what is mounted in it, as topology-render.js draws them. */
+  draw() {
+    const where = this.plan.on ? `GPU ${this.plan.destination}` : "";
+    this.html = this.b.html(line, "box", { runners: { rows: this.rows, gate: () => ({ ok: true }) }, canStart: this.plan.on, where, on: true,
+                                           choice: where && `<div class="machine-pick" data-t-state="planned">→ ${where}</div>` });
+    this.b.mounted(this.doc);
+  }
+
+  /** Every question the page asked answered, and the ones those answers bring. */
+  async settled() {
+    for (let quiet = 0; quiet < 5; quiet += 1) {
+      await this.tick();
+      if (this.questions.length) { quiet = 0; this.questions.splice(0).forEach((answer) => answer()); }
+    }
+  }
+
+  /** The page's own turn: what it does before anybody answers it. */
+  tick() { return new Promise((next) => setImmediate(next)); }
+
+  /** The card of the assembly let go on a lane of the rack; `drop` waits for what the page asks of it. */
+  lay(card) {
+    this.plan.set(MachineBuild.KEY, { how: "card", fields: { ENV: `CUDA_VISIBLE_DEVICES=${card}` } }, { target: String(card) });
+    this.draw();
+  }
+
+  async drop(card) {
+    this.lay(card);
+    await this.settled();
+  }
+
+  /** A part of the model moved on the rack, and «Apply» pressed. */
+  async parts() {
+    this.b.train.preview({ kind: "part", aliasId: "u-wave", place: "ram", value: "8" });
+    await this.settled();
+    await this.b.train.act("save");
+    await this.settled();
+  }
+
+  get text() { return read(this.html); }
+
+  /** What may be pressed, by the name a press has for whoever sees it and for a screen reader. */
+  presses() {
+    return [...this.html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].map(([, attrs, inner]) => {
+      const named = attrs.match(/\saria-label="([^"]*)"/);
+      const has = (selector) => selector.split(",").some((one) => {
+        const [, attribute] = one.trim().match(/^\[([\w-]+)\]$/) || [];
+        return !!attribute && new RegExp(`\\s${attribute}(?=[\\s=]|$)`).test(attrs);
+      });
+      const element = { matches: has, closest: (selector) => (has(selector) ? element : null), hasAttribute: (name) => has(`[${name}]`),
+        dataset: Object.fromEntries([...attrs.matchAll(/\sdata-([\w-]+)(?:="([^"]*)")?/g)]
+          .map(([, name, value]) => [name.replace(/-(\w)/g, (_, letter) => letter.toUpperCase()), decoded(value || "")])) };
+      return { name: named ? decoded(named[1]) : read(inner), shut: /\sdisabled(?=\s|$)/.test(attrs), element };
+    });
+  }
+
+  named(...names) { return this.presses().map((one) => one.name).filter((name) => names.includes(name)); }
+
+  /** The one press of that name pressed as a browser does it: all that listens on the page hears the click; a shut one makes none. */
+  async press(name, among = this.presses()) {
+    const [one, other] = among.filter((press) => press.name === name);
+    assert.ok(one && !other, `${one ? "two presses are" : "no press is"} named «${name}»`);
+    if (one.shut) return;
+    await Promise.all(this.heard.filter(([type]) => type === "click").map(([, hear]) => hear({ target: one.element, preventDefault() {} })));
+  }
+
+  /** The text of the piece of the drawing under hook `hook`. */
+  piece(hook) { return read((this.html.match(new RegExp(`<(\\w+)[^>]*\\sdata-t="${hook}"[^>]*>[\\s\\S]*?</\\1>`)) || [""])[0]); }
+
+  get power() { return this.presses().find((one) => one.name.startsWith(`${say("launchSafetyPower")}: `)); }
+  get trust() { const launch = this.b.launch(); return [launch.values["u-trust"] ?? null, launch.laid[AliasRoles.TRUST_MODEL_CODE]]; }
+
+  /** All that stands of the launch and of its place: what a press that changes nothing leaves as it was. */
+  get stands() { return JSON.stringify([this.b.launch(), this.b.edits, this.b.picked, this.plan.snapshot(), this.plan.busy]); }
+
+  /** A refusal that is not the trust's (`words` in the page's language) stands beside the card with «Back to models», before the language
+   *  changes and after it, in the words of the language spoken. */
+  async refusedInRussian(words) {
+    const left = words();
+    eq([!!left && this.text.includes(left), this.named(en.pathToModels).length], [true, 1], "the condition of this pin: refused, with «Back to models» beside it");
+    speak("ru");
+    this.draw();
+    await this.settled();
+    eq([words() !== left, this.text.includes(words()), this.text.includes(left), this.named(say("pathToModels")).length], [true, true, false, 1],
+       "the language changed: the refusal is said in the new one, and «Back to models» stays with it");
+  }
+
+  static async placed(options) {
+    const desk = new Desk(options);
+    await desk.drop(0);
+    return desk;
+  }
+}
+const warning = () => say("launchCodeRefused", { engine: "vLLM" });
+const offer = () => say("pmTrustModelCode");
+const ready = (card = 0) => `${en.launchSafetyPower}: ${en.launchPowerReady} · GPU ${card}`;
+const first = () => say("launchTrustFirst");
+const TRUSTED = [true, "true"], UNTRUSTED = [null, null];
+const WAVE = { place: "ram", value: "8" };
+// Each case stands on its own, so a run says every claim that does not hold, not the first of them.
+const cases = {
+  async "the warning beside the card"() {
+    const desk = await Desk.placed();
+    eq([/[{}]/.test(warning()), times(desk.text, warning())], [false, 1], "one warning on the screen, whole, in the page's language, the engine's name off its row");
+    eq(desk.named(offer(), en.pathToModels), [offer()], "the press that turns the trust on stands there once, and «Back to models» does not");
+    eq(desk.piece("machine-build-code-warning"), `${warning()} ${offer()}`, "the press is the warning's: it stands in it, after its words");
+    eq(desk.piece("machine-build-place-hint"), "", "no hint that the start is ready stands beside it");
+  },
+  async "the engine the warning names"() {
+    const rows = registry.map((row) => (row.id === "vllm" ? { ...row, words: { ...row.words, name: { en: "Quasar" } } } : row));
+    const desk = await Desk.placed({ rows });
+    eq(times(desk.text, say("launchCodeRefused", { engine: "Quasar" })), 1, "the engine is called what its row calls it, no name of an engine is in the words");
+  },
+  async "the few words at the left and at the Power"() {
+    const desk = await Desk.placed();
+    eq([desk.piece("machine-build-phase"), desk.power.name, desk.power.shut, times(desk.text, first())],
+       [`${en.pathPhaseLocked} ${first()}`, `${en.launchSafetyPower}: ${first()}`, true, 2],
+       "under «Locked» and at the Power stand the same few words, no copy of the warning, and the Power is not pressed");
+    desk.b.show("power");
+    eq([times(desk.text, warning()), desk.named(offer(), en.pathToModels), desk.piece("machine-build-checks").includes(warning())], [1, [offer()], true],
+       "the Power's own node says what its start waits for with the same one warning and press, not with a list all ticked");
+  },
+  async "the Power is not pressed, and nobody is asked"() {
+    const desk = await Desk.placed();
+    await desk.press(desk.power.name);
+    await desk.settled();
+    eq([desk.said, desk.sames, desk.saved, desk.plan.on], [[], [], [], true],
+       "no toast comes of the Power, and the controller is not asked which kept assembly this is: the page knows itself that the trust is missing");
+    eq(desk.b.draftFacts({ canStart: true, where: "GPU 0" }).group, null, "one reason at a time: no group of a kept copy is worked out for a launch the start would refuse");
+  },
+  async "the press"() {
+    const desk = await Desk.placed();
+    const place = () => [desk.plan.cellId, desk.plan.destination, desk.plan.fields, desk.b.assembly.fixed];
+    const before = place(), asked = desk.asked.length;
+    await desk.press(offer());
+    eq([desk.trust, place()], [TRUSTED, before], "one press: the trust is on, the assembly is still locked, its card lies where it lay");
+    pin(!desk.text.includes(warning()) && !desk.text.includes(first()) && !desk.named(offer()).length, "the warning is gone with its press and the few words");
+    eq([desk.plan.forecast, desk.power.shut], [null, true], "what the place was said to take was worked out without the trust: it is not known, and nothing starts by it");
+    await desk.settled();
+    eq([desk.asked.slice(asked).map((body) => body.values), desk.plan.forecast?.values, desk.power.name, desk.power.shut],
+       [[{ "u-trust": true }], { "u-trust": true }, ready(), false], "the controller is asked for it again, of the launch that trusts, and the Power is ready");
+    eq(desk.piece("machine-build-place-hint"), say("pathPlaceReadyHint", { power: en.launchSafetyPower }), "now the hint says how it is started");
+    desk.b.fix();
+    pin(!desk.b.assembly.fixed && notice(desk.b).includes('data-t-state="trusted"') && desk.b.panel.html().includes('data-launch-field="u-trust"'),
+        "released, the draft keeps the trust where the Settings step's own press puts it: among the settings, to be turned off or taken out there");
+    eq(desk.b.preferences.draft(line.name, "vllm")?.values, { "u-trust": true }, "and the browser keeps that draft for this model and engine, as it keeps any edit");
+  },
+  async "what the plan was told without the trust"() {
+    const plan = new MachinePlan();
+    plan.set(MachineBuild.KEY, { how: "", fields: {} }, { target: "0" });
+    Object.assign(plan, { forecast: { values: {} }, checking: true, unsupported: true });
+    plan.takes({ "u-trust": true });
+    eq([plan.on, plan.destination, plan.forecast, plan.checking, plan.unsupported, plan.train, plan.trainBase], [true, "0", null, false, false, null, null],
+       "the place stays, and every answer about the launch without the trust is dropped, as a move of the card drops it; no parts are made up where none were applied");
+  },
+  async "the start of a card just laid"() {
+    const desk = await Desk.placed();
+    await desk.press(offer());
+    await desk.settled();
+    await desk.press(ready());
+    await desk.settled();
+    eq([desk.saved.map(({ hostId, engineId, values }) => [hostId, engineId, values]), desk.acted, desk.said],
+       [[["box", "E3", { "u-trust": true }]], ["start"], []], "the request of the start carries the trust");
+    pin(desk.sames.length > 0 && desk.sames.every((values) => values["u-trust"] === true), "and so does the question which kept assembly it is");
+  },
+  async "the start of a card whose parts were applied"() {
+    const desk = await Desk.placed();
+    await desk.parts();
+    eq([desk.plan.train?.values, times(desk.text, warning())], [{ "u-wave": WAVE }, 1], "the condition of this pin: the parts are applied, the trust still missing");
+    await desk.press(offer());
+    await desk.settled();
+    await desk.press(ready());
+    await desk.settled();
+    eq([desk.saved.map(({ values, config }) => [values, config.trainLayout]), desk.said], [[[{ "u-wave": WAVE, "u-trust": true }, { card: 0 }]], []],
+       "the applied layout keeps its parts and takes the trust: the start saves both");
+  },
+  async "the start of a card moved after its parts were applied"() {
+    const desk = await Desk.placed();
+    await desk.parts();
+    await desk.drop(1);
+    pin(!desk.plan.train && desk.plan.trainBase, "the condition of this pin: the applied parts are only what the next forecast starts from");
+    await desk.press(offer());
+    await desk.settled();
+    await desk.press(ready(1));
+    await desk.settled();
+    eq([desk.saved.map(({ values, config }) => [values, config.trainLayout]), desk.said], [[[{ "u-wave": WAVE, "u-trust": true }, { card: 1 }]], []],
+       "moved to the other card after «Apply», it starts there with its parts and the trust");
+  },
+  async "parts moved after the press"() {
+    const desk = await Desk.placed();
+    await desk.press(offer());
+    await desk.settled();
+    await desk.parts();
+    await desk.press(ready());
+    await desk.settled();
+    eq(desk.saved.map(({ values }) => values), [{ "u-trust": true, "u-wave": WAVE }], "a layout applied after the press starts with the trust too");
+  },
+  async "the press while the forecast is on its way"() {
+    const desk = new Desk();
+    desk.lay(0);
+    await desk.tick();
+    eq([desk.asked.length, times(desk.text, warning())], [1, 1], "the condition of this pin: the forecast is asked, not answered, and the warning stands already");
+    await desk.press(offer());
+    await desk.settled();
+    eq([desk.plan.forecast?.values, desk.power.name], [{ "u-trust": true }, ready()], "the late answer, worked out without the trust, is not taken for the new one");
+  },
+  async "the language changed under the warning"() {
+    const desk = await Desk.placed();
+    let left = "";
+    for (const id of ["ru", "de", "es", "zh", "ar", "en"]) {
+      speak(id);
+      desk.draw();
+      eq([times(desk.text, warning()), desk.named(offer(), say("pathToModels")), times(desk.text, first()), desk.power.name, !!left && desk.text.includes(left)],
+         [1, [offer()], 2, `${say("launchSafetyPower")}: ${first()}`, false], `${id}: the words are the new language's at once, and none of the one before`);
+      left = warning();
+    }
+  },
+  async "the language changed under another refusal"() {
+    const desk = await Desk.placed({ file: files.none, same: () => { throw new Error("offline"); } });
+    await desk.refusedInRussian(() => say("machineBuildSameUnread", { error: "offline" }));
+  },
+  async "the trust is said before a word its field refuses"() {
+    const desk = new Desk();
+    desk.b.fix();
+    desk.b.edit("u-window", "many");
+    desk.b.fix();
+    await desk.drop(0);
+    eq([times(desk.text, warning()), desk.text.includes("many"), desk.named(offer(), en.pathToModels)], [1, false, [offer()]], "one thing at a time, the trust first");
+    await desk.press(offer());
+    await desk.settled();
+    await desk.refusedInRussian(() => desk.b.refusal());
+  },
+  async "no alias holds the trust on the engine ID"() {
+    const trustless = { nobody: { ...Desk.ALIASES, roles: [{ id: AliasRoles.TRUST_MODEL_CODE, holder: null }] },
+                        elsewhere: { ...Desk.ALIASES, aliases: Desk.ALIASES.aliases.map((one) => (one.id === "u-trust" ? { ...one, commands: {} } : one)) } };
+    for (const [name, aliases] of Object.entries(trustless)) {
+      const desk = await Desk.placed({ aliases });
+      eq([desk.piece("machine-build-code-warning"), desk.named(offer(), en.pathToModels), desk.power.name, desk.power.shut],
+         [`${warning()} ${say("aliasRoleNoHolder", { role: en["aliasRoles.trust-model-code.name"] })}`, [], `${en.launchSafetyPower}: ${first()}`, true],
+         `${name}: the warning says why there is nothing to press, and offers no press that would write nothing`);
+    }
+  },
+  async "the press while the start is being made"() {
+    const desk = await Desk.placed();
+    const drawn = desk.presses();
+    desk.plan.begin();
+    const before = desk.stands;
+    await desk.press(offer(), drawn);
+    await desk.settled();
+    eq([desk.stands === before, desk.trust], [true, UNTRUSTED], "a press of a drawing that is gone changes nothing of a start under way");
+  },
+  async "the press after the launch was released"() {
+    const desk = await Desk.placed();
+    const drawn = desk.presses();
+    desk.b.fix();
+    const before = desk.stands;
+    await desk.press(offer(), drawn);
+    eq([desk.stands === before, desk.b.assembly.fixed], [true, false], "an open launch is trusted at its Settings step: a press of a drawing that is gone neither trusts nor locks it");
+  },
+  async "nothing but the press turns it on"() {
+    const sets = [{ id: "s1", name: "Portable", source: "owner", values: { "u-window": 8192 } }];
+    for (const set of ["", "set:s1", "defaults"]) {
+      const desk = await Desk.placed({ sets, set });
+      eq([desk.b.held.params?.key ?? "", desk.trust, times(desk.text, warning())], [set, UNTRUSTED, 1],
+         `«${set || "no set"}»: the trust is off and the warning stands — the caravan's defaults say the trust here, and are nobody's press`);
+      desk.b.fix();
+      pin(notice(desk.b).includes('data-t-state="needs"'), `«${set || "no set"}»: released, the Settings step still asks for the trust: the warning wrote nothing into the draft`);
+    }
+  },
+  async "a model that needs no trust"() {
+    for (const file of [files.none, files.unknown]) {
+      const desk = await Desk.placed({ file });
+      eq([desk.text.includes(warning()), desk.text.includes(first()), desk.named(offer()), desk.power.name], [false, false, [], ready()],
+         `negative: ${file.split("/").pop()} names no code, or nobody read it: no warning, and the Power is ready`);
+      await desk.press(ready());
+      await desk.settled();
+      eq(desk.saved.map(({ values }) => values), [{}], "negative: its start carries no trust");
+    }
+  },
+};
+const failed = [];
+for (const [name, run] of Object.entries(cases)) {
+  try { await run(); } catch (error) { failed.push(`#703, ${name}: ${String(error.message).split("\n")[0]}`); }
+  speak("en");
+}
+if (failed.length) throw new Error(failed.join("\n"));
+AliasCatalogReader.PAGE.data = ALIASES;
 ''' + emit("{ pass: pass.length }")
 
 
@@ -296,8 +654,8 @@ def main():
         return 1
     count = json.loads(proc.stdout.strip().splitlines()[-1])["pass"]
     print(f"js model code OK: {count} pins — the page's copy of the start's rule runs the controller's table (contract/model_code.json), the "
-          "Settings step says a model's own code and offers the trust the operator alone turns on, and the Power is refused before anything "
-          "is saved")
+          "Settings step says a model's own code and offers the trust the operator alone turns on, and a placed launch without it has one "
+          "warning with that press in it (#703)")
     return 0
 
 

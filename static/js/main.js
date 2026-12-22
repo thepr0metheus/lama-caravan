@@ -352,7 +352,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     seen: (cellId) => (machinePageView(machinePageNode())?.servers || []).find((s) => MachineMap.idOf(s) === String(cellId)) || null,
     notify: toast,
     // A word typed that its alias's template refuses (the review's Important F on 0558c3771), or a model of its own Python code that the launch
-    // does not trust (issue #154): said, and nothing saved or started.
+    // does not trust (issue #154; the Power of such a launch is shut before it comes to that, issue #703): said, and nothing saved or started.
     refused: (config) => MACHINE_BUILD.refusal(config),
   });
   const group = new LaunchGroup({

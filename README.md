@@ -971,9 +971,10 @@ once no request passes through it, ten minutes at the most.
 - **A model that loads with its own Python code is said before its start.** Its config.json names
   that code under `auto_map` (MiniCPM-o, among others), and vLLM runs it only with
   `--trust-remote-code` — the model authors' code, on the machine. The machine page's Settings step
-  says so and offers "Trust model code" beside the warning; nothing turns it on by itself. Until the
-  assembly trusts the code, its start is refused before anything is saved or asked of the scout, with
-  the reason and where to turn the trust on; a model whose config.json was not read is said as not known.
+  says so and offers "Trust model code" beside the warning, and so does the warning beside an assembly
+  already laid on its card: one press, and the assembly stays locked where it lies. Nothing turns the
+  trust on by itself. Until the assembly trusts the code, its start is refused before anything is saved
+  or asked of the scout; a model whose config.json was not read is said as not known.
 - A running assembly is ringed by an animated border comet — on its board card AND
   around its config window, colored by compute target (CPU assemblies blue).
 - **A sick assembly cannot look healthy.** An assembly whose own health endpoint

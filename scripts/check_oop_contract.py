@@ -72,7 +72,7 @@ LONG_MODULES = {
     "hf-repo-view.js": 646,
     "hf-text.js": 1983,
     "llama-edit.js": 1331,
-    "machine-build.js": 1595,
+    "machine-build.js": 1593,
     "machine-head.js": 2593,
     "machine-models.js": 1112,
     "machine-plan.js": 1149,

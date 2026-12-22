@@ -2160,6 +2160,17 @@ const paneRoot = () => {
   M.MachinePanes.resume(root3, M.MachinePanes.typing(root3));
   MACHINE_BUILD.mounted = mountedWas;
   out.panelCarried = { focused: freshValue.focused, caret: freshValue.caret, asked: carriedIn.length, page: carriedIn[0] === doc };
+  // Issue #703: the press that trusts a model's code holds the keyboard while the page is drawn again; pressed, it is gone with its warning,
+  // and the node of the path the stage shows takes the keyboard (launch-path.js LaunchKeys).
+  const shut = { focus() { out.trustTyping.push("the press"); } }, shown = { closest: () => null, focus() { out.trustTyping.push("the node shown"); } };
+  out.trustTyping = [];
+  doc.activeElement = { matches: (s) => s === "[data-build-trust]" };
+  for (const there of [true, false]) {
+    const page = { ownerDocument: doc, querySelectorAll: () => [],
+                   querySelector: (s) => (s === "[data-build-trust]" ? (there ? shut : null) : s.includes('[data-build-step][aria-pressed="true"]') ? shown : null) };
+    M.MachinePanes.resume(page, M.MachinePanes.typing(page));
+  }
+  doc.activeElement = null;
 }
 
 // The list beside the rack: only three groups (the owner, issue #22) — running, coming, and the picked model's stopped assemblies.
@@ -3938,6 +3949,8 @@ def main():
     check(got["findTyping"]["caret"] == [2, 5] and got["findTyping"]["focused"] == 1,
           "the list's search box keeps its own caret carry")
     check(got["noTyping"] is None, "negative: nothing focused — nothing carried, resume is a no-op")
+    check(got["trustTyping"] == ["the press", "the node shown"],
+          f"issue #703: the press that trusts the code keeps the keyboard through a redraw, and leaves it on the node shown when it is gone — {got['trustTyping']}")
     check(got["panelCarried"] == {"focused": 1, "caret": [4, 4], "asked": 1, "page": True},
           "issue #682: the settings panel is carried into the new lane before the typed value is looked for — the field takes the keyboard back "
           "with its caret, the page asked once, by the page of the redraw; negative: the field looked for before the carry is in no tree, "

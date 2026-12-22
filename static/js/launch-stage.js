@@ -9,6 +9,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { t } from "./i18n.js";
 import { LaunchWorkspace } from "./launch-workspace.js";
 import { QuantCarousel } from "./quant-carousel.js";
+import { Button } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
 
 export class LaunchStage {
@@ -123,6 +124,15 @@ export class LaunchStage {
       + ` <button type="button" data-launch-models>${escapeHtml(t("pathToModels"))}</button></div>`;
   }
 
+  /** What a placed launch waits for while its model's own Python code is not trusted (issue #703): the warning once, in the words of the
+   *  drawing, with the one press that trusts it (LaunchTrust.press) — or, where no alias holds the trust, why there is no press. */
+  static trustHtml(view) {
+    const { trust } = view.facts;
+    const press = trust.alias ? new Button({ kind: "main", text: t("pmTrustModelCode"), attrs: 'data-build-trust data-machine-own data-t="machine-build-trust-now"' }).html()
+      : `<p>${escapeHtml(trust.why)}</p>`;
+    return `<div class="launch-trust" data-t="machine-build-code-warning" data-t-state="${trust.alias ? "offered" : "no-holder"}"><p role="alert">${escapeHtml(trust.words)}</p>${press}</div>`;
+  }
+
   static placeHtml(view) {
     const b = view.builder;
     const fixed = b.assembly.fixed;
@@ -136,9 +146,9 @@ export class LaunchStage {
       + `<span class="launch-cargo-words"><strong>${escapeHtml(b.model)}</strong><span>${facts}</span></span></button>`;
     const none = `<p class="launch-place-none" data-t="machine-build-place" data-t-state="${fixed ? "unplaced" : "unlocked"}"><b>${escapeHtml(t("pathPlaceNone"))}</b>`
       + `<span>${escapeHtml(fixed ? t("pathPlaceDragHint") : lockFirst)}</span></p>`;
-    const hint = view.facts.uncertainty || view.facts.group || !view.facts.planned ? "" : !view.facts.canStart ? "pathPlaceNoFitHint" : view.facts.admin ? "pathPlaceReadyHint" : "pathPlaceViewerHint";
+    const hint = view.facts.trust || view.facts.uncertainty || view.facts.group || !view.facts.planned ? "" : !view.facts.canStart ? "pathPlaceNoFitHint" : view.facts.admin ? "pathPlaceReadyHint" : "pathPlaceViewerHint";
     const estimate = view.estimate;
-    return `<div class="launch-place"><div class="launch-place-cargo">${cargo}</div><div class="launch-place-plan">${fixed ? view.choice : ""}${none}${LaunchStage.groupHtml(view)}`
+    return `<div class="launch-place"><div class="launch-place-cargo">${cargo}</div><div class="launch-place-plan">${fixed ? view.choice : ""}${none}${view.facts.trust ? LaunchStage.trustHtml(view) : LaunchStage.groupHtml(view)}`
       + `${hint ? `<p class="launch-place-hint" data-t="machine-build-place-hint" data-t-id="${hint}">${escapeHtml(t(hint, { power: t("launchSafetyPower") }))}</p>` : ""}</div></div>`
       + `<p class="launch-estimate" data-t="machine-build-estimate" data-t-state="${estimate.state}"><b>${escapeHtml(t("pathEstimate"))}</b>`
       + ` <span>${escapeHtml(estimate.words() || t("pathEstimateNone"))}</span></p>`;
@@ -153,7 +163,7 @@ export class LaunchStage {
       + `${row.why ? `<span class="launch-check-why"> — ${escapeHtml(row.why)}</span>` : ""}</span></li>`).join("");
     return `<section class="launch-checks" data-t="machine-build-checks" data-t-state="${checks.ready ? "ready" : "waiting"}">`
       + `<b class="launch-stage-title">${escapeHtml(t("pathPowerTitle"))}</b><ul class="launch-check-list">${rows}</ul>`
-      + (view.facts?.group ? LaunchStage.groupHtml(view) : `<p class="launch-stage-note">${escapeHtml(t("pathPowerHint", { power: t("launchSafetyPower") }))}</p>`) + "</section>";
+      + (view.facts?.trust ? LaunchStage.trustHtml(view) : view.facts?.group ? LaunchStage.groupHtml(view) : `<p class="launch-stage-note">${escapeHtml(t("pathPowerHint", { power: t("launchSafetyPower") }))}</p>`) + "</section>";
   }
 
   /** The talk of an assembly that does not run: there is nobody to talk to yet, and that is said. */

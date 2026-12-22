@@ -72,6 +72,16 @@ export class MachinePlan {
     this.trainBase = null;
   }
 
+  /** The launch laid here took `values` (by alias ID) while its lock and its place stayed (issue #703). A start saves the values of the parts
+   *  applied, and the next forecast starts from them, so they take the values too; what the forecast said was worked out without them. */
+  takes(values) {
+    const taken = (train) => (train?.values ? { ...train, values: { ...train.values, ...values } } : train);
+    this.train = taken(this.train);
+    this.trainBase = taken(this.trainBase);
+    this.forecast = null;
+    this.checking = this.unsupported = false;
+  }
+
   // The map and confirmation use the same physical devices as the wagons. A lower bound
   // (e.g. Basalt's dense weights) is not the total amount the process will reserve.
   trainPlace() {

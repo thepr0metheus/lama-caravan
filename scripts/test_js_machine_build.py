@@ -774,13 +774,27 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
                          { id: "vllm", name: "vLLM", note: "batches", labelKey: "runnerVllm", registered: true }];
   models.patchBuild(root, () => {});
   out.patchTyped = { writes: writes.map(([w]) => w), ...typed };
-  root.ownerDocument.activeElement = null;
-  // The block's own tag changed (now locked): the block is written whole, its room where the operator left it.
+  // Issue #703: the press that trusts a model's code holds the keyboard, and the beat writes the stage again: the press drawn anew takes it.
+  writes.length = 0;
+  let trusted = 0;
+  const bySelector = section.querySelector;
+  section.querySelector = (sel) => (sel === "[data-build-trust]" ? { focus() { trusted += 1; } } : bySelector(sel));
+  root.ownerDocument.activeElement = { matches: (sel) => sel === "[data-build-trust]" };
+  build.engineCatalog = [{ id: "llama-server", name: "My llama", note: "slow", labelKey: "runnerLlama", registered: true }];
+  models.patchBuild(root, () => {});
+  out.patchTrust = { writes: writes.map(([w]) => w), focused: trusted };
+  // The block's own tag changed (now locked): the block is written whole, its room where the operator left it, and the node that held the
+  // keyboard holds it again.
   writes.length = 0;
   writtenNodes.scrollTop = 51;
+  const held = [];
+  section.querySelector = (sel) => (/data-build-step="/.test(sel) ? { focus() { held.push([sel, writes.map(([w]) => w)]); } } : bySelector(sel));
+  root.ownerDocument.activeElement = { matches: (sel) => sel === "[data-build-nodes] [data-build-step]", dataset: { buildStep: "quant" } };
   build.fix();
   models.patchBuild(root, (el) => bindings.push(el));
-  out.patchWhole = { writes: writes.map(([w]) => w), nodesTop: wholeNodes.scrollTop };
+  out.patchWhole = { writes: writes.map(([w]) => w), nodesTop: wholeNodes.scrollTop, held };
+  section.querySelector = bySelector;
+  root.ownerDocument.activeElement = null;
 }
 // The cell the launch's Start made empties the steps and the stage starts again; another model empties what was picked.
 {
@@ -2287,9 +2301,11 @@ def section_stage(got):
     check(got["patchTyped"] == {"writes": ["stage"], "focused": 1, "caret": [5, 5]},
           "в сцене стоит поле комментария с клавиатурой — переписанная сцена живого патча вернула ему и клавиатуру, и место каретки "
           "(побитие доски не рвёт набранное) (получено {got['patchTyped']})")
-    check(got["patchWhole"] == {"writes": ["section"], "nodesTop": 51},
+    check(got["patchTrust"] == {"writes": ["stage"], "focused": 1},
+          f"#703: живой патч пишет сцену заново под клавиатурой на «Доверять коду модели» — новая кнопка получает клавиатуру (получено {got['patchTrust']})")
+    check(got["patchWhole"] == {"writes": ["section"], "nodesTop": 51, "held": [['[data-build-nodes] [data-build-step][data-build-step="quant"]', ["section"]]]},
           f"negative: сменился тег самого блока (фиксация) — блок переписан целиком, и комната узлов того же пути стоит, где её оставил оператор, "
-          f"а не у верха (получено {got['patchWhole']})")
+          f"а не у верха; узел, что держал клавиатуру, держит её снова (#703) (получено {got['patchWhole']})")
 
 
 def section_life(got):

@@ -74,9 +74,8 @@ export class ModelCode {
    *
    *  The key is the one the controller's answer names itself (`startCodeRefused`, rust/crates/admin/src/domain/own_code.rs), so the ▶ this
    *  page withholds and the refusal of a start that was asked anyway say it in one and the same words. The launch being built has words of
-   *  its own (`launchCodeRefused`, machine-build.js `refusal`): while nothing is saved yet the trust is turned on at the path's Settings
-   *  step, and words pointing there would send the operator of a saved assembly to a step that is not on their screen — the defect #176
-   *  was about, and the reason this is a second string and not the same one. */
+   *  its own (`launchCodeRefused`, launch-trust.js `words`): they stand beside the press that turns the trust on (issue #703), and a
+   *  saved assembly has no such press on its screen — the defect #176 was about, and the reason this is a second string and not the same one. */
   refusal(name = "") {
     return this.refused ? t("startCodeRefused", { model: String(name || ""), field: this.field }) : "";
   }

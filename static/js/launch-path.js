@@ -105,3 +105,28 @@ export class LaunchPath {
       + `${LaunchPath.footHtml(view)}</nav>`;
   }
 }
+
+/** The keyboard in the launch block, across a drawing that writes the block again (machine-head.js MachinePanes, machine-models.js
+ *  `patchBuild`): on a node of the path it stays by the node's step; on the press that trusts a model's code (launch-stage.js `trustHtml`,
+ *  issue #703) it stays while the press is offered, and goes to the node the stage shows when the press is made and gone with its warning. */
+export class LaunchKeys {
+  static TRUST = "[data-build-trust]";
+  static NODE = "[data-build-nodes] [data-build-step]";
+
+  /** What of the block holds the keyboard now: `{trust}` — the press —, `{step}` — a node —, or null: nothing of it. */
+  static held(doc) {
+    const el = doc?.activeElement;
+    if (el?.matches?.(LaunchKeys.TRUST)) return { trust: true };
+    return el?.matches?.(LaunchKeys.NODE) ? { step: el.dataset.buildStep } : null;
+  }
+
+  static resume(root, held) {
+    if (!held) return;
+    const node = (which) => root.querySelector(`${LaunchKeys.NODE}[${which}]`);
+    const el = held.trust ? root.querySelector(LaunchKeys.TRUST) || node('aria-pressed="true"') : node(`data-build-step="${held.step}"`);
+    // A node that takes the keyboard is brought into sight in the path's room (machine-build.js `bring`): right for a key, not for a drawing.
+    const room = el?.closest?.("[data-build-nodes]"), top = room?.scrollTop;
+    el?.focus({ preventScroll: true });
+    if (room) room.scrollTop = top;
+  }
+}

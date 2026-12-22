@@ -543,7 +543,9 @@ The head of a machine's page — variant В «Карта памяти» of the s
   waits only so far as the node shown stays in sight beside it; a node the keyboard reaches too (`MachineBuild.reveal`, `sight`, `bring`: the
   room alone scrolls, never the page). The same path keeps where the operator scrolled it across every drawing, carried by the
   page as the other panes are: a full one (`MachinePanes.PANES`), and the live patch's path written again or block written whole
-  (`patchBuild`). On the live page a new draft's first step had stood hidden above a room left scrolled to its end by the draft before it,
+  (`patchBuild`). So is the keyboard (launch-path.js `LaunchKeys`, issue #703): on a node of the path it stays by the node's step; on the
+  press that trusts a model's code it stays while the press is offered, and once the press is made, and gone, it stands on the node shown. A
+  drawing that gives the keyboard back scrolls no room. On the live page a new draft's first step had stood hidden above a room left scrolled to its end by the draft before it,
   whose first step had the same name, so it was taken for the node already brought there. There is ONE
   navigation, the path: its state line (a lamp, a phase word, an optional sentence — `PathPhase`), then the nodes on a rail — Model → 1 Engine →
   2 Quant → 3 Settings → the «Lock assembly» switch → 4 Place → the «Power» switch with its ▸ → Talk — each with its value, a dot of its
@@ -571,8 +573,9 @@ The head of a machine's page — variant В «Карта памяти» of the s
   said as that share, whatever the model weighs, with the model's own weight and, where it does not fit, why and what to change, issue
   #147); the Power node of an assembly not started what a start still waits for (`PowerChecks`, a line a condition with its reason); the Talk
   node that there is nobody to talk to yet. The state line, the list and the estimate are decided in `launch-path-state.js` from the facts the
-  switches are decided from (`MachineBuild.draftFacts`, read once a drawing): the list is all ticked exactly when the power switch is ready
-  (scripts/test_js_launch_path.py runs both against one table of every case). The switches keep `SwitchState` and are drawn in one form
+  switches are decided from (`MachineBuild.draftFacts`, read once a drawing): the list is ready exactly when the power switch is
+  (scripts/test_js_launch_path.py runs both against one table of every case); what is no line of the list — the model's code to be trusted
+  (#703), the kept copy's group — stands under it and keeps it from being ready. The switches keep `SwitchState` and are drawn in one form
   (`LaunchSafety.html`: the case, and at its right the label over the line of what is happening now; the column form of the old strip went
   with it, issue #104). A mouse carries a card onto the path (`gesture`), an engine between its
   groups (`data-engine-group`); a finger is the stage's own scroll. The block is drawn three parts apart (`parts`: its own tag, the path, the
@@ -664,14 +667,21 @@ The head of a machine's page — variant В «Карта памяти» of the s
   file transformers reads it from — `config.json`, `tokenizer_config.json` and the processor's two (`models/model_code.rs`, issue #172). The
   library's rows carry the answer as `customCode` — true, false, or left out when one of those files gave no answer —
   and the build and the quant card picked keep it (`MachineModels.build`, `MachineBuild.quants`). The Settings node says it above the settings
-  (`LaunchSettingsPanel.codeHtml`, `MachineBuild.code`, `model-code.js` `ModelCode`): a warning while the start would be refused, with
+  (`LaunchSettingsPanel.codeHtml`, `LaunchTrust.code`, `model-code.js` `ModelCode`): a warning while the start would be refused, with
   «Trust model code» offered beside it — the dictionary's meaning `trust-model-code` written into the draft by that press alone, then standing
   among the settings, where it is turned off or taken out; a quiet line once it is trusted; «not known» for a model whose files did not all
   answer, never drawn as one that needs no code; nothing for a model that names none or an engine that carries no trust. Nothing turns the
-  trust on by itself: neither the caravan's defaults nor a seed. The Power of a launch that needs the code and does not trust it is refused
-  before anything is saved (`MachineBuild.refusal`, launch-target.js `refused`), in words that name the model and where the trust is turned
-  on; the controller refuses the same start, of any page, before the scout is asked (`domain::own_code` `OwnCode`), and the two copies of the
-  rule run one table of cases (`contract/model_code.json`; `scripts/test_js_model_code.py`, `rust/crates/admin/tests/contract.rs`).
+  trust on by itself: neither the caravan's defaults nor a seed. A launch laid on its place that needs the code and does not trust it has one
+  warning beside its card, with the same «Trust model code» in it (issue #703: `LaunchTrust.wanted`, `LaunchStage.trustHtml`; where no
+  alias holds the trust on its engine ID the warning says that in place of the press, `aliasRoleNoHolder`). The state line and the Power say
+  the same few words, `launchTrustFirst`, and the Power is shut; the page knows by itself that the start would be refused, so the controller
+  is not asked which kept copy the launch is. The press (`LaunchTrust.press`) is the one change a locked launch takes: the value goes
+  into the draft as the Settings node's press writes it, the lock closes on the launch with it, and the card stays where it lies. The start
+  saves the values of the parts applied or of the forecast, so the first take the trust and the second is asked for again
+  (`MachinePlan.takes`). `MachineBuild.refusal` (launch-target.js `refused`) still refuses such a start before anything is saved: the last
+  gate, which the page leads nobody to; the controller refuses the same start, of any page, before the scout is asked (`domain::own_code`
+  `OwnCode`), and the two copies of the rule run one table of cases (`contract/model_code.json`; `scripts/test_js_model_code.py`,
+  `rust/crates/admin/tests/contract.rs`).
   A **saved** assembly reads the same rule of the model its config names (`ModelCode.ofConfig`, issue #167): its ▶ on the board and on the
   machine's row is withheld and its hover says the reason (`topology-nodes.js`), and so is the Power of the assembly shown in the block
   (`inspection().facts.code`, `SwitchState.powerOfCell`'s `code`, which withholds a start exactly as `lacks` does and keeps the model's own
@@ -918,7 +928,7 @@ port's with no model left as drawn), the band drawn whole only when its tone cha
 - Key exports: `MachineHead`, `MachineBand`, `MachineMap`, `LanePicture`, `LaneRoom`, `CellFit` (re-exported from cell-fit.js), `MachineSide`, `MachinePick`,
   `MACHINE_PICK`, `MachineHeadLive`, `MACHINE_HEAD_LIVE`; machine-models.js `MachineModels`, `MachineModelsChoice`, `MACHINE_MODELS`;
   machine-models-sort.js `MachineModelsSort` (its own module since #720: the list's file stays under its ceiling, #677; the choice makes it
-  on its first use, `sort`); machine-build.js `MachineBuild`, `MACHINE_BUILD`; build-id-grid.js `BuildIdGrid`; launch-target.js `LaunchTarget`; launch-path.js `LaunchPath`; launch-stage.js `LaunchStage`; launch-cell-stage.js `CellStage`;
+  on its first use, `sort`); machine-build.js `MachineBuild`, `MACHINE_BUILD`; build-id-grid.js `BuildIdGrid`; launch-target.js `LaunchTarget`; launch-path.js `LaunchPath`; launch-stage.js `LaunchStage`; launch-trust.js `LaunchTrust`; launch-cell-stage.js `CellStage`;
   cell-details.js `CellDetails`; cell-details-control.js `CellDetailsControl`, `CELL_DETAILS`; launch-path-state.js `PathPhase`,
   `PowerChecks`, `PlaceEstimate`; runner-offer.js `RunnerOffer`.
 
@@ -2746,9 +2756,9 @@ model no row is (an HF repo id among them), a config.json nobody read. Nothing i
 `fleet/start.rs trusts_its_code`. It is a static of this module, not of the list page: the board asks it of a cell, the cell's form of its
 fields. `refusal(name)` says why there is no
 start, in the key the controller's own answer names (`startCodeRefused`), and is the words a withheld ▶, a Power's line and the refusal's toast
-all say — `MachineBuild.refusal` keeps the launch's own key (`launchCodeRefused`) because while nothing is saved yet the trust is at the path's
-Settings step, and a saved assembly has no such step on its screen; the cell's form, where the field of the trust is the box in front of the
-operator, says the Settings step's words (`launchCodeNeeds`).
+all say. The launch being built has words of its own (`launchCodeRefused`, `LaunchTrust.words`): they stand beside the press that turns the
+trust on (issue #703), and a saved assembly has no such press on its screen; the cell's form, where the field of the trust is the box in front
+of the operator, says the Settings step's words (`launchCodeNeeds`).
 
 - Owns: nothing; the facts are the library's rows and the launch's fields.
 - Key exports: `ModelCode`.

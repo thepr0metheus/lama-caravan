@@ -51,6 +51,7 @@ import { MachineDrawer } from "./machine-drawer.js";
 import { MachineHeat } from "./machine-heat.js";
 import { OnDemandList } from "./on-demand-list.js";
 import { LAUNCH_SAFETY_MOTION } from "./launch-safety.js";
+import { LaunchKeys } from "./launch-path.js";
 import { LaunchWorkspace } from "./launch-workspace.js";
 import { FitPicker } from "./model-fits.js";
 import { RackFlow } from "./rack-flow.js";
@@ -2526,12 +2527,11 @@ export class MachinePanes {
   }
 
   /** Where the caret stands in the list's search box, in a launch value being typed, or in a box of a model's text (issue #186), while it has
-   *  the keyboard.
-   *  The value input is carried by its id and caret (issue #33): every keystroke redraws the page, and the fresh
-   *  input must take the keyboard back where the old one left it, or typing is one click per letter. */
+   *  the keyboard; and which node or press of the launch block has it (LaunchKeys). The value input is carried by its id and caret (issue
+   *  #33): every keystroke redraws the page, and a fresh input without them would make typing one click per letter. */
   static typing(root) {
-    const box = root?.ownerDocument?.activeElement;
-    if (box?.matches?.('[data-build-nodes] [data-build-step="engine"]')) return { engine: true };
+    const box = root?.ownerDocument?.activeElement, launch = LaunchKeys.held(root?.ownerDocument);
+    if (launch) return { launch };
     if (box?.matches?.('[data-build-empty="params"]')) return { clearSet: true };
     const drawer = MachineDrawer.focused(root, box);
     if (box?.matches?.("[data-machine-models-find]")) return { drawer, find: { start: box.selectionStart, end: box.selectionEnd } };
@@ -2545,7 +2545,7 @@ export class MachinePanes {
 
   static resume(root, typing) {
     if (!typing) return;
-    if (typing.engine) root.querySelector('[data-build-nodes] [data-build-step="engine"]')?.focus({ preventScroll: true });
+    if (typing.launch) LaunchKeys.resume(root, typing.launch);
     if (typing.clearSet) {
       const clear = root.querySelector('[data-build-empty="params"]');
       (clear || root.querySelector('[data-build-card="params"]'))?.focus({ preventScroll: true });

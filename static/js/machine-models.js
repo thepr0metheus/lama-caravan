@@ -23,6 +23,7 @@ import { SettingsLine } from "./settings-line.js";
 import { ModelRating } from "./model-rating.js";
 import { MachineModelsSort } from "./machine-models-sort.js";
 import { ModelSources } from "./model-sources.js";
+import { LaunchKeys } from "./launch-path.js";
 import { LaunchWorkspace } from "./launch-workspace.js";
 import { FitHands, FitPicker, ModelFits, ModelFitsReading } from "./model-fits.js";
 import { EngineNote } from "./engine-note.js";
@@ -950,6 +951,9 @@ export class MachineModels {
     // The search of the engine IDs' grid (issue #720) is written again with the stage too: its caret is given back the same way.
     const fit = FitPicker.typedIn(root.ownerDocument);
     const keepText = (part) => { if (typed) LaunchWorkspace.resume(part, typed); if (fit) FitPicker.resume(part, fit); };
+    // So is the keyboard on a node of the path or on the press that trusts a model's code (issue #703): the node is in the one part, and the
+    // press in the other, so it is given back once both are written.
+    const keys = LaunchKeys.held(root.ownerDocument);
     const before = { html: this.build.rendered, parts: this.build.parts };
     const html = this.buildRailHtml();
     if (!html || html === before.html) return;
@@ -988,12 +992,14 @@ export class MachineModels {
         this.build.mounted(root.ownerDocument);
         bindCellControls(written);
       }
+      LaunchKeys.resume(old, keys);
       return;
     }
     old.outerHTML = html;
     const section = root.querySelector('[data-t="machine-build"]');
     keepRoom(section);
     keepText(section);
+    LaunchKeys.resume(section, keys);
     LAUNCH_SAFETY_MOTION.settle(section, root.ownerDocument);
     this.build.mounted(root.ownerDocument);
     bindCellControls(section);

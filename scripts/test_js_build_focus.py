@@ -15,7 +15,9 @@ does — `MachinePanes.replace(lane, html)` and then `MACHINE_BUILD.mounted(docu
 Pinned, each by the value read from the browser:
   * click in the field, keys 3, 4, 5: the field holds «345» and is the active element after each key; Backspace: «34», still active;
   * a redraw that is no key's — the board's poll — while the keyboard is in the field: the field is active again, with its caret where it was,
-    and the next key lands there.
+    and the next key lands there;
+  * the press «Trust model code» in the warning beside a placed card (issue #703): Tab reaches it from the path, a poll's redraw leaves the
+    keyboard on it, and pressed — it is gone with its warning — it leaves the keyboard on the path's node the stage shows, through the next redraw too.
 
 Needs Google Chrome (or Chromium): without one it prints «SKIPPED: Chrome not found» and ends with 0. CI's images have none, so it is not
 named in .github/workflows/ci.yml (scripts/check_ci_coverage.py EXEMPT); it runs where Chrome stands, and AGENTS.md names it.
@@ -49,14 +51,18 @@ const BV = await (await fetch("/contract/build_values.json")).json();
 const CTL = await (await fetch("/contract/controller.json")).json();
 bvm.AliasCatalogReader.PAGE.data = { groups: BV.groups, aliases: BV.aliases, unread: 0,
   roles: BV.aliases.filter(a => a.role).map(a => ({ id: a.role, holder: a.id })),
-  engineIds: BV.engineIds.map(r => ({ ...r, fromCommands: r.number === "E1" })) };
-const rows = [{ id: "llama-server", llamaConfig: true, roleFields: CTL.runners.find(r => r.id === "llama-server").roleFields }, { id: "vllm" }, { id: "strata" }];
+  engineIds: BV.engineIds.map(r => ({ ...r, fromCommands: ["E1", "E2"].includes(r.number) })) };
+const fieldsOf = (id) => CTL.runners.find(r => r.id === id).roleFields;
+const rows = [{ id: "llama-server", llamaConfig: true, roleFields: fieldsOf("llama-server") }, { id: "vllm", roleFields: fieldsOf("vllm") }, { id: "strata" }];
 b.read = "read"; b.warnings = {};
 b.sets = [{ id: "s-test", name: "Portable", source: "owner", values: { context: 8192, temperature: .6 } }];
 b.notes = () => ({ texts: { Model: "x" }, unread: false });
-const built = [MachineModels.build({ path: "Model/a/Q4/model.gguf", sizeGb: 8 })];
-const line = { name: "Model", builds: built, files: built.map(x => x.file), sizes: built.map(x => x.gb), launches: [], window: { hi: 131072 } };
-const ctx = { runners: { rows, gate: () => ({ ok: true }) } };
+const lineOf = (name, row) => {
+  const built = [MachineModels.build({ ...row, sizeGb: 8 })];
+  return { name, builds: built, files: built.map(x => x.file), sizes: built.map(x => x.gb), launches: [], window: { hi: 131072 } };
+};
+let line = lineOf("Model", { path: "Model/a/Q4/model.gguf" });
+const ctx = { runners: { rows, gate: () => ({ ok: true }) }, canStart: true, where: "GPU 0" };
 const lane = document.getElementById("topologyLlamaServers");
 let asked = 0;
 // What renderTopology does with the lane (static/js/topology-render.js): the lane drawn whole, then the builder told the page is drawn.
@@ -78,6 +84,21 @@ window.__state = () => {
 };
 window.__focus = () => { const f = field(); f.focus(); f.select(); };
 window.__caret = (n) => { field().setSelectionRange(n, n); };
+// Issue #703: a model that brings its own Python code, locked, its card on GPU 0, its trust missing. What holds the keyboard is said by the hook
+// of a press or by the node's step.
+window.__untrusted = () => {
+  line = lineOf("Coder", { path: "Coder/a/AWQ", customCode: true });
+  b.html(line, BOARD_VIEW.machine, ctx);
+  b.pick("engine", "E2"); b.pick("quant", line.files[0]); b.fix();
+  b.plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } }, { target: "0" });
+  draw();
+  document.querySelector('[data-build-step="place"]').focus();
+};
+window.__trust = () => {
+  const a = document.activeElement;
+  return { held: a?.dataset?.buildStep || a?.dataset?.t || a?.tagName, offered: document.querySelectorAll("[data-build-trust]").length,
+           on: b.launch()?.values?.["trust-model-code"] === true, fixed: b.assembly.fixed, on_card: b.plan.destination };
+};
 window.__ready = true;
 </script></body></html>
 """
@@ -253,7 +274,27 @@ class BuildFocusTest:
         c.eval(f"document.querySelector('{clear}').focus()")
         c.key(" ", 32)
         self.expect("clearing keeps the keyboard on a settings card", c.eval("document.activeElement.dataset.buildCard"), "params")
+        self.trust()
         return self.problems
+
+    def trust(self):
+        """The one press of the warning (issue #703), by the keyboard alone."""
+        c = self.chrome
+        press, waits = "machine-build-trust-now", {"offered": 1, "on": False, "fixed": True, "on_card": "0"}
+        c.eval("window.__untrusted()")
+        self.expect("#703: a placed launch that needs the trust offers the press once", c.eval("window.__trust()"), {"held": "place", **waits})
+        for _ in range(12):
+            c.key("Tab", 9)
+            if c.eval("window.__trust()")["held"] == press:
+                break
+        self.expect("#703: Tab reaches the press from the path", c.eval("window.__trust()"), {"held": press, **waits})
+        c.eval("window.__poll()")
+        self.expect("#703: a poll's redraw leaves the keyboard on the press", c.eval("window.__trust()"), {"held": press, **waits})
+        c.key(" ", 32)
+        done = {"held": "place", "offered": 0, "on": True, "fixed": True, "on_card": "0"}
+        self.expect("#703: pressed, the trust is on, the place is kept and the keyboard stands on the node shown", c.eval("window.__trust()"), done)
+        c.eval("window.__poll()")
+        self.expect("#703: and the next redraw leaves it there", c.eval("window.__trust()"), done)
 
 
 class Runner:
@@ -283,7 +324,7 @@ class Runner:
             print("build focus FAILED:\n  - " + "\n  - ".join(problems))
             return 1
         print("build focus OK: keys 3, 4, 5 give «345» and Backspace «34» with the keyboard in the field; a poll's redraw keeps the "
-              "keyboard and the caret there")
+              "keyboard and the caret there; «Trust model code» is reached by Tab and pressed, and the keyboard is never lost with it")
         return 0
 
 
