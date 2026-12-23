@@ -24,20 +24,20 @@ export class CellFields {
   }
 
   /** A box of a stored config: what the config says, or — unsaid — on for the optional toggles that are on unless turned off,
-   *  off for the rest (the form's toggleChecked). */
-  static toggle(field, config) {
+   *  off for the rest (the form's toggleChecked). `row`, its engine's registry row, names the ones only that engine has on: `optionalOn` (#758). */
+  static toggle(field, config, row = null) {
     const value = config?.[field];
-    if (value === undefined || value === null || String(value).trim() === "") return defaultOnOptionalToggles.includes(field);
+    if (value === undefined || value === null || String(value).trim() === "") return defaultOnOptionalToggles.includes(field) || !!row?.optionalOn?.includes(field);
     return formatBool(value);
   }
 
   /** The fields of a stored config, with `defaults` (the controller's config) behind an empty one; a build on values read by its roles
    *  (`byRoles`) by `row`, its engine's registry row. */
   static ofConfig(config = {}, defaults = {}, row = null) {
-    const text = (key) => (toggleFields.includes(key) ? (CellFields.toggle(key, config) ? "1" : "0")
+    const text = (key) => (toggleFields.includes(key) ? (CellFields.toggle(key, config, row) ? "1" : "0")
       : String(config?.[key] ?? "").trim());
     return CellFields.byRoles(new CellFields({ text, value: (key) => text(key) || String(defaults?.[key] ?? "").trim(),
-                                               checked: (key) => CellFields.toggle(key, config) }), row, config);
+                                               checked: (key) => CellFields.toggle(key, config, row) }), row, config);
   }
 
   /** `fields` read by role where the build stands on values: the controller laid the words of its values on `config` (AliasRoles), or the

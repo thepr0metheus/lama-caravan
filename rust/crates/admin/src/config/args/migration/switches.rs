@@ -47,13 +47,6 @@ impl<'config> LlamaArgs<'config> {
         if Coerce::strip(said).is_empty() { "none".to_string() } else { Self::no_mmap_mode(said) }
     }
 
-    /// Whether a start of `config` lays its projector on a card (`--mmproj-offload`) rather than keeping it in the machine's memory
-    /// (`--no-mmproj-offload`): `OFFLOAD_MMPROJ` says it, and an empty field keeps it in the memory — the caravan's own default, where the
-    /// server's own is a card. The one reading of the switch, for the line and for where the projector lies (`Projector`, #517).
-    pub fn offloads_projector(config: &BuildFields) -> bool {
-        Flag::yes(config.get(Field::OFFLOAD_MMPROJ))
-    }
-
     pub(super) fn on_off_flags(&mut self, over_network: bool) {
         if self.yes("CPU_STRICT") {
             self.push(&["--cpu-strict", "1"]);
@@ -105,8 +98,8 @@ impl<'config> LlamaArgs<'config> {
             self.push(&["--embeddings"]);
         }
         if self.has("MMPROJ_FILE") {
-            let offload = if Self::offloads_projector(self.config) { "--mmproj-offload" } else { "--no-mmproj-offload" };
-            self.push(&["--mmproj", paths.mmproj, offload]);
+            let place = ProjectorSwitch::of(self.config, self.own).word();
+            self.push(&["--mmproj", paths.mmproj].into_iter().chain(place).collect::<Vec<_>>());
         }
         self.speculation(paths);
         if !self.switch("ENABLE_JINJA") {

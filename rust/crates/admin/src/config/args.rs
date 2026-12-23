@@ -5,10 +5,12 @@ use serde_json::Value;
 
 mod migration;
 mod own;
+mod projector;
 mod service;
 
 pub use migration::{LlamaArgs, LlamaFields, MovedFields, PythonGeneral, TrainedWindow};
 pub use own::OwnSwitches;
+pub use projector::ProjectorSwitch;
 pub use service::LlamaServicePart;
 
 /// What a GGUF's header says, where this controller reads it: `contextLength` and `architecture`; empty for a file it does not read.

@@ -409,6 +409,9 @@ fn train_ready_placements_and_their_scalar_equivalents_say_the_same_fields_and_l
 #[path = "review/tests.rs"]
 mod review;
 
+#[path = "pictures/tests.rs"]
+mod pictures;
+
 fn scalar_part(app: &App, table: &Value, role: &str) {
     let mut alias = holder(table, role).clone();
     alias.as_object_mut().unwrap().remove("part");

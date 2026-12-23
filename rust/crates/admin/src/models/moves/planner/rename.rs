@@ -58,9 +58,10 @@ impl<'app> MovePlanner<'app> {
             return Err(StoreRefused::refused(format!("a link, not a model: {from}"), "link", 409));
         }
         self.nobody_else_at(source, busy, &root, &from, &to)?;
-        let reading = MoveFollow::of(self.app).readers(&from);
-        if !reading.is_empty() {
-            return Err(StoreRefused::refused(format!("a running cell reads it: {}", reading.join(", ")), "in-use", 409));
+        let there: Vec<String> =
+            files.iter().map(|file| Coerce::text(file.get("path"))).filter(|path| StorePath::lies_in(path, &from)).collect();
+        if let Some(refused) = MoveFollow::of(self.app).held(&from, &to, &there) {
+            return Err(refused);
         }
         self.job(source.said(&root), source.said(&root), vec![MoveItem::renamed(&from, &to, folder, size)])
     }

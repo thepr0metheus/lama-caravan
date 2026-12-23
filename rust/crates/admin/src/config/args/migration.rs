@@ -1,6 +1,6 @@
 //! Frozen field builder and conversion for the migration (#651, 2026-12-14, 0bc5ae062).
 
-use super::{ArgPaths, ModelHeaders, OwnSwitches};
+use super::{ArgPaths, ModelHeaders, OwnSwitches, ProjectorSwitch};
 use crate::config::draft_file::Speculation;
 use crate::config::shell::ShellSplit;
 use crate::config::threads::LaunchThreads;

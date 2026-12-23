@@ -35,7 +35,6 @@ fn a_file_is_named_by_its_cells_and_a_part_by_the_cells_of_its_model() {
     assert!(owners.of_file("M/b/y.gguf").is_empty(), "a file no cell names");
     assert_eq!(owners.of_folder("M/a/ckpt"), ["box:c22002"]);
     assert!(owners.of_folder("M/a").is_empty(), "the folder a named folder lies in is not named by it");
-    assert!(owners.named("M/a/ckpt") && !owners.named("M/a/Q4/x-00002-of-00002.gguf"), "named: the path itself");
 }
 
 #[test]

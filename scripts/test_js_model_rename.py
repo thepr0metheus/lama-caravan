@@ -202,18 +202,20 @@ PINS = [
                m.RenameWords.of({ ok: false, code: "source-not-mounted", error: "the store it lies in is not-mounted" }, vars),
                m.RenameWords.of({ ok: false, code: "source-glacier", error: "the store it lies in is glacier" }, vars),
                m.RenameWords.of({ ok: false, code: "no-random", error: "the system gives no random bytes" }, vars),
-               m.RenameWords.of({ ok: false }, vars), m.RenameWords.of(null, vars)]; })()""",
+               m.RenameWords.of({ ok: false }, vars), m.RenameWords.of(null, vars),
+               m.RenameWords.of({ ok: false, code: "own-words", error: "x", cells: ["box:c3f9a02b1", "gpu:c0aa11bb2"] }, vars)]; })()""",
      json.dumps([[en("mdlRenameNoOtherModel", model="M"), EN["mdlRenameNoHubCache"], EN["mdlRenameNoSplitPart"], EN["mdlRenameNoOtherStore"],
                   EN["mdlRenameNoNameTaken"], EN["mdlRenameNoBusy"], EN["mdlRenameNoInUse"], en("mdlRenameNoEnding", ending=".gguf"),
                   EN["mdlRenameNoBadPath"], EN["mdlRenameNoIntoItself"], EN["mdlRenameNoSame"], EN["mdlRenameNoLink"], EN["mdlRenameNoUnknown"],
                   en("mdlRenameNoSource", place="NAS"), EN["mdlRenameNoTablePath"]],
                  en("mdlRenameNoSourceState", place="NAS", state=EN["storeStateNotMounted"]),
                  en("mdlRenameNoSourceState", place="NAS", state=EN["storeStateUnknown"]),
-                 "the system gives no random bytes", "?", "?"], ensure_ascii=False),
+                 "the system gives no random bytes", "?", "?", en("mdlRenameNoOwnWords", names="box:c3f9a02b1, gpu:c0aa11bb2")], ensure_ascii=False),
      "отказ сервера — словами по коду, а не кодом: папка модели, кэш хаба, часть модели, другое место, путь занят, занят переносом или загрузкой (один код busy), "
      "читает сборка, окончание, плохой путь, внутрь себя, уже здесь, ссылка, ничего нет, место не читается, папка таблицы моделей пакета (table-path, #437); "
      "место не годится сейчас — со словом его состояния "
-     "(незнакомое состояние — «не отвечает», не «в порядке»); незнакомый код — словами сервера как есть, не выброшен; ни кода, ни слов — «?»"),
+     "(незнакомое состояние — «не отвечает», не «в порядке»); незнакомый код — словами сервера как есть, не выброшен; ни кода, ни слов — «?»; "
+     "путь стоит в тексте сборки (own-words, #758) — отказ называет эти сборки"),
     ("the_question_says_what_was_and_what_follows", '',
      r"""(() => { const copies = { holders: [{ name: "Box", online: true, n: 2 }, { name: "Gpu", online: false, n: 1 }], unsure: [{ name: "Old" }] };
        const folder = m.RenameQuestion.text({ place: "NAS", folder: true, facts: { count: 2, bytes: 7 * GB, named: ["box:c3f9a02b1", "gpu:c0aa11bb2"], read: false }, model: "M", ending: "", copies });
@@ -299,7 +301,7 @@ PINS = [
        const odd = JOB({ id: "mv-r8", status: "done" }, { item: "skipped", note: "brand-new" });
        const seen = new Set(); const at = (job, key) => { const r = new m.RenameJobs(); r.index([job]); return r.html(key, seen); };
        return [at(done, "M/a/Q4_K_M"), at(done, "M/a/Q4"), at(kept, "M/a/Q4_K_M"), at(skipped, "M/a/Q4"), at(skipped, "M/a/Q4_K_M"), at(failed, "M/a/Q4"), at(stopped, "M/a/Q4"),
-               at(odd, "M/a/Q4").includes("not renamed: brand-new"), m.RenameJobs.kept(kept), m.RenameJobs.kept(JOB())]; })()""",
+               at(odd, "M/a/Q4").includes("not renamed: brand-new"), m.RenameJobs.kept(kept), m.RenameJobs.kept(JOB()), m.RenameJobs.why({ note: "own-words" })]; })()""",
      json.dumps([f'<button class="mdl-renamed" type="button" data-rename-done="mv-r1" data-rename-key="M/a/Q4_K_M" data-t="models-rename-done" data-t-id="M/a/Q4_K_M"'
                  f' title="{EN["mdlRenameDoneTip"]}">⟦done⟧ {EN["mdlRenameDoneWord"]}</button>' + dismiss("mv-r1", "M/a/Q4_K_M"),
                  "",
@@ -309,10 +311,10 @@ PINS = [
                  + dismiss("mv-r5", "M/a/Q4"),
                  "",
                  f'<span class="mdl-stayed" data-t="models-rename-stayed" data-t-id="M/a/Q4">⟦warn⟧ {en("mdlRenameNotDone", why="the move ended early")}</span>' + dismiss("mv-r6", "M/a/Q4"),
-                 "", True, 2, 0], ensure_ascii=False),
+                 "", True, 2, 0, EN["mdlRenameNoteOwnWords"]], ensure_ascii=False),
      "законченное переименование оставляет пометку: на новом пути — «переименовано» (кнопка: что последовало), жёлтым — «старый путь остался на N машинах»; "
      "на старом пути — ничего; не переименовано — на старом пути с причиной словами (подробность в подсказке), упавшее задание — своей причиной; "
-     "остановленное руками молчит; незнакомая причина — как есть"),
+     "остановленное руками молчит; незнакомая причина — как есть; сборка назвала путь в тексте после плана (own-words, #758) — словами"),
     ("a_hidden_note_stays_hidden_and_ended_renames_are_counted", '',
      r"""(() => { const done = JOB({ status: "done" }, { item: "done" }); const r = new m.RenameJobs(); r.index([done, JOB({ id: "mv-r9" }, { path: "P/a/Q", to: "P/a/R" })]);
        const seen = new Set(["mv-r1|M/a/Q4_K_M"]); return [r.html("M/a/Q4_K_M", seen), r.note("M/a/Q4_K_M", seen), r.shape(seen), [...r.ended()], r.shape(new Set())]; })()""",

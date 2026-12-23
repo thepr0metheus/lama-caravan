@@ -415,8 +415,8 @@ the reason beside such a file's name; the cards of the build step are deliberate
 checked is not drawn like one cut short (issue #173).
 Each of its files and model folders also says who names it, `referencedBy`: host:cell of the saved cells, by the one reading
 `/api/models/unused` names a file of this disk by (`ModelGc::name_libraries`, `models/gc/owners.rs`) — a part of a split model by
-the cells that name its model, an empty list when no saved cell names it. The models page's question before a rename names the
-assemblies that follow the new path by it (issue #238).
+the cells that name its model, a file in a cell's own words by that cell (issue #758), an empty list when no saved cell names it.
+The models page's question before a rename names the assemblies that follow the new path by it (issue #238).
 The FIRST part of a split model (`…-00001-of-00003.gguf`, `Locations.split_part`) is the row the picker
 offers for the whole model, so its `size` / `sizeGb` is the size of all the parts the list finds (here or in a
 library), plus `parts` (the count the build is whole at: the runner's rule where one answers — `runner_parts`
@@ -552,8 +552,8 @@ Key functions: `HeaderMemory.recall`, `HeaderMemory.remember`, `HeaderMemory.flu
 ## `models/gc.rs`
 
 Models-disk garbage collection (the `/models` page backend). "Referenced" = mentioned by any
-server slot's saved config (`MODEL_FILE`/`MMPROJ_FILE`/`SPEC_DRAFT_MODEL_FILE`) or by the legacy
-start-server.sh; multi-part GGUFs (`…-00001-of-00004.gguf`) are grouped — if any part is
+server slot's saved config, in a field (`MODEL_FILE`/`MMPROJ_FILE`/`SPEC_DRAFT_MODEL_FILE`) or in a text
+(below), or by the legacy start-server.sh; multi-part GGUFs (`…-00001-of-00004.gguf`) are grouped — if any part is
 referenced, every part is. `list_unused_models` reports unreferenced files with sizes;
 `delete_models` re-checks references server-side before removing (the UI cannot talk it into
 deleting a referenced file) and prunes emptied directories. Named by a cell and READ by one are two
@@ -573,8 +573,22 @@ a runner of a closed set of words read no table before, and the folders of its w
 (`rename_references`, issue #216): every stopped cell that names something at the old path names it at the new one,
 each field written back as the cell wrote it. `holders_in(place)` asks who reads anything at a place — what lies in it,
 or a folder a cell reads whole that holds it.
+A cell names a file in a text too (`models/gc/texts.rs`, issue #758): in its own words (`EXTRA_ARGS`), in its command with
+its variables and its folder (`COMMAND`, `ENV`, `WORKDIR`), in the value of an alias (the kind «File» among them) and the
+words of that alias's commands, in its engine ID's own line, and in a field that says a file from the root of its machine
+or from a home folder there, as the scout takes one. Until then the clean-up read the fields alone and offered to delete the projector of a build that
+named it in its own words. No path is read out of a text: a file is looked for in it by its path inside the library,
+whatever folder is said before it, because every machine reads the library under a folder of its own and may read its copy
+on its fast disk. Quotes, backslashes, doubled slashes and the number of a part make no difference. Where a text leaves the
+place open — a name without a folder, a folder a variable or a pattern stands for — it names every file it may be: a mark
+too many keeps a file, one too few deletes a live one. A path that differs in one folder is another file and holds nothing.
+What a script reads inside itself is not seen, nor a path that says neither its model's folder nor its file. `Owners` (`models/gc/owners.rs`) puts the fields and the texts together, and
+the listing, the deletion with its cells, the libraries' rows, the moves and the renames ask nobody else.
+A rename writes into no text. `left_behind(from, to, files)` says the cells that would keep the old path in one after their
+fields followed, and the rename is refused with their names (`own-words`).
 Owns: —.
-Key functions: `list_unused_models`, `delete_models`, `holders`, `holders_in`, `running_owners`, `rename_references`.
+Key functions: `list_unused_models`, `delete_models`, `holders`, `holders_in`, `running_owners`, `rename_references`,
+`left_behind`.
 
 ## `models/moves/`
 
@@ -587,8 +601,9 @@ folder whole or one file, and the planner (`planner/rename.rs`) checks from the 
 stays inside its model's folder (the owner's notes, ratings and marks are kept by its name), is no hub cache and no
 single part of a split model, that nothing takes the new path, and that no other move, download, running cell or other
 store has a hand in either path — a machine keeps a copy by its path alone, whichever store the controller served it
-from, so two stores at one path would make following its copies a guess. The mover renames in one `rename(2)` on the
-store's own disk and then follows (`follow.rs`): the saved cells (`ModelGc::rename_references`), a library's header
+from, so two stores at one path would make following its copies a guess. It refuses too where a saved cell would keep the
+old path in a text (`MoveFollow::held`, issue #758), and the mover asks that once more before it renames. The mover renames
+in one `rename(2)` on the store's own disk and then follows (`follow.rs`): the saved cells (`ModelGc::rename_references`), a library's header
 memory (`LibraryMeta::follow`) and every machine's copies (`ModelCache::rename_copies`). What followed is kept with the
 job (`followed`); a restart that finds the path already changed follows again. What a copy is keyed by is one rule,
 `rules::StorePath`: the controller's deletion of the copies a library deletion takes, its rename and the scout's

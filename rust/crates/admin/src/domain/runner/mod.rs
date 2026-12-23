@@ -13,6 +13,9 @@ pub(crate) use linked::tests::FORK as LINKED_FORK;
 /// A package added by link that says its start line, by a neutral name (#398): the package text the crate's tests add.
 #[cfg(test)]
 pub(crate) use linked::tests::SERVE as LINKED_SERVE;
+/// The same fork with a projector among its files, and a fork held by a controller of the tests as one added by link (#758).
+#[cfg(test)]
+pub(crate) use linked::tests::{hold_fork, seeing_fork};
 pub use linked::{LinkedPackage, LinkedPackages};
 mod llama;
 mod llama_expert_layers;
@@ -688,6 +691,7 @@ pub trait Runner: Send + Sync {
     fn as_json(&self) -> Value {
         let mut row = row_json::RowJson::of(self.row(), self.vram_plan(), self.keeps_ram(), self.ram_plan());
         row_json::RowJson::say_shape(self.gguf_shape(), &mut row);
+        row_json::RowJson::say_switches(&self.own_switches(), &mut row);
         row
     }
 }

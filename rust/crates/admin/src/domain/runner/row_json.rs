@@ -2,8 +2,10 @@
 
 use super::line_texts::LineTexts;
 use super::{PageSpec, RunnerRow, StartSpec};
+use crate::config::args::{OwnSwitches, ProjectorSwitch};
 use crate::config::shell::ShellSplit;
 use crate::domain::aliases::BuildRoles;
+use crate::domain::build_fields::{BuildFields, Field};
 use crate::models::model_tables::ModelTables;
 use rules::Coerce;
 use serde_json::{Map, Value, json};
@@ -65,6 +67,15 @@ impl RowJson {
         if let Value::Object(out) = row {
             let facts: Map<String, Value> = shape.iter().map(|(key, said)| ((*key).to_string(), json!(said))).collect();
             out.insert("ggufShape".to_string(), Value::Object(facts));
+        }
+    }
+
+    /// The optional switches a build that says nothing of them has on with this engine alone, as `optionalOn`: the page has a table of its
+    /// own for the ones that are on with every engine. The projector's, by the reading its line is made with (`ProjectorSwitch`), so that
+    /// the form's box says what the start does (#758). Said only by a runner that has one.
+    pub(super) fn say_switches(own: &OwnSwitches, row: &mut Value) {
+        if ProjectorSwitch::of(&BuildFields::default(), own).on_card() {
+            Coerce::put(row, "optionalOn", json!([Field::OFFLOAD_MMPROJ.name()]));
         }
     }
 

@@ -105,19 +105,13 @@ impl<'app> MovePlanner<'app> {
         let Some(row) = rows.iter().find(|row| row.get("id").and_then(Value::as_str) == Some(&source.id)) else {
             return Err(StoreRefused::refused(format!("no such library: {}", source.id), "no-source", 404));
         };
-        let refs = ModelGc::of(self.app).references().refs;
-        let groups: BTreeSet<String> = refs.iter().map(|rel| ModelGc::part_group(rel)).collect();
         let files = row.get("files").and_then(Value::as_array).into_iter().flatten().map(|file| {
             let rel = Coerce::text(file.get("path"));
             let group = ModelGc::part_group(&rel);
-            let referenced = refs.contains(&rel) || groups.contains(&group);
             // absent-ok: `int(f.get("size") or 0)`: what the look did not size weighs nothing in the plan.
             let mut out = json!({"path": rel, "sizeBytes": Coerce::whole(file.get("size")), "group": group});
             if let (Some(kind), Value::Object(fields)) = (file.get("kind").filter(|kind| Coerce::truthy(Some(*kind))), &mut out) {
                 fields.insert("kind".to_string(), kind.clone());
-            }
-            if let Value::Object(fields) = &mut out {
-                fields.insert("referenced".to_string(), json!(referenced));
             }
             out
         });

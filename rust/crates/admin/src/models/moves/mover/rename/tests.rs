@@ -136,6 +136,19 @@ fn a_new_path_taken_after_the_plan_keeps_the_old_one_and_names_nothing_new() {
     assert_eq!(done.followed, json!({}), "nothing changed, nothing followed");
 }
 
+/// Issue #758: a build saved after the plan with the old path in its own words would be left with it, so the mover asks again before the path
+/// changes, and says the build.
+#[test]
+fn a_path_named_in_a_text_after_the_plan_keeps_its_place() {
+    let rig = library("rename-own-words");
+    let job = planned(&rig, LIBRARY, FROM, TO);
+    rig.a_stopped_cell_with(json!({"EXTRA_ARGS": format!("--model-draft /mnt/models/{FIRST}")}));
+    let done = rig.run(job);
+    let item = &done.items[0];
+    assert_eq!((item.state.as_str(), item.note.as_str(), item.detail.as_str()), ("skipped", "own-words", "box:c3f9a02b1"));
+    assert!(rig.lib.join(FIRST).exists(), "it lies where the build says");
+}
+
 #[test]
 fn a_path_gone_after_the_plan_is_said_gone() {
     let rig = library("rename-gone");

@@ -551,7 +551,7 @@ export class CellForm {
   unstate(field, el) {
     if (!this.unsettable(field)) return true;
     dirtyOptionalToggles.delete(field);
-    el.checked = CellFields.toggle(field, {});
+    el.checked = CellFields.toggle(field, {}, runnerRegistry().find((row) => row.id === this.runner()) || null);
     syncToggleLabel(el);
     el.dispatchEvent(new Event("input", { bubbles: true }));
     return true;

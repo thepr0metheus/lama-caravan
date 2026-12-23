@@ -158,14 +158,14 @@ export class RenameWords {
     "other-store": "mdlRenameNoOtherStore", "name-taken": "mdlRenameNoNameTaken", busy: "mdlRenameNoBusy", "in-use": "mdlRenameNoInUse",
     "other-ending": "mdlRenameNoEnding", "bad-path": "mdlRenameNoBadPath", "into-itself": "mdlRenameNoIntoItself",
     "same-store": "mdlRenameNoSame", link: "mdlRenameNoLink", "unknown-file": "mdlRenameNoUnknown", "no-source": "mdlRenameNoSource",
-    "table-path": "mdlRenameNoTablePath",
+    "table-path": "mdlRenameNoTablePath", "own-words": "mdlRenameNoOwnWords",
   };
 
-  /** The words of `answer` ({code, error}); `vars` fill them: {model, ending, place}. A place that is not usable now
-   *  (`source-<state>`) is said with its state's word. */
+  /** The words of `answer` ({code, error, cells}); `vars` fill them: {model, ending, place}, and the assemblies it is refused for (`cells`,
+   *  #758). A place that is not usable now (`source-<state>`) is said with its state's word. */
   static of(answer, vars = {}) {
     const code = String((answer && answer.code) || "");
-    if (RenameWords.CODES[code]) return t(RenameWords.CODES[code], vars);
+    if (RenameWords.CODES[code]) return t(RenameWords.CODES[code], { ...vars, names: ((answer && answer.cells) || []).join(", ") });
     if (code.startsWith("source-")) return t("mdlRenameNoSourceState", { ...vars, state: StoreCard.stateWord(code.slice(7), t) });
     return String((answer && answer.error) || code || "?");
   }
@@ -266,7 +266,7 @@ export class RenameQuestion {
 export class RenameJobs {
   /** Why a rename left a path where it was, code → key; a code the server adds tomorrow is shown as it is. */
   static NOTES = { "local-gone": "mdlRenameNoteGone", "name-taken": "mdlRenameNoteTaken", "in-use": "mdlRenameNoteInUse", link: "mdlRenameNoteLink",
-    "cross-device": "mdlRenameNoteDevice", errors: "moveNoteErrors" };
+    "own-words": "mdlRenameNoteOwnWords", "cross-device": "mdlRenameNoteDevice", errors: "moveNoteErrors" };
 
   constructor() {
     // A path — where a rename took a path from, or where it took it — → {job, row} of the newest rename that names it.

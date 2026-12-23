@@ -64,6 +64,11 @@ out.fields = {
 out.toggle = { onUnlessOff: C.defaultOnOptionalToggles.map((k) => P.CellFields.toggle(k, {})),
                otherUnset: ["KV_UNIFIED", "SWA_FULL", "CPU_MOE", "ENABLE_JINJA"].map((k) => P.CellFields.toggle(k, {})),
                blank: P.CellFields.toggle("KV_OFFLOAD", { KV_OFFLOAD: "  " }), said: ["yes", "on", "1", "TRUE", "no", "2"].map((v) => P.CellFields.toggle("SWA_FULL", { SWA_FULL: v })) };
+// A linked fork's row names the switch its server has on where a build says nothing of it (#758).
+const SILENT = { optionalOn: ["OFFLOAD_MMPROJ"] };
+out.silent = [P.CellFields.toggle("OFFLOAD_MMPROJ", {}, SILENT), P.CellFields.ofConfig({ MMPROJ_FILE: "mm.gguf" }, {}, SILENT).checked("OFFLOAD_MMPROJ"),
+              P.CellFields.ofConfig({ MMPROJ_FILE: "mm.gguf" }, {}, SILENT).text("OFFLOAD_MMPROJ"), P.CellFields.toggle("OFFLOAD_MMPROJ", {}), P.CellFields.toggle("OFFLOAD_MMPROJ", {}, {}),
+              P.CellFields.toggle("OFFLOAD_MMPROJ", { OFFLOAD_MMPROJ: "0" }, SILENT), P.CellFields.toggle("SWA_FULL", {}, SILENT)];
 const bare = new P.CellFields({ text: (k) => ({ A: "x", B: "1" })[k] || "" });
 out.bare = [bare.value("A"), bare.checked("B"), bare.checked("A")];
 
@@ -179,6 +184,10 @@ def main():
           "не сказано — включены ровно те, что включены, пока их не выключат (defaultOnOptionalToggles); пробелы — тоже «не сказано»; "
           "negative: остальные не сказанные выключены")
     check(tg["said"] == [True, True, True, True, False, False], "сказанное читается как у сервера: 1, true, yes, on — да; прочее — нет")
+    check(got["silent"] == [True, True, "1", False, False, False, False],
+          "#758: про проектор сборка молчит, а строка реестра движка говорит, что у него такой переключатель без слова включён (optionalOn): "
+          "флажок стоит — и сам по себе, и в полях сборки; negative: без строки реестра и со строкой без этого слова — выключен, как у "
+          "llama.cpp; сказанное «0» — выключен; другой не сказанный переключатель такой строкой не включается")
     check(got["bare"] == ["x", True, False], "читатель без значений и флажков берёт их из текста: значение — текст, флажок — «1»")
 
     print("KV-кэш и буферы:")

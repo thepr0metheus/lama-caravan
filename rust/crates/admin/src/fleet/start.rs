@@ -1126,6 +1126,80 @@ mod tests {
         );
     }
 
+    /// Issue #758: where a build reads its pictures, on the line its start hands the scout. A fork added by link is told only what it does
+    /// not do by itself (#324): it lays a projector on a card, and `--mmproj-offload` is a word its version may not know (ik_llama.cpp
+    /// 4b410dc refuses it, t0002 the other one too) — so a card, said or not, is the file alone, and the memory of the machine, which the
+    /// operator chose, is `--no-mmproj-offload`. A build with every layer in the memory sees no card, and nothing has to be said of the
+    /// projector. llama.cpp's own server and PrismML's are told their place in either word, as before, an empty field the memory.
+    #[test]
+    fn a_fork_is_told_of_its_projector_only_what_it_does_not_do_by_itself() {
+        let folder = TestFolder::new("start-fork-pictures");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+        std::fs::create_dir_all(app.models_dir().join("m")).unwrap();
+        for name in ["m/q.gguf", "m/p.gguf"] {
+            std::fs::write(app.models_dir().join(name), b"GGUF").unwrap();
+        }
+        crate::domain::runner::hold_fork(&app, "sierra-fork", &crate::domain::runner::seeing_fork());
+        let pin = |engine: &str| app.runners.plan(engine).expect("its package says a source").version().to_string();
+        let installed: Vec<Value> = [("sierra-fork", "v1".to_string()), ("prism", pin("prism")), ("llama-server", pin("llama-server"))]
+            .iter()
+            .map(|(engine, version)| json!({"engine": engine, "version": version, "state": "installed", "path": format!("/home/u/engines/{engine}/{version}")}))
+            .collect();
+        app.admin.saving(|doc| {
+            let host = json!({"name": "box", "scoutVersion": "2.70.0", "installedEngines": installed, "prismRuntime": {"supported": true}});
+            Topology::of(doc).hosts().insert("h".to_string(), host);
+        });
+        let line = |runner: &str, layers: &str, offload: Option<&str>, own: &str| {
+            let mut config = json!({"RUNNER": runner, "MODEL_FILE": "m/q.gguf", "MMPROJ_FILE": "m/p.gguf", "N_GPU_LAYERS": layers, "EXTRA_ARGS": own});
+            if let Some(word) = offload {
+                config["OFFLOAD_MMPROJ"] = json!(word);
+            }
+            let body = json!({"values": {}, "hostId": "h", "cellId": "c22100", "modelPath": "m/q.gguf", "config": config});
+            let args = ScoutStart::of(&app).payload(&body).unwrap()["args"].clone();
+            args.as_array().unwrap().iter().map(|word| word.as_str().unwrap().to_string()).collect::<Vec<_>>().join(" ")
+        };
+        let head =
+            |layers: &str| format!("--host 127.0.0.1 --port {{{{PORT}}}} --model {{{{MODEL_PATH}}}} --n-gpu-layers {layers}");
+        let pictures = "--mmproj {{MMPROJ_PATH}}";
+        for runner in ["llama-server", "prism"] {
+            for (layers, offload, word) in [
+                ("999", None, "--no-mmproj-offload"),
+                ("999", Some(""), "--no-mmproj-offload"),
+                ("999", Some("1"), "--mmproj-offload"),
+                ("999", Some("0"), "--no-mmproj-offload"),
+                ("0", None, "--no-mmproj-offload"),
+                ("0", Some("1"), "--mmproj-offload"),
+                ("0", Some("0"), "--no-mmproj-offload"),
+            ] {
+                assert_eq!(
+                    line(runner, layers, offload, "-rtr"),
+                    format!("{} --metrics {pictures} {word} --no-webui -rtr", head(layers)),
+                    "{runner}, {layers} layers on the card, OFFLOAD_MMPROJ={offload:?}: as before"
+                );
+            }
+        }
+        for (layers, offload, word) in [
+            ("999", None, ""),
+            ("999", Some(""), ""),
+            ("999", Some("1"), ""),
+            ("999", Some("0"), " --no-mmproj-offload"),
+            ("0", None, ""),
+            ("0", Some("1"), ""),
+            ("0", Some("0"), ""),
+        ] {
+            assert_eq!(
+                line("sierra-fork", layers, offload, "-rtr"),
+                format!("{} {pictures}{word} -rtr", head(layers)),
+                "a fork, {layers} layers on the card, OFFLOAD_MMPROJ={offload:?}"
+            );
+        }
+        assert_eq!(
+            line("sierra-fork", "999", Some("1"), "--no-mmproj-offload"),
+            format!("{} {pictures} --no-mmproj-offload", head("999")),
+            "the build's own words come last, as they are"
+        );
+    }
+
     /// Issue #398: a package added by link that says its start line starts by that line — a cell of a command line, run from the folder
     /// of the version in use on its machine (the one its stored package pins), with the files its line names brought — and is refused in
     /// words where no version is in use, never sent to start from no folder at all.

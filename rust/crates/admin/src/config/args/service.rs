@@ -11,7 +11,7 @@
 //! fields, then the commands of the aliases by the groups and places of /params, then the build's own words. llama.cpp reads its flags in
 //! any order, so the order changes no start; it is the one a reader of the line finds each part in.
 
-use super::{ArgPaths, LlamaArgs, OwnSwitches};
+use super::{ArgPaths, LlamaArgs, OwnSwitches, ProjectorSwitch};
 use crate::config::draft_file::Speculation;
 use crate::domain::aliases::{LineSource, LineUnit, OwnPlace, ServicePart};
 use crate::domain::build_fields::BuildFields;
@@ -198,8 +198,8 @@ impl<'build> LlamaServicePart<'build> {
     /// The projector, and the draft's file where the build drafts by one (`Speculation`, the rule the memory need weighs it by too).
     fn companions(&mut self, paths: &ArgPaths<'_>) {
         if self.has("MMPROJ_FILE") {
-            let offload = if LlamaArgs::offloads_projector(self.config) { "--mmproj-offload" } else { "--no-mmproj-offload" };
-            self.push(Part::Service, &["--mmproj", paths.mmproj, offload]);
+            let place = ProjectorSwitch::of(self.config, self.own).word();
+            self.push(Part::Service, &["--mmproj", paths.mmproj].into_iter().chain(place).collect::<Vec<_>>());
             if let Some(device) = crate::domain::build_fields::CompanionCards::device(self.config, "projector") {
                 self.push(Part::Service, &["--mmproj-device", &device]);
             }

@@ -11,6 +11,7 @@ use crate::domain::build_fields::BuildFields;
 use crate::domain::host::HostRecord;
 use crate::domain::runner::RunnerRow;
 use crate::fleet::server_cells::ServerCells;
+use crate::store::base::Document;
 use rules::whole_folder::WholeRule;
 use rules::{AppError, CellId, Coerce, WeightFormats};
 use serde_json::{Map, Value, json};
@@ -36,6 +37,11 @@ mod named_path;
 
 use named_path::NamedPath;
 
+/// The files a saved slot names in a text, and not in a field that holds a path of the library (#758).
+mod texts;
+
+use texts::BuildTexts;
+
 #[cfg(test)]
 mod tests;
 
@@ -51,6 +57,8 @@ pub struct References {
     pub refs: BTreeSet<String>,
     /// Who names each, as "host:cell" — the cell's machine and its own id (`rules::CellId`) — or "legacy" for the controller's own config.
     pub owners: BTreeMap<String, Vec<String>>,
+    /// Who else may name a file: the cells with a text that can, and those texts (#758). What they name is asked by the file (`Owners`).
+    said: Vec<(String, BuildTexts)>,
 }
 
 impl References {
@@ -94,20 +102,25 @@ impl<'app> ModelGc<'app> {
         (config, models_root)
     }
 
-    /// Every model path a cell refers to right now, as relative paths, with who names it.
+    /// Every model path a cell refers to right now, as relative paths, with who names it, and the texts a cell may name a file in.
     pub fn references(&self) -> References {
         let mut found = References::default();
         let (config, models_root) = self.launch();
         self.add_declared(&config, "legacy", &mut found);
-        let slots = self
-            .app
-            .admin
-            .read(|doc| doc.get("topology").and_then(|topology| topology.get("serverSlots")).cloned())
-            .unwrap_or_else(|| json!({}));
-        for (id, slot) in slots.as_object().into_iter().flatten() {
-            self.add_slot(id, slot, &models_root, &mut found);
-        }
+        self.app.admin.read(|doc| {
+            found.said.extend(self.texts(doc, &json!({"config": config.to_value()})).map(|texts| ("legacy".to_string(), texts)));
+            for (id, slot) in Self::slots(doc) {
+                self.add_slot(id, slot, &models_root, &mut found);
+                found.said.extend(self.texts(doc, slot).map(|texts| (Self::owner_of(id, slot), texts)));
+            }
+        });
         found
+    }
+
+    /// The saved slots of `doc`, by their ids.
+    fn slots(doc: &Document) -> impl Iterator<Item = (&String, &Value)> {
+        let slots = doc.get("topology").and_then(|topology| topology.get("serverSlots")).and_then(Value::as_object);
+        slots.into_iter().flatten()
     }
 
     /// The files a cell's runner declares it reads (`RunnerRow::model_files`), added with who names them. The one place the GC reads that
@@ -228,7 +241,7 @@ impl<'app> ModelGc<'app> {
         row.insert("sizeGb".to_string(), json!(Coerce::rounded(size as f64 / 1_073_741_824.0, 2)));
         let now = self.app.now();
         row.insert("ageDays".to_string(), json!(if mtime != 0 { ((now - mtime as f64) / 86400.0).floor() as i64 } else { 0 }));
-        row.insert("referenced".to_string(), json!(owners.named(rel)));
+        row.insert("referenced".to_string(), json!(!by.is_empty()));
         row.insert("referencedBy".to_string(), json!(by));
         row.insert("readBy".to_string(), json!(read_by));
         row.insert("group".to_string(), json!(rel));
@@ -242,9 +255,8 @@ impl<'app> ModelGc<'app> {
             return json!({"ok": false, "path": models_dir.to_string_lossy(), "error": "models dir not found", "files": []});
         }
         let found = self.references();
-        let ref_groups: BTreeSet<String> = found.refs.iter().map(|rel| Self::part_group(rel)).collect();
         let owners = Owners::of(&found);
-        let running = self.running_owners(found.owners.values().flatten().cloned().collect());
+        let running = self.running_owners(owners.all());
         let now = self.app.now();
         let gib = |size: i64| Coerce::rounded(size as f64 / 1_073_741_824.0, 2);
         let mut files = Vec::new();
@@ -261,11 +273,10 @@ impl<'app> ModelGc<'app> {
                 continue;
             }
             let group = Self::part_group(&rel);
-            let referenced = found.refs.contains(&rel) || ref_groups.contains(&group);
             let by = owners.of_file(&rel);
             let read_by: Vec<&String> = by.iter().filter(|who| running.contains(*who)).collect();
             let age = ((now - meta.mtime() as f64) / 86400.0).floor() as i64;
-            files.push(json!({"path": rel, "sizeBytes": meta.size(), "sizeGb": gib(meta.size() as i64), "ageDays": age, "referenced": referenced, "referencedBy": by, "readBy": read_by, "group": group}));
+            files.push(json!({"path": rel, "sizeBytes": meta.size(), "sizeGb": gib(meta.size() as i64), "ageDays": age, "referenced": !by.is_empty(), "referencedBy": by, "readBy": read_by, "group": group}));
         }
         for (rel, kind) in tables.dirs(&models_dir) {
             files.push(self.folder_row(&models_dir, &rel, &kind, &tables, (&owners, &running)));
@@ -382,12 +393,7 @@ impl<'app> ModelGc<'app> {
     /// The cells READING these files right now, as "host:cell".
     pub fn holders(&self, rels: &[String]) -> Vec<String> {
         let found = self.references();
-        let groups = Self::group_owners(&found.owners);
-        let mut wanted = BTreeSet::new();
-        for rel in rels {
-            wanted.extend(found.owners.get(rel).into_iter().flatten().cloned());
-            wanted.extend(groups.get(&Self::part_group(rel)).into_iter().flatten().cloned());
-        }
-        self.running_owners(wanted).into_iter().collect()
+        let owners = Owners::of(&found);
+        self.running_owners(rels.iter().flat_map(|rel| owners.of_file(rel)).collect()).into_iter().collect()
     }
 }

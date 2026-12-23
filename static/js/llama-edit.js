@@ -15,6 +15,7 @@ import {
 import { dirtyOptionalToggles, modelFields, numericFields, optionalToggleFields, toggleFields } from "./constants.js";
 import { NewCellDefaults } from "./cell-defaults.js";
 import { CellConfig, ModelCompanions, Qwen4Build } from "./cell-config.js";
+import { EngineBoxes } from "./engine-boxes.js";
 import { FieldSlots } from "./field-slots.js";
 import { CellDraft, CellFields } from "./cell-plan.js";
 import {
@@ -729,11 +730,10 @@ export function applyCellKindUI(pfx, config) {
     modelField.style.display = ignoresPicker ? "none" : "";
     modelField.classList.remove("runner-ignores-model");
   }
-  // Keep both hidden inputs coherent: RUNNER is the source of truth, CELL_KIND
-  // stays populated for legacy readers (scout, old backups, start.sh blocks).
-  const rEl = $(pfx + "RUNNER");
-  if (rEl) rEl.value = runner;
+  // Both hidden inputs agree: RUNNER is the source of truth, CELL_KIND stays for legacy readers (scout, old backups, start.sh blocks).
+  if ($(pfx + "RUNNER")) $(pfx + "RUNNER").value = runner;
   kindEl.value = cellKindOf(runner);
+  EngineBoxes.draw(pfx, row);
   renderRunnerTabs(pfx);
   const isVllm = runner === "vllm";
   // transcribe hides the llama flags like every other command-path runner, but

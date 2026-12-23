@@ -1160,6 +1160,12 @@ def main():
     check("mdlFreshAt" not in page and 'type="time"' not in page and "Look once a day, when the main board is opened" in page,
           "1.3.678: у галки «раз в сутки» нет поля часа — когда смотреть, говорят её слова (первая доска за день); "
           "negative: поля времени в разметке нет")
+    # The refusal of a rename is written into this element (dialogs.js syncGate), and where a page has none the window stays open and says nothing.
+    line = '<p id="confirmInputWhy" class="confirm-input-why" hidden aria-live="polite" data-t="confirm-input-why"></p>'
+    board = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+    check(line in board and line in page and 'aria-describedby="confirmInputWhy"' in page,
+          "#758: у окна переименования на /models есть строка под полем, та же, что на доске: в неё пишется отказ сервера с именами сборок; "
+          "без неё окно оставалось открытым и молчало")
     print()
     if _fail:
         print(f"FAILED ({len(_fail)}):")

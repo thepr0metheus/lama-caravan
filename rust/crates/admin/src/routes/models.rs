@@ -310,7 +310,13 @@ impl ModelRoutes {
     fn or_refused(h: &mut Exchange<'_>, answer: Result<Value, StoreRefused>) -> Result<(), AppError> {
         match answer {
             Ok(said) => h.ok(&said),
-            Err(refused) => h.ok(&json!({"ok": false, "error": refused.error.message, "code": refused.code})),
+            Err(refused) => {
+                let mut said = json!({"ok": false, "error": refused.error.message, "code": refused.code});
+                if !refused.cells.is_empty() {
+                    Coerce::put(&mut said, "cells", json!(refused.cells));
+                }
+                h.ok(&said);
+            }
         }
         Ok(())
     }
@@ -413,6 +419,21 @@ mod tests {
         assert!(files[0].get("runner").is_none());
         assert_eq!(files[2]["kind"], "table");
         assert_eq!(files[2]["runner"], "whisper");
+    }
+
+    /// Issue #758: a refusal for some cells' sake says which they are, apart from its sentence: the page names them in its own language. One
+    /// that has nothing to do with a cell says nothing of cells.
+    #[test]
+    fn a_refusal_for_cells_says_them_to_the_page() {
+        let said = |refused: StoreRefused| {
+            let answer = |h: &mut Exchange<'_>| ModelRoutes::or_refused(h, Err(refused)).unwrap();
+            serde_json::from_slice::<Value>(&OneAnswer::of("/api/model-stores/move", &[], answer).2).unwrap()
+        };
+        assert_eq!(
+            said(StoreRefused::for_cells("a cell names it", "own-words", vec!["box:c1".to_string(), "box:c2".to_string()])),
+            json!({"ok": false, "error": "a cell names it: box:c1, box:c2", "code": "own-words", "cells": ["box:c1", "box:c2"]})
+        );
+        assert_eq!(said(StoreRefused::refused("no", "busy", 409)), json!({"ok": false, "error": "no", "code": "busy"}));
     }
 
     /// Issue #240, found on #238: the rename's window read the board's whole picture to know which machines keep a copy of a path, and a read

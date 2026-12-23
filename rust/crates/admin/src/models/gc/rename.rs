@@ -49,12 +49,27 @@ impl<'app> ModelGc<'app> {
         moved
     }
 
+    /// The cells a rename of `from` to `to` would leave with the old path, as "host:cell": those that name what lies there, `from` itself or
+    /// one of `files` in it, in a text (`BuildTexts`, #758), once the paths their fields say have followed. A rename writes into no text.
+    pub fn left_behind(&self, from: &str, to: &str, files: &[String]) -> Vec<String> {
+        let (_, models_root) = self.launch();
+        self.app.admin.read(|doc| {
+            let stays = |slot: &Value| {
+                let mut after = slot.clone();
+                self.follow_slot(&mut after, &models_root, from, to);
+                self.texts(doc, &after).is_some_and(|texts| texts.name(from) || files.iter().any(|file| texts.name(file)))
+            };
+            Self::slots(doc).filter(|(_, slot)| stays(slot)).map(|(id, slot)| Self::owner_of(id, slot)).collect()
+        })
+    }
+
     /// The cells READING something at `place` right now, as "host:cell": what lies in it, a folder or a file, and a folder a cell reads
     /// whole that holds it. A rename inside a store waits for none of them: it is refused.
     pub fn holders_in(&self, place: &str) -> Vec<String> {
         let found = self.references();
-        let named: Vec<String> =
-            found.refs.into_iter().filter(|rel| StorePath::lies_in(rel, place) || StorePath::lies_in(place, rel)).collect();
+        let there = |rel: &String| StorePath::lies_in(rel, place) || StorePath::lies_in(place, rel);
+        // The place itself too: a text that names something at it names it (`BuildTexts::name`).
+        let named: Vec<String> = found.refs.into_iter().filter(there).chain([place.to_string()]).collect();
         self.holders(&named)
     }
 }

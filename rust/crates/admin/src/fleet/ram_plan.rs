@@ -1397,10 +1397,11 @@ mod tests {
     }
 
     /// The projector of a vision model is a part of its own (#517): its file, its own size beside the model's, and where llama.cpp keeps
-    /// it by the switch of its start line — in the machine's memory, which an empty `OFFLOAD_MMPROJ` says (`--no-mmproj-offload`, the
-    /// caravan's own default). So for every engine that starts llama.cpp's line and whose package names the file: its own server, Prism's
-    /// fork, a fork added by link. Without a projector there is no such part, nor for a fork whose package names no projector file; and
-    /// Strata · DeepSeek, which reads one into the pack it makes, names none: where the projector lies there is its pack's rule.
+    /// it by the switch of its start line. So for every engine that starts llama.cpp's line and whose package names the file: its own server
+    /// and Prism's fork, which an empty `OFFLOAD_MMPROJ` keeps in the machine's memory (`--no-mmproj-offload`, the caravan's own default),
+    /// and a fork added by link, which it leaves to its server: on a card (#758). Without a projector there is no such part, nor for a fork
+    /// whose package names no projector file; and Strata · DeepSeek, which reads one into the pack it makes, names none: where the projector
+    /// lies there is its pack's rule.
     #[test]
     fn part_placement_names_the_projector_of_a_vision_model_by_its_own_file() {
         let folder = TestFolder::new("ram-plan-projector-part");
@@ -1434,9 +1435,7 @@ mod tests {
         text["MMPROJ_FILE"] = json!(" ");
         assert_eq!(form(&app, &text, "", &PlannedCell::Unnamed)["parts"], json!([]), "negative: an empty field names none");
 
-        let seeing = crate::domain::runner::LINKED_FORK
-            .replace("sierra-fork", "tango-fork")
-            .replace("model_files = [\"MODEL_FILE\"]", "model_files = [\"MODEL_FILE\", \"MMPROJ_FILE\"]");
+        let seeing = crate::domain::runner::seeing_fork().replace("sierra-fork", "tango-fork");
         assert_ne!(
             seeing,
             crate::domain::runner::LINKED_FORK.replace("sierra-fork", "tango-fork"),
@@ -1453,12 +1452,21 @@ mod tests {
         });
         let mut fork = config.clone();
         fork["RUNNER"] = json!("tango-fork");
-        let parts = &form(&app, &fork, "", &PlannedCell::Unnamed)["parts"];
-        assert_eq!(
-            (parts[0]["kind"].clone(), parts[0]["bytes"].clone()),
-            (json!("mmproj"), json!(bytes)),
-            "a fork by link: {parts}"
-        );
+        let on_card = json!({"place": "card", "card": 0, "by": "rule", "field": "OFFLOAD_MMPROJ"});
+        for (field, word, now) in [
+            ("OFFLOAD_MMPROJ", "", on_card.clone()),
+            ("OFFLOAD_MMPROJ", "1", on_card),
+            ("OFFLOAD_MMPROJ", "0", json!({"place": "ram", "by": "rule", "field": "OFFLOAD_MMPROJ"})),
+            ("N_GPU_LAYERS", "0", json!({"place": "ram", "by": "rule", "field": "N_GPU_LAYERS"})),
+        ] {
+            let mut fork = fork.clone();
+            fork[field] = json!(word);
+            assert_eq!(
+                facts_of(&form(&app, &fork, "", &PlannedCell::Unnamed)["parts"]),
+                json!([{"kind": "mmproj", "fileField": "MMPROJ_FILE", "bytes": bytes, "now": now}]),
+                "a fork by link, {field}={word:?}: on a card unless a field says otherwise, as its server lays it (#758)"
+            );
+        }
         fork["RUNNER"] = json!("sierra-fork");
         assert_eq!(
             form(&app, &fork, "", &PlannedCell::Unnamed)["parts"],

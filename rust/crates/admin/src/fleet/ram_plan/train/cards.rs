@@ -1,6 +1,6 @@
 //! Ordered physical cards and the roles a particular release can use.
 use super::*;
-use crate::config::args::LlamaArgs;
+use crate::config::args::ProjectorSwitch;
 use crate::config::draft_file::Speculation;
 use crate::domain::aliases::{BuildValue, Destination};
 use crate::domain::build_fields::CompanionCards;
@@ -201,11 +201,14 @@ impl Train<'_> {
 
     pub(super) fn companion(&self, kind: &str) -> Option<Destination> {
         let roles = self.aliases.roles.words_of(&self.values, &self.id);
-        if !self.app.runners.for_config(&self.fields).row().llama_config {
+        let runner = self.app.runners.for_config(&self.fields);
+        if !runner.row().llama_config {
             return None;
         }
         let off = match kind {
-            "projector" if !self.fields.word(Field::MMPROJ_FILE).is_empty() => !LlamaArgs::offloads_projector(&self.fields),
+            "projector" if !self.fields.word(Field::MMPROJ_FILE).is_empty() => {
+                !ProjectorSwitch::of(&self.fields, &runner.own_switches()).on_card()
+            }
             "draft" if Speculation::of(&roles, &self.fields).loads_a_draft() => roles.word(AliasRole::DraftLayers) == Some("0"),
             _ => return None,
         };

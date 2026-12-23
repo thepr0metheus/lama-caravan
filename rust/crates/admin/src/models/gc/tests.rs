@@ -32,7 +32,7 @@ fn one_owner_is_said_once() {
 /// The topology of the tests below: cells by `(host, port of before, config)` and machines by what they reported. A cell is kept as the
 /// controller keeps a cell of before since 2026-11-07 (`SlotsByCell`): under `c<port>`, with no port; a report that names a node by its
 /// port alone is a scout's of before, which names that cell the same (`ServerCells::node_cell`).
-fn topology(app: &App, cells: &[(&str, i64, Value)], hosts: Value) {
+pub(super) fn topology(app: &App, cells: &[(&str, i64, Value)], hosts: Value) {
     let slots: Map<String, Value> = cells
         .iter()
         .map(|(host, port, config)| {
@@ -43,27 +43,27 @@ fn topology(app: &App, cells: &[(&str, i64, Value)], hosts: Value) {
     app.admin.saving(|doc| doc.insert("topology".to_string(), json!({"serverSlots": slots, "hosts": hosts})));
 }
 
-fn put(app: &App, rel: &str, bytes: &[u8]) -> PathBuf {
+pub(super) fn put(app: &App, rel: &str, bytes: &[u8]) -> PathBuf {
     let path = app.models_dir().join(rel);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, bytes).unwrap();
     path
 }
 
-fn controller(name: &str) -> (crate::tests::TestFolder, std::sync::Arc<App>) {
+pub(super) fn controller(name: &str) -> (crate::tests::TestFolder, std::sync::Arc<App>) {
     let folder = crate::tests::TestFolder::new(&format!("gc-{name}"));
     let app = crate::tests::TestApp::over(&folder.path, &[]);
     (folder, app)
 }
 
 /// A clock that stands, so that "reported just now" stays so.
-fn controller_at(name: &str, now: u64) -> (crate::tests::TestFolder, std::sync::Arc<App>) {
+pub(super) fn controller_at(name: &str, now: u64) -> (crate::tests::TestFolder, std::sync::Arc<App>) {
     let folder = crate::tests::TestFolder::new(&format!("gc-{name}"));
     let app = crate::tests::TestApp::with_clock(&folder.path, &[], crate::tests::HandClock::at(now));
     (folder, app)
 }
 
-fn refused(app: &App, files: Value) -> Option<(u16, String)> {
+pub(super) fn refused(app: &App, files: Value) -> Option<(u16, String)> {
     ModelGc::of(app).delete(&json!({"files": files})).err().map(|error| (error.status, error.message))
 }
 

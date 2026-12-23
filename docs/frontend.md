@@ -1221,6 +1221,7 @@ also the "forget" of a silent scout), rebooted and powered off asks it, with the
 beside it — and its `{ok: false, words}` keeps the dialog open with the words (in the colour of what is wrong) until the
 box changes; a late answer about a dialog that is gone settles nothing. `opts.example` says the placeholder is only an
 example: Tab does not take it. The settle holds the gate as it holds the typed words, so no key or call gets past it.
+The window of a page that opens such a prompt carries the line `#confirmInputWhy` (the board, /routing, /models): without it a refusal is not seen (#758).
 
 A dialog takes the keyboard. `opts.from` names the press it was asked from: with the answer, yes or no, the keyboard is back on that press, or, where the page was
 drawn meanwhile, on the one of the same `data-t` and `data-t-id`, and the page scrolls nowhere for it (issue #676: after «Stop» the next press is of the same toggle).
@@ -1556,8 +1557,10 @@ no move or rename on its way there, no running assembly reading it as far as thi
 
 The question is the shared confirm window (dialogs.js, a prompt with a gate): what was (the place,
 a file or a folder, how much), the model's folder the new path stays in, a file's ending, and what
-follows the new path — the assemblies that name it (the listings' `referencedBy`; this disk's and,
-since #238, the libraries'), and the machines that report a copy (`GET /api/model-stores/copies?path=`
+follows the new path — the assemblies that name it in a field (the listings' `referencedBy`; this disk's and,
+since #238, the libraries'; an assembly that names it in its own words or its command is not rewritten: the
+server refuses the rename with `own-words`, and the window names those assemblies by the answer's `cells`, issue
+#758), and the machines that report a copy (`GET /api/model-stores/copies?path=`
 reads the record the reports fill: which machines keep a cache and how many of their copies lie at or
 under the path, or `null` where a machine keeps a cache and does not say all it holds), each "not
 known" where it is not. The question is not asked of the board's picture: a read of `/api/topology`
@@ -2921,6 +2924,16 @@ registry's row alone fails it).
 
 - Owns: the reading of a line's word; the verdict of an engine card.
 - Key exports: `OwnLine`, `LaunchEngineVerdict`.
+
+## engine-boxes.js
+
+The box of the build form that its engine answers for while the build says nothing: «the projector on the card» (#758). Engines differ: the
+caravan tells llama.cpp and PrismML to keep it on the processor, and tells a fork added by link nothing, so its engine puts it on the card. The
+engine's registry row says it as `optionalOn` (rust/crates/admin/src/domain/runner/row_json.rs), and the page reads every box by
+`CellFields.toggle` (cell-plan.js).
+
+- `EngineBoxes.draw(pfx, row)` draws the box again for another engine, called by llama-edit.js `applyCellKindUI`; a box the build states is left.
+- Owns: how an unstated box of the form looks under a given engine. Key exports: `EngineBoxes`. Test: scripts/test_js_remote_cells.py.
 
 ## field-slots.js
 

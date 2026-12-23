@@ -31,10 +31,9 @@ impl<'app> Mover<'app> {
                 return Ok(());
             }
             (true, false) => {
-                // Asked again just before the path changes: a cell may have started since the plan.
-                let reading = MoveFollow::of(self.app).readers(&from);
-                if !reading.is_empty() {
-                    self.close(item, "skipped", "in-use", &reading.join(", "));
+                // Asked again just before the path changes: a cell may have started since the plan, or taken the path into its own words.
+                if let Some(refused) = MoveFollow::of(self.app).held(&from, &to, &[]) {
+                    self.close(item, "skipped", &refused.code, &refused.cells.join(", "));
                     return Ok(());
                 }
                 if !self.renamed(item, &old, &new)? {

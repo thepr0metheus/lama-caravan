@@ -9,9 +9,6 @@ use crate::fleet::cell_ops::CellOps;
 /// The assemblies one deletion takes with its files: one reading of the saved cells, the ones already taken (an assembly naming two of
 /// the picked files goes once), and what went, as the answer names it.
 pub struct WithCells<'found> {
-    found: &'found References,
-    /// The part-group of every named path: a cell naming one part of a split model names the whole model.
-    groups: BTreeSet<String>,
     owners: Owners<'found>,
     handled: BTreeSet<String>,
     taken: Vec<Value>,
@@ -20,18 +17,12 @@ pub struct WithCells<'found> {
 impl<'found> WithCells<'found> {
     /// Of one reading of the saved cells.
     pub fn of(found: &'found References) -> Self {
-        Self {
-            found,
-            groups: found.refs.iter().map(|rel| ModelGc::part_group(rel)).collect(),
-            owners: Owners::of(found),
-            handled: BTreeSet::new(),
-            taken: Vec::new(),
-        }
+        Self { owners: Owners::of(found), handled: BTreeSet::new(), taken: Vec::new() }
     }
 
     /// Whether a saved cell names this path, or any part of its model.
     pub fn names(&self, path: &str) -> bool {
-        self.found.refs.contains(path) || self.groups.contains(&ModelGc::part_group(path))
+        !self.owners.of_file(path).is_empty()
     }
 
     /// Takes every assembly naming `rel` (or its clean spelling `clean`), unless the deletion did not ask for its cells: then the file is

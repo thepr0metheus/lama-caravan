@@ -308,7 +308,12 @@ impl Rig {
 
     /// The same cell stopped: its machine reports it, and no port is leased for it.
     pub fn a_stopped_cell_names(&self, rel: &str) {
-        self.a_reported_cell(json!({"MODEL_FILE": rel}), &json!({"id": Self::CELL, "running": false, "phase": "stopped"}));
+        self.a_stopped_cell_with(json!({"MODEL_FILE": rel}));
+    }
+
+    /// A stopped cell that names its files through these fields.
+    pub fn a_stopped_cell_with(&self, config: Value) {
+        self.a_reported_cell(config, &json!({"id": Self::CELL, "running": false, "phase": "stopped"}));
     }
 
     fn a_reported_cell(&self, config: Value, node: &Value) {

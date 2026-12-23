@@ -1674,8 +1674,10 @@ PINS += [
 # (`renderField`) and the projector's own (`CELL_FORM.bindOffload`) — a press marked by the test itself hid a switch whose listener marks nothing (the review's
 # I1 on !1155). An optional switch the build does not state is not written at all (CellConfig.of): the engine decides.
 KEPT_FORM = r"""
-globalThis.__kept = async (saved, { press = [], set = [], models = [{ kind: "model", path: "m/a.gguf" }], ctx = "", pick = false, reopen = false, run = {}, story = null } = {}) => {
+globalThis.__kept = async (saved, { press = [], set = [], models = [{ kind: "model", path: "m/a.gguf" }], ctx = "", pick = false, reopen = false, run = {}, story = null, onto = [] } = {}) => {
   globalThis.__withLlama();
+  // A fork of llama.cpp added by link: its server has the projector on a card where a build says nothing of it, and its row says so (#758).
+  st.setState({ ...st.state, runners: [...st.state.runners, { ...globalThis.__llamaRow, id: "linked-fork", optionalOn: ["OFFLOAD_MMPROJ"] }] });
   const modelsWere = st.state.models; st.setState({ ...st.state, models });
   const fm = await import(pathToFileURL(process.env.JS_ROOT + "/form.js").href);
   const made = {}; let nth = 0; let wrap;
@@ -1725,12 +1727,15 @@ globalThis.__kept = async (saved, { press = [], set = [], models = [{ kind: "mod
     for (const field of press) { const el = fake("tr-" + field); el.checked = !el.checked; el.dispatchEvent(new Event("change", { bubbles: true })); }
     for (const [field, value] of set) rc.CELL_FORM.set(field, value);
     if (ctx) fake("tr-CTX_SIZE").value = ctx;
+    // Another engine picked for the build: the form is put on it, and the box is read after each.
+    const boxes = [];
+    for (const runner of onto) { fake("tr-RUNNER").value = runner; (await import(pathToFileURL(process.env.JS_ROOT + "/llama-edit.js").href)).applyCellKindUI("tr-"); boxes.push(fake("tr-OFFLOAD_MMPROJ").checked); }
     // The form's opening or a backup's load asks the same helper with no pick behind it (remote-cells.js fillCellForm, the backup's click).
     if (reopen) fm.maybeAutofillModelHelpersPfx("tr-");
     const offload = fake("tr-OFFLOAD_MMPROJ").checked;
     await rc.submitRemoteLlamaStart({ confirmed: true });
     const call = globalThis.__fetchCalls.find((c) => c.path.endsWith("/save-config"));
-    return { screen, offload, config: call ? JSON.parse(call.body).config : null };
+    return { screen, offload, boxes, config: call ? JSON.parse(call.body).config : null };
   } finally {
     // What the opening and the save started on their own — the plan's asks, the board's reading, the command preview's 160 ms wait — ends here,
     // not in the next pin's calls.
@@ -1781,6 +1786,7 @@ FIELDS_OF_A_NEW_BUILD = ["PARALLEL", "N_GPU_LAYERS", "CACHE_TYPE_K", "CACHE_TYPE
 KEPT = '{ RUNNER: "llama-server", MODEL_FILE: "m/a.gguf", CTX_SIZE: "4096" }'
 OPTIONAL_SWITCHES = ["ENABLE_JINJA", "ENABLE_FLASH_ATTN", "ENABLE_CONT_BATCHING", "ENABLE_WEBUI", "OFFLOAD_MMPROJ"]
 PROJECTOR = '{ RUNNER: "llama-server", MODEL_FILE: "m/a.gguf", MMPROJ_FILE: "m/mm.gguf"'
+PROJECTOR_OF_FORK = PROJECTOR.replace("llama-server", "linked-fork")
 SUGGESTS = '[{ kind: "model", path: "m/a.gguf", suggestedMmproj: "m/mm.gguf" }]'
 
 PINS += [
@@ -1897,6 +1903,40 @@ PINS += [
      json.dumps([False, None, "8192"]),
      "#667, review of 7060b2e05 (I-R1): a kept build that says nothing of the projector's offload opens with the box OFF — the line it builds is "
      "--no-mmproj-offload — and changing only the window saves no key; the opening and a backup's load write no suggestion into the box"),
+    ('a_fork_s_projector_stands_on_the_card_where_its_build_says_nothing', KEPT_FORM,
+     f'await (async () => {{ const k = await __kept({PROJECTOR_OF_FORK} }}, {{ models: {SUGGESTS}, ctx: "8192" }}); return [k.offload, k.config.OFFLOAD_MMPROJ ?? null, k.config.CTX_SIZE]; }})()',
+     json.dumps([True, None, "8192"]),
+     "#758: a build on a fork added by link says nothing of its projector, and its server lays it on the card by itself: the box stands ON, as the line and the train say, "
+     "and an Apply of another field states nothing of it"),
+    ('a_fork_s_projector_unticked_is_written_off', KEPT_FORM,
+     f'await (async () => {{ const k = await __kept({PROJECTOR_OF_FORK} }}, {{ models: {SUGGESTS}, press: ["OFFLOAD_MMPROJ"] }}); return [k.offload, k.config.OFFLOAD_MMPROJ ?? null]; }})()',
+     json.dumps([False, "0"]),
+     "#758: one press of that box takes the projector into RAM and states it «0» (it stated «1» with the box ticked, the opposite of what was asked)"),
+    ('a_fork_s_projector_stated_off_opens_off', KEPT_FORM,
+     f'await (async () => {{ const k = await __kept({PROJECTOR_OF_FORK}, OFFLOAD_MMPROJ: "0" }}, {{ models: {SUGGESTS} }}); return [k.offload, k.config.OFFLOAD_MMPROJ ?? null]; }})()',
+     json.dumps([False, "0"]),
+     "negative (#758): the fork's silence is read only where the build is silent: a stated «0» stands off and is kept"),
+    ('a_fork_s_projector_set_with_no_value_goes_back_to_the_card', KEPT_FORM,
+     f'await (async () => {{ const k = await __kept({PROJECTOR_OF_FORK}, OFFLOAD_MMPROJ: "0" }}, {{ models: {SUGGESTS}, set: [["OFFLOAD_MMPROJ", ""]] }}); return [k.offload, k.config.OFFLOAD_MMPROJ ?? null]; }})()',
+     json.dumps([True, None]),
+     "#758: a set that gives the projector no value leaves it to the engine, and the box stands as this engine has it"),
+    ('a_silent_projector_s_box_follows_the_engine_picked', KEPT_FORM,
+     f'await (async () => {{ const k = await __kept({PROJECTOR} }}, {{ models: {SUGGESTS}, onto: ["linked-fork", "llama-server"] }}); return k.boxes; }})()',
+     json.dumps([True, False]),
+     "#758: the build that says nothing of the projector is put on the fork — the box stands on — and back on llama.cpp's own server, whose line writes --no-mmproj-offload — off"),
+    ('a_silent_projector_s_box_is_redrawn_with_its_word_and_its_file', "",
+     'await (async () => { const { EngineBoxes } = await import(pathToFileURL(process.env.JS_ROOT + "/engine-boxes.js").href);'
+     ' const word = { dataset: {}, textContent: "" }; const marks = new Set(["mc-wrap", "is-muted"]);'
+     ' const card = { classList: { contains: (one) => marks.has(one), toggle: (one, on) => (on ? marks.add(one) : marks.delete(one)) } };'
+     ' const box = { checked: false, closest: () => ({ querySelector: () => word }) };'
+     ' F({ "tr-OFFLOAD_MMPROJ": box, "tr-MMPROJ_FILE": { previousElementSibling: card } });'
+     ' return [{ optionalOn: ["OFFLOAD_MMPROJ"] }, {}].map((row) => { EngineBoxes.draw("tr-", row); return [box.checked, word.dataset.i18n, marks.has("is-muted")]; }); })()',
+     json.dumps([[True, "enabled", False], [False, "disabled", True]]),
+     "#758: the box drawn for another engine says it in its word too, and the file of the pictures is grey only where the box is off"),
+    ('a_stated_projector_s_box_stays_with_another_engine', KEPT_FORM,
+     f'await (async () => {{ const k = await __kept({PROJECTOR}, OFFLOAD_MMPROJ: "0" }}, {{ models: {SUGGESTS}, onto: ["linked-fork"] }}); return k.boxes; }})()',
+     json.dumps([False]),
+     "negative (#758): a stated switch is the build's and stands on any engine as it says"),
     ('kept_build_projector_follows_a_picked_model', KEPT_FORM,
      f'await (async () => {{ const k = await __kept({PROJECTOR}, OFFLOAD_MMPROJ: "0" }}, {{ models: {SUGGESTS}, pick: true }}); return [k.offload, k.config.OFFLOAD_MMPROJ ?? null]; }})()',
      json.dumps([True, "1"]),

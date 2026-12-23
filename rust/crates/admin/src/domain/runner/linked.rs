@@ -175,6 +175,21 @@ pub(crate) mod tests {
                                    url = \"https://example.org/sierra-fork.git\"\ntag = \"v1\"\n\
                                    commit = \"0123456789abcdef0123456789abcdef01234567\"\n\n[license]\nspdx = \"MIT\"\n";
 
+    /// The fork of `FORK` whose package names a projector among the files it reads: one that sees pictures (#758).
+    pub(crate) fn seeing_fork() -> String {
+        FORK.replace("model_files = [\"MODEL_FILE\"]", "model_files = [\"MODEL_FILE\", \"MMPROJ_FILE\"]")
+    }
+
+    /// The package `text` of the fork `id`, held by the controller of `app` as one added by link, with an engine ID of its own.
+    pub(crate) fn hold_fork(app: &crate::app::App, id: &str, text: &str) {
+        let link = serde_json::json!({"url": "https://example.org/fork.git", "tag": "v1", "commit": "0123456789abcdef0123456789abcdef01234567"});
+        let entry = serde_json::json!({"from": "link", "by": "admin", "at": 900, "agreed": [], "link": link, "package": text});
+        app.admin.change(|doc| {
+            doc.insert("addedEngines".to_string(), serde_json::json!({id: entry}));
+        });
+        app.admin.saving(|doc| crate::domain::engine_ids::EngineIds::ensure_for_engine(doc, &app.runners, id).unwrap());
+    }
+
     /// Issue #322: a package added by link whose cells are llama.cpp's is a runner — the registry finds it by its id, the cell form gets
     /// its row, a trial and a start run its server from its version folder laid out as llama.cpp's tree; a package of no such cells starts
     /// nothing yet, and an engine taken away leaves no runner behind.
@@ -210,6 +225,12 @@ pub(crate) mod tests {
         assert!(
             rows.as_array().unwrap().iter().any(|row| row["id"] == "sierra-fork" && row["llamaConfig"] == true),
             "the form's row"
+        );
+        let on: Vec<_> = rows.as_array().unwrap().iter().filter_map(|row| Some((&row["id"], row.get("optionalOn")?))).collect();
+        assert_eq!(
+            on,
+            [(&serde_json::json!("sierra-fork"), &serde_json::json!(["OFFLOAD_MMPROJ"]))],
+            "#758: its server has the projector on a card where a build says nothing of it; no engine of the program does"
         );
         assert!(!registry.knows("sample"), "negative: a package of no llama.cpp cells and no start line starts nothing");
         assert!(

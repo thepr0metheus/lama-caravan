@@ -1,5 +1,6 @@
 //! The switches a start adds by itself where a field says nothing (#324): `--jinja` or `--no-jinja`, `--no-webui`, `--metrics`; and
-//! `--device`, which names again the cards the process already sees alone (`CUDA_VISIBLE_DEVICES` of the field `DEVICE`).
+//! `--device`, which names again the cards the process already sees alone (`CUDA_VISIBLE_DEVICES` of the field `DEVICE`); and the place of a
+//! projector, `--mmproj-offload` or `--no-mmproj-offload` (#758), which `ProjectorSwitch` reads by this rule.
 //! llama.cpp's own server and Prism's know every one of them. A fork added by link (#322) adds only those whose field its package names:
 //! a version of a fork may not know a switch — ik_llama.cpp's one tag, t0002 of July 2025, has no `--jinja`, `--no-jinja` or
 //! `--no-webui`, and leaves at the first word it does not know —, and a field its package does not name is a field its version was not

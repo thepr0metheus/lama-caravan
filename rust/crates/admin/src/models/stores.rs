@@ -24,12 +24,19 @@ pub struct StoreRefused {
     pub error: AppError,
     /// The word the page acts on.
     pub code: String,
+    /// The cells it is refused for, as "host:cell"; none for a refusal no cell is the reason of.
+    pub cells: Vec<String>,
 }
 
 impl StoreRefused {
     /// A refusal.
     pub fn refused(message: impl Into<String>, code: &str, status: u16) -> Self {
-        Self { error: AppError::with_status(message, status), code: code.to_string() }
+        Self { error: AppError::with_status(message, status), code: code.to_string(), cells: Vec::new() }
+    }
+
+    /// A refusal for `cells`: `why`, and which they are.
+    pub fn for_cells(why: &str, code: &str, cells: Vec<String>) -> Self {
+        Self { cells: cells.clone(), ..Self::refused(format!("{why}: {}", cells.join(", ")), code, 409) }
     }
 }
 

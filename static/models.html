@@ -708,7 +708,8 @@
       <div id="confirmMeta" class="modal-meta" hidden data-t="confirm-meta"></div>
       <code id="confirmPath" data-t="confirm-path"></code>
       <input id="confirmInput" type="text" autocomplete="off" spellcheck="false" hidden
-             aria-labelledby="confirmTitle" data-t="confirm-input">
+             aria-labelledby="confirmTitle" aria-describedby="confirmInputWhy" data-t="confirm-input">
+      <p id="confirmInputWhy" class="confirm-input-why" hidden aria-live="polite" data-t="confirm-input-why"></p>
       <div class="modal-actions">
         <button id="confirmCancel" type="button" data-i18n="cancel" data-t="confirm-cancel">Cancel</button>
         <button id="confirmDelete" type="button" class="danger" data-i18n="deleteAction" data-t="confirm-accept">Delete</button>

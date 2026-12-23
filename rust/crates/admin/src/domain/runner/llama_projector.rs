@@ -1,7 +1,7 @@
 //! The projector of a vision model in llama.cpp's launch: where it lies, and what a drop of it writes (#517).
 
 use super::{BuildFields, RunCards, Runner, RunnerRow};
-use crate::config::args::LlamaArgs;
+use crate::config::args::{OwnSwitches, ProjectorSwitch};
 use crate::config::builder::FileSizes;
 use crate::config::extra::ExtraFlags;
 use crate::config::shell::ShellSplit;
@@ -9,9 +9,10 @@ use rules::AppError;
 use serde_json::{Value, json};
 
 /// Where llama.cpp keeps the projector of a vision model (`MMPROJ_FILE`, `--mmproj`), and what moves it apart from its assembly: the
-/// switch `OFFLOAD_MMPROJ`, which the builder says as `--mmproj-offload` — on a card of the start — or as `--no-mmproj-offload` — in the
-/// machine's memory; an empty field says the latter, the caravan's own default (`LlamaArgs::offloads_projector`). The server reads the
-/// projector whole when it starts and nothing of it from the disk while it answers: no field lays it on the disk.
+/// switch `OFFLOAD_MMPROJ`, on a card of the start or in the machine's memory. What a silent field is, and what the line says of either, is
+/// the one rule the builder writes by (`ProjectorSwitch`): the memory for llama.cpp's own server and PrismML's, a card for a fork added by
+/// link (#758). The server reads the projector whole when it starts and nothing of it from the disk while it answers: no field lays it on
+/// the disk.
 ///
 /// Which card an offloaded projector lies on, llama.cpp decides: `--mmproj-device` follows `--device`, and the caravan has no field for
 /// it. Where the start's cards are one card, it is that card; where they are several, it is one of them nobody says — not said, never
@@ -47,23 +48,24 @@ impl Projector {
         let row = runner.row();
         let named = row.llama_config && row.model_files.contains(&Self::FILE) && !config.word_named(Self::FILE).is_empty();
         named.then(|| {
-            let now = Self::now(config, &runner.cards(config), machine);
+            let now = Self::now(config, &runner.own_switches(), &runner.cards(config), machine);
             json!({"kind": Self::KIND, "fileField": Self::FILE, "bytes": sizes.get(Self::FILE), "now": now})
         })
     }
 
-    /// Where the projector lies, as the fields of the start say it: in the machine's memory where the start keeps every layer there, or
-    /// where its switch keeps it there; on a card where the switch lays it on one and the start's cards on `machine` (`lands`) are that one
+    /// Where the projector lies, as the fields of the start say it on an engine that adds the switches of `own` by itself: in the machine's
+    /// memory where the start keeps every layer there, or where its switch keeps it there (`ProjectorSwitch`); on a card where the switch
+    /// lays it on one and the start's cards on `machine` (`lands`) are that one
     /// card. None where they are several or not said — llama.cpp picks one —, and where the cell's own words say a flag of it: the rule
     /// reads no cell's own words, and the line says those last.
-    fn now(config: &BuildFields, lands: &RunCards, machine: &[u32]) -> Option<Value> {
+    fn now(config: &BuildFields, own: &OwnSwitches, lands: &RunCards, machine: &[u32]) -> Option<Value> {
         if Self::own_flag(config).is_some() {
             return None;
         }
         if *lands == RunCards::Processor {
             return Some(json!({"place": "ram", "by": "rule", "field": Self::LAYERS}));
         }
-        if !LlamaArgs::offloads_projector(config) {
+        if !ProjectorSwitch::of(config, own).on_card() {
             return Some(json!({"place": "ram", "by": "rule", "field": Self::FIELD}));
         }
         match lands.on(machine)?.as_slice() {

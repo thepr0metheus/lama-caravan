@@ -173,6 +173,40 @@ fn a_running_cell_with_no_port_in_its_slot_holds_the_folder_it_reads_in() {
     );
 }
 
+/// Issue #758: a rename writes no path into a text somebody typed, for which folder of its machine the text means is not known here. A stopped
+/// build that names something there in one would start from a file that is not there: the rename is refused, and names the build. The path it
+/// says in a field follows, whatever else its texts say, and what no text names is renamed as before.
+#[test]
+fn a_build_that_names_it_in_a_text_refuses_the_rename_and_is_named() {
+    let rig = rig("rename-own-words");
+    let (folder, file) = ("M/a/IQ4_XS", "M/a/IQ4_XS/y.gguf");
+    for config in [
+        json!({"EXTRA_ARGS": format!("--mmproj /mnt/models/{file} --top-k 40")}),
+        json!({"EXTRA_ARGS": "--mmproj y.gguf"}),
+        json!({"MMPROJ_FILE": format!("/mnt/models/{file}")}),
+        json!({"MMPROJ_FILE": file, "EXTRA_ARGS": format!("--mmproj /home/user/llama-model-cache/{file}")}),
+    ] {
+        rig.a_stopped_cell_with(config.clone());
+        for (from, to) in [(folder, "M/a/IQ4_XS-b"), (file, "M/a/IQ4_XS/y2.gguf")] {
+            let refused = plan(&rig, &[from], LIBRARY, to, &[]).err().unwrap();
+            assert_eq!((refused.code.as_str(), refused.error.status), ("own-words", 409), "{from}: {config}");
+            assert_eq!(refused.cells, ["box:c3f9a02b1"], "{from}: {config}");
+            assert!(refused.error.message.contains("box:c3f9a02b1"), "{}", refused.error.message);
+        }
+        assert_eq!(refusal(&rig, &["M/a/UD-IQ4_XS"], LIBRARY, "M/a/UD-IQ4_XS-3", &[]), "planned", "negative: a folder beside it");
+    }
+    for config in [
+        json!({"MMPROJ_FILE": file, "EXTRA_ARGS": "--top-k 40"}),
+        json!({"MMPROJ_FILE": format!("/{file}")}),
+        json!({"EXTRA_ARGS": "--mmproj /mnt/models/M/a/IQ4_XS-old/y.gguf"}),
+    ] {
+        rig.a_stopped_cell_with(config.clone());
+        assert_eq!(refusal(&rig, &[folder], LIBRARY, "M/a/IQ4_XS-b", &[]), "planned", "negative: {config}");
+    }
+    rig.a_running_cell_with(json!({"EXTRA_ARGS": format!("--mmproj /mnt/models/{file}")}));
+    assert_eq!(refusal(&rig, &[folder], LIBRARY, "M/a/IQ4_XS-b", &[]), "in-use", "running, it is stopped first, as any other");
+}
+
 #[test]
 fn a_download_still_writing_into_either_path_holds_it_and_one_that_ended_does_not() {
     let rig = rig("rename-download");
