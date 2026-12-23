@@ -1,0 +1,136 @@
+/* The files of a model as bars (quant-bars.js, issue #749, the owner's choice of 2026-12-22, «3 · Столбики»): how a bar, a line of memory and a grade's
+   line look in the «Quant» step of the launch block. A bar carries its whole look on itself, for its copy in hand (machine-build.js `lift`) lies in
+   the page's body: no rule of a bar's begins with the row it stands in. Colours, font sizes and radii are the tokens of ui.css
+   (scripts/check_ui_tokens.py); a grade has one colour wherever it is drawn (test_quant_scale_css.py). */
+
+/* The step's room gives the bars their height, so that what stands under them stays in sight in a low window. Named: the unnamed rules of what else
+   stands in the stage ask the nearest box, and this is not theirs. */
+/* A finger that lands beside the row moves the page down or up, never the block sideways (issue #269). */
+.launch-stage:has(.launch-quant) { container: quant-stage / size; touch-action: pan-y; }
+/* What the step takes beside the bars themselves is taken off the room (`--quant-beside`: measured as drawn, quant-place.js `room`), and in a low one it
+   takes less; the bars are no lower than 84 px, and no higher than an eye needs. */
+.launch-quant { --quant-plot: clamp(84px, 100cqh - var(--quant-beside, 203px), 186px); display: flex; align-items: center; gap: 10px; min-width: 0; }
+.stage-part:has(> .stage-part-body > .launch-quant) { padding-block: 12px 9px; }
+@container quant-stage (max-height: 420px) {
+  .stage-part:has(> .stage-part-head > .launch-quant-legend, > .stage-part-head > .launch-quant-words, > .stage-part-head > .stage-change) { padding-block: 6px; }
+  .stage-part:has(> .stage-part-body > .launch-quant) { padding-block: 9px 6px; }
+}
+
+/* The row of facts: a mark in the colour of the grade before its word; the vendor's prefix and what tells two files of one name apart, quiet; the file's
+   name in the letters of names, no taller than the words beside it. */
+.launch-quant-dot { --band: var(--ui-muted); display: inline-block; width: 9px; height: 9px; margin-inline-end: 7px; border-radius: 50%; background: var(--band); }
+.launch-quant-prefix { font-weight: 500; color: var(--ui-muted); }
+.launch-quant-file { font: 500 var(--ui-fs-fact)/1 var(--ui-mono); }
+
+/* The line over the bars: one line whatever it says, so that a pick moves no bar. Its words are cut by «…» and whole in the hover, its press stands by
+   them, and what the signs of the bars mean, at its end. */
+.stage-part-cut.launch-quant-words { flex: 0 1 auto; }
+.launch-quant-load { flex: none; min-height: 24px; height: 24px; margin-inline-start: 4px; padding: 0 11px 0 9px; border-radius: var(--ui-r1); font-size: var(--ui-fs-fact); text-decoration: none; }
+.launch-quant-legend { display: flex; flex: none; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; }
+/* What Hugging Face has not said may be longer than the room there is: it and the words before it give up a share each, cut by «…», whole in the hover. */
+.launch-quant-legend:not([data-t-state="signs"]) { display: block; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Where the line names no quant they stand first in it, and the look of a head's first words (stage-parts.css) is not theirs. */
+.stage-part-head > span.launch-quant-legend[data-t-state] { color: var(--ui-muted); font: 400 var(--ui-fs-fact)/18px var(--ui-font); }
+.stage-part-head > span.launch-quant-words[data-t-state="foreign"], .stage-part-head > span.launch-quant-words[data-t-state="blocked"], .stage-part-head > span.launch-quant-words[data-t-state="failed"],
+.stage-part-head > span.launch-quant-legend[data-t-state="failed"] { color: var(--ui-busy); }
+.launch-quant-legend .is-done > span { color: var(--ui-good); }
+/* A narrow stage keeps its room for the facts and for what is said of the file: what stands at the row's end keeps its mark, and its words in the hover;
+   so do the signs of the bars. On a phone, which has no hover, the row wraps and says all of it (stage-parts.css). */
+@container quant-stage (540px <= width <= 970px) {
+  .stage-ends:has(> button) > a.stage-link > b { display: none; }
+}
+@container quant-stage (540px <= width <= 700px) {
+  .stage-ends > button.stage-link > b, .launch-quant-legend > .is-done, .launch-quant-legend > .is-download { display: none; }
+}
+/* On a phone the words have a line of their own, whole, with the room of two: most of them take one or two. What the signs of the bars mean, or what
+   Hugging Face has not said, stands on the next one. */
+@container stage-card (max-width: 560px) {
+  .stage-part-cut.launch-quant-words { flex-basis: 100%; min-height: 2lh; white-space: normal; }
+  .launch-quant-legend[data-t-state] { order: 1; flex-basis: 100%; }
+  .launch-quant-legend:not([data-t-state="signs"]) { white-space: normal; }
+}
+
+.launch-quant-arrow { display: grid; place-items: center; flex: none; width: 30px; height: 30px; min-height: 0; margin: 0; padding: 0; border: 1px solid var(--ui-line-strong); border-radius: 50%;
+  background: var(--ui-surface); color: var(--ui-text); cursor: pointer; }
+.launch-quant-arrow[hidden] { display: none; }
+.launch-quant-arrow > span { line-height: 0; }
+.launch-quant-arrow:hover:not([aria-disabled="true"]) { border-color: var(--ui-act-strong); color: var(--ui-act-strong); }
+.launch-quant-arrow[aria-disabled="true"] { opacity: .35; cursor: default; }
+
+/* The row scrolls sideways in a room of its own. No scrollbar: the arrows say that there is more, and it would lie on the grades' words. */
+.launch-quant-chart { position: relative; flex: 1 1 0; min-width: 0; }
+.launch-quant-viewport { min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+.launch-quant-track { display: flex; min-width: max-content; }
+
+/* The bars of one grade over its line. A bar gives up its room down to 54 px, then the row scrolls; a row of few is no wider than 92 px a bar. */
+.launch-quant-band { flex: var(--n) 1 calc(var(--n) * 54px); min-width: calc(var(--n) * 54px); max-width: calc(var(--n) * 92px); }
+.launch-quant-bars { display: flex; }
+.launch-quant-slot { position: relative; flex: 1 1 54px; min-width: 54px; max-width: 92px; padding-bottom: 22px; }
+/* The bars alone say how wide the row is: a long word over one bar («nahezu verlustfrei») goes on to a second line instead. */
+.launch-quant-band-words { contain: inline-size; margin: 4px 1px 0; padding-top: 4px; border-top: 3px solid color-mix(in srgb, var(--band) 72%, var(--ui-well)); color: var(--ui-text-dim); font: 400 var(--ui-fs-label)/13px var(--ui-font); text-align: center; }
+/* The words stay in sight while any of their bars is. */
+.launch-quant-band-words > span { position: sticky; left: 6px; right: 6px; display: inline-block; max-width: 100%; }
+
+/* A grade's colour, in one place for its bars and its line. */
+.launch-quant-band, .launch-quant-bar { --band: var(--ui-muted); }
+.launch-quant-band.is-low, .launch-quant-bar.is-low, .launch-quant-dot.is-low { --band: var(--ui-band-low); }
+.launch-quant-band.is-mid, .launch-quant-bar.is-mid, .launch-quant-dot.is-mid { --band: var(--ui-band-mid); }
+.launch-quant-band.is-high, .launch-quant-bar.is-high, .launch-quant-dot.is-high { --band: var(--ui-band-high); }
+.launch-quant-band.is-top, .launch-quant-bar.is-top, .launch-quant-dot.is-top { --band: var(--ui-band-top); }
+.launch-quant-band.is-ref, .launch-quant-bar.is-ref, .launch-quant-dot.is-ref { --band: var(--ui-band-ref); }
+
+/* The bar: the picture, what tells the file from another of its name, the name, the size. */
+.launch-quant-bar { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 0 0 3px; border: 0; border-radius: var(--ui-r1); background: transparent; color: var(--ui-text);
+  font: 650 var(--ui-fs-label)/14px var(--ui-font); text-align: center; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.launch-quant-plot { flex: 1 1 auto; display: flex; align-items: flex-end; box-sizing: border-box; height: var(--quant-plot, auto); min-height: 0; padding: 0 6px; border-bottom: 1px solid var(--ui-line-strong); }
+.launch-quant-fill { position: relative; box-sizing: border-box; width: 100%; border-radius: var(--ui-r1) var(--ui-r1) 0 0; background: color-mix(in srgb, var(--band) 78%, var(--ui-well)); }
+.launch-quant-over { display: flex; flex-direction: column; justify-content: flex-end; min-height: 11px; margin-top: 4px; }
+.launch-quant.is-double .launch-quant-over { min-height: 22px; }
+.launch-quant-bar small, .launch-quant-bar b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.launch-quant-bar small { color: var(--ui-muted); font: 550 var(--ui-fs-caption)/11px var(--ui-font); }
+.launch-quant-bar b { font: inherit; letter-spacing: -.01em; }
+.launch-quant-size { color: var(--ui-text-dim); font: 400 var(--ui-fs-label)/15px var(--ui-font); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.launch-quant-size.is-bad { color: var(--ui-bad); }
+
+/* Not on the machine: a frame. Cut short: a red one. Its last load failed: striped. */
+.launch-quant-bar.is-absent .launch-quant-fill { border: 1.5px dashed color-mix(in srgb, var(--band) 70%, var(--ui-well)); border-bottom: 0; background: color-mix(in srgb, var(--band) 9%, transparent); }
+.launch-quant-bar.is-broken .launch-quant-fill { border: 1.5px dashed var(--ui-bad); border-bottom: 0; background: color-mix(in srgb, var(--ui-bad) 12%, transparent); }
+.launch-quant-bar.is-failed .launch-quant-fill { background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--band) 78%, var(--ui-well)) 0 6px, color-mix(in srgb, var(--band) 40%, var(--ui-well)) 6px 11px); }
+.launch-quant-bar.is-absent :is(b, .launch-quant-size) { color: var(--ui-muted); font-weight: 550; }
+/* Larger than the picture has room for: a slanted mark says so, and the number under it is the file's own. */
+.launch-quant-fill.is-cut::after { content: ""; position: absolute; top: 14px; left: -3px; right: -3px; height: 5px; background: var(--ui-well); transform: skewY(-14deg); }
+
+/* The one picked or looked at; the saved build's own, and its own where the library has no file of it. */
+button.launch-quant-bar { cursor: pointer; }
+button.launch-quant-bar[data-build-card] { cursor: grab; }
+button.launch-quant-bar:hover { background: color-mix(in srgb, var(--ui-text) 6%, transparent); }
+.launch-quant-bar.is-on, button.launch-quant-bar.is-on:hover { background: color-mix(in srgb, var(--ui-act) 26%, var(--ui-surface)); box-shadow: inset 0 0 0 1px var(--ui-act-strong); }
+.launch-quant-bar.is-own.is-absent { background: color-mix(in srgb, var(--ui-bad) 14%, var(--ui-surface)); box-shadow: inset 0 0 0 1px var(--ui-bad); }
+.launch-quant-bar.is-shut { opacity: .45; cursor: not-allowed; }
+.launch-quant-bar.is-lifted { opacity: .25; }
+.launch-quant-bar.machine-build-ghost { background: var(--ui-raised); }
+
+/* Under the bar. */
+.launch-quant-mark { position: absolute; inset: auto 0 0; display: grid; place-items: center; height: 22px; line-height: 0; }
+.launch-quant-here { color: var(--ui-good); }
+.launch-quant-own { display: flex; align-items: center; justify-content: center; gap: 3px; color: var(--ui-good); font: 600 var(--ui-fs-caption)/11px var(--ui-font); text-align: center; }
+.is-absent + .launch-quant-mark > .launch-quant-own { color: var(--ui-bad); }
+.launch-quant-failed { color: var(--ui-busy); font: 750 var(--ui-fs-row)/22px var(--ui-font); }
+.launch-quant-fetch { display: grid; place-items: center; width: 26px; height: 20px; border-radius: var(--ui-r1); color: var(--ui-muted); text-decoration: none; }
+.launch-quant-fetch:hover { background: color-mix(in srgb, var(--ui-act) 22%, transparent); color: var(--ui-act-strong); }
+
+/* The memory of the machine's cards, in the bars' own scale: a dashed line with its words on it, over the bars and in nobody's way. The words have no ground of
+   their own: it hid the top of a bar that ends a little over the line, and the file looked as if it went into the card. An edge in the row's colour keeps them read. */
+.launch-quant-lines { position: absolute; inset: 0 0 auto; z-index: 2; height: var(--quant-plot); pointer-events: none; }
+.launch-quant-line { position: absolute; left: 0; right: 0; border-top: 1px dashed color-mix(in srgb, var(--ui-text) 46%, transparent); }
+.launch-quant-line > span { position: absolute; bottom: 2px; left: 0; padding: 0 6px 0 4px; color: var(--ui-text-dim); font: 400 var(--ui-fs-label)/14px var(--ui-font); white-space: nowrap;
+  text-shadow: 1px 0 var(--ui-well), -1px 0 var(--ui-well), 0 1px var(--ui-well), 0 -1px var(--ui-well), 0 0 3px var(--ui-well); }
+.launch-quant-line.is-above { top: 15px; border: 0; }
+.launch-quant-line.is-above > span { color: var(--ui-muted); }
+/* No room for its words: the line itself answers the mouse, and says them. */
+.launch-quant-line.is-bare { pointer-events: auto; }
+.launch-quant-line.is-bare::before { content: ""; position: absolute; inset: -4px 0 -3px; }
+.launch-quant-line.is-bare > span { visibility: hidden; }
+
+:is(.launch-quant-arrow, .launch-quant-fetch):focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+:is(.launch-quant-bar, .launch-quant-viewport):focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: -2px; }

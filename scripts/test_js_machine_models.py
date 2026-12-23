@@ -957,7 +957,7 @@ pin(LaunchWorkspace.jumps({ name: "Zeta-GGUF", sources: ["author/Zeta-GGUF"] }).
   const head = () => { const out = railList.buildHtml(); const at = out.indexOf('data-t="machine-build-model"'); return out.slice(at, out.indexOf('data-t="machine-build-texts"')); };
   railList.buildHtml();   // the first drawing follows the model; the stage of the block opens on its first step with the second
   rail.step = "model";   // the Model node shown: its header is where the two names were read apart
-  const author = (names, whole) => head().includes(`title="${whole}"><dt>Author</dt><dd>${names}</dd>`);
+  const author = (names, whole) => head().includes(`title="${whole}"><dt><bdi>Author</bdi></dt><dd><bdi>${names}</bdi></dd>`);
   pin(author("unsloth, Qwen", "unsloth/Trio-GGUF, Qwen/Trio-GGUF") && head().includes('href="/hf?q=Trio-GGUF"'),
       "issue #165: with no build picked the header names the model's two authors, their repositories whole in the hover, and its ⟦hf⟧ opens the search that lists every author's build");
   rail.picked.quant = "Trio-GGUF/Qwen/Q4_K_M/trio-q5.gguf";
@@ -1273,7 +1273,7 @@ const cellOf = (details, node, notes, line, engineRows = null, phase = "stopped"
   pin(cellState.includes('data-t="machine-build" data-t-id="c22030" data-t-state="cell"') && cellState.includes('data-t="machine-build-stage" data-t-id="model"'),
       "issue #104: a saved assembly is drawn in the block itself, on its Model node");
   pin((cellState.match(/class="stage-link"/g) || []).length === 2, "issue #41: a saved assembly's Model node draws the SAME one jump pair, not a second");
-  pin(MachineModels.factsOf(line).every((fact) => cellState.includes(`<dt>${fact.word}</dt><dd>${fact.text}</dd>`)), "issue #41: its model's facts stand, as the list says them");
+  pin(MachineModels.factsOf(line).every((fact) => cellState.includes(`<dt><bdi>${fact.word}</bdi></dt><dd><bdi>${fact.text}</bdi></dd>`)), "issue #41: its model's facts stand, as the list says them");
   pin(cellState.includes("the note") && cellState.includes("top_k <b>20</b>") && cellState.includes("my comment"), "issue #41: the model's note, params and comment stay reachable with an assembly — nothing lost");
   pin(!cellState.includes("data-cell-window-tab=") && !cellState.includes("launch-text-tabs") && !cellState.includes("data-launch-workspace"),
       "negative (issue #104, stage 2): no tab strip, no window under the block — the path is the one navigation");
@@ -1314,7 +1314,7 @@ const cellOf = (details, node, notes, line, engineRows = null, phase = "stopped"
   const engineCell = cellOf(new CellDetails({ key: "cE", name: "Engine cell", runner: "ollama", overview: {}, log: [], settings: {} }), "engine", notes, line, rows);
   pin(engineCell.includes('data-t="machine-build-engine-note"') && engineCell.includes("Runs on the GPU"), "issue #53: a saved assembly's Engine node shows its runner's note from the one store");
   const noRunner = cellOf(new CellDetails({ key: "cN", name: "No runner", overview: {}, log: [], settings: {} }), "engine", notes, line, rows);
-  pin(noRunner.includes(`<dd>${en.pathCellUnsaid}</dd>`) && !noRunner.includes('data-t="machine-build-engine-note"') && !noRunner.includes("Runs on the GPU"),
+  pin(noRunner.includes(`<dd><bdi>${en.pathCellUnsaid}</bdi></dd>`) && !noRunner.includes('data-t="machine-build-engine-note"') && !noRunner.includes("Runs on the GPU"),
       "issue #53 negative: an assembly that names no runner says so, never another engine's note");
   const ownRunner = cellOf(new CellDetails({ key: "cB", name: "Basalt cell", runner: "basalt", overview: {}, log: [], settings: {} }), "engine", notes, line, rows);
   pin(ownRunner.includes("The caravan&#39;s own runner"), "issue #53: a caravan runner (basalt) with no launcher engine still shows its note in its Engine node");
@@ -2044,6 +2044,15 @@ pin(!('html' in inspected)&&!('description' in inspected),'negative (issue #104,
   list({choice:inspectingChoice,build:realBuild,map:spy,runners:{rows:[],takes:()=>({ok:false})}}).buildHtml();
   list({choice:inspectingChoice,build:new MachineBuild(),map:{...spy,launch:{cellId:'new'}},runners:{rows:[],takes:()=>({ok:false})}}).buildHtml();
   eq(asked,[['c22030',true],['new',false]],'the plan line of a saved assembly with its Start; negative: the draft\'s without it');
+}
+// The names of the machine's cache the builder is handed (issue #749): the files a build not made yet would start from without the library, by the one
+// rule of a name (`cachedOn`, issue #170).
+{
+  const files=['Alpha-GGUF/x/Q4_0/a-Q4_0.gguf','Alpha-GGUF/x/Q4_0/mmproj-a.gguf'];
+  const handed=(modelCache)=>{let said=null;const build=new MachineBuild();build.html=(line,host,more)=>{said=more.copies;return '';};
+    list({choice:choice(),build,map:{...inspectingMap,node:{...inspectingMap.node,modelCache}},runners:{rows:[],takes:()=>({ok:false})}}).buildHtml();return said;};
+  eq([handed({keep:2,copies:{files}}),handed({keep:2,copies:{files},off:true}),handed({keep:2,copies:{files,more:true}}),handed({keep:2,copies:{files:[]}}),handed({keep:2}),handed(undefined)],[files,[],[],[],[],[]],
+     'every name of the cache; negative: a machine that keeps no copies, one that did not name them all, one that holds none or says nothing');
 }
 eq(inspectingChoice.picked,'Alpha-GGUF','inspection does not change the model selected for building');
 eq(inspectingBuild.picked.params,'draft','inspection does not discard the active draft');

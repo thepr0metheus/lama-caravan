@@ -26,8 +26,8 @@ import { LaunchStage } from "./launch-stage.js";
 import { LaunchTrust } from "./launch-trust.js";
 import { CellStage } from "./launch-cell-stage.js";
 import { QUANT_CARD } from "./quant-card.js";
-import { QuantRow, PAIR } from "./quant-row.js";
-import { QuantCarousel, QUANT_CAROUSEL } from "./quant-carousel.js";
+import { QUANT_PLACE } from "./quant-place.js";
+import { QuantRow } from "./quant-row.js";
 import { ModelCopy, ModelLoad } from "./model-copy.js";
 // #104, #651. A launch owns its settings by alias ID until Start assigns a cell ID and the scout leases a port.
 // A fixed launch and an open saved build each have a train. It shares the rack drag with the Place step.
@@ -39,6 +39,7 @@ import { CellFit, MachineMap } from "./machine-head.js";
 import { MACHINE_PLAN } from "./machine-plan.js";
 import { cellRunnerId } from "./model-jobs.js";
 import { PartCarry, PartLine, PartPlanAsk, PartRows } from "./part-places.js";
+import { CardRoom } from "./placement.js";
 import { escapeHtml, toast } from "./utils.js";
 /** The mockups' three marks (var/mockups/launch-turbine-variants.html, the owner's «турбина — движок, картридж — квант, ползунки —
  *  сохранённые параметры»), drawn in the line's colour. */
@@ -272,9 +273,10 @@ export class MachineBuild {
   }
 
   /** The row the launch's engine runs by: the registry's, or the stand-in of the picked engine ID's own line for an engine the registry
-   *  has no row of (own-line.js OwnLine, #721): the controller starts such a build by the line. null while no engine is picked. */
-  engineRow() {
-    return this.row(this.runner) || (this.runner ? OwnLine.rowOf(this.aliasesRead().data, this.picked.engine, this.runner) : null);
+   *  has no row of (own-line.js OwnLine, #721): the controller starts such a build by the line. null while no engine is picked. The same of
+   *  engine `runner` on ID `number`: a saved build's. */
+  engineRow(runner = this.runner, number = this.picked.engine) {
+    return this.row(runner) || (runner ? OwnLine.rowOf(this.aliasesRead().data, number, runner) : null);
   }
 
   /** The engine the picked engine ID runs by (`picked.engine` is the ID's number since issue #720): the runner of the card it was picked
@@ -286,6 +288,11 @@ export class MachineBuild {
   /** A missing observation is not permission to choose an engine. The same choice gates picks and an already assembled launch. */
   engineState(model, runner) {
     return this.warnings === null ? "unread" : this.warnings[model]?.[runner] ? "blocked" : "allowed";
+  }
+
+  /** Whether the engine of row `engine` runs no file of the model picked: it is blocked for it, or nobody read which are. */
+  barred(engine) {
+    return !!engine && this.engineState(this.model, engine.id) !== "allowed";
   }
 
   /** The engine IDs the launch may run by (issue #720, the owner's variant Б): a card for each ID with an engine of the page's one reading
@@ -327,11 +334,12 @@ export class MachineBuild {
    *  the list counts and the header the controller read, then a load of it with that engine that failed on this machine the last time, said
    *  with the engine's name and the version it runs as there, #429), worded by LibraryLack, never worked out again here. A failed load is
    *  dim too and refuses nothing (`failed`): the operator may pick the file on purpose, and its start asks once, naming the error. A file
-   *  nobody checked or tried is no verdict, and is offered. The owner's block of the engine picked for this model refuses every file. */
-  quants() {
-    const line = this.drawn.line;
-    const engine = this.engineRow();
-    return (line?.builds || []).map((build) => {
+   *  nobody checked or tried is no verdict, and is offered. The owner's block of the engine picked for this model refuses every file. A split
+   *  file whose first part is not here is one of parts missing too, though the list knows no build of it (QuantRow.headless, issue #749); and one
+   *  the library lacks is offered where the machine starts from a copy of its own (QuantRow.copied).
+   *  `line`, `engine` and `barred`: another model's and engine's, a saved build's, which no later block takes apart. */
+  quants(line = this.drawn.line, engine = this.engineRow(), barred = this.barred(engine)) {
+    return [...(line?.builds || []), ...QuantRow.headless(this.drawn.rows, line?.name), ...this.quantRow.copied(line, this.drawn, (server) => this.fileOf(server))].map((build) => {
       const file = build.file;
       const size = Number(build.gb);
       // The build's own verdict (machine-models.js `build`): parts missing (issue #136), a file cut short or a failed load (issue #155).
@@ -343,22 +351,33 @@ export class MachineBuild {
       const at = String(file).split("/").pop();
       return { kind: "quant", key: file, name: new LibraryPath(file).quant() || LibraryPath.cacheRepo(at) || at,
                sizeGb: size > 0 ? size : 0,
-               customCode: build.customCode ?? null, lack, failed: !!lack && !LibraryLack.refuses(lack),
-               detail: lack ? LibraryLack.short(lack) : size > 0 ? MachineSize.compact(size) : "",
-               ok: !off && !LibraryLack.refuses(lack) && (!engine || this.engineState(this.model, engine.id) === "allowed"),
+               customCode: build.customCode ?? null, lack, failed: lack?.state === "failed",
+               detail: lack ? LibraryLack.short(lack) : size > 0 ? MachineSize.compact(size) : "", foreign: off,
+               ok: !off && !LibraryLack.refuses(lack) && !barred,
                why: off || LibraryLack.words(lack) };
     });
   }
 
-  /** The whole row of the quant step (issue #263): the model's files that are here (`quants`) and the quants its repository has but the
-   *  machine lacks, merged and ordered worst-first by the one table of bits. The hub is asked for the model's sources as the step is drawn
-   *  (`QuantRow.ensure`); until an answer lands the row is the files that are here, and the reading's own state says what is still asked or
-   *  what failed — an absence in its words, never a row that pretends the model has no other quants. */
-  quantRowView() {
-    const sources = this.drawn.line?.sources || [];
+  /** The whole row of the quant step (issue #263): the model's files that are here (`quants`) and the ones its repositories have but the
+   *  machine lacks, merged and ordered worst-first by the one table of bits. The hub is asked for the model's repositories as the step is
+   *  drawn (`QuantRow.ensure`) — for all of its files', which a file picked does not narrow (machine-models.js `shownLine` names the one of
+   *  that file); until an answer lands the row is the files that are here, and the reading's own state says what is still asked or what
+   *  failed (`sources`: of whom), never a row that pretends the model has no other files. An entry says what is wrong with it for the engine:
+   *  `foreign`, its format is none the engine's ID reads; `barred`, the engine is blocked for the model, or nobody read which are. */
+  quantRowView(line = this.drawn.line, engine = this.engineRow(), barred = this.barred(engine)) {
+    const sources = QuantRow.sources(line);
     this.quantRow.ensure(sources);
-    const entries = QuantRow.merge(this.quants(), this.quantRow.readFiles(sources));
-    return { entries, state: this.quantRow.stateOf(sources) };
+    const entries = QuantRow.merge(this.quants(line, engine, barred), this.quantRow.readFiles(sources))
+      .map((entry) => ({ ...entry, barred, foreign: entry.here ? entry.card.foreign : OwnLine.formatWhy(engine, entry.file) }));
+    return { entries, state: this.quantRow.stateOf(sources), sources };
+  }
+
+  /** The file a saved build's record names, by the field its engine keeps it in. */
+  fileOf({ slotConfig, engineId }) { return String(slotConfig?.[this.engineRow(cellRunnerId(slotConfig), engineId)?.modelField || "MODEL_FILE"] ?? "").trim(); }
+
+  /** The machine's cards as the quant step measures its files by them: each named as its lane names it, its memory in GiB, null where it says none. */
+  cardRooms() {
+    return (this.drawn.gpus || []).map((gpu) => ({ name: MachineMap.cardName(gpu?.name), gib: CardRoom.said(gpu?.memoryTotalMiB) / 1024 || null }));
   }
 
   /** The aliases of the engine ID the launch is put on — the one picked (BuildAliasValues.onPage, issue #720) — from the page's one reading of the
@@ -655,6 +674,7 @@ export class MachineBuild {
     if (!ids.data && ids.asking) return;
     this.returning = null;
     for (const kind of MachineBuild.COLUMNS) if (saved.picked[kind]) this.pick(kind, saved.picked[kind]);
+    if (saved.view) Object.assign(this, saved.view);
     this.step = saved.step;
     // The rack collected its facts before this drawing restored the launch; collect again once the drawing ends.
     queueMicrotask(() => this.redraw());
@@ -662,7 +682,9 @@ export class MachineBuild {
 
   rememberReturn() {
     this.rememberDraft();
-    return this.preferences.returnTo(this.host, { model: this.model, picked: { ...this.picked }, step: this.step });
+    // The file looked at too (issue #749): it is fetched on /hf, and the person comes back to it.
+    const { quantView, quantViewName } = this;
+    return this.preferences.returnTo(this.host, { model: this.model, picked: { ...this.picked }, step: this.step, view: { quantView, quantViewName } });
   }
 
   /** A card put in its place: a blocked or unread card is refused; engine changes retain portable values and name unsupported meanings. An
@@ -1075,11 +1097,13 @@ export class MachineBuild {
    *  written under the operator for a word of the path. A saved assembly shown is drawn the same way, with its own path and stage
    *  (`cellView`, launch-cell-stage.js): its shell carries its live figures (`data-cell-details-live`), which the board's tick writes in place. */
   html(line, host, { cells = new Map(), choice = "", on = false, runners = null, canStart = false, inspection = null, where = "", place = null,
-                     unweighed = false, gb = undefined, notes = null, engineRows = null, modelFacts = [] } = {}) {
+                     unweighed = false, gb = undefined, notes = null, engineRows = null, modelFacts = [], gpus = [], rows = [], copies = [] } = {}) {
     // Drawn only where the board's builder told the engines: a builder that knew none would say that no engine runs the model.
     if (!runners) return "";
+    // Asked of the page as it stands, before this drawing takes its place: which bar of the quant step stays where it is (quant-place.js).
+    QUANT_PLACE.hold();
     // The inspection is kept as drawn, so a press on the cell's lock acts on the cell the drawing showed (`releaseInspected`).
-    this.drawn = { line: line || null, cells, runners, inspection: inspection || null };
+    this.drawn = { line: line || null, cells, runners, inspection: inspection || null, gpus, rows, copies };
     // A model that is not picked any more, or no model, takes what was picked for it away.
     this.follow(line, host);
     this.restore();
@@ -1150,10 +1174,9 @@ export class MachineBuild {
       // «Apply» under the map asks for the board and answers to what it brought, whether the page draws it now or later (MachineTrain.held).
       this.train = new MachineTrain({ write, config, saved: async () => { await saved(); this.mountTrain(); } });
     }
-    // The quant row reads the hub through the page's own way (issue #263): its redraw is the page's. The line's scroll (issue #268) is the
-    // carousel's own, bound once on the document by the page's entry (main.js); fetching a missing quant is /hf's, the step's «download»
-    // only opens it.
-    this.quantRow.redraw = () => this.redraw();
+    // The quant row reads the hub through the page's own way (issue #263): over a saved build its answer writes the block alone, as the
+    // aliases' does. Where the row stands is quant-place.js's, bound once on the document by the page's entry (main.js).
+    this.quantRow.redraw = this.catalogChanged;
     this.panel.bind(doc, { config, preview, write, admin });
     doc.addEventListener("click", event => {
       const cell = event.target?.closest?.("[data-machine-pick]");
@@ -1227,16 +1250,8 @@ export class MachineBuild {
     if (this.panel.clicked(e)) return true;
     const x = e.target?.closest?.("[data-build-empty]");
     if (x) return this.starting() ? false : this.empty(x.dataset.buildEmpty);
-    // A missing quant's «download» (issue #268): it does not download — it opens /hf with the quant's files ticked, in this same tab, and
-    // the download starts only on /hf's own button. The pair reads back apart by the first mark.
-    const fetch = e.target?.closest?.("[data-quant-download]");
-    if (fetch) {
-      const pair = String(fetch.dataset.quantDownload || "");
-      const at = pair.indexOf(PAIR);
-      if (at > 0) globalThis.location?.assign?.(QuantCarousel.hfUrl(pair.slice(0, at), pair.slice(at + PAIR.length)));
-      return true;
-    }
-    // A missing quant pressed to view it (issue #268): the line below names it and offers the single «download». It is a view, not a pick.
+    // A file that is not here, or not whole, pressed to look at it (issue #268): the step says what it is and where it is fetched. It is a
+    // view, not a pick.
     const focus = e.target?.closest?.("[data-quant-focus]");
     if (focus) return this.focusQuant(focus.dataset.quantFocus, focus.dataset.quantName);
     const card = e.target?.closest?.("[data-build-card]");
@@ -1343,13 +1358,13 @@ export class MachineBuild {
     return true;
   }
 
-  /** A quant the machine lacks, pressed to view it (issue #268): the line below names it and offers the single «download» that opens /hf.
+  /** A file the machine lacks, or holds not whole, pressed to look at it (issue #268): the step names it and has the link that opens /hf.
    *  Pressed again it lets the view go. It is a view, not a build pick — viewing it lets any file go from the quant's place, so the step has
    *  one selection, and nothing absent is ever locked or started (`whole` reads a file that is here). */
   focusQuant(key, name) {
     if (!this.editable()) return false;
     const k = String(key || "");
-    if (this.quantView === k) {
+    if (QuantRow.find(this.quantRowView().entries, this.quantView)?.key === k) {
       this.quantView = "";
       this.quantViewName = "";
     } else {
@@ -1394,7 +1409,7 @@ export class MachineBuild {
     this.mountTrain(doc);
     this.panel.mounted(doc);
     this.reveal(doc);
-    QUANT_CAROUSEL.mounted(doc);
+    QUANT_PLACE.mounted(doc);
     CELL_CHAT.page.mounted(doc);
   }
 
@@ -1520,6 +1535,8 @@ export class MachineBuild {
       ghost.setAttribute?.("aria-hidden", "true");
       ghost.classList?.add?.("machine-build-ghost");
       if (box && ghost.style) ghost.style.width = `${Math.round(box.width)}px`;
+      // A bar of the quant step is as high as its row makes it, and its copy lies outside that row.
+      if (box && ghost.style && carry.kind === "quant") ghost.style.height = `${Math.round(box.height)}px`;
       this.doc.body?.appendChild?.(ghost);
       carry.ghost = ghost;
     }

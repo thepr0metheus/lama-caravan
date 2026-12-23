@@ -398,8 +398,8 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
   // The room the card's presses stand in, as LaunchKeys asks it: every press of it, and the part each belongs to.
   const card = (...all) => {
     const doc = { activeElement: null, moved: [] };
-    const els = all.map(([hook, id, part, more = {}]) => {
-      const el = { dataset: { t: hook, tId: id }, disabled: false, ...more, matches: (sel) => (sel === "textarea" ? !!more.typed : sel === LaunchKeys.PRESS),
+    const els = all.map(([hook, id, part, { quantFile, ...more } = {}]) => {
+      const el = { dataset: { t: hook, tId: id, ...(quantFile && { quantFile }) }, disabled: false, ...more, matches: (sel) => (sel === "textarea" ? !!more.typed : sel === LaunchKeys.PRESS),
         closest: (sel) => (sel === LaunchKeys.PART && part ? { dataset: { tId: part } } : null), focus: (how) => { doc.activeElement = el; doc.moved.push(how); } };
       return el;
     });
@@ -421,6 +421,12 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
     [["machine-build-text-edit", "note"], ["machine-build-text-edit", "comment"]], "a press gone with its box or its absence: the part's own press has the keyboard, not another part's");
   const lost = card(link, pencil("note"));
   assert.deepEqual([carried(card(...three), pencil("")[0], "comment", lost), lost.moved], [null, []], "negative: a part the drawing has no more gives the keyboard to nobody else's press");
+  // The bar of a file (issue #749), called by where the file lies: fetched with the keyboard on it, it has another name, and is the same bar. Of two authors' files of one name each is itself.
+  const arrow = ["launch-quant-arrow", "worse", "bars"], bar = (at, file) => ["machine-build-card", `quant:${at}`, "bars", { quantFile: file }];
+  const asked = [arrow, bar("Z/acme/Q4/z-q4.gguf", "z-q4"), bar("hf:acme/Z:z-q8", "z-q8")], came = [arrow, bar("Z/acme/Q4/z-q4.gguf", "z-q4"), bar("Z/acme/Q8/z-q8.gguf", "z-q8")];
+  const two = [bar("Z/acme/Q8/z-q8.gguf", "z-q8"), bar("Z/beta/Q8/z-q8.gguf", "z-q8")];
+  assert.deepEqual([carried(card(...asked), "machine-build-card", "quant:hf:acme/Z:z-q8", card(...came)), carried(card(...two), "machine-build-card", two[1][1], card(...two))].map((one) => one[1]),
+    ["quant:Z/acme/Q8/z-q8.gguf", "quant:Z/beta/Q8/z-q8.gguf"], "the keyboard stays on the file's bar, wherever the file lies");
   // A build being stopped (issue #748): its «Stop» is gone and the press of its lock is shut, so its part has nothing to hold the keyboard.
   const change = (id, more) => ["machine-build-switch", id, "change", more];
   const stopping = card(link, change("fix", { disabled: true }), pencil("note"));
@@ -579,43 +585,12 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
   Object.assign(CellStage.DRAW, real);
   assert.deepEqual(Object.keys(CellStage.DRAW), LaunchPath.STEPS, "every node of the path has its drawing for a saved assembly");
 }
-// ── the dot-axis of quality of the quant step (issue #210, drawn as the carousel's axis, issue #268) ──
+// ── what a saved assembly of an own-line engine ID is, in one line ──
 {
-  const { QuantCarousel } = await import('../static/js/quant-carousel.js');
-  const { HfQuant } = await import('../static/js/hf-repo-view.js');
-  const entry = (name, here = true) => ({ name, key: `m/${name}.gguf`, here, avg: HfQuant.avgBits(name), bits: HfQuant.bits(name) });
-  const entries = [entry("Q4_K_M"), entry("Q8_0"), entry("NOT_A_QUANT")];
-  const none = QuantCarousel.axisHtml(entries, null);
-  assert.ok(none.includes('data-t="launch-quant-axis" data-t-state="none"') && none.includes("Pick a file — its place is marked here."),
-    "no file picked yet is said in words, not drawn as an axis with a mark on it");
-  assert.ok(!none.includes("is-on"), "negative: nothing is marked while nothing is picked");
-  assert.ok(!none.includes('data-t-id="NOT_A_QUANT"'), "negative: a name the one table of bits does not weigh has no dot on the axis");
-  const on = QuantCarousel.axisHtml(entries, entries[1]);
-  assert.ok(on.includes('class="launch-quant-dot is-top is-on"') && on.includes('data-t-id="Q8_0" aria-current="true"'),
-    "the picked file's dot stands larger and named on its own band — the same band its chip says (issue #73), not a second reading");
-  assert.ok(on.includes('data-t="launch-quant-axis" data-t-state="placed"') && !on.includes("launch-quant-axis-note"),
-    "a file with a place on the axis needs no note — its state says it stands there");
-  const unknown = QuantCarousel.axisHtml(entries, entries[2]);
-  assert.ok(unknown.includes('data-t-state="unknown"') && unknown.includes("NOT_A_QUANT is not in the caravan"),
-    "a file the one table of bits does not weigh says so, naming itself, in its own state, and no dot is marked for it");
-  assert.ok(!unknown.includes("is-on"), "negative: an unknown file marks no dot");
-  {
-    const { MachineBuild } = await import('../static/js/machine-build.js');
-    const engine = new MachineBuild().engineStep({}, {engineId:"E34", ownLine:{modelField:"SOURCE"}});
-    const summary = CellStage.summaryHtml({nodes:{model:{words:"Qwen4-35B-A3B"},engine},facts:{quant:"UD-IQ4_XS"}});
-    if (!/Qwen4-35B-A3B.*E34.*UD-IQ4_XS/.test(summary)) throw Error(summary);
-  }
   const { MachineBuild } = await import('../static/js/machine-build.js');
-  const cb = new MachineBuild();
-  cb.drawn.line = { builds: [{ file: "Qwen/unsloth/Q4_K_M/Qwen-Q4_K_M.gguf", gb: 4.5, parts: 1, found: 1 }, { file: "Qwen/unsloth/Q8_0/Qwen-Q8_0.gguf", gb: 8, parts: 1, found: 1 }], sources: [] };
-  const cell = CellStage.quantHtml({ builder: cb, key: "cell-1", releasable: true, facts: { quant: "Q4_K_M" }, nodes: { quant: { words: "Q4_K_M" } } });
-  assert.ok(cell.includes('data-t="launch-quant-row"') && cell.includes('data-t="launch-quant-axis"'),
-    "the saved assembly's quant step draws the whole line and the axis, the same as the draft's (issue #263, #268) — no longer a grid down");
-  assert.ok(cell.includes('aria-current="true"') && cell.includes('launch-quant-dot is-mid is-on'),
-    "the assembly's own quant is marked on the axis and centred in the line");
-  assert.ok(!cell.includes('data-build-card="quant"'),
-    "negative: a saved assembly's line is read, not picked — its quant is changed by the lock, not by a press on a card");
-  assert.ok(cell.indexOf("Q4_K_M") < cell.indexOf("Q8_0"), "the line is worst first, as the draft's is");
+  const engine = new MachineBuild().engineStep({}, {engineId:"E34", ownLine:{modelField:"SOURCE"}});
+  const summary = CellStage.summaryHtml({nodes:{model:{words:"Qwen4-35B-A3B"},engine},facts:{quant:"UD-IQ4_XS"}});
+  if (!/Qwen4-35B-A3B.*E34.*UD-IQ4_XS/.test(summary)) throw Error(summary);
 }
 console.log("launch path OK: the state line of every draft state and of every state of a saved assembly's power, the list of what a start waits for told against the power switch in every case, the estimate with the RAM, the switch in the path, the path's nodes and marks, the stage's nodes");
 '''

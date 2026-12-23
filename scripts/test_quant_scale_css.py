@@ -3,7 +3,8 @@
 (issue #210, the owner: «шкала качества» — на /quants и на экране выбора кванта).
 
 Three places draw the same five bands: the chip beside a quant's card (machine.css, issue #73), the word of the
-Band column of /quants (quants.css), and the dot-axis of the launch's quant step (launch-path.css, issue #268).
+Band column of /quants (quants.css), and the bars of the launch's quant step with the lines under them (launch-quant.css, issue #749; an
+axis of dots before it, issue #268).
 Before the issue each of them kept its own words and its own colour for a band: the chip's tone stood in machine.css,
 and a scale drawn today would have repeated it a second time and a third — three places where «near-lossless» could
 start meaning a different colour. So the tone's name is QuantName's (one reading, JS), the colour is a token of
@@ -17,18 +18,17 @@ Pinned by value, each claim with a named negative:
   - the five tokens exist in ui.css, each a colour of the theme's own language;
   - each of the three sheets has, for every place it draws a band, one rule per band, and that rule sets nothing but the band's variable to its token;
   - no band's rule in any of them colours itself from a state token again — the chip's old `var(--ui-good)` is gone;
-  - the launch's axis is a block with room between its parts (`.launch-quant-axis`), its bar walks the five bands' tokens, and a dot is
-    placed absolutely by its average; the mark of the picked dot (`is-on`) is a ring of its own and shifts nothing;
-  - the axis' own block and its absence words are on the tokens;
-  - the quant step's one grid column is minmax(0,1fr) and its viewport scrolls sideways within min-width:0 — the line scrolls inside
-    its room, never widens the page (an auto column would size to the whole carousel and overflow the stage);
+  - a bar and a grade's line have no colour of a band while their name is not a graded one; the line under the bars of a grade is drawn in the
+    grade's colour; the frame of the picked bar (`is-on`) is a ring of its own and shifts nothing;
+  - the row scrolls inside its room and never widens the page: nothing it stands in is held at its content's width, and its viewport scrolls
+    sideways within min-width:0;
   - on a phone (max-width:600px) the launch block is one column and the path a horizontal strip, so the stage takes the whole width
-    the approved phone carousel needs — not the 93px the 272px rail beside it left;
-  - a swipe meant for the line never moves the whole block (issue #269): the viewport's horizontal scroll is contained
-    (overscroll-behavior-x) and the step's surfaces outside the line take only vertical panning (touch-action: pan-y);
-  - a selected absent or unweighed card wears one contour (issue #269): solid frame, not the absence dash over the selection ring;
-  - whether a file is on the machine reads at a glance (issue #268, the owner's chosen «Вариант 1»): a lacking dot is a hollow ring
-    (ground centre, band rim), and every card carries a status badge — green solid for here, grey dashed for lacking.
+    the bars need — not the 93px the 272px rail beside it left;
+  - a swipe meant for the row never moves the whole block (issue #269): the viewport's horizontal scroll is contained
+    (overscroll-behavior-x) and the step around it takes only vertical panning (touch-action: pan-y);
+  - whether a file is on the machine reads at a glance (issue #268, #749): a bar of one that is not is a dashed frame, nearly empty, and one that
+    is stands filled over a mark in the good colour; a file cut short is framed in the bad colour, not in its grade's; the link under a bar is
+    drawn as a press, not as a word of a text.
 
 A browser is not in CI, so the stylesheets are read from their text (scripts/_css_rules.py).
 
@@ -42,16 +42,16 @@ from _css_rules import CssRules  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 CSS = ROOT / "static" / "css"
-SHEETS = ("ui.css", "machine.css", "quants.css", "launch-path.css")
+SHEETS = ("ui.css", "machine.css", "quants.css", "launch-path.css", "launch-quant.css")
 BANDS = ("low", "mid", "high", "top", "ref")
 #: What a band's rule may set, per sheet: the variable the band's colour goes into.
-HOMES = {"machine.css": "--quant-tone", "quants.css": "--band", "launch-path.css": "--band"}
+HOMES = {"machine.css": "--quant-tone", "quants.css": "--band", "launch-quant.css": "--band"}
 #: Where a sheet draws a band. /quants draws it twice — the word of the Band column and the note under the
 #: table that says what that word means — and both wear the same token, so the sentence and the column cannot
 #: be read as two different bands (issue #274).
 SELECTORS = {"machine.css": [".machine-quant-chip.is-{}"],
              "quants.css": [".quants-band.is-{}", ".quants-band-note.is-{}"],
-             "launch-path.css": [".launch-quant-dot.is-{}"]}
+             "launch-quant.css": [".launch-quant-band.is-{}", ".launch-quant-bar.is-{}", ".launch-quant-dot.is-{}"]}
 #: A colour a band's rule may not name any more: the state token it used to take directly.
 OWN_COLOURS = ("var(--ui-busy)", "var(--ui-good)", "var(--ui-act)", "var(--ui-build-quant)")
 
@@ -93,68 +93,45 @@ def problems(sheets):
         for selector, declarations in CssRules.rules(sheets[name]):
             if any(selector.endswith(f".is-{band}") for band in BANDS) and any(colour in " ".join(declarations.values()) for colour in OWN_COLOURS):
                 bad.append(f"{selector} of {name} colours a band by itself again")
-    dot = declared(sheets["launch-path.css"], ".launch-quant-dot")
-    if dot.get("--band") != "var(--ui-muted)":
-        bad.append("a dot has no colour while it is not a band yet (no tone): .launch-quant-dot --band")
-    if dot.get("position") != "absolute":
-        bad.append("a dot is not placed on the axis by its average: .launch-quant-dot position")
-    on = declared(sheets["launch-path.css"], ".launch-quant-dot.is-on")
-    moved = [part for part in ("margin", "margin-top", "padding", "left", "top") if part in on]
-    if moved or "color-mix" not in on.get("box-shadow", ""):
-        bad.append(f"the mark of the picked dot is not a ring of its own (it shifts the dot: {moved or 'no ring'}): .launch-quant-dot.is-on")
-    axis = declared(sheets["launch-path.css"], ".launch-quant-axis")
-    if axis.get("display") != "grid" or not axis.get("gap"):
-        bad.append("the axis, its ends and its note are not a block with room between them: .launch-quant-axis")
-    bar = declared(sheets["launch-path.css"], ".launch-quant-axis-bar")
-    if "linear-gradient" not in bar.get("background", "") or "var(--ui-band-low)" not in bar.get("background", ""):
-        bad.append("the axis bar does not walk the five bands' tokens: .launch-quant-axis-bar background")
-    note = declared(sheets["launch-path.css"], ".launch-quant-axis-note")
-    if "var(--ui-fs-fact)" not in note.get("font", ""):
-        bad.append("the axis' absence words are not the fact size: .launch-quant-axis-note")
-    # The line must scroll inside its room, not widen the page (issue #268). An auto grid column would size to the carousel's whole
-    # line and overflow the stage, so the viewport could never shrink and scroll; minmax(0,1fr) holds it to the stage's width.
-    quant = declared(sheets["launch-path.css"], ".launch-quant")
-    if quant.get("grid-template-columns") != "minmax(0, 1fr)":
-        bad.append("the quant step's column is not minmax(0,1fr) — an auto column sizes to the whole line and overflows the stage, so the carousel could never scroll: .launch-quant grid-template-columns")
-    viewport = declared(sheets["launch-path.css"], ".launch-quant-viewport")
+    step = lambda selector: declared(sheets["launch-quant.css"], selector)  # noqa: E731
+    for drawing in (".launch-quant-band", ".launch-quant-bar", ".launch-quant-dot"):
+        if step(drawing).get("--band") != "var(--ui-muted)":
+            bad.append(f"{drawing} has no colour of its own while its name is not graded")
+    if "var(--band)" not in step(".launch-quant-band-words").get("border-top", ""):
+        bad.append("the line under the bars of a grade is not in the grade's colour: .launch-quant-band-words border-top")
+    on = step(".launch-quant-bar.is-on")
+    moved = [part for part in ("margin", "padding", "border", "width", "height") if part in on]
+    if moved or "inset 0 0 0 1px" not in on.get("box-shadow", ""):
+        bad.append(f"the frame of the picked bar is not a ring of its own (it shifts the bar: {moved or 'no ring'}): .launch-quant-bar.is-on")
+    # The row must scroll inside its room, not widen the page (issue #268): whatever it stands in gives way to the stage's width.
+    for part, flex in ((".launch-quant", None), (".launch-quant-chart", "1 1 0")):
+        if step(part).get("min-width") != "0" or step(part).get("flex") != flex:
+            bad.append(f"{part} is held at the row's own width and overflows the stage, so the row could never scroll")
+    viewport = step(".launch-quant-viewport")
     if viewport.get("overflow-x") != "auto" or viewport.get("min-width") != "0":
-        bad.append("the carousel's viewport does not scroll sideways within its room: .launch-quant-viewport overflow-x/min-width")
-    # A swipe meant for the line must not move the whole block (issue #269): the viewport's horizontal scroll never chains outward, and the
-    # step's surfaces outside the line take only vertical panning, so a horizontal swipe landing there drags nothing sideways.
+        bad.append("the row does not scroll sideways within its room: .launch-quant-viewport overflow-x/min-width")
+    # A swipe meant for the row must not move the whole block (issue #269): its scroll never chains outward, and the step around it takes only
+    # vertical panning, so a horizontal swipe landing there drags nothing sideways.
     if viewport.get("overscroll-behavior-x") != "contain":
-        bad.append("the carousel's horizontal scroll chains to the stage/page — swiping past the line's end would move the whole block: .launch-quant-viewport overscroll-behavior-x")
-    for sel in (".launch-quant-axis", ".launch-quant-selrow", ".launch-quant-swipe"):
-        if declared(sheets["launch-path.css"], sel).get("touch-action") != "pan-y":
-            bad.append(f"a horizontal swipe landing on {sel} would drag the page/block sideways: touch-action must be pan-y")
-    # A selected card wears one contour (issue #269): the absence dash over the selection ring read as a broken double outline.
-    for sel in (".launch-quant-card.is-on.is-absent", ".launch-quant-card.is-on.is-unweighed"):
-        if declared(sheets["launch-path.css"], sel).get("border-style") != "solid":
-            bad.append(f"a selected absent/unweighed card draws the absence dash over the selection ring — a double contour: {sel} border-style")
-    # Whether a file is on the machine must read at a glance (issue #268, the owner's chosen «Вариант 1»): a lacking dot is a hollow ring
-    # (ground centre, band rim), not a faded disc, and every card carries a status badge — green solid for here, grey dashed for lacking.
-    absent_dot = declared(sheets["launch-path.css"], ".launch-quant-dot.is-absent")
-    if absent_dot.get("background") != "var(--ui-ground)" or absent_dot.get("border-color") != "var(--band)":
-        bad.append("a lacking quant's dot is not a hollow ring (ground centre, band rim) — a faded disc does not read at a glance: .launch-quant-dot.is-absent")
-    here_badge = declared(sheets["launch-path.css"], ".launch-quant-card-status.is-here")
-    if here_badge.get("color") != "var(--ui-good)":
-        bad.append("the here status badge is not the good colour — the state would not read by colour: .launch-quant-card-status.is-here color")
-    absent_badge = declared(sheets["launch-path.css"], ".launch-quant-card-status.is-absent")
-    if absent_badge.get("border-style") != "dashed":
-        bad.append("the lacking status badge is not dashed — it would read the same as the here badge: .launch-quant-card-status.is-absent border-style")
-    # In a read-only (saved) assembly the lacking badge is the one way to the files: a real link (issue #270). It must behave as a link.
-    link_badge = declared(sheets["launch-path.css"], "a.launch-quant-card-status")
-    if link_badge.get("cursor") != "pointer" or link_badge.get("text-decoration") != "none":
-        bad.append("the lacking badge link does not read/behave as a link (pointer, no underline): a.launch-quant-card-status")
-    # In a pressable card the same badge is a span carrying data-quant-download (issue #270, every mode): it too must read as clickable.
-    press_badge = declared(sheets["launch-path.css"], ".launch-quant-card-status[data-quant-download]")
-    if press_badge.get("cursor") != "pointer":
-        bad.append("the pressable lacking badge (data-quant-download) does not read as clickable: .launch-quant-card-status[data-quant-download] cursor")
+        bad.append("the row's horizontal scroll chains to the stage/page — swiping past its end would move the whole block: .launch-quant-viewport overscroll-behavior-x")
+    if step(".launch-stage:has(.launch-quant)").get("touch-action") != "pan-y":
+        bad.append("a horizontal swipe landing beside the row would drag the page/block sideways: the step's touch-action must be pan-y")
+    # Whether a file is on the machine must read at a glance (issue #268, #749): a frame for one that is not, a filled bar for one that is.
+    absent, cut = step(".launch-quant-bar.is-absent .launch-quant-fill"), step(".launch-quant-bar.is-broken .launch-quant-fill")
+    if "dashed" not in absent.get("border", "") or not absent.get("background", "").endswith("transparent)") or "dashed" in step(".launch-quant-fill").get("border", ""):
+        bad.append("the bar of a file that is not on the machine does not read as an empty frame: .launch-quant-bar.is-absent .launch-quant-fill")
+    if "var(--ui-bad)" not in cut.get("border", ""):
+        bad.append("the bar of a file cut short is not in the bad colour: .launch-quant-bar.is-broken .launch-quant-fill")
+    if step(".launch-quant-here").get("color") != "var(--ui-good)":
+        bad.append("the mark of a file on the machine is not the good colour — the state would not read by colour: .launch-quant-here")
+    if step(".launch-quant-fetch").get("text-decoration") != "none":
+        bad.append("the link under a bar is underlined as a word of a text: .launch-quant-fetch")
     return bad
 
 
 def phone_problems(launch_css):
     """On a phone the launch block is one column and the path a horizontal strip, so the quant stage takes the whole width (issue #268,
-    the owner: the approved phone carousel needs it — the 272px rail beside the stage left it 93px, no 200px card could fit)."""
+        the owner: the 272px rail beside the stage left it 93px, room for one bar)."""
     _, blocks = CssRules.split(launch_css, "media")
     phone = [text for query, text in blocks if "max-width: 600px" in query]
     if not phone:
@@ -174,7 +151,7 @@ def phone_problems(launch_css):
 def main():
     sheets = {name: (CSS / name).read_text(encoding="utf-8") for name in SHEETS}
     real = problems(sheets)
-    check(real == [], "one band, one colour, in all three drawings: a card's chip, the Band column's word of /quants, a dot of the launch's axis"
+    check(real == [], "one band, one colour, in all the drawings: a card's chip, the Band column's word of /quants, a bar of the launch and the line under it"
           + (f" — {'; '.join(real)}" if real else ""))
 
     phone = phone_problems(sheets["launch-path.css"])
@@ -203,44 +180,27 @@ def main():
     check(named("quants.css", ".quants-band-note.is-high { --band: var(--ui-band-high); }",
                 ".quants-band-note.is-high { --band: var(--ui-good); }", "does not say only --band"),
           "negative: the note under the table colours a band for itself — its sentence and the column beside it would mean two colours — named")
-    check(named("launch-path.css", ".launch-quant-dot.is-high { --band: var(--ui-band-high); }",
-                ".launch-quant-dot.is-high { --band: var(--ui-good); }", "does not say only --band"),
-          "negative: a dot of the axis colours itself — two scales would drift apart — named")
-    check(named("launch-path.css", ".launch-quant-dot { --band: var(--ui-muted); position: absolute;",
-                ".launch-quant-dot { --band: var(--ui-good); position: absolute;", "no colour while it is not a band"),
-          "negative: a dot has a colour before it is a band — named")
-    check(named("launch-path.css", ".launch-quant-dot.is-on { width: 19px;",
-                ".launch-quant-dot.is-on { margin-top: -2px; width: 19px;", "shifts the dot"),
-          "negative: the mark of the picked dot shifts it off its average — named")
-    check(named("launch-path.css", ".launch-quant-axis-note { margin: 0; color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }",
-                ".launch-quant-axis-note { margin: 0; color: var(--ui-muted); }", "absence words"),
-          "negative: the absence words have no size of their own on the tokens — named")
-    check(named("launch-path.css", ".launch-quant { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-s2); }",
-                ".launch-quant { display: grid; gap: var(--ui-s2); }", "could never scroll"),
-          "negative: the quant step's column goes back to auto — the line would widen the page instead of scrolling — named")
-    check(named("launch-path.css", "  overscroll-behavior-x: contain;\n", "\n", "chains to the stage/page"),
-          "negative: the viewport's horizontal scroll chains outward again — a swipe past the line's end moves the whole block — named")
-    check(named("launch-path.css", ".launch-quant-axis { display: grid; gap: var(--ui-s1); padding: var(--ui-s5) var(--ui-s2) 0; touch-action: pan-y; }",
-                ".launch-quant-axis { display: grid; gap: var(--ui-s1); padding: var(--ui-s5) var(--ui-s2) 0; }", "drag the page/block sideways"),
-          "negative: the axis takes horizontal panning again — a swipe meant for the line drags the block — named")
-    check(named("launch-path.css", ".launch-quant-card.is-on.is-absent { border-style: solid; border-color: var(--ui-build-quant); }",
-                ".launch-quant-card.is-on.is-absent { border-style: dashed; border-color: var(--ui-build-quant); }", "double contour"),
-          "negative: a selected absent card draws the absence dash over the selection ring again — named")
-    check(named("launch-path.css", ".launch-quant-dot.is-absent { background: var(--ui-ground); border-color: var(--band); }",
-                ".launch-quant-dot.is-absent { opacity: .5; }", "hollow ring"),
-          "negative: a lacking dot goes back to a faded disc — the state would not read at a glance — named")
-    check(named("launch-path.css", ".launch-quant-card-status.is-here { color: var(--ui-good);",
-                ".launch-quant-card-status.is-here { color: var(--ui-muted);", "not the good colour"),
-          "negative: the here badge loses the good colour — the state would not read by colour — named")
-    check(named("launch-path.css", ".launch-quant-card-status.is-absent { color: var(--ui-muted); border-width: 1px; border-style: dashed; border-color: var(--ui-line-strong); background: transparent; }",
-                ".launch-quant-card-status.is-absent { color: var(--ui-muted); border-width: 1px; border-style: solid; border-color: var(--ui-line-strong); background: transparent; }", "not dashed"),
-          "negative: the lacking badge goes solid — it would read the same as the here badge — named")
-    check(named("launch-path.css", "a.launch-quant-card-status, .launch-quant-card-status[data-quant-download] { cursor: pointer; text-decoration: none; }",
-                "a.launch-quant-card-status, .launch-quant-card-status[data-quant-download] { cursor: default; text-decoration: none; }", "behave as a link"),
-          "negative: the saved-assembly badge link loses its pointer — it would not read as clickable — named")
-    check(named("launch-path.css", "a.launch-quant-card-status, .launch-quant-card-status[data-quant-download] { cursor: pointer; text-decoration: none; }",
-                "a.launch-quant-card-status { cursor: pointer; text-decoration: none; }", "read as clickable"),
-          "negative: the pressable badge loses its clickable rule — a span promising download would not read as clickable — named")
+    for old, new, phrase, said in (
+        (".launch-quant-bar.is-high, .launch-quant-dot.is-high { --band: var(--ui-band-high); }", ".launch-quant-bar.is-high, .launch-quant-dot.is-high { --band: var(--ui-good); }", "does not say only --band",
+         "a bar colours itself — the bar and the line under it would drift apart"),
+        (".launch-quant-band, .launch-quant-bar { --band: var(--ui-muted); }", ".launch-quant-band { --band: var(--ui-muted); }", "while its name is not graded",
+         "a bar of a name that is not graded has no colour"),
+        ("border-top: 3px solid color-mix(in srgb, var(--band) 72%, var(--ui-well));", "border-top: 3px solid var(--ui-line);", "not in the grade's colour",
+         "the line under the bars is grey, and the grade is told by its words alone"),
+        (".launch-quant-bar.is-on, button.launch-quant-bar.is-on:hover { ", ".launch-quant-bar.is-on, button.launch-quant-bar.is-on:hover { margin: -2px; ", "shifts the bar",
+         "the frame of the picked bar moves it"),
+        (".launch-quant-chart { position: relative; flex: 1 1 0; min-width: 0; }", ".launch-quant-chart { position: relative; flex: 1 1 auto; }", "could never scroll",
+         "the row is held at its own width — it would widen the page instead of scrolling"),
+        ("overflow-x: auto; overflow-y: hidden;", "overflow: hidden;", "within its room", "the row does not scroll"),
+        (" overscroll-behavior-x: contain;", "", "chains to the stage/page", "a swipe past the row's end moves the whole block"),
+        (" touch-action: pan-y;", "", "sideways: the step's touch-action", "a swipe beside the row drags the block"),
+        ("border: 1.5px dashed color-mix(in srgb, var(--band) 70%, var(--ui-well));", "border: 0;", "empty frame",
+         "a file that is not on the machine loses its frame — the state would not read at a glance"),
+        ("border: 1.5px dashed var(--ui-bad);", "border: 1.5px dashed var(--band);", "not in the bad colour", "a file cut short is framed in its grade's colour"),
+        (".launch-quant-here { color: var(--ui-good); }", ".launch-quant-here { color: var(--ui-muted); }", "not the good colour", "the mark of a file here loses its colour"),
+        ("color: var(--ui-muted); text-decoration: none; }", "color: var(--ui-muted); }", "underlined", "the link under a bar is drawn as a word"),
+    ):
+        check(named("launch-quant.css", old, new, phrase), f"negative: {said} — named")
 
     print()
     if _fail:

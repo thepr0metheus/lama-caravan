@@ -13,10 +13,9 @@ import { escapeHtml, formatCtxTokens } from "./utils.js";
 import { Button } from "./ui-parts.js";
 import { CellNote } from "./cell-note.js";
 import { EngineStage } from "./launch-engine-stage.js";
+import { QuantStage } from "./launch-quant-stage.js";
 import { LaunchStage } from "./launch-stage.js";
 import { PartPlanAsk, PartRows } from "./part-places.js";
-import { QuantCarousel } from "./quant-carousel.js";
-import { StageChange } from "./stage-change.js";
 
 export class CellStage {
   /** The node shown → the method that draws it. A node nobody named draws the Summary & talk node, the one a saved assembly opens on (issue #264). */
@@ -33,28 +32,14 @@ export class CellStage {
     return LaunchStage.modelHtml(view);
   }
 
-  /** How its parts are changed: a stopped one is released into a draft by its lock (issue #49); a working one keeps what it started with
-   *  until it is stopped. The two switches the words name stand beside them as their own presses (issue #279, the owner's variant 3:
-   *  «строка замка несёт кнопки Power и Lock assembly рядом со словами») — the same actions the rail's toggles carry, not a second mechanism. */
-  static changeHtml(view) {
-    const words = view.releasable ? t("pathLockedNote", { fix: t("launchSafetyFix") })
-      : t("pathCellStopFirst", { power: t("launchSafetyPower"), fix: t("launchSafetyFix") });
-    return `<div class="launch-stage-locked" data-t="machine-build-locked" data-t-state="${view.releasable ? "releasable" : "working"}">`
-      + `<span>${escapeHtml(words)}</span>${view.power ? StageChange.pressHtml(view.power, "power") : ""}${view.fix ? StageChange.pressHtml(view.fix, "fix") : ""}</div>`;
-  }
-
   /** The engine it runs on (launch-engine-stage.js, issue #748). */
   static engineHtml(view) {
     return EngineStage.savedHtml(view);
   }
 
-  /** The quant it loads, as the whole line the draft's step shows (issue #263), drawn as the carousel (issue #268): every quant of the model,
-   *  worst first, the assembly's own marked and centred, the axis of quality above. The line is read here, not picked — a saved assembly's
-   *  quant is changed by its lock (`changeHtml`), not by a press on a card; the «download» of a missing quant is not offered here. */
+  /** The quant it loads (launch-quant-stage.js, issue #749). */
   static quantHtml(view) {
-    const quant = String(view.facts?.quant || "");
-    return `${CellStage.changeHtml(view)}${LaunchStage.headHtml("machineBuildQuant", "pathCellQuantHint")}`
-      + QuantCarousel.html(view, { pressable: false, onName: quant });
+    return QuantStage.savedHtml(view);
   }
 
   /** Its settings: the editor while they may be changed, else what they are; its launch command. They scroll in a list of their own, over the bar

@@ -1663,8 +1663,8 @@ BREAKAGES = {
     # column and its opposite in the next). Each breakage is one of those readings coming back.
     "check_quant_band": [
         # A chip decides the band from what the quant weighs, in its own file: the verdict has a second home.
-        ([], "static/js/quant-carousel.js",
-         "QuantName.tone(QuantName.band(entry.name))",
+        ([], "static/js/quant-said.js",
+         "QuantName.tone(band)",
          'QuantName.tone(entry.avg >= 5 ? "quantsQualityHigh" : "quantsQualityMid")'),
         # «Loses too much» reads the weights itself instead of asking the verdict.
         ([], "static/js/hf-repo-view.js",

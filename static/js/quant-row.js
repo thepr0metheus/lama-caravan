@@ -1,23 +1,22 @@
-// The whole row of a model's quants on the machine page (issue #263, the owner: «все кванты в ряд от худшего к лучшему»; issue #268 drew
-// that row as a carousel). The launch's «Квант» step — of a draft being built and of a saved assembly alike — shows every quant the model
-// has, not only the files already downloaded: the ones the machine lacks stand in the same line, greyed. The row is ordered by the one
-// table of bits (HfQuant, the same /quants and the cards' chips read), worst first, so the line and the axis above it never weigh a file
-// differently. A name the table does not weigh stands among its own by nominal bits (issue #268), grey with a «?», not after the reference.
+// The whole row of a model's files on the machine page (issue #263, the owner: «все кванты в ряд от худшего к лучшему»; since issue #749 the
+// row is bars, quant-bars.js). The launch's «Quant» step — of a draft being built and of a saved assembly alike — shows every file the model
+// has, not only the ones already downloaded. One file is one entry, by its own name (quant-file.js): the machine's folder and the hub's word
+// for its quant may differ. The row is ordered by the one table of bits (HfQuant, the same /quants reads), worst first. A name the table does
+// not weigh stands among its own by nominal bits (issue #268), not after the reference.
 //
-// Where the missing quants come from: the model's Hugging Face repository, read through the controller's existing /api/hf/files (the hub's
-// tree, held five minutes in the controller's RAM). Nothing new is stored and no second quant rule is written — the library's builds are the
-// files that are here, the hub's files are the files that exist, and the difference is the greyed part of the row. A model that names no
-// repository has no hub to ask: its row is its downloaded files, and that is the truth, not an absence drawn as one.
+// Where the files the machine lacks come from: the model's Hugging Face repositories, read through the controller's existing /api/hf/files (the
+// hub's tree, held five minutes in the controller's RAM). Nothing new is stored and no second quant rule is written — the library's builds are
+// the files that are here, the hub's files are the files that exist. A model that names no repository has no hub to ask: its row is its
+// downloaded files, and that is the truth, not an absence drawn as one.
 //
 // This object owns the reading (which repositories were asked, what answered, what failed) and the merge, so a page keeps one row across its
-// drawings. The merge is pure and static: it is checked by value, apart from any page. The drawing of the line is QuantCarousel's; fetching a
-// missing quant is /hf's own (the step's «download» opens /hf with the files ticked, issue #268 — no download is made here).
+// drawings. The merge is pure and static: it is checked by value, apart from any page. Fetching a file is /hf's own (the step's «Download» opens
+// /hf with the files ticked, issue #268 — no download is made here).
 import { api } from "./utils.js";
 import { HfQuant } from "./hf-repo-view.js";
-
-// The repo and the quant are joined by a mark neither can carry (a repository id is «author/name», a quant a name of the one table):
-// the pair is one key of the «download» button that opens /hf, read back apart by the first mark.
-export const PAIR = "|";
+import { LibraryPath } from "./library-path.js";
+import { ModelSources } from "./model-sources.js";
+import { QuantFile } from "./quant-file.js";
 
 export class QuantRow {
   /** `ask` is the page's way to the controller (api by default), injected so the reading is checked without a network. `redraw` is called
@@ -72,49 +71,105 @@ export class QuantRow {
     return "read";
   }
 
-  /** The whole row, worst first: the library's cards as they are (each with its own verdict — parts missing, a cut file, a failed load),
-   *  then the quants the hub has but the library lacks, greyed. One quant is one place in the row: a quant the library holds is never also
-   *  drawn as missing, and a quant two repositories offer is one greyed card (the first repository owns its files). The order is the one
-   *  table's average bits, least first; a name the table does not weigh stands among its own by nominal bits (issue #268: UD-Q2_0 among the
-   *  2-bit quants, not after BF16), still shown with a «?» — an absence of rank, named, not a file dropped to the end. A name nothing reads
-   *  has no bits either and goes last. Pure: no page, no state, the same row on every drawing that asks. */
-  static merge(cards, hfByRepo) {
-    const here = new Set();
-    const entries = [];
-    for (const card of cards || []) {
-      here.add(String(card.name || "").toUpperCase());
-      entries.push({ here: true, card, quant: card.name, name: card.name, avg: HfQuant.avgBits(card.name), bits: HfQuant.bits(card.name), key: card.key });
-    }
-    const absent = new Map();
-    for (const [repo, files] of Object.entries(hfByRepo || {})) {
-      for (const file of files || []) {
-        // Only the hub's own model files carry a quant (the controller's rule, issue #169); a companion or a quant-less file is no quant of the row.
-        if (file.kind !== "model" || !file.quant) continue;
-        const q = String(file.quant).toUpperCase();
-        if (here.has(q)) continue;
-        let group = absent.get(q);
-        if (!group) { group = { quant: file.quant, repo, files: [], size: 0 }; absent.set(q, group); }
-        // One quant is one place: the first repository that offers it owns its files, and a second repository's copy of the same quant is not
-        // added to its weight — two copies of one file are not twice the file.
-        if (group.repo !== repo) continue;
-        group.files.push(file);
-        group.size += Number(file.size) || 0;
+  /** The repositories whose files are the model's: every one its own files name, and what the list says of it (`line`, machine-models.js `lines`). */
+  static sources(line) { return ModelSources.named([...ModelSources.of(line?.files), ...(line?.sources || [])]); }
+
+  /** The repositories that did not answer. */
+  silent(repos) { return repos.filter((repo) => this.repos.get(repo)?.state === "failed"); }
+
+  /** The files the repositories offer, in the repositories' order, each once a repository: its parts are one file and their sizes one size — known
+   *  only where every part says its own —, and a copy of it in another folder adds nothing. Only the hub's model files with a quant in their name
+   *  are files of the row (the controller's rule, issue #169): a companion, a file of no quant and the n-gram table (#272) are none. */
+  static offered(hfByRepo) {
+    return Object.entries(hfByRepo || {}).flatMap(([repo, files]) => {
+      const own = new Map();
+      for (const { kind, quant, path, size } of files || []) {
+        if (kind !== "model" || !quant) continue;
+        const file = new QuantFile(path);
+        const offer = own.get(file.key) || { repo, quant, file, bytes: 0, known: true, parts: new Set() };
+        own.set(file.key, offer);
+        if (offer.parts.has(file.part)) continue;
+        offer.parts.add(file.part);
+        offer.bytes += Number(size) || 0;
+        offer.known &&= Number(size) > 0;
       }
-    }
-    for (const group of absent.values()) {
-      entries.push({ here: false, quant: group.quant, name: group.quant, avg: HfQuant.avgBits(group.quant), bits: HfQuant.bits(group.quant),
-        key: `hf:${group.repo}:${group.quant}`, sizeGb: QuantRow.gb(group.size), files: group.files, repo: group.repo });
-    }
-    // Worst first by the one table's average; a name the table does not weigh falls back to its nominal bits, so it stands among its own
-    // (issue #268). A name with neither has no place to stand and goes last. The sort is stable, so quants of one weight keep the order they
-    // were given in — the library's own for the files that are here — and the row never shuffles equals.
-    const weight = (entry) => entry.avg ?? (entry.bits > 0 ? entry.bits : Infinity);
-    entries.sort((a, b) => weight(a) - weight(b));
-    return entries;
+      return [...own.values()];
+    });
   }
 
-  /** Bytes to gigabytes, the library's own rule (the controller's size_gb: bytes / 2^30, rounded to two places) — a greyed card's weight
-   *  is read by the same measure as a here card's, never a second one. */
+  /** The entry of a file the library holds: its card as it is, called by its folder. Where it is fetched from, whole or the rest of it, is its own
+   *  repository (`repo`), and `pick` is the quant as that repository spells it: /hf ticks files by that word, not by the folder's. */
+  static held(card, offers) {
+    const file = new QuantFile(card.key), repo = new LibraryPath(card.key).hfRepo();
+    const offer = offers.find((one) => one.repo === repo && one.file.key === file.key);
+    return { here: true, card, key: card.key, name: card.name, file, sizeGb: card.sizeGb || null, repo, pick: offer?.quant || HfQuant.fromName(file.name) || card.name };
+  }
+
+  /** The whole row, worst first, an entry a file: the library's cards, each with its own verdict (parts missing, a file cut short, a failed load),
+   *  then the files the hub has and the library lacks — one that two repositories offer is the first one's. `twin` is what tells an entry from
+   *  another of its quant's name. The order is the one table's average bits, least first; a name the table does not weigh stands among its own by
+   *  nominal bits (issue #268), and one with neither has no place and goes last. The sort is stable, so the row never shuffles equals. Pure: no
+   *  page, no state, the same row on every drawing that asks. */
+  static merge(cards, hfByRepo) {
+    const offers = QuantRow.offered(hfByRepo), here = (cards || []).map((card) => QuantRow.held(card, offers));
+    const taken = new Set(here.map((entry) => entry.file.key));
+    const absent = offers.filter(({ file }) => !taken.has(file.key) && taken.add(file.key)).map(({ repo, quant, file, bytes, known }) =>
+      ({ here: false, card: null, key: `hf:${repo}:${file.key}`, name: quant, file, sizeGb: known ? QuantRow.gb(bytes) : null, repo, pick: quant }));
+    const entries = QuantRow.toldApart([...here, ...absent].map((entry) => ({ ...entry, avg: HfQuant.avgBits(entry.name), bits: HfQuant.bits(entry.name) })));
+    const weight = (entry) => entry.avg ?? (entry.bits > 0 ? entry.bits : Infinity);
+    return entries.sort((a, b) => weight(a) - weight(b));
+  }
+
+  /** The entry of the file `key` names, wherever it lies by now: one fetched since is known by its path in the library, one deleted there by the
+   *  repository's key (`merge`), and its own name is what the two share. That very key first — two authors may have a file of one name. null where the
+   *  row has no such file. */
+  static find(entries, key) {
+    const name = /^hf:[^:]*:(.*)$/.exec(key)?.[1] ?? new QuantFile(key).key;
+    return (name && (entries.find((entry) => entry.key === key) || entries.find(({ file }) => file.key === name))) || null;
+  }
+
+  /** The entries with what tells each from another of its quant's name: the words their files' names differ by (QuantFile.apart), and the author
+   *  where the names are one — two authors' files of one name in one folder. "" for an entry whose quant's name is its own. */
+  static toldApart(entries) {
+    const quant = (entry) => String(entry.name).toUpperCase();
+    return entries.map((entry) => {
+      const group = entries.filter((one) => quant(one) === quant(entry));
+      const double = group.some((one) => one !== entry && one.file.key === entry.file.key);
+      const words = QuantFile.apart(group.map((one) => one.file.title))[group.indexOf(entry)];
+      return { ...entry, twin: group.length < 2 ? "" : [words, double && ModelSources.author(entry.repo)].filter(Boolean).join(" · ") };
+    });
+  }
+
+  /** The files of `model` whose first part the library lacks, each as a build of parts missing (machine-models.js MachineModels.build), out of the
+   *  library's rows. The list of models knows a split file by its first part and drops the later ones, so without this such a file would be drawn
+   *  as one of which nothing is here. */
+  static headless(rows, model) {
+    const groups = new Map();
+    for (const row of rows || []) {
+      if (!model || row?.kind !== "model" || new LibraryPath(row.path).listed() !== model) continue;
+      const file = new QuantFile(row.path);
+      groups.set(file.place, [...(groups.get(file.place) || []), { row, file }]);
+    }
+    return [...groups.values()].filter((group) => group.every(({ file }) => file.part > 1)).map((group) => {
+      const [{ row, file: { parts } }] = group, found = group.length;
+      return { file: row.path, format: row.format ?? null, gb: null, parts, found, partsMissing: true, broken: false, lack: { state: "parts", found, parts }, failures: [], customCode: null };
+    });
+  }
+
+  /** The files of a model the library has no row of while the machine starts from copies of its own (issue #170), each as a build under that verdict, its size
+   *  the hub's. A name in the machine's cache (`copies`) does not say whether the file is the model's or a companion's: Hugging Face does, and so does a
+   *  saved build that runs it (`fileOf`: the file of a build's record). A split file is named by its first part, as a record names it. */
+  copied(line, { cells, copies = [] }, fileOf) {
+    const offers = QuantRow.offered(this.readFiles(QuantRow.sources(line)));
+    const offer = (path) => offers.find(({ repo, file }) => repo === new LibraryPath(path).hfRepo() && file.key === new QuantFile(path).key);
+    const here = new Set((line?.builds || []).map(({ file }) => new QuantFile(file).key));
+    const runs = (line?.launches || []).filter((server) => cells.get(String(server.cellId))?.lack?.state === "cached").map(fileOf);
+    const held = copies.filter((path) => line && new LibraryPath(path).listed() === line.name && new QuantFile(path).part === 1 && !here.has(new QuantFile(path).key) && offer(path));
+    return [...new Set([...runs, ...held])].map((file) => ({ file, gb: offer(file)?.known ? QuantRow.gb(offer(file).bytes) : null, lack: { state: "cached" }, failures: [], customCode: null }));
+  }
+
+  /** Bytes to gigabytes, the library's own rule (the controller's size_gb: bytes / 2^30, rounded to two places) — a file of the hub is weighed by
+   *  the same measure as a file of the library, never a second one. */
   static gb(bytes) {
     return Math.round((Number(bytes) || 0) / 1073741824 * 100) / 100;
   }

@@ -330,11 +330,14 @@ jobs:
           # The words of the build window and of the one-assembly question name the engine ID, in every language (issue #724).
           python3 scripts/test_engine_id_words.py
           python3 scripts/test_js_machine_build.py
-          # The whole row of a model's quants — here and greyed-missing, worst first, the hub reading and the merge (issue #263, #268).
+          # The files of a model — here and at its repositories, one file once, worst first, the hub reading and the merge (issue #263, #749).
           python3 scripts/test_js_quant_row.py
-          # The quant step as a carousel: the dot-axis, the short cards, the line of the selected, «download» to /hf without auto-download,
-          # the scroll memory (issue #268, the owner's «Микс A2»).
-          python3 scripts/test_js_quant_carousel.py
+          # How high a file's bar is, and which lines of the cards' memory stand over the bars, as a table (issue #749).
+          python3 scripts/test_js_quant_scale.py
+          # What each bar says and what a press on it does, «download» to /hf without auto-download, where the row stands (issue #268, #749).
+          python3 scripts/test_js_quant_bars.py
+          # What the Quant step says of a build: its facts, the card's first line, what may be pressed, scene by scene (issue #749).
+          python3 scripts/test_js_quant_step.py
           # A model that loads with its own Python code: said at the Settings step, its start refused until trusted, by the table the controller is held to as well (issue #154).
           python3 scripts/test_js_model_code.py
           # A machine's processor and its RAM, the Compute panel's first row and its live patch (issue #82).
@@ -516,7 +519,7 @@ jobs:
           python3 scripts/test_params_layout_css.py
           # The /quants page: chips in the quant colour, the low ones dim, the comparison side by side (issue #17).
           python3 scripts/test_quants_css.py
-          # A quality band's one colour: five tokens, and the chip, the /quants scale and the launch's strip all take it only there (issue #210).
+          # A quality band's one colour: five tokens, and the chip, the /quants scale and the launch's bars all take it only there (issue #210).
           python3 scripts/test_quant_scale_css.py
           # The benchmarks page: the comparison rule, the charts' math, absence never a zero (issue #31).
           python3 scripts/test_js_benchmarks_page.py

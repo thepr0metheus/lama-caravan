@@ -138,7 +138,7 @@ page.ready = true;
 
 class MadeUp:
     """Models and engine IDs nobody has. The engines are the caravan's own registry (contract/controller.json), with an engine more that starts by its
-    own line and one that came by a link; the machine is «Test»."""
+    own line and two that came by a link; the machine is «Test»."""
 
     RAN = calendar.timegm((time.gmtime().tm_year, 12, 21, 12, 0, 0))   # a day of this year is said with no year
     #: The first has started with an ID and is marked for another, the second has started with one, the third has no mark at all.
@@ -149,7 +149,7 @@ class MadeUp:
            ("E6", "strata", "v0.3.1", None, False), ("E7", "strata", "v0.3.4"), ("E8", "strata-ds", "v0.3.2.1"), ("E9", "inferssd", "v0.2.1"), ("E10", "gr00t", "n1.8-release-12-gd2b7e75"), ("E11", "whisper", "1.3.1"),
            ("E12", "moonshine", "0.2.6"), ("E13", "transcribe", "b6a6aca"), ("E14", "seamless", "5.16.0"), ("E15", "translate", "5.16.0"), ("E16", "personaplex", "3428dfd"), ("E17", "lfm-audio", "v1.4.0"),
            ("E18", "step-audio2", "0.31.0"), ("E19", "qwen3-omni", "0.31.0"), ("E20", "qwen3-tts", "0.31.0"), ("E21", "basalt", "0.12.0"), ("E22", "basalt", "0.7.0"), ("E23", "voice-clone", "074ca6d"),
-           ("E24", "minicpm-omni", "b290"), ("E25", "custom", None), ("E26", "ollama", None), ("E27", "lmstudio", None), ("E30", "linkd", "t0003"), ("E32", "strata", "v0.3.9"), ("E33", "basalt", "0.9.0"),
+           ("E24", "minicpm-omni", "b290"), ("E25", "custom", None), ("E26", "ollama", None), ("E27", "lmstudio", None), ("E28", "linkr", "v0.4.0"), ("E30", "linkd", "t0003"), ("E32", "strata", "v0.3.9"), ("E33", "basalt", "0.9.0"),
            ("E34", "lineengine", "v0.3.20-poly.15", "LineEngine v0.3.20-poly.15"))
     #: How many aliases have a command on an ID; the rest have none.
     COMMANDS = {"E1": 14, "E2": 81, "E3": 81, "E4": 74, "E5": 74, "E6": 6, "E7": 6, "E8": 2, "E9": 3, "E10": 3, "E21": 7, "E22": 7, "E30": 3, "E32": 6, "E33": 7, "E34": 6}
@@ -161,7 +161,7 @@ class MadeUp:
         self.runners = json.loads((ROOT / "contract" / "controller.json").read_text(encoding="utf-8"))["runners"]
         self.catalog = [{"id": row["id"], "name": None, "labelKey": row.get("labelKey") or "", "noteKey": row.get("noteKey") or "", "icon": row.get("icon") or "", "registered": True, "package": "catalog",
                          "jobs": self.JOBS.get(row["id"], ["llm"])}
-                        for row in self.runners] + [{"id": "linkd", "name": None, "icon": "", "registered": False, "package": "link", "jobs": ["llm"]}]
+                        for row in self.runners] + [{"id": one, "name": None, "icon": "", "registered": False, "package": "link", "jobs": ["llm"]} for one in ("linkd", "linkr")]
         self.ids = [self.id(*said) for said in self.IDS]
         self.rows = [{"kind": "model", "path": f"{name}/acme/Q4/{name}-Q4.gguf", "sizeGb": 17.6, "ggufMeta": {"contextLength": 262144}} for name in (self.MODEL, self.ROBOT, self.PLAIN)]
         self.folders, self.ratings, self.blocks = [], {}, {}
@@ -191,6 +191,8 @@ class Cases:
     """The page, and what every case of the step does with it."""
 
     LANGS = ("ru", "en", "de", "es", "zh", "ar")
+    #: What the page says of itself once it can be read (`window.page`).
+    READY = "ready"
 
     def __init__(self, page):
         self.page = page
@@ -198,7 +200,7 @@ class Cases:
     def open(self, *size, **how):
         page = self.page.open(*size, **how)
         for _ in range(200):
-            if page.eval("!!window.problem || !!window.page?.ready"):
+            if page.eval(f"!!window.problem || !!window.page?.{self.READY}"):
                 break
             time.sleep(.02)
         assert not page.eval("window.problem || ''"), page.eval("window.problem")
@@ -351,15 +353,60 @@ class DraftCases(Cases):
     def picked(self):
         return self.page.eval("[page.build.picked.engine, page.build.step]")
 
+    @staticmethod
+    def eye(got):
+        """The tiles as an eye goes over them: row by row, along each from the left."""
+        return [tile["id"] for tile in sorted(got["tiles"], key=lambda tile: (round(tile["at"]["top"]), tile["at"]["left"]))]
+
+    @staticmethod
+    def spans(got):
+        """The rows of the grid from the top: how many columns each of its tiles takes."""
+        column, rows = min(tile["at"]["right"] - tile["at"]["left"] for tile in got["tiles"]), {}
+        for tile in got["tiles"]:
+            rows.setdefault(round(tile["at"]["top"]), []).append(round((tile["at"]["right"] - tile["at"]["left"]) / column))
+        return [rows[top] for top in sorted(rows)]
+
+    def filled(self, where, got):
+        """No row has an empty place where a tile of a row under it would stand."""
+        rows = self.spans(got)
+        for at, row in enumerate(rows):
+            room, below = got["columns"] - sum(row), [wide for later in rows[at + 1:] for wide in later]
+            assert not room or not below or min(below) > room, (where, f"row {at + 1} has {room} empty of {got['columns']} columns, and a tile that would fill it stands lower", rows)
+
+    def walked(self, start, back=False):
+        """The tiles as Tab, or Shift+Tab, goes over them from the press `start`, or from where the keyboard is; and each stop: its tile and its press."""
+        page, stops = self.page, []
+        if start:
+            page.eval(f"document.querySelector({json.dumps(start)}).focus()")
+        for _ in range(3 * len(self.KEYS)):
+            page.key("Tab", 9, shift=back)
+            at = page.eval("(() => { const el = document.activeElement, tile = el.closest('.engine-tile'); return tile && [tile.dataset.tId, el.dataset.t || el.dataset.cellSettingsPick || '']; })()")
+            if not at and stops:
+                break
+            stops += [at] if at else []
+        tiles = list(dict.fromkeys(tile for tile, _press in stops))
+        assert [tile for tile, _press in stops] == [one for tile in tiles for one in [tile] * sum(stop[0] == tile for stop in stops)], ("all of a tile before the next one", stops)
+        return tiles, stops
+
     def whole(self):
-        """The block of a large window, 1568 × 490 px: every ID is in sight, and nothing scrolls. In every language."""
+        """The block of a large window, 1568 × 490 px: every one of the 32 IDs is in sight, and nothing scrolls, of a model with marks and of one with
+        none, before a pick and after it. In every language. In the block of a smaller window, 1187 × 490 px, no row has a hole either."""
         for lang in self.LANGS:
-            self.open(1980, 1000, lang=lang).eval("page.high(490); page.wide(1568)")
-            got = self.fresh()
-            assert sorted(self.ids(got)) == sorted(self.KEYS), (lang, "every ID is on a tile", sorted(self.ids(got)))
-            assert got["list"]["wide"] == 1568 and got["list"]["holds"] <= got["list"]["high"] == 490, (lang, "all of them without scrolling", got["list"])
-            assert got["columns"] == 6 and max(tile["at"]["bottom"] for tile in got["tiles"]) <= got["list"]["bottom"], (lang, got["columns"])
-            assert {round(one["at"]["bottom"] - one["at"]["top"]) for one in self.ids(got).values()} == {24}, (lang, "the low versions of the accepted picture")
+            page = self.open(1980, 1000, lang=lang)
+            for model in (MadeUp.MODEL, MadeUp.PLAIN):
+                page.eval("page.high(490); page.wide(1568)")
+                got = self.fresh(model)
+                assert sorted(self.ids(got)) == sorted(self.KEYS) and len(self.KEYS) == 32, (lang, "every ID is on a tile", sorted(self.ids(got)))
+                assert got["list"]["wide"] == 1568 and got["list"]["holds"] <= got["list"]["high"] == 490, (lang, model, "all of them without scrolling", got["list"])
+                assert got["columns"] == 6 and max(tile["at"]["bottom"] for tile in got["tiles"]) <= got["list"]["bottom"], (lang, got["columns"])
+                assert {round(one["at"]["bottom"] - one["at"]["top"]) for one in self.ids(got).values()} == {24}, (lang, "the low versions of the accepted picture")
+                self.filled((lang, model, 1568), got)
+                stood = {key: one["at"] for key, one in self.ids(got).items()}
+                assert {key: one["at"] for key, one in self.ids(self.fresh(model, "E9")).items()} == stood, (lang, model, "a pick moves no tile")
+                page.eval("page.wide(1187)")
+                got = self.fresh(model)
+                self.filled((lang, model, 1187), got)
+                assert got["list"]["wide"] == 1187 and got["list"]["spread"] <= got["list"]["wide"] and sorted(self.ids(got)) == sorted(self.KEYS), (lang, model, got["list"])
 
     def stands(self):
         """No tile moves when an ID is picked, when the pick is cleared, when the marks are not known, when the launch is locked: the row and the line
@@ -402,8 +449,7 @@ class DraftCases(Cases):
             for lang in self.tongues(width):
                 got = self.fresh()
                 assert sorted(self.ids(got)) == sorted(self.KEYS), (width, lang, "every ID stands on a tile", sorted(self.ids(got)))
-                places = [(round(tile["at"]["top"]), round(tile["at"]["left"])) for tile in got["tiles"]]
-                assert places == sorted(places), (width, lang, "the tiles stand in their order as the eye goes, none pulled up into a hole before it: Tab goes by it", places)
+                self.filled((width, lang), got)
                 for tile in got["tiles"]:
                     for one in tile["ids"]:
                         where = (width, lang, one["key"])
@@ -473,21 +519,10 @@ class DraftCases(Cases):
                 assert page.eval("[page.menu(), document.activeElement.dataset.t, document.activeElement.dataset.tId]") == [None, "engine-tile-menu", engine], (size, engine, "Escape")
 
     def keys(self):
-        """Tab goes over the tiles as the eye does — row by row, from the left —, and over all of a tile before the next; Enter opens «⋯»."""
+        """Enter opens «⋯», and its items come next; Enter on an ID picks it. A version, its star and the «⋯» of its tile are stops of their own."""
         page = self.open()
         got = self.fresh()
-        page.eval("document.querySelector('[data-fit-filter=\"host\"]').focus()")
-        stops = []
-        for _ in range(3 * len(self.KEYS)):
-            page.key("Tab", 9)
-            at = page.eval("(() => { const el = document.activeElement, tile = el.closest('.engine-tile'), r = tile?.getBoundingClientRect(); return tile && [tile.dataset.tId, el.dataset.t, el.dataset.tId, Math.round(r.top + document.querySelector('[data-build-stage]').scrollTop), Math.round(r.left)]; })()")
-            if not at:
-                break
-            stops.append(at)
-        tiles = list(dict.fromkeys(stop[0] for stop in stops))
-        assert tiles == [tile["id"] for tile in got["tiles"]] and [stop[0] for stop in stops] == [one for tile in tiles for one in [tile] * sum(stop[0] == tile for stop in stops)], ("each tile once", tiles)
-        places = [next((stop[3], stop[4]) for stop in stops if stop[0] == tile) for tile in tiles]
-        assert places == sorted(places), ("the keyboard goes down the rows, and along each from the left", places)
+        _tiles, stops = self.walked('[data-fit-filter="host"]')
         assert len(stops) == 2 * len(self.KEYS) + sum(bool(tile["more"]) for tile in got["tiles"]), ("a version, its star, and the «⋯» of a tile", len(stops))
         page.eval(f"document.querySelector({json.dumps(self.more('prism'))}).focus()")
         page.key("Enter", 13)
@@ -504,6 +539,32 @@ class DraftCases(Cases):
 
     def laid(self):
         return self.fresh()
+
+    def order(self):
+        """Tab goes over the tiles as the eye does — row by row, along each from the left —, and Shift+Tab back the same way. A small tile stands in the
+        place two wide ones leave between them, and the keyboard comes to it in its turn there, though the page names it later. A filter, or words
+        typed, that leave an engine one version in sight make its tile a column wide and the rows anew: the order is the eye's again."""
+        page, column = self.open(1980, 1000), lambda got, engine: self.tile(got, engine)["at"]["right"] - self.tile(got, engine)["at"]["left"]
+        for wide in (1568, 1187):
+            page.eval(f"page.high(490); page.wide({wide})")
+            self.laid()
+            for shown in ("all", "host", "2"):
+                page.click(f'[data-fit-filter="{"all" if shown == "2" else shown}"]')
+                if shown == "2":
+                    page.click("[data-fit-grid-search]")
+                    page.chrome.key("2", 50)
+                got, where = self.grid(), (wide, shown)
+                eye = self.eye(got)
+                self.filled(where, got)
+                assert where != (1568, "all") or eye != [tile["id"] for tile in got["tiles"]], (where, "a tile stands where the page does not name it: else this case holds nothing", eye)
+                assert (column(got, "prism") > 1.5 * column(got, "strata-ds")) is (shown == "all"), (where, "an engine with one version in sight is a column wide", self.spans(got))
+                tiles, stops = self.walked('[data-fit-filter="host"]')
+                assert tiles == eye, (where, "Tab goes as the eye does", tiles, eye)
+                presses = f"[...document.querySelectorAll('.engine-tile[data-t-id=\"{tiles[-1]}\"] button')].filter((one) => one.getClientRects().length && !one.disabled)"
+                page.eval(f"{presses}.at(-1).focus()")
+                assert self.walked("", back=True)[1] == stops[-2::-1], (where, "and Shift+Tab goes back the same way", eye)
+            page.click("[data-fit-grid-search]")
+            page.key("Backspace", 8)
 
     def starred(self):
         """A star pressed by the key keeps the keyboard, however long the answer takes and wherever its engine goes; a person who has gone on is
@@ -621,14 +682,15 @@ class SettingsCases(DraftCases):
         return self.settle()
 
     def whole(self):
-        """The block of a window, 1187 × 490 px: at least 27 of the 31 IDs are in sight before a person scrolls. In every language, of a model with
-        marks and of one with none."""
+        """The block of a window, 1187 × 490 px: at least 27 of the 32 IDs are in sight before a person scrolls, and no row has a hole. In every language,
+        of a model with marks and of one with none."""
         seen = {}
         for lang in self.LANGS:
             self.open(1980, 1000, lang=lang).eval("page.high(490); page.wide(1187)")
             for cell in ("c1", "c3"):
                 got = self.settle(cell)
                 ids = self.ids(got)
+                self.filled((lang, cell), got)
                 assert sorted(ids) == sorted(self.KEYS) and got["list"]["wide"] <= 1187 and got["list"]["spread"] <= got["list"]["wide"], (lang, cell, got["list"])
                 seen.setdefault(lang, []).append(sum(one["at"]["bottom"] <= got["list"]["bottom"] + .5 for one in ids.values()))
         print("  IDs in sight in the settings, marked and not:", seen)
@@ -675,8 +737,8 @@ class SettingsCases(DraftCases):
 class EngineRunner(Runner):
     NAME = "engine step"
     CASES = {"saved": (SavedCases, ("row", "card", "presses", "line", "note")),
-             "draft": (DraftCases, ("whole", "stands", "row", "fits", "search", "menu", "keys", "starred", "blocks", "carried", "finger", "note")),
-             "settings": (SettingsCases, ("whole", "tried", "keys", "starred", "refused"))}
+             "draft": (DraftCases, ("whole", "stands", "row", "fits", "search", "menu", "order", "keys", "starred", "blocks", "carried", "finger", "note")),
+             "settings": (SettingsCases, ("whole", "tried", "order", "keys", "starred", "refused"))}
 
     @staticmethod
     def page():

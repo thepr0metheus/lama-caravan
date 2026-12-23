@@ -215,9 +215,18 @@ const cardsOf = (html, kind) => [...html.matchAll(new RegExp(`data-build-card="$
 const tilesOf = (html) => html.split(/<div class="engine-tile(?=[" ])/).slice(1).map((one) => [attr(one, "data-t-id"),
   one.split('data-t="engine-tile-name"')[1].split(">").slice(1).join(">").split("</b></span>")[0].replace(/<[^>]*>/g, ""), attr(one, "data-t-state"),
   unescape((one.match(/data-t="engine-tile-said"[^>]*>([^<]*)</) || [])[1] || ""), [...one.matchAll(/data-build-key="([^"]*)"/g)].map((m) => m[1])]);
+// The bars of the files on the quant step (issue #749), each `[the words over its name and the name, what stands under it, what a press does, its
+// state]`: "put" — into the build, "look" — shown, not put, "" — nothing. A saved build's are no presses.
+const barsOf = (html) => html.split('class="launch-quant-bar ').slice(1).map((one) => [[...one.split("</button>")[0].matchAll(/<(?:small|b)>([^<]*)</g)].map((m) => m[1]).join(" "),
+  unescape((one.match(/class="launch-quant-size[^>]*>([^<]*)</) || [])[1] || ""), /^[^>]* data-build-card="quant"/.test(one) ? "put" : /^[^>]* data-quant-focus="/.test(one) ? "look" : "",
+  attr(one.slice(0, one.indexOf(">")), "data-t-state")]);
+// The whole line a bar's hover says of its file, by the file.
+const barTitle = (html, file) => unescape(attr((html.split('class="launch-quant-bar ').find((one) => one.includes(` data-quant-key="${file}"`)) || "").split(">")[0], "title"));
 // The facts of the ID picked, over the tiles (issue #748), as they are read: the caption and the value.
-const factsOf = (html) => [...html.matchAll(/data-t="machine-build-fact" data-t-id="([a-z]+)"[^>]*><dt>[^<]*<\/dt><dd>([\s\S]*?)<\/dd>/g)].map((m) => [m[1], unescape(m[2].replace(/<[^>]*>/g, ""))]);
+const factsOf = (html) => [...html.matchAll(/data-t="machine-build-fact" data-t-id="([a-z]+)"[^>]*><dt><bdi>[^<]*<\/bdi><\/dt><dd>([\s\S]*?)<\/dd>/g)].map((m) => [m[1], unescape(m[2].replace(/<[^>]*>/g, ""))]);
 const words = (html, id) => [...html.matchAll(new RegExp(`data-t="machine-build-none" data-t-id="${id}(?:-\\d+)?">([^<]*)<`, "g"))].map((m) => m[1]);
+// What the line over the bars says (issue #749).
+const quantLine = (html) => [...html.matchAll(/data-t="machine-build-quant-line" data-t-state="[a-z]+">([^<]*)</g)].map((m) => unescape(m[1]));
 const unescape = (s) => String(s).replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 // A step of the path: its kind, its mark, whether the stage shows it, its state, what it says.
 const steps = (html) => [...html.matchAll(/<button type="button" class="launch-path-node is-([a-z]+)[^"]*" data-build-step="[a-z]+" data-machine-own aria-pressed="(true|false)"( disabled)? data-t="machine-build-step" data-t-id="[a-z]+" data-t-state="([a-z]+)" title="[^"]*">[\s\S]*?<\/small>(?:<strong[^>]*>(?:<span>)?([^<]*)(?:<\/span>)?<\/strong>)?<\/span><b class="launch-path-mark" aria-hidden="true">([^<]*)<\/b>/g)]
@@ -308,8 +317,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   S.log.length = 0;
   S.click(S.step("quant"));
   let html = S.draw();
-  out.quantStep = { stage: stageOf(html), quants: cardsOf(html, "quant"), engines: cardsOf(html, "engine").length, log: S.log.splice(0),
-                    quantWords: [...html.matchAll(/data-build-card="quant"[\s\S]*?<\/button>/g)].map((m) => [(m[0].match(/launch-quant-card-name">([^<]*)<\/span>/) || [])[1] || "", (m[0].match(/launch-quant-card-verdict">([^<]*)<\/span>/) || [])[1] || ""]) };
+  out.quantStep = { stage: stageOf(html), quants: cardsOf(html, "quant").map((card) => card[0]), bars: barsOf(html), engines: cardsOf(html, "engine").length, log: S.log.splice(0) };
   // Issue #168: на полке и в наведении колонки размера кэш назван моделью, которую держит, — а не размеченным именем папки и не «snapshots».
   const T = page();
   const tr = { name: "translate", builds: [{ file: "translate/models--facebook--nllb-200-distilled-600M", gb: 2.4, parts: 1, found: 1 }],
@@ -317,7 +325,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   T.draw(tr);
   T.b.step = "quant";
   const trHtml = T.draw(tr);
-  out.translateBuild = { card: (cardsOf(trHtml, "quant")[0] || []).slice(0, 2), name: T.b.quants()[0].name, title: MachineModels.sizesTitle(tr) };
+  out.translateBuild = { card: (cardsOf(trHtml, "quant")[0] || []).slice(0, 2), bars: barsOf(trHtml), name: T.b.quants()[0].name, title: MachineModels.sizesTitle(tr) };
   out.sameStep = { pressed: S.b.show("quant"), log: S.log.splice(0) };
   S.click(S.step("params"));
   html = S.draw();
@@ -328,25 +336,8 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   out.otherNodes = ["model", "place", "power", "talk"].map((node) => { S.click(S.step(node)); return [node, S.b.step, stageOf(S.draw())]; });
   out.unknownStep = [S.b.show("nope"), S.b.step];
 }
-// The weight and share of F16 of the selected quant stand in the line below the carousel, once (issue #268), not on every card. A file that
-// is here has no «download»; a file with no weight says no number, not «0 GB». Its own page, so the presses do not touch the scenario above.
-{
-  const SV = page();
-  SV.draw();
-  SV.click(SV.step("quant"));
-  SV.click(SV.card("quant", Q4));
-  SV.click(SV.step("quant"));
-  const selHtml = SV.draw();
-  out.quantSelrow = { name: (selHtml.match(/launch-quant-selrow-name">([^<]*)</) || [])[1] || "",
-                      facts: (selHtml.match(/launch-quant-selrow-facts">([^<]*)</) || [])[1] || "",
-                      fetch: /data-quant-download/.test(selHtml) };
-  SV.click(SV.card("quant", Q4));
-  SV.click(SV.card("quant", PQ));
-  SV.click(SV.step("quant"));
-  out.quantSelrowNoWeight = (SV.draw().match(/launch-quant-selrow-facts">([^<]*)</) || [])[1] || "";
-}
-// Issue #217: the UD- variant and the plain scheme are two builds of one model — two cards, named apart. The library holds both
-// folders (`…/unsloth/Q4_K_XL` and `…/unsloth/UD-Q4_K_XL`); the owner: «Хочу видеть их отдельными». The card's name is the quant
+// Issue #217: the UD- variant and the plain scheme are two builds of one model — two bars, named apart. The library holds both
+// folders (`…/unsloth/Q4_K_XL` and `…/unsloth/UD-Q4_K_XL`); the owner: «Хочу видеть их отдельными». The bar's name is the quant
 // folder's own (LibraryPath.quant), and the size hover names each build by its folders — neither reads one label for the two.
 {
   const U = page();
@@ -357,7 +348,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   U.b.step = "quant";
   const html = U.draw(pair);
   out.udPair = { cards: cardsOf(html, "quant").map((c) => [c[0], c[1]]), names: U.b.quants().map((c) => c.name),
-                 words: [...html.matchAll(/data-build-card="quant"[\s\S]*?launch-quant-card-name">([^<]*)<\/span>/g)].map((m) => m[1]),
+                 bars: barsOf(html),
                  title: MachineModels.sizesTitle(pair) };
 }
 // The main way: an engine ID, the stage on to the quants, no file refused, the quant — whole, the stage on to the settings; a set; another
@@ -391,7 +382,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   out.engineAgain = { unwanted: cardsOf(html, "engine").find(([key]) => key === "E4"), llama: cardsOf(html, "engine").find(([key]) => key === "E1")?.[1],
                       pressed: [...html.matchAll(/data-build-card="engine" data-build-key="([^"]*)"[^>]* aria-pressed="true"/g)].map((m) => m[1]),
                       facts: factsOf(html), tile: tilesOf(html).find(([engine]) => engine === "strata"),
-                      press: (html.match(/<button type="button" class="stage-link" data-build-empty="engine" data-machine-own data-t="machine-build-empty" data-t-id="engine">([\s\S]*?)<\/button>/) || [])[1] ?? null };
+                      press: (html.match(/<button type="button" class="stage-link" data-build-empty="engine" data-machine-own title="Clear the pick" data-t="machine-build-empty" data-t-id="engine">([\s\S]*?)<\/button>/) || [])[1] ?? null };
   // Issue #132: what the press over a step's cards says in each language, beside the two things its old words were taken for — the «4 · Place»
   // node of the path and the disk clean-up's «Free up space…».
   out.pressWords = {};
@@ -658,6 +649,8 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   G.fire("pointerup", { clientX: 110, clientY: 300 });
   out.offPath = { quant: G.b.picked.quant, log: G.log.splice(0) };
   await pause(5);
+  // The quant step asked the hub for the model's files (issue #749), and its answer drew the page again: no doing of a carry's.
+  G.log.length = 0;
   // A dim card — Basalt's engine ID, whose engine this page's registry does not know (issue #720: no file is dim for its name any more).
   G.fire("pointerdown", { button: 0, pointerType: "mouse", clientX: 100, clientY: 100, target: G.card("engine", "E3", { dim: true }) });
   G.at.under = G.rail;
@@ -862,7 +855,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   out.otherModel = { picked: { ...H.b.picked }, model: H.b.model, step: H.b.step };
   const engineWords = words(H.b.html(alpha, "box", { cells: CELLS, runners }), "engine");
   H.b.show("quant");
-  const quantWords = words(H.b.html(alpha, "box", { cells: CELLS, runners }), "quant");
+  const quantWords = quantLine(H.b.html(alpha, "box", { cells: CELLS, runners }));
   out.noFiles = { engines: engineWords, quants: quantWords };
 }
 // issue #52: the owner's engine note rides on the catalog rows; the tile of an engine is named as the catalog names it — the owner's own
@@ -950,14 +943,13 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const UNCOUNTED = "Deep-GGUF/bartowski/Q4_K_M/deep-Q4_K_M-00001-of-00002.gguf";
   const deep = lineOf("Deep-GGUF", [{ path: WHOLE, sizeGb: 473.1, parts: 10, partsFound: 10 }, { path: SHORT, sizeGb: 0.01, parts: 9, partsFound: 1 },
                                     { path: UNCOUNTED, sizeGb: 30 }]);
-  const quantWords = (html) => [...html.matchAll(/data-build-card="quant"[\s\S]*?<\/button>/g)].map((m) => [(m[0].match(/launch-quant-card-name">([^<]*)<\/span>/) || [])[1] || "", (m[0].match(/launch-quant-card-verdict">([^<]*)<\/span>/) || [])[1] || ""]);
-  const refused = (html) => [...html.matchAll(/data-build-card="quant" data-build-key="([^"]*)"[^>]*aria-disabled="true"/g)].map((m) => m[1]);
   const D = page();
   await D.b.readOnce();
   D.draw(deep);
   D.click(D.step("quant"));
   const before = D.draw(deep);
   D.log.length = 0;
+  // Pressed as a card that is put — a page drawn before the file was found short would still hold one.
   D.click(D.card("quant", SHORT));
   const press = { picked: D.b.picked.quant, step: D.b.step, log: D.log.splice(0) };
   const pick = D.b.pick("quant", SHORT);
@@ -980,7 +972,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   H.click(H.step("quant"));
   const cut = H.draw(heads);
   H.click(H.card("quant", CUT));
-  out.cutShort = { cards: cardsOf(cut, "quant"), words: quantWords(cut), refused: refused(cut), picked: H.b.picked.quant, pick: H.b.pick("quant", CUT) };
+  out.cutShort = { bars: barsOf(cut), title: barTitle(cut, CUT), picked: H.b.picked.quant, pick: H.b.pick("quant", CUT) };
   // Issue #155, part 2: a file that did not load on this machine with the engine picked, the last time (the machine's `loadFailures`, read
   // into the builds by the list: MachineModels.build `failures`, as LibraryLack.failures reads them) — dim, «failed», its words under its
   // name and in its hover, and still taken: a press puts it, and the launch carries its verdict for the start's question; negative: with
@@ -1009,12 +1001,11 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const picked = F.b.picked.quant;
   F.click(F.step("quant"));
   const failedHtml = F.draw(tried);
-  out.loadFailed = { cards: cardsOf(llama, "quant"), words: quantWords(llama), refused: refused(llama), picked,
+  out.loadFailed = { bars: barsOf(llama), title: barTitle(llama, TRIED), mark: (llama.match(/class="launch-quant-failed" title="([^"]*)" aria-hidden="true">([^<]*)</) || []).slice(1), picked,
                      on: cardsOf(failedHtml, "quant").find(([key]) => key === TRIED) ?? null,
-                     failedClass: /data-build-key="Deep-GGUF\/x\/F16\/deep-F16\.gguf"/.test(llama) && /class="launch-quant-card is-quant is-failed"/.test(llama),
-                     launch: F.b.launch()?.lack || null, noEngine: cardsOf(noEngine, "quant"), strata: cardsOf(strata, "quant") };
-  out.partsMissing = { cards: cardsOf(before, "quant"), words: quantWords(before), refused: refused(before), press, pick,
-                       vllm: cardsOf(vllm, "quant").find(([key]) => key === SHORT), whole: D.b.picked.quant, hover: MachineModels.sizesTitle(deep).split("\n"),
+                     launch: F.b.launch()?.lack || null, noEngine: [barsOf(noEngine), noEngine.includes("launch-quant-failed")], strata: [barsOf(strata), strata.includes("launch-quant-failed")] };
+  out.partsMissing = { bars: barsOf(before), title: barTitle(before, SHORT), press, pick,
+                       vllm: [barsOf(vllm), barTitle(vllm, SHORT)], whole: D.b.picked.quant, hover: MachineModels.sizesTitle(deep).split("\n"),
                        verdicts: deep.builds.map((build) => build.partsMissing) };
 }
 // The saved sets: being read, not read, read with nothing for the engine — each said, and the cells' settings still offered.
@@ -1191,12 +1182,12 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const noRunner = at("engine", insp("running", { cell: { details: details({ runner: "" }), runner: "", runnerId: "" } }));
   out.cells.engine = [(eng.match(/data-t="machine-build-change-words" data-t-state="([a-z]+)">([^<]*)</) || []).slice(1), eng.includes("My llama"),
                       (stoppedEngine.match(/data-t="machine-build-change-words" data-t-state="([a-z]+)"/) || [])[1],
-                      noRunner.includes(`<dd>${en.pathCellUnsaid}</dd>`) && !noRunner.includes('data-t="machine-build-engine-note"') && !noRunner.includes("My llama")];
+                      noRunner.includes(`<dd><bdi>${en.pathCellUnsaid}</bdi></dd>`) && !noRunner.includes('data-t="machine-build-engine-note"') && !noRunner.includes("My llama")];
   const quant = at("quant");
-  const unsaid = at("quant", insp("running", { facts: { quant: "" } }));
-  out.cells.quant = [quant.includes('launch-quant-selrow-name">Q8_0<') && quant.includes('class="machine-quant-chip') && quant.includes('aria-current="true"'),
-                     quant.includes('data-t="launch-quant-selrow"') && !quant.includes('data-quant-download'),
-                     unsaid.includes('data-t="launch-quant-axis" data-t-state="none"') && !unsaid.includes('aria-current="true"')];
+  // Its record says no quant, and no file either: a build of an engine that takes a folder, or the voice of a server.
+  const unsaid = at("quant", insp("running", { facts: { quant: "" }, server: { slotConfig: { RUNNER: "llama-server" } } }));
+  const ownBar = (html) => html.split('class="launch-quant-bar ').slice(1).filter((one) => /^[^>]* aria-current="true"/.test(one)).map((one) => attr(one.slice(0, one.indexOf(">")), "data-quant-key"));
+  out.cells.quant = [barsOf(quant), ownBar(quant), barsOf(unsaid).length, ownBar(unsaid)];
   // #737 remark 7 (the owner, 2026-12-22): a saved assembly with no setting to name — its Settings step is the title and the tick alone, no
   // «No set», no empty value; the Place card's line of what it stands on drops that part with its separator.
   const bareButton = (at("params", insp("running", { facts: { sets: "" } })).match(/<button type="button" class="launch-path-node is-params[\s\S]*?<\/button>/) || [""])[0];
@@ -1290,7 +1281,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   CELL_CHAT.page.mounted = brought;
   out.cells.talkMounted = seenBy;
   const model = at("model");
-  out.cells.model = [model.includes('data-t="machine-build-model" data-t-id="Zeta-GGUF"') && model.includes('title="acme/Zeta-GGUF"><dt>Author</dt><dd>&lt;acme&gt;</dd>'), model.includes("the note"),
+  out.cells.model = [model.includes('data-t="machine-build-model" data-t-id="Zeta-GGUF"') && model.includes('title="acme/Zeta-GGUF"><dt><bdi>Author</bdi></dt><dd><bdi>&lt;acme&gt;</bdi></dd>'), model.includes("the note"),
                      (model.match(/class="stage-link"/g) || []).length];
   // Its life: on its way in or out, stopped, failed, not answering — the line read off its power switch.
   const life = (phase, over = {}) => { S.b.nodes.set("c22011", "power"); const h = drawCell(insp(phase, over)); return [phaseOf(h), sw(h, "power"), sw(h, "fix")]; };
@@ -1713,9 +1704,9 @@ const sentBy = async (L, deps) => {
   draw();
   L.click(L.card("engine", "E9"));
   draw();
-  const quantsE9 = quantsOf();
+  const quantsE9 = quantsOf(), foreign = [barsOf(L.b.parts.stage), barTitle(L.b.parts.stage, Q4)];
   out.ownLine = { cards, offers: { line: offers("lineengine"), llama: offers("llama-server") }, quant: quant && quant.slice(0, 2), picked, state,
-                  launch: launch && { runner: launch.runner, engineId: launch.engineId, file: launch.file }, made, quantsE5, quantsE9, e9: L.b.picked.engine,
+                  launch: launch && { runner: launch.runner, engineId: launch.engineId, file: launch.file }, made, quantsE5, quantsE9, foreign, e9: L.b.picked.engine,
                   sentEmpty, sentFilled, switched, switchedFit, keptBuilds };
   PAGE_ALIASES.PAGE.data = ON_FIELDS;
   setState({ runners: [], models: [], artifacts: [] });
@@ -2007,17 +1998,16 @@ class PathRoom:
         return self.stage() - self.box(".launch-path", "padding") - phase - foot - 2 * self.length("var(--ui-s2)")
 
 
-class QuantChipFit:
-    """The chip of a quant's short card on the Quant step (issue #131's chip, issue #268's carousel): the card stands its name and chip one
-    under another, and the chip is kept to one line inside the card — a long one is cut with an ellipsis, never wraps out of the card or lies
-    over its name. Read from launch-path.css and machine.css by value — a browser is not in CI.
+class QuantBarFit:
+    """The words of a bar on the Quant step (issue #749; before it the chip of a quant's short card, issues #131 and #268): the bar stands them one
+    under another, each kept to one line inside the bar — a long one is cut with an ellipsis, never wraps, never reaches the bar beside it —, and
+    a bar is no lower and no higher than what it holds. Read from launch-quant.css by value — a browser is not in CI."""
 
-    The old three-column grid's chip stood in a subgrid row of the card's wrap (issue #131); the carousel's card is a flex column of its own,
-    the chip its second line, and the weight and state stand in the selrow below the line, once (issue #268, the owner's «Микс A2»)."""
+    #: The words of a bar: what stands over its quant's name, and the name.
+    WORDS = (".launch-quant-bar small", ".launch-quant-bar b")
 
-    def __init__(self, path_css, machine_css, ui_css):
-        self.rules = CssRules.rules(path_css) + CssRules.rules(machine_css)
-        self.tokens = {name: float(px) for name, px in re.findall(r"(--build-card-pad|--ui-s\d):\s*([\d.]+)px", machine_css + ui_css)}
+    def __init__(self, css):
+        self.rules = CssRules.rules(css)
 
     def rule(self, sel):
         """The declarations of the rules that name exactly `sel`, the later ones over the earlier."""
@@ -2027,57 +2017,40 @@ class QuantChipFit:
                 out.update(declarations)
         return out
 
-    def px(self, value):
-        value = (value or "").strip()
-        found = re.fullmatch(r"var\((--[\w-]+)\)", value)
-        return self.tokens.get(found.group(1)) if found else CssRules.px(value)
-
     def problems(self):
-        bad = []
-        card, chip, base = self.rule(".launch-quant-card"), self.rule(".launch-quant-card .machine-quant-chip"), self.rule(".machine-quant-chip")
-        if card.get("display") != "flex" or card.get("flex-direction") != "column":
-            bad.append("the short card does not stand its name and chip one under another")
-        if chip.get("white-space") != "nowrap" or chip.get("overflow") != "hidden" or chip.get("text-overflow") != "ellipsis":
-            bad.append("the chip is not kept to one line inside the card")
-        if chip.get("max-width") != "100%":
-            bad.append("the chip may reach past the card's end")
-        if "position" in chip or "top" in chip:
-            bad.append("the chip lies over the card from a fixed top again")
-        if base.get("min-height") != "0":
-            bad.append("the chip keeps the 34 px every button keeps (cards.css `button`): a chip of one line is a block of two")
+        bad, bar, slot = [], self.rule(".launch-quant-bar"), self.rule(".launch-quant-slot")
+        if bar.get("display") != "flex" or bar.get("flex-direction") != "column":
+            bad.append("the bar does not stand its words one under another")
+        for sel in self.WORDS:
+            words = self.rule(sel)
+            if words.get("white-space") != "nowrap" or words.get("overflow") != "hidden" or words.get("text-overflow") != "ellipsis":
+                bad.append(f"{sel} is not kept to one line inside the bar")
+        if bar.get("width") != "100%" or bar.get("min-width") != "0":
+            bad.append("the bar may reach over the one beside it")
+        if bar.get("min-height") != "0":
+            bad.append("the bar keeps the 34 px every button keeps (cards.css `button`)")
+        if (CssRules.px(slot.get("min-width")), CssRules.px(slot.get("max-width"))) != (54, 92):
+            bad.append("a bar is not 54 to 92 px wide (issue #749)")
         return bad
 
 
-def section_quant_chip():
-    print("бирка кванта внутри короткой карточки (issue #131, #268):")
-    read = lambda name: (ROOT / "static" / "css" / name).read_text(encoding="utf-8")  # noqa: E731
-    path_css, machine_css, ui_css = read("launch-path.css"), read("machine.css"), read("ui.css")
-    got = QuantChipFit(path_css, machine_css, ui_css).problems()
-    check(got == [], "бирка — вторая строка короткой карточки, под именем: одна строка, длинная обрезана многоточием, не вылезает за край и не "
-          f"лежит поверх имени; бирка высотой в свою строку, не в 34 px кнопки{f' — {got}' if got else ''}")
+def section_quant_bar():
+    print("слова столбика кванта (issue #131, #268, #749):")
+    css = (ROOT / "static" / "css" / "launch-quant.css").read_text(encoding="utf-8")
+    got = QuantBarFit(css).problems()
+    check(got == [], "слова столбика стоят друг под другом, каждое в одну строку: длинное обрезано многоточием и не лежит на соседнем столбике; "
+          f"столбик шириной 54–92 px и высотой в свои слова, не в 34 px кнопки{f' — {got}' if got else ''}")
 
-    def named(css_name, old, new, part):
-        css = {"launch-path.css": path_css, "machine.css": machine_css}
-        if old not in css[css_name]:
-            return False
-        css[css_name] = css[css_name].replace(old, new, 1)
-        said = QuantChipFit(css["launch-path.css"], css["machine.css"], ui_css).problems()
-        return any(part in line for line in said)
+    def named(old, new, part):
+        return old in css and any(part in line for line in QuantBarFit(css.replace(old, new, 1)).problems())
 
-    check(named("launch-path.css", "display: flex; flex-direction: column; align-items: flex-start;",
-                "display: flex; flex-direction: row; align-items: flex-start;", "one under another"),
-          "negative: имя и бирка встали в один ряд — бирка легла бы на имя — названо")
-    check(named("launch-path.css", "max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;",
-                "max-width: 100%; overflow: hidden; text-overflow: ellipsis;", "one line"),
-          "negative: бирка снова переносится на две строки и растит карточку — названо")
-    check(named("launch-path.css", ".launch-quant-card .machine-quant-chip { max-width: 100%;",
-                ".launch-quant-card .machine-quant-chip {", "past the card's end"),
-          "negative: без предела ширины бирка вылезла бы за правый край карточки — названо")
-    check(named("launch-path.css", ".launch-quant-card .machine-quant-chip { max-width: 100%;",
-                ".launch-quant-card .machine-quant-chip { position: absolute; top: 4px; max-width: 100%;", "fixed top"),
-          "negative: бирка снова поверх карточки с постоянного верха (как было до issue #131) — названо")
-    check(named("machine.css", "gap: var(--ui-s1); min-height: 0; padding: 0 var(--ui-s2);", "gap: var(--ui-s1); padding: 0 var(--ui-s2);", "34 px"),
-          "negative: бирка снова высотой в кнопку, 34 px на одну строку — названо")
+    check(named("flex-direction: column; box-sizing: border-box; width: 100%;", "box-sizing: border-box; width: 100%;", "one under another"),
+          "negative: слова столбика встали в один ряд — названо")
+    check(named("display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;", "display: block; overflow: hidden; text-overflow: ellipsis;", "one line"),
+          "negative: длинное имя снова переносится на две строки и сдвигает столбик — названо")
+    check(named("width: 100%; min-width: 0; min-height: 0;", "min-height: 0;", "beside it"), "negative: столбик шире своего места, на соседнем — названо")
+    check(named("min-width: 0; min-height: 0; margin: 0;", "min-width: 0; margin: 0;", "34 px"), "negative: столбик снова не ниже 34 px кнопки — названо")
+    check(named("min-width: 54px; max-width: 92px;", "min-width: 40px; max-width: 92px;", "54 to 92"), "negative: столбик уже 54 px — названо")
 
 
 def section_room():
@@ -2131,28 +2104,21 @@ def section_steps(got):
     print("узлы пути:")
     q = got["quantStep"]
     check(q["stage"] == "quant" and q["engines"] == 0 and q["log"] == [["redraw"]], "шаг нажат — сцена на его карточках; negative: движков в сцене больше нет")
-    check(q["quants"] == [[Q4, "ok", ""], ["Zeta-GGUF/unsloth/Q8_0/zeta-Q8_0.gguf", "ok", ""], ["Zeta-GGUF/unsloth/PQ2_0/zeta-PQ2_0.gguf", "ok", ""]],
-          "кванты все годны, пока движка нет")
-    check(q["quantWords"] == [["Q4_K_M", ""], ["Q8_0", ""], ["PQ2_0", ""]],
-          f"квант назван папкой; короткая карточка — имя и бирка, вердикт только у сломанного файла (issue #268); negative: невзвешенный — без "
-          f"вердикта (получено {q['quantWords']})")
-    sr = got["quantSelrow"]
-    check(sr["name"] == "Q4_K_M" and "17.6 GiB" in sr["facts"] and "F16" in sr["facts"] and not sr["fetch"],
-          f"вес и доля F16 выбранного кванта — в строке под линией, один раз (issue #268); у файла, что на машине, кнопки «скачать» нет "
-          f"(получено {sr})")
-    check("GB" not in got["quantSelrowNoWeight"],
-          f"negative: квант без веса — в строке нет цифры, не «0 GiB» (получено {got['quantSelrowNoWeight']})")
+    check(q["quants"] == [Q4, "Zeta-GGUF/unsloth/Q8_0/zeta-Q8_0.gguf", "Zeta-GGUF/unsloth/PQ2_0/zeta-PQ2_0.gguf"]
+          and q["bars"] == [["Q4_K_M", "17.6", "put", "ok"], ["Q8_0", "30.2", "put", "ok"], ["PQ2_0", "", "put", "ok"]],
+          f"кванты все годны, пока движка нет: каждый файл — столбик с именем кванта и размером под ним, нажатие берёт его в запуск (issue #749); "
+          f"negative: у файла без веса нет цифры, не «0.0» (получено {q['bars']})")
     t = got["translateBuild"]
-    check(t["card"] == ["translate/models--facebook--nllb-200-distilled-600M", "ok"] and t["name"] == "facebook/nllb-200-distilled-600M"
+    check(t["card"] == ["translate/models--facebook--nllb-200-distilled-600M", "ok"] and t["bars"] == [["facebook/nllb-200-distilled-600M", "2.4", "put", "ok"]] and t["name"] == "facebook/nllb-200-distilled-600M"
           and t["title"] == "facebook/nllb-200-distilled-600M · 2.4 GiB",
-          "issue #168: кэш на полке — одна карточка, названная моделью, которую он держит, а не «snapshots» из хозяйства и не именем папки "
+          "issue #168: кэш на полке — один столбик, названный моделью, которую он держит, а не «snapshots» из хозяйства и не именем папки "
           f"с разметкой хаба; в наведении колонки размера — то же слово (получено {t})")
     check(got["sameStep"] == {"pressed": False, "log": []}, "negative: узел, который уже показан, — без перерисовки")
     u = got["udPair"]
-    check(u["names"] == ["Q4_K_XL", "UD-Q4_K_XL"] and u["words"] == ["Q4_K_XL", "UD-Q4_K_XL"]
+    check(u["names"] == ["Q4_K_XL", "UD-Q4_K_XL"] and u["bars"] == [["Q4_K_XL", "20.0", "put", "ok"], ["UD Q4_K_XL", "21.0", "put", "ok"]]
           and u["cards"] == [["Qwen3.8-Flash-Next-GGUF/unsloth/Q4_K_XL/Qwen3.8-Flash-Next-Q4_K_XL-00001-of-00004.gguf", "ok"],
                              ["Qwen3.8-Flash-Next-GGUF/unsloth/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf", "ok"]],
-          "issue #217: UD-вариант и обычный квант — две карточки выбора с разными именами (Q4_K_XL и UD-Q4_K_XL), каждая со своим файлом; "
+          "issue #217: UD-вариант и обычный квант — два столбика с разными именами (Q4_K_XL и UD над Q4_K_XL), каждый со своим файлом; "
           f"владелец хочет видеть их отдельными (получено {u})")
     check(u["title"] == "unsloth/Q4_K_XL · 20.0 GiB\nunsloth/UD-Q4_K_XL · 21.0 GiB",
           "issue #217: наведение колонки размера называет обе сборки их папками — автор/квант, UD- не теряется")
@@ -2189,7 +2155,7 @@ def section_picking(got):
           f"выбранный айдишник отмечен и глазу, и читалке экрана; negative: нажатым назван он один (получено {ea['llama']!r}, {ea['pressed']})")
     check(ea["facts"] == [["engine", "E1 🦙 llama.cpp"], ["version", "v1.1.1"], ["fit", "not marked"]],
           f"над плитками — что выбрано: айдишник, движок, версия, отметка (получено {ea['facts']})")
-    check(ea["press"] == '<span aria-hidden="true">⟦close⟧</span> Clear the pick',
+    check(ea["press"] == '<span aria-hidden="true">⟦close⟧</span> <b>Clear the pick</b>',
           f"issue #132: кнопка над плитками говорит, что она делает с выбором, — «✕ Clear the pick» (получено {ea['press']!r})")
     press_words = got["pressWords"]
 
@@ -2513,33 +2479,32 @@ def section_distinct(got):
 def section_cut_short(got):
     print("файл, обрезанный по заголовку, на шаге «Квант» (issue #155, часть 1):")
     c = got["cutShort"]
-    cut, fit, unread = "Deep-GGUF/x/F16/deep-F16.gguf", "Deep-GGUF/x/BF16/deep-BF16.gguf", "Deep-GGUF/x/Q6_K/deep-Q6_K.gguf"
     whole = "the file is cut short: tensors its header lists lie past its end — fetch it again on /hf"
-    check(c["cards"] == [[unread, "ok", ""], [cut, "dim", whole], [fit, "ok", ""]] and c["words"] == [["Q6_K", ""], ["F16", "file cut short"], ["BF16", ""]],
-          f"файл, тензоры которого по заголовку лежат за его концом, — тусклый: на карточке «файл обрезан», в подсказке — что скачать заново; "
+    check(c["bars"] == [["Q6_K", "7.0", "put", "ok"], ["F16", "cut short", "look", "dim"], ["BF16", "16.0", "put", "ok"]] and whole in c["title"],
+          f"файл, тензоры которого по заголовку лежат за его концом: под столбиком «обрезан», в подсказке — что скачать заново; "
           f"negative: файл, чей заголовок говорит, что тензоры в нём, и файл, заголовка которого никто не прочёл (не проверен), — обычные "
-          f"карточки; ряд — от худшего к лучшему (issue #263): Q6_K, затем F16 и BF16 одной глубины в порядке библиотеки (получено {c['cards']}, {c['words']})")
-    check(c["refused"] == [cut] and c["picked"] == "" and c["pick"] is False,
-          f"обрезанный не ставится ни нажатием, ни `pick`, в руку его не берут (получено {c})")
+          f"столбики; ряд — от худшего к лучшему (issue #263): Q6_K, затем F16 и BF16 одной глубины в порядке библиотеки (получено {c['bars']}, {c['title']})")
+    check(c["picked"] == "" and c["pick"] is False,
+          f"обрезанный не ставится ни нажатием, ни `pick`: его столбик только показывает файл, в руку его не берут (получено {c})")
 
 
 def section_load_failed(got):
     print("файл, который в прошлый раз не загрузился на этой машине с этим движком, на шаге «Квант» (issue #155, часть 2):")
     c = got["loadFailed"]
-    tried, fine = "Deep-GGUF/x/F16/deep-F16.gguf", "Deep-GGUF/x/BF16/deep-BF16.gguf"
+    tried = "Deep-GGUF/x/F16/deep-F16.gguf"
     short = "did not load last time: wrong number of tensors (llama.cpp b12854, 11/16)"
     whole = (short + ". The log said: “llama_model_load: error loading model: done_getting_tensors: wrong number of tensors”")
-    check(c["cards"] == [[tried, "failed", whole], [fine, "ok", ""]] and c["words"] == [["F16", short], ["BF16", ""]] and c["failedClass"],
-          f"с выбранным llama.cpp файл тусклый («failed», класс is-failed): на карточке — причина, движок с версией в работе (#429) и день, "
-          f"в подсказке — ещё и строка журнала; "
-          f"negative: файл, который здесь не пробовали, — обычная карточка (получено {c['cards']}, {c['words']}, класс {c['failedClass']})")
-    check(c["refused"] == [] and c["picked"] == tried and c["on"] is not None and c["on"][1] == "on",
-          f"и его всё же берут: нажатие ставит его, aria-disabled нет — оператор пробует его сознательно (получено {c['refused']}, {c['picked']}, {c['on']})")
+    check(c["bars"] == [["F16", "1.1", "put", "failed"], ["BF16", "16.0", "put", "ok"]] and c["mark"] == [short, "!"] and whole in c["title"],
+          f"с выбранным llama.cpp у файла состояние «failed» и «!» под столбиком: в подсказке знака — причина, движок с версией в работе (#429) и день, "
+          f"в подсказке столбика — ещё и строка журнала; "
+          f"negative: файл, который здесь не пробовали, — обычный столбик, и «!» один (получено {c['bars']}, {c['mark']}, {c['title']})")
+    check(c["picked"] == tried and c["on"] is not None and c["on"][1] == "on",
+          f"и его всё же берут: нажатие ставит его — оператор пробует его сознательно (получено {c['picked']}, {c['on']})")
     check(c["launch"] == {"state": "failed", "error": "wrong number of tensors", "engine": "llama.cpp", "version": "b12854",
                           "at": 1794830400, "line": "llama_model_load: error loading model: done_getting_tensors: wrong number of tensors"},
           f"сборка запуска несёт вердикт своего кванта — вопрос запуска назовёт ошибку (получено {c['launch']})")
-    check(c["noEngine"] == [[tried, "ok", ""], [fine, "ok", ""]] and c["strata"] == [[tried, "ok", ""], [fine, "ok", ""]],
-          f"negative: без движка — загрузки, о которой говорить, нет; с другим движком (Strata) отказ llama.cpp не его — обычные карточки "
+    check(c["noEngine"] == c["strata"] == [[["F16", "1.1", "put", "ok"], ["BF16", "16.0", "put", "ok"]], False],
+          f"negative: без движка — загрузки, о которой говорить, нет; с другим движком (Strata) отказ llama.cpp не его — обычные столбики без «!» "
           f"(получено {c['noEngine']}, {c['strata']})")
 
 
@@ -2597,23 +2562,19 @@ def section_parts_missing(got):
     print("недокачанный квант на шаге «Квант» (issue #136):")
     m = got["partsMissing"]
     whole = "Deep-GGUF/mrfakename/Q8_0/deep-Q8_0-00001-of-00010.gguf"
-    short = "Deep-GGUF/unsloth/Q8_K_XL/deep-UD-Q8_K_XL-00001-of-00009.gguf"
-    uncounted = "Deep-GGUF/bartowski/Q4_K_M/deep-Q4_K_M-00001-of-00002.gguf"
+    bars = [["Q4_K_M", "", "put", "ok"], ["Q8_0", "473.1", "put", "ok"], ["Q8_K_XL", "1 of 9", "look", "dim"]]
     said = "1 of 9 parts in the library — fetch the rest on /hf first"
-    check(m["cards"] == [[uncounted, "ok", ""], [whole, "ok", ""], [short, "dim", said]],
-          f"квант, у которого в библиотеке 1 часть из 9, — тусклый и в подсказке говорит, сколько частей и где докачать; negative: целый квант "
-          f"из 10 частей и квант, части которого строка не считает (не известно — не значит «не хватает»), — обычные карточки; ряд — от худшего "
-          f"к лучшему (issue #263): Q4_K_M, Q8_0, затем Q8_K_XL без ранга (получено {m['cards']})")
-    check(m["words"] == [["Q4_K_M", ""], ["Q8_0", ""], ["Q8_K_XL", "1 of 9 parts"]],
-          f"на карточке недокачанного — сколько частей лежит (вердикт, не вес); negative: у целого и несчитанного — только имя и бирка, вес "
-          f"выбранного стоит в строке под линией, не на каждой карточке (получено {m['words']})")
-    check(m["refused"] == [short], f"карточка недокачанного говорит aria-disabled — её не берут в руку (`down`); negative: другие — без него (получено {m['refused']})")
+    check(m["bars"] == bars and said in m["title"],
+          f"квант, у которого в библиотеке 1 часть из 9: под столбиком «1 of 9» вместо веса, в подсказке — сколько частей и где докачать, нажатие "
+          f"только показывает файл, в руку его не берут; negative: целый квант из 10 частей и квант, части которого строка не считает (не известно "
+          f"— не значит «не хватает»), берутся, и у несчитанного нет цифры; ряд — от худшего к лучшему (issue #263): Q4_K_M, Q8_0, затем Q8_K_XL "
+          f"(получено {m['bars']}, {m['title']})")
     check(m["press"] == {"picked": "", "step": "quant", "log": []} and m["pick"] is False,
           f"нажатие на недокачанный квант ничего не ставит и не перерисовывает, `pick` его отказывает — до фиксации и места дело не дойдёт "
           f"(получено {m['press']}, pick {m['pick']})")
-    check(m["vllm"] == [short, "dim", said],
-          "issue #720: под другим айдишником (vLLM) карточка говорит только о частях — ни один движок не отвергает файл по виду; "
-          f"тусклая она из-за частей (получено {m['vllm']})")
+    check(m["vllm"][0] == bars and said in m["vllm"][1],
+          "issue #720: под другим айдишником (vLLM) столбики те же и говорят только о частях — ни один движок не отвергает файл по виду "
+          f"(получено {m['vllm']})")
     check(m["whole"] == whole, "negative: целый квант рядом с ним ставится как прежде")
     check(m["hover"] == ["mrfakename/Q8_0 · 473.1 GiB", "unsloth/Q8_K_XL · 1 of 9 parts in the library — size not known", "bartowski/Q4_K_M · size not known"]
           and m["verdicts"] == [False, True, False],
@@ -2684,9 +2645,10 @@ def section_cells(got):
     check(e[0] == ["running", "stop the assembly first, then release it"] and e[1] and e[2] == "releasable" and e[3],
           "узел «Движок»: как менять (работающую — остановить и снять фиксацию; остановленную — снять фиксацию) и заметка о её движке из одного "
           "хранилища; negative: сборка без движка говорит, что он не назван, и чужой заметки не показывает (весь узел — test_js_engine_step.py)")
-    check(c["quant"] == [True, True, True],
-          "узел «Квант» сохранённой сборки рисует весь ряд: имя кванта с чипом и карточкой на его карточке (issue #73), свой квант отмечен (issue #263); "
-          "negative: квант сборки не назван — ни шкалы, ни отмеченной карточки")
+    row = [["Q4_K_M", "17.6", "", "ok"], ["Q8_0", "30.2", "", "on"], ["PQ2_0", "", "", "ok"]]
+    check(c["quant"] == [row, ["Zeta-GGUF/unsloth/Q8_0/zeta-Q8_0.gguf"], 3, []],
+          "узел «Квант» сохранённой сборки рисует весь ряд столбиков, нажать в нём нечего, свой файл отмечен (issue #263, #749); "
+          f"negative: сборка не называет ни кванта, ни файла — столбики те же, не отмечен ни один (получено {c['quant']})")
     check(c["params"] == [["settings"], True, True, True],
           "узел «Настройки»: редактор, «не применено» и команда — свёрнутой, а открытой, пока оператор её держит открытой")
     pl = c["place"]
@@ -2799,8 +2761,9 @@ def section_own_line(got):
     e9 = ol["quantsE9"]
     check(ol["e9"] == "E9" and e9.get(STRATA, [None])[0] == "ok",
           f"#721: айдишник строки с «Форматами весов» [strata] — файл .strata предложен (получено {ol['e9']!r}, {e9})")
-    check(e9.get(Q4, [None, ""])[0] == "dim" and ".strata" in e9.get(Q4, [None, ""])[1],
-          f"#721 negative: файл GGUF айдишнику с форматами [strata] не предложен: карточка тусклая и называет его форматы (получено {e9})")
+    bars, title = ol["foreign"]
+    check(Q4 not in e9 and [bar for bar in bars if bar[0] == "Q4_K_M"][0][2:] == ["", "dim"] and ".strata" in title,
+          f"#721 negative: файл GGUF айдишнику с форматами [strata] не предложен: столбик не нажимается, а его подсказка называет форматы (получено {bars}, {title})")
     section_own_line_sent(ol)
 
 
@@ -2917,7 +2880,7 @@ def main():
     check(got["starViewer"] == 0, f"negative: у зрителя звёздочки нажать нечем (получено {got['starViewer']})")
     section_drawing(got)
     section_room()
-    section_quant_chip()
+    section_quant_bar()
     section_steps_look()
     section_steps(got)
     section_picking(got)

@@ -1295,7 +1295,8 @@ names than one report carries — the flag travels with the names, because a nam
 says nothing, and the board is told so rather than handed an absence nobody measured; one shape either way, so the page
 never reads the absence of a key as a second kind of answer). The board's one rule on an assembly's model reads them
 (#170: `MachineModels.lack`, worded by `library-lack.js` — a file the library lacks while the cell's machine keeps it is
-started from that copy and says so, and is refused only when the file is nowhere). None when the scout does not
+started from that copy and says so, and is refused only when the file is nowhere), and the Quant step of a new launch offers such a file
+(#749: `QuantRow.copied`). None when the scout does not
 say (older than 2.34) or says a setting that is no setting; a part it said in a form that cannot be read
 is None inside — never a made-up zero (a disk with 0 bytes free and a disk nobody measured are two different
 things on a screen). A folder row that cannot be read is dropped and does not take a place of the eight.

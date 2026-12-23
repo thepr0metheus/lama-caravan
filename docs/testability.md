@@ -1119,11 +1119,14 @@ themselves.
 
 **launch**
 - `launch-parameter-picker`
-- `launch-quant-axis`
-- `launch-quant-carousel`
-- `launch-quant-dot`
+- `launch-quant-arrow`
+- `launch-quant-band`
+- `launch-quant-fetch`
+- `launch-quant-legend`
+- `launch-quant-line`
+- `launch-quant-load`
 - `launch-quant-row`
-- `launch-quant-selrow`
+- `launch-quant-viewport`
 - `launch-safety-state`
 - `launch-safety-toggle`
 - `launch-set-editor`
@@ -1217,7 +1220,10 @@ themselves.
 - `machine-build-place-parts-total`
 - `machine-build-place-service`
 - `machine-build-place-volume`
+- `machine-build-quant-card`
+- `machine-build-quant-facts`
 - `machine-build-quant-help`
+- `machine-build-quant-line`
 - `machine-build-rate`
 - `machine-build-setting`
 - `machine-build-settings`
@@ -1727,11 +1733,6 @@ themselves.
 - `provider-resets`
 - `provider-state`
 
-**quant**
-- `quant-row-absent`
-- `quant-row-fetch`
-- `quant-row-note`
-
 **quants**
 - `quants-anatomy`
 - `quants-band`
@@ -2223,10 +2224,8 @@ right), `:settings` (the Settings node) or `:talk` (the Talk node, only for an a
 `machine-build-talk` `data-t-state` = `none`, one that does not run `later`, one that runs `now`). Over the talk area stands
 `machine-build-summary` — the short line model · engine · quant · window, always, in every state (issue #264); a stopped one that does not fit
 says the reason in numbers under `machine-build-talk-fit`, with a start button `machine-build-talk-start` (the power switch's own press, withheld
-when it does not fit). `machine-build-part` (`data-t-id` =
-`quant`) is what it stands on in the Quant node, with `machine-build-locked` saying how it is changed
-(`data-t-state` = `releasable` for a stopped one, `working` for one that runs). Beside those words stand the two switches they name as their own
-presses, `machine-build-switch` (`data-t-id` = `power` or `fix`, `data-t-state` = the switch's own state; issue #279, the owner's variant 3): a press
+when it does not fit). In the Engine and the Quant node `machine-build-part` (`data-t-id` = `change`) says how the engine or the quant is changed. Beside its words stand
+the two switches they name as their own presses, `machine-build-switch` (`data-t-id` = `power` or `fix`, `data-t-state` = the switch's own state; issue #279, the owner's variant 3): a press
 allowed carries the rail toggle's action, one not allowed is `disabled` and says why in its title. The Engine node (issue #748) is the row
 `machine-build-engine-facts` (`data-t-id` = the engine ID's number, "" while none is known) and the card `machine-build-engine-card`. The row's
 `machine-build-fact`s have the `data-t-id` `engine`, `version`, `job` (the type), `host` (only where the machine lacks the version), `fit` (how the ID
@@ -2234,7 +2233,7 @@ did with the model) or, in its place, `model` (the engine picks its own), and `a
 marked, no engine ID), `reading` or `unread`; at the row's end `machine-build-engine-params`, the link to /params. The card's parts are
 `machine-build-part`s with the `data-t-id` `versions` — a `machine-build-version` per version of the engine on the machine (`data-t-id` = the ID's
 number, `data-t-state` = `own` or `other`), there only for two or more — and `change`, how the engine is changed: its words are
-`machine-build-change-words` (`data-t-state` = `releasable`, else the power switch's state) with the same two `machine-build-switch`es, `power` there only
+`machine-build-change-words` (`data-t-state` = `releasable`, `only` — there is nothing to change to, a model of one quant, and no switch —, else the power switch's state) with the same two `machine-build-switch`es, `power` there only
 where its press stops the assembly. Between them stands the note on the engine, `machine-build-engine-note` (`data-t-id` = the engine, `data-t-state` =
 `said`, `default` — the engine's own description, by the word its runner's row names (issue #143, InferSSD's) —, `empty`, `reading`, and `editing` or
 `saving` with its box), the text the engine editor keeps (issue #52), read from the one engine store, never a second copy. It is written here too (issue #279),
@@ -2549,9 +2548,10 @@ power switch — named by the switch's own label, issue #86). The two switches s
 «Assembled», `power` on «Ready», issue #133), and the path's room brings it into sight. The stage of a step of the build holds its cards: `machine-build-card`s (`data-t-id` =
 `engine:<number>` — the engine ID's, e.g. `engine:E2`, since issue #720 —, `quant:<file>` or `params:maker` / `params:set:<name>` / `params:cell:<cell id>` — `params:maker` is what the model's maker
 stated once, first on its step; `data-t-state` = `ok`, `on` or `dim`, a dim one's reason in its hover; a
-dim engine or quant says `aria-disabled` and is not carried; a quant the library holds only some parts of is dim with «1 of 9 parts» under its
-name, issue #136; a quant whose last load on this machine failed with the engine picked is `failed` — dim, its error under its name, and
-taken all the same, no `aria-disabled`, issue #155); a
+dim engine says `aria-disabled` and is not carried; a quant's bar (issue #749) — `quant:<file>`, or `quant:hf:<repository>:<name>` for a file the library lacks — is also
+`absent`, or `failed` (its last load on this machine with the engine picked, issue #155: it is picked all the same); a dim one of which only some parts are here (issue #136), or
+that is cut short, is looked at by a press as an absent one is, and one the engine ID does not read says `aria-disabled`; its hover and accessible name say all that is known of
+the file); a
 step with none says why by `machine-build-none` (`data-t-id` = the step). Over the cards a step that holds something has its
 `machine-build-empty` («✕ Clear the pick», `data-t-id` = the step) while the assembly may be changed, and `machine-build-locked` once it
 is locked. A card is put by a press or carried by a mouse onto the path, and the stage goes on to the next step. The Model node (issue #747) is
@@ -2598,20 +2598,18 @@ it is locked (`data-machine-pick`), shut before — the map's last line for it, 
 card (issue #281, the owner's variant B): its parts `machine-build-place-parts`, the press that lays a RAM move `machine-build-place-move`
 (`data-t-state` = `open` or `shut`, shut while it runs or its lock holds, the hover saying which switch releases it), the volume it holds
 `machine-build-place-volume` (the map's line, which cards, the machine's RAM whole and free — a figure nobody said named as not said), and the
-service line `machine-build-place-service` (where start and stop live, its id, the model's kind and file size, the card's own ⋯). The Quant step of a draft and of a saved
-assembly alike is a carousel of the model's quants, worst first (issue #263, drawn as the owner's «Микс A2», issue #268): `launch-quant-row`
-(`data-t-state` = the hub reading's state, `none` / `asking` / `failed` / `read`) holds the dot-axis of quality on top, the line of short cards
-under it, and the line of the selected below. The axis (issue #210's scale, drawn as a slider) is `launch-quant-axis` (`data-t-state` = `placed` —
-the selected quant stands at its average, `none` — nothing picked yet, `unknown` — the one table of bits does not weigh it), with a
-`launch-quant-dot` per quant the table weighs (`data-t-id` = the quant's name, at its average, in its band's colour; the selected one larger and
-named, `aria-current="true"`, an absent one faded). The carousel is `launch-quant-carousel` (`data-stage-key`, `data-selected` — the page's scroll
-survives a redraw and a new selection centres): the files that are here as the builder's short cards `machine-build-card` (`data-t-id` =
-`quant:<key>`, `data-t-state` = the card's state, name and chip on one line), and the quants the machine lacks as greyed `quant-row-absent` cards
-(`data-t-id` = the quant, pressed to view it via `data-quant-focus`, never carried). Under the line, `launch-quant-selrow` (`data-t-id` = the
-selected key) says the selected quant once — its weight, chip, share of F16 and whether it is on the machine; a quant the machine lacks carries the
-single `quant-row-fetch` button (`data-t-id` = the quant, `data-quant-download` = `repo|quant`) that opens /hf with its files ticked — no download
-starts (issue #268). A `quant-row-note` under the step says the reading's own absence (still asking, or the hub not reached). The line is read on a
-saved assembly (its own quant marked `aria-current="true"`), picked on a draft. The Power node of an assembly not started is
+service line `machine-build-place-service` (where start and stop live, its id, the model's kind and file size, the card's own ⋯). The Quant node of a draft and of a saved
+assembly alike (issue #749) is the row `machine-build-quant-facts` (`data-t-id` = the key of the file it speaks of, "" while there is none) over the card
+`machine-build-quant-card`. The row's `machine-build-fact`s have the `data-t-id` `quant`, `size`, `bits`, `grade`, `share` (of the F16 file) and `file`, or, before a pick,
+`quant`, `model` (how many quants the model has) and `here` (how many of its files are); `data-t-state` is `known`, `none`, `reading` or `unread`. At the row's end stand
+`machine-build-quant-help`, the link to /quants, and in a draft `machine-build-empty`. The card's parts are `machine-build-part`s with the `data-t-id` `line`, `bars` and, in a
+saved assembly, `change`. `line` has `machine-build-quant-line` (`data-t-state` = `hint` — how to choose —, the state of the file it speaks of, `foreign` — the engine ID does not
+read it — or `blocked`), the press `launch-quant-load` that opens /hf with that quant ticked — nothing downloads by itself, issue #268 —, and `launch-quant-legend` (`data-t-state` =
+`signs`, `asking` or `failed`: what the signs under the bars mean, or that Hugging Face has not answered). `bars` has `launch-quant-row`: its two `launch-quant-arrow`s
+(`data-t-id` = `worse` or `better`; `hidden` where the row is whole, `aria-disabled` at its end), a `launch-quant-line` per line of the cards' memory (its `title` says it whole),
+and a `launch-quant-band` per grade (`data-t-id` = `low`, `mid`, `high`, `top`, `ref` or `none`) with a bar per file, `machine-build-card`: a button in a draft (`aria-pressed` on the one
+picked or looked at), a picture in a saved assembly (`role="img"`, `aria-current="true"` on its own), whose row is a stop of the keyboard itself (`launch-quant-viewport`). Under the bar of
+a file that is not here, whole, stands `launch-quant-fetch` (`data-t-id` = the file's key), the same way to /hf. The Power node of an assembly not started is
 `machine-build-checks` (`data-t-state` = `ready` or `waiting`) with a `machine-build-check` per condition (`data-t-id` = `parts`, `locked`,
 `place`, `fits` or `admin`; `data-t-state` = `ok` or `missing`); the Talk node says `machine-build-talk` (`data-t-state` = `later`). The plan's
 `machine-plan-start` is the power switch's press, which makes the cell and starts it. While a saved assembly is shown the block is its own

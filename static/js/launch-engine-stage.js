@@ -38,16 +38,25 @@ export class EngineStage {
     return row + StageParts.cardHtml([EngineStage.linePart(view), { body: b.ids.html(view.engineRows), attrs: 'data-t="machine-build-part" data-t-id="ids"' }], 'data-t="machine-build-engine-card"');
   }
 
-  /** The line over the tiles, the first of these that is so: the launch is locked, and how it is unlocked; nobody read which engines are blocked for
-   *  the model, so none can be picked — said here once, with the press that asks again where the asking failed —; the note of the engine picked, or its
-   *  own description; else how to choose (BuildIdGrid.hint). */
+  /** The line over the tiles: why none can be picked now (`shutPart`); the note of the engine picked, or its own description; else how to choose
+   *  (BuildIdGrid.hint). */
   static linePart(view) {
-    const { builder: b } = view, unread = LaunchEngineVerdict.unread(b), failed = b.read === "failed";
-    const said = (hook, state, words, press = "") => ({ beside: `<span data-t="${hook}" data-t-state="${state}">${escapeHtml(words)}</span>${press}`, attrs: 'data-t="machine-build-part" data-t-id="line"' });
-    if (b.assembly.fixed) return said("machine-build-locked", "locked", t("pathLockedNote", { fix: t("launchSafetyFix") }));
-    if (unread) return said("machine-build-engine-hint", failed ? "unread" : "reading", unread, failed ? `<button type="button" class="stage-press" data-launch-retry data-t="machine-build-engine-retry" data-t-id="line">${escapeHtml(t("cloudTryAgain"))}</button>` : "");
-    return b.runner ? LaunchWorkspace.enginePart(b.runner, view.engineRows, view.notes, { editable: !!b.admin?.(), line: { open: b.ids.opened === b.runner } })
-      : said("machine-build-engine-hint", "said", b.ids.hint());
+    const { builder: b } = view;
+    return EngineStage.shutPart(b) || (b.runner ? LaunchWorkspace.enginePart(b.runner, view.engineRows, view.notes, { editable: !!b.admin?.(), line: { open: b.ids.opened === b.runner } })
+      : EngineStage.saidPart("machine-build-engine-hint", "said", b.ids.hint()));
+  }
+
+  /** The line of a new build's step while nothing can be picked in it: the launch is locked, and how it is unlocked; nobody read which engines are
+   *  blocked for the model — said here once, with the press that asks again where the asking failed. null where the choice is open. The quant's step
+   *  has the same one (launch-quant-stage.js). */
+  static shutPart(b) {
+    if (b.assembly.fixed) return EngineStage.saidPart("machine-build-locked", "locked", t("pathLockedNote", { fix: t("launchSafetyFix") }));
+    const unread = LaunchEngineVerdict.unread(b), failed = b.read === "failed";
+    return unread ? EngineStage.saidPart("machine-build-engine-hint", failed ? "unread" : "reading", unread, failed ? `<button type="button" class="stage-press" data-launch-retry data-t="machine-build-engine-retry" data-t-id="line">${escapeHtml(t("cloudTryAgain"))}</button>` : "") : null;
+  }
+
+  static saidPart(hook, state, words, press = "") {
+    return { beside: `<span data-t="${hook}" data-t-state="${state}">${escapeHtml(words)}</span>${press}`, attrs: 'data-t="machine-build-part" data-t-id="line"' };
   }
 
   /** The facts of what the build stands on (`step`, EngineStep.of): the ID with the engine's mark and name, its version, what the engine does,
@@ -97,10 +106,10 @@ export class EngineStage {
       + ` data-t="machine-build-engine-params" data-t-id="${escapeHtml(runner)}"><span aria-hidden="true">${CaravanIcon.html("params")}</span> <b>${escapeHtml(t("launchJumpParams"))}</b></a>`;
   }
 
-  /** The press that takes the engine out of the launch («Clear the pick»), while the launch may be changed: neither locked nor starting. */
-  static emptyHtml(builder) {
-    return builder.editable() ? `<button type="button" class="stage-link" data-build-empty="engine" data-machine-own data-t="machine-build-empty" data-t-id="engine">`
-      + `<span aria-hidden="true">${CaravanIcon.html("close")}</span> ${escapeHtml(t("machineBuildEmptyIt"))}</button>` : "";
+  /** The press that takes what a step picked out of the launch («Clear the pick»), while the launch may be changed: neither locked nor starting. */
+  static emptyHtml(builder, kind = "engine") {
+    return builder.editable() ? `<button type="button" class="stage-link" data-build-empty="${kind}" data-machine-own title="${escapeHtml(t("machineBuildEmptyIt"))}" data-t="machine-build-empty" data-t-id="${kind}">`
+      + `<span aria-hidden="true">${CaravanIcon.html("close")}</span> <b>${escapeHtml(t("machineBuildEmptyIt"))}</b></button>` : "";
   }
 
   /** The versions of the build's engine that stand on its machine, the newest first, its own said so: only when there are two or more — one is said

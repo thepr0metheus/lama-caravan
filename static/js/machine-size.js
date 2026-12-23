@@ -16,6 +16,8 @@ export class MachineSize {
   static pageMiB(mib) { return formatMemoryMiB(mib, MachineSize.pageUnit); }
 
   static tenth(gb) { return Counting.of(lang).tenth(gb); }
+  /** A size as a figure of one decimal, and of two under 0.1: a size that is known never reads as 0.0. The one rule of the models' sizes. */
+  static figure(gb) { return gb < 0.1 ? Counting.of(lang).figure(Math.round(gb * 100) / 100) : MachineSize.tenth(gb); }
   static compact(gb) {
     return t("trainGib", { n: gb >= 100 ? Math.round(gb) : MachineSize.tenth(gb) });
   }

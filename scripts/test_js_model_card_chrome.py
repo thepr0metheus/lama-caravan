@@ -264,11 +264,12 @@ class Page:
             time.sleep(.02)
         return abs(self.middle(selector)[0] - x) > 5
 
-    def key(self, key, code):
-        """A key pressed and let go. Enter comes with its character, as from a real keyboard: a button is pressed by that, not by the key alone."""
+    def key(self, key, code, shift=False):
+        """A key pressed and let go, with Shift held or without. Enter comes with its character, as from a real keyboard: a button is pressed by that,
+        not by the key alone."""
         text = {"text": "\r"} if key == "Enter" else {}
         for kind in ("keyDown", "keyUp"):
-            self.chrome.call("Input.dispatchKeyEvent", {"type": kind, "key": key, "code": key, "windowsVirtualKeyCode": code, **(text if kind == "keyDown" else {})})
+            self.chrome.call("Input.dispatchKeyEvent", {"type": kind, "key": key, "code": key, "windowsVirtualKeyCode": code, "modifiers": 8 if shift else 0, **(text if kind == "keyDown" else {})})
 
     def shot(self, file):
         file.write_bytes(base64.b64decode(self.chrome.call("Page.captureScreenshot")["data"]))

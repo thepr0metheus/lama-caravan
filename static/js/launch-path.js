@@ -114,21 +114,22 @@ export class LaunchPath {
 
 /** The keyboard in the launch block, across a drawing that writes the block again (machine-head.js MachinePanes, machine-models.js
  *  `patchBuild`): on a node of the path it stays by the node's step; on the press that trusts a model's code (launch-stage.js `trustHtml`,
- *  issue #703) it stays while the press is offered; on a press or a link of the facts and the card (stage-parts.js, issue #747) it stays by its hook,
- *  and goes to the first press of its part when the drawing has it no more or shut; on a control of a saved assembly's settings it stays by that
- *  control (held-control.js, issue #750). Where nothing of that is left — the trust is given, the build is being stopped (issue #748) — it goes to the
+ *  issue #703) it stays while the press is offered; on a press or a link of the facts and the card (stage-parts.js, issue #747), or on what the keys scroll there (#749), it stays by its hook —
+ *  on a file's bar also by the file, whose key is another once it is fetched — and goes to the first press of its part when the drawing has it no more or shut; on a control of a saved
+ *  assembly's settings it stays by that control (held-control.js, issue #750). Where nothing of that is left — the trust is given, the build is being stopped (issue #748) — it goes to the
  *  node the stage shows, never to the top of the page. In the conversation it stays where it was, the caret with it (cell-chat-page.js, issue #746). */
 export class LaunchKeys {
   static TRUST = "[data-build-trust]";
   static NODE = "[data-build-nodes] [data-build-step]";
   static PART = ".stage-part";
-  static PRESS = ":is(.stage-facts, .stage-card) :is(button, a, textarea)";
+  static PRESS = ":is(.stage-facts, .stage-card) :is(button, a, textarea, [tabindex=\"0\"])";
   static MENU = ":is(.stage-facts, .stage-card) [data-ui-menu-toggle][aria-expanded=\"true\"]";
 
-  /** What of the block holds the keyboard now: `{trust}` — the press —, `{step}` — a node —, `{hook, id, part}` — a press of the facts or of the
-   *  card —, `{setting}` — a control of the settings, beside its hook where it is a press of a card —, `{chat}` — a part of the conversation —, or null:
-   *  nothing of it. The box of a text is not named here: it keeps its caret as well (launch-workspace.js `typedIn`). With them, whatever has the
-   *  keyboard, the «⋯» of the stage whose list stands open (`menu`, issue #748): it is drawn shut, and is open again after. */
+  /** What of the block holds the keyboard now: `{trust}` — the press —, `{step}` — a node —, `{hook, id, part, file}` — a press of the facts or of the
+   *  card, `file` where it is a file's bar —, `{setting}` — a control of the settings, beside its hook where it is a press of a card —, `{chat}` — a
+   *  part of the conversation —, or null: nothing of it. The box of a text is not named here: it keeps its caret as well (launch-workspace.js
+   *  `typedIn`). With them, whatever has the keyboard, the «⋯» of the stage whose list stands open (`menu`, issue #748): it is drawn shut, and is
+   *  open again after. */
   static held(doc) {
     const menu = doc?.querySelector?.(LaunchKeys.MENU), setting = HeldControl.in(doc), at = LaunchKeys.keyboard(doc);
     return menu || setting ? { ...at, ...(setting && { setting }), ...(menu && { menu: { hook: menu.dataset.t, id: menu.dataset.tId } }) } : at;
@@ -138,14 +139,18 @@ export class LaunchKeys {
     const el = doc?.activeElement;
     if (el?.matches?.(LaunchKeys.TRUST)) return { trust: true };
     if (el?.matches?.(LaunchKeys.NODE)) return { step: el.dataset.buildStep };
-    if (el?.matches?.(LaunchKeys.PRESS) && !el.matches("textarea")) return { hook: el.dataset.t, id: el.dataset.tId, part: el.closest(LaunchKeys.PART)?.dataset.tId };
+    if (el?.matches?.(LaunchKeys.PRESS) && !el.matches("textarea")) {
+      const { t: hook, tId: id, quantFile: file } = el.dataset;
+      return { hook, id, part: el.closest(LaunchKeys.PART)?.dataset.tId, ...(file && { file }) };
+    }
     const chat = CELL_CHAT.page.held(doc);
     return chat && { chat };
   }
 
-  static pressOf(root, { hook, id, part }) {
+  static pressOf(root, { hook, id, part, file }) {
     const open = [...root.querySelectorAll(LaunchKeys.PRESS)].filter((el) => !el.disabled && !el.closest("[hidden]"));
-    return open.find((el) => el.dataset.t === hook && el.dataset.tId === id) || (part && open.find((el) => el.closest(LaunchKeys.PART)?.dataset.tId === part));
+    return open.find((el) => el.dataset.t === hook && el.dataset.tId === id) || (file && open.find((el) => el.dataset.quantFile === file))
+      || (part && open.find((el) => el.closest(LaunchKeys.PART)?.dataset.tId === part));
   }
 
   static resume(root, held) {

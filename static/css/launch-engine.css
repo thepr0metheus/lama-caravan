@@ -27,9 +27,10 @@
 .fit-grid-legend .caravan-icon { width: 12px; height: 12px; color: var(--ui-good); vertical-align: -2px; }
 .fit-grid-legend i { display: inline-block; width: 16px; height: 11px; margin-inline-end: 4px; border: 1px dashed var(--ui-line-strong); vertical-align: -1px; }
 
-/* The tiles. An engine with two IDs or more to show takes two columns, one with none — the search found none of its IDs — takes no place at all. The tiles
-   stand in their order, a small one never pulled up into a hole before it: the keyboard goes over them as the eye does. */
-.fit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: var(--ui-s2); }
+/* The tiles. An engine with two IDs or more to show takes two columns, one with none — the search found none of its IDs — takes no place at all. A small
+   tile fills the place that two large ones leave between them, so no row has a hole; the keyboard and a screen reader go over the tiles as they are
+   seen, row by row (`reading-flow`). A browser that does not know that word shows the same tiles, and its Tab comes to such a one later. */
+.fit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); grid-auto-flow: row dense; reading-flow: grid-rows; gap: var(--ui-s2); }
 .engine-tile { position: relative; min-width: 0; padding: 7px 8px 8px; border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-surface); }
 .engine-tile:not(:has(.engine-version-box:not([hidden]))) { display: none; }
 @container stage-card (min-width: 440px) {

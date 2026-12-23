@@ -65,6 +65,9 @@ export class OwnLine {
   static formatWhy(row, build) {
     const formats = row?.ownLine && Array.isArray(row.weightFormats) ? row.weightFormats : [];
     if (!formats.length || formats.includes(build?.format)) return "";
-    return t("launchQuantIdFormats", { formats: formats.map((word) => `.${word}`).join(", ") });
+    return t("launchQuantIdFormats", { formats: OwnLine.formats(row) });
   }
+
+  /** The weight formats of `row` in words: «.safetensors, .gguf». */
+  static formats(row) { return row.weightFormats.map((word) => `.${word}`).join(", "); }
 }

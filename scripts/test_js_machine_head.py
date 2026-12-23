@@ -122,7 +122,6 @@ const MM = await import("../static/js/machine-models.js");
 // node's note. The row in the list beside the rack shows the assembly in the block instead of repeating it (issue #50) — rowsOf draws the
 // block's parts, rowPanelsOf the compact row's.
 const { CellNote } = await import("../static/js/cell-note.js");
-const { CellStage } = await import("../static/js/launch-cell-stage.js");
 const partsOf = (map, server) => {
   const sets = server.slotConfig?.BATCH_SIZE ? `batch ${server.slotConfig.BATCH_SIZE}` : "";
   return map.identityLineHtml(server) + `<div class="machine-model-line"><span class="machine-model-set" title="${sets}">${sets}</span></div>`
@@ -1789,13 +1788,9 @@ out.browPanels = rowPanelsOf(bmap("c22020"));
                 unsaid: twinMap.twinOf(twins.servers[3]), unknown: twinMap.twinOf({ cellId: "c22064" }),
                 row: twinMap.rack.configRow(twins.servers[1], new Map()).name, alone: twinMap.rack.configRow(twins.servers[2], new Map()).name,
                 question: twinMap.sameQuestion({ cellId: "new", phase: "stopped", virtual: true }, "c22060"), runs: twinMap.sameRuns("c22060") };
-  // The quant node of a saved assembly draws the whole row and the scale (issue #263), its own quant marked; the chip and card of the
-  // quant's name stand on its here-card of the row (issue #73). The compact list row has neither.
-  const { MachineBuild } = await import("../static/js/machine-build.js");
-  const qb = new MachineBuild();
-  qb.drawn.line = { builds: [{ file: "Set/acme/Q4_K_M/Set-Q4_K_M.gguf", gb: 4.5, parts: 1, found: 1 }], sources: [] };
-  out.quantLines = { window: CellStage.quantHtml({ builder: qb, key: "c22060", releasable: true, facts: { quant: "Q4_K_M" }, nodes: { quant: { words: "Q4_K_M" } } }),
-                     row: setMap.rowLinesHtml(setNode.servers[0]) };
+  // The compact row of a saved assembly has no chip of its quant and no card of it (issue #73): the block's Quant step tells of it (issue #749,
+  // test_js_quant_step.py).
+  out.quantRowLines = setMap.rowLinesHtml(setNode.servers[0]);
   STATE.setTopology(null);
 }
 // The loaded quant's chip and card in the cell window (issue #73, the owner's choice «чип + карточка», 2026-11-14): the chip beside the
@@ -4466,13 +4461,8 @@ def main():
           "negative: Q4 читается, но таблица его не взвешивает — чип «что значит» без цифр и тона, в карточке сказано, что среднего нет")
     check(all(qc[k] == {"chip": "", "card": ""} for k in ("unknown", "empty", "mxfp4")),
           "negative: нечитаемое имя, пустой квант и MXFP4 (нет ни частей, ни бит) — ни чипа, ни карточки (отсутствие, не догадка)")
-    ql = got["quantLines"]
-    check('data-t="launch-quant-row"' in ql["window"] and 'data-t="launch-quant-axis"' in ql["window"]
-          and 'aria-current="true"' in ql["window"]
-          and "machine-quant-chip" not in ql["row"] and "machine-quant-card" not in ql["row"],
-          "узел «Квант» сохранённой сборки рисует весь ряд и ось качества, свой квант отмечен (issue #263, #268); negative: в компактной строке списка чипа и карточки нет")
-    check('href="/quants"' in ql["window"] and 'data-t="machine-build-quant-help"' in ql["window"],
-          "узел «Квант» ведёт на /quants плиткой в конце линии (issue #73, #268)")
+    check("machine-quant-chip" not in got["quantRowLines"] and "machine-quant-card" not in got["quantRowLines"],
+          "negative: в компактной строке списка чипа и карточки кванта нет — о кванте говорит узел «Квант» блока запуска (issue #73, #749)")
     rp = got["browPanels"]
     rrun = launch_of(rp, "c22001")
     check('data-machine-bench-fit="c22001" data-t-state="running">running</span>' in rrun

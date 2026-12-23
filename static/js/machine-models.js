@@ -11,6 +11,7 @@ import { MachineDrag } from "./machine-plan.js";
 import { lang, t } from "./i18n.js";
 import { AssemblyParts } from "./assembly-parts.js";
 import { LibraryLack } from "./library-lack.js";
+import { NewCellDefaults } from "./cell-defaults.js";
 import { ModelCacheLine } from "./model-cache.js";
 import { LibraryPath } from "./library-path.js";
 import { ModelCode } from "./model-code.js";
@@ -627,11 +628,6 @@ export class MachineModels {
     return copies.some((one) => file === one || file.startsWith(`${one}/`));
   }
 
-  /** A size in GB as a figure: one decimal, two under 0.1 GB, so that a size that is known never reads as 0.0. */
-  static gb(value) {
-    return value < 0.1 ? value.toFixed(2) : MachineSize.tenth(value);
-  }
-
   /** The sizes of a model's builds as a figure: one, or the smallest to the largest of those whose size is known, with "· ?" after it while a
    *  build's size is not; "?" when none is known; null when no file of it is in the library. Never a 0 for what nobody measured. */
   static sizeWords(sizes) {
@@ -640,7 +636,7 @@ export class MachineModels {
     if (!known.length) return "?";
     const low = Math.min(...known);
     const high = Math.max(...known);
-    const figure = low === high ? `${MachineModels.gb(low)} ${MachineSize.unit}` : `${MachineModels.gb(low)}–${MachineModels.gb(high)} ${MachineSize.unit}`;
+    const figure = low === high ? `${MachineSize.figure(low)} ${MachineSize.unit}` : `${MachineSize.figure(low)}–${MachineSize.figure(high)} ${MachineSize.unit}`;
     return known.length < sizes.length ? `${figure} · ?` : figure;
   }
 
@@ -653,7 +649,7 @@ export class MachineModels {
       const at = new LibraryPath(file).parts;
       // A cache folder is named by what it holds — the same words the shelf card gives it (machine-build.js `quants`, #168).
       const build = at.length >= 4 ? `${at[1]}/${at[2]}` : LibraryPath.cacheRepo(at.at(-1) || "") || at.at(-1) || file;
-      const said = gb !== null ? `${MachineModels.gb(gb)} ${MachineSize.unit}`
+      const said = gb !== null ? `${MachineSize.figure(gb)} ${MachineSize.unit}`
         : partsMissing ? t("machineModelsPartsMissing", { found: String(found), parts: String(parts) }) : t("machineModelsSizeUnknown");
       return `${build} · ${said}`;
     }).join("\n");
@@ -907,12 +903,15 @@ export class MachineModels {
     // The model the Model node says: a saved assembly's own (issue #41), else the one picked for a new launch. A saved one carries the
     // repository of the build it runs already (`inspection`); the model picked for a new launch is named by `shownLine`.
     const model = this.shownLine(inspection ? inspection.line : line);
+    // The names in the machine's cache a build not made yet would start from (issue #749): all of them where the one rule of a name (`cachedOn`) holds.
+    const cache = ModelCacheLine.of(this.map.node), files = cache.copies?.files || [];
+    const copies = MachineModels.cachedOn({ copies: files, more: cache.copies?.more, off: cache.off, cacheModels: NewCellDefaults.CACHE_MODELS }, files[0]) ? files : [];
     return this.build.html(this.shownLine(line), String(this.map.node.id ?? ""), { cells: this.map.cells, inspection,
       // A saved assembly's plan line keeps its Start or Restart — the way a working one is moved; the assembly being built starts by its Power.
       choice: target ? this.map.choiceHtml(target, { start: !!inspection }) : "", canStart: !!planned && place.verdict !== "none",
       where: place ? this.map.planWhere(place) : "", on: !!target && this.map.chosen === MachineMap.idOf(target), runners: this.runners,
       place, unweighed: target ? this.map.ramUnweighed(MachineMap.idOf(target)) : false, gb: (value) => MachineMap.gb(value),
-      notes: this.notes(), engineRows: this.choice.engineRows, modelFacts: model ? MachineModels.factsOf(model) : [] });
+      notes: this.notes(), engineRows: this.choice.engineRows, modelFacts: model ? MachineModels.factsOf(model) : [], gpus: this.map.node.gpus, rows: this.libraryRead ? this.rows : null, copies });
   }
 
   /** The model as the block under the map shows it (issue #165): where the block shows a build, the model answers by that build's repository —

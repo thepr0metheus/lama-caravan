@@ -8,9 +8,9 @@ import { CaravanIcon } from "./caravan-icons.js";
 // `noneWords` and `setsWords`), never drawn as an empty card.
 import { t } from "./i18n.js";
 import { EngineStage } from "./launch-engine-stage.js";
+import { QuantStage } from "./launch-quant-stage.js";
 import { LaunchWorkspace } from "./launch-workspace.js";
 import { ModelRating } from "./model-rating.js";
-import { QuantCarousel } from "./quant-carousel.js";
 import { StageParts } from "./stage-parts.js";
 import { Button } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
@@ -47,13 +47,6 @@ export class LaunchStage {
       return `<p class="launch-stage-locked" data-t="machine-build-locked">${escapeHtml(t("pathLockedNote", { fix: t("launchSafetyFix") }))}</p>`;
     }
     const card = b.picked[kind] ? b.held[kind] : null;
-    // A quant the machine lacks, viewed (issue #268): it is the step's selection though no file stands in the build — name it with the same
-    // press that lets it go (`empty("quant")` clears the view). Nothing absent is locked or started; this line only says what is looked at.
-    if (kind === "quant" && !card && b.quantView && b.editable()) {
-      return `<div class="launch-stage-picked"><span>${escapeHtml(t("pathPicked"))} <b>${escapeHtml(b.quantViewName)}</b></span>`
-        + `<button type="button" class="launch-stage-empty" data-build-empty="quant" data-machine-own data-t="machine-build-empty" data-t-id="quant">`
-        + `<span aria-hidden="true">${CaravanIcon.html("close")}</span> ${escapeHtml(t("machineBuildEmptyIt"))}</button></div>`;
-    }
     if (!card || !b.editable()) return "";
     const name = escapeHtml(b.constructor.named(card, b));
     const title = kind === "params" ? ` title="${name}"` : "";
@@ -90,16 +83,9 @@ export class LaunchStage {
     return EngineStage.draftHtml(view) + LaunchStage.wordsHtml("engine", words);
   }
 
-  /** The quants: the whole line of the model's quants, worst first (issue #263), drawn as the owner's carousel (issue #268, «Микс A2») —
-   *  a dot-axis of quality on top, equal-width short cards in a line you scroll sideways below, and one line naming the selected quant with
-   *  the single «download» for one the machine lacks (it opens /hf, no auto-download). The drawing is QuantCarousel's; the row it reads is
-   *  the builder's (`quantRowView`), the same one a saved assembly shows. */
+  /** The quants (launch-quant-stage.js, issue #749): the facts of the file picked, how to choose, and every file of the model as a bar. */
   static quantHtml(view) {
-    const b = view.builder;
-    const cards = b.cards("quant");
-    return `${LaunchStage.pickedHtml(view, "quant")}${LaunchStage.headHtml("machineBuildQuant", "pathQuantHint")}`
-      + QuantCarousel.html(view, { pressable: true })
-      + LaunchStage.wordsHtml("quant", cards.length ? [] : [b.noneWords("quant")]);
+    return QuantStage.draftHtml(view);
   }
 
   /** The settings: the sets offered for the engine picked — the maker's, a draft, the caravan's defaults, the saved ones, the cells' — in a

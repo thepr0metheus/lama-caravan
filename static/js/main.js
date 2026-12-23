@@ -23,7 +23,7 @@ import { BuildLimit } from "./build-limit.js";
 import { QUANT_CARD } from "./quant-card.js";
 import { PATH_LINE } from "./launch-path-line.js";
 import { MODEL_TEXT } from "./model-text.js";
-import { QUANT_CAROUSEL } from "./quant-carousel.js";
+import { QUANT_PLACE } from "./quant-place.js";
 import { MACHINE_MODELS } from "./machine-models.js";
 import { ON_DEMAND } from "./on-demand-view.js";
 import { MACHINE_BUILD, MachineBuild } from "./machine-build.js";
@@ -434,9 +434,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   // The path's Model step (issue #747): the model's name on its way while it is pointed at, and the presses of what is written of the model.
   if (BOARD_VIEW.isMachine) PATH_LINE.bind(document);
   if (BOARD_VIEW.isMachine) MODEL_TEXT.bind(document, { redraw: renderTopology, notify: toast, bring: MachineBuild.bring });
-  // The quant step's line (quant-carousel.js, issue #268): its arrows, wheel and scroll memory, bound once on the document; the drawing
-  // itself is the builder's, and the scroll is kept across its redraws (`QUANT_CAROUSEL.mounted`).
-  QUANT_CAROUSEL.bind(document);
+  // Where the quant step's row of bars stands (quant-place.js, issue #749): its arrows, the wheel, the keys, bound once on the document; the
+  // drawing is the builder's, and what was under the eyes stays there across its drawings.
+  QUANT_PLACE.bind(document);
   // A click on a machine's glance opens the machine's page (board-view.js) in this tab (the owner,
   // 2026-10-12: the card itself opens, no "↗ Open"; 2026-10-17: in this tab, not in a window of
   // its own). The machine's name is the card's link, and a link is the browser's: a click on it,

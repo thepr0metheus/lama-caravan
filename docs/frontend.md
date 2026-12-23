@@ -613,8 +613,9 @@ The head of a machine's page — variant В «Карта памяти» of the s
   (`patchBuild`). So is the keyboard (launch-path.js `LaunchKeys`, issue #703): on a node of the path it stays by the node's step; on the
   press that trusts a model's code it stays while the press is offered, and once the press is made, and gone, it stands on the node shown; on a
    press or a link of the facts and the card (the Model step, the Engine ID step) it stays on it, or, where that one is gone or shut, on the first
-   one of the same part (issue #747), and with none left on the node shown, never at the top of the page; in the settings of a saved assembly and
-   on the bar under them it stays on its control (`HeldControl`, issue #750); in the conversation it stays on what held it, the caret and the
+   one of the same part (issue #747), and with none left on the node shown, never at the top of the page; on the bar of a model's file it stays by the
+   file, whose key is another once it is fetched (issue #749); in the settings of a saved assembly and on the bar under them it stays on its control
+   (`HeldControl`, issue #750); in the conversation it stays on what held it, the caret and the
    selection with it (cell-chat-page.js, issue #746). The «⋯» of the stage whose list stands open is open again after a
    drawing (`LaunchKeys.MENU`, issue #748). A drawing that gives the keyboard back scrolls no room. On the live page a new draft's first step had stood hidden above a room left scrolled to its end by the draft before it,
   whose first step had the same name, so it was taken for the node already brought there. There is ONE
@@ -625,14 +626,10 @@ The head of a machine's page — variant В «Карта памяти» of the s
   next step not done (`nextStep`), the lock moves it to the place. The stage draws a node a method (`LaunchStage.DRAW`; a node nobody named
   draws the how-to): with no model the three steps of a launch (`LaunchWorkspace.howHtml`, issue #86) and every step shut; the Model node the
   model's facts in a row over the three texts kept on it, the parts of one card (issue #747, «The Model step» below); the Engine node the facts of the ID
-  picked over a line and the tiles of the engines (issue #748, «The Engine ID step» below); the Quant and Settings nodes their
-  cards in a grid (`cardHtml`: a quant's chip and card of issue #73 — the chip on a row of the card's own,
-  launch-path.css lays the card's rows out as a subgrid of its wrap, so a chip that wraps makes the card taller, issue #131), the axis of
-  the model's quants with a dot per quant at its average, each wearing its band's colour (`QuantCarousel.axisHtml`, issue #268 — the bands,
-  their colour and their words are `QuantName`'s, the same the chip of the card says and the Band column of `/quants` prints (the `/quants`
-  scale of 44 chips and the steps beside the launch's files are gone — issue #274); the verdict
-  itself is `HfQuant.band` by the AVERAGE bits, issue #274), «✕ Clear the pick» over them while
-  the assembly may be changed, the quant names' tile last, and the settings panel (`LaunchSettingsPanel`) mounted under the sets; the Place node the assembly as a
+  picked over a line and the tiles of the engines (issue #748, «The Engine ID step» below); the Quant node the facts of the file
+  picked over a line and every file of the model as a bar (issue #749, «The Quant step» below); the Settings node its
+  cards in a grid (`cardHtml`), «✕ Clear the pick» over them while
+  the assembly may be changed, and the settings panel (`LaunchSettingsPanel`) mounted under the sets; the Place node the assembly as a
   card carried onto a lane once it is locked (`data-machine-pick` under `MachineBuild.KEY`), the map's plan line with its Cancel
   (`MachineMap.choiceHtml`, which the live patch writes anew while a drag lays a plan — the words of no plan stand after it and launch-path.css
   hides them once it is a plan) and what it takes on the cards and in RAM (`PlaceEstimate`, issue #100; a share of RAM nobody weighs said as
@@ -678,7 +675,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
   autostart, address, command, note, delete with the reason it is shut). Its stage (`CellStage`, launch-cell-stage.js) opens on the Power node —
   the overview (its note, tiles, alerts, the requests it answers) beside the log — and keeps the node pressed for that assembly
   (`MachineBuild.nodes`); the Engine node says what it runs on, the engine's other versions on the machine, the note on the engine and how it is
-  changed (issue #748, «The Engine ID step» below), the Quant node its quant's chip and card (issue #73), the Settings node its settings editor with what is not applied and its command
+  changed (issue #748, «The Engine ID step» below), the Quant node the same of its quant among the files of the model (issue #749, «The Quant step» below), the Settings node its settings editor with what is not applied and its command
   (`CellDetails.panel`, the board's builder makes the panels from what the cell's card has), the Place node the assembly as a card carried onto a
   lane (`data-machine-pick`, the row's gesture), the map's line of what it holds or where it would go, the plan's line with its Start or Restart —
   the way a working one is moved — and what it takes where a plan lays it, the Talk node its chat. The Talk node of a stopped assembly of a
@@ -690,8 +687,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   values by alias ID on the first llama.cpp engine ID, `makerEngineId`, with the flags no alias there takes in `makerSkipped`, #651)
   and owner sets shared by the fleet. It also offers settings from cells of the model on the selected engine, excluding their
   names, files, engines and placement. The quants are the model's files of kind `model`, read as the list reads them
-  (`MachineModels.build`): a build the library holds only some parts of is dim and refused, with how many parts lie there under its name and
-  where the rest is fetched in its hover — the build's own `partsMissing`, the one the list's size hover reads (issue #136); so is a file
+  (`MachineModels.build`): a build the library holds only some parts of is looked at and never picked, with how many parts lie there under its name and
+  the press that fetches the rest — the build's own `partsMissing`, the one the list's size hover reads (issue #136); so is a file
   its header shows cut short (`ggufMeta.fits` false, issue #155), the build's `lack` worded by library-lack.js; a file nobody checked is
   offered, and never called whole. No file is refused for the engine ID picked any more (issue #720, the owner's variant Б of 2026-12-19):
   the builder used to dim a file the picked engine would not read (`runnerAvailability`, `runners.takes`, issue #168), and the owner dropped
@@ -705,8 +702,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   A file that did not load on this machine with the engine picked, the last time (issue #155, part 2: the
   machine's `loadFailures` of the topology, read with the machine's line of each engine by `LibraryLack.failures` and handed to the
   builds as `failures`; `LibraryLack.of(build, runner)`, given the engine's row of the registry, picks the verdict — the library's first,
-  then that engine's failed load, none with no engine picked) is dim too, `data-t-state` «failed», with the cause, the engine and the
-  version it runs as on the machine, and the day under its name and the log's line in its hover — and is taken: the operator may try it
+  then that engine's failed load, none with no engine picked) has a striped bar, `data-t-state` «failed», with «!» under it, the cause in the first line of
+  the card, and the engine, the version it runs as on the machine, the day and the log's line in the hover — and is taken: the operator may try it
   on purpose.
   The launch carries its quant's verdict (`launch().lack`), and every start of such a file asks once, naming the error before its question:
   the board's ▶ and a saved assembly's power by `data-node-cell-warn` (remote-cells.js `CellButton.warning`), a plan's Start by
@@ -960,7 +957,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
   under its own name, or that none was added), written in the box the model's texts use, by an administrator — it is kept with the engine's entry of the
   catalog, which an engine the registry lacks is read from (`EngineNote.rows`), and a save sends the entry's name back as it is
   (`EngineStep.writeNote`) —; and how the engine is changed
-  (stage-change.js `StageChange`, a part the Quant step takes next, #749: the step hands in the heading, the two switches say the rest). Its words are
+  (stage-change.js `StageChange`, the Quant step's too: the step hands in the heading, the two switches say the rest). Its words are
   the state's: stopped — release the lock, the assembly opens as a draft; running, starting, stopping, not answering, waiting for a retry, state
   unknown — what has to end first; failed, or a place kept for one — that it is changed in «Settings». «Stop» stands only where the power switch's
   press stops (`power.stops`): the same press starts an assembly that failed or is ready.
@@ -968,7 +965,9 @@ The head of a machine's page — variant В «Карта памяти» of the s
   A new launch's card (`EngineStage.draftHtml`) is a line and the tiles. The line is one line high whatever it says, the first of these that is so:
   the launch is locked and how to unlock it; nobody read which engines are blocked for the model, with «Try again» where the asking failed; the note of
   the engine picked, cut there, with «Show all» that opens it in place (`BuildIdGrid.opened`); how to choose (`BuildIdGrid.hint`). So a pick moves no
-  tile: only «Show all» does. The tiles are the grid of engine-id-grid.js, an engine a tile (engine-tile.js, `BuildTile`): a press on an ID's button
+  tile: only «Show all» does. The tiles are the grid of engine-id-grid.js, an engine a tile (engine-tile.js, `BuildTile`), one of two versions or more two
+  columns wide. A small tile fills the place large ones leave in a row above it (`grid-auto-flow: row dense`), and the keyboard goes by the rows as they
+  are seen (`reading-flow: grid-rows`; Chrome 137 and later, another browser's Tab comes to such a tile later). A press on an ID's button
   picks it and goes on to the Quant step, a mouse carries it to the path, the ID picked pressed again is let go; the star beside it is a button of its
   own and picks nothing. «⋯» of a tile (`BuildIdGrid.menuHtml`) has «On /params» and, for an administrator and an engine of the registry, the owner's
   block of the engine for the model (`LaunchSettingsPanel.blockEngine`, one pending write per pair, shut while a launch starts); a blocked engine's
@@ -976,6 +975,48 @@ The head of a machine's page — variant В «Карта памяти» of the s
   picked: only the reasons of `LaunchEngineVerdict` shut a button, and each is said on the tile. The styles are launch-engine.css; a saved
   assembly's node is 225 px high (launch-path.css says how that was measured). Pinned by `scripts/test_js_engine_step.py`,
   `scripts/test_js_version_order.py`, `scripts/test_js_machine_build.py` and, by hand in a real Chrome, by `scripts/test_js_engine_step_chrome.py`.
+
+  The Quant step (issue #749, the owner's choice of 2026-12-22, «3 · Столбики») is the same parts again (launch-quant-stage.js `QuantStage`): the row of
+  facts, the line, every file of the model as a bar, and for a saved assembly how its quant is changed. It took the place of a ribbon of cards under an
+  axis of dots (issue #268), of which a window showed six and none said its size. Which files there are is quant-row.js's (`QuantRow.merge`): the model's
+  files in the library and those of its Hugging Face repositories (`/api/hf/files`, read once a page and kept five minutes by the controller). One file is
+  one bar, known by its own name without its ending and its part's number, whatever case it is written in (quant-file.js `QuantFile`): the machine calls it by
+  its folder («Q4_K_XL») and the hub by the word in its name («UD-Q4_K_XL»). A file that is here keeps the machine's caption. Two files of one quant's
+  name are two bars, told apart over the name by the words their file names differ in, and by the author where the names are one. The order is the average
+  bits of the one table (`HfQuant`), worst at the left; a name the table does not weigh stands among its own by nominal bits, grey, with «no grade».
+
+  The bars (quant-bars.js `QuantBars`) are as high as the files are large, and the number under a bar is its size in GiB. In the same scale lie dashed lines,
+  the memory of the machine's cards: one a card that says its memory, equal cards one line, and all the cards together (quant-scale.js `QuantScale`: which
+  lines are drawn, and when the file of full precision is cut to the top with a slanted mark over it). A line is drawn where it says something of the bars; where every
+  bar is under every line, words say so in place of a line. Bars of one grade stand over one coloured line with its words. Filled with «✓» — the file is here; a
+  dashed frame with «download» — it is not; a red frame — cut short; striped with «!» — its last load failed; a number of parts and no bar — not whole. Two
+  or more things the step says of one file are never two readings: its bar, its hover, its facts and the line are worded by one object (quant-said.js `QuantSaid`).
+
+  In a new launch a press on a bar picks a file that is whole and goes on to the Settings step; one that is not here, or not whole, is only looked at
+  (`MachineBuild.focusQuant`, kept apart from the pick), and the line has the press that opens /hf with that quant ticked — nothing is downloaded by itself
+  (issue #268). The file looked at is that file wherever it lies: fetched on /hf meanwhile, or deleted, it is found by its own name (`QuantRow.find`), and the facts,
+  the line and the mark in the row say where it is now. One that has come whole is still only looked at: the line says that it is here, and a press on its bar picks
+  it. A file of a format the engine ID says it does not read (`weightFormats`), and any file while its engine is blocked for the model, is dim and no
+  press. The line says the first of these that is so: the launch is locked; the engines blocked for the model are not read; the engine is blocked; what the file
+  picked or looked at is; the engine ID reads none of the files; how to choose. At its right, on a phone under it, stand what the signs mean, or that Hugging Face has not answered: a count that depends on its answer is «reading» or «not read» until then, never
+  a number. A pick changes the words, never their height, so no bar moves. A saved assembly's bars are seen, not pressed. Its own is marked, found by the
+  file its record names (`QuantStage.own`), never by the quant's name alone; not in the library, it is red, and so is the fact over it. A file the library lacks and the
+  machine keeps a copy of is a file that is here (`QuantRow.copied`, issue #170): Hugging Face, or an assembly that runs it, says that the name in the machine's cache is the
+  model's. A model with one quant has no bars there, and «Change the quant» says that it has only this one.
+
+  Where the row stands is quant-place.js's (`QuantPlace`). It opens on the file picked, else on the first one from the left that is here, once more when Hugging Face has
+  answered; from the person's first move it is theirs, and what stays in its place across a drawing is a bar — the one under the mouse or with the keyboard, else the
+  one in the middle —, not a number of pixels: the hub's files come between those already drawn. The place is a point of the window, for the arrows that come with
+  those files move the row's own edge. Only its scroll holds a bar, so where the row is whole in the block, or at its end, the hub's answer puts the bars in order and
+  another file comes under the hand: for half a second (`SETTLE`) a press by mouse or finger is taken only where that very bar, or arrow, stood before, and is
+  dropped anywhere else in the row, with the carry and the link it would begin. The keyboard's press is always taken: it stays on its file. The arrows, the wheel, a
+  swipe and the keys ← and → turn it; over
+  a row that is whole, and at its end, the wheel is the page's. The words of the lines stand at the right where no bar is under them, else at the left, those of
+  close lines side by side, and are left to the hover where there is no room. They have no ground, only an edge in the row's colour: behind one, the top of a bar a
+  little over the line was not seen, and the file looked as if it went into the card. The bars take the height the rest of the step leaves them, from 84 to 186 px
+  (`--quant-beside`, measured as drawn: the words of a grade take one line in one language and two in another). The styles are launch-quant.css. Pinned by
+  `scripts/test_js_quant_row.py`, `scripts/test_js_quant_scale.py`, `scripts/test_js_quant_bars.py`, `scripts/test_js_quant_step.py`,
+  `scripts/test_quant_scale_css.py` and, by hand in a real Chrome, by `scripts/test_js_quant_step_chrome.py`.
 
   What is shown is one rule, `MachineModelsChoice.keeps`: the filters (all, with a cell here, 👍), the work and the words typed, all at once, in place,
   with no drawing; the word says when none is left. The head is one row in every language (issue #115, the owner: «это давай в одну строку, а не
@@ -1058,6 +1099,8 @@ port's with no model left as drawn), the band drawn whole only when its tone cha
   machine-models-sort.js `MachineModelsSort` (its own module since #720: the list's file stays under its ceiling, #677; the choice makes it
   on its first use, `sort`); machine-build.js `MachineBuild`, `MACHINE_BUILD`; build-id-grid.js `BuildIdGrid`; launch-target.js `LaunchTarget`; launch-path.js `LaunchPath`, `LaunchKeys`; launch-path-line.js `PathLine`, `PATH_LINE`; launch-stage.js `LaunchStage`; stage-parts.js `StageParts`;
   engine-step.js `EngineStep`; launch-engine-stage.js `EngineStage`; stage-change.js `StageChange`; version-order.js `VersionOrder`;
+  launch-quant-stage.js `QuantStage`; quant-row.js `QuantRow`; quant-file.js `QuantFile`; quant-said.js `QuantSaid`; quant-bars.js `QuantBars`;
+  quant-scale.js `QuantScale`; quant-place.js `QuantPlace`, `QUANT_PLACE`;
   launch-workspace.js `LaunchWorkspace`; model-text.js `ModelText`, `MODEL_TEXT`; launch-command.js `LaunchCommand`; launch-trust.js `LaunchTrust`; launch-cell-stage.js `CellStage`;
   cell-details.js `CellDetails`; cell-details-control.js `CellDetailsControl`, `CELL_DETAILS`; launch-path-state.js `PathPhase`,
   `PowerChecks`, `PlaceEstimate`; runner-offer.js `RunnerOffer`.
@@ -1339,7 +1382,7 @@ The selection bar floats over the list only while something is picked.
   `noheader` — it was read and says nothing about the tensors. A checked file carries no mark, and
   neither does a `.basalt` (not a GGUF) nor a model folder (not a file). It is no refusal: the file
   starts as any other, and #155 pinned that a file nobody checked is not drawn like one cut short —
-  which is why the Quant step's cards show no such word. Pinned by `test_js_models_page.py`.
+  which is why the Quant step's bars show no such word. Pinned by `test_js_models_page.py`.
 
 ## model-stores.js
 
@@ -3602,7 +3645,8 @@ reader, one reading for both cards.
   (copied by hand, or there before it kept a record; it never deletes them by itself) — a line with their
   The same block names which library models the machine holds a copy of (`copies.files`, and `copies.more` when its cache holds more names
   than one report carries) — not drawn here, but read by the board's one rule on an assembly's model (`MachineModels.lack`, issue #170: a
-  file the library lacks while the machine that holds the cell keeps it is started from that copy, and the path says so).
+  file the library lacks while the machine that holds the cell keeps it is started from that copy, and the path says so) and by the Quant step
+  of a new launch, which offers such a file (`QuantRow.copied`, issue #749).
   number and size (`node-cache-foreign`) and a button (`node-cache-delete`) that asks in the confirm window
   and sends the size the window named (`expectBytes`, taken before the window opened): the scout deletes
   only if the files are still that size. A machine whose scout reports no `modelCache` (older than 2.34)
@@ -5935,7 +5979,7 @@ is refused by the server (`code: "exists"`) until the page has asked and resent 
 it is the owner's own words, and Escape puts back what is kept until the box is let go.
 Snapshots: `scripts/test_js_hf_{catalog,repo_view,bench,downloads,comments,paint,page}.py`.
 
-## quants-page.js / quant-name.js / quant-carousel.js
+## quants-page.js / quant-name.js
 
 The pages that read a quant's name aloud. **quant-name.js** is the reading and nothing else: `parts` breaks a
 name into its tokens (an unreadable name is `null`, not a guess), `note` and `chipsHtml`'s chips, the legend and
@@ -5965,11 +6009,9 @@ size bar beside its percent on one line — because measured at 390 px the deskt
 85 px tall and the list 900 px longer than the same words need (`scripts/test_quants_css.py` holds the phone
 block to those four rules).
 
-**quant-carousel.js** is the launch's quant step (issue #263, drawn as the owner's «Микс A2», issue #268): the
-dot-axis of quality with a dot per quant the table weighs, placed by its average and wearing its band's token,
-and the short cards of the same quants, worst first. Its `chip()` and the machine page's chip print the same two
-facts because both ask `QuantName.reading`. Snapshots: `scripts/test_js_quants_page.py` (the page and, through its
-re-export, the reading of a name), `scripts/test_js_quant_carousel.py`, `scripts/test_js_quant_row.py`,
+The launch's Quant step reads a name by the same two objects: its grade and the words of its letters are `QuantName`'s, its bits
+`HfQuant`'s («The Quant step» in the machine page's section; the ribbon of cards under an axis of dots, quant-carousel.js, went with issue #749).
+Snapshots: `scripts/test_js_quants_page.py` (the page and, through its re-export, the reading of a name),
 `scripts/test_quants_css.py`, `scripts/test_quant_scale_css.py`.
 
 ## launch-safety.js

@@ -159,15 +159,12 @@
 .launch-stage-empty-words { margin: 0; color: var(--ui-muted); }
 .launch-stage-locked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s3); margin: 0; padding: 6px 10px; border: 1px dashed var(--ui-line-strong); border-radius: var(--ui-r2); color: var(--ui-text-dim);
   font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
-.launch-stage-locked > span { flex: 1 1 240px; min-width: 0; }
-/* The two switches' presses beside the words that name them (issue #279, variant 3): pills of the stage's own shape, the action the rail's
-   toggle carries. A power that runs wears green; a press not allowed is shut. */
+/* A switch's press beside the words that say what it does (stage-change.js): a pill of the stage's own shape. One that is not allowed is shut. */
 .launch-stage-switch { flex: none; min-height: 0; margin: 0; padding: 2px 12px; border: 1px solid var(--ui-line-strong); border-radius: 999px;
   background: var(--ui-well); color: var(--ui-text-dim); font: 500 var(--ui-fs-fact)/1.5 var(--ui-font); cursor: pointer; }
 .launch-stage-switch:hover:not(:disabled) { border-color: var(--ui-text-dim); color: var(--ui-text); }
 .launch-stage-switch:disabled { opacity: .5; cursor: default; }
 .launch-stage-switch:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
-.launch-stage-switch.is-power.is-on { border-color: var(--ui-good); color: var(--ui-good); }
 /* What stands in the step, over its cards, and the press that empties it. */
 .launch-stage-picked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2); color: var(--ui-text-dim); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
 .launch-stage-picked b { color: var(--ui-text); font-weight: 600; }
@@ -185,129 +182,6 @@
 .launch-stage-grid .machine-build-card .machine-build-words strong, .launch-stage-grid .machine-build-card .machine-build-words small { max-width: 100%; white-space: normal;
   overflow-wrap: anywhere; }
 .launch-stage-grid .machine-build-card .machine-build-words small::before { content: none; }
-.launch-stage-tile { display: flex; align-items: center; justify-content: center; gap: var(--ui-s2); min-height: 44px; box-sizing: border-box; padding: var(--ui-s2) var(--ui-s3);
-  border: 1px dashed var(--ui-line-strong); border-radius: var(--ui-r3); color: var(--ui-text-dim); text-decoration: none; font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); }
-.launch-stage-tile > span:first-child { font: 700 var(--ui-fs-section)/1 var(--ui-font); }
-.launch-stage-tile.is-quant { border-color: var(--ui-build-quant); color: var(--ui-build-quant-ink); }
-.launch-stage-tile:hover { background: color-mix(in srgb, var(--ui-text) 5%, transparent); }
-
-/* The quant step as one line you scroll sideways (issue #268, the owner's «Микс A2»): a dot-axis of quality on top, a carousel of
-   equal-width short cards under it, and one line naming the selected below. The axis and the cards wear the bands' token colours — the
-   same the chip and /quants wear (test_quant_scale_css.py) — so a band never looks two ways depending on the window that drew it.
-   The one column is minmax(0,1fr), not auto: an auto column would size to the carousel's whole line and overflow the stage, so the
-   viewport could never shrink and scroll — the line must scroll inside its room, not widen the page. */
-.launch-quant { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-s2); }
-
-/* The dot-axis (issue #210's scale, drawn as the owner's slider): a bar through the five bands, a dot per quant the table weighs at its
-   average, the selected larger and named, an absent one a hollow ring. A quant the table does not weigh has no dot — the line below still holds it. */
-/* The step's own surfaces (axis, line of the selected, hints) take only vertical panning: a horizontal swipe meant for the carousel that
-   lands here must not drag the page or the block sideways (issue #269). The viewport below keeps its own horizontal scroll. */
-.launch-quant-axis { display: grid; gap: var(--ui-s1); padding: var(--ui-s5) var(--ui-s2) 0; touch-action: pan-y; }
-.launch-quant-axis-bar { position: relative; height: 9px; border-radius: 999px;
-  background: linear-gradient(90deg, var(--ui-band-low) 0%, var(--ui-band-mid) 30%, var(--ui-band-high) 55%, var(--ui-band-top) 75%, var(--ui-band-ref) 100%); }
-.launch-quant-dot { --band: var(--ui-muted); position: absolute; top: 50%; width: 13px; height: 13px; border-radius: 50%;
-  transform: translate(-50%, -50%); border: 2px solid var(--ui-ground); background: var(--band); }
-.launch-quant-dot.is-low { --band: var(--ui-band-low); }
-.launch-quant-dot.is-mid { --band: var(--ui-band-mid); }
-.launch-quant-dot.is-high { --band: var(--ui-band-high); }
-.launch-quant-dot.is-top { --band: var(--ui-band-top); }
-.launch-quant-dot.is-ref { --band: var(--ui-band-ref); }
-/* A lacking quant's dot is a HOLLOW ring — its band's colour as the rim, the ground as the centre — not a faded disc: shape reads at a glance
-   where opacity did not (issue #268, the owner's chosen «Вариант 1»). A here dot stays filled. */
-.launch-quant-dot.is-absent { background: var(--ui-ground); border-color: var(--band); }
-/* The selected dot: larger and ringed in the quant's colour — a mark of where the file stands. It is placed absolutely, so the mark moves
-   no other dot. */
-.launch-quant-dot.is-on { width: 19px; height: 19px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-build-quant) 55%, transparent); z-index: 3; }
-.launch-quant-dot-label { position: absolute; bottom: 21px; left: 50%; transform: translateX(-50%); white-space: nowrap;
-  font: 600 var(--ui-fs-label)/1.2 var(--ui-font); color: var(--ui-build-quant-ink); background: var(--ui-raised);
-  border: 1px solid var(--ui-build-quant); padding: 2px 7px; border-radius: var(--ui-r1); }
-.launch-quant-axis-ends { display: flex; justify-content: space-between; color: var(--ui-muted);
-  font: 600 var(--ui-fs-caption)/1.2 var(--ui-font); letter-spacing: .05em; text-transform: uppercase; }
-.launch-quant-axis-note { margin: 0; color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
-
-/* The carousel (issue #268): the direction words at the edges, an arrow each side, and the cards in a viewport that scrolls sideways — by
-   swipe, by wheel, by the arrows. The hub reading's absence (still asking, or not reached) is a note under the line, in its words. */
-.launch-quant-carousel { display: flex; align-items: center; gap: var(--ui-s2); }
-.launch-quant-arrow { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--ui-line-strong);
-  background: var(--ui-raised); color: var(--ui-text); font: 500 var(--ui-fs-section)/1 var(--ui-font); cursor: pointer;
-  display: flex; align-items: center; justify-content: center; }
-.launch-quant-arrow:hover { border-color: var(--ui-act-strong); color: var(--ui-act-strong); }
-.launch-quant-arrow:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
-/* The viewport fades at its edges (the mask's colour is a token, opaque, for its alpha alone) and scrolls sideways; the cards keep their
-   width, so the line never wraps down. Its horizontal scroll never chains to the stage or the page (overscroll-behavior-x), so swiping the
-   line past its end moves the line, not the whole block (issue #269); vertical panning still reaches the page. */
-.launch-quant-viewport { position: relative; flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
-  overscroll-behavior-x: contain;
-  -webkit-mask-image: linear-gradient(90deg, transparent, var(--ui-text) 4%, var(--ui-text) 96%, transparent);
-  mask-image: linear-gradient(90deg, transparent, var(--ui-text) 4%, var(--ui-text) 96%, transparent); }
-.launch-quant-track { display: flex; gap: var(--ui-s2); align-items: stretch; padding: var(--ui-s1) 0; }
-.launch-quant-swipe { margin: 0; color: var(--ui-muted); font: 400 var(--ui-fs-label)/1.4 var(--ui-font); text-align: center; touch-action: pan-y; }
-
-/* One short card of the line: the name, the chip and a status badge — whether the file is on the machine (issue #268, the owner's chosen
-   «Вариант 1»). The weight and the full reading stand in the line below, once, not on every card. Equal width (210px, 200px on a phone), the
-   chip on one line. A file that is here is pressed into the build and may be carried; a quant the machine lacks is dashed and pressed only to
-   view it. The selected wears the tick. */
-.launch-quant-card { position: relative; flex: 0 0 210px; width: 210px; min-width: 0; max-width: 210px; box-sizing: border-box;
-  display: flex; flex-direction: column; align-items: flex-start; gap: var(--ui-s1); min-height: 64px; padding: 10px 12px;
-  border: 1px solid var(--ui-line); border-radius: var(--ui-r3); background: color-mix(in srgb, var(--ui-build-quant) 7%, var(--ui-surface));
-  color: var(--ui-build-quant-ink); font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); text-align: start; cursor: pointer; }
-.launch-quant-card-name { max-width: 100%; font: 650 var(--ui-fs-body)/1.25 var(--ui-font); color: var(--ui-text);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.launch-quant-card .machine-quant-chip { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* A broken file's verdict on its own line under the chip (issue #136, #155): one line, cut with an ellipsis, never over the name. */
-.launch-quant-card-verdict { max-width: 100%; font: 400 var(--ui-fs-label)/1.3 var(--ui-font); color: var(--ui-text-dim);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.launch-quant-card.is-on { border-color: var(--ui-build-quant); background: color-mix(in srgb, var(--ui-build-quant) 18%, var(--ui-surface));
-  box-shadow: 0 0 0 1px var(--ui-build-quant); }
-.launch-quant-tick { position: absolute; top: 6px; right: 8px; color: var(--ui-build-quant-ink); font-weight: 700; }
-.launch-quant-card.is-absent, .launch-quant-card.is-unweighed { border-style: dashed; border-color: var(--ui-line-strong); background: transparent; color: var(--ui-muted); }
-/* A selected card wears ONE contour — the selection's solid frame and its ring. The absence dash drawn over a selection read as a broken
-   double outline (issue #269); a selected absent or unweighed card therefore keeps the solid frame, and its absence is said in the line below. */
-.launch-quant-card.is-on.is-absent { border-style: solid; border-color: var(--ui-build-quant); }
-.launch-quant-card.is-on.is-unweighed { border-style: solid; border-color: var(--ui-build-quant); }
-.launch-quant-card.is-absent .launch-quant-card-name, .launch-quant-card.is-unweighed .launch-quant-card-name { color: var(--ui-text-dim); }
-.launch-quant-card.is-dim, .launch-quant-card.is-blocked { opacity: .6; }
-.launch-quant-card.is-blocked { border-style: dashed; }
-/* A last load that failed is said and still taken, an unverified one reads quietly — the same marks the grid's cards wear (machine.css,
-   launch-settings.css), on the short card's own ground. */
-.launch-quant-card.is-failed { color: var(--ui-muted); background: transparent; }
-.launch-quant-card:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
-/* The status badge (issue #268, the owner's chosen «Вариант 1»): the state in words + colour + shape on the card itself. A here file wears a
-   green solid pill; a lacking one a grey dashed pill with the download mark. The words are the line's own (quantRowHere / quantRowDownload),
-   so the card and the line of the selected say the state one way. */
-.launch-quant-card-status { display: inline-flex; align-items: center; gap: var(--ui-s1); max-width: 100%; padding: 0 var(--ui-s2);
-  border-radius: 999px; font: 600 var(--ui-fs-label)/1.7 var(--ui-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.launch-quant-card-status-mark { flex: none; }
-.launch-quant-card-status.is-here { color: var(--ui-good); border: 1px solid color-mix(in srgb, var(--ui-good) 45%, var(--ui-line));
-  background: color-mix(in srgb, var(--ui-good) 12%, transparent); }
-.launch-quant-card-status.is-absent { color: var(--ui-muted); border-width: 1px; border-style: dashed; border-color: var(--ui-line-strong); background: transparent; }
-/* In a read-only (saved) assembly the lacking badge is a real link to /hf (issue #270); in a pressable card it is a span carrying
-   data-quant-download (the panel's one download handler). Both must read and behave as clickable — pointer, no underline, a hover of their
-   own and a keyboard focus ring — while keeping the badge's dashed grey look. */
-a.launch-quant-card-status, .launch-quant-card-status[data-quant-download] { cursor: pointer; text-decoration: none; }
-a.launch-quant-card-status:hover, .launch-quant-card-status[data-quant-download]:hover { color: var(--ui-act-strong); border-color: var(--ui-act-strong); }
-a.launch-quant-card-status:focus-visible, .launch-quant-card-status[data-quant-download]:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
-div.launch-quant-card { cursor: default; }
-.launch-quant-help { flex: 0 0 210px; width: 210px; max-width: 210px; box-sizing: border-box; }
-.machine-quant-chip.is-absent { cursor: default; align-self: flex-start; opacity: .85; }
-
-/* The line of the selected (issue #268): its name, weight, chip, share of F16 and whether it is on the machine — once. A quant the machine
-   lacks carries the single «download» that opens /hf with its files ticked (no auto-download), and the hint saying where it leads. */
-.launch-quant-selrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s3); padding: 9px 12px;
-  border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-surface); touch-action: pan-y; }
-.launch-quant-selrow-name { font: 650 var(--ui-fs-body)/1.2 var(--ui-font); color: var(--ui-text); }
-.launch-quant-selrow-facts { color: var(--ui-text-dim); font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); }
-.launch-quant-fetch { margin-inline-start: auto; min-height: 0; padding: var(--ui-s1) var(--ui-s2); border: 1px solid var(--ui-line-strong);
-  border-radius: var(--ui-r2); background: var(--ui-well); color: var(--ui-text); font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); cursor: pointer; }
-.launch-quant-fetch:hover { border-color: var(--ui-act-strong); color: var(--ui-act-strong); }
-.launch-quant-fetch:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
-.launch-quant-fetch-hint { margin: 0; color: var(--ui-muted); font: 400 var(--ui-fs-label)/1.5 var(--ui-font); touch-action: pan-y; }
-.launch-quant-unweighed { margin: 0; color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.5 var(--ui-font); touch-action: pan-y; }
-
-@media (max-width: 600px) {
-  .launch-quant-card, .launch-quant-help { flex-basis: 200px; width: 200px; max-width: 200px; }
-  .launch-quant-dot-label { display: none; }
-}
 
 /* A text the operator writes here (issue #186, all three of a model since issue #276, the engine's note since issue #279): the box, the two
    presses at its foot, and the press of the engine's note that turns an absence into a box — a model's texts have theirs in the card
