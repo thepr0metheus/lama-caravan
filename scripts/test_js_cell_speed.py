@@ -16,7 +16,9 @@ Pinned, by value, each with its negative:
     the prompt, decode while it writes the answer, and the rate the line may show is that stage's — the reading rate while it reads;
   - the words: the board's number formatter is handed over (the class does not import polling.js), `last` stands before a held figure only,
     nothing when there is no figure; the hint only for a held one;
-  - a cell that does not run has no speed and no work whatever its report said, and a missing server is no crash.
+  - a cell that does not run has no speed and no work whatever its report said, and a missing server is no crash;
+  - the two facts of the Power step's row (issue #676): the speed short enough for a row, with `last` and the exact figure in the hover and for a
+    reader of the screen; a speed nobody measured says so, quiet, with the reason; the prompt's speed only when the server said one.
 
 The module is loaded for real, with the real i18n (English); the words the pins expect are read out of static/js/i18n/en.js.
 
@@ -29,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _js_pins import run  # noqa: E402
-from cell_speed_cases import CASES, COUNTS, HELP, LAST  # noqa: E402
+from cell_speed_cases import CASES, COUNTS, HELP, LAST, en  # noqa: E402
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
@@ -56,6 +58,32 @@ for name, server, running, want, why in CASES:
         json.dumps(expected),
         f"the table — {name}: {why}",
     ))
+
+# ── the facts of the Power step's row (issue #676) ──
+SPEED, PROMPT, UNREAD = en("cwTileSpeed"), en("cwFactPrompt"), en("cwSpeedUnread")
+QUIET = {"id": "prompt", "word": PROMPT, "text": "", "said": "", "tip": "", "state": "known", "live": True}
+
+
+def told(text, said="", tip="", state="known"):
+    return {"id": "speed", "word": SPEED, "text": text, "said": said, "tip": tip, "state": state, "live": True}
+
+
+FACTS = [
+    ("held", {"genTps": 555.08, "promptTps": 5786.4, "requestsProcessing": 0},
+     [told("555 t/s", f"{LAST} 555.1 t/s", HELP), {**QUIET, "text": "5786 t/s", "tip": en("cwPromptSpeed").replace("{tps}", "5786.4")}],
+     "between two answers the speed is the last one's: the row has the figure alone, the hover and the reader's words say it is the last one, exactly"),
+    ("working", {"genTps": 45.678, "requestsProcessing": 1}, [told("45.7 t/s", tip="45.7 t/s"), QUIET],
+     "while it answers the figure is of this moment: negative — nothing says `last`; a prompt's speed nobody said has no words"),
+    ("slow", {"genTps": 0.51234, "promptTps": 9.8765, "requestsProcessing": 1},
+     [told("0.512 t/s", tip="0.5 t/s"), {**QUIET, "text": "9.88 t/s", "tip": en("cwPromptSpeed").replace("{tps}", "9.9")}],
+     "three digits that mean something, whatever the size: a slow model is not rounded to nothing"),
+    ("none_yet", {"genTps": 0, "requestsProcessing": 0}, [told(UNREAD, en("cwSpeedNone"), state="unknown"), QUIET],
+     "no request measured yet: said as not known, with the reason; negative — not a dash and not 0"),
+    ("no_metrics", {"noMetrics": True}, [told(UNREAD, en("cwSpeedNoMetrics"), state="unknown"), QUIET], "its server keeps no metrics, and the reason says that"),
+    ("no_metrics_next", {"noMetrics": True, "metricsNext": True}, [told(UNREAD, en("cwSpeedNoMetricsNext"), state="unknown"), QUIET], "and that a restart brings them"),
+]
+PINS += [(f"facts_{name}", "", f"new CellSpeed({json.dumps(server)}, true).facts((n) => n.toFixed(1))", json.dumps(want, ensure_ascii=False), why)
+         for name, server, want, why in FACTS]
 
 PINS += [
     ("count_is_a_whole_number",

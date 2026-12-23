@@ -1,6 +1,6 @@
 import { OwnLine } from "./own-line.js";
 import { CaravanIcon } from "./caravan-icons.js";
-// A text chat with a cell from its window's Talk tab (1.3.624): a typed question, the model's words back, and what the server said
+// A text chat with a cell from its page's Talk tab (1.3.624): a typed question, the model's words back, and what the server said
 // of them — the tokens it wrote and how fast it read and wrote. The page asks the controller (POST /api/cell-talk {cellId}, mode
 // text-chat), and the controller asks the cell on the port its run leased: the board is https and the cell plain http, and the
 // controller asks only the mode's one path (/v1/chat/completions) — the window is no door into the cell
@@ -215,7 +215,7 @@ export class CellChat {
     return `<section class="cw-sec cw-chat" data-cell-chat-view="${k}" data-cell-chat-carried="${escapeHtml(String(carried))}"`
       + ` data-t="${H.view}" data-t-id="${k}" data-t-state="${state}" data-cell-chat-running="${running ? "1" : ""}" data-cell-chat-model="${escapeHtml(s.model || "")}"`
       + ` data-cell-chat-vision="${v === true ? "1" : v === false ? "0" : ""}" data-cell-chat-trial="${trial ? "1" : "0"}" data-cell-chat-speaks="${speaks ? "1" : ""}" data-cell-chat-typing="${cursor ? "1" : ""}">`
-      + `${log ? "" : over}<p class="cw-lead">${escapeHtml(t(trial ? "cwChatTrial" : "cwChatLead"))}</p>${trial ? "" : this.factsHtml(s.vision, speaks)}${log}${log ? over : ""}${wait}`
+      + `${log ? "" : over}${CellChat.leadHtml(s.vision, speaks, trial)}${log}${log ? over : ""}${wait}`
       + `${s.end ? MessageEnd.html(s.end, k) : ""}${ask}</section>`;
   }
 
@@ -257,20 +257,20 @@ export class CellChat {
       + `${escapeHtml(t("cwChatCancel"))}</button></div>${talk?.waitHtml() || ""}${failed}</div>`;
   }
 
-  /** The line saying what the model takes in and gives out (issue #179): text in, pictures if the cell said it reads them
-   *  («pictures?» and a hint when it said nothing, the whole word when it said it does not), text out and the model's voice
-   *  if its runner answers in one. */
-  factsHtml(vision, speaks) {
+  /** The one line over the talk: where a message goes, and what the model takes in and gives out (issue #179): text in, pictures if the cell
+   *  said it reads them («pictures?» and a hint when it said nothing, the whole word when it said it does not), text out and the model's voice
+   *  if its runner answers in one. A trial says what it is a trial of, and nothing of either. */
+  static leadHtml(vision, speaks, trial) {
+    if (trial) return `<p class="cw-lead">${escapeHtml(t("cwChatTrial"))}</p>`;
     const inWords = [escapeHtml(t("cwChatModText"))];
     if (vision === true) inWords.push(escapeHtml(t("cwChatModImages")));
     else if (vision === null)
       inWords.push(`<span class="cw-chat-mod-unsaid" title="${escapeHtml(t("cwChatVisionUnsaid"))}">${escapeHtml(t("cwChatModImagesUnsaid"))}</span>`);
     const outWords = [escapeHtml(t("cwChatModText"))];
     if (speaks) outWords.push(escapeHtml(t("cwChatModVoice")));
-    const noVision = vision === false ? ` <span class="cw-chat-novision">${escapeHtml(t("cwChatNoVision"))}</span>` : "";
-    return `<p class="cw-chat-facts" data-t="${CellChat.HOOKS.facts}">`
-      + `${escapeHtml(t("cwChatFactsIn"))} ${inWords.join(" · ")} · ${escapeHtml(t("cwChatFactsOut"))} ${outWords.join(" · ")}`
-      + `${noVision}</p>`;
+    const noVision = vision === false ? ` · <span class="cw-chat-novision">${escapeHtml(t("cwChatNoVision"))}</span>` : "";
+    return `<p class="cw-lead">${escapeHtml(t("cwChatLead"))} · <span data-t="${CellChat.HOOKS.facts}">`
+      + `${escapeHtml(t("cwChatFactsIn"))} ${inWords.join(", ")} · ${escapeHtml(t("cwChatFactsOut"))} ${outWords.join(", ")}</span>${noVision}</p>`;
   }
 
   /** The visible way to attach a picture (issue #179): a file picker by the message box, next to the paste that already worked.
@@ -308,14 +308,10 @@ export class CellChat {
     const asked = this.ask(k, body);
     this.page.paint(doc, k, { format });
     const end = await asked;
-    if (end.queued) {
-      this.finish(k, question, end);
-      this.page.ended(doc, k, { format, words: this.of(k).end ? MessageEnd.words(this.of(k).end) : "" });
-      this.reread(k, doc);
-    } else {
-      this.keep(k, { turns: [...this.of(k).turns, CellChat.reply(end)], busy: false });
-      this.page.paint(doc, k, { format, focus: true });
-    }
+    if (end.queued) this.finish(k, question, end);
+    else this.keep(k, { turns: [...this.of(k).turns, CellChat.reply(end)], busy: false });
+    this.page.ended(doc, k, { format, words: this.of(k).end ? MessageEnd.words(this.of(k).end) : "" });
+    if (end.queued) this.reread(k, doc);
     return this.of(k);
   }
 

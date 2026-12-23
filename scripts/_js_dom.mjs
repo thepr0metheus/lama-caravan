@@ -1,8 +1,8 @@
 // A page small enough to read, for the snapshots that press what the code drew and look at what stayed where it was (test_js_on_demand.py,
 // test_js_on_demand_talk.py, test_js_cell_chat.py). It parses the markup the code writes, finds by the simple selectors the code asks with —
-// a tag, `.class`, `[attr]`, `[attr="value"]`, several of them on one element, one inside another, a list, `:is(…)` standing alone — and holds
-// the keyboard as a browser does: an element thrown out of the page, or shut, has it no more. A selector it does not read is an error, never an
-// empty answer: a press that finds nothing for that reason would pass as a press that did nothing.
+// a tag, `.class`, `[attr]`, `[attr="value"]`, several of them on one element, one inside another (`>` — right inside), a list, `:is(…)` standing
+// alone — and holds the keyboard as a browser does: an element thrown out of the page, or shut, has it no more. A selector it does not read is an
+// error, never an empty answer: a press that finds nothing for that reason would pass as a press that did nothing.
 // What a browser alone can say — sizes, sight, the caret under a real key — is the real browser's (test_js_page_chat_chrome.py).
 const VOID = new Set(["input", "img", "br", "hr", "meta", "link"]);
 const entity = (text) => String(text).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
@@ -46,7 +46,9 @@ const spread = (selector) => {
   return at ? at[1].split(",").flatMap((one) => spread(selector.slice(0, at.index) + one.trim() + selector.slice(at.index + at[0].length))) : [selector];
 };
 
-const reads = (selector) => spread(String(selector)).join(",").split(",").map((one) => one.trim().split(/\s+(?![^[]*\])/).map(compound));
+/** A selector as its steps: a compound each, and whether it stands right inside the one before (`>`). */
+const reads = (selector) => spread(String(selector)).join(",").split(",").map((one) => one.trim().replace(/\s*>\s*(?![^[]*\])/g, " >").split(/\s+(?![^[]*\])/)
+  .map((step) => ({ test: compound(step.replace(/^>/, "")), inside: step[0] === ">" })));
 
 /** What an element and a text share: their place. */
 class Placed {
@@ -127,12 +129,12 @@ export class El extends Placed {
   contains(node) { for (let one = node; one; one = one.parent) if (one === this) return true; return false; }
   matches(selector) {
     return reads(selector).some((chain) => {
-      if (!chain.at(-1)(this)) return false;
-      let one = this.parent;
-      for (const test of chain.slice(0, -1).reverse()) {
-        while (one && !test(one)) one = one.parent;
-        if (!one) return false;
+      if (!chain.at(-1).test(this)) return false;
+      let one = this;
+      for (let i = chain.length - 2; i >= 0; i -= 1) {
         one = one.parent;
+        while (one && !chain[i].test(one)) one = chain[i + 1].inside ? null : one.parent;
+        if (!one) return false;
       }
       return true;
     });

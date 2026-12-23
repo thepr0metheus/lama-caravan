@@ -73,4 +73,22 @@ export class CellSpeed {
   hint() {
     return this.held ? t("tpsLastHelp") : "";
   }
+
+  /** A rate as a row of facts has room for it: whole from a hundred, else three digits that mean something. The exact one is in the hover. */
+  static short(tps) {
+    return `${tps >= 100 ? Math.round(tps) : Number(tps.toPrecision(3))} t/s`;
+  }
+
+  /** Its two facts in the row of the Power step (stage-parts.js, issue #676): how fast it writes an answer, and how fast it read the last prompt.
+   *  The row has the figure alone; that it is the last answer's and not this moment's is in the hover, and said to a reader of the screen. A speed
+   *  nobody measured says so, with the reason. The prompt's is there when its server says one. */
+  facts(format) {
+    const fact = (id, word, more) => ({ id, word: t(word), text: "", said: "", tip: "", state: "known", live: true, ...more });
+    const why = this.unmeasured ? (this.measuredNext ? "cwSpeedNoMetricsNext" : "cwSpeedNoMetrics") : "cwSpeedNone";
+    return [
+      fact("speed", "cwTileSpeed", !this.speed ? { text: t("cwSpeedUnread"), said: t(why), state: "unknown" }
+        : { text: CellSpeed.short(this.speed), ...(this.held ? { said: this.words(format), tip: this.hint() } : { tip: this.words(format) }) }),
+      fact("prompt", "cwFactPrompt", this.promptTps ? { text: CellSpeed.short(this.promptTps), tip: t("cwPromptSpeed", { tps: format(this.promptTps) }) } : {}),
+    ];
+  }
 }

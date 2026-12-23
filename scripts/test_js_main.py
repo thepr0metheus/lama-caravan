@@ -238,6 +238,14 @@ PINS = [
      "её неприменённый план — с ней, и страница перерисована; issue #151: строка, что в рамке, нажата ещё раз — выбор снят как у "
      "переключателя, и с ним сборка на показе и её выбор на стойке, страница перерисована; negative: план, чей старт уже идёт, остаётся; "
      "выбранная ячейка, которую блок не показывал, не трогается (её отпустит, если надо, правило рисунка, issue #130)"),
+    ("board_list_press_brings_the_path", '',
+     'await (async () => { const mb = await import(pathToFileURL(process.env.JS_ROOT + "/machine-build.js").href); const mm = await import(pathToFileURL(process.env.JS_ROOT + "/machine-models.js").href);'
+     ' mm.MACHINE_MODELS.bound = false; await bootBoard(); const seen = []; const draws = () => globalThis.__calls.filter((c) => c[0] === "renderTopology").length; const B = mb.MACHINE_BUILD; const before = draws();'
+     ' B.bringPath = () => seen.push(draws() - before); mm.MACHINE_MODELS.picked = "";'
+     ' const press = () => docFire("click", { target: { closest: (sel) => (sel === "[data-machine-model-choose]" ? { dataset: { machineModelChoose: "Arete" } } : null) }, preventDefault() {} });'
+     ' press(); press(); delete B.bringPath; mm.MACHINE_MODELS.picked = ""; return seen; })()',
+     '[1]',
+     "issue #676: строка «Моделей» нажата — путь этой модели просят показать в окне, когда страница уже нарисована; negative: выбор снят второй раз — не просят"),
     # Issue #171: the same press, but the block showed a draft, not a cell — the draft is chosen on the rack under the builder's key, and
     # nothing let that choice go: a page with no model picked kept a cell chosen, empty today, a lie the moment a rule reads the choice.
     ("board_lets_go_of_the_draft_choice", '',

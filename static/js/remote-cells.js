@@ -1091,13 +1091,13 @@ export function bindServerSlotControls(root) {
       const runner = b.dataset.nodeCellRunner || cellRunnerId({});
       const loadsModel = usesLlamaConfig(runner)
         || runnerRegistry().some((r) => r.id === runner && r.engineCell === true);
-      if (!(await appConfirm(cell.startQuestion(loadsModel), { danger: false, confirmLabel: t("dlgStartLabel"), scene: "start" }))) return;
+      if (!(await appConfirm(cell.startQuestion(loadsModel), { danger: false, confirmLabel: t("dlgStartLabel"), scene: "start", from: b }))) return;
       cellServiceAction(cell.cellId, "start");
     }));
   root.querySelectorAll("[data-node-cell-stop]").forEach((b) =>
     b.addEventListener("click", async () => {
       const cell = new CellButton(b);
-      if (!(await appConfirm(cell.stopQuestion(), { confirmLabel: t("stop"), scene: "stop" }))) return;
+      if (!(await appConfirm(cell.stopQuestion(), { confirmLabel: t("stop"), scene: "stop", from: b }))) return;
       cellServiceAction(cell.cellId, "stop");
     }));
   root.querySelectorAll("[data-node-cell-boot]").forEach((b) =>

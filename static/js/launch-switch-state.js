@@ -86,6 +86,18 @@ export class SwitchState {
     this.why = [this.words, this.about, note].filter(Boolean).join("\n");
   }
 
+  /** Whether a press starts the model. The switch may be pressed over one that is on its way or does not answer as well: there the press stops it. */
+  get starts() { return this.live && ["ready", "failed"].includes(this.state); }
+
+  /** The states of a power whose model stands: it may be started, has no room, or is given no start. */
+  static STANDS = ["ready", "room", "standing"];
+
+  /** What a build does now, in a word: the state's own, with none of what the switch's line adds — how far a start has come, where it goes, why
+   *  none may be made. */
+  get short() {
+    return t(SwitchState.STANDS.includes(this.state) ? "launchPowerStopped" : SwitchState.LOOKS[this.state].words);
+  }
+
   /** The line of a power that may start: "ready to start", and where the start puts the cell when that is known ("· GPU 1"). */
   static readyWords(where = "") {
     return [t("launchPowerReady"), String(where || "")].filter(Boolean).join(" · ");

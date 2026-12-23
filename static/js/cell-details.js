@@ -1,21 +1,20 @@
 import { CaravanIcon } from "./caravan-icons.js";
 import { t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
-import { CellMemory } from "./cell-memory.js";
 import { CellNote } from "./cell-note.js";
 
-/** What the machine page's launch block says of a saved assembly (issue #104, the owner's form 2 «Путь сбоку»): the panels its nodes show
- *  in the stage — the Power node's overview and log, the Settings node's editor and command, the Talk node's chat and ways to talk — and
- *  the ⋯ at the foot of its path with what is done to it now and then. The board's builder (topology-nodes.js) makes one per cell from the
+/** What the machine page's launch block says of a saved assembly (issue #104, the owner's form 2 «Путь сбоку»): what is to be known of it now
+ *  (`overview`: its figures, what went wrong, its warnings, who has its slots — launch-cell-stage.js puts each in its place), the panels its nodes
+ *  show in the stage — the Power node's log and its chat with the ways to talk, the Settings node's editor and command — and the ⋯ at the
+ *  foot of its path with what is done to it now and then. The board's builder (topology-nodes.js) makes one per cell from the
  *  facts the cell's card has, so the block and the card never say two things; the stage (launch-cell-stage.js) draws a panel a node. Until
  *  issue #104 these panels were the tabs of a window under the block, with a strip of their own; there is no window and no strip now — the
  *  path is the one navigation. */
 export class CellDetails {
-  /** The panels a node of the stage draws, by id: what the Power node shows at its left and right, the Settings node's, the Talk node's. */
-  static PANELS = ["overview", "log", "settings", "talk"];
+  /** The panels a node of the stage draws, by id: the two the Power node's card has by turns, the Settings node's. */
+  static PANELS = ["talk", "log", "settings"];
   static HOOKS = {
-    panel: "cell-details-panel", more: "cell-details-more", menu: "cell-details-menu", item: "cell-details-item",
-    tile: "cell-details-tile", button: "cell-details-button",
+    panel: "cell-details-panel", more: "cell-details-more", menu: "cell-details-menu", item: "cell-details-item", button: "cell-details-button",
   };
 
   constructor({ key, name, address = "", via = "", runner = "", menu = {}, overview = {}, settings = {}, log = [], logTail = "", talk = "",
@@ -24,37 +23,13 @@ export class CellDetails {
       settings, log, logTail, talk, chat, foot, footSlot, running, command: !!command });
   }
 
-  /** What the band of a running cell says, by the line's rule (cell-speed.js): that it answers a request or waits for one —
-   *  when its server says how many it has — and the speed. "" when it says neither. The live patch asks the same. */
-  static speedWords(speed, format) {
-    const words = speed.words(format);
-    if (speed.requests === null) return words;
-    const what = t(speed.working ? "cwAnswering" : "cwWaiting");
-    return words ? `${what} · ${words}` : what;
-  }
-
-  /** The line under the speed figure: how fast the last prompt was read, when the server says it; that the speed is not
-   *  measured, when the server keeps no metrics — and that a restart brings them, when it does; that no request was measured,
-   *  only while there is no speed at all; nothing otherwise. A cell on its way (`phase`, CellMemory.ON_ITS_WAY) says what its start is
-   *  doing — it said "the cell is not running" beside "loading model · 46.0/105.4 GB" (issue #99) — and any other cell that does not run
-   *  says so. The live patch asks the same, so the figure and its line never tell two stories. */
-  static speedSub(speed, promptTps, format, phase = "") {
-    if (!speed.running) {
-      const way = CellMemory.wayWords(phase);
-      return t(way || "cwNotRunning");
-    }
-    if (Number(promptTps) > 0) return t("cwPromptSpeed", { tps: format(Number(promptTps)) });
-    if (speed.unmeasured) return t(speed.measuredNext ? "cwSpeedNoMetricsNext" : "cwSpeedNoMetrics");
-    return speed.speed > 0 ? "" : t("cwSpeedNone");
-  }
-
   /** What the assembly is called: the board's name for the cell, or its id when the board gives none — never a port, which a
    *  cell has only while it runs. */
   get title() {
     return this.name || this.key;
   }
 
-  /** Whether there is a way to talk to it: a chat, or a runner that talks by voice, live or on a page of its own. The Talk node says so in
+  /** Whether there is a way to talk to it: a chat, or a runner that talks by voice, live or on a page of its own. The Talk tab says so in
    *  words when there is none, never as an empty panel. */
   get talkable() {
     return !!(this.talk || this.chat);
@@ -95,9 +70,9 @@ export class CellDetails {
       + ` data-t-id="${k}">${items.join("")}</div>`;
   }
 
-  /** One panel of a node's stage under its hook: the overview, the log, the settings or the talk. A panel nobody named is none. */
+  /** One panel of a node's stage under its hook: the log, the settings or the talk. A panel nobody named is none. */
   panel(id) {
-    const draw = { overview: () => this.overviewHtml(), log: () => this.logHtml(), settings: () => this.settingsHtml(), talk: () => this.talkHtml() }[id];
+    const draw = { log: () => this.logHtml(), settings: () => this.settingsHtml(), talk: () => this.talkHtml() }[id];
     if (!draw) return "";
     return `<div class="cw-panel cw-panel-${id}" data-cell-window-panel="${id}" data-t="${CellDetails.HOOKS.panel}"`
       + ` data-t-id="${escapeHtml(this.key)}:${id}">${draw()}</div>`;
@@ -118,19 +93,6 @@ export class CellDetails {
   button(id, attrs, words, cls = "") {
     return attrs ? `<button type="button" class="cw-btn${cls}" ${attrs} data-t="${CellDetails.HOOKS.button}"`
       + ` data-t-id="${escapeHtml(this.key)}:${id}">${escapeHtml(words)}</button>` : "";
-  }
-
-  overviewHtml() {
-    const o = this.overview;
-    const k = escapeHtml(this.key);
-    const tiles = (Array.isArray(o.tiles) ? o.tiles : []).map((tile) => `<div class="cw-tile" data-t="${CellDetails.HOOKS.tile}"`
-      + ` data-t-id="${k}:${escapeHtml(tile.id)}"><span class="cw-tile-label">${escapeHtml(tile.label)}</span>`
-      + `<span class="cw-tile-value"${tile.live ? ` ${tile.live}` : ""}>${escapeHtml(tile.value || "—")}</span>`
-      + `<span class="cw-tile-sub"${tile.liveSub ? ` ${tile.liveSub}` : ""}>${escapeHtml(tile.sub || "")}</span></div>`).join("");
-    const body = `${o.notice || ""}${tiles ? `<div class="cw-tiles">${tiles}</div>` : ""}`
-      + `${o.alerts ? CellDetails.section(t("cwAlerts"), `<div class="cw-chips">${o.alerts}</div>`) : ""}`
-      + `${o.slots || ""}${o.extra || ""}`;
-    return body || (o.empty ? `<p class="cw-empty">${escapeHtml(o.empty)}</p>` : "");
   }
 
   settingsHtml() {
@@ -159,7 +121,7 @@ export class CellDetails {
       + ` aria-label="${escapeHtml(t("machineBuildParams"))}">${this.foot}</div>`;
   }
 
-  /** What the cell reported going wrong, then the server's own log under it (the builder's, from cell-log.js). */
+  /** The Log tab: what the cell reported going wrong, then the server's own log under it (the builder's, from cell-log.js). */
   logHtml() {
     const events = !this.log.length ? `<p class="cw-empty">${escapeHtml(t("cwLogEmpty"))}</p>`
       : `<div class="cw-log">${this.log.map((e) => `<div class="cw-ev ${e.tone === "bad" ? "bad" : "info"}">`

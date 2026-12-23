@@ -418,6 +418,17 @@ PINS = [
      '(() => { m.appPrompt("Where?", { needed: "Type it." }); const shown = !F().confirmInputWhy.hidden; m.appConfirmTyped("Reboot?", "box"); const typedDialog = [F().confirmInputWhy.hidden, F().confirmDelete.disabled]; m.settleAppConfirm(false); m.appConfirm("Sure?"); return [shown, typedDialog, F().confirmInputWhy.hidden, F().confirmDelete.disabled]; })()',
      '[true,[true,true],true,false]',
      "negative: the line beside the box is the gated prompt's: a confirm opened over it hides it and keeps its own button rule, and a plain confirm's button is on"),
+    # Issue #676: a dialog takes the keyboard; the press it was asked from has it back, or a person stands at the top of the page after every question.
+    ("confirm_gives_the_keyboard_back_to_its_press",
+     'const toggle = (id) => ({ dataset: { t: "toggle", tId: id }, isConnected: true, focus(how) { focusLog.push([id, how?.preventScroll]); } }); const drawn = [toggle("c1:power"), toggle("c2:power")];'
+     ' const asked = (opts, { held = opts.from, redrawn = null, over = false } = {}) => { document.activeElement = held; focusLog.length = 0; m.appConfirm("Stop?", opts); if (over) m.appConfirm("Another?");'
+     ' if (redrawn) { opts.from.isConnected = false; document.querySelectorAll = (sel) => (sel === \'[data-t="toggle"]\' ? redrawn : []); } document.activeElement = null; m.settleAppConfirm(true);'
+     ' document.querySelectorAll = () => []; delete document.activeElement; return focusLog.filter((one) => one !== "cancel"); };',
+     '({ same: asked({ from: toggle("c2:power") }), redrawn: asked({ from: toggle("c2:power") }, { redrawn: drawn }), gone: asked({ from: toggle("c3:power") }, { redrawn: drawn }),'
+     ' elsewhere: asked({ from: toggle("c2:power") }, { held: drawn[0] }), unnamed: asked({}, { held: drawn[0] }), over: asked({ from: toggle("c2:power") }, { over: true }) })',
+     '{"same":[["c2:power",true]],"redrawn":[["c2:power",true]],"gone":[],"elsewhere":[],"unnamed":[],"over":[]}',
+     "вопрос закрыт — клавиатура снова на кнопке, с которой его задали, а перерисованная страница — на той же кнопке той же строки; страница при этом не листается; negative: "
+     "кнопки больше нет, клавиатура была не на ней, диалог её не назвал, поверх открылся другой вопрос — диалог клавиатуру никому не даёт"),
     # Issue #238: a rename's prompt chooses the last name of its path, and its refusal carries the server's sentence in the line's hover.
     ("prompt_select_chooses_part_of_its_words", '',
      '(() => { m.appPrompt("Rename", { value: "M/a/Q4/x.gguf", select: [7, 8] }); const a = F().confirmInput.range; m.settleAppConfirm(false); m.appPrompt("Name", { value: "hotel" }); const b = F().confirmInput.range; m.settleAppConfirm(false); m.appConfirmTyped("Reboot?", "box", { select: [1, 2] }); const c = F().confirmInput.range; m.settleAppConfirm(false); return [a, b, c]; })()',

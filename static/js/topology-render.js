@@ -5,10 +5,10 @@ import { BOARD_VIEW } from "./board-view.js";
 import { CARD_FOLD } from "./card-fold.js";
 import { CELL_CHAT } from "./cell-chat.js";
 import { CellMemory } from "./cell-memory.js";
+import { CellSlots } from "./cell-slots.js";
 import { CellSpeed } from "./cell-speed.js";
 import { CELL_LOG } from "./cell-log.js";
 import { CELL_SETTINGS } from "./cell-settings.js";
-import { CellDetails } from "./cell-details.js";
 import { ClientLlamaUpdate } from "./client-llama-update.js";
 import { drawTopologyCables, topologyAccentStyle } from "./cables.js";
 import { _cvDrag, bindCanvasInteractions, drawCanvasConnectors } from "./canvas.js";
@@ -67,6 +67,7 @@ import { POOL_BOARD } from "./pool-board.js";
 import { PROVIDER_GLANCES } from "./provider-glances.js";
 import { renderTopologyRouterCard, renderTopologyRouterDetail, setEngineModelExposed } from "./routers.js";
 import { SERVER_ORDER } from "./server-order.js";
+import { StageParts } from "./stage-parts.js";
 import { state, topology, TOPOLOGY_READINGS, ui } from "./state.js";
 import { SUSPECT_BANNER } from "./suspect-banner.js";
 import {
@@ -870,8 +871,8 @@ export function syncTopologyLive() {
       const id = String(s.cellId || "");
       if (!id) return;
       const at = CSS.escape(id);
-      // A folded cell's window holds its live figures where the full card held them (cell-window.js): the slots' panel, the
-      // copy's line, and its own speed on the band and in the overview.
+      // A folded cell's block holds its live figures where the full card held them (launch-cell-stage.js): the slots' panel, the
+      // copy's line, and the row of facts of its Power step.
       const card = nodeEl.querySelector(`.node-server[data-cell-id="${at}"]`)
         || nodeEl.querySelector(`[data-cell-details-live][data-cell-id="${at}"]`);
       const running = topologyServerPhase(s) === "running";
@@ -901,7 +902,7 @@ export function syncTopologyLive() {
         }
       }
       // What the cell's processes hold moves while they hold any — a model can load after its server answers — and the card is not
-      // drawn again for it: the badges of the line and of the card or window, the window's two tiles and its cards' figures are
+      // drawn again for it: the badges of the line and of the card or block, its facts and its cards' figures are
       // written again here, from the class and the reading of the report the builder draws them with (cell-memory.js), so the two
       // cannot disagree. A cell in an engine keeps what it was drawn with: its figures are the engine's, told when the engine loads
       // the model (Ollama's size and size_vram), and a load is structure — the engines' part of the fingerprint.
@@ -912,10 +913,7 @@ export function syncTopologyLive() {
       }
       if (!card) return;
       if (running) {
-        const cellSpeed = new CellSpeed(s, running);
-        _liveSet(card, "[data-live-cwtps]", cellSpeed.words(formatTps) || "—");
-        _liveSet(card, "[data-live-cwband]", CellDetails.speedWords(cellSpeed, formatTps));
-        _liveSet(card, "[data-live-cwtpssub]", CellDetails.speedSub(cellSpeed, s.promptTps, formatTps));
+        StageParts.write(card, [...new CellSpeed(s, running).facts(formatTps), new CellSlots(topologyServerGroup(s)).fact()]);
       } else if (topologyServerPhase(s) === "downloading") {
         const copy = ModelCopy.now(s);
         // The bar of the card's status line is `.msl-bar` (the old `.remote-dl-bar` is the progress panel's): the words moved live
@@ -969,8 +967,8 @@ export function syncTopologyLive() {
     });
   });
 
-  // The log shown in an open cell window is read again while its cell runs (cell-log.js): on this tick, not on a timer of its own.
-  CELL_LOG.tick(document);
+  // The log open in a cell's Power step is read again while the cell runs (cell-log.js): on this tick, not on a timer of its own.
+  CELL_LOG.follow(document);
 
   // Cheap cable redraw (anchors may have shifted as text widths changed) + keep
   // activity classes/chips in sync via the existing fingerprinted helper.

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """The panels of a saved assembly (cell-details.js CellDetails), which the launch block's stage draws a node at a time since issue #104.
 
-The cell window and its strip of tabs are gone (issue #104, stage 2): what they held is the panels the stage's nodes draw — the overview
-and the log of the Power node, the settings of the Settings node, the talk of the Talk node — and the ⋯ at the foot of the path. Pinned here,
-each claim with its negative: every panel by its hook and only those; real figures, absent facts named, errors escaped; the ⋯'s items, a shut
-one with its reason, the Command showing the Settings node, the note asked for by the note's own attributes; the command kept open; whether
-there is a way to talk; the name a question asks about it by, read off the block; the line under the speed of a cell on its way (issue #99).
+The cell window and its strip of tabs are gone (issue #104, stage 2): what they held is the panels the stage's nodes draw — the talk and the
+log of the Power node, the settings of the Settings node — and the ⋯ at the foot of the path. What is known of it now is no panel (issue #676):
+the Power node puts it over them, a row of facts (scripts/test_js_power_step.py). Pinned here, each claim with its negative: every panel by its
+hook and only those; errors escaped; the ⋯'s items, a shut one with its reason, the Command showing the Settings node, the note asked for by
+the note's own attributes; the command kept open; whether there is a way to talk; the name a question asks about it by, read off the block.
 """
 import os
 import subprocess
@@ -28,8 +28,8 @@ const en=(await import('../static/js/i18n/en.js')).default;
 globalThis.__stubReturns={'i18n.t':(key,vars={})=>String(en[key]??`?${key}`).replace(/\{(\w+)\}/g,(m,name)=>vars[name]??m)};
 const {CellDetails}=await import('../static/js/cell-details.js');
 for(const input of [
- {key:'c1',name:'Language',overview:{tiles:[{id:'context',label:'Context',value:'262k / 262k'}]},chat:'TEXT'},
- {key:'c2',name:'Speech',talk:'VOICE',overview:{tiles:[{id:'window',label:'Audio',value:'30 s'}]}},
+ {key:'c1',name:'Language',overview:{facts:[{id:'context',word:'Context',text:'262k'}]},chat:'TEXT'},
+ {key:'c2',name:'Speech',talk:'VOICE',overview:{facts:[{id:'window',word:'Audio',text:'30 s'}]}},
  {key:'c3',name:'Engine',via:'127.0.0.1:11434',overview:{notice:'BROKEN'},log:[{tone:'bad',title:'Failure',raw:'<script>'}]},
  {key:'c4',name:'Parked',overview:{empty:'Choose a model'}}
 ]) {
@@ -39,13 +39,12 @@ for(const input of [
    CellDetails.PANELS.map((id)=>[id,`${input.key}:${id}`]),'every panel under its hook, by the assembly it is of');
  assert.ok(!panels.includes('hidden')&&!panels.includes('role="tabpanel"'),'negative: a panel is no tab of a window, shown or hidden');
  assert.equal(details.talkable,!!(input.chat||input.talk),'a way to talk only where a chat or a voice is offered');
- for(const tile of input.overview.tiles||[]) assert.ok(details.panel('overview').includes(tile.value));
+ for(const fact of input.overview.facts||[]) assert.ok(!panels.includes(fact.text),'negative: a figure of it stands in no panel');
  if(input.log) assert.ok(details.panel('log').includes('&lt;script&gt;')&&!details.panel('log').includes('<script>'));
- if(input.overview.empty) assert.equal(details.panel('overview'),`<div class="cw-panel cw-panel-overview" data-cell-window-panel="overview" data-t="cell-details-panel" data-t-id="c4:overview"><p class="cw-empty">Choose a model</p></div>`);
 }
 const one=new CellDetails({key:'c1',name:'N'});
-assert.deepEqual(['engine','description','params','comment','memory','nope'].map((id)=>one.panel(id)),['','','','','',''],
-  'negative: the engine note and the model texts are the stage\'s own nodes; a panel nobody named is none');
+assert.deepEqual(['engine','description','params','comment','memory','overview','nope'].map((id)=>one.panel(id)),['','','','','','',''],
+  'negative: the engine note, the model texts and what is known of it now are the stage\'s own; a panel nobody named is none');
 assert.equal(typeof one.html,'undefined','negative: no window is drawn — the block draws the panels');
 assert.equal(typeof one.tabs,'undefined','negative: no strip of tabs');
 assert.equal(typeof CellDetails.tabStrip,'undefined','negative: no tab strip renderer');
@@ -85,17 +84,7 @@ const doc=(name, attrs='data-t="machine-build" data-t-state="cell" data-t-id="c1
 assert.equal(CellDetails.titleIn(doc('vendor/Zeta · Q4_K_M'),'c1'),'vendor/Zeta · Q4_K_M');
 assert.equal(CellDetails.titleIn(null,'c1'),'');
 assert.equal(CellDetails.titleIn(doc('x','data-t="machine-build" data-t-id="c1"'),'c1'),'','negative: a block that shows no saved assembly names none');
-// issue #99: the line under the speed of a cell on its way says what its start does — it said "the cell is not running" beside
-// "loading model · 46.0/105.4 GB"; a cell that stands still says it does not run. The words by their keys (the stub says the key).
-globalThis.__stubReturns = { 'i18n.t': (key) => key };
-const off = { running: false, unmeasured: false, measuredNext: false, speed: 0 };
-assert.deepEqual(['loading', 'starting', 'warming', 'downloading', 'resolving'].map((p) => CellDetails.speedSub(off, 0, String, p)),
-  ['cwWayLoading', 'cwWayStarting', 'cwWayLoading', 'cwWayCopying', 'cwWayStarting'], 'issue #99: a cell on its way — the words of its phase');
-assert.deepEqual(['stopped', 'error', 'reserved', '', undefined].map((p) => CellDetails.speedSub(off, 0, String, p)),
-  ['cwNotRunning', 'cwNotRunning', 'cwNotRunning', 'cwNotRunning', 'cwNotRunning'], 'negative: a cell that stands, failed or names no phase does not run, and says so');
-assert.equal(CellDetails.speedSub({ ...off, running: true }, 120, String, 'running'), 'cwPromptSpeed', 'negative: a running cell says its speed as before');
-globalThis.__stubReturns = {};
-console.log('cell details: the panels of a saved assembly by their hooks, absent facts named, errors escaped, the ⟦more⟧ of the path with its shut item and its note, the command kept open, the name read off the block and the speed of a cell on its way OK');
+console.log('cell details: the panels of a saved assembly by their hooks, absent facts named, errors escaped, the ⟦more⟧ of the path with its shut item and its note, the command kept open and the name read off the block OK');
 '''
         probe = ROOT / 'scripts/.probe_cell_details.tmp.mjs'
         probe.write_text(source)

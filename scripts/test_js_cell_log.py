@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Value snapshot: a cell's log in its window (static/js/cell-log.js, 1.3.623).
+"""Value snapshot: a cell's log in the Power step of its machine's page (static/js/cell-log.js, 1.3.623).
 
-The window's Log tab draws what the cell reported going wrong and, under it, the server's own log, read from its machine
+The step's Log tab draws what the cell reported going wrong and, under it, the server's own log, read from its machine
 through the controller (GET /api/cell-log?cell=<cellId> → the scout's GET /api/llama-node/log). What was read is kept by
-cell id, outside the window, so a repaint of the lane keeps it; it is read when the tab opens and again on the poll's tick
-while the cell runs and its present run is shown.
+cell id, outside the page, so a repaint of the lane keeps it; it is read when it comes onto the page and again while it
+stands there and grows (issue #676): the tab that is not open costs its machine nothing.
 
-Pinned by value with a fake call, a fake clock and a fake page: the section in each state (never read, reading, read,
-refused) and what it escapes, the words of a run, what a read asks and keeps (a refusal's own words, a throw, a second
-read while one is under way), that no read names a machine or a port, the section drawn again where it stands with the
-reader kept at the end, when the tick reads again and when it does not, and the clicks and the choice of a run. The words
-come from static/js/i18n/en.js.
+Pinned by value with a fake call, a fake clock and a small page (scripts/_js_dom.mjs): the section in each state (never
+read, reading, read, refused) and what it escapes, the words of a run, what a read asks and keeps (a refusal's own words,
+a throw, a second read while one is under way, another run picked meanwhile), that no read names a machine or a port, the
+section written over itself where it stands — the reader kept at the end or at their line, the keyboard and the picked
+run kept —, when the page's log is read and when it is not, and the clicks and the choice of a run. The words come from
+static/js/i18n/en.js.
 
 Run: python3 scripts/test_js_cell_log.py
 """
@@ -42,6 +43,7 @@ def esc(text):
 
 PROBE = r"""
 import "./_js_globals.mjs";
+import { Page } from "./_js_dom.mjs";
 import { pathToFileURL } from "node:url";
 const root = process.env.JS_ROOT;
 const { CellLog } = await import(pathToFileURL(root + "/cell-log.js").href);
@@ -66,6 +68,8 @@ out.idle = log.html("c22001");
 out.idleLive = log.html("c22001", { live: true });
 log.cells.set("c22001", { state: "loading" });
 out.loading = log.html("c22001");
+log.cells.set("c22001", { state: "loading", error: "box: offline", reading: { run: "", quiet: false } });
+out.again = log.html("c22001");
 log.cells.set("c22001", { state: "error", error: "box: no log of cell c22001 <here>" });
 out.error = log.html("c22001");
 log.cells.set("c22001", { state: "ok", run: OK.run, runs: RUNS, lines: OK.lines, at: 1 });
@@ -75,8 +79,10 @@ log.cells.set("c22001", { state: "ok", run: RUNS[1].name, runs: RUNS, lines: ["o
 out.okEarlier = log.html("c22001", { live: true });
 log.cells.set("c22001", { state: "ok", run: OK.run, runs: [RUNS[0]], lines: [], at: 1 });
 out.okOneEmpty = log.html("c22001", { live: true });
-log.cells.set("c22001", { state: "ok", run: OK.run, runs: RUNS, lines: OK.lines, at: 1, busy: true });
-out.okBusy = log.html("c22001");
+log.cells.set("c22001", { state: "ok", run: OK.run, runs: RUNS, lines: OK.lines, at: 1, reading: { run: RUNS[1].name, quiet: false } });
+out.okAsked = log.html("c22001");
+log.cells.set("c22001", { state: "ok", run: OK.run, runs: RUNS, lines: OK.lines, at: 1, reading: { run: OK.run, quiet: true } });
+out.okQuiet = log.html("c22001") === out.okStill;
 out.present = ["llama-server.c22001.log", "llama-server.c22001.20261024-204735.log", "command-cell.c3f9a02b1.20261024-204735-1.log", ""]
   .map((n) => CellLog.present(n));
 
@@ -105,50 +111,144 @@ release(OK);
 await first;
 out.afterSlow = slow.of("c22001").state;
 
-// Drawn again where it stands, the reader kept at the end.
-const page = () => {
-  const lines = { scrollTop: 0, clientHeight: 100, scrollHeight: 400 };
-  const view = { dataset: { cellLogLive: "1" }, outerHTML: "", querySelector: (s) => (s === ".cw-tail-lines" ? lines : null) };
-  const fresh = { scrollTop: 0, scrollHeight: 900 };
-  const doc = { asked: [], querySelector(s) { this.asked.push(s); return s.endsWith(" .cw-tail-lines") ? fresh : (s.startsWith("[data-cell-log-view=") ? view : null); } };
-  return { doc, view, lines, fresh };
-};
-log = mk();
-log.cells.set("c22001", { state: "ok", run: OK.run, runs: RUNS, lines: OK.lines, at: 1 });
-let p = page();
-p.lines.scrollTop = 300;
-log.paint(p.doc, "c22001");
-out.paintEnd = [p.view.outerHTML === log.html("c22001", { live: true }), p.fresh.scrollTop, p.doc.asked[0]];
-p = page();
-p.lines.scrollTop = 50;
-log.paint(p.doc, "c22001");
-out.paintUp = p.fresh.scrollTop;
-out.paintNone = (() => { const doc = { querySelector: () => null }; log.paint(doc, "c22001"); return "quiet"; })();
+// Another run picked while one is read: it is read at once, and the answer of the one before is let go, whichever comes first.
+const turns = new Map();
+const racing = new CellLog({ call: (url) => { asked.push(url); return new Promise((r) => turns.set(url, r)); }, now: () => clock, when: (e) => `T${e}` });
+const [now, then] = [racing.load("c22001", { run: OK.run }), racing.load("c22001", { run: RUNS[1].name })];
+const [nowUrl, thenUrl] = asked.splice(0);
+turns.get(thenUrl)({ ...OK, run: RUNS[1].name, lines: ["the crash"] });
+await then;
+turns.get(nowUrl)(OK);
+await now;
+out.raced = [racing.of("c22001").run, racing.of("c22001").lines, racing.of("c22001").reading];
 
-// The tick.
-const tickPage = (key, live) => {
-  const view = { dataset: { cellLogView: key, cellLogLive: live ? "1" : "" } };
-  return { querySelector: (s) => (s === '[data-cell-details-live] [data-cell-window-panel="log"] [data-cell-log-view]' ? view : null) };
+// The page: the block of an assembly with its Log tab open, or another tab. `draws` — the page's own drawing, which writes the block anew.
+const page = (log, cellId = "c22001") => {
+  const doc = new Page("<main></main><input data-elsewhere>");
+  const p = { doc, log, live: true, cellId, open: true };
+  p.view = () => doc.querySelector("[data-cell-log-view]");
+  p.lines = () => doc.querySelector(".cw-tail-lines");
+  p.draws = () => {
+    const panel = p.open ? `<div data-cell-window-panel="log">${log.html(p.cellId, { live: p.live })}</div>` : '<div data-cell-window-panel="talk"></div>';
+    doc.querySelector("main").innerHTML = `<section data-cell-details-live data-cell-id="${p.cellId}">${panel}</section>`;
+    return log.follow(doc);
+  };
+  // A person's own scroll: the place, and the event the browser gives after it.
+  p.scroll = (top) => { p.lines().scrollTop = top; doc.fire("scroll", { target: p.lines() }); };
+  return p;
 };
-log = mk();
-out.tickNoWindow = log.tick({ querySelector: () => null });
-answers.push(OK);
-await log.tick(tickPage("c22001", true));
-out.tickIdle = asked.splice(0);
-clock += 4999;
-out.tickSoon = log.tick(tickPage("c22001", true));
-clock += 1;
-answers.push(OK);
-await log.tick(tickPage("c22001", true));
-out.tickDue = asked.splice(0);
-clock += 10000;
-out.tickStill = log.tick(tickPage("c22001", false));
-log.cells.set("c22001", { ...log.of("c22001"), run: RUNS[1].name });
-out.tickEarlier = log.tick(tickPage("c22001", true));
-log.cells.set("c22001", { ...log.of("c22001"), state: "error", run: OK.run });
-out.tickError = log.tick(tickPage("c22001", true));
-log.cells.set("c22001", { ...log.of("c22001"), state: "ok", busy: true });
-out.tickBusy = log.tick(tickPage("c22001", true));
+const settle = async (times = 8) => { for (let i = 0; i < times; i += 1) await new Promise((done) => setImmediate(done)); };
+const held = (p) => p.doc.activeElement.getAttribute?.("data-t") ?? null;
+
+// Written over itself where it stands: nothing of it is another element, so nothing is taken from the hand on it.
+{
+  const log = mk(), p = page(log);
+  log.bind(p.doc);
+  answers.push(OK);
+  p.draws();
+  await settle();
+  const lines = p.lines(), pick = p.doc.querySelector("[data-cell-log-run]"), refresh = p.doc.querySelector("[data-cell-log-refresh]");
+  out.opened = [lines.textContent, lines.scrollTop, p.view().getAttribute("data-t-state"), asked.splice(0).length];
+  refresh.focus();
+  answers.push({ ...OK, lines: [...OK.lines, "slot 1 is idle"] });
+  p.doc.press("[data-cell-log-refresh]");
+  const during = [p.view().getAttribute("aria-busy"), held(p)];
+  p.doc.press("[data-cell-log-refresh]");
+  await settle();
+  out.pressed = { during, after: [p.view().getAttribute("aria-busy"), held(p)], same: [p.lines() === lines, p.doc.querySelector("[data-cell-log-refresh]") === refresh], words: lines.textContent, end: lines.scrollTop, asked: asked.splice(0).length };
+  // The page's own read of a log that grows: not a word of it over the log, the list of runs stays in the hand.
+  pick.focus();
+  clock += 5000;
+  answers.push(OK);
+  p.log.follow(p.doc);
+  const quiet = [p.view().getAttribute("aria-busy"), held(p)];
+  await settle();
+  out.quiet = [...quiet, p.doc.querySelector("[data-cell-log-run]") === pick, held(p), asked.splice(0).length];
+  // A run picked while the page reads: the choice stands, and its lines come.
+  clock += 5000;
+  answers.push(OK, { ...OK, run: RUNS[1].name, lines: ["the crash"] });
+  p.log.follow(p.doc);
+  pick.value = RUNS[1].name;
+  p.doc.fire("change", { target: pick });
+  const picked = pick.value;
+  await settle();
+  out.picked = [picked, pick.value, p.lines().textContent, asked.splice(0).length];
+  // The run picked is on the machine no more, and the newest was read instead of it: the choice says which lines these are.
+  answers.push(OK);
+  p.doc.fire("change", { target: pick });
+  await settle();
+  out.gone = [pick.value, asked.splice(0).length];
+  // Refused, and asked again: the press stays under the hand, and is «Refresh» when the log has come.
+  answers.push({ ok: false, error: "box: offline" });
+  p.doc.press("[data-cell-log-refresh]");
+  await settle();
+  p.doc.querySelector("[data-cell-log-show]").focus();
+  answers.push(OK);
+  p.doc.press("[data-cell-log-show]");
+  const again = [p.view().getAttribute("data-t-state"), held(p)];
+  await settle();
+  out.retried = [...again, held(p)];
+  asked.splice(0);
+}
+
+// Where the lines are read: at their end, or where the person scrolled them to, whoever writes them anew.
+{
+  const log = mk(), p = page(log), at = {};
+  log.bind(p.doc);
+  answers.push(OK);
+  p.draws();
+  await settle();
+  p.draws();
+  at.drawn = p.lines().scrollTop;
+  p.scroll(120);
+  p.draws();
+  at.up = p.lines().scrollTop;
+  answers.push(OK);
+  await log.load("c22001", { run: OK.run, doc: p.doc });
+  at.read = p.lines().scrollTop;
+  p.open = false; p.draws(); p.open = true;
+  answers.push(OK);
+  p.draws();
+  at.back = p.lines().scrollTop;
+  await settle();
+  p.scroll(340); p.draws();
+  at.end = p.lines().scrollTop;
+  out.place = at;
+  asked.splice(0);
+}
+out.paintNone = (() => { const doc = new Page("<main></main>"); mk().paint(doc, "c22001"); return "quiet"; })();
+
+// What is read, and when: only what the page shows.
+{
+  const log = mk(), p = page(log), seen = [];
+  const said = async (what) => { await settle(); seen.push([what, asked.splice(0).map((url) => url.split("run=")[1] || "newest")]); };
+  const beat = async (seconds) => { for (let i = 0; i < seconds; i += 1) { clock += 1000; log.follow(p.doc); await settle(2); } };
+  log.bind(p.doc);
+  answers.push(...Array.from({ length: 40 }, () => OK));
+  p.open = false; p.draws(); await beat(30); await said("the talk is open");
+  p.open = true; p.draws(); await said("the log is opened");
+  await beat(4); await said("4 s"); await beat(1); await said("the fifth"); await beat(30); await said("30 s more");
+  p.draws(); p.draws(); await said("the page drawn anew");
+  p.open = false; p.draws(); await beat(30); await said("the talk again");
+  p.open = true; p.draws(); await said("back to the log");
+  p.live = false; p.draws(); await said("it stopped"); await beat(30); await said("it stands");
+  p.live = true; p.draws(); await said("it runs again");
+  p.cellId = "c22002"; p.draws(); await said("another assembly");
+  p.cellId = "c22001"; p.draws(); await said("back to it");
+  answers.length = 0;
+  answers.push({ ...OK, run: RUNS[1].name }, { ...OK, run: RUNS[1].name });
+  await log.load("c22001", { run: RUNS[1].name, doc: p.doc }); asked.splice(0);
+  await beat(30); await said("an earlier run");
+  answers.length = 0; answers.push({ ok: false, error: "box: offline" });
+  await log.load("c22001", { doc: p.doc }); asked.splice(0);
+  await beat(30); await said("refused");
+  out.reads = seen;
+}
+// A read under way when the log comes onto the page is not doubled, and the log is still read after it.
+{
+  let give; const log = new CellLog({ call: (url) => { asked.push(url); return new Promise((done) => { give = done; }); }, now: () => clock, when: String }), p = page(log);
+  p.draws(); p.live = false; p.draws(); const once = asked.length; give(OK); await settle(); p.draws(); out.owed = [once, asked.splice(0).length]; give(OK); await settle();
+}
 
 // Clicks and the choice of a run.
 log = mk();
@@ -163,15 +263,8 @@ const refresh = el({ cellLogRefresh: "c22001" });
 log.cells.set("c22001", { ...log.of("c22001"), run: RUNS[1].name });
 await log.onClick({ target: el({}, { "[data-cell-log-show], [data-cell-log-refresh]": refresh }) }, quiet);
 out.clickRefresh = asked.splice(0);
-// The Power node of a saved assembly's path (issue #104, stage 2), or its ▸: the block's shell says whether it has a server log of its own.
-const block = (cellId, own = true) => ({ dataset: { cellId }, hasAttribute: (a) => a === "data-cell-log" && own });
-const node = el({}, { "[data-cell-details-live]": block("c3f9a02b1") });
-answers.push(OK);
-await log.onClick({ target: el({}, { '[data-build-step="power"]': node }) }, quiet);
-out.clickTab = asked.splice(0);
-out.clickTabAgain = log.onClick({ target: el({}, { '[data-build-step="power"]': node }) }, quiet);
-out.clickTabNoView = [log.onClick({ target: el({}, { '[data-build-step="power"]': el({}, { "[data-cell-details-live]": block("c5e01d7aa", false) }) }) }, quiet),
-  log.onClick({ target: el({}, { '[data-build-step="power"]': el({}) }) }, quiet)];
+// The path's Power node opens the step with whichever tab was open: the press itself reads nothing.
+out.clickNode = [log.onClick({ target: el({}, { '[data-build-step="power"]': el({}, { "[data-cell-details-live]": { dataset: { cellId: "c3f9a02b1" }, hasAttribute: () => true } }) }) }, quiet), asked.splice(0)];
 out.clickElse = log.onClick({ target: el({}) }, quiet);
 answers.push(OK);
 const pick = el({ cellLogRun: "c22001", value: RUNS[1].name });
@@ -205,13 +298,16 @@ def main():
     print("секция в каждом состоянии:")
     idle = got["idle"]
     check('data-cell-log-view="c22001" data-cell-log-live=""' in idle and 'data-t="cell-log" data-t-id="c22001" data-t-state="idle"' in idle
-          and esc(en["cwLogTailTitle"]) in idle and esc(en["cwLogTailLead"]) in idle
+          and f'aria-label="{esc(en["cwLogTailTitle"])}"' in idle and "<h4" not in idle and esc(en["cwLogTailLead"]) in idle
           and f'data-cell-log-show="c22001" data-t="cell-log-show" data-t-id="c22001">{en["cwLogTailShow"]}</button>' in idle,
-          "не прочитан — заголовок, строка о чём это и кнопка «Show the log»; секция помнит ключ ячейки")
+          "не прочитан — строка о чём это и кнопка «Show the log»; секция помнит ключ ячейки; имя журнала — у секции, для чтеца экрана: заголовка над ней нет, его говорит вкладка (#676)")
     check('data-cell-log-live="1"' in got["idleLive"] and 'data-cell-log-live=""' not in got["idleLive"],
           "работающая ячейка — секция помечена живой (по метке тик перечитывает)")
     check('data-t-state="loading"' in got["loading"] and en["cwLogTailLoading"] in got["loading"] and "cell-log-show" not in got["loading"],
-          "читается — крутится и так и пишет; negative: кнопки нет, второго чтения не нажать")
+          "читается впервые — крутится и так и пишет; negative: кнопки нет, второго чтения не нажать")
+    again = got["again"]
+    check('data-t-state="loading"' in again and en["cwLogTailLoading"] in again and f'>{en["cwLogTailRetry"]}</button>' in again and "box: offline" not in again and " disabled" not in again,
+          "читается снова после отказа — слов отказа уже нет, а «Try again» остаётся под рукой: клавиатура стоит на ней")
     err = got["error"]
     check('data-t-state="error"' in err and "box: no log of cell c22001 &lt;here&gt;" in err and 'role="alert"' in err
           and f'>{en["cwLogTailRetry"]}</button>' in err,
@@ -231,7 +327,10 @@ def main():
     check("<select" not in one and '<span class="cw-tail-run-one">' + en["cwLogTailNow"].replace("{time}", "T300") + "</span>" in one
           and en["cwLogTailEmpty"] in one and "cw-tail-lines" not in one,
           "один запуск — без выбора, просто подпись; пустой журнал — словами, а не пустая рамка")
-    check(got["okBusy"].count(" disabled") == 2, "пока читается снова — выбор и «Refresh» закрыты")
+    asked = got["okAsked"]
+    check('aria-busy="true"' in asked and " disabled" not in asked and '<option value="llama-server.c22001.20261024-204735.log" selected>' in asked and asked.count(" selected") == 1
+          and got["okQuiet"] is True,
+          "человек попросил другой запуск — выбран он, секция говорит, что занята, и ничего не закрыто: закрытый элемент отдал бы клавиатуру; negative: страница перечитывает сама — в секции ни слова об этом")
     check(got["present"] == [True, False, False, False], "этот запуск — журнал без отметки времени; прежние — с отметкой rotate")
 
     print("чтение:")
@@ -250,32 +349,48 @@ def main():
           "отказ — его слова; negative: прочитанное раньше не стирается молча, состояние говорит «ошибка»")
     check(got["refusedBare"]["error"] == en["cwLogTailNone"], "отказ без слов — «The log could not be read», а не пусто")
     check(got["thrown"]["state"] == "error" and got["thrown"]["error"] == "Network down", "исключение — его текст, тоже ошибкой")
-    check(got["during"]["state"] == "loading" and got["during"]["busy"] is True and got["second"]["busy"] is True
+    check(got["during"]["state"] == "loading" and got["during"]["reading"] == {"run": "", "quiet": False} and got["second"]["reading"] == {"run": "", "quiet": False}
           and got["askedOnce"] == 1 and got["afterSlow"] == "ok",
-          "negative: второе чтение, пока идёт первое, не уходит — один запрос; после ответа — прочитано")
+          "negative: второе чтение того же, пока идёт первое, не уходит — один запрос; после ответа — прочитано")
+    check(got["raced"] == ["llama-server.c22001.20261024-204735.log", ["the crash"], None],
+          "выбрали другой запуск, пока читался этот — читается сразу; negative: опоздавший ответ прежнего чтения выбранного не заменяет")
 
-    print("перерисовка на месте:")
-    check(got["paintEnd"] == [True, 900, '[data-cell-log-view="c22001"]'],
-          "секция заменена той же разметкой, метка «живая» сохранена; читатель был в конце — остаётся в конце")
-    check(got["paintUp"] == 50, "читатель прокрутил вверх — остаётся на своей строке, конец его не дёргает")
+    print("на странице:")
+    tail = "load <model>\nsrv listening"
+    check(got["opened"] == [tail, 640, "ok", 1], "вкладку открыли — журнал прочитан и стоит у своего конца")
+    pressed = got["pressed"]
+    check(pressed["during"] == ["true", "cell-log-refresh"] and pressed["after"] == [None, "cell-log-refresh"] and pressed["same"] == [True, True]
+          and pressed["words"] == tail + "\nslot 1 is idle" and pressed["end"] == 640 and pressed["asked"] == 1,
+          "«Refresh» с клавиатуры: новые строки пришли в тот же элемент, читатель у конца, клавиатура осталась на «Refresh»; negative: второе нажатие, пока читается, второго запроса не шлёт")
+    check(got["quiet"] == [None, "cell-log-run", True, "cell-log-run", 1],
+          "страница перечитала сама: список запусков — тот же элемент, клавиатура на нём, секция занятой не названа")
+    check(got["picked"] == ["llama-server.c22001.20261024-204735.log", "llama-server.c22001.20261024-204735.log", "the crash", 2],
+          "запуск выбрали, пока страница читала сама — выбор остался, пришли его строки")
+    check(got["gone"] == ["llama-server.c22001.log", 1], "вместо выбранного запуска машина прочитала новейший — в выборе стоит тот, чьи это строки")
+    check(got["retried"] == ["loading", "cell-log-show", "cell-log-refresh"], "отказ, «Try again» с клавиатуры: пока читается, она под рукой, потом клавиатура на «Refresh», а не на странице")
+    check(got["place"] == {"drawn": 640, "up": 120, "read": 120, "back": 120, "end": 640},
+          "место в журнале своё: страница написала блок заново, журнал перечитан, сходили на «Разговор» — читатель у конца или на строке, до которой прокрутил")
     check(got["paintNone"] == "quiet", "negative: секции на странице нет — ничего, без ошибки")
 
-    print("тик:")
-    check(got["tickNoWindow"] is None, "negative: блок сборки не показывает журнал — тик ничего не читает")
-    check(got["tickIdle"] == ["/api/cell-log?cell=c22001"], "узел «Питание» сохранённой сборки показан, журнал не прочитан — читается")
-    check(got["tickSoon"] is None and got["tickDue"] == ["/api/cell-log?cell=c22001&run=llama-server.c22001.log"],
-          "работающая, этот запуск — раз в 5 с, не чаще; перечитывается тот же запуск")
-    check(got["tickStill"] is None and got["tickEarlier"] is None and got["tickError"] is None and got["tickBusy"] is None,
-          "negative: стоящая, прежний запуск, ошибка, чтение уже идёт — тик не читает")
+    print("что читается и когда:")
+    own, earlier = "llama-server.c22001.log", "llama-server.c22001.20261024-204735.log"
+    reads = dict(got["reads"])
+    check(reads["the talk is open"] == [] and reads["the talk again"] == [], "открыт «Разговор» — за 30 с к машине о журнале не ушло ни одного запроса (#676, урок #735)")
+    check(reads["the log is opened"] == ["newest"] and reads["back to the log"] == [own] and reads["another assembly"] == ["newest"] and reads["back to it"] == [own],
+          "журнал появился на странице — открыли вкладку, вернулись к ней, открыли другую сборку, вернулись к этой — читается сразу")
+    check(reads["4 s"] == [] and reads["the fifth"] == [own] and reads["30 s more"] == [own] * 6 and reads["the page drawn anew"] == [],
+          "пока он на странице и растёт — раз в 5 с, не чаще; negative: перепись страницы сама по себе не читает")
+    check(reads["it stopped"] == [own] and reads["it stands"] == [] and reads["it runs again"] == [own],
+          "сборка встала под открытым журналом — он дочитан один раз, её последние строки видны; дальше у стоящей не читается; заработала — читается")
+    check(reads["an earlier run"] == [] and reads["refused"] == [], "negative: прежний запуск не меняется, отказ сам не повторяется — тик их не читает")
+    check(got["owed"] == [1, 2], "сборка встала, пока журнал читался: второго запроса рядом нет, но после ответа журнал дочитан")
 
     print("клики и выбор запуска:")
     check(got["clickShow"] == ["/api/cell-log?cell=c22001"], "«Show the log» — читает новейший запуск")
     check(got["clickRefresh"] == ["/api/cell-log?cell=c22001&run=llama-server.c22001.20261024-204735.log"],
           "«Refresh» — перечитывает тот запуск, что выбран")
-    check(got["clickTab"] == ["/api/cell-log?cell=c3f9a02b1"] and got["clickTabAgain"] is None,
-          "узел «Питание» сборки (или его ▸) — журнал читается сразу, а не к следующему тику; negative: уже прочитан — второй раз нет")
-    check(got["clickTabNoView"] == [None, None] and got["clickElse"] is None,
-          "negative: у сборки нет своего журнала сервера (сборка движка), узел черновика без сборки или клик мимо — ничего")
+    check(got["clickNode"] == [None, []] and got["clickElse"] is None,
+          "negative: нажатие на узел «Питание» само журнала не читает — открытой может быть вкладка «Разговор»; клик мимо — ничего")
     check(got["changeRun"] == ["/api/cell-log?cell=c22001&run=llama-server.c22001.20261024-204735.log"]
           and got["changeElse"] is None,
           "выбор запуска — читает выбранный; negative: изменение другого поля — ничего")
@@ -286,7 +401,7 @@ def main():
         for m in _fail:
             print("  - " + m.splitlines()[0])
         return 1
-    print("js cell-log OK: секция, чтение, перерисовка, тик и клики журнала ячейки — значениями")
+    print("js cell-log OK: секция, чтение, запись на месте, что читается и когда, клики журнала ячейки — значениями")
     return 0
 
 

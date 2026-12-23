@@ -1999,7 +1999,7 @@ export class MachinePick {
     if (this.standing(was) || this.standing(now) || missing) {
       redraw();
       const back = String(el?.dataset?.machinePick || "").replace(/["\\]/g, "\\$&");
-      if (el) doc.querySelector?.(`[data-t="${String(el.dataset.t || "").replace(/["\\]/g, "\\$&")}"][data-machine-pick="${back}"]`)?.focus?.();
+      if (el) doc.querySelector?.(`[data-t="${String(el.dataset.t || "").replace(/["\\]/g, "\\$&")}"][data-machine-pick="${back}"]`)?.focus?.({ preventScroll: true });
     } else {
       this.show(doc);
     }
@@ -2269,9 +2269,8 @@ export class MachineHeadLive {
     });
   }
 
-  /** The launch block kept current, a part at a time (MachineModels.patchBuild): the assembly being built and a saved one shown alike — the
-   *  window that stood under the block for a cell is gone (issue #104, stage 2), its panels are the stage's nodes. Replacing cell actions also
-   *  replaces their DOM listeners; only the newly written subtree is bound. */
+  /** The launch block kept current, a part at a time (MachineModels.patchBuild): the assembly being built and a saved one shown alike. Replacing
+   *  cell actions also replaces their DOM listeners; only the newly written subtree is bound. */
   workspace(root, head, bindCellControls) {
     head.models().patchBuild(root, bindCellControls);
   }
@@ -2367,21 +2366,21 @@ export class MachineHeadLive {
     const errors = root?.querySelector?.("[data-machine-band-errors]");
     if (errors && (errors.dataset?.machineBandErrors ?? "") !== head.band.errorsKey()) errors.outerHTML = head.band.errorsHtml();
     const band = root?.querySelector?.("[data-machine-band]");
-    if (!band) return;
-    if (band.dataset?.tState !== head.band.state()) {
-      band.outerHTML = head.band.html();
-      return;
+    if (band && band.dataset?.tState !== head.band.state()) band.outerHTML = head.band.html();
+    else if (band) MachineHeadLive.bandWords(band, head.band);
+    MACHINE_BUILD.keepPath();
+  }
+
+  /** The words of a band of the same tone, by their text, written as their markup: the name of the one cell on its way has an element of its own. */
+  static bandWords(el, band) {
+    const title = el.querySelector?.(".ui-band-title");
+    if (title && title.textContent !== band.title()) title.innerHTML = band.titleHtml();
+    const hover = band.hover();
+    if ((el.getAttribute?.("title") ?? "") !== hover) {
+      if (hover) el.setAttribute?.("title", hover);
+      else el.removeAttribute?.("title");
     }
-    // The words by their text, written as their markup: the name of the one cell on its way has an element of its own (MachineBand.titleHtml).
-    const title = band.querySelector?.(".ui-band-title");
-    if (title && title.textContent !== head.band.title()) title.innerHTML = head.band.titleHtml();
-    const hover = head.band.hover();
-    if ((band.getAttribute?.("title") ?? "") !== hover) {
-      if (hover) band.setAttribute?.("title", hover);
-      else band.removeAttribute?.("title");
-    }
-    const sub = band.querySelector?.(".ui-band-sub");
-    const subWords = head.band.sub();
+    const sub = el.querySelector?.(".ui-band-sub"), subWords = band.sub();
     if (sub && sub.innerHTML !== subWords) sub.innerHTML = subWords;
   }
 }

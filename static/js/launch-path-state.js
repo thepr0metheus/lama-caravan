@@ -85,7 +85,7 @@ export class PathPhase {
    *  words (PlaceEstimate) */
   static ofDraft({ absent = null, uncertainty = "", trust = null, group = null, model = false, whole = false, picked = {}, fixed = false, planned = false, canStart = false, admin = false, busy = false,
                    where = "", estimate = "" } = {}) {
-    if (!model) return absent ? new PathPhase("absent", t("pathSayAbsent", absent)) : new PathPhase("none", t("pathSayNone"));
+    if (!model) return absent ? new PathPhase("absent", t("pathSayAbsent", absent)) : new PathPhase("none");
     if (busy) return new PathPhase("starting", t("pathSayStarting"));
     if (!fixed) {
       const step = PathPhase.stepOf({ whole, picked });

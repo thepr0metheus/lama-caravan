@@ -9,9 +9,10 @@ Beyond the table, what only the patch can get wrong: a hint set on a held speed 
 behind would explain a plain figure as a held one, and an empty title would hide the row's own title from the pointer), and the speed of a
 cell that stops must go with it.
 
-A folded cell's window (cell-window.js, 1.3.621) says the same speed twice more — on its Overview's tile and on its band, where the band
-also says whether the cell answers — and the patch finds the window where it found the full card. Its pins read the builder's own words:
-`CellWindow.speedWords` is the one rule for the band, the tile shows a dash where the line shows nothing.
+The launch block of a machine's page says the same speed once more, in the row of facts of its Power node (stage-parts.js, issue #676), with how
+fast the last prompt was read beside it — and the patch finds the block where it found the full card. The row has room for the figure alone:
+that it is the last answer's and not this moment's, and why there is none, is said after it to a reader of the screen and is the first line of
+the hover, so its pins read all three.
 
 topology-render.js is loaded for real with the real polling.js (so the number is written by the board's own formatTps, not by a copy of it);
 the rest of the board is stubbed as in test_js_topology_render.py, and the words the pins expect are read out of static/js/i18n/en.js.
@@ -33,6 +34,7 @@ STUBS = ("topology-modals,cables,routers,charts,cloud,history,dialogs,"
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { Page } from "./_js_dom.mjs";
 import { pathToFileURL } from "node:url";
 globalThis.__stubValues = { ...(globalThis.__stubValues || {}),
   "topology-dnd.topologyPointerDrag": null, "canvas._cvDrag": null };
@@ -40,6 +42,9 @@ const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 st.setState({ config: {} });
 st.setTopology({ proxies: [], clients: [], routers: [], assignments: {} });
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/topology-render.js").href);
+const { CellSpeed } = await import(pathToFileURL(process.env.JS_ROOT + "/cell-speed.js").href);
+const { StageParts } = await import(pathToFileURL(process.env.JS_ROOT + "/stage-parts.js").href);
+const { formatTps } = await import(pathToFileURL(process.env.JS_ROOT + "/polling.js").href);
 const reset = () => { st.setState({ config: {} }); st.setTopology({ proxies: [], clients: [], routers: [], assignments: {} }); };
 globalThis.CSS = { escape: (x) => x };
 // A line and its speed as the browser holds them, recording what the patch writes: the classes it toggles, the title it sets or takes off.
@@ -65,26 +70,27 @@ const tick = (server, running, kept) => {
   return line;
 };
 const said = (l) => ({ busy: !!l.classes.busy, held: !!l.span.classes.held, text: l.span.textContent, title: l.span.attrs.title || "" });
-// A folded cell's window as the browser holds it (cell-window.js): the live part carries data-cell-window-live and the cell's id
-// (data-cell-id — a cell holds a port only while it runs), the tile's figure and the band's words are the two spans the patch writes.
-// The full card is not there — the window stands where it stood. Found by the id alone: a window asked for by a port is not this one.
-const WIN = () => { const tile = SPAN(), band = SPAN(), sub = SPAN();
-  tile.textContent = "drawn"; band.textContent = "drawn"; sub.textContent = "drawn";
-  return { tile, band, sub, querySelectorAll: () => [],
-    querySelector: (sel) => ({ "[data-live-cwtps]": tile, "[data-live-cwband]": band, "[data-live-cwtpssub]": sub }[sel] || null) }; };
-const tickWin = (server, running, kept) => {
-  const win = kept || WIN();
-  const nodeEl = { querySelector: (sel) => (sel.startsWith(".node-server[") ? null
-    : sel.startsWith("[data-cell-details-live][") && sel.includes('data-cell-id="c22001"') && !sel.includes("port") ? win
-      : sel.startsWith(".cell-row[") ? LINE() : null) };
+// The launch block showing the cell (launch-cell-stage.js) as the page holds it: its shell carries data-cell-details-live and the cell's id
+// (data-cell-id — a cell holds a port only while it runs), and in it the row of facts an earlier report drew. The full card is not there — the
+// block stands where it stood. It is in the small document of _js_dom.mjs, for the patch lays a fact over in place. Found by the id alone: a
+// block asked for by a port is not this one.
+const SLOTS = { id: "slots", word: "Slots", text: "1", state: "known" };
+const BLOCK = (facts) => new Page(`<section data-cell-details-live="" data-cell-id="c22001">${StageParts.factsHtml(facts)}</section>`).body;
+const drawn = (server) => BLOCK([...new CellSpeed(server, true).facts(formatTps), SLOTS]);
+const tickBlock = (server, running, kept) => {
+  const block = kept || drawn({});
+  const nodeEl = { querySelector: (sel) => (sel.startsWith(".cell-row[") ? LINE() : sel.startsWith("[data-cell-details-live][") ? block.querySelector(sel) : null) };
   const keep = document.querySelector;
   document.querySelector = (sel) => (sel.includes('data-node-id="h1"') ? nodeEl : null);
   st.setTopology({ ...st.topology, nodes: [{ id: "h1", role: "host", online: true, gpus: [],
     servers: [{ cellId: "c22001", port: running ? 22001 : null, isSlot: true, phase: running ? "running" : "stopped", ...server }] }] });
   try { m.syncTopologyLive(); } finally { document.querySelector = keep; }
-  return win;
+  return block;
 };
-const saidWin = (w) => ({ tile: w.tile.textContent, band: w.band.textContent, sub: w.sub.textContent });
+// What the row says: each fact a person sees — its figure, the words said after it to a reader of the screen, its hover.
+const factsOf = (block) => block.querySelectorAll('[data-t="machine-build-fact"]').filter((fact) => !fact.hasAttribute("hidden"));
+const saidBlock = (block) => Object.fromEntries(factsOf(block).map((fact) => { const [figure, said] = fact.querySelector("dd").childNodes;
+  return [fact.getAttribute("data-t-id"), [figure.textContent, (said?.textContent || "").replace(/^, /, ""), fact.getAttribute("title")]]; }));
 // A load line as the browser holds it (1.3.662): its words, and the bar beside them with its fill.
 const LOADEL = () => { const fill = { style: {} };
   const bar = { classes: {}, fill, classList: { toggle: (n, on) => { bar.classes[n] = !!on; } }, querySelector: (sel) => (sel === "span" ? fill : null) };
@@ -140,67 +146,82 @@ PINS += [
      "negative: the hint is taken off with removeAttribute — an empty `title=\"\"` would hide the row's own title from the pointer"),
 ]
 
-ANSWERING, WAITING, PROMPT, NONE = en("cwAnswering"), en("cwWaiting"), en("cwPromptSpeed"), en("cwSpeedNone")
+PROMPT, NONE, UNREAD = en("cwPromptSpeed"), en("cwSpeedNone"), en("cwSpeedUnread")
 NO_METRICS, NO_METRICS_NEXT = en("cwSpeedNoMetrics"), en("cwSpeedNoMetricsNext")
+SLOTS = ["1", "", "1"]
 PINS += [
-    ("window_working",
+    ("block_working",
      "",
-     'saidWin(tickWin({ genTps: 41.7, promptTps: 912.4, requestsProcessing: 1 }, true))',
-     json.dumps({"tile": "41.70 t/s", "band": f"{ANSWERING} · 41.70 t/s", "sub": PROMPT.replace("{tps}", "912.4")}),
-     "positive: the window of a cell answering a request — the tile says the speed and the prompt's, the band says it answers and how fast"),
-    ("window_waiting_holds_the_last",
+     'saidBlock(tickBlock({ genTps: 41.7, promptTps: 912.4, requestsProcessing: 1 }, true))',
+     json.dumps({"speed": ["41.7 t/s", "", "41.70 t/s"], "prompt": ["912 t/s", "", PROMPT.replace("{tps}", "912.4")], "slots": SLOTS}),
+     "positive: the block of a cell answering a request — its row says the speed of this moment and the prompt's, each as short as the row has "
+     "room for and exact in the hover; the speed is not called the last one"),
+    ("block_waiting_holds_the_last",
      "",
-     'saidWin(tickWin({ genTps: 41.7, requestsProcessing: 0 }, true))',
-     json.dumps({"tile": f"{LAST} 41.70 t/s", "band": f"{WAITING} · {LAST} 41.70 t/s", "sub": ""}),
-     "the request ended: the tile turns to the last speed, the band says the cell waits — the same words as the line's"),
-    ("window_waiting_no_speed",
+     'saidBlock(tickBlock({ genTps: 41.7, requestsProcessing: 0 }, true))',
+     json.dumps({"speed": ["41.7 t/s", f"{LAST} 41.70 t/s", f"{LAST} 41.70 t/s\n{HELP}"], "slots": SLOTS}),
+     "the request ended: the figure stays and is called the last one, in the line's own words, where the row keeps what it has no room for; a "
+     "prompt nobody read has no caption either"),
+    ("block_waiting_no_speed",
      "",
-     'saidWin(tickWin({ genTps: 0, requestsProcessing: 0 }, true))',
-     json.dumps({"tile": "—", "band": WAITING, "sub": NONE}),
-     "negative: no request measured yet — the tile is a dash, not «0 t/s», and the band says only that the cell waits"),
-    ("window_not_told",
+     'saidBlock(tickBlock({ genTps: 0, requestsProcessing: 0 }, true))',
+     json.dumps({"speed": [UNREAD, NONE, NONE], "slots": SLOTS}),
+     "negative: no request measured yet — the row says that the speed is not measured and why, not «0 t/s» and not a dash"),
+    ("block_not_told",
      "",
-     'saidWin(tickWin({ genTps: 5 }, true))',
-     json.dumps({"tile": f"{LAST} 5 t/s", "band": f"{LAST} 5 t/s", "sub": ""}),
-     "negative: the server does not say how many requests run — the band claims neither «answering» nor «waiting», only the speed, "
-     "held as the line holds it"),
+     'saidBlock(tickBlock({ genTps: 5 }, true)).speed',
+     json.dumps(["5 t/s", f"{LAST} 5 t/s", f"{LAST} 5 t/s\n{HELP}"]),
+     "negative: the server does not say how many requests run — the speed is held, as the line holds it: nobody claims that the cell answers"),
     # Issue #123: the Russian words said «запросов ещё не было» — there were no requests — of a Basalt cell whose log showed requests answered;
     # every other language said, as the board knows, that no request was MEASURED. The board cannot know that no request came.
-    ("window_no_speed_in_russian",
+    ("block_no_speed_in_russian",
      "",
      'await (async () => { const i18n = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href); await i18n.setLang("ru");'
-     ' try { return saidWin(tickWin({ genTps: 0, requestsProcessing: 0 }, true)).sub; } finally { await i18n.setLang("en"); } })()',
-     json.dumps("ни один запрос ещё не измерен", ensure_ascii=False),
+     ' try { return saidBlock(tickBlock({ genTps: 0, requestsProcessing: 0 }, true)).speed.slice(0, 2); } finally { await i18n.setLang("en"); } })()',
+     json.dumps(["не измерена", "ни один запрос ещё не измерен"], ensure_ascii=False),
      "issue #123: по-русски — «ни один запрос ещё не измерен», как во всех языках; negative: не «запросов ещё не было» — доска знает только, "
      "что замера нет, а не что запросов не было (Basalt отвечал, журнал это показывал)"),
-    ("window_moves_with_the_cell",
+    ("block_moves_with_the_cell",
      "",
-     'saidWin(tickWin({ genTps: 41.7, requestsProcessing: 1 }, true, tickWin({ genTps: 0, requestsProcessing: 0 }, true)))',
-     json.dumps({"tile": "41.70 t/s", "band": f"{ANSWERING} · 41.70 t/s", "sub": ""}),
-     "defect-history (1.3.621, до выкладки): the same window, a tick later — a request came: the figure, its line and the band are "
-     "rewritten in place; negative: «no request measured yet» does not stay under a measured speed"),
-    ("window_no_metrics_next",
+     """(() => { const block = tickBlock({ genTps: 0, requestsProcessing: 0 }, true), at = (id) => block.querySelector(`[data-t-id="${id}"]`);
+        const was = [at("speed"), at("prompt")];
+        tickBlock({ genTps: 41.7, promptTps: 912.4, requestsProcessing: 1 }, true, block);
+        const answers = saidBlock(block);
+        tickBlock({ genTps: 41.7, requestsProcessing: 0 }, true, block);
+        return [answers, saidBlock(block), was[0] === at("speed") && was[1] === at("prompt")]; })()""",
+     json.dumps([{"speed": ["41.7 t/s", "", "41.70 t/s"], "prompt": ["912 t/s", "", PROMPT.replace("{tps}", "912.4")], "slots": SLOTS},
+                 {"speed": ["41.7 t/s", f"{LAST} 41.70 t/s", f"{LAST} 41.70 t/s\n{HELP}"], "slots": SLOTS}, True]),
+     "defect-history (1.3.621, до выкладки): the same block, a tick later — a request came: the figure and what is said of it are rewritten in "
+     "place, the very same elements; negative: «no request measured yet» does not stay under a measured speed, nor the prompt's figure when its "
+     "server says none any more"),
+    ("block_no_metrics_next",
      "",
-     'saidWin(tickWin({ noMetrics: true, metricsNext: true }, true))',
-     json.dumps({"tile": "—", "band": "", "sub": NO_METRICS_NEXT}),
+     'saidBlock(tickBlock({ noMetrics: true, metricsNext: true }, true)).speed',
+     json.dumps([UNREAD, NO_METRICS_NEXT, NO_METRICS_NEXT]),
      "defect-history (Hermes, the owner 2026-10-26: «модель отвечала — почему не видно, сколько токенов в секунду?»): its server keeps no "
-     "metrics (started without --metrics) — the line says the speed is not measured and that a restart brings it, not «no request "
-     "measured yet»; the band claims neither answering nor waiting"),
-    ("window_no_metrics",
+     "metrics (started without --metrics) — the row says the speed is not measured and that a restart brings it, not «no request "
+     "measured yet»"),
+    ("block_no_metrics",
      "",
-     'saidWin(tickWin({ noMetrics: true, metricsNext: false }, true))',
-     json.dumps({"tile": "—", "band": "", "sub": NO_METRICS}),
+     'saidBlock(tickBlock({ noMetrics: true, metricsNext: false }, true)).speed',
+     json.dumps([UNREAD, NO_METRICS, NO_METRICS]),
      "negative: a server that keeps none and whose next start does not bring them (a box said off, another server) — only «not measured»"),
-    ("window_no_metrics_as_text_is_not_told",
+    ("block_no_metrics_as_text_is_not_told",
      "",
-     'saidWin(tickWin({ noMetrics: "true", genTps: 0, requestsProcessing: 0 }, true))',
-     json.dumps({"tile": "—", "band": WAITING, "sub": NONE}),
-     "negative: the word as text is not the fact — read as not told, the line is the old one"),
-    ("window_stopped_untouched",
+     'saidBlock(tickBlock({ noMetrics: "true", genTps: 0, requestsProcessing: 0 }, true)).speed',
+     json.dumps([UNREAD, NONE, NONE]),
+     "negative: the word as text is not the fact — read as not told, the words are the old ones"),
+    ("block_stopped_untouched",
      "",
-     'saidWin(tickWin({ genTps: 41.7, requestsProcessing: 0 }, false))',
-     json.dumps({"tile": "drawn", "band": "drawn", "sub": "drawn"}),
-     "negative: a cell that is not running is repainted with the lane, not patched — the patch leaves the window's words as drawn"),
+     '(() => { const block = drawn({ genTps: 5, requestsProcessing: 1 }), was = block.innerHTML;'
+     ' tickBlock({ genTps: 41.7, requestsProcessing: 0 }, false, block); return block.innerHTML === was; })()',
+     "true",
+     "negative: a cell that is not running is repainted with the page, not patched — the patch leaves the block's words as drawn"),
+    ("block_with_no_speed_gets_none",
+     "",
+     'saidBlock(tickBlock({ genTps: 0, requestsProcessing: 0 }, true, BLOCK([SLOTS])))',
+     json.dumps({"slots": SLOTS}),
+     "negative: a cell whose drawing says no speed — an embedding server, a transcriber — is not told «not measured» by the tick either"),
 ]
 
 PINS += [

@@ -544,7 +544,6 @@ themselves.
 - `cell-details-menu`
 - `cell-details-more`
 - `cell-details-panel`
-- `cell-details-tile`
 - `cell-engine-model`
 - `cell-gpu`
 - `cell-job-asr`
@@ -1194,13 +1193,11 @@ themselves.
 - `machine-build-how`
 - `machine-build-how-step`
 - `machine-build-locked`
-- `machine-build-log`
 - `machine-build-model`
 - `machine-build-model-code`
 - `machine-build-none`
 - `machine-build-not-sent`
 - `machine-build-number`
-- `machine-build-overview`
 - `machine-build-parameter-catalog`
 - `machine-build-part`
 - `machine-build-path`
@@ -1230,8 +1227,9 @@ themselves.
 - `machine-build-show-power`
 - `machine-build-stage`
 - `machine-build-step`
-- `machine-build-summary`
 - `machine-build-switch`
+- `machine-build-tab`
+- `machine-build-tab-panel`
 - `machine-build-talk`
 - `machine-build-talk-fit`
 - `machine-build-talk-start`
@@ -2216,16 +2214,23 @@ row navigates to `/machine?host=...&cell=...&tab=...`, where rack and legend pic
 no cell-window overlay, and since issue #104 (stage 2) no window under the block either: the block itself is the assembly's —
 `machine-build` with `data-t-id` = the cell id and `data-t-state` = `cell` — with its own path (`machine-build-path`, its state line
 `machine-build-phase` read off its power switch: `running`, `starting`, `stopping`, `stopped`, `ready`, `nofit`, `error`, `broken`,
-`unknown`) and stage (`machine-build-stage`, `data-t-id` = the node shown, `talk` first — a click on any assembly opens its Summary & talk,
-issue #264). In `running`, the heading and `.launch-path-lamp.is-on` remain and `.launch-path-says` is absent (#738).
-The link's `tab` opens a node: `overview` and
-`log` the Power node, `description`, `params` and `comment` the Model node, `settings` the Settings node, `engine` and `talk` theirs; a node's
-own name opens it. `cell-details-panel` adds `:overview`, `:log` (the Power node, `machine-build-overview` at the left, `machine-build-log` at the
-right), `:settings` (the Settings node) or `:talk` (the Talk node, only for an assembly that can be talked to; one that cannot says so in
-`machine-build-talk` `data-t-state` = `none`, one that does not run `later`, one that runs `now`). Over the talk area stands
-`machine-build-summary` — the short line model · engine · quant · window, always, in every state (issue #264); a stopped one that does not fit
-says the reason in numbers under `machine-build-talk-fit`, with a start button `machine-build-talk-start` (the power switch's own press, withheld
-when it does not fit). In the Engine and the Quant node `machine-build-part` (`data-t-id` = `change`) says how the engine or the quant is changed. Beside its words stand
+`unknown`) and stage (`machine-build-stage`, `data-t-id` = the node shown, `power` first — a click on any assembly opens its Power node, issue
+#676). In `running`, the heading and `.launch-path-lamp.is-on` remain and `.launch-path-says` is absent (#738).
+The link's `tab` opens a node: `talk` and `log` the Power node on that tab, `overview` and `power` the Power node on the tab it last showed,
+`description`, `params` and `comment` the Model node, `settings` the Settings node, `engine` its own; a node's own name opens it.
+The Power node (issue #676) is a row of facts over one card with two tabs. The row's `machine-build-fact`s have the `data-t-id` `state`, `speed`,
+`prompt`, `context` (`window`, the length of sound it hears at once, for a speech assembly), `gpu`, `ram` and `slots`. An assembly that does not
+run has `state` alone, and one that has no such figure at all — an embedding server's speed — has no fact for it. `data-t-state` is `known` or
+`unknown`; a figure nobody has said yet is `hidden` in its place, its caption with it. What explains a value — the last answer's or this moment's,
+held or measured, its limit — is in its `title`, and after the value in an `.sr-only` for a reader of the screen: assert the text of the `dd`
+without it. Under the row, over the card, stands what is to be known whichever tab is open: why the last start failed, `on-demand-cell-start`, the
+note, the warnings, the chips of the slots. The tabs are `machine-build-tab` (`data-t-id` = `talk` — the first — or `log`, `aria-selected` on the
+open one) over `machine-build-tab-panel` (`data-t-id` = the tab shown); the other tab's panel is not in the page. `cell-details-panel` adds
+`:talk` or `:log` in it, and `:settings` in the Settings node. The Talk tab is `machine-build-talk`: `data-t-state` = `now` for one that runs,
+`write` for a standing one of a switched-on on-demand group (issue #746), `comes` for one on its way or not answering, `later` for one that stands
+— with its start, `machine-build-talk-start` (the power switch's own press), withheld where it does not fit, the reason in numbers under
+`machine-build-talk-fit` — and `none` for one that cannot be talked to.
+In the Engine and the Quant node `machine-build-part` (`data-t-id` = `change`) says how the engine or the quant is changed. Beside its words stand
 the two switches they name as their own presses, `machine-build-switch` (`data-t-id` = `power` or `fix`, `data-t-state` = the switch's own state; issue #279, the owner's variant 3): a press
 allowed carries the rail toggle's action, one not allowed is `disabled` and says why in its title. The Engine node (issue #748) is the row
 `machine-build-engine-facts` (`data-t-id` = the engine ID's number, "" while none is known) and the card `machine-build-engine-card`. The row's
@@ -2241,8 +2246,8 @@ where its press stops the assembly. Between them stands the note on the engine, 
 by an administrator: the presses and the box are the model's texts' own — `machine-build-text-add`, `machine-build-text-edit`, `machine-build-text-box` —, each
 naming the engine and the field `engineNote` (`data-model-text-for`/`data-model-text-field`). The ⋯ at the foot of its path is `cell-details-more`, its menu `cell-details-menu`, its items
 `cell-details-item` (`:boot`, `:copy`, `:detail`, `:note`, `:delete`); the foot's `machine-build-number` is its one number, the record's.
-Memory has no node or duplicate editor. The node pressed and pending input survive polling. `cell-details-tile` adds `:speed`, `:context` or `:window`, `:gpu` and `:ram`. The Model node reads the assembly's own model,
-independently of the model selected for a new launch.
+Memory has no node or duplicate editor. The node pressed, the tab of the Power node and pending input survive polling, each assembly's its own.
+The Model node reads the assembly's own model, independently of the model selected for a new launch.
 The model's one pair of jump links (`machine-model-jump-models`, `machine-model-jump-hf`) stands in the header of the cell's window, and in the
 Model node's facts for the assembly being built (issues #41, #104), not in Description; `cell-details-link` is gone with the duplicate pair.
 `cell-details-more` opens `cell-details-menu`, with `cell-details-item` ids `:boot`, `:copy` when an address exists, `:detail` and `:delete`.
@@ -2252,11 +2257,13 @@ editor, Apply/Discard, log and chat hooks remain in use.
 Under the reported events, the Log tab of a cell with a process of its own (not
 a port with no model, not a cell in an engine) shows the server's own log,
 `cell-log` (1.3.623, `data-t-state` idle, loading, ok or error): it is read from
-the machine when the tab opens (`cell-log-show` reads it, or again after a
-refusal), `cell-log-run` picks a run — the present one or an earlier one the
+the machine when its tab comes onto the page (`cell-log-show` reads it, or again
+after a refusal), `cell-log-run` picks a run — the present one or an earlier one the
 scout kept — `cell-log-refresh` reads the chosen run again, and `cell-log-lines`
 holds the lines. While the cell runs and its present run is shown, the poll
-reads it again every five seconds.
+reads it again every five seconds. With the Talk tab open nothing asks for a log
+(issue #676): a test counts no request to `/api/cell-log`. While the read a person
+asked for is under way the section is `aria-busy`, and its presses stay live.
 A chat cell (its runner answers a text chat and its job is a chat — not an
 embedding server; a model in Ollama or LM Studio too since 1.3.643, while its
 cell runs and has said it is a chat) has a text chat in its Talk tab, `cell-chat` (1.3.624,
@@ -2541,11 +2548,12 @@ state line's phase) and `machine-build-stage` at the right (`data-t-id` = the no
 its floor, the block reaches the window's bottom since issue #492; the ⤢ that made it taller is gone, issue #497). The path's state line is `machine-build-phase` (`data-t-state` = `none`, `absent`, `building`, `assembled`, `locked`,
 `ready`, `nofit` or `starting`, launch-path-state.js PathPhase). `absent` answers a link `?cell=…` to an assembly this machine does not have
 (issue #652): `.launch-path-says` names the assembly and the machine, the steps are those of `none`, and the first pick ends it for good. Its steps are `machine-build-step` buttons (`data-t-id` = `model`, `engine`,
-`quant`, `params`, `place` or `talk`; `aria-pressed` on the one the stage shows; `data-t-state` = `done`, `next` — the step still to choose,
+`quant`, `params` or `place`; `aria-pressed` on the one the stage shows; `data-t-state` = `done`, `next` — the step still to choose,
 framed, issue #88 — `bad` (a place too small) or `open`); with no model every step is shut (`disabled`) and the stage is `howto`: it holds
 `machine-build-how` with three `machine-build-how-step`s (`data-t-id` = `1`, `2`, `3`: pick a model, engine and quant, onto a lane then the
-power switch — named by the switch's own label, issue #86). The two switches stand among the steps, and the power's ▸,
-`machine-build-show-power`, shows the `power` node; the row of the switch the state line asks to turn says `data-build-waits` (= `fix` on
+power switch — named by the switch's own label, issue #86). The two switches stand among the steps, the power's the last of the path (issue #676):
+its words with the ▸ beside them are one press, `machine-build-show-power`, which shows the `power` node, and the toggle outside that press turns
+the power alone; the row of the switch the state line asks to turn says `data-build-waits` (= `fix` on
 «Assembled», `power` on «Ready», issue #133), and the path's room brings it into sight. The stage of a step of the build holds its cards: `machine-build-card`s (`data-t-id` =
 `engine:<number>` — the engine ID's, e.g. `engine:E2`, since issue #720 —, `quant:<file>` or `params:maker` / `params:set:<name>` / `params:cell:<cell id>` — `params:maker` is what the model's maker
 stated once, first on its step; `data-t-state` = `ok`, `on` or `dim`, a dim one's reason in its hover; a
@@ -2612,14 +2620,15 @@ and a `launch-quant-band` per grade (`data-t-id` = `low`, `mid`, `high`, `top`, 
 picked or looked at), a picture in a saved assembly (`role="img"`, `aria-current="true"` on its own), whose row is a stop of the keyboard itself (`launch-quant-viewport`). Under the bar of
 a file that is not here, whole, stands `launch-quant-fetch` (`data-t-id` = the file's key), the same way to /hf. The Power node of an assembly not started is
 `machine-build-checks` (`data-t-state` = `ready` or `waiting`) with a `machine-build-check` per condition (`data-t-id` = `parts`, `locked`,
-`place`, `fits` or `admin`; `data-t-state` = `ok` or `missing`); the Talk node says `machine-build-talk` (`data-t-state` = `later`). The plan's
+`place`, `fits` or `admin`; `data-t-state` = `ok` or `missing`), with no tabs and no `machine-build-talk`. The plan's
 `machine-plan-start` is the power switch's press, which makes the cell and starts it. While a saved assembly is shown the block is its own
 (`data-t-state` = `cell`, `data-t-id` = the cell's id): its path and its stage (issue #104, stage 2), no window under it. Each switch says its state the same way for a draft and a cell (issue
 #87, launch-switch-state.js): its `launch-safety-toggle` (`data-t-id` = `<key>:fix` or `<key>:power`, the key `new` or the cell's id) has
 `data-t-state` = the state — the lock `missing`, `lockable` or `locked`; the power `lockFirst`, `place`, `trust`, `admin`, `room`, `ready`, `starting`,
 `running`, `stopping`, `broken`, `failed`, `standing` or `unknown` — and its `launch-safety-state` (same `data-t-id`) is the line under its label, at
 the right of its case, which is also the toggle's `title`. The label never changes («Lock assembly», «Power»). A confirmed stop reads `stopping` until the topology says the
-cell let go and its card says its memory is free (issue #124): a test waits for `ready` (or the cell's row) after it, not for the switch to leave `running`. The lock of a STOPPED ready configuration is releasable (issue #49):
+cell let go and its card says its memory is free (issue #124): a test waits for `ready` (or the cell's row) after it, not for the switch to leave `running`. A toggle on its
+way that takes no press (`stopping`) has `aria-disabled="true"` and not `disabled`: it keeps the keyboard for the next press (issue #676). The lock of a STOPPED ready configuration is releasable (issue #49):
 its `launch-safety-toggle` (`data-t-id` = `<cell id>:fix`) is live, and a press puts the cell's saved configuration into the builder as an
 editable draft — the model picked becomes the cell's, the steps take its engine, its file and its settings, and the path returns; the cell
 itself keeps its configuration, and its row inspects locked again. A running cell's lock stays shut (`disabled`).
@@ -2681,8 +2690,8 @@ machine's page draws no cell lines of its own: they stay in the page, hidden, so
 In the Disk panel, `machine-side` holds `machine-side-disk` (the model cache's `node-cache` or the missing report message)
 and `machine-side-activity` (token speed and routes). The card's figures remain in its rack lane.
 
-The Summary & talk node on an assembly's page has no row of the group since issue #746: an assembly joins and leaves in the list. What is to be
-said of its start stands in `on-demand-cell-start` (`data-t-id` = the assembly id), absent when there is nothing. `on-demand-cell-refusal` shows the
+An assembly's page has no row of the group since issue #746: an assembly joins and leaves in the list. What is to be said of its start stands in
+`on-demand-cell-start` (`data-t-id` = the assembly id), under the facts of its Power node and over the tabs, absent when there is nothing. `on-demand-cell-refusal` shows the
 controller's last refused start. Its `data-t-state` is the refusal key or `plain` for the controller's own sentence. The note
 stays visible until a fresh controller answer clears it. In a switched-off group an administrator has `on-demand-cell-enable`, which switches the
 group on; a refusal of that press appears in `on-demand-cell-note`. An assembly of a switched-on group has no `machine-build-talk-start`:

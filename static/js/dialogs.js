@@ -26,6 +26,13 @@ let _must = null;
 // box's typing, by Enter and by the settle itself — as _must is — so a click, a key or a call of `ui.pendingConfirm` cannot get past it.
 let _gate = null;
 
+// The press this dialog was asked from (`opts.from`) while it had the keyboard, or null: the dialog takes the keyboard, and gives it back there with the
+// answer — to that press, or to the one a drawing wrote in its place meanwhile, by its hook and its row. A dialog that names none leaves the keyboard
+// where it falls. Reset by every dialog that opens, read by the settle — as _must is.
+let _from = null;
+
+const pressAgain = (from) => (from.isConnected ? from : [...document.querySelectorAll(`[data-t="${from.dataset.t}"]`)].find((el) => el.dataset.tId === from.dataset.tId));
+
 const typedMatches = (value) => _must !== null && String(value).trim() === _must;
 
 // A prompt whose box may not go back empty, or whose words its caller asks about before the dialog settles (issue #119: an empty box went
@@ -118,6 +125,7 @@ function openDialog(message, opts, mode) {
     // A prompt asks for text; a "confirm-choice" offers choices instead.
     const asks = mode === "prompt";
     _gate = asks ? PromptGate.of(opts) : null;
+    _from = opts.from && opts.from === document.activeElement ? opts.from : null;
     const dlg = $("confirmOverlay").querySelector(".modal");
     dlg.dataset.tone = asks || opts.danger === false ? "ask" : "danger";
     // Scene hint for the animated llama (dialog-llamas.js); falls back by tone.
@@ -397,6 +405,8 @@ export function settleAppConfirm(ok) {
   // dialog fields directly and expect the destructive look.
   $("confirmOverlay").querySelector(".modal").dataset.tone = "danger";
   ui.pendingConfirm = null;
+  if (_from) pressAgain(_from)?.focus({ preventScroll: true });
+  _from = null;
   if (!resolve) return false;
   resolve(value);
   return true;

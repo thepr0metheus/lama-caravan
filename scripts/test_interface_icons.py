@@ -53,17 +53,19 @@ import { EngineMark } from "./static/js/engine-mark.js";
 import { ModelRating } from "./static/js/model-rating.js";
 import { setTopology } from "./static/js/state.js";
 import { CellNote } from "./static/js/cell-note.js";
-import { CellStage } from "./static/js/launch-cell-stage.js";
+import { CellContext } from "./static/js/card-rows.js";
+import { StageParts } from "./static/js/stage-parts.js";
 
 const name = '🦙 ⚡ [[add|+]] {n} <demo>', encoded = name.replace("<demo>", "&lt;demo&gt;");
-const view = {nodes:{model:{words:name}, engine:{words:name}}, facts:{quant:name}};
-const summary = CellStage.summaryHtml({...view, ctx:{set:262144}});
-assert.ok(summary.includes(`<span>${CaravanIcon.html("context-window")} 262k</span>`), summary);
-assert.equal(summary.split(`<span>${encoded}</span>`).length - 1, 3);
-assert.doesNotMatch(summary, /&lt;svg|<demo>/);
-const unknown = CellStage.summaryHtml(view);
-assert.ok(unknown.endsWith("<span>—</span></div>"));
-assert.doesNotMatch(unknown, /context-window/);
+// A name somebody gave is a name, whatever marks stand in it; the window's own mark is drawn, never written out as markup (#693). The row of facts of a
+// machine's page says both (#676): it took the place of the line of the model's name, the engine and the window.
+const facts = StageParts.factsHtml([{id:"engine", word:name, text:name, said:name, state:"known"}]);
+assert.ok(facts.includes(`<dt><bdi>${encoded}</bdi></dt><dd><bdi>${encoded}</bdi>`), facts);
+assert.doesNotMatch(facts, /<svg|&lt;svg|<demo>/);
+const context = new CellContext({set:262144});
+assert.ok(context.html().includes(`>${CaravanIcon.html("context-window")} 262k</span>`), context.html());
+assert.doesNotMatch(context.html(), /&lt;svg/);
+assert.equal(new CellContext().html(), "");
 const tables = Object.entries(await allMessages());
 assert.equal(tables.length, 6);
 for (const [lang, table] of tables) {

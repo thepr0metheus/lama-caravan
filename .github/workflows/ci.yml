@@ -157,6 +157,8 @@ jobs:
           python3 scripts/test_js_launch_path.py
           # The parts the steps of the launch block are drawn of: a row of facts and one card (issue #747).
           python3 scripts/test_js_stage_parts.py
+          # The Power step of a saved build in every state it may be in: its facts, what is said under them, its two tabs (issue #676).
+          python3 scripts/test_js_power_step.py
           # What a person wrote of a model, as the block shows it: a line's name, its numbers, its command, its addresses (issue #747).
           python3 scripts/test_js_model_text.py
           # The «Engine ID» step as a person reads it, a saved build in each of its states, and which version of an engine is the newer one (issue #748).

@@ -26,6 +26,11 @@
    of one line in Russian. A longer table scrolls with the stage. His decision on the other nodes stands: the Model node's 274 is not raised, and the
    Engine node's is what it holds. */
 .machine-build.is-path.is-cell:has(.launch-stage[data-t-id="place"]) { --stage-height: 440px; }
+/* The Power node, the last of the path and the one a saved assembly opens on, stands beside the whole path: nothing of the path is scrolled away in
+   a window of 1120 × 713 (issue #676, the owner's requirement 2). 436 px is what the path takes where it takes the most — 366 px while the assembly
+   runs, 419 just after it stopped, 435 with the longest name of a model whose own code nobody trusts —, alike in the six languages; measured in
+   headless Chrome. A window 900 px high leaves the block 438, so there nothing changes. */
+.machine-build.is-path:has(.launch-stage[data-t-id="power"]) { --stage-height: 436px; }
 
 /* The path. Its nodes stand on a rail (the line at their start) with a dot of each one's colour on it: hollow until it is done. The state line
    stays at its top and the foot at its bottom; the nodes between them scroll in their own room (`data-build-nodes`), which holds the rail's
@@ -60,7 +65,6 @@
 .launch-path-node.is-quant { --path-kind: var(--ui-build-quant); }
 .launch-path-node.is-params { --path-kind: var(--ui-build-params); }
 .launch-path-node.is-place { --path-kind: var(--ui-act); }
-.launch-path-node.is-talk { --path-kind: var(--ui-muted); }
 .launch-path-node:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-text) 5%, transparent); }
 .launch-path-node:disabled { cursor: default; }
 .launch-path-node:focus-visible, .launch-path-show:focus-visible, .launch-path-tool:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
@@ -96,17 +100,22 @@
 .launch-path-node.is-done .launch-path-mark { color: var(--ui-good); }
 .launch-path-node.is-bad .launch-path-mark { color: var(--ui-bad); }
 
-/* A switch on the rail: a square of its colour on the line, the switch (launch-safety.css), the power's ▸ at its end. */
+/* A switch on the rail: a square of its colour on the line, the switch (launch-safety.css). The power's words and the ▸ after them are the press
+   that shows its step (issue #676), as tall as the switch's case beside it, and lit under the pointer as a step is; the toggle is no part of it. */
 .launch-path-switch { --path-kind: var(--ui-build-engine); position: relative; display: flex; align-items: center; min-width: 0; padding: 2px var(--ui-s2);
   border: 1px solid transparent; border-radius: var(--ui-r1); }
 .launch-path-switch.is-power { --path-kind: var(--ui-bad); }
 .launch-path-switch.is-shown { border-color: var(--ui-act); background: color-mix(in srgb, var(--ui-act) 8%, var(--ui-surface)); }
 .launch-path-switch::before { content: ""; position: absolute; inset-inline-start: -19px; top: 50%; translate: 0 -50%; width: 10px; height: 10px; box-sizing: border-box;
   border: 2px solid var(--path-kind); border-radius: 0; background: var(--ui-well); }
-.launch-path-show { flex: none; width: 24px; height: 36px; min-height: 0; margin: 0 0 0 auto; padding: 0; border: 1px solid var(--ui-line); border-radius: var(--ui-r1);
-  background: transparent; color: var(--ui-text-dim); font: 600 var(--ui-fs-body)/1 var(--ui-font); cursor: pointer; }
-.launch-path-show[aria-pressed="true"] { border-color: var(--ui-act); color: var(--ui-text); }
-.launch-path-show:disabled { opacity: .5; cursor: default; }
+.launch-path-show { display: flex; flex: 1 1 auto; align-items: center; align-self: stretch; gap: var(--ui-s2); min-width: 0; min-height: 40px; margin: 0; padding: 0; border: 0;
+  border-radius: var(--ui-r1); background: transparent; color: var(--ui-text); font: inherit; text-align: start; cursor: pointer; transition: background .16s ease; }
+.launch-path-show:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-text) 5%, transparent); }
+.launch-path-show:disabled { cursor: default; }
+.launch-path-go { flex: none; display: grid; place-items: center; width: 24px; height: 36px; box-sizing: border-box; border: 1px solid var(--ui-line); border-radius: var(--ui-r1);
+  color: var(--ui-text-dim); }
+.launch-path-show[aria-pressed="true"] > .launch-path-go { border-color: var(--ui-act); color: var(--ui-text); }
+.launch-path-show:disabled > .launch-path-go { opacity: .5; }
 
 /* The foot: the assembly's number while it has one, then what is rare. */
 .launch-path-foot { flex: none; display: flex; align-items: center; gap: var(--ui-s2); margin-top: auto; padding-top: var(--ui-s2); border-top: 1px solid var(--ui-line); }
@@ -319,31 +328,24 @@
 .machine-build.is-cell .cwh-menu { top: auto; right: auto; bottom: 44px; inset-inline-start: var(--ui-s3); z-index: 50; }
 .launch-path-number[title] { cursor: help; }
 .launch-path-foot .cell-details-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-/* Its Power node: what it does now at the left, its log at the right; each column scrolls with the stage. */
-.launch-cell-power { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--ui-s4); align-items: start; }
-.launch-cell-column { display: flex; flex-direction: column; gap: var(--ui-s2); min-width: 0; container-type: inline-size; }
-.launch-cell-column.is-log { padding-inline-start: var(--ui-s4); border-inline-start: 1px solid var(--ui-line); }
-.launch-cell-column .cw-panel { gap: var(--ui-s2); }
-/* Its figures stand side by side, as many columns as there are tiles — four across, or two by two in a column too narrow for four: never three
-   and one alone under them (the live page, 2026-11-15). */
-.launch-cell-column .cw-tiles { grid-template-columns: repeat(var(--tiles, 4), minmax(0, 1fr)); }
-.launch-cell-column .cw-tiles:has(> :nth-child(3):last-child) { --tiles: 3; }
-.launch-cell-column .cw-tiles:has(> :nth-child(2):last-child) { --tiles: 2; }
-.launch-cell-column .cw-tiles:has(> :only-child) { --tiles: 1; }
-@container (max-width: 520px) {
-  .launch-cell-column .cw-tiles:has(> :nth-child(4)) { --tiles: 2; }
-}
-.launch-cell-column .cw-tile { padding: 8px 10px; }
-.launch-cell-column .cw-tile-value { font-size: var(--ui-fs-figure); }
+/* Its Power node (issue #676): its facts stay over what scrolls, and one thing scrolls, the list under them — what is to be known of the assembly,
+   and the card of its conversation and its log. The card's tabs stay at the list's top: what is brought into sight stops under them (`--tabs`, a
+   tab of 40 px with the line under it). */
+.launch-stage:has(> .launch-stage-list) > .stage-facts { padding: var(--ui-s3) var(--ui-s4) 0; }
+.launch-stage-list:has(> .stage-card.is-tabs) { --tabs: 41px; scroll-padding-block-start: calc(var(--tabs) + var(--ui-s2)); }
+/* Who has its slots, without the head the facts say already; nothing while nobody has one. The panel itself stays: the board's tick writes a
+   program's name into it (topology-activity.js). */
+.launch-stage-list > .topology-runtime-panel, .launch-stage-list > .topology-runtime-panel > .slot-chips-row { margin: 0; padding: 0; border: 0; }
+.launch-stage-list > .topology-runtime-panel .topology-runtime-slots-head, .launch-stage-list > .topology-runtime-panel:not(:has(.slot-chip:not(.idle))) { display: none; }
+/* The log fills the card, and the card the list: its lines scroll in a box of their own, with «Refresh» over them and what is said of them under. */
+.launch-stage-list > .stage-card:has(.cw-panel-log) { flex: 1 0 auto; }
+.stage-card:has(.cw-panel-log), .stage-tab-panel:has(> .cw-panel-log), .cw-panel-log > .cw-tail { display: flex; flex-direction: column; }
+.stage-tab-panel:has(> .cw-panel-log), .stage-tab-panel > .cw-panel-log, .cw-panel-log > .cw-tail { flex: 1 1 auto; }
+.cw-panel-log .cw-tail-lines { flex: 1 1 0; min-height: 120px; max-height: none; }
 .launch-cell-talk { display: flex; flex-direction: column; gap: var(--ui-s2); min-height: 0; }
-/* The short line of what a saved assembly is (issue #264): model · engine · quant · window, always over the talk area. The fact size, wrapping
-   rather than cutting; its parts in the text colour so the line reads first, its separator quieter than its parts. */
-.launch-cell-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ui-s1) var(--ui-s2); margin: 0 0 var(--ui-s2);
-  color: var(--ui-text); font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); overflow-wrap: anywhere; }
-.launch-cell-summary-sep { color: var(--ui-muted); }
-/* What is said of the assembly's start over its conversation (on-demand-cell.js): why the last one was refused, and for a member of a switched-off
-   group the press that switches it on, beside its words. */
-.launch-cell-start { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1) var(--ui-s3); margin: 0 0 var(--ui-s2); }
+/* What is said of the assembly's start under its facts (on-demand-cell.js): why the last one was refused, and for a member of a switched-off group
+   the press that switches it on, beside its words. */
+.launch-cell-start { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1) var(--ui-s3); }
 .launch-cell-start-words { flex: 1 1 60%; min-width: 0; margin: 0; color: var(--ui-text-dim); font: var(--ui-fs-fact)/1.4 var(--ui-font); overflow-wrap: anywhere; }
 .launch-cell-start-words.is-refused { color: var(--ui-bad); }
 /* The conversation with an assembly of a switched-on on-demand group, which may stand (cell-chat.js, issue #746; the bubbles and the field are
@@ -354,9 +356,9 @@
 .cw-chat-over[data-t-state="held"], .cw-chat-over[data-t-state="silent"], .cw-chat-over[data-t-state="quiet"] { --over: var(--ui-busy); }
 .cw-chat-over[data-t-state="none"], .cw-chat-over[data-t-state="failed"] { --over: var(--ui-bad); }
 .cw-chat-over strong { display: block; color: var(--ui-text); font-weight: 650; }
-/* A message that waits: a bubble as wide as one may be, for the strip in it. It stands in the block's sight however the block is scrolled — at its
-   lower edge over what follows, at its upper one over what was said before —, or «Cancel» would have to be looked for (issue #733 paid for that). */
-.cw-chat-wait { position: sticky; top: var(--ui-s2); bottom: var(--ui-s2); z-index: 1; box-sizing: border-box; width: 100%; white-space: normal; }
+/* A message that waits: a bubble as wide as one may be, for the strip in it. It stands in the list's sight however the list is scrolled — at its
+   lower edge over what follows, under the tabs over what was said before —, or «Cancel» would have to be looked for (issue #733 paid for that). */
+.cw-chat-wait { position: sticky; top: calc(var(--tabs) + var(--ui-s2)); bottom: var(--ui-s2); z-index: 1; box-sizing: border-box; width: 100%; white-space: normal; }
 /* It takes the keyboard only to keep the person's place while the field is shut: the next Tab stands on «Cancel», which wears its ring. */
 .cw-chat-wait:focus { outline: none; }
 .cw-chat-wait-head { display: flex; align-items: center; gap: var(--ui-s2); }
@@ -383,6 +385,9 @@
   .machine-build.is-path { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; }
   .launch-path { contain: inline-size; border-inline-end: none; border-block-end: 1px solid var(--ui-line); }
   .machine-build.is-path .launch-stage { min-height: var(--stage-height); }
+  /* A saved assembly's Power node holds a conversation: an answer of four lines, what is said over the field, the field and «Send» are before the
+     eyes at once, under the facts (issue #676) — 590 px in German, the longest; measured in headless Chrome, 393 px wide. */
+  .machine-build.is-path.is-cell:has(.launch-stage[data-t-id="power"]) { --stage-height: 600px; }
   .cw-chat-wait { max-width: 100%; }
   .launch-stage-selection { flex-basis: 100%; }
   .launch-path-nodes { overflow-x: auto; overflow-y: hidden; }

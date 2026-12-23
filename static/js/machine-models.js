@@ -6,8 +6,9 @@ import { CaravanIcon } from "./caravan-icons.js";
 // leaves the inspected cell and pressing the selected row clears the pick (#151).
 // MachineMap also imports this module. Ask it for the cell at drawing time, never at module load.
 import { MachineMap } from "./machine-head.js";
-import { MACHINE_BUILD, MachineBuild } from "./machine-build.js";
+import { MACHINE_BUILD } from "./machine-build.js";
 import { MachineDrag } from "./machine-plan.js";
+import { RoomScroll } from "./room-scroll.js";
 import { lang, t } from "./i18n.js";
 import { AssemblyParts } from "./assembly-parts.js";
 import { LibraryLack } from "./library-lack.js";
@@ -85,6 +86,7 @@ export class MachineModelsChoice {
     this.read = async () => null;
     this.redraw = () => {};
     this.leave = () => {};
+    this.opened = () => {};
   }
 
   /** The order of the list (issue #92, machine-models-sort.js), made on first use and kept: a page that enters the ring of imports from
@@ -412,8 +414,7 @@ export class MachineModelsChoice {
 
   /** `row` in sight in the pane the list scrolls in (MachineDrag.PANE) — the pane alone, never the page (issue #13's rule: the rack the press
    *  was made on stays where it is). Where the list's head stands over its rows (a window too low for the rack, machine.css
-   *  `.machine-models-top`), a row under it is out of sight too. Where to scroll is the path's own rule of a room (MachineBuild.sight): one rule
-   *  of bringing into sight on the page. True when the pane scrolled. */
+   *  `.machine-models-top`), a row under it is out of sight too. Where to scroll is RoomScroll's one rule. True when the pane scrolled. */
   static bring(row) {
     const pane = row?.closest?.(MachineDrag.PANE);
     const frame = pane?.getBoundingClientRect?.();
@@ -421,20 +422,18 @@ export class MachineModelsChoice {
     if (!frame || !box) return false;
     const head = pane.querySelector?.(".machine-models-top")?.getBoundingClientRect?.();
     const room = { top: Math.max(frame.top, head ? head.bottom : frame.top), bottom: frame.bottom };
-    return MachineBuild.scroll(pane, MachineBuild.sight(room, box, Number(pane.scrollTop) || 0));
+    return RoomScroll.scroll(pane, RoomScroll.sight(room, box, Number(pane.scrollTop) || 0));
   }
 
   /** The list's listeners: `read` asks for the texts, `redraw` draws the page, `leave` lets go of what a row pressed takes the page away from
-   *  — the assembly shown in the launch block and its choice on the rack (main.js). A text of the picked model written here (issue #186) goes
+   *  — the assembly shown in the launch block and its choice on the rack (main.js) —, `opened` brings the path of the model picked into the page's
+   *  window (MachineBuild.bringPath, issue #676). A text of the picked model written here (issue #186) goes
    *  through `write(model, field, text)` and says what came of it by `notify(words)`, the same two the rack's marks are written with. The
    *  new-cell wizard the list used to open (`newCell`) is gone (issue #11); a stopped configuration's Start runs a model again. */
-  bind(doc, { read = async () => null, redraw = () => {}, leave = () => {}, write = async () => null, notify = () => {}, admin = () => false } = {}) {
+  bind(doc, { read = async () => null, redraw = () => {}, leave = () => {}, opened = () => {}, write = async () => null, notify = () => {}, admin = () => false } = {}) {
     if (this.bound || !doc?.addEventListener) return;
     this.bound = true;
-    this.read = read;
-    this.redraw = redraw;
-    this.leave = leave;
-    this.admin = admin;
+    Object.assign(this, { read, redraw, leave, opened, admin });
     doc.addEventListener("click", (e) => {
       // The engine IDs of a row's model (issue #720): «+», a chip's ×, a row of its picker — no row press, and nothing picked.
       if (this.fits.clicked(e.target)) {
@@ -493,6 +492,7 @@ export class MachineModelsChoice {
       // recommend is read for a model picked.
       this.redraw();
       if (this.picked) {
+        this.opened();
         if (tab) doc.querySelector?.('[data-build-nodes] [data-build-step="engine"]')?.focus();
         this.readTexts();
       }

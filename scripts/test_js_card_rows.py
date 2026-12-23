@@ -94,10 +94,10 @@ const cell = {
     return [k, m ? { over: !!m[1], state: m[2], title: m[3], text: m[4], order: h.indexOf("fr-tps") < h.indexOf("fr-ctx") && h.indexOf("fr-ctx") < h.indexOf("<C>") } : null];
   })),
   ctxWords: { set: en.cellRowCtxSet, max: en.cellRowCtxMax, over: en.cellRowCtxOver, served: en.cellRowCtxServed,
-    setSub: en.cwContextSub, servedSub: en.cwContextServedSub },
-  // The overview's tile of the same rule (issue #134): the numbers, and under them whose the first one is.
-  ctxTiles: [new CellContext({ set: 1792, max: 131072, served: true }).tile(), new CellContext({ set: 5000, max: 131072 }).tile(),
-    new CellContext({ max: 131072, served: true }).tile(), new CellContext({ set: 5000 }).tile()],
+    fact: en.cwTileContext, unknown: en.cwMemUnknown },
+  // The fact of the Power step's row by the same rule (issues #134, #676): the numbers in the row, whose the first one is in the hover.
+  ctxFacts: [{ set: 1792, max: 131072, served: true }, { set: 5000, max: 131072 }, { set: 5000 }, { set: 262144, max: 131072 }, { max: 131072, served: true }]
+    .map((ctx) => ({ ...new CellContext(ctx).fact(), title: new CellContext(ctx).title() })),
   // A failed cell (2026-10-17): the same thin line, red, with its word and its reason on hover; the switch still works.
   failed: facts(new CellRow({ ...base, state: "parked", failed: true, reason: "boom", launch: L, stop: S, why: "Start" }).html()),
   failedHtml: new CellRow({ ...base, state: "parked", failed: true, reason: 'a"><b>x', launch: L, why: "Start" }).html(),
@@ -367,9 +367,13 @@ check(cx["served"]["title"] == f"{en_count(cw['served'], '1,792')} · {cw['max']
 check(cx["servedNotTrue"]["title"].startswith(en_count(cw["set"], "5,000"))
       and cx["servedNoWindow"]["text"] == "⟦trained⟧ 131k" and cw["served"].split(":")[0] not in cx["servedNoWindow"]["title"],
       "issue #134 negative: «сервер сказал» — только true и только при числе; иначе окно заданное или его нет вовсе")
-check(c["ctxTiles"] == [{"value": "1.8k / 131k", "sub": cw["servedSub"]}, {"value": "5k / 131k", "sub": cw["setSub"]},
-                        {"value": "— / 131k", "sub": cw["setSub"]}, {"value": "5k / —", "sub": cw["setSub"]}],
-      "issue #134: плитка обзора — то же правило: числа и под ними, чьё первое — запроса со слов сервера или заданное; неизвестное — прочерк")
+FACT = {"id": "context", "word": cw["fact"], "state": "known", "tone": ""}
+check([{k: v for k, v in fact.items() if k != "title"} for fact in c["ctxFacts"]]
+      == [{**FACT, "said": fact["title"], **more} for fact, more in zip(c["ctxFacts"], (
+          {"text": "1.8k of 131k"}, {"text": "5k of 131k"}, {"text": "5k"}, {"text": "262k of 131k", "tone": "warn"}, {"text": cw["unknown"], "state": "unknown"}))]
+      and [fact["said"] != "" for fact in c["ctxFacts"]] == [True] * 5,
+      "issues #134, #676: факт строки — то же правило: числа в строке, чьё первое — в подсказке и для чтеца; negative: без прочерка — окна никто не назвал, "
+      "и это сказано словами; окно больше обучения — предупреждение")
 
 ru, ar, zh = got["ctxRu"], got["ctxAr"], got["ctxZh"]
 check(ru["one"] == "Задан контекст: 1 токен" and ru["few"] == "Задан контекст: 2 токена"

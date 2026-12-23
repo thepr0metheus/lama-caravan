@@ -307,6 +307,11 @@ assert.equal(b.switches({inspection}).power.words,'starting… 50% · ~5 s left'
   assert.ok(shut.includes('<span>⟦locked⟧</span>'), 'a cover that may not be lifted wears a lock');
   assert.equal((shut.match(/title="put the assembly on a lane"/g) || []).length, 2, 'the reason is the hover of the switch and of the toggle a pointer rests on (issue #87: it was empty)');
   assert.ok(shut.includes('aria-label="Power: put the assembly on a lane"'));
+  // Issue #676. A model on its way out: the press that stopped it does nothing for a moment and starts it the next one. A disabled button throws the keyboard to
+  // the page; this one says it is shut and keeps it. One that is on its way in may be stopped: it is a press.
+  const [leaves, comes] = [{ phase: 'running', stopping: true, stop: 'data-danger' }, { phase: 'loading', stop: 'data-danger' }].map((cell) => drawn(SwitchState.powerOfCell(cell)));
+  assert.deepEqual([leaves, comes, shut].map((h) => [h.includes(' aria-disabled="true"'), / disabled[ >]/.test(h), h.includes('data-danger'), h.includes('aria-busy="true"')]),
+    [[true, false, false, true], [false, false, true, true], [false, true, false, false]], 'on its way and not to be pressed: shut in words, with no action, and able to hold the keyboard');
   assert.ok(drawn(SwitchState.lockOfDraft({ whole: true })).includes('<span>⟦fixed⟧</span>'));
   assert.deepEqual(LaunchSafety.classesOf(SwitchState.powerOfCell({ phase: 'running', stop: 'x' })), ['is-on', 'is-open', 'is-live', 'is-armed', 'is-active']);
   assert.deepEqual(LaunchSafety.classesOf(SwitchState.powerOfCell({ phase: 'running', stopping: true })), ['is-open', 'is-moving']);

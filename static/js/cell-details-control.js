@@ -2,20 +2,27 @@
 // copied and its note saved. The node pressed is the builder's (machine-build.js `nodes`), kept per assembly across the board's drawings.
 import { api, copyText, toast } from "./utils.js";
 import { t } from "./i18n.js";
+import { CellStage } from "./launch-cell-stage.js";
 import { LaunchPath } from "./launch-path.js";
 import { CELL_LINES } from "./build-values.js";
 
 export class CellDetailsControl {
-  /** A link's ?tab= by the words of the window it opened before issue #104 → the node of the path that holds that panel now: the overview
-   *  and the log are the Power node's, the model's three texts the Model node's, the settings the Settings node's. A node's own name that is
-   *  no old tab (quant, place, power, model, talk) opens that node; `params` keeps its old meaning, the model's parameters. */
-  static NODES = { overview: "power", log: "power", description: "model", params: "model", comment: "model", engine: "engine", settings: "params", talk: "talk" };
+  /** A link's ?tab= by the words of the window it opened before issue #104 → the node of the path that holds that panel now: the overview,
+   *  the conversation (a node of its own until issue #676) and the log are the Power node's, the model's three texts the Model node's, the
+   *  settings the Settings node's. A node's own name that is no old tab (quant, place, power, model) opens that node; `params` keeps its old
+   *  meaning, the model's parameters. */
+  static NODES = { overview: "power", log: "power", talk: "power", description: "model", params: "model", comment: "model", engine: "engine", settings: "params" };
 
   /** The node a link's ?tab= names, "" when it names none: the page then opens the assembly on its usual node. */
   static nodeOf(tab) {
     const said = String(tab || "");
     if (Object.hasOwn(CellDetailsControl.NODES, said)) return CellDetailsControl.NODES[said];
     return LaunchPath.STEPS.includes(said) ? said : "";
+  }
+
+  /** The tab of the Power node a link's ?tab= names, "" when it names none: the page then shows the tab it last showed of that assembly. */
+  static tabOf(tab) {
+    return Object.hasOwn(CellStage.TABS, String(tab)) ? String(tab) : "";
   }
 
   constructor() {
@@ -27,7 +34,7 @@ export class CellDetailsControl {
     this.command = "";
   }
 
-  /** A link to /machine?host=…&cell=…&tab=… opens that assembly in the block, once a page, on the node the tab names — and so picks its model
+  /** A link to /machine?host=…&cell=…&tab=… opens that assembly in the block, once a page, on the node and the tab it names — and so picks its model
    *  on the list (MachineBuild.inspect, issue #152), by the cells the board has just told of: the builder has drawn none yet.
    *
    *  `node`, the machine as the board tells it, may have no such assembly: deleted, or never its own (issue #652). The path then says so
@@ -46,7 +53,8 @@ export class CellDetailsControl {
       this.arrived = true;
     } else if (here) {
       this.arrived = true;
-      build.inspect(id, CellDetailsControl.nodeOf(url.searchParams.get("tab")), cells);
+      const tab = url.searchParams.get("tab");
+      build.inspect(id, CellDetailsControl.nodeOf(tab), cells, CellDetailsControl.tabOf(tab));
       return true;
     } else if (node.online) {
       build.absent = { cell: id, host: node.name || node.id };
@@ -60,6 +68,7 @@ export class CellDetailsControl {
     if (url.pathname === "/machine" && url.searchParams.get("host") === String(host)) {
       build.inspect(id, "params");
       build.redraw();
+      build.bringPath();
     } else globalThis.location.assign(`/machine?host=${encodeURIComponent(host)}&cell=${encodeURIComponent(id)}&tab=settings`);
   }
 

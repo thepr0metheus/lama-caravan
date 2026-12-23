@@ -181,16 +181,19 @@ const MDL = (extra = {}) => ({ name: "qwen3:8b", type: "", format: "gguf", famil
   fileBytes: 5225388164, remote: false, loaded: false, memBytes: null, vramBytes: null, contextLength: null,
   maxContextLength: null, expiresAt: "", instances: null, ...extra });
 const SOON = new Date(1_700_000_100_000 + 600_000).toISOString();
-// What the launch block shows of a folded cell (issue #104, stage 2: the window and its tabs are gone), read back as values: its panels as the
-// stage's nodes draw them — the overview and the log, the settings with what is not applied, the talk only where there is a way to talk
-// (launch-cell-stage.js) — the "⋯" of its path, and, as a mark of the test's own, the runner the panels are of. A pin of the builder compares
-// these, not markup.
+// What the launch block shows of a folded cell (issue #104, stage 2: the window and its tabs are gone), read back as values: the row of facts of
+// its Power node with what is to be known under it (issue #676), its panels as the stage's nodes draw them — the log, the settings with what is
+// not applied, the talk only where there is a way to talk (launch-cell-stage.js) — the "⋯" of its path, and, as a mark of the test's own, the
+// runner the panels are of. A pin of the builder compares these, not markup.
+const { StageParts } = await import(pathToFileURL(process.env.JS_ROOT + "/stage-parts.js").href);
 const drawDetails = (node, server, options = {}) => {
   const picks = new Map();
   m.nodeServerCardHtml(node, server, {...options, fold:true, picks});
   const d = picks.get(String(server.cellId))?.details;
   if (!d) return "";
-  return ["overview", "log", "settings"].map((id) => d.panel(id)).join("") + (d.talkable ? d.panel("talk") : "") + d.footHtml() + d.moreHtml()
+  const { facts, notice, alerts, slots, empty } = d.overview;
+  return StageParts.factsHtml(facts) + notice + alerts + slots + (empty && `<p class="cw-empty" data-details-empty>${empty}</p>`)
+    + ["log", "settings"].map((id) => d.panel(id)).join("") + (d.talkable ? d.panel("talk") : "") + d.footHtml() + d.moreHtml()
     + `<i data-details-runner="${d.runner}"></i>`;
 };
 const drawPair = (node, server, options={}) => m.nodeServerCardHtml(node, server, options) + drawDetails(node, server, options);
@@ -205,8 +208,9 @@ const CW = (html) => {
   const act = h.match(/<button type="button" class="cw-act ([a-z]+)"([^>]*?) data-t="cell-window-action" data-t-id="[^"]*" data-t-state="([a-z]+)">(.*?)<\/button>/);
   const items = Object.fromEntries([...h.matchAll(/<button type="button" role="[a-z]+"(?: aria-checked="(?:true|false)")? class="cwm-item[^"]*" (.*?) data-t="cell-details-item" data-t-id="[^"]*:([a-z]+)"(?: title="([^"]*)")?>/g)]
     .map((m) => [m[2], [m[1].trim() !== "disabled", m[3] ?? ""]]));
-  const tiles = Object.fromEntries([...h.matchAll(/data-t="cell-details-tile" data-t-id="[^"]*:([a-z]+)"><span class="cw-tile-label">[^<]*<\/span><span class="cw-tile-value"[^>]*>([^<]*)<\/span><span class="cw-tile-sub"[^>]*>([^<]*)<\/span>/g)]
-    .map((m) => [m[1], [m[2], m[3]]]));
+  // The facts a person sees: each its figure and the words said after it (the first line of its hover).
+  const facts = Object.fromEntries([...h.matchAll(/data-t="machine-build-fact" data-t-id="([a-z]+)" data-t-state="[a-z]+" title="[^"]*"><dt><bdi>[^<]*<\/bdi><\/dt><dd>(?:<bdi>)?([^<]*)(?:<\/bdi>)?(?:<span class="sr-only">, ([^<]*)<\/span>)?<\/dd>/g)]
+    .map((m) => [m[1], [m[2], m[3] ?? ""]]));
   const buttons = (x) => [...String(x || "").matchAll(/data-t="cell-details-button" data-t-id="[^"]*:([a-z]+)"/g)].map((m) => m[1]);
   const log = seg("log");
   return {
@@ -216,14 +220,13 @@ const CW = (html) => {
     panels: [...h.matchAll(/data-cell-window-panel="([a-z]+)" data-t="cell-details-panel" data-t-id="[^"]*">/g)].map((m) => m[1]),
     strip: /data-cell-window-tab=|launch-text-tabs/.test(h),
     runner: (h.match(/data-details-runner="([^"]*)"/) || [])[1] ?? null,
-    tiles, items,
-    facts: (h.match(/<span class="cwh-facts">([^<]*)<\/span>/) || [])[1] ?? "",
+    facts, items,
     place: (h.match(/<span class="cwh-place">([^<]*)<\/span>/) || [])[1] ?? "",
     address: (h.match(/data-cell-window-copy="([^"]*)" data-t="cell-window-copy"/) || [])[1] ?? "",
     log: log === null ? null : { titles: [...log.matchAll(/<strong class="cw-ev-title">([^<]*)<\/strong>/g)].map((m) => m[1]),
                                   details: [...log.matchAll(/<span class="cw-ev-detail">([^<]*)<\/span>/g)].map((m) => m[1]),
                                   empty: log.split('<section class="cw-sec cw-tail"')[0].includes('<p class="cw-empty">') },
-    overviewEmpty: (String(seg("overview") || "").match(/<p class="cw-empty">([^<]*)<\/p>/) || [])[1] ?? null,
+    overviewEmpty: (h.match(/<p class="cw-empty" data-details-empty>([^<]*)<\/p>/) || [])[1] ?? null,
     tail: (h.match(/data-cell-log-view="([^"]*)" data-cell-log-live="([^"]*)"/) || []).slice(1),
     chat: (h.match(/data-cell-chat-view="([^"]*)" data-cell-chat-carried="([^"]*)" data-t="cell-chat" data-t-id="[^"]*" data-t-state="([a-z]+)"/) || []).slice(1),
     chatPage: (h.match(/class="cw-chat-page" href="([^"]*)"/) || [])[1] ?? "",
@@ -242,12 +245,12 @@ const out = {};
 """
 
 # Issue #450: what a cell's window is measured in, where the board draws it — the card's 🪟 chip (its value, or null), the 🎓
-# badge of the trained window, the folded line's window, and which of the speed, context and window tiles its window's overview has.
+# badge of the trained window, the folded line's window, and which of the speed, context and window facts its Power node has.
 _SPEECH_WIN = (
     'const win = (srv) => { const h = norm(m.nodeServerCardHtml(node, srv));'
     ' return [(h.match(/<span class="mbadge mbadge-ctx"[^>]*>⟦context-window⟧ ([^<]*)<\\/span>/) || [])[1] ?? null, h.includes("mbadge-trained"),'
     ' norm(m.nodeServerCardHtml(node, srv, { fold: true })).includes(\'data-t="cell-row-ctx"\'),'
-    ' Object.keys(CW(drawDetails(node, srv)).tiles).filter((id) => ["speed", "context", "window"].includes(id))]; };'
+    ' Object.keys(CW(drawDetails(node, { ...srv, phase: "running" })).facts).filter((id) => ["speed", "context", "window"].includes(id))]; };'
 )
 
 # Issue #417: a share of each card is the rule of an engine's registry row (`vramPlan.share`), not of the id "vllm". vLLM's own row as the program
@@ -1154,14 +1157,14 @@ PINS = [
      ' win(mk({ ctxMax: 4096, ctxTrained: 131072, slotConfig: cmd })), win(mk({ ctxMax: 4096, ctxTrained: 131072, slotConfig: {} }))]',
      json.dumps([[None, False, False, []], [None, False, False, []], ["4.1k", False, False, []], ["4.1k", True, True, ["speed", "context"]]]),
      'issue #450: ячейка-команда и ячейка без настроек, что сказали asr, без maxAudioMs окна в токенах не носят — ни 🪟 4.1k, ни 🎓, '
-     'ни окна на строке, ни плиток скорости и контекста (по списку id обе носили); negative: те же ячейки без слов о себе — окно как было, '
+     'ни окна на строке, ни скорости и контекста в фактах (по списку id обе носили); negative: те же ячейки без слов о себе — окно как было, '
      'у ячейки без настроек — токенное: её раннер по умолчанию llama-server'),
     ('speech_window_whisper_said_tts',
      _SPEECH_WIN,
      '[win(mk({ ctxMax: 4096, ctxTrained: 131072, cellMeta: { kinds: ["tts"] }, slotConfig: { RUNNER: "whisper" } })),'
      ' win(mk({ ctxMax: 4096, ctxTrained: 131072, slotConfig: { RUNNER: "whisper" } }))]',
      json.dumps([["4.1k", False, False, []], [None, False, False, []]]),
-     'issue #450: ячейка whisper, чей живой отчёт сказал tts, — не ячейка речи: окно 🪟 4.1k, как у прочих (🎓, окна строки и плиток нет: '
+     'issue #450: ячейка whisper, чей живой отчёт сказал tts, — не ячейка речи: окно 🪟 4.1k, как у прочих (🎓, окна строки и фактов нет: '
      'whisper — не токенный раннер); negative: whisper без слов о себе — работа его пакета asr, окна в токенах нет'),
     # The stand-in's setState gives a row its package's jobs when it says none (withJobs, the preamble): the original setState keeps
     # the whisper row without them, as the program sends the row of a runner no package speaks for.
@@ -1171,11 +1174,11 @@ PINS = [
      ' win(mk({ ctxMax: 4096, cellMeta: { maxAudioMs: 20000 }, slotConfig: { RUNNER: "whisper" } }))]',
      json.dumps([["4.1k", False, False, []], ["4.1k", False, False, []], ["20 s", False, False, ["window"]]]),
      'issue #450: строка раннера без jobs (ключа нет) и с пустым jobs — не ячейка речи, догадки по id нет: окно 🪟 4.1k, как у прочих; '
-     'negative: ячейка сама сказала окно звуком (maxAudioMs) — 🪟 20 s и плитка окна, что бы ни сказала строка'),
+     'negative: ячейка сама сказала окно звуком (maxAudioMs) — 🪟 20 s и длина звука в фактах, что бы ни сказала строка'),
     # #651 step 5 (a review finding at #673, the coordinator's letter of 2026-12-13): a build on values keeps the fields its move left for
     # the way back, the old window field among them, and no start reads them. The page says the window the controller says (`ctxMax`, and
-    # `ctxServed` while the server runs): null is a window the engine decides, and no chip, line or tile says a number for it then; the
-    # trained window's 🎓 stays. The card's 🪟, its 🎓, the folded line's window, the overview's tile of the window, the side panel's 🪟.
+    # `ctxServed` while the server runs): null is a window the engine decides, and no chip, line or fact says a number for it then; the
+    # trained window's 🎓 stays. The card's 🪟, its 🎓, the folded line's window, the window among the Power node's facts, the side panel's 🪟.
     ('window_is_the_controller_s_and_never_the_field_a_move_left',
      'st.setState({ config: {}, runners: [{ id: "llama-server", tokenContext: true }], artifacts: [], models: [], paths: {} });'
      ' const look = (srv) => { const card = norm(m.nodeServerCardHtml(node, srv)); const line = norm(m.nodeServerCardHtml(node, srv, { fold: true }));'
@@ -1183,15 +1186,15 @@ PINS = [
      ' try { side = norm(m.nodeServerDetailHtml("c22001")); } catch (e) { side = "threw: " + e.message; }'
      ' const chip = (h) => (h.match(/<span class="mbadge mbadge-ctx"[^>]*>⟦context-window⟧ ([^<]*)<\\/span>/) || [])[1] ?? null;'
      ' return [chip(card), card.includes("mbadge-trained"), (line.match(/data-t="cell-row-ctx"[^>]*>([^<]*)</) || [])[1] ?? null,'
-     ' CW(drawDetails(node, srv)).tiles.context?.[0] ?? null, side.startsWith("threw") ? side : chip(side)]; };'
+     ' CW(drawDetails(node, { ...srv, phase: "running" })).facts.context?.[0] ?? null, side.startsWith("threw") ? side : chip(side)]; };'
      ' const kept = { RUNNER: "llama-server", MODEL_FILE: "a.gguf", CTX_SIZE: "32768" };',
      '[look(mk({ ctxMax: null, ctxTrained: 131072, slotConfig: { ...kept, roleWords: { context: null } } })),'
      ' look(mk({ ctxMax: 65536, ctxTrained: 131072, slotConfig: { ...kept, roleWords: { context: "65536" } } })),'
      ' look(mk({ ctxMax: null, ctxTrained: 131072, slotConfig: kept }))]',
-     json.dumps([[None, True, "⟦trained⟧ 131k", "— / 131k", None], ["65.5k", True, "⟦context-window⟧ 65.5k / ⟦trained⟧ 131k", "65.5k / 131k", "65.5k"],
-                 [None, True, "⟦trained⟧ 131k", "— / 131k", None]], ensure_ascii=False),
+     json.dumps([[None, True, "⟦trained⟧ 131k", "not reported", None], ["65.5k", True, "⟦context-window⟧ 65.5k / ⟦trained⟧ 131k", "65.5k of 131k", "65.5k"],
+                 [None, True, "⟦trained⟧ 131k", "not reported", None]], ensure_ascii=False),
      '#651 шаг 5 (находка ревью к #673): окно сборки — слово контроллера (ctxMax): сборка на значениях со старым полем окна, '
-     'которое перенос оставил для отката, его не показывает ни на карточке, ни в строке, ни на плитке, ни в боковой панели; '
+     'которое перенос оставил для отката, его не показывает ни на карточке, ни в строке, ни в фактах «Питания», ни в боковой панели; '
      'ctxMax null — окно решает движок: числа окна нет, 🎓 остаётся; negative: окно значений показано везде одним числом; '
      'сборка на полях без ctxMax тоже не берёт число из поля'),
     ('ctx_999',
@@ -3269,7 +3272,7 @@ PINS = [
          const page = norm(m.nodesLaneHtml("h1")), card = norm(m.nodeServerCardHtml(st.topology.nodes[0], st.topology.nodes[0].servers[0]));
          const power = (page.match(/<button[^>]*data-t-id="c22001:power"[^>]*>/) || [""])[0];
          return [m.machineHeadOf(st.topology.nodes[0]).band.title(), said(page, /data-t="machine-build-phase"[^>]*>(.*?)<\/div>/),
-           (power.match(/aria-label="([^"]*)"/) || [])[1] ?? null, !/ disabled/.test(power), said(card, /<div class="node-model-row2 model-status-line[^"]*">(.*?)<\/div>/)];
+           (power.match(/aria-label="([^"]*)"/) || [])[1] ?? null, !/ disabled| aria-disabled="true"/.test(power), said(card, /<div class="node-model-row2 model-status-line[^"]*">(.*?)<\/div>/)];
        };
        let report = () => {};
        const hold = { refresh: rc.CELL_STOP_HOLD.refresh, pause: rc.CELL_STOP_HOLD.pause };
@@ -3319,12 +3322,12 @@ PINS = [
          return { waits, picks, words: [page.includes("<img src=x"), page.includes("<b id=x>"), text((norm(page).match(/data-t="machine-build-phase"[^>]*>(.*?)<\/div>/) || [])[1])] };
        } finally { globalThis.location = was; Object.assign(link, { arrived: false, sought: false }); Object.assign(build, { everPicked: false, absent: null }); build.inspect(""); mmods.MACHINE_MODELS.drop(); }
      })()''',
-     json.dumps({"waits": [["No model picked Open Models and pick a model.", "howto", None, False]] * 2
+     json.dumps({"waits": [["No model picked", "howto", None, False]] * 2
                  + [["No such assembly here Host has no assembly cdead0001. It may have been deleted.", "howto", None, False],
-                    ["Stopped time not known · turn on “Power” to start it, or drag it onto another lane", "talk", "cdead0001", True]],
+                    ["Stopped time not known · turn on “Power” to start it, or drag it onto another lane", "power", "cdead0001", True]],
                  "picks": [["No such assembly here Host has no assembly cdead0001. It may have been deleted.", "howto", None, False],
                            ["Building step 1 of 3 · choose an engine ID", "engine", None, True],
-                           ["No model picked Open Models and pick a model.", "howto", None, False], ["No model picked Open Models and pick a model.", "howto", None, False]],
+                           ["No model picked", "howto", None, False], ["No model picked", "howto", None, False]],
                  "words": [False, False, "No such assembly here &lt;b id=x&gt; has no assembly &lt;img src=x onerror=1&gt;. It may have been deleted."]}, ensure_ascii=False),
      "issue #652: ссылка на сборку, которой на машине нет. Машина не на связи или ещё не отчиталась — страница этого не знает и говорит «модель не выбрана»; "
      "машина ответила — «такой сборки здесь нет», остальное слева прежнее; сборка появилась, а никто ничего не выбирал — открылась; выбрали модель — слова ушли, "
@@ -3380,11 +3383,11 @@ PINS = [
     ("machinepage_pick_ctx",
      "mmods.MACHINE_MODELS.picked = \"a.gguf\"; st.setState({ ...st.state, runners: [{ id: \"llama-server\", tokenContext: true }, { id: \"whisper\" }] }); st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, servers: [mk({ phase: \"stopped\", ctxMax: 32768, ctxTrained: 131072, slotConfig: { RUNNER: \"llama-server\", MODEL_FILE: \"a.gguf\", CTX_SIZE: \"32768\" } }), mk({ cellId: \"c22002\", port: null, phase: \"stopped\", slotConfig: { RUNNER: \"whisper\", MODEL_FILE: \"w.bin\" } })] }] });"
      " mb.MACHINE_BUILD.follow({name:mmods.MACHINE_MODELS.picked}, \"h1\"); mb.MACHINE_BUILD.inspect(\"c22001\", \"power\");",
-     "(h => [mh.MACHINE_PICK.cells.get(\"c22001\")?.ctx, mh.MACHINE_PICK.cells.get(\"c22002\")?.ctx ?? null, /data-t=\"cell-details-tile\" data-t-id=\"c22001:context\"><span class=\"cw-tile-label\">[^<]*<\\/span><span class=\"cw-tile-value\">32.8k \\/ 131k</.test(h)])(norm(m.nodesLaneHtml(\"h1\")))",
-     '[{"set":32768,"max":131072,"served":false},null,true]',
-     "1.3.648: строитель страницы машины отдаёт строке ячейки контекст стоящей ячейки — заданный в её настройке и окно обучения модели, "
-     "тот же, что у плитки «Контекст» в узле «Питание» блока сборки; issue #134: стоящей сервер окна не говорил — served false; "
-     "negative: у речи (whisper) контекста нет"),
+     "(h => [mh.MACHINE_PICK.cells.get(\"c22001\")?.ctx, mh.MACHINE_PICK.cells.get(\"c22002\")?.ctx ?? null, CW(h).facts])(norm(m.nodesLaneHtml(\"h1\")))",
+     '[{"set":32768,"max":131072,"served":false},null,{"state":["stopped",""]}]',
+     "1.3.648: строитель страницы машины отдаёт строке ячейки контекст стоящей ячейки — заданный в её настройке и окно обучения модели; "
+     "issue #134: стоящей сервер окна не говорил — served false; issue #676: в «Питании» у стоящей показателей нет, из фактов — одно "
+     "«Состояние»; negative: у речи (whisper) контекста нет"),
     ("machinepage_pick_full_card",
      "cf.CARD_FOLD.densities = { cells: \"full\" }; st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, servers: [{ ...mk({ phase: \"running\" }), gpuMem: { 0: 2048 } }] }] }); mh.MACHINE_PICK.cellId = \"c22001\";"
      " mb.MACHINE_BUILD.follow({name:mmods.MACHINE_MODELS.picked}, \"h1\"); mb.MACHINE_BUILD.inspected = \"c22001\";",
@@ -4012,7 +4015,7 @@ def _j(value):
     return json.dumps(value, ensure_ascii=False)
 
 
-_NOT_RUNNING = _en("cwNotRunning")
+_TRAINED = " · " + _en("cellRowCtxMax").replace("{n}", "131,072")
 # llama.cpp's and InferSSD's rows as the program tells the page (contract/controller.json), for the pins of issue #139.
 _PROGRAM_ROWS = json.dumps([row for row in Contract.table("controller")["runners"] if row["id"] in ("llama-server", "inferssd")])
 # The model's links used to be drawn in the window's Description tab (1.3.660). Issue #41 moved the ONE pair to the selected-model
@@ -4053,8 +4056,8 @@ PINS += [
     ("win_panels_no_tabs",
      'const detailControl = await import(pathToFileURL(process.env.JS_ROOT + "/cell-details-control.js").href);',
      '(w => [w.panels, w.strip, typeof detailControl.CELL_DETAILS.tabs])(CW(drawDetails(node, mk({ phase: "stopped" }), { fold: true })))',
-     '[["overview","log","settings"],false,"undefined"]',
-     "issue #104, этап 2: у сборки — панели узлов сцены (обзор, журнал, настройки), без чата у ячейки, с которой не говорят; negative: ни полосы "
+     '[["log","settings"],false,"undefined"]',
+     "issue #104, этап 2: у сборки — панели узлов сцены (журнал, настройки), без чата у ячейки, с которой не говорят; negative: ни полосы "
      "вкладок, ни вкладки, которую держало бы окно, — узел, показанный сцене, держит сам блок сборки (machine-build.js nodes)"),
 
 
@@ -4071,37 +4074,25 @@ PINS += [
      "negative: стоящая без сбоев — журнал говорит словами, что записей нет, а не пустое место; вторая строка полосы — что память свободна"),
     ("win_parked_figures",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }] });',
-     '(w => [w.tiles])(CW(drawDetails(node, mk({ phase: "stopped", modelSizeBytes: 5368709120, bootSupported: true, bootEnabled: true }), { fold: true })))',
-     '[{"speed": ["—", "the assembly is not running"], "gpu": ["≈5.0G", "expected at the start"], "ram": ["—", "the assembly is not running"], "scope": ["—", "the assembly is not running"]}]',
-     "positive: стоящая — скорость «—» со словами почему, видеопамять — ожидаемая «≈», как на значке; паспорт: работа, раннер, размер; "
-     "место — карты и автозапуск"),
+     '(h => [CW(h).facts, MEM(h).map((badge) => badge[3])])(drawPair(node, mk({ phase: "stopped", modelSizeBytes: 5368709120, bootSupported: true, bootEnabled: true }), { fold: true }))',
+     '[{}, ["RAM —", "GPU ≈5.0G"]]',
+     "issue #676: стоящая — показателей нет: ни прочерка, ни «сборка не работает» под каждым; ожидаемая видеопамять «≈» — на значке её строки"),
     # Issue #99: while the cell loads, its Speed and RAM said "the assembly is not running" beside "loading model · 46.0/105.4 GB". A start is its
-    # own state: the words of its phase, what its process holds so far, its estimate while nothing is measured.
+    # own state: the Power node says it in a word and shows no figure (issue #676), the line's badges what its process holds so far, or the
+    # estimate while nothing is measured.
     ("win_loading_figures",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }] });',
-     '(w => [w.tiles])(CW(drawDetails(node, mk({ phase: "loading", modelSizeBytes: 5368709120, gpuIndexes: [0], gpuMem: { "0": 3072 }, ramBytes: 1073741824 }), { fold: true })))'
-     ' .concat((w => [w.tiles])(CW(drawDetails(node, mk({ phase: "starting", modelSizeBytes: 5368709120 }), { fold: true }))))'
-     ' .concat((w => [w.tiles])(CW(drawDetails(node, mk({ phase: "downloading", modelSizeBytes: 5368709120 }), { fold: true }))))',
-     json.dumps([{"speed": ["—", "its model is loading"], "gpu": ["3.0G", "its model is loading"], "ram": ["1.0G", "its model is loading"],
-                  "scope": ["—", "its model is loading"]},
-                 {"speed": ["—", "the assembly is starting"], "gpu": ["≈5.0G", "expected at the start"], "ram": ["—", "the assembly is starting"],
-                  "scope": ["—", "the assembly is starting"]},
-                 {"speed": ["—", "its model is being copied"], "gpu": ["≈5.0G", "expected at the start"], "ram": ["—", "its model is being copied"],
-                  "scope": ["—", "its model is being copied"]}],
-                ensure_ascii=False),
-     "issue #99: грузится — скорость «—» со словами «модель загружается», память — сколько процесс держит на сей момент; запускается или "
-     "копирует модель — слова своей фазы, ожидаемая видеопамять «≈» остаётся оценкой; negative: нигде не «the assembly is not running»"),
-    ("win_no_autostart_word_without_scout",
-     "",
-     '(w => [w.items.boot])(CW(drawDetails(node, mk({ phase: "stopped", bootSupported: false }), { fold: true })))',
-     '[[false, "Autostart needs scout 2.4 or newer on this machine"]]',
-     "negative: скаут не умеет автозапуск — в паспорте о нём ни слова, а пункт меню закрыт с причиной"),
+     '[mk({ phase: "loading", modelSizeBytes: 5368709120, gpuIndexes: [0], gpuMem: { "0": 3072 }, ramBytes: 1073741824 }), mk({ phase: "starting", modelSizeBytes: 5368709120 }),'
+     ' mk({ phase: "downloading", modelSizeBytes: 5368709120 })].map((server) => drawPair(node, server, { fold: true })).map((h) => [CW(h).facts, MEM(h).map((badge) => badge[3])])',
+     json.dumps([[{}, ["RAM 1.0G", "GPU 3.0G"]], [{}, ["RAM —", "GPU ≈5.0G"]], [{}, ["RAM —", "GPU ≈5.0G"]]], ensure_ascii=False),
+     "issue #99: грузится — в строке память, сколько процесс держит на сей момент; запускается или копирует модель — ожидаемая видеопамять «≈» "
+     "остаётся оценкой; issue #676: в «Питании» показателей пока нет — негде сказать «the assembly is not running» про запуск"),
     ("win_running_figures_and_cards",
      "",
-     '(w => [w.tiles])(CW(drawDetails(node, mk({ phase: "running", genTps: 41.7, requestsProcessing: 1, gpuIndexes: [0], gpuMem: { "0": 10240 }, ramBytes: 2147483648 }), { fold: true })))',
-     '[{"speed": ["41.70 t/s", ""], "gpu": ["10.0G", "held now"], "ram": ["2.0G", "held now"], "scope": ["—", "This assembly&#39;s memory ceiling is not known."]}]',
-     "positive: работающая — отвечает и с какой скоростью, держит 10.0G на карте и 2.0G RAM, по карте — из её объёма; "
-     "negative: под замеренной скоростью нет «запросов ещё не было»"),
+     'CW(drawDetails(node, mk({ phase: "running", genTps: 41.7, requestsProcessing: 1, gpuIndexes: [0], gpuMem: { "0": 10240 }, ramBytes: 2147483648 }), { fold: true })).facts',
+     _j({"speed": ["41.7 t/s", ""], "gpu": ["10.0 GB", _en("cwMemHeld")], "ram": ["2.0 GB", f"{_en('cwMemHeld')} · {_en('cellMemLimitUnknown')}".replace("'", "&#39;")], "slots": ["1", ""]}),
+     "positive: работающая — с какой скоростью отвечает, держит 10.0 на карте и 2.0 RAM, а предел памяти не назван — причина словами, а не прочерком; "
+     "negative: у замеренной скорости нет слов «ни один запрос ещё не измерен»"),
 
     ("win_settings_editor_of_llama",
      "",
@@ -4163,79 +4154,71 @@ PINS += [
 
     ("win_reserved_overview_in_words",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }] });',
-     '(w => [w.tiles, w.overviewEmpty])(CW(drawDetails(node, { cellId: "c22001", port: null, isSlot: true, phase: "reserved" }, { fold: true })))',
+     '(w => [w.facts, w.overviewEmpty])(CW(drawDetails(node, { cellId: "c22001", port: null, isSlot: true, phase: "reserved" }, { fold: true })))',
      _j([{}, _en("cwOverviewNoModel")]),
-     "negative: ячейка без модели — ни одной плитки с прочерком; обзор говорит словами, что чисел нет и почему"),
+     "negative: ячейка без модели — ни одного факта с прочерком; «Питание» говорит словами, что чисел нет и почему"),
     ("win_speech_cell_no_speed_tile",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }, { id: "whisper" }] });',
-     'Object.keys(CW(drawDetails(node, mk({ phase: "running", model: "ggml-large.bin", cellMeta: { maxAudioMs: 30000 }, slotConfig: { RUNNER: "whisper", MODEL_FILE: "ggml-large.bin" } }), { fold: true })).tiles)',
-     '["window","gpu","ram","scope"]',
-     "negative: ячейка речи скорость в токенах не сообщает — плитки скорости нет (а не вечное «запросов ещё не было»); окно звука — есть"),
+     'Object.keys(CW(drawDetails(node, mk({ phase: "running", model: "ggml-large.bin", cellMeta: { maxAudioMs: 30000 }, slotConfig: { RUNNER: "whisper", MODEL_FILE: "ggml-large.bin" } }), { fold: true })).facts)',
+     '["window","gpu","ram","slots"]',
+     "negative: ячейка речи скорость в токенах не сообщает — факта «Скорость» нет (а не вечное «не измерена»); вместо контекста — длина звука"),
     ("win_speech_cell_speed_when_told",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }, { id: "whisper" }] });',
-     'CW(drawDetails(node, mk({ phase: "running", genTps: 12.5, model: "ggml-large.bin", cellMeta: { maxAudioMs: 30000 }, slotConfig: { RUNNER: "whisper", MODEL_FILE: "ggml-large.bin" } }), { fold: true })).tiles.speed',
-     _j([f"{_en('tpsLastLabel')} 12.50 t/s", ""]),
-     "positive: скорость всё же пришла — плитка есть и говорит её, как строка"),
+     'CW(drawDetails(node, mk({ phase: "running", genTps: 12.5, model: "ggml-large.bin", cellMeta: { maxAudioMs: 30000 }, slotConfig: { RUNNER: "whisper", MODEL_FILE: "ggml-large.bin" } }), { fold: true })).facts.speed',
+     _j(["12.5 t/s", f"{_en('tpsLastLabel')} 12.50 t/s"]),
+     "positive: скорость всё же пришла — факт есть и говорит её, как строка"),
     ("win_embedding_cell_no_speed_tile",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }] });',
-     'Object.keys(CW(drawDetails(node, mk({ phase: "running", requestsProcessing: 0, ctxMax: 32768, slotConfig: { RUNNER: "llama-server", MODEL_FILE: "a.gguf", ENABLE_EMBEDDINGS: "1", CTX_SIZE: "32768" } }), { fold: true })).tiles)',
-     '["context","gpu","ram","scope"]',
-     "defect-history (1.3.622, живая доска 2026-10-25): ячейка эмбеддингов возвращает векторы и скорости не скажет — плитки скорости нет; "
-     "negative: не вечное «запросов ещё не было» под ячейкой, которая на запросы отвечает"),
+     'Object.keys(CW(drawDetails(node, mk({ phase: "running", requestsProcessing: 0, ctxMax: 32768, slotConfig: { RUNNER: "llama-server", MODEL_FILE: "a.gguf", ENABLE_EMBEDDINGS: "1", CTX_SIZE: "32768" } }), { fold: true })).facts)',
+     '["context","gpu","ram","slots"]',
+     "defect-history (1.3.622, живая доска 2026-10-25): ячейка эмбеддингов возвращает векторы и скорости не скажет — факта «Скорость» нет; "
+     "negative: не вечное «не измерена» у ячейки, которая на запросы отвечает"),
     ("win_chat_cell_keeps_speed_tile",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }] });',
-     'Object.keys(CW(drawDetails(node, mk({ phase: "running", requestsProcessing: 0, ctxMax: 32768, slotConfig: { RUNNER: "llama-server", MODEL_FILE: "a.gguf", CTX_SIZE: "32768" } }), { fold: true })).tiles)',
-     '["speed","context","gpu","ram","scope"]',
-     "positive: та же ячейка без эмбеддингов (чат) — плитка скорости есть, со словами, что замера ещё не было"),
-    # Issue #139: an InferSSD assembly's overview had only its two memory tiles, beside a Talk tab that measured 4–6 t/s. Its row in the
+     'Object.keys(CW(drawDetails(node, mk({ phase: "running", requestsProcessing: 0, ctxMax: 32768, slotConfig: { RUNNER: "llama-server", MODEL_FILE: "a.gguf", CTX_SIZE: "32768" } }), { fold: true })).facts)',
+     '["speed","context","gpu","ram","slots"]',
+     "positive: та же ячейка без эмбеддингов (чат) — факт «Скорость» есть, со словами, что замера ещё не было"),
+    # Issue #139: an InferSSD assembly said only its two memory figures, beside a Talk tab that measured 4–6 t/s. Its row in the
     # controller's registry says it counts tokens now (launcher.rs): the rows are the program's own table (contract/controller.json, which
     # rust/crates/admin/tests/contract.rs holds equal to the program), and the page reads the row, with no word of InferSSD of its own.
     ("win_inferssd_speed_and_window",
      f'st.setState({{ ...st.state, runners: {_PROGRAM_ROWS} }});'
      ' const IS = { RUNNER: "inferssd", MODEL_FILE: "DeepSeek-V4.1-Flash-1017-GGUF/mrfakename/Q8_0/DeepSeek-V4.1-Flash-1017-Q8_0-00001-of-00010.gguf" };',
-     '[(t => [Object.keys(t), t.speed, t.context[0]])(CW(drawDetails(node, mk({ phase: "running", genTps: 5.21, promptTps: 8.4, requestsProcessing: 0,'
-     ' ctxMax: 32768, ctxServed: 32768, ctxTrained: 1048576, slotConfig: IS }), { fold: true })).tiles),'
-     ' CW(drawDetails(node, mk({ phase: "running", noMetrics: true, ctxMax: 32768, ctxTrained: 1048576, slotConfig: IS }), { fold: true })).tiles.speed]',
-     _j([[["speed", "context", "gpu", "ram", "scope"], [f"{_en('tpsLastLabel')} 5.21 t/s", _en("cwPromptSpeed").replace("{tps}", "8.4")], "32.8k / 1049k"],
-         ["—", _en("cwSpeedNoMetrics").replace("'", "&#39;")]]),
-     "issue #139: у сборки InferSSD — плитки скорости (последний запрос, держится между запросами) и контекста (окно / обученное), как у "
-     "llama.cpp; сервер без метрик — скорость «—» и слова почему; negative: не ноль"),
+     '[(f => [Object.keys(f), f.speed, f.prompt, f.context[0]])(CW(drawDetails(node, mk({ phase: "running", genTps: 5.21, promptTps: 8.4, requestsProcessing: 0,'
+     ' ctxMax: 32768, ctxServed: 32768, ctxTrained: 1048576, slotConfig: IS }), { fold: true })).facts),'
+     ' CW(drawDetails(node, mk({ phase: "running", noMetrics: true, ctxMax: 32768, ctxTrained: 1048576, slotConfig: IS }), { fold: true })).facts.speed]',
+     _j([[["speed", "prompt", "context", "gpu", "ram", "slots"], ["5.21 t/s", f"{_en('tpsLastLabel')} 5.21 t/s"], ["8.4 t/s", ""], "32.8k of 1049k"],
+         [_en("cwSpeedUnread"), _en("cwSpeedNoMetrics").replace("'", "&#39;")]]),
+     "issue #139: у сборки InferSSD — скорость (последний запрос, держится между запросами), чтение запроса и контекст (окно из обученного), как у "
+     "llama.cpp; сервер без метрик — «не измерена» и слова почему; negative: не ноль и не прочерк"),
     # Issue #134: a gemma assembly of 5000 for 3 requests read «5k / 131k · set / trained» after its start and «1.8k / 131k» under the
     # same words once its server said its window — two «set» of one assembly. One rule, said in words: the window of one request as the
     # running server says it (ctxServed), else the window its settings ask for; the words say which.
     ("win_context_says_whose_window",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }] });'
      ' const G = { RUNNER: "llama-server", MODEL_FILE: "gemma-4-12B-Q5_K_M.gguf", CTX_SIZE: "5000", PARALLEL: "3" };',
-     '[CW(drawDetails(node, mk({ phase: "running", ctxMax: 1792, ctxServed: 1792, ctxTrained: 131072, slotConfig: G }), { fold: true })).tiles.context,'
-     ' CW(drawDetails(node, mk({ phase: "running", ctxMax: 5000, ctxServed: null, ctxTrained: 131072, slotConfig: G }), { fold: true })).tiles.context,'
-     ' CW(drawDetails(node, mk({ phase: "stopped", ctxMax: 5000, ctxServed: null, ctxTrained: 131072, slotConfig: G }), { fold: true })).tiles.context,'
-     ' CW(drawDetails(node, mk({ phase: "running", ctxMax: 5000, ctxServed: 0, ctxTrained: 131072, slotConfig: G }), { fold: true })).tiles.context,'
-     ' CW(drawDetails(node, mk({ phase: "running", ctxMax: 5000, ctxServed: -1, ctxTrained: 131072, slotConfig: G }), { fold: true })).tiles.context]',
-     _j([["1.8k / 131k", _en("cwContextServedSub")], ["5k / 131k", _en("cwContextSub")], ["5k / 131k", _en("cwContextSub")],
-         ["5k / 131k", _en("cwContextSub")], ["5k / 131k", _en("cwContextSub")]]),
-     "issue #134: окно, которое сказал работающий сервер, — «на запрос / обучена»; окно настроек (сервер ещё не сказал, сборка стоит) — "
-     "«задан / обучена»; negative: 0 или не окно (-1) от сервера — не его слово и не прячет окно настроек"),
-    ("win_context_line_says_whose_window",
-     'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }] });'
-     ' const G = { RUNNER: "llama-server", MODEL_FILE: "gemma-4-12B-Q5_K_M.gguf", CTX_SIZE: "5000", PARALLEL: "3" };'
-     ' const T = (h) => (norm(h).match(/data-t="cell-row-ctx" data-t-state="[a-z]+" title="([^"]*)">([^<]*)</) || []).slice(1);',
-     '[T(m.nodeServerCardHtml(node, mk({ phase: "running", ctxMax: 1792, ctxServed: 1792, ctxTrained: 131072, slotConfig: G }), { fold: true })),'
-     ' T(m.nodeServerCardHtml(node, mk({ phase: "running", ctxMax: 5000, ctxServed: null, ctxTrained: 131072, slotConfig: G }), { fold: true }))]',
-     _j([[_en_count("cellRowCtxServed", "1,792") + " · " + _en("cellRowCtxMax").replace("{n}", "131,072"), "⟦context-window⟧ 1.8k / ⟦trained⟧ 131k"],
-         [_en_count("cellRowCtxSet", "5,000") + " · " + _en("cellRowCtxMax").replace("{n}", "131,072"), "⟦context-window⟧ 5k / ⟦trained⟧ 131k"]]),
-     "issue #134: строка говорит то же правило подсказкой — окно запроса со слов сервера или заданное; negative: заданное не названо окном запроса"),
+     '[CW(drawDetails(node, mk({ phase: "running", ctxMax: 1792, ctxServed: 1792, ctxTrained: 131072, slotConfig: G }), { fold: true })).facts.context,'
+     ' CW(drawDetails(node, mk({ phase: "running", ctxMax: 5000, ctxServed: null, ctxTrained: 131072, slotConfig: G }), { fold: true })).facts.context,'
+     ' CW(drawDetails(node, mk({ phase: "stopped", ctxMax: 5000, ctxServed: null, ctxTrained: 131072, slotConfig: G }), { fold: true })).facts.context ?? null,'
+     ' CW(drawDetails(node, mk({ phase: "running", ctxMax: 5000, ctxServed: 0, ctxTrained: 131072, slotConfig: G }), { fold: true })).facts.context,'
+     ' CW(drawDetails(node, mk({ phase: "running", ctxMax: 5000, ctxServed: -1, ctxTrained: 131072, slotConfig: G }), { fold: true })).facts.context]',
+     _j([["1.8k of 131k", _en_count("cellRowCtxServed", "1,792") + _TRAINED], ["5k of 131k", _en_count("cellRowCtxSet", "5,000") + _TRAINED], None,
+         ["5k of 131k", _en_count("cellRowCtxSet", "5,000") + _TRAINED], ["5k of 131k", _en_count("cellRowCtxSet", "5,000") + _TRAINED]]),
+     "issue #134: окно, которое сказал работающий сервер, — «на запрос, так говорит сервер»; окно настроек (сервер ещё не сказал) — «задан»; "
+     "и у обоих названо, на сколько модель обучена; negative: 0 или не окно (-1) от сервера — не его слово и не прячет окно настроек; "
+     "у стоящей показателей нет (issue #676)"),
     ("win_inferssd_row_decides",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }, { id: "inferssd" }] });',
      'Object.keys(CW(drawDetails(node, mk({ phase: "running", requestsProcessing: 0, ctxMax: 32768, ctxTrained: 1048576,'
-     ' slotConfig: { RUNNER: "inferssd", MODEL_FILE: "D/m/Q8_0/D-00001-of-00010.gguf" } }), { fold: true })).tiles)',
-     '["gpu","ram","scope"]',
-     "issue #139, negative: плитки решает строка реестра контроллера — строка без tokenContext (реестр до правки) не даёт ни скорости, ни "
+     ' slotConfig: { RUNNER: "inferssd", MODEL_FILE: "D/m/Q8_0/D-00001-of-00010.gguf" } }), { fold: true })).facts)',
+     '["gpu","ram","slots"]',
+     "issue #139, negative: факты решает строка реестра контроллера — строка без tokenContext (реестр до правки) не даёт ни скорости, ни "
      "окна, у страницы нет своего особого случая для InferSSD"),
     ("win_stopped_overview_has_figures",
      "",
      'CW(drawDetails(node, mk({ phase: "stopped" }), { fold: true })).overviewEmpty',
      'null',
-     "negative: у ячейки с моделью обзор показывает плитки, а не слова «чисел нет»"),
+     "negative: у стоящей ячейки с моделью слов «чисел нет: нет модели» нет — её состояние говорит «Состояние»"),
     ("win_log_tail_running_and_parked",
      "",
      '[CW(drawDetails(node, mk({ phase: "running" }), { fold: true })).tail, CW(drawDetails(node, mk({ phase: "stopped" }), { fold: true })).tail]',
@@ -4250,7 +4233,7 @@ PINS += [
     ("win_chat_running_llama",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true, talk: { modes: ["heard-chat", "text-chat"], turns: 8 } }] });',
      '(w => [w.chat, w.chatPage, w.panels])(CW(drawDetails(node, mk({ phase: "running" }), { fold: true })))',
-     '[["c22001", "8", "idle"], "", ["overview", "log", "settings", "talk"]]',
+     '[["c22001", "8", "idle"], "", ["log", "settings", "talk"]]',
      "positive (1.3.624): работающая ячейка-чат llama.cpp — во вкладке «Разговор» текстовый чат, ход разговора на 8 сообщений; "
      "negative (2026-11-08): своей страницы llama.cpp нет — ячейка слушает петлю своей машины, браузер до неё не дойдёт"),
     ("win_chat_held_with_the_cells_model",
@@ -4274,8 +4257,8 @@ PINS += [
     ("win_chat_not_for_embeddings",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true, talk: { modes: ["heard-chat", "text-chat"], turns: 8 } }] });',
      '(w => [w.chat, w.panels])(CW(drawDetails(node, mk({ phase: "running", slotConfig: { RUNNER: "llama-server", MODEL_FILE: "a.gguf", ENABLE_EMBEDDINGS: "1" } }), { fold: true })))',
-     '[[], ["overview", "log", "settings"]]',
-     "negative: сервер эмбеддингов того же раннера — не чат: ни чата, ни панели узла «Разговор»"),
+     '[[], ["log", "settings"]]',
+     "negative: сервер эмбеддингов того же раннера — не чат: ни чата, ни панели вкладки «Разговор»"),
     ("win_chat_running_engine",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }, { id: "ollama", engineCell: true, labelKey: "engineOllama", icon: "🟠", talk: { modes: ["text-chat"], turns: 8 } }] }); const withEngine = { ...node, engines: [ENG({ models: [MDL({ loaded: true })] })] }; const eng = (kinds, phase = "running") => CW(drawDetails(withEngine, mk({ phase, model: "", modelPath: "", cellMeta: kinds ? { engine: "ollama", kinds } : {}, slotConfig: { RUNNER: "ollama", ENGINE_MODEL: "qwen3:8b", ENGINE_PORT: "11434" } }), { fold: true }));',
      '(w => [w.chat, w.chatPage, w.chatModel, w.panels.includes("talk")])(eng(["llm"]))',
@@ -4466,15 +4449,15 @@ PINS += [
      "значка «≈» нет: GPU 0 без оценки (план — оценка до старта, а не замена замера)"),
 ]
 
-# A stopped Strata cell takes its card's free memory, as the bench lays it (CellFit "free"): its window's tile and its line's
-# badge said the pack's files — "≈87.2G" of video memory for an 87 GB pack on a 32 GB card (2026-10-26).
+# A stopped Strata cell takes its card's free memory, as the bench lays it (CellFit "free"): its line's badge said the
+# pack's files — "≈87.2G" of video memory for an 87 GB pack on a 32 GB card (2026-10-26).
 _FREE_SETUP = (
     r'st.setState({ ...st.state, runners: [{ id: "llama-server", llamaConfig: true }, { id: "strata", gpuOnly: true, oneCard: true, keepsRam: true,'
     r' vramPlan: { takesFree: true, floorMiB: 6144, reserveField: "STRATA_VRAM_RESERVE_MIB" } }] });'
     r' globalThis.__box = (gpus, extra) => { const n = { ...node, gpus };'
     r' const h = drawPair(n, mk({ phase: "stopped", modelSizeBytes: 87.2 * 2 ** 30, ...extra }), { fold: true });'
     r' const row = (norm(h).match(/<div class="fold-row[^>]*>.*?<\/div>/) || [""])[0];'
-    r' return [CW(h).tiles.gpu, (MEM(row).find((b) => b[0] === "gpu") || []).slice(1)]; };'
+    r' return (MEM(row).find((b) => b[0] === "gpu") || []).slice(1); };'
     r' globalThis.__cards = [{ index: 0, name: "RTX", memoryTotalMiB: 24576, memoryUsedMiB: 0 }, { index: 1, name: "RTX", memoryTotalMiB: 32607, memoryUsedMiB: 447 }];'
 )
 _STRATA = r'{ RUNNER: "strata", MODEL_FILE: "U/k-00001-of-00003.gguf", ENV: "CUDA_VISIBLE_DEVICES=1"'
@@ -4484,18 +4467,15 @@ PINS += [
      _FREE_SETUP,
      r'[globalThis.__box(globalThis.__cards, { slotConfig: ' + _STRATA + r' } }),'
      r' globalThis.__box(globalThis.__cards, { slotConfig: { ...' + _STRATA + r' }, STRATA_VRAM_RESERVE_MIB: "4096" } })]',
-     json.dumps([[["≈31.4G", _en("cwMemExpected")], ["vram-est", "expected", "GPU ≈31.4G"]],
-                 [["≈27.4G", _en("cwMemExpected")], ["vram-est", "expected", "GPU ≈27.4G"]]], ensure_ascii=False),
-     "defect-history (2026-10-26): стоящая ячейка Strata в окне и в строке ждёт свободное своей карты (32 607 − 447 МиБ = 31,4 ГиБ) "
+     json.dumps([["vram-est", "expected", "GPU ≈31.4G"], ["vram-est", "expected", "GPU ≈27.4G"]], ensure_ascii=False),
+     "defect-history (2026-10-26): стоящая ячейка Strata в строке ждёт свободное своей карты (32 607 − 447 МиБ = 31,4 ГиБ) "
      "за вычетом запаса (4096 МиБ → 27,4 ГиБ) — как её кладёт страница машины; было ≈87.2G — размер файлов пакета на карте в 32 ГБ"),
     ("free_runner_says_no_figure_it_does_not_have",
      _FREE_SETUP,
      r'[globalThis.__box([{ index: 1, name: "RTX" }], { slotConfig: ' + _STRATA + r' } }),'
      r' globalThis.__box([{ index: 0, name: "RTX", memoryTotalMiB: 24576, memoryUsedMiB: 0 }], { slotConfig: ' + _STRATA + r' } }),'
      r' globalThis.__box(globalThis.__cards, { slotConfig: { RUNNER: "llama-server", MODEL_FILE: "a.gguf" }, modelSizeBytes: 7.5 * 2 ** 30 })]',
-     json.dumps([[["—", _en("cwMemIdle")], ["mem-unknown", "idle", "GPU —"]],
-                 [["—", _en("cwMemIdle")], ["mem-unknown", "idle", "GPU —"]],
-                 [["≈7.5G", _en("cwMemExpected")], ["vram-est", "expected", "GPU ≈7.5G"]]], ensure_ascii=False),
+     json.dumps([["mem-unknown", "idle", "GPU —"], ["mem-unknown", "idle", "GPU —"], ["vram-est", "expected", "GPU ≈7.5G"]], ensure_ascii=False),
      "negative: свободное место её карты не сказано, или карты 1 на машине нет — прочерк, а не размер файлов и не 0; "
      "сборка llama.cpp по-прежнему ждёт размер своего файла"),
 ]
@@ -5325,6 +5305,7 @@ MEM_SQ = (' const MEMS = { chargeBytes: 46 * 1024 ** 3, highBytes: 45 * 1024 ** 
           '.concat([...norm(h).matchAll(/data-t="cell-mem-limit" data-t-state="(\\w+)"/g)].filter((x) => x[1] === want).length);'
           ' const WARN = (h) => (norm(h).match(/class="fr-warn" title="([^"]*)"/) || [])[1] ?? null;'
           ' const TIP = (h) => (norm(h).match(/data-t="cell-mem-limit" data-t-state="squeezed" title="([^"]*)"/) || [])[1] || "";'
+          ' const LOUD = (h) => /<div class="is-warn" data-t="machine-build-fact" data-t-id="ram"/.test(norm(h));'
           ' const PICKS = new Map([["c22001", true]]);')
 
 PINS += [
@@ -5351,20 +5332,21 @@ PINS += [
      ' .concat(CHIP(m.nodeServerCardHtml(node, mk({ phase: "running", memory: MEMR })), "squeezed"))',
      json.dumps(["mbadge mbadge-mem-limit mbadge-mem-squeezed", "squeezed", 1, "mbadge mbadge-mem-limit", "room", 0], ensure_ascii=False),
      "карточка сжатой сборки — чип янтарный и в своём состоянии; у сборки с запасом — тот же чип спокойный (число видно заранее, не только беда)"),
-    ("memory_squeeze_window_tile_and_alert",
+    ("memory_squeeze_fact_and_alert",
      MEM_SQ,
-     ('((h) => [CW(h).tiles.scope, (norm(h).match(/data-t="cell-mem-limit" data-t-state="squeezed"/g) || []).length,'
+     ('((h) => [CW(h).facts.ram, LOUD(h), (norm(h).match(/data-t="cell-mem-limit" data-t-state="squeezed"/g) || []).length,'
       ' TIP(h).includes(%s) && TIP(h).includes(%s)])'
-      '(drawDetails(node, mk({ phase: "running", genTps: 10, memory: MEMS }), { fold: true }))'
-      ' .concat(((h) => [CW(h).tiles.scope, (norm(h).match(/data-t="cell-mem-limit" data-t-state="squeezed"/g) || []).length,'
+      '(drawDetails(node, mk({ phase: "running", genTps: 10, ramBytes: 44 * 1024 ** 3, memory: MEMS }), { fold: true }))'
+      ' .concat(((h) => [CW(h).facts.ram, LOUD(h), (norm(h).match(/data-t="cell-mem-limit" data-t-state="squeezed"/g) || []).length,'
       ' TIP(h).includes(%s) && TIP(h).includes(%s)])'
-      '(drawDetails(node, mk({ phase: "running", genTps: 10, memory: MEMR }), { fold: true })))'
+      '(drawDetails(node, mk({ phase: "running", genTps: 10, ramBytes: 36 * 1024 ** 3, memory: MEMR }), { fold: true })))'
       % (_j(_esc(_en("cwScopeSqueezedMeans"))), _j(_esc(_en("cwScopeSqueezedFix"))),
          _j(_esc(_en("cwScopeSqueezedMeans"))), _j(_esc(_en("cwScopeSqueezedFix"))))),
-     json.dumps([["46.0G", _en("cwScopeSqueezed").replace("{ceiling}", "45.0G")], 1, True,
-                 ["38.0G", _en("cwScopeRoom").replace("{ceiling}", "45.0G")], 0, False], ensure_ascii=False),
-     "окно сжатой сборки: цифра заряда над словами про свой потолок, и в «стоит знать» он же — его подсказка говорит, что это значит и что "
-     "сделать (issue #204); negative: с запасом — тот же потолок спокойными словами, «знать» не о чем, и никто не объясняет задавливание, которого нет"),
+     json.dumps([["44.0 of 45 GB", f"{_en('cwMemHeld')} · {_en('cwScopeSqueezed').replace('{ceiling}', '45.0G')}"], True, 1, True,
+                 ["36.0 of 45 GB", f"{_en('cwMemHeld')} · {_en('cwScopeRoom').replace('{ceiling}', '45.0G')}"], False, 0, False], ensure_ascii=False),
+     "сжатая сборка: в фактах RAM — сколько держит и свой предел, цветом предупреждения и словами «сверх предела», и в «стоит знать» он же — его "
+     "подсказка говорит, что это значит и что сделать (issue #204); negative: с запасом — тот же предел спокойными словами, «знать» не о чем, и "
+     "никто не объясняет задавливание, которого нет"),
 ]
 
 # A cell reserved in an engine (2026-09-25): the registry names the engine
@@ -5901,10 +5883,10 @@ PINS += [
      _QWEN4_SETUP,
      r'await (async () => { const badge = () => { const box = st.topology.nodes[0];'
      r' const html = norm(drawPair(box, box.servers[0], { fold: true }));'
-     r' return [html.match(/data-t="cell-ram" data-t-state="(\w+)" title="([^"]*)">([^<]*)</).slice(1), CW(html).tiles.ram]; };'
+     r' return [html.match(/data-t="cell-ram" data-t-state="(\w+)" title="([^"]*)">([^<]*)</).slice(1), CW(html).facts]; };'
      r' const before = badge(); await __wait(); return [before, badge(), __asked()]; })()',
-     json.dumps([[["idle", _esc(_en("cellMemIdleTitle")), "RAM —"], ["—", _en("cwMemIdle")]],
-                 [["expected", _esc(_RESERVE_WORDS), "RAM ≈11.7G"], ["≈11.7G", _en("cwMemExpected")]], ["c22001"]], ensure_ascii=False),
+     json.dumps([[["idle", _esc(_en("cellMemIdleTitle")), "RAM —"], {}],
+                 [["expected", _esc(_RESERVE_WORDS), "RAM ≈11.7G"], {}], ["c22001"]], ensure_ascii=False),
      "#662: a stopped build shows the RAM reserved at start as soon as the plan arrives"),
     ("qwen4_ram_is_not_a_card_size",
      _QWEN4_SETUP + r' globalThis.__fetchReply["/api/cell-ram-plan"] = { ok: true, vram: null, ram: { reserveMiB: 12011 } };',

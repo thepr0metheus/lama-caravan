@@ -1,6 +1,6 @@
 import { CaravanIcon } from "./caravan-icons.js";
 // The launch path of the machine page (issue #104, the owner's form 2 «Путь сбоку» of 2026-11-14): one column at the left of the block, the
-// only way through it — Model → 1 Engine → 2 Quant → 3 Settings → the «Lock assembly» switch → 4 Place → the «Power» switch → Talk. The
+// only way through it — Model → 1 Engine → 2 Quant → 3 Settings → the «Lock assembly» switch → 4 Place → the «Power» switch. The
 // stage at its right shows the node pressed (launch-stage.js). At its top the state line, at its foot what is rare: expand.
 //
 // The path decides nothing: the node values, the next step, the switches' states and the state line are handed in decided
@@ -16,8 +16,8 @@ import { escapeHtml } from "./utils.js";
 
 export class LaunchPath {
   /** The nodes in their order: the steps a press shows in the stage (`step`), the switches between them (`switch`). A step's word is its
-   *  label, its number the order an assembly is built in; the model and the talk have no number — they are no step of a build. The power
-   *  switch has a step of its own as well, shown by the ▸ at its end: what a start waits for, or what the running assembly does. `line`: what
+   *  label, its number the order an assembly is built in; the model has no number — it is no step of a build. The power switch is a step as
+   *  well, the last one (issue #676): what a start waits for, or what the saved assembly does, its conversation and its log. `line`: what
    *  stands there is a name, kept on one line (launch-path-line.js); what another step says is a reason, read whole on two. A step that says
    *  the one or the other by turns — an engine ID, or that one is to be picked — says so with its words (EngineStep.of, issue #748). */
   static NODES = [
@@ -28,14 +28,13 @@ export class LaunchPath {
     { switch: "fix" },
     { step: "place", word: "pathNodePlace", n: 4 },
     { switch: "power", step: "power" },
-    { step: "talk", word: "pathNodeTalk" },
   ];
 
   /** The steps a press may show, in the path's order. */
   static STEPS = LaunchPath.NODES.filter((node) => node.step).map((node) => node.step);
 
-  /** The mark at a node's end: ✓ done, → the next step to take, ✕ a place that does not hold it. The model and the talk wear no tick: they
-   *  are no part one builds. */
+  /** The mark at a node's end: ✓ done, → the next step to take, ✕ a place that does not hold it. The model wears no tick: it is no part one
+   *  builds. */
   static mark(node, value) {
     if (value.bad) return CaravanIcon.html("error");
     if (value.done && node.n) return CaravanIcon.html("done");
@@ -67,16 +66,17 @@ export class LaunchPath {
       + `<b class="launch-path-mark" aria-hidden="true">${mark}</b></button>`;
   }
 
-  /** A switch in the path (LaunchSafety.html): the lock between the settings and the place, the power after the place — with, at its end,
-   *  the button that shows the power's node (what a start still waits for, or what the running assembly does). The switch the state line
-   *  asks the operator to turn says so (`data-build-waits`, PathPhase `waits`, issue #133): the path brings it into sight in its room. */
+  /** A switch in the path (LaunchSafety.html): the lock between the settings and the place, the power after the place. The power is a step too
+   *  (`node.step`): its words, its line of now and its ▸ are one press that shows it, as any step's words are (issue #676) — its toggle stands
+   *  outside of it and is all that turns the power. The switch the state line asks the operator to turn says so (`data-build-waits`, PathPhase
+   *  `waits`, issue #133): the path brings it into sight in its room. */
   static switchHtml(node, view) {
     const state = view[node.switch];
-    const shown = view.shown === "power";
-    const show = node.switch !== "power" ? "" : `<button type="button" class="launch-path-show" data-build-step="power" data-machine-own aria-pressed="${shown}"`
-      + `${view.open ? "" : " disabled"} data-t="machine-build-show-power" aria-label="${escapeHtml(t("pathShowPower"))}" title="${escapeHtml(t("pathShowPower"))}">${CaravanIcon.html("right")}</button>`;
+    const shown = !!node.step && view.shown === node.step;
+    const show = (words) => `<button type="button" class="launch-path-show" data-build-step="${node.step}" data-machine-own aria-pressed="${shown}"${view.open ? "" : " disabled"}`
+      + ` data-t="machine-build-show-power" title="${escapeHtml(`${state.label} · ${state.words}`)}">${words}<span class="launch-path-go" aria-hidden="true">${CaravanIcon.html("right")}</span></button>`;
     const waits = view.phase?.waits === node.switch ? ` data-build-waits="${node.switch}"` : "";
-    return `<div class="launch-path-switch is-${node.switch}${node.switch === "power" && shown ? " is-shown" : ""}"${waits}>${LaunchSafety.html(state, view.key, show)}</div>`;
+    return `<div class="launch-path-switch is-${node.switch}${shown ? " is-shown" : ""}"${waits}>${LaunchSafety.html(state, view.key, node.step ? show : undefined)}</div>`;
   }
 
   /** The state line: the lamp, the phase's word, and an optional explanation. */
@@ -121,11 +121,13 @@ export class LaunchPath {
 export class LaunchKeys {
   static TRUST = "[data-build-trust]";
   static NODE = "[data-build-nodes] [data-build-step]";
+  static TOGGLE = ".launch-safety-toggle";
   static PART = ".stage-part";
-  static PRESS = ":is(.stage-facts, .stage-card) :is(button, a, textarea, [tabindex=\"0\"])";
+  static PRESS = ":is(.stage-facts, .stage-card) :is(button, a, select, textarea, [tabindex=\"0\"])";
   static MENU = ":is(.stage-facts, .stage-card) [data-ui-menu-toggle][aria-expanded=\"true\"]";
 
-  /** What of the block holds the keyboard now: `{trust}` — the press —, `{step}` — a node —, `{hook, id, part, file}` — a press of the facts or of the
+  /** What of the block holds the keyboard now: `{trust}` — the press —, `{step}` — a node —, `{toggle}` — a switch of the path, by its key and kind: the
+   *  one that turned a model off turns it on (issue #676) —, `{hook, id, part, file}` — a press of the facts or of the
    *  card, `file` where it is a file's bar —, `{setting}` — a control of the settings, beside its hook where it is a press of a card —, `{chat}` — a
    *  part of the conversation —, or null: nothing of it. The box of a text is not named here: it keeps its caret as well (launch-workspace.js
    *  `typedIn`). With them, whatever has the keyboard, the «⋯» of the stage whose list stands open (`menu`, issue #748): it is drawn shut, and is
@@ -139,12 +141,12 @@ export class LaunchKeys {
     const el = doc?.activeElement;
     if (el?.matches?.(LaunchKeys.TRUST)) return { trust: true };
     if (el?.matches?.(LaunchKeys.NODE)) return { step: el.dataset.buildStep };
-    if (el?.matches?.(LaunchKeys.PRESS) && !el.matches("textarea")) {
-      const { t: hook, tId: id, quantFile: file } = el.dataset;
-      return { hook, id, part: el.closest(LaunchKeys.PART)?.dataset.tId, ...(file && { file }) };
-    }
+    if (el?.matches?.(LaunchKeys.TOGGLE)) return { toggle: el.dataset.tId };
     const chat = CELL_CHAT.page.held(doc);
-    return chat && { chat };
+    if (chat) return { chat };
+    if (!el?.matches?.(LaunchKeys.PRESS) || el.matches("textarea")) return null;
+    const { t: hook, tId: id, quantFile: file } = el.dataset;
+    return { hook, id, part: el.closest(LaunchKeys.PART)?.dataset.tId, ...(file && { file }) };
   }
 
   static pressOf(root, { hook, id, part, file }) {
@@ -161,10 +163,11 @@ export class LaunchKeys {
       return;
     }
     if (held?.setting?.back(root.ownerDocument ?? root)) return;
-    if (!held?.trust && !held?.hook && !held?.step) return;
+    if (!held?.trust && !held?.hook && !held?.step && !held?.toggle) return;
     const node = (which) => root.querySelector(`${LaunchKeys.NODE}[${which}]`);
-    const el = (held.trust ? root.querySelector(LaunchKeys.TRUST) : held.hook ? LaunchKeys.pressOf(root, held) : node(`data-build-step="${held.step}"`)) || node('aria-pressed="true"');
-    // A node that takes the keyboard is brought into sight in the path's room (machine-build.js `bring`): right for a key, not for a drawing.
+    const toggle = held.toggle && [...root.querySelectorAll(LaunchKeys.TOGGLE)].find((el) => el.dataset.tId === held.toggle && !el.disabled);
+    const el = toggle || (held.trust ? root.querySelector(LaunchKeys.TRUST) : held.hook ? LaunchKeys.pressOf(root, held) : node(`data-build-step="${held.step}"`)) || node('aria-pressed="true"');
+    // A node that takes the keyboard is brought into sight in the path's room (room-scroll.js `bring`): right for a key, not for a drawing.
     const room = el?.closest?.("[data-build-nodes]"), top = room?.scrollTop;
     el?.focus({ preventScroll: true });
     if (room) room.scrollTop = top;

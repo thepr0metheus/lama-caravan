@@ -307,8 +307,8 @@ When a start fails, the machine's list and Routing's pool rows show why until th
 assembly starts, leaves the group, or the group switches on or off or changes its card.
 Routing finds the reason by the model's output ID (issues #304, #468 and #471).
 
-You can write to a stopped assembly of a switched-on group from the machine's page (issue #746). Select it in **Assemblies** and open
-**Summary and talk**: over the message field the page says who is on the card, whether it gives the card up and how long the last start took.
+You can write to a stopped assembly of a switched-on group from the machine's page (issue #746). Select it in **Assemblies**. It opens on its
+**Talk** tab: over the message field the page says who is on the card, whether it gives the card up and how long the last start took.
 The group moves only an assembly whose last run it has figures of. One whose settings you saved while it runs stays on the card until you stop
 it, and the page names it. One never measured is started beside whoever is there, and the page says that the room may be too little.
 
@@ -494,7 +494,7 @@ engine before the package runs that build until it is removed — the launcher i
 pins and takes it whole.
 The runtime uses InferSSD's typed launch: each assembly has its own RAM envelope, lease, prompt cache and launch receipts
 beside its staged model. It listens on loopback and owns its systemd scope; retired launch environment aliases are removed.
-Its server starts with `--metrics`, so its overview says the speed of the last request as a llama.cpp assembly's does, and its
+Its server starts with `--metrics`, so its Power step says the speed of the last request as a llama.cpp assembly's does, and its
 window — 32768, a number of its launcher's line — beside the window its model was trained for.
 
 ## Screenshots
@@ -541,7 +541,7 @@ each row wears the icon of its engine at its left, ◌ for one with none (issue 
 controller heard it in its machine's reports — «16.11, 11:42» in the page's language, whole in its hover — or «not started yet», or «time
 not known», never a made-up date (issue #158). Under the rack a launch is built for the model picked in one
 block of one height, a path on the side: at the left a state line (a lamp, what is happening and what to do next), then the path itself —
-Model → 1 Engine → 2 Quant → 3 Settings → the Lock assembly switch → 4 Place → the Power switch → Talk — and at the right the stage with the
+Model → 1 Engine → 2 Quant → 3 Settings → the Lock assembly switch → 4 Place → the Power switch — and at the right the stage with the
 node pressed. A node says what stands there — in two lines at most, the whole of it in its hover — wears a dot of its colour (engines blue,
 quants yellow, settings green), a tick once done, and a frame when it is the next step to take. The block is low, and reaches the window's bottom: the
 nodes scroll in a room of their own under the state line, read from the top — another assembly or a new draft starts there, and a node
@@ -573,8 +573,8 @@ machine, else the card with the most room. InferSSD's launcher takes the machine
 share, the RAM lane draws it dashed with what stays free, and «won't fit now» comes when that would leave its launcher no more than 0.5 GB.
 Another runner that keeps a share of its weights in RAM (Basalt, Strata) says on the RAM lane and in the
 plan that this share is not known before it runs, and a Basalt card's memory is its cache's budget, not the pack's size. The red-and-white
-guarded power switch becomes available after a valid placement is chosen; its ▸ shows the Power node, which lists what a start still waits
-for, each line with its reason. Starting and stopping ask for confirmation. Every question there — a start, a stop, a delete, a launch not
+guarded power switch becomes available after a valid placement is chosen. The word Power beside it, with its ▸, is a press of its own and opens
+the Power node, which lists what a start still waits for, each line with its reason; the toggle alone turns the power. Starting and stopping ask for confirmation. Every question there — a start, a stop, a delete, a launch not
 made yet — names the assembly as the page shows it: vendor/model · quant. A quant whose last start on this machine did not load with its
 engine — llama.cpp's own words, «wrong number of tensors» — is dim on its card and on every saved assembly of it, with the cause, the
 engine's build and the day; it may still be started on purpose, and the start asks once, naming the error. The controller keeps that in
@@ -615,24 +615,26 @@ When you choose a model for a new assembly, engines that declare support for its
 compatible engines remain available. The GGUF header identifies speech recognizers, which require a speech engine.
 
 Selecting an assembly on the machine rack or its list shows it in the same launch block, on a path of its own: its state line says
-whether it runs, starts, stops, stands or failed, read off its power switch; its nodes say its model, engine, quant and settings, where
-it lies and whether it can be talked to; the foot says one number, the assembly's own («assembly …»), which no edit changes, with its ⋯ —
-autostart, the launch command, a note, and its guarded deletion. No window stands under the block and there is no tab strip: the path is
-the one navigation, and the node pressed is kept for that assembly while the board updates. It opens on Power: what it does now —
-speed, window, memory, alerts, the requests it answers — beside its log; the window is a request's as its running server says it
-(«per request / trained»), else the one its settings ask for («set / trained»): llama.cpp shares its window among its parallel
+whether it runs, starts, stops, stands or failed, read off its power switch; its nodes say its model, engine, quant and settings, and where
+it lies; the foot says one number, the assembly's own («assembly …»), which no edit changes, with its ⋯ —
+autostart, the launch command, a note, and its guarded deletion. No window stands under the block: the path is
+the one navigation, and the node pressed is kept for that assembly while the board updates. It opens on Power (issue #676): one row of facts
+— its state, its speed, how fast it reads a prompt, its context, the video memory and the RAM it holds, its slots — over one card with two
+tabs, Talk and Log. Between them stands what is to be known whichever tab is open: why a start failed, its note, its alerts, the programs in
+its slots. A stopped one says its state alone. The context is a request's as its running server says it, of the one its model was trained
+for («32.8k of 262.1k»), else the one its settings ask for: llama.cpp shares its window among its parallel
 requests, so 5000 for 3 reads 1.8k per request. Engine says how it is changed (a stopped one is released into a
 draft with Lock assembly, a working one is stopped first) and the note on its engine; Quant shows a chip with its average bits and
 quality, and a press opens what each part of the name means and the next quants up the table, as `/quants` explains them; Settings is
 its settings editor with what is not applied and its launch command; Place is the assembly as a card carried onto another card or RAM —
-the plan's Start or Restart moves it there — with what it takes; Talk is its chat, open for a stopped assembly of a switched-on on-demand
-group too: a message starts it (issue #746). A machine keeps one copy of an assembly — the same
+the plan's Start or Restart moves it there — with what it takes. The Talk tab is its chat, open for a stopped assembly of a switched-on on-demand
+group too: a message starts it (issue #746). The Log tab is its server's own log, read from its machine while that tab is open. A machine keeps one copy of an assembly — the same
 engine ID, model and settings: starting a launch the machine keeps already starts the kept one where the plan lays it, the question naming it
 by its number and saying why, and a second copy is refused. Which assembly that is the controller decides, by one rule for the page and the
 save. A set taken from an assembly is that assembly's settings whole — a switch it left to the engine stays unset, and no default of the
 caravan stands under it — so its card says what starts; a set of values alone says that the rest are the caravan's defaults. Placement stays on the machine's map; there is no second Memory editor or overlay; a longer log or
-conversation scrolls inside the stage. While an assembly starts, its Speed and memory figures say what the start does — its model copied, the assembly starting,
-its model loading — and the memory its process holds so far, never that it does not run.
+conversation scrolls inside the stage. While an assembly starts, its facts say that it starts and no figure of it: how far the start has got stands
+in the path, under Power, and what it does now — its model copied, the assembly starting, its model loading — on its row of the list.
 
 The ＋ on the engine step opens the engine catalog, `/engines`; the ＋ on the settings step opens the engine launch parameters,
 `/params`. Each alias has an editable name, one group and an optional operator comment. Drag groups to reorder them.
@@ -1000,15 +1002,15 @@ once no request passes through it, ten minutes at the most.
   engine never masquerades as fine. An assembly running an older copy of its
   server than the controller ships wears an ⇪ old-server chip (every speech
   assembly reports a source hash on `/health`).
-- An assembly's line opens its window: a coloured band that says what the assembly does now, with one main
-  button (Start, Stop, Start again, Pick a model), and tabs — Overview, Memory, Settings, Log, and Talk
-  for an assembly that talks. A button that cannot act now stays, shut, with the reason on hover. A
-  llama.cpp assembly's settings are edited right in the window — its fields searched in the Settings tab,
-  its placement map in the Memory tab, what is not applied at the foot with Discard and Apply. Apply writes
-  only what you changed. A setting saved elsewhere meanwhile appears in the open tab by itself; if you were
-  changing the same one, your value stays and the saved one is named under it. The Log
-  tab reads the server's own log from its machine, and a chat assembly's Talk tab has a text chat — a
-  model's assembly in Ollama or LM Studio too.
+- An assembly's line opens it on its machine's page: its path at the left — model, engine, quant, settings,
+  place, power — and the step that is open beside it, Power first, with what the assembly does now over two
+  tabs, Talk and Log. A switch that cannot act now stays, shut, with the reason on hover. A llama.cpp
+  assembly's settings are edited right there — its fields searched in the Settings step, its place carried
+  on the machine's map, what is not applied at the foot with Discard and Apply. Apply writes only what you
+  changed. A setting saved elsewhere meanwhile appears in the open step by itself; if you were changing the
+  same one, your value stays and the saved one is named under it. The Log tab reads the server's own log
+  from its machine, and a chat assembly's Talk tab has a text chat — a model's assembly in Ollama or
+  LM Studio too.
 - Hosts can be rebooted, powered off or let go (their scout disconnected)
   right from the board — each behind a type-the-hostname confirmation: the
   button stays off until the machine's name is typed, a click is not enough.

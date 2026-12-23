@@ -16,7 +16,7 @@ import { escapeHtml, formatCtxTokens } from "./utils.js";
  * The window is one of two facts, and the words say which (issue #134): the window of one request as the running server says it
  * (`served`: its /props n_ctx — llama.cpp's server shares its whole window among its parallel requests), else the window its settings
  * ask for. Until #134 both stood under one «set»: a cell of 5000 for 3 requests read «5k», then «1.8k», under the same word. The
- * overview's tile asks the same (`tile`), so the tile, the line and the machine's row say it alike.
+ * Power step's row asks the same (`fact`), so the row of facts, the line and the machine's row say it alike.
  */
 export class CellContext {
   constructor(ctx = {}) {
@@ -44,11 +44,12 @@ export class CellContext {
       .filter(Boolean).join(" · ");
   }
 
-  /** The overview's tile: the two numbers, a dash for one nobody knows, and under them what the first one is — a request's, as its
-   *  server says it, or the one set. */
-  tile() {
-    const said = (n) => (n ? formatCtxTokens(n) : "—");
-    return { value: `${said(this.set)} / ${said(this.max)}`, sub: t(this.served ? "cwContextServedSub" : "cwContextSub") };
+  /** The fact of it in the row of the Power step (stage-parts.js, issue #676): the window of the most the model was trained for. What each of the
+   *  two is — a request's window, as its server says it, or the one set — is in the hover, and said to a reader of the screen. */
+  fact() {
+    const n = formatCtxTokens(this.set);
+    return { id: "context", word: t("cwTileContext"), text: !this.set ? t("cwMemUnknown") : this.max ? t("cwFactOf", { n, max: formatCtxTokens(this.max) }) : n,
+             said: this.title(), state: this.set ? "known" : "unknown", tone: this.over ? "warn" : "" };
   }
 
   /** The chip: its class, its testability name and its id — none for the line, which its row names. */

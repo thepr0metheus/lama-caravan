@@ -39,7 +39,8 @@ window.fetch = async () => { throw new TypeError("no controller in the test"); }
 const { BOARD_VIEW } = await import("/static/js/board-view.js");
 BOARD_VIEW.mark();
 const { MACHINE_PICK, MachineHeadLive, MachineMap, MachinePanes } = await import("/static/js/machine-head.js");
-const { MACHINE_BUILD: build, MachineBuild } = await import("/static/js/machine-build.js");
+const { MACHINE_BUILD: build } = await import("/static/js/machine-build.js");
+const { RoomScroll } = await import("/static/js/room-scroll.js");
 const { MACHINE_MODELS: models } = await import("/static/js/machine-models.js");
 const { NodesLane } = await import("/static/js/nodes-lane.js");
 const { MachineLane } = await import("/static/js/machine-lane.js");
@@ -67,7 +68,7 @@ const draw = () => {
 const patch = () => live.patch(root, MachineLane.machineHeadOf(node));
 const said = [], sent = [], copied = [];
 const notify = (words) => said.push(words);
-MODEL_TEXT.bind(document, { redraw: draw, notify, bring: MachineBuild.bring });
+MODEL_TEXT.bind(document, { redraw: draw, notify, bring: RoomScroll.bring });
 // What is copied stays in the page: the clipboard of the computer the test runs on is a person's. `secure` false is a page without HTTPS.
 const clipboard = (secure) => Object.defineProperty(navigator, "clipboard", { configurable: true, value: secure ? { writeText: async (text) => { copied.push(text); } } : undefined });
 document.execCommand = () => { copied.push(document.activeElement.value); return true; };

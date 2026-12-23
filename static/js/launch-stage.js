@@ -18,7 +18,7 @@ import { escapeHtml } from "./utils.js";
 export class LaunchStage {
   /** The node shown → the method that draws it. A node nobody named draws the how-to, never another node's content. */
   static DRAW = { howto: "howHtml", model: "modelHtml", engine: "engineHtml", quant: "quantHtml", params: "paramsHtml", place: "placeHtml",
-                  power: "powerHtml", talk: "talkHtml" };
+                  power: "powerHtml" };
 
   /** The stage's content for `view` (MachineBuild.pathView): `shown` names the node. */
   static html(view) {
@@ -153,10 +153,5 @@ export class LaunchStage {
     return `<section class="launch-checks" data-t="machine-build-checks" data-t-state="${checks.ready ? "ready" : "waiting"}">`
       + `<b class="launch-stage-title">${escapeHtml(t("pathPowerTitle"))}</b><ul class="launch-check-list">${rows}</ul>`
       + (view.facts?.trust ? LaunchStage.trustHtml(view) : view.facts?.group ? LaunchStage.groupHtml(view) : `<p class="launch-stage-note">${escapeHtml(t("pathPowerHint", { power: t("launchSafetyPower") }))}</p>`) + "</section>";
-  }
-
-  /** The talk of an assembly that does not run: there is nobody to talk to yet, and that is said. */
-  static talkHtml() {
-    return `<p class="launch-stage-empty-words" data-t="machine-build-talk" data-t-state="later">${escapeHtml(t("pathTalkLater"))}</p>`;
   }
 }

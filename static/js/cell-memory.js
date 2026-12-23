@@ -18,6 +18,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // touch them: a voice cell's badge said "GPU 0.3G", what its process held in the first seconds of its start, for minutes while it held
 // 2.4, and only a tab opened later said so (2026-11-07).
 import { t } from "./i18n.js";
+import { StageParts } from "./stage-parts.js";
 import { escapeHtml } from "./utils.js";
 
 const GIB = 2 ** 30;
@@ -50,40 +51,29 @@ export class CellMemory {
     return scout && scout.localeCompare(CellMemory.SCOPE_SCOUT, "en", { numeric: true }) < 0 ? "cellMemLimitOldScout" : "cellMemLimitUnknown";
   }
 
-  /** The phases of a cell on its way, each with the words its window says it in where it would say it runs (issue #99: its Speed and RAM
-   *  said "the cell is not running" beside "loading model · 46.0/105.4 GB"): its model copied, its start under way, its model read. A cell
-   *  warming up holds memory already (HOLDING), and its speed is still to come. */
-  static ON_ITS_WAY = { resolving: "cwWayStarting", downloading: "cwWayCopying", starting: "cwWayStarting", loading: "cwWayLoading", warming: "cwWayLoading" };
+  /** The phases of a cell on its way: its model copied, its start under way, its model read. A cell warming up holds memory already
+   *  (HOLDING), and its speed is still to come. */
+  static ON_ITS_WAY = ["resolving", "downloading", "starting", "loading", "warming"];
 
   /** The phases of a start whose process runs already: what it holds so far is its own. Before them — its files resolved, its model copied —
    *  there is no process, and a figure its report still carries is no one's: the estimate stays. */
   static UP = ["starting", "loading"];
 
-  /** The words key of a cell on its way in `phase`, "" for any other phase: what its window says instead of "not running". */
-  static wayWords(phase) {
-    return CellMemory.ON_ITS_WAY[String(phase || "")] || "";
-  }
-
-  /** Whether a cell is on its way: its model copied, its start under way, its weights read. Read from the same list its window's words come
-   *  from, so a place that sorts cells into groups cannot call one arrived while another says its speed is still to come (issue #174, the
-   *  owner, 2026-11-18: «в "запущенных" уже та модель что слева видна как запускающаяся» — the rack's list asked a different question,
-   *  "does it hold memory", and to that a warming cell answers yes. The machine's band and the power switch wrote these five phases out
-   *  again; they read this one now). */
+  /** Whether a cell is on its way: its model copied, its start under way, its weights read. One list, so a place that sorts cells into groups
+   *  cannot call one arrived while another says its speed is still to come (issue #174, the owner, 2026-11-18: «в "запущенных" уже та модель
+   *  что слева видна как запускающаяся» — the rack's list asked a different question, "does it hold memory", and to that a warming cell
+   *  answers yes. The machine's band and the power switch wrote these five phases out again; they read this one now). */
   static onItsWay(phase) {
-    return CellMemory.wayWords(phase) !== "";
+    return CellMemory.ON_ITS_WAY.includes(phase);
   }
 
-  /** The hook a test and the live patch find the memory-ceiling chip by, and the marks of the window's tile of it. */
+  /** The hook a test and the live patch find the memory-ceiling chip by. */
   static SCOPE_HOOK = "cell-mem-limit";
-  static SCOPE_TILE_HOOKS = { value: "data-live-cwscope", sub: "data-live-cwscopesub" };
-  /** The word the chip and the tile of the cell's charge begin with — the icon of a thing pressed against a line. */
+  /** The word the chip of the cell's charge begins with — the icon of a thing pressed against a line. */
   static SCOPE_ICON = CaravanIcon.html("limit");
   static LABELS = { ram: "RAM", gpu: "GPU" };
-  /** What the figure of the cell window's Overview tile is, in words under it: one per kind of badge. A badge of a cell on its way
-   *  (`loading`) says the words of its phase instead (`words`). */
-  static WORDS = { held: "cwMemHeld", expected: "cwMemExpected", none: "cwMemNone", unknown: "cwMemUnknown", idle: "cwMemIdle" };
-  /** The marks the live patch finds the window's two tiles by: the figure, and the words under it. */
-  static TILE_HOOKS = { ram: { value: "data-live-cwram", sub: "data-live-cwramsub" }, gpu: { value: "data-live-cwgpu", sub: "data-live-cwgpusub" } };
+  /** What the figure of a running build's fact is, in words (`facts`): one per kind of badge that such a build has. */
+  static WORDS = { held: "cwMemHeld", none: "cwMemNone" };
   /** The mark of a card's figure in the window's Memory tab; its value is the card's index. */
   static CARD_HOOK = "data-live-cwcard";
 
@@ -215,12 +205,18 @@ export class CellMemory {
 
   /** A size in bytes as the badge says it: gigabytes with one place, "0" for nothing, "<0.1G" for what one place would round to nothing. */
   static gb(bytes) {
+    const digits = CellMemory.digits(bytes);
+    return digits === "" || digits === "0" ? digits : `${digits}${MachineSize.suffix}`;
+  }
+
+  /** The same with no unit. */
+  static digits(bytes) {
     if (bytes === null || bytes === undefined || bytes === "" || typeof bytes === "boolean") return "";
     const n = Number(bytes);
     if (!Number.isFinite(n) || n < 0) return "";
     if (n === 0) return "0";
     const gb = n / GIB;
-    return `${gb < 0.05 ? "<0.1" : gb.toFixed(1)}${MachineSize.suffix}`;
+    return gb < 0.05 ? "<0.1" : gb.toFixed(1);
   }
 
   /**
@@ -255,9 +251,9 @@ export class CellMemory {
     // Only figures a process holds now are written again by the live patch (`patch`), a start's too as it grows; an estimate is the config's,
     // drawn with the card.
     this.live = live;
-    this.way = live ? "" : CellMemory.wayWords(f.phase);
+    this.way = !live && CellMemory.onItsWay(f.phase);
     // A start whose process runs already (UP): what it holds so far is its own, and the patch writes it as it grows.
-    this.up = !!this.way && CellMemory.UP.includes(String(f.phase || ""));
+    this.up = this.way && CellMemory.UP.includes(f.phase);
     this.cards = (live || this.up) && Array.isArray(f.cards) ? f.cards : [];
     // What the cell's own scope says of the machine's memory, weighed once here for every place that shows it (#183).
     this.scope = CellMemory.scopeOf(f.scope);
@@ -310,7 +306,7 @@ export class CellMemory {
     return kind === "none" ? "mbadge-mem-zero" : "mbadge-mem-unknown";
   }
 
-  /** The figure of a part: "≈" before an estimate, "—" where nothing is told. The badge and the window's tile say it alike. */
+  /** The figure of a part: "≈" before an estimate, "—" where nothing is told. */
   static figure(part) {
     if (part.kind === "unknown" || part.kind === "idle" || (part.kind === "loading" && !(part.bytes > 0))) return "—";
     if (part.kind === "loading") return CellMemory.gb(part.bytes);
@@ -394,47 +390,34 @@ export class CellMemory {
     return said.join(" ");
   }
 
-  /** The figure of the cell's charge: what it holds, a dash where nobody said. */
-  static scopeFigure(scope) {
-    return scope ? CellMemory.gb(scope.charge) || "—" : "—";
-  }
-
-  /** The cell window's tile of the same figures: the charge, and under it what it means against the ceiling. Marked for the
-   *  live patch, as the Speed, GPU and RAM tiles are. */
-  scopeTile(label) {
-    return { id: "scope", label, value: CellMemory.scopeFigure(this.scope), sub: this.scopeWords(),
-             live: CellMemory.SCOPE_TILE_HOOKS.value, liveSub: CellMemory.SCOPE_TILE_HOOKS.sub };
-  }
-
-  /** The words under that tile's figure: how near the ceiling is, that the cell is over it, that the cell stands, that its start
-   *  is on its way, or why nothing is said of its scope. */
+  /** The ceiling of a running build in words: how near it is, that the build is over it, that it has none, or why nobody says one. */
   scopeWords() {
     const s = this.scope;
-    if (!s) {
-      // A cell on its way has no process yet to hold a charge: its tile says the start, as its Speed and RAM tiles do (issue #99).
-      if (this.way) return t(this.way);
-      return t(this.live || this.up ? this.limitWhy : "cwMemIdle");
-    }
+    if (!s) return t(this.limitWhy);
+    if (s.ceiling === null) return t("cwScopeNone");
     // The ceiling's author is said with its figure: the same squeeze under a number the operator wrote is their own decision,
     // and the way out of it is the field they wrote (issue #192).
     return t(s.kind === "squeezed" ? (s.named ? "cwScopeSqueezedOperator" : "cwScopeSqueezed")
-      : (s.named ? "cwScopeRoomOperator" : "cwScopeRoom"), {
-      ceiling: s.ceiling === null ? t("cellMemLimitNone") : CellMemory.gb(s.ceiling),
-    });
+      : (s.named ? "cwScopeRoomOperator" : "cwScopeRoom"), { ceiling: CellMemory.gb(s.ceiling) });
   }
 
-  /** The cell window's Overview tile of one part: the figure its badge says and, under it, what kind of figure that is — marked for
-   *  the live patch. */
-  tile(which, label) {
-    const part = this[which];
-    const hooks = CellMemory.TILE_HOOKS[which];
-    return { id: which, label, value: CellMemory.figure(part), sub: this.words(which), live: hooks.value, liveSub: hooks.sub };
-  }
-
-  /** The words under a tile's figure: what kind of figure it is, or — for a cell on its way — what its start is doing. */
-  words(which) {
-    const kind = this[which].kind;
-    return t(kind === "loading" ? this.way : CellMemory.WORDS[kind]);
+  /** Its two facts in the row of the Power step (stage-parts.js, issue #676), of a build whose process holds memory now: its video memory, and its
+   *  RAM with its ceiling beside it. The row has the figures alone. That they are held now, whose the ceiling is, or why none is told, is in the
+   *  hover, and said to a reader of the screen. None where nothing is held: an engine that runs may have let this model go. */
+  facts() {
+    if (this.reserved || !this.live) return [];
+    const { gpu, ram, scope } = this;
+    const fact = (id, word, part, { ceiling = "", more = "", tip = "", tone = "" }) => {
+      const told = part.kind !== "unknown", held = CellMemory.digits(part.bytes);
+      const sized = (figure) => `${figure} ${MachineSize.pageUnit}`;
+      return { id, word: t(word), text: !told ? t("cwMemUnknown") : ceiling ? t("cwFactOf", { n: held, max: sized(ceiling) }) : sized(held),
+               said: [told && t(CellMemory.WORDS[part.kind]), more].filter(Boolean).join(" · "), tip, state: told ? "known" : "unknown", tone, live: true };
+    };
+    return [
+      fact("gpu", "cwTileGpu", gpu, { tip: gpu.kind === "unknown" ? "" : gpu.title }),
+      fact("ram", "cwTileRam", ram, { ceiling: scope && scope.ceiling !== null ? CellMemory.digits(scope.ceiling).replace(/\.0$/, "") : "", more: this.scopeWords(),
+        tip: scope && scope.ceiling !== null ? this.scopeTitle() : "", tone: CellMemory.squeezed(scope) ? "warn" : "" }),
+    ];
   }
 
   /** Words written again in place, only where they changed: a tick that moves nothing writes nothing. */
@@ -466,20 +449,17 @@ export class CellMemory {
     CellMemory.say(el.lastElementChild, CellMemory.scopeText(this.scope));
   }
 
-  /** What this memory says, written into a cell's line, card or window drawn earlier: its two badges and the chip of its charge
-   *  against its ceiling, the window's tiles and the figure of each card it lists. Only what a process holds now is written, a
+  /** What this memory says, written into a cell's line, card or block drawn earlier: its two badges and the chip of its charge
+   *  against its ceiling, its facts and the figure of each card it lists. Only what a process holds now is written, a
    *  cell on its way's as it grows (issue #99): a parked cell keeps the estimate it was drawn with — its phase is structure, and
    *  a start or a stop draws the card anew. */
   patch(root) {
     if (!(this.live || this.up) || this.reserved || !root?.querySelector) return;
     // A start's estimate and its dash are the card's, drawn with it from its config, which this reading does not know: only a figure its
     // process holds so far is written over them.
-    for (const which of ["ram", "gpu"].filter((part) => this.live || (this[part].kind === "loading" && this[part].bytes > 0))) {
+    for (const which of ["ram", "gpu"].filter((part) => this.live || (this[part].kind === "loading" && this[part].bytes > 0)))
       this.write(root.querySelector(`[data-t="${CellMemory.HOOKS[which]}"]`), which);
-      const hooks = CellMemory.TILE_HOOKS[which];
-      CellMemory.say(root.querySelector(`[${hooks.value}]`), CellMemory.figure(this[which]));
-      CellMemory.say(root.querySelector(`[${hooks.sub}]`), this.words(which));
-    }
+    if (this.live) StageParts.write(root, this.facts());
     for (const el of root.querySelectorAll?.(`[${CellMemory.CARD_HOOK}]`) || []) {
       const card = this.cards.find((c) => String(c.i) === el.getAttribute(CellMemory.CARD_HOOK));
       CellMemory.say(el, CellMemory.cardFigure(card?.mib));
@@ -488,7 +468,5 @@ export class CellMemory {
     // saying «room» a minute after the cell passed its ceiling (#183). Its chip is drawn twice — on the cell's chips and in the
     // window's «worth knowing» line — so every copy is written, not the first one only.
     for (const el of root.querySelectorAll?.(`[data-t="${CellMemory.SCOPE_HOOK}"]`) || []) this.writeScope(el);
-    CellMemory.say(root.querySelector(`[${CellMemory.SCOPE_TILE_HOOKS.value}]`), this.scopeTile("").value);
-    CellMemory.say(root.querySelector(`[${CellMemory.SCOPE_TILE_HOOKS.sub}]`), this.scopeWords());
   }
 }

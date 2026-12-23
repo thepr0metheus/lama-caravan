@@ -45,6 +45,7 @@ import { initOnboarding } from "./onboarding-tours.js";
 import { bindMonitorDrawer, CHECKOUT_CHIP, formatTps, LIVE_REFRESH_MS, loadState, refreshOnDemand, refreshRoutingState, scheduleLiveRefresh, startTopologyMonitor } from "./polling.js";
 import { refreshRouteErrBadges } from "./topology-activity.js";
 import { CELL_FORM, cellConfigChecked, cellServiceAction, purgeRemoteModelCache } from "./remote-cells.js";
+import { RoomScroll } from "./room-scroll.js";
 import { rebindProxyRouter } from "./routers.js";
 import { mountScoutAdd } from "./scout-add.js";
 import { machinePageView, openIncidentsModal } from "./topology-nodes.js";
@@ -195,7 +196,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     busy: () => !!topologyPointerDrag,
     changed: () => { renderTopology(); requestAnimationFrame(drawTopologyCables); },
   }).bind(document);
-  // A cell window's log (cell-log.js): read when its tab opens, again by its buttons and its choice of a run.
+  // A cell's log (cell-log.js): read when its tab opens, again by its buttons and its choice of a run.
   CELL_LOG.bind(document);
   CELL_DETAILS.bind(document);
   // A cell window's text chat (cell-chat.js): Send, Clear, Enter in the message, and what is typed; an assembly of a switched-on on-demand group
@@ -256,7 +257,8 @@ document.addEventListener("DOMContentLoaded", async () => {
                                     // building, whose choice is the builder's key (issue #171). The drawing empties the block a step later
                                     // (`MachineBuild.follow`); the choice of a page that shows no model does not wait for it.
                                     MACHINE_PICK.release(shown || MachineBuild.KEY);
-                                  } });
+                                  },
+                                  opened: () => MACHINE_BUILD.bringPath() });
   // The engine marks are written at /models and /hf too, most likely in another tab: a page come back into view reads them again, as /hf does.
   document.addEventListener("visibilitychange", () => { if (!document.hidden && BOARD_VIEW.isMachine) MACHINE_MODELS.readTexts(); });
   // Group controls are bound on the document so they survive redraws of the list beside the lanes.
@@ -433,7 +435,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   QUANT_CARD.bind(document);
   // The path's Model step (issue #747): the model's name on its way while it is pointed at, and the presses of what is written of the model.
   if (BOARD_VIEW.isMachine) PATH_LINE.bind(document);
-  if (BOARD_VIEW.isMachine) MODEL_TEXT.bind(document, { redraw: renderTopology, notify: toast, bring: MachineBuild.bring });
+  if (BOARD_VIEW.isMachine) MODEL_TEXT.bind(document, { redraw: renderTopology, notify: toast, bring: RoomScroll.bring });
   // Where the quant step's row of bars stands (quant-place.js, issue #749): its arrows, the wheel, the keys, bound once on the document; the
   // drawing is the builder's, and what was under the eyes stays there across its drawings.
   QUANT_PLACE.bind(document);

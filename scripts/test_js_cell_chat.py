@@ -44,7 +44,7 @@ def esc(text):
 PROBE = r"""
 import "./_js_globals.mjs";
 import { pathToFileURL } from "node:url";
-import { Page, seen } from "./_js_dom.mjs";
+import { Page, seen, seenIn } from "./_js_dom.mjs";
 const root = process.env.JS_ROOT;
 const { CellChat } = await import(pathToFileURL(root + "/cell-chat.js").href);
 const en = (await import(pathToFileURL(root + "/i18n/en.js").href)).default;
@@ -88,7 +88,7 @@ chat = new CellChat({ call });
 // A builder of before may still hand a port and a page: the section draws neither. A cell listens on its machine's loopback since
 // 2026-11-08, and no browser reaches its own page.
 out.empty = chat.html("c3f9a02b1", { running: true, port: 22020, carried: 8, page: "http://10.0.0.5:22020/", format: fmt });
-out.emptyLead = (out.empty.match(/<p class="cw-lead">([^<]*)<\/p>/) || [])[1] ?? null;
+out.emptyLead = seenIn((out.empty.match(/<p class="cw-lead">.*?<\/p>/) || [""])[0]);
 chat.cells.set("c3f9a02b1", { turns: [{ role: "user", text: "Hi <b>" }, { role: "assistant", text: "Hello & bye", tokens: { written: 3 }, ms: { total: 1500 } },
                                        { role: "user", text: "and?" }, { role: "assistant", error: "cell c3f9a02b1 is not running: start it first" },
                                        { role: "user", text: "again" }, { role: "assistant", text: "" }], draft: "half <typed>" });
@@ -101,8 +101,8 @@ out.busy = chat.html("c22021", { running: true, carried: 1, format: fmt });
 out.stoppedEmpty = new CellChat({ call }).html("c5e01d7aa", { running: false });
 
 // A question sent.
-/** The page with the section of `id` as its window drew it. */
-const page = (chat, id = "c3f9a02b1", drawn = { running: true, carried: 8 }) => new Page(chat.html(id, drawn));
+/** The page with the section of `id` as its block drew it, in the room that scrolls. */
+const page = (chat, id = "c3f9a02b1", drawn = { running: true, carried: 8 }) => Object.assign(new Page(`<div data-stage-list>${chat.html(id, drawn)}</div>`), { defaultView: { innerHeight: 900 } });
 chat = new CellChat({ call });
 // A section drawn by a page of before carried a link to the server's own page.
 const p = page(chat);
@@ -111,7 +111,7 @@ chat.draft("c3f9a02b1", "  What is 2+2?  ");
 answers.push({ mode: "text-chat", status: 200, text: "4", ms: { first: 900, total: 1200 }, tokens: { read: 20, written: 1 }, speed: { read: 33.3, written: 9.1 } });
 out.sent = await chat.send("c3f9a02b1", { carried: 8, doc: p, format: fmt });
 out.sentBody = asked.splice(0);
-out.sentPaint = [seen(p.hit('[data-cell-chat-view="c3f9a02b1"] .cw-chat-turns')), !!p.querySelector(".cw-chat-page"), p.hit(".cw-chat-turns").scrollTop,
+out.sentPaint = [seen(p.hit('[data-cell-chat-view="c3f9a02b1"] .cw-chat-turns')), !!p.querySelector(".cw-chat-page"), p.hit("[data-stage-list]").scrollTop,
                  p.activeElement === p.hit(".cw-chat-draft"), p.hit(".cw-chat-draft").value];
 chat.draft("c3f9a02b1", "and 3+3?");
 answers.push({ mode: "text-chat", status: 503, error: "Loading model", ms: { first: 5, total: 6 } });
@@ -245,7 +245,7 @@ chat = new CellChat({ call });
 const again = page(chat, "c3a7b", { running: true, carried: 6, vision: false, speaks: true });
 chat.draft("c3a7b", "typed since");
 chat.page.paint(again, "c3a7b");
-out.paintFacts = { facts: seen(again.hit(".cw-chat-facts")), pick: !!again.querySelector(".cw-chat-attach-pick"), placeholder: again.hit(".cw-chat-draft").getAttribute("placeholder"),
+out.paintFacts = { lead: seen(again.hit(".cw-lead")), pick: !!again.querySelector(".cw-chat-attach-pick"), placeholder: again.hit(".cw-chat-draft").getAttribute("placeholder"),
                    memory: seen(again.hit(".cw-chat-memory")), typed: again.hit(".cw-chat-draft").value };
 
 """ + emit("out")
@@ -300,9 +300,10 @@ def main():
     print("секция:")
     e = got["empty"]
     check('data-cell-chat-view="c3f9a02b1" data-cell-chat-carried="8" data-t="cell-chat" data-t-id="c3f9a02b1" data-t-state="idle"' in e
-          and got["emptyLead"] == esc(en["cwChatLead"]) and "cw-chat-turns" not in e and "cell-chat-clear" not in e,
-          "пустой разговор — строка «прямо в ячейку», поле и «Send»; negative: ни пустой ленты, ни «Clear»")
-    check("{" not in en["cwChatLead"] and "22020" not in got["emptyLead"] and ":" not in got["emptyLead"],
+          and got["emptyLead"] == "Straight to the assembly, past the pools and their routes · in: text, pictures? · out: text"
+          and e.count("<p ") == 1 and "cw-chat-turns" not in e and "cell-chat-clear" not in e,
+          "пустой разговор — одна строка (#676: «прямо в сборку», что на вход и что на выход), поле и «Send»; negative: ни второй строки, ни пустой ленты, ни «Clear»")
+    check("{" not in en["cwChatLead"] and "22020" not in got["emptyLead"] and not re.search(r":\s*\d", got["emptyLead"]),
           "negative: строка о чате не называет порт — даже если доска по-старому его дала: порт у ячейки только пока она работает")
     check('<textarea class="cw-chat-draft" rows="3" data-cell-chat-draft="c3f9a02b1" data-t="cell-chat-draft" data-t-id="c3f9a02b1"' in e
           and f'aria-label="{esc(en["cwChatDraftLabel"])}"' in e and esc(en["cwChatMemory"].replace("{n}", "8")) in e
@@ -322,9 +323,9 @@ def main():
     check(">half &lt;typed&gt;</textarea>" in f and 'data-cell-chat-clear="c3f9a02b1" data-t="cell-chat-clear"' in f and "page" not in f.split("cw-chat-foot")[1].split("cw-chat-gap")[0],
           "набранное, но не отправленное, — в поле после перерисовки; есть «Clear»; negative: страницы нет — нет и ссылки")
     st = got["stopped"]
-    check('data-t-state="off"' in st and esc(en["cwChatOff"]) in st and "textarea" not in st and "cell-chat-send" not in st
+    check('data-t-state="off"' in st and "The assembly is not running: the talk goes straight to the assembly.</p>" in st and "textarea" not in st and "cell-chat-send" not in st
           and "Hello &amp; bye" in st and "cell-chat-clear" in st,
-          "ячейка стоит — разговор виден, поле и «Send» убраны, сказано, что запустить её надо кнопкой на полосе; «Clear» есть")
+          "ячейка стоит — разговор виден, поле и «Send» убраны, сказано, почему; «Clear» есть; negative: кнопку «на полосе» не называют — полосы нет с #104 (#676)")
     typed = got["stoppedTyped"]
     check('data-t-state="off"' in typed and esc(en["cwChatOff"]) in typed and ">half &lt;typed&gt;</textarea>" in typed
           and f'data-cell-chat-send="c3f9a02b1" data-t="cell-chat-send" data-t-id="c3f9a02b1" disabled>{en["cwChatSend"]}</button>' in typed,
@@ -419,29 +420,28 @@ def main():
 
     print("что модель принимает и отдаёт (issue #179):")
     fy, fn, fu, fv = got["facts"]["saidYes"], got['facts']['saidNo'], got["facts"]["unsaid"], got["facts"]["voice"]
-    facts_line = (esc(en["cwChatFactsIn"]) + " " + esc(en["cwChatModText"]) + " \u00b7 " + esc(en["cwChatModImages"])
-                  + " \u00b7 " + esc(en["cwChatFactsOut"]) + " " + esc(en["cwChatModText"]))
+    facts_line = f'{en["cwChatFactsIn"]} {en["cwChatModText"]}, {en["cwChatModImages"]} \u00b7 {en["cwChatFactsOut"]} {en["cwChatModText"]}</span></p>'
     check('data-t="cell-chat-facts"' in fy and facts_line in fy and "cw-chat-mod-unsaid" not in fy
           and 'data-cell-chat-vision="1"' in fy,
-          "модель сказала, что читает картинки: строка «на вход: текст · картинки · на выход: текст» — без вопроса")
+          "модель сказала, что читает картинки: «на вход: текст, картинки · на выход: текст» — без вопроса, и на этом строка кончается")
     check("cw-chat-attach-pick" in fy and "data-cell-chat-file" in fy and esc(en["cwChatAttachPick"]) in fy,
           "картинки принимает — в чате видная кнопка приложить картинку (файл-выбор), а не только вставка из буфера")
     check(esc(en["cwChatNoVision"]) in fn and 'data-cell-chat-vision="0"' in fn
-          and f'{esc(en["cwChatFactsIn"])} {esc(en["cwChatModText"])} \u00b7 {esc(en["cwChatFactsOut"])} {esc(en["cwChatModText"])}' in fn
+          and f'{esc(en["cwChatFactsIn"])} {esc(en["cwChatModText"])} \u00b7 {esc(en["cwChatFactsOut"])} {esc(en["cwChatModText"])}</span>' in fn
           and "cw-chat-mod-unsaid" not in fn and "cw-chat-attach-pick" not in fn
           and f'placeholder="{esc(en["cwChatPlaceholderNoImages"])}"' in fn,
           "модель сказала «не принимаю»: человеческими словами, картинки нет ни в строке, ни в кнопке, и поле не обещает вставку")
     check(esc(en["cwChatModImagesUnsaid"]) in fu and esc(en["cwChatVisionUnsaid"]) in fu and "cw-chat-attach-pick" in fu
           and 'data-cell-chat-vision=""' in fu,
           "модель не сказала: «картинки?» с подсказкой, что она не обещала, — отсутствие названо, а не нарисовано отказом")
-    check(esc(en["cwChatModVoice"]) in fv and esc(en["cwChatModText"]) in fv,
+    check(f'{en["cwChatFactsOut"]} {en["cwChatModText"]}, {en["cwChatModVoice"]}</span>' in fv,
           "раннер отвечает голосом — на выход подписаны и текст, и голос")
     check(got["noVisionAttach"] == [["notes.txt"], {"key": "cwChatNoVision"}],
           "negative: картинку модели, сказавшей «только текст», не прикрепляют вовсе — человеческое слово вместо технической фразы; "
           "текстовый файл при этом прикрепляется")
     check(got["picked"] == ["shot.png"] and got["pickedElse"] is None,
           "картинка, выбранная в кнопке, прикрепляется как вставленная; событие мимо выборки — ничего")
-    check(got["paintFacts"] == {"facts": f'{en["cwChatFactsIn"]} {en["cwChatModText"]} · {en["cwChatFactsOut"]} {en["cwChatModText"]} · {en["cwChatModVoice"]} {en["cwChatNoVision"]}',
+    check(got["paintFacts"] == {"lead": f'{en["cwChatLead"]} · {en["cwChatFactsIn"]} {en["cwChatModText"]} · {en["cwChatFactsOut"]} {en["cwChatModText"]}, {en["cwChatModVoice"]} · {en["cwChatNoVision"]}',
                                 "pick": False, "placeholder": en["cwChatPlaceholderNoImages"], "memory": en["cwChatMemory"].replace("{n}", "6"), "typed": "typed since"},
           "перерисовка окна заново рисует обещание модели из его разметки: отказ от картинок, голос на выход, поле без обещаний, память — и набранное за это время")
 

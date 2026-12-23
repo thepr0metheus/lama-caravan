@@ -875,6 +875,19 @@ bandEl.dataset.tState = "idle";
 live.patch(root, head);
 out.live.toneChange = [...bandEl.writes];
 out.live.empty = (() => { try { live.patch({ querySelector: () => null }, head); return "quiet"; } catch (e) { return String(e); } })();
+// Issue #676. What the patch writes stands over the path of an assembly — the count of errors, the band's tone and words —, so the builder is asked last, once,
+// whether the path is whole in the window: what was written to the band and to its title by then.
+{
+  const { MACHINE_BUILD } = await import("../static/js/machine-build.js");
+  const patched = (tState) => {
+    const band = tState && new El({ tState }), title = new El(), asked = [];
+    if (band) band.kids[".ui-band-title"] = title;
+    MACHINE_BUILD.keepPath = () => asked.push([band ? band.writes.length : 0, title.writes.length]);
+    try { new M.MachineHeadLive().patch({ querySelector: (sel) => (sel === "[data-machine-band]" ? band : null), querySelectorAll: () => [] }, head); } finally { delete MACHINE_BUILD.keepPath; }
+    return asked;
+  };
+  out.live.kept = [patched(head.band.state()), patched("another"), patched("")];
+}
 // The count of cells in error, patched: written whole when what it says changed, left alone when not — the element the browser puts in its place
 // carries the new word, as the drawn HTML says it — and back to the empty anchor when no cell is in error any more.
 {
@@ -1835,7 +1848,7 @@ const bdoc = {
   querySelector: (sel) => {
     if (sel.startsWith(".fold-slot")) return {};
     const m = sel.match(/^\[data-t="([^"]+)"\]\[data-machine-pick="([^"]+)"\]$/);
-    return m ? { focus: () => bfocused.push(`${m[1]}:${m[2]}`) } : null;
+    return m ? { focus: (how) => bfocused.push(`${m[1]}:${m[2]}${how?.preventScroll ? "" : ", the page scrolled to it"}`) } : null;
   },
   querySelectorAll: () => [],
 };
@@ -3801,6 +3814,8 @@ def main():
           "тот же тон — у полосы меняются только слова на месте")
     check(lv["toneChange"] == ["outer"], "тон сменился — полоса нарисована заново целиком")
     check(lv["empty"] == "quiet", "negative: на странице без головы машины патч молчит, не падает")
+    check(lv["kept"] == [[[0, 1]], [[1, 0]], [[0, 0]]],
+          f"issue #676: полоса состояния машины стоит над путём сборки — патч спрашивает о пути последним и один раз: слова полосы сменились, полоса написана заново, полосы нет (получено {lv['kept']})")
     print("панели страницы машины:")
     pn = got["panes"]
     check(pn["tops"] == [640, 37, 300, 23, 88, 54, 61] and pn["drawn"] == "<new>" and pn["main"] == 640 and pn["side"] == 37,
@@ -4479,7 +4494,8 @@ def main():
     check(bb["chosenStopped"] == {"cellId": "c22020", "redraws": 1, "focus": ["machine-map-legend:c22020"]},
           "выбрана стоящая — доска рисуется заново (пунктир на полосах рисует только она), клавиатура — на ту же кнопку её имени в строке")
     check(bb["leftStopped"] == {"cellId": "c22001", "redraws": 2, "focus": ["machine-map-legend:c22020", "machine-map-block:c22001"]},
-          "со стоящей на работающую — снова заново: пунктир надо убрать; клавиатура — на блок работающей")
+          "со стоящей на работающую — снова заново: пунктир надо убрать; клавиатура — на блок работающей, и страница за ней не едет: на высокой карте она уводила из"
+          " окна путь, который только что показали (#676)")
     check(bb["runningToComing"] == {"cellId": "c22011", "redraws": 2},
           "negative: с работающей на ту, что в пути, — пунктира нет ни до, ни после: показ на месте, без перерисовки")
     check(bb["rowChosen"] == {"cellId": "c22026", "redraws": 1},

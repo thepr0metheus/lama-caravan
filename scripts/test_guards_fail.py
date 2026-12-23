@@ -2251,9 +2251,109 @@ BREAKAGES = {
         ([], "static/js/cell-chat.js", 'draft: [question.text, now.draft].filter(Boolean).join("\\n")', "draft: question.text"),
         ([], "static/js/cell-chat.js", 'code === "cancelled" ? "" : " is-bad"', 'code === "cancelled" ? "" : ""'),
         ([], "static/js/cell-chat-page.js", "if (!named) this.say(this.chat.phaseWords(phase));", "this.say(this.chat.phaseWords(phase));"),
-        ([], "static/js/cell-chat-page.js", "if (cut > 0) stage.scrollTop -= Math.ceil(cut);", ""),
-        ([], "static/js/cell-chat-page.js", "if (!wait || this.sight.get(cellId) === false) return;", "if (!wait) return;"),
+        ([], "static/js/cell-chat-page.js", "if (cut > 0) room.scrollTop -= Math.ceil(cut);", ""),
+        ([], "static/js/cell-chat-page.js", "if (!end || this.sight.get(cellId) === false) return;", "if (!end) return;"),
+        # «Send» of the one who writes is kept on the screen when the assembly's head takes another line (issue #676).
+        ([], "static/js/cell-chat-page.js", 'if (send) view.querySelector(CellChatPage.SEND)?.scrollIntoView({ block: "nearest" });', ""),
+        # And when the answer takes its place over the field, or while a model that runs answers; never for a person who scrolled the page away.
+        ([], "static/js/cell-chat-page.js", "for (const part of [CellChatPage.SEND, CellChatPage.WHY])", "for (const part of [CellChatPage.WHY])"),
+        ([], "static/js/cell-chat-page.js", "if (this.sight.get(cellId) !== false) for (const part", "for (const part"),
+        ([], "static/js/cell-chat-page.js", ".busy ? view.querySelector(CellChatPage.SEND) : null", ".busy ? null : null"),
+        # The page moved for the path: «Send» under the field a person writes in is kept, and the row of a message that waits; nothing where the page stood.
+        ([], "static/js/cell-chat-page.js", 'if (writes?.send) view.querySelector(CellChatPage.SEND)?.scrollIntoView({ block: "nearest" });', ""),
+        ([], "static/js/cell-chat-page.js", "      this.keepSeen(view);\n      if (writes?.send)", "      if (writes?.send)"),
+        ([], "static/js/cell-chat-page.js", "    if (!scroll()) return;\n", "    scroll();\n"),
         ([], "static/js/in-place.js", "while (same && InPlace.key(same) !== InPlace.key(want)) same = same.nextSibling;", "same = null;"),
+    ],
+    "test_js_cell_log": [
+        # Issue #676. The log is read when its tab brings it onto the page; the page's own reading of it is said to nobody; a late answer of the
+        # read before does not stand in the place of the run picked since.
+        ([], "static/js/cell-log.js", "return came || grows ?", "return grows ?"),
+        ([], "static/js/cell-log.js", "quiet: !came", "quiet: false"),
+        ([], "static/js/cell-log.js", "if (this.of(k).reading !== reading) return this.of(k);", ""),
+        # Written over itself, it leaves the reader at their line, the choice at the run that was read and the keyboard on a press.
+        ([], "static/js/cell-log.js", "this.placeOf(cellId).drawn(view.querySelector(CellLog.LINES));", ""),
+        ([], "static/js/cell-log.js", "if (pick) pick.value = CellLog.chosen(this.of(cellId));", ""),
+        ([], "static/js/cell-log.js", 'if (inside && !view.contains(held)) view.querySelector("button")?.focus({ preventScroll: true });', ""),
+    ],
+    "test_js_power_step": [
+        # Issue #676. A build that stands has no figures of now; a start on its way has no start button: the switch it reads would stop it.
+        ([], "static/js/server-line.js", "const facts = !running && !isBroken ? [] : [", "const facts = ["),
+        ([], "static/js/launch-cell-stage.js", 'if (power.on || power.lamp === "moving") return talk("comes", says("pathTalkComes"));', ""),
+        # What went wrong stands under the facts whichever tab is open; the tab pressed is kept for its build; the last answer's speed says so.
+        ([], "static/js/launch-cell-stage.js", "return [notice, view.startHtml,", "return [view.startHtml,"),
+        ([], "static/js/machine-build.js", "return this.tabs.get(String(cellId)) || Object.keys(CellStage.TABS)[0];", "return Object.keys(CellStage.TABS)[0];"),
+        ([], "static/js/cell-speed.js", "...(this.held ? { said: this.words(format), tip: this.hint() } : { tip: this.words(format) })", "tip: this.words(format)"),
+        # An assembly inside an engine whose model is not in memory has no figure to name.
+        ([], "static/js/cell-memory.js", "if (this.reserved || !this.live) return [];", "if (this.reserved) return [];"),
+        # The power is the path's last step and the one an assembly opens on; its toggle stands outside the press on its words; the links of before
+        # lead to the tab their panel is now.
+        ([], "static/js/launch-path.js", '{ switch: "power", step: "power" },', '{ switch: "power", step: "power" },\n    { step: "talk", word: "pathNodePlace" },'),
+        ([], "static/js/machine-build.js", 'return this.nodes.get(String(cellId)) || "power";', 'return this.nodes.get(String(cellId)) || "params";'),
+        ([], "static/js/launch-path.js", "${LaunchSafety.html(state, view.key, node.step ? show : undefined)}", "${node.step ? show(LaunchSafety.html(state, view.key)) : LaunchSafety.html(state, view.key)}"),
+        ([], "static/js/cell-details-control.js", "cells, CellDetailsControl.tabOf(tab));", "cells);"),
+        ([], "static/js/machine-build.js", "    CELL_LOG.follow(doc);\n", ""),
+        # An assembly opened by a link: its path is brought into the page's window.
+        ([], "static/js/nodes-lane.js", "queueMicrotask(() => MACHINE_BUILD.bringPath());", "queueMicrotask(() => {});"),
+    ],
+    # Issue #676: the whole path of what a person opens, in the page's window. By a press on its row or its block: once, for what the path's own room
+    # shows, and only where the window holds it; the block's press has the keyboard back with no scroll of its own, which took the path away again.
+    "test_js_machine_build": [
+        ([], "static/js/machine-build.js", "        if (this.inspected) this.bringPath();\n", ""),
+        ([], "static/js/machine-build.js", "bringPath() { this.pathSight.bring(); }", "bringPath() { this.pathSight.keep(true); }"),
+        ([], "static/js/room-scroll.js", "bottom: Math.min(last.bottom, own.bottom) }", "bottom: last.bottom }"),
+        ([], "static/js/room-scroll.js", "top: Math.max(first.top, own.top)", "top: first.top"),
+        ([], "static/js/room-scroll.js", "if (!room || !first || last.bottom - first.top > room.bottom - room.top) return null;", "if (!room || !first) return null;"),
+        # A path that stood whole stands whole after a drawing: the words of a state push it down. Not one the person scrolled away, till they scroll it back,
+        # open something or have a higher window; and not under what they hold.
+        ([], "static/js/machine-build.js", "    this.keepPath();\n    CELL_LOG.follow(doc);", "    CELL_LOG.follow(doc);"),
+        ([], "static/js/machine-build.js", "if (!this.carry && !this.plan?.dragging) this.pathSight", "if (!this.plan?.dragging) this.pathSight"),
+        ([], "static/js/machine-build.js", "if (!this.carry && !this.plan?.dragging) this.pathSight", "if (!this.carry) this.pathSight"),
+        # Nor the empty path of nothing opened: a map that grew over it took its own lanes out of the window.
+        ([], "static/js/machine-build.js", "this.pathSight.keep(!!(this.inspected || this.model));", "this.pathSight.keep(true);"),
+        ([], "static/js/machine-build.js", "this.pathSight.keep(!!(this.inspected || this.model));", "this.pathSight.keep(!!this.inspected);"),
+        ([], "static/js/machine-build.js", '    doc.addEventListener("scroll", () => this.pathSight.scrolled(), true);\n', ""),
+        ([], "static/js/machine-build.js", "this.pathSight.scrolled(true);", "this.pathSight.scrolled();"),
+        ([], "static/js/room-scroll.js", "if (opened && this.whole && !this.left) this.before(", "if (opened && !this.left) this.before("),
+        ([], "static/js/room-scroll.js", "if (opened && this.whole && !this.left) this.before(", "if (opened && this.whole) this.before("),
+        ([], "static/js/room-scroll.js", "    if (!resized && Math.abs((Number(this.page()?.scrollTop) || 0) - this.at) < 1) return;\n", ""),
+        ([], "static/js/room-scroll.js", "    this.left = false;\n    this.scroll();", "    this.scroll();"),
+    ],
+    "test_js_machine_head": [
+        ([], "static/js/machine-head.js", '[data-machine-pick="${back}"]`)?.focus?.({ preventScroll: true });', '[data-machine-pick="${back}"]`)?.focus?.();'),
+        # What the live patch writes stands over the path: the path is looked at after it.
+        ([], "static/js/machine-head.js", "    MACHINE_BUILD.keepPath();\n", ""),
+    ],
+    # Issue #676: the toggle that stopped a model is the one that starts it. The question gives the keyboard back to its press — by the row it is in, over a drawing,
+    # and only where the press had it —, a drawing gives it to the same switch, and a switch on its way is not a disabled button, which throws it to the page.
+    "test_js_dialogs": [
+        ([], "static/js/dialogs.js", "  if (_from) pressAgain(_from)?.focus({ preventScroll: true });\n", ""),
+        ([], "static/js/dialogs.js", "opts.from && opts.from === document.activeElement ? opts.from : null;", "opts.from || null;"),
+        ([], "static/js/dialogs.js", ".find((el) => el.dataset.tId === from.dataset.tId)", "[0]"),
+        ([], "static/js/dialogs.js", "pressAgain(_from)?.focus({ preventScroll: true });", "pressAgain(_from)?.focus();"),
+    ],
+    "test_js_remote_cells": [
+        ([], "static/js/remote-cells.js", 'confirmLabel: t("dlgStartLabel"), scene: "start", from: b }', 'confirmLabel: t("dlgStartLabel"), scene: "start" }'),
+        ([], "static/js/remote-cells.js", 'confirmLabel: t("stop"), scene: "stop", from: b }', 'confirmLabel: t("stop"), scene: "stop" }'),
+    ],
+    "test_js_launch_path": [
+        ([], "static/js/launch-path.js", "    if (el?.matches?.(LaunchKeys.TOGGLE)) return { toggle: el.dataset.tId };\n", ""),
+        ([], "static/js/launch-path.js", "el.dataset.tId === held.toggle && !el.disabled", "el.dataset.tId === held.toggle"),
+        ([], "static/js/launch-path.js", " && !held?.step && !held?.toggle) return;", " && !held?.step) return;"),
+    ],
+    "test_js_launch_safety": [
+        ([], "static/js/launch-safety.js", "state.lamp === \"moving\" ? 'aria-disabled=\"true\"' : \"disabled\"", '"disabled"'),
+    ],
+    # By a row of the models' list.
+    "test_js_machine_models": [
+        ([], "static/js/machine-models.js", "        this.opened();\n", ""),
+    ],
+    "test_js_main": [
+        ([], "static/js/main.js", "opened: () => MACHINE_BUILD.bringPath() });", "});"),
+    ],
+    # A build with no memory limit of its own: its tile's hover does not say it runs under one (issue #676).
+    "test_js_cell_memory": [
+        ([], "static/js/cell-memory.js", 'tip: scope && scope.ceiling !== null ? this.scopeTitle() : ""', 'tip: scope ? this.scopeTitle() : ""'),
     ],
     "test_js_ui_parts": [
         ([], "static/js/ui-parts.js", 'if (!this.badge) return words;', "if (!this.badge || !this.labelSeries) return words;"),
@@ -2837,6 +2937,11 @@ def main():
     guards.extend(["test_js_on_demand_list", "test_js_on_demand", "test_js_ui_parts", "test_js_ui_menus", "test_js_polling"])
     # A message to a stopped model of a group, from its field to its end (#746).
     guards.extend(["test_js_on_demand_talk", "test_js_cell_message", "test_js_page_chat"])
+    # The Power step of a saved build in each of its states, and the log on its second tab (#676).
+    guards.extend(["test_js_power_step", "test_js_cell_log"])
+    # What a person opens has its whole path in the page's window; a build with no limit is not said to run under one (#676).
+    guards.extend(["test_js_machine_build", "test_js_machine_head", "test_js_machine_models", "test_js_main", "test_js_cell_memory"])
+    guards.extend(["test_js_dialogs", "test_js_remote_cells", "test_js_launch_path", "test_js_launch_safety"])
 
     unlisted = sorted(set(guards) - set(BREAKAGES))
     if unlisted:

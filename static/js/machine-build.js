@@ -7,6 +7,7 @@ import { AliasCatalogReader, BuildAliasValues, PlannedBuild } from "./build-valu
 import { AliasSettings } from "./alias-settings.js";
 import { BuildIdGrid } from "./build-id-grid.js";
 import { CELL_CHAT } from "./cell-chat.js";
+import { CELL_LOG } from "./cell-log.js";
 import { NewCellDefaults } from "./cell-defaults.js";
 import { SetOnEngine } from "./launch-sets.js";
 import { Qwen4Build } from "./cell-config.js";
@@ -36,10 +37,11 @@ import { lang, t } from "./i18n.js";
 import { LibraryLack } from "./library-lack.js";
 import { LibraryPath } from "./library-path.js";
 import { CellFit, MachineMap } from "./machine-head.js";
-import { MACHINE_PLAN } from "./machine-plan.js";
+import { MACHINE_PLAN, MachineDrag } from "./machine-plan.js";
 import { cellRunnerId } from "./model-jobs.js";
 import { PartCarry, PartLine, PartPlanAsk, PartRows } from "./part-places.js";
 import { CardRoom } from "./placement.js";
+import { PathSight, RoomScroll } from "./room-scroll.js";
 import { escapeHtml, toast } from "./utils.js";
 /** The mockups' three marks (var/mockups/launch-turbine-variants.html, the owner's «турбина — движок, картридж — квант, ползунки —
  *  сохранённые параметры»), drawn in the line's colour. */
@@ -141,12 +143,16 @@ export class MachineBuild {
     this.absent = null;
     // The node the last drawing showed in the stage, so that another node starts at the top of the stage and the same one stays scrolled.
     this.shown = "";
-    // What the path's own scroll showed when it was last looked at (`reveal`): the path (`pathKey`), the node the stage shows and what waits
-    // for the operator. Another path is read from its top (`leaveRoom`), another node or another thing that waits is brought into sight, and
-    // the same ones are left where the operator scrolled them.
+    // What the path's own scroll showed when it was last looked at (`reveal`): the path (`pathKey`), the node the stage shows and what waits for the
+    // operator. Another path is read from its top (`leaveRoom`), another node or wait is brought into sight, the same ones stay as they were scrolled.
     this.revealed = MachineBuild.UNREVEALED;
+    // The path in the page's own window (`bringPath`, `keepPath`): what a person writes in the conversation beside it goes before it.
+    this.pathSight = new PathSight({ page: () => this.doc?.querySelector?.(MachineDrag.PAGE), path: () => this.doc?.querySelector?.("[data-build-nodes]"),
+                                     before: (scroll) => CELL_CHAT.page.through(this.doc, scroll) });
     // The node each saved assembly's stage shows, by its cell's id: the one pressed last for it, kept past every drawing (`nodeOf`).
     this.nodes = new Map();
+    // The tab of its Power node each saved assembly shows, by the same id: the one pressed last for it (`tabOf`, issue #676).
+    this.tabs = new Map();
     // What the last drawing showed — the model's line, the board's word on each cell, the engines it was told (`runners`: the
     // registry's rows and `gate(row)`, the machine's trial gate of an engine's version, #223) and the cell inspected, if any — so that a
     // press acts on the cards it was pressed on, not on a list worked out again since.
@@ -228,7 +234,7 @@ export class MachineBuild {
 
   /** Nothing picked: the model's three steps empty, nothing locked, the stage on the first step. `held` keeps each card as it was picked —
    *  its name, its file, its fields — so the launch is read from what was chosen, not worked out again from a list that may have moved since.
-   *  `step` is the node of the path the stage shows (LaunchPath.STEPS): a step of the build, or the model, the place, the power, the talk. */
+   *  `step` is the node of the path the stage shows (LaunchPath.STEPS): a step of the build, or the model, the place, the power. */
   reset() {
     if (this.plan?.cellId === MachineBuild.KEY && !this.starting()) this.plan.clear();
     this.assembly?.release();
@@ -965,7 +971,6 @@ export class MachineBuild {
           : facts.uncertainty ? { words: facts.uncertainty }
           : !facts.canStart ? { words: t("pathPlaceTooSmall", { where: facts.where }), bad: true }
             : { words: facts.where || t("machineFitUnknown"), done: true },
-      talk: { words: t("pathTalkWhen"), dim: true },
     };
   }
 
@@ -986,7 +991,7 @@ export class MachineBuild {
   }
 
   /** What the path and its stage draw for a saved assembly (issue #104, stage 2; launch-path.js, launch-cell-stage.js): its node shown (`nodeOf`),
-   *  what stands at each step — its model, its engine, its quant, its settings, where it lies, whether it can be talked to — its two switches
+   *  what stands at each step — its model, its engine, its quant, its settings, where it lies — its two switches
    *  (`switches`), its state line read off its power (PathPhase.ofCell), its one number — the record's own, `c…` (issue #110: the hash of its
    *  settings is not said) — and its ⋯. `inspection` is the list's word on it (machine-models.js `inspection`): its cell's facts, its model's
    *  line, what the map says of it; `choice` its plan's line, `place` where a plan lays it, `on` whether it is chosen on the map. */
@@ -999,8 +1004,6 @@ export class MachineBuild {
     const planned = !!this.plan?.on && this.plan.cellId === id;
     const running = MachineMap.phase(server) === "running";
     const held = MachineMap.groupOf(MachineMap.phase(server)) === "holds";
-    const talkable = !!details?.talkable;
-    const trial = talkable && OwnLine.of(server)?.trial;
     // One of a switched-on on-demand group is written to while it stands: the caravan puts it on its card for the message (issue #746).
     const member = !!CELL_CHAT.talk(id), writes = member && !running && !!details?.chat;
     const unsaid = t("pathCellUnsaid");
@@ -1016,7 +1019,7 @@ export class MachineBuild {
     const partMove = planned && this.plan.part ? this.plan.part : null;
     const partLine = partMove ? this.partLine.of(this.keptBuild(server, inspection.title || id), server?.engineId, this.plan.fields, () => this.redraw()) : null;
     return {
-      builder: this, line: inspection.line, key: id, title: inspection.title, open: true, shown: this.nodeOf(id),
+      builder: this, line: inspection.line, key: id, title: inspection.title, open: true, shown: this.nodeOf(id), tab: this.tabOf(id),
       number: t("machineCellIdWord", { id }), numberTip: t("machineCellIdTip"), tools: details ? details.moreHtml() : "",
       fix: switches.fix, power: switches.power,
       // A stopped one says since when (issue #158): the list's word on it, by the one rule its row says it by (MachineMap.lastStopOf).
@@ -1031,13 +1034,9 @@ export class MachineBuild {
         params: { words: String(facts.sets || ""), done: true },   // nothing to name is no words: a saved assembly has its set (#737)
         place: planned && !canStart ? { words: t("pathPlaceTooSmall", { where }), bad: true }
           : planned ? { words: `→ ${where}`, next: true } : { words: String(facts.verdict || "") || unsaid, done: held },
-        talk: { words: t(!talkable ? "pathTalkNone" : writes ? "pathTalkWrite" : !running ? "pathTalkWhen" : trial ? "pathTryChat" : "pathTalkNow"), done: talkable && running && !trial, dim: !(talkable && running) && !writes },
       },
       details, startHtml: this.startWords(id), facts, choice, on, running, member, writes, releasable: this.releasable(inspection), notes, engineRows, modelFacts,
       config, partPlan, partRows, partMove, partLine,
-      // The window its model is set to, as the card and the tile say it (topology-nodes.js ctxFacts, card-rows.js CellContext): the summary
-      // line of the Summary & talk node reads it (issue #264), never a second rule. Null for a cell whose window is no token count (a speech cell).
-      ctx: cell.ctx || null,
       // What it takes where a plan lays it; one it holds and no plan moves says what it holds on the map's line instead.
       estimate: new PlaceEstimate(planned || !held ? place : null, { unweighed, gb }),
     };
@@ -1111,14 +1110,13 @@ export class MachineBuild {
     const said = { choice, on, canStart, where, place, unweighed, gb, notes, engineRows: EngineNote.rows(engineRows, this.engineCatalog), modelFacts };
     const view = inspection ? this.cellView({ inspection, ...said }) : this.pathView(said);
     this.drawn.estimate = view.estimate;
-    this.leave(inspection ? `${inspection.id}:${view.shown}` : view.shown);
+    this.leave(inspection ? [inspection.id, view.shown, view.shown === "power" && view.tab].filter(Boolean).join(":") : view.shown);
     this.leaveRoom();
     const shell = inspection
       ? `<section class="machine-build is-path is-cell" aria-label="${escapeHtml(inspection.title || inspection.id)}" data-t="machine-build"`
         + ` data-t-id="${escapeHtml(inspection.id)}" data-t-state="cell" data-cell-details-live data-cell-id="${escapeHtml(inspection.id)}"`
-        // What its nodes hold, said to the page's listeners before the node is drawn: settings edited here (cell-settings.js fills its form
-        // when the Settings node is pressed) and a server log of its own (cell-log.js reads it when the Power node is pressed).
-        + `${view.details?.footSlot ? " data-cell-edits" : ""}${view.details?.logTail ? " data-cell-log" : ""}>`
+        // Settings edited here, said to the page's listeners before their node is drawn (cell-settings.js fills its form when it is pressed).
+        + `${view.details?.footSlot ? " data-cell-edits" : ""}>`
       : `<section class="machine-build is-path${this.assembly.fixed ? " is-fixed" : ""}" aria-label="${title}" data-t="machine-build"`
         + `${line ? ` data-t-id="${escapeHtml(line.name)}"` : ""} data-t-state="${this.state()}">`;
     const stage = `<div class="launch-stage${inspection ? " cw" : ""}" data-build-stage data-t="machine-build-stage" data-t-id="${escapeHtml(view.shown)}" role="region"`
@@ -1183,24 +1181,26 @@ export class MachineBuild {
       // The card in the Place node is the assembly shown, carried onto a lane; a press on it is no row's press that shows or hides one.
       if (!cell || event.target?.closest?.("[data-machine-own], [data-build-stage]") || event.target?.closest?.("[data-train-target]") || cell.dataset.machinePick === MachineBuild.KEY) return;
       this.inspect(this.inspected === cell.dataset.machinePick ? "" : cell.dataset.machinePick);
-      Promise.resolve().then(() => this.redraw());
+      Promise.resolve().then(() => {
+        this.redraw();
+        if (this.inspected) this.bringPath();
+      });
     }, true);
     doc.addEventListener("click", (e) => this.clicked(e));
     // A word typed into the engine IDs' search filters the cards in place (EngineIdGrid.typed): the search keeps its caret.
     doc.addEventListener("input", (e) => this.ids.grid.typed(e.target));
-    doc.addEventListener("click", e => {
-      if (e.target?.closest?.("a[data-launch-catalog]")) this.rememberReturn();
-    });
+    doc.addEventListener("click", (e) => { if (e.target?.closest?.("a[data-launch-catalog]")) this.rememberReturn(); });
     // A node the keyboard reaches is in sight in the path's room (`bring`), as the node the stage shows is.
     doc.addEventListener("focusin", (e) => {
       const node = e.target?.closest?.("[data-build-nodes] [data-build-step]");
-      if (node) MachineBuild.bring(node.closest("[data-build-nodes]"), node);
+      if (node) RoomScroll.bring(node.closest("[data-build-nodes]"), node);
     });
     doc.addEventListener("pointerdown", (e) => this.down(e));
     doc.addEventListener("pointermove", (e) => this.moving(e));
     doc.addEventListener("pointerup", (e) => this.up(e));
     doc.addEventListener("pointercancel", () => this.drop());
-    globalThis.addEventListener?.("resize", () => this.mounted());
+    doc.addEventListener("scroll", () => this.pathSight.scrolled(), true);
+    globalThis.addEventListener?.("resize", () => { this.mounted(); this.pathSight.scrolled(true); });
     globalThis.addEventListener?.("pageshow", e => { if (e.persisted) this.readOnce(true); });
   }
 
@@ -1208,13 +1208,15 @@ export class MachineBuild {
    *  that laid it, a start that made it), on node `node` when one is named, else on the node it showed last; the builder's key, or nothing,
    *  shows the assembly being built again. An assembly shown picks its model on the list (`pickModelOf`, issue #152): every way of showing one
    *  comes through here, so none of them leaves the list framed on another model. `cells` is the board's word on the cells, by cellId: what the
-   *  last drawing showed, unless the caller holds a fresher one — a link opens its assembly before the builder's first drawing. */
-  inspect(cellId, node = "", cells = this.drawn.cells) {
+   *  last drawing showed, unless the caller holds a fresher one — a link opens its assembly before the builder's first drawing. `tab` is the tab of its
+   *  Power node, when a link names one. */
+  inspect(cellId, node = "", cells = this.drawn.cells, tab = "") {
     const id = cellId === MachineBuild.KEY ? "" : String(cellId || "");
     if (id) { this.everPicked = true; this.pickModelOf(cells?.get?.(id)); }
     if (id && this.plan?.cellId === MachineBuild.KEY && !this.starting()) this.plan.clear();
     this.inspected = id;
     if (this.inspected && LaunchPath.STEPS.includes(node)) this.nodes.set(this.inspected, node);
+    if (this.inspected && tab) this.tabs.set(this.inspected, tab);
     this.panel.close();
   }
 
@@ -1231,11 +1233,22 @@ export class MachineBuild {
     if (name ? this.models.pick(name) : this.models.drop()) this.follow({ name }, this.host);
   }
 
-  /** The node the stage shows for the saved assembly `cellId`: the one pressed last for it, else the Summary & talk node (issue #264) — a click
-   *  on any assembly in the list opens its summary and its conversation, whatever its state. A node named explicitly (a link's `?tab=`, a drag
-   *  that laid it on Place) is remembered and kept; the default is only the landing node of an assembly opened without one. */
+  /** The node the stage shows for the saved assembly `cellId`: the one pressed last for it, else the Power node (issue #676) — a click on any
+   *  assembly in the list opens what it does and its conversation, whatever its state. A node named explicitly (a link's `?tab=`, a drag that
+   *  laid it on Place) is remembered and kept; the default is only the landing node of an assembly opened without one. */
   nodeOf(cellId) {
-    return this.nodes.get(String(cellId)) || "talk";
+    return this.nodes.get(String(cellId)) || "power";
+  }
+
+  /** The tab of the Power node the saved assembly `cellId` shows: the one pressed last for it while the page is open, else the conversation. */
+  tabOf(cellId) { return this.tabs.get(String(cellId)) || Object.keys(CellStage.TABS)[0]; }
+
+  /** A tab of the Power node pressed, of the saved assembly shown. */
+  showTab(tab) {
+    if (!this.inspected || this.tabOf(this.inspected) === tab) return false;
+    this.tabs.set(this.inspected, tab);
+    this.redraw();
+    return true;
   }
 
   /** A press on the builder: the lock locks or releases, «✕ Clear the pick» empties a step, a card goes
@@ -1256,6 +1269,8 @@ export class MachineBuild {
     if (focus) return this.focusQuant(focus.dataset.quantFocus, focus.dataset.quantName);
     const card = e.target?.closest?.("[data-build-card]");
     if (card) return this.press(card.dataset.buildCard, card.dataset.buildKey);
+    const tab = e.target?.closest?.("[data-build-tab]");
+    if (tab) return this.showTab(tab.dataset.buildTab);
     const step = e.target?.closest?.("[data-build-step]");
     if (step) return this.show(step.dataset.buildStep);
     return undefined;
@@ -1377,21 +1392,26 @@ export class MachineBuild {
     return true;
   }
 
-  /** A node of the path shown in the stage (LaunchPath.STEPS): a step's cards, the model, the place, the power, the talk — of the assembly
+  /** A node of the path shown in the stage (LaunchPath.STEPS): a step's cards, the model, the place, the power — of the assembly
    *  being built, or of the saved one shown, whose node is kept for it (`nodes`). */
   show(kind) {
     if (!LaunchPath.STEPS.includes(kind)) return false;
-    if (this.inspected) {
-      if (this.nodeOf(this.inspected) === kind) return false;
-      this.nodes.set(this.inspected, kind);
-    } else {
-      if (kind === this.step) return false;
-      this.step = kind;
-    }
+    if (kind === (this.inspected ? this.nodeOf(this.inspected) : this.step)) return false;
+    if (this.inspected) this.nodes.set(this.inspected, kind);
+    else this.step = kind;
     this.panel.close();
     this.redraw();
+    // The Power node's room is higher than the others' in a low window (launch-path.css): its row went under the window's edge from under the press.
+    RoomScroll.bring(this.doc?.querySelector?.(MachineDrag.PAGE), this.doc?.querySelector?.(`[data-build-nodes] [data-build-step="${kind}"]`));
     return true;
   }
+
+  /** The path of what the person has just opened — an assembly by its row, its block, a link or the board's card, a model of the list — whole in the page's
+   *  window (issue #676), after the drawing that shows it. A drag that lays an assembly and a start that makes one do not ask: the eyes are elsewhere. */
+  bringPath() { this.pathSight.bring(); }
+
+  /** The page was drawn, or a part of it: the path of what is opened that stood whole in the window does again, but not under a card or an assembly in hand. */
+  keepPath() { if (!this.carry && !this.plan?.dragging) this.pathSight.keep(!!(this.inspected || this.model)); }
 
   /** What is picked changed. A plan laid for the launch was laid for another cell, and goes (a plan belongs to its cell, MachinePick). The
    *  launch, whole, is chosen on the map, so its places and where it would lie show at once; not whole, the map has no launch to lay. */
@@ -1411,6 +1431,8 @@ export class MachineBuild {
     this.reveal(doc);
     QUANT_PLACE.mounted(doc);
     CELL_CHAT.page.mounted(doc);
+    this.keepPath();
+    CELL_LOG.follow(doc);
   }
 
   /** Whose path the block shows: a saved assembly's, by its record, or the draft's, by its round — a new round begins whenever the places are
@@ -1440,47 +1462,7 @@ export class MachineBuild {
     const shown = { path: this.pathKey(), step: node?.dataset?.buildStep || "", waits: waits?.dataset?.buildWaits || waits?.dataset?.buildStep || "" };
     const another = shown.path !== this.revealed.path || shown.step !== this.revealed.step || shown.waits !== this.revealed.waits;
     this.revealed = shown;
-    const room = nodes.getBoundingClientRect?.();
-    if (!another || !room) return false;
-    // The power's node is the button at the end of its switch's row: the row is what is brought into sight, whole.
-    const boxOf = (one) => (one ? (one.closest?.(".launch-path-switch") || one).getBoundingClientRect?.() || null : null);
-    const [shownBox, waitsBox] = [boxOf(node), boxOf(waits)];
-    const now = nodes.scrollTop;
-    // A box as it would stand with the room scrolled to `top`.
-    const at = (box, top) => ({ top: box.top - (top - now), bottom: box.bottom - (top - now) });
-    let top = now;
-    if (waitsBox) {
-      const there = MachineBuild.sight(room, waitsBox, now);
-      if (!shownBox || MachineBuild.sight(room, at(shownBox, there), there) === there) top = there;
-    }
-    if (shownBox) top = MachineBuild.sight(room, at(shownBox, top), top);
-    return MachineBuild.scroll(nodes, top);
-  }
-
-  /** Where a room scrolled to `top` stands to hold `box` in sight (`room` and `box` are rects in the viewport), read top-down: where it is
-   *  when the box is in sight; else as low as it holds the box, so as many of the nodes before it as fit stay above it (the room at its top
-   *  when the box fits there), never with the nodes before it scrolled away above it. A rule of numbers alone: `bring` and `reveal` scroll
-   *  by it. */
-  static sight(room, box, top) {
-    if (box.top >= room.top && box.bottom <= room.bottom) return top;
-    // A point of the viewport is this far down the room's content.
-    const at = top - room.top;
-    return Math.max(0, Math.min(box.top + at, box.bottom + at - (room.bottom - room.top)));
-  }
-
-  /** The room `nodes` scrolled to `top`, unless it stands there already. True when it scrolled. */
-  static scroll(nodes, top) {
-    if (Math.abs(top - nodes.scrollTop) < 1) return false;
-    nodes.scrollTop = top;
-    return true;
-  }
-
-  /** `node` in sight within the scroll of `nodes` (`sight`) — the room alone, so the page does not move. True when the room scrolled. */
-  static bring(nodes, node) {
-    const room = nodes?.getBoundingClientRect?.();
-    const box = node?.getBoundingClientRect?.();
-    if (!room || !box) return false;
-    return MachineBuild.scroll(nodes, MachineBuild.sight(room, box, nodes.scrollTop));
+    return another && RoomScroll.bringBoth(nodes, node, waits);
   }
 
   // ── a card carried ───────────────────────────────────────────────────────────────────────────────────

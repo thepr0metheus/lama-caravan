@@ -29,8 +29,8 @@ the machine's warning line and the board's badge (`squeezeLine`), the row of «R
 their hover), the chip in the window's «worth knowing» (its tip) — are pinned to read them from the class, not to write sentences of their own.
 
 The live patch (2026-11-07: a voice cell's badge said "GPU 0.3G" for minutes while it held 2.4): the report read once for the builder and the patch
-(`cards`, `measured` — nothing filled in where nothing is told), a card's figure in the window ("2.4 GB", the dash for none), the window's tile of a part
-with its live marks, and `patch` — it writes a drawing again from the next report, writes nothing when nothing moved, and nothing for a memory no process
+(`cards`, `measured` — nothing filled in where nothing is told), a card's figure in the window ("2.4 GB", the dash for none), the facts of the Power step
+(issue #676: what it holds, with its ceiling), and `patch` — it writes a drawing again from the next report, writes nothing when nothing moved, and nothing for a memory no process
 holds or a port with no model. The patch over the real board is pinned in test_js_cell_memory_live.py.
 
 The module is loaded FOR REAL with utils.js; i18n (English words) is a stand-in.
@@ -51,9 +51,11 @@ from _board_source import BoardSource  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 LANGS = sorted(p.stem for p in (ROOT / "static" / "js" / "i18n").glob("*.js"))
-KEYS = ["cellRamTitle", "cellMemUnknownTitle", "cellRamEstChipTitle", "cellMemIdleTitle", "cellMemLoadingTitle", "cwWayStarting", "cwWayCopying", "cwWayLoading",
+KEYS = ["cellRamTitle", "cellMemUnknownTitle", "cellRamEstChipTitle", "cellMemIdleTitle", "cellMemLoadingTitle",
+        # #676: the words of the two facts of the Power step's row.
+        "cwTileGpu", "cwFactOf", "cwMemHeld", "cwMemNone", "cwMemUnknown",
         # #183: the words of the charge against its ceilings — the chip, the window's tile, the machine's warning line, the row of running cells.
-        "cwTileScope", "cellMemLimitUnknown", "cellMemLimitOldScout", "cellMemLimitMac", "cellMemLimitNone", "cellMemLimitTip", "cellMemSqueezedTip", "cellMemLimitHard", "cellMemLimitCrossings",
+        "cwScopeNone", "cellMemLimitUnknown", "cellMemLimitOldScout", "cellMemLimitMac", "cellMemLimitNone", "cellMemLimitTip", "cellMemSqueezedTip", "cellMemLimitHard", "cellMemLimitCrossings",
         "cellMemLimitStall", "cwScopeRoom", "cwScopeSqueezed", "cwScopeRoomOperator", "cwScopeSqueezedOperator", "cwScopeSqueezedMeans", "cwScopeSqueezedFix",
         "cwScopeStallSeconds", "cwScopeStallMinutes", "cwScopeStallHours", "machineDoingSqueezed"]
 
@@ -75,6 +77,8 @@ const say = (key, vars = {}) => {
 };
 globalThis.__stubReturns = { "i18n.t": say };
 const { CellMemory } = await import("../static/js/cell-memory.js");
+const { StageParts } = await import("../static/js/stage-parts.js");
+const { Page } = await import("./_js_dom.mjs");
 const pass = [];
 const eq = (got, want, why) => { assert.deepEqual(got, want, why + ` (got ${JSON.stringify(got)})`); pass.push(why); };
 const GB = 2 ** 30;
@@ -209,7 +213,8 @@ eq(titles(of({ live: true, gpuKnown: false, ramBytes: null, heldTitle: "Memory O
   const why = (node) => {
     const memory = CellMemory.of({ live: true, ...CellMemory.measured({ ramBytes: GB, memory: null }, node) });
     const [kind, tip] = scope(memory.html()).slice(1);
-    assert.deepEqual([kind, tip], ["unknown", esc(memory.scopeTile("").sub)], "the chip's tip and the window's tile say one sentence");
+    const { said } = memory.facts().find(({ id }) => id === "ram");
+    assert.deepEqual([kind, tip, said], ["unknown", esc(memory.scopeWords()), `${en.cwMemHeld} · ${memory.scopeWords()}`], "the chip's tip and the RAM's fact say one sentence");
     return memory.scopeWords();
   };
   const all = (words, n) => Array(n).fill(words);
@@ -222,9 +227,7 @@ eq(titles(of({ live: true, gpuKnown: false, ramBytes: null, heldTitle: "Memory O
   eq([box(""), box(undefined), {}, undefined].map((node) => why(node)), all(en.cellMemLimitUnknown, 4),
      "negative: a machine that does not say the version of its scout blames nobody");
   const starting = CellMemory.of({ phase: "starting", ...CellMemory.measured({ ramBytes: GB }, box("2.80.0", "darwin")) });
-  eq([starting.scopeWords(), scope(starting.html())[2], CellMemory.of({ phase: "stopped", ...CellMemory.measured({}, box("2.80.0", "darwin")) }).scopeWords()],
-     [en.cwWayStarting, esc(en.cellMemLimitMac), en.cwMemIdle],
-     "negative: a build on its way says its start in the window's tile, and one that stands that it stands: the reason is the chip's alone there");
+  eq(scope(starting.html())[2], esc(en.cellMemLimitMac), "a build on its way has the chip too, with the same reason");
   eq([scope(of({ gpuKnown: true, ramBytes: GB })), scope(of({ live: true, reserved: true, ramBytes: GB }))], [null, null],
      "negative: a cell that does not run holds nothing, and a port with no model has no scope — no chip on either");
   eq([CellMemory.scopeOf(undefined), CellMemory.scopeOf({ chargeBytes: "x" })], [null, null],
@@ -259,15 +262,8 @@ eq(titles(of({ live: true, gpuKnown: false, ramBytes: null, heldTitle: "Memory O
       CellMemory.squeezeMeans(null), CellMemory.squeezeLine(undefined)], ["", "", "", "", ""],
      "negative (issue #204): a cell under its ceiling, or a cell the scout says nothing of, is told no squeeze — an explanation of a squeeze "
      + "that is not there would scare the operator in advance, and absence is not drawn as a warning");
-  const m = CellMemory.of(mem(46, 45, 48, 0, 0));
-  eq(m.scopeTile(en.cwTileScope), { id: "scope", label: en.cwTileScope, value: "46.0G", sub: w("cwScopeSqueezed", { ceiling: "45.0G" }),
-                                    live: "data-live-cwscope", liveSub: "data-live-cwscopesub" },
-     "the window's tile of the charge: the figure and the squeeze under it, marked for the live patch as the Speed and RAM tiles are");
-  eq([CellMemory.of({}).scopeWords(), CellMemory.of({ live: true, scope: { chargeBytes: 38 * GB, highBytes: 46 * GB } }).scopeWords(),
-      ...["loading", "starting", "downloading"].map((phase) => CellMemory.of({ phase }).scopeWords())],
-     [en.cwMemIdle, w("cwScopeRoom", { ceiling: "46.0G" }), en.cwWayLoading, en.cwWayStarting, en.cwWayCopying],
-     "the tile's words: a cell that stands says it stands; one with room says it is under its ceiling; one on its way says its start (issue #99), "
-     + "not that it does not run");
+  eq([CellMemory.of(mem(38, 46)).scopeWords(), CellMemory.of(mem(38, null)).scopeWords()], [w("cwScopeRoom", { ceiling: "46.0G" }), en.cwScopeNone],
+     "the ceiling in words: how near it is; negative: a scope with no ceiling says that it has none, and not «under its none ceiling» (issue #676)");
   // #192: the same figures under a ceiling the operator wrote themselves say whose number it is. «Over its own ceiling» does not
   // tell them the way out is a field of their own; «over the ceiling you set» does, and an answer of a scout too old to name an
   // author is the rule's ceiling — the truth of every scope drawn before the field, not a guess of one.
@@ -281,7 +277,7 @@ eq(titles(of({ live: true, gpuKnown: false, ramBytes: null, heldTitle: "Memory O
      + "and an answer that names none is the rule's (negative: the absence is not read as an operator's)");
   eq(["resolving", "downloading", "starting", "loading"].map((phase) => { const s = scope(of({ phase, gpuKnown: true, ramBytes: GB })); return s && s[1]; }),
      [null, null, "unknown", "unknown"],
-     "the chip is drawn where a process can already hold a charge (its start runs), and not where none is — resolving, copying: the window's tile tells their start");
+     "the chip is drawn where a process can already hold a charge (its start runs), and not where none is — resolving, copying");
   eq([CellMemory.of({}).squeezeChip(), CellMemory.of(mem(38, 46)).squeezeChip(), !!CellMemory.of(mem(46, 45)).squeezeChip()],
      ["", "", true],
      "the squeeze alone belongs where only a problem belongs — the window's «worth knowing» line: a parked cell and a cell with room say nothing there");
@@ -315,11 +311,29 @@ eq(CellMemory.measured({ memory: { chargeBytes: 46 * 2 ** 30, highBytes: null } 
 }
 eq([2434, 1024, 0, null, undefined, NaN, -5, "x"].map((mib) => CellMemory.cardFigure(mib)), ["2.4 GB", "1.0 GB", "—", "—", "—", "—", "—", "—"],
    "a card's figure in the window's Memory tab: one place of gigabytes; negative: nothing held there, or no figure, is the dash — never \"0.0 GB\" or \"NaN GB\"");
-eq(CellMemory.of({ live: true, gpuKnown: true, ramBytes: 5.5 * GB, vramBytes: 2.4 * GB }).tile("gpu", "Video memory"),
-   { id: "gpu", label: "Video memory", value: "2.4G", sub: en.cwMemHeld, live: "data-live-cwgpu", liveSub: "data-live-cwgpusub" },
-   "the window's tile of a part says the badge's figure and, under it, what kind of figure it is — marked for the live patch");
-eq(CellMemory.of({ fileBytes: 7.5 * GB }).tile("ram", "RAM"), { id: "ram", label: "RAM", value: "—", sub: en.cwMemIdle, live: "data-live-cwram", liveSub: "data-live-cwramsub" },
-   "negative: a parked cell's RAM tile — nothing to expect: the dash, and the words say it does not run");
+
+// ── its two facts in the row of the Power step (issue #676): the figures alone, what they are in the hover and for a reader of the screen ──
+const HELD = { live: true, gpuKnown: true, ramBytes: 23.4 * GB, vramBytes: 23.6 * GB, split: "GPU1: 23.6 GiB" };
+const facts = (more = {}) => CellMemory.of({ ...HELD, ...more }).facts();
+const under = (charge, high, more = {}) => ({ scope: { chargeBytes: charge * GB, highBytes: high === null ? null : high * GB, ...more } });
+{
+  const gpu = { id: "gpu", word: en.cwTileGpu, text: "23.6 GB", said: en.cwMemHeld, tip: `${en.vramChipTitle} — GPU1: 23.6 GiB`, state: "known", tone: "", live: true };
+  const mine = under(31.2, 44, { highSaid: "operator" });
+  const ram = { id: "ram", word: en.cwTileRam, text: "23.4 of 44 GB", said: `${en.cwMemHeld} · ${w("cwScopeRoomOperator", { ceiling: "44.0G" })}`,
+                tip: CellMemory.of({ ...HELD, ...mine }).scopeTitle(), state: "known", tone: "", live: true };
+  eq(facts(mine), [gpu, ram], "the video memory, then the RAM with its ceiling beside it; that it is held now and whose the ceiling is go to the hover and to the reader");
+  assert.ok(ram.tip.includes("31.2G"), "and the hover tells the charge the ceiling is weighed against");
+  eq(facts(under(31.2, 42.3))[1].text, "23.4 of 42.3 GB", "a ceiling that is no whole number is told whole");
+  const alone = [[under(31.2, null), en.cwScopeNone], [{}, en.cellMemLimitUnknown], [{ limitWhy: "cellMemLimitMac" }, en.cellMemLimitMac]];
+  eq(alone.map(([more]) => { const { text, said, tip } = facts(more)[1]; return [text, said, tip]; }), alone.map(([, why]) => ["23.4 GB", `${en.cwMemHeld} · ${why}`, ""]),
+     "negative: no ceiling, or nobody says one — the held figure alone, and the hover says why: that alone, no word of a limit the build runs under");
+  const over = facts(under(46, 45))[1];
+  eq([over.tone, over.said], ["warn", `${en.cwMemHeld} · ${w("cwScopeSqueezed", { ceiling: "45.0G" })}`], "over its ceiling the fact is a warning, in words too");
+  eq([facts({ vramBytes: 0 })[0], facts({ gpuKnown: false })[0], facts({ ramBytes: null, ...under(31.2, 44) })[1]].map(({ text, said, state }) => [text, said, state]),
+     [["0 GB", en.cwMemNone, "known"], [en.cwMemUnknown, "", "unknown"], [en.cwMemUnknown, w("cwScopeRoom", { ceiling: "44.0G" }), "unknown"]],
+     "nothing held is a measured 0; negative: a figure nobody told is said as not told, quiet — never a dash, and never a 0");
+  eq(facts({ reserved: true }), [], "negative: a port with no model has none");
+}
 
 // ── the live patch writes a drawing again (topology-render.js syncTopologyLive) ──
 {
@@ -336,26 +350,24 @@ eq(CellMemory.of({ fileBytes: 7.5 * GB }).tile("ram", "RAM"), { id: "ram", label
   const page = () => {
     const ram = EL({ class: "mbadge mbadge-ram", "data-t": "cell-ram", "data-t-state": "held", title: en.cellRamTitle }, "RAM 3.7G");
     const gpu = EL({ class: "mbadge mbadge-vram", "data-t": "cell-gpu", "data-t-state": "held", title: `${en.vramChipTitle} — GPU0: 0.3 GiB` }, "GPU 0.3G");
-    const tiles = { "[data-live-cwgpu]": EL({}, "0.3G"), "[data-live-cwgpusub]": EL({}, en.cwMemHeld), "[data-live-cwram]": EL({}, "3.7G"), "[data-live-cwramsub]": EL({}, en.cwMemHeld),
-                    "[data-live-cwscope]": EL({}, "3.7G"), "[data-live-cwscopesub]": EL({}, "under its 46.0G ceiling") };
     const sc = EL({ class: "mbadge mbadge-mem-limit", "data-t": "cell-mem-limit", "data-t-state": "room", title: "old tip" }, "3.7G/46.0G");
     const card0 = EL({ "data-live-cwcard": "0" }, "0.3 GB"), card1 = EL({ "data-live-cwcard": "1" }, "1.0 GB");
     sc.lastElementChild = sc;
-    return { ram, gpu, sc, tiles, cards: [card0, card1],
-             root: ROOT({ '[data-t="cell-ram"]': ram, '[data-t="cell-gpu"]': gpu, ...tiles, "all [data-live-cwcard]": [card0, card1],
+    return { ram, gpu, sc, cards: [card0, card1],
+             root: ROOT({ '[data-t="cell-ram"]': ram, '[data-t="cell-gpu"]': gpu, "all [data-live-cwcard]": [card0, card1],
                           'all [data-t="cell-mem-limit"]': [sc] }) };
   };
   const said = (p) => [p.ram.attrs.class, p.ram.attrs["data-t-state"], p.ram.text, p.gpu.attrs.class, p.gpu.text, p.gpu.attrs.title,
-                       ...Object.values(p.tiles).map((x) => x.text), ...p.cards.map((x) => x.text), p.sc.attrs.class, p.sc.attrs["data-t-state"], p.sc.text];
-  const writes = (p) => [p.ram, p.gpu, p.sc, ...Object.values(p.tiles), ...p.cards].reduce((sum, x) => sum + x.writes, 0);
+                       ...p.cards.map((x) => x.text), p.sc.attrs.class, p.sc.attrs["data-t-state"], p.sc.text];
+  const writes = (p) => [p.ram, p.gpu, p.sc, ...p.cards].reduce((sum, x) => sum + x.writes, 0);
   const later = { live: true, ...CellMemory.measured({ gpuIndexes: [0], gpuMem: { "0": 2434 } }, { gpus: [{ index: 0 }] }) };
   const p = page();
   CellMemory.of(later).patch(p.root);
   eq(said(p), ["mbadge mbadge-mem-unknown", "unknown", "RAM —", "mbadge mbadge-vram", "GPU 2.4G", `${en.vramChipTitle} — GPU0: 2.4 GiB`,
-               "2.4G", en.cwMemHeld, "—", en.cwMemUnknown, "—", en.cellMemLimitUnknown, "2.4 GB", "—",
+               "2.4 GB", "—",
                "mbadge mbadge-mem-limit", "unknown", "—/—"],
      "the patch writes a drawing again from the next report: the GPU badge's figure and tip, the RAM badge turned into the dash (no longer told) with "
-     + "its class and state, the tiles' figures and words, each card's figure — a card it holds nothing on any more says the dash; and the chip of the "
+     + "its class and state, each card's figure — a card it holds nothing on any more says the dash; and the chip of the "
      + "charge goes to the dash too (#183): the room it was drawn with must not outlive the scope that said it");
   const again = writes(p);
   CellMemory.of(later).patch(p.root);
@@ -363,13 +375,10 @@ eq(CellMemory.of({ fileBytes: 7.5 * GB }).tile("ram", "RAM"), { id: "ram", label
   // #183: a squeeze is not a phase — it comes and goes while the card stands, and the patch must not keep saying «room».
   const squeeze = page();
   CellMemory.of({ ...later, scope: { chargeBytes: 46 * GB, highBytes: 45 * GB, maxBytes: 48 * GB, highEvents: 9, stallMicros: 7 * 10 ** 6 } }).patch(squeeze.root);
-  eq([squeeze.sc.attrs.class, squeeze.sc.attrs["data-t-state"], squeeze.sc.text, squeeze.tiles["[data-live-cwscope]"].text, squeeze.tiles["[data-live-cwscopesub]"].text],
-     ["mbadge mbadge-mem-limit mbadge-mem-squeezed", "squeezed", "46.0G/45.0G", "46.0G", w("cwScopeSqueezed", { ceiling: "45.0G" })],
-     "the squeeze comes: the chip turns amber in place and the window's tile says the charge over its ceiling");
+  eq([squeeze.sc.attrs.class, squeeze.sc.attrs["data-t-state"], squeeze.sc.text], ["mbadge mbadge-mem-limit mbadge-mem-squeezed", "squeezed", "46.0G/45.0G"],
+     "the squeeze comes: the chip turns amber in place");
   CellMemory.of({ ...later, scope: { chargeBytes: 40 * GB, highBytes: 45 * GB, maxBytes: 48 * GB, highEvents: 9, stallMicros: 7 * 10 ** 6 } }).patch(squeeze.root);
-  eq([squeeze.sc.attrs.class, squeeze.sc.attrs["data-t-state"], squeeze.tiles["[data-live-cwscopesub]"].text],
-     ["mbadge mbadge-mem-limit", "room", w("cwScopeRoom", { ceiling: "45.0G" })],
-     "the squeeze goes (the kernel took a page back, the charge fell under): the chip calms down, and so does the tile's word");
+  eq([squeeze.sc.attrs.class, squeeze.sc.attrs["data-t-state"]], ["mbadge mbadge-mem-limit", "room"], "the squeeze goes (the kernel took a page back, the charge fell under): the chip calms down");
   const parked = page();
   CellMemory.of({ ...later, live: false, fileBytes: 7.5 * GB }).patch(parked.root);
   const reserved = page();
@@ -384,28 +393,29 @@ eq(CellMemory.of({ fileBytes: 7.5 * GB }).tile("ram", "RAM"), { id: "ram", label
   const loading = page();
   CellMemory.of({ ...later, live: false, phase: "loading" }).patch(loading.root);
   eq(said(loading), ["mbadge mbadge-ram", "held", "RAM 3.7G", "mbadge mbadge-vram-est", "GPU 2.4G", `${en.cellMemLoadingTitle} — GPU0: 2.4 GiB`,
-                     "2.4G", en.cwWayLoading, "3.7G", en.cwMemHeld, "—", en.cwWayLoading, "2.4 GB", "—",
+                     "2.4 GB", "—",
                      "mbadge mbadge-mem-limit", "unknown", "—/—"],
-     "issue #99: a cell loading its model — the patch writes the GPU figure its process holds so far (dashed: not yet what it will hold), the tile "
-     + "says its model is loading; the RAM it did not measure stays as drawn, not turned into a dash");
+     "issue #99: a cell loading its model — the patch writes the GPU figure its process holds so far (dashed: not yet what it will hold); the RAM it "
+     + "did not measure stays as drawn, not turned into a dash");
   const copying = page();
   CellMemory.of({ ...later, live: false, phase: "downloading" }).patch(copying.root);
   eq(writes(copying), 0, "negative (issue #99): a cell whose model is still copied has no process — a figure its report carries is no one's, nothing is written");
+  // The row of facts of the Power step (issue #676): «23.4 of 44 GB» is two figures that move, and both are written where they stand.
+  const row = new Page(`<section>${StageParts.factsHtml(facts(under(31.2, 44)))}</section>`).hit("section");
+  const [first, second] = row.querySelectorAll('[data-t="machine-build-fact"]');
+  const reads = () => row.querySelectorAll('[data-t="machine-build-fact"]').map((el) => [el === first || el === second, el.querySelector("dd").textContent, el.getAttribute("class")]);
+  CellMemory.of({ ...HELD, ramBytes: 24.1 * GB, vramBytes: 0, ...under(46, 45) }).patch(row);
+  eq(reads(), [[true, `0 GB, ${en.cwMemNone}`, null], [true, `24.1 of 45 GB, ${en.cwMemHeld} · ${w("cwScopeSqueezed", { ceiling: "45.0G" })}`, "is-warn"]],
+     "the patch writes the two facts too: the held figures, the ceiling, its words and its warning");
+  CellMemory.of({ ...HELD, live: false, phase: "loading", ...under(1, 45) }).patch(row);
+  eq(reads()[0][1], `0 GB, ${en.cwMemNone}`, "negative: a build on its way has no such row, and one drawn before is not written with what its start holds so far");
 }
 
 // ── a cell on its way (issue #99: its window said "the cell is not running" beside "loading model · 46.0/105.4 GB") ──
 {
-  const tiles = (f) => { const m = CellMemory.of(f); return ["gpu", "ram"].map((w) => { const x = m.tile(w, w); return [x.value, x.sub]; }); };
   eq(badges(of({ phase: "loading", gpuKnown: true, ramBytes: 40.9 * GB, vramBytes: 31.2 * GB, split: "GPU1: 31.2 GiB" })),
      [["ram", "ram-est", "loading", "RAM 40.9G"], ["gpu", "vram-est", "loading", "GPU 31.2G"]],
      "issue #99: a cell loading its model — what its processes hold so far, on both badges, dashed (it grows; it is not yet what the cell will hold)");
-  eq(tiles({ phase: "loading", gpuKnown: true, ramBytes: 40.9 * GB, vramBytes: 31.2 * GB }), [["31.2G", en.cwWayLoading], ["40.9G", en.cwWayLoading]],
-     "issue #99: its tiles say the figures and that its model is loading");
-  eq(tiles({ phase: "loading", gpuKnown: true, ramBytes: null, vramBytes: 0 }), [["—", en.cwWayLoading], ["—", en.cwWayLoading]],
-     "issue #99: nothing measured yet and nothing to expect — a dash, and the words of its start; negative: not «the cell is not running»");
-  eq(tiles({ phase: "starting", gpuKnown: true }).map((x) => x[1]).concat(tiles({ phase: "downloading" }).map((x) => x[1])),
-     [en.cwWayStarting, en.cwWayStarting, en.cwWayCopying, en.cwWayCopying],
-     "issue #99: each phase on its way says what it does — starting, its model copied");
   eq(badges(of({ phase: "loading", gpuKnown: true, takesFree: true, freeBytes: 31.4 * GB, vramBytes: 0 })).map((b) => b.slice(1)),
      [["mem-unknown", "loading", "RAM —"], ["vram-est", "expected", "GPU ≈31.4G"]],
      "issue #99: an estimate it has stays one until its process holds something (Basalt: its card's free room); the RAM with nothing to expect is the start's dash");
@@ -414,12 +424,8 @@ eq(CellMemory.of({ fileBytes: 7.5 * GB }).tile("ram", "RAM"), { id: "ram", label
      "negative (issue #99): while its model is copied there is no process — figures its report still carries are not taken, the file's estimate stays");
   eq(badges(of({ phase: "loading", cpu: true, gpuKnown: true, ramBytes: 12 * GB })).map((b) => b.slice(1)), [["ram-est", "loading", "RAM 12.0G"], ["mem-zero", "none", "GPU 0"]],
      "a CPU cell loading: its RAM so far, and still none on the cards");
-  eq([tiles({ phase: "stopped" })[1][1], tiles({ phase: "error" })[1][1], tiles({})[1][1], tiles({ live: true, phase: "warming", gpuKnown: true, ramBytes: 2 * GB })[1]],
-     [en.cwMemIdle, en.cwMemIdle, en.cwMemIdle, ["2.0G", en.cwMemHeld]],
-     "negative: a cell that stands, failed or names no phase does not run — so it says; a warming cell holds its memory (held now), as before");
-  eq(["resolving", "downloading", "starting", "loading", "warming", "running", "stopped", "error", ""].map((p) => CellMemory.wayWords(p)),
-     ["cwWayStarting", "cwWayCopying", "cwWayStarting", "cwWayLoading", "cwWayLoading", "", "", "", ""],
-     "the phases on their way and their words — one table, which the speed's line reads too (cell-details.js)");
+  eq(["resolving", "downloading", "starting", "loading", "warming", "running", "stopped", "error", "", undefined].map((p) => CellMemory.onItsWay(p)),
+     [true, true, true, true, true, false, false, false, false, false], "the phases on their way — one list, which every place that sorts builds reads");
 }
 
 // ── the words ──
@@ -503,9 +509,9 @@ def wiring():
     if squeezed.get("background", "transparent") == "transparent" or "dashed" in squeezed.get("border", ""):
         problems.append(".mbadge-mem-squeezed (the charge over its ceiling) must be filled and solid — the amber that says «look here now», as the other chips of the kind")
     # #183: every place that shows the squeeze reads the one verdict of the class — none decides it again.
-    if "nodeMemorySqueezeHtml(servers)" not in nodes or "memory.squeezeChip()" not in nodes or "memory.scopeTile(" not in nodes:
+    if "nodeMemorySqueezeHtml(servers)" not in nodes or "memory.squeezeChip()" not in nodes or "memory.facts()" not in nodes:
         problems.append("topology-nodes.js must show the machine's squeeze lines (nodeMemorySqueezeHtml over its servers), the card's squeeze in its alerts "
-                        "and folded ⟦warn⟧ (memory.squeezeChip), and the window's tile of the charge (memory.scopeTile) — all from CellMemory, none deciding again")
+                        "and folded ⟦warn⟧ (memory.squeezeChip), and the RAM's fact with its ceiling (memory.facts) — all from CellMemory, none deciding again")
     head = (ROOT / "static" / "js" / "machine-head.js").read_text(encoding="utf-8")
     if "CellMemory.squeezeWords" not in head:
         problems.append("the row of «Running» (MachineRack.doingOf) must say the squeeze before the speed (#183), reading it through CellMemory.squeezeWords")

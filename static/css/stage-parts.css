@@ -1,5 +1,6 @@
 /* The parts the steps of the launch block are drawn of (stage-parts.js, issue #747): the row of facts, and the card whose parts stand one under
-   another; how a saved build's part is changed (stage-change.js, #748). Colours, font sizes and radii are the tokens of ui.css (scripts/check_ui_tokens.py). */
+   another, or take turns under tabs (issue #676); how a saved build's part is changed (stage-change.js, #748). Colours, font sizes and radii are the
+   tokens of ui.css (scripts/check_ui_tokens.py). */
 
 /* The facts: a small caption, as the path's steps have theirs, and its value under it. A long value keeps to its line, cut by «…». */
 .stage-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s5); container: stage-facts / inline-size; }
@@ -75,6 +76,9 @@ button.stage-link { min-height: 0; margin: 0; padding: 0; border: 0; background:
   .stage-part-body { padding-inline-start: 0; }
   .stage-part-cut { order: 1; flex-basis: 100%; }
 }
+/* The card whose parts take turns (`tabsHtml`): its tabs stay at the top of what scrolls the card, over what goes under them. */
+.stage-card.is-tabs > .ui-tabs { position: sticky; top: 0; z-index: 2; border-radius: var(--ui-r3) var(--ui-r3) 0 0; background: var(--ui-well); }
+.stage-tab-panel { padding: 10px var(--ui-s4) 13px; }
 
 /* Words and presses beside a part's name, as one: where they do not fit beside it they go under it together, and the presses stay by the words. */
 .stage-change { display: flex; flex: 1 1 250px; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; }

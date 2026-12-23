@@ -3,6 +3,7 @@ import { CardFigures } from "./card-figures.js";
 import { drawTopologyCables, topologyProxyClass } from "./cables.js";
 import { drawCanvasConnectors, syncQueueNodesLive } from "./canvas.js";
 import { CellOutput } from "./cell-output.js";
+import { CellSlots } from "./cell-slots.js";
 import { attachTokenChartHover, drawMetricChart, drawTopologyGpuHistory } from "./charts.js";
 import { t } from "./i18n.js";
 import { topologyCrownSvg } from "./model-meta.js";
@@ -612,16 +613,8 @@ export function topologyServerGroup(llama) {
 
 export function topologyRuntimePanelHtml(group = "") {
   const overview = topologyRuntimeOverview();
-  const effective = Number(topology?.effectiveSlots || 0);
   const policy = topology?.proxyPolicy || {};
-  // Per-server slot total: authoritative count tracked by the proxy from this
-  // upstream's --parallel (length of /slots). Falls back to the effective /
-  // policy default until the first request populates it. (It also fell back
-  // to the live slots of the controller's own single server, which went with
-  // the controller's cells in step 6.9.)
-  const slotTotals = ui.latestSystemMonitor?.latest?.agentProxies?.slotTotals || {};
-  const groupSlots = group ? Number(slotTotals[group] || 0) : 0;
-  const totalSlots = Math.max(1, groupSlots || effective || Number(policy.maxSlots || 1));
+  const totalSlots = new CellSlots(group).total;
   // Scope rows to this server's queue group, and drop cloud routes (no slots).
   const proxies = topology?.proxies || [];
   const inGroup = (item) => !group || topologyItemGroup(item) === group;

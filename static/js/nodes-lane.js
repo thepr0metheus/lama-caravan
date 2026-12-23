@@ -93,7 +93,8 @@ export class NodesLane {
           const launch = MACHINE_BUILD.launch();
           if (launch && MACHINE_BUILD.server() && !picks.has(MachineBuild.KEY)) picks.set(MachineBuild.KEY, LaunchFacts.of(launch, n));
           MACHINE_PICK.know(picks);
-          CELL_DETAILS.arrive(n, picks, MACHINE_BUILD);
+          // The page is being written now: the path of the assembly a link opened is there to be brought into the window a step later.
+          if (CELL_DETAILS.arrive(n, picks, MACHINE_BUILD)) queueMicrotask(() => MACHINE_BUILD.bringPath());
         }
         // The machine this controller runs on carries its Server stats (CPU,
         // RAM, network, disk, processes — the controller's own monitor, mounted,

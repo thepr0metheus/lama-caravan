@@ -21,7 +21,7 @@ Pinned by value, each claim with its negative:
     three filters with their counts, a filter with nothing saying so, a word typed hiding the IDs it does not find; the star of an ID marks the
     model for it at the controller and the grid stands in the new order; a viewer has no star; quants by their folder and weight, none refused
     for the engine ID; settings only after an engine;
-  * a node pressed shows its content, the model, the place, the power, the talk too; a node nobody named is refused;
+  * a node pressed shows its content, the model, the place, the power too; a node nobody named is refused;
   * a card put in its place moves the stage on to the next step not done; a card refused is dim, says why in its reason's place, and is
     not taken; the owner's per-model block refuses selection and keeps the card visible in red;
   * the choice of the launch on the rack is the builder's: the press that fixes takes it, the press that releases the lock and the drawing
@@ -48,10 +48,10 @@ Pinned by value, each claim with its negative:
     the saved assembly is not lost; a running cell's lock stays shut and its press does nothing;
   * a saved assembly is drawn in the block with its own path and stage (issue #104, stage 2): its shell carries its live figures, its one
     number is the record's (issue #110), its ⋯ stands at the foot; its state line is read off its power switch — running, starting,
-    stopping, stopped, failed, not answering; each node says what it stands on, the place it lies on, whether it can be talked to; the
-    stage opens on its Power node (overview beside the log) and keeps the node pressed for that assembly; the Engine, Quant, Settings,
-    Place and Talk nodes draw its note, its quant's chip and card, its settings with what is not applied and its command, its card carried
-    onto a lane with the plan's line and its Start, its chat — each absence said; no window and no tab strip stand under the block.
+    stopping, stopped, failed, not answering; each node says what it stands on and the place it lies on; the stage opens on its Power
+    node (its facts over its conversation and its log, issue #676) and keeps the node pressed for that assembly; the Engine, Quant,
+    Settings and Place nodes draw its note, its quant's chip and card, its settings with what is not applied and its command, its card
+    carried onto a lane with the plan's line and its Start — each absence said; no window stands under the block.
 
 The module is loaded FOR REAL; i18n (the English words) is a stand-in, and the document is one.
 
@@ -222,7 +222,7 @@ const barsOf = (html) => html.split('class="launch-quant-bar ').slice(1).map((on
   attr(one.slice(0, one.indexOf(">")), "data-t-state")]);
 // The whole line a bar's hover says of its file, by the file.
 const barTitle = (html, file) => unescape(attr((html.split('class="launch-quant-bar ').find((one) => one.includes(` data-quant-key="${file}"`)) || "").split(">")[0], "title"));
-// The facts of the ID picked, over the tiles (issue #748), as they are read: the caption and the value.
+// The facts over a step — the ID picked (issue #748), what a saved assembly does now (issue #676) —, as they are read: which one and its value.
 const factsOf = (html) => [...html.matchAll(/data-t="machine-build-fact" data-t-id="([a-z]+)"[^>]*><dt><bdi>[^<]*<\/bdi><\/dt><dd>([\s\S]*?)<\/dd>/g)].map((m) => [m[1], unescape(m[2].replace(/<[^>]*>/g, ""))]);
 const words = (html, id) => [...html.matchAll(new RegExp(`data-t="machine-build-none" data-t-id="${id}(?:-\\d+)?">([^<]*)<`, "g"))].map((m) => m[1]);
 // What the line over the bars says (issue #749).
@@ -310,7 +310,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   await R.b.readOnce(true);
   out.readAliases = { once, failed, fresh };
 }
-// The nodes pressed: the quants before an engine, the settings before an engine, the model, the place, the power, the talk.
+// The nodes pressed: the quants before an engine, the settings before an engine, the model, the place, the power; the talk is none (issue #676).
 {
   const S = page();
   S.draw();
@@ -333,8 +333,8 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   S.log.length = 0;
   S.click(S.step("engine"));
   out.stepShows = { step: S.b.step, picked: { ...S.b.picked }, log: S.log.splice(0) };
-  out.otherNodes = ["model", "place", "power", "talk"].map((node) => { S.click(S.step(node)); return [node, S.b.step, stageOf(S.draw())]; });
-  out.unknownStep = [S.b.show("nope"), S.b.step];
+  out.otherNodes = ["model", "place", "power"].map((node) => { S.click(S.step(node)); return [node, S.b.step, stageOf(S.draw())]; });
+  out.unknownStep = [S.b.show("nope"), S.b.show("talk"), S.b.step];
 }
 // Issue #217: the UD- variant and the plain scheme are two builds of one model — two bars, named apart. The library holds both
 // folders (`…/unsloth/Q4_K_XL` and `…/unsloth/UD-Q4_K_XL`); the owner: «Хочу видеть их отдельными». The bar's name is the quant
@@ -1068,7 +1068,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const ENGINES = [{ id: "llama-server", note: "My llama" }];
   const details = (over = {}) => new CellDetails({ key: "c22011", name: "unsloth/Zeta-GGUF · Q8_0", runner: "llama-server",
     menu: { boot: { attrs: 'data-node-cell-boot="box"', supported: true, on: false }, del: 'data-node-slot-del="c22011"', delTitle: "" },
-    overview: { tiles: [{ id: "speed", label: "Speed", value: "41 t/s", live: "data-live-cwtps" }] },
+    overview: { facts: [{ id: "speed", word: "Speed", text: "41 t/s", state: "known" }] },
     settings: { editor: "<EDITOR>", configure: "", command: "<CMD>" }, footSlot: true, foot: "<FOOT>",
     log: [], logTail: "<TAIL>", chat: "<CHAT>", talk: "", ...over });
   const insp = (phase, { server = {}, cell = {}, facts = {}, id = "c22011" } = {}) => ({
@@ -1088,18 +1088,22 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const sw = (h, kind) => (h.match(new RegExp(`data-t="launch-safety-toggle" data-t-id="c22011:${kind}" data-t-state="([a-z]+)"`)) || [])[1] || null;
   const panels = (h) => [...h.matchAll(/data-cell-window-panel="([a-z]+)" data-t="cell-details-panel" data-t-id="c22011:[a-z]+"/g)].map((m) => m[1]);
   const run = drawCell(insp("running"));
-  // The Power node drawn on purpose (issue #264: a saved assembly now opens on Summary & talk, so the landing draw `run` is the talk node).
+  // The Power node (issue #676): one row of facts, what is to be known of it, one card of two parts — the conversation, open first, and the log.
   S.b.nodes.set("c22011", "power");
   const powerRun = drawCell(insp("running"));
-  S.b.nodes.delete("c22011");
+  S.b.inspected = "c22011";
+  S.click(element({ buildTab: "log" }, { "[data-build-tab]": "self" }));
+  const powerLog = drawCell(insp("running"));
+  S.b.inspected = ""; S.b.nodes.delete("c22011"); S.b.tabs.delete("c22011");
+  const tabsOf = (h) => [...h.matchAll(/role="tab" class="ui-tab" aria-selected="(true|false)" data-build-tab="([a-z]+)"/g)].map((m) => `${m[2]}${m[1] === "true" ? " open" : ""}`);
   out.cells = {
-    shell: (run.match(/<section class="machine-build is-path is-cell" aria-label="([^"]*)" data-t="machine-build" data-t-id="c22011" data-t-state="cell" data-cell-details-live data-cell-id="c22011"( data-cell-edits)?( data-cell-log)?>/) || []).slice(1),
-    stage: [stageOf(run), /<div class="launch-stage cw" data-build-stage data-t="machine-build-stage" data-t-id="talk"/.test(run)],
+    shell: (run.match(/<section class="machine-build is-path is-cell" aria-label="([^"]*)" data-t="machine-build" data-t-id="c22011" data-t-state="cell" data-cell-details-live data-cell-id="c22011"( data-cell-edits)?>/) || []).slice(1),
+    stage: [stageOf(run), /<div class="launch-stage cw" data-build-stage data-t="machine-build-stage" data-t-id="power"/.test(run)],
     phase: phaseOf(run), switches: [sw(run, "fix"), sw(run, "power")],
     steps: steps(run), shut: shut(run), nexts: nexts(run),
     foot: [run.includes(`<span class="launch-path-number" data-t="machine-build-number" title="${en.machineCellIdTip.replace(/'/g, "&#39;")}">${en.machineCellIdWord.replace("{id}", "c22011")}</span><span class="cell-details-name">unsloth/Zeta-GGUF · Q8_0</span>`),
            run.includes('data-cell-window-more="c22011"') && run.includes('data-t="cell-details-menu" data-t-id="c22011"')],
-    power: [panels(powerRun), powerRun.includes('data-t="machine-build-overview"') && powerRun.includes('data-t="machine-build-log"'), powerRun.includes("<REQ>") && powerRun.includes("<TAIL>") && powerRun.includes("41 t/s")],
+    power: [powerRun, powerLog].map((h) => [factsOf(h), tabsOf(h), panels(h), h.includes("<REQ>"), h.includes("<CHAT>"), h.includes("<TAIL>")]),
     gone: [run.includes("data-launch-workspace"), run.includes("launch-text-tabs"), run.includes("data-cell-window-tab"), run.includes('data-t="machine-build-cell"'), /#[0-9a-f]{8}\b/.test(run)],
   };
   // #650: the engine step of a saved assembly says its engine ID, the engine and the version that ID runs on (the owner's mockup of
@@ -1224,28 +1228,22 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const small = at("place", insp("running"), { canStart: false, where: "GPU 1" });
   S.plan.clear();
   out.cells.planned = [steps(planned).find((s) => s[0] === "place"), planned.includes('data-t="machine-build-estimate" data-t-state="known"'), steps(small).find((s) => s[0] === "place")];
-  const talk = at("talk");
-  const later = at("talk", insp("stopped"));
-  const none = at("talk", insp("running", { cell: { details: details({ chat: "" }) } }));
+  const talk = at("power");
+  const later = at("power", insp("stopped"));
+  const none = at("power", insp("running", { cell: { details: details({ chat: "" }) } }));
   out.cells.talk = [(talk.match(/data-t="machine-build-talk" data-t-state="([a-z]+)"/) || [])[1], talk.includes("<CHAT>"),
                     (later.match(/data-t="machine-build-talk" data-t-state="([a-z]+)"/) || [])[1], later.includes(en.pathTalkLater) && later.includes("<CHAT>"),
-                    (none.match(/data-t="machine-build-talk" data-t-state="([a-z]+)"/) || [])[1], none.includes("<CHAT>"),
-                    steps(none).find((s) => s[0] === "talk"), steps(later).find((s) => s[0] === "talk")];
-  // Issue #264: the summary line — model · engine · quant · window — stands always over the talk area, in every state, even one with no way
-  // to talk; a part nobody named is said (the unsaid word, a dash for a window that is no token count), never drawn as a value. A stopped one
-  // that does not fit says the reason in numbers (the place estimate's own) and keeps the start line.
-  const summaryOf = (h) => { const m = h.match(/<div class="launch-cell-summary" data-t="machine-build-summary">([\s\S]*?)<\/div>/); return m ? [...m[1].matchAll(/<span>([^<]*)<\/span>/g)].map((x) => x[1]) : null; };
-  const withCtx = at("talk", insp("running", { cell: { ctx: { set: 65536, max: 131072 } } }));
-  const noQuant = at("talk", insp("running", { facts: { quant: "" } }));
-  const noFit = at("talk", insp("stopped"), { place: { verdict: "none", cards: [], ramGb: 0, needGb: 72.8 } });
+                    (none.match(/data-t="machine-build-talk" data-t-state="([a-z]+)"/) || [])[1], none.includes("<CHAT>")];
+  // Issue #676: what it is made of — model, engine, quant — stands on its path at the left, and is not said again over its conversation. A stopped
+  // one that does not fit says the reason in numbers (the place estimate's own) and keeps the start line (issue #264).
+  const seenOf = (h) => h.slice(h.indexOf("data-build-stage")).replace(/<[^>]*>/g, " ");
+  const noFit = at("power", insp("stopped"), { place: { verdict: "none", cards: [], ramGb: 0, needGb: 72.8 } });
   const startBtn = (h) => (h.match(/<button[^>]*data-t="machine-build-talk-start"[^>]*>/) || [""])[0];
-  out.cells.summary = [summaryOf(talk), summaryOf(withCtx), summaryOf(noQuant), summaryOf(none),
-                       (talk.match(/launch-cell-summary-sep/g) || []).length,
-                       noFit.includes('data-t="machine-build-talk-fit"') && noFit.includes(en.pathEstimateNeeds.replace("{gb}", "72.8")),
-                       (noFit.match(/data-t="machine-build-talk" data-t-state="([a-z]+)"/) || [])[1],
-                       startBtn(noFit).includes("disabled") && !startBtn(noFit).includes("data-node-cell-launch"),
-                       talk.includes(en.pathNodeTalk) && talk.includes(en.pathCellTalkHint),
-                       !startBtn(later).includes("disabled") && startBtn(later).includes("data-node-cell-launch")];
+  out.cells.again = [talk, later, none, noFit].map((h) => ["Zeta-GGUF", "llama.cpp", "Q8_0"].filter((word) => seenOf(h).includes(word)));
+  out.cells.start = [noFit.includes('data-t="machine-build-talk-fit"') && noFit.includes(en.pathEstimateNeeds.replace("{gb}", "72.8")),
+                     (noFit.match(/data-t="machine-build-talk" data-t-state="([a-z]+)"/) || [])[1],
+                     startBtn(noFit).includes("disabled") && !startBtn(noFit).includes("data-node-cell-launch"),
+                     !startBtn(later).includes("disabled") && startBtn(later).includes("data-node-cell-launch")];
   // Issue #746: an assembly of a switched-on on-demand group (`CELL_CHAT.talk` says it is one) is written to while it stands — the caravan puts it
   // on its card for the message —: its chat, no start of it here and no word of one, and what fits is the caravan's to say, over the field. One
   // that only talks by voice is not written to. Running, it is as any other.
@@ -1253,26 +1251,27 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const nobodys = CELL_CHAT.talk;
   CELL_CHAT.talk = (id) => (id === "c22011" ? {} : null);
   const talkState = (h) => (h.match(/data-t="machine-build-talk" data-t-state="([a-z]+)"/) || [])[1];
-  const dimTalk = (h) => /<button type="button" class="launch-path-node is-talk[^"]* is-dim"/.test(h);
-  const saidOf = (h) => ({ state: talkState(h), chat: h.includes("<CHAT>"), start: startBtn(h) !== "", startWords: h.includes(en.pathTalkLater), fit: h.includes('data-t="machine-build-talk-fit"'),
-                           node: steps(h).find((s) => s[0] === "talk"), dim: dimTalk(h) });
-  out.cells.write = { stands: saidOf(at("talk", insp("stopped"))), loads: saidOf(at("talk", insp("loading"))), tight: saidOf(at("talk", insp("stopped"), { place: { verdict: "none", cards: [], ramGb: 0, needGb: 72.8 } })),
-                      runs: saidOf(at("talk", insp("running"))), voice: saidOf(at("talk", insp("stopped", { cell: { details: details({ chat: "", talk: "<VOICE>" }) } }))),
-                      other: saidOf(at("talk", insp("stopped", { id: "c22012" }))) };
+  const saidOf = (h) => ({ state: talkState(h), chat: h.includes("<CHAT>"), start: startBtn(h) !== "", startWords: h.includes(en.pathTalkLater), fit: h.includes('data-t="machine-build-talk-fit"') });
+  out.cells.write = { stands: saidOf(at("power", insp("stopped"))), loads: saidOf(at("power", insp("loading"))), tight: saidOf(at("power", insp("stopped"), { place: { verdict: "none", cards: [], ramGb: 0, needGb: 72.8 } })),
+                      runs: saidOf(at("power", insp("running"))), voice: saidOf(at("power", insp("stopped", { cell: { details: details({ chat: "", talk: "<VOICE>" }) } }))),
+                      other: saidOf(at("power", insp("stopped", { id: "c22012" }))) };
   CELL_CHAT.talk = nobodys;
-  out.cells.write.nobodys = saidOf(at("talk", insp("stopped")));
-  // Issue #746, T11: what the page says of the assembly's start — written by the on-demand screen (`startWords`, bound by the page) — stands where
-  // the group's row stood, between the summary and the talk area, whether the assembly runs or not; a builder with nothing bound draws none, and
-  // no other node has it.
-  const none0 = at("talk", insp("running"));
+  out.cells.write.nobodys = saidOf(at("power", insp("stopped")));
+  // Issue #746, T11: what the page says of the assembly's start — written by the on-demand screen (`startWords`, bound by the page) — stands between
+  // its facts and the card of its conversation, whether the assembly runs or not and whichever tab is open; a builder with nothing bound draws
+  // none, and no other node has it.
+  const none0 = at("power", insp("running"));
   S.b.startWords = (...said) => `<div data-g="${said.join(":")}"></div>`;
-  const rowed = at("talk", insp("running")); const rowedStopped = at("talk", insp("stopped"));
-  const rowedNoChat = at("talk", insp("running", { cell: { details: details({ chat: "" }) } }));
-  const between = (h) => { const sum = h.indexOf('data-t="machine-build-summary"'), row = h.indexOf('<div data-g='), talk = h.indexOf('data-t="machine-build-talk"'); return sum > 0 && sum < row && row < talk; };
+  const rowed = at("power", insp("running")); const rowedStopped = at("power", insp("stopped"));
+  const rowedNoChat = at("power", insp("running", { cell: { details: details({ chat: "" }) } }));
+  S.b.tabs.set("c22011", "log");
+  const rowedLog = at("power", insp("running"));
+  S.b.tabs.delete("c22011");
+  const between = (h) => { const facts = h.indexOf('class="stage-facts"'), row = h.indexOf('<div data-g='), card = h.indexOf('class="stage-card is-tabs"'); return facts > 0 && facts < row && row < card; };
   out.cells.startWords = [none0.includes("data-g="), rowed.includes('<div data-g="c22011"></div>'), between(rowed),
                           rowedStopped.includes('<div data-g="c22011"></div>') && between(rowedStopped),
-                          rowedNoChat.includes('<div data-g="c22011"></div>'),
-                          ["model", "engine", "quant", "params", "place", "power"].map((node) => at(node).includes("data-g="))];
+                          rowedNoChat.includes('<div data-g="c22011"></div>') && between(rowedLog),
+                          ["model", "engine", "quant", "params", "place"].map((node) => at(node).includes("data-g="))];
   S.b.startWords = () => "";
   // The block drawn, whole or a part of it, has the words of its last drawing: the conversation of this moment is laid over them.
   const brought = CELL_CHAT.page.mounted, page0 = { querySelector: () => null, querySelectorAll: () => [] }, seenBy = [];
@@ -1328,7 +1327,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
     return el;
   };
   const doc = { querySelector: (sel) => (sel === "[data-build-nodes]" ? nodes : null) };
-  const step = (pressed, next = "") => { list = [node("model", 0), node("engine", 38), node("quant", 76), node("params", 114), node("place", 210), node("talk", 300)];
+  const step = (pressed, next = "") => { list = [node("model", 0), node("engine", 38), node("quant", 76), node("params", 114), node("place", 210), node("power", 300)];
     for (const n of list) { n.pressed = n.dataset.buildStep === pressed; n.next = n.dataset.buildStep === next; } };
   // A drawing: another path's room is put at its top before the page reads it (`leaveRoom`), then the page writes the room anew, carrying
   // where the old one stood (machine-head.js MachinePanes, machine-models.js `patchBuild`).
@@ -1360,7 +1359,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   out_.push(["another model, its draft from the top", R.b.reveal(doc), nodes.scrollTop]);
   R.b.inspected = "c22011";
   drawn();
-  step("talk");
+  step("power");
   out_.push(["another assembly's node", R.b.reveal(doc), nodes.scrollTop]);
   R.b.inspected = "";
   drawn();
@@ -1374,12 +1373,99 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   R.b.inspected = "";
   out_.push(["no room on the page", R.b.reveal({ querySelector: () => null }), nodes.scrollTop]);
   nodes.scrollTop = 0;
-  step("talk");
-  R.fire("focusin", { target: list.find((n) => n.dataset.buildStep === "talk") });
+  step("power");
+  R.fire("focusin", { target: list.find((n) => n.dataset.buildStep === "power") });
   out_.push(["the keyboard on a hidden node", null, nodes.scrollTop]);
   R.fire("focusin", { target: { closest: () => null } });
   out_.push(["the keyboard elsewhere", null, nodes.scrollTop]);
+  // The power's node is a press beside its switch (issue #676): what the keyboard brings into sight is the row of the two, 60 px here, not the press's 36.
+  nodes.scrollTop = 0;
+  const power = list.find((n) => n.dataset.buildStep === "power"), alone = power.closest;
+  power.closest = (sel) => (sel === ".launch-path-switch"
+    ? { getBoundingClientRect: () => ({ top: ROOM.top + 288 - nodes.scrollTop, bottom: ROOM.top + 348 - nodes.scrollTop }) } : alone(sel));
+  R.fire("focusin", { target: power });
+  out_.push(["the keyboard on the power, its whole row", null, nodes.scrollTop]);
   out.reveal = { steps: out_, intoView };
+}
+// The Power node's room is higher than the others' (launch-path.css, issue #676). In a window of 1120 × 713 its row, pressed at 620, was drawn at
+// 690–736, under the window's edge at 713: the page moves by what is missing, and by nothing where the row is in sight. A drawing nobody pressed for
+// leaves the page where it is.
+{
+  const R = page(), body = { scrollTop: 75, getBoundingClientRect: () => ({ top: 145, bottom: 713 }) };
+  let top = 690;
+  const row = { getBoundingClientRect: () => ({ top: top - (body.scrollTop - 75), bottom: top + 46 - (body.scrollTop - 75) }) };
+  const node = { closest: (sel) => (sel === ".launch-path-switch" ? row : null), getBoundingClientRect: () => ({ top: 0, bottom: 10 }) };
+  const { querySelector } = R.doc;
+  R.doc.querySelector = (sel) => (sel === P.MachineDrag.PAGE ? body : sel === '[data-build-nodes] [data-build-step="power"]' ? node : querySelector(sel));
+  const pressed = (from) => { R.b.nodes.set("c22011", from); R.click(R.step("power")); return body.scrollTop; };
+  R.b.inspected = "c22011";
+  out.pressedRow = [pressed("params"), (body.scrollTop = 75, top = 500, pressed("params")), (top = 690, pressed("power")), (R.b.mounted(R.doc), body.scrollTop)];
+}
+// What the person opens has its whole path in the page's window (issue #676). At 1120 × 713 the path of an assembly opened by its row stood at 549–812
+// over an edge at 713, and «Place» and «Power» were not seen. A step's own room may be lower than the path (the settings': 549–733): what that room cuts
+// off no scroll of the page brings, so the page moves for what the room shows. `then` is what comes after: a report drawn, a drag, the row pressed again.
+{
+  const row = { closest: (sel) => (sel === "[data-machine-pick]" ? { dataset: { machinePick: "c22011" } } : null) };
+  const drawn = async () => { for (let i = 0; i < 5; i += 1) await null; }; // A press on a row draws a step later.
+  // `down`: how far the words over the path push it; `inner`: how far its nodes are scrolled in their own room; `edge`: the window's room.
+  const opened = async (press, { edge = [145, 713], room = 895, then = () => {} } = {}) => {
+    const sizes = [], here = globalThis.addEventListener;
+    globalThis.addEventListener = (type, fn) => { if (type === "resize") sizes.push(fn); };
+    const R = page(), at = { edge, down: 0, inner: 0 }, body = { scrollTop: 0, getBoundingClientRect: () => ({ top: at.edge[0], bottom: at.edge[1] }) };
+    if (here) globalThis.addEventListener = here; else delete globalThis.addEventListener;
+    const box = (top, bottom, inner) => ({ getBoundingClientRect: () => { const up = body.scrollTop - at.down + (inner ? at.inner : 0); return { top: top - up, bottom: bottom - up }; } });
+    const nodes = { ...box(549, room), scrollTop: 0, querySelector: () => null, querySelectorAll: () => Array.from({ length: 6 }, (_, i) => box(549 + 44 * i, 549 + 44 * i + 43, true)) };
+    const { querySelector } = R.doc;
+    R.doc.querySelector = (sel) => (sel === P.MachineDrag.PAGE ? body : sel === "[data-build-nodes]" ? nodes : querySelector(sel));
+    Object.assign(R, { body, at,
+      // The words over the path took `down` px more, and the page was drawn: where it stands now.
+      said: (down) => { at.down = down; R.b.mounted(R.doc); return body.scrollTop; },
+      // A person scrolled the page to `to`; no `to` — the page is told of a scroll that left it where it was, a drawing's or another room's.
+      rolled: (to = body.scrollTop) => { body.scrollTop = to; R.fire("scroll", { target: body }); return to; },
+      resized: (...edge) => { at.edge = edge; for (const fn of sizes) fn(); return body.scrollTop; } });
+    await press(R);
+    await drawn();
+    const stands = [body.scrollTop];
+    return [...stands, ...((await then(R)) || []), body.scrollTop];
+  };
+  const pressed = (R) => R.click(row);
+  out.openedPath = {
+    row: await opened(pressed, { then: (R) => { R.rolled(0); R.b.mounted(R.doc); } }),
+    cut: await opened(pressed, { room: 733 }),
+    seen: await opened(pressed, { edge: [145, 900] }),
+    low: await opened(pressed, { edge: [106, 300], room: 733 }),
+    drag: await opened((R) => { R.b.inspect("c22011", "place"); R.b.mounted(R.doc); }),
+    letGo: await opened(pressed, { then: async (R) => { R.rolled(0); R.click(row); await drawn(); } }),
+    again: await opened(pressed, { then: async (R) => { R.rolled(0); R.click(row); await drawn(); R.click(row); await drawn(); return [R.body.scrollTop, R.said(34)]; } }),
+    none: await opened((R) => { R.doc.querySelector = () => null; R.click(row); }),
+  };
+  // The path that stood whole in the window stands whole after a drawing (PathSight): the words of a state push it down by 34 px, those of an assembly
+  // that stands by 51, and in a laptop's window the «Power» they ask for went under the edge. A page the person scrolled is theirs.
+  const HIGH = [145, 800];
+  out.keptPath = {
+    // It loads, it stands, the same report again, it runs with no words. A path in sight moves nothing.
+    says: await opened(pressed, { then: (R) => [R.said(34), R.said(51), R.said(51), R.said(0), R.said(51)] }),
+    // 12 px by hand: the path's end is out. It stays there through the states, through one that shows the path whole (−20) as well.
+    byHand: await opened(pressed, { then: (R) => [R.rolled(87), R.said(34), R.said(51), R.said(-20), R.said(51)] }),
+    // Scrolled back by hand till all of it is seen, it is kept again.
+    back: await opened(pressed, { then: (R) => [R.rolled(87), R.said(51), R.rolled(150), R.said(60)] }),
+    // What is before the path — the field a person writes in — left the page where it was: no hand scrolled it. Seen whole again, the path is kept.
+    writes: await opened(pressed, { then: (R) => { const plain = R.b.pathSight.before; R.b.pathSight.before = (scroll) => { scroll(); R.body.scrollTop = 99; };
+      return [R.said(34), R.rolled(), R.said(0), (R.b.pathSight.before = plain, R.said(34))]; } }),
+    // Nothing moves under a card or an assembly in hand; let go, the path is whole again.
+    carried: await opened(pressed, { then: (R) => { R.b.carry = { mode: "drag" }; const held = R.said(34); R.b.carry = null; return [held, R.said(34)]; } }),
+    dragged: await opened(pressed, { then: (R) => { R.b.plan.dragging = true; const held = R.said(34); R.b.plan.dragging = false; return [held, R.said(34)]; } }),
+    // Nothing is opened: the empty path stands whole in a window to 815 by chance, and the map over it grows. A model picked, it is the path of what is being built.
+    nothing: await opened(() => {}, { edge: [145, 815], then: (R) => [R.said(0), R.said(34)] }),
+    draft: await opened((R) => { R.b.model = "Zeta-GGUF"; }, { edge: [145, 815], then: (R) => [R.said(0), R.said(34)] }),
+    // The window is lower than the path: it stands where it stood.
+    low: await opened(pressed, { edge: [106, 300], room: 733, then: (R) => [R.said(34), R.said(51)] }),
+    // The nodes scrolled in their own room to its end, and the page by hand to 50: the first of them is over the page's edge, and what their room shows is whole.
+    inner: await opened(pressed, { edge: [450, 720], room: 733, then: (R) => { R.at.inner = 79; return [R.rolled(50), R.said(0), R.said(60)]; } }),
+    // A lower window: the path is kept whole. A higher one shows whole what a hand had scrolled away, with no scroll: it is kept from then on.
+    lower: await opened(pressed, { then: (R) => [R.resized(145, 680), R.said(34)] }),
+    higher: await opened(pressed, { then: (R) => [R.rolled(87), R.resized(...HIGH), R.said(120)] }),
+  };
 }
 // Issue #133: on «Ready» — locked, laid on GPU 0 where it fits — the path left the «Power» switch under its room. The live page at 1800 × 972:
 // the room 304–491 (clientHeight 186, scrollHeight 308, scrollTop 36), the switch 500–533, «4 · Place ✓» the last node in sight; the stage
@@ -1531,7 +1617,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   // assembly shown ends it for good, let go again or not; the builder shown again, or nothing, is no pick.
   const absent = { cell: "cdead0001", host: "Box" };
   const saidOf = (html) => { const [, state, word, says] = html.match(/data-t="machine-build-phase" data-t-state="([a-z]+)"[^>]*>.*?<b>([^<]*)<\/b>(?:<span class="launch-path-says" title="[^"]*">([^<]*))?/) || [];
-    return [state, word, says]; };
+    return [state, word, says ?? ""]; };
   const lost = (pick) => {
     const N = page({ models: new MachineModelsChoice() });
     const read = (line = null, extra = {}) => { N.b.absent = absent; const html = N.b.html(line, "box", { cells: told, runners, ...extra }); return [...saidOf(html), html.match(/data-build-step="[a-z]+"[^>]* disabled/g)?.length || 0]; };
@@ -1769,21 +1855,21 @@ def section_drawing(got):
     check(n["state"] and n["stage"] == "howto" and n["how"] and n["phase"] == "none",
           f"модель не выбрана — блок стоит целиком: путь и сцена той же высоты, в сцене три шага (issue #86), строка состояния «модель не выбрана» "
           f"(получено {n['stage']}, {n['phase']})")
-    check(n["shut"] == ["model", "engine", "quant", "params", "place", "talk"] and n["showShut"] and n["switches"] == 2,
-          "все шаги пути закрыты, ▸ питания тоже: выбрать и показать нечего; тумблеры стоят, их состояния — свои (получено " + str(n["shut"]) + ")")
-    check([s[4] for s in n["steps"]] == ["Pick a model", "Select engine ID", "Select quant", "No set", "after the lock", "when it runs"] and n["next"] == [],
+    check(n["shut"] == ["model", "engine", "quant", "params", "place"] and n["showShut"] and n["switches"] == 2,
+          "все шаги пути закрыты, слова питания тоже: выбрать и показать нечего; тумблеры стоят, их состояния — свои (получено " + str(n["shut"]) + ")")
+    check([s[4] for s in n["steps"]] == ["Pick a model", "Select engine ID", "Select quant", "No set", "after the lock"] and n["next"] == [],
           f"шаги названы словами, пустые; negative: ни один не обведён — выбрать в них нечего (получено {n['steps']}, {n['next']})")
     check(not n["wizard"] and not n["cards"] and not n["x"],
           "negative: «New cell from this model» нет, даже если страница его дала, — модели нет; ни карточек, ни «✕ Убрать выбор»")
     check(got["binds"] == 3, "negative: второй bind ничего не добавляет")
     f = got["fresh"]
-    check([s[0] for s in f["steps"]] == ["model", "engine", "quant", "params", "place", "talk"] and [s[2] for s in f["steps"]] == [False, True, False, False, False, False]
+    check([s[0] for s in f["steps"]] == ["model", "engine", "quant", "params", "place"] and [s[2] for s in f["steps"]] == [False, True, False, False, False]
           and f["stage"] == "engine" and f["shut"] == [] and f["path"],
-          f"путь: модель, 1 движок, 2 квант, 3 настройки, 4 место, разговор — по порядку; показан первый шаг, его карточки в сцене; ни один не закрыт "
+          f"путь: модель, 1 движок, 2 квант, 3 настройки, 4 место — по порядку; показан первый шаг, его карточки в сцене; ни один не закрыт "
           f"(получено {f['steps']}, {f['stage']})")
-    check([s[4] for s in f["steps"]] == ["Zeta-GGUF", "Select engine ID", "Select quant", "No set", "after the lock", "when it runs"]
-          and [s[3] for s in f["steps"]] == ["done", "next", "open", "open", "open", "open"],
-          f"узел модели называет модель; шаги говорят, что не выбрано; негатив: место «после фиксации», разговор «когда заработает» (получено {f['steps']})")
+    check([s[4] for s in f["steps"]] == ["Zeta-GGUF", "Select engine ID", "Select quant", "No set", "after the lock"]
+          and [s[3] for s in f["steps"]] == ["done", "next", "open", "open", "open"],
+          f"узел модели называет модель; шаги говорят, что не выбрано; негатив: место «после фиксации» (получено {f['steps']})")
     check(f["engines"] == [["E1", "ok", "E1 · llama.cpp v1.1.1 · not marked"], ["E3", "dim", "E3 · basalt 0.8.0 · not marked · Launch is not connected"],
                            ["E4", "ok", "E4 · Strata v0.2.33 · not marked"], ["E2", "ok", "E2 · vLLM 0.30.0 · not marked · not on box"]],
           "issue #720: в сцене — единая сетка всех айдишников с движком, без групп и сворачивания; сначала те, чья версия есть на машине, "
@@ -2071,16 +2157,13 @@ def section_room():
     inner = room.stage() - room.box(".launch-stage", "padding") - room.length("var(--ui-s3)") - room.line(".launch-stage-note")
     check(howto is not None and float(howto.group(1)) <= inner,
           f"три шага «как собрать» и строка под ними входят в низкую сцену без прокрутки: не выше {inner:.1f} px (на стенде 310 из 310)")
-    # A saved assembly's figures in its Power node: four across, or two by two in a narrow column — never three and one alone (the live
-    # page, 2026-11-15); as many columns as tiles when there are fewer.
-    tiles = room.rule(".launch-cell-column .cw-tiles")
-    narrow = re.search(r"@container \(max-width: (\d+)px\) \{\s*\.launch-cell-column \.cw-tiles:has\(> :nth-child\(4\)\) \{ --tiles: 2; \}", room.css)
-    check("grid-template-columns: repeat(var(--tiles, 4), minmax(0, 1fr))" in tiles and "auto-fit" not in tiles
-          and "--tiles: 3" in room.rule(".launch-cell-column .cw-tiles:has(> :nth-child(3):last-child)")
-          and "--tiles: 2" in room.rule(".launch-cell-column .cw-tiles:has(> :nth-child(2):last-child)") and narrow is not None
-          and "container-type: inline-size" in room.rule(".launch-cell-column"),
-          "плитки «Питания» — столько колонок, сколько плиток: четыре в ряд, в узкой колонке два на два (на стенде при 1389 × 868 — 2 + 2); "
-          "negative: не auto-fit, при котором вышло три и одна под ними")
+    # A saved assembly's Power node is one column (issue #676, the owner, 2026-12-22: «нет, мне нравится как оно друг над другом было. не надо
+    # вариантов где с боку есть новые колонки»): its facts in a row that wraps, then what is to be known of it, then the card, one under another.
+    stack = room.rule(".launch-stage > .launch-stage-list")
+    parts = PathRoom((ROOT / "static" / "css" / "stage-parts.css").read_text(encoding="utf-8"), ui)
+    check("flex-direction: column" in stack and "grid" not in stack and "flex-wrap: wrap" in parts.rule(".stage-facts") and "flex-wrap: wrap" in parts.rule(".stage-facts dl")
+          and not re.search(r"\.launch-cell-(?:power|column)\b|\.cw-tiles\b", room.css),
+          "«Питание» — одна колонка: строка фактов переносится, под ней всё друг под другом; negative: ни двух колонок «обзор | журнал», ни плиток")
     path, nodes, phase, foot = room.rule(".launch-path"), room.rule(".launch-path-nodes"), room.rule(".launch-path-phase"), room.rule(".launch-path-foot")
     check("overflow: hidden" in path and "overflow-y: auto" in nodes and "flex: 1 1 auto" in nodes and "min-height: 0" in nodes
           and "overscroll-behavior: contain" in nodes and "flex: none" in phase and "flex: none" in foot and "overflow" not in phase + foot,
@@ -2096,8 +2179,12 @@ def section_room():
           "путь — колонка 272 px, сцена — остальное; ряд блока — пол сцены, выше него комната окна; ни путь, ни сцена не задают блоку высоту "
           "своими текстами; сцена листается внутри, её части не сжимаются друг в друга")
     sized = [sel for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", room.css) if "data-t-state" in sel and re.search(r"(?<![-\w])(--stage-height|height|grid-template-rows):", body)]
-    check(not re.search(r"\.is-wide(?![\w-])", room.css) and "--stage-height: 600px" not in room.css and sized == [],
-          "пол блока не поднимает ничто: правила ⤢ (`.is-wide`, 600 px) нет (#497); negative: ни одно состояние блока не задаёт свою высоту — выбор модели ничего не двигает")
+    # The floor is the block's own or the one of a step shown in it (`data-t-id`): no press and no state has another.
+    floors = [sel.strip() for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", room.css, flags=re.S)) if "--stage-height:" in body]
+    of_a_step = r"\.machine-build\.is-path(\.is-cell)?(:has\(\.launch-stage\[data-t-id=\"\w+\"\]\))?"
+    check(not re.search(r"\.is-wide(?![\w-])", room.css) and len(floors) > 3 and all(re.fullmatch(of_a_step, sel) for sel in floors) and sized == [],
+          "пол блока не поднимает ничто, кроме шага, который в нём открыт: правила ⤢ (`.is-wide`) нет (#497); negative: ни нажатие, ни состояние блока не задаёт свою высоту — выбор модели "
+          f"ничего не двигает (правила высоты: {floors})")
 
 
 def section_steps(got):
@@ -2127,9 +2214,10 @@ def section_steps(got):
           f"настройки — после движка, места для панели ещё нет; наборы ещё читаются — так и сказано, а не «нет наборов» (получено {p['words']})")
     check(got["stepShows"] == {"step": "engine", "picked": {"engine": "", "quant": "", "params": ""}, "log": [["redraw"]]},
           f"шаг нажат — сцена на нём; negative: ничего не выбрано и не освобождено (получено {got['stepShows']})")
-    check(got["otherNodes"] == [["model", "model", "model"], ["place", "place", "place"], ["power", "power", "power"], ["talk", "talk", "talk"]],
-          f"узлы модели, места, питания и разговора показываются в сцене так же (получено {got['otherNodes']})")
-    check(got["unknownStep"] == [False, "talk"], "negative: узла, которого нет, не показать — сцена остаётся на своём")
+    check(got["otherNodes"] == [["model", "model", "model"], ["place", "place", "place"], ["power", "power", "power"]],
+          f"узлы модели, места и питания показываются в сцене так же (получено {got['otherNodes']})")
+    check(got["unknownStep"] == [False, False, "power"],
+          "negative: узла, которого нет, не показать — сцена остаётся на своём; шага разговора нет с #676: он — часть «Питания»")
 
 
 def section_picking(got):
@@ -2193,7 +2281,7 @@ def section_picking(got):
           "(список отпустил модель) и с другой моделью отдают; negative: отдавая, сборщик всегда называет свой ключ — чужого выбора не трогает")
     check(w["step"] == "place" and w["stage"] == "place" and w["fixedClass"] and w["state"],
           "после фиксации сцена на месте: оттуда сборку несут на дорожку")
-    check([s[0] for s in w["steps"]] == ["model", "engine", "quant", "params", "place", "talk"] and [s[4] for s in w["steps"]][1:4] == ["E1 · llama.cpp v1.1.1", "Q4_K_M · 17.6 GiB", "No set"]
+    check([s[0] for s in w["steps"]] == ["model", "engine", "quant", "params", "place"] and [s[4] for s in w["steps"]][1:4] == ["E1 · llama.cpp v1.1.1", "Q4_K_M · 17.6 GiB", "No set"]
           and w["next"] == ["place"],
           f"шаги остаются на пути во всех состояниях, со значениями; в рамке — место, пока план её не положит (получено {w['steps']}, {w['next']})")
     check(w["launch"] == {"host": "box", "runner": "llama-server", "engineId": "E1", "file": Q4, "name": "Zeta-GGUF · Q4_K_M", "sizeGb": 17.6, "fields": {}, "exact": False,
@@ -2453,8 +2541,8 @@ def section_follows_pick(got):
           f"ссылка на сборку до первого рисунка сборщика выбирает её модель по ячейкам, о которых доска только что сказала (получено {f['link']})")
     check(f["blind"] == "", "negative: без этих ячеек сборщик, ничего не рисовавший, модель не выбирает — ячейки ссылки нужны")
     a = got["linkAbsent"]
-    gone = ["absent", "No such assembly here", "Box has no assembly cdead0001. It may have been deleted.", 7]
-    none = ["none", "No model picked", "Open Models and pick a model.", 7]
+    gone = ["absent", "No such assembly here", "Box has no assembly cdead0001. It may have been deleted.", 6]
+    none = ["none", "No model picked", "", 6]   # the word alone: its hint is gone (#676)
     check(a["model"][:2] == [gone, gone] and a["assembly"][:2] == [gone, gone],
           "#652: ссылка на сборку, которой на машине нет, — строка состояния говорит об этом вместо «модель не выбрана», остальные шаги закрыты, как и были; "
           f"показ сборщика (пусто или его ключ) выбором не считается (получено {a})")
@@ -2592,7 +2680,8 @@ def section_reveal(got):
                          ["the window resized, the operator's scroll kept", False, 40], ["another model, its draft from the top", False, 0],
                          ["another assembly's node", True, 150], ["back to the draft, from the top", False, 0],
                          ["another assembly, the room left at its end", True, 60], ["no room on the page", False, 60],
-                         ["the keyboard on a hidden node", None, 150], ["the keyboard elsewhere", None, 150]],
+                         ["the keyboard on a hidden node", None, 150], ["the keyboard elsewhere", None, 150],
+                         ["the keyboard on the power, its whole row", None, 162]],
           f"показанный узел (иначе следующий шаг) приводится в поле зрения своей комнаты, только когда его не видно, и так низко, как комната его "
           f"держит: над ним — столько прежних узлов, сколько влезает (квант сверху — комната в самом верху, а не квант у верхнего края); другой путь — "
           f"черновик другой модели, другая сборка, возврат к черновику — стоит с верха (комнату прежнего пути ставят наверх до того, как страница "
@@ -2602,22 +2691,50 @@ def section_reveal(got):
           "живой случай владельца: черновик другой модели на шаге 1 не наследует комнату, пролистанную до конца прежним черновиком — «Модель» и "
           "«1 · Движок» видны сверху (негатив — мутант без круга черновика в ключе пути: комната остаётся внизу)")
     check(r["intoView"] == 0, "negative: scrollIntoView не зовётся — листается только комната узлов, страница не двигается")
+    check(got["pressedRow"] == [98, 75, 75, 75],
+          "issue #676: блок на «Питании» выше, чем на других шагах, и в низком окне нажатая строка уходила под край окна — страница сдвигается на недостающие "
+          f"23 px; negative: строка на виду, шаг уже открыт, рисование без нажатия — страница стоит (получено {got['pressedRow']})")
+    check(got["openedPath"] == {"row": [99, 0], "cut": [20, 20], "seen": [0, 0], "low": [0, 0], "drag": [0, 0], "letGo": [99, 0], "again": [99, 99, 133, 133], "none": [0, 0]},
+          "сборку открыли в окне 1120 × 713, а путь стоит на 549–812 при крае 713: страница один раз сдвигается на недостающие 99 px, и весь путь, от «Модели»"
+          " до «Питания», виден; место пути на другом шаге ниже самого пути — виден весь его кусок; прокрутил вверх и открыл ещё раз — путь снова в окне и дальше держится; negative:"
+          " человек прокрутил страницу вверх, пришёл новый отчёт — страница стоит; путь и так виден, путь выше окна, сборку положили на дорожку, отпустили строку,"
+          f" пути нет — страница стоит (получено {got['openedPath']})")
+    kept = got["keptPath"]
+    check(kept["says"] == [99, 133, 150, 150, 150, 150, 150],
+          "issue #676, после «Стоп»: слова состояния опускают путь на 34 и 51 px — путь, что стоял в окне целиком, стоит целиком: страница сдвигается на недостающее;"
+          f" negative: тот же отчёт ещё раз и состояние без слов (путь и так виден) — страница стоит (получено {kept['says']})")
+    check(kept["byHand"] == [99, 87, 87, 87, 87, 87, 87] and kept["back"] == [99, 87, 87, 150, 159, 159],
+          "negative: человек увёл часть пути из окна — страница его, что бы ни пришло, и после состояния, при котором путь виден целиком; вернул путь в окно сам —"
+          f" он снова держится (получено {kept['byHand']}, {kept['back']})")
+    check(kept["writes"] == [99, 99, 99, 99, 133, 133],
+          f"поле, в котором пишут, важнее пути: страница осталась у поля, и это не рука человека — стал путь виден целиком, он снова держится (получено {kept['writes']})")
+    check(kept["carried"] == [99, 99, 133, 133] and kept["dragged"] == [99, 99, 133, 133],
+          f"negative: карточка или сборка в руке — страница под ней стоит; отпустили — путь снова целиком (получено {kept['carried']}, {kept['dragged']})")
+    check(kept["nothing"] == [0, 0, 0, 0] and kept["draft"] == [0, 0, 31, 31],
+          "negative: ничего не открыто, внизу стоит пустой путь, карта над ним выросла — страница стоит, иначе дорожки карт уходили из-под рук; у собираемого"
+          f" запуска путь держится (получено {kept['nothing']}, {kept['draft']})")
+    check(kept["low"] == [0, 0, 0, 0], f"negative: окно ниже пути — страница стоит, как и до правки (получено {kept['low']})")
+    check(kept["inner"] == [13, 50, 50, 73, 73],
+          f"путь прокручен в своём месте до конца: целым считается то, что его место показывает, и страница не прыгает к спрятанным шагам (получено {kept['inner']})")
+    check(kept["lower"] == [99, 132, 166, 166] and kept["higher"] == [99, 87, 87, 132, 132],
+          "окно стало ниже — путь держится целиком; стало выше и показало путь, который человек увёл, — с этой минуты он держится"
+          f" (получено {kept['lower']}, {kept['higher']})")
 
 
 def section_cells(got):
     print("сохранённая сборка в блоке (issue #104, этап 2):")
     c = got["cells"]
-    check(c["shell"] == ["unsloth/Zeta-GGUF · Q8_0", " data-cell-edits", " data-cell-log"],
+    check(c["shell"] == ["unsloth/Zeta-GGUF · Q8_0", " data-cell-edits"],
           "блок сборки — её собственный: назван ею, по её номеру, в состоянии cell, с живыми цифрами (data-cell-details-live), со словом, что её "
-          "настройки правятся здесь и что у неё свой журнал сервера")
-    check(c["stage"] == ["talk", True], "открывается на узле «Сводка и разговор» — что это за сборка и её разговор (issue #264); сцена — с правилами панелей (cw)")
+          "настройки правятся здесь; о журнале блок ничего не говорит: его читают, когда он на странице (#676)")
+    check(c["stage"] == ["power", True], "открывается сразу на узле «Питание» — что она делает и её разговор (issue #676); сцена — с правилами панелей (cw)")
     check(c["phase"] == ["running", "on", "Running", None] and c["switches"] == ["locked", "running"],
           "строка состояния — с её тумблера питания: работает, зелёная лампа без повторной подсказки; замок закрыт, питание — «работает»")
     check(c["steps"] == [["model", "", False, "done", "Zeta-GGUF"], ["engine", "⟦done⟧", False, "done", "🦙 llama.cpp"],
                          ["quant", "⟦done⟧", False, "done", "Q8_0"], ["params", "⟦done⟧", False, "done", "parallel 2 · ctx 65536"],
-                         ["place", "⟦done⟧", False, "done", "GPU 0"], ["talk", "", True, "done", "talk now"]]
+                         ["place", "⟦done⟧", False, "done", "GPU 0"]]
           and c["shut"] == [] and c["nexts"] == [],
-          f"узлы говорят, на чём она стоит: модель, движок, квант, настройки, где лежит, можно ли говорить; negative: ни один не закрыт, "
+          f"узлы говорят, на чём она стоит: модель, движок, квант, настройки, где лежит; negative: ни один не закрыт, "
           f"следующего шага нет (получено {c['steps']})")
     check(c["bare"] == ["3 · Settings", False, False, "done", True, "🦙 llama.cpp · Q8_0", False],
           f"#737 замечание 7: настроек назвать нечего — в шаге «3 · Настройки» заголовок и галочка: без «Без набора», без пустого значения и без "
@@ -2631,15 +2748,17 @@ def section_cells(got):
           f"negative: алиасы не прочитаны — шаг называет движок, как раньше, и не выдумывает айдишник (получено {ei['unread']})")
     check(c["foot"] == [True, True],
           "внизу пути — один номер, номер записи, с подсказкой, что это, и имя сборки для чтеца; ⋯ с её меню")
-    check(c["power"] == [["overview", "log"], True, True],
-          "узел «Питание»: обзор слева (плитки, запросы), журнал справа (события и журнал сервера)")
+    facts = [["state", "⟦done⟧ running"], ["speed", "41 t/s"]]
+    check(c["power"] == [[facts, ["talk open", "log"], ["talk"], True, True, False], [facts, ["talk", "log open"], ["log"], True, False, True]],
+          "узел «Питание» (issue #676): строка фактов и запросы сборки — над карточкой при обеих вкладках; в карточке первой открыта «Разговор», "
+          f"по нажатию — «Журнал»; negative: содержимое закрытой вкладки не рисуется (получено {c['power']})")
     check(c["gone"] == [False, False, False, False, False],
           "negative: ни окна под блоком, ни полосы вкладок, ни прежнего хука окна, ни хэша сборки на экране (issue #110)")
     n = c["nodes"]
     check(n["kept"] == "engine" and n["redraw"] == 1 and n["again"] is False and n["engineStage"] == "engine",
           "узел, нажатый у сборки, показан и держится за ней; negative: нажатие на показанный узел ничего не рисует")
-    check(n["other"] == "talk" and not n["otherKept"] and n["named"] == "quant" and n["draftStep"],
-          "другая сборка открывается на своём узле «Сводка и разговор» (а не на узле первой, issue #264); узел по ссылке — тот, что назван; negative: имя не узла не держится, "
+    check(n["other"] == "power" and not n["otherKept"] and n["named"] == "quant" and n["draftStep"],
+          "другая сборка открывается на своём узле «Питание» (а не на узле первой, issue #676); узел по ссылке — тот, что назван; negative: имя не узла не держится, "
           "шаг собираемой сборки не тронут")
     e = c["engine"]
     check(e[0] == ["running", "stop the assembly first, then release it"] and e[1] and e[2] == "releasable" and e[3],
@@ -2671,37 +2790,31 @@ def section_cells(got):
           f"план перестановки: узел «Место» — следующий шаг «→ RAM» с оценкой; мало места — красный ✕ (получено {pc})")
     t = c["talk"]
     check(t[0] == "now" and t[1] and t[2] == "later" and t[3] and t[4] == "none" and not t[5],
-          "узел «Разговор»: у работающей — чат; у остановленной — её чат и что нужно запустить; negative: говорить не с чем — так и сказано, без панели")
-    check(t[6] == ["talk", "", True, "open", "no way to talk"] and t[7] == ["talk", "", True, "open", "when it runs"],
-          "узел «Разговор» на пути — тусклый, пока говорить нельзя, и говорит почему")
-    sm = c["summary"]
-    check(sm[0] == ["Zeta-GGUF", "🦙 llama.cpp", "Q8_0", "—"] and sm[1] == ["Zeta-GGUF", "🦙 llama.cpp", "Q8_0", "⟦context-window⟧ 65.5k"]
-          and sm[2] == ["Zeta-GGUF", "🦙 llama.cpp", "not said", "—"] and sm[3] == sm[0] and sm[4] == 3,
-          "issue #264: сводка «модель · движок · квант · окно» стоит всегда, в каждом состоянии, даже где говорить не с чем; окно — числом клетки "
-          "(🪟 65.5k), не названное — прочерком, квант не назван — своим словом; negative: части разделены тремя тихими разделителями")
-    check(sm[5] and sm[6] == "later" and sm[7],
-          "issue #264: остановленная, что не влезает, — причина числами (оценка места: «нужно ≈72.8 ГБ») под сводкой, запуск выключен и без действия "
+          "разговор на «Питании»: у работающей — чат; у остановленной — её чат и что нужно запустить; negative: говорить не с чем — так и сказано, без панели")
+    check(c["again"] == [[], [], [], []],
+          f"issue #676: имени модели, движка и кванта над разговором нет — они стоят на пути слева — ни у работающей, ни у стоящей, ни там, где говорить не с чем (получено {c['again']})")
+    st = c["start"]
+    check(st[0] and st[1] == "later" and st[2],
+          "issue #264: остановленная, что не влезает, — причина числами (оценка места: «нужно ≈72.8 ГБ»), запуск выключен и без действия "
           "старта; negative: состояние «когда заработает», не «можно говорить»")
-    check(sm[8], "issue #264: сцена разговора несёт заголовок узла «Сводка и разговор» с его подсказкой — имя узла и подсказка из одного хранилища слов")
-    check(sm[9], "issue #264: готовая к запуску — кнопка старта включена и несёт действие тумблера питания (data-node-cell-launch), тот же механизм, "
+    check(st[3], "issue #264: готовая к запуску — кнопка старта включена и несёт действие тумблера питания (data-node-cell-launch), тот же механизм, "
           "не второй старт")
     w = c["write"]
-    said = lambda state, chat, start, words, fit, node, dim: {"state": state, "chat": chat, "start": start, "startWords": words, "fit": fit,
-                                                              "node": ["talk", "", True, "open", node], "dim": dim}
-    check(w["stands"] == w["loads"] == w["tight"] == said("write", True, False, False, False, "write now", False),
-          "#746 Т8, Т9: стоит, грузится или не помещается модель включённой группы — в узле её чат, кнопки «Старт» и слов «запустите сборку» нет, места по оценке "
-          "страницы нет (его говорит Караван над полем), а на пути узел пишет «можно писать» и не тусклый (получено {})".format(w))
-    check(w["voice"] == said("later", False, False, True, False, "when it runs", True),
-          "#746 Т8: сборка группы, которая говорит только голосом, — без кнопки «Старт», на пути «когда заработает»: писать ей нечем (получено {})".format(w["voice"]))
-    check(w["runs"]["state"] == "now" and w["runs"]["node"] == ["talk", "", True, "done", "talk now"] and not w["runs"]["start"],
+    said = lambda state, chat, start, words, fit: {"state": state, "chat": chat, "start": start, "startWords": words, "fit": fit}
+    check(w["stands"] == w["loads"] == w["tight"] == said("write", True, False, False, False),
+          "#746 Т8: стоит, грузится или не помещается модель включённой группы — на «Питании» её чат, кнопки «Старт» и слов «запустите сборку» нет, места по "
+          "оценке страницы нет: его говорит Караван над полем (получено {})".format(w))
+    check(w["voice"] == said("later", False, False, True, False),
+          "#746 Т8: сборка группы, которая говорит только голосом, — без кнопки «Старт»: писать ей нечем (получено {})".format(w["voice"]))
+    check(w["runs"] == said("now", True, False, False, False),
           "#746: работающая сборка группы — как любая работающая (получено {})".format(w["runs"]))
-    check(w["other"] == w["nobodys"] == said("later", True, True, True, False, "when it runs", True),
-          "#746 Т10: сборка вне групп и сборка выключенной группы — как раньше: «Старт», «запустите сборку», «когда заработает» (получено {})".format(w["other"]))
+    check(w["other"] == w["nobodys"] == said("later", True, True, True, False),
+          "#746 Т10: сборка вне групп и сборка выключенной группы — как раньше: «Старт» и «запустите сборку» (получено {})".format(w["other"]))
     gr = c["startWords"]
     check(gr[0] is False and gr[1] and gr[2] and gr[3] and gr[4],
-          "#746 Т11: слова о старте сборки стоят на месте строки группы, между сводкой и разговором, — у работающей, у остановленной и там, где говорить не с чем, "
+          "#746 Т11: слова о старте сборки стоят между фактами и карточкой, при обеих вкладках, — у работающей, у остановленной и там, где говорить не с чем, "
           "с её id; negative: строитель, которому их не привязали, не рисует ничего (получено {})".format(gr))
-    check(gr[5] == [False] * 6, "#746: другие узлы (модель, движок, квант, настройки, место, питание) слов о старте не несут — они там, где со сборкой говорят")
+    check(gr[5] == [False] * 5, "#746: слова о старте — на «Питании», где со сборкой говорят (issue #676); модель, движок, квант, настройки и место их не несут")
     check(c["talkMounted"] == [True], "#746: блок нарисован — разговор этой минуты кладётся поверх слов прошлой отрисовки (получено {})".format(c["talkMounted"]))
     check(c["model"] == [True, True, 1], "узел «Модель»: факты её модели, её тексты и ссылка на /models (у модели без репозитория ссылки на HF нет)")
     lf = c["life"]

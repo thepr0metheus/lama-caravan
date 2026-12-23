@@ -600,17 +600,30 @@ The head of a machine's page — variant В «Карта памяти» of the s
 - The launch block (`machine-build.js`, the owner, 2026-11-06), under the map, drawn since issue #104 as the owner's form 2 «Путь сбоку»
   (2026-11-14): a path at the left (`launch-path.js` `LaunchPath`) and a stage at the right (`launch-stage.js` `LaunchStage`), one height
   in every state (launch-path.css `--stage-height`, a floor of 274 px since issue #276; above it the block reaches the window's bottom,
-  issue #492; the ⤢ that raised the floor to 600 px is gone, issue #497), so the page under it never jumps. The path's nodes scroll in a room of their own (`data-build-nodes`) between its
+  issue #492; the ⤢ that raised the floor to 600 px is gone, issue #497), so the page under it never jumps. A saved assembly's Engine ID and Place
+  steps and the Power step have floors of their own (launch-path.css says how each was measured): in a low window a press on a step moves the
+  block's end, and the step pressed is brought back into the page's sight (`MachineBuild.show`, issue #676). So is the whole path of what a person opens — an
+  assembly by its row, its block on the lanes, a link or the board's card, a model of the list (`MachineBuild.bringPath`), after the drawing that shows it. And a
+  path that stood whole in the window stands whole after every drawing, a live patch among them (`MachineBuild.keepPath`, room-scroll.js `PathSight`): the words over
+  its nodes take two or three lines more when a model is stopped, loads, copies its file or fell, and in a laptop's window the «Power» those words ask for went
+  under the edge. The page moves once for one change, and not for a report that says the same. A page the person scrolled some of the path out of is
+  theirs, whatever comes, until they scroll all of it back, open something or give the window a size that shows it whole. The empty path of nothing opened moves no
+  page: a map that grew over it would take its own lanes out of the window. What they write goes before the path: where
+  the window holds not both, the field with «Send» stays (cell-chat-page.js `through`). The page does not move where the path is seen already, where its window is
+  lower than the path, on a phone (there the document scrolls), under a card or an assembly in hand, nor to show the path of an assembly a drag laid or a start
+  made: the eyes are on the lanes then, or on the step pressed. The path's nodes scroll in a room of their own (`data-build-nodes`) between its
   state line, which stays at its top, and its foot, which stays at its bottom. The room reads top-down (the owner, 2026-11-15, note 2636 on
   #104: «список — давай сверху вниз делать»): another path — another saved assembly, or a new draft (`MachineBuild.pathKey`: a draft's round
   begins at every `reset`, another model picked among them) — stands at its top, its old room put there before the page reads where it stood
   (`leaveRoom`, as `leave` does for the stage); the node the stage shows and what waits for the operator — the switch the state line asks to
   turn (`PathPhase.waits`, drawn as `data-build-waits`: the lock on «Assembled», the power on «Ready», issue #133), else the next step — are
   brought into sight only when they are out of it, and as low as the room holds them, so as many nodes before them as fit stay above; what
-  waits only so far as the node shown stays in sight beside it; a node the keyboard reaches too (`MachineBuild.reveal`, `sight`, `bring`: the
+  waits only so far as the node shown stays in sight beside it; a node the keyboard reaches too (`MachineBuild.reveal`, room-scroll.js `RoomScroll.bringBoth`: the
   room alone scrolls, never the page). The same path keeps where the operator scrolled it across every drawing, carried by the
   page as the other panes are: a full one (`MachinePanes.PANES`), and the live patch's path written again or block written whole
-  (`patchBuild`). So is the keyboard (launch-path.js `LaunchKeys`, issue #703): on a node of the path it stays by the node's step; on the
+  (`patchBuild`). So is the keyboard (launch-path.js `LaunchKeys`, issue #703): on a node of the path it stays by the node's step; on a
+  switch of the path by the switch's own name, so the toggle that stopped a model is the one that starts it (issue #676) — while the model is on its way out it is shut
+  with `aria-disabled`, for a disabled button throws the keyboard to the page —; on the
   press that trusts a model's code it stays while the press is offered, and once the press is made, and gone, it stands on the node shown; on a
    press or a link of the facts and the card (the Model step, the Engine ID step) it stays on it, or, where that one is gone or shut, on the first
    one of the same part (issue #747), and with none left on the node shown, never at the top of the page; on the bar of a model's file it stays by the
@@ -620,10 +633,11 @@ The head of a machine's page — variant В «Карта памяти» of the s
    drawing (`LaunchKeys.MENU`, issue #748). A drawing that gives the keyboard back scrolls no room. On the live page a new draft's first step had stood hidden above a room left scrolled to its end by the draft before it,
   whose first step had the same name, so it was taken for the node already brought there. There is ONE
   navigation, the path: its state line (a lamp, a phase word, an optional sentence — `PathPhase`), then the nodes on a rail — Model → 1 Engine →
-  2 Quant → 3 Settings → the «Lock assembly» switch → 4 Place → the «Power» switch with its ▸ → Talk — each with its value, a dot of its
+  2 Quant → 3 Settings → the «Lock assembly» switch → 4 Place → the «Power» switch, the last of them (issue #676) — each with its value, a dot of its
   category's colour (filled once done), ✓ done, → and a frame for the next step (issue #88), ✕ for a place too small; then the foot.
   `MachineBuild.step` is the node the stage shows (`LaunchPath.STEPS`); a node pressed shows it (`show`), a card put moves the stage on to the
-  next step not done (`nextStep`), the lock moves it to the place. The stage draws a node a method (`LaunchStage.DRAW`; a node nobody named
+  next step not done (`nextStep`), the lock moves it to the place. The power's node is pressed by its words, with the ▸ at their end
+  (`machine-build-show-power`); its toggle stands outside of that press and changes the power alone, so a miss beside it stops no model. The stage draws a node a method (`LaunchStage.DRAW`; a node nobody named
   draws the how-to): with no model the three steps of a launch (`LaunchWorkspace.howHtml`, issue #86) and every step shut; the Model node the
   model's facts in a row over the three texts kept on it, the parts of one card (issue #747, «The Model step» below); the Engine node the facts of the ID
   picked over a line and the tiles of the engines (issue #748, «The Engine ID step» below); the Quant node the facts of the file
@@ -636,8 +650,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   such; a share laid by its launcher's rule says the rule, and a start its launcher would refuse for want of RAM says what is free and what it
   needs, issue #144; a figure that is the engine's share of its cards — vLLM's GPU_MEMORY_UTILIZATION, machine-head.js `AsksFit.shared` —
   said as that share, whatever the model weighs, with the model's own weight and, where it does not fit, why and what to change, issue
-  #147); the Power node of an assembly not started what a start still waits for (`PowerChecks`, a line a condition with its reason); the Talk
-  node that there is nobody to talk to yet. The state line, the list and the estimate are decided in `launch-path-state.js` from the facts the
+  #147); the Power node of an assembly not started what a start still waits for (`PowerChecks`, a line a condition with its reason). The state
+  line, the list and the estimate are decided in `launch-path-state.js` from the facts the
   switches are decided from (`MachineBuild.draftFacts`, read once a drawing): the list is ready exactly when the power switch is
   (scripts/test_js_launch_path.py runs both against one table of every case); what is no line of the list — the model's code to be trusted
   (#703), the kept copy's group — stands under it and keeps it from being ready. The switches keep `SwitchState` and are drawn in one form
@@ -652,10 +666,11 @@ The head of a machine's page — variant В «Карта памяти» of the s
   names both (`PathPhase` `absent`, issue #652); the steps are those of an empty draft. Only a machine on the line is said to lack it. The
   link waits on, and the assembly opens if it comes to the board. The first pick of a model or of an assembly ends that
   (`MachineBuild.everPicked`): the words do not come back, and nothing opens over what was picked (`CellDetailsControl.arrive`).
-  A saved assembly shown — its row pressed, a link `?cell=…&tab=…` (`CellDetailsControl.nodeOf` maps the old tabs to the nodes), the start that
+  A saved assembly shown — its row pressed, a link `?cell=…&tab=…` (`CellDetailsControl.nodeOf` and `tabOf` map the old tabs to the nodes and to the
+  Power step's tabs), the start that
   made it — has the same block (issue #104, stage 2; `MachineBuild.cellView`): no window stands under the block and no tab strip any more. Its
   path says what it stands on — its model, its engine, its quant, its settings (`SettingsLine.of`, settings-line.js), where it lies (`MachineMap.whereOf`, the
-  lanes its row names, else the map's verdict), whether it can be talked to — its state line is read off its power switch (`PathPhase.ofCell`,
+  lanes its row names, else the map's verdict) — its state line is read off its power switch (`PathPhase.ofCell`,
   one table for every state `SwitchState.powerOfCell` gives). Running shows only the green lamp and heading above the steps (#738).
   The settings it names are those it starts with — batch, temp, top_p, top_k, min_p (#737): the alias values where its engine ID starts from
   alias commands, else its fields; only what that engine ID has a command for, the alias found by its role or by the flag its command writes,
@@ -672,18 +687,15 @@ The head of a machine's page — variant В «Карта памяти» of the s
   that decides whether its start touches that copy at all. Nothing is promised on an absence: a machine whose scout says nothing of its cache,
   a machine with the cache turned off, a cell that reads its models over the network, and a list the scout could not carry whole all keep the
   refusal the library alone gives. Its foot has its one number, the record's (issue #110), and its ⋯ (`CellDetails.moreHtml`:
-  autostart, address, command, note, delete with the reason it is shut). Its stage (`CellStage`, launch-cell-stage.js) opens on the Power node —
-  the overview (its note, tiles, alerts, the requests it answers) beside the log — and keeps the node pressed for that assembly
-  (`MachineBuild.nodes`); the Engine node says what it runs on, the engine's other versions on the machine, the note on the engine and how it is
+  autostart, address, command, note, delete with the reason it is shut). Its stage (`CellStage`, launch-cell-stage.js) opens on the Power node
+  (issue #676, «The Power step» below) and keeps the node pressed, and that step's open tab, for that assembly
+  (`MachineBuild.nodes`, `tabs`); the Engine node says what it runs on, the engine's other versions on the machine, the note on the engine and how it is
   changed (issue #748, «The Engine ID step» below), the Quant node the same of its quant among the files of the model (issue #749, «The Quant step» below), the Settings node its settings editor with what is not applied and its command
   (`CellDetails.panel`, the board's builder makes the panels from what the cell's card has), the Place node the assembly as a card carried onto a
   lane (`data-machine-pick`, the row's gesture), the map's line of what it holds or where it would go, the plan's line with its Start or Restart —
-  the way a working one is moved — and what it takes where a plan lays it, the Talk node its chat. The Talk node of a stopped assembly of a
-  switched-on on-demand group is open too (`view.writes`, issue #746): the node says «write now», and its stage has no Start — a message
-  starts the model (cell-chat.js), or the path's power switch does. Its shell carries its live figures
-  (`data-cell-details-live`, the board's tick writes the speed and the memory in place) and says what its nodes hold before they are drawn
-  (`data-cell-edits`: cell-settings.js fills its form when the Settings node is pressed; `data-cell-log`: cell-log.js reads its log when the
-  Power node is). The launch builder reads `GET /api/launch-sets` for the maker's set, the maker's current numbers (`makerNow`:
+  the way a working one is moved — and what it takes where a plan lays it. Its shell carries its live figures
+  (`data-cell-details-live`, the board's tick writes the speed and the memory in place) and says that its settings are edited here before their
+  node is drawn (`data-cell-edits`: cell-settings.js fills its form when the Settings node is pressed). The launch builder reads `GET /api/launch-sets` for the maker's set, the maker's current numbers (`makerNow`:
   values by alias ID on the first llama.cpp engine ID, `makerEngineId`, with the flags no alias there takes in `makerSkipped`, #651)
   and owner sets shared by the fleet. It also offers settings from cells of the model on the selected engine, excluding their
   names, files, engines and placement. The quants are the model's files of kind `model`, read as the list reads them
@@ -1018,6 +1030,35 @@ The head of a machine's page — variant В «Карта памяти» of the s
   `scripts/test_js_quant_row.py`, `scripts/test_js_quant_scale.py`, `scripts/test_js_quant_bars.py`, `scripts/test_js_quant_step.py`,
   `scripts/test_quant_scale_css.py` and, by hand in a real Chrome, by `scripts/test_js_quant_step_chrome.py`.
 
+  The Power step (issue #676, the owner's choice of 2026-12-22: «Слить, вкладки «Разговор» и «Журнал»») holds what two steps held, «Power» and
+  «Summary and talk», and is drawn of the same parts (launch-cell-stage.js `CellStage.powerHtml`): the row of facts, what is to be known of the
+  assembly, and one card with two tabs, one under another — the owner wants no columns here. A saved assembly opens on it.
+
+  The row says its state in a word, in its lamp's colour (`SwitchState.short`, `CellStage.stateFact`), and while it runs how fast it wrote and how
+  fast it read, the context of one request out of what its model was trained for, what it holds of the cards and of the RAM — out of its ceiling
+  where it has one —, and its slots. Each class says its own facts (`CellSpeed.facts`, `CellContext.fact`, `CellMemory.facts`, `CellSlots.fact`;
+  server-line.js puts them together), and the board's tick writes those that move where they stand (`StageParts.write`, topology-render.js), so
+  the field under them keeps the keyboard. A value is short; what it means — that the speed is the last answer's, that the memory is held now,
+  whose the ceiling is, why nothing was measured — is the first line of its hover, and is said after it to a reader of the screen (`said`). What a
+  kind of assembly does not have is not there, its caption neither: an embedder has no speed, a speech model has the length of its sound for the
+  context, one inside an engine the memory its engine tells. An assembly that stands has its state alone; one whose server does not answer still
+  holds its memory, and says so.
+
+  Under the facts, whichever tab is open (`CellStage.saysHtml`): what went wrong, why its last start was refused with «Enable group»
+  (on-demand-cell.js), its note, its warnings, who has its slots, the requests it answers. What is not there takes no room.
+
+  The tabs (`StageParts.tabsHtml`, ui-parts.js `Tabs`; `CellStage.TABS`): «Talk» first, the conversation (cell-chat.js) or in words why there is
+  none — with «Start» for an assembly that stands outside of a switched-on group, which is the path's own press and stands only where that press
+  starts it: on its way up the same switch stops it; one of a switched-on group is written to as it stands (`view.writes`, issue #746) —, and
+  «Log», what the assembly reported went wrong over its server's own log (cell-log.js). Which one is open is kept for each assembly over a
+  drawing, another step and another assembly, as long as the page stands (`MachineBuild.tabs`, `tabOf`, `showTab`). The one that is not open is
+  not in the page: nothing is asked of a machine for it. One thing scrolls, the list under the facts (`data-stage-list`), with the tabs staying at
+  its top; the log's lines scroll in a box of their own, which takes the room that is left. The step's floor is 436 px, so the whole path is
+  seen beside it in a window of 1120 × 713 — the page is scrolled to it when the assembly is opened (`MachineBuild.bringPath`) and keeps it there (`keepPath`) —, and 600 px on a
+  phone, where the answer just read, the field and «Send» are whole. Pinned by
+  `scripts/test_js_power_step.py` (every state, by what is seen and what a reader is told), `test_js_stage_parts.py`, `test_js_launch_path.py`,
+  `test_js_cell_log.py` and, by hand in a real Chrome, by `test_js_page_chat_chrome.py`.
+
   What is shown is one rule, `MachineModelsChoice.keeps`: the filters (all, with a cell here, 👍), the work and the words typed, all at once, in place,
   with no drawing; the word says when none is left. The head is one row in every language (issue #115, the owner: «это давай в одну строку, а не
   в 3. Пусть прокрутка будет»; `MachineModels.headHtml`): the title, a strip that scrolls sideways (ui-parts.js `Strip`, ui.css `.ui-strip`) with the
@@ -1058,7 +1099,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
   hides none (no eye, no launcher chips) and draws no line (machine.css): the lines stay in the page, hidden, and the windows open
   from there. Every cell folds there whatever the board's density — a cell in trouble (crashed, being deleted) too,
   since 1.3.653: as a full card it had no window, and a Strata cell the scout's watchdog brought back after a crash ran with no
-  way to its Talk tab (2026-10-26). Its window says the trouble (its band, its log, its overview's alerts), and so does its panel
+  way to its Talk tab (2026-10-26). Its Power step says the trouble (its state, its log, its alerts), and so does its panel
   on the page, so that trouble does not read as calm: a cell that crashed since it was last started by hand is amber and says how
   many times ("💥 crashed 2× since it was last started by hand"). (A cell the controller did not reach on its port was red until
   2026-11-08: the controller reaches every cell through its machine's scout now.)
@@ -1097,7 +1138,7 @@ port's with no model left as drawn), the band drawn whole only when its tone cha
 - Key exports: `MachineHead`, `MachineBand`, `MachineMap`, `LanePicture`, `LaneRoom`, `CellFit` (re-exported from cell-fit.js), `MachineSide`, `MachinePick`,
   `MACHINE_PICK`, `MachineHeadLive`, `MACHINE_HEAD_LIVE`; machine-models.js `MachineModels`, `MachineModelsChoice`, `MACHINE_MODELS`;
   machine-models-sort.js `MachineModelsSort` (its own module since #720: the list's file stays under its ceiling, #677; the choice makes it
-  on its first use, `sort`); machine-build.js `MachineBuild`, `MACHINE_BUILD`; build-id-grid.js `BuildIdGrid`; launch-target.js `LaunchTarget`; launch-path.js `LaunchPath`, `LaunchKeys`; launch-path-line.js `PathLine`, `PATH_LINE`; launch-stage.js `LaunchStage`; stage-parts.js `StageParts`;
+  on its first use, `sort`); machine-build.js `MachineBuild`, `MACHINE_BUILD`; room-scroll.js `RoomScroll`, `PathSight`; build-id-grid.js `BuildIdGrid`; launch-target.js `LaunchTarget`; launch-path.js `LaunchPath`, `LaunchKeys`; launch-path-line.js `PathLine`, `PATH_LINE`; launch-stage.js `LaunchStage`; stage-parts.js `StageParts`;
   engine-step.js `EngineStep`; launch-engine-stage.js `EngineStage`; stage-change.js `StageChange`; version-order.js `VersionOrder`;
   launch-quant-stage.js `QuantStage`; quant-row.js `QuantRow`; quant-file.js `QuantFile`; quant-said.js `QuantSaid`; quant-bars.js `QuantBars`;
   quant-scale.js `QuantScale`; quant-place.js `QuantPlace`, `QUANT_PLACE`;
@@ -1141,7 +1182,12 @@ beside it — and its `{ok: false, words}` keeps the dialog open with the words 
 box changes; a late answer about a dialog that is gone settles nothing. `opts.example` says the placeholder is only an
 example: Tab does not take it. The settle holds the gate as it holds the typed words, so no key or call gets past it.
 
-- Owns: the pending-dialog resolver, the pressed choice, the ticks, the typed words and the prompt's gate of the open dialog.
+A dialog takes the keyboard. `opts.from` names the press it was asked from: with the answer, yes or no, the keyboard is back on that press, or, where the page was
+drawn meanwhile, on the one of the same `data-t` and `data-t-id`, and the page scrolls nowhere for it (issue #676: after «Stop» the next press is of the same toggle).
+Only where the press had the keyboard when the dialog opened. A dialog that names none leaves the keyboard where it falls: at the top of the page. An assembly's
+«Start» and «Stop» name theirs (`bindServerSlotControls`).
+
+- Owns: the pending-dialog resolver, the pressed choice, the ticks, the typed words, the prompt's gate and the press the open dialog was asked from.
 - Key exports: `appConfirm`, `appConfirmChoice`, `appConfirmChecks`, `appConfirmTyped`, `appPrompt`.
 
 ## dialog-llamas.js
@@ -1900,8 +1946,8 @@ controller had 24 cells of which 6 ran, and 14 client routes of which one had a 
 `cellQuiet` (running with nothing to report, or parked) and `agentQuiet` (has a route, not
 stale, no incident). A card in motion or in trouble never folds quietly: a cell that FAILED (`cellFailed`: its
 start ended in an error, or its process lives around a dead engine) folds into a RED line — the same thin line,
-`failed` class and word, `--cell-accent` red, its switch still starts or stops — and its window's band is red, its
-Overview opens on the reason (`CellWindow` `overview.notice`) and the band leads to the Log tab. The owner, 2026-10-17,
+`failed` class and word, `--cell-accent` red, its switch still starts or stops — and its machine's page opens on the
+reason, under the facts of its Power step (`CellDetails` `overview.notice`), with the Log tab below. The owner, 2026-10-17,
 shown the big card of a cell that could not load its projector: "red, but thin, like the usual one — and the
 description of the error when the window opens". A cell that crashed and runs or is out of reach keeps its full
 card. A cell being STARTED — its model copied, loaded or warmed up — stays a line too (`cellFoldable` with
@@ -1981,7 +2027,7 @@ card or the card's room is not known; its files are no measure of it (it keeps i
 card, 2026-10-26). Which card the tip names is one rule, `CellMemory.freeWords`: its own card, or every card of the
 machine for a runner the registry marks `everyCard` (Strata's DeepSeek engine) — the same rule the row's size line reads, so the
 two cannot name the same fact differently (the owner, 2026-11-04: the row said «every card» while the tip still said «its card»).
-The cell window's Video memory tile reads the same part. An engine cell (Ollama, LM Studio) says what its engine reports: the card's share, and
+The Video memory and RAM facts of its Power step read the same parts (`facts`, issue #676). An engine cell (Ollama, LM Studio) says what its engine reports: the card's share, and
 the rest of the total in RAM; parked, both are dashes. A port with no model yet has no badges. Hooks `cell-ram` and `cell-gpu`
 (`data-t-state`: held, expected, none, unknown, idle); styles `.mbadge-ram`, `.mbadge-ram-est`, `.mbadge-mem-zero`, `.mbadge-mem-unknown` in
 modals.css, and fold.css greys a parked line's estimates. Pinned by `test_js_cell_memory.py`.
@@ -1992,9 +2038,8 @@ held in the first seconds of its start, for minutes while it held 2.4; only a ta
 read the report through one door, `CellMemory.measured(server, node)` — the RSS, the cards the processes are on and what each holds
 (`CellMemory.cards`: `gpuIndexes`, `gpuMem`), their sum and split, whether the machine's cards were read — and `syncTopologyLive`
 (topology-render.js) makes `CellMemory.of({ live: CellMemory.holds(phase), ...measured })` and calls `patch` on the line and on the card or
-the window. `patch` writes the two badges (class, state, tip, words), the window's two Overview tiles (`tile`, marked `data-live-cwgpu`,
-`data-live-cwram` and their `…sub`) and the figure of each card in its Memory tab (`cardFigure`, marked `data-live-cwcard` with the card's
-index; a card it holds nothing on any more says the dash), each only where it says otherwise: a tick that moves nothing writes nothing. Only
+the launch block. `patch` writes the two badges (class, state, tip, words) and the Power step's two facts (`facts`, by `StageParts.write`), each
+only where it says otherwise: a tick that moves nothing writes nothing. Only
 a process that holds memory now is written (running, warming, broken): a parked, failed or copying cell keeps the estimate it was drawn
 with, which its phase redraws. A cell in an engine keeps its engine's figures — told when the engine loads the model (Ollama's `size` and
 `size_vram`), and a load is in the fingerprint. Which cards a cell is on is drawn with the card: the device chip, and the list of cards in
@@ -2006,21 +2051,22 @@ The charge against the ceilings (#183). The scout (2.50: `memory` on each cell o
 measured numbers — `chargeBytes`, `highBytes`, `maxBytes`, `highEvents`, `stallMicros` — and no verdict: what a squeeze is is decided once, in
 `scopeOf`, and every place that shows it reads that one answer. `scopeOf` weighs the charge against the soft ceiling and, where the scope has
 none, against the hard one; without a charge there is no weighing at all — a scout older than 2.50 and a cell that runs in no scope of its own
-are `unknown`, drawn "⇈ —/—", never a silent absence and never a made-up figure. The chip's tip and the window's tile say why in one sentence
+are `unknown`, drawn "⇈ —/—", never a silent absence and never a made-up figure. The chip's tip and the Power step's RAM fact say why in one sentence
 of the machine's (`limitWhy`, #653): macOS gives a build no limit of its own; a scout before 2.50 does not say it, its version compared by
 numbers (2.8 is before 2.50); of any other machine the limit is only not known. The ceilings are shown while there is still room (`room`): an
 approach the operator can see before the slowdown, not only the trouble after it. Over the ceiling the chip is `squeezed` — amber and filled,
-like the other chips that say «look here now» — and it is the squeeze that goes to the places where only a problem belongs: the cell's window's
-«worth knowing» line (`squeezeChip`), the machine's warning lines, one per squeezed cell with its name and figures
+like the other chips that say «look here now» — and it is the squeeze that goes to the places where only a problem belongs: the warnings under the
+facts of its Power step (`squeezeChip`), the machine's warning lines, one per squeezed cell with its name and figures
 (`nodeMemorySqueezeHtml`, `node-memory-squeeze`, beside the driver warnings), and the row of «Running», which says the ceiling before the speed —
 the speed is the symptom, the ceiling is what the operator can change (`MachineRack.doingOf` reads `CellMemory.squeezeWords`). The squeeze also
 says in words what it means and what the operator can do (`squeezeMeans`, `squeezeFix`, glued by `squeezeLine` to the figures): the machine's
 line carries the three together, and the chip's tip and the «Running» row's hover say the same two sentences — a person who sees the sign first
-learns from it what it is, not from the manual (issue #204); the folded running line says it under the ⚠ (`warnHint` in card-rows.js). The cell's window
-always has a tile of the charge while the cell runs (marked `data-live-cwscope`, `data-live-cwscopesub`); where the cell has no process yet to
-hold a charge the tile says its start, as its Speed and RAM tiles do (issue #99), and there is no chip: nothing to squeeze. The counters — how
+learns from it what it is, not from the manual (issue #204); the folded running line says it under the ⚠ (`warnHint` in card-rows.js). The Power
+step has no fact of the charge: its RAM fact says what the cell holds out of the ceiling («23.4 of 44 GiB»), and whose the ceiling is, or that there
+is none, in the words said after it (`scopeWords`, issue #676). Where the cell has no process yet to hold a charge there is no such fact and no
+chip: nothing to squeeze. The counters — how
 many times the charge crossed the ceiling, how long the kernel held the cell back — live in the chip's tip only: `highEvents` is a number that
-only grows and says nothing read alone. A squeeze is not a phase, so the live patch writes the chip and the tile as it comes and goes while the
+only grows and says nothing read alone. A squeeze is not a phase, so the live patch writes the chip and the fact as it comes and goes while the
 card stands; a report that stops telling the scope turns them back to the dash, so the room it was drawn with does not outlive the scope that
 said it. Styles `.mbadge-mem-limit`, `.mbadge-mem-squeezed` in modals.css. Pinned by `test_js_cell_memory.py`, `test_js_topology_nodes.py`,
 `test_js_machine_head.py`.
@@ -2047,7 +2093,7 @@ from one table of cases, `scripts/cell_speed_cases.py`) and `test_cell_speed_css
 alone.
 
 A cell whose server keeps no metrics (1.3.658: the scout 2.41 heard 404 or 501 on its `/metrics`, `noMetrics`) is `unmeasured`: no speed and no count can
-come, and the window's speed tile says so (`cwSpeedNoMetrics`) — with the words that a restart brings them (`cwSpeedNoMetricsNext`) when the controller
+come, and the Power step's speed fact says so (`cwSpeedNoMetrics`) — with the words that a restart brings them (`cwSpeedNoMetricsNext`) when the controller
 says the cell's next start has them (`metricsNext`, by the builder's own `metrics_on`). It said "no request measured yet" on Hermes while Hermes answered.
 
 The same class names **the stage an answer is in** (issue #45, and since issue #182 the whole rack reads it from here): `CellSpeed.stageOf(server)` is prefill while
@@ -2471,10 +2517,9 @@ they wear the launcher's colour; its window adds where the requests go — the e
 numbers in its title, a window past the training warned as such, not as stretched (the caravan stretches no window by itself since
 #651: YaRN is only where the build holds it), a number nobody knows left out. The window is one of two
 facts and its words say which (issue #134): a request's, as the running server says it (`served`, its /props n_ctx — llama.cpp
-shares its whole window among its parallel requests), titled «Context per request», with «per request / trained» under the overview's
-tile; else the one its settings ask for, «Context set» and «set / trained». One rule for the line (`cell-row-ctx`), a cell's row on a
-machine's page (`machine-model-ctx`, 1.3.648) and the Power node's Context tile (`tile()`): the owner asked for them all, and two
-drawings of one fact drift apart — a gemma of 5000 for 3 read «5k», then «1.8k», under one «set».
+shares its whole window among its parallel requests), titled «Context per request»; else the one its settings ask for, «Context set». One rule for
+the line (`cell-row-ctx`), a cell's row on a machine's page (`machine-model-ctx`, 1.3.648) and the Context fact of its Power step (`fact()`, «262k of
+1049k», the same title in its hover, issue #676): the owner asked for them all, and two drawings of one fact drift apart — a gemma of 5000 for 3 read «5k», then «1.8k», under one «set».
 
 `nodeServerCardHtml(node, s, { fold })` and `topologyAgentCard(…, { fold })` take the lane's
 request; without it the card is drawn byte for byte as before. Styles: `static/css/fold.css`.
@@ -2499,6 +2544,9 @@ keeps its test hook. Both only lay out what topology-nodes.js computed.
 - Key exports: `CellRow`, `AgentRow`, `CellEye`, `CellFilter`, `EngineStrip`, `ShelfLine`, `FoldSlot`.
 
 ## cell-window.js
+
+The window is gone: since issue #104 its parts are the nodes of the assembly's path on its machine's page (cell-details.js `CellDetails`), and since
+issue #676 its Overview, Log and Talk are one step, «The Power step» above. What follows is the window as it was, for the reasons it gives.
 
 A cell's window, variant Г (1.3.621). The owner chose it on 2026-10-24 from four mockups:
 "variant A seems the most beautiful and functional so far" — A's passport and tabs, with the
@@ -2555,34 +2603,42 @@ window that is drawn. No port is said in the window: a cell holds one only while
 
 ## cell-log.js
 
-The server's own log in a cell window's Log tab (1.3.623), under what the cell reported going
+The server's own log in the Log tab of a cell's Power step (1.3.623, issue #676), under what the cell reported going
 wrong: the last lines of a run and the runs there are to read, as the machine's scout reads them
 (2.36, `GET /api/llama-node/log`) and the controller passes them on (`GET /api/cell-log`) — the
 board is https and the scout plain http, so the page never asks the scout itself. The scout
 scrubs keys out of the lines and reads no file but the cell's own logs.
 
-`CellLog` keeps what was read by cell, outside the window: the board repaints the lane wholesale,
-and a log read into the window would go with the next repaint. The builder (topology-nodes.js)
+`CellLog` keeps what was read by cell, outside the page: the board repaints the lane wholesale,
+and a log read into the page would go with the next repaint. The builder (server-line.js)
 draws the section from it (`html(key, {live})`; none for a port with no model or a cell in an
-engine, whose model's log is the engine's). It is read when the Log tab opens — the tab or the
-band's way to it (`bind`, once, on the document) — by its buttons and its choice of a run, and on
-the poll's tick (`tick`, from `syncTopologyLive`) every five seconds while the cell runs and its
-present run is shown: an earlier run does not change. A read under way is not doubled; a refusal
-keeps its own words; the section is drawn again where it stands (`paint`), the reader kept at the
-end unless they scrolled up.
+engine, whose model's log is the engine's). The step is open nearly always, so a log is read only
+while its tab is (`follow`, after every drawing of the launch block and on the poll's tick): when it
+comes onto the page — its tab is opened, its step or its assembly come back to, or the assembly
+started or stopped under it, so its last words are there —, and every five seconds while the cell
+runs and its present run is chosen; an earlier run does not change. With the talk open nothing is asked
+about it. Its buttons and the choice of a run read it too (`bind`, once, on the document). A read under
+way is not doubled; another run picked meanwhile is read at once, and the late answer of the one before
+is let go. A refusal keeps its own words.
 
-- Owns: `CELL_LOG` — the reads by cell (`cells`), and whether it is bound.
-- Key exports: `CellLog` (`HOOKS`, `EVERY_MS`, `of`, `place`, `present`, `html`, `load`, `paint`, `tick`, `bind`), `CELL_LOG`.
+The section is written over itself where it stands (`paint`, in-place.js), and nothing of it is shut while it is
+read: the keyboard and the list of runs stay in the hand. While the person's own read is under way the
+section says it is busy (`aria-busy`, its lines dim); the page's own reading of a log that grows says nothing.
+Where the lines are read — at their end, or at the line the person scrolled to — is kept by cell
+(`places`, log-scroll.js) over a drawing of the page and over the other tab.
+
+- Owns: `CELL_LOG` — the reads by cell (`cells`), where each is read (`places`), the log on the page at the last look (`on`), and whether it is bound.
+- Key exports: `CellLog` (`HOOKS`, `EVERY_MS`, `of`, `present`, `html`, `load`, `paint`, `follow`, `bind`), `CELL_LOG`.
 
 ## cell-chat.js
 
-A text chat with a cell from its window's Talk tab (1.3.624): a typed question, the model's words
+A text chat with a cell in the Talk tab of its Power step (1.3.624, issue #676): a typed question, the model's words
 back, and under them what they cost — the tokens written, how fast it wrote and read, how long it
 took — as far as the server and the controller said it; a part nobody said is not drawn. It is
 offered to a chat cell: its runner answers `text-chat` (llama.cpp, PrismML, vLLM, Strata, and since
 1.3.643 a model in Ollama or LM Studio) and its job is a chat — an embedding server of the same
 runner is not (`CellChat.offered`). A cell in an engine says its job itself (the engine's type of
-the model, learned at load): a stopped one, or one that has not said, has no Talk tab. The page asks
+the model, learned at load): a stopped one, or one that has not said, has no chat, and its Talk tab says so. The page asks
 the controller (`POST /api/cell-talk`, mode `text-chat`) and the controller the cell's one chat path
 (`TextChat`, `rust/crates/admin/src/fleet/cell_talk/mode.rs`), by the cell's id (`{cellId}`): the board is https and the cell
 plain http. An engine cell's request names the cell's model, so the engine's answer is the cell's model's;
@@ -2661,15 +2717,22 @@ opened on the same page leaves the message where it is, in the queue.
 `CellChatPage` — the conversation where it stands on its machine's page (issue #746): what keeps a person's place in it while it changes. Two
 hands change it: a message that waits counts its seconds, and the page writes the whole block anew with the words of its last drawing. So the
 conversation of the moment is laid over what stands there, in place (`bring`, in-place.js) after every drawing (`mounted`), and a second that
-passes writes the waiting row alone (`tick`). The caret, a selection and the pictures are never written again; the scroll of the history and of
-the block, and the keyboard, are remembered over a drawing and given back (`scrolled`, `giveBack`, `held`, `resume`). A history that stood at
-its end stays there, and so does a block scrolled down to its field (`atField`): the words that come over the field when the model leaves its
-card do not push it out of sight. The waiting row is brought into sight when the message begins to wait, and holds on to the block's edge after that
-(launch-path.css, `position: sticky`), so «Cancel» is in sight wherever the history is scrolled, in a window 300 px high too. It stays on the
-screen when the page grows over it — the machine's head takes another line as its model starts to load, and on a phone that put the row under
-the screen's edge —, after a drawing and after every second (`keepSeen`). A person who scrolled the page away from it is not pulled back
-(`looked`). A message that ended brings its end into sight inside the block, and never scrolls the page; the reason is read from its first word
-(`toNewest`).
+passes writes the waiting row alone (`tick`). The caret, a selection and the pictures are never written again; the scroll of the one part of the
+step that scrolls (`ROOM`, the list under the facts, issue #676) and the keyboard are remembered over a drawing and given back (`scrolled`,
+`giveBack`, `held`, `resume`). A list scrolled down to the field stays there (`atField`): the words that come over the field when the model leaves
+its card do not push it out of sight; and «Send» of a person who writes stays on the screen when the assembly's head takes another line (`held`,
+`resume`), and when the answer takes its place over the field (`ended`). The conversation takes turns with the log on one card: gone off the page
+and come back to, it stands where it was, a picture and a half typed text in it, and a message that ended meanwhile is shown and said then, once.
+
+The waiting row is brought into sight when the message begins to wait, and holds on to the block's edge after that (launch-path.css,
+`position: sticky`), so «Cancel» is in sight wherever the history is scrolled, in a window 300 px high too. It stays on the screen when the page
+grows over it — the machine's head takes another line as its model starts to load, and on a phone that put the row under the screen's edge —, after a
+drawing and after every second (`keepSeen`). A model that runs answers with no waiting row: «Send» is what is kept on the screen then, from the
+sending on (`endOf`). A person who scrolled the page away from it is not pulled back (`looked`), neither meanwhile nor by the answer.
+
+A message that ended brings its end into sight inside the block (`toNewest`). The page scrolls for it only when the keyboard goes back to the field,
+and then as far as «Send» is seen, or the reason why the message came back, which is read from its first word: in a window under 900 px the answer had
+put the field, with the cursor in it, under the edge (issue #676).
 
 The page is drawn while the cursor stands in the field (`keeps`, asked by `topologyInteractionActive`), and the field comes back with its words,
 its caret, its own scroll and the height it was pulled to (`held`, `resume`). Any other field of the page puts the drawing off until the
@@ -4009,8 +4072,8 @@ does not answer. `OnDemandWaits.words` translates the controller's wait reasons 
 to the controller and reads the groups again after a write. On the machine page the monitor renders without waiting for the
 group reading. `GroupRead` updates the page when the answer arrives. `paintList` updates countdowns between readings.
 
-An assembly joins its group and leaves it in the list beside the lanes; the Summary & talk node has no row of the group since issue #746
-(the owner, #737, remark 8). What it says is of the start, between the summary and the talk (`OnDemandStart`, `on-demand-cell-start`):
+An assembly joins its group and leaves it in the list beside the lanes; its Power step has no row of the group since issue #746
+(the owner, #737, remark 8). What it says is of the start, under its facts, whichever tab is open (`OnDemandStart`, `on-demand-cell-start`):
 `OnDemandRefusal` reads the last start refusal (`startRefusal` on the assembly's server row), whatever the machine's groups
 (`on-demand-cell-refusal`). It uses the page's language for known keys and the controller's text otherwise.
 The next controller answer clears the refusal when it reports null. For an assembly of a switched-off group an administrator has «Enable

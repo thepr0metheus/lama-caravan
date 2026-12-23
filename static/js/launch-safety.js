@@ -31,22 +31,27 @@ export class LaunchSafety {
   /** One switch, as it stands in the path among its steps (issue #104, the owner's form 2 «Путь сбоку»; the mockup's `size="xs"`): its case,
    *  and at its right its label, which never changes, over the line of what is happening now. The hover says that line, and what a press
    *  does or why it may not be pressed. `key` tells a draft's switches and each cell's apart — the hooks a hand pressing it from elsewhere
-   *  (main.js, the rack's stop) and the motion between two drawings (LaunchSafetyMotion) find it by. `after` stands at the row's end. */
-  static html(state, key = "", after = "") {
+   *  (main.js, the rack's stop) and the motion between two drawings (LaunchSafetyMotion) find it by. `around` draws the words as something
+   *  more than words: the power's are the press that shows its step (launch-path.js). The case is never a part of it. */
+  static html(state, key = "", around = (words) => words) {
     const id = escapeHtml(`${key}:${state.kind}`);
     return `<div class="launch-safety-switch is-${state.kind}${LaunchSafety.classesOf(state).map((name) => ` ${name}`).join("")}" title="${escapeHtml(state.why)}">`
-      + `${LaunchSafety.caseHtml(state, key)}<span class="launch-safety-words"><span class="launch-safety-label">${escapeHtml(state.label)}</span>`
-      + `<span class="launch-safety-state" data-t="launch-safety-state" data-t-id="${id}">${escapeHtml(state.words)}</span></span>${after}</div>`;
+      + LaunchSafety.caseHtml(state, key)
+      + around(`<span class="launch-safety-words"><span class="launch-safety-label">${escapeHtml(state.label)}</span>`
+        + `<span class="launch-safety-state" data-t="launch-safety-state" data-t-id="${id}">${escapeHtml(state.words)}</span></span>`) + "</div>";
   }
 
   /** The case of a switch: the toggle with its lever and the marks I and O beside its track (the one of the side it stands on lit,
    *  launch-safety.css), the cover — its glyph a lock while a press is not allowed — and the lamp. The hover says the line and what a press
-   *  does or why it may not be pressed, on the toggle too, which is what a pointer rests on: a disabled Start said nothing there (issue #87). */
+   *  does or why it may not be pressed, on the toggle too, which is what a pointer rests on: a disabled Start said nothing there (issue #87).
+   *  One on its way that may not be pressed carries no action and keeps the keyboard, which a disabled one throws to the page: the assembly it
+   *  stops stands in a moment, and the next press is of the same toggle (issue #676). */
   static caseHtml(state, key = "") {
     const id = escapeHtml(`${key}:${state.kind}`);
+    const shut = state.lamp === "moving" ? 'aria-disabled="true"' : "disabled";
     const glyph = !state.live ? CaravanIcon.html("locked") : state.kind === "power" ? CaravanIcon.html("power") : CaravanIcon.html("fixed");
     return `<div class="launch-safety-case"><button type="button" class="launch-safety-toggle" role="switch" aria-checked="${state.on}" title="${escapeHtml(state.why)}"`
-      + ` aria-label="${escapeHtml(`${state.label}: ${state.words}`)}"${state.lamp === "moving" ? ' aria-busy="true"' : ""}${state.live ? ` ${state.attrs}` : " disabled"}`
+      + ` aria-label="${escapeHtml(`${state.label}: ${state.words}`)}"${state.lamp === "moving" ? ' aria-busy="true"' : ""}${state.live ? ` ${state.attrs}` : ` ${shut}`}`
       + ` data-machine-own data-t="launch-safety-toggle" data-t-id="${id}" data-t-state="${escapeHtml(state.state)}">`
       + `<span class="launch-safety-lever" aria-hidden="true"><span class="launch-safety-circuit"></span></span>`
       + `<span class="launch-safety-positions" aria-hidden="true"><span>I</span><span>O</span></span></button>`

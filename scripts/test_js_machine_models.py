@@ -1705,9 +1705,10 @@ listeners.click({ preventDefault() { throw new Error("not ours"); }, target: { c
   const ls = {};
   const away = choice();
   let shown = "c22030", lefts = 0, draws = 0, reads = 0;
+  const opens = []; // how many times the page was drawn when the path of the model picked was asked into the window
   away.bind({ addEventListener: (type, fn) => { ls[type] = fn; } }, {
     read: async () => { reads += 1; return { params: {} }; }, redraw: () => { draws += 1; },
-    leave: () => { lefts += 1; shown = ""; } });
+    leave: () => { lefts += 1; shown = ""; }, opened: () => { opens.push(draws); } });
   const press = async (name) => {
     ls.click({ preventDefault() {}, target: { closest: (sel) => (sel === "[data-machine-model-choose]" ? { dataset: { machineModelChoose: name } } : null) } });
     await settled();
@@ -1726,6 +1727,8 @@ listeners.click({ preventDefault() { throw new Error("not ours"); }, target: { c
      "issue #152: another row while an assembly is shown: the assembly and its choice let go, the model picked, drawn, its texts read");
   await press("");
   eq([away.picked, lefts, draws, reads], ["Alpha", 3, 4, 2], "negative: a press that names no model lets nothing go, picks nothing and draws nothing");
+  eq(opens, [2, 4], "issue #676: the path of a model picked is asked into the page's window once a press, after its drawing; negative: not when the pick is let go, "
+     + "not when its texts are read and drawn, not for a press that names no model");
 }
 // Issue #152: the row of a model picked off the list comes into the list's sight after the drawing that draws it — the list's pane alone, never
 // the page; once a pick, so the operator's own scroll stays; a row already in sight, hidden, or not drawn is not moved to.

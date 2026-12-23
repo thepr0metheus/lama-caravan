@@ -4,27 +4,27 @@ import { CaravanIcon } from "./caravan-icons.js";
 // shows, in the room of one height the assembly being built has (launch-stage.js). The window that stood under the block and its strip of
 // tabs are gone — what they held is here, a node at a time: the Model node its model's facts and three texts, the Engine and the Quant
 // nodes what it runs on and how a stopped one is changed, the Settings node its settings editor with what is not applied and its command,
-// the Place node where it lies with the plan that moves it, the Power node what it does now beside its log, the Summary & talk node its short
-// line of what it is and its conversation (issue #264). The panels are the assembly's own (cell-details.js CellDetails, made by the board's builder from what the cell's card has);
-// nothing is decided here, and an absence is said in its own words.
+// the Place node where it lies with the plan that moves it, the Power node what it does now over its conversation and its log (issue #676). The
+// panels are the assembly's own (cell-details.js CellDetails, made by the board's builder from what the cell's card has); nothing is decided here,
+// and an absence is said in its own words.
 import { BuildLineSources } from "./build-values.js";
 import { t } from "./i18n.js";
-import { escapeHtml, formatCtxTokens } from "./utils.js";
+import { escapeHtml } from "./utils.js";
 import { Button } from "./ui-parts.js";
 import { CellNote } from "./cell-note.js";
 import { EngineStage } from "./launch-engine-stage.js";
 import { QuantStage } from "./launch-quant-stage.js";
 import { LaunchStage } from "./launch-stage.js";
 import { PartPlanAsk, PartRows } from "./part-places.js";
+import { StageParts } from "./stage-parts.js";
 
 export class CellStage {
-  /** The node shown → the method that draws it. A node nobody named draws the Summary & talk node, the one a saved assembly opens on (issue #264). */
-  static DRAW = { model: "modelHtml", engine: "engineHtml", quant: "quantHtml", params: "paramsHtml", place: "placeHtml", power: "powerHtml",
-                  talk: "talkHtml" };
+  /** The node shown → the method that draws it. A node nobody named draws the Power node, the one a saved assembly opens on (issue #676). */
+  static DRAW = { model: "modelHtml", engine: "engineHtml", quant: "quantHtml", params: "paramsHtml", place: "placeHtml", power: "powerHtml" };
 
   /** The stage's content for `view` (MachineBuild.cellView): `shown` names the node. */
   static html(view) {
-    return CellStage[CellStage.DRAW[view.shown] || CellStage.DRAW.talk](view);
+    return CellStage[CellStage.DRAW[view.shown] || CellStage.DRAW.power](view);
   }
 
   /** The model it runs: its facts and its three texts, as the assembly being built shows them (launch-stage.js). */
@@ -238,59 +238,62 @@ export class CellStage {
     return `<div class="launch-place-service" data-t="machine-build-place-service">${lock}${id}${kind}${file}${more}</div>`;
   }
 
-  /** What it does now beside its log: the overview — its note, its notice, its figures, its alerts, the requests it answers — at the left, what
-   *  it reported going wrong and its server's own log at the right. */
+  /** The Power node's tabs, by the word of each; the first is open until the person presses the other (MachineBuild.tabOf). */
+  static TABS = { talk: "cwTabTalk", log: "cwTabLog" };
+
+  /** What it does now, how one talks to it and what it wrote (issue #676, the owner's choice of 2026-12-22: «Слить, вкладки «Разговор» и «Журнал»»):
+   *  its row of facts, which stays over what scrolls; then what is to be known of it whichever tab is open (`saysHtml`), and one card whose two parts
+   *  take turns — the conversation first. Nothing stands beside anything: the owner wants no columns here. */
   static powerHtml(view) {
-    const d = view.details;
-    if (!d) return LaunchStage.wordsHtml("power", [t("pathCellUnsaid")]);
-    return `<div class="launch-cell-power"><section class="launch-cell-column is-overview" data-t="machine-build-overview" aria-label="${escapeHtml(t("cwTabOverview"))}">`
-      + `<b class="launch-stage-title">${escapeHtml(t("cwTabOverview"))}</b>${CellNote.lineHtml(view.key, view.title)}${d.panel("overview")}${view.facts.requests || ""}</section>`
-      + `<section class="launch-cell-column is-log" data-t="machine-build-log" aria-label="${escapeHtml(t("cwTabLog"))}">`
-      + `<b class="launch-stage-title">${escapeHtml(t("cwTabLog"))}</b>${d.panel("log")}</section></div>`;
+    const { details, tab } = view;
+    const facts = StageParts.factsHtml([CellStage.stateFact(view), ...(details?.overview.facts || [])]);
+    const rest = !details ? LaunchStage.wordsHtml("power", [t("pathCellUnsaid")])
+      : CellStage.saysHtml(view) + StageParts.tabsHtml(Object.entries(CellStage.TABS).map(([id, word]) => ({ id, word: t(word) })), tab,
+        tab === "log" ? details.panel("log") : CellStage.conversationHtml(view), t("cwTabsLabel", { power: t("launchSafetyPower") }));
+    return `${facts}<div class="launch-stage-list" data-stage-list>${rest}</div>`;
   }
 
-  /** Its summary and its conversation (issue #264, the owner: «саммари и талк»): the short line of what this assembly is — model, engine, quant,
-   *  window — stands always, with what is to be said of its start under it (on-demand-cell.js), and the talk area below varies by state. While it
-   *  runs, the live chat as it was (the owners test a running
-   *  assembly here, nothing of it lost); while it does not, the start prompt with a start button and, where it does not fit, the reason in numbers
-   *  and the start withheld; an assembly with no way to talk says so, its summary still shown. The start button is the assembly's own power press
-   *  (`view.power`'s attrs — the cell's launch, or a plan's start), the one mechanism the path's power switch already uses: no second start is
-   *  written here, and a place that does not hold it withholds the press as the switch's own «room» does.
+  /** What it does now, in a word, in the colour of its lamp in the path; the path's own sentence of it is in the hover. */
+  static stateFact({ power, phase }) {
+    const text = power.short;
+    return { id: "state", word: t("cwFactState"), text, tip: phase.says, state: power.state === "unknown" ? "unknown" : "known",
+             html: power.state === "running" ? `${CaravanIcon.html("done")} ${escapeHtml(text)}` : "",
+             tone: { on: "good", moving: "warn", trouble: "bad" }[power.lamp] || "" };
+  }
+
+  /** What is to be known of it before one talks to it or reads its log: what went wrong, what is said of its start (on-demand-cell.js), its note, its
+   *  warnings, who has its slots, the requests it answers. What is not there takes no room. */
+  static saysHtml(view) {
+    const { notice, alerts, slots, empty } = view.details.overview;
+    return [notice, view.startHtml, CellNote.lineHtml(view.key, view.title),
+            alerts && `<div class="cw-chips" role="group" aria-label="${escapeHtml(t("cwAlerts"))}">${alerts}</div>`,
+            slots, view.facts.requests, empty && `<p class="cw-empty">${escapeHtml(empty)}</p>`].filter(Boolean).join("");
+  }
+
+  /** Its conversation (issue #264), or why there is none. While it runs the live chat, as it was: the owners test a running assembly here. While it
+   *  stands, what it takes to talk to it and its start — where it does not fit, the reason in numbers and the start withheld. The start is the
+   *  path's own power press (`view.power`'s attrs — the cell's launch, or a plan's start), read and not copied, and only where that press starts
+   *  it: the same switch stops one that is on its way.
    *
    *  An assembly of a switched-on on-demand group has no start here (issue #746): the caravan puts it on its card itself when somebody writes to
    *  it (`view.writes`), and what becomes of a message, a model no card takes among it, stands over the field (on-demand-talk.js). By hand it is
    *  started by the path's power switch. */
-  static talkHtml(view) {
-    const d = view.details;
-    const head = LaunchStage.headHtml("pathNodeTalk", "pathCellTalkHint") + CellStage.summaryHtml(view) + (view.startHtml || "");
-    if (!d?.talkable) {
-      return `${head}<p class="launch-stage-empty-words" data-t="machine-build-talk" data-t-state="none">${escapeHtml(t("pathTalkNoneSay"))}</p>`;
+  static conversationHtml(view) {
+    const { details, power } = view;
+    if (!details?.talkable) {
+      return `<p class="launch-stage-empty-words" data-t="machine-build-talk" data-t-state="none">${escapeHtml(t("pathTalkNoneSay"))}</p>`;
     }
-    const talk = (state, above = "") => `${head}<div class="launch-cell-talk" data-t="machine-build-talk" data-t-state="${state}">${above}${d.panel("talk")}</div>`;
+    const talk = (state, above = "") => `<div class="launch-cell-talk" data-t="machine-build-talk" data-t-state="${state}">${above}${details.panel("talk")}</div>`;
     if (view.running) return talk("now");
     if (view.writes) return talk("write");
-    const later = `<p class="launch-stage-note">${escapeHtml(t("pathTalkLater"))}</p>`;
-    if (view.member) return talk("later", later);
+    const says = (key) => `<p class="launch-stage-note">${escapeHtml(t(key))}</p>`;
+    if (power.on || power.lamp === "moving") return talk("comes", says("pathTalkComes"));
+    if (view.member) return talk("later", says("pathTalkLater"));
     const nofit = view.estimate?.state === "known" && view.estimate.place?.verdict === "none";
     const fit = nofit ? `<p class="launch-stage-note" data-t="machine-build-talk-fit">${escapeHtml(view.estimate.words())}</p>` : "";
-    // The press the power switch offers, read not copied: a start while it may be pressed, nothing while it may not (no launch, or no room).
-    const press = view.power?.live && !nofit ? view.power.attrs : "";
+    const press = power.starts && !nofit ? power.attrs : "";
     const start = new Button({ kind: "main", text: t("start"), disabled: !press,
       attrs: `${press} data-machine-own data-t="machine-build-talk-start" data-t-id="${escapeHtml(view.key)}"` }).html();
-    return talk("later", later + fit + start);
-  }
-
-  /** The short line of what this assembly is (issue #264): model · engine · quant · window, always visible over the talk area. The model, the
-   *  engine and the quant are the path's own words for them (one fact, read not copied); the window is the cell's ctx as the card and the tile
-   *  say it (topology-nodes.js ctxFacts), formatted by the one formatCtxTokens. A part nobody named is said, not drawn as a value; a window that
-   *  is no token count — a speech cell's, or none set — is a dash, an absence named, not a nought. */
-  static summaryHtml(view) {
-    const unsaid = t("pathCellUnsaid");
-    const quant = String(view.facts?.quant || "") || unsaid;
-    const parts = [view.nodes.model.words || unsaid, view.nodes.engine.words || unsaid, quant].map(escapeHtml);
-    parts.push(Number(view.ctx?.set) > 0 ? `${CaravanIcon.html("context-window")} ${escapeHtml(formatCtxTokens(view.ctx.set))}` : "—");
-    return `<div class="launch-cell-summary" data-t="machine-build-summary">`
-      + parts.map((part) => `<span>${part}</span>`).join('<span class="launch-cell-summary-sep" aria-hidden="true"> · </span>')
-      + `</div>`;
+    return talk("later", says("pathTalkLater") + fit + start);
   }
 }

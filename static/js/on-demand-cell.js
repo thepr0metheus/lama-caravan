@@ -1,6 +1,5 @@
-// What an assembly's own page says of its start, between its summary and its conversation (the Summary & talk node, launch-cell-stage.js):
-// why its last start was refused, and — for an assembly of a switched-off on-demand group — that the group is off, with the press that
-// switches it on.
+// What an assembly's own page says of its start, under its facts on its Power node (launch-cell-stage.js): why its last start was refused,
+// and — for an assembly of a switched-off on-demand group — that the group is off, with the press that switches it on.
 //
 // Until issue #746 a row of the group stood here (issue #335): which group of the machine the assembly is in, «Into the group», «Out of the
 // group». The owner took it off on 2026-12-22 (#737, remark 8): an assembly is carried into its group and out of it in the list beside the

@@ -10,6 +10,7 @@ import { CellMemory } from "./cell-memory.js";
 import { CellWay } from "./cell-name.js";
 import { CellOutput } from "./cell-output.js";
 import { CELL_SETTINGS } from "./cell-settings.js";
+import { CellSlots } from "./cell-slots.js";
 import { CellSpeed } from "./cell-speed.js";
 import { modelsByPath } from "./form.js";
 import { t } from "./i18n.js";
@@ -65,7 +66,7 @@ export class ServerLine {
     };
     // The machine's page folds every cell whatever the board's density says: its cells are on the map and the bench, its list draws no
     // line (machine.css), and the panel opens each one's window — a cell in trouble's too, whose window says the trouble (its band, its
-    // log, its overview's alerts) and whose panel says it on the page (MachinePick.panel: crashed). Until 1.3.653 a cell in
+    // log, its Power step's alerts) and whose panel says it on the page (MachinePick.panel: crashed). Until 1.3.653 a cell in
     // trouble stayed a full card there, with no window at all: a Strata cell the scout's watchdog brought back after a crash ran with
     // no way to its Talk tab (2026-10-26). On the board trouble still does not fold away.
     const foldMode = !fold ? "full" : picks ? "line" : CARD_FOLD.mode("cells", cellId, CardFold.cellFoldable(settle));
@@ -76,7 +77,7 @@ export class ServerLine {
     // when the library knows its model (its weights, its cache and its buffers), else by its files — vLLM by its share of each card
     // it takes (the form's rule, read off the stored config), Strata on its card's free room, any other runner on its one card; an
     // engine's cell where its engine puts it, which nobody here can say.
-    // The window the cell is set to and the most its model was trained for: the line, the window's tile and the bench of the machine's
+    // The window the cell is set to and the most its model was trained for: the line, the Power step's fact and the bench of the machine's
     // page say them alike (card-rows.js CellContext). The window is a request's as its running server says it (`ctxServed`, its /props
     // n_ctx), else the one its settings ask for — the controller's word while the server says none — and CellContext says which
     // (issue #134). Token cells only, as on the card — a speech cell's window is a length of audio.
@@ -181,23 +182,18 @@ export class ServerLine {
     const isLlamaCfg = !engineRunner && !isCmdCell && usesLlamaConfig(_runner);
     // A failed start in words, once: the band's second line and the log's entry.
     const failure = isError ? CellError.classify(s.lastError, s.crash?.tail) : null;
-    // The overview's four figures: speed, window, and what the cell holds — each says "—" with the reason when it is not known. A cell
-    // with no model has none of them: its overview says so in words instead of a row of dashes. Only a cell that generates tokens says a
-    // speed — an embedding server returns vectors and a transcriber text from sound, neither says one; another cell gets the tile when a
+    // The facts of its Power step (launch-cell-stage.js, issue #676): speed, window, what the cell holds with its ceiling, slots. A cell that
+    // stands, comes or failed has none: it has no figure of now, and its state is said in words. Only a cell that generates tokens says a
+    // speed — an embedding server returns vectors and a transcriber text from sound, neither says one; another cell gets the fact when a
     // speed did come. "No request measured yet" under them would be said for ever (an embedding cell on the live board, 2026-10-25).
-    // The memory's two tiles and its cards' figures are the class's, as its badges are: the live patch writes them all again.
-    const speedTile = !isReserved && ((_isTokenCell && !_isSpeechCell && !jobIds.includes("embed")) || speed.speed > 0);
-    const winTiles = [
-      !speedTile ? null : { id: "speed", label: t("cwTileSpeed"), value: speed.words(formatTps), live: "data-live-cwtps",
-        sub: CellDetails.speedSub(speed, s.promptTps, formatTps, phase), liveSub: "data-live-cwtpssub" },
-      _isSpeechCell
-        ? (_audioMs > 0 ? { id: "window", label: t("cwTileAudio"), value: `${Math.round(_audioMs / 1000)} s`, sub: t("cwAudioSub") } : null)
-        : (ctxFacts && (ctxSet || ctxTrained) ? { id: "context", label: t("cwTileContext"), ...new CellContext(ctxFacts).tile() } : null),
-      memory.reserved ? null : memory.tile("gpu", t("cwTileGpu")),
-      memory.reserved ? null : memory.tile("ram", t("cwTileRam")),
-      // What the cell holds of the machine's memory, against the ceiling its own scope set it (#183). Said for every cell that is
-      // not a bare port: a cell whose scout says nothing of its scope is told as not told, and not drawn as room it does not have.
-      memory.reserved ? null : memory.scopeTile(t("cwTileScope")),
+    // Each class that says a figure writes it again on the board's tick (topology-render.js), from the same `facts`.
+    const speaks = (_isTokenCell && !_isSpeechCell && !jobIds.includes("embed")) || speed.speed > 0;
+    const heard = _audioMs > 0 && { id: "window", word: t("cwTileAudio"), text: `${Math.round(_audioMs / 1000)} s`, said: t("cwAudioSub"), state: "known" };
+    const facts = !running && !isBroken ? [] : [
+      ...(running && speaks ? speed.facts(formatTps) : []),
+      _isSpeechCell ? heard : ctxFacts && (ctxSet || ctxTrained) && new CellContext(ctxFacts).fact(),
+      ...memory.facts(),
+      running && new CellSlots(topologyServerGroup(s)).fact(),
     ].filter(Boolean);
     const [ctxAsked, slotsAsked, kAsked, vAsked] = ["CTX_SIZE", "PARALLEL", "CACHE_TYPE_K", "CACHE_TYPE_V"].map((key) => asked.text(key));
     const [batchAsked, ubatchAsked] = ["BATCH_SIZE", "UBATCH_SIZE"].map((key) => asked.text(key));
@@ -251,7 +247,7 @@ export class ServerLine {
               detail: detailAttrs,
               del: canDelete ? `data-node-slot-del="${escapeHtml(cellId)}" data-cell-id="${escapeHtml(cellId)}"${nameAttr}` : "",
               delTitle: delWhy },
-      overview: { notice: isError ? errorBlockHtml : isBroken ? brokenBlockHtml : "", tiles: winTiles,
+      overview: { notice: isError ? errorBlockHtml : isBroken ? brokenBlockHtml : "", facts,
                   alerts: `${diskNewerChip}${staleModelChip}${staleSrcChip}${libraryChip}${crashChip}${memory.squeezeChip()}${schedChip}`,
                   slots: running ? topologyRuntimePanelHtml(topologyServerGroup(s)) : "",
                   empty: isReserved ? t("cwOverviewNoModel") : "" },

@@ -72,7 +72,7 @@ export class CellCall {
   }
 
   /** The stage, signed, with the rate of that stage; where no rate is had, why it is not had — that the server keeps no metrics, or that no
-   *  request has been measured yet. Both are the words the cell's own window says of the same absence (cell-details.js speedSub). */
+   *  request has been measured yet. Both are the words the row of facts of its Power step says of the same absence (cell-speed.js `facts`). */
   get speedWords() {
     if (this.tps > 0) return t(this.stage === "prefill" ? "cwPromptSpeed" : "cwGenSpeed", { tps: String(Math.round(this.tps)) });
     return t(this.unmeasured ? "cwSpeedNoMetrics" : "cwSpeedNone");

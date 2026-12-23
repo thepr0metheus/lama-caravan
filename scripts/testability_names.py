@@ -164,7 +164,7 @@ COMPOSED = {
     # static/js/cell-details.js: the panels of a saved assembly the launch block's stage draws a node at a time, and the ⋯ of its path, keyed
     # by cell id. The window they stood in and its strip of tabs are gone (issue #104, stage 2): there is no cell-details nor cell-details-tab.
     **{f"cell-details-{part}": f"cell-details.js: CellDetails.HOOKS.{part}"
-       for part in ("panel", "more", "menu", "item", "tile", "button")},
+       for part in ("panel", "more", "menu", "item", "button")},
     # The selected model's one pair of jump links (issues #18/#32), drawn by jumps() as data-t="${hook}" in both states (issue #41).
     "machine-model-jump-models": "launch-workspace.js: jumps(), data-t=\"${hook}\" — the 📦 link to /models",
     "machine-model-jump-hf": "launch-workspace.js: jumps(), data-t=\"${hook}\" — the 🤗 link to /hf",
