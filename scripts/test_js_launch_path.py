@@ -430,6 +430,35 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
   assert.equal(LaunchKeys.held(card(...box("note")).hold("machine-build-text-input", "note")), null, "negative: the box itself is not named here: launch-workspace.js keeps its caret as well");
 }
 
+// ── the keyboard in a conversation of the block (issue #746): what stands in the block is the page's, and a person types in it while the page
+// writes it again — with a reading of the groups every five seconds, with another language, with a card carried in another window
+{
+  const { CELL_CHAT } = await import('../static/js/cell-chat.js');
+  const { Page } = await import('./_js_dom.mjs');
+  const drawn = () => `<div data-build-stage>${CELL_CHAT.html("c1", { running: true })}</div>`;
+  const page = new Page(`<main>${drawn()}</main>`);
+  const old = page.hit("[data-cell-chat-draft]");
+  old.focus();
+  CELL_CHAT.draft("c1", old.value = "hello world");
+  old.setSelectionRange(2, 5, "backward");
+  const held = LaunchKeys.held(page);
+  page.hit("main").innerHTML = drawn();
+  assert.equal(page.activeElement, page.body, "the drawing threw the field away, and the keyboard with it");
+  LaunchKeys.resume(page.hit("main"), held);
+  const field = page.hit("[data-cell-chat-draft]");
+  assert.notEqual(field, old);
+  assert.deepEqual([page.activeElement === field, field.value, field.selectionStart, field.selectionEnd, field.selectionDirection], [true, "hello world", 2, 5, "backward"],
+    "the field written again has the keyboard, the words typed, the caret and the selection");
+  page.hit("main").innerHTML = "";
+  LaunchKeys.resume(page.hit("main"), held);
+  assert.equal(page.activeElement, page.body, "negative: the conversation is off the page — nothing takes the keyboard instead");
+  // The step beside it keeps its own way (issue #747): a press of the model's card is held by its hook, and is no part of a conversation.
+  page.hit("main").innerHTML = '<div class="stage-card"><div class="stage-part" data-t-id="note"><button data-t="machine-build-text-edit" data-t-id="note">✎</button></div></div>';
+  page.hit(".stage-card button").focus();
+  assert.deepEqual(LaunchKeys.held(page), { hook: "machine-build-text-edit", id: "note", part: "note" });
+  assert.throws(() => page.hit(".stage-card:is(button)"), /reads a tag/, "negative: the small page says so where it cannot read a selector");
+}
+
 // ── an open «⋯» of the stage, across a drawing (issue #748): it is drawn shut, and is open again after, with the keyboard where it was ──
 {
   // Two engines' menus: the button, its list, two items. `open` names the engine whose list is open.

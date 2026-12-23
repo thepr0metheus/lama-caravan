@@ -60,7 +60,7 @@ const strip = (html) => String(html).replace(/<[^>]*>/g, " ").replace(/&lt;/g, "
 // The clock of every reading: 1000 s. The resident took the card at 848 and the waiting request came at 986.
 const NOW = 1000;
 const NODE = { id: "hotel", name: "sabre", gpus: [{ index: 0, name: "NVIDIA GeForce RTX 3090" }, { index: 1, name: "NVIDIA GeForce RTX 5090" }] };
-const MEASURED = (seconds) => ({ state: "measured", healthSeconds: seconds, at: 900 });
+const MEASURED = (seconds) => ({ state: "measured", healthSeconds: seconds, at: 900, vramMiB: [{ card: 1, mib: 20480 }], ramMiB: 4096 });
 const cell = (id, name, over = {}) => ({ cellId: id, output: "mm:" + id, name, mark: "held", lastRun: { state: "unmeasured" },
   queue: { waiting: 0, running: 0, waitingSince: null, lastDoneAt: null }, waits: null, ...over });
 const LANE = { card: 1, state: "steady", holders: [{ cellId: "c1", since: 848 }], next: null, since: null };

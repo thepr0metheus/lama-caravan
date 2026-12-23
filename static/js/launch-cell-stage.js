@@ -265,29 +265,34 @@ export class CellStage {
   }
 
   /** Its summary and its conversation (issue #264, the owner: «саммари и талк»): the short line of what this assembly is — model, engine, quant,
-   *  window — stands always, with the group's row under it (issue #335: where the assembly stands in its machine's on-demand group, and the press that changes
-   *  it), and the talk area below varies by state. While it runs, the live chat as it was (the owners test a running
+   *  window — stands always, with what is to be said of its start under it (on-demand-cell.js), and the talk area below varies by state. While it
+   *  runs, the live chat as it was (the owners test a running
    *  assembly here, nothing of it lost); while it does not, the start prompt with a start button and, where it does not fit, the reason in numbers
    *  and the start withheld; an assembly with no way to talk says so, its summary still shown. The start button is the assembly's own power press
    *  (`view.power`'s attrs — the cell's launch, or a plan's start), the one mechanism the path's power switch already uses: no second start is
-   *  written here, and a place that does not hold it withholds the press as the switch's own «room» does. */
+   *  written here, and a place that does not hold it withholds the press as the switch's own «room» does.
+   *
+   *  An assembly of a switched-on on-demand group has no start here (issue #746): the caravan puts it on its card itself when somebody writes to
+   *  it (`view.writes`), and what becomes of a message, a model no card takes among it, stands over the field (on-demand-talk.js). By hand it is
+   *  started by the path's power switch. */
   static talkHtml(view) {
     const d = view.details;
-    const head = LaunchStage.headHtml("pathNodeTalk", "pathCellTalkHint") + CellStage.summaryHtml(view) + (view.groupHtml || "");
+    const head = LaunchStage.headHtml("pathNodeTalk", "pathCellTalkHint") + CellStage.summaryHtml(view) + (view.startHtml || "");
     if (!d?.talkable) {
       return `${head}<p class="launch-stage-empty-words" data-t="machine-build-talk" data-t-state="none">${escapeHtml(t("pathTalkNoneSay"))}</p>`;
     }
-    if (view.running) {
-      return `${head}<div class="launch-cell-talk" data-t="machine-build-talk" data-t-state="now">${d.panel("talk")}</div>`;
-    }
+    const talk = (state, above = "") => `${head}<div class="launch-cell-talk" data-t="machine-build-talk" data-t-state="${state}">${above}${d.panel("talk")}</div>`;
+    if (view.running) return talk("now");
+    if (view.writes) return talk("write");
+    const later = `<p class="launch-stage-note">${escapeHtml(t("pathTalkLater"))}</p>`;
+    if (view.member) return talk("later", later);
     const nofit = view.estimate?.state === "known" && view.estimate.place?.verdict === "none";
     const fit = nofit ? `<p class="launch-stage-note" data-t="machine-build-talk-fit">${escapeHtml(view.estimate.words())}</p>` : "";
     // The press the power switch offers, read not copied: a start while it may be pressed, nothing while it may not (no launch, or no room).
     const press = view.power?.live && !nofit ? view.power.attrs : "";
     const start = new Button({ kind: "main", text: t("start"), disabled: !press,
       attrs: `${press} data-machine-own data-t="machine-build-talk-start" data-t-id="${escapeHtml(view.key)}"` }).html();
-    return `${head}<div class="launch-cell-talk" data-t="machine-build-talk" data-t-state="later">`
-      + `<p class="launch-stage-note">${escapeHtml(t("pathTalkLater"))}</p>${fit}${start}${d.panel("talk")}</div>`;
+    return talk("later", later + fit + start);
   }
 
   /** The short line of what this assembly is (issue #264): model · engine · quant · window, always visible over the talk area. The model, the

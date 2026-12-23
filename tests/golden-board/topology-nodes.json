@@ -611,7 +611,7 @@
 "win_log_tail_running_and_parked": [["nodeServerCardHtml", 1585, "baf6e6c748c1ffbf"], ["nodeServerCardHtml", 1224, "4a340b244519b7bd"]],
 "win_log_tail_not_for_reserved_or_engine": [["nodeServerCardHtml", 756, "b37e34869c3d1a65"], ["nodeServerCardHtml", 1724, "a5f89a87c10578c3"]],
 "win_chat_running_llama": [["nodeServerCardHtml", 1585, "baf6e6c748c1ffbf"]],
-"win_chat_held_with_the_cells_model": [["nodeServerCardHtml", 1606, "08b8f7a1fb880fca"], ["nodeServerCardHtml", 1224, "4a340b244519b7bd"]],
+"win_chat_held_with_the_cells_model": [["nodeServerCardHtml", 1285, "4c5e3f68e44c892a"], ["nodeServerCardHtml", 1795, "c9511ef5adb79dcf"], ["nodeServerCardHtml", 1661, "12b583a836340fe4"], ["nodeServerCardHtml", 1398, "13d4c512830668da"], ["nodeServerCardHtml", 1285, "4c5e3f68e44c892a"], ["nodeServerCardHtml", 1273, "fcb3bcd5884c51e1"], ["nodeServerCardHtml", 1246, "2f57b80c4ffb9ced"], ["nodeServerCardHtml", 1763, "04e8f21c4b4647a4"], ["nodeServerCardHtml", 1612, "7650ecc8a4c2f714"], ["nodeServerCardHtml", 1349, "58ed02b3543b3e37"], ["nodeServerCardHtml", 1246, "2f57b80c4ffb9ced"], ["nodeServerCardHtml", 1593, "56f3542ac3465671"]],
 "win_chat_stopped_llama": [["nodeServerCardHtml", 1224, "4a340b244519b7bd"]],
 "win_chat_not_for_embeddings": [["nodeServerCardHtml", 1585, "baf6e6c748c1ffbf"]],
 "win_chat_running_engine": [["nodeServerCardHtml", 1726, "9a87e66556d86491"]],

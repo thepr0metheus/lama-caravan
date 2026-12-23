@@ -5,12 +5,12 @@ A chat cell (its runner answers text-chat, its job is a chat) is asked in text f
 (POST /api/cell-talk {cellId}, mode text-chat) and the controller the cell. The talk is kept by cell id, outside the window, so
 a repaint of the lane keeps it — the typed draft too.
 
-Pinned by value with a fake call and a fake page: who is offered a chat, what goes with a question (the last messages that were
+Pinned by value with a fake call and the small page of scripts/_js_dom.mjs: who is offered a chat, what goes with a question (the last messages that were
 said — a question whose answer failed goes with it), the words under an answer (only what was said), the section running,
 busy and stopped, and that it names no port, a question sent (its body by the cell's id and with no machine or port, the
 answer kept, a refusal's own words, a throw, an empty message, a second question while one is awaited), clearing, the section
 drawn again at its newest message with the typing given back, and the keys: Enter sends, Shift+Enter and a word still composed
-do not. The words come from static/js/i18n/en.js.
+do not. The words come from static/js/i18n/en.js. A model of a switched-on on-demand group is scripts/test_js_page_chat.py (#746).
 
 Run: python3 scripts/test_js_cell_chat.py
 """
@@ -44,6 +44,7 @@ def esc(text):
 PROBE = r"""
 import "./_js_globals.mjs";
 import { pathToFileURL } from "node:url";
+import { Page, seen } from "./_js_dom.mjs";
 const root = process.env.JS_ROOT;
 const { CellChat } = await import(pathToFileURL(root + "/cell-chat.js").href);
 const en = (await import(pathToFileURL(root + "/i18n/en.js").href)).default;
@@ -92,62 +93,62 @@ chat.cells.set("c3f9a02b1", { turns: [{ role: "user", text: "Hi <b>" }, { role: 
                                        { role: "user", text: "and?" }, { role: "assistant", error: "cell c3f9a02b1 is not running: start it first" },
                                        { role: "user", text: "again" }, { role: "assistant", text: "" }], draft: "half <typed>" });
 out.full = chat.html("c3f9a02b1", { running: true, carried: 8, format: fmt });
+out.stoppedTyped = chat.html("c3f9a02b1", { running: false, carried: 8, format: fmt });
+chat.draft("c3f9a02b1", "");
 out.stopped = chat.html("c3f9a02b1", { running: false, carried: 8, format: fmt });
 chat.cells.set("c22021", { turns: [{ role: "user", text: "q" }], busy: true, draft: "" });
 out.busy = chat.html("c22021", { running: true, carried: 1, format: fmt });
 out.stoppedEmpty = new CellChat({ call }).html("c5e01d7aa", { running: false });
 
 // A question sent.
-const page = () => {
-  const turns = { scrollTop: 0, scrollHeight: 640 };
-  const draft = { focused: 0, focus() { this.focused += 1; } };
-  const view = { dataset: { tState: "idle", cellChatCarried: "8" }, outerHTML: "", querySelector: (s) => (s === ".cw-chat-page" ? { getAttribute: () => "http://10.0.0.5:22020/" } : null) };
-  const doc = { querySelector: (s) => (s.endsWith(" .cw-chat-turns") ? turns : s.endsWith(" .cw-chat-draft") ? draft : s.startsWith("[data-cell-chat-view=") ? view : null) };
-  return { doc, view, turns, draft };
-};
+/** The page with the section of `id` as its window drew it. */
+const page = (chat, id = "c3f9a02b1", drawn = { running: true, carried: 8 }) => new Page(chat.html(id, drawn));
 chat = new CellChat({ call });
-let p = page();
+// A section drawn by a page of before carried a link to the server's own page.
+const p = page(chat);
+p.hit("[data-cell-chat-view]").appendChild(p.createElement("a")).setAttribute("class", "cw-chat-page");
 chat.draft("c3f9a02b1", "  What is 2+2?  ");
 answers.push({ mode: "text-chat", status: 200, text: "4", ms: { first: 900, total: 1200 }, tokens: { read: 20, written: 1 }, speed: { read: 33.3, written: 9.1 } });
-out.sent = await chat.send("c3f9a02b1", { carried: 8, doc: p.doc, format: fmt });
+out.sent = await chat.send("c3f9a02b1", { carried: 8, doc: p, format: fmt });
 out.sentBody = asked.splice(0);
-out.sentPaint = [p.view.outerHTML.includes('data-cell-chat-view="c3f9a02b1"'), p.view.outerHTML.includes("http://10.0.0.5:22020/"), p.turns.scrollTop, p.draft.focused];
+out.sentPaint = [seen(p.hit('[data-cell-chat-view="c3f9a02b1"] .cw-chat-turns')), !!p.querySelector(".cw-chat-page"), p.hit(".cw-chat-turns").scrollTop,
+                 p.activeElement === p.hit(".cw-chat-draft"), p.hit(".cw-chat-draft").value];
 chat.draft("c3f9a02b1", "and 3+3?");
 answers.push({ mode: "text-chat", status: 503, error: "Loading model", ms: { first: 5, total: 6 } });
-await chat.send("c3f9a02b1", { carried: 8, doc: page().doc });
+await chat.send("c3f9a02b1", { carried: 8, doc: page(chat) });
 out.secondBody = asked.splice(0);
 out.refused = chat.of("c3f9a02b1").turns.slice(-1)[0];
 chat.draft("c3f9a02b1", "once more");
 answers.push(new Error("cell c3f9a02b1 is not running: start it first"));
-await chat.send("c3f9a02b1", { carried: 8, doc: page().doc });
+await chat.send("c3f9a02b1", { carried: 8, doc: page(chat) });
 asked.splice(0);
 out.thrown = chat.of("c3f9a02b1").turns.slice(-1)[0];
-out.emptySend = (await chat.send("c3f9a02b1", { doc: page().doc })).turns.length;
+out.emptySend = (await chat.send("c3f9a02b1", { doc: page(chat) })).turns.length;
 out.emptyAsked = asked.length;
 let release;
 const slow = new CellChat({ call: (url, opts) => { asked.push([url, JSON.parse(opts.body)]); return new Promise((r) => { release = r; }); } });
 slow.draft("c3f9a02b1", "first");
-const first = slow.send("c3f9a02b1", { doc: page().doc });
+const first = slow.send("c3f9a02b1", { doc: page(slow) });
 out.during = [slow.of("c3f9a02b1").busy, slow.of("c3f9a02b1").turns.length, slow.of("c3f9a02b1").draft];
 slow.draft("c3f9a02b1", "second");
-out.second = (await slow.send("c3f9a02b1", { doc: page().doc })).turns.length;
-out.clearBusy = slow.clear("c3f9a02b1", page().doc).turns.length;
+out.second = (await slow.send("c3f9a02b1", { doc: page(slow) })).turns.length;
+out.clearBusy = slow.clear("c3f9a02b1", page(slow)).turns.length;
 out.slowAsked = asked.splice(0).length;
 release({ text: "done" });
 await first;
 out.afterSlow = [slow.of("c3f9a02b1").busy, slow.of("c3f9a02b1").turns.map((t) => t.text), slow.of("c3f9a02b1").draft];
-out.cleared = chat.clear("c3f9a02b1", page().doc).turns.length;
+out.cleared = chat.clear("c3f9a02b1", page(chat)).turns.length;
 
 // The keys and what is typed.
 chat = new CellChat({ call });
 const box = { dataset: { cellChatDraft: "c3f9a02b1" }, value: "typed", closest: (s) => (s === "[data-cell-chat-draft]" ? box : s === "[data-cell-chat-view]" ? { dataset: { cellChatCarried: "4" } } : null) };
 let prevented = 0;
 const key = (k, extra = {}) => ({ key: k, target: box, preventDefault: () => { prevented += 1; }, ...extra });
-out.shift = chat.onKey(key("Enter", { shiftKey: true }), page().doc);
-out.composing = chat.onKey(key("Enter", { isComposing: true }), page().doc);
-out.otherKey = chat.onKey(key("a"), page().doc);
+out.shift = chat.onKey(key("Enter", { shiftKey: true }), page(chat));
+out.composing = chat.onKey(key("Enter", { isComposing: true }), page(chat));
+out.otherKey = chat.onKey(key("a"), page(chat));
 answers.push({ text: "ok" });
-await chat.onKey(key("Enter"), page().doc);
+await chat.onKey(key("Enter"), page(chat));
 out.enter = [prevented, asked.splice(0)];
 const typing = { dataset: { cellChatDraft: "c3f9a02b1" }, value: "kept while the lane repaints", closest: (s) => (s === "[data-cell-chat-draft]" ? typing : null) };
 chat.onInput({ target: typing });
@@ -155,11 +156,11 @@ out.typed = chat.of("c3f9a02b1").draft;
 out.inputElse = chat.onInput({ target: { closest: () => null } });
 const send = { dataset: { cellChatSend: "c3f9a02b1" }, closest: (s) => (s === "[data-cell-chat-send]" ? send : s === "[data-cell-chat-view]" ? { dataset: { cellChatCarried: "2" } } : null) };
 answers.push({ text: "ok2" });
-await chat.onClick({ target: send }, page().doc);
+await chat.onClick({ target: send }, page(chat));
 out.clickSend = asked.splice(0);
 const clearBtn = { dataset: { cellChatClear: "c3f9a02b1" }, closest: (s) => (s === "[data-cell-chat-clear]" ? clearBtn : null) };
-out.clickClear = chat.onClick({ target: clearBtn }, page().doc).turns.length;
-out.clickElse = chat.onClick({ target: { closest: () => null } }, page().doc);
+out.clickClear = chat.onClick({ target: clearBtn }, page(chat)).turns.length;
+out.clickElse = chat.onClick({ target: { closest: () => null } }, page(chat));
 // A talk is held with the model it was had with: the cell given another model starts with no talk. A cell made anew has an id of
 // its own — the talk of the deleted cell it may replace is not its own, whatever port either ran on.
 const held = new CellChat({ call });
@@ -191,35 +192,35 @@ const big = { name: "big.png", type: "image/png", size: 9_000_000, __b64: "QQ=="
 const bad = { name: "bad.bin", type: "", size: 3, __fail: true };
 
 chat = new CellChat({ call });
-await chat.attach("c3f9a02b1", [img, txt], page().doc);
+await chat.attach("c3f9a02b1", [img, txt], page(chat));
 out.attached = chat.of("c3f9a02b1").attachments;
 out.attachHtml = chat.html("c3f9a02b1", { running: true, carried: 8, format: fmt });
 let pastePrevented = 0;
 const pasteBox = { dataset: { cellChatDraft: "c3f9a02b1" }, closest: (s) => (s === "[data-cell-chat-draft]" ? pasteBox : null) };
-await chat.onPaste({ target: pasteBox, clipboardData: { files: [img] }, preventDefault: () => { pastePrevented += 1; } }, page().doc);
+await chat.onPaste({ target: pasteBox, clipboardData: { files: [img] }, preventDefault: () => { pastePrevented += 1; } }, page(chat));
 out.pasteFiles = [pastePrevented, chat.of("c3f9a02b1").attachments.length];
-const textPaste = chat.onPaste({ target: pasteBox, clipboardData: { files: [] }, preventDefault: () => { pastePrevented += 1; } }, page().doc);
+const textPaste = chat.onPaste({ target: pasteBox, clipboardData: { files: [] }, preventDefault: () => { pastePrevented += 1; } }, page(chat));
 out.pasteText = [textPaste, pastePrevented];
-out.pasteElse = chat.onPaste({ target: { closest: () => null }, clipboardData: { files: [img] } }, page().doc);
+out.pasteElse = chat.onPaste({ target: { closest: () => null }, clipboardData: { files: [img] } }, page(chat));
 chat = new CellChat({ call });
-await chat.attach("c3f9a02b1", [big], page().doc);
+await chat.attach("c3f9a02b1", [big], page(chat));
 out.tooBig = [chat.of("c3f9a02b1").attachments.length, chat.of("c3f9a02b1").attachError];
 chat = new CellChat({ call });
-await chat.attach("c3f9a02b1", [bad], page().doc);
+await chat.attach("c3f9a02b1", [bad], page(chat));
 out.readFail = [chat.of("c3f9a02b1").attachments.length, chat.of("c3f9a02b1").attachError];
 out.attachRefusedHtml = chat.html("c3f9a02b1", { running: true, carried: 8, format: fmt });
 chat = new CellChat({ call });
-await chat.attach("c3f9a02b1", [img, txt], page().doc);
-out.removed = chat.removeAttach("c3f9a02b1", 0, page().doc).attachments;
+await chat.attach("c3f9a02b1", [img, txt], page(chat));
+out.removed = chat.removeAttach("c3f9a02b1", 0, page(chat)).attachments;
 chat = new CellChat({ call });
-await chat.attach("c3f9a02b1", [img], page().doc);
+await chat.attach("c3f9a02b1", [img], page(chat));
 answers.push({ text: "a picture" });
-out.attSent = await chat.send("c3f9a02b1", { carried: 8, doc: page().doc, format: fmt });
+out.attSent = await chat.send("c3f9a02b1", { carried: 8, doc: page(chat), format: fmt });
 out.attBody = asked.splice(0);
 out.attTurnHtml = chat.turnHtml("c3f9a02b1", { role: "user", text: "look", attachments: [{ name: "shot.png", type: "image/png", size: 4, data: "UklGRg==" }] }, fmt);
 const slowAtt = new CellChat({ call: () => new Promise(() => {}) });
 slowAtt.cells.set("c3f9a02b1", { busy: true, attachments: [], draft: "", turns: [] });
-out.busyAttach = (await slowAtt.attach("c3f9a02b1", [img], page().doc)).attachments.length;
+out.busyAttach = (await slowAtt.attach("c3f9a02b1", [img], page(slowAtt))).attachments.length;
 out.maxFile = CellChat.MAX_FILE;
 out.fileSize = [CellChat.fileSize(4), CellChat.fileSize(5_000), CellChat.fileSize(8_000_000)];
 // ── Issue #179: what the model takes and gives, and the visible way to attach a picture. ──
@@ -232,19 +233,20 @@ out.facts = {
 };
 chat = new CellChat({ call });
 chat.html("c1e5f", { running: true, vision: false });
-await chat.attach("c1e5f", [img, txt], page().doc);
+await chat.attach("c1e5f", [img, txt], page(chat, "c1e5f", { running: true, vision: false }));
 out.noVisionAttach = [chat.of("c1e5f").attachments.map((a) => a.name), chat.of("c1e5f").attachError];
 const input = { files: [img], dataset: { cellChatFile: "c2f60" }, closest: (sel) => (sel === "[data-cell-chat-file]" ? input : null) };
 chat = new CellChat({ call });
 chat.html("c2f60", { running: true, vision: true });
-await chat.onChange({ target: input }, page().doc);
+await chat.onChange({ target: input }, page(chat, "c2f60", { running: true, vision: true }));
 out.picked = chat.of("c2f60").attachments.map((a) => a.name);
-out.pickedElse = chat.onChange({ target: { closest: () => null } }, page().doc);
-const view2 = { dataset: { tState: "idle", cellChatCarried: "8", cellChatVision: "0", cellChatSpeaks: "1" }, outerHTML: "", querySelector: () => null };
-const doc2 = { querySelector: (sel) => (sel.startsWith("[data-cell-chat-view=") ? view2 : null) };
+out.pickedElse = chat.onChange({ target: { closest: () => null } }, page(chat));
 chat = new CellChat({ call });
-chat.paint(doc2, "c3a7b");
-out.paintFacts = view2.outerHTML;
+const again = page(chat, "c3a7b", { running: true, carried: 6, vision: false, speaks: true });
+chat.draft("c3a7b", "typed since");
+chat.page.paint(again, "c3a7b");
+out.paintFacts = { facts: seen(again.hit(".cw-chat-facts")), pick: !!again.querySelector(".cw-chat-attach-pick"), placeholder: again.hit(".cw-chat-draft").getAttribute("placeholder"),
+                   memory: seen(again.hit(".cw-chat-memory")), typed: again.hit(".cw-chat-draft").value };
 
 """ + emit("out")
 
@@ -323,6 +325,10 @@ def main():
     check('data-t-state="off"' in st and esc(en["cwChatOff"]) in st and "textarea" not in st and "cell-chat-send" not in st
           and "Hello &amp; bye" in st and "cell-chat-clear" in st,
           "ячейка стоит — разговор виден, поле и «Send» убраны, сказано, что запустить её надо кнопкой на полосе; «Clear» есть")
+    typed = got["stoppedTyped"]
+    check('data-t-state="off"' in typed and esc(en["cwChatOff"]) in typed and ">half &lt;typed&gt;</textarea>" in typed
+          and f'data-cell-chat-send="c3f9a02b1" data-t="cell-chat-send" data-t-id="c3f9a02b1" disabled>{en["cwChatSend"]}</button>' in typed,
+          "ячейка стоит, а в поле набран текст — он остаётся у человека (issue #746), закрыт только «Send»")
     b = got["busy"]
     check('data-t-state="busy"' in b and esc(en["cwChatWaiting"]) in b and b.count(" disabled") == 3 and "cell-chat-clear" in b
           and esc(en["cwChatMemory"].replace("{n}", "1")) in b,
@@ -339,8 +345,9 @@ def main():
     check(s["busy"] is False and s["draft"] == "" and s["turns"] == [{"role": "user", "text": "What is 2+2?"},
           {"role": "assistant", "text": "4", "ms": {"first": 900, "total": 1200}, "tokens": {"read": 20, "written": 1}, "speed": {"read": 33.3, "written": 9.1}}],
           "ответ держится с его числами; поле очищено")
-    check(got["sentPaint"] == [True, False, 640, 1],
-          "перерисован на месте, лента у новейшего, курсор снова в поле; negative: ссылка на свою страницу, если была в старой "
+    check(got["sentPaint"] == ["What is 2+2? 4 " + " · ".join([en["cwChatTokens"].replace("{n}", "1"), en["cwChatWriting"].replace("{tps}", "9.1"),
+                               en["cwChatReading"].replace("{tps}", "33.3"), en["cwChatSeconds"].replace("{s}", "1.2")]), False, 640, True, ""],
+          "вопрос и ответ видны на месте, лента у новейшего, курсор снова в пустом поле; negative: ссылка на свою страницу, если была в старой "
           "разметке, не переносится — страницы у ячейки на петле нет")
     check(got["secondBody"][0][1]["history"] == [{"role": "user", "text": "What is 2+2?"}, {"role": "assistant", "text": "4"}],
           "следующий вопрос несёт предыдущий разговор")
@@ -434,9 +441,9 @@ def main():
           "текстовый файл при этом прикрепляется")
     check(got["picked"] == ["shot.png"] and got["pickedElse"] is None,
           "картинка, выбранная в кнопке, прикрепляется как вставленная; событие мимо выборки — ничего")
-    check(esc(en["cwChatNoVision"]) in got["paintFacts"] and "cw-chat-attach-pick" not in got["paintFacts"]
-          and esc(en["cwChatModVoice"]) in got["paintFacts"] and f'placeholder="{esc(en["cwChatPlaceholderNoImages"])}"' in got["paintFacts"],
-          "перерисовка окна заново рисует обещание модели из его разметки: отказ от картинок, голос на выход, поле без обещаний")
+    check(got["paintFacts"] == {"facts": f'{en["cwChatFactsIn"]} {en["cwChatModText"]} · {en["cwChatFactsOut"]} {en["cwChatModText"]} · {en["cwChatModVoice"]} {en["cwChatNoVision"]}',
+                                "pick": False, "placeholder": en["cwChatPlaceholderNoImages"], "memory": en["cwChatMemory"].replace("{n}", "6"), "typed": "typed since"},
+          "перерисовка окна заново рисует обещание модели из его разметки: отказ от картинок, голос на выход, поле без обещаний, память — и набранное за это время")
 
     print()
     if _fail:

@@ -28,18 +28,26 @@ impl RunningCell {
     /// board, or it is not running there. It changes nothing: a page's request reads every cell of the page's name so, under the
     /// document's lock, from one moment of it (issue #735).
     pub fn in_doc(doc: &Document, id: &str) -> Result<Self, AppError> {
-        let slot = Topology::slots_in(doc).and_then(|slots| slots.get(id)).filter(|slot| slot.is_object());
-        let slot = slot.ok_or_else(|| {
-            AppError::with_status(format!("the board has no config of cell {id}: it does not know what runs there"), 409)
-        })?;
+        let slot = Self::slot(doc, id)?;
         let host_id = Coerce::stripped(slot.get("hostId"));
         let host = Topology::hosts_in(doc).and_then(|hosts| hosts.get(&host_id)).filter(|host| host.is_object());
         let host = host.ok_or_else(|| AppError::with_status(format!("no machine {} on the board", PyRepr::of(&host_id)), 404))?;
         let node = Self::node(host, id).filter(|node| Coerce::truthy(node.get("running")));
         let node =
             node.ok_or_else(|| AppError::with_status(format!("cell {id} is not running on {host_id}: start it first"), 409))?;
-        let config = slot.get("config").filter(|config| Coerce::truthy(Some(*config))).cloned().unwrap_or_else(|| json!({}));
-        Ok(Self { id: id.to_string(), config, node, host: host.clone(), host_id })
+        Ok(Self { id: id.to_string(), config: Self::config_of(slot), node, host: host.clone(), host_id })
+    }
+
+    /// The slot of cell `id`, or why there is none to go by.
+    pub(super) fn slot<'doc>(doc: &'doc Document, id: &str) -> Result<&'doc Value, AppError> {
+        Topology::slots_in(doc).and_then(|slots| slots.get(id)).filter(|slot| slot.is_object()).ok_or_else(|| {
+            AppError::with_status(format!("the board has no config of cell {id}: it does not know what runs there"), 409)
+        })
+    }
+
+    /// The config of a slot; an empty object for a slot with none.
+    pub(super) fn config_of(slot: &Value) -> Value {
+        slot.get("config").filter(|config| Coerce::truthy(Some(*config))).cloned().unwrap_or_else(|| json!({}))
     }
 
     /// The way to it, through its machine's scout, as the cell listens on the machine's loopback (`cell_doorway.rs`); refused when the

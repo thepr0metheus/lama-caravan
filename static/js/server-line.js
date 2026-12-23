@@ -264,10 +264,10 @@ export class ServerLine {
       // whose model's log is the engine's.
       logTail: isReserved || engineRunner ? "" : CELL_LOG.html(cellId, { live: running }),
       chat: trial || CellChat.offered(talkSpec, jobIds)
-        // The talk is held with the cell's model (cell-chat.js heldWith): a cell in an engine names it only in its config — its
-        // record's model and path are empty, and its talk outlived the cell on the port (live check, 2026-10-26).
+        // The talk is held with the model the assembly's settings name (cell-chat.js heldWith, cell-label.js modelWord). Held by the
+        // record's `modelPath`, it was forgotten whenever its model came onto the card or left it (issue #746).
         ? CELL_CHAT.html(cellId, { running, trial, carried: talkSpec?.turns, format: formatTps,
-                                   model: (trial && this.card.label.libraryRef?.parts.join("/")) || s.modelPath || s.model || engineModelName || "",
+                                   model: this.card.label.modelWord || s.model || engineModelName || "",
                                    // What the model takes and gives (issue #179): the cell says its inputs on its /props — a promise said
                                    // is drawn as a fact, silence is drawn as a question; the runner says whether its answers come in a voice.
                                    vision: mods ? mods.vision === true : null, speaks: !trial && (talkSpec?.modes || []).includes("spoken-chat") })

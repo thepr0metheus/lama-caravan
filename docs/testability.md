@@ -519,11 +519,17 @@ themselves.
 - `cell-chat-attach`
 - `cell-chat-attach-pick`
 - `cell-chat-attach-remove`
+- `cell-chat-cancel`
 - `cell-chat-clear`
 - `cell-chat-draft`
 - `cell-chat-facts`
+- `cell-chat-over`
+- `cell-chat-refused`
 - `cell-chat-send`
+- `cell-chat-status`
 - `cell-chat-turn`
+- `cell-chat-wait`
+- `cell-chat-why`
 - `cell-config-search`
 - `cell-config-search-hit`
 - `cell-config-search-results`
@@ -1500,11 +1506,10 @@ themselves.
 - `node-strata`
 
 **on-demand**
-- `on-demand-cell`
-- `on-demand-cell-join`
-- `on-demand-cell-leave`
+- `on-demand-cell-enable`
 - `on-demand-cell-note`
 - `on-demand-cell-refusal`
+- `on-demand-cell-start`
 - `on-demand-list-add`
 - `on-demand-list-add-refused`
 - `on-demand-list-cancel`
@@ -2254,9 +2259,10 @@ reads it again every five seconds.
 A chat cell (its runner answers a text chat and its job is a chat — not an
 embedding server; a model in Ollama or LM Studio too since 1.3.643, while its
 cell runs and has said it is a chat) has a text chat in its Talk tab, `cell-chat` (1.3.624,
-`data-t-state` idle, busy while an answer is awaited, off while the cell does
-not run): `cell-chat-draft` is the message box (Enter sends, Shift+Enter is a
-new line), `cell-chat-send` and `cell-chat-clear` its buttons, and each message
+`data-t-state` idle, busy while an answer is awaited, waiting while a message waits its
+turn in the queue of an on-demand group, off while the cell cannot be written to): `cell-chat-draft` is the message box (Enter sends, Shift+Enter is a
+new line), `cell-chat-send` and `cell-chat-clear` its buttons — off has no box, but for one that holds the person's words, files or cursor,
+and its `cell-chat-send` is shut (issue #746) —, and each message
 is a `cell-chat-turn` with `data-t-state` user, answer or error. The talk and
 the typed draft survive the board's repaint. A file or picture pasted into the
 box (issue #42) is attached, not sent yet: `cell-chat-attach` holds the preview
@@ -2268,6 +2274,15 @@ the model takes and gives (issue #179) in a `cell-chat-facts` line — pictures
 named when the cell said it reads them, asked as «pictures?» when it said
 nothing, refused in human words when it said it does not — and a model that may
 take pictures gets `cell-chat-attach-pick`, a file picker beside the box.
+An assembly of a switched-on on-demand group is written to stopped or not (issue #746). `cell-chat-over` holds the words over the box
+(`data-t-state` = `free`, `busy`, `stuck` — no room, and the caravan takes nobody off the card —, `starting`, `loading`, `leaving`, `held`, `none`,
+`failed`, `quiet` — the entry does not answer —, `silent` — the machine does not); a running one has none. A message that waits is `cell-chat-wait` (`data-t-id` = the assembly, `data-t-state` = `queue` while
+it waits its turn, `loading` while its model comes onto the card), with `cell-chat-cancel` in it and either the strip `pb-swap`, the same as
+Routing's, or the reason in words, `cell-chat-why`; both, where the model's last start failed: `cell-chat-why` says why under the strip. How a message without an answer ended is `cell-chat-refused`, over the box that holds its
+text again: `data-t-state` = `cancelled`, `failed`, `limit`, `off`, `removed`, `deleted`, `left`, `unknown` (the caravan started again), `thrown`
+(it was not taken at all), `nobody` (nor could it be: the model stands, and its group was switched off or lost it a moment before) or `answer` (the
+model refused it). `cell-chat-status` is the page's one live region for all of it: it is told once that a
+message waits, that its model comes, how it ended, and never the seconds.
 A llama.cpp cell with a model that may be configured now has its settings
 edited in its window (1.3.625; a port with no model picks one in the dialog). The Settings tab holds `cell-settings` (`data-t-state` idle
 until the form is filled for this cell — `cell-settings-open`, or a click on the
@@ -2661,11 +2676,12 @@ machine's page draws no cell lines of its own: they stay in the page, hidden, so
 In the Disk panel, `machine-side` holds `machine-side-disk` (the model cache's `node-cache` or the missing report message)
 and `machine-side-activity` (token speed and routes). The card's figures remain in its rack lane.
 
-The Summary & talk node on an assembly's page carries `on-demand-cell` (`data-t-id` = the assembly id, `data-t-state` = `in` or
-`out`). An administrator can use `on-demand-cell-join` or `on-demand-cell-leave`. A refusal of that action appears in
-`on-demand-cell-note`. If a machine has no readable group, the page omits the row. `on-demand-cell-refusal` shows the
+The Summary & talk node on an assembly's page has no row of the group since issue #746: an assembly joins and leaves in the list. What is to be
+said of its start stands in `on-demand-cell-start` (`data-t-id` = the assembly id), absent when there is nothing. `on-demand-cell-refusal` shows the
 controller's last refused start. Its `data-t-state` is the refusal key or `plain` for the controller's own sentence. The note
-stays visible until a fresh controller answer clears it.
+stays visible until a fresh controller answer clears it. In a switched-off group an administrator has `on-demand-cell-enable`, which switches the
+group on; a refusal of that press appears in `on-demand-cell-note`. An assembly of a switched-on group has no `machine-build-talk-start`:
+`machine-build-talk` says `data-t-state` = `write`.
 
 The new-cell wizard (1.3.638, `add-model.js`) and all its `add-model-*` hooks are gone (issue #11, the owner: "давай эту 'New cell' полностью уберем и окно это тоже уберем"); a stopped configuration's Start runs a model again, and the cell editor's form (remote-cells.js `CellForm`, the runner tabs of llama-edit.js) is where a runner is added and started. The launch builder's config of a cell to be is assembled from data (launch-config.js `LaunchConfig.of`, issue #198 — no form fill, no window, no hooks of its own). The cell window's editor of the settings draws a `cell-settings-star` on each row (`aria-pressed`; data-t-id `<cell>:<FIELD>`).
 

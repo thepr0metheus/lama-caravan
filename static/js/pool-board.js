@@ -1591,12 +1591,12 @@ export class PoolBoard {
 
   // The queue of a model in its strip; a model whose queue is empty says that too (ModelQueue with nobody in it). Its slots are the
   // proxy's count for the model's queue, found by the name the controller gives its output (`slotGroup`) while no request names it.
-  // Under the head of those who wait stands, for an assembly of an on-demand group, the one line of why they wait (`queueWhy`, issue
-  // #304), or the countdown to the card coming to it by a swap of its group in that line's place (`OnDemandSwap`, issue #743).
+  // An assembly of an on-demand group says under the head of those who wait the one line of why they do (`queueWhy`, issue #304), or in its
+  // place the countdown to the card coming to it (`OnDemandSwap`, issue #743); and it names the messages of its machine's page (issue #746).
   queueLiveHtml(key, queues = this.queues(), groups = this.onDemandGroups()) {
     const queue = queues.get(key) || new ModelQueue(key, this.now()), swap = groups.swap(key);
     if (queue.slots === null) queue.slots = this.slotsOf(key);
-    return queue.html((request) => this.rowOf(request), (id) => this.poolName(id), swap ? "" : this.queueWhy(key, groups), swap?.html() || "");
+    return queue.html((request) => this.rowOf(request), (id) => this.poolName(id), swap ? "" : this.queueWhy(key, groups), swap?.html() || "", groups.fromPage(key));
   }
 
   // The name a pool is shown by — its id while it has none, as everywhere on the board. A model a client calls straight is a pool

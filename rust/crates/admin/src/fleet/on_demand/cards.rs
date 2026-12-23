@@ -1,6 +1,6 @@
 //! The cards of a machine marked for on-demand models (issue #317, the owner's decisions of 2026-11-30): the marked cards of a machine
-//! are the cards of its on-demand groups. A group holds one card since issue #454, and a machine has a group on each card it gives one:
-//! a card marked makes the group of that card, and the card of a group is not unmarked — the group is deleted whole, with its card.
+//! are the cards of its on-demand groups. A group holds one card or two, and a machine may have several groups, each on cards of its own:
+//! a card marked makes the group of that card, and a card of a group is not unmarked — the group is deleted whole, with its cards.
 //! The page of #453 marks no card any more («галочки на картах убрать»): it makes a group on a card by POST /api/on-demand/group/create,
 //! and the route stays for the page of before, under the same rule.
 //!
@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 impl OnDemandGroups<'_> {
     /// Card `card` of machine `hostId` marked for on-demand models or not: `{hostId, card, on}`. Marked, a card of no group makes the group
     /// of that card, as `create` makes it, whatever other groups the machine has; a card of a group is marked already. Unmarked, a card of
-    /// a group is refused in words — a group holds one card, and is deleted whole —, and a card of no group is unmarked already. Answers
+    /// a group is refused in words — the group is deleted whole —, and a card of no group is unmarked already. Answers
     /// the group of the card as the list says it; `group` null for a card of no group unmarked.
     pub fn mark(&self, body: &Value) -> Result<Value, AppError> {
         let host = HostIds::canonical(&Coerce::stripped(body.get("hostId")));

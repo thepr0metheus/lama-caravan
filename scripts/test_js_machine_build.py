@@ -1230,19 +1230,40 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
                        startBtn(noFit).includes("disabled") && !startBtn(noFit).includes("data-node-cell-launch"),
                        talk.includes(en.pathNodeTalk) && talk.includes(en.pathCellTalkHint),
                        !startBtn(later).includes("disabled") && startBtn(later).includes("data-node-cell-launch")];
-  // Issue #335: the group's row — written by the on-demand screen (`groupRow`, bound by the page) — stands between the summary and the talk
-  // area of the Summary & talk node, with the assembly's id — and since issue #456 with nothing of whether it runs: the row is the same for a
-  // running one and a stopped one. A builder with no row bound draws none, and no other node has it.
+  // Issue #746: an assembly of a switched-on on-demand group (`CELL_CHAT.talk` says it is one) is written to while it stands — the caravan puts it
+  // on its card for the message —: its chat, no start of it here and no word of one, and what fits is the caravan's to say, over the field. One
+  // that only talks by voice is not written to. Running, it is as any other.
+  const { CELL_CHAT } = await import("../static/js/cell-chat.js");
+  const nobodys = CELL_CHAT.talk;
+  CELL_CHAT.talk = (id) => (id === "c22011" ? {} : null);
+  const talkState = (h) => (h.match(/data-t="machine-build-talk" data-t-state="([a-z]+)"/) || [])[1];
+  const dimTalk = (h) => /<button type="button" class="launch-path-node is-talk[^"]* is-dim"/.test(h);
+  const saidOf = (h) => ({ state: talkState(h), chat: h.includes("<CHAT>"), start: startBtn(h) !== "", startWords: h.includes(en.pathTalkLater), fit: h.includes('data-t="machine-build-talk-fit"'),
+                           node: steps(h).find((s) => s[0] === "talk"), dim: dimTalk(h) });
+  out.cells.write = { stands: saidOf(at("talk", insp("stopped"))), loads: saidOf(at("talk", insp("loading"))), tight: saidOf(at("talk", insp("stopped"), { place: { verdict: "none", cards: [], ramGb: 0, needGb: 72.8 } })),
+                      runs: saidOf(at("talk", insp("running"))), voice: saidOf(at("talk", insp("stopped", { cell: { details: details({ chat: "", talk: "<VOICE>" }) } }))),
+                      other: saidOf(at("talk", insp("stopped", { id: "c22012" }))) };
+  CELL_CHAT.talk = nobodys;
+  out.cells.write.nobodys = saidOf(at("talk", insp("stopped")));
+  // Issue #746, T11: what the page says of the assembly's start — written by the on-demand screen (`startWords`, bound by the page) — stands where
+  // the group's row stood, between the summary and the talk area, whether the assembly runs or not; a builder with nothing bound draws none, and
+  // no other node has it.
   const none0 = at("talk", insp("running"));
-  S.b.groupRow = (...said) => `<div data-g="${said.join(":")}"></div>`;
+  S.b.startWords = (...said) => `<div data-g="${said.join(":")}"></div>`;
   const rowed = at("talk", insp("running")); const rowedStopped = at("talk", insp("stopped"));
   const rowedNoChat = at("talk", insp("running", { cell: { details: details({ chat: "" }) } }));
   const between = (h) => { const sum = h.indexOf('data-t="machine-build-summary"'), row = h.indexOf('<div data-g='), talk = h.indexOf('data-t="machine-build-talk"'); return sum > 0 && sum < row && row < talk; };
-  out.cells.groupRow = [none0.includes("data-g="), rowed.includes('<div data-g="c22011"></div>'), between(rowed),
-                        rowedStopped.includes('<div data-g="c22011"></div>') && between(rowedStopped),
-                        rowedNoChat.includes('<div data-g="c22011"></div>'),
-                        ["model", "engine", "quant", "params", "place", "power"].map((node) => at(node).includes("data-g="))];
-  S.b.groupRow = () => "";
+  out.cells.startWords = [none0.includes("data-g="), rowed.includes('<div data-g="c22011"></div>'), between(rowed),
+                          rowedStopped.includes('<div data-g="c22011"></div>') && between(rowedStopped),
+                          rowedNoChat.includes('<div data-g="c22011"></div>'),
+                          ["model", "engine", "quant", "params", "place", "power"].map((node) => at(node).includes("data-g="))];
+  S.b.startWords = () => "";
+  // The block drawn, whole or a part of it, has the words of its last drawing: the conversation of this moment is laid over them.
+  const brought = CELL_CHAT.page.mounted, page0 = { querySelector: () => null, querySelectorAll: () => [] }, seenBy = [];
+  CELL_CHAT.page.mounted = (doc) => seenBy.push(doc === page0);
+  S.b.mounted(page0);
+  CELL_CHAT.page.mounted = brought;
+  out.cells.talkMounted = seenBy;
   const model = at("model");
   out.cells.model = [model.includes('data-t="machine-build-model" data-t-id="Zeta-GGUF"') && model.includes('title="acme/Zeta-GGUF"><dt>Author</dt><dd>&lt;acme&gt;</dd>'), model.includes("the note"),
                      (model.match(/class="stage-link"/g) || []).length];
@@ -2674,12 +2695,24 @@ def section_cells(got):
     check(sm[8], "issue #264: сцена разговора несёт заголовок узла «Сводка и разговор» с его подсказкой — имя узла и подсказка из одного хранилища слов")
     check(sm[9], "issue #264: готовая к запуску — кнопка старта включена и несёт действие тумблера питания (data-node-cell-launch), тот же механизм, "
           "не второй старт")
-    gr = c["groupRow"]
+    w = c["write"]
+    said = lambda state, chat, start, words, fit, node, dim: {"state": state, "chat": chat, "start": start, "startWords": words, "fit": fit,
+                                                              "node": ["talk", "", True, "open", node], "dim": dim}
+    check(w["stands"] == w["loads"] == w["tight"] == said("write", True, False, False, False, "write now", False),
+          "#746 Т8, Т9: стоит, грузится или не помещается модель включённой группы — в узле её чат, кнопки «Старт» и слов «запустите сборку» нет, места по оценке "
+          "страницы нет (его говорит Караван над полем), а на пути узел пишет «можно писать» и не тусклый (получено {})".format(w))
+    check(w["voice"] == said("later", False, False, True, False, "when it runs", True),
+          "#746 Т8: сборка группы, которая говорит только голосом, — без кнопки «Старт», на пути «когда заработает»: писать ей нечем (получено {})".format(w["voice"]))
+    check(w["runs"]["state"] == "now" and w["runs"]["node"] == ["talk", "", True, "done", "talk now"] and not w["runs"]["start"],
+          "#746: работающая сборка группы — как любая работающая (получено {})".format(w["runs"]))
+    check(w["other"] == w["nobodys"] == said("later", True, True, True, False, "when it runs", True),
+          "#746 Т10: сборка вне групп и сборка выключенной группы — как раньше: «Старт», «запустите сборку», «когда заработает» (получено {})".format(w["other"]))
+    gr = c["startWords"]
     check(gr[0] is False and gr[1] and gr[2] and gr[3] and gr[4],
-          "issue #335: строка группы стоит в узле «Сводка и разговор» между сводкой и разговором — у работающей, у остановленной и там, где говорить не с чем, "
-          "с её id — и только с ним (#456: строка одна для работающей и остановленной); negative: строитель, которому строку не привязали, не рисует "
-          "ничего (получено {})".format(gr))
-    check(gr[5] == [False] * 6, "issue #335: другие узлы (модель, движок, квант, настройки, место, питание) строки группы не несут — она живёт там, где сборку проверяют в разговоре")
+          "#746 Т11: слова о старте сборки стоят на месте строки группы, между сводкой и разговором, — у работающей, у остановленной и там, где говорить не с чем, "
+          "с её id; negative: строитель, которому их не привязали, не рисует ничего (получено {})".format(gr))
+    check(gr[5] == [False] * 6, "#746: другие узлы (модель, движок, квант, настройки, место, питание) слов о старте не несут — они там, где со сборкой говорят")
+    check(c["talkMounted"] == [True], "#746: блок нарисован — разговор этой минуты кладётся поверх слов прошлой отрисовки (получено {})".format(c["talkMounted"]))
     check(c["model"] == [True, True, 1], "узел «Модель»: факты её модели, её тексты и ссылка на /models (у модели без репозитория ссылки на HF нет)")
     lf = c["life"]
     check(lf["starting"] == [["starting", "moving", "Starting", "the start is being made"], "starting", "locked"]

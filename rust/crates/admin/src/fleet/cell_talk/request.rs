@@ -1,0 +1,85 @@
+//! A message of the window on its way to a cell: read, held to what the cell is, and made into the bytes its endpoint takes. A picture is
+//! megabytes and an answer takes minutes, so what the window sent is held in those bytes alone, and let go with them once they are sent
+//! (`CellTalk::ask`, issue #746).
+
+use super::*;
+use crate::fleet::remote_cells::RemoteCells;
+
+/// One request, ready to be sent.
+pub(super) struct TalkRequest<'app> {
+    pub(super) way: CellDoorway,
+    pub(super) mode: &'static TalkMode,
+    pub(super) spec: &'app TalkSpec,
+    /// Whether its engine, in no catalog, is only tried with a text (`SavedLine::try_text`).
+    pub(super) trial: bool,
+    pub(super) model: Option<String>,
+    /// The word its machine is named by in the token counters.
+    pub(super) machine: String,
+    pub(super) data: Vec<u8>,
+    pub(super) kind: String,
+}
+
+impl<'app> CellTalk<'app> {
+    /// What an engine in no catalog is tried with.
+    const TRIED: TalkSpec = TalkSpec { modes: &["text-chat"], ..TalkSpec::NONE };
+
+    fn mode(body: &Value) -> Result<&'static TalkMode, AppError> {
+        let wanted = Coerce::text(body.get("mode"));
+        TalkMode::ALL.iter().find(|mode| mode.id == wanted).ok_or_else(|| {
+            let ids: Vec<&str> = TalkMode::ALL.iter().map(|mode| mode.id).collect();
+            AppError::new(format!("mode must be one of {}", ids.join(", ")))
+        })
+    }
+
+    /// The window's `body` as `mode` sends it to a cell of `config`: refused where the cell's engine does not answer so.
+    fn read(&self, body: &Value, mode: &TalkMode, config: &Value, trial: bool) -> Result<(&'app TalkSpec, TalkAsk), AppError> {
+        let runner = self.runner_of(config);
+        let spec = if trial { &Self::TRIED } else { &runner.row().talk };
+        if !spec.modes.contains(&mode.id) {
+            return Err(AppError::new(format!("a {} cell does not answer {}", Self::who(runner), mode.id)));
+        }
+        let ask = TalkAsk::read(body, mode)?;
+        if !ask.sample.is_empty() && !spec.clone {
+            return Err(AppError::new(format!("a {} cell does not speak in the voice of a sample", Self::who(runner))));
+        }
+        Ok((spec, ask))
+    }
+
+    /// The cell the window's `body` is for, stopped or not: refused where the cell would not take the message once it runs. Whether its model
+    /// reads pictures only its running server says, so that is left to the sending (`request`).
+    pub fn check(&self, body: &Value) -> Result<String, AppError> {
+        let mode = Self::mode(body)?;
+        let id = Self::named(&Coerce::text(body.get("cellId")))?;
+        let (config, trial) = self.app.admin.read(|doc| RunningCell::slot(doc, &id).map(|slot| self.build(doc, slot)))?;
+        let (_, ask) = self.read(body, mode, &config, trial)?;
+        let reads = if trial { ReadsImages::No } else { ReadsImages::NotSaid };
+        Attachments::parts(&ask.attachments, reads, &id)?;
+        Ok(id)
+    }
+
+    /// The window's `body` as the request of its running cell; the body itself is let go here.
+    pub(super) fn request(&self, body: Value) -> Result<TalkRequest<'app>, AppError> {
+        let mode = Self::mode(&body)?;
+        let cell_id = Coerce::text(body.get("cellId"));
+        let (way, RunningCell { config, node, host, .. }, trial) = self.cell_node(&cell_id)?;
+        let (spec, mut ask) = self.read(&body, mode, &config, trial)?;
+        let reads = if trial { ReadsImages::No } else { ReadsImages::of(node.get("modalities")) };
+        ask.attachment_parts = Attachments::parts(&ask.attachments, reads, &cell_id)?;
+        let model = self.runner_of(&config).talk_model(&BuildFields::of_value(&config))?;
+        let (data, kind) = mode.request(&ask, spec, model.as_deref())?;
+        Ok(TalkRequest { way, mode, spec, trial, model, machine: Self::machine_word(&host), data, kind })
+    }
+
+    /// Whether cell `id`, reported running, takes requests yet, by its own health: not while it loads its model, nor while nothing answers
+    /// there. One that says it is broken is asked all the same: its own words are the answer.
+    pub fn answers(&self, id: &str) -> bool {
+        let Ok((way, cell, _)) = self.cell_node(id) else { return false };
+        let runner = self.runner_of(&cell.config);
+        // The path of the cell's own settings, else where its engine's server says it: a cell of llama.cpp has no such setting.
+        let own = runner.health_path(&BuildFields::of_value(&cell.config));
+        let path = if own.is_empty() { runner.row().health } else { &own };
+        let listening = cell.node.get("listening").and_then(Value::as_bool);
+        let health = RemoteCells::of(self.app).command_cell_health(&way, path, listening);
+        !matches!(health.get("status").and_then(Value::as_str), Some("loading" | "downloading" | "down"))
+    }
+}

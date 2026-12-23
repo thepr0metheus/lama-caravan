@@ -50,7 +50,8 @@ impl RouteAccess {
     ];
     const MACHINE_POST: [&'static str; 1] = ["/api/topology/client-heartbeat"];
     const VIEWER_POST: [&'static str; 1] = ["/api/auth/logout"];
-    const ADMIN_GET: [&'static str; 4] = ["/api/agent-proxies/raw", "/api/aliases/lines", "/api/cell-live", "/api/journal"];
+    const ADMIN_GET: [&'static str; 5] =
+        ["/api/agent-proxies/raw", "/api/aliases/lines", "/api/cell-live", "/api/cell-talk/message", "/api/journal"];
     const AGENT_ADMIN: [(&'static str, &'static str); 3] =
         [("GET", "/api/auth/agents"), ("POST", "/api/auth/agents"), ("GET", "/api/auth/agent-audit")];
     const AGENT: [(&'static str, &'static str); 34] = [
@@ -172,6 +173,7 @@ mod tests {
         assert!(RouteAccess::role_may("viewer", "POST", "/api/auth/logout"));
         assert!(!RouteAccess::role_may("viewer", "POST", "/api/comments/add"), "negative: a viewer writes nothing");
         assert!(!RouteAccess::role_may("viewer", "GET", "/api/agent-proxies/raw"), "negative: nor reads the clients' keys");
+        assert!(!RouteAccess::role_may("viewer", "GET", "/api/cell-talk/message"), "negative: nor another's talk with a model");
         assert!(RouteAccess::role_may("admin", "POST", "/api/comments/add"));
         assert!(RouteAccess::role_may("admin", "GET", "/api/agent-proxies/raw"));
     }

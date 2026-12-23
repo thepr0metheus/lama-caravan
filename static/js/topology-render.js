@@ -3,6 +3,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // Render orchestration: renderAll/renderTopology, structure fingerprint, live sync.
 import { BOARD_VIEW } from "./board-view.js";
 import { CARD_FOLD } from "./card-fold.js";
+import { CELL_CHAT } from "./cell-chat.js";
 import { CellMemory } from "./cell-memory.js";
 import { CellSpeed } from "./cell-speed.js";
 import { CELL_LOG } from "./cell-log.js";
@@ -583,19 +584,16 @@ export function patchMachinePage() {
 
 export function topologyInteractionActive() {
   if (topologyPointerDrag || _cvDrag || POOL_BOARD.busy || MACHINE_DRAG.busy || MACHINE_BUILD.busy) return true;
-  // A focused select/text field anywhere on the poll-rebuilt page defers the
-  // rebuild too: a full render replaces the DOM under the user's cursor —
-  // closing an open dropdown mid-choice (a port-registry router select) or
-  // stealing the caret from a text field (cell note).
-  // The deferred render lands via flushPendingTopologyRender on focusout.
-  // A field in a block the render never replaces (data-survives-render: the
-  // "+ Add scout" address) does not defer it — nothing is rebuilt under it.
-  // It did: while the address had the focus the board stood still, and a
-  // scout added with Enter did not appear until the focus moved on.
+  // A focused select/text field anywhere on the poll-rebuilt page defers the rebuild too: a full render replaces the DOM under the user's cursor —
+  // closing an open dropdown mid-choice (a port-registry router select) or stealing the caret from a text field (cell note). The deferred render
+  // lands via flushPendingTopologyRender on focusout. Two fields defer nothing. One in a block the render never replaces (data-survives-render: the
+  // "+ Add scout" address): while it had the focus the board stood still, and a scout added with Enter did not appear until the focus moved on. And
+  // the field of a conversation with a model: the render gives it back as it was (cell-chat-page.js `keeps`, issue #746).
   const ae = document.activeElement;
   return !!(ae && ae.matches
             && ae.matches("select, textarea, input:not([type=checkbox]):not([type=radio])")
-            && !(ae.closest && ae.closest("[data-survives-render]")));
+            && !(ae.closest && ae.closest("[data-survives-render]"))
+            && !CELL_CHAT.page.keeps(ae));
 }
 
 // Exact phase string — used as a structural key. The fast-moving bits inside a

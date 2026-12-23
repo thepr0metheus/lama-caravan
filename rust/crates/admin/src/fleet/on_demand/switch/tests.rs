@@ -2153,6 +2153,9 @@ fn train_repeat_pair_rechecks_new_occupants_before_the_next_tick() {
 #[path = "transfer/tests.rs"]
 mod transfers;
 
+#[path = "page/tests.rs"]
+mod page;
+
 #[test]
 fn losing_a_draining_proxys_report_is_not_permission_to_stop_a_resident() {
     let stand = Stand::measured_pair("missing-drain", 1_000.0);

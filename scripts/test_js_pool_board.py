@@ -227,6 +227,8 @@ const RUN = (item, id = "client-hermes") => ({ [id]: { routeId: id, active: [{ p
 const SAW = (item, id = "client-hermes") => ({ [id]: { routeId: id, active: [], recent: [{ routeId: id, ...item }] } });
 // The part of the drawing between two markers: one card, one row.
 const part = (h, from, to = "</article>") => { const i = h.indexOf(from); return i < 0 ? "" : h.slice(i, h.indexOf(to, i) + to.length); };
+// The text of the markup as a person reads it: the drawing escapes it (utils.escapeHtml).
+const unesc = (s) => String(s).replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 // One whole item of a list drawn as HTML — a pool's row, a model's row — found by what it contains.
 const item = (h, start, has) => h.split(start).slice(1).map((x) => start + x).find((x) => x.includes(has)) || "";
 // The monitor at `now` ms with a model's queue (model-queue.js): Hermes's request waits on Standart's row r1 (Box's model Coder) for
@@ -2184,8 +2186,10 @@ PINS = [
            role: /^<div class="pb-swap"[^>]*\brole="([^"]*)"/.exec(part)?.[1] ?? null, bar: /class="pb-swap-bar" role="img" aria-label="([^"]*)"/.exec(part)?.[1] ?? null,
            frame: [(part.match(/class="pb-swap-head"/g) || []).length, (part.match(/class="pb-swap-bar"/g) || []).length], why: html.includes('data-t="pb-queue-why"') }; };
        const starting = { reason: "starting", card: 1, since: 993, expectSeconds: 23.7 };
-       // Hermes is quiet since 600 and its slice is over: the rule could move it for 90 s and has not, its memory is not enough.
+       // Hermes is quiet since 900 and its slice is over: the rule could move it for 90 s and has not, its memory is not enough. Gemma waits for
+       // 40 s of them: the rule has weighed it (a message that has just come is weighed at the group's next pass, #746).
        const kept = said(2, 600); kept.groups[0].cells[0].queue = { waiting: 0, waitingSince: null, running: 0, lastDoneAt: 900 };
+       kept.groups[0].cells[1].queue.waitingSince = 960;
        return { five: seen(said(5, 892)), two: seen(said(2, 892)), after: seen(said(2, 600)), load: seen(said(5, 892, starting)),
          unmeasured: seen(said(5, 892, undefined, { state: "unmeasured" })), kept: seen(kept), holder: seen(said(5, 892), "out:mm:coder") }; })()""",
      '''{"five": {"text": "Swap on GPU 1 · not sooner than in 3:12 Hermes on the card 1:48 of 5:00 Hermes answers loading ≈24 s",
@@ -2244,6 +2248,42 @@ PINS = [
      "#743, ревью !1221 (M1): полоса считает по часам контроллера, а не компьютера человека: часы страницы отстают на 30 с, спешат на 30 с или на "
      "час — «через 3:12», как по верным. Контроллер говорит своё время с каждой картиной доски (`BOARD_CLOCK`). negative: доска времени ещё не "
      "слышала — счёт по часам страницы, 3:42"),
+    ("queue_names_a_message_of_the_machines_page",
+     'st.topology.routers[0].outputs[0].slotGroup = "10.0.0.5:8092/Coder";',
+     r"""(() => { const RUN = { state: "measured", at: 700, healthSeconds: 23.7, vramMiB: [{ card: 1, mib: 20480 }], ramMiB: 4096 };
+       const waits = { reason: "no-room", card: 1 }, none = { waiting: 0, waitingSince: null, running: 0, lastDoneAt: null };
+       const asks = (waiting, waitingSince) => ({ ...none, waiting, waitingSince, page: { waiting, waitingSince, running: 0 } });
+       const answers = (running) => ({ ...none, running, page: { waiting: 0, waitingSince: null, running } });
+       const said = (queue, why = null) => ({ ok: true, groups: [{ id: "g1", hostId: "hotel", cards: [1], sliceMinutes: 2, waitSeconds: 10, createdAt: 900, on: true,
+           cells: [{ cellId: "c1", output: "mm:gemma", name: "Gemma", lastRun: RUN, mark: "open", queue: { ...none, running: 1, lastDoneAt: 990 }, waits: null },
+                   { cellId: "c2", output: "mm:coder", name: "Coder", lastRun: RUN, mark: why ? "held" : "open", queue, waits: why }],
+           switch: { state: "steady", holders: [{ cellId: why ? "c1" : "c2", since: 700 }], next: null, since: null, history: [] } }] });
+       // What a person reads of the queue, line by line: the heads, the strip's words, the rows of what the model answers; and the state the panel says.
+       const read = (answer, over = {}) => { const [b] = board({ onDemand: () => ({ answer, at: 1000000 }), slots: () => ({ "10.0.0.5:8092/Coder": 1 }), ...over });
+         const html = part(b.modelDetailsHtml("out:mm:coder"), 'data-pb-queue-live="out:mm:coder"', '<div class="pb-queue-side"');
+         const words = (cls) => [...html.matchAll(new RegExp(`<(div|span) class="${cls}(?: waiting)?"[^>]*>([^<]*)<`, "g"))].map((x) => unesc(x[2]));
+         return { heads: words("pb-queue-head"), strip: words("pb-swap-head"), answers: words("pb-queue-page"), state: /data-t="pb-queue" data-t-state="(\w+)"/.exec(html)?.[1] }; };
+       const clock = (offset) => { BOARD_CLOCK.offset = offset; const got = read(said(asks(1, 988), waits), { now: () => (1000 - offset) * 1000 }).heads[1]; BOARD_CLOCK.offset = 0; return got; };
+       return { waits: read(said(asks(1, 988), waits)), many: read(said(asks(2, 935), waits)), beside: read(said(asks(1, 988), waits), { agents: () => QA() }),
+         answers: read(said(answers(1))), two: read(said(answers(2))), unsaid: read(said(answers(1)), { slots: () => undefined }), clock: [clock(30), clock(-3600)],
+         none: read(said(none)), before: read(said({ ...none, waiting: 1, waitingSince: 988 }, waits)), silent: read(said(null)) }; })()""",
+     '''{"waits": {"heads": ["Busy: 0 of 1", "A message from the machine's page waits · 0:12"],
+                  "strip": ["Swap on GPU 1 · after Gemma answers and 10 s of quiet"], "answers": [], "state": "waiting"},
+        "many": {"heads": ["Busy: 0 of 1", "Messages from the machine's page waiting: 2 · longest — 1:05"],
+                 "strip": ["Swap on GPU 1 · after Gemma answers and 10 s of quiet"], "answers": [], "state": "waiting"},
+        "beside": {"heads": ["Busy: 1 of 1", "Waiting: 1 · longest — 1:05 · next leaves in 25 s", "A message from the machine's page waits · 0:12"],
+                   "strip": ["Swap on GPU 1 · after Gemma answers and 10 s of quiet"], "answers": [], "state": "waiting"},
+        "answers": {"heads": ["Busy: 1 of 1", "Nobody is waiting"], "strip": [], "answers": ["The model is answering a message from the machine's page"], "state": "busy"},
+        "two": {"heads": ["Busy: 1 of 1", "Nobody is waiting"], "strip": [],
+                "answers": ["The model is answering a message from the machine's page", "The model is answering a message from the machine's page"], "state": "busy"},
+        "unsaid": {"heads": ["Busy: 1 of ?", "Nobody is waiting"], "strip": [], "answers": ["The model is answering a message from the machine's page"], "state": "busy"},
+        "clock": ["A message from the machine's page waits · 0:12", "A message from the machine's page waits · 0:12"],
+        "none": {"heads": ["Busy: 0 of 1", "Nobody is waiting"], "strip": [], "answers": [], "state": "idle"},
+        "before": {"heads": ["Busy: 0 of 1", "Nobody is waiting"], "strip": ["Swap on GPU 1 · after Gemma answers and 10 s of quiet"], "answers": [], "state": "idle"},
+        "silent": {"heads": ["Busy: 0 of 1", "Nobody is waiting"], "strip": [], "answers": [], "state": "idle"}}''',
+     "#746: сообщение со страницы машины идёт мимо программ, и монитор его не видит. Панель модели пишет его сама: «ждёт сообщение со страницы машины · 0:12» над "
+     "полосой на месте «никто не ждёт» (рядом с ждущими программами — второй строкой), «модель отвечает на сообщение…» под занятыми слотами, и слот занят. "
+     "Время — по часам контроллера. negative: контроллер такого сообщения не назвал (`queue.page` нет), он старше #746 или прокси молчит — панель прежняя"),
     ("pool_row_says_why_its_on_demand_assembly_failed",
      '',
      r"""(() => { const cell = { cellId: "c2", output: "mm:gemma", mark: "held", waits: { reason: "failed", error: "model file <missing>" } };

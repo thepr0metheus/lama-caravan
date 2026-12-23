@@ -6,29 +6,85 @@ import { CaravanIcon } from "./caravan-icons.js";
 // controller asks only the mode's one path (/v1/chat/completions) — the window is no door into the cell
 // (rust/crates/admin/src/fleet/cell_talk.rs).
 //
+// A model of a switched-on on-demand group is written to whether it runs or stands (issue #746): its message goes into the group's queue, waits
+// its turn there as a program's request does, and the caravan brings the model onto its card for it (cell-message.js has the wire,
+// on-demand-talk.js the words over the field and the strip under a message that waits). A message that ends without an answer goes back into the
+// field, with its files and with the reason.
+//
 // The talk is kept here, by cell id, and not in the window: the board repaints the lane wholesale, and a talk drawn only into the
-// window would go with the next repaint, the typed draft with it. The window draws it from here (html).
-import { t } from "./i18n.js";
+// window would go with the next repaint, the typed draft with it. The window draws it from here (html), and what changes between two of its
+// drawings is written over it in place (cell-chat-page.js).
+import { CellChatPage } from "./cell-chat-page.js";
+import { CellMessages } from "./cell-message.js";
+import { errorWords, t } from "./i18n.js";
+import { QueueTime } from "./model-queue.js";
+import { OnDemandTalk } from "./on-demand-talk.js";
 import { api, escapeHtml } from "./utils.js";
 
+/** How a message of a group's queue ended without an answer, as the page says it over the field. What is kept of the end is the controller's own:
+ *  its code, its figures, an error's words. The sentence is made at each drawing, in the page's language of that moment — a refusal kept as
+ *  words stood in English on a Russian page (issue #703). */
+class MessageEnd {
+  /** The sentences of an end by its code; one with no code here is a refusal of the model, or of the way to it, and says its own words. */
+  static SAYS = {
+    cancelled: (end) => [t("cwChatCancelled"), end.comes ? t("cwChatComing") : ""],
+    unknown: () => [t("cwChatForgotten")],
+    thrown: (end) => [t("cwChatNotTaken", { error: MessageEnd.error(end) })],
+    nobody: () => [t("cwChatNobody")],
+    failed: (end) => [end.unfit ? end.unfit.unfit : t("cwChatNotStarted", { error: MessageEnd.error(end) })],
+    limit: (end) => [t("cwChatWaitOver", { time: OnDemandTalk.bare(MessageEnd.limit(end.limitSeconds)) })],
+    off: () => [t("cwChatGroupOff")],
+    removed: () => [t("cwChatRemoved")],
+    deleted: () => [t("cwChatDeleted")],
+    left: () => [t("cwChatLeft")],
+    answer: (end) => [t("cwChatNoAnswer", { error: MessageEnd.error(end) })],
+  };
+
+  /** What is kept of `end` (CellMessages.send, or a refusal of the door itself). `talk` is what the group says of the assembly now: whether it
+   *  comes onto its card all the same, and, for one no card takes, the figures of it. */
+  static of({ state, reason, answer, error, key, params, limitSeconds }, { files, talk }) {
+    const code = state === "refused" || reason === "left" ? reason : state;
+    return { code: Object.hasOwn(MessageEnd.SAYS, code) ? code : "answer", error: answer?.error ?? error, key, params, limitSeconds, files,
+             comes: !!talk?.comes, unfit: talk?.state === "none" ? talk : null };
+  }
+
+  static error(end) { return end.key || end.error ? OnDemandTalk.bare(errorWords(end)) : t("onDemandTalkWhyUnsaid"); }
+
+  /** The queue's limit in whole minutes, as its setting says it; one that is no whole minute, as a clock. */
+  static limit(seconds) { return seconds >= 60 && seconds % 60 === 0 ? t("pbQueueMin", { n: String(seconds / 60) }) : QueueTime.left(seconds); }
+
+  static words(end) { return [...MessageEnd.SAYS[end.code](end), t(end.files ? "cwChatBackFiles" : "cwChatBack")].filter(Boolean).join(" "); }
+
+  static html(end, k) {
+    return `<p class="cw-chat-ended${end.code === "cancelled" ? "" : " is-bad"}" data-t="${CellChat.HOOKS.ended}" data-t-id="${k}" data-t-state="${end.code}">`
+      + `${escapeHtml(MessageEnd.words(end))}</p>`;
+  }
+}
+
 export class CellChat {
-  /** The chat's data-t names (docs/testability.md), data-t-id = the cell's id. The section's data-t-state says idle, busy (an
-   *  answer is awaited) or off (the cell does not run); a message's says user, answer or error. */
+  /** The chat's data-t names (docs/testability.md), data-t-id = the cell's id. The section's data-t-state says idle, waiting (the message
+   *  waits its turn in its group's queue), busy (an answer is awaited) or off (nobody can be written to); a message's says user, answer or
+   *  error; what waits says queue or loading; a message that ended without an answer says the code of its end (MessageEnd). */
   static HOOKS = { view: "cell-chat", draft: "cell-chat-draft", send: "cell-chat-send", clear: "cell-chat-clear", turn: "cell-chat-turn",
                    attach: "cell-chat-attach", attachRemove: "cell-chat-attach-remove", facts: "cell-chat-facts",
-                   attachPick: "cell-chat-attach-pick" };
+                   attachPick: "cell-chat-attach-pick", wait: "cell-chat-wait", cancel: "cell-chat-cancel", ended: "cell-chat-refused" };
   /** The controller's mode (cell_talk.TextChat). */
   static MODE = "text-chat";
   /** The most bytes one attached file may carry, the same as the controller's Attachments::MAX_EACH (cell_talk/attach.rs):
    *  the controller is the one that refuses an over-limit file, and this keeps the page from reading one into memory only
    *  to be refused. The two are held equal by scripts/test_js_cell_chat.py — one limit, checked in one place. */
   static MAX_FILE = 8_000_000;
+  /** What a message waits for, as its row says it and as it is read aloud: its turn, or its model on the way to the card. */
+  static PHASES = { queue: "cwChatWaitQueue", loading: "cwChatWaitLoad" };
 
-  constructor({ call = api } = {}) {
-    this.call = call;
-    // cellId → {turns: [{role, text, error, ms, tokens, speed}], draft, busy, model}
+  constructor({ call = api, messages = new CellMessages({ call }) } = {}) {
+    Object.assign(this, { call, messages });
+    // cellId → {turns: [{role, text, error, ms, tokens, speed, waited}], draft, busy, model, end}
     this.cells = new Map();
+    this.page = new CellChatPage(this);
     this.bound = false;
+    this.talk = () => null;          // (cellId) → its OnDemandTalk while it is a member of a switched-on on-demand group (on-demand-view.js)
+    this.refresh = async () => {};   // the groups read again: a message has just changed what they say
   }
 
   /** True when the window offers a text chat: the runner answers it (its talk modes) and the cell is a chat — an embedding server
@@ -43,9 +99,12 @@ export class CellChat {
   }
 
   of(cellId) {
-    return { turns: [], draft: "", busy: false, attachments: [], attachError: null, vision: null,
+    return { turns: [], draft: "", busy: false, attachments: [], attachError: null, vision: null, end: null,
            ...(this.cells.get(String(cellId)) || {}) };
   }
+
+  /** `more` of the talk of `cellId`, kept. */
+  keep(cellId, more) { this.cells.set(String(cellId), { ...this.of(cellId), ...more }); }
 
   /** The talk of `cellId` is held with `model`: a talk is the model's it was had with. Kept by the cell's port, a cell made anew
    *  on the port of a deleted one showed the deleted cell's questions and answers, a gemma's speeds under a Hermes, as its own
@@ -79,9 +138,11 @@ export class CellChat {
   }
 
   /** The words under an answer: how many tokens it wrote, how fast it wrote and read, how long it took — what the server and the
-   *  controller said; a part nobody said is left out. `format` is the board's writing of a speed (polling.js formatTps). */
+   *  controller said; a part nobody said is left out. The wait in a group's queue stands first. `format` is the board's writing of a speed
+   *  (polling.js formatTps). */
   static meta(turn, format = (n) => String(n)) {
     const parts = [];
+    if (turn.waited > 0) parts.push(t("cwChatWaited", { time: QueueTime.left(turn.waited) }));
     if (turn.tokens?.written > 0) parts.push(t("cwChatTokens", { n: String(turn.tokens.written) }));
     if (turn.speed?.written > 0) parts.push(t("cwChatWriting", { tps: format(turn.speed.written) }));
     if (turn.speed?.read > 0) parts.push(t("cwChatReading", { tps: format(turn.speed.read) }));
@@ -100,7 +161,7 @@ export class CellChat {
     const meta = CellChat.meta(turn, format);
     const tail = meta ? `<div class="cw-turn-meta">${escapeHtml(meta)}</div>` : "";
     if (turn.error) {
-      return `<div class="cw-turn it bad" ${hook} data-t-state="error" role="alert"><div class="cw-turn-text">${escapeHtml(turn.error)}</div>${tail}</div>`;
+      return `<div class="cw-turn it bad" ${hook} data-t-state="error" role="alert"><div class="cw-turn-text">${escapeHtml(errorWords(turn))}</div>${tail}</div>`;
     }
     const words = turn.text ? escapeHtml(turn.text) : `<em>${escapeHtml(t("cwChatNoWords"))}</em>`;
     return `<div class="cw-turn it" ${hook} data-t-state="answer"><div class="cw-turn-text">${words}</div>${tail}</div>`;
@@ -108,38 +169,92 @@ export class CellChat {
 
   /** The Talk tab's chat of cell `cellId`. `running`: it can be asked; `carried` how many messages one request carries (the
    *  runner's talk.turns); `model` the cell's model, which the talk is held with (heldWith). No link to the server's own page:
-   *  a cell listens on its machine's loopback since 2026-11-08, out of a browser's reach. */
-  html(cellId, { running = false, carried = 8, format, model = "", vision = null, speaks = false, trial = false } = {}) {
+   *  a cell listens on its machine's loopback since 2026-11-08, out of a browser's reach. A member of a switched-on on-demand group is written to
+   *  whether it runs or not (issue #746): over its field stands what the caravan does with a message to it. `typing`: the last drawing found
+   *  the person's cursor in the field, where that alone keeps the field (below). */
+  html(cellId, { running = false, carried = 8, format, model = "", vision = null, speaks = false, trial = false, typing = false } = {}) {
     this.heldWith(cellId, model);
     const k0 = String(cellId);
     const v = trial ? false : vision === true || vision === false ? vision : null;
     // The model's promise about pictures, kept with the talk: it gates what may be attached (attach) and is drawn as a fact (issue #179).
-    this.cells.set(k0, { ...this.of(k0), vision: v });
+    this.keep(k0, { vision: v });
     const s = this.of(cellId);
-    const k = escapeHtml(String(cellId));
+    const k = escapeHtml(k0);
     const H = CellChat.HOOKS;
-    const state = !running ? "off" : s.busy ? "busy" : "idle";
+    const talk = this.talk(k0);
+    const open = running || !!talk;
+    const wait = this.waitHtml(k0, talk);
+    const state = wait ? "waiting" : !open ? "off" : s.busy ? "busy" : "idle";
+    // Over the field: the first thing of a talk that has not begun, and under all that was said of one that has — over a long history nobody at the
+    // field would see them.
+    const over = s.busy ? "" : talk?.html() || "";
     const turns = s.turns.map((turn) => this.turnHtml(cellId, turn, format)).join("");
-    const waiting = s.busy
+    const waiting = s.busy && !wait
       ? `<div class="cw-turn it wait"><span class="topology-spinner" aria-hidden="true"></span> ${escapeHtml(t("cwChatWaiting"))}</div>` : "";
     const log = turns || waiting ? `<div class="cw-chat-turns" aria-live="polite">${turns}${waiting}</div>` : "";
-    const clear = s.turns.length
+    const clear = s.turns.length && !wait
       ? `<button type="button" class="cw-btn" data-cell-chat-clear="${k}" data-t="${H.clear}" data-t-id="${k}"${s.busy ? " disabled" : ""}>`
         + `${escapeHtml(t("cwChatClear"))}</button>` : "";
-    const ask = running
-      ? `<textarea class="cw-chat-draft" rows="3" data-cell-chat-draft="${k}" data-t="${H.draft}" data-t-id="${k}"`
+    // Nobody can be written to now — the assembly was stopped, its group switched off —, and what is the person's stays with them: a message that
+    // came back, words, files, and the field itself while their cursor is in it. «Send» alone is shut then, and Enter with it (onKey).
+    const theirs = open || wait || s.end || s.draft || s.attachments.length;
+    const cursor = !theirs && (typing || this.page.typing(k0));
+    const offId = `cell-chat-off-${k}`;
+    const off = open || wait || s.end ? "" : `<p class="cw-empty" id="${offId}">${escapeHtml(t("cwChatOff"))}</p>`;
+    const said = over ? escapeHtml(talk.id) : off && offId;
+    const ask = theirs || cursor
+      ? `${off}<textarea class="cw-chat-draft" rows="3" data-cell-chat-draft="${k}" data-t="${H.draft}" data-t-id="${k}"`
         + ` placeholder="${escapeHtml(t(s.vision === false ? "cwChatPlaceholderNoImages" : "cwChatPlaceholder"))}"`
-        + ` aria-label="${escapeHtml(t("cwChatDraftLabel"))}"${s.busy ? " disabled" : ""}>`
+        + ` aria-label="${escapeHtml(t("cwChatDraftLabel"))}"${said ? ` aria-describedby="${said}"` : ""}${s.busy ? " disabled" : ""}>`
         + `${escapeHtml(s.draft)}</textarea>`
         + this.attachPreview(k, s)
-        + `<div class="cw-chat-foot">${this.attachPickHtml(k, s.vision)}<span class="cw-chat-memory">${escapeHtml(t("cwChatMemory", { n: String(Math.max(1, Number(carried) || 1)) }))}</span>`
+        + `<div class="cw-chat-foot">${this.attachPickHtml(k, s.vision, !!wait || !open)}<span class="cw-chat-memory">${escapeHtml(t("cwChatMemory", { n: String(Math.max(1, Number(carried) || 1)) }))}</span>`
         + `<span class="cw-chat-gap"></span>${clear}<button type="button" class="cw-btn primary" data-cell-chat-send="${k}" data-t="${H.send}"`
-        + ` data-t-id="${k}"${s.busy ? " disabled" : ""}>${escapeHtml(t("cwChatSend"))}</button></div>`
-      : `<p class="cw-empty">${escapeHtml(t("cwChatOff"))}</p>${clear ? `<div class="cw-buttons">${clear}</div>` : ""}`;
+        + ` data-t-id="${k}"${s.busy || !open ? " disabled" : ""}>${escapeHtml(t("cwChatSend"))}</button></div>`
+      : `${off}${clear ? `<div class="cw-buttons">${clear}</div>` : ""}`;
     return `<section class="cw-sec cw-chat" data-cell-chat-view="${k}" data-cell-chat-carried="${escapeHtml(String(carried))}"`
-      + ` data-t="${H.view}" data-t-id="${k}" data-t-state="${state}" data-cell-chat-model="${escapeHtml(s.model || "")}"`
-      + ` data-cell-chat-vision="${v === true ? "1" : v === false ? "0" : ""}" data-cell-chat-trial="${trial ? "1" : "0"}" data-cell-chat-speaks="${speaks ? "1" : ""}">`
-      + `<p class="cw-lead">${escapeHtml(t(trial ? "cwChatTrial" : "cwChatLead"))}</p>${trial ? "" : this.factsHtml(s.vision, speaks)}${log}${ask}</section>`;
+      + ` data-t="${H.view}" data-t-id="${k}" data-t-state="${state}" data-cell-chat-running="${running ? "1" : ""}" data-cell-chat-model="${escapeHtml(s.model || "")}"`
+      + ` data-cell-chat-vision="${v === true ? "1" : v === false ? "0" : ""}" data-cell-chat-trial="${trial ? "1" : "0"}" data-cell-chat-speaks="${speaks ? "1" : ""}" data-cell-chat-typing="${cursor ? "1" : ""}">`
+      + `${log ? "" : over}<p class="cw-lead">${escapeHtml(t(trial ? "cwChatTrial" : "cwChatLead"))}</p>${trial ? "" : this.factsHtml(s.vision, speaks)}${log}${log ? over : ""}${wait}`
+      + `${s.end ? MessageEnd.html(s.end, k) : ""}${ask}</section>`;
+  }
+
+  /** The conversation that stands in `view` (cell-chat-page.js), as it is now. What the page says of its assembly — it runs, its model — is read
+   *  back off the section: the page alone says it anew, with its next drawing. */
+  again({ dataset: d }, format = this.format) {
+    return this.html(d.cellChatView, { running: d.cellChatRunning === "1", carried: d.cellChatCarried, format, model: d.cellChatModel || "",
+                                       vision: d.cellChatVision === "1" ? true : d.cellChatVision === "0" ? false : null,
+                                       speaks: d.cellChatSpeaks === "1", trial: d.cellChatTrial === "1", typing: d.cellChatTyping === "1" });
+  }
+
+  /** What the message of `cellId` waits for now, of PHASES; "" — none waits: it is answered, or nothing was sent. One just sent to a model that
+   *  answers does not wait: it is there with the controller's first word. */
+  phase(cellId, talk = this.talk(cellId)) {
+    const state = this.messages.of(cellId)?.state;
+    if (!state || state === "running" || (state === "sending" && talk?.state === "on")) return "";
+    // Its model has come, and the controller's word that the message went to it is a second behind: the row does not fall back to «waits».
+    const come = talk?.state === "on" && this.page.heard.get(String(cellId)) === "loading";
+    return talk?.loads || come ? "loading" : "queue";
+  }
+
+  phaseWords(phase) { return t(CellChat.PHASES[phase]); }
+
+  /** A message that waits, under its question: what it waits for and how long, «Cancel», and what its card waits for — the strip Routing draws,
+   *  or the reason in words. Its name for a reader has no seconds: they would be read out as they change. */
+  waitHtml(cellId, talk = this.talk(cellId)) {
+    const phase = this.phase(cellId, talk);
+    if (!phase) return "";
+    const { seconds, stopping, stopError } = this.messages.of(cellId);
+    const k = escapeHtml(String(cellId));
+    const H = CellChat.HOOKS;
+    const words = this.phaseWords(phase);
+    const time = QueueTime.left(Math.floor(seconds));
+    const failed = stopError ? `<p class="cw-chat-why is-bad" role="alert">${escapeHtml(t("cwChatCancelFailed", { error: errorWords(stopError) }))}</p>` : "";
+    return `<div class="cw-turn it cw-chat-wait" data-cell-chat-wait="${k}" data-t="${H.wait}" data-t-id="${k}" data-t-state="${phase}" role="group"`
+      + ` aria-label="${escapeHtml(words)}" tabindex="-1"><div class="cw-chat-wait-head"><span class="topology-spinner" aria-hidden="true"></span>`
+      + `<span class="cw-chat-wait-words">${escapeHtml(words)} · ${escapeHtml(phase === "loading" ? t("cwChatWaitTime", { time }) : time)}</span>`
+      + `<button type="button" class="cw-btn" data-cell-chat-cancel="${k}" data-t="${H.cancel}" data-t-id="${k}"${stopping ? " disabled" : ""}>`
+      + `${escapeHtml(t("cwChatCancel"))}</button></div>${talk?.waitHtml() || ""}${failed}</div>`;
   }
 
   /** The line saying what the model takes in and gives out (issue #179): text in, pictures if the cell said it reads them
@@ -159,18 +274,19 @@ export class CellChat {
   }
 
   /** The visible way to attach a picture (issue #179): a file picker by the message box, next to the paste that already worked.
-   *  Absent when the model said it reads no pictures — the way back out of a blind attempt is the note in the fact line. */
-  attachPickHtml(k, vision) {
+   *  Absent when the model said it reads no pictures — the way back out of a blind attempt is the note in the fact line. `shut`: nothing can be
+   *  attached while a message waits its turn. */
+  attachPickHtml(k, vision, shut = false) {
     if (vision === false) return "";
     const words = escapeHtml(t("cwChatAttachPick"));
     return `<label class="cw-chat-attach-pick" data-t="${CellChat.HOOKS.attachPick}" data-t-id="${escapeHtml(String(k))}"`
       + ` title="${words}">${CaravanIcon.html("image")} <span>${words}</span>`
-      + `<input type="file" accept="image/*" multiple hidden data-cell-chat-file="${escapeHtml(String(k))}"></label>`;
+      + `<input type="file" accept="image/*" multiple hidden data-cell-chat-file="${escapeHtml(String(k))}"${shut ? " disabled" : ""}></label>`;
   }
 
   /** Keeps what is typed, so a repaint of the lane gives it back. */
   draft(cellId, text) {
-    this.cells.set(String(cellId), { ...this.of(cellId), draft: String(text ?? "") });
+    this.keep(cellId, { draft: String(text ?? "") });
   }
 
   /** Sends what is typed and what is attached, with the talk so far, and keeps the answer — the model's words and counts, or
@@ -178,64 +294,109 @@ export class CellChat {
    *  The controller is asked by the cell's id alone: it knows the port the cell's run leased, and a cell that does not run has
    *  none. Attachments go as base64 in the body only when there are any, and the user turn keeps them so the history shows
    *  what was attached; the controller says honestly when the cell cannot read them. */
-  async send(cellId, { carried = 8, doc = globalThis.document, format } = {}) {
+  async send(cellId, { carried = 8, doc = globalThis.document, format = this.format } = {}) {
     const k = String(cellId);
     const s = this.of(k);
     const text = s.draft.trim();
-    const attachments = s.attachments || [];
+    const { attachments } = s;
     if ((!text && !attachments.length) || s.busy) return s;
-    const history = this.history(k, carried);
-    const userTurn = { role: "user", text };
-    if (attachments.length) userTurn.attachments = attachments;
-    this.cells.set(k, { ...s, turns: [...s.turns, userTurn], draft: "", attachments: [], attachError: null, busy: true });
-    this.paint(doc, k, { format });
-    let answer;
-    try {
-      const body = { cellId: k, mode: CellChat.MODE, text, history };
-      if (attachments.length) body.attachments = attachments.map((a) => ({ name: a.name, type: a.type, data: a.data }));
-      const got = await this.call("/api/cell-talk", { method: "POST", body: JSON.stringify(body) });
-      answer = got?.error
-        ? { role: "assistant", error: String(got.error), ms: got.ms || null }
-        : { role: "assistant", text: String(got?.text || ""), ms: got?.ms || null, tokens: got?.tokens || null, speed: got?.speed || null };
-    } catch (e) {
-      answer = { role: "assistant", error: String(e?.message || e) };
+    const question = { role: "user", text, ...(attachments.length ? { attachments } : {}) };
+    const body = { cellId: k, mode: CellChat.MODE, text, history: this.history(k, carried) };
+    if (attachments.length) body.attachments = attachments.map((a) => ({ name: a.name, type: a.type, data: a.data }));
+    this.keep(k, { turns: [...s.turns, question], draft: "", attachments: [], attachError: null, busy: true, end: null });
+    this.page.begins(k);
+    const asked = this.ask(k, body);
+    this.page.paint(doc, k, { format });
+    const end = await asked;
+    if (end.queued) {
+      this.finish(k, question, end);
+      this.page.ended(doc, k, { format, words: this.of(k).end ? MessageEnd.words(this.of(k).end) : "" });
+      this.reread(k, doc);
+    } else {
+      this.keep(k, { turns: [...this.of(k).turns, CellChat.reply(end)], busy: false });
+      this.page.paint(doc, k, { format, focus: true });
     }
-    const now = this.of(k);
-    this.cells.set(k, { ...now, turns: [...now.turns, answer], busy: false });
-    this.paint(doc, k, { format, focus: true });
     return this.of(k);
+  }
+
+  /** Asks the model by the door the page knows it by: a member of a switched-on group through its group's queue, even while it runs — it may
+   *  leave its card this very second, and the message then waits —, any other assembly straight. The page knows it some seconds late, so a door
+   *  that says the assembly is the other one's leads there, once. Turned away there too (409), the model stands and nobody puts it on a card: its
+   *  group was switched off, or lost it, those seconds ago. Never thrown: a refusal is an end too. `queued`: the end is one of a message of
+   *  the group's queue, and what is not answered goes back into the field; otherwise the refusal stands in the history, as an answer does. */
+  async ask(cellId, body) {
+    const member = !!this.talk(cellId);
+    const queue = async () => ({ ...await this.messages.send(cellId, body), queued: true });
+    const straight = async () => ({ state: "done", answer: await this.call("/api/cell-talk", { method: "POST", body: JSON.stringify(body) }), queued: member });
+    const [first, second, elsewhere] = member ? [queue, straight, (err) => err?.status === 409 && !err.data?.key]
+      : [straight, queue, (err) => err?.data?.key === "cellTalkNotOnCard"];
+    try {
+      return await first().catch((err) => {
+        if (!elsewhere(err)) throw err;
+        return second().catch((again) => {
+          if (again?.status !== 409) throw again;
+          if (member) return { state: "nobody", queued: true };
+          throw err;
+        });
+      });
+    } catch (err) {
+      return { state: "thrown", error: String(err?.data?.error ?? err?.message ?? err), key: err?.data?.key, params: err?.data?.params, queued: member };
+    }
+  }
+
+  /** The end of a message as a turn of the history: the model's words and counts, or a refusal — with its key where the controller gave one, so
+   *  its words are the page's language at every drawing. */
+  static reply({ state, answer, waitedSeconds, error, key, params }) {
+    if (state !== "done") return { role: "assistant", error, ...(key ? { key, params } : {}) };
+    if (answer?.error) return { role: "assistant", error: String(answer.error), ms: answer.ms || null };
+    return { role: "assistant", text: String(answer?.text || ""), ms: answer?.ms || null, tokens: answer?.tokens || null, speed: answer?.speed || null,
+             ...(waitedSeconds >= 1 ? { waited: Math.floor(waitedSeconds) } : {}) };
+  }
+
+  /** The end of a message of a group's queue. Answered, it stands in the history. Otherwise it was never said: its question leaves the history,
+   *  and its words and files go back into the field, before whatever was typed there meanwhile. */
+  finish(cellId, question, end) {
+    const now = this.of(cellId);
+    if (end.state === "done" && !end.answer?.error) {
+      this.keep(cellId, { turns: [...now.turns, CellChat.reply(end)], busy: false });
+      return;
+    }
+    this.keep(cellId, { turns: now.turns.filter((turn) => turn !== question), busy: false,
+                        draft: [question.text, now.draft].filter(Boolean).join("\n"), attachments: [...(question.attachments || []), ...now.attachments],
+                        end: MessageEnd.of(end, { files: !!question.attachments, talk: this.talk(cellId) }) });
+  }
+
+  /** The groups read again after a message's end. What the page knew of the card is some seconds old: a model that began to come meanwhile is
+   *  said of a cancelled message too, or its start would look like a «Cancel» that did not work. */
+  async reread(cellId, doc) {
+    await this.refresh();
+    const { end } = this.of(cellId);
+    if (!end || end.comes || !this.talk(cellId)?.comes) return;
+    this.keep(cellId, { end: { ...end, comes: true } });
+    this.page.paint(doc, cellId, { newest: false });
   }
 
   /** Forgets the talk of `cellId` (not while an answer is awaited: it would come into an empty talk). */
   clear(cellId, doc = globalThis.document) {
     const s = this.of(cellId);
     if (s.busy) return s;
-    this.cells.set(String(cellId), { ...s, turns: [] });
-    this.paint(doc, String(cellId));
+    this.keep(cellId, { turns: [], end: null });
+    this.page.paint(doc, String(cellId));
     return this.of(cellId);
-  }
-
-  /** Draws the chat of `cellId` again where it stands in `doc`, at its newest message; `focus` gives the typing back. */
-  paint(doc, cellId, { format, focus = false } = {}) {
-    const esc = globalThis.CSS?.escape ? globalThis.CSS.escape(cellId) : String(cellId).replace(/["\\]/g, "\\$&");
-    const view = doc?.querySelector?.(`[data-cell-chat-view="${esc}"]`);
-    if (!view) return;
-    const running = view.dataset?.tState !== "off";
-    const ds = view.dataset;
-    view.outerHTML = this.html(cellId, { running, carried: ds?.cellChatCarried, format, model: ds?.cellChatModel || "",
-                                         vision: ds?.cellChatVision === "1" ? true : ds?.cellChatVision === "0" ? false : null,
-                                         speaks: ds?.cellChatSpeaks === "1", trial: ds?.cellChatTrial === "1" });
-    const turns = doc.querySelector?.(`[data-cell-chat-view="${esc}"] .cw-chat-turns`);
-    if (turns) turns.scrollTop = turns.scrollHeight;
-    if (focus) doc.querySelector?.(`[data-cell-chat-view="${esc}"] .cw-chat-draft`)?.focus?.();
   }
 
   /** Once, on the document (the lanes are repainted wholesale): Send and Clear, Enter in the message (Shift+Enter is a new line,
    *  and a word still being composed by an input method is not sent), and what is typed. */
-  bind(doc = globalThis.document, { format } = {}) {
+  bind(doc = globalThis.document, { format, talk = this.talk, refresh = this.refresh } = {}) {
     if (this.bound || !doc) return;
-    this.bound = true;
-    this.format = format;
+    Object.assign(this, { bound: true, format, talk, refresh });
+    this.page.bind(doc);
+    this.messages.bind(doc);
+    this.messages.ticked = (cellId) => this.page.tick(doc, cellId);
+    this.messages.changed = (cellId) => {
+      this.page.paint(doc, cellId, { newest: false });
+      this.refresh();
+    };
     doc.addEventListener("click", (e) => this.onClick(e, doc));
     doc.addEventListener("keydown", (e) => this.onKey(e, doc));
     doc.addEventListener("input", (e) => this.onInput(e));
@@ -250,6 +411,8 @@ export class CellChat {
   onClick(e, doc = globalThis.document) {
     const send = e.target?.closest?.("[data-cell-chat-send]");
     if (send) return this.send(send.dataset.cellChatSend, { carried: this.carriedOf(send), doc, format: this.format });
+    const cancel = e.target?.closest?.("[data-cell-chat-cancel]");
+    if (cancel) return this.messages.cancel(cancel.dataset.cellChatCancel);
     const clear = e.target?.closest?.("[data-cell-chat-clear]");
     if (clear) return this.clear(clear.dataset.cellChatClear, doc);
     const remove = e.target?.closest?.("[data-cell-chat-attach-remove]");
@@ -262,6 +425,8 @@ export class CellChat {
     if (!box || e.key !== "Enter" || e.shiftKey || e.isComposing) return null;
     e.preventDefault?.();
     this.draft(box.dataset.cellChatDraft, box.value);
+    // Enter is a press of «Send», and shut with it: a stopped assembly would answer the words with a refusal.
+    if (box.closest("[data-cell-chat-view]")?.querySelector?.("[data-cell-chat-send]")?.disabled) return null;
     return this.send(box.dataset.cellChatDraft, { carried: this.carriedOf(box), doc, format: this.format });
   }
 
@@ -283,12 +448,14 @@ export class CellChat {
     return this.attach(box.dataset.cellChatDraft, files, doc);
   }
 
-  /** A picture chosen through the picker attaches like a pasted one (issue #179). The picker is repainted away by the attach,
-   *  so it never keeps a chosen file of an earlier draft. */
+  /** A picture chosen through the picker attaches like a pasted one (issue #179). The picker stays where it is, so it is emptied: the same
+   *  picture taken back out can be chosen again, which is no change of it otherwise. */
   onChange(e, doc = globalThis.document) {
     const pick = e.target?.closest?.("[data-cell-chat-file]");
     if (!pick) return null;
-    return this.attach(pick.dataset.cellChatFile, Array.from(e.target?.files || []), doc);
+    const files = Array.from(pick.files || []);
+    pick.value = "";
+    return this.attach(pick.dataset.cellChatFile, files, doc);
   }
 
   /** Reads pasted files into the draft's attachments, each as base64 with its name, type and size. A file over the limit is
@@ -320,9 +487,8 @@ export class CellChat {
         attachError = { key: "cwChatAttachReadFail", name: file.name };
       }
     }
-    const now = this.of(k);
-    this.cells.set(k, { ...now, attachments: [...now.attachments, ...added], attachError });
-    this.paint(doc, k, { format: this.format, focus: true });
+    this.keep(k, { attachments: [...this.of(k).attachments, ...added], attachError });
+    this.page.paint(doc, k, { focus: true });
     return this.of(k);
   }
 
@@ -331,8 +497,8 @@ export class CellChat {
     const k = String(cellId);
     const s = this.of(k);
     if (s.busy) return s;
-    this.cells.set(k, { ...s, attachments: s.attachments.filter((_, i) => i !== index), attachError: null });
-    this.paint(doc, k, { format: this.format, focus: true });
+    this.keep(k, { attachments: s.attachments.filter((_, i) => i !== index), attachError: null });
+    this.page.paint(doc, k, { focus: true });
     return this.of(k);
   }
 

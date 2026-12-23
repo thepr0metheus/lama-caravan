@@ -17,6 +17,7 @@ use crate::fleet::cell_schedule::CellSchedule;
 use crate::fleet::cell_talk::CellTalk;
 use crate::fleet::launch::LaunchScript;
 use crate::fleet::launch_lines::LaunchLines;
+use crate::fleet::on_demand::PageTalk;
 use crate::fleet::ram_plan::{CellRamPlan, PlannedCell, peak::PeakWarning};
 use crate::fleet::server_cells::ServerCells;
 use crate::fleet::start::ScoutStart;
@@ -36,6 +37,7 @@ impl CellRoutes {
         get: &[
             ("/api/script-preview", Self::script_preview),
             ("/api/cell-talk/voices", Self::voices),
+            ("/api/cell-talk/message", Self::message),
             ("/api/cell-live", Self::live),
             ("/api/cell-assets", Self::assets),
             ("/api/cell-assets/file", Self::asset_file),
@@ -52,6 +54,8 @@ impl CellRoutes {
             ("/api/topology/server-cell/forget-peak", Self::forget_peak),
             ("/api/cell-talk", Self::talk),
             ("/api/cell-talk/voice", Self::store_voice),
+            ("/api/cell-talk/message", Self::send_message),
+            ("/api/cell-talk/message/cancel", Self::cancel_message),
             ("/api/llama-command-preview", Self::command_preview),
             ("/api/cell-ram-plan", Self::ram_plan),
             ("/api/parse-extra-args", Self::parse_extra_args),
@@ -157,7 +161,25 @@ impl CellRoutes {
     }
 
     fn talk(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        h.ok(&Asked::ok_with(CellTalk::of(app).talk(&body)?));
+        h.ok(&Asked::ok_with(PageTalk::of(app).at_once(body)?));
+        Ok(())
+    }
+
+    /// A message of a page to an assembly of an on-demand group: it may wait for its card, so its page asks by its number what became of it
+    /// (issue #746). No request waits here: the proxy of the NAS breaks off one that takes a minute.
+    fn send_message(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        h.ok(&Asked::ok_with(PageTalk::of(app).ask(body)?));
+        Ok(())
+    }
+
+    fn message(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
+        let id = h.parsed.param("id").filter(|id| !id.is_empty()).ok_or_else(|| AppError::new("id is required"))?;
+        h.ok(&Asked::ok_with(PageTalk::of(app).said(&id)));
+        Ok(())
+    }
+
+    fn cancel_message(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        h.ok(&Asked::ok_with(PageTalk::of(app).cancel(&body)?));
         Ok(())
     }
 

@@ -194,6 +194,13 @@ impl<'app> FleetReads<'app> {
         self.pulled(&record).map(drop)
     }
 
+    /// The same where nothing hangs on it (`after`: «the stop», «the start»): that the machine did not answer is said in the journal.
+    pub fn pull_after(&self, host_id: &str, after: &str) {
+        if let Err(why) = self.pull(host_id) {
+            Log::line(&format!("[reports] {host_id}: not read after {after}: {why} — its next report says it"));
+        }
+    }
+
     /// The state of the scout at the address the machine's `record` names, kept as its report: the one way a pull is made.
     fn pulled(&self, record: &Value) -> Result<Value, String> {
         let agent_url = Coerce::stripped(record.get("agentUrl")).trim_end_matches('/').to_string();

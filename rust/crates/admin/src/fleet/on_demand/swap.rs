@@ -16,6 +16,7 @@ use super::beside::MachineStarts;
 use super::hands::Readiness;
 use super::switch::{GroupSwap, OnDemandSwitch, SwapPhase};
 use super::view::{CellView, GroupView};
+use crate::fleet::reports::FleetReads;
 use plumbing::log::Log;
 use rules::on_demand::{Room, RoomShortage};
 use rules::{Coerce, ScopeBound, YieldWhy};
@@ -52,12 +53,12 @@ impl OnDemandSwitch<'_> {
         now: f64,
     ) {
         let pair = [from, to].iter().any(|name| view.cell(name).is_some_and(|c| c.mover.pair.is_some()));
-        if pair && view.cell(to).is_none_or(|c| demand.of_output(&c.output).waiting == 0) {
+        if pair && view.cell(to).is_none_or(|c| demand.of_cell(c).waiting == 0) {
             let lane = swap.lanes.entry(card).or_default();
             (lane.phase, lane.began) = (SwapPhase::Steady, None);
             return;
         }
-        let running = view.cell(from).map(|cell| demand.of_output(&cell.output).running);
+        let running = view.cell(from).map(|cell| demand.of_cell(cell).running);
         if demand.at < since + Self::HOLD_SEEN || running.is_some_and(|running| running > 0) {
             return;
         }
@@ -111,7 +112,7 @@ impl OnDemandSwitch<'_> {
         (from, since): (&str, f64),
         now: f64,
     ) {
-        let running = view.cell(from).map(|cell| demand.of_output(&cell.output).running);
+        let running = view.cell(from).map(|cell| demand.of_cell(cell).running);
         if demand.at < since + Self::HOLD_SEEN || running.is_some_and(|running| running > 0) || now < swap.pause_until {
             return;
         }
@@ -288,10 +289,14 @@ impl OnDemandSwitch<'_> {
         (lane.phase, lane.began, lane.idle) = (SwapPhase::Steady, None, None);
         swap.note(card, json!({"from": from, "to": to, "readyAt": now, "seconds": Coerce::rounded(now - began, 1)}));
         swap.close(card);
-        swap.settled_at = now;
         swap.started(to, self.app.now_whole());
         let gave = from.map_or_else(|| "the free".to_string(), |from| format!("{from}'s"));
         Log::line(&format!("[on-demand] {}: {to} took {gave} GPU {card} in {:.1} s", view.group.id, now - began));
+        // Its machine's last report is of before the start, and a message of a page goes to a cell its machine reports running (issue #746).
+        FleetReads::of(self.app).pull_after(&view.group.host, "the start");
+        // That report may still say the card as it stood before the load, for the scout reads the cards every 10 s at most: no card is given by
+        // it, but by one made after it.
+        swap.settled_at = self.app.now();
     }
 
     /// The start of `to` on card `card` failed: the requests that wait for it hear why, and the card is the group's to give again.

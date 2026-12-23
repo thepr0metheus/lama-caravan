@@ -4384,7 +4384,169 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`cellId` names the cell; `mode` is one of `/api/state` `talkModes`, and the\ncell's runner must answer it (its registry row's `talk.modes`). One additional case: a saved own-line build marked `ownLine.tryTextChat` may try `text-chat` through its running cell at `/v1/chat/completions`. The controller checks the saved ID and the model job again. A trial grants no image or voice support and the server can refuse the request. The other modes include `spoken-chat` and\n`heard-chat` (a recording in, a voice and words or words out, `/v1/chat/completions`),\n`speech` (a text in, a voice out, `/v1/audio/speech`), `transcription` and\n`speech-translation` (a recording in, words out, `/v1/audio/transcriptions`). `audio` is a\nwav in base64, `text` a line of text, `history` the talk so far (`{role, text, audio}`;\nthe runner's `talk.turns` messages go, the new one included), `system` the system\nprompt (absent: the runner's), `voice` one of the runner's voices (or, of a runner whose\ncell says its voices, one of those). `attachments` (a chat only) is a list of\n`{name, type, data}` — files and pictures pasted into the draft, `data` base64, at most\n8 of at most 8 MB each; a picture goes to the cell only as its modalities say it reads\npictures (a cell that said it does not is refused in words, one that said nothing is\nleft to decide), a text file goes as words named as the file it came from, any other\nfile is refused as what it is; a message may be pictures alone, with no text. In `speech`, a cell whose runner says `talk.clone`\nreads the text in the voice of `sample` (a wav in base64) instead, with `sampleText` its\nwords and `consent: true` — the operator's word that the voice is theirs, or its owner\nagreed. The controller asks the cell on its machine — the page may not ask a plain-http\ncell — and answers `{ok, mode, status, ms: {first, total}, bytes, text, audio, audioType,\nerror}`, `audio` in base64; the cell's refusal is an answer too, its words in `error`.\n400 for another mode or one the cell does not answer, a sample where none is taken or\nwithout consent, 404 for no such machine, 409 for a cell that is not running or has no\nconfig, 413 for a recording or an attachment that is too long, 502 when the cell does not answer."
+        "description": "`cellId` names the cell; `mode` is one of `/api/state` `talkModes`, and the\ncell's runner must answer it (its registry row's `talk.modes`). One additional case: a saved own-line build marked `ownLine.tryTextChat` may try `text-chat` through its running cell at `/v1/chat/completions`. The controller checks the saved ID and the model job again. A trial grants no image or voice support and the server can refuse the request. The other modes include `spoken-chat` and\n`heard-chat` (a recording in, a voice and words or words out, `/v1/chat/completions`),\n`speech` (a text in, a voice out, `/v1/audio/speech`), `transcription` and\n`speech-translation` (a recording in, words out, `/v1/audio/transcriptions`). `audio` is a\nwav in base64, `text` a line of text, `history` the talk so far (`{role, text, audio}`;\nthe runner's `talk.turns` messages go, the new one included), `system` the system\nprompt (absent: the runner's), `voice` one of the runner's voices (or, of a runner whose\ncell says its voices, one of those). `attachments` (a chat only) is a list of\n`{name, type, data}` — files and pictures pasted into the draft, `data` base64, at most\n8 of at most 8 MB each; a picture goes to the cell only as its modalities say it reads\npictures (a cell that said it does not is refused in words, one that said nothing is\nleft to decide), a text file goes as words named as the file it came from, any other\nfile is refused as what it is; a message may be pictures alone, with no text. In `speech`, a cell whose runner says `talk.clone`\nreads the text in the voice of `sample` (a wav in base64) instead, with `sampleText` its\nwords and `consent: true` — the operator's word that the voice is theirs, or its owner\nagreed. The controller asks the cell on its machine — the page may not ask a plain-http\ncell — and answers `{ok, mode, status, ms: {first, total}, bytes, text, audio, audioType,\nerror}`, `audio` in base64; the cell's refusal is an answer too, its words in `error`.\nAn assembly of an on-demand group switched on is asked only while it is on its card, and its answer keeps it there until it ends\n(issue #746): 409 (`cellTalkNotOnCard`) while it is not on it or the rule of turns takes it off. `POST /api/cell-talk/message` waits\nfor the card instead.\n400 for another mode or one the cell does not answer, a sample where none is taken or\nwithout consent, 404 for no such machine, 409 for a cell that is not running or has no\nconfig, 413 for a recording or an attachment that is too long, 502 when the cell does not answer."
+      }
+    },
+    "/api/cell-talk/message": {
+      "get": {
+        "operationId": "get_api_cell_talk_message",
+        "summary": "What became of a message written to an assembly of an on-demand group",
+        "tags": [
+          "cell-talk"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the message stands now. An answer of the assembly travels whole in `answer`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageMessage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ],
+        "description": "`id` is the number `POST /api/cell-talk/message` gave (issue #746). `state` is `waiting` (for the assembly's card), `running` (the\nassembly answers), `done` (`answer` is what `POST /api/cell-talk` answers, a refusal of the cell itself in its `error`), `refused`\n(`reason` and `error`), `cancelled`, or `unknown`: this controller knows no such number, since it started again or the end of the\nmessage is older than it keeps. `waitedSeconds` is how long the message has waited for the card, or waited before it went.\n`reason` is `failed` (the assembly's start failed, or no card of the group takes it), `off` (the group is switched off), `limit`\n(it waited `limitSeconds`), `removed` (the assembly is in no group any more), `deleted`, `left` (its page asked nothing of it for\n300 s) or `cell` (the cell gave no answer, or cannot take the message); `error` says it in words.\nEach question says the page is still there. The end of a message is kept for an hour, the last 64 of them, 64 MiB together. 400 without `id`."
+      },
+      "post": {
+        "operationId": "post_api_cell_talk_message",
+        "summary": "Write to an assembly of an on-demand group, stopped or not: the message waits for its card",
+        "tags": [
+          "cell-talk"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "cellId",
+                  "mode"
+                ],
+                "properties": {
+                  "cellId": {
+                    "type": "string",
+                    "description": "The assembly, one of an on-demand group switched on."
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "As in POST /api/cell-talk."
+                  }
+                },
+                "description": "The body of POST /api/cell-talk, whole: its other fields go to the cell as they do there.",
+                "x-caravan-fields-complete": false
+              },
+              "example": {
+                "cellId": "c0a1b2c3e",
+                "mode": "text-chat",
+                "text": "Hello",
+                "history": [],
+                "attachments": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The message is kept, and this is where it stands: `waiting`, or on its way already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageMessage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ],
+        "description": "The assembly may be stopped (issue #746). The message waits for its card in one queue with the programs' requests, the rule of turns\nof its group brings the assembly, and the message goes to it by the way of `POST /api/cell-talk`. Where the assembly is on its card\nand answers, it goes at once. The answer keeps the assembly on the card until it ends, and is read by the message's number:\n`GET /api/cell-talk/message`. It is no request of a program: the pools and the journal of the entry do not see it.\nThe controller keeps the messages in its memory alone. One is let go when its page asks nothing of it for 300 s, and when it has\nwaited `queueLimitSec` of the proxy's policy, as a program's request (0: no limit).\n400 for a mode the cell does not answer, for a message with nothing in it, and for a file no model reads, before anything waits for\nit; 409 for a cell the board has no config of and for an assembly of no group switched on: that one is asked by\n`POST /api/cell-talk` while it runs; 413 for what is too long; 503 (`pageTalkFull`) while 32 messages, or 64 MiB of them, wait or\nare being answered. Whether a model reads pictures only its running cell says, so that refusal comes by the number: `refused` with `cell` where its\nmachine's report says it reads none, else `done`, the cell's own words in the `error` of its `answer`."
+      }
+    },
+    "/api/cell-talk/message/cancel": {
+      "post": {
+        "operationId": "post_api_cell_talk_message_cancel",
+        "summary": "Take back a message that still waits for its assembly's card",
+        "tags": [
+          "cell-talk"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "id"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The number of the message."
+                  }
+                }
+              },
+              "example": {
+                "id": "mS2b0h3Jq9x1VdLw4"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What became of the message: `cancelled`, or what it was already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageMessage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ],
+        "description": "A message that waits leaves the queue, and no card changes for it any more (issue #746). One being answered goes on, and an end stays\nwhat it was. A swap of one card the rule has decided already is not undone: the assembly comes up, and gives the card back by the\nrule. A page that closes says it here too (`navigator.sendBeacon`). 400 without `id`."
       }
     },
     "/api/cell-talk/voice": {
@@ -13458,7 +13620,7 @@
           "admin",
           "viewer"
         ],
-        "description": "Every group, or the groups of the machine `hostId` names, in the order they were made (issue #301, epic #299 «On-demand\nmodels»): `{ok, groups}`. A group is `{id, hostId, cards, sliceMinutes, waitSeconds, createdAt, on, cells, switch, heldBy, admits}` — `cards` the cards on the\nboard its assemblies share, one or two different ones (a record that names none, one twice or more than two is `{id, unreadable}`, in words); `sliceMinutes` the minimum time an assembly stays on the card before it can give up its place;\n`waitSeconds` how long after an assembly's last answer the card still waits for its agent's next request before it can go to another assembly, 0 for no wait (issue #744); `cells` its assemblies in the order they joined, each\n`{cellId, output, name, lastRun, mark, card, goes, queue, waits, cardFit}`: `output` the model this assembly serves at the entry — the very\nid Routing's board keys its card and its queue by, so the queue can say why its requests wait (issue #304), `name` what it answers\nto at its machine's entry, `lastRun` what its last run took to get ready, as its\nscout measured it at the run's first healthy answer — `{state: \"measured\", at, healthSeconds, vramMiB: [{card, mib}], ramMiB}` for\nthe assembly as it stands, `state: \"stale\"` with the same figures where its settings or its machine changed since, `{state:\n\"unmeasured\"}` where no run of it was measured. A figure the scout could not read is null, never 0, and `vramMiB: []` is a run read\nto hold nothing on any card. An assembly whose slot is gone, or is another machine's now, is `{cellId, gone}`, in words; a record that\ndoes not read is `{id, unreadable}`.\nSince issue #468 the controller starts requested assemblies together where there is room: `mark` is what a request to the assembly finds — `open` (on the cards, it\ntakes requests), `held` (off them, or giving them up: a request waits in its queue, it is not refused) or `failed` (its start failed: a\nrequest that waits hears why, for 30 s); `queue` its requests as the proxy said them last, `{waiting, waitingSince, running, lastDoneAt}`,\nnull while the proxy says nothing. `waits` says why the assembly failed to start or why its requests wait. It is null when neither applies.\n`failed` carries `error`. The group's last refusal takes precedence over the scout's report. The reason stays visible after the 30 s admission pause.\nIt clears when the assembly is ready or leaves the group, or when the group switches on or off or changes its card (issue #471).\nOther reasons are `starting` (`since`, `expectSeconds`: what its last measured start took, null when none was), `draining`\n(`holder` gives the cards up for it once its answers end, `why` `no-room`, `since`, `expectSeconds`), `leaving` (it gives\nthem up to `next`, `since`), `behind`\n(another waited longer: `first`), `no-room` (the card or the machine has too little memory, no `sliceEndsAt`), `free` (its place is available, `expectSeconds`). `switch` is the group's swap: `{state,\nholders, next, since, history}` — `state` `steady`, `draining`, `starting`, or `no-proxy` while the proxy's word is gone or\nolder than 15 s, when nothing is decided; `holders` is `[{cellId, since}]` for the assemblies on the card, ordered by cell ID and empty where no assembly is on it; `next` and `since` the\nassembly a swap under way brings and since when; `history` the last 20 swaps since this controller started, oldest first, each\n`{began, from, to, stopAskedAt, stoppedAt, readyAt, seconds}`, or `{began, to, failedAt, error}` for a start that failed.\nAfter a stop, a measured VRAM shortage keeps the assembly held until a fresh reading shows enough free memory.\nThe controller and scout share 20 attempts three seconds apart before refusing the start (issue #741).\nSince issue #333 a group is switched on or off: `on` true — it starts its assemblies with no request waiting, in the order they\njoined, while the card and the machine take them (issue #470), and no assembly of no group starts on them; false — it gives them up, and `mark` of each of its assemblies is\n`off` (a request hears why at once, `why`, and waits for nothing). A group kept from before #333 is switched at the\ncontroller's first pass by what holds its cards, as #333 made a group: on where they are free, off where an assembly of no group\nholds them — not off as a group made since issue #460 is, which would stop its own assembly on them. `heldBy` the assemblies\napart from the group's own that hold its cards by its machine's last report, running or on their way up, each `{cellId, name,\ncards, barred, stopping}` — `cards` the group's cards it holds, null where neither its settings nor its machine's report say which cards it runs on:\nwhile one does, a group switched on decides nothing new and its waiting requests say `waits` `held` (`heldBy`): the operator\nstops that assembly, but for the one `stopping` names. `barred` (issue #355) in each row says why it takes no requests, null while it does: it holds known cards of the group while the group is switched on, which it came onto past the group's rule (a machine that did not hear its controller, or a scout older than the rule, started what it kept); its output then carries the mark `failed` in these words, so a request to it hears them at once and is not let through to the group's card, and the journal says them once. `stopping` (issue #355, the owner's exception to #333 of 2026-12-01) is true where the controller stops it itself: the group is on, the controller keeps it as an assembly of the group's machine, the machine's report finds its processes on cards of the group and on no other, and its settings name no other card. It is stopped as the board's Stop stops it, once the answers the proxy let in before its mark end; a stop is asked again only after its machine reports it there anew, 30 s after the last at the soonest, and the journal says each. False otherwise — the group off, a card outside the group, no card found, a process of no assembly or of another machine's: the operator stops it. `switch.state` is also `leaving` while a group switched off waits for the answers of a\nresident to end before it stops; its `history` entry has `off: true`.\nSince issue #317 every card of a group has its own lane: `switch.lanes` says every card, each `{card, state,\nholders, next, since}`, and the fields of `switch` itself are those of the group's first card; `history` entries name\ntheir `card`. Each assembly says the `card` it is on or comes onto (null for none), and `waits` names the `card` of `starting`,\n`draining`, `leaving`, `free`, `behind` and `no-room`. An assembly goes on the card of its last run where that card is free and takes it,\nelse on the smallest free card of the group its last run's card memory fits; one whose last run was not measured as it\nstands, or whose runner a pin does not move, only on the card of its settings; NVFP4 only on a card of the RTX 50 series. Where no\ncard of the group takes it, or the machine's memory cannot hold what its last start took less the 2 GiB of issue #316, it is\n`failed`, in words.\nSince issue #356 each assembly the group keeps says `cardFit`, which cards of the group take it and why the others do not, read off\nthe group's cards, the machine's cards and its last run as the admin document keeps them: said the same after a restart of the\ncontroller, before its machine's next report, and said whether it waits or not — the page decides when to draw it. It is `{by,\nfixed, fixedReason, needMiB, takes, refused, words}`: `by` `lastRun` (moved by its last run, `needMiB` what that run held of its card) or `settings` (not moved: `fixed` why in words, `fixedReason` the same as a code since issue #375, `needMiB` null — the card of its settings takes it, whatever its size);\n`takes` the cards that take it, in the order it goes on them as they free — the card of its last run, then the smallest; `refused`\nevery other card of the group, `{card, reason}` with its figures: `small` (`totalMiB` under `needMiB`), `fp4` (`name`, no RTX 50 for\nNVFP4), `unsized` (its machine did not say its memory), `unreported` (its machine's report does not name it), `settings`\n(`setCard`, the card of the settings of one not moved, null where they name no one card). No card takes it: `takes` is `[]` and\n`words` the refusal its start hears, null otherwise. A row with no `cardFit` is a controller before issue #356 — not known, not\n«none takes it»; an assembly `gone` says no `cardFit`.\nSince issue #375 `fixedReason` says why one is not moved as a code the page says in its six languages: `cards` (its settings land on\nseveral cards, on none, or do not say), `runner` (its runner is not moved by a pin), `unmeasured` (its last run was not measured as it\nstands: never, or before its settings or its machine changed), `unsaid` (its last run was measured and did not say what it held of one\ncard); null for one moved by its last run. The card that takes one not moved takes it unweighed: `takes` names it, and `unmeasured` is\n«not measured», never «fits». Each assembly the group keeps says `goes` too, whether a request waits or not: where a request that came\nnow would take it, `{card, reason}` — `on` (it is on `card` or on its way onto it, by the switch's lane or by its machine's report),\n`free` (`card` is free and takes it: the next pass starts it there), `busy` (assemblies of the group are on `card` or coming onto it); `card` null for `held` (only cards an assembly\nof no group holds take it, `heldBy`), `none` (no card of the group takes it, `cardFit.words` why), `failed` (its start failed, and\nits requests hear why for a while) and `off` (the group is switched off). It goes by the switch's placement rule, `Mover::choose` over the cards a pass reads free.\nFor `waits`, an empty eligible card can give `free` as soon as the controller selects it. On an occupied card, the controller checks\navailable memory when it considers sharing. Before the first start attempt on either card, it compares the last run's VRAM use\nwith available card memory (issue #472) and keeps 2 GiB in RAM for the machine. The group can refuse a start where the last run\ndoes not fit. The scout applies its normal launch checks and the engine determines whether it has enough memory. If the group\nneeds to make room, it can stop an idle resident with no requests waiting after its minimum stay, once `waitSeconds` have passed since its last answer (issue #744), choosing the longest idle resident. For a measured resident, current GPU usage attributable to its processes on this card replaces the startup estimate of memory a stop could free when available (#742). For each resident the controller uses the end of its last answer, or its arrival on the card if the proxy has no recent answer for it. The one it so stopped is not started again on\nthat card until its machine reports it there anew, or a request waits for it (issue #470).\nAn assembly `gone` says no\n`goes`.\nSince issue #454 a machine has a group on each card it gives one, and each group says `admits`: each assembly of its machine outside\nit — in no group, or in another —, in the order the controller keeps them, `{cellId, may, error, key, params, cardFit}`. `may` is\nwhether POST /api/on-demand/group/add would take it now, by the add's own rule; where it would not, `error` is the add's refusal in\nwords and `key` with `params` the key a page says it by, null where the words have none; all three are null where it would.\n`cardFit` is the card of the group that takes it, or why not, as an assembly of the group says it. Only the add asks the machine's SSD\ncache: a shelf that cannot hold the copies refuses there. An assembly of the group up on a card outside it — it ran there when it\njoined, or the group's card changed — stops there once its answers end and goes on with its work on the group's card at once; its\n`mark` is `held` meanwhile. The groups of one machine start one assembly at a time between them, and a start is weighed against the\nmachine's memory with the starts of its other groups.\n\nWith transfers=1 the response adds transferVersion 1. Each readable destination group includes transfers, one verdict per member of another group on the same machine. Match cellId and fromGroupId within the destination id. Keep admits for ordinary additions. Send expected unchanged only when may is true. If the version is missing, do not offer transfer.\nEach existing member in cells gains run. Membership, process state and proxy admission are separate. An open mark alone cannot establish readiness. A missing, stale or superseded report may give unknown. During a move the assembly can still be running on its old GPU. A stop error remains in run.error while leaving. A start failure gives failed. The card is null while physical placement is unknown."
+        "description": "Every group, or the groups of the machine `hostId` names, in the order they were made (issue #301, epic #299 «On-demand\nmodels»): `{ok, groups}`. A group is `{id, hostId, cards, sliceMinutes, waitSeconds, createdAt, on, cells, switch, heldBy, admits}` — `cards` the cards on the\nboard its assemblies share, one or two different ones (a record that names none, one twice or more than two is `{id, unreadable}`, in words); `sliceMinutes` the minimum time an assembly stays on the card before it can give up its place;\n`waitSeconds` how long after an assembly's last answer the card still waits for its agent's next request before it can go to another assembly, 0 for no wait (issue #744); `cells` its assemblies in the order they joined, each\n`{cellId, output, name, lastRun, mark, card, goes, queue, waits, cardFit}`: `output` the model this assembly serves at the entry — the very\nid Routing's board keys its card and its queue by, so the queue can say why its requests wait (issue #304), `name` what it answers\nto at its machine's entry, `lastRun` what its last run took to get ready, as its\nscout measured it at the run's first healthy answer — `{state: \"measured\", at, healthSeconds, vramMiB: [{card, mib}], ramMiB}` for\nthe assembly as it stands, `state: \"stale\"` with the same figures where its settings or its machine changed since, `{state:\n\"unmeasured\"}` where no run of it was measured. A figure the scout could not read is null, never 0, and `vramMiB: []` is a run read\nto hold nothing on any card. An assembly whose slot is gone, or is another machine's now, is `{cellId, gone}`, in words; a record that\ndoes not read is `{id, unreadable}`.\nSince issue #468 the controller starts requested assemblies together where there is room: `mark` is what a request to the assembly finds — `open` (on the cards, it\ntakes requests), `held` (off them, or giving them up: a request waits in its queue, it is not refused) or `failed` (its start failed: a\nrequest that waits hears why, for 30 s); `queue` its requests, `{waiting, waitingSince, running, lastDoneAt}`: the programs' as the proxy said them last, and with them the\nmessages people write to it on its machine's page (issue #746), said apart in `page`, `{waiting, waitingSince, running}`, while there\nare any; null while the proxy says nothing. `waits` says why the assembly failed to start or why its requests wait. It is null when neither applies.\n`failed` carries `error`. The group's last refusal takes precedence over the scout's report. The reason stays visible after the 30 s admission pause.\nIt clears when the assembly is ready or leaves the group, or when the group switches on or off or changes its card (issue #471).\nOther reasons are `starting` (`since`, `expectSeconds`: what its last measured start took, null when none was), `draining`\n(`holder` gives the cards up for it once its answers end, `why` `no-room`, `since`, `expectSeconds`), `leaving` (it gives\nthem up to `next`, `since`), `behind`\n(another waited longer: `first`), `no-room` (the card or the machine has too little memory, no `sliceEndsAt`), `free` (its place is available, `expectSeconds`). `switch` is the group's swap: `{state,\nholders, next, since, history}` — `state` `steady`, `draining`, `starting`, or `no-proxy` while the proxy's word is gone or\nolder than 15 s, when nothing is decided; `holders` is `[{cellId, since}]` for the assemblies on the card, ordered by cell ID and empty where no assembly is on it; `next` and `since` the\nassembly a swap under way brings and since when; `history` the last 20 swaps since this controller started, oldest first, each\n`{began, from, to, stopAskedAt, stoppedAt, readyAt, seconds}`, or `{began, to, failedAt, error}` for a start that failed.\nAfter a stop, a measured VRAM shortage keeps the assembly held until a fresh reading shows enough free memory.\nThe controller and scout share 20 attempts three seconds apart before refusing the start (issue #741).\nSince issue #333 a group is switched on or off: `on` true — it starts its assemblies with no request waiting, in the order they\njoined, while the card and the machine take them (issue #470), and no assembly of no group starts on them; false — it gives them up, and `mark` of each of its assemblies is\n`off` (a request hears why at once, `why`, and waits for nothing). A group kept from before #333 is switched at the\ncontroller's first pass by what holds its cards, as #333 made a group: on where they are free, off where an assembly of no group\nholds them — not off as a group made since issue #460 is, which would stop its own assembly on them. `heldBy` the assemblies\napart from the group's own that hold its cards by its machine's last report, running or on their way up, each `{cellId, name,\ncards, barred, stopping}` — `cards` the group's cards it holds, null where neither its settings nor its machine's report say which cards it runs on:\nwhile one does, a group switched on decides nothing new and its waiting requests say `waits` `held` (`heldBy`): the operator\nstops that assembly, but for the one `stopping` names. `barred` (issue #355) in each row says why it takes no requests, null while it does: it holds known cards of the group while the group is switched on, which it came onto past the group's rule (a machine that did not hear its controller, or a scout older than the rule, started what it kept); its output then carries the mark `failed` in these words, so a request to it hears them at once and is not let through to the group's card, and the journal says them once. `stopping` (issue #355, the owner's exception to #333 of 2026-12-01) is true where the controller stops it itself: the group is on, the controller keeps it as an assembly of the group's machine, the machine's report finds its processes on cards of the group and on no other, and its settings name no other card. It is stopped as the board's Stop stops it, once the answers the proxy let in before its mark end; a stop is asked again only after its machine reports it there anew, 30 s after the last at the soonest, and the journal says each. False otherwise — the group off, a card outside the group, no card found, a process of no assembly or of another machine's: the operator stops it. `switch.state` is also `leaving` while a group switched off waits for the answers of a\nresident to end before it stops; its `history` entry has `off: true`.\nSince issue #317 every card of a group has its own lane: `switch.lanes` says every card, each `{card, state,\nholders, next, since}`, and the fields of `switch` itself are those of the group's first card; `history` entries name\ntheir `card`. Each assembly says the `card` it is on or comes onto (null for none), and `waits` names the `card` of `starting`,\n`draining`, `leaving`, `free`, `behind` and `no-room`. An assembly goes on the card of its last run where that card is free and takes it,\nelse on the smallest free card of the group its last run's card memory fits; one whose last run was not measured as it\nstands, or whose runner a pin does not move, only on the card of its settings; NVFP4 only on a card of the RTX 50 series. Where no\ncard of the group takes it, or the machine's memory cannot hold what its last start took less the 2 GiB of issue #316, it is\n`failed`, in words.\nSince issue #356 each assembly the group keeps says `cardFit`, which cards of the group take it and why the others do not, read off\nthe group's cards, the machine's cards and its last run as the admin document keeps them: said the same after a restart of the\ncontroller, before its machine's next report, and said whether it waits or not — the page decides when to draw it. It is `{by,\nfixed, fixedReason, needMiB, takes, refused, words}`: `by` `lastRun` (moved by its last run, `needMiB` what that run held of its card) or `settings` (not moved: `fixed` why in words, `fixedReason` the same as a code since issue #375, `needMiB` null — the card of its settings takes it, whatever its size);\n`takes` the cards that take it, in the order it goes on them as they free — the card of its last run, then the smallest; `refused`\nevery other card of the group, `{card, reason}` with its figures: `small` (`totalMiB` under `needMiB`), `fp4` (`name`, no RTX 50 for\nNVFP4), `unsized` (its machine did not say its memory), `unreported` (its machine's report does not name it), `settings`\n(`setCard`, the card of the settings of one not moved, null where they name no one card). No card takes it: `takes` is `[]` and\n`words` the refusal its start hears, null otherwise. A row with no `cardFit` is a controller before issue #356 — not known, not\n«none takes it»; an assembly `gone` says no `cardFit`.\nSince issue #375 `fixedReason` says why one is not moved as a code the page says in its six languages: `cards` (its settings land on\nseveral cards, on none, or do not say), `runner` (its runner is not moved by a pin), `unmeasured` (its last run was not measured as it\nstands: never, or before its settings or its machine changed), `unsaid` (its last run was measured and did not say what it held of one\ncard); null for one moved by its last run. The card that takes one not moved takes it unweighed: `takes` names it, and `unmeasured` is\n«not measured», never «fits». Each assembly the group keeps says `goes` too, whether a request waits or not: where a request that came\nnow would take it, `{card, reason}` — `on` (it is on `card` or on its way onto it, by the switch's lane or by its machine's report),\n`free` (`card` is free and takes it: the next pass starts it there), `busy` (assemblies of the group are on `card` or coming onto it); `card` null for `held` (only cards an assembly\nof no group holds take it, `heldBy`), `none` (no card of the group takes it, `cardFit.words` why), `failed` (its start failed, and\nits requests hear why for a while) and `off` (the group is switched off). It goes by the switch's placement rule, `Mover::choose` over the cards a pass reads free.\nFor `waits`, an empty eligible card can give `free` as soon as the controller selects it. On an occupied card, the controller checks\navailable memory when it considers sharing. Before the first start attempt on either card, it compares the last run's VRAM use\nwith available card memory (issue #472) and keeps 2 GiB in RAM for the machine. The group can refuse a start where the last run\ndoes not fit. The scout applies its normal launch checks and the engine determines whether it has enough memory. If the group\nneeds to make room, it can stop an idle resident with no requests waiting after its minimum stay, once `waitSeconds` have passed since its last answer (issue #744), choosing the longest idle resident. For a measured resident, current GPU usage attributable to its processes on this card replaces the startup estimate of memory a stop could free when available (#742). For each resident the controller uses the end of its last answer, or its arrival on the card if the proxy has no recent answer for it. The one it so stopped is not started again on\nthat card until its machine reports it there anew, or a request waits for it (issue #470).\nAn assembly `gone` says no\n`goes`.\nSince issue #454 a machine has a group on each card it gives one, and each group says `admits`: each assembly of its machine outside\nit — in no group, or in another —, in the order the controller keeps them, `{cellId, may, error, key, params, cardFit}`. `may` is\nwhether POST /api/on-demand/group/add would take it now, by the add's own rule; where it would not, `error` is the add's refusal in\nwords and `key` with `params` the key a page says it by, null where the words have none; all three are null where it would.\n`cardFit` is the card of the group that takes it, or why not, as an assembly of the group says it. Only the add asks the machine's SSD\ncache: a shelf that cannot hold the copies refuses there. An assembly of the group up on a card outside it — it ran there when it\njoined, or the group's card changed — stops there once its answers end and goes on with its work on the group's card at once; its\n`mark` is `held` meanwhile. The groups of one machine start one assembly at a time between them, and a start is weighed against the\nmachine's memory with the starts of its other groups.\n\nWith transfers=1 the response adds transferVersion 1. Each readable destination group includes transfers, one verdict per member of another group on the same machine. Match cellId and fromGroupId within the destination id. Keep admits for ordinary additions. Send expected unchanged only when may is true. If the version is missing, do not offer transfer.\nEach existing member in cells gains run. Membership, process state and proxy admission are separate. An open mark alone cannot establish readiness. A missing, stale or superseded report may give unknown. During a move the assembly can still be running on its old GPU. A stop error remains in run.error while leaving. A start failure gives failed. The card is null while physical placement is unknown."
       }
     },
     "/api/packages": {
@@ -22144,6 +22306,77 @@
             "additionalProperties": {
               "type": "string"
             }
+          }
+        }
+      },
+      "PageMessage": {
+        "type": "object",
+        "description": "A message written on a machine's page to an assembly of an on-demand group, as the controller keeps it (issue #746).",
+        "required": [
+          "ok",
+          "id",
+          "state"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "id": {
+            "type": "string",
+            "description": "The number of the message."
+          },
+          "cellId": {
+            "type": "string",
+            "pattern": "^c[a-z0-9]{1,16}$",
+            "description": "The assembly it is written to. Absent in `unknown`."
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "running",
+              "done",
+              "refused",
+              "cancelled",
+              "unknown"
+            ]
+          },
+          "waitedSeconds": {
+            "type": "number",
+            "minimum": 0,
+            "description": "How long it has waited for the card, or waited before it went or ended, the time of the answer apart. Absent in `unknown`."
+          },
+          "answer": {
+            "type": "object",
+            "description": "In `done` alone. What POST /api/cell-talk answers."
+          },
+          "reason": {
+            "enum": [
+              "failed",
+              "off",
+              "limit",
+              "removed",
+              "deleted",
+              "left",
+              "cell"
+            ],
+            "description": "In `refused` alone. Why it got no answer."
+          },
+          "error": {
+            "type": "string",
+            "description": "In `refused` alone. The same in words."
+          },
+          "key": {
+            "type": "string",
+            "description": "In `refused` alone. The key a page says the words by, where they have one."
+          },
+          "params": {
+            "type": "object",
+            "description": "What `key` says, by name."
+          },
+          "limitSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "With the reason `limit` alone: how long a message may wait."
           }
         }
       }

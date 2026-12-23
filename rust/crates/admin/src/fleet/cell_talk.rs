@@ -7,6 +7,7 @@ use crate::domain::runner::{Runner, TalkSpec};
 use crate::fleet::cell_doorway::CellDoorway;
 use crate::fleet::server_cells::ServerCells;
 use crate::monitoring::token_counters::TokenCounters;
+use crate::store::base::Document;
 use crate::store::topology::Topology;
 use net::Base64Std;
 use plumbing::http_client::HttpError;
@@ -23,6 +24,9 @@ use ask::{Consent, FormBody, TalkAsk, VoiceList};
 
 mod attach;
 use attach::{Attachments, ReadsImages};
+
+mod request;
+use request::TalkRequest;
 
 mod saved;
 pub(crate) use saved::SavedLine;
@@ -88,18 +92,28 @@ impl<'app> CellTalk<'app> {
     /// own report of the cell: it is what says the cell's modalities, so a picture is carried only as the cell says it reads pictures
     /// (`attach.rs`); its machine is whose generation the token counters count. One lookup, read by `cell` and by `talk` alike.
     fn cell_node(&self, id: &str) -> Result<(CellDoorway, RunningCell, bool), AppError> {
-        let id = CellId::read(&json!(Coerce::strip(id))).ok_or_else(|| AppError::new("cell is required"))?;
+        let id = Self::named(id)?;
         let (cell, trial) = self.app.admin.read(|doc| {
             let mut cell = RunningCell::in_doc(doc, &id)?;
-            let slot = Topology::slots_in(doc).and_then(|slots| slots.get(&id));
-            let line = slot.and_then(|slot| SavedLine::of(self.app, doc, slot));
-            if let Some(slot) = slot.filter(|_| line.is_some()) {
-                cell.config = EngineIds::slot_config(doc, &self.app.runners, slot).to_value();
-            }
-            let trial = line.is_some_and(|line| line.try_text);
+            let (config, trial) = self.build(doc, RunningCell::slot(doc, &id)?);
+            cell.config = config;
             Ok::<_, AppError>((cell, trial))
         })?;
         Ok((cell.way(self.app)?, cell, trial))
+    }
+
+    /// The cell a request names, by its name or by the port it was made under.
+    pub fn named(id: &str) -> Result<String, AppError> {
+        CellId::read(&json!(Coerce::strip(id))).ok_or_else(|| AppError::new("cell is required"))
+    }
+
+    /// The config the cell of a slot runs by, its own or the one the line of its engine ID gives it, and whether its engine is only tried
+    /// with a text.
+    fn build(&self, doc: &Document, slot: &Value) -> (Value, bool) {
+        match SavedLine::of(self.app, doc, slot) {
+            Some(line) => (EngineIds::slot_config(doc, &self.app.runners, slot).to_value(), line.try_text),
+            None => (RunningCell::config_of(slot), false),
+        }
     }
 
     /// The word a machine is named by in the token counters: its address, which is what the proxy's record of the same request carries.
@@ -121,25 +135,22 @@ impl<'app> CellTalk<'app> {
     }
 
     /// The cell's answer to a request of `path`: a POST of `data` when there is one, else a GET. It goes through the cell's machine's
-    /// scout, whose refusal (no such cell, a cell that does not take the connection) comes back as the answer's status and words.
-    pub fn ask(&self, way: &CellDoorway, path: &str, data: Option<(&[u8], &str)>) -> Result<CellAnswer, AppError> {
+    /// scout, whose refusal (no such cell, a cell that does not take the connection) comes back as the answer's status and words. What was
+    /// sent is let go before the answer is waited for: it is megabytes where a picture is in it, and the answer takes minutes.
+    pub fn ask(&self, way: &CellDoorway, path: &str, data: Option<(Vec<u8>, &str)>) -> Result<CellAnswer, AppError> {
         let mut fields = vec![("Accept", "*/*".to_string())];
-        if let Some((_, ctype)) = data.filter(|(_, ctype)| !ctype.is_empty()) {
-            fields.push(("Content-Type", ctype.to_string()));
+        if let Some((_, ctype)) = data.as_ref().filter(|(_, ctype)| !ctype.is_empty()) {
+            fields.push(("Content-Type", (*ctype).to_string()));
         }
         fields.extend(way.fields().iter().cloned());
-        let (method, body): (&str, &[u8]) = match data {
-            Some((body, _)) => ("POST", body),
-            None => ("GET", &[]),
-        };
+        let (method, body) = data.map_or(("GET", Vec::new()), |(body, _)| ("POST", body));
         let url = way.url(path);
         let started = self.app.clock.monotonic();
         let failed = |error: String| AppError::with_status(format!("the {} did not answer: {error}", way.named()), 502);
-        let answer = self
-            .app
-            .http
-            .answer(method, &url, &fields, body, self.timeout)
-            .map_err(|error: HttpError| failed(error.to_string()))?;
+        let unanswered = |error: HttpError| failed(error.to_string());
+        let sent = self.app.http.send(method, &url, &fields, &body, self.timeout).map_err(unanswered)?;
+        drop(body);
+        let answer = sent.answer().map_err(unanswered)?;
         let began = self.app.clock.monotonic();
         let status = answer.head.status;
         let kind = answer.head.headers.text_of("Content-Type");
@@ -156,32 +167,9 @@ impl<'app> CellTalk<'app> {
     }
 
     /// What the cell answered the window's `body`.
-    pub fn talk(&self, body: &Value) -> Result<Value, AppError> {
-        let wanted = Coerce::text(body.get("mode"));
-        let mode = TalkMode::ALL.iter().find(|mode| mode.id == wanted);
-        let mode = mode.ok_or_else(|| {
-            let ids: Vec<&str> = TalkMode::ALL.iter().map(|mode| mode.id).collect();
-            AppError::new(format!("mode must be one of {}", ids.join(", ")))
-        })?;
-        let cell_id = Coerce::text(body.get("cellId"));
-        let (way, RunningCell { config, node, host, .. }, trial) = self.cell_node(&cell_id)?;
-        let runner = self.runner_of(&config);
-        let text = TalkSpec { modes: &["text-chat"], ..TalkSpec::NONE };
-        let spec = if trial { &text } else { &runner.row().talk };
-        if !spec.modes.contains(&mode.id) {
-            return Err(AppError::new(format!("a {} cell does not answer {}", Self::who(runner), mode.id)));
-        }
-        let mut ask = TalkAsk::read(body, mode)?;
-        if !ask.sample.is_empty() && !spec.clone {
-            return Err(AppError::new(format!("a {} cell does not speak in the voice of a sample", Self::who(runner))));
-        }
-        if !ask.attachments.is_empty() {
-            let reads = if trial { ReadsImages::No } else { ReadsImages::of(node.get("modalities")) };
-            ask.attachment_parts = Attachments::parts(&ask.attachments, reads, &cell_id)?;
-        }
-        let model = runner.talk_model(&BuildFields::of_value(&config))?;
-        let (data, ctype) = mode.request(&ask, spec, model.as_deref())?;
-        let answer = self.ask(&way, mode.path, Some((&data, &ctype)))?;
+    pub fn talk(&self, body: Value) -> Result<Value, AppError> {
+        let TalkRequest { way, mode, spec, trial, model, machine, data, kind } = self.request(body)?;
+        let answer = self.ask(&way, mode.path, Some((data, &kind)))?;
         let mut out = json!({"mode": mode.id, "status": answer.status, "bytes": answer.raw.len(), "text": "", "audio": "", "audioType": "", "error": "", "ms": answer.ms});
         if answer.status >= 400 {
             Coerce::put(&mut out, "error", json!(Self::refusal(answer.status, &answer.raw)));
@@ -197,7 +185,7 @@ impl<'app> CellTalk<'app> {
         // named by the address its answers come from, as the proxy names the machine it asked; the page adds the board's word for it.
         // absent-ok: a cell whose runner names no model is a generation of an unnamed model, and is counted as one.
         let model = model.unwrap_or_default();
-        TokenCounters::of(self.app).record_chat(&Self::machine_word(&host), &model, out.get("tokens"));
+        TokenCounters::of(self.app).record_chat(&machine, &model, out.get("tokens"));
         Ok(out)
     }
 
@@ -251,7 +239,7 @@ impl<'app> CellTalk<'app> {
             form.field("ref_text", &words)?;
         }
         let (data, ctype) = form.done();
-        let answer = self.ask(&way, spec.voices_path, Some((&data, &ctype)))?;
+        let answer = self.ask(&way, spec.voices_path, Some((data, &ctype)))?;
         let mut out = json!({"status": answer.status, "name": name, "error": "", "ms": answer.ms});
         if answer.status >= 400 {
             Coerce::put(&mut out, "error", json!(Self::refusal(answer.status, &answer.raw)));

@@ -27,6 +27,7 @@ EXEMPT = {
     "test_js_machine_edge_drawers.py",  # Same local Chrome requirement as test_js_build_focus (#702).
     "test_js_alias_notes_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#692): the keys of the build form's list and the pictures.
     "test_js_hf_page_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#745, #727): the words of the left column of /hf, measured.
+    "test_js_page_chat_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#746): the talk with a model of a group, seen and pressed.
     "test_js_models_heads_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#725): the heads over the list of /models, measured.
     "test_js_model_card_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#747): the Model step of a machine's page.
     "test_js_engine_step_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#748): the «Engine ID» step of a machine's page.

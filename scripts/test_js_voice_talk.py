@@ -266,6 +266,16 @@ const headOf = (w) => { const h = w.html(); heads.push(h.slice(0, h.indexOf('<di
   w.close();
 }
 {
+  // An assembly of an on-demand group that is not on its card (issue #746): the controller refuses with a key, and its sentence is English.
+  const away = new TalkCell({ cellId: "c22026", name: "whisper", runner: "whisper" });
+  const refusal = Object.assign(new Error("whisper is not on its card (the controller's sentence)"),
+    { status: 409, data: { ok: false, error: "whisper is not on its card (the controller's sentence)", key: "cellTalkNotOnCard", params: { cell: "whisper", group: "Voices" } } });
+  const w = TalkWindow.open(away, { call: async () => { throw refusal; }, recorder: new FakeRecorder(), clock: ticks(0, 0), play: async () => {}, doc: doc() });
+  await w.toggleRecord(); await w.toggleRecord();
+  out.offCard = (w.html().match(/<div class="talk-error">([^<]*)</) || [])[1] ?? null;
+  w.close();
+}
+{
   const mic = new TalkCell({ cellId: "c22022", name: "LFM", runner: "lfm-audio" });
   const w = TalkWindow.open(mic, { call: async () => ANSWER, recorder: new FakeRecorder(new TalkError("talkMicNotSecure")), doc: doc() });
   out.micStart = await w.toggleRecord();
@@ -636,6 +646,9 @@ def main():
     check(o["wTexts"] == [en["talkCellRefused"].replace("{status}", "500").replace("{error}", "model is loading"), "",
                           en["talkFailed"].replace("{error}", "socket hang up")],
           f"the cell's refusal and the controller's failure are messages of the talk: {o['wTexts']}")
+    words = en["cellTalkNotOnCard"].replace("{cell}", "whisper").replace("{group}", "Voices")
+    check(html.unescape(o["offCard"]) == en["talkFailed"].replace("{error}", words),
+          f"#746: an assembly of a group that is not on its card: the refusal is said in the page's words by its key, not in the controller's English: {o['offCard']}")
     check(o["wAfter"]["turns"] == ["user", "failed", "user", "assistant", "user", "failed"],
           f"each failed answer marked: {o['wAfter']['turns']}")
     check(o["wBodies"] == [["transcription", False, False, 0]] * 3, "a recogniser gets no system prompt, voice or talk so far")

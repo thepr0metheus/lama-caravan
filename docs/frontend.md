@@ -36,7 +36,8 @@ linked last and only on `/hf`: the page's own layout, written for it rather than
 rules across files would reorder equal-specificity rules and change the cascade. Add new rules to
 the file whose range they belong to; never move existing rules between files (some slices even
 start mid-topic — `form.css` opens with a comment referring to a rule in the previous slice).
-Files written later for one subject sit among the slices (`cables`, `columns`, `fold`, `pool-board`, `river`), and `machine.css`
+Files written later for one subject sit among the slices (`cables`, `columns`, `fold`, `pool-board`, `river`, `swap-strip` — the strip of
+a group's swap, which Routing and the machine's page both draw, issue #746), and `machine.css`
 (1.3.630, the machine page's head) is linked last on the board's page. `ui.css`
 (1.3.627, the parts below) is linked second on every page, right after `base`: its classes are all `ui-*`, so no slice's rule
 names them, and a screen moved onto the parts keeps its own layout in its own file, linked after it.
@@ -99,9 +100,10 @@ history filters in history, the account window's busy flag in cloud.
   (`bindTopologyDragAndDrop()`) and per-render buttons. A full rebuild resets CSS animations and
   drops an in-progress drag, so it must not run on every background tick.
 - `refreshTopology()` — `GET /api/topology?since=<the version the page holds>` with `If-None-Match` (`TopologyAsk`, topology-ask.js, issue #85): a 304 keeps the copy, a set of changes is laid over it in one place (`TopologyMerge.apply`, topology-merge.js), a whole picture is taken as it is — the rest of the page always gets a whole picture → `TOPOLOGY_READINGS.land()` (a reading older than what the page holds is dropped: `state.js`) → `applyTopologyUpdate()`, which decides:
-  1. user mid-interaction (`topologyPointerDrag`, proxy form open, canvas drag) → set
-     `_topologyRenderPending` and do nothing; `flushPendingTopologyRender()` runs when the
-     interaction ends;
+  1. user mid-interaction (`topologyPointerDrag`, proxy form open, canvas drag, a text field or a select with the
+     keyboard) → set `_topologyRenderPending` and do nothing; `flushPendingTopologyRender()` runs when the
+     interaction ends. Two fields put nothing off: one in a block no drawing replaces (`data-survives-render`), and the
+     field of a conversation with a model, which the drawing gives back as it was (`CellChatPage.keeps`, cell-chat-page.js);
   2. `topologyStructureFingerprint(topology)` differs from the last render → full `renderTopology()`;
   3. otherwise → `syncTopologyLive()` patches only the volatile numbers in place (a silent
      scout's report age on its node, CPU/RAM, t/s, download % and a load's progress, what each
@@ -588,9 +590,10 @@ The head of a machine's page — variant В «Карта памяти» of the s
   page as the other panes are: a full one (`MachinePanes.PANES`), and the live patch's path written again or block written whole
   (`patchBuild`). So is the keyboard (launch-path.js `LaunchKeys`, issue #703): on a node of the path it stays by the node's step; on the
   press that trusts a model's code it stays while the press is offered, and once the press is made, and gone, it stands on the node shown; on a
-  press or a link of the facts and the card (the Model step, the Engine ID step) it stays on it, or, where that one is gone or shut, on the first
-  one of the same part (issue #747), and with none left on the node shown, never at the top of the page. The «⋯» of the stage whose list stands
-  open is open again after a drawing (`LaunchKeys.MENU`, issue #748). A drawing that gives the keyboard back scrolls no room. On the live page a new draft's first step had stood hidden above a room left scrolled to its end by the draft before it,
+   press or a link of the facts and the card (the Model step, the Engine ID step) it stays on it, or, where that one is gone or shut, on the first
+   one of the same part (issue #747), and with none left on the node shown, never at the top of the page; in the conversation it stays on what
+   held it, the caret and the selection with it (cell-chat-page.js, issue #746). The «⋯» of the stage whose list stands
+   open is open again after a drawing (`LaunchKeys.MENU`, issue #748). A drawing that gives the keyboard back scrolls no room. On the live page a new draft's first step had stood hidden above a room left scrolled to its end by the draft before it,
   whose first step had the same name, so it was taken for the node already brought there. There is ONE
   navigation, the path: its state line (a lamp, a phase word, an optional sentence — `PathPhase`), then the nodes on a rail — Model → 1 Engine →
   2 Quant → 3 Settings → the «Lock assembly» switch → 4 Place → the «Power» switch with its ▸ → Talk — each with its value, a dot of its
@@ -654,7 +657,9 @@ The head of a machine's page — variant В «Карта памяти» of the s
   changed (issue #748, «The Engine ID step» below), the Quant node its quant's chip and card (issue #73), the Settings node its settings editor with what is not applied and its command
   (`CellDetails.panel`, the board's builder makes the panels from what the cell's card has), the Place node the assembly as a card carried onto a
   lane (`data-machine-pick`, the row's gesture), the map's line of what it holds or where it would go, the plan's line with its Start or Restart —
-  the way a working one is moved — and what it takes where a plan lays it, the Talk node its chat. Its shell carries its live figures
+  the way a working one is moved — and what it takes where a plan lays it, the Talk node its chat. The Talk node of a stopped assembly of a
+  switched-on on-demand group is open too (`view.writes`, issue #746): the node says «write now», and its stage has no Start — a message
+  starts the model (cell-chat.js), or the path's power switch does. Its shell carries its live figures
   (`data-cell-details-live`, the board's tick writes the speed and the memory in place) and says what its nodes hold before they are drawn
   (`data-cell-edits`: cell-settings.js fills its form when the Settings node is pressed; `data-cell-log`: cell-log.js reads its log when the
   Power node is). The launch builder reads `GET /api/launch-sets` for the maker's set, the maker's current numbers (`makerNow`:
@@ -2320,7 +2325,9 @@ outlive a repaint. One exchange is one `POST /api/cell-talk`: the recording or t
 so far of the same mode (the runner's `turns - 1` messages; a failed answer carries nothing), the
 system prompt and the voice; the answer's words and voice become the next message, with the time
 until the cell's answer began, in all, and until its voice was heard. A refusal of the cell and a
-failure of the controller are messages too. An answer for a window closed meanwhile lands nowhere.
+failure of the controller are messages too; one the controller gave a key — the assembly of an on-demand
+group is not on its card, `cellTalkNotOnCard` (issue #746) — is said in the page's language (`errorWords`).
+An answer for a window closed meanwhile lands nowhere.
 A cell that keeps voices (`talk.asksVoices`, `talk.clone`: Qwen3-TTS, 1.3.608; Voice clone, 1.3.611) is asked its voices
 when the window opens (`GET /api/cell-talk/voices`; the list is said while asked, failed or empty,
 never drawn empty) and gets a part of its own: a sample of a voice recorded in the window, its
@@ -2518,9 +2525,10 @@ answer without its question reads as the model's words out of nowhere), and a qu
 answer failed goes with its failure. Enter sends, Shift+Enter is a new line, and a word an input
 method is still composing is not sent. While an answer is awaited nothing else is sent and the
 talk is not cleared. The talk is held with the cell's model (`heldWith`): a new cell, a name of its own, starts a talk of its
-own. The model is the cell's path or name, and for a cell
-in an engine — whose record names neither — its `ENGINE_MODEL` (1.3.646). A stopped cell shows
-its talk and says how to start it. Since step 7 of the owner's plan (Papyrus `caravan-scout-port-lease`,
+own. The model is named by the settings' own word of it (`CellLabel.modelWord`: the runner's model field, `ENGINE_MODEL` for a cell in an
+engine), one in every state of the cell. Until issue #746 it was the record's `modelPath`, which is another word once the model runs: the talk
+and the typed draft were forgotten at every start and every stop. A stopped cell shows
+its talk and says how to start it, unless it is an assembly of a switched-on on-demand group (below). Since step 7 of the owner's plan (Papyrus `caravan-scout-port-lease`,
 2026-11-08) a cell listens on its machine's loopback alone, and the controller reaches it through the scout's
 door (`rules::CellDoor`, the scout's `cells/door.rs`): no card links llama.cpp's own page, which no browser
 reaches; no card or detail says who the machine's firewall lets reach the cell's port (the 🔒/⛔ badge stays an
@@ -2528,10 +2536,147 @@ engine's, whose port is on the network); and no line under a cell names a ufw ru
 the page stood beside a running llama.cpp cell where the firewall let everyone in (`CellReach.everyone`), and a
 cell the controller could not reach on its port said so with the rule to run (`CellReach.controllerRule`).
 
-- Owns: `CELL_CHAT` — the talk by cell (`cells`: messages, draft, whether an answer is awaited),
+An assembly of a switched-on on-demand group is written to whether it runs or stands (issue #746). Its field is open, and over the field
+stand the words of `OnDemandTalk` (below): the model stands, who is on the card, what its last start took. They open a talk that has not begun,
+and stand under the history of one that has, next to the field: over a long history nobody would see them. Its message goes into the group's
+queue, waits its turn there as a program's request does, and the caravan changes the model by the rule it has. While the message waits the
+field is shut, and under the question stands its row (`waitHtml`): what it waits for (`PHASES`: its turn, or its model on the way to the
+card) and how long, «Cancel», and the strip Routing draws — or the reason in words where the card changes hands by no swap. The answer comes
+into the same talk and says how long it waited (`meta`).
+
+What is not answered was never said: the question leaves the history, its words and files go back into the field, before anything typed there
+meanwhile (`finish`), and `MessageEnd` says over the field why — a cancel, the queue's limit, a start that failed, the group switched off, the
+assembly taken out or deleted, a caravan started again, the model's own refusal. What is kept of an end is the controller's code, figures and
+key; the sentence is made at every drawing, so another language says it anew (the lesson of #703). A cancelled message whose model loads
+already says that the model comes all the same, and gives the card up by the rule (`comes`; the groups are read again after every end,
+`reread`, for the page knows of the card some seconds late). It is said of a process on its way and of nothing before it: a start that still
+waits for the card's memory goes with its last message, and one of a model of two cards does until it answers (`revoked`, `pairs.rs`). What
+goes on at the card then is said by the words over the field.
+
+Nobody can be written to — the assembly was stopped, or its group switched off — and what is the person's stays with them: the field stands
+while it holds a message that came back, words or files, or while their cursor is in it, under the words that the assembly is not running
+(`cwChatOff`, which describe the field to a reader). Only «Send» is shut, and Enter with it (`onKey`). Otherwise such an assembly has no field.
+A cursor is known from the document at the moment of the drawing; once the field is written again nothing has it, so the drawing leaves its
+word on the section (`data-cell-chat-typing`) for the writings in place that follow (`again`).
+
+`ask` picks the door by what the page knows: an assembly of a switched-on group goes through the queue even while it runs — it may leave its
+card this very second —, any other is asked straight (`POST /api/cell-talk`), its refusal a red bubble in the history as before. The page knows
+a membership some seconds late, so a door that says the assembly is the other one's leads there, once: `cellTalkNotOnCard` from the straight
+door to the queue, a 409 with no key from the queue's to the straight one. Turned away by both, the message has nobody to take it: the model
+stands, and its group was switched off or lost it those seconds ago. The page says this itself (`nobody`), for neither refusal has a key: one names
+the cause, the other only what comes of it, both in English.
+
+- Owns: `CELL_CHAT` — the talk by cell (`cells`: messages, draft, whether an answer is awaited, how the last message ended),
   and whether it is bound.
-- Key exports: `CellChat` (`HOOKS`, `MODE`, `offered`, `of`, `history`, `meta`, `html`, `draft`, `send`, `clear`, `paint`,
-  `bind`), `CELL_CHAT`.
+- Key exports: `CellChat` (`HOOKS`, `MODE`, `PHASES`, `offered`, `of`, `history`, `meta`, `html`, `again`, `phase`, `waitHtml`, `draft`, `send`,
+  `clear`, `bind`), `CELL_CHAT`.
+
+## cell-message.js
+
+`CellMessages` — a message to an assembly of an on-demand group on the wire, from «Send» to its end (issue #746). It may wait for its card for
+the queue's whole limit, and the proxy before the controller cuts a request after a minute, so the controller keeps the message and the page
+holds its number: `POST /api/cell-talk/message`, then `GET …?id=` once a second until the end, `POST …/cancel` for «Cancel»
+(docs/backend-admin.md has the controller's half). The questions keep the rule of every poll (`PollPace`, #735): one on its way at a time
+whatever the number of messages, given up after 4 s, asked less often of a controller that is silent or busy. A tab shown again asks at once
+(`wake`). A page that is left takes its waiting messages back by a beacon (`leave`), or the caravan would change the model for nobody; one the
+browser gives back («Back») asks at once and learns that its message is gone — the end says `left`. A number the controller does not know, or
+an answer of no known state, is `unknown`: nothing is sent a second time by itself. An assembly has one message at a time; another assembly
+opened on the same page leaves the message where it is, in the queue.
+
+- Owns: `kept` — an assembly's message under way: its number, its state, how long it has waited by the controller's word.
+- Key exports: `CellMessages` (`send`, `cancel`, `of`, `bind`; `changed` and `ticked` are its owner's).
+
+## cell-chat-page.js
+
+`CellChatPage` — the conversation where it stands on its machine's page (issue #746): what keeps a person's place in it while it changes. Two
+hands change it: a message that waits counts its seconds, and the page writes the whole block anew with the words of its last drawing. So the
+conversation of the moment is laid over what stands there, in place (`bring`, in-place.js) after every drawing (`mounted`), and a second that
+passes writes the waiting row alone (`tick`). The caret, a selection and the pictures are never written again; the scroll of the history and of
+the block, and the keyboard, are remembered over a drawing and given back (`scrolled`, `giveBack`, `held`, `resume`). A history that stood at
+its end stays there, and so does a block scrolled down to its field (`atField`): the words that come over the field when the model leaves its
+card do not push it out of sight. The waiting row is brought into sight when the message begins to wait, and holds on to the block's edge after that
+(launch-path.css, `position: sticky`), so «Cancel» is in sight wherever the history is scrolled, in a window 300 px high too. It stays on the
+screen when the page grows over it — the machine's head takes another line as its model starts to load, and on a phone that put the row under
+the screen's edge —, after a drawing and after every second (`keepSeen`). A person who scrolled the page away from it is not pulled back
+(`looked`). A message that ended brings its end into sight inside the block, and never scrolls the page; the reason is read from its first word
+(`toNewest`).
+
+The page is drawn while the cursor stands in the field (`keeps`, asked by `topologyInteractionActive`), and the field comes back with its words,
+its caret, its own scroll and the height it was pulled to (`held`, `resume`). Any other field of the page puts the drawing off until the
+keyboard leaves it. This one may not: the page itself puts the cursor there after every answer, so a drawing put off by it never came, and an
+assembly stopped on another screen stood as one that runs, its «Start» shut, until the person pressed somewhere (issue #746). Only a word an
+input method is still making (`compositionstart`, `compositionend`) puts it off.
+
+A screen reader is told three things, once each, through one live region that stands outside the block (`cell-chat-status`): that the message
+waits, that its model comes onto the card, how it ended. The seconds are in no live region. The keyboard goes from the shut field to the waiting
+row — `role="group"`, named without its seconds — and back to the field at the end, unless the person has it elsewhere by then.
+
+- Owns: the live region, the places by assembly (`places`), what was said last (`heard`), whether the waiting row is before the person's eyes
+  (`sight`), the ends nobody saw yet (`unseen`).
+- Key exports: `CellChatPage`.
+
+## in-place.js
+
+`InPlace.write(el, html)` writes the markup of one element over the element that stands on the page (issue #746): attributes where they differ, a
+text where it differs, a child the old one has not is put in and one the new one has not goes. What is the same in both is the very same element
+after it. Two are the same by their tag, their `data-t` and their first class (`key`). Nothing is moved — children keep their order. A field's
+value is not its markup and is its owner's to say, and the height a person pulled a field to stays.
+
+- Owns: nothing.
+- Key exports: `InPlace`.
+
+## on-demand-talk.js
+
+`OnDemandTalk.of(group, cell, machine)` — what the page says to a person who writes to an assembly of a switched-on on-demand group (issue
+#746); null where it is written to as any other. One table of states, `SAYS`, gives the words over the field, the first of them in bold:
+
+| `state` | the group's answer | words |
+|---|---|---|
+| `on` | on its card, and its machine says it runs | none |
+| `starting`, `loading` | the caravan brings it, or a hand did | it comes onto the card, and how long a start takes |
+| `leaving` | the card is taken from it this minute | it gives the card up, and who comes next |
+| `free`, `busy` | it stands | write to it, and the caravan puts it on its card itself; who is on the card and what becomes of them (below); its last start |
+| `stuck` | it stands, no room is left, and the rule has weighed who is on the card and keeps them | it stands; who is on the card, and that the caravan takes nobody off; stop another model — under a message that waits, or cancel it; its last start |
+| `held` | an assembly outside the group holds the card | who, and that the caravan does not take it off |
+| `none` | no card of the group takes it | why, card by card, in figures |
+| `failed` | its last start failed | why, in the engine's words |
+| `quiet`, `silent` | the entry does not answer, or the machine does not | no model changes now |
+| `unsaid` | a state this page does not know | none |
+
+The controller names the failure of the last start in `waits` before anything else, for as long as it keeps it, so `waits` says `failed` while the card
+is already cleared for the assembly or the assembly starts on it. The card's own lane says it then (`lanes`: `next`, `state`), and
+`OnDemandTalk.now` puts it in the words `waits` has with no failure: the words, the strip and `comes` are the same as without one, and why the last
+start failed stands beside them — among the words over the field, and under the strip of a message that waits.
+
+Who is on the card is said by what the controller's rule does with them (`OnDemandPlace`, on-demand.js), and no word promises more. The first row
+that holds is said, in the rule's order:
+
+| on the card | words |
+|---|---|
+| a model of two cards is there or comes, or the controller has decided the swap (`draining`) | it finishes its answers and gives the card up: the rule asks for no figure (`release_for_pair`) |
+| the one written to has no figures of its own: changed since its last run, or never started well | it is started beside whoever is there; if the room is not enough, it does not start and the text comes back |
+| one there has none: its settings were saved while it runs, or nobody knows what it holds | it is named and stays on the card; stop it — «if there is not enough room» until the controller says that there is none and moves nobody |
+| nobody the rule can move is enough: it had 15 s to decide, and the controller still says `no-room` (`OnDemandSwap.keeps`, state `stuck`) | one: the caravan does not take it off, for even without it the memory of the card or the RAM of the machine is not enough; several: it takes none of them off, the room it can make is not enough |
+| one, and both are measured | «if there is no room beside it, it finishes its answers and gives the card up», and «but only if its room is enough for this model»; without the first «if» once the controller says there is no room (`no-room`) |
+| several, all measured | one of them at most goes, and only if its room is enough |
+
+The words advise a stop and no restart: between the stop and the start of a restart the card is free, the group puts the assembly that waits on it, and
+one of the two finds no room. Nor do they say «stop the others first» before a start beside them: with nobody waiting, the group fills a free card
+itself, with the one just stopped too (`take_idle`).
+
+The answer does not say before the message whether there is room beside them, hence the first «if», nor before the rule decides whether the room of the
+one that goes is enough, hence the second. Which memory is short — the card's or the machine's — it does not say at all (`waits` is one word, `no-room`),
+so the words of `stuck` name both. They and the strip never stand together, and one takes the other's place in one drawing: `OnDemandSwap.movable`
+decides for both. A group of two cards whose cards both take the model
+names both and who is on them, and promises no single card: the rule clears the first it can.
+
+A start never measured is «not measured», no figure. `waitHtml` is what stands under a message that waits: `OnDemandSwap`'s strip, the same as
+Routing's, with the last start's failure under it where there was one, or the reason in words (`why`): the queue's own, but the words above where one on the card stays or this one is started beside it — «no
+room left on GPU 1» says nothing a person could do. `comes` says the card is promised to the assembly whatever becomes of the message. The field stands
+open in every one of these states; it is shut only while a message waits. Pinned row by row, by the words seen, in `test_js_on_demand_talk.py`.
+
+- Owns: nothing.
+- Key exports: `OnDemandTalk`.
 
 ## launch-config.js
 
@@ -3724,8 +3869,18 @@ For `no-room` the strip weighs every card that takes the model (`cardFit.takes`)
 the group, whichever frees first. It names the card with the earliest moment. A card the rule does not clear for this model is left out
 (`OnDemandSwap.cards`): one an assembly outside the group holds, one another assembly of the group waits for first. A card whose
 resident's moment passed more than 15 s ago (`OnDemandSwap.LATE`, three readings of the groups) while the controller still says no room is
-left out whole: the rule weighs only the resident quiet the longest, and where its memory is not enough nobody on the card moves. The
-moments are the controller's, so Routing reads them at the controller's clock (`BOARD_CLOCK`), not at the page's.
+left out whole: the rule weighs only the resident quiet the longest, and where its memory is not enough nobody on the card moves — but for one
+quiet longer than that, whose slice is not over: the rule weighs it when it is. The 15 s run from the latest of three moments: the resident's own,
+the one the assembly has waited since (`queue.waitingSince`: a message that has just come is weighed at the group's next pass, and the page
+reads that at its next reading), and the one the rule was last free to decide from (`OnDemandGroup.openSince`). There is one start at a time on a
+machine, so they do not run while another model starts there, in this group or in another one (`OnDemandGroup.onMachine`), nor while an assembly
+moves onto the group's card. Every such card left out is `OnDemandSwap.keeps`: the rule moves nobody, and the machine's page says so
+(on-demand-talk.js). The moments are the controller's, so Routing reads them at the controller's clock (`BOARD_CLOCK`), not at the page's.
+
+`OnDemandPlace` is the card a request takes an assembly to and who is on it: `cards`, `others`, and what the rule does with them — `blind`: the
+assembly's own need is not known, so it is started beside them; `kept`: those it never takes off, for what they hold is not known; `cleared`: the
+card is given up whatever the figures are. The conversation of the machine's page says it in words (on-demand-talk.js). `whyWords` asks it too: the
+controller's `free` of a card somebody is on, for an assembly nobody weighed, is «starts beside …», not «there is room on the card».
 
 No strip where no card is left with a resident the rule moves, for `behind`, `free` and `failed`, or for the model on the card: the line of
 why it waits stands there. The strip keeps one height, so a narrow panel cuts its words: each line says them whole in its hover.
@@ -3734,14 +3889,20 @@ why it waits stands there. The strip keeps one height, so a narrow panel cuts it
 slice figures where the controller gave a holder, a start time and a slice, and the group is on. `queue` is null when the proxy
 does not answer. `OnDemandWaits.words` translates the controller's wait reasons and keeps separate wording for a missing estimate.
 
-`OnDemandView` delegates the group list's controls and the assembly page's membership buttons on the document. It sends writes
+`queue.page` of a row says what the machine's page waits for or is answered (issue #746); the field is there only while there is such a message.
+`fromPage(outKey)` gives it to Routing as `{running, waiting, waited}`, null for none.
+
+`OnDemandView` delegates the group list's controls and the assembly page's press «Enable group» on the document. It sends writes
 to the controller and reads the groups again after a write. On the machine page the monitor renders without waiting for the
 group reading. `GroupRead` updates the page when the answer arrives. `paintList` updates countdowns between readings.
 
-The Summary & talk node on the assembly page shows the group and its cards, membership and the join or leave button
-(`on-demand-cell`). `OnDemandRefusal` reads the last start refusal (`startRefusal` on the assembly's server row) and shows it
-under the membership row (`on-demand-cell-refusal`). It uses the page's language for known keys and the controller's text otherwise.
-The next controller answer clears the refusal when it reports null.
+An assembly joins its group and leaves it in the list beside the lanes; the Summary & talk node has no row of the group since issue #746
+(the owner, #737, remark 8). What it says is of the start, between the summary and the talk (`OnDemandStart`, `on-demand-cell-start`):
+`OnDemandRefusal` reads the last start refusal (`startRefusal` on the assembly's server row), whatever the machine's groups
+(`on-demand-cell-refusal`). It uses the page's language for known keys and the controller's text otherwise.
+The next controller answer clears the refusal when it reports null. For an assembly of a switched-off group an administrator has «Enable
+group» there (`on-demand-cell-enable`), with a line that the group is off unless the refusal says so itself.
+`OnDemandView.talk(cellId)` is what the conversation asks of the group (on-demand-talk.js).
 
 ## on-demand-list.js
 
@@ -3858,6 +4019,11 @@ every time the monitor is read (`ACTIVITY_SEEN`, one listener with the cables' d
 the `data-pb-queue-live` holder, which stays while the list in it is written anew, and takes the strip's height (pool-board.css): the list
 was a scroller of its own, 112px high — the second of two waiting requests was cut in half over an empty foot, and a scroll went back to
 the top with every reading (1.3.670). Pinned by `test_js_model_queue.py` and `test_js_pool_board.py`.
+
+The messages a person writes on the machine's page (issue #746) are no requests of the entry, so the monitor has no rows of them: `html(…, page)`
+takes what the group's answer says of them (`OnDemand.fromPage`). One being answered is a slot taken — never more than there are — with a row of
+its own, `pb-queue-slot` `data-t-state` = `page`; those that wait are said over the strip, in the place of «Nobody waits» or beside the
+programs' count. The line on the model's card (`chip`) counts the programs' requests alone.
 
 - Owns: nothing; the board's `queueDrawn` keeps what each mark holds.
 - Key exports: `ModelQueue`, `QueueScale`, `QueueTime`.

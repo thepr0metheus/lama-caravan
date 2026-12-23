@@ -1,0 +1,1238 @@
+//! A person writes on a machine's page to an assembly of a group switched on (issue #746): the message waits for the card with the programs'
+//! requests, the rule of turns brings the assembly, and the answer comes back by the message's number. The stand is the switch's own; behind
+//! it stands the machine's scout, so a message goes the whole way: the desk, the scout's door, the cell.
+
+use super::*;
+use crate::domain::engine_ids::EngineIds;
+use crate::fleet::cell_talk::CellTalk;
+use crate::fleet::on_demand::PageTalk;
+use crate::fleet::on_demand::page_messages::{MessageEnd, PageMessages, RefusedWhy};
+use crate::models::model_list::ModelList;
+use crate::proxies::config::ProxiesConfig;
+use crate::routes::AllRoutes;
+use crate::store::topology::Topology;
+use crate::tests::StandIn;
+use crate::web::server::ServedOnce;
+use std::collections::BTreeSet;
+use std::sync::Condvar;
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+/// What the proxy says of one output's requests: `(cell, waiting since, running, last answer's end)`.
+type Said = (&'static str, Option<f64>, usize, Option<f64>);
+
+/// The machine behind the scout's door, in the test's hand.
+struct Machine {
+    /// Its report but for its cells: its cards and its memory.
+    report: Box<dyn Fn(Vec<Value>) -> Value + Send + Sync>,
+    /// Its cells as its next report names them.
+    nodes: Mutex<Vec<Value>>,
+    /// The cells whose health still says they load.
+    loading: Mutex<BTreeSet<String>>,
+    /// The path whose answers wait for the test to let them go.
+    held: Mutex<Option<&'static str>>,
+    let_go: Condvar,
+    /// The chats asked of its cells: the cell and what was sent.
+    chats: Mutex<Vec<(String, Value)>>,
+}
+
+impl Machine {
+    const CHAT: &'static str = "v1/chat/completions";
+
+    /// The answer of the scout to `request`, read whole. Its models read no pictures, and say so themselves, as llama.cpp does.
+    fn answer(&self, request: &str) -> Vec<u8> {
+        let target = request.split_whitespace().nth(1).unwrap_or_default();
+        let ok = |said: &Value| StandIn::answer("200 OK", "Content-Type: application/json\r\n", said.to_string().as_bytes());
+        if target == "/api/state" {
+            let mut state = (self.report)(self.nodes.lock().unwrap().clone());
+            state["controllerUrl"] = json!("http://controller.test");
+            return ok(&state);
+        }
+        let Some((cell, path)) = target.strip_prefix("/api/cell/").and_then(|rest| rest.split_once('/')) else {
+            return StandIn::answer("404 Not Found", "", b"{}");
+        };
+        if path != Self::CHAT {
+            self.wait_on(path);
+            let loading = self.loading.lock().unwrap().contains(cell);
+            let words = json!({"error": {"message": "Loading model", "code": 503}}).to_string();
+            return if loading {
+                StandIn::answer("503 Service Unavailable", "", words.as_bytes())
+            } else {
+                ok(&json!({"status": "ok"}))
+            };
+        }
+        let sent: Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+        self.chats.lock().unwrap().push((cell.to_string(), sent["messages"].clone()));
+        self.wait_on(path);
+        if request.contains("image_url") {
+            let words = "image input is not supported - hint: if this is unexpected, you may need to provide the mmproj";
+            let refused = json!({"error": {"code": 500, "message": words, "type": "server_error"}}).to_string();
+            return StandIn::answer("500 Internal Server Error", "", refused.as_bytes());
+        }
+        ok(&json!({"choices": [{"message": {"content": format!("Hello from {cell}")}}],
+            "usage": {"prompt_tokens": 3, "completion_tokens": 31}, "timings": {"predicted_n": 31, "predicted_per_second": 96.4}}))
+    }
+
+    /// Its next report names these cells running.
+    fn runs(&self, cells: &[&str]) {
+        self.nodes.lock().unwrap().clear();
+        cells.iter().for_each(|cell| self.brings_up(cell));
+    }
+
+    /// Its next report names this cell running too.
+    fn brings_up(&self, cell: &str) {
+        let mut nodes = self.nodes.lock().unwrap();
+        nodes.retain(|node| node["id"] != cell);
+        nodes.push(json!({"id": cell, "running": true, "phase": "running", "pid": 7}));
+    }
+
+    /// The last words asked of each cell, in their order.
+    fn asked(&self) -> Vec<(String, Value)> {
+        let chats = self.chats.lock().unwrap();
+        chats
+            .iter()
+            .map(|(cell, messages)| (cell.clone(), messages.as_array().unwrap().last().unwrap()["content"].clone()))
+            .collect()
+    }
+
+    fn wait_on(&self, path: &str) {
+        drop(self.let_go.wait_while(self.held.lock().unwrap(), |held| *held == Some(path)).unwrap());
+    }
+
+    /// The answers of its cells wait until they are let go.
+    fn hold(&self) {
+        *self.held.lock().unwrap() = Some(Self::CHAT);
+    }
+
+    /// The word on the health of its cells waits until it is let go.
+    fn hold_health(&self) {
+        *self.held.lock().unwrap() = Some("health");
+    }
+
+    fn go(&self) {
+        *self.held.lock().unwrap() = None;
+        self.let_go.notify_all();
+    }
+
+    /// Returns once `count` chats reached its cells.
+    fn reached(&self, count: usize) {
+        Page::soon("the chat reached the cell", || self.chats.lock().unwrap().len() >= count);
+    }
+}
+
+/// The switch's hands on that machine: a cell it stopped is gone from the machine's reports, and the controller hears the machine at once, as
+/// after every confirmed stop (`ScoutStart::stop`). How long a start takes, the test says (`Machine::runs`).
+struct MachineHands<'page>(&'page Page);
+
+impl CardHands for MachineHands<'_> {
+    fn stop(&self, cell: &str) -> Result<(), String> {
+        self.0.stand.hands.stop(cell)?;
+        self.0.machine.nodes.lock().unwrap().retain(|node| node["id"] != cell);
+        self.0.heard();
+        Ok(())
+    }
+    fn start(&self, cell: &str) -> Result<(), String> {
+        self.0.stand.hands.start(cell)
+    }
+    fn readiness(&self, host: &str, cell: &str) -> Readiness {
+        self.0.stand.pass(self.0.health_takes.load(Ordering::SeqCst));
+        self.0.stand.hands.readiness(host, cell)
+    }
+    fn publish(&self) {}
+}
+
+/// The switch's stand with the machine's scout behind it, and the pages' desk.
+struct Page {
+    stand: Stand,
+    machine: Arc<Machine>,
+    scout: StandIn,
+    says: Mutex<Vec<Said>>,
+    answers: Mutex<Vec<JoinHandle<()>>>,
+    /// The seconds the word on a started cell's health takes within a pass of the rule.
+    health_takes: AtomicU64,
+}
+
+impl Page {
+    /// The group of ON, on the card, and NEXT, stopped: the card has room for one of them.
+    fn new(name: &str) -> Self {
+        let stand = Stand::measured_pair(&format!("page-{name}"), 1_000.0);
+        Self::over(stand, Self::one_card, &[ON])
+    }
+
+    /// The same group with LONE in it, stopped too.
+    fn of_three(name: &str) -> Self {
+        let stand = Stand::measured_pair(&format!("page-{name}"), 1_000.0);
+        OnDemandGroups::of(&stand.app).add(&json!({"groupId": stand.group(), "cellId": LONE})).unwrap();
+        stand.measure(LONE, 8_192, 4_096);
+        Self::over(stand, Self::one_card, &[ON])
+    }
+
+    /// Two groups of one machine: Basalt on the RTX 5090 with a stopped vLLM beside it in its group, and a llama.cpp on the RTX 3090 with a
+    /// stopped small one.
+    fn of_two_cards(name: &str) -> (Self, String, String) {
+        let stand = cards::stand(&format!("page-{name}"));
+        let big = cards::group(&stand, 1, &[cards::BIG, cards::VLLM]);
+        let wide = cards::group(&stand, 0, &[cards::WIDE, cards::SMALL]);
+        let report = |nodes: Vec<Value>| {
+            let up = |cells: [&str; 2]| nodes.iter().any(|node| cells.iter().any(|cell| node["id"] == *cell));
+            let free = [Self::free_mib(up([cards::WIDE, cards::SMALL])), Self::free_mib(up([cards::BIG, cards::VLLM]))];
+            let mut said = cards::payload(nodes, 20.0);
+            for (card, free) in free.into_iter().enumerate() {
+                said["gpus"][card]["memoryFreeMiB"] = json!(free);
+            }
+            said
+        };
+        (Self::over(stand, report, &[cards::BIG, cards::WIDE]), big, wide)
+    }
+
+    /// One group over both cards of a machine: ON and NEXT take the two of them each, and the small one, which takes one, runs.
+    fn of_a_pair(name: &str) -> Self {
+        Self::over(train_queue(&format!("page-{name}")), |nodes| cards::payload(nodes, 20.0), &[cards::SMALL])
+    }
+
+    fn over(stand: Stand, report: impl Fn(Vec<Value>) -> Value + Send + Sync + 'static, running: &[&str]) -> Self {
+        let machine = Arc::new(Machine {
+            report: Box::new(report),
+            nodes: Mutex::default(),
+            loading: Mutex::default(),
+            held: Mutex::default(),
+            let_go: Condvar::new(),
+            chats: Mutex::default(),
+        });
+        let behind = Arc::clone(&machine);
+        let scout = StandIn::serving_at_once(move |request| behind.answer(request));
+        let address = scout.address().to_string();
+        stand.app.admin.change(|doc| {
+            Topology::of(doc).hosts()["hotel"]["agentUrl"] = json!(address);
+        });
+        machine.runs(running);
+        let page =
+            Self { stand, machine, scout, says: Mutex::default(), answers: Mutex::default(), health_takes: AtomicU64::default() };
+        page.heard();
+        page.second();
+        page
+    }
+
+    /// What a card has free: it holds one of its group's assemblies and has no room for another.
+    fn free_mib(held: bool) -> f64 {
+        if held { 1_000.0 } else { 24_000.0 }
+    }
+
+    fn one_card(nodes: Vec<Value>) -> Value {
+        let free_mib = Self::free_mib(!nodes.is_empty());
+        json!({"host": {"id": "hotel", "name": "hotel"}, "cpu": {"ram": {"usedGb": 40.0, "totalGb": 64}}, "llamaNodes": nodes,
+            "gpus": [{"index": 0, "name": "NVIDIA GeForce RTX 5090", "memoryTotalMiB": 32_607, "memoryFreeMiB": free_mib}],
+            "modelCache": {"keep": 1, "work": {"dir": "/nvme/work", "chosen": true}}})
+    }
+
+    fn desk(&self) -> PageTalk<'_> {
+        PageTalk::of(&self.stand.app)
+    }
+
+    fn now(&self) -> f64 {
+        self.stand.app.now()
+    }
+
+    /// The controller hears the machine now, as it does every 5 s while a board is watched.
+    fn heard(&self) {
+        FleetReads::of(&self.stand.app).pull("hotel").unwrap();
+    }
+
+    /// What the proxy says from now on.
+    fn says(&self, said: &[Said]) {
+        *self.says.lock().unwrap() = said.to_vec();
+    }
+
+    /// A second of the controller: the proxy says its word anew, the rule of turns has its pass, and the pages' desk its own after it.
+    fn second(&self) {
+        self.stand.pass(1);
+        self.stand.proxy(&self.says.lock().unwrap());
+        OnDemandSwitch::with_hands(&self.stand.app, Box::new(MachineHands(self))).tick();
+        self.answers.lock().unwrap().extend(self.desk().pass());
+    }
+
+    /// So many seconds, the machine heard every 5 of them.
+    fn seconds(&self, count: usize) {
+        for at in 1..=count {
+            if at % 5 == 0 {
+                self.heard();
+            }
+            self.second();
+        }
+    }
+
+    /// So much later, nothing asked and nothing answered meanwhile: only the last second has its passes.
+    fn later(&self, seconds: u64) {
+        self.stand.pass(seconds - 1);
+        self.heard();
+        self.second();
+    }
+
+    /// Seconds until `there`, a hundred of them at most.
+    fn until(&self, what: &str, there: impl Fn(&Self) -> bool) {
+        for _ in 0..100 {
+            if there(self) {
+                return;
+            }
+            self.seconds(1);
+            self.heard();
+        }
+        panic!("not in 100 s: {what}; {:?} {:?} {}", self.stand.lane(), self.hands(), self.stand.said_group(&self.stand.group()));
+    }
+
+    /// Waits by the wall clock: an answer comes on a thread of its own.
+    fn soon(what: &str, there: impl Fn() -> bool) {
+        for _ in 0..4_000 {
+            if there() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("not in 20 s: {what}");
+    }
+
+    fn body(cell: &str, text: &str) -> Value {
+        json!({"cellId": cell, "mode": "text-chat", "text": text, "history": []})
+    }
+
+    /// A message to `cell`: its number.
+    fn ask(&self, cell: &str, text: &str) -> String {
+        let said = self.desk().ask(Self::body(cell, text)).unwrap();
+        assert_eq!(said["cellId"], cell);
+        said["id"].as_str().unwrap().to_string()
+    }
+
+    fn said(&self, id: &str) -> Value {
+        self.desk().said(id)
+    }
+
+    fn state(&self, id: &str) -> String {
+        self.said(id)["state"].as_str().unwrap().to_string()
+    }
+
+    /// What became of the message `id` once its answer is over.
+    fn over_with(&self, id: &str) -> Value {
+        Self::soon("the answer is over", || self.said(id)["state"] != "running");
+        self.said(id)
+    }
+
+    /// How many times the health of `cell` was asked.
+    fn healths(&self, cell: &str) -> usize {
+        let health = format!("/{cell}/health");
+        self.scout.asked().iter().filter(|asked| asked.contains(&health)).count()
+    }
+
+    /// The stops and the starts the rule asked of the machine.
+    fn hands(&self) -> Vec<String> {
+        self.stand.hands.done()
+    }
+
+    fn draining(&self) -> bool {
+        self.stand.swap().lanes.values().any(|lane| matches!(lane.phase, SwapPhase::Draining { .. }))
+    }
+
+    /// The rule swaps ON for `next`, whose start its machine takes and brings up.
+    fn swapped_to(&self, next: &str) {
+        self.until("the next one is asked to start", |page| page.hands().last() == Some(&format!("start {next}")));
+        self.machine.runs(&[next]);
+        self.stand.ready();
+    }
+
+    /// The row of `cell` in the group's list.
+    fn row(&self, cell: &str) -> Value {
+        cards::said(&self.stand, &self.stand.group(), cell)
+    }
+}
+
+/// Requirements 1–3 and 7: the message waits like a program's request, the one on the card finishes its answer and its agent has its pause,
+/// the card changes hands by the rule, and the answer comes back with its figures and how long it waited.
+#[test]
+fn a_message_brings_a_stopped_model_onto_the_card_and_its_answer_comes_back() {
+    let page = Page::new("swap");
+    page.says(&[(ON, None, 1, None)]);
+    let asked_at = page.now();
+    let id = page.ask(NEXT, "Hello");
+    assert_eq!(page.said(&id), json!({"id": id, "cellId": NEXT, "state": "waiting", "waitedSeconds": 0.0}));
+    page.seconds(70);
+    assert_eq!(page.hands(), Vec::<String>::new(), "the one on the card finishes its answer first, its minute over or not");
+    assert_eq!(page.said(&id)["waitedSeconds"], 70.0);
+    page.says(&[(ON, None, 0, Some(page.now()))]);
+    page.seconds(9);
+    assert_eq!(page.hands(), Vec::<String>::new(), "and its agent has its pause of 10 s");
+    page.seconds(2);
+    assert_eq!(page.hands(), [format!("stop {ON}")]);
+    page.swapped_to(NEXT);
+    assert_eq!(page.machine.asked(), [], "negative: nothing is asked of a model that is not up");
+    page.second();
+    let waited = page.now() - asked_at;
+    let said = page.over_with(&id);
+    assert_eq!(said["state"], "done", "{said}");
+    assert_eq!(said["waitedSeconds"], waited, "until it went, the answer's own time apart");
+    let answer = &said["answer"];
+    assert_eq!((&answer["text"], &answer["status"]), (&json!(format!("Hello from {NEXT}")), &json!(200)));
+    assert_eq!(answer["tokens"], json!({"read": 3, "written": 31}));
+    assert_eq!(answer["speed"], json!({"written": 96.4}));
+    assert_eq!(page.machine.asked(), [(NEXT.to_string(), json!("Hello"))], "once, to it alone");
+}
+
+/// The machine's last report was made before the start, and the next one is a minute away: the message does not wait for it, nor is it
+/// refused «start it first» by it.
+#[test]
+fn a_message_does_not_wait_for_the_next_report_of_a_model_just_opened() {
+    let page = Page::new("lagging-report");
+    let id = page.ask(NEXT, "Hello");
+    page.until("the next one is asked to start", |page| page.hands().len() == 2);
+    page.stand.ready();
+    page.machine.runs(&[NEXT]);
+    for _ in 0..3 {
+        page.second();
+    }
+    assert_eq!(page.over_with(&id)["state"], "done");
+}
+
+/// The report asked for right after a start names the model running, and may still say its card as it stood before the load: the scout reads
+/// the cards every 10 s at most. The message goes by that report at once, and the rule gives no card by it: the machine's next one decides.
+#[test]
+fn the_report_asked_after_a_start_gives_the_card_to_no_other_model() {
+    let stand = Stand::measured_pair("page-cards-before-the-load", 1_000.0);
+    OnDemandGroups::of(&stand.app).add(&json!({"groupId": stand.group(), "cellId": LONE})).unwrap();
+    stand.measure(LONE, 8_192, 4_096);
+    let free = Arc::new(AtomicI64::new(1_000));
+    let left = Arc::clone(&free);
+    let report = move |nodes: Vec<Value>| {
+        let mut said = Page::one_card(nodes);
+        said["gpus"][0]["memoryFreeMiB"] = json!(left.load(Ordering::SeqCst));
+        said
+    };
+    let page = Page::over(stand, report, &[ON]);
+    let id = page.ask(NEXT, "Hello");
+    page.until("the card is given up", |page| page.hands().last() == Some(&format!("stop {ON}")));
+    free.store(24_000, Ordering::SeqCst);
+    page.swapped_to(NEXT);
+    page.says(&[(LONE, Some(page.now()), 0, None)]);
+    page.health_takes.store(1, Ordering::SeqCst);
+    page.second();
+    assert_eq!(holder_ids(&page.stand.lane()), [NEXT]);
+    assert_ne!(page.state(&id), "waiting", "the message goes in the pass that opens the model");
+    let swapped = [format!("stop {ON}"), format!("start {NEXT}")];
+    for _ in 0..3 {
+        page.second();
+        assert_eq!(page.hands(), swapped, "LONE would not fit: the card is read as it was before NEXT loaded");
+    }
+    free.store(1_000, Ordering::SeqCst);
+    page.heard();
+    page.second();
+    assert_eq!(page.row(LONE)["waits"]["reason"], "no-room", "the next report says the card as it is");
+    assert_eq!(page.hands(), swapped);
+}
+
+/// Requirement 2, «наравне с запросами программ»: the card goes to the one that waits longest, a person or a program.
+#[test]
+fn the_longest_wait_goes_first_a_page_s_or_a_program_s() {
+    for (case, program_since, first) in [("page-first", 1_002.0, NEXT), ("program-first", 1_000.5, LONE)] {
+        let page = Page::of_three(case);
+        assert_eq!(page.now(), 1_001.0);
+        page.says(&[(LONE, Some(program_since), 0, None)]);
+        page.ask(NEXT, "Hello");
+        page.until("the swap is decided", Page::draining);
+        let phase = page.stand.lane().phase;
+        assert!(matches!(&phase, SwapPhase::Draining { to, .. } if to == first), "{case}: {phase:?}");
+        let other = if first == NEXT { LONE } else { NEXT };
+        assert_eq!(page.row(other)["waits"]["reason"], "behind", "{case}: the other one hears it is behind");
+    }
+}
+
+/// A model someone writes to is not one started for nobody (`take_idle`): it waits behind the one ahead of it, though it would fit beside.
+#[test]
+fn a_message_does_not_pass_the_one_ahead_of_it() {
+    let stand = Stand::new("page-behind");
+    OnDemandGroups::of(&stand.app).add(&json!({"groupId": stand.group(), "cellId": LONE})).unwrap();
+    for (cell, mib) in [(ON, 8_192), (LONE, 8_192), (NEXT, 2_048)] {
+        stand.measure(cell, mib, 2_048);
+    }
+    let free = Arc::new(AtomicI64::new(1_000));
+    let left = Arc::clone(&free);
+    let report = move |nodes: Vec<Value>| {
+        let mut said = Page::one_card(nodes);
+        said["gpus"][0]["memoryFreeMiB"] = json!(left.load(Ordering::SeqCst));
+        said
+    };
+    let page = Page::over(stand, report, &[ON]);
+    page.says(&[(ON, None, 1, None), (LONE, Some(page.now()), 0, None)]);
+    page.second();
+    page.ask(NEXT, "Hello");
+    free.store(4_000, Ordering::SeqCst);
+    page.seconds(10);
+    assert_eq!(page.hands(), Vec::<String>::new());
+    assert_eq!(page.row(NEXT)["waits"]["reason"], "behind");
+}
+
+/// Requirement 7: an answer to a page keeps its model on the card, whichever door it came by, and its agent's pause counts from its end.
+#[test]
+fn a_model_that_answers_a_page_keeps_its_card_until_the_answer_ends() {
+    for door in ["message", "at-once"] {
+        let page = Page::new(&format!("answers-{door}"));
+        page.machine.hold();
+        page.says(&[(NEXT, Some(page.now()), 0, None)]);
+        let app = Arc::clone(&page.stand.app);
+        let talk = std::thread::spawn(move || match door {
+            "message" => PageTalk::of(&app).ask(Page::body(ON, "Hello")).map(|said| said["id"].clone()),
+            _ => PageTalk::of(&app).at_once(Page::body(ON, "Hello")).map(|said| said["text"].clone()),
+        });
+        page.machine.reached(1);
+        assert_eq!(page.row(ON)["queue"]["running"], 1, "{door}: the group's list counts it");
+        page.seconds(90);
+        assert_eq!(page.hands(), Vec::<String>::new(), "{door}: its minute is over, and its answer is not cut");
+        assert_eq!(page.stand.lane().phase, SwapPhase::Steady);
+        page.machine.go();
+        let said = talk.join().unwrap().unwrap();
+        if door == "message" {
+            let over = page.over_with(said.as_str().unwrap());
+            assert_eq!((&over["answer"]["text"], &over["waitedSeconds"]), (&json!(format!("Hello from {ON}")), &json!(0.0)));
+        } else {
+            assert_eq!(said, format!("Hello from {ON}"));
+        }
+        let ended = page.now();
+        assert_eq!(page.row(ON)["queue"]["lastDoneAt"], ended, "{door}");
+        page.seconds(9);
+        assert_eq!(page.stand.lane().phase, SwapPhase::Steady, "{door}: 9 s after the answer its agent still has its pause");
+        page.seconds(2);
+        assert_eq!(page.hands(), [format!("stop {ON}")], "{door}");
+    }
+}
+
+/// A cell made under a port is asked by that number too (`CellId::read`): its answer keeps it on the card like any other.
+#[test]
+fn an_answer_is_counted_whichever_word_its_cell_is_asked_by() {
+    let stand = Stand::measured_pair("page-by-port", 1_000.0);
+    let config = json!({"MODEL_FILE": "proton/sierra-d.gguf", "MODEL_NAME": "sierra-d"});
+    ServerCells::of(&stand.app).fixture_slot("hotel", "c23105", Some(&config), None, None).unwrap();
+    OnDemandGroups::of(&stand.app).add(&json!({"groupId": stand.group(), "cellId": "c23105"})).unwrap();
+    let page = Page::over(stand, Page::one_card, &["c23105"]);
+    page.machine.hold();
+    let app = Arc::clone(&page.stand.app);
+    let talk = std::thread::spawn(move || PageTalk::of(&app).at_once(Page::body("23105", "Hello")));
+    page.machine.reached(1);
+    assert_eq!(page.row("c23105")["queue"]["running"], 1);
+    page.machine.go();
+    assert_eq!(talk.join().unwrap().unwrap()["text"], "Hello from c23105");
+}
+
+/// A model of two cards takes them both for a message, and only once the one on either of them has answered its own page and had its pause.
+#[test]
+fn a_model_of_two_cards_is_brought_for_a_message() {
+    let page = Page::of_a_pair("pair");
+    page.machine.hold();
+    let first = page.ask(cards::SMALL, "Hello");
+    page.machine.reached(1);
+    let id = page.ask(ON, "Hello");
+    page.seconds(70);
+    assert_eq!(page.hands(), Vec::<String>::new(), "the answer to a page is not cut");
+    page.machine.go();
+    page.over_with(&first);
+    page.seconds(9);
+    assert_eq!(page.hands(), Vec::<String>::new(), "and its agent has its pause");
+    page.swapped_to(ON);
+    page.until("the message goes", |page| page.state(&id) != "waiting");
+    assert_eq!(page.over_with(&id)["answer"]["text"], format!("Hello from {ON}"));
+    assert_eq!(page.hands(), [format!("stop {}", cards::SMALL), format!("start {ON}")]);
+}
+
+/// Two cards are given back to the one on them where the message is taken back before the stop: that is the rule of a pair for programs too.
+#[test]
+fn a_pair_of_cards_goes_back_when_its_message_is_taken_back_in_time() {
+    let page = Page::of_a_pair("pair-cancelled");
+    let id = page.ask(ON, "Hello");
+    page.until("the swap is decided", Page::draining);
+    page.desk().cancel(&json!({"id": id})).unwrap();
+    page.seconds(5);
+    assert!(!page.draining());
+    assert_eq!(page.hands(), Vec::<String>::new());
+}
+
+/// Trap 4: a decided swap of one card is taken back only while its start still waits for the card's memory.
+#[test]
+fn a_start_that_waits_for_the_card_s_memory_goes_with_its_message() {
+    let starved = |nodes: Vec<Value>| {
+        let mut said = Page::one_card(nodes);
+        said["gpus"][0]["memoryFreeMiB"] = json!(1_000.0);
+        said
+    };
+    let page = Page::over(Stand::measured_pair("page-memory", 1_000.0), starved, &[ON]);
+    let id = page.ask(NEXT, "Hello");
+    let waits = |page: &Page| matches!(page.stand.lane().phase, SwapPhase::Starting { waiting_vram: true, .. });
+    page.until("the start waits for the memory", waits);
+    for _ in 0..3 {
+        page.second();
+        assert!(waits(&page), "it waits while the message does: {:?}", page.stand.lane().phase);
+    }
+    page.desk().cancel(&json!({"id": id})).unwrap();
+    page.seconds(5);
+    assert_eq!(page.stand.lane().phase, SwapPhase::Steady);
+    assert_eq!(page.hands(), [format!("stop {ON}")], "negative: nothing is started for nobody");
+}
+
+/// A group switched off lets the answer to a page end before it stops the model, as it lets a program's.
+#[test]
+fn a_group_switched_off_lets_an_answer_to_a_page_end() {
+    let page = Page::new("off-while-it-answers");
+    page.machine.hold();
+    let id = page.ask(ON, "Hello");
+    page.machine.reached(1);
+    page.stand.switch(false).unwrap();
+    page.seconds(30);
+    assert_eq!(page.hands(), Vec::<String>::new());
+    page.machine.go();
+    assert_eq!(page.over_with(&id)["state"], "done");
+    page.seconds(3);
+    assert_eq!(page.hands(), [format!("stop {ON}")]);
+}
+
+/// Trap 3: the caravan has decided to take the model off the card. A message to it waits in the queue and never reaches it, and the door of
+/// before says so in words.
+#[test]
+fn a_message_to_a_model_that_leaves_its_card_waits_in_the_queue() {
+    let page = Page::new("leaving");
+    page.says(&[(NEXT, Some(page.now()), 0, None)]);
+    page.until("the swap is decided", Page::draining);
+    let id = page.ask(ON, "Hello");
+    assert_eq!(page.state(&id), "waiting");
+    let refused = page.desk().at_once(Page::body(ON, "Hello")).unwrap_err();
+    assert_eq!((refused.status, refused.said.as_ref().map(|said| said.key)), (409, Some("cellTalkNotOnCard")));
+    page.seconds(2);
+    assert_eq!(page.hands(), [format!("stop {ON}")], "the decision stands");
+    assert_eq!((page.state(&id).as_str(), page.machine.asked()), ("waiting", Vec::new()));
+    page.says(&[]);
+    page.swapped_to(NEXT);
+    page.until("it comes back to the card for its message", |page| page.hands().len() == 4);
+    page.machine.runs(&[ON]);
+    page.until("the message goes", |page| page.state(&id) != "waiting");
+    assert_eq!(page.over_with(&id)["answer"]["text"], format!("Hello from {ON}"));
+}
+
+/// The check that a model is on its card and the mark of its answer are one action: a pass that reads the requests in between waits for both.
+#[test]
+fn no_pass_reads_the_requests_between_the_check_and_the_mark() {
+    let messages = Arc::new(PageMessages::default());
+    let clock: Arc<dyn Clock> = HandClock::at(1_000);
+    let (say, hear) = std::sync::mpsc::channel();
+    let pass = Arc::clone(&messages);
+    let talking = messages.begin(&clock, ON, || {
+        std::thread::spawn(move || say.send(pass.demand().get(ON).map(|asked| asked.running)));
+        assert!(hear.recv_timeout(Duration::from_millis(200)).is_err(), "the pass waits while the card is checked");
+        true
+    });
+    assert!(talking.is_some());
+    assert_eq!(hear.recv_timeout(Duration::from_secs(20)), Ok(Some(1)), "and reads the answer under way");
+    drop(talking);
+    let after = messages.demand().remove(ON).unwrap();
+    assert_eq!((after.running, after.last_done), (0, Some(1_000.0)));
+    assert!(messages.begin(&clock, ON, || false).is_none(), "negative: a card that is not its own takes no answer");
+    assert_eq!(messages.demand()[ON].running, 0);
+
+    let id = messages.keep(ON, json!({"text": "Hello"}), 1_000.0).unwrap();
+    assert!(messages.take(&clock, &id, || false).is_none(), "negative: nor a message, which waits on");
+    let (say, hear) = std::sync::mpsc::channel();
+    let pass = Arc::clone(&messages);
+    let taken = messages.take(&clock, &id, || {
+        std::thread::spawn(move || say.send(pass.demand().get(ON).map(|asked| (asked.waiting, asked.running))));
+        assert!(hear.recv_timeout(Duration::from_millis(200)).is_err(), "the pass waits here too");
+        true
+    });
+    assert_eq!(hear.recv_timeout(Duration::from_secs(20)), Ok(Some((0, 1))), "and reads it answered, not waiting");
+    drop(taken);
+}
+
+/// An answer that began while a pass was deciding — after it read the requests and before it wrote what it decided — is waited for.
+#[test]
+fn an_answer_that_began_as_the_swap_was_decided_is_waited_for() {
+    let page = Page::new("began-meanwhile");
+    page.says(&[(NEXT, Some(page.now()), 0, None)]);
+    page.until("the swap is decided", Page::draining);
+    let app = &page.stand.app;
+    let talking = app.on_demand.pages.begin(&app.clock, ON, || true);
+    page.seconds(30);
+    assert_eq!(page.hands(), Vec::<String>::new());
+    drop(talking);
+    page.seconds(2);
+    assert_eq!(page.hands(), [format!("stop {ON}")]);
+}
+
+/// The desk looks at the card again as it hands the message over: here the group is switched off while the model's health is asked.
+#[test]
+fn a_model_that_leaves_while_its_health_is_asked_gets_no_message() {
+    let page = Page::new("leaves-meanwhile");
+    page.machine.hold_health();
+    let app = Arc::clone(&page.stand.app);
+    let asked = std::thread::spawn(move || PageTalk::of(&app).ask(Page::body(ON, "Hello")).unwrap());
+    Page::soon("its health is asked", || page.healths(ON) > 0);
+    page.stand.switch(false).unwrap();
+    // The rule's pass alone: the desk's would ask the same health, and wait beside the question above.
+    page.stand.tick();
+    page.machine.go();
+    let said = asked.join().unwrap();
+    assert_eq!(said["state"], "waiting");
+    page.second();
+    assert_eq!(page.said(said["id"].as_str().unwrap())["reason"], "off");
+    assert_eq!(page.machine.asked(), []);
+}
+
+/// Requirements 4 and 5: taken back, or its page gone, a message leaves the queue, and no card changes for it.
+#[test]
+fn a_message_taken_back_or_left_changes_no_card() {
+    for case in ["cancelled", "left"] {
+        let page = Page::new(case);
+        page.says(&[(ON, None, 1, None)]);
+        let id = page.ask(NEXT, "Hello");
+        page.later(299);
+        assert_eq!(page.row(NEXT)["queue"]["waiting"], 1, "{case}: 299 s with no word of its page");
+        if case == "cancelled" {
+            assert_eq!(page.desk().cancel(&json!({"id": id})).unwrap()["state"], "cancelled");
+        } else {
+            page.seconds(2);
+        }
+        assert_eq!(page.row(NEXT)["queue"]["waiting"], 0, "{case}");
+        page.says(&[(ON, None, 0, Some(page.now()))]);
+        page.later(140);
+        page.seconds(10);
+        assert_eq!(page.hands(), Vec::<String>::new(), "{case}: nobody waits, and the card stays as it is");
+        let said = page.said(&id);
+        let (state, reason) = if case == "left" { ("refused", json!("left")) } else { ("cancelled", Value::Null) };
+        assert_eq!((said["state"].as_str(), &said["reason"]), (Some(state), &reason), "{case}: a page that comes back hears it");
+        assert_eq!(page.machine.asked(), []);
+    }
+}
+
+/// Trap 6: a browser asks from a hidden tab once a minute or less often. Such a page is there.
+#[test]
+fn a_page_in_a_hidden_tab_keeps_its_message() {
+    let page = Page::new("hidden-tab");
+    page.says(&[(ON, None, 1, None)]);
+    let id = page.ask(NEXT, "Hello");
+    for _ in 0..5 {
+        page.later(200);
+        assert_eq!(page.state(&id), "waiting");
+    }
+}
+
+/// «Отменить» comes too late for an answer under way: it changes nothing and says so.
+#[test]
+fn an_answer_under_way_is_not_taken_back() {
+    let page = Page::new("late-cancel");
+    page.machine.hold();
+    let id = page.ask(ON, "Hello");
+    page.machine.reached(1);
+    assert_eq!(page.desk().cancel(&json!({"id": id})).unwrap()["state"], "running");
+    page.machine.go();
+    assert_eq!(page.over_with(&id)["state"], "done");
+    assert_eq!(page.desk().cancel(&json!({"id": id})).unwrap()["state"], "done");
+}
+
+/// Requirement 6: each way a message gets no answer is said by its reason and in words.
+#[test]
+fn a_message_that_gets_no_answer_says_why() {
+    let refused = |page: &Page, id: &str, reason: &str| {
+        let said = page.said(id);
+        assert_eq!((&said["state"], &said["reason"]), (&json!("refused"), &json!(reason)), "{said}");
+        assert_eq!(page.row_waiting(NEXT), 0, "it waits no more");
+        said["error"].as_str().unwrap().to_string()
+    };
+
+    let page = Page::new("start-fails");
+    page.stand.hands.0.starts.lock().unwrap().push_back(Err("the model file is not there".to_string()));
+    let id = page.ask(NEXT, "Hello");
+    page.until("it is over", |page| page.state(&id) != "waiting");
+    assert_eq!(refused(&page, &id, "failed"), "the model file is not there");
+    let again = page.ask(NEXT, "Hello");
+    assert_eq!(refused(&page, &again, "failed"), "the model file is not there", "as a program hears it while it is said");
+
+    let stand = Stand::new("page-fits-no-card");
+    stand.measure(NEXT, 99_999, 4_096);
+    let page = Page::over(stand, Page::one_card, &[ON]);
+    let id = page.ask(NEXT, "Hello");
+    page.seconds(2);
+    assert!(refused(&page, &id, "failed").contains("GPU 0"), "{}", page.said(&id));
+
+    let page = Page::new("group-off");
+    let id = page.ask(NEXT, "Hello");
+    page.stand.switch(false).unwrap();
+    page.second();
+    assert!(refused(&page, &id, "off").contains("is off"));
+
+    let page = Page::new("taken-out");
+    let id = page.ask(NEXT, "Hello");
+    OnDemandGroups::of(&page.stand.app).remove(&json!({"groupId": page.stand.group(), "cellId": NEXT})).unwrap();
+    page.second();
+    assert!(refused(&page, &id, "removed").contains(NEXT));
+
+    let page = Page::new("deleted");
+    let id = page.ask(NEXT, "Hello");
+    assert!(ServerCells::of(&page.stand.app).delete_slot(NEXT));
+    page.second();
+    assert!(refused(&page, &id, "deleted").contains(NEXT));
+}
+
+/// The wait's limit is the programs' own, `queueLimitSec`; nought is no limit.
+#[test]
+fn a_message_waits_as_long_as_a_program_s_request_may() {
+    for (limit, state) in [(100, "refused"), (0, "waiting")] {
+        let page = Page::new(&format!("limit-{limit}"));
+        page.limit(limit);
+        page.says(&[(ON, None, 1, None)]);
+        let id = page.ask(NEXT, "Hello");
+        page.later(99);
+        assert_eq!(page.state(&id), "waiting");
+        page.seconds(1);
+        let said = page.said(&id);
+        assert_eq!(said["state"], state, "{limit}: {said}");
+        if state == "refused" {
+            assert_eq!((&said["reason"], &said["limitSeconds"]), (&json!("limit"), &json!(100)));
+            assert_eq!(page.hands(), Vec::<String>::new());
+        }
+    }
+}
+
+/// A message whose model got its card in the very pass its limit ran out in goes, as a program's request does (`proxy/src/admission.rs`).
+#[test]
+fn a_card_that_comes_with_the_limit_answers() {
+    let page = Page::new("limit-and-card");
+    page.limit(100);
+    page.says(&[(ON, None, 1, None)]);
+    let id = page.ask(NEXT, "Hello");
+    page.machine.runs(&[NEXT]);
+    page.later(150);
+    assert_eq!(page.over_with(&id)["state"], "done", "{}", page.said(&id));
+}
+
+/// Two tabs write to one model, and both are answered: each by its own number.
+#[test]
+fn two_messages_of_one_model_are_both_answered() {
+    let page = Page::new("two-messages");
+    let since = page.now();
+    let one = page.ask(NEXT, "One");
+    page.second();
+    let other = page.ask(NEXT, "Other");
+    assert_ne!(one, other);
+    let queue = page.row(NEXT)["queue"].take();
+    assert_eq!((&queue["waiting"], &queue["waitingSince"]), (&json!(2), &json!(since)), "since the first of them");
+    page.swapped_to(NEXT);
+    page.until("both went", |page| page.state(&one) != "waiting" && page.state(&other) != "waiting");
+    assert_eq!((page.over_with(&one)["state"].as_str(), page.over_with(&other)["state"].as_str()), (Some("done"), Some("done")));
+    let mut asked: Vec<Value> = page.machine.asked().into_iter().map(|(_, text)| text).collect();
+    asked.sort_by_key(ToString::to_string);
+    assert_eq!(asked, [json!("One"), json!("Other")]);
+    assert_eq!(page.row(NEXT)["queue"]["running"], 0);
+}
+
+/// Two groups of one machine, a card each: each message brings its own model onto its own card.
+#[test]
+fn messages_to_two_models_of_two_cards_bring_each_onto_its_own() {
+    let (page, big, wide) = Page::of_two_cards("two-cards");
+    let (vllm, small) = (page.ask(cards::VLLM, "Hello"), page.ask(cards::SMALL, "Hello"));
+    page.stand.ready();
+    page.until("both are asked to start", |page| {
+        let asked = [cards::VLLM, cards::SMALL].map(|cell| (cell, page.hands().contains(&format!("start {cell}"))));
+        asked.iter().filter(|(_, started)| *started).for_each(|(cell, _)| page.machine.brings_up(cell));
+        asked.iter().all(|(_, started)| *started)
+    });
+    page.until("both went", |page| page.state(&vllm) != "waiting" && page.state(&small) != "waiting");
+    for (id, cell) in [(&vllm, cards::VLLM), (&small, cards::SMALL)] {
+        assert_eq!(page.over_with(id)["answer"]["text"], format!("Hello from {cell}"));
+    }
+    assert_eq!(holder_ids(&cards::lane(&page.stand, &big, 1)), [cards::VLLM]);
+    assert_eq!(holder_ids(&cards::lane(&page.stand, &wide, 0)), [cards::SMALL]);
+}
+
+/// Trap 1: the proxy writes its file every 5 s while nothing changes, and a message that came since is in the rule's reading already, its
+/// share said apart: Routing takes the programs' own from the proxy. The moment stays the proxy's.
+#[test]
+fn a_message_is_in_the_reading_before_the_proxy_writes_again() {
+    let page = Page::new("proxy-cache");
+    page.says(&[(NEXT, Some(990.0), 0, None)]);
+    page.second();
+    assert_eq!(page.row(NEXT)["queue"], json!({"waiting": 1, "waitingSince": 990.0, "running": 0, "lastDoneAt": null}));
+    let written = page.now();
+    page.stand.pass(3);
+    page.ask(NEXT, "Hello");
+    let mine = json!({"waiting": 1, "waitingSince": page.now(), "running": 0});
+    assert_eq!(
+        page.row(NEXT)["queue"],
+        json!({"waiting": 2, "waitingSince": 990.0, "running": 0, "lastDoneAt": null, "page": mine})
+    );
+    let demand = crate::fleet::on_demand::demand::ProxyDemand::of(&page.stand.app).read().unwrap();
+    assert_eq!(demand.at, written, "when the proxy wrote it, not when the message came");
+    let since = page.now();
+    page.says(&[(NEXT, Some(since + 1.0), 0, None)]);
+    page.second();
+    assert_eq!(page.row(NEXT)["queue"]["waitingSince"], since, "since the message, where it is the older one");
+}
+
+/// Trap 2: a proxy that says nothing decides nothing. The message waits, no card changes, and the model on its card still answers.
+#[test]
+fn while_the_proxy_is_silent_no_card_changes_and_the_model_on_it_answers() {
+    let page = Page::new("silent-proxy");
+    page.stand.pass(16);
+    let waits = page.ask(NEXT, "Hello");
+    for _ in 0..80 {
+        page.stand.pass(1);
+        page.heard();
+        page.stand.tick();
+        page.desk().pass();
+    }
+    assert_eq!((page.state(&waits).as_str(), page.hands()), ("waiting", Vec::new()));
+    assert_eq!(page.row(NEXT)["queue"], Value::Null);
+    let id = page.ask(ON, "Hello");
+    assert_eq!(page.over_with(&id)["state"], "done");
+}
+
+/// Trap 8: only a running cell says whether it reads pictures, so a message with one is refused when it goes, not when it comes.
+#[test]
+fn a_picture_is_refused_when_the_message_goes_if_the_model_reads_none() {
+    let page = Page::new("picture");
+    let mut body = Page::body(NEXT, "What is this?");
+    body["attachments"] = json!([{"name": "shot.png", "type": "image/png", "data": "UklGRg=="}]);
+    let id = page.desk().ask(body).unwrap()["id"].as_str().unwrap().to_string();
+    page.swapped_to(NEXT);
+    *page.machine.nodes.lock().unwrap() =
+        vec![json!({"id": NEXT, "running": true, "phase": "running", "pid": 7, "modalities": {"vision": false}})];
+    page.until("it is over", |page| !["waiting", "running"].contains(&page.state(&id).as_str()));
+    let said = page.said(&id);
+    assert_eq!((&said["state"], &said["reason"]), (&json!("refused"), &json!("cell")), "{said}");
+    assert!(said["error"].as_str().unwrap().contains("does not read pictures"), "{said}");
+    assert_eq!(page.machine.asked(), []);
+}
+
+/// What a cell answers of itself is an answer, as at the door of before: a refusal of its own is in `answer.error`. So comes that of a picture
+/// where the machine's report does not say what the model reads: the message goes, and the model says it.
+#[test]
+fn a_refusal_of_the_model_itself_is_its_answer() {
+    let page = Page::new("own-refusal");
+    let mut body = Page::body(ON, "What is this?");
+    body["attachments"] = json!([{"name": "shot.png", "type": "image/png", "data": "UklGRg=="}]);
+    let id = page.desk().ask(body).unwrap()["id"].as_str().unwrap().to_string();
+    let said = page.over_with(&id);
+    assert_eq!((&said["state"], &said["answer"]["status"]), (&json!("done"), &json!(500)), "{said}");
+    assert!(said["answer"]["error"].as_str().unwrap().contains("image input is not supported"), "{said}");
+    assert_eq!(page.machine.asked().len(), 1);
+}
+
+/// A cell that does not answer at all is a refusal of the message, in words.
+#[test]
+fn a_cell_that_does_not_answer_is_said_in_words() {
+    let page = Page::new("no-answer");
+    page.stand.app.admin.change(|doc| {
+        // The scout's door is shut: nothing listens there.
+        Topology::of(doc).hosts()["hotel"]["agentUrl"] = json!("http://127.0.0.1:9");
+        Topology::of(doc).hosts()["hotel"]["llamaNodes"][0]["ready"] = json!({"at": 900});
+    });
+    let id = page.ask(ON, "Hello");
+    let said = page.over_with(&id);
+    assert_eq!((&said["state"], &said["reason"]), (&json!("refused"), &json!("cell")), "{said}");
+    assert!(said["error"].as_str().unwrap().contains("did not answer"), "{said}");
+}
+
+/// A model started by hand is on its card from its first second, and loads there for a while: the message waits until it answers its health.
+#[test]
+fn a_message_waits_for_a_model_that_still_loads() {
+    let page = Page::new("by-hand");
+    page.says(&[(ON, None, 1, None)]);
+    let (id, other) = (page.ask(NEXT, "Hello"), page.ask(NEXT, "Hello from another tab"));
+    page.machine.loading.lock().unwrap().insert(NEXT.to_string());
+    page.machine.runs(&[NEXT]);
+    page.says(&[]);
+    page.seconds(10);
+    assert_eq!(page.row(NEXT)["mark"], "open", "the rule takes it for a resident of the card");
+    assert_eq!((page.state(&id).as_str(), page.machine.asked()), ("waiting", Vec::new()));
+    let before = page.healths(NEXT);
+    page.second();
+    let asked = page.healths(NEXT) - before;
+    assert_eq!((page.state(&other).as_str(), asked), ("waiting", 1), "one question a pass for both messages");
+    page.machine.loading.lock().unwrap().clear();
+    page.second();
+    assert_eq!(page.over_with(&id)["state"], "done");
+}
+
+/// The message is kept by its assembly, not by the name programs know it by: a new name changes the output's id, and the message goes on.
+#[test]
+fn a_model_renamed_while_a_message_waits_is_still_brought() {
+    let page = Page::new("renamed");
+    let before = page.stand.output(NEXT);
+    let id = page.ask(NEXT, "Hello");
+    page.stand.app.admin.change(|doc| {
+        Topology::of(doc).find_slot(NEXT).unwrap()["config"]["MODEL_NAME"] = json!("sierra-renamed");
+    });
+    assert_ne!(page.stand.output(NEXT), before);
+    page.swapped_to(NEXT);
+    page.until("it went", |page| page.state(&id) != "waiting");
+    assert_eq!(page.over_with(&id)["state"], "done");
+}
+
+/// The assembly moved to another group switched on: the message waits there.
+#[test]
+fn a_message_follows_its_model_into_another_group() {
+    let (page, big, wide) = Page::of_two_cards("moved");
+    let id = page.ask(cards::SMALL, "Hello");
+    page.stand.app.admin.change(|doc| {
+        let groups = &mut doc["topology"][OnDemandGroups::SECTION];
+        groups[&wide]["cellIds"] = json!([cards::WIDE]);
+        groups[&big]["cellIds"] = json!([cards::BIG, cards::VLLM, cards::SMALL]);
+    });
+    page.second();
+    assert_eq!(page.state(&id), "waiting");
+    assert_eq!(cards::said(&page.stand, &big, cards::SMALL)["queue"]["page"]["waiting"], 1);
+}
+
+/// Trap 11 and requirement 10: a model of no group, and one of a group switched off, talk as they did, and nothing is counted of them; the
+/// messages' door is not theirs.
+#[test]
+fn models_outside_a_group_switched_on_talk_as_before() {
+    let page = Page::new("outside");
+    page.machine.runs(&[LONE]);
+    page.heard();
+    let said = page.desk().at_once(Page::body(LONE, "Hello")).unwrap();
+    assert_eq!(said["text"], format!("Hello from {LONE}"));
+    assert!(page.stand.app.on_demand.pages.demand().is_empty(), "negative: nothing is counted of a model of no group");
+    assert_eq!(page.desk().ask(Page::body(LONE, "Hello")).unwrap_err().status, 409);
+    let stopped = page.desk().at_once(Page::body("c0a1b2c99", "Hello")).unwrap_err();
+    assert!(stopped.message.contains("the board has no config of cell"), "the words of before: {}", stopped.message);
+
+    let page = Page::new("switched-off");
+    page.stand.switch(false).unwrap();
+    assert_eq!(page.desk().at_once(Page::body(ON, "Hello")).unwrap()["text"], format!("Hello from {ON}"));
+    assert!(page.stand.app.on_demand.pages.demand().is_empty());
+    let refused = page.desk().ask(Page::body(ON, "Hello")).unwrap_err();
+    assert_eq!(refused.status, 409);
+    assert!(refused.message.contains("is off"), "{}", refused.message);
+    let stopped = page.desk().at_once(Page::body(NEXT, "Hello")).unwrap_err();
+    assert!(stopped.message.contains("start it first"), "the words of before: {}", stopped.message);
+}
+
+/// What cannot be sent is refused as it comes, before anything waits for it.
+#[test]
+fn a_message_that_cannot_be_sent_is_refused_at_once() {
+    let page = Page::new("faults");
+    let refused = |body: Value| page.desk().ask(body).unwrap_err();
+    assert_eq!(refused(Page::body(NEXT, "")).status, 400);
+    assert_eq!(refused(Page::body("", "Hello")).status, 400);
+    assert_eq!(refused(Page::body(NEXT, &"a".repeat(20_001))).status, 413);
+    let mut spoken = Page::body(NEXT, "Hello");
+    spoken["mode"] = json!("speech");
+    assert!(refused(spoken).message.contains("does not answer speech"), "a llama.cpp cell writes, it does not speak");
+    let mut packed = Page::body(NEXT, "Read this");
+    packed["attachments"] = json!([{"name": "report.zip", "type": "application/zip", "data": "UEsD/w=="}]);
+    assert!(refused(packed).message.contains("neither text nor a picture"), "no card changes for a file no model reads");
+    assert_eq!(page.row(NEXT)["queue"]["page"], Value::Null);
+    assert_eq!(page.desk().cancel(&json!({})).unwrap_err().status, 400);
+}
+
+/// An engine of no catalog is only tried with words (`ownLine.tryTextChat`): its model is brought for them as any other of the group, and a
+/// picture is refused as it comes: no start of the model would have it read one.
+#[test]
+fn a_model_only_tried_with_words_is_brought_for_them() {
+    let page = Page::new("trial");
+    let file = "Example/vendor/IQ4_XS/model.gguf";
+    let path = page.stand.app.models_dir().join(file);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, b"GGUF").unwrap();
+    ModelList::of(&page.stand.app).rows();
+    page.stand.app.admin.change(|doc| {
+        let line = json!({"command": "{home}/run --port {port} --model {model}", "health": "/health"});
+        let put = json!({"engine": "example-server", "version": {"kind": "exact", "value": "v1"}, "launch": line});
+        let number = EngineIds::put(doc, &page.stand.app.runners, &put).unwrap()["engineId"]["number"].clone();
+        let mut topology = Topology::of(doc);
+        let slot = topology.find_slot(NEXT).unwrap();
+        slot["engineId"] = number;
+        slot["config"] =
+            json!({"RUNNER": "example-server", "MODEL_FILE": file, "MODEL_NAME": "sierra-b", "ENV": "CUDA_VISIBLE_DEVICES=0"});
+    });
+    let mut seen = Page::body(NEXT, "What is this?");
+    seen["attachments"] = json!([{"name": "shot.png", "type": "image/png", "data": "UklGRg=="}]);
+    let refused = page.desk().ask(seen).unwrap_err();
+    assert_eq!(refused.status, 400);
+    assert!(refused.message.contains("does not read pictures"), "{}", refused.message);
+    let id = page.ask(NEXT, "Hello");
+    assert_eq!(page.state(&id), "waiting");
+    page.swapped_to(NEXT);
+    page.until("it went", |page| page.state(&id) != "waiting");
+    assert_eq!(page.over_with(&id)["answer"]["text"], format!("Hello from {NEXT}"));
+}
+
+/// Trap 9: the controller started again and knows no number of before.
+#[test]
+fn a_number_the_controller_does_not_know_is_said_so() {
+    let page = Page::new("unknown");
+    assert_eq!(page.said("m-of-before"), json!({"id": "m-of-before", "state": "unknown"}));
+    assert_eq!(page.desk().cancel(&json!({"id": "m-of-before"})).unwrap()["state"], "unknown");
+}
+
+/// Trap 7: the messages that wait hold no thread, and are bounded by their number and by their size.
+#[test]
+fn waiting_messages_hold_no_thread_and_are_bounded() {
+    let page = Page::new("bounded");
+    page.says(&[(ON, None, 1, None)]);
+    let ids: Vec<String> = (0..PageMessages::UNDER_WAY).map(|_| page.ask(NEXT, "Hello")).collect();
+    page.stand.pass(1);
+    page.stand.proxy(&page.says.lock().unwrap());
+    page.stand.tick();
+    assert!(page.desk().pass().is_empty(), "no thread is started for a message that waits");
+    let refused = page.desk().ask(Page::body(NEXT, "One more")).unwrap_err();
+    assert_eq!((refused.status, refused.said.as_ref().map(|said| said.key)), (503, Some("pageTalkFull")));
+    page.desk().cancel(&json!({"id": ids[0]})).unwrap();
+    page.ask(NEXT, "In its place");
+
+    let messages = PageMessages::default();
+    let half = json!({"text": "a".repeat(PageMessages::MOST_BYTES / 2)});
+    let (first, _) =
+        (messages.keep("c1", half.clone(), 1.0).unwrap(), messages.keep("c1", json!({"text": "short"}), 1.0).unwrap());
+    assert_eq!(messages.keep("c1", half.clone(), 1.0).unwrap_err().status, 503, "past its share of memory");
+    messages.cancel(&first, 2.0);
+    messages.keep("c1", half, 2.0).unwrap();
+}
+
+/// The bound counts the messages that wait and the answers under way, never the answers already given: a live talk with a working model is
+/// not cut short at its 33rd message.
+#[test]
+fn a_long_talk_with_a_working_model_meets_no_bound() {
+    let page = Page::new("long-talk");
+    let mut ids = Vec::new();
+    for at in 0..40 {
+        let id = page.ask(ON, &format!("Message {at}"));
+        assert_eq!(page.over_with(&id)["state"], "done", "message {at}");
+        ids.push(id);
+    }
+    assert_eq!(page.machine.asked().len(), 40);
+    assert_eq!(page.state(&ids[39]), "done");
+    page.later(3_601);
+    assert_eq!(page.state(&ids[39]), "unknown", "an hour later the desk keeps none of them");
+}
+
+/// The answers given have a bound of their own: the oldest go first, by their number, by their size, and an hour after they were given.
+#[test]
+fn the_oldest_answers_go_first() {
+    let messages = Arc::new(PageMessages::default());
+    let clock = HandClock::at(1_000);
+    let shared: Arc<dyn Clock> = clock.clone();
+    let answer = |words: usize| {
+        clock.pass(1);
+        let id = messages.keep("c1", json!({"text": "Hello"}), clock.epoch()).unwrap();
+        let (_, talking) = messages.take(&shared, &id, || true).unwrap();
+        talking.end(MessageEnd::Answered(json!({"text": "a".repeat(words)})));
+        id
+    };
+    let state = |id: &str| messages.said(id, clock.epoch())["state"].as_str().unwrap().to_string();
+    let first = answer(10);
+    let rest: Vec<String> = (0..PageMessages::KEPT_ENDS).map(|_| answer(10)).collect();
+    assert_eq!((state(&first).as_str(), state(&rest[0]).as_str()), ("unknown", "done"), "one more than is kept");
+    let long = answer(PageMessages::MOST_BYTES);
+    assert_eq!(
+        (state(rest.last().unwrap()).as_str(), state(&long).as_str()),
+        ("unknown", "done"),
+        "the newest is never the one let go"
+    );
+    clock.pass(3_599);
+    messages.let_go(clock.epoch());
+    assert_eq!(state(&long), "done");
+    clock.pass(2);
+    messages.let_go(clock.epoch());
+    assert_eq!(state(&long), "unknown", "an hour after it was given");
+}
+
+/// A thread that stops before it says how the answer ended — a panic — leaves no message running for ever, and no card kept for it.
+#[test]
+fn an_answer_broken_off_is_said_and_frees_its_card() {
+    let messages = Arc::new(PageMessages::default());
+    let clock: Arc<dyn Clock> = HandClock::at(1_000);
+    let id = messages.keep(ON, json!({"text": "Hello"}), 1_000.0).unwrap();
+    let (body, talking) = messages.take(&clock, &id, || true).unwrap();
+    assert_eq!(body, json!({"text": "Hello"}));
+    assert_eq!(messages.said(&id, 1_000.0)["state"], "running");
+    assert!(messages.take(&clock, &id, || true).is_none(), "negative: a message goes once");
+    let broke = std::thread::spawn(move || {
+        let _talking = talking;
+        panic!("the test breaks the answer off");
+    });
+    assert!(broke.join().is_err());
+    let said = messages.said(&id, 1_000.0);
+    assert_eq!((&said["state"], &said["reason"]), (&json!("refused"), &json!(RefusedWhy::Cell.code())), "{said}");
+    assert_eq!(messages.demand()[ON].running, 0);
+}
+
+/// The door of before keeps its words and its shape: what `CellTalk` answers is what comes back.
+#[test]
+fn the_door_of_before_answers_as_it_did() {
+    let page = Page::new("door-of-before");
+    let body = Page::body(ON, "Hello");
+    let (mut counted, mut plain) =
+        (page.desk().at_once(body.clone()).unwrap(), CellTalk::of(&page.stand.app).talk(body).unwrap());
+    for said in [&mut counted, &mut plain] {
+        said["ms"] = Value::Null;
+    }
+    assert_eq!(counted, plain);
+}
+
+/// The doors over HTTP, as a page asks them. They are an admin's: a talk with a model is no one else's to read.
+#[test]
+fn a_page_asks_the_doors_as_an_admin() {
+    const MESSAGE: &str = "/api/cell-talk/message";
+    const CANCEL: &str = "/api/cell-talk/message/cancel";
+    let page = Page::new("doors");
+    page.says(&[(ON, None, 1, None)]);
+    let (admin, viewer) = (page.signed("admin"), page.signed("viewer"));
+    let hello = Page::body(NEXT, "Hello");
+    let (status, said) = page.over_http(&admin, MESSAGE, Some(&hello));
+    let id = said["id"].clone();
+    let waits = json!({"ok": true, "id": id, "cellId": NEXT, "state": "waiting", "waitedSeconds": 0.0});
+    assert_eq!((status, &said), (200, &waits));
+    let asked = format!("{MESSAGE}?id={}", id.as_str().unwrap());
+    assert_eq!(page.over_http(&admin, &asked, None), (200, waits));
+    let taken = json!({"id": id});
+    for (target, body) in [(asked.as_str(), None), (MESSAGE, Some(&hello)), (CANCEL, Some(&taken))] {
+        assert_eq!(page.over_http(&viewer, target, body), (403, json!({"error": "read-only account"})), "{target}");
+    }
+    let (status, said) = page.over_http(&admin, CANCEL, Some(&taken));
+    assert_eq!((status, &said["state"]), (200, &json!("cancelled")));
+    assert_eq!(page.over_http(&admin, MESSAGE, None), (400, json!({"error": "id is required"})));
+    let (status, said) = page.over_http(&admin, "/api/cell-talk", Some(&Page::body(ON, "Hello")));
+    assert_eq!((status, &said["text"]), (200, &json!(format!("Hello from {ON}"))), "the door of before");
+    let (status, said) = page.over_http(&admin, "/api/cell-talk", Some(&hello));
+    assert_eq!((status, &said["key"]), (409, &json!("cellTalkNotOnCard")), "which asks the desk too: {said}");
+}
+
+impl Page {
+    /// The session of an account of `role`, as its browser sends it.
+    fn signed(&self, role: &str) -> String {
+        let (app, pass) = (&self.stand.app, "a-long-password");
+        app.auth.create_user(role, pass, role, 1).unwrap();
+        let (id, _) = app.auth.verify_login(role, pass, "127.0.0.1", app.now()).unwrap();
+        format!("Cookie: caravan_session={}\r\n", app.auth.create_session(id, "127.0.0.1", "test", app.now_whole()).unwrap())
+    }
+
+    /// The status and the answer of a request through the session guard, the route table and the handler: a POST of `body`, else a GET.
+    fn over_http(&self, cookie: &str, target: &str, body: Option<&Value>) -> (u16, Value) {
+        let method = if body.is_some() { "POST" } else { "GET" };
+        let body = body.map_or_else(String::new, Value::to_string);
+        let raw = format!(
+            "{method} {target} HTTP/1.1\r\nHost: board\r\n{cookie}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let reply = ServedOnce::answer(&self.stand.app, &AllRoutes::table().unwrap(), &raw).unwrap();
+        let (head, text) = reply.split_once("\r\n\r\n").unwrap();
+        (head.split_whitespace().nth(1).unwrap().parse().unwrap(), serde_json::from_str(text).unwrap())
+    }
+
+    /// How many messages of pages wait for `cell`; none where its group has it no more.
+    fn row_waiting(&self, cell: &str) -> usize {
+        self.stand.app.on_demand.pages.demand().get(cell).map_or(0, |asked| asked.waiting)
+    }
+
+    /// The programs' limit of a wait, as the operator sets it (`policy.queueLimitSec`).
+    fn limit(&self, seconds: i64) {
+        ProxiesConfig::of(&self.stand.app)
+            .change(|payload| {
+                payload["policy"]["queueLimitSec"] = json!(seconds);
+                Ok(())
+            })
+            .unwrap();
+    }
+}

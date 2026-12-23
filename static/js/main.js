@@ -198,8 +198,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   // A cell window's log (cell-log.js): read when its tab opens, again by its buttons and its choice of a run.
   CELL_LOG.bind(document);
   CELL_DETAILS.bind(document);
-  // A cell window's text chat (cell-chat.js): Send, Clear, Enter in the message, and what is typed.
-  CELL_CHAT.bind(document, { format: formatTps });
+  // A cell window's text chat (cell-chat.js): Send, Clear, Enter in the message, and what is typed; an assembly of a switched-on on-demand group
+  // is written to through its group's queue, and what its group says of it is the on-demand screen's (on-demand-view.js, issue #746).
+  CELL_CHAT.bind(document, { format: formatTps, talk: (cellId) => ON_DEMAND.talk(cellId), refresh: () => refreshOnDemand(true) });
   // A cell window's settings (cell-settings.js): its meanings, read through the one dictionary reader, edited in the cell
   // editor's form itself; the saved-set hand is admin's only, and writes where the builder's sets are kept.
   CELL_SETTINGS.bind(document, { form: CELL_FORM, confirm: appConfirm,
@@ -327,8 +328,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     preview: (config, values = null, engineId = "", hostId = "") => api("/api/llama-command-preview", { method: "POST",
       body: { config, runnerCommand: true, ...(values ? { values } : {}), ...(engineId ? { engineId } : {}), ...(hostId ? { hostId } : {}) } }),
     write: (path, body, signal) => api(path, { method: "POST", body, signal }), admin: () => ui.accountRole === "admin",
-    // The group's row over an assembly's conversation (issue #335) is the on-demand screen's, drawn from the reading it holds.
-    groupRow: (cellId) => ON_DEMAND.rowHtml(cellId),
+    // What is said of an assembly's start over its conversation is the on-demand screen's, drawn from the reading it holds.
+    startWords: (cellId) => ON_DEMAND.startHtml(cellId),
     // The card «По умолчанию» (#651 step 5.4d): what the caravan sets at a new start, by the start's own computation, ordered by the
     // stars of /params — the one AliasFavorites of the page, which the Settings tab stars too.
     caravan: (launch) => LaunchConfig.caravan(launch), favorites: () => LAUNCH_CATALOG.favorites,

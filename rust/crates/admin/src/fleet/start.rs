@@ -353,8 +353,8 @@ impl<'app> ScoutStart<'app> {
         let result = ScoutCall::of_host(self.app, &host_id)?.post("/api/llama-node/stop", &stop_body, 40)?;
         let stopped = Coerce::truthy(result.get("ok"));
         // What runs on its cards changed: the machine's word now, not its last report until its next beat (issue #459).
-        if stopped && let Err(why) = FleetReads::of(self.app).pull(&host_id) {
-            plumbing::log::Log::line(&format!("[reports] {host_id}: not read after the stop: {why} — its next report says it"));
+        if stopped {
+            FleetReads::of(self.app).pull_after(&host_id, "the stop");
         }
         Ok(json!({"ok": stopped, "hostId": host_id, "result": result}))
     }

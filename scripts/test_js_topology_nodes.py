@@ -4254,11 +4254,18 @@ PINS += [
      "positive (1.3.624): работающая ячейка-чат llama.cpp — во вкладке «Разговор» текстовый чат, ход разговора на 8 сообщений; "
      "negative (2026-11-08): своей страницы llama.cpp нет — ячейка слушает петлю своей машины, браузер до неё не дойдёт"),
     ("win_chat_held_with_the_cells_model",
-     'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true, talk: { modes: ["heard-chat", "text-chat"], turns: 8 } }] });',
-     '[CW(drawDetails(node, mk({ phase: "running", port: 22041, modelPath: "/m/hermes/Hermes-4-70B.gguf" }), { fold: true })).chatModel, CW(drawDetails(node, mk({ phase: "stopped", port: 22042 }), { fold: true })).chatModel]',
-     '["/m/hermes/Hermes-4-70B.gguf","a.gguf"]',
-     "defect-history (2026-10-26): разговор держится с моделью ячейки — путём работающей, именем стоящей; новая сборка на порту "
-     "удалённой показывала её разговор как свой (cell-chat.js heldWith)"),
+     'st.setState({ ...st.state, runners: ["llama-server", "vllm"].map((id) => ({ id, tokenContext: true, modelField: id === "vllm" ? "VLLM_MODEL" : "MODEL_FILE", talk: { modes: ["text-chat"], turns: 8 } })) });',
+     '''await (async () => { const { CELL_CHAT } = await import(pathToFileURL(process.env.JS_ROOT + "/cell-chat.js").href); const talk = () => { const s = CELL_CHAT.of("c22001"); return [s.turns.length, s.draft]; };
+        const draw = (phase, file, more = {}) => CW(drawDetails(node, mk({ phase, model: file.split("/").pop(), modelPath: file, slotConfig: { RUNNER: "llama-server", MODEL_FILE: file }, ...more }), { fold: true })).chatModel;
+        const states = (file, onDisk) => [...new Set([["stopped"], ["warming", { modelPath: onDisk }], ["running", { modelPath: onDisk }], ["error", { modelPath: onDisk }], ["stopped"]].map(([phase, more]) => draw(phase, file, more)))];
+        CELL_CHAT.cells.delete("c22001"); CELL_CHAT.keep("c22001", { turns: [{ role: "user", text: "2+2?" }, { role: "assistant", text: "4" }], draft: "half a word" });
+        const said = { library: states("Qwen3.8/basalt/IQ3_XXS/Qwen3.8-IQ3_XXS.gguf", "/home/u/models/Qwen3.8/basalt/IQ3_XXS/Qwen3.8-IQ3_XXS.gguf"), kept: talk() }; said.other = [draw("stopped", "Hermes-4/nous/Q4/Hermes-4-Q4.gguf"), talk()];
+        said.own = states("/srv/own/Qwen3.8.gguf", "/mnt/disk/own/Qwen3.8.gguf"); said.field = draw("running", "/hub/snapshots/1f/m", { slotConfig: { RUNNER: "vllm", VLLM_MODEL: "Qwen/Qwen3.8-9B" } });
+        CELL_CHAT.cells.delete("c22001"); return said; })()''',
+     '{"library":["Qwen3.8/basalt/IQ3_XXS/Qwen3.8-IQ3_XXS.gguf"],"kept":[2,"half a word"],"other":["Hermes-4/nous/Q4/Hermes-4-Q4.gguf",[0,""]],"own":["/srv/own/Qwen3.8.gguf"],"field":"Qwen/Qwen3.8-9B"}',
+     "разговор держится с моделью, которую называют настройки сборки, и это имя одно во всех её состояниях (#746): у стоящей запись называет файл как настройки, "
+     "у живой — полным путём на диске машины, и разговор с набранным текстом пропадал, когда модель запускалась, отвечала или уходила с карты; "
+     "defect-history (2026-10-26): сборке дали другую модель — её разговор начинается заново (cell-chat.js heldWith)"),
     ("win_chat_stopped_llama",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true, talk: { modes: ["heard-chat", "text-chat"], turns: 8 } }] });',
      '(w => [w.chat, w.chatPage])(CW(drawDetails(node, mk({ phase: "stopped" }), { fold: true })))',

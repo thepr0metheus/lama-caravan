@@ -8,6 +8,7 @@ again. The card and the cell's server are stand-ins: scripts/test_rust_scout_con
 
 Run: python3 scripts/test_rust_whole.py    (after `cargo build --release -p proxy -p admin -p scout` in rust/)
 """
+import contextlib
 import hashlib
 import http.client
 import io
@@ -68,6 +69,9 @@ class Scout:
         server = server.replace('print(f"cell on {port}', 'print("started with " + " ".join(argv), flush=True)\nprint(f"cell on {port}')
         # Asked to, it leaves a child with no environment: the mark gone, as vLLM's engine has it when it renames itself.
         server = server.replace('print("started with "', 'import os, subprocess\nif os.environ.get("STAND_IN_CHILD"): print("a child " + str(subprocess.Popen(["env", "-i", "sleep", "300"]).pid), flush=True)\nprint("started with "')
+        # Asked to, it says its version and goes, as llama-server does (`quick_reports`).
+        self.says_version = base / "says-version"
+        server = server.replace('if "--help" in argv:', f'if "--version" in argv and os.path.exists({str(self.says_version)!r}):\n    print("version: 1 (stand-in)")\n    sys.exit(0)\nif "--help" in argv:', 1)
         # Asked to, it pauses after each piece of a stream.
         server = server.replace("                self.wfile.flush()\n", "                self.wfile.flush()\n                time.sleep(float(body.get(\"pause\") or 0))\n", 1)
         # Asked to, it goes no further than the first piece of a stream while the file named lies there: a long answer, which a scout handed
@@ -110,6 +114,18 @@ class Scout:
 
     def token(self):
         return json.loads(self.config.read_text()).get("controllerToken") or ""
+
+    @contextlib.contextmanager
+    def quick_reports(self):
+        """The stand-in says its version meanwhile. The scout asks it with every report: one that serves instead holds each report for the
+        five seconds the scout waits, and the controller, which reads the machine itself after a stop and a start, gives up on it (issue #746).
+        Not for every story: a report that comes this soon can find a server that does not answer yet, and the scout keeps that silence as
+        the model's places for half a minute. The two-card story gives them 6 s, and with quick reports they came later in 4 runs of 13."""
+        self.says_version.touch()
+        try:
+            yield
+        finally:
+            self.says_version.unlink()
 
     def stop(self):
         """The scout and what it started. It was asked for a session of its own, so everything it runs — a stand-in reading its help,
@@ -375,11 +391,9 @@ class Whole:
         talk = self.ask("POST", "/api/cell-talk", {"cellId": self.cell_id, "mode": "text-chat", "text": "hi"})
         self.check.that(talk[0] == 200, f"the board's talk to the cell: {talk[0]} {talk[1]}")
 
-    def both_assemblies_answer_on_one_card(self):
-        """The card holds both requested assemblies of its group (issue #468). The second waits to start during the first one's
-        stream. The stream reaches its end, both assemblies answer, and the controller records the second start without a stop.
-        The story removes the group and the second assembly afterward."""
-        auth = {"Authorization": f"Bearer {self.key}"}
+    def a_group_of_two(self):
+        """A group of the card with two assemblies: the board's running cell, which keeps the card, and a second one, which stands. The
+        group's id and the second one's cell."""
         other = self.saved({"MODEL_FILE": MODEL, "CTX_SIZE": "1024", "N_GPU_LAYERS": "99", "MODEL_NAME": f"{NAME}-b"})
         status, said, _ = self.ask("POST", "/api/on-demand/group/create", {"hostId": self.host, "cards": [0]})
         group = (said.get("group") or {}).get("id")
@@ -387,6 +401,37 @@ class Whole:
         taken = self.ask("POST", "/api/on-demand/group/add", {"groupId": group, "cellId": self.board_id, "switchOn": True})
         joined = self.ask("POST", "/api/on-demand/group/add", {"groupId": group, "cellId": other})
         self.check.that(status == 200 and taken[0] == 200 and joined[0] == 200, f"the group: {status} {said} {taken[:2]} {joined[:2]}")
+        return group, other
+
+    def group_goes(self, group, other):
+        """The group and its second assembly are removed."""
+        self.ask("POST", "/api/on-demand/group/delete", {"groupId": group})
+        self.ask("POST", "/api/topology/server-slot/delete", {"cellId": other})
+
+    def a_page_writes_to_a_stopped_assembly(self):
+        """A person writes on the machine's page to the assembly of a group that stands (issue #746). The message is kept under a number at
+        once, the switch starts the assembly for it, and the answer comes under the same number. Nobody asks the scout to report here: the
+        controller reads the machine itself after its own start."""
+        with self.scout.quick_reports():
+            group, other = self.a_group_of_two()
+            message = {"cellId": other, "mode": "text-chat", "text": "hello", "history": []}
+            status, said, _ = self.ask("POST", "/api/cell-talk/message", message)
+            number = said.get("id")
+            self.check.that(status == 200 and number and said.get("state") == "waiting", f"a page's message to an assembly that stands: {status} {said}")
+            became = lambda: self.ask("GET", f"/api/cell-talk/message?id={number}")[1]  # noqa: E731
+            over = until(lambda: became().get("state") not in ("waiting", "running"), 60)
+            said = became()
+            self.check.that(over and said.get("state") == "done" and (said.get("answer") or {}).get("status") == 200,
+                            f"the message brings its assembly onto the card, and is answered: {said}")
+            # The removal stops the assembly, and the controller reads the machine after it: the next story makes its group on this card.
+            self.group_goes(group, other)
+
+    def both_assemblies_answer_on_one_card(self):
+        """The card holds both requested assemblies of its group (issue #468). The second waits to start during the first one's
+        stream. The stream reaches its end, both assemblies answer, and the controller records the second start without a stop.
+        The story removes the group and the second assembly afterward."""
+        auth = {"Authorization": f"Bearer {self.key}"}
+        group, other = self.a_group_of_two()
         names = lambda: [row.get("id") for row in self.ask("GET", "/v1/models", port=self.entry, headers=auth)[1].get("data", [])]  # noqa: E731
         beat = lambda: SlowClient(self.scout.port).post("/api/heartbeat", b"{}", {"X-Caravan-Token": self.scout.token()})  # noqa: E731
         self.check.that(until(lambda: beat() == 200 and f"{NAME}-b" in names(), 30), f"the assembly off the card is a model clients call: {names()}")
@@ -435,8 +480,7 @@ class Whole:
         status, said, _ = self.ask("POST", "/v1/chat/completions", {"model": NAME, "messages": [{"role": "user", "content": "again"}]}, port=self.entry, headers=auth)
         self.check.that(status == 200 and said.get("path") == "/v1/chat/completions" and holders() == both, f"the first assembly still answers on the shared card: {status} {said} {holders()}")
         self.check.that(time.monotonic() - began < 120, "the stand-ins finish their requests within 120 seconds")
-        self.ask("POST", "/api/on-demand/group/delete", {"groupId": group})
-        self.ask("POST", "/api/topology/server-slot/delete", {"cellId": other})
+        self.group_goes(group, other)
 
     def stop_cell(self):
         answer = self.act("stop")
@@ -725,7 +769,7 @@ class Whole:
             LateReport(self, MODEL, MODEL_BYTES, NAME).run(late)
 
     def run(self):
-        for step in (self.pair, self.model_comes, self.start_cell, self.a_fast_disk_for_the_groups, self.measured_in_a_group, self.one_copy_of_an_assembly, self.through_the_scout_s_door, self.places_reach_the_board, self.through_the_entry, self.both_assemblies_answer_on_one_card, self.stop_cell, self.cache_turned_off, self.cache_cleared, self.through_the_controller, self.what_a_cell_left_goes_with_its_stop, self.comes_back_with_what_was_saved, self.a_machine_that_was_off_starts_what_was_saved, self.a_mark_outlives_its_model, self.cannot_replace_itself, self.a_cell_to_keep, self.let_go, self.a_new_scout_finds_its_cells):
+        for step in (self.pair, self.model_comes, self.start_cell, self.a_fast_disk_for_the_groups, self.measured_in_a_group, self.one_copy_of_an_assembly, self.through_the_scout_s_door, self.places_reach_the_board, self.through_the_entry, self.a_page_writes_to_a_stopped_assembly, self.both_assemblies_answer_on_one_card, self.stop_cell, self.cache_turned_off, self.cache_cleared, self.through_the_controller, self.what_a_cell_left_goes_with_its_stop, self.comes_back_with_what_was_saved, self.a_machine_that_was_off_starts_what_was_saved, self.a_mark_outlives_its_model, self.cannot_replace_itself, self.a_cell_to_keep, self.let_go, self.a_new_scout_finds_its_cells):
             step()
             if self.check.failed:
                 return

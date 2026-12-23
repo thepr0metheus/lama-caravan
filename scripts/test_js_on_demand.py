@@ -21,6 +21,7 @@ PREAMBLE = r"""
 import "./_js_globals.mjs";   // the browser globals every other snapshot imports first: the graph below reaches canvas.js, which binds window on import
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { El, seen } from "./_js_dom.mjs";
 // The module ends with its one singleton `ON_DEMAND`, made when it is imported, and the singleton asks for `document` — in the browser
 // the page's own, here the empty one of the stand: every view of a pin gets its own doc, and nothing is painted before a pin asks for it.
 globalThis.document ||= { querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {}, createElement: () => ({ setAttribute: () => {} }) };
@@ -30,7 +31,8 @@ const I = await j("i18n.js");
 const D = await j("i18n-data.js");
 const st = await j("state.js");
 const { OnDemand, OnDemandGroup, OnDemandWaits, OnDemandSwap } = await j("on-demand.js");
-const { OnDemandCellRow, OnDemandRefusal } = await j("on-demand-cell.js");
+const { OnDemandRefusal } = await j("on-demand-cell.js");
+const { BOARD_CLOCK } = await j("board-clock.js");
 const { OnDemandView } = await j("on-demand-view.js");
 const { RackLegend } = await j("ui-parts.js");
 const { machineHeadOf, machineSideHtml } = await j("topology-nodes.js");
@@ -91,66 +93,10 @@ const nodeWith = (refusals = {}) => ({ ...NODE, servers: NODE.servers.map((one) 
 const HELD = { error: "c1 would start on GPU 1", key: "onDemandStartHeld", params: { cell: "c1", cards: "GPU 1", group: "g1a2b3c4d" }, at: 900 };
 const GROUP_OFF = { error: "c2 is in the group, which is off", key: "onDemandStartGroupOff", params: { cell: "c2", group: "g1a2b3c4d" }, at: 900 };
 
-// Parse the markup the page draws so the press has to find a real button.
-const VOID = new Set(["input", "img", "br", "hr", "meta", "link"]);
-const entity = (text) => String(text).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
-const parse = (html) => {
-  const roots = [];
-  const stack = [];
-  for (const m of String(html).matchAll(/<([a-z0-9]+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*(\/?)>|<\/([a-z0-9]+)>|([^<]+)/g)) {
-    if (m[5] !== undefined) {
-      const last = stack[stack.length - 1];
-      if (last) last.text = (last.text || "") + entity(m[5]);
-      continue;
-    }
-    if (m[4]) {
-      for (let i = stack.length - 1; i >= 0; i -= 1) if (stack[i].tag === m[4]) { stack.length = i; break; }
-      continue;
-    }
-    const one = el(m[1]);
-    for (const a of (m[2].match(/([\w-]+)(?:="([^"]*)")?/g) || [])) {
-      const pair = /^([\w-]+)(?:="([^"]*)")?$/.exec(a);
-      one.setAttribute(pair[1], pair[2] === undefined ? "" : entity(pair[2]));
-    }
-    (stack.length ? stack[stack.length - 1].children : roots).push(one);
-    one.parent = stack.length ? stack[stack.length - 1] : null;
-    if (m[3] !== "/" && !VOID.has(m[1])) stack.push(one);
-  }
-  return roots;
-};
-const el = (tag = "div", attrs = {}) => {
-  const one = {
-    tag, attrs, children: [], parent: null, text: "", markup: "",
-    setAttribute(name, value) { this.attrs[name] = String(value); },
-    getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null; },
-    has(sel) { const m = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(sel); return !!m && this.getAttribute(m[1]) !== null && (m[2] === undefined || this.getAttribute(m[1]) === m[2]); },
-    matches(sel) { if (/^[a-z0-9]+$/.test(sel)) return this.tag === sel; const m = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(sel); if (!m) throw new Error(`the stand reads a tag, [attr] and [attr="value"], not ${sel}`); return this.getAttribute(m[1]) !== null && (m[2] === undefined || this.getAttribute(m[1]) === m[2]); },
-    // Up the tree the button stands in, as the browser's closest(): a handler that looks for an attribute the markup does not carry
-    // finds nothing here either, which is the whole point of pressing what was drawn.
-    closest(sel) { for (const part of String(sel).split(",")) for (let one = this; one; one = one.parent) if (one.matches(part.trim())) return one; return null; },
-    get dataset() { const said = {}; for (const [name, value] of Object.entries(this.attrs)) if (name.startsWith("data-")) said[name.slice(5).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = value; return said; },
-    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
-    querySelectorAll(sel) {
-      const attr = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(sel);
-      if (!attr && !/^[a-z0-9]+$/.test(sel)) throw new Error(`the stand reads a tag, [attr] and [attr="value"], not ${sel}`);
-      const found = [];
-      const matches = attr ? (node) => node.has(sel) : (node) => node.tag === sel;
-      if (matches(this)) found.push(this);
-      for (const child of this.children) found.push(...child.querySelectorAll(sel));
-      return found;
-    },
-  };
-  Object.defineProperty(one, "innerHTML", { get: () => one.markup, set: (markup) => { one.markup = markup; one.children = parse(markup).map((child) => (child.parent = one, child)); } });
-  for (const [name, value] of Object.entries(attrs)) one.setAttribute(name, value);
-  return one;
-};
-const textOf = (node) => Array.isArray(node)
-  ? node.map(textOf).join(" ").replace(/\s+/g, " ").trim()
-  : `${node.text || ""} ${node.children.map(textOf).join(" ")}`.replace(/\s+/g, " ").trim();
 // A press happens on what the code drew: the pin finds the button in the markup the screen wrote and fires on it. A target made up by
 // the pin answers whatever selector the code asks for, and a button whose press the handler cannot find passes (the live board found
 // one on 2026-11-30: «Собрать группу» carried its `data-t` hook but not the attribute the view listens for, and did nothing).
-const hit = (root, sel) => { const one = root.querySelector(sel); if (!one) throw new Error(`the page draws no ${sel} to press`); return one; };
+const drawn = (html) => { const root = new El(); root.innerHTML = html; return root; };
 
 const page = (over = {}) => {
   const listeners = new Map();
@@ -189,6 +135,13 @@ const frozen = readFileSync(new URL("../tests/frozen/admin.jsonl", import.meta.u
 const recorded = (key) => frozen.find((row) => row.key === key).said.json;
 """
 
+#: What the page says of the refusals the pins keep (HELD, GROUP_OFF above), and of a switched-off group nobody was refused by.
+HELD_WORDS = "c1 would start on GPU 1, which the on-demand group g1a2b3c4d holds while it is on: run it on another card, or switch the group off first."
+GROUP_OFF_WORDS = "c2 is in the on-demand group g1a2b3c4d, which is off: switch the group on, and it puts its assemblies on its cards itself."
+OFF_WORDS = "The on-demand group is off. Switch it on, and the caravan puts the model on its card itself when somebody writes to it."
+SILENT_WORDS = "The machine does not answer: no model on it changes now."
+NOTHING = {"seen": "", "why": None, "presses": [], "on": None}
+
 PINS = [
     ("wait_reasons", '',
      '''(() => { const names = (id) => ({ c1: "Flash-Basalt", c2: "Mini-Q4" })[id] || "?";
@@ -212,6 +165,17 @@ PINS = [
         "none": null, "noReason": null, "noNames": {"key": "onDemandWhyDraining", "vars": {"name": "?"}}}''',
      "известные причины названы. Без номера карты или оценки старта фраза обходится без них. Неизвестная причина показана как пришла. "
      "При отсутствии причины возвращается null"),
+
+    ("wait_names_no_room_nobody_weighed", '',
+     '''await (async () => { const free = (waiting, over = {}) => { const g = swapGroup({ waiting: { goes: { card: 1, reason: "busy" }, waits: { reason: "free", card: 1, expectSeconds: null }, ...waiting }, ...over }); return g.whyWords(g.member("c2")); };
+        const says = () => [free({ lastRun: UNMEASURED }), free({ lastRun: { ...RUN, state: "stale" } }, { holders: [{ cellId: "c1", since: 892 }, { cellId: "c4", since: 892 }] }),
+          free({ lastRun: UNMEASURED, goes: { card: 1, reason: "free" } }, { holders: [] }), free({ waits: { reason: "free", card: 1, expectSeconds: 23.7 } })];
+        await I.setLang("ru"); try { return says(); } finally { await I.setLang("en"); } })()''',
+     '''["запустится рядом с qwen4: сколько памяти ей нужно — не измеряли", "запустится рядом с qwen4, gemma: сколько памяти ей нужно — не измеряли",
+        "на карте есть место: сколько займёт старт — не измеряли", "на карте есть место: старт займёт ≈24 с"]''',
+     "#746, Important 1: на карте другая модель, а сколько нужно ждущей, не знает никто. Правило запускает её рядом, контроллер говорит `free`, и "
+     "«Маршрутизация» с подсказкой в списке группы писали «на карте есть место» — этого никто не измерял. negative: карта пуста, или модель помещается "
+     "рядом по замеру, — слова прежние"),
 
     ("waits_how_an_estimate_reads", '',
      '[OnDemandWaits.approx(29.5), OnDemandWaits.approx(0), OnDemandWaits.approx(null), OnDemandWaits.approx(-5)]',
@@ -356,16 +320,34 @@ PINS = [
         const hour = said(new OnDemandGroup(swapGroup({ since: 600, holder: idle(990) }).raw, 990 + 3600));
         const both = { holders: [{ cellId: "c1", since: 100 }, { cellId: "c4", since: 100 }], holder: idle(300) };
         return { s7: quiet(983), s15: quiet(975), s16: quiet(974), hour, neighbourAnswers: said(swapGroup(both)), neighbourInSlice: said(swapGroup({ ...both, holders: [both.holders[0], { cellId: "c4", since: 900 }] })),
+          quieterInSlice: said(swapGroup({ ...both, other: idle(200), holders: [both.holders[0], { cellId: "c4", since: 900 }] })),
           draining: swapSaid(swapGroup({ since: 600, holder: idle(300), waiting: { waits: { reason: "draining", card: 1, holder: "c1", since: 995 } } }))[1] }; })()''',
      '''{"s7": ["Swap on GPU 1 · after qwen4 answers and 10 s of quiet", "waits: no room left on GPU 1"],
         "s15": ["Swap on GPU 1 · after qwen4 answers and 10 s of quiet", "waits: no room left on GPU 1"],
         "s16": [null, "waits: no room left on GPU 1"], "hour": [null, "waits: no room left on GPU 1"],
         "neighbourAnswers": [null, "waits: no room left on GPU 1"], "neighbourInSlice": [null, "waits: no room left on GPU 1"],
+        "quieterInSlice": ["Swap on GPU 1 · not sooner than in 3:20", "waits: no room left on GPU 1"],
         "draining": "Swap on GPU 1 · after qwen4 answers"}''',
      "#743, ревью !1221 (F2): срок qwen4 прошёл, а контроллер всё говорит «нет места» — её памяти ждущей модели мало, и перестановки не будет. "
      "Через 15 с (3 чтения групп) полоса уходит, стоит строка «ждёт: на GPU 1 не осталось места»; 7 и 15 с назад — полоса ещё стоит. "
      "Соседка по карте ничего не меняет: правило взвешивает ту, что молчит дольше всех, и пока она стоит, соседку не трогает — отвечает ли gemma "
-     "или идёт её отрезок. negative: контроллер уже решил перестановку (`draining`) — полоса есть"),
+     "или идёт её отрезок. negative: контроллер уже решил перестановку (`draining`) — полоса есть; соседка молчит дольше, а её отрезок ещё идёт — "
+     "правило взвесит её, когда он кончится, и полоса считает до этой минуты (#746, Important 5)"),
+
+    ("the_rule_keeps_everybody", '',
+     """(() => { const keeps = (g, id = "c2") => OnDemandSwap.keeps(g, g.member(id)), late = { since: 100, holder: idle(300) };
+        const stand = (over) => keeps(twoCards({ c1: 100, c4: 100, holder: idle(300), other: idle(300), ...over }));
+        const mistral = (reason, card) => [cell("c5", "mistral", { lastRun: RUN, queue: { waiting: 1, waitingSince: 950, running: 0, lastDoneAt: null }, waits: { reason, card, first: "c2" }, cardFit: { takes: [card] } })];
+        return { late: keeps(swapGroup(late)), stillComing: keeps(swapGroup()), noTakes: keeps(swapGroup({ ...late, waiting: { cardFit: null } })),
+          off: keeps(swapGroup({ ...late, on: false })), markFailed: keeps(swapGroup({ ...late, waiting: { mark: "failed" } })), holderRow: keeps(swapGroup(late), "c1"), nobody: keeps(swapGroup(late), "c9"),
+          noCard: keeps(swapGroup({ ...late, waiting: { waits: { reason: "no-room", card: null } } })), otherCard: keeps(swapGroup({ ...late, waiting: { waits: { reason: "no-room", card: 0 } } })),
+          draining: keeps(swapGroup({ ...late, waiting: { waits: { reason: "draining", card: 1, holder: "c1", since: 995 } } })),
+          both: stand(), oneMoves: stand({ c4: 730, other: idle(900) }), outsider: stand({ other: { ...idle(300), lastRun: UNMEASURED }, heldBy: [{ cellId: "cX", name: "outsider", cards: [1] }] }),
+          onlyOutsiders: stand({ heldBy: [{ cellId: "cX", name: "outsider", cards: [0, 1] }] }), anothersCard: stand({ more: mistral("no-room", 1) }), behindThis: stand({ more: mistral("behind", 1) }) }; })()""",
+     """{"late": true, "stillComing": false, "noTakes": true, "off": false, "markFailed": false, "holderRow": false, "nobody": false, "noCard": false, "otherCard": false, "draining": false,
+        "both": true, "oneMoves": false, "outsider": true, "onlyOutsiders": false, "anothersCard": false, "behindThis": true}""",
+     "#746, Important 5: «никого не снимет» верно, только когда правило взвесило всех, кого может снять, на каждой карте, что берёт ждущую. Карту сборки вне группы оно обходит — "
+     "она не в счёт. negative: на второй карте есть кого снять, или вторую карту раньше ждёт mistral — после неё очередь дойдёт и сюда; ждёт не места, нет карты, группа выключена"),
 
     ("swap_strip_passes_over_a_card_the_rule_gives_another", '',
      '''(() => { const head = (over) => swapSaid(twoCards(over))?.[1] ?? null;
@@ -465,56 +447,6 @@ PINS = [
      "старый id контроллера и controller — одна машина; очередь «Маршрутизации» соединяется с группой тем же id выхода, которым ключит модель она; модели"
      " вне группы и сборке, которой нечего ждать, причины не говорят"),
 
-    ("card_of_saved_assembly", '',
-     '''(() => {
-        const g=(card,may=true,takes=[card])=>group({id:"g"+card,cards:[card],on:!card,cells:[],admits:[{cellId:"c1",may,cardFit:{takes}}]});
-        const read=(rows,server)=>OnDemandCellRow.read({groups:groupsOf(rows),cellId:"c1",server,admin:true})?.group.id || null;
-        const pinned={slotConfig:{ENV:"CUDA_VISIBLE_DEVICES=1"}};
-        return [read([g(0),g(1)],pinned), read([g(1),g(0)],pinned),read([g(0),g(1)],{gpuMem:{0:0,1:512}}),
-          read([g(0)],pinned),read([g(1,false)],pinned),read([g(1,true,[])],pinned),read([group({cells:[]})],pinned),
-          read([g(0),g(1)],{}),read([g(0),g(1)],{gpuMem:{0:4,1:512}}),read([g(1),group({cards:[0]})],pinned)];
-     })()''', '''["g1","g1","g1",null,null,null,null,null,null,"g1a2b3c4d"]''',
-     "Saved assembly: use the whole placement and admission, including a group switched off. Never move a member."),
-
-    ("cell_row_reading", '',
-     '''(() => { const R = (shown, id, admin = true, more = {}) => { const one = OnDemandCellRow.read({ groups: groupsOf(shown), cellId: id, admin, ...more });
-          return one && [one.group.id, one.state, one.join, one.leave]; };
-        const inside = [group()]; const outside = [group({ admits:[{cellId:"c1",may:true,cardFit:{takes:[1]}}], cells: group().cells.filter((c) => c.cellId !== "c1") })];
-        return { member: R(inside, "c1"), memberViewer: R(inside, "c1", false),
-          out: R(outside, "c1"), outStoppedAsBefore: R(outside, "c1", true, { running: false }), outViewer: R(outside, "c1", false), noGroup: R([], "c1"),
-          broken: R([{ id: "gX", hostId: "hotel", unreadable: "does not read" }], "c1"),
-          gone: R([group({ cells: [cell("c9", "Old", { gone: "no such assembly" })] })], "c9"), noId: R(inside, "") }; })()''',
-     '''{"member": ["g1a2b3c4d", "in", "none", "open"], "memberViewer": ["g1a2b3c4d", "in", "none", "none"],
-        "out": ["g1a2b3c4d", "out", "open", "none"], "outStoppedAsBefore": ["g1a2b3c4d", "out", "open", "none"], "outViewer": ["g1a2b3c4d", "out", "none", "none"],
-        "noGroup": null, "broken": null, "gone": null, "noId": null}''',
-     "строка группы на странице сборки (#335): сборка в группе — «убрать», её нет в группе — «в группу», работающей и остановленной одинаково (#456:"
-     " правило «только работающая» снято по макету #453, экран 2; negative: прежний вызов с running: false кнопку не закрывает); зрителю кнопки нет ни в"
-     " одном случае; а там, где сказать нечего, строки нет вовсе — машина без группы, группа, которая не читается, сборка, которой нет во флоте (gone), и"
-     " пустое имя: «не в группе» там было бы словом, которого никто не говорил"),
-
-    ("cell_row_words", '',
-     '''(() => { const outside = [group({ admits:[{cellId:"c1",may:true,cardFit:{takes:[1]}}], cells: group().cells.filter((c) => c.cellId !== "c1") })];
-        const draw = (shown, id, admin = true, refused = "") => { const reading = OnDemandCellRow.read({ groups: groupsOf(shown), cellId: id, admin });
-          const html = OnDemandCellRow.html(reading, { cellId: id, cards: "GPU 1 · RTX 5090", refused }); const root = el("div"); root.innerHTML = html;
-          const one = (sel) => root.querySelector(sel); const note = one('[data-t="on-demand-cell-note"]');
-          return { words: strip(html), state: one('[data-t="on-demand-cell"]')?.getAttribute("data-t-state") || null,
-            join: one("[data-od-join]") ? [one("[data-od-join]").getAttribute("data-od-join"), one("[data-od-join]").getAttribute("data-od-group"),
-              one("[data-od-join]").getAttribute("disabled") !== null] : null,
-            leave: one("[data-od-leave]") ? [one("[data-od-leave]").getAttribute("data-od-leave"), one("[data-od-leave]").getAttribute("data-od-group")] : null,
-            note: note ? [textOf(note), note.getAttribute("role")] : null }; };
-        return { member: draw([group()], "c1"), out: draw(outside, "c1"), viewer: draw(outside, "c1", false),
-          viewerMember: draw([group()], "c1", false), refused: draw(outside, "c1", true, "c1 runs on GPU 0, the group holds GPU 1"),
-          none: OnDemandCellRow.html(null, { cellId: "c1" }) }; })()''',
-     '''{"member": {"words": "On-demand group · GPU 1 · RTX 5090 · this assembly is in the group Out of the group", "state": "in", "join": null, "leave": ["c1", "g1a2b3c4d"], "note": null},
-        "out": {"words": "On-demand group · GPU 1 · RTX 5090 · this assembly is not in the group Into the group", "state": "out", "join": ["c1", "g1a2b3c4d", false], "leave": null, "note": null},
-        "viewer": {"words": "On-demand group · GPU 1 · RTX 5090 · this assembly is not in the group", "state": "out", "join": null, "leave": null, "note": null},
-        "viewerMember": {"words": "On-demand group · GPU 1 · RTX 5090 · this assembly is in the group", "state": "in", "join": null, "leave": null, "note": null},
-        "refused": {"words": "On-demand group · GPU 1 · RTX 5090 · this assembly is not in the group Into the group c1 runs on GPU 0, the group holds GPU 1", "state": "out", "join": ["c1", "g1a2b3c4d", false], "leave": null, "note": ["c1 runs on GPU 0, the group holds GPU 1", "alert"]},
-        "none": ""}''',
-     "строка называет группу и её карты, говорит «в группе» или «нет в группе» и несёт одну кнопку с id сборки и группы — открытую, работает сборка или"
-     " стоит (#456), без слов под ней; отказ контроллера стоит под строкой так, как пришёл, с role=alert, и кнопка остаётся открытой — можно нажать ещё раз;"
-     " зрителю строка читается без кнопки; а где строки нет, ничего и не нарисовано"),
-
     ("refusal_read", '',
      '''(() => { const R = (record, id = "c1") => OnDemandRefusal.read(nodeWith(record === undefined ? {} : { c1: record }), id);
         return { keyed: R(HELD), plainKey: R({ error: "no room on the card", key: "onDemandNope", at: 1 }), plain: R({ error: "no room", at: 1 }),
@@ -529,132 +461,141 @@ PINS = [
      " нет, — английской фразой контроллера как она пришла; null — отказа нет; нет поля вовсе (контроллер до #346) — тоже ничего и не ошибка; запись без слов, пустая"
      " строка и не-запись (строка, число, список) — ничего: слов, которых контроллер не говорил, страница не выдумывает; чужая сборка и неизвестная — тоже ничего"),
 
-    ("refusal_cell_row", '',
-     '''await (async () => { const outside = group({ admits:[{cellId:"c1",may:true,cardFit:{takes:[1]}}], cells: group().cells.filter((c) => c.cellId !== "c1") });
-        const stand = (record, { shown = [outside], viewer = false } = {}) => { const s = page({ viewer, node: nodeWith(record === undefined ? {} : { c1: record, c2: record }) });
+    ("start_words_of_an_assembly", '',
+     """(() => { const off = (over = {}) => group({ on: false, ...over });
+        const stand = (record, { shown = [group({ on: true })], viewer = false } = {}) => { const s = page({ viewer, node: nodeWith(record === undefined ? {} : { c1: record, c2: record }) });
           st.ui.latestOnDemand = { answer: answer(shown), at: nowMs }; return s; };
-        const draw = (s, id = "c1") => { const root = el("div"); root.innerHTML = s.view.rowHtml(id);
-          const note = root.querySelector('[data-t="on-demand-cell-refusal"]');
-          return { text: textOf(root), refusal: note ? [textOf(note), note.getAttribute("data-t-state"), note.getAttribute("role"), note.getAttribute("class")] : null }; };
-        const keyed = draw(stand(HELD)); const nulled = draw(stand(null)); const absent = draw(stand(undefined));
-        const pressed = stand(HELD); pressed.view.rowWords.set("c1", "The assembly did not join the group: no"); const both = draw(pressed);
-        const next = stand(HELD); const first = draw(next).refusal !== null; next.view.node = () => nodeWith({ c1: null }); const second = draw(next).refusal;
-        return { keyed: keyed.refusal, nulled: nulled.refusal, absent: absent.refusal, sameWords: [nulled.text === absent.text, nulled.text.includes("Into the group")],
-          plain: draw(stand({ error: "no room", at: 1 })).refusal, viewer: draw(stand(HELD, { viewer: true })).refusal,
-          enable: [false,true].map(viewer => draw(stand(GROUP_OFF, { shown: [group({on:false})], viewer }), "c2").text.includes("Enable group")),
-          member: draw(stand(GROUP_OFF, { shown: [group()] }), "c2").refusal, runs: draw(stand(HELD), "c1").refusal !== null,
-          old: draw(stand({ ...HELD, at: 1 })).refusal !== null, fresh: draw(stand({ ...HELD, at: NOW })).refusal !== null,
-          both: [both.text.includes("did not join the group: no"), both.refusal !== null], gone: [first, second],
-          noGroup: stand(HELD, { shown: [] }).view.rowHtml("c1") }; })()''',
-     '''{"keyed": ["c1 would start on GPU 1, which the on-demand group g1a2b3c4d holds while it is on: run it on another card, or switch the group off first.", "onDemandStartHeld", null, "launch-cell-group-note is-refused"],
-        "nulled": null, "absent": null, "sameWords": [true, true],
-        "plain": ["no room", "plain", null, "launch-cell-group-note is-refused"],
-        "viewer": ["c1 would start on GPU 1, which the on-demand group g1a2b3c4d holds while it is on: run it on another card, or switch the group off first.", "onDemandStartHeld", null, "launch-cell-group-note is-refused"],
-        "enable": [true,false], "member": ["c2 is in the on-demand group g1a2b3c4d, which is off: switch the group on, and it puts its assemblies on its cards itself.", "onDemandStartGroupOff", null, "launch-cell-group-note is-refused"],
-        "runs": true, "old": true, "fresh": true, "both": [true, true], "gone": [true, null], "noGroup": ""}''',
-     "строка сборки (#360): последний отказ старта стоит абзацем под строкой группы — словами страницы с картой и тем, что нужно сделать, а без ключа английской"
-     " фразой контроллера; зрителю он виден так же; у сборки в группе — тоже; role=alert нет: это состояние, которое держит контроллер, а не событие. Страница"
-     " ничего не снимает сама: отказ стоит и у сборки, которая уже работает, и при `at` в прошлом, и при свежем — пока в следующем ответе нет записи; null и нет поля — строка"
-     " такая же, как без отказа, без пустого абзаца; отказ нажатия «В группу» и отказ старта стоят вместе; где группы нет, строки нет, и отказа тоже"),
+        const draw = (s, id = "c1") => { const root = drawn(s.view.startHtml(id)); const why = root.querySelector('[data-t="on-demand-cell-refusal"]');
+          return { seen: seen(root), why: why && [why.getAttribute("data-t-state"), why.getAttribute("role")], presses: root.querySelectorAll("button").map(seen),
+            on: root.querySelector("[data-od-enable]") && [root.hit("[data-od-enable]").dataset.odEnable, root.hit("[data-od-enable]").dataset.odGroup] }; };
+        const outside = [group({ on: true, cells: group().cells.filter((c) => c.cellId !== "c1") })];
+        const next = stand(HELD); const first = draw(next).why !== null; next.view.node = () => nodeWith({ c1: null });
+        return { bare: stand(undefined).view.startHtml("c1"), member: draw(stand(undefined)), nulled: draw(stand(null)), outside: draw(stand(undefined, { shown: outside })),
+          refused: draw(stand(HELD)), refusedOutside: draw(stand(HELD, { shown: outside })), refusedNoGroup: draw(stand(HELD, { shown: [] })), refusedViewer: draw(stand(HELD, { viewer: true })),
+          plain: draw(stand({ error: "no room", at: 1 })), gone: [first, draw(next).seen],
+          off: draw(stand(undefined, { shown: [off()] }), "c2"), offRefused: draw(stand(GROUP_OFF, { shown: [off()] }), "c2"), offOther: draw(stand({ error: "no room", at: 1 }, { shown: [off()] }), "c2"),
+          offViewer: draw(stand(GROUP_OFF, { shown: [off()], viewer: true }), "c2"), offViewerPlain: draw(stand(undefined, { shown: [off()], viewer: true }), "c2").seen,
+          onAgain: draw(stand(GROUP_OFF), "c2").presses, unsaid: draw(stand(undefined, { shown: [group({ on: undefined })] }), "c2").seen,
+          goneMember: draw(stand(undefined, { shown: [off({ cells: [cell("c9", "Old", { gone: "no such assembly" })] })] }), "c9").seen,
+          noNode: page({ noNode: true }).view.startHtml("c1"), unread: (() => { const s = stand(HELD); st.ui.latestOnDemand = undefined; return draw(s).seen; })() }; })()""",
+     json.dumps({"bare": "", "member": NOTHING, "nulled": NOTHING, "outside": NOTHING,
+                 "refused": {"seen": HELD_WORDS, "why": ["onDemandStartHeld", None], "presses": [], "on": None},
+                 "refusedOutside": {"seen": HELD_WORDS, "why": ["onDemandStartHeld", None], "presses": [], "on": None},
+                 "refusedNoGroup": {"seen": HELD_WORDS, "why": ["onDemandStartHeld", None], "presses": [], "on": None},
+                 "refusedViewer": {"seen": HELD_WORDS, "why": ["onDemandStartHeld", None], "presses": [], "on": None},
+                 "plain": {"seen": "no room", "why": ["plain", None], "presses": [], "on": None}, "gone": [True, ""],
+                 "off": {"seen": f"{OFF_WORDS} Enable group", "why": None, "presses": ["Enable group"], "on": ["c2", "g1a2b3c4d"]},
+                 "offRefused": {"seen": f"{GROUP_OFF_WORDS} Enable group", "why": ["onDemandStartGroupOff", None], "presses": ["Enable group"], "on": ["c2", "g1a2b3c4d"]},
+                 "offOther": {"seen": f"no room {OFF_WORDS} Enable group", "why": ["plain", None], "presses": ["Enable group"], "on": ["c2", "g1a2b3c4d"]},
+                 "offViewer": {"seen": GROUP_OFF_WORDS, "why": ["onDemandStartGroupOff", None], "presses": [], "on": None}, "offViewerPlain": "",
+                 "onAgain": [], "unsaid": "", "goneMember": "", "noNode": "", "unread": HELD_WORDS}),
+     "над разговором сборки (#746, Т11): строки «Группа по запросу · … · сборка в группе» с «Убрать из группы» и «В группу» нет ни у сборки группы, ни у сборки вне её;"
+     " последний отказ старта (#360) стоит там же словами страницы, а без ключа — фразой контроллера, у сборки группы, вне группы и на машине без групп, и зрителю;"
+     " role=alert нет: это состояние, которое держит контроллер, и уходит оно с его ответом. У сборки выключенной группы администратор видит «Включить группу» — с"
+     " отказом «группа выключена» его словами, иначе строкой, что даст включение; negative: зрителю, сборке включённой группы, исчезнувшей записи и группе старого"
+     " контроллера без слова «включена» кнопки нет"),
+
+    ("enable_press_of_an_assembly", '',
+     """await (async () => { const stand = (over = {}) => { const s = page({ node: nodeWith({ c2: GROUP_OFF }), ...over }); st.ui.latestOnDemand = { answer: answer([group({ on: false })]), at: nowMs };
+          s.view.refresh = async () => { s.log.refreshed += 1; return true; }; return s; };
+        const press = async (s) => { s.view.doc.fire("click", { target: drawn(s.view.startHtml("c2")).hit("[data-od-enable]") }); for (let i = 0; i < 6; i += 1) await settle(); };
+        const ok = stand(); await press(ok);
+        const kept = stand({ refuseAsk: true }); await press(kept);
+        const refused = stand({ refuse: "GPU 1 is held by Basalt" }); await press(refused); const note = drawn(refused.view.startHtml("c2")).querySelector('[data-t="on-demand-cell-note"]');
+        const twice = stand(); let agree; twice.view.ask = (words) => { twice.log.asks.push(words); return new Promise((done) => { agree = done; }); };
+        const button = drawn(twice.view.startHtml("c2")).hit("[data-od-enable]"); twice.view.doc.fire("click", { target: button }); twice.view.doc.fire("click", { target: button }); agree(false); await settle();
+        const on = refused; st.ui.latestOnDemand = { answer: answer([group({ on: true })]), at: nowMs }; const plain = drawn(on.view.startHtml("c2"));
+        return { ok: [ok.log.asks, ok.log.writes], kept: kept.log.writes, refused: note && [seen(note), note.getAttribute("role")], twice: twice.log.asks.length, noteOn: plain.querySelector('[data-t="on-demand-cell-note"]') }; })()""",
+     json.dumps({"ok": [[f"GPU 1 · RTX 5090 · {GROUP_OFF_WORDS}"], [["/api/on-demand/group/switch", {"groupId": "g1a2b3c4d", "on": True}]]], "kept": [],
+                 "refused": ["GPU 1 is held by Basalt", "alert"], "twice": 1, "noteOn": None}),
+     "«Включить группу» у сборки спрашивает, называет карты группы, и только с согласием включает её; отказ контроллера стоит под кнопкой с role=alert;"
+     " второе нажатие, пока первое ждёт ответа, второго вопроса не задаёт"),
+
+    ("talk_of_an_assembly", '',
+     """(() => { const past = 500; BOARD_CLOCK.hear(Date.now() / 1000 + past); const at = BOARD_CLOCK.now();
+        const loading = group({ on: true, cells: [cell("c1", "Qwen4", { mark: "open", goes: { card: 1, reason: "on" } }),
+            cell("c2", "Qwen3.8", { lastRun: RUN, goes: { card: 1, reason: "on" }, waits: { reason: "starting", card: 1, since: at - 12, expectSeconds: 23.7 } }),
+            cell("c3", "gemma", { goes: { card: 1, reason: "on" } })],
+          switch: { state: "starting", holders: [], next: "c2", since: at - 12, history: [], lanes: [{ card: 1, state: "starting", holders: [], next: "c2", since: at - 12 }] } });
+        const stand = (over = {}, shown = [loading]) => { const s = page(over); st.ui.latestOnDemand = { answer: answer(shown), at: nowMs }; return (id) => { const talk = s.view.talk(id); return talk && [talk.state, seen(drawn(talk.html())), seen(drawn(talk.waitHtml()))]; }; };
+        const phased = (phase) => ({ node: { ...NODE, servers: NODE.servers.map((one) => ({ ...one, phase })) } });
+        const said = { loading: stand()("c2"), runs: stand(phased("running"))("c3"), byHand: stand(phased("loading"))("c3"), letGo: stand(phased("stopped"))("c3"),
+          silent: stand({ node: { ...NODE, online: false } })("c2"), off: stand({}, [group({ on: false })])("c2"), outside: stand()("c7"), noNode: stand({ noNode: true })("c2"),
+          unread: (() => { const s = page(); st.ui.latestOnDemand = undefined; return s.view.talk("c2"); })(), viewer: stand({ viewer: true })("c2")?.[0] };
+        BOARD_CLOCK.offset = 0; return said; })()""",
+     json.dumps({"loading": ["starting", "The model is coming onto GPU 1. A start takes ≈24 s.", "Loading on GPU 1 · 0:12 of ≈24 s loading ≈24 s"],
+                 "runs": ["on", "", ""], "byHand": ["loading", "The model is loading on GPU 1.", ""], "letGo": ["unsaid", "", ""],
+                 "silent": ["silent", SILENT_WORDS, SILENT_WORDS],
+                 "off": None, "outside": None, "noNode": None, "unread": None, "viewer": "starting"}),
+     "что страница говорит пишущему (#746): группа — из того же чтения, что у списка, моменты в нём считаются часами контроллера (BOARD_CLOCK), а не компьютера: часы"
+     " страницы отстают на 500 с, полоса говорит 0:12; фаза — слово машины: работает, грузится, а если машина уже отпустила её, а чтение группы ещё нет, слов нет;"
+     " машина молчит — так и сказано; negative: сборка выключенной группы, вне группы и без чтения — разговор прежний"),
+
+    ("talk_by_the_machine_s_phase", '',
+     """(() => { const on = { mark: "open", goes: { card: 1, reason: "on" } };
+        const byHand = group({ on: true, cells: [cell("c1", "Qwen4", on), cell("c2", "Qwen3.8"), cell("c3", "gemma", on)] });
+        const said = (phase) => { const s = page({ node: { ...NODE, servers: NODE.servers.map((one) => ({ ...one, phase })) } }); st.ui.latestOnDemand = { answer: answer([byHand]), at: nowMs };
+          const talk = s.view.talk("c3"); return [talk.state, seen(drawn(talk.html())), talk.loads]; };
+        return Object.fromEntries(["resolving", "downloading", "starting", "loading", "warming", "running", "stopped"].map((phase) => [phase, said(phase)])); })()""",
+     json.dumps({**{phase: ["loading", "The model is loading on GPU 1.", True] for phase in ("resolving", "downloading", "starting", "loading", "warming")},
+                 "running": ["on", "", False], "stopped": ["unsaid", "", False]}),
+     "модель группы запустили руками, и группа говорит о ней «на карте»: «загружается» стоит от первой до последней фазы старта, и на «warming» тоже — у llama-server"
+     " это почти вся загрузка (ревью !1227). Она же держит строку ждущего сообщения в конце загрузки, которую начало правило; negative: работает, остановлена"),
 
     ("refusal_frozen_answers", '',
-     '''(() => {
+     """(() => {
         const rows = []; const walk = (x) => { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === "object") { if ("startRefusal" in x && "cellId" in x) rows.push(x); Object.values(x).forEach(walk); } };
         frozen.forEach(walk);
         const asNode = (row) => ({ ...NODE, servers: [row] });
-        const drawn = (row) => {
-          const s = page({ node: asNode(row) });
-          const shown = group({ cells: [cell(row.cellId, "Hotel", { mark: "open" })] });
-          st.ui.latestOnDemand = { answer: answer([shown]), at: nowMs };
-          const root = el("div");
-          root.innerHTML = s.view.rowHtml(row.cellId);
-          return [root.querySelectorAll('[data-t="on-demand-cell-refusal"]').map(textOf), !!root.querySelector('[data-t="on-demand-cell"]')];
-        };
-        const kept = { ...rows[0], startRefusal: HELD };
+        const said = (row) => { st.ui.latestOnDemand = { answer: answer([group({ cells: [cell(row.cellId, "Hotel", { mark: "open" })] })]), at: nowMs };
+          return seen(drawn(page({ node: asNode(row) }).view.startHtml(row.cellId))); };
         const { startRefusal, ...old } = rows[0];
         return { enough: rows.length >= 61, allNull: rows.every((row) => row.startRefusal === null),
           readNone: rows.every((row) => OnDemandRefusal.read(asNode(row), row.cellId) === null),
-          frozen: rows.map(drawn).every(([lines, row]) => lines.length === 0 && row), kept: drawn(kept), noField: drawn(old) }; })()''',
-     '''{"enough": true, "allNull": true, "readNone": true, "frozen": true,
-        "kept": [["c1 would start on GPU 1, which the on-demand group g1a2b3c4d holds while it is on: run it on another card, or switch the group off first."], true],
-        "noField": [[], true]}''',
+          frozen: rows.map(said).filter(Boolean), kept: said({ ...rows[0], startRefusal: HELD }), noField: said(old) }; })()""",
+     json.dumps({"enough": True, "allNull": True, "readNone": True, "frozen": [], "kept": HELD_WORDS, "noField": ""}),
      "Страница сборки выводит последний отказ из ответа контроллера. Замороженный ответ с null и старый ответ без поля не рисуют отказ."),
-
-    ("cell_row_join_press", '',
-     '''await (async () => { const outside = group({ admits:[{cellId:"c1",may:true,cardFit:{takes:[1]}}], cells: group().cells.filter((c) => c.cellId !== "c1") });
-        const stand = (over = {}) => { const s = page(over); st.ui.latestOnDemand = { answer: answer([outside]), at: nowMs }; return s; };
-        const rowOf = (s) => { const root = el("div"); root.innerHTML = s.view.rowHtml("c1"); return root; };
-        const press = async (s, root) => { s.view.doc.fire("click", { target: hit(root, "[data-od-join]") }); await settle(); await settle(); };
-        const ok = stand(); await press(ok, rowOf(ok));
-        const refused = stand({ refuse: "c1 runs on GPU 0, the group holds GPU 1" }); await press(refused, rowOf(refused));
-        const afterWrites = refused.log.writes.length; const after = textOf(rowOf(refused)); const kept = [refused.view.rowWords.get("c1")];
-        refused.log.refuse = null; await press(refused, rowOf(refused));
-        const busy = stand(); let letGo; busy.log.gate = new Promise((done) => { letGo = done; });
-        const root = rowOf(busy); busy.view.doc.fire("click", { target: hit(root, "[data-od-join]") }); busy.view.doc.fire("click", { target: hit(root, "[data-od-join]") });
-        const during = busy.log.writes.length; letGo(); await settle(); await settle();
-        const viewer = stand({ viewer: true }); viewer.view.doc.fire("click", { target: el("button", { "data-od-join": "c1", "data-od-group": "g1a2b3c4d" }) }); await settle();
-        const nothing = stand({ noNode: true });
-        return { ok: [ok.log.writes, ok.log.asks.length, ok.log.refreshed, ok.log.redrawn], refused: [afterWrites, after.includes("c1 runs on GPU 0"), kept],
-          again: [refused.log.writes.length, refused.view.rowWords.size, refused.log.refreshed], busy: [during, busy.log.writes.length], viewer: viewer.log.writes,
-          noNode: nothing.view.rowHtml("c1"), unread: (() => { const s = stand(); st.ui.latestOnDemand = undefined; return s.view.rowHtml("c1"); })() }; })()''',
-     '''{"ok": [[["/api/on-demand/group/add", {"groupId": "g1a2b3c4d", "cellId": "c1"}]], 0, 1, 1],
-        "refused": [1, true, ["The assembly did not join the group: c1 runs on GPU 0, the group holds GPU 1"]],
-        "again": [2, 0, 2], "busy": [1, 1], "viewer": [], "noNode": "", "unread": ""}''',
-     "«В группу» пишет add с id группы и сборки, без вопроса, берёт чтение заново и просит перерисовать страницу; отказ контроллера стоит в строке его словами"
-     " под «Сборка не вошла в группу», пока не нажмёшь ещё раз, а удачное нажатие слова снимает; второе нажатие, пока первое на проводе, не пишется;"
-     " зритель написать не может, даже если нажал на чужую кнопку; без узла машины и без чтения групп строка пуста"),
-
-    ("cell_row_leave_press", '',
-     '''await (async () => { const stand = (over = {}, shown = group()) => { const s = page(over); st.ui.latestOnDemand = { answer: answer([shown]), at: nowMs }; return s; };
-        const run = async (s, id = "c1") => { const root = el("div"); root.innerHTML = s.view.rowHtml(id);
-          s.view.doc.fire("click", { target: hit(root, "[data-od-leave]") }); await settle(); await settle(); return textOf((() => { const r = el("div"); r.innerHTML = s.view.rowHtml(id); return r; })()); };
-        const ok = stand(); const okRow = await run(ok);
-        const kept = stand({ refuseAsk: true }); await run(kept);
-        const failed = stand({ stopped: { ok: false, error: "no scout has reported for host hotel" } }); const failedRow = await run(failed);
-        const stopped = stand(); await run(stopped, "c2");
-        const refused = stand({ refuse: "no on-demand group g1a2b3c4d" }); const refusedRow = await run(refused);
-        return { ok: [ok.log.writes, ok.log.asks, ok.log.refreshed, ok.log.redrawn, okRow.includes("Taken out")], kept: [kept.log.writes, kept.log.asks.length],
-          failed: [failed.log.writes.length, failedRow.endsWith("Taken out of the group, and did not stop: no scout has reported for host hotel")],
-          stoppedOne: stopped.log.writes, refused: refusedRow.endsWith("The assembly did not leave the group: no on-demand group g1a2b3c4d") }; })()''',
-     '''{"ok": [[["/api/on-demand/group/remove", {"groupId": "g1a2b3c4d", "cellId": "c1"}]], ["Take the assembly out of the group? It stops."], 1, 1, false],
-        "kept": [[], 1], "failed": [1, true], "stoppedOne": [["/api/on-demand/group/remove", {"groupId": "g1a2b3c4d", "cellId": "c2"}]],
-        "refused": true}''',
-     "«Убрать из группы» сначала спрашивает — сборка остановится (#333) — и без согласия не пишет ничего; с согласием пишет remove, берёт чтение заново"
-     " и просит перерисовку; если контроллер сказал, что остановить не вышло, строка говорит это словами — иначе сборка стояла бы на картах вне группы"
-     " с виду нормально; остановленной сборке группы кнопка тоже работает; отказ контроллера стоит в строке словами"),
 
     ("gone_assembly_leaves_from_the_list", '',
      '''await (async () => {
         const withGone = group({ cells: [...group().cells, cell("c9", "Old", { gone: "no such assembly" })] });
         st.ui.latestOnDemand = { answer: answer([withGone]), at: nowMs };
         const render = (stand) => {
-          const root = el("div");
-          root.innerHTML = new RackLegend({ rows: stand.view.list(NODE).items() }).html();
-          return root;
+          return drawn(new RackLegend({ rows: stand.view.list(NODE).items() }).html());
         };
         const press = async (stand) => {
-          stand.doc.fire("click", { target: hit(render(stand), '[data-t="on-demand-list-leave"]') });
+          stand.doc.fire("click", { target: render(stand).hit('[data-t="on-demand-list-leave"]') });
           await settle();
         };
         const admin = page({ stopped: { sent: false, why: "gone" } });
         const viewer = page({ viewer: true });
         const refused = page({ refuse: "no on-demand group g1a2b3c4d" });
-        const goneRow = hit(render(admin), '[data-t-id="c9"]');
+        const goneRow = render(admin).hit('[data-t-id="c9"]');
         const canLeave = render(admin).querySelectorAll("[data-od-leave]").map((el) => el.dataset.odLeave);
         await press(admin);
         await press(refused);
-        const warning = hit(render(refused), '[data-t="on-demand-list-refused"]');
+        const warning = render(refused).hit('[data-t="on-demand-list-refused"]');
         refused.log.refuse = null;
         await press(refused);
         return { canLeave, viewer: render(viewer).querySelectorAll("[data-od-leave]").length,
           gone: goneRow.getAttribute("data-t-state"), writes: admin.log.writes, asks: admin.log.asks,
-          refreshed: admin.log.refreshed, row: admin.view.rowHtml("c9"), rowWords: admin.view.rowWords.size,
-          refusal: [warning.getAttribute("role"), textOf(warning)],
+          refreshed: admin.log.refreshed, back: await (async () => {
+            // The assembly came back between the drawing and the press: it is asked about as one that stops, and a stop that failed is said in the list.
+            const back = page({ stopped: { ok: false, error: "no scout has reported" } });
+            const press = render(back).hit('[data-t="on-demand-list-leave"]');
+            st.ui.latestOnDemand = { answer: answer([group({ cells: [...group().cells, cell("c9", "Old")] })]), at: nowMs };
+            back.doc.fire("click", { target: press });
+            await settle();
+            const said = [back.log.asks, back.log.writes.length, seen(render(back).hit('[data-t="on-demand-list-refused"]'))];
+            st.ui.latestOnDemand = { answer: answer([withGone]), at: nowMs };
+            return said; })(),
+          refusal: [warning.getAttribute("role"), seen(warning)],
           cleared: !render(refused).querySelector('[data-t="on-demand-list-refused"]') }; })()''',
      '''{"canLeave": ["c9"], "viewer": 0, "gone": "gone", "writes": [["/api/on-demand/group/remove", {"groupId": "g1a2b3c4d", "cellId": "c9"}]],
-        "asks": ["Take c9 out of the group? This assembly is no longer on the machine."], "refreshed": 1, "row": "", "rowWords": 0,
+        "asks": ["Take c9 out of the group? This assembly is no longer on the machine."], "refreshed": 1, "back": [["Take the assembly out of the group? It stops."], 1, "Taken out of the group, and did not stop: no scout has reported"],
         "refusal": ["alert", "The assembly did not leave the group: no on-demand group g1a2b3c4d"], "cleared": true}''',
-     "Администратор удаляет запись исчезнувшей сборки в списке групп. Отказ появляется в списке и исчезает после успешного повтора."),
+     "Администратор удаляет запись исчезнувшей сборки в списке групп. Отказ появляется в списке и исчезает после успешного повтора."
+     " Сборка вернулась между чтением и нажатием: вопрос — что она остановится, а если не остановилась — так и сказано в списке."),
 
     ("group_list_hangs_on_the_beat", '',
      '''(() => { const { view } = page(); let calls = 0;
@@ -673,21 +614,19 @@ PINS = [
         st.setTopology({ ...recorded("machine · GET /api/topology"), nodes: [node] });
         st.ui.accountRole = "admin";
         const render = () => {
-          const root = el("div");
           const side = machineSideHtml(node, []);
-          root.innerHTML = machineHeadOf(node, { side }).html();
-          return root;
+          return drawn(machineHeadOf(node, { side }).html());
         };
         const lane = (root, index) => root.querySelectorAll('[data-t="machine-map-lane"]').find((el) => el.dataset.tId === "gpu-" + index);
         const visible = (root) => {
           const cards = [lane(root, 0), lane(root, 1)];
           const caption = (card) => card.children.find((el) => el.getAttribute("class")?.startsWith("ui-lane-head"));
-          const sw = hit(root, '[data-t="on-demand-list-switch"]');
-          const side = hit(root, '[data-t="machine-side"]');
+          const sw = root.hit('[data-t="on-demand-list-switch"]');
+          const side = root.hit('[data-t="machine-side"]');
           return { checks: cards.map((card) => card.querySelectorAll('[role="checkbox"]').length),
             series: cards.map((card) => caption(card).getAttribute("class")),
-            badges: cards.map((card) => card.querySelectorAll("span").filter((el) => el.getAttribute("class") === "ui-badge").map(textOf)),
-            switch: sw.getAttribute("aria-checked"), listSwitches: hit(root, "[data-machine-legend]").querySelectorAll('[data-od-list-press="switch"]').length,
+            badges: cards.map((card) => card.querySelectorAll("span").filter((el) => el.getAttribute("class") === "ui-badge").map(seen)),
+            switch: sw.getAttribute("aria-checked"), listSwitches: root.hit("[data-machine-legend]").querySelectorAll('[data-od-list-press="switch"]').length,
             status: root.querySelectorAll('[data-t="on-demand-list-status"]').length,
             side: side.querySelectorAll("section").map((part) => part.dataset.t) };
         };
@@ -695,7 +634,7 @@ PINS = [
         const root = render();
         const before = visible(root);
         const stand = page({ node });
-        stand.doc.fire("click", { target: hit(root, '[data-t="on-demand-list-switch"]') });
+        stand.doc.fire("click", { target: root.hit('[data-t="on-demand-list-switch"]') });
         await settle();
         st.ui.latestOnDemand = { answer: on, at: nowMs };
         return { before, after: visible(render()), writes: stand.log.writes, refreshes: stand.log.refreshed };
@@ -728,7 +667,7 @@ PINS = [
           noRoom: [said("ru", "onDemandWhyNoRoom", { card: 0 }), said("zh", "onDemandWhyNoRoom", { card: 0 })],
           holders: langs.map((code) => said(code, "machineHolders", { count: 2 })),
           page: t("onDemandReading") }; })()''',
-     '''{"count": 122, "missing": [], "mismatched": [],
+     '''{"count": 166, "missing": [], "mismatched": [],
         "requests": [["0 requests", "1 request", "3 requests"], ["0 запросов", "1 запрос", "3 запроса"],
           ["0 solicitudes", "1 solicitud", "3 solicitudes"], ["0 Anfragen", "1 Anfrage", "3 Anfragen"],
           ["0 个请求", "1 个请求", "3 个请求"], ["لا طلب", "طلب واحد", "3 طلبات"]],

@@ -27,9 +27,12 @@ export class CellLabel {
     // themselves, in small print, ISTA-DASLab and Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF"): one reading for the link and the words.
     // A saved line names its own model field even when the registry has no row for its engine.
     const line = OwnLine.of(card.s);
-    const libraryRef = line ? new LibraryPath(_scfg[line.row().modelField]) : named.tableRef
+    // The settings' own word of the model: one in every state of the cell. The record's `modelPath` is not — it is this word while the cell
+    // stands and the file's place on that disk once it is started.
+    const modelWord = String(_scfg[line ? line.row().modelField : linkRow?.modelField || "MODEL_FILE"] ?? "").trim();
+    const libraryRef = line ? new LibraryPath(modelWord) : named.tableRef
       || (engineRunner || isCmdCell || isReserved || !(usesLlamaConfig(_runner) || linkRow?.sharedPicker === "source") ? null
-        : new LibraryPath(_scfg[linkRow?.modelField || "MODEL_FILE"]));
+        : new LibraryPath(modelWord));
     // The model's storage signature (issue #16, the owner: «производитель/модель … еще и квант пиши»), computed once for every label of the cell:
     // the path its model is known by — its runner's field (libraryRef: a folder of its table of models among them), a vLLM checkpoint's folder
     // (vllmArt), a vLLM GGUF file of the models list (vllmFile). A model the library does not hold stays outside: nothing is invented for it
@@ -47,6 +50,6 @@ export class CellLabel {
     // shows no name at all is asked about by its id (CellButton).
     const askedName = picks && shownName && !isReserved ? fullName : shownName;
     const nameAttr = askedName ? ` data-node-cell-model="${escapeHtml(askedName)}"` : "";
-    Object.assign(this, { askedName, cellTitle, detailAttrs, fullBase, fullName, heldRef, libraryRef, nameAttr, shownName });
+    Object.assign(this, { askedName, cellTitle, detailAttrs, fullBase, fullName, heldRef, libraryRef, modelWord, nameAttr, shownName });
   }
 }

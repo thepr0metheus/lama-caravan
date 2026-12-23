@@ -42,6 +42,22 @@ impl From<io::Error> for HttpError {
     }
 }
 
+/// A request sent whole, its answer still to come.
+pub struct HttpAsked {
+    stream: Stream,
+    method: String,
+}
+
+impl HttpAsked {
+    /// The answer, once its head came.
+    pub fn answer(self) -> Result<HttpAnswer, HttpError> {
+        let mut source = BufReader::new(self.stream);
+        let head = AnswerHeadReader::new().read(&mut source)?;
+        let body = AnswerBody::new(source, &head, &self.method);
+        Ok(HttpAnswer { head, body })
+    }
+}
+
 /// An answer on its way: the head read, the body still to come.
 pub struct HttpAnswer {
     /// Its head.
@@ -111,6 +127,19 @@ impl HttpClient {
         body: &[u8],
         timeout: Duration,
     ) -> Result<HttpAnswer, HttpError> {
+        self.send(method, url, fields, body, timeout)?.answer()
+    }
+
+    /// One request sent, its answer not waited for: whoever asked with a large body lets it go before an answer that takes minutes
+    /// (issue #746).
+    pub fn send(
+        &self,
+        method: &str,
+        url: &str,
+        fields: &[(&str, String)],
+        body: &[u8],
+        timeout: Duration,
+    ) -> Result<HttpAsked, HttpError> {
         let stood_in = self.outside.as_ref().zip(url.strip_prefix("https://")).map(|(at, rest)| format!("{at}/{rest}"));
         let url = stood_in.as_deref().unwrap_or(url);
         let place = BaseUrl::read(url).ok_or_else(|| HttpError::BadAddress(url.to_string()))?;
@@ -141,10 +170,7 @@ impl HttpClient {
         stream.write_all(head.as_bytes())?;
         stream.write_all(body)?;
         stream.flush()?;
-        let mut source = BufReader::new(stream);
-        let answer_head = AnswerHeadReader::new().read(&mut source)?;
-        let answer_body = AnswerBody::new(source, &answer_head, method);
-        Ok(HttpAnswer { head: answer_head, body: answer_body })
+        Ok(HttpAsked { stream, method: method.to_string() })
     }
 
     /// A GET that follows redirects, as `urlopen` does: a release's file is served from another host.
@@ -290,6 +316,35 @@ mod tests {
         };
         assert_eq!(words, "moved");
         assert!(matches!(client.following(&format!("{address}/same"), TIMEOUT), Err(HttpError::Status(304, _))));
+    }
+
+    /// The answer of a model takes minutes, and what was asked of it is let go meanwhile (issue #746).
+    #[test]
+    fn a_request_is_sent_whole_before_its_answer_is_waited_for() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/chat", listener.local_addr().unwrap());
+        let ((told, asked), (go, let_go)) = (channel(), channel::<()>());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"the end") {
+                let mut part = [0u8; 65_536];
+                let read = stream.read(&mut part).unwrap();
+                request.extend_from_slice(&part[..read]);
+            }
+            told.send(request.len()).unwrap();
+            let_go.recv().unwrap();
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nHello").unwrap();
+        });
+        let body = [vec![b'a'; 4 << 20], b"the end".to_vec()].concat();
+        let sent = HttpClient::new().send("POST", &url, &[], &body, TIMEOUT).unwrap();
+        assert!(
+            asked.recv_timeout(TIMEOUT).unwrap() > body.len(),
+            "it reached the other side with its head, and nothing was answered yet"
+        );
+        drop(body);
+        go.send(()).unwrap();
+        assert_eq!(sent.answer().unwrap().text(100).unwrap(), b"Hello");
     }
 
     #[test]

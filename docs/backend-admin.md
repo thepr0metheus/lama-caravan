@@ -31,7 +31,7 @@ holds the clock, the machine's tools and the environment, and a test says each.
 | `store/` | The documents on disk: `admin.rs`, `topology.rs`, `cell_ids.rs` (the slots keyed by their cells' ids, moved once by content), `auth.rs` and `auth/`, `proxies.rs`, `cached.rs`, `base.rs`, `sqlite.rs`. |
 | `domain/` | What the records are: `runner/` (a runner as an object, one file per family), `comments/` (the feeds of comments on a subject), `client.rs`, `client_proxy.rs`, `host.rs`, `engine.rs`, `driver_outlook.rs`. |
 | `config/` | A cell's launch config: `fields.rs`, `text.rs`, `builder.rs`, `args.rs` and `args/`, `extra.rs`, `shell.rs`, `draft_file.rs`. |
-| `fleet/` | The machines with a scout and their cells: `scout.rs`, `scout_pairing.rs`, `scout_poll.rs`, `scout_scan.rs`, `scout_bundle.rs`, `reports.rs` and `reports/`, `clients.rs`, `server_cells.rs` and `server_cells/`, `start.rs`, `launch.rs`, `launch_files.rs`, `cell_ops.rs`, `cell_outputs.rs`, `cell_schedule.rs`, `cell_assets.rs`, `cell_talk.rs` and `cell_talk/`, `cell_doorway.rs`, `cell_live.rs`, `cell_page.rs`, `both_ways.rs`, `cell_words.rs`, `remote_cells.rs`, `llama_metrics.rs`, `llama_node.rs`, `machine_cells.rs`, `machine_models.rs`, `machine_rows.rs`, `machine_scout.rs`, `controller_machine.rs`, `model_cache.rs` and `model_cache/`, `model_card.rs`, `engine_actions.rs`, `engine_cells.rs`, `engine_outputs.rs`, `gpu_driver.rs`, `host_power.rs`, `host_telemetry.rs`, `default_cells_retired.rs`, `listen_address_retired.rs`, `backups.rs`, `terminal.rs`. |
+| `fleet/` | The machines with a scout and their cells: `scout.rs`, `scout_pairing.rs`, `scout_poll.rs`, `scout_scan.rs`, `scout_bundle.rs`, `reports.rs` and `reports/`, `clients.rs`, `server_cells.rs` and `server_cells/`, `start.rs`, `launch.rs`, `launch_files.rs`, `cell_ops.rs`, `cell_outputs.rs`, `cell_schedule.rs`, `cell_assets.rs`, `cell_talk.rs` and `cell_talk/`, `cell_doorway.rs`, `cell_live.rs`, `cell_page.rs`, `both_ways.rs`, `cell_words.rs`, `remote_cells.rs`, `llama_metrics.rs`, `llama_node.rs`, `machine_cells.rs`, `machine_models.rs`, `machine_rows.rs`, `machine_scout.rs`, `controller_machine.rs`, `model_cache.rs` and `model_cache/`, `model_card.rs`, `on_demand.rs` and `on_demand/`, `engine_actions.rs`, `engine_cells.rs`, `engine_outputs.rs`, `gpu_driver.rs`, `host_power.rs`, `host_telemetry.rs`, `default_cells_retired.rs`, `listen_address_retired.rs`, `backups.rs`, `terminal.rs`. |
 | `models/` | What is on the disk and in the libraries, what the headers say, where models come from: `listing.rs`, `model_list.rs`, `headers.rs`, `gguf_header.rs`, `memory.rs`, `library_headers.rs`, `locator.rs`, `stores.rs` and `stores/`, `store_probe.rs` and `store_probe/`, `moves/`, `gc.rs`, `model_code.rs`, `folder.rs`, `checkpoints.rs`, `model_tables.rs` and `model_tables/`, `walk.rs`, `hf.rs` and `hf/`, `hub.rs`, `downloads.rs` and `downloads/`, `verify.rs` and `verify/`, `staging.rs`, `watch.rs`, `notes.rs`. |
 | `cloud/` | The cloud accounts, their pools and clients: `data.rs`, `presets.rs`, `oauth.rs` and `oauth/`, `api.rs`, `call.rs`, `catalog.rs`, `subscription.rs`, `reports.rs`, `pricing.rs`, `spend.rs`, `usage_stats.rs`, `upstream_errors.rs`, `resets.rs`, `pools.rs`, `pool_edits.rs` and `pool_edits/`, `pool_state.rs`, `pool_ports.rs`, `refs.rs`, `schedules.rs`, `consumers.rs`, `entry_move.rs`, `misses.rs`, `board_providers.rs`. |
 | `proxies/` | The proxy's document and the proxy itself: `config.rs` and `config/`, `dsl.rs` and `dsl/`, `output_refs.rs`, `queues.rs`, `queue_thresholds.rs`, `entry_settings.rs`, `as_consumer.rs`, `ops.rs`, `stats.rs` and `stats/`, `latency.rs`, `token_history.rs`, `service.rs` and `service/`. |
@@ -2171,7 +2171,10 @@ own tokens its words carry; `talk_modes_json` goes to the board in `/api/state`.
 in its machine's report (running, with a config — without one the board does not know what runs
 there), refuses a mode its runner does not answer, reads the window's body (`TalkAsk`: base64,
 sizes, roles) and asks through the cell's machine's scout (`cell_doorway.rs`), timing the answer until it began and in all. The cell's refusal is handed on
-as an answer (`status`, its words in `error`); no answer at all is 502.
+as an answer (`status`, its words in `error`); no answer at all is 502. `cell_talk/request.rs` makes the window's body into the bytes the
+cell's endpoint takes (`request`), and says before that whether a cell that may still be stopped would take it at all (`check`, #746).
+The body and the bytes are let go once they are sent (`HttpClient::send`), before the answer is waited for: a picture is megabytes, an
+answer takes minutes.
 
 A cell that keeps voices (Qwen3-TTS, 1.3.608; the voice-clone runner's, 1.3.611, which speaks vLLM-Omni's
 requests for it — `engines/voice-clone/tts_server.py`) says so in its `TalkSpec`: where its server lists them
@@ -2186,7 +2189,43 @@ keeps a voice under a name (`POST` of the same path as a form, `FormBody`), a na
 voice need `consent: true`, the operator's word that the voice is theirs or its owner agreed
 (`Consent`); a kept voice is stored with `Consent.ID`. Routes: `GET /api/cell-talk/voices`,
 `POST /api/cell-talk/voice`.
-Key classes: `TalkMode` and its five modes, `TalkAsk`, `CellTalk`, `VoiceList`, `FormBody`, `Consent`.
+Key classes: `TalkMode` and its five modes, `TalkAsk`, `TalkRequest`, `CellTalk`, `VoiceList`, `FormBody`, `Consent`.
+
+## `fleet/on_demand/page_talk.rs`, `fleet/on_demand/page_messages.rs`
+
+A person writes on a machine's page to an assembly of an on-demand group switched on, and the assembly may be stopped (#746).
+`POST /api/cell-talk/message` keeps the message and answers its number at once; the page then asks by the number what became of it
+(`GET` of the same path), because no request may wait for a card: the proxy of the NAS breaks off one that takes about a minute.
+
+`PageMessages` is the list, in the controller's memory alone: the messages that wait, the answers under way, and the ends kept for their
+pages. What waits and what is being answered is part of the demand the group's rule of turns reads: `Demand::of_cell` is the programs'
+requests, as the proxy's state file says them, and the pages' in one queue. So the rule brings an assembly for a message as it does for a
+program, and no second rule moves a card. The pages' share is read anew at every pass, whether or not the proxy wrote since; the moment of
+the reading stays the proxy's, and a silent proxy still decides nothing. `GET /api/on-demand/groups` says the sum in `queue` and the
+pages' share in `queue.page`, while there is any.
+
+`PageTalk` is the desk. Once a second, right after the rule's pass (`OnDemandSwitch::watch`), it weighs each message that waits, in the
+order the proxy weighs a program's request (`proxy/src/admission.rs`). A failed start or a group switched off ends it with the reason in
+words. An assembly that is on its card and answers gets it, through `CellTalk`, on a thread of the answer's own; whether it answers its
+scout says (`ready`), and where the scout does not, its health is asked, once a pass. Then comes the limit of the wait, `queueLimitSec`. A
+message that waits holds no thread and no connection (the lesson of #735).
+
+An answer to a page keeps its assembly on the card until it ends, and its agent's pause counts from that end: the answer to a message, and
+the answer of `/api/cell-talk` too (`PageTalk::at_once`), which is refused, 409 `cellTalkNotOnCard`, while the assembly is not on its card.
+That the assembly is on its card and that its answer began are one action under the list's lock (`begin`, `take`). A pass writes its
+decision to take an assembly off after it read the requests, and stops the assembly no sooner than the next pass, which reads them again:
+an answer that began in between is waited for, and none begins after. A live talk (`/api/cell-live`) is not counted.
+
+At most 32 messages wait or are being answered, 64 MiB together. The ends have a bound of their own, 64 of them, 64 MiB and an hour, and
+the oldest go first, so a long talk with a working model meets no refusal. A message whose page asks nothing of it for 300 s is let go; a
+hidden tab asks about once a minute. A restart of the controller, by a release too, loses the list: the number is `unknown`, and the page
+gives the words back to whoever wrote them.
+
+A message taken back before the rule decided changes no card. A decided swap of one card goes on, but for a start that still waits for the
+card's memory (`GroupSwap::revoked`); a pair of cards goes back to the assembly on it. After each start of its own the switch asks the
+machine for its report (`FleetReads::pull_after`): a cell is asked only once a report says it runs, and the last one may be a minute old.
+Owns: the list of messages, in memory.
+Key names: `PageMessages`, `Talking`, `MessageEnd`, `RefusedWhy`, `PageTalk`, `Demand` (`of_cell`, `of_page`).
 
 ## `fleet/cell_doorway.rs`
 
@@ -2446,7 +2485,7 @@ takes, `/scout/install.sh` and `/scout/bundle.tar.gz` — the bundle of the kind
 the fleet token
 (`X-Caravan-Token`), `/metrics` on the fleet token as a header or a Bearer token or a session, and a
 session for everything else — a viewer account may call every GET but `ADMIN_GET` (the raw routes
-file, which holds the clients' keys, and a live talk with a cell) and log out. The guard that enforces it is
+file, which holds the clients' keys, and a talk with a cell, live or by messages, among them) and log out. The guard that enforces it is
 `Guard` (`web/server.rs`); the document that states it is `routes/openapi.json` (`security` and
 `x-caravan-roles`), and `rust/crates/admin/tests/contract.rs` holds the file to the routes.
 Owns: the open and machine path sets.

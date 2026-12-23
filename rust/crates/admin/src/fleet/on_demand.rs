@@ -25,6 +25,7 @@ use admission::{GroupRules, Kept};
 pub use hands::{CardHands, Readiness};
 use leaving::Leaving;
 use net::Randomness;
+pub use page_talk::PageTalk;
 use plumbing::log::Log;
 use rules::{AppError, CellId, Coerce};
 use serde_json::{Value, json};
@@ -44,6 +45,8 @@ mod holders;
 mod lanes;
 mod leaving;
 mod marks;
+mod page_messages;
+mod page_talk;
 mod pairs;
 mod placement;
 mod plan;
@@ -90,9 +93,9 @@ impl<'app> OnDemandGroups<'app> {
         self.listing(host, true)
     }
 
-    /// A new group: `{hostId, cards, cellIds?, sliceMinutes?, waitSeconds?}` — the machine, the card the group shares (a list of one,
-    /// issue #454), the assemblies it starts with, and the two figures, their defaults where the request names none. Beside the machine's
-    /// other groups, on a card none of them holds; switched off, as every group is made (issue #460).
+    /// A new group: `{hostId, cards, cellIds?, sliceMinutes?, waitSeconds?}` — the machine, the card or the two the group shares, the
+    /// assemblies it starts with, and the two figures, their defaults where the request names none. Beside the machine's other groups, on
+    /// cards none of them holds; switched off, as every group is made (issue #460).
     pub fn create(&self, body: &Value) -> Result<Value, AppError> {
         let host = HostIds::canonical(&Coerce::stripped(body.get("hostId")));
         if host.is_empty() {
@@ -194,7 +197,7 @@ impl<'app> OnDemandGroups<'app> {
         self.app.on_demand.swaps().remove(&id);
         // The machine's shelf is told to stop holding the copies of a group that is no more, and it deletes nothing: the files its
         // assemblies left there stay, and are ordinary copies of the shelf from this moment (issue #303). A record that does not read as a
-        // group — one of two cards, kept from before issue #454 — names its machine and its assemblies all the same (`named`).
+        // group — one of three cards — names its machine and its assemblies all the same (`named`).
         let copies = match OnDemandGroup::named(&record) {
             Ok((host, cells)) => {
                 for cell in &cells {

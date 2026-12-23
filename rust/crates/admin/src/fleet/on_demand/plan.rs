@@ -61,7 +61,7 @@ impl OnDemandSwitch<'_> {
         // A request puts the assembly back in the ordinary queue even while the machine's report is pending.
         swap.yielded.retain(|cell, (_, stopped_at)| {
             !view.reported_at.is_some_and(|at| at > *stopped_at)
-                && view.cell(cell).is_some_and(|cell| demand.of_output(&cell.output).waiting == 0)
+                && view.cell(cell).is_some_and(|cell| demand.of_cell(cell).waiting == 0)
         });
         if now < swap.pause_until {
             return;
@@ -78,7 +78,7 @@ impl OnDemandSwitch<'_> {
             .cells
             .iter()
             .filter(|cell| !on_card(swap, cell) && !swap.blocks_retry(&cell.cell, now))
-            .filter_map(|cell| Some((cell, demand.of_output(&cell.output).waiting_since?)))
+            .filter_map(|cell| Some((cell, demand.of_cell(cell).waiting_since?)))
             .collect();
         waiting.sort_by(|left, right| left.1.total_cmp(&right.1));
         let mut queued: Vec<(&CellView, Vec<u32>)> = Vec::new();
@@ -128,7 +128,7 @@ impl OnDemandSwitch<'_> {
             let waiting: Vec<ShareFacts> = queued
                 .iter()
                 .filter(|(_, cards)| cards.contains(&card))
-                .map(|(cell, _)| Self::share_facts(cell, &demand.of_output(&cell.output)))
+                .map(|(cell, _)| Self::share_facts(cell, &demand.of_cell(cell)))
                 .collect();
             if waiting.is_empty() {
                 continue;
@@ -138,7 +138,7 @@ impl OnDemandSwitch<'_> {
                 .iter()
                 .filter_map(|(cell, since)| {
                     let cell = view.cell(cell)?;
-                    let said = demand.of_output(&cell.output);
+                    let said = demand.of_cell(cell);
                     Self::resident_facts(cell, &said, card).map(|facts| (facts, *since))
                 })
                 .collect();
@@ -214,7 +214,7 @@ impl OnDemandSwitch<'_> {
             })
             .collect();
         let ready = |cell: &&CellView| {
-            let said = demand.of_output(&cell.output);
+            let said = demand.of_cell(cell);
             swap.lane_of(&cell.cell).is_none()
                 && !cell.unconfirmed
                 && !cell.up

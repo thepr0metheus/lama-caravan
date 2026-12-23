@@ -6,6 +6,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // The path decides nothing: the node values, the next step, the switches' states and the state line are handed in decided
 // (machine-build.js `MachineBuild.pathView`, launch-switch-state.js SwitchState, launch-path-state.js PathPhase); this draws them. The
 // old rail of three places and its shelf of cards are gone with it: the steps are nodes here, their cards a grid in the stage.
+import { CELL_CHAT } from "./cell-chat.js";
 import { t } from "./i18n.js";
 import { PathLine } from "./launch-path-line.js";
 import { LaunchSafety } from "./launch-safety.js";
@@ -114,7 +115,8 @@ export class LaunchPath {
  *  `patchBuild`): on a node of the path it stays by the node's step; on the press that trusts a model's code (launch-stage.js `trustHtml`,
  *  issue #703) it stays while the press is offered; on a press or a link of the facts and the card (stage-parts.js, issue #747) it stays by its hook,
  *  and goes to the first press of its part when the drawing has it no more or shut. Where nothing of that is left — the trust is given, the build is
- *  being stopped (issue #748) — it goes to the node the stage shows, never to the top of the page. */
+ *  being stopped (issue #748) — it goes to the node the stage shows, never to the top of the page. In the conversation it stays where it was, the
+ *  caret with it (cell-chat-page.js, issue #746). */
 export class LaunchKeys {
   static TRUST = "[data-build-trust]";
   static NODE = "[data-build-nodes] [data-build-step]";
@@ -123,17 +125,21 @@ export class LaunchKeys {
   static MENU = ":is(.stage-facts, .stage-card) [data-ui-menu-toggle][aria-expanded=\"true\"]";
 
   /** What of the block holds the keyboard now: `{trust}` — the press —, `{step}` — a node —, `{hook, id, part}` — a press of the facts or of the
-   *  card —, or null: nothing of it. The box of a text is not named here: it keeps its caret as well (launch-workspace.js `typedIn`). With
-   *  them, whatever has the keyboard, the «⋯» of the stage whose list stands open (`menu`, issue #748): it is drawn shut, and is open again after. */
+   *  card —, `{chat}` — a part of the conversation —, or null: nothing of it. The box of a text is not named here: it keeps its caret as well
+   *  (launch-workspace.js `typedIn`). With them, whatever has the keyboard, the «⋯» of the stage whose list stands open (`menu`, issue #748): it is
+   *  drawn shut, and is open again after. */
   static held(doc) {
-    const menu = doc?.querySelector?.(LaunchKeys.MENU), at = LaunchKeys.keyboard(doc?.activeElement);
+    const menu = doc?.querySelector?.(LaunchKeys.MENU), at = LaunchKeys.keyboard(doc);
     return menu ? { ...at, menu: { hook: menu.dataset.t, id: menu.dataset.tId } } : at;
   }
 
-  static keyboard(el) {
+  static keyboard(doc) {
+    const el = doc?.activeElement;
     if (el?.matches?.(LaunchKeys.TRUST)) return { trust: true };
+    if (el?.matches?.(LaunchKeys.NODE)) return { step: el.dataset.buildStep };
     if (el?.matches?.(LaunchKeys.PRESS) && !el.matches("textarea")) return { hook: el.dataset.t, id: el.dataset.tId, part: el.closest(LaunchKeys.PART)?.dataset.tId };
-    return el?.matches?.(LaunchKeys.NODE) ? { step: el.dataset.buildStep } : null;
+    const chat = CELL_CHAT.page.held(doc);
+    return chat && { chat };
   }
 
   static pressOf(root, { hook, id, part }) {
@@ -144,6 +150,10 @@ export class LaunchKeys {
   static resume(root, held) {
     const menu = held?.menu && LaunchKeys.pressOf(root, held.menu);
     if (menu) UI_MENUS.show(menu.closest(".ui-menu").querySelector(UiMenus.LIST), menu);
+    if (held?.chat) {
+      CELL_CHAT.page.resume(root, held.chat);
+      return;
+    }
     if (!held?.trust && !held?.hook && !held?.step) return;
     const node = (which) => root.querySelector(`${LaunchKeys.NODE}[${which}]`);
     const el = (held.trust ? root.querySelector(LaunchKeys.TRUST) : held.hook ? LaunchKeys.pressOf(root, held) : node(`data-build-step="${held.step}"`)) || node('aria-pressed="true"');

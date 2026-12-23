@@ -448,6 +448,30 @@ impl StandIn {
         Self::serve(false, answer)
     }
 
+    /// Serving as `serving` does, each request read whole and each connection on a thread of its own: an answer that waits — a model that
+    /// still writes — holds up no other request of its machine (issue #746).
+    pub fn serving_at_once(answer: impl Fn(&str) -> Vec<u8> + Send + Sync + 'static) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let heads = Arc::new(Mutex::new(Vec::new()));
+        let closed = Arc::new(AtomicBool::new(false));
+        let (kept, closing, answer) = (Arc::clone(&heads), Arc::clone(&closed), Arc::new(answer));
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                if closing.load(Ordering::SeqCst) {
+                    return;
+                }
+                let (kept, answer) = (Arc::clone(&kept), Arc::clone(&answer));
+                std::thread::spawn(move || {
+                    let request = Self::read(&mut stream, true);
+                    kept.lock().unwrap().push(request.clone());
+                    drop(stream.write_all(&answer(&request)));
+                });
+            }
+        });
+        Self { address, heads, closed }
+    }
+
     fn serve(whole: bool, answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());

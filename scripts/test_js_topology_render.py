@@ -423,6 +423,30 @@ PINS += [
      'true',
      "negative: поле внутри перестраиваемой доски (заметка ячейки, селект роутера) по-прежнему откладывает "
      "перерисовку — иначе она вырвала бы каретку из-под пальцев"),
+    # 2026-12-23 (issue #746): the page puts the cursor into the conversation's field itself after every answer and gives it back after every
+    # drawing. A drawing that waited for that cursor to leave waited for ever: a stopped assembly stood as «not stopped», its «Start» shut.
+    ("the_field_of_a_conversation_does_not_hold_the_board",
+     'globalThis.__ae = document.activeElement; const { CELL_CHAT } = await import(pathToFileURL(process.env.JS_ROOT + "/cell-chat.js").href);'
+     ' globalThis.__field = { matches: () => true, closest: (sel) => (sel === "[data-cell-chat-view]" ? {} : null) }; document.activeElement = globalThis.__field;',
+     '(() => { const said = []; const heard = new Map(); const page = CELL_CHAT.page; const doc = { createElement: () => ({ setAttribute() {} }), addEventListener: (type, fn) => heard.set(type, fn) };'
+     ' try { page.bind(doc); said.push(m.topologyInteractionActive()); heard.get("compositionstart")({ target: globalThis.__field }); said.push(m.topologyInteractionActive());'
+     ' heard.get("compositionend")({ target: globalThis.__field }); said.push(m.topologyInteractionActive()); return said; }'
+     ' finally { Object.assign(page, { voice: null, doc: null }); document.activeElement = globalThis.__ae; } })()',
+     '[false, true, false]',
+     "issue #746: курсор в поле разговора с моделью не откладывает перерисовку страницы — страница сама вернула его туда после ответа и вернёт "
+     "после перерисовки; negative: слово, которое набирают через метод ввода (китайский), перерисовка не рвёт — она ждёт его конца"),
+    ("the_board_is_drawn_under_the_cursor_of_a_conversation",
+     'globalThis.__ae = document.activeElement; const NODE = (phase) => ({ id: "h1", role: "host", online: true, servers: [{ cellId: "c1", port: null, model: "m", phase }] });'
+     # The drawing is told by the first element it asks for: this page has none of them, and the drawing goes no further.
+     ' globalThis.__drawn = (closest) => { document.activeElement = { matches: () => true, closest }; st.setTopology({ ...st.topology, nodes: [NODE("running")] });'
+     ' const before = m.topologyStructureFingerprint(), find = document.getElementById, asked = []; st.setTopology({ ...st.topology, nodes: [NODE("stopped")] });'
+     ' document.getElementById = (id) => { asked.push(id); return find(id); }; try { m.applyTopologyUpdate(); } catch {} finally { document.getElementById = find; }'
+     ' return [m.topologyStructureFingerprint() !== before, asked.includes("topologyUpdated")]; };',
+     '(() => { try { return { note: __drawn(() => null), talk: __drawn((sel) => (sel === "[data-cell-chat-view]" ? {} : null)) }; }'
+     ' finally { document.activeElement = globalThis.__ae; delete globalThis.__drawn; } })()',
+     '{"note": [true, false], "talk": [true, true]}',
+     "сборку остановили в другом месте: с курсором в поле разговора страница рисуется со следующим отчётом, а не ждёт, пока курсор уйдёт; "
+     "negative: с курсором в заметке — ждёт, как раньше"),
 ]
 
 # The caravan's shelf lists the models the page holds; /api/state brought them

@@ -2,7 +2,11 @@
 //! requests waiting in an output's queue and since when, the answers it gives now, and when its last answer ended — what the rule of
 //! turns of an on-demand group reads (issue #302). The proxy writes the file a quarter of a second after anything changed and every
 //! 5 s at least; a file older than `STALE_SECONDS` is a proxy that does not say, and no turn is decided by it.
+//!
+//! What people write to the groups' assemblies on the machines' pages goes past the proxy, and is read beside its word (`Demand::pages`,
+//! issue #746): one who writes to a model waits for its card in one queue with the programs (`Demand::of_cell`).
 
+use super::view::CellView;
 use crate::app::App;
 use rules::Coerce;
 use serde_json::Value;
@@ -30,6 +34,8 @@ pub struct Demand {
     pub at: f64,
     /// By the output's id.
     pub outputs: BTreeMap<String, OutputDemand>,
+    /// What the machines' pages ask of the assemblies of the groups, by the assembly's cell, as of this reading (`PageMessages::demand`).
+    pub pages: BTreeMap<String, OutputDemand>,
 }
 
 impl Demand {
@@ -73,7 +79,7 @@ impl Demand {
                 row.last_done = Some(row.last_done.map_or(done, |kept| kept.max(done)));
             }
         }
-        Some(Self { at, outputs })
+        Some(Self { at, outputs, pages: BTreeMap::new() })
     }
 
     fn output_of(item: &Value) -> Option<String> {
@@ -84,6 +90,23 @@ impl Demand {
     pub fn of_output(&self, id: &str) -> OutputDemand {
         // absent-ok: an output the proxy names in no request has none, in a reading that is fresh (`ProxyDemand::read`).
         self.outputs.get(id).cloned().unwrap_or_default()
+    }
+
+    /// What the machines' pages alone ask of the assembly `cell`.
+    pub fn of_page(&self, cell: &str) -> OutputDemand {
+        // absent-ok: this controller keeps every message of a page itself, and names each assembly one of them asks.
+        self.pages.get(cell).cloned().unwrap_or_default()
+    }
+
+    /// The requests of a group's assembly: the programs' and the pages' in one queue.
+    pub fn of_cell(&self, cell: &CellView) -> OutputDemand {
+        let (programs, pages) = (self.of_output(&cell.output), self.of_page(&cell.cell));
+        OutputDemand {
+            waiting: programs.waiting + pages.waiting,
+            waiting_since: programs.waiting_since.into_iter().chain(pages.waiting_since).min_by(f64::total_cmp),
+            running: programs.running + pages.running,
+            last_done: programs.last_done.into_iter().chain(pages.last_done).max_by(f64::total_cmp),
+        }
     }
 }
 
@@ -115,9 +138,16 @@ impl<'app> ProxyDemand<'app> {
         Self { app }
     }
 
-    /// What the proxy says now; none where its file is gone, does not read, or is older than `STALE_SECONDS`: a proxy that does not
-    /// say is not a proxy with no requests.
+    /// What the proxy says now, and what the pages ask beside it; none where the proxy's file is gone, does not read, or is older than
+    /// `STALE_SECONDS`: a proxy that does not say is not a proxy with no requests. The pages' share is read anew each time, whether or not
+    /// the proxy wrote since; the reading's moment stays the proxy's own.
     pub fn read(&self) -> Option<Demand> {
+        let mut demand = self.proxy_word()?;
+        demand.pages = self.app.on_demand.pages.demand();
+        Some(demand)
+    }
+
+    fn proxy_word(&self) -> Option<Demand> {
         let path = &self.app.paths.agent_proxy_state_file;
         let stamp = std::fs::metadata(path).and_then(|meta| meta.modified()).ok()?;
         let memory = &self.app.on_demand.demand;

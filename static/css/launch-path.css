@@ -467,15 +467,32 @@ div.launch-quant-card { cursor: default; }
 .launch-cell-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ui-s1) var(--ui-s2); margin: 0 0 var(--ui-s2);
   color: var(--ui-text); font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); overflow-wrap: anywhere; }
 .launch-cell-summary-sep { color: var(--ui-muted); }
-/* The group's row over the conversation (issue #335): where this assembly stands in the machine's on-demand group, and the one press that changes it.
-   The words and the press on one line, wrapping on a narrow stage; what is said under them (why the press is shut, or the controller's refusal) takes
-   the whole width. A refusal is in the alert colour so it is not read as the row's own words. */
-.launch-cell-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1) var(--ui-s2); margin: 0 0 var(--ui-s2);
-  padding: var(--ui-s2); border: 1px dashed var(--ui-line); border-radius: var(--ui-r2); font: var(--ui-fs-fact)/1.4 var(--ui-font); }
-.launch-cell-group-says { flex: 1 1 auto; min-width: 0; color: var(--ui-muted); overflow-wrap: anywhere; }
-.launch-cell-group-says strong { color: var(--ui-text); font-weight: 600; }
-.launch-cell-group-note { flex: 1 0 100%; margin: 0; color: var(--ui-muted); }
-.launch-cell-group-note.is-refused { color: var(--ui-bad); }
+/* What is said of the assembly's start over its conversation (on-demand-cell.js): why the last one was refused, and for a member of a switched-off
+   group the press that switches it on, beside its words. */
+.launch-cell-start { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1) var(--ui-s3); margin: 0 0 var(--ui-s2); }
+.launch-cell-start-words { flex: 1 1 60%; min-width: 0; margin: 0; color: var(--ui-text-dim); font: var(--ui-fs-fact)/1.4 var(--ui-font); overflow-wrap: anywhere; }
+.launch-cell-start-words.is-refused { color: var(--ui-bad); }
+/* The conversation with an assembly of a switched-on on-demand group, which may stand (cell-chat.js, issue #746; the bubbles and the field are
+   fold.css's). Over the field, what the caravan does with a message to it; its edge says when that is no plain «it comes»: amber where the model
+   waits for somebody's hand, red where it does not come at all. */
+.cw-chat-over { --over: var(--ui-act); padding: var(--ui-s2) var(--ui-s3); border: 1px solid color-mix(in srgb, var(--over) 50%, var(--ui-line)); border-radius: var(--ui-r2);
+  background: color-mix(in srgb, var(--over) 9%, var(--ui-surface)); color: var(--ui-text-dim); font: var(--ui-fs-body)/1.5 var(--ui-font); overflow-wrap: anywhere; }
+.cw-chat-over[data-t-state="held"], .cw-chat-over[data-t-state="silent"], .cw-chat-over[data-t-state="quiet"] { --over: var(--ui-busy); }
+.cw-chat-over[data-t-state="none"], .cw-chat-over[data-t-state="failed"] { --over: var(--ui-bad); }
+.cw-chat-over strong { display: block; color: var(--ui-text); font-weight: 650; }
+/* A message that waits: a bubble as wide as one may be, for the strip in it. It stands in the block's sight however the block is scrolled — at its
+   lower edge over what follows, at its upper one over what was said before —, or «Cancel» would have to be looked for (issue #733 paid for that). */
+.cw-chat-wait { position: sticky; top: var(--ui-s2); bottom: var(--ui-s2); z-index: 1; box-sizing: border-box; width: 100%; white-space: normal; }
+/* It takes the keyboard only to keep the person's place while the field is shut: the next Tab stands on «Cancel», which wears its ring. */
+.cw-chat-wait:focus { outline: none; }
+.cw-chat-wait-head { display: flex; align-items: center; gap: var(--ui-s2); }
+.cw-chat-wait-words { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+/* Nothing can be written while it waits, nor once nobody can be written to: the field of the first and the presses of both step back. */
+.cw-chat-wait ~ .cw-chat-draft, .cw-chat-wait ~ .cw-chat-foot, .cw-chat[data-t-state="off"] .cw-chat-foot { opacity: .45; }
+.cw-chat-attach-pick:has(input:disabled) { cursor: default; }
+/* Why it waits, where no strip says it, and how it ended without an answer. */
+.cw-chat-why, .cw-chat-ended { margin: 0; color: var(--ui-text-dim); font: var(--ui-fs-body)/1.5 var(--ui-font); overflow-wrap: anywhere; }
+.cw-chat-why.is-bad, .cw-chat-ended.is-bad { color: var(--ui-bad); }
 .launch-place.is-cell .launch-place-cargo { flex-direction: column; gap: var(--ui-s2); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -492,6 +509,7 @@ div.launch-quant-card { cursor: default; }
   .machine-build.is-path { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; }
   .launch-path { contain: inline-size; border-inline-end: none; border-block-end: 1px solid var(--ui-line); }
   .machine-build.is-path .launch-stage { min-height: var(--stage-height); }
+  .cw-chat-wait { max-width: 100%; }
   .launch-stage-selection { flex-basis: 100%; }
   .launch-path-nodes { overflow-x: auto; overflow-y: hidden; }
   .launch-path-rail { flex-direction: row; align-items: stretch; border-inline-start: none; margin-inline-start: 0; padding-inline-start: 0; }

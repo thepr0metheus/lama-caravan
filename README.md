@@ -307,6 +307,16 @@ When a start fails, the machine's list and Routing's pool rows show why until th
 assembly starts, leaves the group, or the group switches on or off or changes its card.
 Routing finds the reason by the model's output ID (issues #304, #468 and #471).
 
+You can write to a stopped assembly of a switched-on group from the machine's page (issue #746). Select it in **Assemblies** and open
+**Summary and talk**: over the message field the page says who is on the card, whether it gives the card up and how long the last start took.
+The group moves only an assembly whose last run it has figures of. One whose settings you saved while it runs stays on the card until you stop
+it, and the page names it. One never measured is started beside whoever is there, and the page says that the room may be too little.
+
+The message waits in the group's queue with the programs' requests, the group changes the assembly by the same rule, and the answer comes into the
+same talk. While it waits you see for how long, what the card waits for, and Cancel. If there is no answer, the page says why and puts your text
+and pictures back into the field. Leave the page, and the message leaves the queue. An assembly that answers you keeps its card until the answer
+ends.
+
 In **Assemblies**, select a row to inspect the assembly. Drag the six dots to a group to add it. With the keyboard, open the group’s menu and choose the assembly by number. If the controller refuses the move, the reason stays visible after you release the pointer. If two assemblies share a request name, change `MODEL_NAME` for one of the two IDs shown.
 
 An assembly that joins an on-demand group starts copying its model files to the machine's SSD cache before its first start. The machine page shows the copy's parts as they arrive. Later starts read the same files from that disk, even when the model cache is off. Stopping the assembly keeps the copy. Removing it from the group lets the shelf evict the copy when it needs the space.
@@ -614,7 +624,8 @@ requests, so 5000 for 3 reads 1.8k per request. Engine says how it is changed (a
 draft with Lock assembly, a working one is stopped first) and the note on its engine; Quant shows a chip with its average bits and
 quality, and a press opens what each part of the name means and the next quants up the table, as `/quants` explains them; Settings is
 its settings editor with what is not applied and its launch command; Place is the assembly as a card carried onto another card or RAM —
-the plan's Start or Restart moves it there — with what it takes; Talk is its chat. A machine keeps one copy of an assembly — the same
+the plan's Start or Restart moves it there — with what it takes; Talk is its chat, open for a stopped assembly of a switched-on on-demand
+group too: a message starts it (issue #746). A machine keeps one copy of an assembly — the same
 engine ID, model and settings: starting a launch the machine keeps already starts the kept one where the plan lays it, the question naming it
 by its number and saying why, and a second copy is refused. Which assembly that is the controller decides, by one rule for the page and the
 save. A set taken from an assembly is that assembly's settings whole — a switch it left to the engine stays unset, and no default of the
@@ -1279,6 +1290,10 @@ controller stops it itself (issue #355, `heldBy[].stopping`). An assembly taken 
   the group's colour (issue #457). The card keeps its «On demand» chip in both switch states. The group list
   contains the switch and settings (#458). `POST /api/on-
   demand/group/create|change|switch|delete|add|remove` writes these changes.
+- `POST /api/cell-talk/message` — a message to an assembly of a switched-on on-demand group, stopped or not (issue #746). It waits for its
+  card in one queue with the programs' requests; its number is answered at once. `GET /api/cell-talk/message?id=<number>` says what became of
+  it: it waits, the assembly answers, the answer, or why there is none. `POST /api/cell-talk/message/cancel` takes back one that waits. A
+  group's answer counts them apart from the programs' requests, in `queue.page` of the assembly.
 - To move an assembly between groups on one machine, read
   `GET /api/on-demand/groups?hostId=hotel&transfers=1` (replace `hotel` with the machine ID).
   With `transferVersion: 1`, find its `cellId` and `fromGroupId` in the destination's `transfers`.

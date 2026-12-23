@@ -1,17 +1,21 @@
 import { OnDemand } from "./on-demand.js";
-import { OnDemandCellRow, OnDemandRefusal } from "./on-demand-cell.js";
+import { OnDemandRefusal, OnDemandStart } from "./on-demand-cell.js";
 import { OnDemandDrop } from "./on-demand-drop.js";
 import { OnDemandCeilings } from "./on-demand-ceilings.js";
 import { OnDemandList, OnDemandMember } from "./on-demand-list.js";
+import { OnDemandTalk } from "./on-demand-talk.js";
+import { BOARD_CLOCK } from "./board-clock.js";
 import { BOARD_VIEW } from "./board-view.js";
+import { CellMemory } from "./cell-memory.js";
 import { ACTIVITY_SEEN } from "./topology-activity.js";
 import { appConfirm } from "./dialogs.js";
 import { errorWords, t } from "./i18n.js";
+import { MachineMap } from "./machine-head.js";
 import { topology, ui } from "./state.js";
 import { api } from "./utils.js";
 
-/** Reads the controller's groups, handles presses in the machine's group list and on an assembly's page,
- *  and updates the time readings between polls. */
+/** Reads the controller's groups, handles presses in the machine's group list and on an assembly's page, says what a person who writes to an
+ *  assembly of a group is told, and updates the time readings between polls. */
 export class OnDemandView {
   /**
    * @param reread () → the fleet read again (main.js: the topology): after an assembly is carried into a group or out of it, the lanes say what
@@ -24,8 +28,7 @@ export class OnDemandView {
                  write = (path, body) => api(path, { method: "POST", body }), ask = (words, opts) => appConfirm(words, opts),
                  refresh = async () => {}, reread = async () => {}, redraw = () => {}, name = null, facts = () => null } = {}) {
     Object.assign(this, { doc, read, admin, node, write, ask, refresh, reread, redraw, name, facts });
-    this.rowWords = new Map();   // an assembly's id → the words of the last press on its page's row that was refused, until the next press
-    this.rowing = false;
+    this.rowing = false;        // «Switch the group on» of an assembly's page is asked about, or on the wire: it is not sent twice
     // The groups in the list beside the lanes (issue #455), between two drawings of the page: OnDemandList reads them.
     this.panels = new Set();    // the ids of the groups whose panel of figures stands open
     this.typed = new Map();     // a group's id → the figures typed in its panel and not saved yet
@@ -91,25 +94,39 @@ export class OnDemandView {
     return painted;
   }
 
-  /** The answer read for this page, in the page's clock: the moments in it are the controller's and the proxy's, and comparing them
-   *  against the page's seconds is what the model queue already does with `queue.since` (model-queue.js). */
+  /** The answer read for this page, by the controller's clock: the moments in it are its own and the proxy's, and a computer whose clock is off
+   *  would count a start or a wait by its own error (board-clock.js; Routing reads the groups the same way, pool-board.js). */
   groups() {
-    return OnDemand.of(this.read()?.answer, Date.now() / 1000);
+    return OnDemand.of(this.read()?.answer, BOARD_CLOCK.now());
   }
 
-  /** The group's row of an assembly's own page (issue #335), from the same reading as the machine's list: where the assembly stands in its
-   *  machine's group and the press that changes it — running or stopped alike (issue #456). "" where there is nothing to say — no machine on
-   *  the page, no group read, no group on the machine. */
-  rowHtml(cellId) {
+  /** The group of machine `node` the assembly `cellId` is in; null for none — nor for a record the fleet no longer has. */
+  groupOf(node, cellId) {
+    return this.groups().forHost(node?.id).find((group) => { const cell = group.member(cellId); return cell && !cell.gone; }) || null;
+  }
+
+  /** What an assembly's own page says of its start, over its conversation (on-demand-cell.js): "" for nothing. */
+  startHtml(cellId) {
     const node = this.node?.();
     if (!node) return "";
-    const server = node.servers?.find(one => String(one.cellId) === String(cellId));
-    const reading = OnDemandCellRow.read({ server, groups: this.groups().forHost(node.id), cellId, admin: this.admin() });
-    return OnDemandCellRow.html(reading, { cellId, cards: reading ? OnDemandCellRow.cardNames(node, reading.group.cards) : "",
-      refused: this.rowWords.get(String(cellId)) || (reading?.state === "in" && this.switchRefusal(reading.group.id)) || "", refusal: OnDemandRefusal.read(node, cellId) });
+    const group = this.admin() ? this.groupOf(node, cellId) : null;
+    const off = group?.on === false ? group : null;
+    return new OnDemandStart({ cellId, refusal: OnDemandRefusal.read(node, cellId), off, refused: off ? this.switchRefusal(off.id) : "" }).html();
   }
 
-  /** Dispatch the group's list controls and the assembly membership buttons. */
+  /** What a person who writes to the assembly `cellId` is told (on-demand-talk.js, issue #746); null — it is no member of a switched-on group,
+   *  and is written to as any assembly. What it does now is its machine's own word: the group's answer calls one that still loads «on its
+   *  card» too, and goes on calling so, some seconds, one that was stopped by hand. It loads through every phase of its start, the one that
+   *  holds its memory already among them (`warming`): nearly the whole load of a llama-server is that one. */
+  talk(cellId) {
+    const node = this.node?.();
+    const group = this.groupOf(node, cellId);
+    if (!group) return null;
+    const phase = MachineMap.phase(node.servers?.find((one) => MachineMap.idOf(one) === String(cellId)));
+    return OnDemandTalk.of(group, group.member(cellId), { silent: node.online === false, running: phase === "running", loading: CellMemory.onItsWay(phase) });
+  }
+
+  /** Dispatch the group's list controls and the press of an assembly's page. */
   click(event) {
     if (event.button) return;
     const enable = event.target.closest?.("[data-od-enable]");
@@ -121,11 +138,6 @@ export class OnDemandView {
       return;
     }
     // A gone assembly has its leave button in the group list because it has no page of its own.
-    const join = event.target.closest?.("[data-od-join]");
-    if (join) {
-      if (this.admin()) this.joinGroup(String(join.dataset.odGroup), String(join.dataset.odJoin));
-      return;
-    }
     const leave = event.target.closest?.("[data-od-leave]");
     if (leave && this.admin()) this.leaveGroup(String(leave.dataset.odGroup), String(leave.dataset.odLeave));
   }
@@ -137,8 +149,8 @@ export class OnDemandView {
     if (this.rowing || !key || group.on || !cell || cell.gone) return;
     this.rowing = true;
     try {
-      const cards = OnDemandCellRow.cardNames(this.node(), group.cards);
-      const words = t("onDemandStartGroupOff", { cell: cellId, group: groupId });
+      const cards = OnDemandStart.cardNames(this.node(), group.cards);
+      const words = t(OnDemandRefusal.GROUP_OFF, { cell: cellId, group: groupId });
       if (!await this.ask(`${cards} · ${words}`, { danger: false, confirmLabel: t("pathEnableGroup") })) return;
       if (await this.refresh() && this.listGroup(groupId)?.launchKey === key) {
         await this.switchGroup(groupId, "switch", "", true);
@@ -336,52 +348,17 @@ OnDemandView.prototype.deleteGroup = async function deleteGroup(groupId) {
                         { refused: (err) => t("onDemandListDeleteRefused", { error: errorWords(err) }), taken: () => this.letPanelGo(groupId) });
 };
 
-/** «Into the group» pressed on an assembly's page (issue #335): the controller decides whether it may — its cards, one group, its name at
- *  the entry — and a refusal stands in the row in the page's language where the controller keyed it, else as it came (`errorWords`) until
- *  the next press. A press while one is on the wire is not sent twice. The row and the list redraw from a fresh reading. */
-OnDemandView.prototype.joinGroup = async function joinGroup(groupId, cellId) {
-  if (this.rowing || this.drop.pending.has(cellId) || !groupId || !cellId) return;
-  this.rowing = true;
-  this.rowWords.delete(cellId);
-  try {
-    await this.write("/api/on-demand/group/add", { groupId, cellId });
-  } catch (err) {
-    this.rowWords.set(cellId, t("onDemandJoinRefused", { error: errorWords(err) }));
-  }
-  await this.settled();
-};
-
-/** On an assembly's page, removal asks first and shows a failed stop in the assembly's row.
- *  For an assembly marked `gone`, the list asks to remove its record. The controller does not send a stop (issue #354).
- *  A refusal goes to the controls that sent the request. */
+/** «Out of the group» of the list, on a record the fleet no longer has: it has no row to be carried by (OnDemandList.goneHtml). It asks first.
+ *  The controller sends no stop to one that is gone (issue #354); one that came back since the list was drawn it stops, and is asked about so. */
 OnDemandView.prototype.leaveGroup = async function leaveGroup(groupId, cellId) {
-  if (this.rowing || this.drop.pending.has(cellId) || !groupId || !cellId) return;
+  if (this.drop.pending.has(cellId) || !groupId || !cellId) return;
   const gone = !!this.groups().forHost(this.node?.()?.id).find((group) => group.id === groupId)?.member(cellId)?.gone;
-  const path = "/api/on-demand/group/remove";
-  const body = { groupId, cellId };
-  const refused = (err) => t("onDemandLeaveRefused", { error: errorWords(err) });
-  if (gone) {
-    return this.listWrite(OnDemandList.groupKey(groupId), path, body, {
-      confirm: () => this.ask(t("onDemandLeaveGoneAsk", { id: cellId })), refused,
-    });
-  }
-  if (!(await this.ask(t("onDemandLeaveAsk")))) return;
-  this.rowing = true;
-  this.rowWords.delete(cellId);
-  try {
-    const said = await this.write(path, body);
-    if (said?.stopped?.ok === false) this.rowWords.set(cellId, t("onDemandRemoveNotStopped", { error: String(said.stopped.error || "") }));
-  } catch (err) {
-    this.rowWords.set(cellId, refused(err));
-  }
-  await this.settled();
-};
-
-/** After an assembly's press, refresh the membership and redraw the page. */
-OnDemandView.prototype.settled = async function settled() {
-  this.rowing = false;
-  await this.refresh();
-  this.redraw();
+  const key = OnDemandList.groupKey(groupId);
+  return this.listWrite(key, "/api/on-demand/group/remove", { groupId, cellId }, {
+    confirm: () => this.ask(gone ? t("onDemandLeaveGoneAsk", { id: cellId }) : t("onDemandLeaveAsk")),
+    refused: (err) => t("onDemandLeaveRefused", { error: errorWords(err) }),
+    taken: (said) => { if (said?.stopped?.ok === false) this.listWords.set(key, t("onDemandRemoveNotStopped", { error: String(said.stopped.error || "") })); },
+  });
 };
 
 export const ON_DEMAND = new OnDemandView();

@@ -2223,9 +2223,31 @@ BREAKAGES = {
         ([], "static/js/machine-head.js", 'labelSeries: group?.labelSeries ?? null,', 'labelSeries: group?.labelSeries ?? null, badge: group ? t("machineOnDemandTitle") : "",'),
         ([], "static/js/machine-head.js", 'labelSeries: group?.labelSeries ?? null,', 'labelSeries: null,'),
         ([], "static/js/on-demand-view.js", ': "/api/on-demand/group/switch", body,', ': "/api/on-demand/card", body,'),
-        ([], "static/js/on-demand-view.js", 'confirm: () => this.ask(t("onDemandLeaveGoneAsk", { id: cellId })), refused,',
-         'confirm: () => this.ask(t("onDemandLeaveGoneAsk", { id: cellId })), refused: () => "",'),
+        ([], "static/js/on-demand-view.js", 'refused: (err) => t("onDemandLeaveRefused", { error: errorWords(err) }),\n    taken:', 'refused: () => "",\n    taken:'),
         ([], "static/js/on-demand-view.js", '    ACTIVITY_SEEN.add(() => this.paintList());\n', ""),
+    ],
+    # Issue #746: a person writes to a stopped model of a group — the words over the field, the message on the wire, the talk where it stands.
+    "test_js_on_demand_talk": [
+        ([], "static/js/on-demand-talk.js", '    if (this.silent) return "silent";\n', ""),
+        ([], "static/js/on-demand-talk.js", 'static ON = { starting: "starting", draining: "busy", leaving: "leaving" };', 'static ON = { starting: "starting" };'),
+        ([], "static/js/on-demand-talk.js", 'return (swap ? swap.html() : "") + ', "return "),
+        ([], "static/js/on-demand-talk.js", "const why = swap ? this.lastFailure : this.why;", 'const why = swap ? "" : this.why;'),
+        ([], "static/js/on-demand-talk.js", '    if (reason === "busy" && this.keeps) return "stuck";\n', ""),
+        ([], "static/js/on-demand-talk.js", "return this.loading && this.loads && !OnDemandPlace.paired(this.cell);", "return this.loads;"),
+        ([], "static/js/on-demand-talk.js", "return this.loading && this.loads && !OnDemandPlace.paired(this.cell);", "return this.loading && this.loads;"),
+    ],
+    "test_js_cell_message": [
+        ([], "static/js/cell-message.js", '    win?.addEventListener?.("pagehide", () => this.leave());\n', ""),
+        ([], "static/js/cell-message.js", "if (!one || !this.pace.due()) return;", "if (!one) return;"),
+        ([], "static/js/cell-message.js", 'state: known ? said.state : "unknown"', "state: said.state"),
+    ],
+    "test_js_page_chat": [
+        ([], "static/js/cell-chat.js", 'draft: [question.text, now.draft].filter(Boolean).join("\\n")', "draft: question.text"),
+        ([], "static/js/cell-chat.js", 'code === "cancelled" ? "" : " is-bad"', 'code === "cancelled" ? "" : ""'),
+        ([], "static/js/cell-chat-page.js", "if (!named) this.say(this.chat.phaseWords(phase));", "this.say(this.chat.phaseWords(phase));"),
+        ([], "static/js/cell-chat-page.js", "if (cut > 0) stage.scrollTop -= Math.ceil(cut);", ""),
+        ([], "static/js/cell-chat-page.js", "if (!wait || this.sight.get(cellId) === false) return;", "if (!wait) return;"),
+        ([], "static/js/in-place.js", "while (same && InPlace.key(same) !== InPlace.key(want)) same = same.nextSibling;", "same = null;"),
     ],
     "test_js_ui_parts": [
         ([], "static/js/ui-parts.js", 'if (!this.badge) return words;', "if (!this.badge || !this.labelSeries) return words;"),
@@ -2807,6 +2829,8 @@ def main():
     guards.extend(["test_js_machine_edge_tabs", "test_machine_page_fit_css"])
     # The group list, parts and menus carry the visible contract of switching and transfer (#457).
     guards.extend(["test_js_on_demand_list", "test_js_on_demand", "test_js_ui_parts", "test_js_ui_menus", "test_js_polling"])
+    # A message to a stopped model of a group, from its field to its end (#746).
+    guards.extend(["test_js_on_demand_talk", "test_js_cell_message", "test_js_page_chat"])
 
     unlisted = sorted(set(guards) - set(BREAKAGES))
     if unlisted:

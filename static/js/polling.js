@@ -1,5 +1,6 @@
 // State loading and polling loops: loadState, monitors, live refresh.
 import { BOARD_VIEW } from "./board-view.js";
+import { CELL_CHAT } from "./cell-chat.js";
 import { formatEventTime } from "./charts.js";
 import { dirtyOptionalToggles } from "./constants.js";
 import { appPrompt } from "./dialogs.js";
@@ -421,7 +422,11 @@ class GroupRead {
     onDemandInflight = null;
     if (ui.latestOnDemand !== held || this.host !== BOARD_VIEW.machine) return false;
     ui.latestOnDemand = { ...result, at: Date.now() };
-    if (BOARD_VIEW.isMachine) patchMachinePage();
+    if (BOARD_VIEW.isMachine) {
+      patchMachinePage();
+      // What becomes of a message to an assembly is the groups' to say, and the block the conversation stands in may be the very same as before.
+      CELL_CHAT.page.mounted(document);
+    }
     return !result.error;
   }
 }

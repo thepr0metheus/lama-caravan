@@ -168,6 +168,17 @@ PINS = [
      'await (async () => { await bootBoard(); const el = E("boardServerCards"); return [Object.keys(el.listeners), el.dataset.serverOrderBound || ""]; })()',
      '[[],""]',
      "negative: на главной доске нет списка пулов — и ничего не вешается на его место (пулы в Маршрутизации, 2026-10-12)"),
+    # Issue #746: the wires of the talk are the entry's own. The talk's tests bind it themselves, so a wire lost here is seen by this pin alone.
+    ("board_talk_asks_the_group", '',
+     'await (async () => { const at = (name) => import(pathToFileURL(process.env.JS_ROOT + "/" + name).href); const asked = [];'
+     ' const { CELL_CHAT } = await at("cell-chat.js"), { ON_DEMAND } = await at("on-demand-view.js"), { MACHINE_BUILD } = await at("machine-build.js");'
+     ' ON_DEMAND.talk = (id) => `talk of ${id}`; ON_DEMAND.startHtml = (id) => `start of ${id}`;'
+     ' try { await bootBoard(); globalThis.__stubReturns["polling.refreshOnDemand"] = async (...a) => { asked.push(a); return true; };'
+     ' await CELL_CHAT.refresh(); return [CELL_CHAT.talk("c2"), asked, MACHINE_BUILD.startWords("c2")]; }'
+     ' finally { delete ON_DEMAND.talk; delete ON_DEMAND.startHtml; } })()',
+     '["talk of c2",[[true]],"start of c2"]',
+     "issue #746: вход доски связывает разговор с группой по запросу: о сборке отвечает группа, после отправки, отмены и отказа группы читаются "
+     "заново и сразу, слова о запуске над разговором — тоже её"),
     # Issue #653: a row of the drawer «Builds» says what the build's runs held and the limit it will start under. A press of «Forget peak» and a limit
     # asked under the pointer are no reading of the fleet, so the entry has the page write its rows again itself.
     ("a_forgotten_peak_leaves_the_drawer_at_once",

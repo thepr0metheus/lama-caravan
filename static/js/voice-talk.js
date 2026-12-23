@@ -14,7 +14,7 @@ import { CaravanIcon } from "./caravan-icons.js";
  * too, and reads a text in the voice of a sample recorded here — on the operator's word that the voice is theirs, or
  * that its owner agreed — or keeps that voice under a name, for any client of the cell to ask.
  */
-import { t } from "./i18n.js";
+import { errorWords, t } from "./i18n.js";
 import { runnerRegistry } from "./llama-edit.js";
 import { state } from "./state.js";
 import { api, escapeHtml } from "./utils.js";
@@ -674,7 +674,7 @@ export class TalkWindow {
       answer = new TalkTurn({ role: "assistant", mode: this.mode, text: got.text, audio: got.audio, audioType: got.audioType, ms: got.ms,
                               error: got.error ? t("talkCellRefused", { status: String(got.status), error: got.error }) : "" });
     } catch (err) {
-      answer = new TalkTurn({ role: "assistant", mode: this.mode, error: t("talkFailed", { error: String(err?.message || err) }) });
+      answer = new TalkTurn({ role: "assistant", mode: this.mode, error: t("talkFailed", { error: errorWords(err) }) });
     }
     if (TalkWindow.current !== this) return null;
     this.turns.push(answer);

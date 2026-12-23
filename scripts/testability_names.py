@@ -86,7 +86,6 @@ COMPOSED = {
     "alias-command-line": "alias-editor.js: AliasEditor.panelHtml() — the command's line",
     "alias-command-on": "alias-editor.js: AliasEditor.panelHtml() — the command of a switch when on",
     "alias-command-off": "alias-editor.js: AliasEditor.panelHtml() — the command of a switch when off",
-    "on-demand-cell-refusal": "on-demand-cell.js: OnDemandRefusal.html(…, {hook}) under the group's row of an assembly's page (#360)",
 
     # static/js/model-disk.js — the machine page's model disk (2026-11-03): a row's and a button's data-t handed to the part by name
     "node-cache-dir-remove": "model-disk.js: removeButton(\"node-cache-dir-remove\", …)",
@@ -178,7 +177,7 @@ COMPOSED = {
     "cell-log-run": "cell-log.js: CellLog.HOOKS.run (the choice of a run)",
     "cell-log-lines": "cell-log.js: CellLog.HOOKS.lines (the lines)",
     # static/js/cell-chat.js — the text chat of a chat cell in its window's Talk tab (1.3.624): CellChat.HOOKS, data-t-id = the
-    # cell's key; the section's data-t-state idle|busy|off, a message's user|answer|error.
+    # cell's key; the section's data-t-state idle|waiting|busy|off, a message's user|answer|error.
     "cell-chat": "cell-chat.js: CellChat.HOOKS.view (the section)",
     "cell-chat-draft": "cell-chat.js: CellChat.HOOKS.draft (the message box)",
     "cell-chat-send": "cell-chat.js: CellChat.HOOKS.send",
@@ -188,6 +187,10 @@ COMPOSED = {
     "cell-chat-attach-remove": "cell-chat.js: CellChat.HOOKS.attachRemove (take one attachment back out of the draft)",
     "cell-chat-facts": "cell-chat.js: CellChat.HOOKS.facts (what the model takes in and gives out; issue #179)",
     "cell-chat-attach-pick": "cell-chat.js: CellChat.HOOKS.attachPick (the file picker beside the message box; issue #179)",
+    "cell-chat-wait": "cell-chat.js: CellChat.HOOKS.wait (a message that waits its turn in its group's queue, state queue|loading; issue #746)",
+    "cell-chat-cancel": "cell-chat.js: CellChat.HOOKS.cancel (takes that message out of the queue; issue #746)",
+    "cell-chat-refused": "cell-chat.js: CellChat.HOOKS.ended (why a message came back into the field, state = the code of its end; issue #746)",
+    "cell-chat-status": "cell-chat-page.js: CellChatPage.bind (the one line of the page read aloud: a message waits, its model comes, how it ended; issue #746)",
     # static/js/cell-settings.js — a llama.cpp cell's settings said by meaning in its window or block (issue #197): CellSettings.HOOKS,
     # data-t-id = the cell's key, a meaning adds ":<meaning id>", a star adds ":<FIELD>"; the editor's data-t-state idle|open,
     # a meaning's set|changed, the fields' button and its host idle|open, the foot's dirty|busy.

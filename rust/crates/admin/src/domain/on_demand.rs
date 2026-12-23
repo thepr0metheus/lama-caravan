@@ -149,7 +149,7 @@ impl OnDemandGroup {
     }
 
     /// The machine and the assemblies a kept record names, read apart from the rest of it: what that machine's shelf was told to hold for
-    /// the group (issue #303), and is told to let go when the record goes — a record that does not read as a group, as one of two cards,
+    /// the group (issue #303), and is told to let go when the record goes — a record that does not read as a group, as one of three cards,
     /// names them all the same. What does not read of them, in words.
     pub fn named(kept: &Value) -> Result<(String, Vec<String>), String> {
         let host = Coerce::stripped(kept.get("hostId"));
@@ -168,7 +168,7 @@ impl OnDemandGroup {
         kept.get("on").is_none()
     }
 
-    /// The group as the document keeps it: its card as a list of one (the module's words say why).
+    /// The group as the document keeps it, its cards as a list: of one, or of two.
     pub fn json(&self) -> Value {
         json!({
             "id": self.id, "hostId": self.host, "cards": self.cards(), "cellIds": self.cells,

@@ -6,6 +6,7 @@ import { AliasRoles } from "./alias-roles.js";
 import { AliasCatalogReader, BuildAliasValues, PlannedBuild } from "./build-values.js";
 import { AliasSettings } from "./alias-settings.js";
 import { BuildIdGrid } from "./build-id-grid.js";
+import { CELL_CHAT } from "./cell-chat.js";
 import { NewCellDefaults } from "./cell-defaults.js";
 import { SetOnEngine } from "./launch-sets.js";
 import { Qwen4Build } from "./cell-config.js";
@@ -168,9 +169,9 @@ export class MachineBuild {
     // wired in `bind`, as the panel's are. A detached builder (the tests) reads nothing and offers no fetch. Made on first use, not here:
     // quant-row.js stands in the ring of imports that leads back to this module (by hf-repo-view.js) — the trap of the panel below (issue #206).
     this.admin = () => false;
-    // The group's row over a saved assembly's conversation (issue #335): written by the on-demand screen, which this module does not import
-    // (its graph reaches the page's whole state). A builder with no page draws no row: no group is read, none is claimed.
-    this.groupRow = () => "";
+    // What is said of a saved assembly's start over its conversation (on-demand-cell.js): written by the on-demand screen, which this module does
+    // not import (its graph reaches the page's whole state). A builder with no page says nothing of it.
+    this.startWords = () => "";
     // The start line a build makes (POST /api/llama-command-preview): (config, values, engineId), `values` null for a build that keeps none,
     // `engineId` "" for none said — for what a plan that moves a part of the model changes in it (issue #504; the review's point 3 on !1149: the
     // build as it is, by its values and its engine ID). The page's own way to the controller, wired in `bind`; a builder with no page shows no line.
@@ -978,6 +979,8 @@ export class MachineBuild {
     const held = MachineMap.groupOf(MachineMap.phase(server)) === "holds";
     const talkable = !!details?.talkable;
     const trial = talkable && OwnLine.of(server)?.trial;
+    // One of a switched-on on-demand group is written to while it stands: the caravan puts it on its card for the message (issue #746).
+    const member = !!CELL_CHAT.talk(id), writes = member && !running && !!details?.chat;
     const unsaid = t("pathCellUnsaid");
     const facts = inspection.facts || {};
     // The parts of its model (issue #504): the files its engine reads with the parts the controller names in them, asked of the controller by
@@ -1006,16 +1009,13 @@ export class MachineBuild {
         params: { words: String(facts.sets || ""), done: true },   // nothing to name is no words: a saved assembly has its set (#737)
         place: planned && !canStart ? { words: t("pathPlaceTooSmall", { where }), bad: true }
           : planned ? { words: `→ ${where}`, next: true } : { words: String(facts.verdict || "") || unsaid, done: held },
-        talk: { words: t(!talkable ? "pathTalkNone" : !running ? "pathTalkWhen" : trial ? "pathTryChat" : "pathTalkNow"), done: talkable && running && !trial, dim: !talkable || !running },
+        talk: { words: t(!talkable ? "pathTalkNone" : writes ? "pathTalkWrite" : !running ? "pathTalkWhen" : trial ? "pathTryChat" : "pathTalkNow"), done: talkable && running && !trial, dim: !(talkable && running) && !writes },
       },
-      details, facts, choice, on, running, releasable: this.releasable(inspection), notes, engineRows, modelFacts,
+      details, startHtml: this.startWords(id), facts, choice, on, running, member, writes, releasable: this.releasable(inspection), notes, engineRows, modelFacts,
       config, partPlan, partRows, partMove, partLine,
       // The window its model is set to, as the card and the tile say it (topology-nodes.js ctxFacts, card-rows.js CellContext): the summary
       // line of the Summary & talk node reads it (issue #264), never a second rule. Null for a cell whose window is no token count (a speech cell).
       ctx: cell.ctx || null,
-      // The group's row over its conversation (issue #335): where it stands in its machine's on-demand group, running or stopped alike (issue
-      // #456); "" while no group is read.
-      groupHtml: this.groupRow(id),
       // What it takes where a plan lays it; one it holds and no plan moves says what it holds on the map's line instead.
       estimate: new PlaceEstimate(planned || !held ? place : null, { unweighed, gb }),
     };
@@ -1140,12 +1140,11 @@ export class MachineBuild {
    *  released configuration pick their model on; @param caravan (launch) → what the caravan sets at a new start of the launch, @param
    *  favorites () → the stars of /params, and @param aliases (fresh) → the page's reading of the aliases: the card «По умолчанию»
    *  (#651 step 5.4d, `caravanSet`, launch-cards.js DefaultCard) */
-  bind(doc, { ask = async () => null, choose = () => {}, unchoose = () => {}, redraw = () => {}, patch = redraw, plan = MACHINE_PLAN, trained = () => null, defaults = () => ({}), notes = () => ({ texts: null, unread: false }), config = async () => null, preview = async () => null, write = async () => null, admin = () => false, models = null, groupRow = () => "", caravan = () => null, favorites = () => null, aliases = async () => null, trainNode = null, saved = null } = {}) {
+  bind(doc, { ask = async () => null, choose = () => {}, unchoose = () => {}, redraw = () => {}, patch = redraw, plan = MACHINE_PLAN, trained = () => null, defaults = () => ({}), notes = () => ({ texts: null, unread: false }), config = async () => null, preview = async () => null, write = async () => null, admin = () => false, models = null, startWords = () => "", caravan = () => null, favorites = () => null, aliases = async () => null, trainNode = null, saved = null } = {}) {
     if (this.bound || !doc?.addEventListener) return;
     this.bound = true;
-    Object.assign(this, { doc, ask, choose, unchoose, redraw, patch, plan, defaults, notes, trained, models, preview, caravan, favorites, aliases });
+    Object.assign(this, { doc, ask, choose, unchoose, redraw, patch, plan, defaults, notes, trained, models, preview, startWords, caravan, favorites, aliases });
     this.admin = admin;
-    this.groupRow = groupRow;
     if (trainNode) {
       this.trainNode = trainNode;
       this.train = new MachineTrain({ write, saved, config });
@@ -1388,13 +1387,14 @@ export class MachineBuild {
     this.redraw();
   }
 
-  /** The page drawn by the board (topology-render.js), or the window resized: the settings panel in its room of the stage, and the node shown
-   *  in sight in the path. */
+  /** The page drawn by the board (topology-render.js), or the window resized: the settings panel in its room of the stage, the node shown in
+   *  sight in the path, and the conversation of this moment over the words of the drawing (cell-chat-page.js). */
   mounted(doc = this.doc) {
     this.mountTrain(doc);
     this.panel.mounted(doc);
     this.reveal(doc);
     QUANT_CAROUSEL.mounted(doc);
+    CELL_CHAT.page.mounted(doc);
   }
 
   /** Whose path the block shows: a saved assembly's, by its record, or the draft's, by its round — a new round begins whenever the places are

@@ -56,10 +56,10 @@ impl GroupSwap {
                 .lanes
                 .get(&card)
                 .is_some_and(|lane| matches!(lane.phase, SwapPhase::Starting { waiting_vram: true, .. }))
-                && demand.of_output(&cell.output).waiting == 0;
+                && demand.of_cell(cell).waiting == 0;
         };
         let requested = self.lanes.get(&card).is_some_and(|lane| lane.idle.is_none());
-        let output = demand.of_output(&cell.output);
+        let output = demand.of_cell(cell);
         let cancelled = requested && output.waiting == 0 && output.running == 0;
         let other = view.cells.iter().any(|c| c.cell != to && (self.stands(view, c) || self.lane_of(&c.cell).is_some()));
         cancelled
@@ -94,7 +94,7 @@ impl OnDemandSwitch<'_> {
                 if !pair && resident.mover.pair.is_none() {
                     continue;
                 }
-                let said = demand.of_output(&resident.output);
+                let said = demand.of_cell(resident);
                 // An idle resident's agent has its pause too (issue #744); one with a queue keeps its place for its slice.
                 let keeps = if said.waiting > 0 { now - *since < stay.slice } else { !stay.paused(said.last_done, *since, now) };
                 if said.running > 0 || keeps {

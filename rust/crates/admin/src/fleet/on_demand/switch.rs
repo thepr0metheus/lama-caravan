@@ -187,6 +187,8 @@ pub struct OnDemandMemory {
     /// The proxy's state, as last read.
     pub(crate) demand: DemandMemory,
     pub(super) stops: super::stopped::TransferStops,
+    /// What people write on the machines' pages to the groups' assemblies, and the answers under way to them (issue #746).
+    pub(super) pages: std::sync::Arc<super::page_messages::PageMessages>,
     swaps: Mutex<BTreeMap<String, GroupSwap>>,
     /// The marks the outputs were last written with: written again only when they change.
     pub(crate) published: Mutex<BTreeMap<String, Value>>,
@@ -234,11 +236,16 @@ impl<'app> OnDemandSwitch<'app> {
     }
 
     /// The switch on a thread of its own: a pass every `on_demand_tick` (`CARAVAN_ON_DEMAND_TICK`), a second unless the environment
-    /// says another — the controller's comparison says a day, so that no pass falls between two of its requests (issue #375).
+    /// says another — the controller's comparison says a day, so that no pass falls between two of its requests (issue #375). The desk of
+    /// the pages' messages has its pass right after: what the rule just opened takes its messages at once (issue #746).
     pub fn watch(app: &std::sync::Arc<App>) {
         let every = std::time::Duration::from_secs_f64(app.paths.on_demand_tick);
         let app = std::sync::Arc::clone(app);
-        plumbing::Ticking::in_background("on-demand", every, move || OnDemandSwitch::of(&app).tick());
+        plumbing::Ticking::in_background("on-demand", every, move || {
+            OnDemandSwitch::of(&app).tick();
+            // The answers go on by themselves: nobody waits for their threads.
+            drop(super::PageTalk::of(&app).pass());
+        });
     }
 
     /// One pass over every group, and the marks written where they changed.

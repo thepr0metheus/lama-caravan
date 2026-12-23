@@ -7,7 +7,7 @@ use super::OnDemandGroups;
 use super::admission::GroupRules;
 use super::beside::MachineStarts;
 use super::course::{Course, Goes};
-use super::demand::{OutputDemand, ProxyDemand};
+use super::demand::{Demand, ProxyDemand};
 use super::placement::Choice;
 use super::switch::{GroupSwap, Lane, OnDemandSwitch, SwapPhase};
 use super::transfer::TransferPlan;
@@ -115,7 +115,7 @@ impl OnDemandSwitch<'_> {
     /// What a request of `cell` finds now. Off while its group is switched off (issue #333); failed while its failure is said; held while
     /// a swap moves it — gives its card up, or is being started; open while it has a card — as the switch knows it, else as a report
     /// newer than the switch's last change says.
-    fn state_of(view: &GroupView, swap: Option<&GroupSwap>, cell: &CellView, now: f64) -> OnDemandState {
+    pub(super) fn state_of(view: &GroupView, swap: Option<&GroupSwap>, cell: &CellView, now: f64) -> OnDemandState {
         if !view.group.on {
             return OnDemandState::Off(view.group.off_words());
         }
@@ -155,9 +155,7 @@ impl OnDemandSwitch<'_> {
         rules::Coerce::take(&mut switch, "card");
         rules::Coerce::put(&mut switch, "lanes", Value::Array(lanes));
         rules::Coerce::put(&mut switch, "history", json!(swap.history));
-        let queues: BTreeMap<String, OutputDemand> =
-            view.cells.iter().filter_map(|cell| Some((cell.cell.clone(), demand.as_ref()?.of_output(&cell.output)))).collect();
-        let line = Line { view, swap, queues: &queues, beside, now: self.app.now() };
+        let line = Line { view, swap, demand: demand.as_ref(), beside, now: self.app.now() };
         let cells = view.cells.iter().map(|cell| (cell.cell.clone(), Self::cell_said(cell, &line))).collect();
         (switch, cells)
     }
@@ -181,16 +179,25 @@ impl OnDemandSwitch<'_> {
     }
 
     /// One assembly: the output its machine's entry names it by, its mark, the card it is on or comes onto (null for none), where a
-    /// request that came now would take it (`goes`, issue #375), its queue as the proxy says it (null where the proxy does not say), why
+    /// request that came now would take it (`goes`, issue #375), its queue (null where the proxy does not say), why
     /// its requests wait, and which cards of the group take it and why the others do not (`cardFit`, issue #356). `goes` and `cardFit`
     /// are said whether a request waits or not: the page decides when to draw them. The output is said because the page reads the same
     /// model on Routing by that id: joining it by the name would keep the rule of the id (`MachineOutputs::output_id`) in two programs
-    /// (issue #304).
+    /// (issue #304). The queue is what the rule of turns reads: the programs' requests and the messages of the machines' pages together.
+    /// The pages' share is said apart in it (`page`, issue #746), for Routing reads the programs' own from the proxy; no `page` where no
+    /// page's message waits or is answered.
     fn cell_said(cell: &CellView, line: &Line<'_>) -> Value {
         let state = Self::state_of(line.view, Some(line.swap), cell, line.now);
         let serving = state == OnDemandState::Open;
-        let queue = line.queues.get(&cell.cell).map_or(Value::Null, |queue| {
-            json!({"waiting": queue.waiting, "waitingSince": queue.waiting_since, "running": queue.running, "lastDoneAt": queue.last_done})
+        let queue = line.demand.map_or(Value::Null, |demand| {
+            let (all, page) = (demand.of_cell(cell), demand.of_page(&cell.cell));
+            let mut said =
+                json!({"waiting": all.waiting, "waitingSince": all.waiting_since, "running": all.running, "lastDoneAt": all.last_done});
+            if page.waiting > 0 || page.running > 0 {
+                let share = json!({"waiting": page.waiting, "waitingSince": page.waiting_since, "running": page.running});
+                Coerce::put(&mut said, "page", share);
+            }
+            said
         });
         let mark = OnDemandMark { group: line.view.group.id.clone(), state }.json();
         let card = line.swap.lane_of(&cell.cell).map(|(card, _)| card);
@@ -233,7 +240,7 @@ impl OnDemandSwitch<'_> {
                 _ => {}
             }
         }
-        if !line.view.group.on || serving || line.waiting_since(&cell.cell).is_none() || swap.lane_of(&cell.cell).is_some() {
+        if !line.view.group.on || serving || line.waiting_since(cell).is_none() || swap.lane_of(&cell.cell).is_some() {
             return Value::Null;
         }
         Self::card_reason(cell, line, took)
@@ -264,7 +271,7 @@ impl OnDemandSwitch<'_> {
             .cells
             .iter()
             .filter(takes)
-            .filter_map(|other| Some((other.cell.clone(), line.waiting_since(&other.cell)?)))
+            .filter_map(|other| Some((other.cell.clone(), line.waiting_since(other)?)))
             .min_by(|left, right| left.1.total_cmp(&right.1))
             .map(|(first, _)| first);
         if first.as_deref().is_some_and(|first| first != cell.cell) {
@@ -279,19 +286,21 @@ impl OnDemandSwitch<'_> {
     }
 }
 
-/// What one assembly's wait is read against: its group, the swaps of its cards, and the queues of its assemblies.
+/// What one assembly's wait is read against: its group, the swaps of its cards, and the requests of its assemblies.
 struct Line<'a> {
     view: &'a GroupView,
     swap: &'a GroupSwap,
-    queues: &'a BTreeMap<String, OutputDemand>,
+    /// None where the proxy does not say.
+    demand: Option<&'a Demand>,
     beside: &'a MachineStarts,
     now: f64,
 }
 
 impl Line<'_> {
     /// Since when the oldest request of `cell` waits; none while none does, or the proxy does not say.
-    fn waiting_since(&self, cell: &str) -> Option<f64> {
-        self.queues.get(cell).and_then(|queue| queue.waiting_since.filter(|_| queue.waiting > 0))
+    fn waiting_since(&self, cell: &CellView) -> Option<f64> {
+        let queue = self.demand?.of_cell(cell);
+        queue.waiting_since.filter(|_| queue.waiting > 0)
     }
 }
 

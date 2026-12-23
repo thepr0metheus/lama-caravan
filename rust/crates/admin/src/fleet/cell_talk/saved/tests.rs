@@ -45,17 +45,17 @@ fn own_line_text_chat_uses_the_running_cell_and_requires_its_model_job() {
     let talk = CellTalk::with_timeout(&app, 2);
     let body = json!({"cellId":cell,"mode":"text-chat","text":"test"});
     keep(model, false, &id);
-    assert!(talk.talk(&body).unwrap_err().status < 500);
+    assert!(talk.talk(body.clone()).unwrap_err().status < 500);
     let board = crate::topology::server::TopologyServer::of(&app).state();
     assert_eq!(board["llamaServers"][0]["ownLine"]["tryTextChat"], true, "{board}");
     keep(model, true, &Value::Null);
-    assert!(talk.talk(&body).unwrap_err().status < 500);
+    assert!(talk.talk(body.clone()).unwrap_err().status < 500);
     for file in [embed, "missing.gguf"] {
         keep(file, true, &id);
-        assert!(talk.talk(&body).unwrap_err().status < 500);
+        assert!(talk.talk(body.clone()).unwrap_err().status < 500);
     }
     keep(model, true, &id);
-    assert!(talk.talk(&json!({"cellId":cell,"mode":"spoken-chat","text":"test"})).unwrap_err().status < 500);
+    assert!(talk.talk(json!({"cellId":cell,"mode":"spoken-chat","text":"test"})).unwrap_err().status < 500);
     let scout = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
         socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
@@ -77,7 +77,7 @@ fn own_line_text_chat_uses_the_running_cell_and_requires_its_model_job() {
         .unwrap();
         (headers, serde_json::from_slice::<Value>(&bytes).unwrap())
     });
-    let answer = talk.talk(&body).unwrap();
+    let answer = talk.talk(body).unwrap();
     let (headers, request) = scout.join().unwrap();
     assert!(headers.starts_with("POST /api/cell/c3f9a02b1/v1/chat/completions HTTP/1.1\r\n"), "{headers}");
     assert_eq!(request["messages"], json!([{"role":"user","content":"test"}]));

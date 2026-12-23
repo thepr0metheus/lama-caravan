@@ -153,6 +153,7 @@ PINS = [
     ("nonblocking_monitor", "", '''await (async()=>{
       const {BOARD_VIEW:b}=await import(pathToFileURL(process.env.JS_ROOT+"/board-view.js").href);
       const {setTimeout:wait}=await import("node:timers/promises");
+      const {CELL_CHAT}=await import(pathToFileURL(process.env.JS_ROOT+"/cell-chat.js").href), brought=CELL_CHAT.page.mounted;
       const fetch=globalThis.fetch, find=document.querySelector;
       const readings=[];
       try {
@@ -162,6 +163,7 @@ PINS = [
           __fetchReply["/api/system-monitor"]=MON({newestSample:0});
           __fetchReply["/api/on-demand/groups?hostId=box&transfers=1"]={groups:[],transferVersion:1};
           __stubReturns["topology-render.patchMachinePage"]=rec("patched");
+          CELL_CHAT.page.mounted=(doc)=>{ if (doc===document) rec("talk")(); };
           let read;
           globalThis.fetch=(url,opts)=>{
             const data=fetch(url,opts);
@@ -173,14 +175,14 @@ PINS = [
           const pending=!st.ui.latestOnDemand;
           await read; await new Promise(done=>setImmediate(done));
           console.error("monitor ms",monitor.name,elapsed,"total",performance.now()-start);
-          readings.push([pending,!!st.ui.latestSystemMonitor,!!st.ui.latestOnDemand?.answer,named().includes("patched")]);
+          readings.push([pending,!!st.ui.latestSystemMonitor,!!st.ui.latestOnDemand?.answer,named().filter((one)=>["patched","talk"].includes(one))]);
         }
         return readings;
       } finally {
-        globalThis.fetch=fetch; document.querySelector=find; b.machine=null; st.ui.latestOnDemand=null; reset();
+        globalThis.fetch=fetch; document.querySelector=find; b.machine=null; st.ui.latestOnDemand=null; CELL_CHAT.page.mounted=brought; reset();
       }
-    })()''', '[[true,true,true,true],[true,true,true,true]]',
-     "both monitors publish before a delayed preview and the preview paints itself"),
+    })()''', '[[true,true,true,["patched","talk"]],[true,true,true,["patched","talk"]]]',
+     "both monitors publish before a delayed preview and the preview paints itself: the block first, then the conversation over it — its words are the groups', though the block is the same (#746)"),
 
     ("group_pages", "", '''await (async()=>{
       const path="/api/on-demand/groups", route=window.ROUTER_STANDALONE;

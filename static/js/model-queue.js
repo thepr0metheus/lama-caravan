@@ -179,17 +179,24 @@ export class ModelQueue {
   // read as the model the request was for (the owner's strip, 2026-10-26). `why` says, in the page's words, why the requests of this
   // model wait at all — the controller says the reason of an assembly of an on-demand group (issue #304), and only the page has the
   // six languages for it; "" — the model is none of the groups' and the queue says its own lengths. `swap` — the markup of the strip
-  // that counts down to the card coming to the model (on-demand.js, OnDemandSwap, issue #743): it stands in the place of `why`.
-  html(rowOf = () => null, poolName = (id) => id, why = "", swap = "") {
-    const busy = { busy: String(this.running.length), slots: this.slotsText };
+  // that counts down to the card coming to the model (on-demand.js, OnDemandSwap, issue #743): it stands in the place of `why`. `page` —
+  // the messages of the machine's page (`OnDemand.fromPage`, issue #746), or null: they go past the proxy, so the monitor has no row of them.
+  html(rowOf = () => null, poolName = (id) => id, why = "", swap = "", page = null) {
+    // A slot is as busy with a page's message as with a request; what is over the slots waits inside the model's own server.
+    const answers = page?.running || 0;
+    const held = answers ? Math.min(this.running.length + answers, this.slots || Infinity) : this.running.length;
     const running = this.running.map((r) => `<div class="pb-queue-slot" data-t="pb-queue-slot">`
       + `<span class="pb-queue-who"><b>${escapeHtml(r.client)}</b>${r.pool ? ` · ${escapeHtml(poolName(r.pool))}` : ""}</span>`
-      + `<span class="pb-queue-time run">${escapeHtml(this.runningWords(r))}</span>${this.runHtml(r)}</div>`).join("");
+      + `<span class="pb-queue-time run">${escapeHtml(this.runningWords(r))}</span>${this.runHtml(r)}</div>`).join("")
+      + (`<div class="pb-queue-slot" data-t="pb-queue-slot" data-t-state="page"><span class="pb-queue-page">${escapeHtml(t("pbQueuePageRuns"))}</span>`
+        + `${this.runHtml({})}</div>`).repeat(answers);
     const waits = this.waiting.map((w, i) => this.waitHtml(w, i, rowOf, poolName)).join("");
-    const state = this.waiting.length ? "waiting" : this.running.length ? "busy" : "idle";
-    return `<div class="pb-queue" data-t="pb-queue" data-t-state="${state}">`
-      + `<div class="pb-queue-head">${escapeHtml(t("pbQueueBusy", busy))}</div>${running}`
-      + `<div class="pb-queue-head${this.waiting.length ? " waiting" : ""}">${escapeHtml(this.waitingHead())}</div>`
+    const asks = ModelQueue.pageHead(page);
+    const waiting = this.waiting.length > 0 || !!asks;
+    const heads = [this.waiting.length || !asks ? this.waitingHead() : "", asks].filter(Boolean);
+    return `<div class="pb-queue" data-t="pb-queue" data-t-state="${waiting ? "waiting" : running ? "busy" : "idle"}">`
+      + `<div class="pb-queue-head">${escapeHtml(t("pbQueueBusy", { busy: String(held), slots: this.slotsText }))}</div>${running}`
+      + heads.map((head) => `<div class="pb-queue-head${waiting ? " waiting" : ""}">${escapeHtml(head)}</div>`).join("")
       + `${swap || (why ? `<div class="pb-queue-why" data-t="pb-queue-why">${escapeHtml(why)}</div>` : "")}${waits}</div>`;
   }
 
@@ -249,6 +256,12 @@ export class ModelQueue {
     const notes = [t("pbQueueLongest", { time: QueueTime.clock(Math.max(...spans.map((s) => s.waited))) })];
     if (lefts.length) notes.push(t("pbQueueSoonest", { time: QueueTime.left(Math.min(...lefts)) }));
     return `${t("pbQueueWaiting", { n: String(this.waiting.length) })} · ${notes.join(" · ")}`;
+  }
+
+  /** The line of the messages of the machine's page that wait for the model; "" — none does. */
+  static pageHead(page) {
+    if (!page?.waiting) return "";
+    return t(page.waiting > 1 ? "pbQueuePageWaitMany" : "pbQueuePageWait", { n: String(page.waiting), time: QueueTime.clock(page.waited) });
   }
 
   waitHtml(w, index, rowOf, poolName = (id) => id) {
