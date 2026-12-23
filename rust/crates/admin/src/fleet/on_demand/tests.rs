@@ -1089,8 +1089,14 @@ fn a_group_made_empty_is_made_where_the_shelf_was_never_chosen_and_the_first_ass
     let group = desk(&app).create(&json!({"hostId": "julia", "cards": [0], "cellIds": []})).unwrap()["group"].clone();
     let id = group["id"].as_str().unwrap().to_string();
     assert_eq!((group["hostId"].as_str(), group["cells"].as_array().map(Vec::len)), (Some("julia"), Some(0)));
+    let listed = desk(&app).list("julia").unwrap()["groups"][0]["admits"][0].clone();
     let (status, words) = refused(desk(&app).add(&json!({"groupId": id, "cellId": LLAMA})));
     assert_eq!(status, 409, "the first assembly into it is the first ask of the disk: {words}");
+    assert_eq!(
+        (&listed["cellId"], &listed["may"], &listed["error"]),
+        (&json!(LLAMA), &json!(false), &json!(words)),
+        "and the list said so"
+    );
     assert_eq!(groups(&app)[&id]["cellIds"], json!([]), "and the refused assembly did not join it");
 }
 
@@ -1662,3 +1668,5 @@ fn peer_proof(model: &str) {
 
 #[path = "transfer/tests.rs"]
 mod transfers;
+#[path = "verdicts/tests.rs"]
+mod verdicts;

@@ -37,6 +37,19 @@ fn transfer_stopped() {
     assert_eq!(app.on_demand.swap_of(B).cell_failure_reset_at[SMALL], 1000);
 }
 
+/// A move between two groups of one machine asks for no folder of its SSD cache, whatever the machine says of one: only a join does, and the
+/// list says so of a join alone (#756). It is offered in the list, and it is done.
+#[test]
+fn transfer_asks_for_no_folder() {
+    for cache in [json!({"keep":1,"work":{"dir":"/home/u/slow","chosen":false}}), json!({"keep":1})] {
+        let m = Move::new("folder", &[], false, true);
+        m.stand.app.admin.saving(|doc| doc["topology"]["hosts"]["hotel"]["modelCache"] = cache.clone());
+        let answer = m.desk().transfer(&m.request(A, B)).unwrap();
+        assert_eq!((&answer["committed"], &answer["to"]["cellIds"]), (&json!(true), &json!([SMALL])), "{cache}");
+        assert!(m.scout.asked().is_empty());
+    }
+}
+
 #[test]
 fn transfer_refused_is_inert() {
     for running in [&[][..], &[SMALL][..]] {

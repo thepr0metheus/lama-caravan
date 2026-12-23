@@ -1,16 +1,19 @@
 //! Whether each assembly of a group's machine outside the group may join it, said before any transfer (issue #454, the mock-ups of #453
 //! the owner took on 2026-12-02): while an assembly is dragged over a group, the page knows whether dropping it there takes it in, and
-//! why not, with no request in flight. The verdict is the add's own rule (`GroupRules::admit`) read over the list's reading of the
-//! document, never a second copy of it: what the list says, the add answers — but for the machine's shelf, which only the add asks
-//! (issue #303), and a change of the fleet between the two readings.
+//! why not, with no request in flight. The verdict is the add's own rules and its refusal of a machine with no folder for a group's files
+//! (`GroupRules::admit`, issue #756), read over the list's reading of the document, never a second copy of them: what the list says, the
+//! add answers — but for what the machine itself says when it is asked for the copies, which only the add does (issue #303): that they do
+//! not fit, or that its disk is busy with something else for now. And but for a change of the fleet between the two readings.
 
 use super::OnDemandGroups;
 use super::admission::GroupRules;
 use super::placement::CardRoom;
 use super::switch::GroupSwap;
+use super::transfer::Admission;
 use crate::common::verdict::Verdict;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::on_demand::OnDemandGroup;
+use crate::fleet::model_cache::{ModelCache, ShelfNeed};
 use crate::fleet::server_cells::RunMeasure;
 use crate::paths::HostIds;
 use rules::{AppError, Coerce};
@@ -41,6 +44,16 @@ impl GroupRules<'_, '_> {
                 Value::Object(row)
             })
             .collect()
+    }
+
+    /// Whether `cell` may join `group`: the rules of a join, and last the folder its files would lie in (#756), refused by the add's own
+    /// function on the same record of the machine. The add and a new group hold to the rules alone (`join`, `form`) and ask for the folder
+    /// with the copies, after everything else they are held to (`OnDemandGroups::hold_copies`). A move between two groups asks for none.
+    fn admit(&self, group: &OnDemandGroup, cell: &str) -> Result<(), AppError> {
+        self.admit_for(group, cell, Admission::Add)?;
+        let record = self.kept.section("hosts").and_then(|hosts| hosts.get(&group.host));
+        let record = record.ok_or_else(|| AppError::new("missing machine"))?;
+        ModelCache::refuse_without_work(record, &ShelfNeed::Group(&group.id))
     }
 
     /// One row per source member, even where the slot is missing or has moved to a different machine.

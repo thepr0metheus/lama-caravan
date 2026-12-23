@@ -1,0 +1,92 @@
+//! What the list says of a join where the machine's SSD cache has no folder for a group's files (issue #756): the refusal the add would
+//! answer, heard before anything is asked. Until then the list said «may» there, of every engine's build, and the add refused.
+use super::*;
+
+/// The machine `hotel` says `cache` of its model disks from now on.
+fn disks(app: &App, cache: &Value) {
+    app.admin.change(|doc| doc["topology"]["hosts"]["hotel"]["modelCache"] = cache.clone());
+}
+
+/// The two ways a machine has no folder for a group's files, and what the refusal says of each: nobody chose one, and its scout says
+/// nothing of one.
+fn no_folder(group: &str) -> [(Value, String); 2] {
+    [
+        (
+            json!({"keep": 1, "work": {"dir": "/home/u/slow", "chosen": false}}),
+            format!(
+                "an assembly of the on-demand group {group} keeps its files on its machine's disk, and no folder is chosen for them on hotel"
+            ),
+        ),
+        (
+            json!({"keep": 1}),
+            format!("the scout of hotel does not say where an assembly of the on-demand group {group} would keep its files"),
+        ),
+    ]
+}
+
+/// The list's word of `cell` for the group `id`, read before the add: whether it may join, and the refusal.
+fn listed(app: &App, id: &str, cell: &str) -> (Value, Value, Value) {
+    let groups = desk(app).list("hotel").unwrap()["groups"].clone();
+    let group = groups.as_array().unwrap().iter().find(|group| group["id"] == id).unwrap().clone();
+    let row = group["admits"].as_array().unwrap().iter().find(|row| row["cellId"] == cell).unwrap().clone();
+    (row["may"].clone(), row["error"].clone(), row["key"].clone())
+}
+
+#[test]
+fn where_a_machine_has_no_folder_the_list_refuses_in_the_words_of_the_add() {
+    let (_folder, app) = controller("list-folder");
+    let id = made(&app, json!([1]), &[PINNED])["id"].as_str().unwrap().to_string();
+    let add = |cell: &str| desk(&app).add(&json!({"groupId": id, "cellId": cell}));
+    let chosen = app.admin.read(|doc| doc["topology"]["hosts"]["hotel"]["modelCache"].clone());
+    for (cache, words) in no_folder(&id) {
+        disks(&app, &cache);
+        for cell in [SECOND, LLAMA] {
+            let (may, error, key) = listed(&app, &id, cell);
+            let (status, refusal) = refused(add(cell));
+            assert_eq!((status, may, &error, key), (409, json!(false), &json!(refusal), Value::Null), "{cell}, {cache}");
+            assert!(refusal.starts_with(&words), "{refusal}");
+        }
+    }
+    disks(&app, &chosen);
+    assert_eq!(listed(&app, &id, LLAMA), (json!(true), Value::Null, Value::Null), "negative: a folder is chosen");
+    assert_eq!(cell_ids(&add(LLAMA).unwrap()), [PINNED, LLAMA], "and the add takes it");
+}
+
+/// The folder is asked for last, as the add asks it: whatever a rule of the group refuses is heard first — in the list, in the add, in the
+/// add that switches the group on, and where a new group is made of several assemblies.
+#[test]
+fn a_rule_of_the_group_is_heard_before_the_folder() {
+    let (_folder, app) = controller("list-folder-last");
+    let split = "c0a1b2c3e";
+    assembly(&app, "hotel", split, json!({"MODEL_FILE": "a/b.gguf"}));
+    assembly(&app, "hotel", OTHER, json!({"MODEL_FILE": "a/other.gguf", "DEVICE": "CUDA1", "MODEL_NAME": "sierra-other"}));
+    report(&app, json!([running(OTHER, 41)]), json!([]));
+    let id = made(&app, json!([1]), &[PINNED])["id"].as_str().unwrap().to_string();
+    for (cache, words) in no_folder(&id) {
+        disks(&app, &cache);
+        let add = desk(&app).add(&json!({"groupId": id, "cellId": split})).unwrap_err();
+        assert_eq!(said(&add).0, "trainBoth", "{}", add.message);
+        assert_eq!(listed(&app, &id, split), (json!(false), json!(add.message), json!("trainBoth")));
+        let on = desk(&app).add(&json!({"groupId": id, "cellId": LLAMA, "switchOn": true})).unwrap_err();
+        assert_eq!(said(&on).0, "onDemandCardsHeld", "an assembly outside the group holds its card: {}", on.message);
+        let two = desk(&app).create(&json!({"hostId": "hotel", "cards": [0], "cellIds": [LLAMA, split]})).unwrap_err();
+        assert_eq!(said(&two).0, "trainBoth", "the second of a new group: {}", two.message);
+        let one = desk(&app).add(&json!({"groupId": id, "cellId": LLAMA})).unwrap_err();
+        assert!(one.message.starts_with(&words), "negative: no rule against it, and the folder is heard: {}", one.message);
+    }
+}
+
+/// What a group holds already asks for no folder: the settings of its assembly are saved as before.
+#[test]
+fn the_settings_of_a_groups_assembly_are_saved_where_no_folder_is_chosen() {
+    let (_folder, app) = controller("list-folder-keeps");
+    let id = made(&app, json!([1]), &[LLAMA])["id"].as_str().unwrap().to_string();
+    for ((cache, _), window) in no_folder(&id).into_iter().zip(["131072", "65536"]) {
+        disks(&app, &cache);
+        let config = json!({"MODEL_FILE": "proton/Mini-GGUF/Q4/mini-Q4.gguf", "DEVICE": "CUDA1", "CTX_SIZE": window});
+        let saved =
+            crate::fleet::cell_ops::CellOps::of(&app).save_config(&json!({"values": {}, "cellId": LLAMA, "config": config}), "");
+        assert!(saved.is_ok(), "{saved:?}");
+        assert_eq!(app.admin.change(|doc| Topology::of(doc).slot(LLAMA))["config"]["CTX_SIZE"], json!(window));
+    }
+}

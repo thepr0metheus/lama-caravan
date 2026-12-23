@@ -23,12 +23,14 @@ import tempfile
 import threading
 import time
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _contract import Contract  # noqa: E402
 from _ports import free_port  # noqa: E402
 from _whole_late_report import LateReport  # noqa: E402
+from _whole_own_line import OwnLineInAGroup  # noqa: E402
 from _whole_transfer import GroupTransfer  # noqa: E402
 from test_rust_alone import Caravan, Check, SlowClient, listening, until  # noqa: E402
 from test_rust_scout_conformance import StandIns  # noqa: E402
@@ -754,19 +756,16 @@ class Whole:
         pairing = lambda: self.ask("GET", "/api/pairing", port=self.scout.port)[1]  # noqa: E731
         self.check.that(until(lambda: not pairing().get("controllerUrl"), 15), f"the scout still names a controller: {pairing()}")
 
-    def transfer_between_groups(self, late=None):
-        """An independent machine and controller, with two simulated cards (#734)."""
+    def on_two_cards(self, story):
+        """An independent machine and controller, with two simulated cards (#734): what `story` tells begins with the board's cell saved."""
         self.pair()
         cards = self.on_scout("GET", "/api/state")[1]["gpus"]
         identity = [(int(card["index"]), card["uuid"]) for card in cards]
         if identity != [(0, "GPU-stand"), (1, "GPU-second")]:
-            raise AssertionError(f"two distinct cards required for transfer, got {identity}")
+            raise AssertionError(f"two distinct cards required for the story, got {identity}")
         self.a_fast_disk_for_the_groups()
         self.board_id = self.cell_id = self.saved({"DEVICE": "CUDA0", "MODEL_FILE": MODEL, "CTX_SIZE": "2048", "N_GPU_LAYERS": "99", "MODEL_NAME": NAME})
-        if late is None:
-            GroupTransfer(self, MODEL, MODEL_BYTES, NAME).run()
-        else:
-            LateReport(self, MODEL, MODEL_BYTES, NAME).run(late)
+        story(self)
 
     def run(self):
         for step in (self.pair, self.model_comes, self.start_cell, self.a_fast_disk_for_the_groups, self.measured_in_a_group, self.one_copy_of_an_assembly, self.through_the_scout_s_door, self.places_reach_the_board, self.through_the_entry, self.a_page_writes_to_a_stopped_assembly, self.both_assemblies_answer_on_one_card, self.stop_cell, self.cache_turned_off, self.cache_cleared, self.through_the_controller, self.what_a_cell_left_goes_with_its_stop, self.comes_back_with_what_was_saved, self.a_machine_that_was_off_starts_what_was_saved, self.a_mark_outlives_its_model, self.cannot_replace_itself, self.a_cell_to_keep, self.let_go, self.a_new_scout_finds_its_cells):
@@ -1067,8 +1066,8 @@ def programs():
     return found if all(path.exists() for path in found.values()) else None
 
 
-def transfer_stand(base, found, check, late=None):
-    """Lifecycle wrapper only. Whole owns the actors, GroupTransfer owns the assertions and main checks for leaks."""
+def two_card_stand(base, found, check, story):
+    """Lifecycle wrapper only. Whole owns the actors, the story owns the assertions and main checks for leaks."""
     library = base / "controller" / "data" / "models" / MODEL
     library.parent.mkdir(parents=True)
     library.write_bytes(MODEL_BYTES)
@@ -1081,8 +1080,8 @@ def transfer_stand(base, found, check, late=None):
         scout = Scout(machine, found["scout"], host_id="hotel", two_cards=True)
         try:
             if not until(lambda: listening(scout.port), 15):
-                raise AssertionError("the transfer scout did not start")
-            Whole(caravan, scout, check).transfer_between_groups(late)
+                raise AssertionError("the scout with two cards did not start")
+            Whole(caravan, scout, check).on_two_cards(story)
         finally:
             scout.stop()
     finally:
@@ -1096,9 +1095,11 @@ def main():
             raise SystemExit("the three programs are not there")
         print("rust whole: skipped, the programs are not there")
         return 0
-    check = Check()
-    with tempfile.TemporaryDirectory(prefix="rust-whole-") as raw:
+    check, beside = Check(), Check()
+    with tempfile.TemporaryDirectory(prefix="rust-whole-") as raw, ThreadPoolExecutor(max_workers=1) as aside:
         base = Path(raw).resolve()
+        # Most of this story is the minute a neighbour keeps its card (#756): it is told while the others are, on a caravan of its own.
+        own_line = aside.submit(two_card_stand, base / "own-line", found, beside, lambda whole: OwnLineInAGroup(whole).run())
         library = base / "controller" / "data" / "models" / MODEL
         library.parent.mkdir(parents=True)
         library.write_bytes(MODEL_BYTES)
@@ -1130,11 +1131,15 @@ def main():
 
         if not check.failed:
             try:
-                transfer_stand(base / "transfer", found, check)
+                two_card_stand(base / "transfer", found, check, lambda whole: GroupTransfer(whole, MODEL, MODEL_BYTES, NAME).run())
                 for enabled in (False, True):
-                    transfer_stand(base / f"late-{enabled}", found, check, late=enabled)
+                    two_card_stand(base / f"late-{enabled}", found, check,
+                                   lambda whole, late=enabled: LateReport(whole, MODEL, MODEL_BYTES, NAME).run(late))
             except Exception as problem:
                 check.that(False, f"transfer: {problem!r}")
+        if own_line.exception():
+            beside.that(False, f"a build on an engine ID's own line in a group: {own_line.exception()!r}")
+        check.failed += beside.failed
 
     # Nothing of the run outlives it (AGENTS.md; issue #247, where stand-ins of these runs slept on the owner's Mac with no parent
     # left). Each program of the run carries the run's folder in its command line, so the run can name what it left. The negative

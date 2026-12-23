@@ -119,16 +119,17 @@ impl<'app> ScoutStart<'app> {
     /// Marks a start whose files belong on the fast disk of the operator's choosing, and refuses it where nobody chose one. Two owners of
     /// such files, one rule: a runner whose engine writes them there at every start, and an assembly of an on-demand group, whose machine is
     /// the one its requests go to when the group's cards are switched — read there, and not over the network, while another of the group
-    /// holds the cards (issue #303). The refusal says whose files these are.
-    fn work_disk(&self, body: &Value, id: &Value, payload: &mut Value, row: &RunnerRow) -> Result<(), AppError> {
+    /// holds the cards (issue #303). The refusal says whose files these are. `runner`: the row of the runner whose line the start runs; none
+    /// for an engine ID's own line, which is not its runner's — a group alone puts the files of such a start there (issue #756).
+    fn work_disk(&self, body: &Value, id: &Value, payload: &mut Value, runner: Option<&RunnerRow>) -> Result<(), AppError> {
         let of_group = self
             .of_group
             .clone()
             .or_else(|| OnDemandGroups::of(self.app).held_on(&Coerce::text(Some(id))).map(|(_, group)| group));
-        let Some(need) = (match (row.work_folder, of_group.as_deref()) {
-            (true, _) => Some(ShelfNeed::Runner(row.id)),
-            (false, Some(group)) => Some(ShelfNeed::Group(group)),
-            (false, None) => None,
+        let Some(need) = (match (runner.filter(|row| row.work_folder), of_group.as_deref()) {
+            (Some(row), _) => Some(ShelfNeed::Runner(row.id)),
+            (None, Some(group)) => Some(ShelfNeed::Group(group)),
+            (None, None) => None,
         }) else {
             return Ok(());
         };
@@ -192,11 +193,16 @@ impl<'app> ScoutStart<'app> {
                 Coerce::put(&mut payload, key, kept.clone());
             }
         }
-        if let Some(launch_row) = AdapterAssets::of(self.app).launch_row(body)? {
+        let launch_row = AdapterAssets::of(self.app).launch_row(body)?;
+        // Where its files lie is settled before the start goes by the ID's line or by its runner's: the first way once lacked this rule, and
+        // an on-demand group refused every build on such an ID (#756).
+        let runner = launch_row.is_none().then(|| self.app.runners.for_config(&cell.sent).row());
+        self.work_disk(body, &id, &mut payload, runner)?;
+        if let Some(launch_row) = launch_row {
             self.engine_id_launch_part(&mut payload, body, &launch_row, &cell, &model_path)?;
             return Ok(payload);
         }
-        self.runner_payload(&mut payload, body, &id, &cell, &model_path)?;
+        self.runner_payload(&mut payload, body, &cell, &model_path)?;
         Ok(payload)
     }
 
@@ -204,7 +210,6 @@ impl<'app> ScoutStart<'app> {
         &self,
         payload: &mut Value,
         body: &Value,
-        id: &Value,
         cell: &ScoutCellConfig,
         model_path: &str,
     ) -> Result<(), AppError> {
@@ -214,7 +219,6 @@ impl<'app> ScoutStart<'app> {
         if let Some((major, minor, patch)) = row.min_scout {
             self.needs_scout(body, [major, minor, patch], &format!("cannot start a {} cell", row.id))?;
         }
-        self.work_disk(body, id, payload, row)?;
         if row.llama_config {
             runner.preflight_start(&weighed, model_path)?;
         }
@@ -758,6 +762,30 @@ mod tests {
             None,
             "negative: chosen, and a cell of no group still asks nothing of it"
         );
+    }
+
+    /// A trial names no cell and knows no group (#223): asked by the settings of an assembly a group holds, on an engine ID's own line, it
+    /// says nothing of the group's shelf, as before issue #756, while the start of that assembly does.
+    #[test]
+    fn a_trial_of_an_engine_id_s_own_line_asks_nothing_of_the_group_s_shelf() {
+        let folder = TestFolder::new("start-trial-of-group");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+        let line = json!({"command": "serve --host {host} --port {port} --model {model}", "health": "/health"});
+        let said = json!({"engine": "lineengine", "version": {"kind": "exact", "value": "v1"}, "launch": line});
+        let config = json!({"RUNNER": "lineengine", "MODEL_FILE": "m/q.gguf"});
+        let number = app.admin.saving(|doc| {
+            let record = json!({"name": "box", "modelCache": {"keep": 1, "work": {"dir": "/mnt/nvme", "chosen": true}}});
+            Topology::of(doc).hosts().insert("h".to_string(), PinsHeld::in_record(&app.runners, record));
+            let number = EngineIds::put(doc, &app.runners, &said).unwrap()["engineId"]["number"].clone();
+            Topology::of(doc).put_slot("c22100", json!({"hostId": "h", "engineId": number, "values": {}, "config": config}));
+            doc["topology"][OnDemandGroups::SECTION] = json!({"g7": {"id": "g7", "hostId": "h", "cards": [0], "cellIds": ["c22100"],
+                "sliceMinutes": 5, "waitSeconds": 10, "createdAt": 1, "on": true}});
+            number
+        });
+        let body = json!({"values": {}, "hostId": "h", "cellId": "c22100", "engineId": number, "modelPath": "m/q.gguf", "config": config});
+        let asked = |trying: bool| ScoutStart { app: &app, trying, trial: None, of_group: None }.payload(&body).unwrap();
+        assert_eq!(asked(false)["workFolder"], true, "the start of the group's assembly");
+        assert_eq!(asked(true).get("workFolder"), None, "negative: a trial by the same settings");
     }
 
     /// The speculation switch of the cell form and of the new-cell wizard writes "none" when it is off (static/js/cell-plan.js

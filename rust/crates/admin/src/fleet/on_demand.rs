@@ -217,7 +217,7 @@ impl<'app> OnDemandGroups<'app> {
         Ok(json!({"ok": true, "groupId": id, "copies": copies}))
     }
 
-    /// The assembly `cellId` added to the group `groupId`, held to every rule of an assembly of a group (`GroupRules::admit`): `{groupId,
+    /// The assembly `cellId` added to the group `groupId`, held to every rule of an assembly of a group (`GroupRules::admit_for`): `{groupId,
     /// cellId, switchOn?}`. With `switchOn` true the group is switched on in the same change (issue #454, «взять в группу и включить»,
     /// `GroupRules::join`): the assembly that held the group's card, taken in, keeps running there as the group's own — two requests would
     /// let the group, still off, stop it between them. Its copies are asked of the group's machine's shelf before the group is written

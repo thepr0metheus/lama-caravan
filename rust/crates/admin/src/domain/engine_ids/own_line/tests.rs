@@ -9,10 +9,12 @@ use crate::domain::engine_ids::EngineIds;
 use crate::domain::param_entries::ParamEntries;
 use crate::fleet::adapter_assets::AdapterAssets;
 use crate::fleet::cell_ops::CellOps;
+use crate::fleet::on_demand::OnDemandGroups;
+use crate::fleet::reports::FleetReads;
 use crate::fleet::start::ScoutStart;
 use crate::routes::AllRoutes;
 use crate::store::topology::Topology;
-use crate::tests::{HandClock, OwnerAliases, TestApp, TestFolder};
+use crate::tests::{HandClock, OwnerAliases, PinsHeld, StandIn, TestApp, TestFolder};
 use crate::topology::server::TopologyServer;
 use crate::web::server::ServedOnce;
 use serde_json::{Value, json};
@@ -317,4 +319,224 @@ fn the_board_row_of_a_kept_build_on_the_line_says_its_refusal_now_until_the_adap
         json!({"refusal": null, "modelField": "MODEL_FILE", "roleFields": line_role_fields()})
     );
     assert!(row("c22001").get("ownLine").is_none(), "negative: a build with no line of its own: {}", row("c22001"));
+}
+
+/// The model of a kept build on the line, a file of the library.
+const MODEL: &str = "Org/M-GGUF/Q4_K_M/m.gguf";
+/// The kept build on the line the group tests take into a group.
+const CELL: &str = "c3f9a02b1";
+
+/// A scout of `box` as a real one answers the ask of a group's copies (`Cells::hold_shelf`): its SSD cache takes them when the ask says
+/// that shelf (`workFolder`), and its model cache refuses them in the scout's own words (`CacheKeeper::group_destination`). It keeps every
+/// request it heard, its body with it.
+fn shelf_scout() -> StandIn {
+    StandIn::serving_at_once(|request| {
+        let asked: Value =
+            request.split_once("\r\n\r\n").and_then(|(_, body)| serde_json::from_str(body).ok()).unwrap_or(Value::Null);
+        let (status, said) = if asked["workFolder"] == json!(true) {
+            ("200 OK", json!({"ok": true, "cellId": asked["cellId"], "needBytes": 0, "files": 1}))
+        } else {
+            let words =
+                "the model cache keeps no copies for an on-demand group: an assembly of a group lives on the fast disk, not here";
+            ("409 Conflict", json!({"ok": false, "error": words}))
+        };
+        StandIn::answer(status, "Content-Type: application/json\r\n", said.to_string().as_bytes())
+    })
+}
+
+/// The machine `box` as its scout reports it, the scout answering at `scout`: one card, its fast disk for the groups chosen as `chosen`
+/// says, every engine's package installed (`PinsHeld`), and the kept build on the line running on the card where `running` says.
+fn reported(app: &App, scout: &StandIn, chosen: bool, running: bool) {
+    let card = json!({"index": 0, "uuid": "GPU-0", "name": "NVIDIA GeForce RTX 5090", "memoryTotalMiB": 32_607});
+    let (nodes, apps) = if running {
+        (
+            json!([{"id": CELL, "running": true, "phase": "running", "pid": 41, "pids": [41]}]),
+            json!([{"gpuUuid": "GPU-0", "pid": 41, "usedMiB": 9_000}]),
+        )
+    } else {
+        (json!([]), json!([]))
+    };
+    let said = json!({"host": {"id": "box", "name": "Box"}, "scoutVersion": "2.80.0", "agentUrl": scout.address(), "gpus": [card],
+        "modelCache": {"keep": 1, "work": {"dir": "/mnt/nvme", "chosen": chosen}}, "installedEngines": PinsHeld::list(&app.runners),
+        "llamaNodes": nodes, "computeApps": apps});
+    FleetReads::of(app).record(&said, false).unwrap();
+}
+
+/// The build of engine `runner` on engine ID `number` kept on `box` as `CELL`, its card named in its settings as a group asks of a build it
+/// takes, and the body its start sends.
+fn kept_build(app: &App, runner: &str, number: &str) -> Value {
+    let config = json!({"RUNNER": runner, "MODEL_FILE": MODEL, "ENV": "CUDA_VISIBLE_DEVICES=0"});
+    let slot = json!({"hostId": "box", "engineId": number, "config": config, "values": {}});
+    app.admin.saving(|doc| Topology::of(doc).put_slot(CELL, slot));
+    start_body(app)
+}
+
+/// The body that starts `CELL` as the document keeps it now.
+fn start_body(app: &App) -> Value {
+    let slot = app.admin.change(|doc| Topology::of(doc).slot(CELL));
+    CellOps::of(app).scout_start_body("box", CELL, &slot, false).unwrap()
+}
+
+/// The body of the ask of a group's copies the scout heard, as JSON.
+fn hold_asked(scout: &StandIn) -> Value {
+    let asked = scout.asked();
+    let hold =
+        asked.iter().find(|request| request.starts_with("POST /api/llama-node/cache/work/hold ")).cloned().unwrap_or_default();
+    hold.split_once("\r\n\r\n").and_then(|(_, body)| serde_json::from_str(body).ok()).unwrap_or(Value::Null)
+}
+
+/// An empty on-demand group of the card of `box`, whose list says the kept build on the line may join it: its id.
+fn open_group(app: &App) -> String {
+    let groups = OnDemandGroups::of(app);
+    let made = groups.create(&json!({"hostId": "box", "cards": [0], "cellIds": []})).unwrap();
+    let listed = groups.list("box").unwrap();
+    let admits = listed["groups"][0]["admits"].as_array().unwrap();
+    assert!(admits.iter().any(|row| row["cellId"] == json!(CELL) && row["may"] == json!(true)), "it may join: {listed}");
+    made["group"]["id"].as_str().unwrap().to_string()
+}
+
+/// The answer of an add that took the assembly in: a refusal ends the test with its words.
+fn added(app: &App, body: &Value) -> Value {
+    let answer = OnDemandGroups::of(app).add(body).unwrap_or_else(|why| panic!("{} {}", why.status, why.message));
+    let cells: Vec<&Value> = answer["group"]["cells"].as_array().unwrap().iter().map(|cell| &cell["cellId"]).collect();
+    assert_eq!(cells, [&json!(CELL)], "the assembly is in the group: {answer}");
+    answer
+}
+
+/// Issue #756: a build on an engine ID's own line keeps its files where every assembly of an on-demand group keeps them — on its machine's
+/// SSD cache, said to the scout by `workFolder` — and nowhere else changes. Asked of a group's shelf, its start's payload says that shelf,
+/// and is the payload of its start outside the group but for that word; where nobody chose the shelf, it is refused in the words every
+/// assembly of a group hears. Outside a group it starts as it did, whether or not the shelf is chosen.
+#[test]
+fn a_build_on_its_own_line_keeps_its_files_on_the_fast_disk_as_an_assembly_of_a_group_and_starts_as_before_outside() {
+    let folder = TestFolder::new("own-line-group-shelf");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    let number = engine_id(&app, LINE);
+    adapter(&app, &number, true);
+    let scout = shelf_scout();
+    reported(&app, &scout, true, false);
+    let body = kept_build(&app, ENGINE, &number);
+
+    let outside = ScoutStart::of(&app).payload(&body).unwrap();
+    assert_eq!(outside.get("workFolder"), None, "outside a group: the start is as it was: {outside}");
+    let inside = ScoutStart::of_group(&app, "g7").payload(&body).unwrap();
+    assert_eq!(inside["workFolder"], json!(true), "asked of a group's shelf: the SSD cache: {inside}");
+    let mut but_the_shelf = inside.clone();
+    but_the_shelf.as_object_mut().unwrap().remove("workFolder");
+    assert_eq!(but_the_shelf, outside, "and nothing else of the start changes");
+    assert_eq!(inside["modelFiles"], json!([MODEL]), "the files the scout brings to that shelf: {inside}");
+    let line = inside["command"].as_str().unwrap();
+    assert!(
+        line.contains(&format!("\"${{LLAMA_MODELS_DIR:-$HOME/llama-model-cache}}\"/{MODEL}")),
+        "its line reads the model under the root the scout says, the folder the file came to: {line}"
+    );
+
+    reported(&app, &scout, false, false);
+    let refused = ScoutStart::of_group(&app, "g7").payload(&body).unwrap_err();
+    assert_eq!(refused.status, 409, "{}", refused.message);
+    assert!(
+        refused.message.contains("an assembly of the on-demand group g7 keeps its files on its machine's disk")
+            && refused.message.contains("no folder is chosen for them on Box"),
+        "the words every assembly of a group hears: {}",
+        refused.message
+    );
+    let outside = ScoutStart::of(&app).payload(&body).unwrap();
+    assert_eq!(outside.get("workFolder"), None, "negative: outside a group no shelf is asked for, chosen or not");
+}
+
+/// Issue #756, the live refusal: a build on an engine ID's own line, standing, dragged into a group. The list says it may join, and the add
+/// takes it: its copies are asked of the machine's SSD cache with the payload its start carries (`workFolder`), and the scout takes them.
+/// From then on each start of it from the group says that shelf. Before #756 the ask named no shelf, and the scout refused it with the words
+/// of the model cache.
+#[test]
+fn a_standing_build_on_its_own_line_joins_a_group_and_its_starts_read_the_fast_disk() {
+    let folder = TestFolder::new("own-line-group-join");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    let number = engine_id(&app, LINE);
+    adapter(&app, &number, true);
+    let scout = shelf_scout();
+    reported(&app, &scout, true, false);
+    kept_build(&app, ENGINE, &number);
+    let group = open_group(&app);
+
+    let answer = added(&app, &json!({"groupId": group, "cellId": CELL}));
+    assert_eq!(answer["copies"]["copies"][0]["asked"], json!(true), "its copies were asked of the machine: {answer}");
+    let held = hold_asked(&scout);
+    assert_eq!((&held["workFolder"], &held["modelFiles"]), (&json!(true), &json!([MODEL])), "of its SSD cache: {held}");
+    let start = ScoutStart::of(&app).payload(&start_body(&app)).unwrap();
+    assert_eq!(start["workFolder"], json!(true), "a start of it from the group reads that shelf: {start}");
+}
+
+/// Issue #756: what the list says of a build on an engine ID's own line before a transfer is what the add answers, where its machine has no
+/// folder for a group's files too. The refusal is the controller's own, so the machine is asked nothing and keeps nothing.
+#[test]
+fn a_build_on_its_own_line_is_listed_as_the_add_answers_where_no_folder_is_chosen() {
+    let folder = TestFolder::new("own-line-group-folder");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    let number = engine_id(&app, LINE);
+    adapter(&app, &number, true);
+    let scout = shelf_scout();
+    reported(&app, &scout, true, false);
+    kept_build(&app, ENGINE, &number);
+    let group = open_group(&app);
+
+    reported(&app, &scout, false, false);
+    let listed = OnDemandGroups::of(&app).list("box").unwrap()["groups"][0]["admits"][0].clone();
+    let refused = OnDemandGroups::of(&app).add(&json!({"groupId": group, "cellId": CELL})).unwrap_err();
+    assert!(refused.message.contains("no folder is chosen for them on Box"), "{}", refused.message);
+    assert_eq!((refused.status, &listed["may"], &listed["error"]), (409, &json!(false), &json!(refused.message)), "{listed}");
+    assert_eq!(scout.targets(), Vec::<String>::new(), "nothing was asked of the machine");
+}
+
+/// Issue #756, the other case: a build on an engine ID's own line that runs on the group's card is taken in with the group switched on
+/// («Взять её в группу и включить», `switchOn`). It keeps running there as the group's own — nothing is stopped —, its copies are asked
+/// of the SSD cache while it runs from the files it has, and its next start from the group reads the new shelf.
+#[test]
+fn a_running_build_on_its_own_line_is_taken_into_a_group_and_keeps_its_card() {
+    let folder = TestFolder::new("own-line-group-take");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    let number = engine_id(&app, LINE);
+    adapter(&app, &number, true);
+    let scout = shelf_scout();
+    reported(&app, &scout, true, true);
+    kept_build(&app, ENGINE, &number);
+    let group = open_group(&app);
+
+    let answer = added(&app, &json!({"groupId": group, "cellId": CELL, "switchOn": true}));
+    assert_eq!(answer["group"]["on"], json!(true), "{answer}");
+    assert_eq!(scout.targets(), ["/api/llama-node/cache/work/hold"], "its copies asked of the SSD cache, and nothing stopped");
+    assert_eq!(hold_asked(&scout)["workFolder"], json!(true), "{:?}", scout.asked());
+    let start = ScoutStart::of(&app).payload(&start_body(&app)).unwrap();
+    assert_eq!(start["workFolder"], json!(true), "its next start from the group reads that shelf: {start}");
+}
+
+/// Issue #756: an engine ID's own line on an engine the registry describes, whose runner keeps its files on the SSD cache at every start
+/// (`work_folder`, Strata's). The line is the ID's own, not the runner's: outside a group the build reads the model cache as it did before
+/// #756 — a move to the SSD cache would be a new copy of tens of gigabytes nobody asked for. In a group it keeps its files on the SSD
+/// cache as every assembly of a group does, and a refusal there names the group, not the runner.
+#[test]
+fn an_own_line_on_an_engine_whose_runner_keeps_the_fast_disk_moves_there_only_with_a_group() {
+    let folder = TestFolder::new("own-line-work-runner");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    assert!(app.runners.get("strata").row().work_folder, "the runner of the test keeps its files on the SSD cache");
+    let number = app.admin.saving(|doc| {
+        let said = json!({"engine": "strata", "version": {"kind": "package"}, "launch": {"command": "serve --host {host} --port {port} --model {model}", "health": "/health"}});
+        EngineIds::put(doc, &app.runners, &said).unwrap()["engineId"]["number"].as_str().unwrap().to_string()
+    });
+    let scout = shelf_scout();
+    reported(&app, &scout, false, false);
+    let body = kept_build(&app, "strata", &number);
+
+    let outside = ScoutStart::of(&app).payload(&body).unwrap_or_else(|why| panic!("{} {}", why.status, why.message));
+    assert_eq!(outside.get("workFolder"), None, "outside a group: the model cache, as before, chosen shelf or not: {outside}");
+    assert!(outside["shellLine"].as_str().unwrap().contains("exec serve "), "and it starts by the ID's line: {outside}");
+    let refused = ScoutStart::of_group(&app, "g7").payload(&body).unwrap_err();
+    assert!(
+        refused.message.contains("an assembly of the on-demand group g7") && !refused.message.contains("a strata cell"),
+        "in a group: the group's words, not the runner's: {}",
+        refused.message
+    );
+    reported(&app, &scout, true, false);
+    let inside = ScoutStart::of_group(&app, "g7").payload(&body).unwrap();
+    assert_eq!(inside["workFolder"], json!(true), "{inside}");
 }

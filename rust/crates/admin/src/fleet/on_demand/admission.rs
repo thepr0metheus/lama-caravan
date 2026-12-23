@@ -183,17 +183,13 @@ impl<'app, 'doc> GroupRules<'app, 'doc> {
         }
         self.cards_free(&group)?;
         for cell in cells {
-            self.admit(&group, cell)?;
+            self.admit_for(&group, cell, Admission::Add)?;
             group.cells.push(cell.clone());
         }
         Ok(group)
     }
 
-    /// Ordinary admission never takes an assembly from another group.
-    pub(super) fn admit(&self, group: &OnDemandGroup, cell: &str) -> Result<(), AppError> {
-        self.admit_for(group, cell, Admission::Add)
-    }
-
+    /// The rules an assembly is taken into `group` by. Ordinary admission never takes an assembly from another group.
     pub(super) fn admit_for(&self, group: &OnDemandGroup, cell: &str, mode: Admission<'_>) -> Result<(), AppError> {
         let refused = |words: String, key: &'static str, params: Vec<(&'static str, String)>| -> Result<(), AppError> {
             Err(AppError::with_status(words, 409).said(key, params))
@@ -229,7 +225,7 @@ impl<'app, 'doc> GroupRules<'app, 'doc> {
 
     /// Join and optionally switch on together (#454). Only outsiders still holding cards after admission can block the switch.
     pub(super) fn join(&self, mut group: OnDemandGroup, cell: &str, switch_on: bool) -> Result<OnDemandGroup, AppError> {
-        self.admit(&group, cell)?;
+        self.admit_for(&group, cell, Admission::Add)?;
         group.cells.push(cell.to_string());
         if switch_on && !group.on {
             self.cards_clear(&group)?;
@@ -238,7 +234,7 @@ impl<'app, 'doc> GroupRules<'app, 'doc> {
         Ok(group)
     }
 
-    /// Whether the assembly `cell` of a group may take `config` as its settings: the rules it joined by (`admit`) hold for as long as it
+    /// Whether the assembly `cell` of a group may take `config` as its settings: the rules it joined by (`admit_for`) hold for as long as it
     /// is one of the group's — it lands on the group's cards, and answers to a name of its own. An assembly of no group may take any.
     /// Where its machine's cards are not known now, where it lands is not held to them: a save is no place to refuse what nobody can tell.
     pub(super) fn keeps(&self, cell: &str, config: &BuildFields) -> Result<(), AppError> {

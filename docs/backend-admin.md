@@ -1352,11 +1352,21 @@ Since 2026-12-01 (#303, epic #299) the shelf of an on-demand group's machine is 
 that assembly's own start request: which files an assembly reads is its start's answer (`StartRequest::files`), and a list of files kept
 beside the start is a second fact that would one day disagree with the first. The body is built by the same builder as the start,
 `ScoutStart::of_group` — the whole story, 2026-12-01: the ask goes before the assembly is written into the group, so a payload built from the
-document goes without `workFolder`, and the shelf answers for the model cache, in the words of a shelf that keeps no such word. `let_work_go(host, cell)` →
+document goes without `workFolder`, and the shelf answers for the model cache, in the words of a shelf that keeps no such word. `workFolder` is said in
+one place, `ScoutStart::work_disk`, before the start goes one of its two ways: by the line its runner writes, or by the line an engine ID says itself
+(issue #756). Until then only the runner's way said it, and a group refused every build on an ID with a line of its own. A start by such a line reads
+no `cell.work_folder` of its engine's package: those words are about the line the runner writes. So outside a group it says no `workFolder` and stays as
+it was, and in a group it says it for the group. A trial says it for no group. `let_work_go(host, cell)` →
 `POST /api/llama-node/cache/work/let-go` takes the word back. Neither deletes anything. The ask comes when the assembly joins the group
 (`OnDemandGroups::hold_copies`, before anything of the change is written) and is taken back when it leaves, so the operator hears «this disk
 has no place for them» at the add, in the shelf's words (409, the group left exactly as it stood), and not at the first request that waited
-minutes for a copy. A group of no assembly asks nothing of a disk: the ask comes with the first assembly put in it. The shelf keeps the word
+minutes for a copy. A group of no assembly asks nothing of a disk: the ask comes with the first assembly put in it. A machine with no folder
+for a group's files is said earlier still, in the list of groups (`admits`, issue #756): `GroupRules::admit` (`on_demand/verdicts.rs`) asks the
+rules of a join and last `ModelCache::refuse_without_work`, the function the add refuses by, on the same record of the machine. The add keeps
+its own order — its rules, the group's card where it is switched on in the same change, the folder, the shelf — and a move between two groups
+of one machine asks for no folder. What only the machine says is heard at the add alone: no room, no size of a file the library has no more, a
+file in its place that the caravan did not bring, and what is over by itself — the shelf's folder is moving, the copies of an earlier ask are
+still coming, an old copy is compared with the library to free its place. The shelf keeps the word
 in its `state.json` (`workHeld`), by the assembly's name, and **not** in the log of starts — that log holds twenty starts, and a group's copy
 is not held for twenty starts — so the files of an assembly of a group, and what a cell was made from them, are never what a trim or another
 copy gives its place up to, whether the log remembers the assembly or forgot it entirely. `ModelCacheFacts::held` keeps the shelf's report of
@@ -1957,7 +1967,7 @@ by the report that makes the claim, the one whose machine's record before did no
 controller is silent. The scout keeps the first 500 cells of the list (`KnownCells::MAX`, a bounded `state.json`), and marks a longer
 list as cut: a cell past the cut has no last word there, and is not started while the controller is silent either (the review's I2 on
 !1149). The cells of its machine do not move while it waits (`move_host_cells`: 409, each such cell named with its
-reason), and no on-demand group takes it (`GroupRules::admit`, finding 4). A port
+reason), and no on-demand group takes it (`GroupRules::admit_for`, finding 4). A port
 another slot holds, or one no cell may take (the controller's own, an excluded one), makes none — it
 would point one cell's cables at another server — and the log says so. `KEPT_CELLS` is the reports'
 instance.
