@@ -834,15 +834,6 @@
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.nsd-note-section { display: flex; flex-direction: column; gap: 6px; }
-.nsd-note-input {
-  width: 100%; resize: vertical; min-height: 40px;
-  font-size: 12px; padding: 6px 8px;
-  background: color-mix(in srgb, var(--muted,#888) 8%, transparent);
-  border: 1px solid var(--line,#2a3439); border-radius: 6px; color: inherit;
-}
-.nsd-note-save { align-self: flex-end; font-size: 12px; padding: 4px 14px; cursor: pointer; }
-
 .ghost-start-btn {
   padding: 5px 14px; text-align: center;
   background: none; border: 1px dashed color-mix(in srgb, var(--muted,#888) 35%, transparent);

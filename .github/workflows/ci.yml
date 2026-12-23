@@ -299,6 +299,8 @@ jobs:
           python3 scripts/test_js_on_demand_talk.py
           python3 scripts/test_js_page_chat.py
           python3 scripts/test_js_cell_settings.py
+          python3 scripts/test_js_settings_step.py
+          python3 scripts/test_js_launch_settings_step.py
           # What a person changed of a saved build, the record saved now and what goes to it (issue #750).
           python3 scripts/test_js_build_edit.py
           python3 scripts/test_js_settings_merge.py
@@ -504,7 +506,6 @@ jobs:
           python3 scripts/test_machine_page_fit_css.py
           # A machine's head is one line where the panes stand side by side: its parts give way in an order, never a second line (issue #117).
           python3 scripts/test_machine_head_line_css.py
-          python3 scripts/test_launch_field_css.py
           # The rows of a machine's models wear one look; the model picked alone is ringed in the accent (issue #121).
           python3 scripts/test_machine_models_rows_css.py
           # The engine IDs' marks and their picker keep base.css's look on /hf: the page's element rules leave them out (issue #720).

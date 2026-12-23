@@ -1,7 +1,7 @@
 // The operator's trust in the own Python code of the model being launched (issue #154, issue #703). Such a model loads with code its authors
 // wrote (model-code.js), and its engine runs that code only when it is told to: the word is the operator's on each launch, and the page never
 // says it by itself. Two presses say it, and both write the one alias that holds the trust on the launch's engine ID: the Settings step's,
-// while the launch is open (launch-settings.js `codeHtml`), and the one in the warning beside the placed card (launch-stage.js `trustHtml`),
+// while the launch is open (launch-settings-step.js `codeHtml`), and the one in the warning beside the placed card (launch-stage.js `trustHtml`),
 // which a locked launch takes without losing its lock or its place. It is a part of the builder (MachineBuild `trust`) in a module of its
 // own, so that the builder's long file does not grow (#677).
 import { AliasRoles } from "./alias-roles.js";
@@ -51,13 +51,10 @@ export class LaunchTrust {
   press() {
     const b = this.builder, alias = this.wanted()?.alias;
     if (!alias || !b.assembly.fixed || b.starting()) return false;
-    b.makeDraft();
-    b.edits[alias] = true;
-    b.rememberDraft();
+    b.draft.write(alias, true);
     b.assembly.release();
     b.assembly.fix(b.launch());
     if (b.plan?.cellId === b.constructor.KEY) b.plan.takes({ [alias]: true });
-    b.panel.invalidate();
     b.redraw();
     return true;
   }

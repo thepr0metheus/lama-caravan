@@ -342,6 +342,7 @@ const out = { panel: cd.NewCellDefaults.PANEL, fields: cc.CellConfig.FIELDS };
                  exact: exact.values ?? null, strata: [strata.values ?? null, strata.skipped ?? null, strata.build?.values ?? null],
                  over: over && { config: over.config, same: JSON.stringify(over.values) === JSON.stringify(said.values) && over.aliases === said.build.aliases },
                  lacking: [lacking.values ?? null, lacking.skipped ?? null],
+                 unplaced: [said, lacking, strata].map((one) => one.unplaced ?? null),
                  unroled: [unroled.values ?? null, unroled.build?.refusal ?? null],
                  zero: zero.values?.["cache-ram"] ?? null };
   // #651 step 5.4c, R2: beside its values a cell to be on such an ID keeps only the fields the controller names for its builds on values
@@ -434,6 +435,9 @@ def main():
                              "--spec-draft-n-max 15 — no alias on E1 has the flag --spec-draft-n-max."]],
           "#651 шаг 5.4c: роль выбора модели, которую на ID не держит ни один алиас, и совет, флаг которого не пишет ни одна команда, "
           f"названы и не уходят (получено {lv['lacking']})")
+    check(lv["unplaced"] == [[], lv["lacking"][1], []],
+          "#752: из неотправленного отдельно названо только то, что пишет выбор модели и ни одна настройка не берёт: значение самого запуска "
+          f"стоит в своей строке таблицы и второй раз под командой не сказано (получено {lv['unplaced']})")
     check(lv["unroled"][0] == {"context": "8192"} and str(lv["unroled"][1] or "").startswith("The engine row of strata is not read")
           and "Flash · IQ2" in str(lv["unroled"][1]),
           "#651 шаг 5.4c: сборка на значениях движка, чья строка реестра не называет ролей, отказана словами до вопроса, как "

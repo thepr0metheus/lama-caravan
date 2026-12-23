@@ -11,7 +11,10 @@ import { CELL_LOG } from "./cell-log.js";
 import { NewCellDefaults } from "./cell-defaults.js";
 import { SetOnEngine } from "./launch-sets.js";
 import { Qwen4Build } from "./cell-config.js";
-import { DefaultCard, LaunchCards } from "./launch-cards.js";
+import { DefaultCard } from "./launch-cards.js";
+import { LaunchDraft } from "./launch-draft.js";
+import { LaunchRows } from "./launch-rows.js";
+import { LaunchSetNames } from "./launch-set-names.js";
 import { LaunchSettingsPanel } from "./launch-settings.js";
 import { LaunchPreferences } from "./launch-preferences.js";
 import { EngineIdGrid } from "./engine-id-grid.js";
@@ -26,7 +29,6 @@ import { PathPhase, PlaceEstimate, PowerChecks } from "./launch-path-state.js";
 import { LaunchStage } from "./launch-stage.js";
 import { LaunchTrust } from "./launch-trust.js";
 import { CellStage } from "./launch-cell-stage.js";
-import { QUANT_CARD } from "./quant-card.js";
 import { QUANT_PLACE } from "./quant-place.js";
 import { QuantRow } from "./quant-row.js";
 import { ModelCopy, ModelLoad } from "./model-copy.js";
@@ -43,14 +45,6 @@ import { PartCarry, PartLine, PartPlanAsk, PartRows } from "./part-places.js";
 import { CardRoom } from "./placement.js";
 import { PathSight, RoomScroll } from "./room-scroll.js";
 import { escapeHtml, toast } from "./utils.js";
-/** The mockups' three marks (var/mockups/launch-turbine-variants.html, the owner's «турбина — движок, картридж — квант, ползунки —
- *  сохранённые параметры»), drawn in the line's colour. */
-const ICONS = {
-  engine: '<circle cx="23" cy="24" r="15"/><circle cx="23" cy="24" r="4"/><path d="M23 9c7 4 8 9 3 12M38 24c-4 7-9 8-12 3M23 39c-7-4-8-9-3-12M8 24c4-7 9-8 12-3M39 18h4v12h-4"/>',
-  quant: '<path d="M9 8h30v29H9zM13 8v8h22V8M14 37v4h20v-4M16 21h16M16 25h12M17 40v-3m5 3v-3m5 3v-3m5 3v-3"/>',
-  params: '<rect x="6" y="7" width="36" height="34" rx="5"/><path d="M15 13v22m9-22v22m9-22v22"/><rect x="12" y="18" width="6" height="5" rx="1"/>'
-    + '<rect x="21" y="26" width="6" height="5" rx="1"/><rect x="30" y="16" width="6" height="5" rx="1"/>',
-};
 export class MachineBuild {
   /** The key the launch stands under on the map, in its plan and in what the board's builder says of it (topology-nodes.js `LaunchFacts`),
    *  while it is no cell: not a cellId — one is `c` and digits — and never sent to the controller, which names the cell its Start makes. */
@@ -107,7 +101,6 @@ export class MachineBuild {
   constructor() {
     this.preferences = new LaunchPreferences();
     this.assembly = new LaunchAssembly();
-    this._panel = null;   // no settings panel yet: `reset` below is asked before there is one to close
     this.reset();
     // What the controller keeps (GET /api/launch-sets): read once a page, kept as it came. `read` is "", "asking", "read" or
     // "failed", so the settings' step says which absence it is. The values of a set are by alias ID, placed on the aliases of the
@@ -120,7 +113,7 @@ export class MachineBuild {
     this.makerSkipped = {};
     this.makerEngineId = "";
     // What the caravan sets at a new start (#651 step 5.4d): `caravan` (launch) → the start's own computation (main.js →
-    // launch-config.js LaunchConfig.caravan); `favorites` () → the stars of /params (alias-favorites.js), which order its card. None before
+    // launch-config.js LaunchConfig.caravan); `favorites` () → the stars of /params (alias-favorites.js), whose settings stand in «Main». None before
     // the page binds them: the aliases are then unread, and no value is starred.
     this.caravan = () => null;
     this.favorites = () => null;
@@ -135,6 +128,7 @@ export class MachineBuild {
     this.warnings = null; // Unknown until the controller's per-model choices have been read.
     this.unread = 0;
     this.read = "";
+    this.everRead = false;
     this.bound = false;
     this.carry = null;
     this.returning = null;
@@ -195,8 +189,8 @@ export class MachineBuild {
   /** The row of the model's quants, made once on first use and kept — see the constructor's note on the ring (issue #263, issue #206). */
   get quantRow() { return this._quantRow ??= new QuantRow(); }
 
-  /** The panel of the launch's settings (launch-settings.js): its own state — which card is open, what it asked the controller for,
-   *  where its window stands — so it is made once, on the first use, and kept. Not while this module evaluates: `MACHINE_BUILD` is
+  /** The settings of the launch under the person's hands (launch-settings.js): its own state — how the table stands open, what it asked the
+   *  controller for — so it is made once, on the first use, and kept. Not while this module evaluates: `MACHINE_BUILD` is
    *  built as machine-build.js runs, `LaunchSettingsPanel` belongs to a module of the ring that leads back here, and a page that
    *  enters the ring from that side dies at "Cannot access 'LaunchSettingsPanel' before initialization" — the trap that killed the
    *  board on 2026-11-20 (93d2bcae, issue #206). The late answer is the same panel the early one would have been. */
@@ -244,10 +238,6 @@ export class MachineBuild {
     // A new draft: its path is another list of nodes than the last draft's, read from its top (`pathKey`, `reveal`).
     this.round = (this.round || 0) + 1;
     this.edits = {};
-    // The panel is closed through the field, not the accessor: `reset` runs from the constructor too, and the accessor would
-    // build a panel the builder has no need of yet — in the very moment its class may not be read yet (see `get panel`).
-    // No panel made yet is the absence it names: nothing is open, so there is nothing to close.
-    this._panel?.close();
     this.model = "";
     this.host = "";
     this.picked = { engine: "", quant: "", params: "" };
@@ -393,6 +383,8 @@ export class MachineBuild {
     return this.runner ? BuildAliasValues.onPage(this.picked.engine, this.runner, this.aliasesRead().data) : null;
   }
 
+  /** The sets offered for the engine picked, in the order of their tiles (settings-set-tiles.js): the maker's, the caravan's, the person's own, the ones of
+   *  the model's saved builds, the draft. */
   params() {
     const { line, cells } = this.drawn;
     const engine = this.runner;
@@ -404,13 +396,9 @@ export class MachineBuild {
       return { kind: "params", key: `cell:${cellId}`, name: "", source: "cell", runner: engine, cellId,
         detail: String(cells.get(cellId)?.quant || ""), ...this.ownCard(server, engine) };
     });
-    const kept = this.preferences.draft(this.model, engine);
-    const draft = kept || (this.held.params?.source === "draft" ? this.snapshot() : null);
-    const caravan = this.caravanSet();
-    const before = [maker, ...(draft ? [{ ...draft, kind: "params", key: "draft", source: "draft", ok: true }] : []),
-      { kind: "params", key: "defaults", name: "", source: "caravan", values: this.defaultValues(), atStart: caravan, detail: DefaultCard.empty(caravan),
-        ok: true }, ...saved];
-    return [...before, ...MachineBuild.distinct(own, before, (card) => MachineBuild.named(card, this))];
+    const { kept } = this.draft, caravan = this.caravanSet();
+    const before = [maker, { kind: "params", key: "defaults", name: "", source: "caravan", values: this.defaultValues(), shown: this.caravanShown(caravan), detail: DefaultCard.empty(caravan), ok: true }, ...saved];
+    return [...before, ...MachineBuild.distinct(own, before), ...(kept ? [LaunchDraft.card(kept)] : [])];
   }
 
   /** What the card of saved build `server` of engine `engine` holds (#651 step 5.4c, the remainder's R3): its settings (`fields`,
@@ -439,10 +427,9 @@ export class MachineBuild {
 
   /** The sets of saved assemblies, one card per distinct set (the live page, 2026-11-15: three pairs of cards from assemblies with the same
    *  values, none told apart): an assembly whose fields repeat another's offers nothing more; one whose values a card before it — the maker's,
-   *  a draft, the caravan's defaults, a saved set — already says, with no field beyond them, is that card; a card left that reads as another
-   *  card reads — its name (`label`, the card's own words) and what it says under it — says whose it is, the assembly's own number, so no two
-   *  cards on the stage read alike. */
-  static distinct(own, before, label = (card) => MachineBuild.setKey(card.values)) {
+   *  the caravan's defaults, a saved set — already says, with no field beyond them, is that card. No two of them read alike: a set of an assembly is
+   *  called by the assembly's own number (launch-set-names.js). */
+  static distinct(own, before) {
     const said = new Set(before.filter(Boolean).map((card) => MachineBuild.setKey(card.values)));
     const fieldsSeen = new Set();
     const kept = [];
@@ -455,24 +442,26 @@ export class MachineBuild {
       if (!card.omitted?.length && said.has(MachineBuild.setKey(card.values))) continue;
       kept.push(card);
     }
-    const reads = (card) => `${label(card)}\n${card.detail || ""}`;
-    const shown = new Map();
-    for (const card of [...before.filter(Boolean), ...kept]) shown.set(reads(card), (shown.get(reads(card)) || 0) + 1);
-    return kept.map((card) => (shown.get(reads(card)) > 1
-      ? { ...card, detail: [card.detail, t("machineCellIdWord", { id: card.cellId })].filter(Boolean).join(" · ") } : card));
+    return kept;
   }
 
-  /** What the card «По умолчанию» applies when it is picked: the caravan's defaults by role (`roleDefaults`), with the window the model
+  /** What the set «Caravan defaults» applies when it is picked: the caravan's defaults by role (`roleDefaults`), with the window the model
    *  was trained for (0) where the launch's engine ID has an alias that holds the window and the defaults say none. None for an engine
    *  outside llama.cpp's config: the caravan's defaults are that config's, and another engine reads a window of 0 as said
-   *  (Runner::zero_window) — a vLLM line of `--max-model-len 0`. What the card shows is another fact (`caravanSet`, the card's
-   *  `atStart`): a set computed for one model, held with the picked card, would ride into a launch of another model. */
-  defaultValues() {
-    const values = this.roleDefaults();
+   *  (Runner::zero_window) — a vLLM line of `--max-model-len 0`. What the set is seen to hold is another fact (`caravanShown`): a set
+   *  computed for one model, held with the picked one, would ride into a launch of another model. */
+  defaultValues() { return { ...this.modelWindow, ...this.roleDefaults() }; }
+
+  /** The alias that holds the window on the launch's engine ID, where a window of 0 is the model's own: an engine of llama.cpp's config; null elsewhere. */
+  windowOfModel() {
     const aliases = this.launchAliases();
-    const window = aliases && this.row(this.runner)?.llamaConfig ? AliasRoles.holderOf(aliases.catalog, aliases.number, AliasRoles.CONTEXT) : null;
-    if (window && !Object.hasOwn(values, window.id)) values[window.id] = 0;
-    return values;
+    return aliases && this.row(this.runner)?.llamaConfig ? AliasRoles.holderOf(aliases.catalog, aliases.number, AliasRoles.CONTEXT) : null;
+  }
+
+  /** That window as a value; none where no alias holds it so. */
+  get modelWindow() {
+    const alias = this.windowOfModel();
+    return alias ? { [alias.id]: 0 } : {};
   }
 
   /** The caravan's defaults of a new build said as values by alias ID (#651 step 5.4c, the remainder's R2): each of the roles the caravan
@@ -487,51 +476,31 @@ export class MachineBuild {
     return Object.fromEntries(Object.entries(writes).filter(([, value]) => value !== ""));
   }
 
-  /** What the caravan sets at a new start of the launch built here (#651 step 5.4d, the card «По умолчанию», mock-up variant 3): its
-   *  values by alias ID out of the start's own computation (`caravan`: LaunchConfig.caravan) — the launch with no values of its own, as no
-   *  assembly's own, the caravan's defaults under it —, whatever card is picked. `{ state, id, values }`; "none" while no launch is whole,
-   *  "unread" where nothing is bound to ask. The card shows it (`atStart`, in its own order: launch-cards.js DefaultCard) and never
-   *  applies it (`defaultValues`). */
+  /** What the caravan sets at a new start of the launch built here (#651 step 5.4d): its values by alias ID out of the start's own computation
+   *  (`caravan`: LaunchConfig.caravan) — the launch with no values of its own, as no assembly's own, the caravan's defaults under it —,
+   *  whatever set is picked. `{ state, id, values }`; "none" while no launch is whole, "unread" where nothing is bound to ask. */
   caravanSet() {
     const launch = this.launch();
     if (!launch) return { state: "none", id: "", values: {} };
     return this.caravan({ ...launch, exact: false, values: {}, under: this.underValues() }) || { state: "unread", id: "", values: {} };
   }
 
-  snapshot() {
-    const card = this.held.params;
-    return { values: { ...(card?.values || {}), ...this.edits }, fields: { ...(card?.fields || {}) }, omitted: [...(card?.omitted || [])],
-      runner: card?.runner || this.runner, baseId: card?.baseId || (card?.source === "owner" ? card.id : "") };
+  /** The values the set «Caravan defaults» is seen to hold, by the answer of `caravanSet`: those, with the window of the model where they say none; before
+   *  there is a launch to ask of, the defaults by role. None where its start sets none, or nobody has read the aliases: the set says which
+   *  (launch-cards.js DefaultCard.empty). Shown and never applied: a set that is picked applies `defaultValues`. */
+  caravanShown({ state, values }) {
+    if (!this.launchAliases()) return {};
+    return state === "values" ? { ...this.modelWindow, ...values } : state === "none" ? this.defaultValues() : {};
   }
 
-  makeDraft() {
-    if (this.held.params?.source === "draft") return;
-    const snapshot = this.snapshot();
-    this.picked.params = "draft";
-    this.held.params = { ...snapshot, kind: "params", key: "draft", source: "draft", ok: true };
-    this.edits = {};
+  /** The values that stand under the launch's own: what the caravan sets at its start; before there is a launch to ask of, its defaults by role. */
+  caravanValues() {
+    const { state, values } = this.caravanSet();
+    return state === "values" ? values : this.underValues();
   }
 
-  rememberDraft() {
-    if (this.held.params?.source === "draft") this.preferences.remember(this.model, this.runner, this.snapshot());
-  }
-
-  addParameters(values) {
-    if (!this.editable()) return false;
-    this.makeDraft();
-    Object.assign(this.edits, values);
-    this.rememberDraft(); this.inspected = ""; this.panel.invalidate(); this.changed(); this.panel.paint();
-    return true;
-  }
-
-  removeParameter(id) {
-    if (!this.editable()) return false;
-    this.makeDraft();
-    // A value is the alias's alone (#651 step 5.4c): taking it out takes no field of the build with it.
-    delete this.held.params.values[id]; delete this.edits[id];
-    this.rememberDraft(); this.panel.invalidate(); this.changed(); this.panel.paint();
-    return true;
-  }
+  /** The draft of the launch's settings (launch-draft.js), made on first use as the panel is. */
+  get draft() { return this._draft ??= new LaunchDraft(this); }
 
   makerSet(line, engine) {
     const set = this.sets.find((set) => set.source === "maker" && set.model === line?.name);
@@ -539,29 +508,33 @@ export class MachineBuild {
     const notes = this.notes();
     const text = String(notes.texts?.[line?.name] || "").trim();
     const numbers = Object.keys(values).length > 0;
-    const state = numbers ? "numbers" : notes.unread ? "unread" : notes.texts === null ? "reading" : text ? "text" : "none";
-    const detail = numbers ? "" : t({ unread: "launchMakerUnread", reading: "machineBuildSetsReading", text: "launchMakerText", none: "launchMakerNone" }[state]);
+    // The numbers come with the saved sets: until those are read, nobody can say that there are none.
+    const state = numbers ? "numbers" : !this.setsKnown ? "unsaid" : notes.unread ? "unread" : notes.texts === null ? "reading" : text ? "text" : "none";
+    const detail = numbers ? "" : state === "unsaid" ? this.setsWords()[0] : t({ unread: "launchMakerUnread", reading: "machineBuildSetsReading", text: "launchMakerText", none: "launchMakerNone" }[state]);
     // The flags of the maker's table no alias of the ID they were placed on takes (`makerSkipped`): its card names them, a set of them never.
     const skipped = Array.isArray(this.makerSkipped[line?.name]) ? this.makerSkipped[line.name] : [];
-    return { ...set, kind: "params", key: "maker", source: "maker", name: `${t("machineBuildMaker")}${set?.edited ? ` · ${t("launchEdited")}` : ""}`, model: line?.name,
-      values, text, state, detail, ok: numbers, skipped, engineId: this.makerEngineId };
+    return { ...set, kind: "params", key: "maker", source: "maker", name: t("machineBuildMaker"), model: line?.name, values, text, state, detail, ok: numbers, skipped, engineId: this.makerEngineId };
   }
+
+  /** The window the launch's model was trained for, as the file picked says it, else the model's line; 0 where neither does. */
+  trainedWindow() { return Number(this.trained(this.picked.quant) || this.drawn.line?.window?.hi || this.drawn.line?.contextLength) || 0; }
 
   /** What the engine leaves to be decided where alias `alias` of the launch says no value (alias-settings.js, the one rule): this builder
    *  brings what only it knows — the window the model was trained for, and the engine's name. */
-  defaultWord(alias) {
-    const trained = Number(this.trained(this.picked.quant) || this.drawn.line?.window?.hi || this.drawn.line?.contextLength);
-    return AliasSettings.defaultWord(alias, { engine: this.row(this.runner)?.id || "", trained });
+  defaultWord(alias) { return AliasSettings.defaultWord(alias, { engine: this.row(this.runner)?.id || "", trained: this.trainedWindow() }); }
+
+  /** Whether the model of the launch takes a value of alias `alias` (Qwen4Build.takes), by the role the alias holds. Before a file is picked there is no
+   *  model to ask, and none is said to be left out. The step offers a setting by this rule (launch-rows.js, #556), and a set's value goes by it (#561). */
+  takes(alias) {
+    const { quant: file } = this.picked;
+    return !file || Qwen4Build.takes(alias?.role || "", this.row(this.runner), file);
   }
 
   /** `set` as this launch takes it (SetOnEngine.apply): its values on the aliases of the launch's engine ID (`launchAliases`), less what
-   *  the model of the launch takes none of — by the rule the parameter picker offers by (Qwen4Build.takes, #561), which names roles: an
-   *  alias is asked by the role it holds. Before a file is picked there is no model to ask. The settings, a set's card and a set's name
-   *  all read this one answer. */
+   *  the model of the launch takes none of (`takes`). The settings, a set's tile and a set's name all read this one answer. */
   applySet(set) {
-    const engine = this.runner, row = this.row(engine), file = this.picked.quant, aliases = this.launchAliases();
-    const takes = file && aliases ? (id) => Qwen4Build.takes(aliases.catalog.alias(id)?.role || "", row, file) : undefined;
-    return SetOnEngine.apply(set, engine, aliases, takes);
+    const aliases = this.launchAliases();
+    return SetOnEngine.apply(set, this.runner, aliases, (id) => this.takes(aliases.catalog.alias(id)));
   }
 
   /** What the picked card and the edits say (#651 step 5.4c): `values` by alias ID — the card's for the launch's engine, the edits over
@@ -573,24 +546,6 @@ export class MachineBuild {
     const card = this.held.params, engine = this.runner;
     const values = { ...(SetOnEngine.matches(card, engine) ? card?.values : {}), ...this.edits };
     return { ...this.applySet({ values }), values, fields: { ...SetOnEngine.own(card, engine) }, exact: SetOnEngine.exact(card, engine) };
-  }
-
-  /** The values the Settings step draws a field for (the review's Important F on 0558c3771): each one the card and the edits put on the
-   *  launch's engine ID (`application`'s `applied`), and each edit not sent while the ID has a command for its alias — a word its template
-   *  refuses (`refusal`, AliasValueCheck's answer), or a model that takes none of it —, with why (`why`, a key of the page's words). An
-   *  edit is the operator's: its field and its ✕ stay while it is an edit, so it is fixed or taken out where it was typed, «Add to this
-   *  run» does not offer it again, and a word refused stops the start (`refusal`). A card's value the ID does not take is said below the
-   *  fields, as before (#561). In the order of /params; none while the aliases are not read. */
-  fields(applied = this.application()) {
-    const aliases = this.launchAliases();
-    if (!aliases) return [];
-    const held = applied.skipped.filter((one) => Object.hasOwn(this.edits, one.id) && SetOnEngine.FIELDED.has(one.why)).map((one) => {
-      const alias = aliases.catalog.alias(one.id);
-      const refusal = one.why === "launchNoValue" ? aliases.refusal(alias, BuildAliasValues.stored({ [one.id]: one.value })[one.id]) : null;
-      return { ...one, alias, command: aliases.command(alias), refusal };
-    });
-    const rows = [...applied.applied, ...held];
-    return BuildAliasValues.inOrder(aliases.catalog, rows.map((row) => row.alias)).map((alias) => rows.find((row) => row.id === alias.id));
   }
 
   /** The settings the launch's start keeps beside its values (`launch`): a saved build's own card its fields alone (`application`), any
@@ -619,17 +574,13 @@ export class MachineBuild {
     return this.roleDefaults();
   }
 
+  /** A person's value of setting `id`: it goes into the draft, and what says the launch is written where it stands, under the hand. */
   edit(id, value) {
     if (!this.editable()) return false;
-    this.makeDraft();
-    this.edits[id] = value;
-    this.rememberDraft();
-    this.changed();
-    this.panel.invalidate();
+    this.draft.write(id, value);
+    this.changed(this.patch);
     return true;
   }
-
-  resetEdit(id) { if (!this.editable()) return false; delete this.edits[id]; this.rememberDraft(); this.changed(); this.panel.invalidate(); }
 
   /** A saved set as config fields: the controller keeps numbers and booleans, a cell's config holds words (a box as "1" or "0"). */
   static fieldsOfSet(fields) {
@@ -687,7 +638,7 @@ export class MachineBuild {
   }
 
   rememberReturn() {
-    this.rememberDraft();
+    this.draft.remember();
     // The file looked at too (issue #749): it is fetched on /hf, and the person comes back to it.
     const { quantView, quantViewName } = this;
     return this.preferences.returnTo(this.host, { model: this.model, picked: { ...this.picked }, step: this.step, view: { quantView, quantViewName } });
@@ -700,10 +651,10 @@ export class MachineBuild {
     const card = this.cards(kind).find((c) => c.key === key);
     if (!card || !card.ok) return false;
     if (kind === "engine" && card.runner !== this.runner && this.held.params?.source === "draft") {
-      this.rememberDraft();
+      this.draft.remember();
       const draft = this.preferences.draft(this.model, card.runner);
       if (draft) {
-        this.held.params = { ...draft, kind: "params", key: "draft", source: "draft", ok: true };
+        this.held.params = LaunchDraft.card(draft);
         this.edits = {};
       }
     }
@@ -787,17 +738,17 @@ export class MachineBuild {
     return AliasRoles.laidOf(aliases.catalog, aliases.number, BuildAliasValues.written(BuildAliasValues.stored(under), BuildAliasValues.stored(values)));
   }
 
-  /** Why a start of the launch is refused before anything is saved. A word the operator typed that its alias's template refuses (`fields`):
+  /** Why a start of the launch is refused before anything is saved. A word the operator typed that its alias's template refuses:
    *  the start would go without it, and without the caravan's value under it (the review's Important F on 0558c3771), so it is said with the
-   *  alias, the word and the reason that stands beside its field. Then a model that loads with its own code that `config` — what the
+   *  alias, the word and the reason that stands in its row (launch-rows.js). Then a model that loads with its own code that `config` — what the
    *  start keeps of the launch — does not trust: the last gate, for the page offers no start of such a launch at all (`trust`); the
    *  controller refuses that start too (rust/crates/admin/src/domain/own_code.rs), by the same table of cases. "" when nothing here
    *  refuses it. */
   refusal(config) {
     const launch = this.launch();
     if (!launch) return "";
-    const wrong = this.fields().find((row) => row.refusal);
-    if (wrong) return t("launchValueRefused", { alias: String(wrong.alias.name || wrong.id), word: LaunchCards.value(wrong.value, wrong.alias), why: AliasSettings.why(wrong) });
+    const { wrong } = new LaunchRows(this);
+    if (wrong) return t("launchValueRefused", { alias: wrong.alias.name, word: wrong.shown, why: wrong.why });
     return this.trust.code(config).refused ? this.trust.words(launch) : "";
   }
 
@@ -821,68 +772,26 @@ export class MachineBuild {
 
   // ── drawing ──────────────────────────────────────────────────────────────────────────────────────────
 
-  static icon(kind) {
-    return `<svg class="machine-build-icon is-${kind}" viewBox="0 0 48 48" aria-hidden="true">${ICONS[kind]}</svg>`;
-  }
-
-  /** The name is plain text; a card draws its one identifying mark separately, and the path needs no second engine icon. */
+  /** What a card is called wherever the launch names it: a set by its own rule (launch-set-names.js), an engine and a file by their names. */
   static named(card, builder = null) {
-    return card.kind === "params" ? LaunchCards.name(card, builder) : card.name;
+    return card.kind === "params" ? LaunchSetNames.of(card, builder) : card.name;
   }
 
-  /** A card's state as the step's drawings say it — one rule for the grid's card and the carousel's short card (issue #268): an engine the
+  /** A card's state as the step's drawings say it — one rule for a file's bar, an engine's tile and a set's (issue #268): an engine the
    *  owner blocked for the model is blocked, a card not ok is dim, the picked one is on, a last load that failed is failed (still taken),
    *  else ok. */
   static cardState(card, on) {
     return card.unwanted ? "blocked" : !card.ok ? "dim" : on ? "on" : card.failed ? "failed" : "ok";
   }
 
-  /** A card of a step in the stage's grid (an engine's ID is drawn in its engine's tile: engine-tile.js): pressed or carried to the path it is put
-   *  in its place, pressed again it leaves it. A set's "…" opens its values in the settings' room; a quant's card has the quant's chip and card
-   *  instead (issue #73): what its name means, read as /quants reads it. `on` overrides which card stands picked (a saved assembly marks its
-   *  own quant, issue #263); `pressable:false` draws the same card as a still thing — a saved assembly's row is read, its quant changed by
-   *  the lock, not by a press here — so it carries no pick hook and is not taken into the hand. */
-  cardHtml(card, { on = this.picked[card.kind] === card.key, pressable = true } = {}) {
-    const title = [card.why, card.kind === "params" ? LaunchCards.detail(card, this) : ""].filter(Boolean).join(" · ");
-    // A quant whose last load here failed (issue #155) is dim and still taken: "failed", its words under its name and in its hover.
-    const state = MachineBuild.cardState(card, on);
-    // Under its name a card says what it weighs: in the grid there is room for it, where the shelf had it in the hover only.
-    // A set of a saved assembly says under its values which quant that assembly loads, and, where another card reads the same, whose it is
-    // (`distinct`): two cards that read alike were one fact said twice (the live page, 2026-11-15). The card «По умолчанию» says up to three
-    // of the values the caravan sets and «+N», or why it says none (#651 step 5.4d, launch-cards.js DefaultCard.summary: escaped there).
-    // A saved build's card that no launch can be taken from says why under its name (#651 step 5.4c, R3: a build on its fields on an engine
-    // ID of values names the way onto values).
-    const detail = card.kind === "params" ? (card.key === "defaults" ? DefaultCard.summary(card, this)
-      : card.source === "cell" ? escapeHtml([card.detail, card.ok ? "" : card.why].filter(Boolean).join(" · ")) : "")
-      : escapeHtml(card.detail || "");
-    const more = card.kind !== "quant" ? `<button type="button" class="launch-card-more" data-launch-more="${escapeHtml(card.key)}" data-t="machine-build-card-more" data-t-id="${escapeHtml(`${card.kind}:${card.key}`)}" aria-label="${escapeHtml(t("launchDetails"))}" aria-expanded="${this.panel.card === card.key}">${CaravanIcon.html("more")}</button>` : "";
-    const quant = card.kind === "quant" ? QUANT_CARD.pieces(card.name, `quant:${card.key}`) : { chip: "", card: "" };
-    // A quant that cannot be put in its place says so to a screen reader and is not taken into the hand (`down`): a quant of parts missing
-    // (issue #136). A set that is no set of numbers stays a press — it opens its words (`press`).
-    const refused = !card.ok && card.kind !== "params";
-    const cls = `machine-build-card is-${escapeHtml(card.kind)}${on ? " is-on" : ""}${card.ok && card.failed ? " is-failed" : ""}${card.ok ? "" : " is-dim"}`;
-    const id = escapeHtml(`${card.kind}:${card.key}`);
-    const open = pressable
-      ? `<button type="button" class="${cls}" data-build-card="${escapeHtml(card.kind)}" data-build-key="${escapeHtml(card.key)}" data-t="machine-build-card" data-t-id="${id}" data-t-state="${state}"${title ? ` title="${escapeHtml(title)}"` : ""} aria-pressed="${on}"${refused ? ' aria-disabled="true"' : ""}>`
-      : `<div class="${cls}" data-t="machine-build-card" data-t-id="${id}" data-t-state="${state}"${title ? ` title="${escapeHtml(title)}"` : ""}${on ? ' aria-current="true"' : ""}>`;
-    const close = pressable ? "</button>" : "</div>";
-    return `<div class="launch-card-wrap is-${escapeHtml(card.kind)}${card.key === "maker" ? " is-maker" : ""}${card.source === "draft" ? " is-draft" : ""}">${open}${MachineBuild.icon(card.kind)}`
-      + `<span class="machine-build-words"><strong>${escapeHtml(MachineBuild.named(card, this))}</strong>`
-      + (detail ? `<small>${detail}</small>` : "")
-      + `</span>`
-      + `${on ? `<span class="machine-build-tick" aria-hidden="true">${CaravanIcon.html("done")}</span>` : ""}${close}${more}${quant.chip}${quant.card}</div>`;
-  }
+  /** What a step says when it has no card: which absence it is. */
+  noneWords(kind) { return t(kind === "engine" ? "machineBuildNoEngines" : "machineBuildNoFiles"); }
 
-  /** What a step says when it has no card: which absence it is. A set is known to be missing only once the sets were read. */
-  noneWords(kind) {
-    if (kind === "engine") return t("machineBuildNoEngines");
-    if (kind === "quant") return t("machineBuildNoFiles");
-    if (!this.picked.engine) return t("machineBuildEngineFirst");
-    return this.read === "read" ? t("machineBuildNoSets") : "";
-  }
+  /** Whether the saved sets are known: read, or read before and being read again, after a save. */
+  get setsKnown() { return this.read === "read" || this.read !== "failed" && this.everRead; }
 
-  /** What the settings' step says of the saved sets beside its cards: that they are being read, that they could not be, that some rows
-   *  could not — never left out, or a grid of the cells' settings alone would read as "no set is saved". */
+  /** What the settings' step says of the saved sets beside its tiles: that they are being read, that they could not be, that some rows
+   *  could not — never left out, or the tiles of the cells' settings alone would read as "no set is saved". */
   setsWords() {
     const words = this.read === "failed" ? [t("machineBuildSetsUnread")] : this.read === "read" ? [] : [t("machineBuildSetsReading")];
     if (this.read === "read" && this.unread > 0) words.push(t("machineBuildSetsSkipped", { n: String(this.unread) }));
@@ -965,7 +874,7 @@ export class MachineBuild {
       engine: this.picked.engine ? this.engineStep({ runner: value("engine"), runnerId: this.runner }, { engineId: this.picked.engine })
         : { words: value("engine"), next: next === "engine" },
       quant: { words: quant ? [MachineBuild.named(quant, this), quant.detail].filter(Boolean).join(" · ") : t(MachineBuild.EMPTY.quant), done: !!quant, next: next === "quant" },
-      params: { words: value("params"), done: !!this.picked.params, next: next === "params" },
+      params: { words: value("params"), line: !!this.picked.params, done: !!this.picked.params, next: next === "params" },
       place: !facts.fixed ? { words: t("pathPlaceAfterLock"), dim: true }
         : !facts.planned ? { words: t("pathPlaceDrag"), next: next === "place" }
           : facts.uncertainty ? { words: facts.uncertainty }
@@ -1084,6 +993,7 @@ export class MachineBuild {
     if (this.shown !== node) {
       const stage = LaunchStage.scroller(this.doc?.querySelector?.("[data-build-stage]"));
       if (stage) stage.scrollTop = 0;
+      if (node === "params") this.panel.view.again();   // the settings opened anew: the search of the last time is over
     }
     this.shown = node;
   }
@@ -1114,9 +1024,7 @@ export class MachineBuild {
     this.leaveRoom();
     const shell = inspection
       ? `<section class="machine-build is-path is-cell" aria-label="${escapeHtml(inspection.title || inspection.id)}" data-t="machine-build"`
-        + ` data-t-id="${escapeHtml(inspection.id)}" data-t-state="cell" data-cell-details-live data-cell-id="${escapeHtml(inspection.id)}"`
-        // Settings edited here, said to the page's listeners before their node is drawn (cell-settings.js fills its form when it is pressed).
-        + `${view.details?.footSlot ? " data-cell-edits" : ""}>`
+        + ` data-t-id="${escapeHtml(inspection.id)}" data-t-state="cell" data-cell-details-live data-cell-id="${escapeHtml(inspection.id)}">`
       : `<section class="machine-build is-path${this.assembly.fixed ? " is-fixed" : ""}" aria-label="${title}" data-t="machine-build"`
         + `${line ? ` data-t-id="${escapeHtml(line.name)}"` : ""} data-t-state="${this.state()}">`;
     const stage = `<div class="launch-stage${inspection ? " cw" : ""}" data-build-stage data-t="machine-build-stage" data-t-id="${escapeHtml(view.shown)}" role="region"`
@@ -1147,10 +1055,13 @@ export class MachineBuild {
       if (this.warnings[this.model]?.[this.runner]) this.engineBlock(this.model, this.runner, true);
       this.unread = Number(said?.unread) || 0;
       this.read = "read";
+      this.everRead = true;
     } catch {
       this.read = "failed";
+      this.everRead = false;
     }
     await aliases;
+    this.panel.line.again();   // the command is built by the aliases: it may be another one now
     this.catalogChanged();
   }
 
@@ -1217,7 +1128,6 @@ export class MachineBuild {
     this.inspected = id;
     if (this.inspected && LaunchPath.STEPS.includes(node)) this.nodes.set(this.inspected, node);
     if (this.inspected && tab) this.tabs.set(this.inspected, tab);
-    this.panel.close();
   }
 
   /** The model of an assembly shown picked on the list (issue #152, the owner: a press on an assembly among the running «чтобы он выделял модель
@@ -1298,7 +1208,7 @@ export class MachineBuild {
       this.step = "place";
       this.choose(MachineBuild.KEY);
     }
-    this.panel.invalidate(); this.redraw();
+    this.redraw();
     return true;
   }
 
@@ -1319,7 +1229,7 @@ export class MachineBuild {
     if (!inspection || inspection.id !== this.inspected || !this.releasable(inspection)) return false;
     const config = inspection.server.slotConfig || {};
     const host = this.host, engine = cellRunnerId(config);
-    this.rememberDraft();
+    this.draft.remember();
     this.reset();
     this.model = String(inspection.line?.name || inspection.name || "");
     this.host = host;
@@ -1328,20 +1238,19 @@ export class MachineBuild {
     // The build's own engine ID (issue #720), as its record names it while that ID is of its engine — else its engine's first.
     this.pick("engine", new EngineStep(this).idOf(engine, inspection.server.engineId)?.number || "");
     this.pick("quant", String(config.MODEL_FILE || ""));
-    // The cell's own settings card where the settings' step offers it, made a draft; otherwise the settings still go into a draft, never
+    // The build's own set where the step offers it: a change makes a draft of it (#752). Otherwise its settings go into a draft at once, never
     // dropped — its fields and its values, as its card holds them (`ownCard`), the card's verdict aside: a build on its fields on an engine
     // ID of values (#651 step 5.4c, R3) is the build released to be edited, and its start is the controller's to decide by its fields.
-    if (this.pick("params", `cell:${inspection.id}`)) this.makeDraft();
-    else {
-      const card = this.ownCard(inspection.server, engine);
-      if (Object.keys(card.fields).length) {
+    const own = `cell:${inspection.id}`;
+    if (!this.pick("params", own)) {
+      const { fields, values, omitted } = this.ownCard(inspection.server, engine);
+      if (Object.keys(fields).length) {
         this.picked.params = "draft";
-        this.held.params = { kind: "params", key: "draft", source: "draft", ok: true, runner: engine, fields: card.fields, values: card.values,
-                             omitted: card.omitted };
+        this.held.params = LaunchDraft.card({ runner: engine, fields, values, omitted, whole: true, baseId: "", base: { key: own, values: BuildAliasValues.stored(values) } });
       }
     }
     this.step = this.nextStep();
-    this.panel.invalidate(); this.redraw();
+    this.redraw();
     return true;
   }
 
@@ -1350,17 +1259,15 @@ export class MachineBuild {
   /** A card pressed: put in its place, or taken out of it when it stands there already (its pressed state says so). */
   press(kind, key) {
     if (!this.editable()) return false;
-    if (kind === "params" && !this.cards(kind).find((card) => card.key === key)?.ok) { this.panel.showCard(key); return true; }
     return this.picked[kind] === key ? this.empty(kind) : this.put(kind, key);
   }
 
-  /** A card put in its place, pressed or carried there; the stage moves on to the next step. Not while the launch's start is being made: the
-   *  cell that start makes is the launch as it was asked. */
+  /** A card put in its place, pressed or carried there; the stage moves on to the next step — a set leaves it where its values are read. Not while
+   *  the launch's start is being made: the cell that start makes is the launch as it was asked. */
   put(kind, key) {
     if (!this.editable() || !this.pick(kind, key)) return false;
-    this.step = this.nextStep();
-    this.changed();
-    if (kind === "params") this.panel.open();
+    if (kind !== "params") this.step = this.nextStep();
+    this.changed(this.drawing(kind));
     return true;
   }
 
@@ -1369,9 +1276,13 @@ export class MachineBuild {
     if (!this.editable()) return false;
     this.unpick(kind);
     this.step = kind;
-    this.changed();
+    this.changed(this.drawing(kind));
     return true;
   }
+
+  /** A set taken or let go is written over the table it fills: no row of it moves, and the list stays where it is scrolled (issues #13, #752). Another
+   *  part of the launch leads to another step, and the page is drawn. */
+  drawing(kind) { return kind === "params" ? this.patch : this.redraw; }
 
   /** A file the machine lacks, or holds not whole, pressed to look at it (issue #268): the step names it and has the link that opens /hf.
    *  Pressed again it lets the view go. It is a view, not a build pick — viewing it lets any file go from the quant's place, so the step has
@@ -1399,7 +1310,6 @@ export class MachineBuild {
     if (kind === (this.inspected ? this.nodeOf(this.inspected) : this.step)) return false;
     if (this.inspected) this.nodes.set(this.inspected, kind);
     else this.step = kind;
-    this.panel.close();
     this.redraw();
     // The Power node's room is higher than the others' in a low window (launch-path.css): its row went under the window's edge from under the press.
     RoomScroll.bring(this.doc?.querySelector?.(MachineDrag.PAGE), this.doc?.querySelector?.(`[data-build-nodes] [data-build-step="${kind}"]`));
@@ -1414,13 +1324,14 @@ export class MachineBuild {
   keepPath() { if (!this.carry && !this.plan?.dragging) this.pathSight.keep(!!(this.inspected || this.model)); }
 
   /** What is picked changed. A plan laid for the launch was laid for another cell, and goes (a plan belongs to its cell, MachinePick). The
-   *  launch, whole, is chosen on the map, so its places and where it would lie show at once; not whole, the map has no launch to lay. */
-  changed() {
+   *  launch, whole, is chosen on the map, so its places and where it would lie show at once; not whole, the map has no launch to lay. `draw`: the
+   *  whole page, or what says the launch written in place (`patch`). */
+  changed(draw = this.redraw) {
     this.assembly.release();
     this.inspected = "";
     if (this.plan?.cellId === MachineBuild.KEY) this.plan.clear();
     if (this.server()) this.choose(MachineBuild.KEY);
-    this.redraw();
+    draw();
   }
 
   /** The page drawn by the board (topology-render.js), or the window resized: the settings panel in its room of the stage, the node shown in
@@ -1476,7 +1387,6 @@ export class MachineBuild {
   down(e) {
     if (e.button) return;
     const card = e.target?.closest?.("[data-build-card]");
-    if (e.target?.closest?.("[data-launch-more]")) return;
     if (!card || card.getAttribute?.("aria-disabled") === "true") return;
     this.carry = { kind: card.dataset.buildCard, key: card.dataset.buildKey, x: e.clientX, y: e.clientY, moved: false, mode: "",
                    mouse: !e.pointerType || e.pointerType === "mouse", card, ghost: null, over: false };

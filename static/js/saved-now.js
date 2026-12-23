@@ -1,6 +1,7 @@
 import { BuildAliasValues } from "./build-values.js";
 import { secretFields, toggleFields } from "./constants.js";
 import { t } from "./i18n.js";
+import { IsolatedWords } from "./isolated-words.js";
 import { escapeHtml } from "./utils.js";
 
 // «Currently saved: 2048»: what a setting is saved as at this moment, while the person's own word stands in it not applied and somebody else has saved
@@ -10,7 +11,7 @@ export class SavedNow {
   /** The words for the saved `word`; "" is no value saved. A secret is never written out. */
   static words(word, { secret = false } = {}) {
     if (word === "") return t("bvSavedNone");
-    return secret ? t("bvSavedOther") : t("bvSavedNow", { v: typeof word === "boolean" ? t(word ? "bvOn" : "bvOff") : BuildAliasValues.word(word) });
+    return secret ? t("bvSavedOther") : IsolatedWords.text("bvSavedNow", { v: typeof word === "boolean" ? t(word ? "bvOn" : "bvOff") : BuildAliasValues.word(word) });
   }
 
   /** The id of the words of `name`, for the control they describe. */

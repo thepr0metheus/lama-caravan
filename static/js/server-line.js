@@ -18,7 +18,6 @@ import { runnerRegistry, usesLlamaConfig } from "./llama-edit.js";
 import { CellFit, MachineMap } from "./machine-head.js";
 import { CardShare, runnerDeviceCaps, ServedModel } from "./memory.js";
 import { ModelRating } from "./model-rating.js";
-import { LaunchThreads } from "./placement.js";
 import { formatTps } from "./polling.js";
 import { RequestReasoning } from "./request-reasoning.js";
 import { ServerDetail } from "./server-detail.js";
@@ -139,6 +138,12 @@ export class ServerLine {
     Object.assign(this, { ctxFacts, ctxSet, ctxTrained, foldMode, settle, startStrip });
   }
 
+  /** Why the settings of a cell may not be changed now: the key of the words. */
+  static shut({ motion, deleting }, engine) {
+    if (engine) return "bvShutEngine";
+    return deleting ? "bvShutDelete" : { start: "bvShutStart", stop: "bvShutStop" }[motion] || "bvShut";
+  }
+
   /** The folded line of the cell, with its window: what the lane draws for a cell that is not a full card. */
   html() {
     const { ctxFacts, ctxSet, ctxTrained, settle, startStrip } = this;
@@ -148,12 +153,12 @@ export class ServerLine {
       canPlay, canStop, delWhy, launchAttrs, liveBtn, pageBtn,
       playTitle, stopAttrs, stopTitle, talkBtn,
     } = this.card.controls;
-    const { asked, deviceChip, isCpuCell, memBadge, memory } = this.card.place;
+    const { deviceChip, isCpuCell, memBadge, memory } = this.card.place;
     const { brokenBlockHtml, brokenText, errorBlockHtml } = this.card.errors;
     const { cellHostId, isBroken, isError, isReserved, isWarming, phase, retryWait, running } = this.card.life;
     const { cellId, picks, s } = this.card;
     const { crash, crashChip, diskNewerChip, libraryChip, mods, schedChip, staleModelChip, staleSrcChip } = this.card.chips;
-    const { detailAttrs, fullName, nameAttr, shownName } = this.card.label;
+    const { fullName, nameAttr, shownName } = this.card.label;
     const failedLine = CardFold.cellFailed(settle);
     // The line breathes while the cell answers a request, and a speed it only holds is the last one: one rule (cell-speed.js), also for the live patch.
     const speed = new CellSpeed(s, running);
@@ -179,7 +184,6 @@ export class ServerLine {
     });
     // Right-hand details reuse the same cell facts and server actions as the left summary.
     const enginePort = engineRunner ? String(_scfg.ENGINE_PORT || "").trim() : "";
-    const isLlamaCfg = !engineRunner && !isCmdCell && usesLlamaConfig(_runner);
     // A failed start in words, once: the band's second line and the log's entry.
     const failure = isError ? CellError.classify(s.lastError, s.crash?.tail) : null;
     // The facts of its Power step (launch-cell-stage.js, issue #676): speed, window, what the cell holds with its ceiling, slots. A cell that
@@ -195,17 +199,6 @@ export class ServerLine {
       ...memory.facts(),
       running && new CellSlots(topologyServerGroup(s)).fact(),
     ].filter(Boolean);
-    const [ctxAsked, slotsAsked, kAsked, vAsked] = ["CTX_SIZE", "PARALLEL", "CACHE_TYPE_K", "CACHE_TYPE_V"].map((key) => asked.text(key));
-    const [batchAsked, ubatchAsked] = ["BATCH_SIZE", "UBATCH_SIZE"].map((key) => asked.text(key));
-    const settingsRows = isLlamaCfg ? [
-      { k: t("cwRowContext"), v: ctxAsked },
-      { k: t("cwRowSlots"), v: slotsAsked },
-      { k: t("cwRowCache"), v: kAsked || vAsked ? `K ${kAsked || t("cwDefault")} · V ${vAsked || t("cwDefault")}` : "" },
-      // The threads the cell starts with: its own setting, else what its place gives (LaunchThreads, issue #127).
-      { k: t("cwRowThreads"), v: LaunchThreads.of((key) => asked.text(key)).threads || "" },
-      { k: t("cwRowBatch"), v: batchAsked || ubatchAsked ? `${batchAsked || t("cwDefault")} / ${ubatchAsked || t("cwDefault")}` : "" },
-      { k: t("cwRowAlias"), v: _scfg.ALIAS || "" },
-    ] : [];
     // What the cell has reported going wrong, newest first: the start that failed, the engine that broke, the attempt the
     // scout's watchdog retried, the crashes since the last start by hand. Nothing reported is said so, not drawn as calm.
     const prevErr = s.status?.lastError || null;
@@ -227,34 +220,28 @@ export class ServerLine {
     // now, and a browser has no way to that port (the controller reaches the cell through its machine's scout).
     const trial = CellChat.trial(s, jobIds);
     const talkSpec = runnerRegistry().find((r) => r.id === cellRunner)?.talk || null;
-    // The Settings node of a block is where the assembly's settings are edited while they may be changed (cell-settings.js,
-    // issue #195): its tab is the full editor — the meanings, and one button to every field of the engine, command and all.
-    // What the cell's dialog used to open from shows nothing now: the same editor stands in the tab. Placement stays on the
-    // machine map. A cell whose process serves keeps the settings it started with until it restarts — the form's own rule
-    // (memory.js cellHolds) — and the foot says so.
-    // The Settings tab shows the cell's meanings (cell-settings.js, issue #197): it needs the engine the config is written
-    // for and the config itself, read while the form holds no cell yet — and the mark of the last set the cell was launched
-    // from (issue #205), which the row carries beside the config: null when none is kept.
-    // The engine ID the build is kept on (#650 step 4): the tab names it and reads the values of its aliases by it; null when none is kept.
-    const cellSettings = { editable: canConfigure, engine: cellRunner, engineId: s.engineId ?? null, config: _scfg, provenance: s.setProvenance ?? null,
-                           values: s.slotValues ?? null };
+    // The Settings node of a block is where the assembly's settings are seen and edited (cell-settings.js, issues #195, #197, #752). Placement stays on the
+    // machine map. It is told the engine the config is written for and the config itself, read while the form holds no cell yet; the engine ID the build is
+    // kept on (#650 step 4) and its values by alias ID; the mark of the last set the cell was launched from (issue #205): null when none is kept; why
+    // nothing may be changed now, if so; and what «Build details» say. A cell whose process serves keeps the settings it started with until it restarts —
+    // the form's own rule (memory.js cellHolds) — and the foot says so.
+    CELL_SETTINGS.tell(cellId, { shut: canConfigure ? "" : ServerLine.shut(settle, engineRunner), engine: cellRunner, engineId: s.engineId ?? null, config: _scfg,
+                                 provenance: s.setProvenance ?? null, values: s.slotValues ?? null, details: ServerDetail.rows(cellId, settle) });
     const details = new CellDetails({
       // The block is titled by the model's storage signature — vendor/model · quant (issue #16) — as every label of the machine's page is;
       // a cell the library does not lay out keeps its shown name, a reserved one its word (`fullName`'s fallbacks).
       key: cellId, name: fullName,
       via: enginePort ? `127.0.0.1:${enginePort}` : "",
-      runner: cellRunner, command: CELL_DETAILS.command === cellId,
+      runner: cellRunner,
       menu: { boot: { attrs: bootAttrs, on: !!s.bootEnabled, supported: bootSupported, title: bootTitle },
-              detail: detailAttrs,
               del: canDelete ? `data-node-slot-del="${escapeHtml(cellId)}" data-cell-id="${escapeHtml(cellId)}"${nameAttr}` : "",
               delTitle: delWhy },
       overview: { notice: isError ? errorBlockHtml : isBroken ? brokenBlockHtml : "", facts,
                   alerts: `${diskNewerChip}${staleModelChip}${staleSrcChip}${libraryChip}${crashChip}${memory.squeezeChip()}${schedChip}`,
                   slots: running ? topologyRuntimePanelHtml(topologyServerGroup(s)) : "",
                   empty: isReserved ? t("cwOverviewNoModel") : "" },
-      settings: { rows: settingsRows, command: ServerDetail.html(cellId), detail: detailAttrs,
-                  editor: CELL_SETTINGS.html(cellId, cellSettings) },
-      foot: canConfigure ? CELL_SETTINGS.footHtml(cellId, { running: running || isWarming }) : "", footSlot: canConfigure,
+      settings: () => CELL_SETTINGS.html(cellId),
+      foot: () => CELL_SETTINGS.footHtml(cellId, { running: running || isWarming }), footSlot: canConfigure,
       running: running || isWarming,
       log: winLog, talk: `${talkBtn}${liveBtn}${pageBtn}`,
       // The server's own log, read from its machine (cell-log.js): not for a cell with no model, nor for a cell in an engine,

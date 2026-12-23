@@ -115,6 +115,7 @@ const reset = () => { st.setState({ config: {} }); st.setTopology({ proxies: [],
   bv.AliasCatalogReader.PAGE.data = null; bv.AliasCatalogReader.PAGE.asking = null;
   st.ui.latestOnDemand = {answer: {groups: []}};
   globalThis.__stubReturns = {
+    "form.modelsByPath": () => new Map(),   // a library with no model in it
     "polling.refreshOnDemand": async () => true,
     "dialog-llamas.initDialogLlamas": rec("initDialogLlamas"), "i18n.initLanguage": arec("initLanguage", "en"), "onboarding-tours.initOnboarding": rec("initOnboarding"),
     "scout-add.mountScoutAdd": rec("mountScoutAdd"), "topology-nodes.openIncidentsModal": rec("openIncidentsModal"),
@@ -309,7 +310,7 @@ PINS = [
      ' plan.clear(); return out; })()',
      '{"values":{"saved":[{"cellId":"c22001","config":{"MODEL_FILE":"m.gguf","CTX_SIZE":"8192","DEVICE":"CUDA1"},"values":{"u-window":"16384"},"cacheModels":true}],"asked":["Not written: no alias on E1 holds the role «Main GPU». Start m on GPU 1?"],"acted":[["c22001","start"]],"told":"","on":false},'
      '"since":{"saved":[{"cellId":"c22001","config":{"MODEL_FILE":"m.gguf","CTX_SIZE":"8192","DEVICE":"CUDA1"},"values":{"u-window":"32768"},"cacheModels":true}],"asked":["Not written: no alias on E1 holds the role «Main GPU». Start m on GPU 1?"],"acted":[["c22001","start"]],"told":"","on":false,"order":["confirm","refreshTopology","act"]},'
-     '"fields":{"saved":[],"asked":[],"acted":[],"told":"m starts by its fields: the caravan has not put it onto alias values, and its engine starts from alias commands. Put it onto alias values in its settings (“Edit here”), then start it here. Nothing was stopped or started.","on":true},'
+     '"fields":{"saved":[],"asked":[],"acted":[],"told":"m starts by its fields: the caravan has not put it onto alias values, and its engine starts from alias commands. Put it onto alias values in its settings (“Put the assembly onto these values”), then start it here. Nothing was stopped or started.","on":true},'
      '"unread":{"saved":[],"asked":[],"acted":[],"told":"The aliases could not be read: the plan cannot write the values of m. Nothing was stopped or started.","on":true}}',
      "#651 шаг 5 (письмо координатора 13.12): вход доски сохраняет сборку на значениях с её значениями — окно 16384 остаётся при поле 8192, "
      "поле места идёт в конфиг; роль без алиаса названа перед вопросом; negative: сборка движка, который стартует из команд, без значений и "
@@ -341,7 +342,7 @@ PINS = [
      '   plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } });'
      '   if(evict){ Object.assign(node.servers[0],{pid:21,gpuMem:{0:1024}}); plan.evict=[KEPT]; plan.destination="0"; }'
      '   const aliases=values?onValues():null; if(values)plan.fields.MAIN_GPU="0";'
-     '   const filled = []; setv("launch-config.LaunchConfig", { of: (o) => { filled.push({ host: o.host, runner: o.runner, file: o.file, fields: o.fields, exact: o.exact });'
+     '   const filled = []; setv("launch-config.LaunchConfig", { caravan: () => ({ state: "values", id: "E1", values: {} }), of: (o) => { filled.push({ host: o.host, runner: o.runner, file: o.file, fields: o.fields, exact: o.exact });'
      '     const config = { MODEL_FILE: o.file, RUNNER: o.runner, MODEL_NAME: "zeta", ...form };'
      '     const build=values?bv.PlannedBuild.made({config,values,engineId:o.engineId,aliases,row:{roleFields:{"primary-gpu":["MAIN_GPU"]}}}):bv.PlannedBuild.onFields(config,o.engineId);'
      '     return {config,cacheModels:true,values,build}; } });'
@@ -509,7 +510,7 @@ PINS = [
      '   mh.MACHINE_PICK.cellId = "new"; mh.MACHINE_PICK.cells = new Map([["new", { name: "Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }],'
      '     ["c3f9a02b1", { name: "Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }]]);'
      '   plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } });'
-     '   setv("launch-config.LaunchConfig", { of: (o) => ({ config: { MODEL_FILE: o.file, RUNNER: o.runner }, cacheModels: true, build:bv.PlannedBuild.onFields({},o.engineId) }) });'
+     '   setv("launch-config.LaunchConfig", { caravan: () => ({ state: "values", id: "E1", values: {} }), of: (o) => ({ config: { MODEL_FILE: o.file, RUNNER: o.runner }, cacheModels: true, build:bv.PlannedBuild.onFields({},o.engineId) }) });'
      '   globalThis.__stubReturns["topology-render.machinePageNode"] = () => node; globalThis.__stubReturns["topology-nodes.machinePageView"] = view;'
      '   globalThis.__fetchReply["/api/topology/server-cell/same-assembly"] = { ok: true, hostId: "box", cellId: "c3f9a02b1" };'
      '   globalThis.__stubReturns["dialogs.appConfirm"] = async () => true;'
@@ -677,10 +678,10 @@ PINS = [
      '   Object.assign(b, { warnings: {}, host: "box", model: "Zeta", sets: [], picked: { engine: "E1", quant: "Zeta/Q4/z.gguf", params: "" },'
      '     held: { engine: { key: "E1", runner: "llama-server", name: "llama.cpp" }, quant: { name: "Q4", sizeGb: 1 }, params: null } });'
      '   b.drawn.runners = { rows: [{ id: "llama-server", modelField: "MODEL_FILE" }], gate: () => ({ ok: true }) };'
-     '   setv("launch-config.LaunchConfig", { of: (o) => ({ config: { MODEL_FILE: o.file, RUNNER: o.runner }, cacheModels: true, values, skipped: [] }) });'
+     '   setv("launch-config.LaunchConfig", { caravan: () => ({ state: "values", id: "E1", values: {} }), of: (o) => ({ config: { MODEL_FILE: o.file, RUNNER: o.runner }, cacheModels: true, values, skipped: [] }) });'
      '   globalThis.__stubReturns["remote-cells.cellConfigChecked"] = (config) => ({ config, refused: "" });'
      '   globalThis.__fetchReply["/api/llama-command-preview"] = { ok: true, tokens: ["llama-server"], owners: [null] };'
-     '   b.panel.root = null; b.panel.commandKey = ""; await b.panel.readCommand();'
+     '   await b.panel.line.ask(b.launch(), () => {});'
      '   const r = globalThis.__fetchCalls.filter((c) => c.path === "/api/llama-command-preview").map((c) => JSON.parse(c.body)); reset(); return r; };'
      ' out.fields = await ask(null); out.values = await ask({ "u-window": "16384" }); b.reset(); return out; })()',
      json.dumps({

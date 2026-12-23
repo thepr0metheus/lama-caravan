@@ -130,7 +130,7 @@ elements out of and back into the board so their canvases are never destroyed by
 phase, what is being done to it, its status line), `CellMake` (its settings, runner, jobs and engine), `CellChips`, `CellPlace` (where it
 computes, its memory badges), `CellLabel` (its names and library path), `CellBody` (the block of its model), `CellControls` (▶ ⏹ ↥ ✕ and the
 lifecycle bar), `CellError` (the words of a start's death and the error blocks) and `ServerLine` (its folded line, its window and its entry
-on the machine's page). `CellName`, `CellWay`, `LaidRow` and `LaunchFacts` are in cell-name.js, the details of a cell (`nodeServerDetailHtml`) in
+on the machine's page). `CellName`, `CellWay`, `LaidRow` and `LaunchFacts` are in cell-name.js, what «Build details» say of a cell (`ServerDetail.rows`) in
 server-detail.js. `scripts/test_js_board_html.py` holds the whole HTML of the board's functions, byte for byte, to
 `tests/golden-board/topology-nodes.json`: a change of the board that is meant is written again with `--write`.
 
@@ -586,7 +586,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   and starts the cell; a step that fails says so and the plan stays, as a plan for a cell that stands once those that gave way are
   gone (`act` answers whether the cell was asked: `cellServiceAction` says its own reason and returns false, 1.3.696). Of a saved
   assembly it saves the record the board holds, with the plan's fields over it (launch-target.js `SavedTarget`, #750): the board is read
-  after the operator's word, and once more when others had to let go. A board that cannot be read lets nothing stop or start. While a start
+  after the operator's word, and once more when others had to let go. A board that cannot be read right after that word lets nothing stop or start; where the
+  second reading does not come, those that gave way have stopped already, and only this assembly does not start. While a start
   carries a plan out, the plan is drawn on the machine the operator was shown (`MachinePlan.begin`): a stop reaches the topology before
   the cards' next reading does. It goes when the topology shows the start, at most after `SEEN_MS`. The right column of the page is as
   it was. All of this is checked end to end on the stand (`docs/stand.md`). While a cell is carried, every lane says whether it may lie
@@ -641,9 +642,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   draws the how-to): with no model the three steps of a launch (`LaunchWorkspace.howHtml`, issue #86) and every step shut; the Model node the
   model's facts in a row over the three texts kept on it, the parts of one card (issue #747, «The Model step» below); the Engine node the facts of the ID
   picked over a line and the tiles of the engines (issue #748, «The Engine ID step» below); the Quant node the facts of the file
-  picked over a line and every file of the model as a bar (issue #749, «The Quant step» below); the Settings node its
-  cards in a grid (`cardHtml`), «✕ Clear the pick» over them while
-  the assembly may be changed, and the settings panel (`LaunchSettingsPanel`) mounted under the sets; the Place node the assembly as a
+  picked over a line and every file of the model as a bar (issue #749, «The Quant step» below); the Settings node the sets as
+  tiles over one table of all the settings, with the launch command under it (issue #752, «The Settings step» below); the Place node the assembly as a
   card carried onto a lane once it is locked (`data-machine-pick` under `MachineBuild.KEY`), the map's plan line with its Cancel
   (`MachineMap.choiceHtml`, which the live patch writes anew while a drag lays a plan — the words of no plan stand after it and launch-path.css
   hides them once it is a plan) and what it takes on the cards and in RAM (`PlaceEstimate`, issue #100; a share of RAM nobody weighs said as
@@ -661,7 +661,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   stage) and the live patch writes again only the part that changed (`MachineModels.patchBuild`), the stage keeping its scroll; a full drawing
   keeps a scrolled stage of the same node (`MachinePanes.PANES`), and another node starts at the top (`leave`). The scroll is put back last, once
   the settings' fields are in their place and the filter has put rows away: a list is as long as it was only then (issue #750). What scrolls in the
-  Settings node of a saved assembly is its list, over the bar of what is not applied (`LaunchStage.scroller`, `data-stage-list`, issue #652).
+  Settings node is its table, over the launch command and the bar of what is not applied (`LaunchStage.scroller`, `data-setting-list`, issues #652, #752), or, where the block is too low or too narrow for that, the step whole;
+  in the Power node of a saved assembly it is the list under its facts (`data-stage-list`, issue #676).
   A link may name an assembly this machine does not have: deleted, or never its own. The state line then says «No such assembly here» and
   names both (`PathPhase` `absent`, issue #652); the steps are those of an empty draft. Only a machine on the line is said to lack it. The
   link waits on, and the assembly opens if it comes to the board. The first pick of a model or of an assembly ends that
@@ -690,12 +691,11 @@ The head of a machine's page — variant В «Карта памяти» of the s
   autostart, address, command, note, delete with the reason it is shut). Its stage (`CellStage`, launch-cell-stage.js) opens on the Power node
   (issue #676, «The Power step» below) and keeps the node pressed, and that step's open tab, for that assembly
   (`MachineBuild.nodes`, `tabs`); the Engine node says what it runs on, the engine's other versions on the machine, the note on the engine and how it is
-  changed (issue #748, «The Engine ID step» below), the Quant node the same of its quant among the files of the model (issue #749, «The Quant step» below), the Settings node its settings editor with what is not applied and its command
+  changed (issue #748, «The Engine ID step» below), the Quant node the same of its quant among the files of the model (issue #749, «The Quant step» below), the Settings node the table of its settings with its command and what is not applied (issue #752, «The Settings step» below)
   (`CellDetails.panel`, the board's builder makes the panels from what the cell's card has), the Place node the assembly as a card carried onto a
   lane (`data-machine-pick`, the row's gesture), the map's line of what it holds or where it would go, the plan's line with its Start or Restart —
   the way a working one is moved — and what it takes where a plan lays it. Its shell carries its live figures
-  (`data-cell-details-live`, the board's tick writes the speed and the memory in place) and says that its settings are edited here before their
-  node is drawn (`data-cell-edits`: cell-settings.js fills its form when the Settings node is pressed). The launch builder reads `GET /api/launch-sets` for the maker's set, the maker's current numbers (`makerNow`:
+  (`data-cell-details-live`, the board's tick writes the speed and the memory in place). The launch builder reads `GET /api/launch-sets` for the maker's set, the maker's current numbers (`makerNow`:
   values by alias ID on the first llama.cpp engine ID, `makerEngineId`, with the flags no alias there takes in `makerSkipped`, #651)
   and owner sets shared by the fleet. It also offers settings from cells of the model on the selected engine, excluding their
   names, files, engines and placement. The quants are the model's files of kind `model`, read as the list reads them
@@ -745,7 +745,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
   file transformers reads it from — `config.json`, `tokenizer_config.json` and the processor's two (`models/model_code.rs`, issue #172). The
   library's rows carry the answer as `customCode` — true, false, or left out when one of those files gave no answer —
   and the build and the quant card picked keep it (`MachineModels.build`, `MachineBuild.quants`). The Settings node says it above the settings
-  (`LaunchSettingsPanel.codeHtml`, `LaunchTrust.code`, `model-code.js` `ModelCode`): a warning while the start would be refused, with
+  (`SettingsHead.codeHtml`, `LaunchTrust.code`, `model-code.js` `ModelCode`): a warning while the start would be refused, with
   «Trust model code» offered beside it — the dictionary's meaning `trust-model-code` written into the draft by that press alone, then standing
   among the settings, where it is turned off or taken out; a quiet line once it is trusted; «not known» for a model whose files did not all
   answer, never drawn as one that needs no code; nothing for a model that names none or an engine that carries no trust. Nothing turns the
@@ -766,7 +766,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
   lack of a file as the first word). The words are one key with the refusal of a start asked anyway — `startCodeRefused`, the model and the
   field of the trust in its params — and it is the same key the controller's answer carries, so the operator the page stopped and the operator
   whose ▶ reached the controller see the same sentence in their language (static/js/i18n.js `errorWords`; a key the tables do not hold still
-  shows the English it was said with). The cell's form says it too, above the box of the trust and in the Settings step's words
+  shows the English it was said with). The cell's form says it too, above the box of the trust and in words of its own
   (`launchCodeNeeds`, llama-edit.js `renderOwnCodeNote`, pinned by `scripts/test_js_llama_edit.py`): a note under the box tells what it is for
   (`vllmTrustNote`), and the line names this model — the form asks the same verdict while the fields are being edited, on every edit and on
   every redraw of the panel, and says nothing it does not know (an empty note is hidden). No page turns the trust on.
@@ -1029,6 +1029,45 @@ The head of a machine's page — variant В «Карта памяти» of the s
   (`--quant-beside`, measured as drawn: the words of a grade take one line in one language and two in another). The styles are launch-quant.css. Pinned by
   `scripts/test_js_quant_row.py`, `scripts/test_js_quant_scale.py`, `scripts/test_js_quant_bars.py`, `scripts/test_js_quant_step.py`,
   `scripts/test_quant_scale_css.py` and, by hand in a real Chrome, by `scripts/test_js_quant_step_chrome.py`.
+
+  The Settings step (issue #752, the owner's choice of 2026-12-22, «5 · Пульт в строках») is one table for a saved assembly and for a new one. One setting is
+  one row: its star, its name, its field, its explanation and its words in the launch command, a line each; what does not fit ends with «…» and is whole
+  in the hover. Until then a setting took a block of three lines, and a window of the page showed three of them. Over the card stand the facts, the search, the two tabs and what may
+  be done with the settings as a whole. The card is a line about the whole step where there is something to say, the table, and the launch command. The
+  table alone scrolls, so the command is in sight wherever the table stands, and so is the bar with «Discard» under the card. In a block to 360 px high, to 560 px
+  wide, or to 860 × 487 px the whole step scrolls and only that bar stays (settings-fit.js; the borders are of the block, not of the window).
+
+  «Main» stands first, on a ground of its own: the context window, the parallel requests, the type of the KV cache, the temperature, Top-p, Top-k and
+  Min-p, in this order for every engine, then the settings the person starred. One the engine ID has no command for has no row. A number there has a
+  hand beside its box: a slider for the window (4096 and on by twice, up to the window the model was trained with) and for a number
+  bounded by no more than 2, «−» and «+» for the requests. A finger that scrolls the table from a slider, or stops it there, changes no number.
+  The variants of a list stand there as buttons where the column has room for them, else as a list. Under
+  «Main» stand the other settings by the groups of /params: on the first tab, «Set», those with a value, a change or an advice not taken, and those whose
+  number comes by itself (the model's window, the place's threads); on «All N» every setting with a command on the engine ID. The switches that are off and that nobody touched stand
+  at the end of the first tab as names; a name pressed unfolds them and brings its row under the hand. The search reads the name, the comment and the flags; while there are
+  words in it, the rows stand in their groups.
+
+  One place of the row says the first of these that is so: why the value is not taken; what somebody else saved meanwhile (#750); the value before the change,
+  with the model's advice beside it where it is not taken; that advice, «take» by one press; else what the setting is, after where its value came from. A
+  row changed stands on a yellow ground and stays where it is, also when its value was taken away, until the keyboard leaves it. The words of the command in a row are those of the
+  controller's answer (its `aliases`), so the row and the command never differ. Where the answer does not say which setting a word is of, or nobody could build the command, the row
+  shows the command's pattern, dim, and its hover says that it is no word of the command.
+
+  A saved assembly: the facts are its engine ID — pressed, it opens the list of engine IDs of #748 as the card's first part —, how many settings are set and how
+  much of the model's advice is not taken. The step looks one way whatever opened it: the node, a link, the board, a reload of the page; it takes the form by
+  itself. It is only read in two cases, and says which: the assembly is on its way, or the form holds another assembly with edits not applied («Edit here»). The service fields stand in the
+  place of the table, by their own press, and the way back brings the same tab. «Build details» are at the end of the table; their state says of an assembly
+  that fell why, in the reader's words (`CellError.classify`) and in the machine's own (`ServerDetail.fellHtml`). An engine without a single setting says so, with
+  «Add alias» at the end of that line.
+
+  A new assembly: the facts are the set it is taken from, with how many values it starts and whose they are (`LaunchRows.counts`), and the memory ceiling. The sets stand over
+  «Main» as tiles of one height, the draft last. A tile pressed puts its values into the table and moves no row of «Main»; pressed again it is let go. «⋯» of a tile
+  holds what a window of the set held before. On the first tab, «In the launch», the settings stand by where their value came from: changed by the person, of the set, added by the
+  caravan. A value changed makes a draft: the set itself is never changed, and the launch takes the change without saving it — the bar under the card says so.
+  A value of the set the launch does not take stands in a group of its own after «Main», with why.
+
+  The styles are settings-step.css. The modules are described below: the table («settings-table.js …»), the step of a saved assembly («cell-settings.js …») and of a new one
+  («launch-settings.js …»). Pinned by hand in a real Chrome by `scripts/test_js_settings_step_chrome.py`, `scripts/test_js_settings_bar_chrome.py` and `scripts/test_js_build_focus.py`.
 
   The Power step (issue #676, the owner's choice of 2026-12-22: «Слить, вкладки «Разговор» и «Журнал»») holds what two steps held, «Power» and
   «Summary and talk», and is drawn of the same parts (launch-cell-stage.js `CellStage.powerHtml`): the row of facts, what is to be known of the
@@ -2859,7 +2898,7 @@ window goes the whole way on such an ID: quant, settings, place, save, power. `P
 that places a build's values: the registry's row where it says the fields of its roles, else the stand-in — a new build (the window's
 Start) and a kept one (`PlannedBuild.of` calls it: `MachineBuild.keptBuild`, `PlannedBuild.read`) alike; an `ownLine` without
 `roleFields` (a controller of before) leaves the build unplaced (`machinePlanNoRow`), never placed by a guess. The settings step's command asks `/api/llama-command-preview` with the build's
-`engineId` and `hostId` (`LaunchSettingsPanel.readCommand`): the ID picks the line where two IDs keep two versions of one engine, the
+`engineId` and `hostId` (`LaunchLine.ask`): the ID picks the line where two IDs keep two versions of one engine, the
 machine the folder of its version. The Quant step judges the picked file again on a switch of the ID (`MachineBuild.whole()` asks
 the file's card): a file the new ID does not read keeps the build unfinished and stays picked, a file it reads keeps the build
 whole. The board reads the refusal of now on a cell's row of `GET /api/topology` (`ownLine`, the same block): `CellControls`
@@ -2914,10 +2953,10 @@ way of saying so until the rules were moved here, out of the DOM:
   table rides with Strata's runner, in no registry row), and scripts/test_js_llama_edit.py holds the copy to the program's constant.
   The Loop switch is drawn by it (llama-edit.js `syncLoopSwitch`), and `CellConfig.of` keeps the Loop field «1» by it alone: a box
   left ticked under a hidden switch keeps no Loop, so the controller never refuses a start for a setting the operator cannot see.
-- `Qwen4Build.takes(id, row, model)` (#556) is whether a launch of that model takes the meaning `id`. The parameter picker offers by it,
+- `Qwen4Build.takes(id, row, model)` (#556) is whether a launch of that model takes the meaning `id`. By it the table of a new build gives such a setting no control (#752),
   and the launch builder applies a set's values by it (`MachineBuild.applySet`, #561): a set is picked by engine, so a set with Loop
   reached a Flash-Next pack, and one with a reserve reached a Qwen4 build, whose start refused it. Such a value is written into no field
-  of the launch, the settings, the set's card and the set's name say it is not applied, and the set keeps it.
+  of the launch, the step names it among those that do not go and the hover of the set's tile says why, and the set keeps it.
 - `ModelPick.writes({model, row, runner, rowOf, artifact, current, follow, places})` is what a model pick writes beside the model: the
   alias (`ModelAlias`), the projector and its offload, and the draft. `ModelPick.speculation({held, row, runner, rowOf, current,
   draftChanged, places})` is what the fields of the speculation say about the draft the field HOLDS — the type it asks llama.cpp for
@@ -2947,108 +2986,117 @@ way of saying so until the rules were moved here, out of the DOM:
 - Key exports: `CellConfig` (`FIELDS`, `TICKED`, `write`, `modelsDir`, `of`), `ModelPick` (`writes`, `speculation`), `ModelCompanions`, `ModelAlias`,
   `YarnAdvice`, `ToldWindow`, `YarnHeld`.
 
-## cell-settings.js / settings-id-grid.js
+## settings-table.js / settings-row.js / settings-field.js / settings-note.js / settings-model.js / settings-main.js / settings-meaning.js / settings-scale.js / settings-view.js / settings-hands.js / settings-paint.js / settings-fit.js / settings-head.js / settings-command.js
 
-A build's settings edited in the Settings node of its block (1.3.625). Since issue #195 this tab is the whole way to them — it draws for
-every editable build, a command's and a vLLM's and one with no model yet, and the cell's dialog is removed (issue #195, step 2). Since #650
-step 4 (the owner's mockups of 2026-12-12) the tab says a build by alias: a build picks an engine ID, not an engine, and the tab leads with
-that ID — its number and name, its engine and version, how many aliases have a command on it, how many the build sets, how many carry the
-model's advice, and the way to /engines. Under it the aliases with a command on the ID, by the groups and places of the /params page
-(`BuildValueFields.aliases`): a group head says how many of its rows hold a value; each row is the alias's star, name and comment, its
-value typed by its template (a number in a box with what the template takes under it, a switch in segments «on / off / not set» — «not
-set» only where the form can leave each field of the alias with no value (`CellForm.unsettable`: a toggle the form states itself is always
-on or off), a list as a choice among the command's words on the ID, a file or a text in a box), beside it the alias's command on the ID
-(`AliasLineWords.command`: the template, `--parallel {v}`; a switch both its commands, an empty one said «nothing» — «on --cont-batching ·
-off nothing»; an empty field shows its template too), and under the command what it writes into the line for that value
-(`AliasLineWords`: the words, `→ --parallel 2`, or «nothing» and why — no value, an empty «on»/«off» command — and the caravan's own values said as
-such: an unset window of a llama.cpp build is the model's, unset threads are the place's; a refused row says the line takes its fields'
-words as they are, as the line of today does), and the model's advice where one is placed by flag
-(`ModelAdvicePlaces`, a «Take» while the form holds the build). A row says `set`, `changed`, `empty`, `refused` (its fields say what the
-template does not take, or a pair of fields says two words — the word stays in the box, the hint says why, so a hand typing «-1» is not
-wiped at «-») or `unheld` (no field of the build keeps the alias's value until its engine moves to values: said, with no control). An
-advice no alias writes, or two write, or the template refuses, is named under the rows with the way to /params — on an ID with no command
-at all too, where every advice is one no alias places (`--top-k 20`), named and never written; a build of no engine ID (a command of its
-own) says it has no aliases' values. A build still on its fields of an engine ID whose builds start from values says the values the
-controller's move makes of its fields (`BuildDraft`), and its second half shows its service fields alone, as a build on values' does
-(#651 step 5.4c, the remainder's R3): its way onto its values is «Put the assembly onto these values», then «Apply». On an ID whose
-builds start from their fields the second half shows every field. The page reads no `aliasFields` of `GET /api/aliases` (R0,
+The parts of the Settings step (issue #752; what it looks like is said in the machine page's section, «The Settings step»), the same for a saved assembly and for a new one. The two hosts read
+their own records and bring a `SettingRow` per setting; nothing under them knows whose table it is. What a host hears of its table are its own hooks
+(`hooks`: the attributes of a row, a group, a control, a tab …), so one setting is `data-cell-settings-value` in one and `data-launch-value` in the other.
+
+`SettingRow` is all that is known of one setting: its alias and its command on the engine ID, the value, why it is refused, the number that comes by itself
+(`auto`), the value before the change, the advice, what somebody else saved, where the value came from, its words in the command. `SettingsTable` says which rows stand
+in which groups; `SettingsRow`, `SettingField` and `SettingNote` draw one. `SettingsMain` is the group «Main», `SettingsMeaning` finds its seven: by the role an alias
+holds or by the flag its command writes, never by its ID or its name. The words under «3 · Settings» of the path read the same table (settings-line.js).
+`SettingNumber` writes a number with its thousands apart from five digits on, and reads one so written; `WindowScale` and `ShareScale` are the two sliders.
+
+`SettingsHands` has one listener of each kind for the page. A slider, «−», «+» and «×» write the box of their row and say `input` of it, so a host hears one thing: a word
+typed into a field. It also has the tabs, the search, what is unfolded, and the words of the row under the hand, lit in the command. A row stays in its group
+while the keyboard is in it (`SettingsView.stays`), and goes where its value has it once the press that took the keyboard is over.
+
+A finger, or a pen, may be on a slider only to scroll the table by it. The browser moves the slider at the very touch, takes the gesture for its scrolling later
+(`pointercancel`) and puts nothing back. So the word of the touch is held (`SlideTouch`) and said once the finger goes along the slider or is lifted from it: a gesture that scrolled
+changed nothing — no edit, no draft made or lost, no question to the controller, the keyboard where it was. Where the browser takes a slider that is already being drawn, the word before
+the touch is put back. The page is not drawn anew under a finger on a slider (`busy`, read by `topologyInteractionActive`): the keyboard, which holds the drawing back for a mouse, comes
+to the slider only when the finger draws it. A mouse says its word at the press.
+
+A table thrown by a finger flies on by itself, and the next finger is put on it to stop it, wherever it comes. The browser tells of no gesture taken then. So a finger that came while the
+table flew says nothing when it is lifted from a slider: the gesture before it was taken to scroll (`thrown`), and something scrolled less than 200 ms before it came (`rolled`, `STILL`) or
+what the slider stands in scrolled while it was there. Gone along the slider, it draws it. A scroll of the page's own, with no gesture before, is no flight. The mouse some browsers make
+up after a finger moves no slider (`echo`).
+
+`SettingsPaint` writes a drawing over the old one in place (in-place.js): the field under the hand is the very same element before and after, a box is told its value only
+where it says another one (`HeldControl.holds`: «0.» is the number 0 being typed), and the row under the hand, or the first one seen, is held at its height. The board's own drawing of the
+stage goes the same way (`over`, machine-models.js `patchBuild`); one that writes the whole block (a change of the assembly's state) gives the scroll back. `SettingsFit` measures whether the
+buttons of a list fit their column, and whether the block is so low or so narrow that the step scrolls whole (`is-whole`), in the same task the table was drawn in, and keeps the
+answers for the next drawing. The stylesheet asks for no height of the block: the page weighs it by its floor first, and a rule of a low block would hold for that moment of every
+layout, its boxes made anew and a slider taken from the hand that draws it.
+
+`SettingsView` is how a person has one build's table open: the tab, the search, what is unfolded. It lives as long as the page. The tab is chosen once, at the first drawing: «All N» where under «Main» there is nothing
+to show. `SettingsHead` draws the facts with the search and the acts, and the lines about the whole step; `SettingsCommand` the launch command, folded to the words of the
+settings and the build's own ones, unfolded whole, each word in the colour of its source.
+
+Pinned by `scripts/test_js_settings_step.py` (the table by itself), `scripts/test_cell_settings_css.py` and the tests of the two hosts.
+
+- Owns: `SETTINGS_HANDS` — the hosts joined, the row lit, whether the mouse is down, the fingers on the sliders; `SETTINGS_FIT` — the settings whose variants stood as a list, and whether the step scrolled whole. A `SettingsView` belongs to its host.
+- Key exports: `SettingsTable`, `SettingsRow`, `SettingField`, `SettingNote`, `SettingRow`, `SettingsMain`, `SettingsMeaning`, `SettingNumber`, `WindowScale`, `ShareScale`, `SettingScale`, `SettingsView`,
+  `SettingsHands`, `SETTINGS_HANDS` (`join`, `bind`, `drawn`), `SettingsPaint` (`write`, `over`, `drawn`, `scroller`, `seek`), `SETTINGS_FIT`, `SettingsHead`, `SettingsCommand`; isolated-words.js `IsolatedWords`.
+
+## cell-settings.js / cell-settings-step.js / cell-lines.js / settings-id-grid.js
+
+The settings of a saved assembly, edited in the Settings node of its block (1.3.625). Since issue #195 this is the whole way to them: the cell's dialog is removed. Since #650
+step 4 the step says a build by alias, and since #752 it is the table above. `CellSettingsStep` draws it (cell-settings-step.js); `CELL_SETTINGS` holds the form, the edits, the
+presses and the asking.
+
+`reading(key)` makes the rows of a build. Its values are what the form holds, or, for another build, what the board says of it. A build that keeps no values shows none: one still on its fields of an engine ID whose
+builds start from values says the values the controller's move makes of its fields (`BuildDraft`), and «Put the assembly onto these values» takes them, for «Apply». An engine whose
+builds start from their fields says so, and its settings are the service fields. The page reads no `aliasFields` of `GET /api/aliases` (R0,
 `scripts/check_front_dictionary_reads.py`): on a build on fields a field is an alias's only as the field of a role the alias holds.
 
-The picker of engine IDs is the build window's grid (engine-id-grid.js, issue #720, the owner's variant Б; `settings:<key>` its box),
-drawn by `SettingsIdGrid` (settings-id-grid.js: the marks it orders by, the grid, the tiles and `offer`, what the picker offers; made on
-its first use, `ids`, as a member of `CELL_SETTINGS` must be — test_js_boot.py): the search, the filters and the tiles of a new launch
-(`SettingsTile`, issue #748), with no «⋯» — the engine's block belongs to a new launch, and a reason why an ID cannot be taken stands on the tile
-whole. Each ID says how many aliases have a command on it, a grey number the end of the toolbar explains (`legendHtml`); the one the build is on
-says «now», the one tried «trial», in yellow. It is a card of its own, whatever stands over it. No ID is refused for the model's file any more
-(`runnerAvailability` is not asked); an ID whose engine the registry lacks is shut, with why, and an ID of commands only starts nothing and is
-not drawn. A build of
-no model file (an empty `MODEL_FILE`) has no model, so no marks and no stars, and that is no fault. The row of the build's ID says the same, and so does step 1 of the build's path on the machine page
-(machine-build.js `engineStep`: «E1 · llama.cpp v1.1.0», the catalog read once by `AliasCatalogReader.PAGE`). Any ID but the current one
-is tried first, one of the build's own engine too (the owner's mockup 3: E1 → E2, both llama.cpp); the trial stands above the long list,
-its words and its buttons in sight at once. What it says of the line is what a save on that ID would keep the build on, asked of the
-controller for the config «Take» would leave (`POST /api/aliases/basis`, `BuildLineSources.basis`: the save's own decision, the code
-`LaunchLines::tried` runs without writing. A command engine needs explicit `values`; the answer of a trial that ended or another replaced is let go — round 3 of #650). The form
-says that config before the pick (`CellForm.readAs`, note 18165 of #651): the fields a runner's choice writes (`runnerChoiceWrites`) over
-its own, and the values taken into the fields of their aliases; a pick it cannot say before — an engine by link mounts its own fields, a
-choice of Strata fills its model's helpers — is not asked about, and the trial says where to check the line after the choice. On its
-values (`data-t-state="values"`): the line will be built by its commands, and the values of the set aliases with no command there stay in
-the build and leave the line (the owner's mockup 3). On its fields (`fields`): the caravan still builds the start command from the
-build's fields — neither promise. Not known (`unknown`: not answered yet, or the asking failed): where to check the line after the choice,
-the block «New command (on the machine)» by its name on the screen. In each it names every set alias with no command there with its value
-(«Continuous batching — off»; a long list of them scrolls in its own box), which values its commands do not take (a choice not on its
-list — not written into its fields), each advice it cannot place, and that a running build takes it at its next start; «Take» moves the form's runner with the ID (`CellForm.pick`) and writes the values into the new ID's fields. A pick is not
-applied until Apply, as a field is not: the foot names the engine ID, and the next save sends it (`engineId` of `save-config`). Under the
-rows the line of the build as the controller builds it (`/api/llama-command-preview`, `runnerCommand`, with the form's `engineId`: the
-controller checks the version that start runs on), each word coloured by its source (`BuildLineSources`: the service part — the
-launcher, where it listens, the model and its name, by the field the controller names for each word, and every word behind a flag the
-engine ID keeps for the caravan, its `reservedFlags` —, the build's fields, the aliases' commands, the build's own words), asked a moment
-after the last edit — one question per burst, the older answer dropped, the old words kept and dimmed while it is asked. A refusal is said
-in the controller's words (the one a start meets), no line yet as such, and a question not answered as that.
+The step takes the form as soon as it stands on the page (`mounted`, `take`), whatever opened it. It does not when nothing may be changed now, and when the form holds another build
+with edits not applied: those are never let go without a question (`open`, `leave`).
 
-The second half — the service fields, the build's own fields and its own words — is one button: it moves the one form node (the `hostId`
-seam of #196, remote-cells.js) into a host inside this tab, and the host it left stays empty; pressed again, the editor goes home
-(`#cellEditorHome`). The second half stands in place of the first (the owner's mockup 4, `data-cws-half="fields"`): «‹ Alias values» on
-top beside the pressed «Service fields and assembly fields ▾», then one column in the mockup's order — the service fields (the model and
-its name at the machine's entry, its place: the compute target, the map of the cards, what the model takes; the scout's cache; then the
-caravan's tools of the build: backups, the schedule, the model cache), the assembly's fields, its own words — and the line of the build
-last. Rules of the host give the editor's parts their order (its parts stand as the column's items, `display: contents`; the markup stays
-one node); the editor's header, its tabs, its search and its two old command panels are not drawn there, and neither are the fields the
-aliases already show or the runner tabs (the build picks an engine ID above); a build of no engine ID keeps its tabs, its only way to an
-engine. «Only set or advised» puts away the empty fields there, and the head of the fields says how many with «Show all»
-(`data-cws-more`). The line says the key of the engine's API by dots, `--api-key ••••`: the controller masks it in its answer
-(`ShownLine`), and the field «API key» is a password box (`secretFields`, constants.js) — the key itself stays in the build's config,
-which the form saves back. `CellSettings.mounted`, called by
-topology-render.js after each lane repaint, brings the editor back to a reopened tab and carries the caret across. A search by an alias's
-name, ID, comment, role or command, or by a value, and «only set or advised» (on by default) filter by class (`cws-off` hides, `cws-found` marks): never redrawn, so the caret survives. One rule says whether a row
-stands in sight (`sight`), for the filter and for the markup of a list written again, so the whole list is not seen even for a moment
-(issue #750). «Only set or advised» leaves two rows more: one with a change not applied, and the one the keyboard is in. A value written redraws the rows once,
-and the control the keyboard was on gets it back with its caret (`HeldControl`, held-control.js) and the text typed: a value is read without the spaces at its edges, and the space typed
-before the next word stays in the box. The stars are the aliases' favorites of /params (alias-favorites.js): a starred row stands first
-in its group. «+ Add alias» goes to /params, and «Save as a set…» keeps the build's values as a set — by meaning, until the sets move to
-aliases (B11). The links go in this tab (`check_same_tab_links.py`). A form filled for a build by another hand (the launch builder's
-headless fill, launch-config.js) is handed here with `adopt(key)`, and `release(key)` when that hand lets it go.
+The engine ID in the facts opens the picker: the grid of engine-id-grid.js (`settings:<key>` its box), drawn by `SettingsIdGrid`. Any ID but the current one is tried first, and the trial says
+what taking it changes: the settings that have no command there, the values its commands do not take, the advice that cannot be placed, and whether the build stays on its values — asked of the controller for the
+config «Take» would leave (`POST /api/aliases/basis`, `BuildLineSources.basis`: the save's own decision, the code `LaunchLines::tried` runs without writing). A pick is not applied until «Apply», and the bar
+names it. No ID is refused for the model's file (#720); one whose engine the registry lacks is shut, with why.
 
-What the person changed is said at the tab's foot by name — the engine ID picked, an alias's field by the alias's
-name, any other field by its own (four, then "and N more") — with Discard (the form filled again, from the record saved now) and Apply (the form's
-own save, its question and its answer; a running build keeps its old settings until it restarts, and the foot says so — before the save, and
-after it). What the change is, what «Apply» writes and what somebody else's change does to the open tab is build-edit.js, below.
-How the foot is drawn and what it says after a save is settings-bar.js and settings-run.js, below. While the save is on its way the foot is
-busy. A field typed while the save was on its way stays not applied. The form is one,
-and holds one build: the tab keeps its edits and asks about them itself (`leave`), and a tab of another build does not fill the form while
-a field or an engine ID here is not applied. When the form is filled for another build by any hand, the tab held before is drawn idle.
+`CellLines` is the launch command of a build as it stands, asked of the controller (`/api/llama-command-preview`): for the build in the form with what is not applied, for any other as it is saved. A question goes
+250 ms after the last change, one a burst; until its answer comes the former words stand dim, and an answer to an older question is let go. A refusal is said in the controller's words. The page builds no
+command of its own: its copy of the builder drew, after #651 step 1, a line no start runs. The key of the engine's API is said by dots, `--api-key ••••` (`ShownLine`); the key itself stays in the config, which
+the form saves back. The launch command is asked with the machine's own folder of models where the record names none (`NewCellDefaults.housed`).
 
-The map is a second `PlacementPanel` drawn from the form into the Memory tab (memory.js `mountPlacementMap`). The board repaints the lane
-wholesale, so the build, the search and the edits are kept here. The form's filling and saving are heard through `CellForm.on`, and the
-form moving between hosts — `moved` — redraws the tab so the button reads how the editor stands.
+The service fields, the build's own fields and its own words stand in the place of the table: the one form node (the `hostId` seam of #196, remote-cells.js) moves into a host inside
+the step, which no drawing writes over (`data-in-place-kept`), and goes home (`#cellEditorHome`) when the table is asked back. The fields the settings above already show are put away there, and the empty ones
+are counted with «Show all». A build of no engine ID keeps the form's tabs, its only way to an engine.
 
-- Owns: `CELL_SETTINGS` — the build the form holds for its window (`key`), what the person changed of it (`edit`, a `BuildEdit`), the search,
-  «only set or advised», the picker and its trial, the line as last answered,
-  whether a save is under way, and whether it is bound. The rules it draws with are build-values.js's.
-- Key exports: `CellSettings` (`HOOKS`, `ENGINE`, `HOME`, `LINE_WAIT`, `provenance`, `keepFocus`, `underCaret`, `sight`, `holds`, `fieldsOpen`,
-  `dirty`, `idChanged`, `pending`, `reading`, `numberOf`, `open`, `adopt`, `release`, `refill`, `settle`, `told`, `catchUp`, `leave`, `setValue`, `takeAdvice`,
-  `sync`, `apply`, `discard`, `fields`, `saveAsSet`, `togglePicker`, `pickId`, `takeId`, `cancelTrial`, `html`, `valuesHtml`, `footHtml`,
-  `followBoard`, `paint`, `paintFoot`, `askLine`, `mounted`, `bind`), `CELL_SETTINGS`; settings-id-grid.js `SettingsIdGrid` (`fits`, `read`, `grid`,
-  `offer`, `legendHtml`, `html`).
+What the person changed is named in the bar under the card, three names and «and N more», with «Discard» (the form filled again, from the record saved now) and «Apply» (the form's own save, its question and
+its answer). What the change is, what «Apply» writes and what somebody else's change does to the open step is build-edit.js; the bar is settings-bar.js; both below. A build may trust the model's own code from here (`trust`: the alias of the role
+`trust-model-code`, or, on fields, the field): an edit as any other.
+
+The map is a second `PlacementPanel` drawn from the form (memory.js `mountPlacementMap`). The form's filling and saving are heard through `CellForm.on`, and the
+form moving between hosts — `moved` — redraws the step. `CELL_SETTINGS.followBoard` is told every reading of the board.
+
+Pinned in `scripts/test_js_cell_settings.py`, `scripts/test_js_settings_merge.py` and, by hand in a real Chrome, by the tests «The Settings step» names.
+
+- Owns: `CELL_SETTINGS` — the build the form holds (`key`), what the person changed of it (`edit`, a `BuildEdit`), how each build's table is open (`views`), what the board said of each (`cells`), the commands as last answered (`lines`, a `CellLines`), the picker and its trial, the
+  reading of the aliases, whether a save is under way.
+- Key exports: `CellSettings` (`HOOKS`, `provenance`, `engineName`, `engineWords`, `codeOf`, `trustOf`), `CELL_SETTINGS` (`tell`, `html`, `footHtml`, `reading`, `holds`, `open`, `take`, `leave`, `setValue`, `takeAdvice`, `trust`, `apply`, `discard`,
+  `pending`, `followBoard`, `mounted`, `paint`, `bind`), `CellSettingsStep`, `CellLines` (`follow`, `said`, `of`, `gap`, `forget`), `SettingsIdGrid`.
+
+## launch-settings.js / launch-settings-step.js / launch-rows.js / launch-line.js / launch-flags.js / launch-draft.js / settings-set-tiles.js / launch-set-names.js / maker-text.js
+
+The settings of a new assembly (issue #752). `LaunchSettingsStep` draws the step off the build window (machine-build.js); `LaunchSettingsPanel` has its presses and what is not of a drawing: the questions to the controller, the windows of
+the sets, how the table is open (`view`, one for each model and engine).
+
+`LaunchRows` says of every setting whose value the launch starts with: the person's change (`edit`), the set's, or the caravan's — what the caravan adds under a set (`MachineBuild.caravanValues`), the model's window among them.
+The fact «Starts with», the groups of the table, the bar and the refusal of a start (`MachineBuild.refusal`) read it here, so their numbers are one. A value of the set that does not go is named with why (`lost`): the set keeps it, for where it does. A
+word the person typed that its template refuses stops the start until it is put right (`wrong`). A setting the launch's model takes none of has a row with no control and says so (`barred`).
+
+`LaunchLine` asks two things of the very config a start would keep: the launch command, by `CellLines`, and the memory ceiling, by `RamPlanAsk`. One question for a burst of changes; the former ceiling does not stand while a new one is counted («counting…»), the former
+command's words stand dim. With another engine ID, file or machine they do not stand at all: they would be another launch's. `LaunchFlags` holds the flags of the launch against the help of the engine on that machine, or of the build the caravan was checked
+with, and says which.
+
+`LaunchDraft` is what a person changed over a set. The set is never changed. There is one draft for a model and an engine, in the browser (launch-preferences.js), and it waits on its tile while another set stands. It holds all its values and its base: the
+key of the set it grew from, with the values that set had then. By these a change is told from a value that was there, whatever was saved into the set since. «Discard» and «Delete the draft» put the base back. A draft with no change left ends by itself.
+One made over a build's own set says so (`whole`): the caravan adds nothing under it. A draft kept by an earlier version has no base, or only the id of a person's own set, and is read as before.
+
+`SetTiles` draws the sets in their order: the maker's, the caravan's defaults, the person's own, those of the model's saved builds, the draft. A tile (`SetTile`) is two lines: the name (`LaunchSetNames.of`, the one place a set is called by, wherever it is named) and the main of the values the launch
+would take of it — all up to three, else two and how many more —, or why it cannot be taken. The hover names them all. `MakerText` is the maker's own words, whole, in a small window.
+
+Pinned in `scripts/test_js_launch_settings_step.py` (the step and its presses), `scripts/test_js_launch_settings.py` (the build window and the rules), `scripts/test_js_launch_sets.py`, and by hand in a real Chrome by the tests «The Settings step» names.
+
+- Owns: `LaunchSettingsPanel` of `MACHINE_BUILD` — the views, the last question of the launch (`line`), the editor of sets. The draft and the names are the browser's (launch-preferences.js).
+- Key exports: `LaunchSettingsPanel` (`bind`, `html`, `mounted`, `paint`, `blocks`, `blockEngine`), `LaunchSettingsStep` (`HOOKS`), `LaunchRows` (`rows`, `counts`, `changed`, `lost`, `wrong`), `LaunchLine` (`follow`, `said`, `ceiling`, `unsent`), `LaunchFlags`, `LaunchDraft`, `SetTile`,
+  `SetTiles`, `LaunchSetNames`, `MakerText`.
 
 ## build-edit.js / train-places.js / saved-now.js / held-control.js
 
@@ -3098,12 +3146,14 @@ page double: the whole request, somebody else's change, the keyboard) and `scrip
 
 ## settings-bar.js / settings-run.js
 
-The foot of the Settings tab (issue #652). `SettingsBar` draws it and keeps it out of the way of the hands. The foot used to be the last line
+The bar under the card of the Settings step (issue #652; of a new assembly too since #752). `SettingsBar` draws it and keeps it out of the way of the hands. It used to be the last line
 of what the stage scrolls: on a window of 1877 × 952 its buttons lay 590 px under what was seen. The Settings node now has two parts
-(`CellStage.paramsHtml`): the list, which scrolls by itself (`data-stage-list`), and the foot under it, which sticks to the lower edge of what
+(`CellStage.paramsHtml`): the step, whose table scrolls by itself (`data-setting-list`), and the foot under it (`data-setting-foot`), which sticks to the lower edge of what
 is seen of the block (launch-path.css). So the buttons are on the screen wherever the list or the page is scrolled. With nothing to say the
-foot is empty and takes no room. It stays on the page all the same, a group named «Settings»: the keyboard of a button that is gone, or waits
-for an answer, stands there (`paint`, `answered`; issue #750). Its coming moves nothing, with one exception: a field that has the keyboard and would lie under the foot is
+foot is empty and takes no room. It is made at every drawing of the block, as the table over it is (`CellDetails.foot`): a reading that changes nothing of the lanes writes the block over itself
+with the details of their last drawing, and a foot kept in those took the two buttons away from a change made since. It names what was changed, three settings and «and N more» (`names`), in the order of the table, «Main» first (`SettingsMain.inOrder`), and after them why a value
+is not taken: its row may be scrolled away.
+Its place stays on the page all the same, a group named «Settings»: the keyboard of a button that is gone, or waits for an answer, stands there (`paint`, `answered`; issue #750). Its coming moves nothing, with one exception: a field that has the keyboard and would lie under the foot is
 brought clear of it (`keep`), by just what the foot hides of it. A press moves the list only when it is on such a field itself, half under the
 foot: the whole field comes in sight. A press in any other row leaves the list where it is — «▾» (it takes no keyboard, so the field typed into
 may be far out of sight), a value of an open list, a star, the row's name. The words take two lines at most, three in a narrow block; the rest
@@ -3112,7 +3162,11 @@ is scrolled to inside them and is whole in the hover.
 After «Apply» over a running process the same place says «Saved. Takes effect after the model restarts.» (`savedHtml`), with no button: the
 owner decided on 2026-12-22 that the page offers no restart there. It stands as long as that process runs. A new change takes its place with
 the two buttons, and «Discard» gives it back. A model on its way is no different: its start had read the settings before the model was copied
-or read, so a save made meanwhile waits for the next one. An assembly that stands gets the toast «Saved.», as before.
+or read, so a save made meanwhile waits for the next one. Of an assembly that stands, and of one whose process runs on these very settings, the same place says «Saved.» (#752). From the press on «Apply» to the
+end of the save it says «Saving…», and both buttons are shut.
+
+Of a new assembly the bar says what the person changed and that the launch takes it without saving, with «Discard» and, for an administrator, «Save as a set»: nothing there waits to be applied. Where the browser
+does not keep the draft, the bar says that too.
 
 `SettingsRun` decides whether there is such a line. When the page says it and when it stops is `SavedRun` (saved-run.js), the page's one memory
 of what a process runs; the train under the map keeps its own place in it, and the line stands only where «Apply» was pressed last. What is
@@ -3120,26 +3174,26 @@ compared there is told by `SettingsRun`: two records of the board cannot be comp
 an empty word or as the default it was shown by, and the form reads both records alike. So a record and what
 the form reads of it are the same settings (`filled`), and so are the record sent, what the form reads of it and the record that came of it (`saved`, `read`). The
 places of the train's parts (`trainLayout`) are no field of the form and are taken from the record (`ofForm`): a projector moved to another card is another start (issue
-#750). The values of the process brought back and applied leave nothing to wait for: no line, and the toast. An empty field is no field, the order of the fields
+#750). The values of the process brought back and applied leave nothing to wait for: the line is «Saved.». An empty field is no field, the order of the fields
 says nothing, and the role words the controller lays over a record (`AliasRoles.KEY`) are left out. The cache switch is not counted, as the
-tab does not count it as a change.
+step does not count it as a change.
 
 A reading of the board that set out before the controller's answer may still say the settings of before the save. It is told by the numbers of
 the readings (`TOPOLOGY_READINGS`, state.js) and is not believed, so the line does not blink. Every reading that landed is followed
-(`CellSettings.followBoard`), for every assembly, also with the tab closed. A reading never redraws the foot while its buttons are there: one
-of them may have the keyboard.
+(`CellSettings.followBoard`), for every assembly, also with the tab closed. A reading never puts another foot in the place of one with its buttons: one
+of them may have the keyboard. Where the block is written over itself, the new words are laid over the old ones and the buttons stay the same (in-place.js).
 
 What the page cannot know: with which settings a process was started. No field of the board's row says it. `savedCommand` is the line of the
 next start, `slotConfig` and `slotValues` are what is saved now, `commandHistory` is kept for a typed command only, and `startedAt` is a moment
 without settings. The page takes the first record it hears of a process for what the process runs. So a reload of the page ends the line, and
 settings saved before the page was opened are not told from those of the process.
 
-Pinned in `scripts/test_js_settings_run.py` (which settings are the same, and the readings), `scripts/test_js_cell_settings.py` (the tab's foot),
+Pinned in `scripts/test_js_settings_run.py` (which settings are the same, and the readings), `scripts/test_js_cell_settings.py` and `scripts/test_js_launch_settings_step.py` (the bar of either kind),
 `scripts/test_js_remote_cells.py` (`settings_*`: the whole way with the real form and save), and in a real Chrome, by hand,
 `scripts/test_js_settings_bar_chrome.py` (where the foot stands in four windows and six languages).
 
 - Owns: `SettingsRun.kept` (one per assembly the board named: which words are the same settings, and what was saved and not read back yet).
-- Key exports: `SettingsBar` (`HOOKS`, `NAMED`, `html`, `savedHtml`, `follow`, `paint`, `answered`, `keep`, `bind`), `SettingsRun` (`follow`, `filled`,
+- Key exports: `SettingsBar` (`HOOKS`, `NAMED`, `html`, `placeHtml`, `barHtml`, `names`, `savedHtml`, `follow`, `paint`, `answered`, `keep`, `bind`), `SettingsRun` (`follow`, `filled`,
   `saved`, `waits`, `line`, `words`, `ofForm`).
 
 ## build-values.js
@@ -3149,39 +3203,27 @@ a template takes a value, the controller's verdict (template.rs `check_value`) f
 aliases in the order of /params and the fields each keeps its value in on a build still on its fields: the fields of the role it holds
 on the ID, by the engine's registry row (`roleFields`; #651 step 5.4c, R0: the role is the one link between a field and an alias, and
 an alias that holds no role keeps its value in no field) —, the reading of a config into values and refusals (`read`, the translation's
-`value_of`) and the fields to write for a value (`write`); `AliasLineWords` — what an alias writes into the line for a value, and the hint of its template;
+`value_of`) and the fields to write for a value (`write`); `AliasLineWords` — the number the launch takes where an alias has no value (`auto`: the model's window, the place's threads), and the hint of its template;
 `ModelAdvicePlaces` — the model's advice (llama.cpp's flags, `advice` of a library row, models/advice.rs) placed in the one alias whose
 command writes the same flags, and the advice not placed, named; `BuildLineSources` — the source of each word of the line, by the field the
-controller says made it; `AliasCatalogReader` — the page's one reader of `GET /api/aliases` for the form; `CellLines` (#651) — the line a
-saved build of the llama.cpp family starts with, as the controller builds it, for the side panel of a node's server
-(topology-nodes.js `nodeServerDetailHtml`): the same asking as the Settings tab's «Новая команда (на машине)» (`BuildLineSources.ask`:
-the build's config without `roleWords`, its machine, its engine ID), made only while the operator keeps the block open
-(cell-details-control.js opens it), once per build as it stands, and drawn into the block when the answer comes. The page builds no line of
-its own any more: its copy of the builder drew, after #651 step 1, a line no start runs. `scripts/test_js_build_values.py`
+controller says made it, or by the alias the answer names for it (`aliases`); `AliasCatalogReader` — the page's one reader of `GET /api/aliases`, for the form
+and for a new assembly. Who asks for the launch command, and when, is cell-lines.js. `scripts/test_js_build_values.py`
 holds the reading, the writing and the checks to the controller's half in `contract/build_values.json`: saving the form gives the values
-the translation of the fields reads; `scripts/test_js_topology_nodes.py` holds the panel's asking (`server_detail_line_*`).
+the translation of the fields reads.
 
-- Owns: `CELL_LINES` — the last line asked of each cell, and the build it was asked for.
-- Key exports: `AliasValueCheck`, `BuildValueFields`, `AliasLineWords`, `ModelAdvicePlaces`, `BuildLineSources`, `AliasCatalogReader`,
-  `CellLines`, `CELL_LINES`.
+- Owns: `AliasCatalogReader.PAGE` — the page's one reading of the aliases.
+- Key exports: `AliasValueCheck`, `BuildAliasValues`, `BuildValueFields`, `PlannedBuild`, `BuildDraft`, `AliasLineWords`, `ModelAdvicePlaces`, `AdviceWrites`, `BuildLineSources`, `AliasCatalogReader`.
 
 ## alias-settings.js
 
 For a package with its own start line, the registry returns `start.fields` with both substitutions and switches, each once. The manifest separates the two lists.
 
-The rule for drawing one alias of a launch as a row in the launch builder's Settings step (launch-settings.js `LaunchSettingsPanel`,
-#651 step 5.4c). It took the place of `meaning-settings.js`, the drawing of the dictionary's meanings: the page reads no dictionary, so a
-row says the alias's own words — its name, its comment from /params, its template, the flags of its command on the launch's engine ID —
-and no field of a build stands behind it. `AliasSettings` is a rule without state; the builder holds the picked card and the edits and
-brings them. `source` names where a value came from: an edit beats everything (Edited), then the card the values stand on (a set, the
-maker's numbers, a draft, a saved build's own card of the same engine), otherwise the caravan. `defaultWord` says what the engine decides
-where an alias says no value, by the role the alias holds, never by its ID: the trained window for the holder of the window, the place's
-threads for the holders of the threads, the engine's own word for the rest. `field(...)` builds the row through string hooks
-(row/control/toggle/remove), so the host keeps its own markup. `value` reads a typed word as the value the launch keeps: an empty window
-is the model's own (0) only on an engine of llama.cpp's config. `skipped` names each value a card leaves unsent, with the page's words
-why — never dropped in silence.
+The rule of one alias of a new launch (#651 step 5.4c): the page reads no dictionary, so an alias is said by its own words, and no field of a build stands behind it. `AliasSettings` is a
+rule without state. `defaultWord` says what is decided where an alias says no value, by the role the alias holds, never by its ID: the trained window for the holder of the window, the place's
+threads for the holders of the threads, the engine's own word for the rest. `flags` are the flags its command writes. `value` reads a typed word as the value the launch keeps: an empty window
+is the model's own (0) only on an engine of llama.cpp's config. Its row is the table's (settings-row.js, #752), and whose value stands in it is said by `LaunchRows`.
 
-- Key exports: `AliasSettings` (`source`, `defaultWord`, `flags`, `field`, `skipped`, `value`).
+- Key exports: `AliasSettings` (`defaultWord`, `flags`, `value`).
 
 ## split-mode.js
 
@@ -3270,8 +3312,8 @@ model no row is (an HF repo id among them), a config.json nobody read. Nothing i
 fields. `refusal(name)` says why there is no
 start, in the key the controller's own answer names (`startCodeRefused`), and is the words a withheld ▶, a Power's line and the refusal's toast
 all say. The launch being built has words of its own (`launchCodeRefused`, `LaunchTrust.words`): they stand beside the press that turns the
-trust on (issue #703), and a saved assembly has no such press on its screen; the cell's form, where the field of the trust is the box in front
-of the operator, says the Settings step's words (`launchCodeNeeds`).
+trust on (issue #703). The Settings step of either kind of build says it by `bvCodeNeeds`, with that press beside it (`SettingsHead.codeHtml`, #752); the cell's form, where the field of the trust is the box in front
+of the operator, by `launchCodeNeeds`.
 
 - Owns: nothing; the facts are the library's rows and the launch's fields.
 - Key exports: `ModelCode`.
@@ -3757,7 +3799,7 @@ reader, one reading for both cards.
   the cell always had — kept by the controller in its slot (`set_note`, `POST /api/topology/server-slot/note`, at most
   280 characters) and carried by the topology as `cellNotes` — drawn on the machine's page in a saved assembly's Power node
   (`machine-model-note`, 💬 as on its card; a press asks for it again). One with none is written in the Settings node's
-  details (the note box of `nodeServerDetailHtml`); the ✎ that stood by the buttons of its row went with the row's old
+  details (the note box of `ServerDetail.rows`); the ✎ that stood by the buttons of its row went with the row's old
   form (issue #104). A cell a start moves to another port keeps it. Pinned by scripts/test_js_cell_note.py.
 
   On the machine's own page the same facts are drawn by `ModelDisk` (model-disk.js, 2026-11-03; the owner: "make it
@@ -3872,8 +3914,8 @@ reader, one reading for both cards.
   scout owes it stops saying when the run's port is seen listening, so a cell that has served for a day is not "on
   its second attempt". How soon the start is stays with the scout: `due` is its clock, and a countdown read from a
   report goes stale between two of them. Where the controller refused that start, the note says why (`crash.refused`, `{error, key, params}`, issue #755):
-  the chip's hover and the line of the fall in the window's log add it to the reason of the fall, in the reader's language (`errorWords`). A model of an
-  on-demand group whose card is another's by then does not come back by itself (`onDemandStartAfterFall`), and nothing says «restarting…».
+  the chip's hover, the line of the fall in the window's log and the state in «Build details» add it to the reason of the fall, in the reader's language
+  (`errorWords`). A model of an on-demand group whose card is another's by then does not come back by itself (`onDemandStartAfterFall`), and nothing says «restarting…».
 
 ## pace.js
 
@@ -4622,7 +4664,7 @@ page just loaded, and a toggle touched for one cell came stated into the next on
   read `strataPanelNote`, which says the draft layer their start brings; a build reads `strataBuildPanelNote` (#563): its start brings
   the build's files and no draft layer. Only `renderCellPreviews` calls it. `scripts/test_js_llama_edit.py` pins both.
 - `renderOwnCodeNote(pfx)` (issue #167) says above the box of the trust what the model these fields name says of its own Python code —
-  `ModelCode.ofConfig` read of the form's own fields (`readConfigForm`'s way: a ticked box is "1"), the Settings step's words
+  `ModelCode.ofConfig` read of the form's own fields (`readConfigForm`'s way: a ticked box is "1"), in words of its own
   (`launchCodeNeeds`), nothing at all while nothing refuses the start. It runs from both redraws of the panel: `renderRunnerTabs`
   (open, picked model, switched runner, language) and `renderCellPreviews` (every edit, the tick of the box among them), so the line
   never outlives the field it was read from. `scripts/test_js_llama_edit.py` pins it, negative for an HF repo id, a row whose config.json
@@ -4682,7 +4724,7 @@ The card's ⚙ and every other door lead to the machine's page with the Settings
 (topology-nodes.js `openNodeServerDetail`); the tab asks about edits not applied itself (`CellSettings.leave`) before a filling.
 The form's Apply button is the tab's foot's (`data-cell-window-apply`); the busy signal while a save is on its way is the
 foot's own (its buttons disabled), not a header button's. A save over a running process is said in the foot's place for as long as that
-process runs (`SettingsRun.saved`, settings-run.js), any other one by the toast «Saved.».
+process runs (`SettingsRun.saved`, settings-run.js), any other one as «Saved.» in the same place; a save of a build that has no row on the board yet, by the toast.
 
 The editor's DOM is one node, `#cellEditor` (index.html), waiting in its hidden home `#cellEditorHome` between mounts,
 and `mount(hostId)` is the only hand that places it; `hostId()` says where it stands ("" while nothing has placed it — an absence,

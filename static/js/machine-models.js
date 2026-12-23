@@ -22,6 +22,7 @@ import { LAUNCH_SAFETY_MOTION } from "./launch-safety.js";
 import { JOBS, JOB_LABELS, JOB_ICONS, JOB_MARKS, cellRunnerId } from "./model-jobs.js";
 import { BuildAliasValues } from "./build-values.js";
 import { SettingsLine } from "./settings-line.js";
+import { SettingsPaint } from "./settings-paint.js";
 import { ModelRating } from "./model-rating.js";
 import { MachineModelsSort } from "./machine-models-sort.js";
 import { ModelSources } from "./model-sources.js";
@@ -962,10 +963,7 @@ export class MachineModels {
     // room of another path was put at its top before this drawing, machine-build.js `leaveRoom`), and the node shown is brought into sight
     // there only when it is another one (`reveal`).
     const nodesTop = Number(old.querySelector?.("[data-build-nodes]")?.scrollTop) || 0;
-    const keepRoom = (part) => {
-      const nodes = part?.querySelector?.("[data-build-nodes]");
-      if (nodes) nodes.scrollTop = nodesTop;
-    };
+    const keepRoom = (part) => Object.assign(part?.querySelector?.("[data-build-nodes]") || {}, { scrollTop: nodesTop });
     // What a stage written again, alone or in its block, is given back: the text typed, the shelf, its presses with the settings' fields (topology-render.js
     // `bindMachinePart`) and, now that it is as long as it was, its scroll — of the same block at the same node (#750).
     const top = Number(LaunchStage.scroller(stage)?.scrollTop) || 0, same = stage?.dataset?.tId === MachineModels.nodeOf(parts?.stage);
@@ -990,10 +988,11 @@ export class MachineModels {
       if (parts.stage !== before.parts.stage) {
         // The requests a saved assembly answers, opened by the operator in its Power node, stay open across the writing (request-reasoning.js).
         const opened = new Set([...(stage.querySelectorAll?.("[data-reasoning-request][open]") || [])].map((row) => row.dataset.reasoningRequest));
-        stage.outerHTML = parts.stage;
+        const laid = same && SettingsPaint.over(doc, stage, parts.stage);   // the settings stay under the hand that changes them (issue #752)
+        if (!laid) stage.outerHTML = parts.stage;
         const written = old.querySelector("[data-build-stage]");
         for (const row of written?.querySelectorAll?.("[data-reasoning-request]") || []) row.open = opened.has(row.dataset.reasoningRequest);
-        giveBack(written, written);
+        giveBack(written, laid ? null : written);
       }
       return LaunchKeys.resume(old, keys);
     }

@@ -35,7 +35,7 @@ const eq = (got, want, why) => { assert.deepEqual(got, want, why + ` (got ${JSON
 // #660: the same budget in both panels, even where an incomplete need cannot show a total.
 {
   const words = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href);
-  const { AliasSettings } = await import(pathToFileURL(process.env.JS_ROOT + "/alias-settings.js").href);
+  const { SettingRow } = await import(pathToFileURL(process.env.JS_ROOT + "/settings-model.js").href);
   const plan = { runner: "basalt", ram: { reserveMiB: 10240 },
     need: { weightsMiB: 32768, kvMiB: 3072, buffersMiB: 1024, draftMiB: 0, cacheMiB: 8192, totalMiB: 45056 },
     ceiling: { highMiB: 46080, totalMiB: 64000, needMiB: 45056, measured: true, raised: true } };
@@ -58,14 +58,12 @@ const eq = (got, want, why) => { assert.deepEqual(got, want, why + ` (got ${JSON
     pin(ordinary.whose === "share" && ordinary.text.includes("44.8 GB"), language + " the share is still known for weights in RAM");
     const help = words.fieldHelp("CACHE_RAM");
     pin(["Basalt","Strata","Strata-DS","llama.cpp","PrismML","8192","-1","0","auto"].every(word => help.includes(word)), language + " defaults and limits");
-    // The launch builder's row of the alias that holds the conversation cache (#651 step 5.4c: a row is an alias, by its role): its own name,
-    // and under an empty value the words of the cache's defaults and limits, never the engine's silence.
+    // The row of the alias that holds the conversation cache on the «Settings» step (#651 step 5.4c: a row is an alias, by its role; #752): its own
+    // name and comment, and in the same tip the words of the cache's defaults and limits: an empty field there is a default of its own, never the
+    // engine's silence.
     const alias = { id: "u-test", role: "cache-ram", name: "Owner", comment: "Old", template: { type: "number", integer: true } };
-    for (const [engine, command] of [["basalt", { words: ["--cache-ram", "{v}"] }], ["llama-server", { words: ["--cache-ram", "{v}"] }]]) {
-      const field = AliasSettings.field(alias, { command, value: undefined, placeholder: "default" });
-      pin(field.includes("Owner") && field.includes("8192") && field.includes("Basalt") && field.includes("--cache-ram"),
-          language + " " + engine + " keeps the alias and explains the empty field");
-    }
+    const { set, tip } = new SettingRow({ alias, command: { words: ["--cache-ram", "{v}"] } });
+    pin(!set && ["Owner", "Old", "8192", "Basalt"].every((word) => tip.includes(word)), language + " keeps the alias and explains the empty field");
     if (language === "ru") {
       const refused = RamPlan.from({ ...plan, ram: null, need:{cacheMiB:8192,totalMiB:null},
         needVsBound: { said:"above",needMiB:8192,roomMiB:2048,boundMiB:0 } }).ceilingWords().title;

@@ -757,19 +757,6 @@ a.node-action-btn { text-decoration: none; box-sizing: border-box; }
 
 /* Node server detail modal */
 .node-detail-modal { max-width:560px; width:90%; }
-.nsd-body { display:flex; flex-direction:column; gap:8px; margin-top:8px; }
-.nsd-row { display:flex; gap:12px; font-size:13px; align-items:baseline; }
-.nsd-k { flex:0 0 110px; color:var(--muted,#888); font-size:11px; text-transform:uppercase; letter-spacing:.4px; }
-.nsd-v { flex:1; min-width:0; word-break:break-word; }
-.nsd-v code { font-size:11px; }
-.nsd-cfg-section { border-top: 1px solid color-mix(in srgb, var(--line) 40%, transparent); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
-.nsd-cfg-head { font-size: 10px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted,#888); margin-bottom: 2px; display: flex; align-items: center; gap: 6px; }
-/* the comment on the cell's model, read in the detail window: the whole of it, as it was written */
-.nsd-model-note-text { font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted,#888); }
-.nsd-cmd-pre { margin: 0; }
-.nsd-copy-btn { background: none; border: none; cursor: pointer; color: var(--muted,#888); font-size: 13px; padding: 0 3px; min-height: 0; line-height: 1; opacity: .7; }
-.nsd-copy-btn:hover { opacity: 1; color: var(--fg,#e8e8e8); }
-.nsd-addr-link { font-weight: 400; font-size: .9em; }
 
 /* ── Model combobox (mc-) ──────────────────────────────────────────────────── */
 .mc-wrap {

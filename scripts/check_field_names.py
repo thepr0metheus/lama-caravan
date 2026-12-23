@@ -65,8 +65,7 @@ PAGE_READS = {
     "static/js/cell-make.js": 1,
     "static/js/cell-name.js": 9,
     "static/js/cell-place.js": 6,
-    "static/js/server-detail.js": 9,
-    "static/js/server-line.js": 3,
+    "static/js/server-line.js": 2,
 }
 
 

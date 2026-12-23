@@ -2,25 +2,28 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
 import { CellNote } from "./cell-note.js";
+import { SettingsBar } from "./settings-bar.js";
 
 /** What the machine page's launch block says of a saved assembly (issue #104, the owner's form 2 «Путь сбоку»): what is to be known of it now
- *  (`overview`: its figures, what went wrong, its warnings, who has its slots — launch-cell-stage.js puts each in its place), the panels its nodes
- *  show in the stage — the Power node's log and its chat with the ways to talk, the Settings node's editor and command — and the ⋯ at the
+ *  (`overview`: its figures, what went wrong, its warnings, who has its slots — launch-cell-stage.js puts each in its place), the two panels of its
+ *  Power node — its log and its chat with the ways to talk —, the table of its settings with their foot, and the ⋯ at the
  *  foot of its path with what is done to it now and then. The board's builder (topology-nodes.js) makes one per cell from the
  *  facts the cell's card has, so the block and the card never say two things; the stage (launch-cell-stage.js) draws a panel a node. Until
  *  issue #104 these panels were the tabs of a window under the block, with a strip of their own; there is no window and no strip now — the
  *  path is the one navigation. */
 export class CellDetails {
-  /** The panels a node of the stage draws, by id: the two the Power node's card has by turns, the Settings node's. */
-  static PANELS = ["talk", "log", "settings"];
+  /** The panels the Power node's card has by turns, by id. */
+  static PANELS = ["talk", "log"];
   static HOOKS = {
     panel: "cell-details-panel", more: "cell-details-more", menu: "cell-details-menu", item: "cell-details-item", button: "cell-details-button",
   };
 
-  constructor({ key, name, address = "", via = "", runner = "", menu = {}, overview = {}, settings = {}, log = [], logTail = "", talk = "",
-                chat = "", foot = "", footSlot = false, running = false, command = false } = {}) {
+  /** `settings()` and `foot()`: the Settings node's room and the bar under it (cell-settings.js), made at every drawing of that node. A machine has a hundred
+   *  assemblies, and one is looked at; and the live patch draws that one again with the details of the last whole drawing, while a person changes it. */
+  constructor({ key, name, address = "", via = "", runner = "", menu = {}, overview = {}, settings = () => "", log = [], logTail = "", talk = "",
+                chat = "", foot = () => "", footSlot = false, running = false } = {}) {
     Object.assign(this, { key: String(key || ""), name: String(name || ""), address, via, runner: String(runner || ""), menu, overview,
-      settings, log, logTail, talk, chat, foot, footSlot, running, command: !!command });
+      settings, log, logTail, talk, chat, foot, footSlot, running });
   }
 
   /** What the assembly is called: the board's name for the cell, or its id when the board gives none — never a port, which a
@@ -45,8 +48,8 @@ export class CellDetails {
 
   /** The ⋯ at the foot of the path and its menu: what is done to an assembly now and then — its autostart, its address, its command, its
    *  note, its removal. An item that may not be pressed now stays, shut, with the reason as its tip: a menu whose items come and go is learnt
-   *  twice. No item moves it to another port: it has one only while it runs, the one its scout leased for that run. The command is the
-   *  Settings node's, which the item shows (`data-build-step`, machine-build.js) with the command open (cell-details-control.js). */
+   *  twice. No item moves it to another port: it has one only while it runs, the one its scout leased for that run. The command and the details
+   *  are the Settings node's, which the item shows (`data-build-step`, machine-build.js) with both unfolded (cell-settings.js). */
   moreHtml() {
     const k = escapeHtml(this.key);
     const item = (id, attrs, words, { cls = "", tip = "", extra = "", role = 'role="menuitem"' } = {}) =>
@@ -70,23 +73,12 @@ export class CellDetails {
       + ` data-t-id="${k}">${items.join("")}</div>`;
   }
 
-  /** One panel of a node's stage under its hook: the log, the settings or the talk. A panel nobody named is none. */
+  /** One panel of the Power node's card under its hook: the log or the talk. A panel nobody named is none. */
   panel(id) {
-    const draw = { log: () => this.logHtml(), settings: () => this.settingsHtml(), talk: () => this.talkHtml() }[id];
+    const draw = { log: () => this.logHtml(), talk: () => this.talkHtml() }[id];
     if (!draw) return "";
     return `<div class="cw-panel cw-panel-${id}" data-cell-window-panel="${id}" data-t="${CellDetails.HOOKS.panel}"`
       + ` data-t-id="${escapeHtml(this.key)}:${id}">${draw()}</div>`;
-  }
-
-  static section(title, body) {
-    return body ? `<section class="cw-sec">${title ? `<h4 class="cw-sec-title">${escapeHtml(title)}</h4>` : ""}${body}</section>` : "";
-  }
-
-  static rows(rows) {
-    const list = (Array.isArray(rows) ? rows : []).filter((r) => r && String(r.v ?? "").trim() !== "");
-    return list.length
-      ? `<dl class="cw-rows">${list.map((r) => `<div class="cw-row"><dt>${escapeHtml(r.k)}</dt><dd>${escapeHtml(String(r.v))}</dd></div>`).join("")}</dl>`
-      : "";
   }
 
   /** A button of a panel that carries one of the card's actions; none when the action may not be pressed now. */
@@ -95,30 +87,11 @@ export class CellDetails {
       + ` data-t-id="${escapeHtml(this.key)}:${id}">${escapeHtml(words)}</button>` : "";
   }
 
-  settingsHtml() {
-    const s = this.settings;
-    // The settings are edited in the editor (cell-settings.js): the meanings, and one button to every field of the
-    // engine. The cell's dialog opens from nowhere (issue #195) — there is no second way to the same fields.
-    if (s.editor) return `${s.editor}${this.commandHtml()}`;
-    // No editor now: the assembly is being started, stopped or deleted, or its engine keeps the settings — the main
-    // fields stand as read, and the line says why nothing can be changed here.
-    return CellDetails.section(t("cwSettingsMain"), CellDetails.rows(s.rows))
-      + `<p class="cw-lead">${escapeHtml(t("cwSettingsShut"))}</p>${this.commandHtml()}`;
-  }
-
-  /** The launch command and its details, folded; open while the operator keeps it open (`command`, cell-details-control.js): the ⋯'s
-   *  Command opens it, and a drawing of the page does not fold it again under them. */
-  commandHtml() {
-    return this.settings.command ? `<details class="cell-details-command"${this.command ? " open" : ""}><summary>${escapeHtml(t("cwDetails"))}</summary>`
-      + `${this.settings.command}</details>` : "";
-  }
-
   /** What is not applied of the settings edited in the Settings node. Its slot stands while the settings may be edited there (the board
    *  patches it as the fields change), empty while nothing is pending; it takes the keyboard of a button that is gone from it (held-control.js). */
   footHtml() {
     if (!this.footSlot) return "";
-    return `<div class="cw-foot" data-cell-window-foot="${escapeHtml(this.key)}" data-running="${this.running ? "1" : ""}" tabindex="-1" role="group"`
-      + ` aria-label="${escapeHtml(t("machineBuildParams"))}">${this.foot}</div>`;
+    return SettingsBar.placeHtml(`data-cell-window-foot="${escapeHtml(this.key)}" data-running="${this.running ? "1" : ""}"`, this.foot());
   }
 
   /** The Log tab: what the cell reported going wrong, then the server's own log under it (the builder's, from cell-log.js). */

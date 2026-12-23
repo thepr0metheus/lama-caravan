@@ -198,7 +198,7 @@ const selections={...b.picked},fields={...b.launch().fields};
 assert.ok(b.fix());assert.ok(b.server());assert.ok(b.owns('new'));
 assert.deepEqual([b.switches().fix.state,b.switches().power.state],['locked','place']);
 assert.equal(b.pick('quant',line.files[0]),false);assert.equal(b.empty('engine'),false);
-assert.equal(b.addParameters({context:32}),false);assert.equal(b.edit('context',32),false);
+assert.equal(b.press('params','defaults'),false);assert.equal(b.edit('context',32),false);
 assert.deepEqual(b.picked,selections);assert.deepEqual(b.launch().fields,fields);
 assert.ok(!safetyOf(b,{canStart:true}).includes('data-machine-plan-start=')); // No placement is no permission.
 b.plan.set('new',{how:'ram',fields:{DEVICE:'none'}});
@@ -262,10 +262,11 @@ assert.equal(b.switches({inspection}).power.words,'starting… 50% · ~5 s left'
   // Releasing: the saved assembly becomes an editable draft, the inspection lets go, and the list picks the cell's model.
   assert.ok(r.fix());
   assert.equal(r.inspected,'');assert.equal(r.model,'Model');assert.equal(choice.picked,'Model');
-  assert.equal(r.picked.engine,'E1');assert.equal(r.picked.quant,file);assert.equal(r.picked.params,'draft');
-  assert.equal(r.held.params.source,'draft');assert.equal(r.held.params.fields.CTX_SIZE,'8192');assert.equal(r.held.params.fields.PARALLEL,'2');
+  // Its settings stand as they are saved, as the set from this very build (issue #752): the draft begins with the first change.
+  assert.equal(r.picked.engine,'E1');assert.equal(r.picked.quant,file);assert.equal(r.picked.params,'cell:c42');
+  assert.equal(r.held.params.source,'cell');assert.equal(r.held.params.fields.CTX_SIZE,'8192');assert.equal(r.held.params.fields.PARALLEL,'2');
   assert.ok(!Object.hasOwn(r.held.params.fields,'MODEL_NAME')&&!Object.hasOwn(r.held.params.fields,'PORT')&&!Object.hasOwn(r.held.params.fields,'MAIN_GPU'));
-  assert.ok(r.editable());assert.ok(r.edit('context',4096));assert.equal(r.edits.context,4096);
+  assert.ok(r.editable());assert.ok(r.edit('context',4096));assert.equal(r.edits.context,4096);assert.equal(r.picked.params,'draft');assert.equal(r.held.params.fields.CTX_SIZE,'8192');
   const relHtml=r.html(rline,'demo',ropts);
   // Released, it is the editable block again: the path, and the stage on the settings with their cards (issue #104).
   assert.ok(relHtml.includes('data-t="machine-build-path"')&&relHtml.includes('data-t="machine-build-stage" data-t-id="params"')&&relHtml.includes('data-build-card="params"'));

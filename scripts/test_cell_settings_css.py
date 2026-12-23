@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""Value snapshot: the cell window's Settings tab draws meanings over the moved editor, and its filter hides without redrawing.
+"""Value snapshot: the Settings step is styled under its own root, its search hides without redrawing, and the service fields stand in their order.
 
-Since issue #197 (track B) the tab lists the cell's settings (`.cwm` rows; since #651 its aliases, cell-settings.js) and opens the
-engine's full fields by moving the one editor (`#cellEditor`) into itself; the list of twin widgets the tab drew with is gone. What the
-stylesheet (static/css/fold.css) must say for the look and the caret not to come back, read from its text (scripts/_css_rules.py — a
+Since issue #197 (track B) the step lists the settings of a build (since #651 its aliases; since #752 one a row, settings-table.js) and opens the
+engine's own fields by moving the one editor (`#cellEditor`) into itself. What the stylesheets (static/css/settings-step.css — the step,
+static/css/fold.css — the moved editor) must say for the look and the caret not to come back, read from their text (scripts/_css_rules.py — a
 browser is not in CI):
 
-  - the controls hang on the editor's own root (`.cws`), never on the cell window (`.cw .cws-…`): the same `.cwm` rows launch-settings.js
-    draws on the machine page, where no `.cw` stands — there they would fall back to the board's own inputs and buttons;
-  - the star (`.cws .cws-star`) is a small mark, not a button: no background, no border, no padding, and `min-height: 0` (the board
-    gives every button 34px); pressed (`.on`), it is the board's yellow;
-  - the filter works by class, and a hidden row stays in the DOM: `.cws-off` is `display: none` both on a meaning row
-    (`.cwm.cws-off`) and on a field inside the moved editor (`#cellEditor .field.cws-off`), `.cws-found` is a tint — nothing is
+  - the controls hang on the step's own root (`.settings-room`), never on a window or a page that holds it (`.cw .cws-…`): the same rows are
+    drawn for a saved assembly and for a new one, and outside their root they would fall back to the board's own inputs and buttons;
+  - the star (`.settings-room .cws-star`) is a small mark, not a button: no background, no border, no padding, and `min-height: 0` (the board
+    gives every button 34px); pressed (`.on`), it is the page's yellow;
+  - the search works by class, and a hidden row stays in the DOM: `.is-away` is `display: none` on a row and on a group with no row left, and no
+    rule heavier than it gives either a box again; the same goes for a field inside the moved editor (`#cellEditor .field.cws-off`) — nothing is
     redrawn while the person types, so the caret survives.
 
-Since issue #650 (the owner's mockup 4) the tab's second half shows the moved editor as one column, in the mockup's order — the rules of
-the host give its parts an `order`, as the editor's markup stays one node (#196):
+Since issue #650 (the owner's mockup 4) the second half of the step shows the moved editor as one column, in the mockup's order — the rules of
+the host give its parts an `order`, as the editor's markup stays one node (#196); that the launch command stands last, under the editor, is the
+markup's to say since #752 (the pin `service_fields` of test_js_cell_settings.py):
 
-  - the line of the build stands last, under the editor (`.cws[data-cws-half="fields"]`: the host before the line layer);
   - the service fields first — the model and its name, then its place, then the scout's cache and the tools —, then the assembly's
     fields, then its own words: each part by the rule that wins the cascade for it, weighed as the browser weighs it (`:is()` as its
     heaviest argument), against the rule every other part of the editor takes;
@@ -54,35 +54,44 @@ def declared(css, selector):
     return merged
 
 
-class EditorLook:
-    #: The controls the board styles for itself, which the tab must restyle wherever it is drawn.
-    CONTROLS = (".cws-query", ".cws-star")
-    #: Filtered away — in the meanings layer and in the editor moved into the tab, the hiding is the same rule's word.
-    HIDDEN = {".cwm.cws-off": "the filtered meaning row is drawn anyway: .cwm.cws-off needs display: none",
-              "#cellEditor .field.cws-off": "the filtered editor field is drawn anyway: #cellEditor .field.cws-off needs display: none"}
+class StepLook:
+    #: The controls the board styles for itself, which the step must restyle wherever it is drawn, by the root of the step.
+    CONTROLS = {"the search": ".settings-room .setting-find > input", "the star": ".settings-room .cws-star"}
+    #: Put away by the search — in the table and in the editor moved into the step, the hiding is the same: a class, and the element stays.
+    AWAY = (".setting-row.is-away", ".setting-group.is-away")
+    FIELD_OFF = "#cellEditor .field.cws-off"
     #: A field of the engine's tab panels gives its third row no height (monitor.css); the one with the words of what is saved now under it (#750) does.
     SAVED_NOW = ".topo-edit-form .advanced-tab-panel .field:has(> .bv-saved-now)"
 
     @classmethod
-    def problems(cls, fold_css):
+    def problems(cls, step_css, fold_css):
         bad = []
-        selectors = [sel for sel, _decl in CssRules.rules(fold_css)]
-        bound = sorted({sel for sel in selectors if sel.startswith(".cw .cws-")})
+        rules = SecondHalfOrder.rules(step_css)
+        selectors = {sel for _place, sel, _said in rules}
+        bound = sorted(sel for sel in selectors | {sel for sel, _decl in CssRules.rules(fold_css)} if re.match(r"\.cw\s+\.(?:cws|setting)-", sel))
         if bound:
-            bad.append("the editor is styled in the cell window only — the same rows outside it draw bare: " + ", ".join(bound))
-        for control in cls.CONTROLS:
-            if ".cws " + control not in selectors:
-                bad.append(f"no rule styles {control} under the editor's root (.cws {control})")
-        star = declared(fold_css, ".cws .cws-star")
-        if star.get("background") != "transparent" or star.get("border") != "0" or CssRules.px(star.get("padding", "")) != 0:
-            bad.append("the star is drawn as a button: .cws .cws-star needs background: transparent, border: 0 and padding: 0")
+            bad.append("the step is styled in the cell window only — the same rows outside it draw bare: " + ", ".join(bound))
+        for name, selector in cls.CONTROLS.items():
+            if selector not in selectors:
+                bad.append(f"no rule styles {name} under the step's root ({selector})")
+        star = declared(step_css, cls.CONTROLS["the star"])
+        if star.get("background") != "none" or star.get("border") != "0" or CssRules.px(star.get("padding", "")) != 0:
+            bad.append("the star is drawn as a button: .settings-room .cws-star needs background: none, border: 0 and padding: 0")
         if star.get("min-height") != "0":
-            bad.append("the star takes the board's button height: .cws .cws-star needs min-height: 0")
-        if declared(fold_css, ".cws .cws-star.on").get("color") != "var(--yellow)":
-            bad.append("a pressed star does not look pressed: .cws .cws-star.on needs color: var(--yellow)")
-        for sel, phrase in cls.HIDDEN.items():
-            if declared(fold_css, sel).get("display") != "none":
-                bad.append(phrase)
+            bad.append("the star takes the board's button height: .settings-room .cws-star needs min-height: 0")
+        if declared(step_css, ".settings-room .cws-star.on").get("color") != "var(--ui-busy)":
+            bad.append("a pressed star does not look pressed: .settings-room .cws-star.on needs color: var(--ui-busy)")
+        for away in cls.AWAY:
+            box = away.rsplit(".", 1)[0]
+            hiding = max(((SecondHalfOrder.weight(sel), place) for place, sel, said in rules if sel == away and said.get("display") == "none"), default=None)
+            over = [sel for place, sel, said in rules if said.get("display", "none") != "none" and CssRules.subject(sel).startswith(box)
+                    and hiding and (SecondHalfOrder.weight(sel), place) > hiding]
+            if hiding is None or over:
+                bad.append(f"what the search puts away is drawn anyway: {away} needs display: none, and nothing heavier over it" + (f" ({', '.join(over)})" if over else ""))
+        if declared(step_css, ".setting-say:has(+ .setting-list:empty:last-child)").get("border-bottom") != "0":
+            bad.append("a card that is one line ends with two lines: .setting-say over an empty list needs border-bottom: 0, for the card has a frame of its own")
+        if declared(fold_css, cls.FIELD_OFF).get("display") != "none":
+            bad.append(f"the filtered editor field is drawn anyway: {cls.FIELD_OFF} needs display: none")
         if declared(fold_css, cls.SAVED_NOW).get("grid-template-rows", "").split()[-1:] != ["auto"]:
             bad.append("the words of what is saved now take no room under a field: they lie over the next field's name")
         return bad
@@ -92,8 +101,6 @@ class SecondHalfOrder:
     """The order of the second half's parts (#650, the owner's mockup 4), read as the cascade decides it: for each part, the rule that
     names it against the rule that names every part of the editor (`DEFAULT`), the heavier winning, the later of two of one weight."""
 
-    HOST = '.cws[data-cws-half="fields"] > .cws-engine'
-    LINE = '.cws[data-cws-half="fields"] > [data-cw-layer="line"]'
     #: The rule every part of the editor takes: the children of its form, its fields, its aside and its tab panels.
     DEFAULT = ".topo-edit-form, #tr-llamaFields, .topo-edit-aside, .advanced-tab-panel) > *"
     #: The parts by the words of the selector that names each, in the mockup's order: a group stands wholly before the next.
@@ -160,9 +167,6 @@ class SecondHalfOrder:
         bad = []
         rules = cls.rules(fold_css)
         exact = {sel: said for _place, sel, said in rules}
-        host, line = exact.get(cls.HOST, {}).get("order"), exact.get(cls.LINE, {}).get("order")
-        if not (host and line and host.isdigit() and line.isdigit() and int(line) > int(host)):
-            bad.append("the line does not stand last: the second half needs the host's order below the line layer's")
         orders = [(name, [cls.order(rules, word) for word in words]) for name, words in cls.GROUPS]
         if any(None in said for _name, said in orders):
             bad.append("a part of the second half is ordered by no rule: " + ", ".join(name for name, said in orders if None in said))
@@ -180,33 +184,38 @@ class SecondHalfOrder:
 
 
 def main():
-    fold = (ROOT / "static" / "css" / "fold.css").read_text(encoding="utf-8")
-    real = EditorLook.problems(fold)
-    check(real == [], "the tab is styled under its own root, its star is a quiet mark, and the filter hides by class"
+    fold, step = ((ROOT / "static" / "css" / name).read_text(encoding="utf-8") for name in ("fold.css", "settings-step.css"))
+    real = StepLook.problems(step, fold)
+    check(real == [], "the step is styled under its own root, its star is a quiet mark, and the search hides by class"
           + (f" — {'; '.join(real)}" if real else ""))
 
     def named(find, replace, phrase):
-        if find not in fold:
-            check(False, f"the anchor {find!r} is still in the stylesheet — update the snapshot")
+        if find not in step + fold:
+            check(False, f"the anchor {find!r} is still in the stylesheets — update the snapshot")
             return False
-        return any(phrase in line for line in EditorLook.problems(fold.replace(find, replace, 1)))
+        return any(phrase in line for line in StepLook.problems(step.replace(find, replace, 1), fold.replace(find, replace, 1)))
 
-    check(named(".cws .cws-star {", ".cw .cws-star {", "styled in the cell window only"),
+    check(named(".settings-room .cws-star {", ".cw .cws-star {", "styled in the cell window only"),
           "negative: a control rule hung on the cell window again — outside it the rows draw bare — named")
-    check(named(".cws .cws-star {", ".cws .cws-mark {", "no rule styles .cws-star"),
+    check(named(".settings-room .cws-star {", ".settings-room .cws-mark {", "no rule styles the star"),
           "negative: no rule for the star at all (as 1.3.638 shipped it) — named")
-    # The two-line anchor: the same quiet-mark line opens .cwm .launch-field-remove, and mutating that would test nothing.
-    check(named("min-height: 0; margin: 0; padding: 0;\n  border: 0; border-radius: 6px; background: transparent; color: var(--muted);",
-                "min-height: 0; margin: 0; padding: 0;\n  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--muted);",
-                "drawn as a button"),
+    check(named(".settings-room .setting-find > input {", ".setting-find > input {", "no rule styles the search"),
+          "negative: the search with a rule lighter than the board's own for a field — named")
+    # The anchor starts at the star's own size: the same quiet line opens other marks of the step, and mutating one of those would test nothing.
+    star = "width: 24px; height: 24px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--ui-r1); background: none;"
+    check(named(star, star.replace("border: 0;", "border: 1px solid var(--ui-line);").replace("background: none;", "background: var(--ui-raised);"), "drawn as a button"),
           "negative: a star with a background and a border — a button — named")
-    check(named("  flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0;",
-                "  flex: none; width: 22px; height: 22px; margin: 0; padding: 0;", "board's button height"),
-          "negative: a star without min-height: 0 takes the board's 34px — named")
-    check(named(".cws .cws-star.on { opacity: 1; color: var(--yellow); }", ".cws .cws-star.on { opacity: 1; }", "does not look pressed"),
+    check(named(star, star.replace(" min-height: 0;", ""), "board's button height"), "negative: a star without min-height: 0 takes the board's 34px — named")
+    check(named(".settings-room .cws-star.on { color: var(--ui-busy); }", ".settings-room .cws-star.on { color: var(--ui-text); }", "does not look pressed"),
           "negative: a pressed star the colour of an unpressed one — named")
-    check(named(".cwm.cws-off { display: none; }", ".cwm.cws-off { display: block; }", "filtered meaning row is drawn anyway"),
-          "negative: a filtered meaning row shown again — the filter redrawn instead of hid — named")
+    away = ".setting-group.is-away, .setting-row.is-away { display: none; }"
+    check(named(away, away.replace("display: none", "opacity: .3"), "puts away is drawn anyway: .setting-row.is-away"),
+          "negative: a row the search put away is shown again — named")
+    check(named(away, ".setting-row.is-away { display: none; }", "puts away is drawn anyway: .setting-group.is-away"), "negative: the head of a group with no row left — named")
+    check(named(".setting-row.is-main { height: 33px; }", ".setting-list .setting-row.is-main { display: grid; height: 33px; }", "nothing heavier over it (.setting-list .setting-row.is-main)"),
+          "negative: a heavier rule gives a row put away its box again — named")
+    check(named(".setting-say:has(+ .setting-list:empty:last-child) { border-bottom: 0; }", "", "ends with two lines"),
+          "negative: a line about the whole step that stands alone («Pick an engine ID first») over its own line and the card's — named")
     check(named("#cellEditor .field.cws-off { display: none; }", "#cellEditor .field.cws-off { display: block; }", "filtered editor field is drawn anyway"),
           "negative: a filtered editor field shown again — the editor not filtered at all — named")
 
@@ -214,7 +223,7 @@ def main():
           "negative: the words of what is saved now laid over the next field — named")
 
     order = SecondHalfOrder.problems(fold)
-    check(order == [], "the second half stands in the mockup's order: service fields, assembly fields, own words, the line last"
+    check(order == [], "the second half stands in the mockup's order: service fields, assembly fields, own words"
           + (f" — {'; '.join(order)}" if order else ""))
 
     def misordered(find, replace, phrase):
@@ -223,9 +232,6 @@ def main():
             return False
         return any(phrase in line for line in SecondHalfOrder.problems(fold.replace(find, replace, 1)))
 
-    check(misordered('.cws[data-cws-half="fields"] > [data-cw-layer="line"] { order: 2; }',
-                     '.cws[data-cws-half="fields"] > [data-cw-layer="line"] { order: 0; }', "the line does not stand last"),
-          "negative: the line above the editor again (round 1 of #650 drew it first) — named")
     check(misordered(".topo-edit-aside, .advanced-tab-panel) > *", ".topo-edit-aside) > *", "moved into a tab panel"),
           "negative: the tab panels' parts left unordered — the chat template above the service fields — named")
     check(misordered('.cws-engine #cellEditor #llamaRemoteEditForm > :is(.tr-block-head[data-tr-block="service"]',
@@ -243,8 +249,8 @@ def main():
     if _fail:
         print(f"cell settings css: {len(_fail)} FAILED")
         return 1
-    print("cell settings css OK: the tab is styled under its own root, its star is a quiet mark, the filter hides by class,"
-          " the second half stands in the mockup's order")
+    print("cell settings css OK: the step is styled under its own root, its star is a quiet mark, the search hides by class,"
+          " the service fields stand in the mockup's order")
     return 0
 
 

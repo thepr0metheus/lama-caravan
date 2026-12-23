@@ -564,9 +564,11 @@ one the width of the stage — each saying when it is empty or not read yet, and
 Engine node shows the owner's note on the engine picked under the cards — until he writes one, the engine's own description where its
 runner has one (InferSSD: what it takes and what to expect, from its trial run) — and the engine's hovers say the same, but on /hf,
 whose own small dictionary does not carry it; the engine editor shows that description as the empty note field's placeholder. The Settings
-node shows the sets — one card for each distinct set,
-a card from an assembly named by its number where two would read alike — then the parameter cards, or in words that no value is set, and
-the command. Lock assembly fixes the values; locked, the Place node holds the assembly as a card carried onto a card or RAM of the rack, with
+node is one table, a setting a row, the same for a new assembly and for a saved one (issue #752): its star, its name, its field, what it does and
+its words in the launch command. The main settings stand first — the context window, the parallel requests, the KV-cache type, the temperature, top-p,
+top-k and min-p —, then those with a star, then the others by their groups. Over a new assembly's table stand the sets, tiles of one height: the
+maker's, the caravan's defaults, yours, those of the assemblies, each named by its quant and number, and the draft, which holds what you change over
+a set: the set itself stays as it was. The launch command stands under the table, wherever the table is scrolled to. Lock assembly fixes the values; locked, the Place node holds the assembly as a card carried onto a card or RAM of the rack, with
 the plan's line and its Cancel, and what it takes on the card and in RAM — a share of RAM nobody weighs before it runs is said as such.
 Releasing keeps the selections. Locked, a one-card launch is drawn where it fits best: the card an assembly of the same file is pinned to on this
 machine, else the card with the most room. InferSSD's launcher takes the machine's free RAM at its start less 0.5 GB: its place says that
@@ -626,7 +628,7 @@ for («32.8k of 262.1k»), else the one its settings ask for: llama.cpp shares i
 requests, so 5000 for 3 reads 1.8k per request. Engine says how it is changed (a stopped one is released into a
 draft with Lock assembly, a working one is stopped first) and the note on its engine; Quant shows a chip with its average bits and
 quality, and a press opens what each part of the name means and the next quants up the table, as `/quants` explains them; Settings is
-its settings editor with what is not applied and its launch command; Place is the assembly as a card carried onto another card or RAM —
+the table of its settings over its launch command, with Discard and Apply once something is changed; Place is the assembly as a card carried onto another card or RAM —
 the plan's Start or Restart moves it there — with what it takes. The Talk tab is its chat, open for a stopped assembly of a switched-on on-demand
 group too: a message starts it (issue #746). The Log tab is its server's own log, read from its machine while that tab is open. A machine keeps one copy of an assembly — the same
 engine ID, model and settings: starting a launch the machine keeps already starts the kept one where the plan lays it, the question naming it
@@ -636,8 +638,8 @@ caravan stands under it — so its card says what starts; a set of values alone 
 conversation scrolls inside the stage. While an assembly starts, its facts say that it starts and no figure of it: how far the start has got stands
 in the path, under Power, and what it does now — its model copied, the assembly starting, its model loading — on its row of the list.
 
-The ＋ on the engine step opens the engine catalog, `/engines`; the ＋ on the settings step opens the engine launch parameters,
-`/params`. Each alias has an editable name, one group and an optional operator comment. Drag groups to reorder them.
+The ＋ on the engine step opens the engine catalog, `/engines`; a search of the settings that finds nothing offers «Add alias», which
+opens `/params`, the dictionary of the settings. Each alias has an editable name, one group and an optional operator comment. Drag groups to reorder them.
 Move an alias by dragging it onto a group or using its ⋯ menu. A star puts the alias in Favorites at the top of
 the dictionary. Assembly Settings uses the same star. See [the alias dictionary](docs/params.md) for package
 mappings, overrides and multi-GPU limits. The alias API stores and previews separate commands for a card, RAM and SSD per engine ID for files
@@ -686,8 +688,7 @@ project on GitHub and writes the words a person copies to an agent. An admin add
 was; «＋ Add by link», «Install on a machine…», «Update…» of an engine and the copy of its version on the NAS went with #715.
 A ✓ marks a registered Caravan integration, protected from deletion; adding a group documents it and
 adds it to the machine's engine row without installing or connecting a launcher. The two machine groups follow the shared order internally.
-An assembled launch and its separate draft survive the trip to the catalog and back. Add to launch opens the parameter picker, whose size
-stays steady when filtering; removing a parameter asks for confirmation.
+An assembled launch and its separate draft survive the trip to the catalog and back.
 
 A new assembly starts from «＋ Add model» on a machine: a wizard asks what the model is for, lists the
 models of that job with the context each was trained with and what it would weigh with its cache,
@@ -1008,7 +1009,7 @@ once no request passes through it, ten minutes at the most.
   assembly's settings are edited right there — its fields searched in the Settings step, its place carried
   on the machine's map, what is not applied at the foot with Discard and Apply. Apply writes only what you
   changed. A setting saved elsewhere meanwhile appears in the open step by itself; if you were changing the
-  same one, your value stays and the saved one is named under it. The Log tab reads the server's own log
+  same one, your value stays and the saved one is named in its row. The Log tab reads the server's own log
   from its machine, and a chat assembly's Talk tab has a text chat — a model's assembly in Ollama or
   LM Studio too.
 - Hosts can be rebooted, powered off or let go (their scout disconnected)

@@ -491,7 +491,7 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
     const node = { how: [], focus: (how) => { doc.activeElement = node; node.how.push(how); } };
     return Object.assign(doc, { els, node, ownerDocument: doc, getElementById: (id) => els.find((el) => el.id === id) ?? null,
       querySelector: (sel) => (sel === `${LaunchKeys.NODE}[aria-pressed="true"]` ? node : null),
-      querySelectorAll: (sel) => (sel === LaunchKeys.PRESS ? els.filter((el) => el.card) : sel === `${HeldControl.ROOM} button` ? els.filter((el) => el.selectionStart === null) : []) });
+      querySelectorAll: (sel) => (sel === LaunchKeys.PRESS ? els.filter((el) => el.card) : [HeldControl.CONTROLS, "button"].some((one) => sel === `${HeldControl.ROOM} ${one}`) ? els.filter((el) => el.selectionStart === null) : []) });
   };
   // From one drawing to the next, the keyboard on the control number `at`: which one of the new page has it, how it was given, its words and its caret.
   const carried = (before, at, after) => {
@@ -514,14 +514,17 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
     assert.deepEqual(carried(before, 0, after), null, "negative: the page drawn anew does not say whose the keyboard is by itself");
     assert.deepEqual([field.how, field.range], [still, [1, 1]], "a field of the editor is itself after it was moved: it has the keyboard and its caret");
   }
-  assert.deepEqual([carried(page(on), 0, page(off)), carried(page({ room: false, ...star }), 0, page(star)), carried(page({}), 0, page({}))], [null, null, null],
-    "negative: a control the drawing has no more, one outside the settings and one nothing names give the keyboard to nobody");
+  assert.deepEqual([carried(page(star, on), 1, page(star, off)), carried(page(star, {}), 1, page(star, {}))], [[0, still, null, null], [0, still, null, null]],
+    "a control the drawing has no more, and one nothing names, leave the keyboard to the first press of the step (#752), not to the top of the page");
+  assert.deepEqual([carried(page({ room: false, ...star }), 0, page(star)), carried(page(on), 0, page())], [null, null], "negative: one outside the settings, and settings with nothing left to press, give it to nobody here");
   { const same = page(on), el = same.els[0]; same.activeElement = el; const held = LaunchKeys.held(same); LaunchKeys.resume(same, held); assert.deepEqual(el.how, [], "negative: what the drawing left in place is not focused again"); }
   // A star's own press shuts the star, and the keyboard is gone before the drawing: that one the grid gives back by itself (engine-id-grid.js `star`).
   const mark = (id) => ({ t: "model-fit-star", tId: `m:${id}`, card: true }), left = page(mark("E1"));
   assert.deepEqual(carried(page(mark("E1"), mark("E2")), 1, page(mark("E2"), mark("E1"))), [0, still, null, null], "a press of the engine IDs' grid keeps it wherever a drawing puts its ID");
   carried(page(mark("E1"), mark("E2")), 1, left);
-  assert.equal(left.activeElement, left.node, "an ID gone from the grid between two drawings: its press is gone, and the node the stage shows has the keyboard, not the top of the page");
+  assert.equal(left.activeElement, left.els[0], "an ID gone from the grid between two drawings: its press is gone, and the first press of the step has the keyboard, not the top of the page");
+  const none = page(); carried(page(mark("E1"), mark("E2")), 1, none);
+  assert.equal(none.activeElement, none.node, "the grid gone whole, with nothing of the settings left: the node the stage shows has it (#748)");
 }
 
 // ── the keyboard in a conversation of the block (issue #746): what stands in the block is the page's, and a person types in it while the page

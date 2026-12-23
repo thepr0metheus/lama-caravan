@@ -25,8 +25,8 @@ import { state } from "./state.js";
  *
  * `launch` is what the builder holds (machine-build.js `launch`): its machine, engine and file, and the settings the launch runs with
  * (`fields`; `values` and `under` by alias ID, LaunchValues) — no cellId and no port, both of which a cell that runs has and a cell to be
- * has not. {config, view, cacheModels, values, skipped, build}, or null when no machine, file or engine is named, or the engine is none the
- * caravan knows: the builder has no opinion a runner's row does not give it. `values` and `skipped` are LaunchValues's; `view` is the
+ * has not. {config, view, cacheModels, values, skipped, unplaced, build}, or null when no machine, file or engine is named, or the engine is none the
+ * caravan knows: the builder has no opinion a runner's row does not give it. `values`, `skipped` and `unplaced` are LaunchValues's; `view` is the
  * config with the role words of the values laid on it (AliasRoles.KEY), for the readers of a role — the start's checks, the memory
  * ceiling —, never saved; `build` is the cell to be as the plan's Start saves it (build-values.js PlannedBuild.made) — its values where
  * it keeps them, its config else.
@@ -87,7 +87,7 @@ export class LaunchConfig {
     const said = LaunchValues.of(launch, aliases, pick);
     const config = said.values && !launch.exact ? LaunchConfig.serviceOnly(made, aliases) : made;
     const view = said.values ? { ...config, [AliasRoles.KEY]: AliasRoles.laidOf(aliases.catalog, aliases.number, said.values) } : config;
-    return { config, view, cacheModels: NewCellDefaults.CACHE_MODELS, values: said.values, skipped: said.skipped,
+    return { config, view, cacheModels: NewCellDefaults.CACHE_MODELS, values: said.values, skipped: said.skipped, unplaced: said.unplaced,
              build: PlannedBuild.made({ config, values: said.values, aliases, row, cell: launch.name || file, engineId: aliases?.number || "" }) };
   }
 
@@ -143,7 +143,8 @@ export class LaunchConfig {
  *
  * What is not sent is named (`skipped`, the words of the page), never dropped: a value of the launch's own whose alias has no command on
  * the ID or whose template refuses its word; a role of the pick no alias holds there, or whose holder refuses its word
- * (AliasRoles.unwritten); an advice of the pick the rule does not place (AdviceWrites.said). The caravan's defaults the ID does not take
+ * (AliasRoles.unwritten); an advice of the pick the rule does not place (AdviceWrites.said) — these two alone are `unplaced`: no setting's row
+ * says them (#752). The caravan's defaults the ID does not take
  * are no one's words: they are not sent, and the line of the ID's commands shows what is. `values` is null and nothing is named where the
  * ID starts from its fields, and while the aliases are not read: the build is saved by its fields alone and stays on them, for a save
  * translates none of them (the review's finding 1 on !1149).
@@ -152,24 +153,25 @@ export class LaunchValues {
   /** `launch` the builder's; `aliases` of the ID the cell is put on (a BuildAliasValues), null while unread; `pick` (current, places) →
    *  what the model pick writes over `current` with advice placed by `places` (ModelPick.writes for the launch's model). */
   static of(launch, aliases, pick) {
-    if (!aliases?.fromCommands) return { values: null, skipped: [] };
+    if (!aliases?.fromCommands) return { values: null, skipped: [], unplaced: [] };
     const id = aliases.number;
     const own = BuildAliasValues.stored(launch?.values);
     let layered = {};
-    const skipped = [];
+    const unplaced = [];
     if (!launch?.exact) {
       const under = BuildAliasValues.stored(launch?.under);
       const said = pick({ values: under }, (advice) => new AdviceValues(advice, aliases));
       const roles = aliases.placeRoles(said.roles);
       layered = BuildAliasValues.written(BuildAliasValues.written(under, roles.writes), said.advised);
-      skipped.push(...AliasRoles.unwritten(roles, id, t).map((one) => one.words), ...said.unplaced.map((one) => AdviceWrites.said(one, id)));
+      unplaced.push(...AliasRoles.unwritten(roles, id, t).map((one) => one.words), ...said.unplaced.map((one) => AdviceWrites.said(one, id)));
     }
+    const skipped = [...unplaced];
     const { values, refused } = aliases.values(BuildAliasValues.written(layered, own));
     for (const [alias, word] of Object.entries(own)) {
       if (word === "" || Object.hasOwn(values, alias)) continue;
       const why = refused[alias] ? t(refused[alias].key, refused[alias]) : t("bvNoCommand");
       skipped.push(t("launchValueSkipped", { id, alias: aliases.catalog.alias(alias)?.name || alias, word: String(word), why }));
     }
-    return { values, skipped };
+    return { values, skipped, unplaced };
   }
 }

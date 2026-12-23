@@ -423,6 +423,14 @@ PINS += [
      'true',
      "negative: поле внутри перестраиваемой доски (заметка ячейки, селект роутера) по-прежнему откладывает "
      "перерисовку — иначе она вырвала бы каретку из-под пальцев"),
+    # Issue #752: a finger is put on a slider of the settings, and the keyboard is not there yet: it may be there to scroll the table.
+    ("a_finger_on_a_slider_holds_the_board",
+     'globalThis.__ae = document.activeElement; document.activeElement = null; const { SETTINGS_HANDS } = await import(pathToFileURL(process.env.JS_ROOT + "/settings-hands.js").href); globalThis.__hands = SETTINGS_HANDS;'
+     ' globalThis.__slide = { value: "0", getAttribute: () => "0", closest: (sel) => (sel === "[data-setting-slide]" ? globalThis.__slide : { querySelector: () => ({ value: "" }) }) };',
+     '(() => { const said = [], touch = { target: globalThis.__slide, pointerId: 1, pointerType: "touch", clientX: 0, clientY: 0 }; try { said.push(m.topologyInteractionActive()); globalThis.__hands.press(touch); said.push(m.topologyInteractionActive());'
+     ' globalThis.__hands.release({ ...touch, type: "pointercancel" }); said.push(m.topologyInteractionActive()); return said; } finally { document.activeElement = globalThis.__ae; } })()',
+     '[false, true, false]',
+     "issue #752: палец на ползунке настройки держит перерисовку страницы, пока он там: иначе ползунок ушёл бы из-под пальца"),
     # 2026-12-23 (issue #746): the page puts the cursor into the conversation's field itself after every answer and gives it back after every
     # drawing. A drawing that waited for that cursor to leave waited for ever: a stopped assembly stood as «not stopped», its «Start» shut.
     ("the_field_of_a_conversation_does_not_hold_the_board",

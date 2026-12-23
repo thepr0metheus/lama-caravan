@@ -199,49 +199,13 @@
 .ui-lane[data-machine-target="no"] > :not(.ui-lane-say) { opacity: .45; }
 
 /* The launch block under the map (machine-build.js; the owner, 2026-11-06): since issue #104 a path with its stage (launch-path.css). What is
-   said here is the cards' own look, shared by every step's grid of the stage and by a card's copy in hand: each category keeps its colour on
-   its cards (engines blue, quants yellow, settings green; a maker's set keeps its blue source colour), a card says it all in one line — its
-   name, then in quieter words what it weighs or what it is (the owner, 2026-11-08: «Q5_K_M · 8.2 GB») — and a card that does not go with what
-   is picked is dim and says why; what is not there is a line of words, never an empty card. A card's mark and padding are said once here, for
-   its copy in hand too. */
-.machine-build, .machine-build-ghost { --build-mark: 20px; --build-card-pad: 7px; --build-kind: var(--ui-act); --build-ink: var(--ui-text); }
-.machine-build .is-engine, .machine-build-ghost.is-engine { --build-kind: var(--ui-build-engine); --build-ink: var(--ui-build-engine-ink); }
-.machine-build .is-quant, .machine-build-ghost.is-quant { --build-kind: var(--ui-build-quant); --build-ink: var(--ui-build-quant-ink); }
-.machine-build .is-params, .machine-build-ghost.is-params { --build-kind: var(--ui-build-params); --build-ink: var(--ui-build-params-ink); }
+   said here is the line of words where there is nothing to pick, and a card in the hand. A card's own look is its step's: launch-engine.css,
+   launch-quant.css, settings-step.css. */
 .machine-build { flex: none; border-bottom: 1px solid var(--ui-line); }
 .machine-build-none { margin: 0; font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); color: var(--ui-muted); }
-.machine-build-icon { flex: none; width: var(--build-mark); height: var(--build-mark); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.machine-build-words { display: flex; flex-direction: column; min-width: 0; }
-.machine-build-words strong { font: 500 var(--ui-fs-row)/1.25 var(--ui-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.machine-build-words small { max-width: 260px; font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); color: var(--ui-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.machine-build-words small.machine-build-block { color: var(--ui-bad); flex: none; }
-.machine-build-card .machine-build-words { flex-direction: row; align-items: baseline; gap: var(--ui-s1); }
-.machine-build-card .machine-build-words strong { flex: 0 1 auto; min-width: 0; }
-.machine-build-card .machine-build-words small { flex: 0 100 auto; min-width: 0; }
-.machine-build-card .machine-build-words small::before { content: "· "; }
-/* A quiet option: its one identifying mark, a plain name, and an inline tick when selected. */
-.machine-build-card { position: relative; flex: none; display: flex; align-items: center; gap: 10px; max-width: 300px; min-width: 0; min-height: 0; margin: 0;
-  padding-block: var(--build-card-pad); padding-inline: 12px 16px; border: 1px solid var(--ui-line); border-radius: var(--ui-r3); background: color-mix(in srgb, var(--build-kind) 7%, var(--ui-surface)); color: var(--build-ink);
-  font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); text-align: start; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y;
-  transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease, opacity .16s ease, background .16s ease; }
-.machine-build-card:hover { border-color: color-mix(in srgb, var(--build-kind) 50%, var(--ui-line)); }
-.machine-build-card.is-on { border-color: var(--build-kind); background: color-mix(in srgb, var(--build-kind) 18%, var(--ui-surface)); }
-.machine-build-card.is-dim { color: var(--ui-muted); background: transparent; cursor: not-allowed; }
-/* A quant whose last load on this machine failed (issue #155): dim as a refused one, and still taken — the operator may try it on purpose. */
-.machine-build-card.is-failed { color: var(--ui-muted); background: transparent; }
-.machine-build-card.is-failed.is-on { border-color: var(--build-kind); }
-.machine-build-card.is-dim:hover { transform: none; box-shadow: none; }
-.machine-build-card .machine-build-words small.machine-build-block::before { content: none; }
-.machine-build-card.is-lifted { opacity: .25; transform: none; box-shadow: none; }
-.machine-build-card:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: -2px; }
-.machine-build-tick { flex: none; color: var(--build-ink); font: 500 var(--ui-fs-label)/1 var(--ui-font); }
 /* A card in hand: its copy under the pointer, tilted a little; the card it was taken from steps back. */
-.machine-build-ghost { position: fixed; z-index: 60; top: 0; left: 0; margin: 0; pointer-events: none; rotate: -2deg; opacity: .97; border-color: var(--build-kind);
+.machine-build-ghost { position: fixed; z-index: 60; top: 0; left: 0; margin: 0; pointer-events: none; rotate: -2deg; opacity: .97;
   box-shadow: var(--ui-shadow-pop); transition: none; }
-@media (prefers-reduced-motion: reduce) {
-  .machine-build-card { transition: none; }
-}
-
 
 /* The list of models in the edge panel (machine-models.js): a row per model, and a press on a row picks the
    model the launch builder builds and the list beside the rack names the cells of — they and their buttons are there, so a row here is a thing to
@@ -481,7 +445,7 @@
 .machine-model-acts .ui-btn, .machine-pick-acts .ui-btn { height: 28px; padding: 0 11px; border-radius: var(--ui-r1); font-size: var(--ui-fs-fact); }
 /* The cell's note (cell-note.js): a line of a saved assembly's Power node, the 💬 of the card's note before it, one line however long — the tip has it
    whole — and a press asks for it again (the owner, 2026-11-03: "sign the cells, a comment of my own, visible here"); one with none is written in its
-   Settings node's details (topology-nodes.js `nodeServerDetailHtml`). */
+   Settings node's details (server-detail.js). */
 .machine-model-note { align-self: flex-start; max-width: 100%; margin: 0; padding: 0; border: 0; background: none; color: var(--ui-busy);
   font: italic 500 var(--ui-fs-fact)/1.4 var(--ui-font); text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: text; }
 .machine-model-note:hover { text-decoration: underline; }

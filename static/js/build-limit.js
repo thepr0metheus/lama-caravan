@@ -47,9 +47,10 @@ export class BuildLimit {
     return !words ? "" : words.whose === "free" ? words.sized : BuildLimit.said(plan.ceiling.high / 1024);
   }
 
-  static said(gib) {
-    return t("buildRamLimit", { size: PeakMark.size(Counting.of(lang).figure(Math.round(gib * 10) / 10)) });
-  }
+  static said(gib) { return t("buildRamLimit", { size: BuildLimit.size(gib) }); }
+
+  /** A limit in words, to a tenth where it has one: «46 ГиБ», «41,2 ГиБ». The step of a new build says its own the same way (launch-line.js). */
+  static size(gib) { return PeakMark.size(Counting.of(lang).figure(Math.round(gib * 10) / 10)); }
 
   /** The pointer or the focus come to a row marked `ASK`: its limit is asked, and `patch` writes the page's rows again with the answer. `node` () →
    *  the machine on the page, `ceilings` () → the page's asking. */

@@ -123,8 +123,10 @@ export class LaunchKeys {
   static NODE = "[data-build-nodes] [data-build-step]";
   static TOGGLE = ".launch-safety-toggle";
   static PART = ".stage-part";
-  static PRESS = ":is(.stage-facts, .stage-card) :is(button, a, select, textarea, [tabindex=\"0\"])";
-  static MENU = ":is(.stage-facts, .stage-card) [data-ui-menu-toggle][aria-expanded=\"true\"]";
+  /** Where the presses known by their hooks stand: the facts of a step, its card, the row of a new build's sets (settings-set-tiles.js, issue #752). */
+  static PLACES = ":is(.stage-facts, .stage-card, .set-tiles)";
+  static PRESS = `${LaunchKeys.PLACES} :is(button, a, select, textarea, [tabindex="0"])`;
+  static MENU = `${LaunchKeys.PLACES} [data-ui-menu-toggle][aria-expanded="true"]`;
 
   /** What of the block holds the keyboard now: `{trust}` — the press —, `{step}` — a node —, `{toggle}` — a switch of the path, by its key and kind: the
    *  one that turned a model off turns it on (issue #676) —, `{hook, id, part, file}` — a press of the facts or of the

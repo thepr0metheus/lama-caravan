@@ -40,8 +40,10 @@ import { readFileSync } from "node:fs";
 const { CellSettings } = await import(pathToFileURL(process.env.JS_ROOT + "/cell-settings.js").href);
 const fm = await import(pathToFileURL(process.env.JS_ROOT + "/form.js").href);
 const memory = await import(pathToFileURL(process.env.JS_ROOT + "/memory.js").href);
+const { CellLines } = await import(pathToFileURL(process.env.JS_ROOT + "/cell-lines.js").href);
 const { HeldControl } = await import(pathToFileURL(process.env.JS_ROOT + "/held-control.js").href);
-const { LaunchKeys } = await import(pathToFileURL(process.env.JS_ROOT + "/launch-path.js").href);
+const { SettingsPaint } = await import(pathToFileURL(process.env.JS_ROOT + "/settings-paint.js").href);
+const { Page } = await import("./_js_dom.mjs");
 const SAVE = "/api/topology/server-cell/save-config", W = __WORDS__;
 const pass = [];
 const eq = (got, want, why) => { assert.deepEqual(got, want, why); pass.push(why); };
@@ -75,9 +77,9 @@ const page = (record, hands, { models = MODELS, run = {}, gpus = [] } = {}) => r
   st.setTopology(board([row()]));
   bv.AliasCatalogReader.PAGE.data = ANSWER;
   // The bar's place as a browser has it: its buttons are made of its markup; one written over leaves the keyboard to nobody, and a shut one takes none.
-  const nobody = { dataset: {}, closest: () => null }, ofBar = (one) => one.startsWith("[data-cell-window-foot");
+  const nobody = { dataset: {}, closest: () => null }, ofBar = (one) => one.startsWith("[data-cell-window-foot") || one.startsWith("[data-setting-foot]");
   const bar = () => {
-    const el = { dataset: { cellWindowFoot: "c22031", running: "1" }, isConnected: true, html: "", buttons: [], closest: (one) => (one.includes("[data-cell-window-foot]") ? el : null),
+    const el = { dataset: { cellWindowFoot: "c22031", running: "1" }, isConnected: true, html: "", buttons: [], closest: (one) => (one.includes("[data-setting-foot]") ? el : null),
       focus() { doc.activeElement = el; }, querySelector: (one) => (el.html.includes(one.slice(1, -1)) ? {} : null), get innerHTML() { return el.html; }, set innerHTML(html) {
         for (const one of el.buttons) one.isConnected = false;
         if (el.buttons.includes(doc.activeElement)) doc.activeElement = nobody;
@@ -118,7 +120,7 @@ const page = (record, hands, { models = MODELS, run = {}, gpus = [] } = {}) => r
   const foot = () => slot.innerHTML.replace(/<button.*?<\/button>/g, "").replace(/<[^>]*>/g, "").trim();
   const toast = () => { const el = fake("toast"), said = el.innerHTML || el.textContent; Object.assign(el, { innerHTML: "", textContent: "" }); return said; };
   assert.equal(await tab.open("c22031", doc), true);
-  return hands({ tab, doc, fake, kept, reads, row, sent, order, set, foot, toast, filled, lines, keys, apply: () => tab.apply(doc), html: () => tab.valuesHtml("c22031"),
+  return hands({ tab, doc, fake, kept, reads, row, sent, order, set, foot, toast, filled, lines, keys, apply: () => tab.apply(doc), html: () => tab.html("c22031"),
     value: (id) => rc.CELL_FORM.valuesNow()?.[id] ?? null, others: (change) => { kept.now = but(kept.now, change); } });
 } });
 /** «Apply» of one change over `record`: the record the controller keeps after it. */
@@ -238,7 +240,7 @@ eq(await page(VALUES, async ({ tab, doc, apply, sent, value, foot }) => {
   const read = globalThis.__stubReturns["topology-render.refreshTopology"];
   globalThis.__stubReturns["topology-render.refreshTopology"] = async () => { if (!sent.length) tab.setValue("slots", "3", doc); return read(); };
   await apply();
-  return [sent.map((one) => one.values), value("slots"), tab.valuesDirty(), foot().includes("The slots")];
+  return [sent.map((one) => one.values), value("slots"), tab.edit.mine.values, foot().includes("The slots")];
 }), [[{ ...VALUES.values, wave: "4096" }], "3", ["slots"], true], "typed after «OK», while the record is read: it is not in the request, and it waits for the next «Apply»");
 eq(await page(VALUES, async ({ tab, doc, apply, sent, toast, value }) => {
   tab.setValue("wave", "4096", doc);
@@ -262,10 +264,11 @@ eq(await page(VALUES, async ({ tab, doc, others, apply, sent, toast }) => {
 }), [false, 0, true, true], "the rules of a save look at what is sent: flash attention turned off here and a cache that needs it saved there are refused together");
 
 // ── somebody else's word comes by itself ──
-eq(await page(VALUES, async ({ tab, others, reads, value, fake, foot, filled, html, lines }) => {
+eq(await page(VALUES, async ({ tab, doc, others, reads, value, fake, foot, filled, html, lines }) => {
   others({ values: { wave: "2048" }, config: { THREADS: "12", DEVICE: "CUDA0" }, cacheModels: false });
   reads();
-  await new Promise((done) => { setTimeout(done, CellSettings.LINE_WAIT + 40).ref(); });
+  tab.askLine(doc);
+  await new Promise((done) => { setTimeout(done, CellLines.WAIT + 40).ref(); });
   const [config, host, id, values] = lines.at(-1);
   return [value("wave"), fake("tr-THREADS").value, fake("tr-DEVICE").value, fake("tr-cacheModels").checked, tab.pending(), foot(), filled.times, html().includes(">2048<") || html().includes('value="2048"'),
     [config.THREADS, config.trainLayout, host, id, values.wave]];
@@ -278,7 +281,7 @@ eq(await page(VALUES, async ({ tab, doc, others, reads, value, foot, html, apply
   others({ values: { wave: "2048", experts: "24" } });
   reads();
   const seen = [value("wave"), value("slots"), value("experts"), saysUnder(html(), "wave", W.bvSavedNow.replace("{v}", "2048")), saysUnder(html(), "slots", W.bvSavedNow.split("{v}")[0]),
-    foot().includes("The slots, The wave")];
+    foot().includes("The wave, The slots")];
   await apply();
   return [seen, sent[0].values, html().includes(W.bvSavedNow.split("{v}")[0])];
 }), [["4096", "3", "24", true, false, true], { wave: "4096", experts: "24", slots: "3" }, false],
@@ -307,13 +310,13 @@ eq(await page(VALUES, async ({ tab, doc, others, reads, value, html, kept }) => 
 eq(await page(VALUES, async ({ tab, doc, others, reads, html, kept, foot }) => {
   tab.takeId("E2", doc);
   kept.now.engineId = "E1"; others({ values: { wave: "2048" } }); reads();
-  const alone = tab.engineIdHtml("c22031", tab.reading("c22031")).includes(W.bvSavedNow.split("{v}")[0]);
+  const alone = html().includes('data-saved-now="engine-id"');
   return [alone, rc.CELL_FORM.engineId(), rc.CELL_FORM.valuesNow().wave];
 }), [false, "E2", "2048"], "an engine ID picked here stays when somebody else changes a number");
 eq(await page(VALUES, async ({ tab, doc, others, reads, value }) => {
   tab.setValue("slots", "3", doc);
   others({ engineId: "E2" }); reads();
-  return [rc.CELL_FORM.engineId(), value("slots"), tab.numberOf("c22031"), tab.valuesDirty(), tab.idChanged()];
+  return [rc.CELL_FORM.engineId(), value("slots"), tab.numberOf("c22031"), tab.edit.mine.values, tab.idChanged()];
 }), ["E2", "3", "E2", ["slots"], false], "an engine ID changed by another tab comes, and the typed value stays with its alias");
 {
   let saved = null;
@@ -322,7 +325,7 @@ eq(await page(VALUES, async ({ tab, doc, others, reads, value }) => {
     others({ config: { MODEL_FILE: "n/b.gguf", MMPROJ_FILE: "", N_GPU_LAYERS: "40" }, values: { experts: "24" } });
     saved = clone(kept.now); reads();
     const seen = [filled.times, fake("tr-MODEL_FILE").value, fake("tr-MMPROJ_FILE").value, fake("tr-N_GPU_LAYERS").value, value("experts"), value("wave"), fake("tr-THREADS").value,
-      tab.dirty(), tab.valuesDirty()];
+      tab.dirty(), tab.edit.mine.values];
     await apply();
     return [seen, sent[0]];
   });
@@ -362,11 +365,11 @@ eq(await page(VALUES, async ({ tab, doc, others, reads, value }) => {
     [["4096", [[1, 2]]], ["4096", []], ["40 ", [[1, 2]]]], "the caret goes back to its place in a field written under it, and a field nobody wrote is not touched");
 }
 {
-  // «Show all» of the engine IDs' grid in the settings goes with the empty grid it stood in, and no `data-t-id` names it.
-  const all = { id: "", dataset: { t: "fit-grid-reset" }, matches: (one) => one === LaunchKeys.PRESS, closest: () => null }, node = { focus() { doc.activeElement = node; } };
-  const doc = { activeElement: all, querySelectorAll: () => [], querySelector: (one) => (one === `${LaunchKeys.NODE}[aria-pressed="true"]` ? node : null) };
-  CellSettings.keepFocus(doc, () => { doc.activeElement = null; });
-  eq(doc.activeElement === node, true, "a press of the grid that the tab's own drawing has no more leaves the keyboard to the node shown, as the launch block does (#748)");
+  // «Show all» of the engine IDs' grid in the settings goes with the empty grid it stood in, and nothing names it.
+  const id = '<button data-cell-settings-picker="c22031"></button>', doc = new Page(`<section data-setting-room>${id}<div><button data-t="fit-grid-reset"></button></div></section>`);
+  doc.hit('[data-t="fit-grid-reset"]').focus();
+  SettingsPaint.write(doc, doc.hit("[data-setting-room]"), `<section data-setting-room>${id}</section>`);
+  eq(doc.activeElement === doc.hit("[data-cell-settings-picker]"), true, "a press of the grid that the step's own drawing has no more leaves the keyboard on the step, at its first press, and not at the top of the page");
 }
 
 // ── while the answer is on its way ──
@@ -382,7 +385,7 @@ eq(await page(VALUES, async ({ tab, doc, apply, value, sent, foot }) => {
   const keep = globalThis.__fetchReply[SAVE];
   globalThis.__fetchReply[SAVE] = (call) => { tab.setValue("wave", "5000", doc); return keep(call); };
   await apply();
-  return [sent[0].values.wave, value("wave"), tab.valuesDirty(), foot().includes("The wave")];
+  return [sent[0].values.wave, value("wave"), tab.edit.mine.values, foot().includes("The wave")];
 }), ["4096", "5000", ["wave"], true], "typed while the save is on its way: it waits for the next «Apply»");
 eq(await page(VALUES, async ({ tab, doc, apply, value, reads, row }) => {
   const late = st.TOPOLOGY_READINGS.setOut(), before = row();
@@ -393,9 +396,9 @@ eq(await page(VALUES, async ({ tab, doc, apply, value, reads, row }) => {
   await apply();
   tab.setValue("slots", "3", doc);
   reads([before], late);
-  const held = [value("wave"), value("slots"), tab.valuesDirty()];
+  const held = [value("wave"), value("slots"), tab.edit.mine.values];
   reads();
-  return [held, value("wave"), value("slots"), tab.valuesDirty()];
+  return [held, value("wave"), value("slots"), tab.edit.mine.values];
 }), [["4096", "3", ["slots"]], "4096", "3", ["slots"]], "a reading that set out before the save's answer says the former number: it does not come back, and what is typed since stays");
 
 // ── the keyboard on the bar's buttons ──
@@ -429,7 +432,7 @@ eq(await page(VALUES, async ({ tab, doc, keys, apply }) => {
 eq(await page(VALUES, async ({ tab, doc, value }) => {
   tab.setValue("wave", "4096", doc);
   rc.CELL_FORM.emit("saved", but(VALUES, { values: { wave: "1", experts: "7" } }), "c22099");
-  return [value("wave"), value("experts"), tab.valuesDirty()];
+  return [value("wave"), value("experts"), tab.edit.mine.values];
 }), ["4096", "30", ["wave"]], "a save of another assembly, answered after the form came to this one, is no record of this one");
 
 // ── two tabs of one assembly ──
@@ -450,12 +453,12 @@ eq(await page(FIELDS, async ({ set, apply, foot, reads, others, toast }) => {
   set("THREADS", ""); await apply();
   const last = foot(); toast(); reads();
   return [first, last, foot()];
-}), [W.savedAfterRestart, "", ""], "a number changed and brought back over a running process waits for nothing, whatever others saved between");
+}), [W.savedAfterRestart, W.saved, W.saved], "a number changed and brought back over a running process waits for nothing, whatever others saved between");
 eq(await page(but(FIELDS, { config: { ENABLE_AGENT: undefined } }), async ({ fake, apply, foot, reads }) => {
   const press = () => { const box = fake("tr-ENABLE_AGENT"); box.checked = !box.checked; box.dispatchEvent(new Event("change", { bubbles: true })); };
   reads(); press(); await apply(); const on = foot(); press(); await apply();
   return [on, foot()];
-}), [W.savedAfterRestart, ""], "a switch the record said nothing of, turned on and off again: the same settings, though the record names it now");
+}), [W.savedAfterRestart, W.saved], "a switch the record said nothing of, turned on and off again: the same settings, though the record names it now");
 {
   const run = {};
   eq(await page(but(FIELDS), async ({ fake, apply, foot, reads, others }) => {
@@ -464,24 +467,24 @@ eq(await page(but(FIELDS, { config: { ENABLE_AGENT: undefined } }), async ({ fak
     Object.assign(run, { pid: 42, startedAt: 9000 }); reads();
     press(); await apply(); const on = foot(); press(); await apply(); reads();
     return [on, foot()];
-  }, { run }), [W.savedAfterRestart, ""], "started again on what somebody else saved, a switch turned on and off again waits for nothing: their record and the form's reading of it are the same settings");
+  }, { run }), [W.savedAfterRestart, W.saved], "started again on what somebody else saved, a switch turned on and off again waits for nothing: their record and the form's reading of it are the same settings");
 }
 eq(await page(but(FIELDS), async ({ set, apply, foot, reads, others }) => {
   reads(); set("THREADS", "8"); await apply(); others({ config: { trainLayout: {}, THREADS: "" } }); reads();
   return foot();
-}), "", "an empty list of places the controller adds is no setting that waits");
+}), W.saved, "an empty list of places the controller adds is no setting that waits");
 eq(await page(VALUES, async ({ tab, doc, apply, foot, reads, others }) => {
   reads(); tab.setValue("wave", "9216", doc); await apply();
   others({ config: { trainLayout: { projector: 1 } } }); reads();
   tab.setValue("wave", "8192", doc); await apply(); reads(); const moved = foot();
   others({ config: { trainLayout: { projector: 0 } } }); reads();
   return [moved, foot()];
-}), [W.savedAfterRestart, ""], "the number is back, and the projector stands on the card somebody else moved it to: that waits for a restart, though the form has no field for it; moved back, nothing waits");
+}), [W.savedAfterRestart, W.saved], "the number is back, and the projector stands on the card somebody else moved it to: that waits for a restart, though the form has no field for it; moved back, nothing waits");
 eq(await page(but(COVER, { config: { THREADS: "4" } }), async ({ set, apply, foot, reads, kept }) => {
   // The model was started with no projector; its file came into the library since.
   reads(); set("THREADS", "8"); await apply(); set("THREADS", "4"); await apply(); reads();
   return [foot(), Object.keys(kept.now.config).sort()];
-}), ["", ["MODEL_FILE", "RUNNER", "THREADS"]], "a projector that came into the library after the start comes into no record by an «Apply» of a number");
+}), [W.saved, ["MODEL_FILE", "RUNNER", "THREADS"]], "a projector that came into the library after the start comes into no record by an «Apply» of a number");
 
 out.claims = pass.length;
 """

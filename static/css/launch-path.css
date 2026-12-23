@@ -90,7 +90,7 @@
 .launch-path-line > span { display: block; overflow: hidden; text-overflow: ellipsis; }
 .launch-path-words:has(> .launch-path-line) + .launch-path-mark:empty { display: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .launch-path-node:is(:hover, :focus-visible) .launch-path-line.is-long > span, .launch-path-line.is-long.is-tapped > span { width: max-content; overflow: visible;
+  :is(.launch-path-node, .set-tile-press, .set-fact):is(:hover, :focus-visible) .launch-path-line.is-long > span, .launch-path-line.is-long.is-tapped > span { width: max-content; overflow: visible;
     animation: launch-path-line var(--line-time) var(--line-pace) var(--line-from) infinite alternate; }
 }
 @keyframes launch-path-line { to { transform: translateX(var(--line-way)); } }
@@ -138,63 +138,38 @@
   contain: size; }
 /* A part of the stage keeps its own height: the stage scrolls, its parts never squeeze into one another. */
 .launch-stage > * { flex: none; }
-/* The settings of a saved assembly (issue #652): their list scrolls by itself, and the bar of what is not applied stands under it, outside
-   what scrolls, so «Discard» and «Apply» are on the screen wherever the list stands. A window lower than the page's stack scrolls the block as
-   well — the page's body on a wide screen, the document on a narrow one: there the bar is held at the lower edge of what is seen, over the list and
-   what the list raises (its lists of values, `isolation`), and what scrolls keeps the bar's room when it brings a field into sight, so Tab leaves
-   none under it. The room is no less than the bar at its most: two lines of words, on a narrow stage three and the buttons in a row of their
-   own under them (fold.css `.cw-foot`; scripts/test_machine_page_fit_css.py reads both). */
+/* A step with something that stays over what scrolls: a saved assembly's Power node, its facts over the list of the rest (issue #676). The list alone
+   scrolls, and what it raises — its tabs, a message that waits — stays in it (`isolation`). */
 .launch-stage:has(> .launch-stage-list) { gap: 0; padding: 0; overflow: visible; }
 .launch-stage > .launch-stage-list { flex: 1 1 0; display: flex; flex-direction: column; gap: var(--ui-s3); min-height: 0; box-sizing: border-box; padding: var(--ui-s3) var(--ui-s4);
   overflow: auto; overscroll-behavior: contain; scroll-padding-block: var(--ui-s2); scrollbar-width: thin; isolation: isolate; }
 .launch-stage-list > * { flex: none; }
+/* The settings of an assembly (issues #652, #752): their table scrolls by itself (settings-step.css), and the bar of what is not applied stands under it,
+   outside what scrolls, so «Discard» and «Apply» are on the screen wherever the table stands. A window lower than the page's stack scrolls the block as
+   well — the page's body on a wide screen, the document on a narrow one: there the bar is held at the lower edge of what is seen, over the table and what the
+   table raises (`isolation`), and what scrolls keeps the bar's room when it brings a field into sight, so Tab leaves none under it. The room is no less than
+   the bar at its most: two lines of words, on a narrow stage three and the buttons in a row of their own under them (settings-step.css `.cw-foot`;
+   scripts/test_machine_page_fit_css.py reads both). */
 .launch-stage > .cw-foot { position: sticky; bottom: 0; z-index: 1; }
-.machine-page > .ui-win--page > .ui-win-body:has([data-cell-window-foot] > *) { scroll-padding-block-end: 60px; }
+.machine-page > .ui-win--page > .ui-win-body:has([data-setting-foot] > *) { scroll-padding-block-end: 60px; }
 @media (max-width: 1100px) {
-  html:has([data-cell-window-foot] > *) { scroll-padding-block-end: 122px; }
+  html:has([data-setting-foot] > *) { scroll-padding-block-end: 122px; }
 }
 .launch-stage-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ui-s1) var(--ui-s3); }
 .launch-stage-head > b, .launch-stage-title { font: 650 var(--ui-fs-row)/1.3 var(--ui-font); color: var(--ui-text); }
 .launch-stage-head > span { color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
-/* Reserve the clear button's line even before a set is picked (#694). */
-.launch-stage-head:has(.launch-stage-selection) { align-items: center; }
-.launch-stage-selection { flex: 1 1 18em; min-width: 0; min-height: calc(1.5em + 6px); font-size: var(--ui-fs-fact); }
-.launch-stage-selection .launch-stage-picked { flex-wrap: nowrap; }
-.launch-stage-selection .launch-stage-picked > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.launch-stage-selection .launch-stage-empty { flex: none; }
-.launch-stage-selection + span { flex-basis: 100%; }
 .launch-stage-note { margin: 0; color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.45 var(--ui-font); }
 .launch-stage-note p { margin: 0; }
 .launch-stage-empty-words { margin: 0; color: var(--ui-muted); }
-.launch-stage-locked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s3); margin: 0; padding: 6px 10px; border: 1px dashed var(--ui-line-strong); border-radius: var(--ui-r2); color: var(--ui-text-dim);
-  font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
 /* A switch's press beside the words that say what it does (stage-change.js): a pill of the stage's own shape. One that is not allowed is shut. */
 .launch-stage-switch { flex: none; min-height: 0; margin: 0; padding: 2px 12px; border: 1px solid var(--ui-line-strong); border-radius: 999px;
   background: var(--ui-well); color: var(--ui-text-dim); font: 500 var(--ui-fs-fact)/1.5 var(--ui-font); cursor: pointer; }
 .launch-stage-switch:hover:not(:disabled) { border-color: var(--ui-text-dim); color: var(--ui-text); }
 .launch-stage-switch:disabled { opacity: .5; cursor: default; }
 .launch-stage-switch:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
-/* What stands in the step, over its cards, and the press that empties it. */
-.launch-stage-picked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2); color: var(--ui-text-dim); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
-.launch-stage-picked b { color: var(--ui-text); font-weight: 600; }
-.launch-stage-empty { min-height: 0; margin: 0; padding: 2px 10px; border: 1px solid var(--ui-line-strong); border-radius: 999px; background: var(--ui-well);
-  color: var(--ui-text-dim); font: 500 var(--ui-fs-fact)/1.5 var(--ui-font); cursor: pointer; }
-.launch-stage-empty:hover { border-color: var(--ui-text-dim); color: var(--ui-text); }
-.launch-stage-empty:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
-
-/* A step's cards in a grid where the shelf swiped them sideways: each card takes its cell, its words wrap, its mark and its "…" stay. */
-.launch-stage-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); align-items: start; gap: var(--ui-s2); }
-.launch-stage-grid.is-sets { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
-.launch-stage-grid .launch-card-wrap { flex-wrap: wrap; max-width: none; }
-.launch-stage-grid .launch-card-wrap .machine-build-card { flex: 1 1 100%; max-width: none; min-height: 44px; touch-action: pan-y; }
-.launch-stage-grid .machine-build-card .machine-build-words { flex-direction: column; align-items: flex-start; gap: 1px; }
-.launch-stage-grid .machine-build-card .machine-build-words strong, .launch-stage-grid .machine-build-card .machine-build-words small { max-width: 100%; white-space: normal;
-  overflow-wrap: anywhere; }
-.launch-stage-grid .machine-build-card .machine-build-words small::before { content: none; }
-
 /* A text the operator writes here (issue #186, all three of a model since issue #276, the engine's note since issue #279): the box, the two
    presses at its foot, and the press of the engine's note that turns an absence into a box — a model's texts have theirs in the card
-   (stage-parts.css `.stage-press`). Nothing here is drawn before the press came. The pill is the stage's own shape (`.launch-stage-empty`
+   (stage-parts.css `.stage-press`). Nothing here is drawn before the press came. The pill is the stage's own shape (`.launch-stage-switch`
    above): a press inside a row must not read as a card. */
 .launch-text-btn { min-height: 0; padding: 2px 10px; border: 1px solid var(--ui-line-strong); border-radius: 999px;
   background: var(--ui-well); color: var(--ui-text-dim); font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); cursor: pointer; }
@@ -207,11 +182,6 @@
   border-radius: var(--ui-r2); background: var(--ui-well); color: var(--ui-text); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
 .launch-text-input:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
 .launch-text-actions { display: flex; gap: var(--ui-s2); }
-
-/* The settings: the panel mounted in its room (launch-settings.js), flat in the stage. */
-.launch-stage .launch-workspace-params { height: auto; }
-.launch-stage .launch-settings.is-inline { position: static; z-index: auto; width: 100%; height: auto; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0;
-  box-shadow: none; }
 
 /* The place: the card carried onto a lane, the plan's line or what to do while there is none, what it takes there. */
 .launch-place { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--ui-s4); }
@@ -389,7 +359,6 @@
      eyes at once, under the facts (issue #676) — 590 px in German, the longest; measured in headless Chrome, 393 px wide. */
   .machine-build.is-path.is-cell:has(.launch-stage[data-t-id="power"]) { --stage-height: 600px; }
   .cw-chat-wait { max-width: 100%; }
-  .launch-stage-selection { flex-basis: 100%; }
   .launch-path-nodes { overflow-x: auto; overflow-y: hidden; }
   .launch-path-rail { flex-direction: row; align-items: stretch; border-inline-start: none; margin-inline-start: 0; padding-inline-start: 0; }
   .launch-path-node { flex: none; flex-direction: column; align-items: flex-start; gap: 1px; max-width: 132px; padding: 4px var(--ui-s2); }

@@ -42,6 +42,7 @@ HOMONYMS = {
     "rust/crates/admin/src/monitoring/machine.rs": {"loop"},        # Linux /dev/loop* block device prefix
     "static/js/machine-models.js": {"context"},                     # table column id
     "static/js/settings-line.js": {"batch"},                        # short display word of the Settings line
+    "static/js/settings-set-tiles.js": {"batch"},                   # the same short word on the tile of a set (#752)
     "static/js/card-rows.js": {"context"},                          # id of the window's fact in the row of the Power step (#676)
 }
 

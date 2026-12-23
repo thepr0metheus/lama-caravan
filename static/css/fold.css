@@ -65,12 +65,7 @@
 .cw-panel[hidden] { display: none; }
 
 .cw-sec { display: flex; flex-direction: column; gap: 8px; }
-.cw-sec-title { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .cw-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.cw-rows { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 22px; }
-.cw-row { display: flex; justify-content: space-between; gap: 10px; min-width: 0; font-size: 12.5px; }
-.cw-row dt { color: var(--muted); }
-.cw-row dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .cw-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .cw-btn {
   box-sizing: border-box; height: 34px; min-height: 0; padding: 0 14px;
@@ -154,78 +149,17 @@ a.cw-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .cw-turn-attach { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .cw-turn-attach .cw-attach-thumb { width: 72px; height: 72px; }
 .cw-talk-ways { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
-/* The settings of a cell, said by meaning (cell-settings.js, issue #197): a search and "only those set" on top, the
-   dictionary's meanings the cell's config states — each its value in words, the source of that number beside it — and
-   under them one button to the engine's fields: the dialog's own editor node, moved into this tab, never copied (#196).
-   What is not applied stands at the window's foot, under the panels, where no scrolling hides it. The board's inputs
-   are 42px tall and its boxes 22px (cards.css): sized here in full. */
-.cws-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.cws .cws-query {
-  box-sizing: border-box; flex: 1 1 220px; width: auto; min-width: 0; height: 34px; min-height: 0; padding: 0 11px;
-  border-radius: 9px; border: 1px solid var(--line); background: var(--field); color: var(--text); font: 500 13px/1 inherit;
-}
-.cws-only { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); cursor: pointer; white-space: nowrap; }
-.cws .cws-only input { flex: none; width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; accent-color: var(--accent); }
-/* The rows of meanings: the star, then the drawing of a row (cell-settings.js) — the label, the fields that carry
-   the value, the control, the help. The same row stands alone (idle: the form speaks of another cell), so the star's
-   column appears only with the star. */
-.cws-meanings { display: flex; flex-direction: column; gap: 6px; }
-.cwm {
-  display: flex; align-items: flex-start; gap: 8px;
-  padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--field);
-}
-.cwm[data-t-state="changed"] { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
-.cwm > .am-field { flex: 1 1 auto; min-width: 0; display: grid; gap: 3px; }
-.cwm .am-field-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
-.cwm .am-field-top b { font-size: 12.5px; color: var(--text); }
-.cwm .am-field-top code { font-size: 11px; color: var(--muted); background: transparent; overflow-wrap: anywhere; }
-.cwm .am-value { font: 500 12.5px/1.45 ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); overflow-wrap: anywhere; }
-.cwm .am-input, .cwm select.am-input {
-  box-sizing: border-box; width: 100%; max-width: 340px; height: 30px; min-height: 0; padding: 0 9px;
-  border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--text);
-  font: 500 12.5px/1 ui-monospace, "SF Mono", Menlo, monospace;
-}
-.cwm .am-hint { font-size: 11.5px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
-.cwm .launch-field-remove {
-  flex: none; width: 22px; height: 22px; min-height: 0; margin-top: 2px; padding: 0;
-  border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;
-}
-.cwm .launch-field-remove:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
-/* The star at a meaning's field brings that field to the dialog's Favorites (1.3.638): beside the row, quiet until
-   pressed. It shipped with no rule at all and stood as a white browser button the width of the name over every field
-   (2026-10-26). The rules hang on the row itself, not on the cell window: the same drawing is the builder's card. */
-.cws .cws-star {
-  flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0;
-  border: 0; border-radius: 6px; background: transparent; color: var(--muted);
-  font: 400 14px/1 inherit; cursor: pointer; opacity: .55;
-}
-.cws .cws-star:hover { opacity: 1; color: var(--text); }
-.cws .cws-star.on { opacity: 1; color: var(--yellow); }
-.cws .cws-query:focus-visible, .cwm .am-input:focus-visible, .cws .cws-star:focus-visible,
-.cwm .launch-field-remove:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
-.cws-note { font-size: 11.5px; line-height: 1.4; color: var(--muted); }
-/* Fields the config states that no meaning of this engine carries (EXTRA_ARGS first): named, not hidden — and a
-   different colour from the quiet line under them, so being unnamed reads as a gap, not as a caption. */
-.cws-note[data-t-state="unknown"] { color: var(--yellow); }
-/* Search and "only those set" put rows away and mark the found ones without redrawing either. Of the engine's
-   fields — the form's own rows — the filter dims what it can name by: `.field` carries a display of its own
-   (monitor.css), so putting one away has to out-weigh that rule here. */
-.cwm.cws-off { display: none; }
-.cwm.cws-found { background: color-mix(in srgb, var(--accent) 7%, var(--field)); }
+/* The Settings step of a saved assembly is settings-step.css's; here is what it does with the page's one editor, which it takes into itself, never copied
+   (#196). The fields it puts away stay in the document: `.field` carries a display of its own (monitor.css), so the rule has to out-weigh that one. */
 #cellEditor .field.cws-off { display: none; }
-#cellEditor .field.cws-found { background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 8px; }
 /* The host of the engine's fields: empty and unlit between mounts; the one editor, once it comes, fills it —
    the editor's own markup, sized by its own rules already at work on it. */
 .cws-engine { min-width: 0; }
 .cws-engine:empty { display: none; }
-/* The second half (#650, the owner's mockup 4). Its button shows it in place of the first half; the line of the build stands last, under
-   it. The editor's node stands in one column, in the mockup's order: the service fields — with the caravan's tools of the build after
-   them: backups, the schedule, the model cache —, the assembly's fields, its own words. The node's own box, its
-   header, its tabs and its two old command panels are not drawn here: the line under the node says the command. Rules of the host only:
-   the node keeps its markup (one node, moved, never copied: #196); its parts become the column's items (display: contents), ordered. */
-.cws[data-cws-half="fields"] > :is([data-cw-layer="engine-id"], .stage-card, .cws-trial, .cw-lead, [data-cw-layer="top"], [data-cw-layer="values"]) { display: none; }
-.cws[data-cws-half="fields"] > .cws-engine { order: 1; }
-.cws[data-cws-half="fields"] > [data-cw-layer="line"] { order: 2; }
+/* «Service fields» in the place of the table (#650, #752). The editor's node stands in one column: the service fields — with the caravan's tools of the
+   build after them: backups, the schedule, the model cache —, the assembly's fields, its own words. The node's own box, its header, its tabs and its two
+   old command panels are not drawn here: the line under the node says the command. Rules of the host only: the node keeps its markup; its parts become the
+   column's items (display: contents), ordered. */
 .cws-engine #cellEditor {
   width: auto; height: auto; display: flex; flex-direction: column; gap: 10px;
   border: 0; border-radius: 0; box-shadow: none; background: transparent;
@@ -264,20 +198,7 @@ a.cw-btn { display: inline-flex; align-items: center; text-decoration: none; }
   min-height: 0; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--line);
   background: transparent; color: var(--text); font: 500 11.5px/1.4 inherit; cursor: pointer;
 }
-.cw-btn.is-pressed { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel)); cursor: default; }
-/* The values of a build by alias (#650 step 4, the owner's mockups of 2026-12-12): the engine ID the build is on, with its picker and
-   the trial of another engine's ID; the aliases with a command on it by the groups of /params, each row its name, its value typed by
-   its template, what its command writes and the model's advice; under them the line, each word in the colour of its source. */
-.cws-eid { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.cws-eid-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.cws .cws-eid-pick {
-  display: inline-flex; align-items: baseline; gap: 6px; height: 30px; min-height: 0; padding: 0 10px; border-radius: 8px;
-  border: 1px solid var(--line); background: var(--field); color: var(--text); font: 500 12.5px/1 inherit; cursor: pointer;
-}
-.cws .cws-eid-pick:disabled { cursor: default; opacity: .8; }
-.cws-eid-engine { font-size: 11.5px; color: var(--muted); }
-.cws-eid-note { flex: 1 1 200px; min-width: 0; font-size: 11.5px; color: var(--muted); }
-.cws-eid-link { font-size: 12px; color: var(--accent); text-decoration: none; }
+/* What another engine ID would change of a build, before it is taken (#650 step 4). */
 .cws-trial {
   display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border-radius: 9px;
   border: 1px solid var(--line); background: var(--panel);
@@ -288,59 +209,9 @@ a.cw-btn { display: inline-flex; align-items: center; text-decoration: none; }
 /* The aliases that leave the line, each with its value; a long list scrolls in its own box, so the buttons under it stay in sight. */
 .cws-trial-lost { margin: 0; padding-inline-start: 18px; max-height: 10.5em; overflow-y: auto; }
 .cws-trial-head { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--yellow); }
-.cws-group { display: flex; flex-direction: column; gap: 6px; }
-.cws-group.cws-off { display: none; }
-.cws-group-head { margin: 8px 0 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.cws-group-count { margin-inline-start: 6px; font-weight: 500; letter-spacing: 0; text-transform: none; }
-.bv-row { display: grid; grid-template-columns: auto minmax(140px, 1.1fr) minmax(150px, 1fr) minmax(170px, 1.3fr); align-items: start; }
-.bv-row:not(:has(.cws-star)) { grid-template-columns: minmax(140px, 1.1fr) minmax(150px, 1fr) minmax(170px, 1.3fr); }
-.bv-row[data-t-state="refused"] { border-color: color-mix(in srgb, var(--yellow) 60%, var(--line)); }
-.bv-row[data-t-state="unheld"] { opacity: .75; }
-.bv-name, .bv-input, .bv-words { display: grid; gap: 3px; min-width: 0; }
-.bv-name b { font-size: 12.5px; color: var(--text); }
-.bv-comment { font-size: 11.5px; line-height: 1.35; color: var(--muted); overflow-wrap: anywhere; }
-.bv-words code { font-size: 11.5px; color: var(--muted); background: transparent; overflow-wrap: anywhere; }
-/* The alias's command beside its field, then what it writes: the command quiet, the words the line gets in the colour of the aliases. */
-.bv-words code.bv-command { color: color-mix(in srgb, var(--muted) 85%, var(--text)); }
-.bv-words code.bv-result.is-words { color: var(--accent); }
-.bv-unheld { font-size: 11.5px; line-height: 1.4; color: var(--yellow); }
 /* What is saved now of a setting somebody else saved while a word of one's own stands in it (#750, saved-now.js). */
 .bv-saved-now { font-size: 11.5px; line-height: 1.4; color: color-mix(in srgb, var(--yellow) 80%, var(--text)); overflow-wrap: anywhere; }
 .topo-edit-form .advanced-tab-panel .field:has(> .bv-saved-now) { grid-template-rows: 16px 28px auto; }
-.bv-advice { font-size: 11.5px; color: var(--yellow); }
-.bv-advice.is-same { color: var(--good); }
-.cws .bv-advice-take {
-  min-height: 0; padding: 1px 7px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--yellow) 55%, var(--line));
-  background: transparent; color: var(--text); font: 500 11.5px/1.4 inherit; cursor: pointer;
-}
-.bv-line { display: grid; gap: 4px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--field); }
-.bv-line-head { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.bv-line-words { font: 500 12px/1.55 ui-monospace, "SF Mono", Menlo, monospace; background: transparent; overflow-wrap: anywhere; }
-.bv-line.is-asking .bv-line-words { opacity: .55; }
-.bv-line-legend { margin: 0; display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; }
-.bv-src-service { color: var(--muted); }
-.bv-src-build { color: var(--yellow); }
-.bv-src-alias { color: var(--accent); }
-.bv-src-own { color: var(--good); }
-/* The bar of what is not applied, under the settings of a saved assembly (issue #652; where it stands is launch-path.css's): the accent's line on
-   its upper edge and a shade over the list that goes under it. Its words are two lines at most — three where the bar is narrow and the buttons
-   stand in a row of their own, for there two do not hold what it says of one value — and scroll inside them: long names push neither button
-   away. */
-.cw-foot { container: settings-bar / inline-size; flex: none; padding: 10px 16px 12px; border-top: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line));
-  background: color-mix(in srgb, var(--accent) 7%, var(--panel)); box-shadow: 0 -12px 16px -14px #000; }
-/* Empty it takes no room and stays on the page: the keyboard of a button that is gone stands here (#750, held-control.js). */
-.cw-foot:empty { height: 0; padding: 0; border: 0; box-shadow: none; }
-.cw-foot:focus { outline: none; }
-.cw-dirty { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.cw-dirty-text { flex: 1 1 260px; min-width: 0; max-height: 36.25px; overflow-y: auto; scrollbar-width: thin; font-size: 12.5px; line-height: 1.45; color: var(--text);
-  overflow-wrap: anywhere; }
-@container settings-bar (max-width: 520px) { .cw-dirty-text { max-height: 54.375px; } }
-
-@media (max-width: 560px) {
-  .cwm { flex-wrap: wrap; }
-  .bv-row, .bv-row:not(:has(.cws-star)) { grid-template-columns: 1fr; }
-  .cwm .am-input, .cwm select.am-input { max-width: none; }
-}
 /* In the block of an assembly opened: a card's note, whole, and on its Power step why the last start failed. */
 .cw .node-server-note { display: block; padding: 0; font-size: 13px; line-height: 1.55; color: var(--text); -webkit-line-clamp: unset; overflow: visible; }
 .cw .node-server-note.model { color: color-mix(in srgb, var(--muted) 35%, var(--text)); }
@@ -352,10 +223,6 @@ a.cw-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .cw .llama-err-block .llama-err-friendly { font-size: 13.5px; }
 .cw .llama-err-block .llama-err-hint { font-size: 12px; opacity: 1; }
 .cw .llama-err-block .llama-err-raw { font-size: 11px; opacity: .75; }
-@media (max-width: 560px) {
-  .cw-rows { grid-template-columns: 1fr; }
-}
-
 /* A floating agent card is its own layer. Inside its lane card the agent block
    is drawn transparent and unpadded (canvas.css, .topology-card.agent-card) —
    right in place, see-through when it floats over the lines below. */
@@ -604,29 +471,3 @@ a.cw-btn { display: inline-flex; align-items: center; text-decoration: none; }
   .fr-knob { transition: none; }
   .cell-row, .agent-row { transition: none; }
 }
-
-/* ── the value of a list, a number, a file or a text that has notes (#692): a field with its list of values and their comments, and the
-   comment of the value chosen under it; a switch has the comment under its segments. The list opens over the rows below it. ── */
-.vc { position: relative; display: grid; gap: 4px; min-width: 0; max-width: 340px; }
-.vc-field { position: relative; display: flex; align-items: center; }
-.cwm .vc-input { padding-right: 30px; }
-.cwm .vc-input[readonly] { cursor: pointer; }
-.vc-input:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
-.vc-toggle { position: absolute; right: 2px; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px;
-  background: transparent; color: var(--muted); cursor: pointer; }
-.vc.is-open .vc-toggle svg { transform: rotate(180deg); }
-.vc-pop { position: absolute; z-index: 20; top: 34px; left: 0; min-width: 100%; width: max-content; max-width: min(460px, 86vw); border: 1px solid var(--line); border-radius: 8px;
-  background: var(--panel); box-shadow: 0 10px 28px rgba(0, 0, 0, .45); }
-.vc-pop[hidden] { display: none; }
-.vc-pop ul { margin: 0; padding: 4px; list-style: none; max-height: 260px; overflow-y: auto; }
-.vc-opt { display: grid; grid-template-columns: minmax(64px, auto) minmax(0, 1fr) 16px; align-items: baseline; gap: 12px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
-.vc-opt:hover { background: color-mix(in srgb, var(--accent) 13%, transparent); }
-.vc-opt.is-active { background: color-mix(in srgb, var(--accent) 24%, transparent); outline: 2px solid var(--accent-strong); outline-offset: -2px; }
-.vc-val { font: 650 12.5px/1.3 ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); overflow-wrap: anywhere; }
-.vc-val.is-unset { color: var(--muted); font-weight: 500; font-family: inherit; }
-.vc-hint { color: var(--muted); font-size: 12px; line-height: 1.4; }
-.vc-check { color: var(--accent-strong); }
-.vc-foot { padding: 6px 12px 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
-.vc-note { padding-left: 8px; border-left: 3px solid var(--accent); color: var(--muted); font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
-.vc-note b { color: var(--text); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
-

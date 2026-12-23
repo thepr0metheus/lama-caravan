@@ -85,7 +85,6 @@
 }
 /* runner identity chip in the model-name row (🦙 llama.cpp / ⚡ vLLM / 🛠 command) */
 .node-runner-chip { flex: 0 0 auto; font-size: 10px; white-space: nowrap; }
-.nsd-cmd-inline { font-family: ui-monospace, Menlo, monospace; font-size: 11px; word-break: break-all; }
 
 /* The llama/command field wrappers must NOT break the form's flex gap:
    display:contents promotes their children back into the form's layout.

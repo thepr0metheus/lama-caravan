@@ -95,13 +95,19 @@ export class ModelText {
       + `${CaravanIcon.html("copy")}</button></div>`;
   }
 
+  /** The lines of a text; an empty one is none. */
+  static lines(text) { return (String(text ?? "").match(ModelText.ROW) || []).map((line) => line.trim()).filter(Boolean); }
+
+  /** The parameters with every line whole, for a window of their own (maker-text.js). */
+  static wholeHtml(text) { return ModelText.lines(text).map((line, i) => ModelText.lineHtml(line, i + 1, false)).join(""); }
+
   /** The models whose parameters are shown whole. Kept by the page, not by the block: the block is written again with every change of a model that
    *  starts, and a text opened stays open until the person folds it or loads the page again. */
   whole = new Set();
 
   /** What `text` of model `name` is shown as: its parameters line by line, the other two texts (launch-workspace.js FIELDS) by paragraphs. */
   html(name, field, text) {
-    const lines = (text.match(ModelText.ROW) || []).map((line) => line.trim()).filter(Boolean);
+    const lines = ModelText.lines(text);
     if (field !== "params") return lines.map((line) => `<p>${ModelText.linked(line)}</p>`).join("");
     const long = lines.length > ModelText.LONG, short = long && !this.whole.has(name);
     const more = escapeHtml(short ? t("launchTextMore", { n: lines.length - ModelText.SHORT }) : t("collapse"));

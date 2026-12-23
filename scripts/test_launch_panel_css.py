@@ -251,7 +251,6 @@ GOOD = """/* the switch in the path */
 .launch-safety-switch.is-still .launch-safety-lever, .launch-safety-switch.is-still .launch-safety-cover, .launch-safety-switch.is-still .launch-safety-toggle,
 .launch-safety-switch.is-still .launch-safety-led, .launch-safety-switch.is-still .launch-safety-circuit, .launch-safety-switch.is-still .launch-safety-positions > span,
 .launch-safety-switch.is-still .launch-safety-state { transition: none; }
-.launch-edit-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
 @media (prefers-reduced-motion: reduce) {
   .launch-safety-cover, .launch-safety-lever, .launch-safety-toggle, .launch-safety-led, .launch-safety-circuit, .launch-safety-positions > span, .launch-safety-state { transition: none; }
   .launch-safety-switch.is-moving .launch-safety-led { animation: none; }
@@ -274,13 +273,13 @@ def test_panel():
           "negative: the case stretching with the row, as it stretched to the old shelf's line — named")
     check(named(p, ".launch-safety-words { display: grid; flex: 1 1 auto; gap: 1px; min-width: 0; }", ".launch-safety-words { display: grid; gap: 1px; }", "do not take the rest"),
           "negative: the words of their own width, past the row's end — named")
-    check(named(p, ".launch-edit-fields {", ".launch-safety { grid-column: 1; grid-row: 1 / span 2; display: grid; }\n.launch-edit-fields {", "old strip", ".launch-safety"),
+    check(named(p, ".launch-safety-led { transition:", ".launch-safety { grid-column: 1; grid-row: 1 / span 2; display: grid; }\n.launch-safety-led { transition:", "old strip", ".launch-safety"),
           "negative: the old column of switches back — named")
-    check(named(p, ".launch-edit-fields {", ".machine-build > .machine-build-shelf { grid-column: 2; grid-row: 2; }\n.launch-edit-fields {", "old strip", "machine-build-shelf"),
+    check(named(p, ".launch-safety-led { transition:", ".machine-build > .machine-build-shelf { grid-column: 2; grid-row: 2; }\n.launch-safety-led { transition:", "old strip", "machine-build-shelf"),
           "negative: the old shelf's row back — named")
-    check(named(p, ".launch-edit-fields {", ".machine-build { display: grid; grid-template-columns: 196px minmax(0, 1fr); }\n.launch-edit-fields {", "old strip", ".machine-build"),
+    check(named(p, ".launch-safety-led { transition:", ".machine-build { display: grid; grid-template-columns: 196px minmax(0, 1fr); }\n.launch-safety-led { transition:", "old strip", ".machine-build"),
           "negative: the old strip's grid back — named")
-    check(named(p, ".launch-edit-fields {", ".launch-safety-switch.is-row .launch-safety-case { width: 34px; }\n.launch-edit-fields {", "old strip", "is-row"),
+    check(named(p, ".launch-safety-led { transition:", ".launch-safety-switch.is-row .launch-safety-case { width: 34px; }\n.launch-safety-led { transition:", "old strip", "is-row"),
           "negative: a second form of the switch back — named")
     check(named(p, ".launch-safety-toggle { transition: filter .24s ease; }", ".launch-safety-toggle { }", "does not carry filter"),
           "negative: the ready/busy blur changes in a jump — named")

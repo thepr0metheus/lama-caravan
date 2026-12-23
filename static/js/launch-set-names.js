@@ -4,14 +4,11 @@ import { DefaultCard } from "./launch-cards.js";
 import { SetOnEngine } from "./launch-sets.js";
 import { t } from "./i18n.js";
 
-/** A set is named by its values, each by the alias that holds it on the launch's engine ID — never by a second table of engine flags, and
- *  never by an alias ID written here (#651 step 5.4c). The window first, by the alias that holds the role of the window: a caravan's ready
- *  aliases have IDs of their own (`u-…`), and the window read by the ID `context` was found nowhere, so the card «По умолчанию» and the
- *  card beside it both read «Basic» (finding 2 on !1149; on `main` too). A saved build's own card on fields says its window in its field
- *  of that role (`roleFields`: the role is the one tie of a field to an alias), never the model's window in its place. Then the other
- *  values in the cards' one order (DefaultCard.order:
- *  the slots and the KV cache by their roles, then the order of /params), less the ones the caravan sets under the set anyway
- *  (machine-build.js `underValues`): they tell nothing of it. */
+/** What a set is called, wherever it is named: its tile, the row of facts, the path, the details of a build, the set editor. The name a person gave it
+ *  first; else what it is (issue #752) — the maker's, the draft, the caravan's defaults, a saved build's, by that build's quant and number: such a set was
+ *  called by its first two values, and nobody saw whose it was. A person's own set with no name is told by its values, each by the alias that holds it on
+ *  the launch's engine ID, never by an alias ID written here (#651 step 5.4c): the window first, by its role, then the others in the cards' one order
+ *  (DefaultCard.order), less the ones the caravan sets under the set anyway (machine-build.js `underValues`): they tell nothing of it. */
 export class LaunchSetNames {
   static number(value) {
     const n = Number(value);
@@ -27,26 +24,26 @@ export class LaunchSetNames {
     if (card.source === "draft") return t("launchDraft");
     if (card.source === "owner" && card.name?.trim()) return card.name;
     if (card.source === "maker") return t("machineBuildMaker");
+    if (card.source === "caravan") return t("launchDefaults");
+    if (card.source === "cell") return t("launchFromBuild", { build: [card.detail, card.cellId].filter(Boolean).join(" · ") });
     const aliases = builder?.launchAliases?.() || null;
     if (!builder || !aliases) return card.name || this.unbuilt(card, catalog || DefaultCard.catalog());
     const applied = builder.applySet(card);
     const under = builder.underValues();
     const pieces = [];
     const row = builder.row(builder.runner);
-    const field = Number(SetOnEngine.own(card, builder.runner)[AliasRoles.field(row, AliasRoles.CONTEXT)]);
     const window = AliasRoles.holderOf(aliases.catalog, aliases.number, AliasRoles.CONTEXT);
     if (window) {
-      const said = Object.hasOwn(applied.values, window.id) ? applied.values[window.id] : field > 0 ? field : under[window.id];
-      const inferred = Number(builder.trained(builder.picked.quant) || builder.drawn.line?.window?.hi || builder.drawn.line?.contextLength);
-      const value = Number(said) > 0 ? Number(said) : inferred > 0 ? inferred : null;
+      const said = Object.hasOwn(applied.values, window.id) ? applied.values[window.id] : under[window.id];
+      const value = Number(said) > 0 ? Number(said) : builder.trainedWindow();
       pieces.push(t("launchShortWindow") + " " + (value ? this.number(value) : t("launchAuto")));
     } else {
       const args = row?.launcherArgs || [];
       const at = args.indexOf("--context");
-      const value = field > 0 ? field : at >= 0 && Number(args[at + 1]) > 0 ? Number(args[at + 1]) : 0;
+      const value = at >= 0 && Number(args[at + 1]) > 0 ? Number(args[at + 1]) : 0;
       if (value) pieces.push(t("launchShortWindow") + " " + this.number(value));
     }
-    for (const id of DefaultCard.order(Object.keys(applied.values), aliases.catalog, aliases.number, null)) {
+    for (const id of DefaultCard.order(Object.keys(applied.values), aliases.catalog, aliases.number)) {
       if (id === window?.id) continue;
       const value = applied.values[id];
       // A value of nothing names nothing: the engine decides (SetOnEngine.empty, the review's Important F on 0558c3771).
@@ -61,12 +58,11 @@ export class LaunchSetNames {
     return pieces.join(" · ") || t("launchBasic");
   }
 
-  /** A card's name where no builder places it on an engine ID (the set editor's buttons, the provenance of a saved build), or the aliases
-   *  are not read: its window, by the alias that holds the window in `catalog` (an AliasCatalog, null while none is read), else the words
-   *  of its kind. */
+  /** The name of a set with none where no builder places it on an engine ID (the set editor's buttons, the provenance of a saved build), or the aliases are
+   *  not read: its window, by the alias that holds the window in `catalog` (an AliasCatalog, null while none is read). */
   static unbuilt(card, catalog) {
     const holder = catalog?.holder(AliasRoles.CONTEXT);
     const window = holder ? Number(card.values?.[holder.id]) : 0;
-    return window > 0 ? t("launchShortWindow") + " " + this.number(window) : t(card.key === "defaults" ? "launchDefaults" : "launchBasic");
+    return window > 0 ? t("launchShortWindow") + " " + this.number(window) : t("launchBasic");
   }
 }

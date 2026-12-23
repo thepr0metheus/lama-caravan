@@ -224,7 +224,7 @@ const barsOf = (html) => html.split('class="launch-quant-bar ').slice(1).map((on
 const barTitle = (html, file) => unescape(attr((html.split('class="launch-quant-bar ').find((one) => one.includes(` data-quant-key="${file}"`)) || "").split(">")[0], "title"));
 // The facts over a step — the ID picked (issue #748), what a saved assembly does now (issue #676) —, as they are read: which one and its value.
 const factsOf = (html) => [...html.matchAll(/data-t="machine-build-fact" data-t-id="([a-z]+)"[^>]*><dt><bdi>[^<]*<\/bdi><\/dt><dd>([\s\S]*?)<\/dd>/g)].map((m) => [m[1], unescape(m[2].replace(/<[^>]*>/g, ""))]);
-const words = (html, id) => [...html.matchAll(new RegExp(`data-t="machine-build-none" data-t-id="${id}(?:-\\d+)?">([^<]*)<`, "g"))].map((m) => m[1]);
+const words = (html, id) => [...html.matchAll(new RegExp(`data-t="machine-build-none" data-t-id="${id}(?:-\\d+)?">(?:<div>(?:<svg.*?</svg>)?<span>)?([^<]*)<`, "g"))].map((m) => m[1]);
 // What the line over the bars says (issue #749).
 const quantLine = (html) => [...html.matchAll(/data-t="machine-build-quant-line" data-t-state="[a-z]+">([^<]*)</g)].map((m) => unescape(m[1]));
 const unescape = (s) => String(s).replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
@@ -249,8 +249,9 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
                   shut: shut(none), showShut: /data-build-step="power" data-machine-own aria-pressed="false" disabled data-t="machine-build-show-power"/.test(none),
                   steps: steps(none), next: nexts(none), wizard: /data-machine-model-new/.test(none), cards: /data-build-card/.test(none), x: /data-build-empty/.test(none),
                   phase: (none.match(/data-t="machine-build-phase" data-t-state="([a-z]+)"/) || [])[1], switches: (none.match(/data-t="launch-safety-toggle"/g) || []).length };
+  const bound = () => Object.fromEntries(Object.entries(A.listeners).map(([type, list]) => [type, list.length])), once = bound();
   A.b.bind(A.doc, { redraw: () => A.log.push(["second bind"]) });
-  out.binds = (A.listeners.click || []).length;
+  out.binds = [once, bound()];
   const html = A.draw();
   const partsSame = html === `${A.b.parts.shell}${A.b.parts.path}${A.b.parts.stage}</section>`;
   // The engine IDs (issue #720, the owner's variant Б): one grid of every engine ID with an engine — the ones whose version is on the
@@ -329,7 +330,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   out.sameStep = { pressed: S.b.show("quant"), log: S.log.splice(0) };
   S.click(S.step("params"));
   html = S.draw();
-  out.paramsStep = { stage: stageOf(html), words: words(html, "params"), cards: cardsOf(html, "params").length, room: html.includes("data-launch-workspace-params") };
+  out.paramsStep = { stage: stageOf(html), words: words(html, "params"), cards: cardsOf(html, "params").length };
   S.log.length = 0;
   S.click(S.step("engine"));
   out.stepShows = { step: S.b.step, picked: { ...S.b.picked }, log: S.log.splice(0) };
@@ -407,12 +408,14 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
                 facts: (html.match(/<span class="launch-cargo-words"><strong>([^<]*)<\/strong><span>([\s\S]*?)<\/span><\/span><\/button>/) || []).slice(1).map(unescape),
                 // No number of a port anywhere on the block: the launch has none, and the cells of its settings none either.
                 ports: html.match(/:\d{4,5}\b|\b22\d{3}\b/g) || [],
-                cellSetName: (editableHtml.match(/data-build-key="cell:c22011"[\s\S]*?<strong>([^<]*)<\/strong>/) || [])[1] || null,
+                cellSetName: (editableHtml.match(/data-build-key="cell:c22011"[\s\S]*?<strong[^>]*><span>([^<]*)<\/span><\/strong>/) || [])[1] || null,
                 choiceAfter: html.indexOf(choice) > html.indexOf('data-t="machine-build-cargo"'), state: /data-t-state="whole"/.test(html), fixedClass: /class="machine-build is-path is-fixed"/.test(html),
                 steps: steps(html), next: nexts(html), placeNone: (html.match(/data-t="machine-build-place" data-t-state="([a-z]+)"/) || [])[1] };
   out.sets = { cards: cardsOf(editableHtml, "params"), words: words(editableHtml, "params") };
   C.b.fix();
   if (C.b.trainLaunch()) throw Error("unlocked train");
+  C.click(C.step("params"));
+  C.log.length = 0;
   C.click(C.card("params", "cell:c22011"));
   out.cellSet = { fields: C.b.launch().fields, step: C.b.step, log: C.log.splice(0) };
   C.click(C.card("params", "set:cool"));
@@ -700,15 +703,23 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   W.click(W.step("quant"));
   W.draw();
   out.scroll = { same, other: W.stage.scrollTop };
-  // The settings of a saved assembly scroll in their own list, over the bar of what is not applied (issue #652): the list is what is kept and
-  // what starts at its top.
-  const list = { scrollTop: 90 };
-  W.stage.querySelector = (sel) => (sel === "[data-stage-list]" ? list : null);
+  // The settings of a saved assembly scroll in their own list, over the launch command and the bar of what is not applied (issues #652, #752): the list
+  // is what is kept and what starts at its top.
+  const list = { scrollTop: 90 }, room = { scrollHeight: 0, clientHeight: 0, querySelector: (sel) => (sel === "[data-setting-list]" ? list : null) };
+  W.stage.querySelector = (sel) => (sel === "[data-setting-room]" ? room : null);
   W.draw();
   out.scroll.list = [list.scrollTop];
   W.click(W.step("engine"));
   W.draw();
   out.scroll.list.push(list.scrollTop);
+  // So does the list under the facts of its Power step (issue #676): what scrolls there is no stage either.
+  const under = { scrollTop: 70 };
+  W.stage.querySelector = (sel) => (sel === "[data-stage-list]" ? under : null);
+  W.draw();
+  out.scroll.power = [under.scrollTop];
+  W.click(W.step("quant"));
+  W.draw();
+  out.scroll.power.push(under.scrollTop);
   delete W.stage.querySelector;
   W.log.length = 0;
   const before = W.draw();
@@ -717,6 +728,47 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   out.wide = { log: W.log.splice(0), drawn: [before, after].map((html) => ["is-wide", "data-build-wide", "machine-build-wide", "⟦expand⟧"].filter((mark) => html.includes(mark))),
                same: before === after, widen: "widen" in W.b };
   out.mounted = new B.MachineBuild().mounted({ querySelector: () => null }) ?? null;
+}
+// The settings of a saved assembly on the stage (issue #752), on a small page. The board's drawing is laid over them: the field under the hand is the very same
+// field after it. The block written whole — the assembly started — gives their list its scroll back, once its second half, the one editor of the page, is put
+// back into it by what binds the part (#750): before that the list is shorter than the place it stood at.
+{
+  const { Page } = await import("./_js_dom.mjs");
+  const LIST = "[data-setting-list]", BOX = "#bv-u-1", PATH = '<nav data-t="machine-build-path" data-t-id="c1"><div data-build-nodes></div></nav>';
+  const rows = (word) => `<section class="settings-room" data-setting-room data-cell-settings-view="c1"><div class="setting-list" data-setting-list><div data-setting-row="u-1"><span class="sf-box">`
+    + `<input id="bv-u-1" data-cell-settings-value="u-1" value="${word}"></span></div></div></section><div class="cw-foot"></div>`;
+  const block = (state, node, inside, path = PATH) => {
+    const stage = `<div class="launch-stage" data-build-stage data-t="machine-build-stage" data-t-id="${node}">${inside}</div>`;
+    return { html: `<section data-t="machine-build" data-t-id="c1" data-t-state="${state}">${path}${stage}</section>`, parts: { shell: state, path, stage } };
+  };
+  /** The page drawn as `first`, a hand on it, and the board's drawing `next`: what is the same element after it, where the keyboard and the scroll are. */
+  const drawn = (first, next, hand = () => {}, what = LIST) => {
+    const doc = new Page(first.html), build = { rendered: first.html, parts: first.parts, mounted() {}, reveal() {} }, seen = { bound: 0 };
+    doc.placed = () => ({});
+    const list = () => doc.querySelector(what), short = (el) => { if (el) el.scrollHeight = 300; };
+    short(doc.querySelector("[data-setting-room]"));
+    const models = Object.assign(Object.create(MachineModels.prototype), { build, map: {}, buildRailHtml() { build.parts = next.parts; return (build.rendered = next.html); } });
+    hand(doc);
+    const was = { stage: doc.querySelector("[data-build-stage]"), box: doc.querySelector(BOX) }, top = list()?.scrollTop ?? 0;
+    models.patchBuild(doc.body, () => {
+      seen.bound += 1;
+      short(doc.querySelector("[data-setting-room]"));
+      seen.before = list()?.scrollTop ?? null;
+    });
+    return { stage: doc.querySelector("[data-build-stage]") === was.stage, box: !!was.box && doc.querySelector(BOX) === was.box, keyboard: doc.activeElement === was.box && !!was.box, value: doc.querySelector(BOX)?.value ?? null,
+             scroll: [top, list()?.scrollTop ?? null], ...seen };
+  };
+  const at = (doc) => { doc.hit(LIST).scrollTop = 41; };
+  const typing = (doc) => { at(doc); const box = doc.hit(BOX); box.focus(); box.value = "8192"; box.setSelectionRange(2, 2); };
+  out.settingsLaid = drawn(block("stopped", "params", rows("4096")), block("stopped", "params", rows("8192")), typing);
+  out.settingsSaid = drawn(block("stopped", "params", rows("4096")), block("stopped", "params", rows("16384")), at);
+  out.settingsWhole = drawn(block("stopped", "params", rows("4096")), block("starting", "params", rows("4096")), at);
+  out.settingsLeft = drawn(block("stopped", "params", rows("4096")), block("stopped", "engine", "<p>engines</p>"), at);
+  // The Power step's list (issue #676) holds a conversation or a log: a word of it drawn anew leaves the person where they read, and another step is read from its top.
+  const said = (word) => `<div class="stage-facts"></div><div class="launch-stage-list" data-stage-list><p>${word}</p></div>`, LOG = "[data-stage-list]";
+  const reading = (doc) => { doc.hit(LOG).scrollTop = 52; };
+  out.powerSaid = drawn(block("running", "power", said("one line")), block("running", "power", said("two lines")), reading, LOG).scroll;
+  out.powerLeft = drawn(block("running", "power", said("one line")), block("running", "talk", said("another step")), reading, LOG).scroll;
 }
 // The live patch writes the block a part at a time: the path when its words change, the stage when its content does — a stage that holds
 // the settings panel or a scrolled grid is not written under the operator for a word of the path, and written again it keeps its scroll.
@@ -770,22 +822,6 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   build.engineCatalog = [{ id: "llama-server", note: "fast", labelKey: "runnerLlama", registered: true }];
   models.patchBuild(root, (el) => bindings.push(el));
   out.patchStage = { writes: writes.map(([w]) => w), scroll: written.stage.scrollTop, bound: bindings.length, opened: writtenRows.map((row) => row.open) };
-  // The same with the settings of a saved assembly shown: their list is what scrolls (issue #652), and it stays where it was.
-  writes.length = 0;
-  const lists = { old: { scrollTop: 41 }, written: { scrollTop: 0 } };
-  const said = written.stage;
-  stage = written.stage;
-  stage.querySelector = (sel) => (sel === "[data-stage-list]" ? lists.old : null);
-  Object.defineProperty(stage, "outerHTML", { configurable: true, set(html) { writes.push(["stage", html.slice(0, 60)]); } });
-  // The second half of the settings is one editor put back into the list with what is bound to the stage (topology-render.js): before that the list is
-  // shorter than the place it stood at (#750).
-  let whole = false;
-  lists.written = { top: 0, get scrollTop() { return this.top; }, set scrollTop(at) { this.top = whole ? at : 0; } };
-  written.stage = { scrollTop: 0, dataset: { tId: "engine" }, querySelectorAll: () => [], querySelector: (sel) => (sel === "[data-stage-list]" ? lists.written : null) };
-  build.engineCatalog = [{ id: "llama-server", note: "faster", labelKey: "runnerLlama", registered: true }];
-  models.patchBuild(root, () => { whole = true; });
-  out.patchList = { writes: writes.map(([w]) => w), list: lists.written.scrollTop, stage: written.stage.scrollTop };
-  written.stage = said;
   // A box of the model's comment is open in the stage and holds the keyboard (issue #186): the board's beat writes the stage
   // again under the operator's hands, and the keyboard and the caret come back to the box that was drawn.
   writes.length = 0;
@@ -829,11 +865,11 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
     const build = new B.MachineBuild(), said = [], doc = {}, stageOf = (node) => `<div data-build-stage data-t="machine-build-stage" data-t-id="${node}">`;
     const models = new MachineModels({ map: { plan: null }, build, runners, choice: {} });
     let back = false, whole = false;
-    const block = (tId, node, list) => ({ dataset: { tId }, querySelector: (sel) => (sel === "[data-build-stage]" ? { dataset: { tId: node }, querySelector: () => list } : null), querySelectorAll: () => [] });
+    const block = (tId, node, list) => ({ dataset: { tId }, querySelector: (sel) => (sel === "[data-build-stage]" ? { dataset: { tId: node }, querySelector: () => ({ scrollHeight: 0, clientHeight: 0, querySelector: () => list }) } : null), querySelectorAll: () => [] });
     const old = block("c1", "params", { scrollTop: 41 });
     const list = { top: 0, get scrollTop() { return this.top; }, set scrollTop(at) { this.top = back ? at : 0; } };
     Object.defineProperty(old, "outerHTML", { set() { whole = true; } });
-    doc.activeElement = { id: "tr-ALIAS", dataset: {}, isConnected: true, matches: () => false, closest: (sel) => (["[data-cell-settings-view]", "#cellEditor"].includes(sel) ? {} : null), focus() { said.push(`focus ${back}`); doc.activeElement = this; } };
+    doc.activeElement = { id: "tr-ALIAS", dataset: {}, isConnected: true, matches: () => false, closest: (sel) => (["[data-setting-room]", "#cellEditor"].includes(sel) ? {} : null), focus() { said.push(`focus ${back}`); doc.activeElement = this; } };
     const fresh = block(id, step, list), field = doc.activeElement;
     fresh.ownerDocument = doc;
     Object.assign(build, { rendered: "old", parts: { shell: "c1 old", path: "", stage: stageOf("params") }, mounted: () => {} });
@@ -1028,7 +1064,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   f.click(f.card("engine", "E1"));
   f.click(f.step("params"));
   const h = f.draw();
-  out.failed = { read: f.b.read, words: words(h, "params"), cards: cardsOf(h, "params").map(([k]) => k) };
+  out.failed = { read: f.b.read, words: words(h, "params"), cards: cardsOf(h, "params").map(([k]) => k), maker: cardsOf(h, "params")[0].slice(1) };
 }
 // Issue #49: a stopped inspected configuration's lock releases into an editable draft through the press itself; the saved assembly
 // is not lost, and a running cell's lock stays shut.
@@ -1069,7 +1105,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const details = (over = {}) => new CellDetails({ key: "c22011", name: "unsloth/Zeta-GGUF · Q8_0", runner: "llama-server",
     menu: { boot: { attrs: 'data-node-cell-boot="box"', supported: true, on: false }, del: 'data-node-slot-del="c22011"', delTitle: "" },
     overview: { facts: [{ id: "speed", word: "Speed", text: "41 t/s", state: "known" }] },
-    settings: { editor: "<EDITOR>", configure: "", command: "<CMD>" }, footSlot: true, foot: "<FOOT>",
+    settings: () => "<ROOM>", footSlot: true, foot: () => "<FOOT>",
     log: [], logTail: "<TAIL>", chat: "<CHAT>", talk: "", ...over });
   const insp = (phase, { server = {}, cell = {}, facts = {}, id = "c22011" } = {}) => ({
     id, name: "Zeta-GGUF", line: LINE, title: "unsloth/Zeta-GGUF · Q8_0",
@@ -1097,7 +1133,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   S.b.inspected = ""; S.b.nodes.delete("c22011"); S.b.tabs.delete("c22011");
   const tabsOf = (h) => [...h.matchAll(/role="tab" class="ui-tab" aria-selected="(true|false)" data-build-tab="([a-z]+)"/g)].map((m) => `${m[2]}${m[1] === "true" ? " open" : ""}`);
   out.cells = {
-    shell: (run.match(/<section class="machine-build is-path is-cell" aria-label="([^"]*)" data-t="machine-build" data-t-id="c22011" data-t-state="cell" data-cell-details-live data-cell-id="c22011"( data-cell-edits)?>/) || []).slice(1),
+    shell: (run.match(/<section class="machine-build is-path is-cell" aria-label="([^"]*)" data-t="machine-build" data-t-id="c22011" data-t-state="cell" data-cell-details-live data-cell-id="c22011">/) || []).slice(1),
     stage: [stageOf(run), /<div class="launch-stage cw" data-build-stage data-t="machine-build-stage" data-t-id="power"/.test(run)],
     phase: phaseOf(run), switches: [sw(run, "fix"), sw(run, "power")],
     steps: steps(run), shut: shut(run), nexts: nexts(run),
@@ -1199,8 +1235,14 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   out.cells.bare = [(bareButton.match(/title="([^"]*)"/) || [])[1], bareButton.includes("<strong"), bareButton.includes(en.machineBuildNoParams),
                     (bareButton.match(/data-t-state="([a-z]+)"/) || [])[1], bareButton.includes("⟦done⟧"), bareParts.replace(/<[^>]*>/g, ""), bareParts.includes("<span></span>")];
   const params = at("params");
-  out.cells.params = [panels(params), params.includes("<EDITOR>") && params.includes("<FOOT>"), params.includes('<details class="cell-details-command"><summary>'),
-                      at("params", insp("running", { cell: { details: details({ command: true }) } })).includes('<details class="cell-details-command" open>')];
+  let rooms = 0;
+  const counted = insp("running", { cell: { details: details({ settings: () => { rooms += 1; return "<ROOM>"; } }) } });
+  for (const node of ["model", "engine", "quant", "place", "power", "talk"]) at(node, counted);
+  const elsewhere = rooms;
+  at("params", counted);
+  out.cells.params = [panels(params), params.includes("<ROOM>") && params.indexOf("<FOOT>") > params.indexOf("<ROOM>"), elsewhere, rooms];
+  // The step of a new build has a room and a bar of its own names (launch-settings.js): no node of a saved assembly has either.
+  out.cells.ownStep = ["model", "engine", "quant", "params", "place", "power", "talk"].filter((node) => /data-launch-settings|data-launch-foot/.test(at(node)));
   const place = at("place");
   // Issue #281, variant B: the Place node is one dense card — the cargo carried, its parts, the presses (a RAM move of its own and the plan's
   // line), the volume (the map's line, which cards, the machine's RAM whole and free) and the service line (the lock's note, id, kind, file, ⋯).
@@ -1547,6 +1589,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
                set("c5", { context: 5000, parallel: 3 }, { CTX_SIZE: "5000", PARALLEL: "3" }),
                set("c6", { temperature: 1 }, { TEMPERATURE: "1", EXTRA_ARGS: "--y" }, ["EXTRA_ARGS"])];
   out.distinct = B.MachineBuild.distinct(own, before).map((card) => [card.key, card.detail]);
+  out.distinctNames = B.MachineBuild.distinct(own, before).map((card) => B.MachineBuild.named(card));
   // The stage runs it (`params`): a saved assembly whose settings repeat another's — another port, the same fields — is no second card.
   const W = page();
   await W.b.readOnce();
@@ -1664,7 +1707,7 @@ out.setting = ["CTX_SIZE", "TEMPERATURE", "RUNNER", "MODEL_FILE", "MMPROJ_FILE",
 }
 // The review of !1202, findings 1 and 2: what the window of page `L` sends for its launch, its configs made by `deps`, read off the calls
 // themselves — the plan's Start as the page wires it (main.js: LaunchTarget asks the controller which kept assembly it is, MachinePlanStart
-// saves and starts it), the place's ENV laid by the plan, and the line of the Settings step (the panel's `readCommand`). Each dep writes
+// saves and starts it), the place's ENV laid by the plan, and the line of the Settings step (launch-line.js `ask`). Each dep writes
 // down what it was handed, no more.
 const sentBy = async (L, deps) => {
   const { LaunchConfig } = await import("../static/js/launch-config.js");
@@ -1701,8 +1744,7 @@ const sentBy = async (L, deps) => {
   L.b.panel.deps.config = async (one) => LaunchConfig.of(one, deps);
   L.b.panel.deps.preview = async (...args) => { const [config, values, engineId, hostId] = args;
     previews.push({ hostId: hostId ?? null, engineId: engineId ?? null, MODEL_FILE: config?.MODEL_FILE ?? null, values: values ?? null }); return { ok: true, tokens: ["serve"], owners: [null] }; };
-  L.b.panel.commandKey = "";
-  await L.b.panel.readCommand();
+  await L.b.panel.line.ask(L.b.launch(), () => {});
   return { said, same, saved, acted, previews };
 };
 // Issue #721: an engine ID that starts by its own line (#719) — of an engine the page's registry has no row of — is offered by what the
@@ -1861,7 +1903,7 @@ def section_drawing(got):
           f"шаги названы словами, пустые; negative: ни один не обведён — выбрать в них нечего (получено {n['steps']}, {n['next']})")
     check(not n["wizard"] and not n["cards"] and not n["x"],
           "negative: «New cell from this model» нет, даже если страница его дала, — модели нет; ни карточек, ни «✕ Убрать выбор»")
-    check(got["binds"] == 3, "negative: второй bind ничего не добавляет")
+    check(got["binds"][0]["click"] > 0 and got["binds"][0] == got["binds"][1], f"negative: второй bind ничего не добавляет (получено {got['binds']})")
     f = got["fresh"]
     check([s[0] for s in f["steps"]] == ["model", "engine", "quant", "params", "place"] and [s[2] for s in f["steps"]] == [False, True, False, False, False]
           and f["stage"] == "engine" and f["shut"] == [] and f["path"],
@@ -2210,8 +2252,8 @@ def section_steps(got):
     check(u["title"] == "unsloth/Q4_K_XL · 20.0 GiB\nunsloth/UD-Q4_K_XL · 21.0 GiB",
           "issue #217: наведение колонки размера называет обе сборки их папками — автор/квант, UD- не теряется")
     p = got["paramsStep"]
-    check(p["stage"] == "params" and p["cards"] == 0 and not p["room"] and p["words"] == ["Pick an engine ID first: a set belongs to its engine.", "Reading the saved sets…"],
-          f"настройки — после движка, места для панели ещё нет; наборы ещё читаются — так и сказано, а не «нет наборов» (получено {p['words']})")
+    check(p["stage"] == "params" and p["cards"] == 0 and p["words"] == ["Pick an engine ID first: a set belongs to its engine."],
+          f"настройки — после движка: одна фраза, без плиток; о чтении наборов — ни слова, пока движок не выбран (#752) (получено {p['words']})")
     check(got["stepShows"] == {"step": "engine", "picked": {"engine": "", "quant": "", "params": ""}, "log": [["redraw"]]},
           f"шаг нажат — сцена на нём; negative: ничего не выбрано и не освобождено (получено {got['stepShows']})")
     check(got["otherNodes"] == [["model", "model", "model"], ["place", "place", "place"], ["power", "power", "power"]],
@@ -2301,12 +2343,11 @@ def section_picking(got):
     check(w["choiceAfter"] and w["placeNone"] == "unplaced",
           "рядом с грузом — последняя строка карты, а пока плана нет — слова «ещё не поставлено», которые строка плана прячет, став планом")
     s = got["sets"]
-    check([k for k, _, _ in s["cards"]] == ["maker", "defaults", "set:cool", "cell:c22011", "cell:c3f9a02b1"],
-          f"настройки движка: сохранённый набор и ячейки этой модели на нём, по их именам, ячейка без RUNNER — llama.cpp; negative: ячейка vLLM не предложена, "
-          f"строка без имени ячейки — не ячейка (получено {s['cards']})")
-    check(w["cellSetName"] == "window 64k",
-          f"карточка сборки на полях названа своим окном — полем роли окна (#651, находка 2): сборка на полях значений не называет "
-          f"(получено {w['cellSetName']!r})")
+    check([k for k, _, _ in s["cards"]] == ["maker", "defaults", "set:cool", "cell:c22011", "cell:c3f9a02b1", "draft"],
+          f"настройки движка: сохранённый набор и ячейки этой модели на нём, по их именам, ячейка без RUNNER — llama.cpp, последней — черновик (#752); "
+          f"negative: ячейка vLLM не предложена, строка без имени ячейки — не ячейка (получено {s['cards']})")
+    check(w["cellSetName"] == "From assembly Q8_0 · c22011",
+          f"#752: карточка сборки на полях названа своей сборкой, квантом и номером, как и сборка на значениях (получено {w['cellSetName']!r})")
     check(s["words"] == ["Saved sets that could not be read, left out: 2."], "непрочитанные строки наборов названы числом, не пропущены молча")
     check(got["cellSet"]["fields"] == {"CTX_SIZE": "65536", "PARALLEL": "2", "TEMPERATURE": "0.6"} and got["cellSet"]["step"] == "params",
           f"настройки ячейки — без имени, файлов, места и движка; сцена остаётся на настройках (получено {got['cellSet']['fields']})")
@@ -2323,12 +2364,12 @@ def section_picking(got):
     check(o["picked"]["params"] == "" and o["picked"]["engine"] == "E4" and o["server"] is None and o["step"] == "params",
           f"другой айдишник движка уносит набор прежнего; перенос требует фиксации (получено {o})")
     mk = got["maker"]
-    check(mk["offered"] == ["maker", "defaults", "set:cool", "cell:c22011", "cell:c3f9a02b1"], f"числа создателей модели — первый набор, перед сохранёнными и настройками ячеек (получено {mk['offered']})")
+    check(mk["offered"] == ["maker", "defaults", "set:cool", "cell:c22011", "cell:c3f9a02b1", "draft"], f"числа создателей модели — первый набор, перед сохранёнными и настройками ячеек (получено {mk['offered']})")
     check(mk["words"] == {"temperature": 1.0, "top-k": 64}, f"карточка называет каждое число своим полем (получено {mk['words']})")
     check(mk["picked"] == "maker" and mk["values"] == {"temperature": 1.0, "top-k": 64} and "TEMPERATURE" not in mk["fields"] and "TOP_K" not in mk["fields"],
           f"выбранная — её числа идут в запуск значениями по ID алиаса (#651 шаг 5.4c), и только они; полей из них нет (получено {mk['values']})")
-    check(got["makerOtherModel"] == ["maker", "defaults", "set:cool", "cell:c22011", "cell:c3f9a02b1"], "negative: maker card remains when numbers are absent; no values are invented")
-    check(got["makerNoFlags"] == ["maker", "defaults", "set:cool", "cell:c22011", "cell:c3f9a02b1"], "maker card is offered for every engine; unsupported values are explained")
+    check(got["makerOtherModel"] == ["maker", "defaults", "set:cool", "cell:c22011", "cell:c3f9a02b1", "draft"], "negative: maker card remains when numbers are absent; no values are invented")
+    check(got["makerNoFlags"] == ["maker", "defaults", "set:cool", "cell:c22011", "cell:c3f9a02b1", "draft"], "maker card is offered for every engine; unsupported values are explained")
     ex = got["exactSet"]
     check(ex["own"] == {"exact": True, "fields": {"CTX_SIZE": "5000", "PARALLEL": "3", "TEMPERATURE": "1.0", "TOP_K": "040", "CACHE_PROMPT": "", "ENABLE_THINKING": "",
                                                     "MMAP": "", "ENABLE_WEBUI": "0"}},
@@ -2348,7 +2389,7 @@ def section_picking(got):
           f"negative: набор значений (сохранённый) стоит поверх умолчаний каравана — порядок docs/launch-settings.md; своих полей у него нет, и "
           f"на ID на полях его значения названы и не пишутся в поля (#651 R1) (получено {ex['portable']})")
     hv = ex["hovers"]
-    check(hv["cell:c22007"] == "more fields of the assembly: 5" and "Prompt cache" not in hv["cell:c22007"],
+    check(hv["cell:c22007"] == "From assembly c22007: more fields of the assembly: 5" and "Prompt cache" not in hv["cell:c22007"],
           f"issue #122: подсказка набора сборки на полях называет, сколько полей сборки он несёт (#651: сборка на полях значений не называет — "
           f"все её 5 непустых полей); о переключателе, оставленном движку, — ни слова (получено {hv['cell:c22007']!r})")
     check(hv["set:cool"].endswith(" · the rest: the caravan's defaults"),
@@ -2439,6 +2480,7 @@ def section_stage(got):
     print("сцена и живой патч:")
     check((got["scroll"]["same"], got["scroll"]["other"]) == (120, 0), f"тот же узел — сцена там, куда её пролистали; другой узел — сцена с начала (получено {got['scroll']})")
     check(got["scroll"]["list"] == [90, 0], f"#652: у настроек сборки крутится свой список: тот же узел — он на месте, другой — с начала (получено {got['scroll']['list']})")
+    check(got["scroll"]["power"] == [70, 0], f"#676: и у шага «Питание» — список под строкой фактов: тот же узел — он на месте, другой — с начала (получено {got['scroll']['power']})")
     wd = got["wide"]
     check(wd == {"log": [], "drawn": [[], []], "same": True, "widen": False},
           f"кнопки ⤢ нет (#497): блок её не рисует, нажатие на её прежнем месте ничего не перерисовывает и ничего не меняет (получено {wd})")
@@ -2451,7 +2493,15 @@ def section_stage(got):
           and got["patchStage"]["opened"] == [True, False],
           f"сменилось содержимое сцены того же узла — переписана сцена, прокрутка сохранена, раскрытые оператором запросы сборки остались раскрытыми; "
           f"negative: нераскрытые не раскрылись (получено {got['patchStage']})")
-    check(got["patchList"] == {"writes": ["stage"], "list": 41, "stage": 0}, f"#652: сцена с настройками сборки записана заново — список настроек остался там, куда его пролистали, и когда его вторая половина возвращается в него последней (#750) (получено {got['patchList']})")
+    laid = got["settingsLaid"]
+    check((laid["stage"], laid["box"], laid["keyboard"], laid["value"], laid["scroll"], laid["bound"]) == (True, True, True, "8192", [41, 41], 1),
+          f"#752: доска переписала шаг «Настройки», пока человек печатает: поле, клавиатура, набранное и место списка — те же, ни одного нового элемента (получено {laid})")
+    check((got["settingsSaid"]["box"], got["settingsSaid"]["value"]) == (True, "16384"), f"и число, которое сохранил другой, встаёт в то же поле (получено {got['settingsSaid']})")
+    check((got["settingsWhole"]["stage"], got["settingsWhole"]["scroll"], got["settingsWhole"]["before"]) == (False, [41, 41], 0),
+          f"#652, #750: блок записан целиком — список настроек возвращается туда, куда его пролистали, и только когда вторая половина вернулась в него (получено {got['settingsWhole']})")
+    check((got["settingsLeft"]["stage"], got["settingsLeft"]["value"]) == (False, None), f"negative: открыли другой узел — сцена новая (получено {got['settingsLeft']})")
+    check([got["powerSaid"], got["powerLeft"]] == [[52, 52], [52, 0]],
+          f"#676: журнал и разговор шага «Питание» после записи доски стоят там, где их читали; negative: другой шаг — с начала (получено {[got['powerSaid'], got['powerLeft']]})")
     check(got["patchTyped"] == {"writes": ["stage"], "focused": 1, "caret": [5, 5]},
           "в сцене стоит поле комментария с клавиатурой — переписанная сцена живого патча вернула ему и клавиатуру, и место каретки "
           "(побитие доски не рвёт набранное) (получено {got['patchTyped']})")
@@ -2486,8 +2536,10 @@ def section_life(got):
           "issue #720 и #748: на плитке — значок движка реестра и имя движка из каталога (своё имя владельца первым, иначе слово реестра); "
           f"negative: у движка без значка перед именем нет ни знака, ни пустого места (получено {got['engineNames']})")
     fl = got["failed"]
-    check(fl["read"] == "failed" and fl["words"] == ["The saved sets could not be read."] and fl["cards"] == ["maker", "defaults", "cell:c22011", "cell:c3f9a02b1"],
-          "наборы не прочитались — сказано рядом с настройками ячеек; negative: сетка с одними ячейками не читается как «наборов нет»")
+    check(fl["read"] == "failed" and fl["words"] == ["The saved sets could not be read."] and fl["cards"] == ["maker", "defaults", "cell:c22011", "cell:c3f9a02b1", "draft"],
+          f"наборы не прочитались — сказано рядом с настройками ячеек; negative: сетка с одними ячейками не читается как «наборов нет» (получено {fl})")
+    check(fl["maker"] == ["dim", "Recommended by the maker: The saved sets could not be read."],
+          f"#752: и плитка производителя говорит, что наборы не прочитаны; negative: «ничего не рекомендует» не сказано — этого никто не знает (получено {fl['maker']})")
     check(got["noSets"] == ["Saved sets that could not be read, left out: 2."],
           f"наборы прочитаны, у движка ничего нет — тогда и только тогда «нет»; непрочитанные строки названы и здесь (получено {got['noSets']})")
     check(got["strataReading"] == ["Reading the saved sets…"] and got["strataFailed"] == ["The saved sets could not be read."],
@@ -2508,10 +2560,11 @@ def section_unlock(got):
     q8 = "Zeta-GGUF/unsloth/Q8_0/zeta-Q8_0.gguf"
     check(u["releasable"] and u["lockedStage"],
           "замок остановленной сборки снимается: переключатель живой; сборка нарисована в блоке своим путём и сценой (issue #104, этап 2)")
-    check(u["released"] and u["picked"] == {"engine": "E1", "quant": q8, "params": "draft"} and u["stage"] == "params" and not u["cellState"],
-          f"снятие фиксации кладёт сохранённую конфигурацию в сборку черновиком: шаги заняты, сцена на настройках (получено {u['picked']}, {u['stage']})")
+    check(u["released"] and u["picked"] == {"engine": "E1", "quant": q8, "params": "cell:c22011"} and u["stage"] == "params" and not u["cellState"],
+          f"снятие фиксации кладёт сохранённую конфигурацию в новую сборку её же набором «Из сборки …» (#752: черновик — только изменённое): шаги заняты, "
+          f"сцена на настройках (получено {u['picked']}, {u['stage']})")
     check(u["draftFields"] == {"CTX_SIZE": "65536", "PARALLEL": "2", "TEMPERATURE": "0.6"},
-          f"настройки ячейки — в черновике словами конфига, без имени, файлов и места (получено {u['draftFields']})")
+          f"настройки ячейки — в наборе словами конфига, без имени, файлов и места (получено {u['draftFields']})")
     check(u["configIntact"], "сохранённая конфигурация не потеряна: снятие фиксации её не трогает")
     check(u["runningLocked"] and u["runningRefused"],
           "negative: у работающей ячейки замок закрыт, нажатие ничего не делает — её конфигурация работает")
@@ -2553,11 +2606,12 @@ def section_follows_pick(got):
 def section_distinct(got):
     print("одна карточка на набор (живая страница, 2026-11-15):")
     d = got["distinct"]
-    word = lambda cell: f"Q5_K_M · assembly {cell}"  # noqa: E731
-    check(d == [["cell:c1", "Q5_K_M"], ["cell:c3", word("c3")], ["cell:c4", word("c4")], ["cell:c6", "Q5_K_M"]],
+    check(d == [["cell:c1", "Q5_K_M"], ["cell:c3", "Q5_K_M"], ["cell:c4", "Q5_K_M"], ["cell:c6", "Q5_K_M"]],
           f"сборка, чьи поля повторяют другую, — не вторая карточка (c2); сборка, чьи значения уже говорит карточка выше (набор cool), без своих полей, — "
-          f"та карточка (c5); две, что читаются одинаково — то же имя, тот же квант, — каждая со своим номером (c3, c4); negative: карточки, что читаются "
-          f"по-своему (c1; c6 — с квантом под именем, в отличие от набора производителя), — без номера (получено {d})")
+          f"та карточка (c5); negative: сборки со своими полями сверх тех же значений остаются карточками (c4, c6) (получено {d})")
+    names = got["distinctNames"]
+    check(names == [f"From assembly Q5_K_M · {cell}" for cell in ("c1", "c3", "c4", "c6")],
+          f"#752: наборы сборок одного кванта читаются по-разному: номер сборки стоит в имени каждого, и у тех, чьи значения одинаковы (c3, c4) (получено {names})")
     check(got["setKey"] == [True, False], "набор узнаётся по значениям в одном порядке; negative: другие значения — другой набор")
     check(got["distinctWired"] == ["cell:c22011", "cell:c3f9a02b1"],
           f"сцена шага настроек считает это сама: сборка с теми же полями на другом порту — не вторая карточка (negative: c5a5a5a5a не стоит рядом "
@@ -2724,9 +2778,9 @@ def section_reveal(got):
 def section_cells(got):
     print("сохранённая сборка в блоке (issue #104, этап 2):")
     c = got["cells"]
-    check(c["shell"] == ["unsloth/Zeta-GGUF · Q8_0", " data-cell-edits"],
-          "блок сборки — её собственный: назван ею, по её номеру, в состоянии cell, с живыми цифрами (data-cell-details-live), со словом, что её "
-          "настройки правятся здесь; о журнале блок ничего не говорит: его читают, когда он на странице (#676)")
+    check(c["shell"] == ["unsloth/Zeta-GGUF · Q8_0"],
+          "блок сборки — её собственный: назван ею, по её номеру, в состоянии cell, с живыми цифрами (data-cell-details-live); ни о журнале, ни о "
+          "настройках блок ничего не говорит: журнал читают, а форму настроек берут, когда они на странице (#676, #752)")
     check(c["stage"] == ["power", True], "открывается сразу на узле «Питание» — что она делает и её разговор (issue #676); сцена — с правилами панелей (cw)")
     check(c["phase"] == ["running", "on", "Running", None] and c["switches"] == ["locked", "running"],
           "строка состояния — с её тумблера питания: работает, зелёная лампа без повторной подсказки; замок закрыт, питание — «работает»")
@@ -2768,8 +2822,10 @@ def section_cells(got):
     check(c["quant"] == [row, ["Zeta-GGUF/unsloth/Q8_0/zeta-Q8_0.gguf"], 3, []],
           "узел «Квант» сохранённой сборки рисует весь ряд столбиков, нажать в нём нечего, свой файл отмечен (issue #263, #749); "
           f"negative: сборка не называет ни кванта, ни файла — столбики те же, не отмечен ни один (получено {c['quant']})")
-    check(c["params"] == [["settings"], True, True, True],
-          "узел «Настройки»: редактор, «не применено» и команда — свёрнутой, а открытой, пока оператор её держит открытой")
+    check(c["params"] == [[], True, 0, 1],
+          "узел «Настройки»: шаг настроек (cell-settings-step.js), под ним, а не в нём, «Не применено»; шаг рисуют, только когда узел показан: "
+          f"у машины сто сборок, а смотрят на одну (получено {c['params']})")
+    check(c["ownStep"] == [], f"negative: шаг «Настройки» новой сборки не стоит ни над одним узлом сохранённой (получено {c['ownStep']})")
     pl = c["place"]
     check(pl["cargo"].startswith('<button type="button" class="launch-cargo is-fixed" data-machine-pick="c22011" aria-pressed="false"')
           and pl["bench"] and pl["plan"] and pl["parts"] and not pl["estimate"],

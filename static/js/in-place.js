@@ -18,6 +18,11 @@ export class InPlace {
   }
 
   static match(el, next) {
+    // A room another hand fills: its element is the drawing's, what stands in it is not.
+    if (el.hasAttribute("data-in-place-kept")) {
+      HfPaint.attributes(next, el);
+      return;
+    }
     if (el.nodeName === "TEXTAREA") {
       // The height a person pulled the field to is an attribute of it that no drawing knows.
       const pulled = el.getAttribute("style");
@@ -49,9 +54,11 @@ export class InPlace {
     return after;
   }
 
-  /** What makes two elements one and the same of two drawings: the tag, the name the tests know it by, and its first class. */
+  /** What makes two elements one and the same of two drawings: the name the drawing gives it — a row among rows of one look has one, or the row under it
+   *  would take its place when it goes —, else the tag, the name the tests know it by, and its first class. */
   static key(node) {
     if (node.nodeType !== 1) return node.nodeName;
+    if (node.hasAttribute("data-in-place")) return `${node.nodeName} = ${node.getAttribute("data-in-place")}`;
     return [node.nodeName, node.getAttribute("data-t"), String(node.getAttribute("class") || "").split(" ")[0]].join(" ");
   }
 }

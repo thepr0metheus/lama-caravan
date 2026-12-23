@@ -1,8 +1,9 @@
 // A page small enough to read, for the snapshots that press what the code drew and look at what stayed where it was (test_js_on_demand.py,
-// test_js_on_demand_talk.py, test_js_cell_chat.py). It parses the markup the code writes, finds by the simple selectors the code asks with —
-// a tag, `.class`, `[attr]`, `[attr="value"]`, several of them on one element, one inside another (`>` — right inside), a list, `:is(…)` standing
-// alone — and holds the keyboard as a browser does: an element thrown out of the page, or shut, has it no more. A selector it does not read is an
-// error, never an empty answer: a press that finds nothing for that reason would pass as a press that did nothing.
+// test_js_on_demand_talk.py, test_js_cell_chat.py, test_js_settings_step.py, test_js_cell_settings.py). It parses the markup the code writes, finds by the simple
+// selectors the code asks with — a tag, `*`, `.class`, `#id`, `[attr]`, `[attr="value"]`, `[attr*="part"]`, several of them on one element, one inside another
+// or right inside it (`>`), a list, `:is(…)` standing alone, `:popover-open` — and holds
+// the keyboard as a browser does: an element thrown out of the page, or shut, has it no more. A selector it does not read is an error, never an
+// empty answer: a press that finds nothing for that reason would pass as a press that did nothing.
 // What a browser alone can say — sizes, sight, the caret under a real key — is the real browser's (test_js_page_chat_chrome.py).
 const VOID = new Set(["input", "img", "br", "hr", "meta", "link"]);
 const entity = (text) => String(text).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
@@ -27,16 +28,23 @@ export const parse = (html, doc = null) => {
   return root.childNodes;
 };
 
-/** One compound of a selector — `tag.class[attr="value"]` — as a test of an element. */
+/** One compound of a selector — `tag.class#id[attr="value"]`, less what a `:not(…)` at its end names — as a test of an element. */
 const compound = (sel) => {
-  const parts = [...sel.matchAll(/^[a-z0-9]+|\.[\w-]+|\[[\w-]+(?:="[^"]*")?\]/g)].map((m) => m[0]);
-  if (!parts.length || parts.join("") !== sel) throw new Error(`the page of the snapshots reads a tag, .class, [attr] and [attr="value"], not ${sel}`);
-  return (node) => parts.every((part) => {
-    if (part[0] === ".") return node.classes.includes(part.slice(1));
-    if (part[0] !== "[") return node.tag === part;
-    const [, name, value] = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(part);
-    return node.hasAttribute(name) && (value === undefined || node.getAttribute(name) === value);
+  if (sel === "*") return () => true;
+  const less = /^(.*):not\(([^()]+)\)$/.exec(sel);
+  if (less) { const [is, not] = [compound(less[1] || "*"), compound(less[2])]; return (node) => is(node) && !not(node); }
+  const parts = [...sel.matchAll(/^[a-z0-9]+|[.#][\w-]+|\[[\w-]+(?:\*?="[^"]*")?\]|:popover-open/g)].map((m) => m[0]);
+  if (!parts.length || parts.join("") !== sel) throw new Error(`the page of the snapshots reads a tag, .class, #id, [attr], [attr="value"], [attr*="part"] and :not(…) at the end, not ${sel}`);
+  const asks = parts.map((part) => {
+    const said = part.slice(1);
+    if (part[0] === ":") return (node) => !!node.onTop;
+    if (part[0] === ".") return (node) => node.classes.includes(said);
+    if (part[0] === "#") return (node) => node.id === said;
+    if (part[0] !== "[") return (node) => node.tag === part;
+    const [, name, some, value] = /^\[([\w-]+)(?:(\*?)="([^"]*)")?\]$/.exec(part);
+    return (node) => node.hasAttribute(name) && (value === undefined || (some ? node.getAttribute(name).includes(value) : node.getAttribute(name) === value));
   });
+  return (node) => asks.every((ask) => ask(node));
 };
 
 /** A selector with each `:is(…)` that stands alone written out: one selector for each of what it takes. One joined to a tag or a class stays, and
@@ -46,14 +54,30 @@ const spread = (selector) => {
   return at ? at[1].split(",").flatMap((one) => spread(selector.slice(0, at.index) + one.trim() + selector.slice(at.index + at[0].length))) : [selector];
 };
 
-/** A selector as its steps: a compound each, and whether it stands right inside the one before (`>`). */
-const reads = (selector) => spread(String(selector)).join(",").split(",").map((one) => one.trim().replace(/\s*>\s*(?![^[]*\])/g, " >").split(/\s+(?![^[]*\])/)
-  .map((step) => ({ test: compound(step.replace(/^>/, "")), inside: step[0] === ">" })));
+/** The compounds of each selector of a list, from the outermost: `{ is, right }`, `right` for one that stands right inside the one before it. A selector is
+ *  read once: it is asked of every element of a page. */
+const known = new Map();
+const reads = (selector) => {
+  const text = String(selector);
+  if (!known.has(text)) {
+    known.set(text, spread(text).join(",").split(",").map((one) => {
+      const chain = [];
+      let right = false;
+      for (const word of one.trim().replace(/\s*>\s*(?![^[]*\])/g, " > ").split(/\s+(?![^[]*\])/)) {
+        if (word !== ">") chain.push({ is: compound(word), right });
+        right = word === ">";
+      }
+      return chain;
+    }));
+  }
+  return known.get(text);
+};
 
 /** What an element and a text share: their place. */
 class Placed {
   parent = null;
   get parentNode() { return this.parent; }
+  get parentElement() { return this.parent; }
   get nextSibling() { return this.parent?.childNodes[this.parent.childNodes.indexOf(this) + 1] || null; }
   remove() { if (this.parent) this.parent.childNodes = this.parent.childNodes.filter((one) => one !== this); this.parent = null; }
 }
@@ -84,14 +108,28 @@ export class El extends Placed {
   }
 
   get nodeName() { return this.tag.toUpperCase(); }
+  get tagName() { return this.nodeName; }
   get ownerDocument() { return this.doc; }
   get classes() { return String(this.attrs.class || "").split(/\s+/).filter(Boolean); }
+  get classList() {
+    const put = (name, on) => { this.attrs.class = [...this.classes.filter((one) => one !== name), ...(on ? [name] : [])].join(" "); return on; };
+    return { contains: (name) => this.classes.includes(name), add: (name) => { put(name, true); }, remove: (name) => { put(name, false); },
+             toggle: (name, on = !this.classes.includes(name)) => put(name, on) };
+  }
   get children() { return this.childNodes.filter((one) => one.nodeType === 1); }
   get firstChild() { return this.childNodes[0] || null; }
   get firstElementChild() { return this.children[0] || null; }
   get lastElementChild() { return this.children.at(-1) || null; }
   get disabled() { return this.hasAttribute("disabled"); }
   set disabled(shut) { if (shut) this.setAttribute("disabled", ""); else this.removeAttribute("disabled"); }
+  get hidden() { return this.hasAttribute("hidden"); }
+  set hidden(away) { if (away) this.setAttribute("hidden", ""); else this.removeAttribute("hidden"); }
+  get id() { return this.getAttribute("id") ?? ""; }
+  get isConnected() { return !!this.doc?.body.contains(this); }
+  get type() { return this.getAttribute("type") ?? (this.tag === "input" ? "text" : this.tag === "button" ? "submit" : ""); }
+  set type(kind) { this.setAttribute("type", kind); }
+  get placeholder() { return this.getAttribute("placeholder") ?? ""; }
+  set placeholder(words) { this.setAttribute("placeholder", words); }
 
   hasAttribute(name) { return Object.hasOwn(this.attrs, name); }
   getAttribute(name) { return this.hasAttribute(name) ? this.attrs[name] : null; }
@@ -116,7 +154,17 @@ export class El extends Placed {
     for (const one of [...parse(markup, this.doc)]) into.appendChild(one);
   }
   get innerHTML() { return this.markup ?? ""; }
+  /** Another element in its place, as the browser's: this one is on the page no more. */
+  set outerHTML(markup) {
+    for (const one of [...parse(markup, this.doc)]) this.parent.insertBefore(one, this);
+    this.remove();
+  }
   appendChild(node) { return this.insertBefore(node, null); }
+  /** Markup put at the end of what the element holds: the one place the code asks for. */
+  insertAdjacentHTML(place, markup) {
+    if (place !== "beforeend") throw new Error(`the page of the snapshots puts markup at the end of an element, not ${place}`);
+    for (const one of [...parse(markup, this.doc)]) this.appendChild(one);
+  }
   insertBefore(node, before) {
     node.remove();
     const at = before ? this.childNodes.indexOf(before) : this.childNodes.length;
@@ -129,11 +177,11 @@ export class El extends Placed {
   contains(node) { for (let one = node; one; one = one.parent) if (one === this) return true; return false; }
   matches(selector) {
     return reads(selector).some((chain) => {
-      if (!chain.at(-1).test(this)) return false;
+      if (!chain.at(-1).is(this)) return false;
       let one = this;
       for (let i = chain.length - 2; i >= 0; i -= 1) {
         one = one.parent;
-        while (one && !chain[i].test(one)) one = chain[i + 1].inside ? null : one.parent;
+        while (one && !chain[i].is(one)) one = chain[i + 1].right ? null : one.parent;
         if (!one) return false;
       }
       return true;
@@ -152,11 +200,39 @@ export class El extends Placed {
   /** The element `selector` names; none is the snapshot's failure: a press happens on what the code drew. */
   hit(selector) { const one = this.querySelector(selector); if (!one) throw new Error(`the page draws no ${selector} to press`); return one; }
 
-  focus() { if (!this.disabled) this.doc.holds = this; }
+  /** The keyboard comes here, and the page hears whom it left and where it is, as in the browser. */
+  focus() {
+    const left = this.doc.activeElement;
+    if (this.disabled || left === this) return;
+    this.doc.holds = this;
+    if (left !== this.doc.body) this.doc.fire("focusout", { target: left, relatedTarget: this });
+    this.doc.fire("focusin", { target: this, relatedTarget: left });
+  }
+  /** What the code itself says of an element: heard by the page as a person's own. */
+  dispatchEvent({ type }) { this.doc.fire(type, { target: this }); return true; }
+  /** A window over the page hears its own events by itself (`Page.fire`). */
+  addEventListener(type, heard) { (this.heard ??= new Map()).set(type, [...(this.heard.get(type) || []), heard]); }
+  /** A window over the page gives the keyboard back, when it closes, to what had it at the opening — as the browser does. */
+  showModal() { this.open = true; this.left = this.doc.activeElement; }
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    this.doc.holds = null;
+    if (this.left?.isConnected) this.left.focus();
+    this.dispatchEvent({ type: "close" });
+  }
+  /** A part over the page stands there until it is put away; drawn anew it is another element, and stands there no more. */
+  get popover() { return this.getAttribute("popover"); }
+  togglePopover(open) { this.onTop = open; }
+  showPopover() { this.onTop = true; }
+  hidePopover() { this.onTop = false; }
+  select() { this.setSelectionRange(0, this.value.length); }
   setSelectionRange(start, end, direction = "none") { Object.assign(this, { selectionStart: start, selectionEnd: end, selectionDirection: direction }); }
   scrollIntoView() { this.doc.brought.push(this); }
-  /** There is no layout here: a pin that needs one says where an element stands (`Page.placed`). */
+  /** There is no layout here: a pin that needs one says where an element stands (`Page.placed`) and how wide it is (`Page.wide`). */
   getBoundingClientRect() { return { top: 0, bottom: 0, left: 0, right: 0, ...this.doc.placed?.(this) }; }
+  get offsetWidth() { return this.doc.wide?.(this) ?? 0; }
+  get clientWidth() { return this.offsetWidth; }
 }
 
 /** A document over `markup`: what it says of the keyboard, what was brought into sight, and an event fired on what was drawn. */
@@ -167,16 +243,23 @@ export class Page {
     this.hidden = false;
     this.body = new El("body", {}, this);
     this.body.innerHTML = markup;
+    this.documentElement = { dataset: {}, style: {}, lang: "" };
     this.holds = null;
   }
-  get activeElement() { return this.holds && this.body.contains(this.holds) && !this.holds.disabled ? this.holds : this.body; }
+  /** What has the keyboard: a control that went, was shut or stands in a part put away has lost it to the page, as in the browser. */
+  get activeElement() { return this.holds && this.body.contains(this.holds) && !this.holds.disabled && !this.holds.closest("[hidden]") ? this.holds : this.body; }
   createElement(tag) { return new El(tag, {}, this); }
   querySelector(selector) { return this.body.querySelector(selector); }
   querySelectorAll(selector) { return this.body.querySelectorAll(selector); }
+  getElementById(id) { return this.body.querySelectorAll("[id]").find((one) => one.id === String(id)) || null; }
   hit(selector) { return this.body.hit(selector); }
   addEventListener(type, heard) { this.listeners.set(type, [...(this.listeners.get(type) || []), heard]); }
-  /** An event as the page hears it: what each listener of its kind answered. */
-  fire(type, event = {}) { return (this.listeners.get(type) || []).map((heard) => heard({ preventDefault() {}, ...event })); }
+  /** An event as the page hears it, after the elements it stands in: what each listener of its kind answered. */
+  fire(type, event = {}) {
+    const heard = [];
+    for (let one = event.target; one instanceof El; one = one.parent) heard.push(...(one.heard?.get(type) || []));
+    return [...heard, ...(this.listeners.get(type) || [])].map((one) => one({ preventDefault() {}, ...event }));
+  }
   press(selector) { return this.fire("click", { target: this.hit(selector) }); }
   /** The person's own typing: what the box holds, the caret after it, and the event. */
   type(selector, text) {
@@ -185,11 +268,25 @@ export class Page {
     box.value = text;
     return this.fire("input", { target: box });
   }
+  /** A finger, a pen or a mouse on the slider `selector` names, as the browser tells of it: put `down`, moved (`go`), `up` — or `taken`, where the browser scrolls by
+   *  the gesture. `to`: where the slider goes with it, at the very touch already; nothing where it stays. */
+  finger(selector, { pointerType = "touch", pointerId = 1, timeStamp = 1000 } = {}) {
+    const range = this.hit(selector);
+    const say = (type, x, y, to) => {
+      this.fire(type, { type, target: range, pointerId, pointerType, timeStamp, clientX: 200 + x, clientY: 200 + y });
+      if (to === undefined) return;
+      range.value = to;
+      this.fire("input", { target: range });
+    };
+    return { range, down: (to) => say("pointerdown", 0, 0, to), go: (x, y, to) => say("pointermove", x, y, to), up: () => say("pointerup", 0, 0), taken: () => say("pointercancel", 0, 0) };
+  }
 }
 
 /** What a person sees in `el` — an element, a text or several of them: no word of what is hidden from the eye. */
 export const seen = (el) => {
-  const words = (one) => (one.nodeType === 3 ? one.data : one.hasAttribute("hidden") || one.classes.includes("sr-only") ? "" : ` ${one.childNodes.map(words).join("")} `);
+  // What an element holds stands apart from what is beside it; `<bdi>` only says which way it is read, and stands in the middle of a phrase.
+  const words = (one) => (one.nodeType === 3 ? one.data : one.hasAttribute("hidden") || one.classes.includes("sr-only") ? "" : one.tag === "bdi" ? one.childNodes.map(words).join("")
+    : ` ${one.childNodes.map(words).join("")} `);
   return (Array.isArray(el) ? el : [el]).filter(Boolean).map(words).join(" ").replace(/\s+/g, " ").trim();
 };
 

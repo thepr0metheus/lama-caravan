@@ -2,10 +2,11 @@
 """The panels of a saved assembly (cell-details.js CellDetails), which the launch block's stage draws a node at a time since issue #104.
 
 The cell window and its strip of tabs are gone (issue #104, stage 2): what they held is the panels the stage's nodes draw — the talk and the
-log of the Power node, the settings of the Settings node — and the ⋯ at the foot of the path. What is known of it now is no panel (issue #676):
-the Power node puts it over them, a row of facts (scripts/test_js_power_step.py). Pinned here, each claim with its negative: every panel by its
-hook and only those; errors escaped; the ⋯'s items, a shut one with its reason, the Command showing the Settings node, the note asked for by
-the note's own attributes; the command kept open; whether there is a way to talk; the name a question asks about it by, read off the block.
+log of the Power node — and the ⋯ at the foot of the path. The Settings node's room is of its own class (cell-settings-step.js, pinned by
+test_js_cell_settings.py): here it is only made when it is asked for. What is known of it now is no panel (issue #676): the Power node puts it over
+them, a row of facts (scripts/test_js_power_step.py). Pinned here, each claim with its negative: every panel by its hook and only those; errors
+escaped; the ⋯'s items, a shut one with its reason, the Command showing the Settings node, the note asked for by the note's own attributes; whether
+there is a way to talk; the name a question asks about it by, read off the block.
 """
 import os
 import subprocess
@@ -43,8 +44,21 @@ for(const input of [
  if(input.log) assert.ok(details.panel('log').includes('&lt;script&gt;')&&!details.panel('log').includes('<script>'));
 }
 const one=new CellDetails({key:'c1',name:'N'});
-assert.deepEqual(['engine','description','params','comment','memory','overview','nope'].map((id)=>one.panel(id)),['','','','','','',''],
-  'negative: the engine note, the model texts and what is known of it now are the stage\'s own; a panel nobody named is none');
+assert.deepEqual(['engine','description','params','comment','memory','overview','settings','nope'].map((id)=>one.panel(id)),['','','','','','','',''],
+  'negative: the engine note, the model texts, what is known of it now and the settings are the stage\'s own; a panel nobody named is none');
+{
+  let made=0;
+  const lazy=new CellDetails({key:'c1',settings:()=>{made+=1;return 'ROOM';}});
+  for(const id of CellDetails.PANELS) lazy.panel(id);
+  lazy.moreHtml(); lazy.footHtml();
+  assert.deepEqual([made,lazy.settings(),made,new CellDetails({key:'c2'}).settings()],[0,'ROOM',1,''],
+    'the room of the settings is made for the node that shows it and for no other drawing: a machine has a hundred assemblies, and one is looked at');
+  let changed='';
+  const edited=new CellDetails({key:'c1',footSlot:true,settings:()=>changed||'as saved',foot:()=>changed&&'APPLY'});
+  const drawn=()=>[edited.settings(),/>(.*)<\/div>$/.exec(edited.footHtml())[1]];
+  assert.deepEqual([drawn(),(changed='777',drawn())],[['as saved',''],['777','APPLY']],
+    'issue #752: the bar of what is not applied is made at every drawing, as the room over it is: the board draws the block again with the details it has');
+}
 assert.equal(typeof one.html,'undefined','negative: no window is drawn — the block draws the panels');
 assert.equal(typeof one.tabs,'undefined','negative: no strip of tabs');
 assert.equal(typeof CellDetails.tabStrip,'undefined','negative: no tab strip renderer');
@@ -56,35 +70,18 @@ assert.match(more,/<div class="cwh-menu" role="menu" aria-label="[^"]*" hidden d
 assert.match(more,/disabled data-t="cell-details-item" data-t-id="c1:delete" title="Stop first"/);
 assert.match(more,/role="menuitemcheckbox" aria-checked="false"/);
 assert.match(more,/data-build-step="params" data-cell-details-command data-t="cell-details-item" data-t-id="c1:detail"/,
-  'the Command shows the Settings node of the block, with the command open');
+  'the Command shows the Settings node of the block, with the command and the details open (cell-settings.js showWhole)');
 assert.match(more,/data-cell-note="c1" data-cell-note-name="vendor\/Zeta · Q4_K_M" data-machine-own data-t="cell-details-item" data-t-id="c1:note">⟦edit⟧ Note on the assembly…<\/button>/,
   'the note is asked for by the note\'s own attributes (cell-note.js), named as the block names it');
 assert.deepEqual([...more.matchAll(/data-t-id="c1:([a-z]+)"/g)].map((m)=>m[1]),['boot','detail','note','delete'],
   'its items in their order; negative: no copy where there is no address');
 assert.ok(new CellDetails({key:'c1',address:'127.0.0.1:22001'}).moreHtml().includes('data-cell-window-copy="127.0.0.1:22001" data-t="cell-details-item" data-t-id="c1:copy"'));
-const command=(open)=>new CellDetails({key:'c1',command:open,settings:{command:'<pre>llama-server</pre>'}}).panel('settings');
-assert.ok(command(true).includes('<details class="cell-details-command" open><summary>')&&command(false).includes('<details class="cell-details-command"><summary>'),
-  'the command open while the operator keeps it open, folded otherwise');
-assert.ok(!new CellDetails({key:'c1'}).panel('settings').includes('cell-details-command'),'negative: no command, no fold');
-// issue #195: the Settings node of the block IS the editor — the dialog opens from nowhere, so no button for it is drawn
-// here in any case; an assembly whose settings may not be edited now says why, whatever its main rows show.
-const leads=(o)=>[...new CellDetails({key:'c1',settings:o}).panel('settings').matchAll(/<p class="cw-(?:lead|empty)">([^<]*)<\/p>/g)].map((m)=>m[1]);
-const EDITOR='<section class="cw-sec cws">the editor</section>';
-const drawn=(o)=>new CellDetails({key:'c1',settings:o}).panel('settings');
-assert.deepEqual(leads({}), [en.cwSettingsShut], 'settings that may not be opened now say why — a reason, not a button');
-assert.deepEqual(leads({configure:'data-x',rows:[{k:'Context',v:'8192'}]}), [en.cwSettingsShut],
-  'negative: main rows and leftover configure attributes draw no second way — the reason only, once');
-assert.deepEqual(leads({editor:EDITOR}), [], 'negative: with the editor the panel says nothing of its own — the tab itself speaks');
-assert.ok(![{}, {configure:'data-x'}, {configure:'data-x',rows:[{k:'Context',v:'8192'}]}, {editor:EDITOR,configure:'data-x'}].some((o)=>drawn(o).includes('cw-btn')),
-  'negative: nowhere in the panel a button that opens the cell dialog');
-assert.ok(drawn({editor:EDITOR}).includes('cw-sec cws')&&!drawn({editor:EDITOR,rows:[{k:'Context',v:'8192'}]}).includes('cw-rows'),
-  'the editor stands in the panel instead of the summary rows, not beside them');
 // The name a question asks about it by: the block's, when it shows this assembly.
 const doc=(name, attrs='data-t="machine-build" data-t-state="cell" data-t-id="c1"')=>({querySelector:(sel)=>(sel===`[data-t="machine-build"][data-t-state="cell"][data-t-id="c1"] .cell-details-name`&&attrs.includes('data-t-state="cell"')?{textContent:` ${name} `}:null)});
 assert.equal(CellDetails.titleIn(doc('vendor/Zeta · Q4_K_M'),'c1'),'vendor/Zeta · Q4_K_M');
 assert.equal(CellDetails.titleIn(null,'c1'),'');
 assert.equal(CellDetails.titleIn(doc('x','data-t="machine-build" data-t-id="c1"'),'c1'),'','negative: a block that shows no saved assembly names none');
-console.log('cell details: the panels of a saved assembly by their hooks, absent facts named, errors escaped, the ⟦more⟧ of the path with its shut item and its note, the command kept open and the name read off the block OK');
+console.log('cell details: the panels of a saved assembly by their hooks, absent facts named, errors escaped, the ⟦more⟧ of the path with its shut item and its note, the settings made when they are asked for and the name read off the block OK');
 '''
         probe = ROOT / 'scripts/.probe_cell_details.tmp.mjs'
         probe.write_text(source)

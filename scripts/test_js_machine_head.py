@@ -2066,7 +2066,9 @@ const DISK_PANEL = '[data-t="machine-edge-panel"][data-t-id="disk"]';
 const paneRoot = () => {
   const made = { ".machine-main": { scrollTop: 640, written: 0 }, [DISK_PANEL]: { scrollTop: 37, written: 0 }, [PAGE_BODY]: { scrollTop: 300, written: 0 },
                  [LIST]: { scrollTop: 23, written: 0 }, ".launch-model-prose": { scrollTop: 72, written: 0 }, ".launch-stage": { scrollTop: 88, written: 0 },
-                 "[data-build-nodes]": { scrollTop: 61, written: 0 }, "[data-stage-list]": { scrollTop: 54, written: 0 } };
+                 "[data-build-nodes]": { scrollTop: 61, written: 0 }, "[data-setting-list]": { scrollTop: 54, written: 0 }, "[data-stage-list]": { scrollTop: 58, written: 0 },
+                 // In a small room the step of the settings scrolls whole, by its own room (#752).
+                 "[data-setting-room]": { scrollTop: 45, written: 0 } };
   // The prose of the window that stood under the launch block is gone (issue #104, stage 2): a pane by that name, scrolled, is no pane of the page.
   const root = { drawn: "", querySelector: (sel) => made[sel] || null,
                  set innerHTML(html) { this.drawn = html;
@@ -2084,7 +2086,7 @@ const paneRoot = () => {
   M.MachinePanes.replace(root, "<new>");
   out.panes = { tops, drawn: root.drawn, main: made[".machine-main"].scrollTop, side: made[DISK_PANEL].scrollTop, body: made[PAGE_BODY].scrollTop,
                 list: [made[LIST].scrollTop, made[LIST].props["--legend-scroll"] ?? null], mainFollowed: made[".machine-main"].props["--legend-scroll"] ?? null,
-                description: made[".launch-model-prose"].scrollTop, stage: made[".launch-stage"].scrollTop, nodes: made["[data-build-nodes]"].scrollTop, settings: made["[data-stage-list]"].scrollTop,
+                description: made[".launch-model-prose"].scrollTop, stage: made[".launch-stage"].scrollTop, nodes: made["[data-build-nodes]"].scrollTop, settings: made["[data-setting-list]"].scrollTop, room: made["[data-setting-room]"].scrollTop, power: made["[data-stage-list]"].scrollTop,
                 noPage: M.MachinePanes.read({ querySelector: () => null }),
                 noRoot: M.MachinePanes.read(null) };
   const bare = { drawn: "", querySelector: () => null, set innerHTML(html) { this.drawn = html; } };
@@ -2092,21 +2094,27 @@ const paneRoot = () => {
   out.panes.boardDrawn = bare.drawn;
   // What the drawing left out is put back before the panes stand where they were: a list is as long as it was only then (#750).
   const late = paneRoot(), order = [];
-  M.MachinePanes.replace(late.root, "<new>", () => order.push([late.root.drawn, late.made["[data-stage-list]"].scrollTop]));
-  out.panes.placed = [order, late.made["[data-stage-list]"].scrollTop];
+  M.MachinePanes.replace(late.root, "<new>", () => order.push([late.root.drawn, late.made["[data-setting-list]"].scrollTop]));
+  out.panes.placed = [order, late.made["[data-setting-list]"].scrollTop];
 }
 {
-  // Issue #33: every keystroke in a launch value redraws the page; the fresh input takes the keyboard back where the old
-  // one left it (id + caret), and the search box keeps its own carry.
+  // Issues #33, #682, #752: the page is drawn whole while a person types into a setting — the board's answer does it. The fresh field takes the
+  // keyboard back where the old one left it, with its caret, and what was typed since the drawing's own words is not lost.
+  const { Page } = await import("./_js_dom.mjs");
+  const stage = (value, rows = ["context", "slots"]) => `<div class="launch-stage"><div data-setting-room><div class="stage-card">${rows.map((id) => `<div data-setting-row="${id}" data-setting-type="number">`
+    + `<button type="button" id="star-${id}" data-launch-star="${id}">★</button><span class="sr-field"><span class="sf-box"><input type="text" id="lv-${id}" data-launch-value="${id}" value="${value}"></span></span></div>`).join("")}</div></div></div>`;
+  const drawnOver = (was, html) => {
+    const page = new Page(`<main>${stage(was)}</main>`), root = page.hit("main"), old = page.hit("#lv-slots");
+    old.focus();
+    old.setSelectionRange(1, 1);
+    M.MachinePanes.replace(root, html);
+    const now = page.activeElement;
+    return [now === old, now?.id || now?.tagName, now?.value ?? null, now?.selectionStart ?? null, now?.selectionEnd ?? null];
+  };
+  out.settingTyping = { kept: drawnOver("345", stage("345")), spaced: drawnOver("12345", stage("12 345")), gone: drawnOver("345", stage("345", ["context"])).slice(0, 2) };
   const mk = (sel, id) => ({ dataset: { launchValue: id }, selectionStart: 4, selectionEnd: 4, focused: 0,
     matches: (s) => s === sel, focus() { this.focused += 1; }, setSelectionRange(a, b) { this.caret = [a, b]; } });
-  const oldInput = mk("[data-launch-value]", "context");
-  const fresh = mk("[data-launch-value]", "context");
-  const doc = { activeElement: oldInput };
-  const root = { ownerDocument: doc, querySelector: () => null, querySelectorAll: (s) => (s === "[data-launch-value]" ? [fresh] : []) };
-  const carried = M.MachinePanes.typing(root);
-  M.MachinePanes.resume(root, carried);
-  out.ctxTyping = { carried, focused: fresh.focused, caret: fresh.caret, oldUntouched: oldInput.focused };
+  const doc = { activeElement: null };
   const oldFind = mk("[data-machine-models-find]", "");
   oldFind.selectionStart = 2; oldFind.selectionEnd = 5;
   const freshFind = mk("[data-machine-models-find]", "");
@@ -2118,20 +2126,6 @@ const paneRoot = () => {
   doc.activeElement = null;
   out.noTyping = M.MachinePanes.typing(root2);
   M.MachinePanes.resume(root2, null);
-  // Issue #682: the settings panel's root stands in the OLD room of the lane the redraw threw away; the new room is empty until the builder
-  // carries the root in (`mounted`). The field is looked for only after that, or it is looked for in a tree that does not hold it yet.
-  const { MACHINE_BUILD } = await import("../static/js/machine-build.js");
-  const oldValue = mk("[data-launch-value]", "context");
-  const freshValue = mk("[data-launch-value]", "context");
-  const carriedIn = [];
-  const mountedWas = MACHINE_BUILD.mounted;
-  MACHINE_BUILD.mounted = (page) => { carriedIn.push(page); };
-  const root3 = { ownerDocument: doc, querySelector: () => null,
-                  querySelectorAll: (s) => (s === "[data-launch-value]" && carriedIn.length ? [freshValue] : []) };
-  doc.activeElement = oldValue;
-  M.MachinePanes.resume(root3, M.MachinePanes.typing(root3));
-  MACHINE_BUILD.mounted = mountedWas;
-  out.panelCarried = { focused: freshValue.focused, caret: freshValue.caret, asked: carriedIn.length, page: carriedIn[0] === doc };
   // Issue #703: the press that trusts a model's code holds the keyboard while the page is drawn again; pressed, it is gone with its warning,
   // and the node of the path the stage shows takes the keyboard (launch-path.js LaunchKeys).
   const shut = { focus() { out.trustTyping.push("the press"); } }, shown = { closest: () => null, focus() { out.trustTyping.push("the node shown"); } };
@@ -3818,7 +3812,7 @@ def main():
           f"issue #676: полоса состояния машины стоит над путём сборки — патч спрашивает о пути последним и один раз: слова полосы сменились, полоса написана заново, полосы нет (получено {lv['kept']})")
     print("панели страницы машины:")
     pn = got["panes"]
-    check(pn["tops"] == [640, 37, 300, 23, 88, 54, 61] and pn["drawn"] == "<new>" and pn["main"] == 640 and pn["side"] == 37,
+    check(pn["tops"] == [640, 37, 300, 23, 88, 58, 45, 54, 61] and pn["drawn"] == "<new>" and pn["main"] == 640 and pn["side"] == 37,
           "доска нарисовала страницу заново: панели моделей и диска сохранили свою прокрутку")
     check(pn["body"] == 300,
           "defect-history (живая проверка, 2026-11-07): и тело страницы на широком экране осталось на месте — раньше каждая карточка, "
@@ -3830,10 +3824,12 @@ def main():
           "negative (issue #104, этап 2): окна под блоком с его описанием больше нет — его прокрутка не читается и не пишется; тексты модели — в узле «Модель» сцены")
     check(pn["stage"] == 88, "issue #104: сцена блока сборки — сетка карточек узла, его тексты — сохраняет прокрутку при перерисовке")
     check(pn["settings"] == 54, "issue #652: и список настроек сборки, который крутится сам над полосой «Не применено», остаётся на месте")
+    check(pn["room"] == 45, "issue #752: и шаг «Настройки», который в низком блоке крутится целиком, остаётся на месте")
+    check(pn["power"] == 58, "issue #676: и список шага «Питание» под строкой фактов — разговор или журнал — остаётся на месте")
     check(pn["nodes"] == 61, "issue #104 (низкий блок): комната узлов пути, пролистанная оператором, остаётся на месте при перерисовке")
     check(pn["placed"] == [[["<new>", 0]], 54],
           f"#750: то, что рисование оставило за страницей — вторая половина настроек, — возвращается до прокрутки: список снова той длины, на которой стоял (получено {pn['placed']})")
-    check(pn["noPage"] == [0, 0, 0, 0, 0, 0, 0] and pn["noRoot"] == [0, 0, 0, 0, 0, 0, 0] and pn["boardDrawn"] == "<cards>",
+    check(pn["noPage"] == [0] * 9 and pn["noRoot"] == [0] * 9 and pn["boardDrawn"] == "<cards>",
           "negative: на главной доске панелей нет: она рисуется как рисовалась")
     check(got["planLines"] == [["c22020", False, "<c22020 start=true>"], ["c22020", True, "<c22020 start=true>"], ["new", True, "<new start=false>"]],
           "план меняется — каждая копия его строки пишется заново: у строки списка и у сохранённой сборки в узле «Место» — с «Запустить»/«Перезапустить» "
@@ -3903,19 +3899,16 @@ def main():
     check(ip["reshaped"] == [1, 1],
           "negative: ячейка начала держать память или её наконец замерили (из фишек — в блок RAM) — набор блоков другой, полосы "
           "переписаны целиком")
-    check(got["ctxTyping"]["carried"]["value"]["id"] == "context" and got["ctxTyping"]["focused"] == 1
-          and got["ctxTyping"]["caret"] == [4, 4] and got["ctxTyping"]["oldUntouched"] == 0,
-          "issue #33: the typed launch value's id and caret survive the page's redraw — the fresh input takes the keyboard, the old one is not refocused")
+    check(got["settingTyping"] == {"kept": [False, "lv-slots", "345", 1, 1], "spaced": [False, "lv-slots", "12345", 1, 1],
+                                   "gone": [False, "star-context"]},
+          "issues #33, #682, #752: a setting's field under the hand survives the page's redraw — the fresh one of the same setting takes the keyboard, "
+          "its caret and the typed text; negative: a setting that is gone gives the keyboard to the first press left, never to the body "
+          f"(получено {got['settingTyping']})")
     check(got["findTyping"]["caret"] == [2, 5] and got["findTyping"]["focused"] == 1,
           "the list's search box keeps its own caret carry")
     check(got["noTyping"] is None, "negative: nothing focused — nothing carried, resume is a no-op")
     check(got["trustTyping"] == ["the press", "the node shown"],
           f"issue #703: the press that trusts the code keeps the keyboard through a redraw, and leaves it on the node shown when it is gone — {got['trustTyping']}")
-    check(got["panelCarried"] == {"focused": 1, "caret": [4, 4], "asked": 1, "page": True},
-          "issue #682: the settings panel is carried into the new lane before the typed value is looked for — the field takes the keyboard back "
-          "with its caret, the page asked once, by the page of the redraw; negative: the field looked for before the carry is in no tree, "
-          "and the keyboard stays on the body")
-
     print("куда ляжет стоящая ячейка (CellFit):")
     f = got["fit"]
     check(got["fitModule"]["same"] is True and got["fitModule"]["ways"] == ["RamFit", "SpreadFit", "PlanFit", "CardFit", "FreeFit", "AsksFit", "CellFit", "CellFit"],

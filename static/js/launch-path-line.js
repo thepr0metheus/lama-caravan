@@ -3,12 +3,14 @@
 // do not fit end with «…»; while a person points at the step — the mouse over it, Tab on it, a finger's tap — they travel to their last letter,
 // stand there and come back. The stylesheet moves them (launch-path.css `.launch-path-line`) and holds them still where less motion is asked for;
 // what only the page knows is measured here: how far they have to go and how long that takes. It is measured when the hand comes, not at every
-// drawing of the page. A step takes this by `line` in LaunchPath.NODES.
+// drawing of the page. A step takes this by `line` in LaunchPath.NODES. The name of a set of settings goes the same way on its tile and in the row of
+// facts over them (issue #752, settings-set-tiles.js, launch-settings-step.js).
 import { escapeHtml } from "./utils.js";
 
 export class PathLine {
   static LINE = ".launch-path-line";
-  static NODE = ".launch-path-node";
+  /** What is pointed at for its words to set out. */
+  static NODE = ":is(.launch-path-node, .set-tile-press, .set-fact)";
   /** Pixels a second, and the seconds the words stand at their first and at their last letter before they turn. */
   static PACE = 50;
   static STANDS = { first: .3, last: .8 };

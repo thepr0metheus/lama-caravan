@@ -6,12 +6,6 @@ import { BuildAliasValues } from "./build-values.js";
 /** Kept as a class of static faces: a rule without state, like LaunchCards — the state (which set is held, which aliases are read)
  *  belongs to the host that asks, the launch builder (machine-build.js) and the cell window's Settings tab (cell-settings.js). */
 export class SetOnEngine {
-  /** The reasons `why` gives only for an alias the engine ID has a command for: a value not sent for one of them still has a field to
-   *  stand in (machine-build.js `fields`). */
-  static FIELDED = new Set(["launchNoValue", "launchNotForModel"]);
-
-  static word(value) { return typeof value === "boolean" ? (value ? "1" : "0") : String(value); }
-
   /** Whether `value` says no value — an empty word, or none: where it stands the engine decides (issue #122), as on main, where an emptied
    *  field went to the start as no flag (the review's Important F on 0558c3771). A switch off is a value. Read as the controller keeps a value
    *  (BuildAliasValues.stored), and a value of nothing takes the alias's value away where it is written (BuildAliasValues.written). */
@@ -55,9 +49,10 @@ export class SetOnEngine {
 
   /** Whether `set` is a saved assembly's own card (a cell's), or a draft made of one, for the engine it was taken from: such a set says
    *  the whole of what a launch of it runs with — its values and its own fields —, so nothing stands under it (machine-build.js `settings`,
-   *  issue #122). */
+   *  issue #122). A draft says it itself (`whole`, launch-draft.js); one kept by an earlier version is known by the fields it has. */
   static exact(set, runner) {
-    return ["cell", "draft"].includes(set?.source) && set.runner === runner && (set.source === "cell" || !!set.fields && Object.keys(set.fields).length > 0);
+    if (!["cell", "draft"].includes(set?.source) || set.runner !== runner) return false;
+    return set.source === "cell" || set.whole === true || Object.keys(set.fields || {}).length > 0;
   }
 
   /** The fields an exact set (`exact`) carries of its own for `runner`: the assembly's settings as its config keeps them. {} for a set of

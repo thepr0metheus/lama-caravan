@@ -183,10 +183,6 @@ export function nodeServerCardHtml(node, s, options = {}) {
   return ServerCard.html(node, s, options);
 }
 
-export function nodeServerDetailHtml(cellId) {
-  return ServerDetail.html(cellId);
-}
-
 export function openNodeServerDetail(cellId) {
   ServerDetail.open(cellId);
 }

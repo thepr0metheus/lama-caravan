@@ -61,10 +61,6 @@
 .launch-safety-switch.is-power.is-active .launch-safety-lever { box-shadow: inset 0 0 7px color-mix(in srgb, var(--ui-good) 25%, transparent), 0 0 7px color-mix(in srgb, var(--ui-good) 18%, transparent); }
 @keyframes launch-circuit-current { 0%, 8% { opacity: 0; transform: translateY(-2px); } 20% { opacity: 1; } 55% { opacity: 1; transform: translateY(10px); } 85% { opacity: 1; transform: translate(16px, 10px); } 100% { opacity: 0; transform: translate(20px, 10px); } }
 
-/* The settings' fields while the assembly is locked: shown, not edited (launch-settings.js). */
-.launch-edit-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
-.launch-edit-fields:disabled .launch-fields { opacity: .75; }
-.launch-frozen-note { margin: 0 0 var(--ui-s2); color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
 /* While a drawing carries a switch from the state it was in (launch-safety.js LaunchSafetyMotion), its transitions are held
    still for one beat, so the old state takes hold without moving and only the release into the new state animates. */
 .launch-safety-switch.is-still .launch-safety-lever, .launch-safety-switch.is-still .launch-safety-cover, .launch-safety-switch.is-still .launch-safety-toggle,

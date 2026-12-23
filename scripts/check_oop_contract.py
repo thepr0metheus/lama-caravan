@@ -60,10 +60,10 @@ JS_FILE_LINES = 600
 #: vendor/ and *.min.js are not measured at all. A ceiling was taken from the file on the day, not from the git base of a request:
 #: the check needs no history to run.
 LONG_MODULES = {
-    "build-values.js": 893,
+    "build-values.js": 742,
     "canvas.js": 2649,
     "cell-config.js": 611,
-    "cell-settings.js": 1463,
+    "cell-settings.js": 1190,
     "charts.js": 1573,
     "cloud.js": 1120,
     "form.js": 1858,
@@ -72,9 +72,9 @@ LONG_MODULES = {
     "hf-repo-view.js": 646,
     "hf-text.js": 1983,
     "llama-edit.js": 1331,
-    "machine-build.js": 1575,
-    "machine-head.js": 2499,
-    "machine-models.js": 1112,
+    "machine-build.js": 1485,
+    "machine-head.js": 2484,
+    "machine-models.js": 1110,
     "machine-plan.js": 1149,
     "memory.js": 1112,
     "model-cache.js": 797,

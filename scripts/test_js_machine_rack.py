@@ -38,12 +38,13 @@ const {NodesLane} = await import("/static/js/nodes-lane.js");
 const {MachineLane} = await import("/static/js/machine-lane.js");
 const {setState,setTopology} = await import("/static/js/state.js");
 const {drawNodeTelemetry} = await import("/static/js/charts.js");
+const {CELL_SETTINGS} = await import("/static/js/cell-settings.js");
 const {MachineDrawer} = await import("/static/js/machine-drawer.js");
 const {setLang,initLanguage} = await import("/static/js/i18n.js");
 await initLanguage();
 await setLang("ru");
 const G=2**30, disk={device:"nvme0n1",totalBytes:916*G,freeBytes:183*G};
-const server={cellId:"c1",phase:"stopped",status:"stopped",slotConfig:{MODEL_FILE:"Model/Q4.gguf"},engineId:"E1"};
+const server={clientId:"box",cellId:"c1",phase:"stopped",status:"stopped",slotConfig:{MODEL_FILE:"Model/Q4.gguf"},engineId:"E1"};
 const node={id:"box",name:"Test",online:true,servers:[server],
   cpu:{ram:{totalGb:128,usedGb:40},loadPct:20},
   gpus:[0,1].map(index=>({index,name:"NVIDIA RTX "+index,memoryTotalMiB:24576,memoryUsedMiB:512,memoryFreeMiB:21000,utilizationGpuPct:10,powerDrawW:70,history:[[1,384,8,60],[2,512,10,70]]})),
@@ -53,12 +54,14 @@ setTopology({nodes:[node]});
 const charts=[];
 MACHINE_PICK.bind(document,{openChart:key=>charts.push(key)});
 const root=document.querySelector("#topologyLlamaServers"), live=new MachineHeadLive();
+// Drawn as the page draws it (topology-render.js): the settings of a saved build are told of every drawing.
+const mounted=()=>CELL_SETTINGS.mounted();
 const draw=()=>{
-  MachinePanes.replace(root, BOARD_VIEW.isMachine ? NodesLane.nodesLaneHtml(BOARD_VIEW.machine) : MachineLane.machinesLaneHtml());
+  MachinePanes.replace(root, BOARD_VIEW.isMachine ? NodesLane.nodesLaneHtml(BOARD_VIEW.machine) : MachineLane.machinesLaneHtml(), mounted);
   b.mounted(document);
   drawNodeTelemetry();
 };
-const patch=()=>{live.patch(root,MachineLane.machineHeadOf(node));drawNodeTelemetry()};
+const patch=()=>{live.patch(root,MachineLane.machineHeadOf(node),mounted);drawNodeTelemetry()};
 const report=()=>{node.gpus[0].memoryFreeMiB--;patch()};
 let resolve, writes=[], requests=[];
 const write=async(path,body)=>{

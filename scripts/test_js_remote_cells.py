@@ -1213,9 +1213,10 @@ PINS = [
      ' nodes: [{ id: "h1", role: "host", servers: [{ isSlot: true, clientId: "h1", cellId: "c22013", port: null, phase: "stopped" }] }] });'
      ' try { rc.fillCellForm("h1", "gpu0", [], "c22013"); } catch (e) {}'
      ' F({ "tr-MODEL_FILE": { value: "m/model.gguf" } }); globalThis.__fetchCalls.length = 0;',
-     'await (async () => { await rc.submitRemoteLlamaStart(); return [toastText(), calls().map((c) => c.path)]; })()',
-     json.dumps([en("saved"), ["/api/topology/server-cell/save-config"]]),
-     'positive: Apply остановленной ячейки только сохраняет — «Saved.», один запрос save-config; запуска нет, и закрывать нечего: экран ушёл (issue #195)'),
+     'await (async () => { await rc.submitRemoteLlamaStart(); return [toastText(), SettingsRun.line("c22013"), calls().map((c) => c.path)]; })()',
+     json.dumps(["", "saved", ["/api/topology/server-cell/save-config"]]),
+     'positive: Apply остановленной ячейки только сохраняет — «Saved.» в полосе настроек, а не сообщением сбоку (#752), один запрос save-config; '
+     'запуска нет, и закрывать нечего: экран ушёл (issue #195)'),
     # ── A caller that asked the question already (confirmed): Apply does not ask it again (1.3.638) ──
     ('apply_confirmed_by_its_caller_asks_nothing',
      'st.setTopology({ ...st.topology, hosts: [{ id: "h1", name: "box-a", ip: "192.0.2.21", gpus: [] }],'
@@ -1244,9 +1245,10 @@ PINS = [
      ' { isSlot: true, clientId: "h1", cellId: "c3f9a02b1", port: 22014, phase: "running", gpuMem: { "0": 100 } }] }] });'
      ' try { rc.fillCellForm("h1", "gpu0", [], "c22013"); } catch (e) {}'
      ' F({ "tr-MODEL_FILE": { value: "m/model.gguf" } }); globalThis.__fetchCalls.length = 0;',
-     'await (async () => { await rc.submitRemoteLlamaStart(); return toastText(); })()',
-     json.dumps(en("saved")),
-     'negative: другая ячейка той же машины работает, а эта ещё нет — «Saved.»: вопрос о ЭТОЙ ячейке (по её id), не о машине'),
+     'await (async () => { await rc.submitRemoteLlamaStart(); return [toastText(), SettingsRun.line("c22013"), SettingsRun.line("c3f9a02b1")]; })()',
+     json.dumps(["", "saved", ""]),
+     'negative: другая ячейка той же машины работает, а эта ещё нет — «Saved.»: вопрос о ЭТОЙ ячейке (по её id), не о машине; у соседней нет ни слова: '
+     'её никто не сохранял'),
     # ── The compute target follows the fields that decide the cards: a vLLM cell's TENSOR_PARALLEL and ENV pin ──
     # The form's `change` listener is bound once, when the form first opens; it reads the fields by id when it fires.
     ('change_of_tensor_parallel_redraws_the_cards_tile',
@@ -1792,20 +1794,20 @@ PINS += [
     ('settings_brought_back_to_the_process_wait_for_nothing', SAVED_OVER,
      'await __savedOver(async ({ say, reads, threads, apply, row }) => { const first = Object.keys(row().slotConfig).length; threads("8"); await apply(); say(); reads(); threads(""); await apply(); say(); reads(); say();'
      ' if (Object.keys(row().slotConfig).length !== first + 1) throw new Error("the record was to come back in other words"); threads("8"); await apply(); say(); })',
-     json.dumps([[en("savedAfterRestart"), 0, ""], ["", 0, en("saved")], ["", 0, ""], [en("savedAfterRestart"), 0, ""]]),
-     "#652: the value the process runs brought back and applied: no line — nothing is left to change —, and «Saved.» by the short toast, though the record of the board now names "
-     "the field it was typed into, empty, and did not name it when the process began (#750: and no other field of the form)"),
+     json.dumps([[en("savedAfterRestart"), 0, ""], [en("saved"), 0, ""], [en("saved"), 0, ""], [en("savedAfterRestart"), 0, ""]]),
+     "#652: the value the process runs brought back and applied: not a word of a restart — nothing is left to change —, but «Saved.» in the bar's place (#752) with no toast, "
+     "though the record of the board now names the field it was typed into, empty, and did not name it when the process began (#750: and no other field of the form)"),
     ('settings_saved_while_the_model_stands_say_saved_in_a_toast', SAVED_OVER,
      'await __savedOver(async ({ say, reads, threads, apply }) => { reads({ phase: "stopped", pid: null, startedAt: null }); threads("8"); await apply(); say(); reads(); say();'
      ' reads({ phase: "running", pid: 50, startedAt: 5000 }); say(); })',
-     json.dumps([["", 0, en("saved")], ["", 0, ""], ["", 0, ""]]),
-     "#652: applied while the model stands: «Saved.» and not a word of a restart, neither then nor once it is started"),
+     json.dumps([[en("saved"), 0, ""], [en("saved"), 0, ""], ["", 0, ""]]),
+     "#652, #752: applied while the model stands: «Saved.» in the bar's place, with no toast and not a word of a restart; once the model is started, no line: it runs on it"),
     ('settings_saved_while_the_model_loads_wait_for_its_restart', SAVED_OVER,
      'await __savedOver(async ({ say, reads, threads, apply }) => { reads({ phase: "stopped", pid: null, startedAt: null }); reads({ phase: "loading", pid: null, startedAt: 4990 }); threads("8"); await apply();'
      ' say(); reads(); reads({ phase: "running", pid: 50, startedAt: 5000 }); say(); threads(""); await apply(); say(); reads(); say(); })',
-     json.dumps([[en("savedAfterRestart"), 0, ""], [en("savedAfterRestart"), 0, ""], ["", 0, en("saved")], ["", 0, ""]]),
+     json.dumps([[en("savedAfterRestart"), 0, ""], [en("savedAfterRestart"), 0, ""], [en("saved"), 0, ""], [en("saved"), 0, ""]]),
      "#652: applied while the model loads: its start had read the settings of before, so the bar's place names the restart, with no toast, then and once the model runs; "
-     "the value it was started with brought back: no line, and «Saved.» by the toast"),
+     "the value it was started with brought back: «Saved.» there, and not a word of a restart (#752)"),
     ('a_late_reading_of_the_old_settings_does_not_blink_the_line', SAVED_OVER,
      'await __savedOver(async ({ say, reads, land, row, threads, apply }) => { const late = st.TOPOLOGY_READINGS.setOut(), before = row(); threads("8"); await apply(); land(late, before); say(); reads(); say(); })',
      json.dumps([[en("savedAfterRestart"), 0, ""], [en("savedAfterRestart"), 0, ""]]),
@@ -2154,7 +2156,7 @@ PINS += [
      SAVED_OVER + ' bv.AliasCatalogReader.PAGE.data = ' + VALUES_CATALOG + ';',
      'await __savedOver(async ({ tab, doc, say, reads, apply }) => { const context = (value) => { rc.CELL_FORM.putValues({ context: value }); tab.sync(doc); };'
      ' context("8192"); await apply(); say(); reads(); say(); context("4096"); await apply(); say(); reads(); say(); }, { engineId: "E1", slotValues: { context: "4096" } })',
-     json.dumps([[en("savedAfterRestart"), 0, ""], [en("savedAfterRestart"), 0, ""], ["", 0, en("saved")], ["", 0, ""]]),
+     json.dumps([[en("savedAfterRestart"), 0, ""], [en("savedAfterRestart"), 0, ""], [en("saved"), 0, ""], [en("saved"), 0, ""]]),
      "#652: a build kept on values and an engine ID: the values sent and the ID are weighed with the fields, so the value of the process brought back leaves nothing to wait for"),
     ('apply_holding_values_reads_the_aliases_first_and_without_them_says_why',
      APPLY_ON_VALUES,
@@ -2218,9 +2220,9 @@ PINS += [
      'await (async () => { ' + SAVE_BODIES + ' const f = rc.CELL_FORM; const heard = []; f.on("saved", ({ config, values }) => heard.push([config.MODEL_FILE, values]));'
      ' f.engine = { number: "E1", runner: "llama-server" }; f.values = { context: "4096" };'
      ' const ok = await f.saveRecovery(' + CONDITION + '); const [body] = bodies();'
-     ' return [ok, body.cellId, "hostId" in body, "recovery" in body, body.engineId, body.values, heard, f.held.startRefusal, toastText()]; })()',
+     ' return [ok, body.cellId, "hostId" in body, "recovery" in body, body.engineId, body.values, heard, f.held.startRefusal, toastText(), SettingsRun.line("c22031")]; })()',
      json.dumps([True, {"id": "c22031", "hostId": "h1", "version": "v1"}, False, False, "E1", {"context": "4096"},
-                 [["m/model.gguf", {"context": "4096"}]], None, en("saved")]),
+                 [["m/model.gguf", {"context": "4096"}]], None, "", "saved"]),
      "#651 5.5: the recovery save sends `{ id, hostId, version }` whole as `cellId` — no outer `hostId`, no `recovery` — with the engine ID and the values the form "
      "holds as they are; «saved» is told once, with the config and the values sent, and the wait is off the form after it"),
     ('recovery_save_refused_tells_no_saved_and_keeps_the_wait',

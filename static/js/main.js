@@ -290,7 +290,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (refused) throw new Error(refused);
     // The build the plan's Start saves, over the config a start keeps; none is a launch on fields (MachinePlanStart.run: its config alone).
     return { config, view: laid ? { ...config, [AliasRoles.KEY]: laid } : config, cacheModels: filled.cacheModels, values: filled.values ?? null,
-             skipped: filled.skipped || [], build: filled.build ? filled.build.over(config) : null };
+             skipped: filled.skipped || [], unplaced: filled.unplaced || [], build: filled.build ? filled.build.over(config) : null };
   };
   if (BOARD_VIEW.isMachine) DiskActions.bind(document, {
     disk: () => ModelDisk.of(machinePageNode(), MACHINE_MODELS.picked, ui.accountRole === "admin"),

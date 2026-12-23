@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The editor displays the controller's launch preview and has no shell builder.
 
-The board's side panel shows the controller's line of a llama.cpp build too (#651, build-values.js CellLines): the board builds no line
-of its own — its copy of the builder drew, after #651 step 1, a line no start runs. A flag of llama.cpp written as a word of the board's
-module is that copy coming back.
+The Settings step of a saved build shows the controller's line too, whole under the table and by its words in the rows (#651, #752, cell-lines.js
+CellLines): the page builds no line of its own — the board's copy of the builder drew, after #651 step 1, a line no start runs. A flag of
+llama.cpp written as a word of the board's modules or of the step's is that copy coming back.
 
 The board's format vocabulary also stays aligned with the controller.
 """
@@ -17,6 +17,9 @@ from _rust_source import RustSource  # noqa: E402
 from _board_source import BoardSource  # noqa: E402
 
 EDITOR = ("static/js/llama-edit.js", "static/js/command-preview.js")
+#: The Settings step: what stands in a row and in the command under the table are the words of the controller's answer.
+STEP = tuple(f"static/js/{name}.js" for name in ("cell-lines", "cell-settings", "cell-settings-step", "settings-table", "settings-row", "settings-command",
+                                                      "launch-settings", "launch-settings-step", "launch-rows", "launch-line", "launch-flags", "settings-set-tiles"))
 SHELL_WORDS = re.compile(r"--host\b|VLLM_VENV|`exec\s|`export PORT=")
 # A flag of a line, written as a word of the board: quoted, as a builder pushes it.
 BOARD_FLAGS = re.compile(r"""["'`]--[a-z][a-z-]+["'`\s]""")
@@ -29,10 +32,10 @@ def main():
             if SHELL_WORDS.search(line):
                 errors.append(f"{path}:{number}: the cell editor must display the controller's launch preview")
 
-    for rel in BoardSource.FILES:
+    for rel in (*BoardSource.FILES, *STEP):
         for number, line in enumerate((ROOT / rel).read_text(encoding="utf-8").splitlines(), 1):
             if BOARD_FLAGS.search(line):
-                errors.append(f"{rel}:{number}: the board shows the controller's line (build-values.js CellLines), it writes no flag itself")
+                errors.append(f"{rel}:{number}: the page shows the controller's line (cell-lines.js CellLines), it writes no flag itself")
 
     # The safetensors format list is mirrored into the board's JS so a card can read <Model>/<author>/<FORMAT> without a round trip. It drifted: the mirror carried "ST",
     # which is the badge the program shows when it recognises NO format, never a directory. A folder named ST would have been stripped by the browser and kept by the

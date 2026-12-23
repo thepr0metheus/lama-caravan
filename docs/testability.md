@@ -327,7 +327,6 @@ themselves.
 - `alias-commands-none`
 - `alias-commands-wait`
 - `alias-comment`
-- `alias-comment-tooltip`
 - `alias-copy`
 - `alias-copy-to`
 - `alias-delete`
@@ -654,6 +653,8 @@ themselves.
 - `cell-settings-add`
 - `cell-settings-advice`
 - `cell-settings-alias`
+- `cell-settings-code`
+- `cell-settings-details`
 - `cell-settings-draft`
 - `cell-settings-engine-id`
 - `cell-settings-fields`
@@ -661,16 +662,18 @@ themselves.
 - `cell-settings-fields-more`
 - `cell-settings-group`
 - `cell-settings-line`
-- `cell-settings-only`
 - `cell-settings-open`
 - `cell-settings-pick`
 - `cell-settings-provenance`
 - `cell-settings-query`
 - `cell-settings-save-set`
 - `cell-settings-saved-now`
+- `cell-settings-shut`
 - `cell-settings-star`
+- `cell-settings-tab`
 - `cell-settings-take`
 - `cell-settings-trial`
+- `cell-settings-trust`
 - `cell-settings-unplaced`
 - `cell-source-stale`
 - `cell-start`
@@ -1117,7 +1120,6 @@ themselves.
 - `host-power-schedule-save`
 
 **launch**
-- `launch-parameter-picker`
 - `launch-quant-arrow`
 - `launch-quant-band`
 - `launch-quant-fetch`
@@ -1169,16 +1171,15 @@ themselves.
 - `machine-band-errors`
 - `machine-bench-peak`
 - `machine-build`
-- `machine-build-add-parameter`
+- `machine-build-alias`
 - `machine-build-card`
-- `machine-build-card-more`
 - `machine-build-cargo`
-- `machine-build-ceiling`
 - `machine-build-change-words`
 - `machine-build-check`
 - `machine-build-checks`
 - `machine-build-code-warning`
 - `machine-build-command`
+- `machine-build-dirty`
 - `machine-build-empty`
 - `machine-build-engine-card`
 - `machine-build-engine-facts`
@@ -1190,15 +1191,18 @@ themselves.
 - `machine-build-engine-retry`
 - `machine-build-estimate`
 - `machine-build-fact`
+- `machine-build-flags`
+- `machine-build-group`
 - `machine-build-how`
 - `machine-build-how-step`
 - `machine-build-locked`
+- `machine-build-missed`
 - `machine-build-model`
 - `machine-build-model-code`
+- `machine-build-new-set`
 - `machine-build-none`
 - `machine-build-not-sent`
 - `machine-build-number`
-- `machine-build-parameter-catalog`
 - `machine-build-part`
 - `machine-build-path`
 - `machine-build-phase`
@@ -1221,11 +1225,20 @@ themselves.
 - `machine-build-quant-facts`
 - `machine-build-quant-help`
 - `machine-build-quant-line`
+- `machine-build-query`
 - `machine-build-rate`
+- `machine-build-retry`
+- `machine-build-save-changed`
+- `machine-build-save-set`
+- `machine-build-set-act`
+- `machine-build-set-menu`
+- `machine-build-sets`
 - `machine-build-setting`
 - `machine-build-settings`
+- `machine-build-settings-tab`
 - `machine-build-show-power`
 - `machine-build-stage`
+- `machine-build-star`
 - `machine-build-step`
 - `machine-build-switch`
 - `machine-build-tab`
@@ -1245,9 +1258,10 @@ themselves.
 - `machine-build-text-more`
 - `machine-build-text-save`
 - `machine-build-texts`
+- `machine-build-to-engine`
 - `machine-build-trust-code`
 - `machine-build-trust-now`
-- `machine-build-values`
+- `machine-build-undo`
 - `machine-build-version`
 - `machine-edge-drawer`
 - `machine-edge-panel`
@@ -1934,7 +1948,6 @@ themselves.
 **value**
 - `value-combo`
 - `value-combo-own`
-- `value-note`
 
 **weight**
 - `weight-endings`
@@ -2292,42 +2305,40 @@ text again: `data-t-state` = `cancelled`, `failed`, `limit`, `off`, `removed`, `
 (it was not taken at all), `nobody` (nor could it be: the model stands, and its group was switched off or lost it a moment before) or `answer` (the
 model refused it). `cell-chat-status` is the page's one live region for all of it: it is told once that a
 message waits, that its model comes, how it ended, and never the seconds.
-A llama.cpp cell with a model that may be configured now has its settings
-edited in its window (1.3.625; a port with no model picks one in the dialog). The Settings tab holds `cell-settings` (`data-t-state` idle
-until the form is filled for this cell — `cell-settings-open`, or a click on the
-Settings or Memory tab — then open): `cell-settings-query` searches the fields
-by name and help, `cell-settings-only` keeps to the fields set (on by default),
-`cell-settings-group` (`:<the dialog's tab>`, `aria-current` on the chosen one)
-picks a group, and each field is a `cell-settings-field` (`:<FIELD>`,
-`data-t-state` set, unset or changed). The Memory tab draws the placement map
-in `cell-window-place` (`data-t-state` idle, open, or none for a cell with no
-map; its open button is `cell-settings-open` with `:memory`). While a field
-differs from what the form was filled with, the window's foot shows
-`cell-window-dirty` (`data-t-state` dirty, or busy while saving) with
-`cell-window-discard` and `cell-window-apply` — the dialog's own Apply, with its
-question. Edits not applied ask before the form is filled for another cell.
-Applied over a running process, the foot shows `cell-window-saved` instead (issue #652): `role="status"`, no buttons, `data-t-state` the key of its
-words (`savedAfterRestart`). It stands until the board's record names another process; a change gives its place back to `cell-window-dirty`, and
-«Discard» brings it again. With the values of the process brought back and applied, or with no process, there is no `cell-window-saved` and the
-toast says «Saved.». A reload of the page may end it. On the machine's page the foot stands at the lower edge of what is seen of the block: check
-that both buttons can be pressed without a scroll, and that the field with the keyboard is not under them.
-A setting somebody else has saved while it is edited here (issue #750) has `cell-settings-saved-now` under it, `data-t-id` the build and the alias's ID, the
+The «Settings» step of a saved assembly (issue #752) is the room `cell-settings` (`data-t-id` = the assembly): `data-t-state` = `open` while the form
+holds the assembly, `idle` while the settings are only read. The step takes the form by itself, whatever opened it — the node, a link with `tab=settings`, a
+press on the board, a reload of the page. It stays `idle` in two cases: `cell-settings-shut` says why nothing may be changed now (`data-t-state` = the
+key of its words), or the form holds another assembly with edits not applied, and then `cell-settings-open` «Edit here» stands beside the words.
+Over the card stand a `machine-build-fact` each for `engine-id`, `set` and `advice` (no such fact where the model advises nothing), the search
+`cell-settings-query`, the tabs `cell-settings-tab` (`:set` or `:all`, `aria-pressed`), and what may be done: `cell-settings-save-set`,
+`cell-settings-add` (both an administrator's) and `cell-settings-fields`. The last puts the service fields, `cell-settings-fields-host` (`data-t-state` = `idle` or `open`),
+in the table's place, and pressed again brings the table back. The engine ID in its fact is the press `cell-settings-engine-id` (`data-t-state` = `closed` or
+`open`): it opens the list of engine IDs as the card's first part (`cell-settings-pick`, `cell-settings-trial`, `cell-settings-take`, issue #748).
+The table is a `cell-settings-group` per group (`:main` is «Main», else the ID of a group of /params, `:off` the switches that are off, `:unplaced` the
+advice no setting takes, with a `cell-settings-unplaced` a flag) and in it a `cell-settings-alias` per setting (`data-t-state` = `set`, `changed`, `empty`, `refused` — a value its
+template or command does not take: Apply is shut, and the reason stands in the row and in the foot —, `draft` — the value an assembly still on its fields would
+take on its move, not editable —, or `unheld` — the assembly keeps no values). A row has the star `cell-settings-star`, the control, the
+explanation and the words the launch command has for it. The press that takes the model's advice is `cell-settings-advice`. A list, and a number, file or text with hints (#692), draw their field as a `value-combo`
+(`data-vc-kind` list or free; the field is `role=combobox`, its list `role=listbox` with `role=option` rows, `value-combo-own` is the line «or type
+your own»); the comment of the value chosen is the tip of the field, and each button of a list drawn as buttons has its variant's in its own. A row the search does not
+find stays on the page, hidden (`.is-away`): the caret and the rows are the same ones while the words are typed.
+A setting somebody else has saved while it is edited here (issue #750) has `cell-settings-saved-now` in the place of its explanation, `data-t-id` the build and the alias's ID, the
 field's name or `engine-id`: «Currently saved: 2048» in the reader's words, tied to the field by `aria-describedby`. It goes when the two words are the same again, after
 «Discard» and after «Apply». A setting nobody edits here takes the new word by itself and has no such line.
-The line under the meanings about the set the cell was launched from is
-`cell-settings-provenance` (`data-t-state` absent when the config keeps no mark
-of a set, named when the mark's set resolves by its id; a mark whose set was
-deleted draws no line at all — issue #205).
-Since #651 step 5 the tab edits the build's values by alias: each row is a
-`cell-settings-alias` (`data-t-state` set, empty, changed, refused — a value its
-template or command does not take, which Apply sends and the controller
-refuses —, draft — the value a build still on its fields would take on its move,
-not editable — or unheld — the form holds no values). A list, and a number, file or text with hints (#692), draw their field as a `value-combo` (`data-vc-kind` list or free; the field is `role=combobox`, its list `role=listbox` with `role=option` rows, `value-combo-own` is the line «or type your own»); the comment of the value chosen stands in `value-note`, and under a switch too. A build of an engine that
-starts from alias commands, still on its fields, shows `cell-settings-draft`
-(`data-t-state` fields — the form not filled yet —, asking, ready, failed or
-taken); ready carries `data-cell-settings-draft-take`, which puts the values in
-the form for Apply, failed carries `data-cell-settings-draft-retry`. A build of
-an engine that starts from its fields says so in the same hook, state engine.
+Under the table, in sight however it is scrolled, stands the launch command `cell-settings-line` (`data-t-state` = `asking`, `ready`, `none`, `refused` or `unavailable`; its name
+is «Launch command», after a change «New command»). `cell-settings-details` at the table's end holds the details of the build (`data-t-state` = `folded` or `open`), and in them the line about
+the set the values were taken from, `cell-settings-provenance` (`data-t-state` = `absent` when the config keeps no mark of a set, `named` when the mark's set
+resolves by its ID; a mark whose set was deleted draws no line at all — issue #205).
+What the model's own Python code asks of the build is `cell-settings-code` (`data-t-state` = `needs`, `trusted` or `unknown`), with `cell-settings-trust`, the press that turns the trust on: an edit, saved by Apply.
+An assembly of an engine that starts from alias commands, still on its fields, shows `cell-settings-draft` (`data-t-state` = `asking`, `ready`, `failed` or
+`taken`); `ready` carries `data-cell-settings-draft-take`, which puts the values in the form for Apply, `failed` carries `data-cell-settings-draft-retry`. An
+assembly of an engine that starts from its fields says so in the same hook, state `engine`.
+While something is not applied, the foot of the step is `cell-window-dirty` (`data-t-state` = `dirty`, or `busy` from the press on Apply to the end of the save)
+with `cell-window-discard` and `cell-window-apply`. Edits not applied ask before the form is filled for another cell.
+After «Apply» the foot is `cell-window-saved` instead (issues #652, #752): `role="status"`, no buttons, `data-t-state` the key of its words — `saved`, or `savedAfterRestart` while the process
+runs on the former settings. It stands until the board's record names another process: the next start ends it. A change gives its place back to `cell-window-dirty`, and
+«Discard» brings it again. A reload of the page may end it. On the machine's page the foot stands at the lower edge of what is seen of the block: check
+that both buttons can be pressed without a scroll, and that the field with the keyboard is not under them.
 A browser driven by automation (`navigator.webdriver`) sees every card in full
 by default, so a suite written against full cards keeps working unchanged. To
 test the folded view, click `board-density` (`data-t-id` = `cells` or
@@ -2599,11 +2610,19 @@ the mark or that there is none, that the machine lacks the version, why it canno
 /engines —, `host` — none whose version is on this machine, with `fit-grid-reset` «Show all · N» and the link —, or `filter` — none under the
 filter or found by the search, with `fit-grid-reset`; where the filter draws tiles it waits `hidden` for a search that finds none). No ID is
 refused for the model's file any more: an ID is dim only for an engine the registry lacks, a line the controller refuses or the machine's trial gate, and `blocked` for the
-owner's block of the engine for the model. In the Settings node a set with no value says so in words, `machine-build-values` (`data-t-state` = `none`), not as an empty box; the memory
-ceiling of the launch being built (issue #207) is `machine-build-ceiling` (`data-t-state` = `incomplete` while the engine or its file is not
-picked, `asking` while the controller counts it, `ceiling` with the figure in the title, `memory` where the machine has not told of its memory,
-`none` where the engine weighs nothing in the machine's memory, `failed` where the question did not come through — an absence is always said,
-never a nought); what the model's config.json says of its own Python code (issue #154) is `machine-build-model-code` (`data-t-state` = `needs` — the start is refused until the assembly trusts it, `role=alert` —, `trusted` or `unknown`; none for an engine that carries no trust or a model that names no code), with `machine-build-trust-code` beside it, the press that turns the trust on. While a launch laid on its place wants that trust, the Place node and the Power node say it once as `machine-build-code-warning` (issue #703; `data-t-state` = `offered`, with the press `machine-build-trust-now` in it, or `no-holder`: no alias holds the trust on the engine ID, said in place of the press); the state line and the power switch say the few words, the switch in its state `trust`. The Place node holds the assembly as `machine-build-cargo`
+owner's block of the engine for the model. The Settings node (issue #752) is the room `machine-build-settings`
+(`data-t-state` = `open`, or `shut` once the assembly is locked or on its way), made of the same parts as a saved assembly's step. Over its card stand a `machine-build-fact` each for `set` (`data-t-state` = `none` while no set is taken),
+`starts` — with how many values the launch starts, whose they are in the tip — and `ceiling`, the memory ceiling of the launch being built (issue #207; `data-t-state` = `asking` while the controller counts it, `known` with the whole sentence in the tip, `memory` where the machine has not told of its memory,
+`none` while the engine or its file is not picked and where the engine weighs nothing in the machine's memory, `failed` where the question did not come through, `unread` while the aliases are not read — an absence is always said,
+never a nought); then the search `machine-build-query`, the tabs `machine-build-settings-tab` (`data-t-id` = `set` or `all`) and `machine-build-save-set`, `machine-build-new-set` (an administrator's) and `machine-build-empty`, which is shut and never goes.
+The card's first part are the lines about the whole step: `machine-build-none` (no engine is picked, with `machine-build-to-engine`; the saved sets are read or could not be, with `machine-build-retry`), `machine-build-locked`, and
+what the model's config.json says of its own Python code (issue #154), `machine-build-model-code` (`data-t-state` = `needs` — the start is refused until the assembly trusts it, `role=alert` —, `trusted` or `unknown`; none for an engine that carries no trust or a model that names no code), with `machine-build-trust-code` in it, the press that turns the trust on.
+`machine-build-sets` are the sets as tiles, a `machine-build-card` each (`data-t-id` = `params:<key>`, the draft's last), with the menu `machine-build-set-menu` on it, whose items are `machine-build-set-act` (`data-t-id` = `<key>:<act>`).
+The table is a `machine-build-group` per group (`data-t-id` = `main`, `edit`, `set`, `caravan`, the ID of a group of /params on the tab `all`, `off`, `lost` — what the set has and the launch does not take —, or `unplaced`; the last two hold a `machine-build-missed` a value) and in it a
+`machine-build-alias` per setting (`data-t-id` = the alias's ID, `data-t-state` = `changed`, `set`, `caravan`, `empty` or `refused`: whose value it is) with its star `machine-build-star` and its box `machine-build-setting`.
+Under the table stands `machine-build-command`, the launch command (`data-t-state` = `none` while the engine or the quant is not picked, `asking`, `ready`, `refused` or `unavailable`), with `machine-build-flags` where the machine's engine does not know a flag of it, and a
+`machine-build-not-sent` for each role or advice of the model's pick no setting takes. Under the card, after a change, `machine-build-dirty` (`data-t-state` = `dirty`, or `refused` while a value is not taken) with `machine-build-undo` and `machine-build-save-changed`; nothing stands there before one: the launch takes a change without saving it.
+While a launch laid on its place wants that trust, the Place node and the Power node say it once as `machine-build-code-warning` (issue #703; `data-t-state` = `offered`, with the press `machine-build-trust-now` in it, or `no-holder`: no alias holds the trust on the engine ID, said in place of the press); the state line and the power switch say the few words, the switch in its state `trust`. The Place node holds the assembly as `machine-build-cargo`
 (`data-t-id` = `new`: the cell is not made until its Start, which makes it and answers its id) — carried onto a lane as a cell's row is once
 it is locked (`data-machine-pick`), shut before — the map's last line for it, `machine-build-place` while no plan lays it (`data-t-state` =
 `unlocked` or `unplaced`), `machine-build-place-hint` (`data-t-id` = the hint's key) once one does, and `machine-build-estimate`
@@ -3092,10 +3111,8 @@ note's row (`hardware-note-edit`) and says why in `hardware-slot-unknown-board`;
 - Markup restructuring. This contract adds attributes; it does not move
   anything.
 
-Launch settings: `machine-build-card-more` identifies the press that opens a set's values by the card's kind and key (`params:<key>`).
-No window stands under the launch block (issue #104): the Settings node's stage of the assembly being built mounts `machine-build-settings`
-directly, and a saved assembly's Settings node holds its own editor. The engine's inspector over the page is gone (issue #748): the engine's «⋯» is a menu. `machine-build-settings-open` was removed. `machine-build-setting` identifies values by meaning id.
-`machine-build-command` is always shown directly under the horizontal parameter carousel, named by its accessible label without a separate caption row. Actions stand beside the carousel. Its tokens link to the config fields by actual builder ownership and the runner dictionary; hovering or focusing a parameter highlights its flag and value tokens. The carousel keeps its scroll position across board polling. A launch whose engine ID starts from its values is shown the line of those values (#651 step 5.4c), and under it each `machine-build-not-sent` names one value its start does not send: a value of the launch the ID's aliases do not take (no command there, or a word the template refuses), or a role or an advice of the model pick no alias takes there. It stays when the line could not be read: the save leaves the value out all the same.
+No window stands under the launch block (issue #104): the Settings node of the assembly being built is `machine-build-settings`, and a saved
+assembly's is `cell-settings` (issue #752; both above). The engine's inspector over the page is gone (issue #748): the engine's «⋯» is a menu, and so is a set's.
 `launch-set-editor` is the machine page's. `/params` (issue #649, the owner's mockup a5) is a list and the editor of one alias, of aliases,
 engine IDs and groups only. The strip of engine IDs: `params-strip` with `params-eid` each and `params-eid-link`. The list: `params-list`, its head
 (`alias-search`, `alias-filter-all`, `alias-filter-system`, `alias-new`, `alias-group-add`), its groups (`alias-group`, `alias-group-head`,

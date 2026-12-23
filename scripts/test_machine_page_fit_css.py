@@ -38,11 +38,12 @@ The claims below hold the rack and builder's layout and the lock they stand in:
     no rule of the old room (`.launch-workspace`) is left in machine.css or launch-settings.css to give a height back to
     something the page no longer writes.
 
-  the settings of a saved assembly (static/css/launch-path.css, static/css/fold.css; issue #652, `SettingsBar`)
-  - their list scrolls by itself and the bar of what is not applied stands under it, outside what scrolls: «Discard» and «Apply» are on
-    the screen wherever the list stands; the bar with nothing to say takes no room;
+  the settings of an assembly (static/css/launch-path.css, static/css/settings-step.css; issues #652 and #752, `SettingsBar`)
+  - their table alone scrolls: the row of facts stands over it, the launch command under it, and under both, outside what scrolls, the bar of
+    what is not applied: «Discard», «Apply» and the command are on the screen wherever the table stands; the bar with nothing to say takes no room;
+  - in a room of two rows — a low window, a phone — the step scrolls whole over the bar, by itself, and its command with it;
   - in a window lower than the stack, where the page's body scrolls with the block, the bar is held at the lower edge of what is seen
-    (`position: sticky`), over the list and whatever the list raises; what scrolls there keeps the bar's room when it brings a field into
+    (`position: sticky`), over the table and whatever the table raises; what scrolls there keeps the bar's room when it brings a field into
     sight, so Tab leaves none under it — and that room is no less than the bar can be, by the sizes the rules themselves give it;
   - the bar's words are two lines at most, three where the bar is narrow, and scroll inside them, so long names push no button away.
 
@@ -190,77 +191,137 @@ class MachinePageFit:
 
 
 class SettingsBar:
-    """The bar of what is not applied under a saved assembly's settings (issue #652): on the screen wherever the list is scrolled."""
+    """What stays on the screen of an assembly's settings wherever their table is scrolled (issues #652, #752): the bar of what is not applied, and
+    the launch command over it."""
 
-    STAGE = ".launch-stage:has(> .launch-stage-list)"
-    LIST = ".launch-stage > .launch-stage-list"
+    STAGE = ".launch-stage:has(.settings-room)"
+    ROOM = ".settings-room"
+    CARD = ".setting-card"
+    PARTS = ".setting-card > *"
+    LIST = ".setting-card > .setting-list"
     BAR = ".launch-stage > .cw-foot"
+    #: The room where a table of two rows between its parts is no table: the step scrolls whole there. Which one is such is measured (settings-fit.js).
+    LOW = f"{ROOM}.is-whole"
     #: What scrolls around the block, and in which windows: the page's body in a wide window, the document in a narrower one.
-    HOLDERS = ((None, ".machine-page > .ui-win--page > .ui-win-body:has([data-cell-window-foot] > *)", False),
-               ("(max-width: 1100px)", "html:has([data-cell-window-foot] > *)", True))
-
-    @staticmethod
-    def parted(fold_css):
-        """The bar's rules at rest, without a block of any width; and the text of its own narrow block (`@container settings-bar`)."""
-        rest, narrow = CssRules.split(CssRules.split(fold_css)[0], "container")
-        return rest, "\n".join(body for query, body in narrow if query.startswith("settings-bar "))
+    HOLDERS = ((None, ".machine-page > .ui-win--page > .ui-win-body:has([data-setting-foot] > *)", False),
+               ("(max-width: 1100px)", "html:has([data-setting-foot] > *)", True))
+    #: The sizes of the bar that are tokens of the page (static/css/ui.css).
+    TOKENS = {"var(--ui-s2)": "8px", "var(--ui-s4)": "16px"}
 
     @classmethod
-    def height(cls, fold_css, folded):
-        """How tall the bar can be by its own rules, in px: its words at their most, its paddings and its line; `folded`: a narrow bar, as on
+    def parted(cls, step_css):
+        """The step's rules at rest, without a block of any width; the bar's own narrow block (`@container settings-bar`); and what the step asks of its own
+        room (`@container settings-step`): the conditions alone."""
+        text = step_css
+        for token, size in cls.TOKENS.items():
+            text = text.replace(token, size)
+        rest, blocks = CssRules.split(CssRules.split(text)[0], "container")
+        return rest, "\n".join(body for query, body in blocks if query.startswith("settings-bar ")), [query for query, _body in blocks if query.startswith("settings-step ")]
+
+    @classmethod
+    def height(cls, step_css, folded):
+        """How tall the bar can be by its own rules, in px: its words at their most, its paddings and its lines; `folded`: a narrow bar, as on
         a phone — its own most for the words, its buttons in a row of their own under them. None where a size cannot be read."""
-        fold, narrow = cls.parted(fold_css)
-        foot, dirty, words, button = (declared(fold, sel) for sel in (".cw-foot", ".cw-dirty", ".cw-dirty-text", ".cw-btn"))
+        rest, narrow, _asked = cls.parted(step_css)
+        foot, dirty, words, button = (declared(rest, sel) for sel in (".cw-foot", ".cw-dirty", ".cw-dirty-text", ".cw-dirty > .cw-btn"))
         if folded:
             words = {**words, **declared(narrow, ".cw-dirty-text")}
         sides = CssRules.sides(foot.get("padding"))
-        line = CssRules.px((foot.get("border-top") or "").split(" ")[0])
+        line = CssRules.px((foot.get("border") or "").split(" ")[0])
         most, gap, press = CssRules.px(words.get("max-height")), CssRules.px(dirty.get("gap")), CssRules.px(button.get("height"))
         if None in (sides, line, most, gap, press):
             return None
-        return sides[0] + sides[2] + line + (most + gap + press if folded else max(most, press))
+        return sides[0] + sides[2] + 2 * line + (most + gap + press if folded else max(most, press))
 
     @classmethod
-    def problems(cls, path_css, fold_css):
+    def problems(cls, path_css, step_css):
         path, blocks = CssRules.split(path_css)
-        fold, _ = cls.parted(fold_css)
-        stage, room, bar = (declared(path, sel) for sel in (cls.STAGE, cls.LIST, cls.BAR))
-        empty, words = declared(fold, ".cw-foot:empty"), declared(fold, ".cw-dirty-text")
+        rest, _narrow, asked = cls.parted(step_css)
+        stage, room, card, parts, table = (declared(rest, sel) for sel in (cls.STAGE, cls.ROOM, cls.CARD, cls.PARTS, cls.LIST))
+        bar, empty, words = declared(path, cls.BAR), declared(rest, ".cw-foot:empty"), declared(rest, ".cw-dirty-text")
         bad = []
         if stage.get("overflow") != "visible" or stage.get("padding") != "0" or stage.get("gap") != "0":
             bad.append(f"the stage scrolls the settings and their bar as one: `{cls.STAGE}` needs overflow: visible, padding: 0, gap: 0")
-        if room.get("flex") != "1 1 0" or room.get("min-height") != "0" or room.get("overflow") != "auto":
-            bad.append(f"the list does not scroll by itself over the bar: `{cls.LIST}` needs flex: 1 1 0, min-height: 0, overflow: auto")
+        if stage.get("container") != "settings-step / size":
+            bad.append(f"the step cannot tell its own room from the window's: `{cls.STAGE}` needs container: settings-step / size")
+        for name, said in ((cls.ROOM, room), (cls.CARD, card)):
+            if (said.get("display"), said.get("flex-direction"), said.get("flex"), said.get("min-height")) != ("flex", "column", "0 1 auto", "0"):
+                bad.append(f"the table is not given what its neighbours leave: `{name}` needs display: flex, flex-direction: column, flex: 0 1 auto, min-height: 0")
+        if parts.get("flex") != "none":
+            bad.append(f"the command gives up its height to the table: `{cls.PARTS}` needs flex: none")
+        if table.get("flex") != "0 1 auto" or table.get("min-height") != "0" or table.get("overflow") != "auto":
+            bad.append(f"the table does not scroll by itself over the command and the bar: `{cls.LIST}` needs flex: 0 1 auto, min-height: 0, overflow: auto")
+        low = [declared(rest, name) for name in (cls.LOW, f"{cls.LOW} > {cls.CARD}", f"{cls.LOW} > {cls.LIST}")]
+        if low[0].get("overflow") != "auto" or low[1].get("display") != "block" or low[2].get("overflow") != "visible":
+            bad.append(f"a low room or a phone's does not scroll whole over the bar: `{cls.LOW}` needs overflow: auto, its `{cls.CARD}` display: block, its `{cls.LIST}` overflow: visible")
+        # The page weighs its block by its floor (`--stage-height`, 274 px) before it gives the block its height. A rule for a low block would hold for that moment of
+        # every layout of a high one: its boxes were made anew each time, and a slider lost the hand that drew it after one step.
+        if any("height" in query for query in asked):
+            bad.append(f"the step asks for the height of its block, which the page first weighs by its floor: {[query for query in asked if 'height' in query]} — measure it (settings-fit.js)")
         if bar.get("position") != "sticky" or bar.get("bottom") != "0":
             bad.append(f"a window lower than the stack scrolls the bar out of sight: `{cls.BAR}` needs position: sticky, bottom: 0")
         if not (CssRules.px(bar.get("z-index")) or 0) > 0 or room.get("isolation") != "isolate":
-            bad.append(f"what the list raises lies over the bar: `{cls.BAR}` needs a z-index and `{cls.LIST}` isolation: isolate")
-        if any(empty.get(name) != "0" for name in ("height", "padding", "border")) or empty.get("box-shadow") != "none":
-            bad.append("nothing changed, and the bar's room is kept: `.cw-foot:empty` needs height, padding and border: 0 and box-shadow: none")
+            bad.append(f"what the table raises lies over the bar: `{cls.BAR}` needs a z-index and `{cls.ROOM}` isolation: isolate")
+        if any(empty.get(name) != "0" for name in ("height", "margin", "padding", "border")):
+            bad.append("nothing changed, and the bar's room is kept: `.cw-foot:empty` needs height, margin, padding and border: 0")
         if empty.get("display") == "none":
             bad.append("the bar's place cannot keep the keyboard of a button that is gone (#750): `.cw-foot:empty` may not be display: none")
         if words.get("overflow-y") != "auto" or CssRules.px(words.get("max-height")) is None:
             bad.append("long names push the buttons away or are cut: `.cw-dirty-text` needs a max-height in px and overflow-y: auto")
         for query, holder, folded in cls.HOLDERS:
             text = path if query is None else "\n".join(body for said, body in blocks if said == query)
-            kept, needed = CssRules.px(declared(text, holder).get("scroll-padding-block-end")), cls.height(fold_css, folded)
+            kept, needed = CssRules.px(declared(text, holder).get("scroll-padding-block-end")), cls.height(step_css, folded)
             if kept is None or needed is None or kept < needed:
                 bad.append(f"a field reached by Tab can stand under the bar: `{holder}` keeps {kept} px of room, the bar can be {needed} px tall")
         return bad
 
 
-GOOD_BAR = """.launch-stage:has(> .launch-stage-list) { gap: 0; padding: 0; overflow: visible; }
-.launch-stage > .launch-stage-list { flex: 1 1 0; min-height: 0; overflow: auto; isolation: isolate; }
-.launch-stage > .cw-foot { position: sticky; bottom: 0; z-index: 1; }
-.machine-page > .ui-win--page > .ui-win-body:has([data-cell-window-foot] > *) { scroll-padding-block-end: 60px; }
-@media (max-width: 1100px) { html:has([data-cell-window-foot] > *) { scroll-padding-block-end: 122px; } }"""
+class PowerList:
+    """What scrolls in the Power step of a saved assembly (issue #676): the list under its facts alone, so the facts stay in sight over the conversation and the log."""
 
-GOOD_FOLD = """.cw-btn { height: 34px; }
-.cw-foot { padding: 10px 16px 12px; border-top: 1px solid var(--line); }
-.cw-foot:empty { height: 0; padding: 0; border: 0; box-shadow: none; }
-.cw-dirty { display: flex; gap: 10px; flex-wrap: wrap; }
+    STAGE = ".launch-stage:has(> .launch-stage-list)"
+    LIST = ".launch-stage > .launch-stage-list"
+    PARTS = ".launch-stage-list > *"
+
+    @classmethod
+    def problems(cls, path_css):
+        path = CssRules.split(path_css)[0]
+        stage, room, parts = (declared(path, sel) for sel in (cls.STAGE, cls.LIST, cls.PARTS))
+        bad = []
+        if stage.get("overflow") != "visible" or stage.get("padding") != "0" or stage.get("gap") != "0":
+            bad.append(f"the stage scrolls the facts away with the list: `{cls.STAGE}` needs overflow: visible, padding: 0, gap: 0")
+        if room.get("flex") != "1 1 0" or room.get("min-height") != "0" or room.get("overflow") != "auto":
+            bad.append(f"the list does not scroll by itself under the facts: `{cls.LIST}` needs flex: 1 1 0, min-height: 0, overflow: auto")
+        if (room.get("display"), room.get("flex-direction"), parts.get("flex")) != ("flex", "column", "none"):
+            bad.append(f"the parts of the list are squeezed or stand beside one another: `{cls.LIST}` needs display: flex, flex-direction: column, `{cls.PARTS}` flex: none")
+        if room.get("isolation") != "isolate":
+            bad.append(f"what the list raises — its tabs, a message that waits — lies over the menus of the page: `{cls.LIST}` needs isolation: isolate")
+        return bad
+
+
+GOOD_LIST = """.launch-stage:has(> .launch-stage-list) { gap: 0; padding: 0; overflow: visible; }
+.launch-stage > .launch-stage-list { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; overflow: auto; isolation: isolate; }
+.launch-stage-list > * { flex: none; }"""
+
+GOOD_BAR = """.launch-stage > .cw-foot { position: sticky; bottom: 0; z-index: 1; }
+.machine-page > .ui-win--page > .ui-win-body:has([data-setting-foot] > *) { scroll-padding-block-end: 60px; }
+@media (max-width: 1100px) { html:has([data-setting-foot] > *) { scroll-padding-block-end: 122px; } }"""
+
+GOOD_STEP = """.launch-stage:has(.settings-room) { container: settings-step / size; gap: 0; padding: 0; overflow: visible; }
+.settings-room { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; isolation: isolate; }
+.setting-card { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; overflow: hidden; }
+.setting-card > * { flex: none; }
+.setting-card > .setting-list { flex: 0 1 auto; min-height: 0; overflow: auto; }
+.cw-foot { padding: 7px 12px 7px var(--ui-s4); border: 1px solid var(--ui-line); }
+.cw-foot:empty { height: 0; margin: 0; padding: 0; border: 0; }
+.cw-dirty { display: flex; gap: var(--ui-s2); flex-wrap: wrap; }
 .cw-dirty-text { max-height: 36.25px; overflow-y: auto; }
-@container settings-bar (max-width: 520px) { .cw-dirty-text { max-height: 54.375px; } }"""
+.cw-dirty > .cw-btn { height: 28px; }
+@container settings-bar (max-width: 520px) { .cw-dirty-text { max-height: 54.375px; } }
+@container settings-step (max-width: 1300px) { .setting-act > span { display: none; } }
+.settings-room.is-whole { display: block; overflow: auto; }
+.settings-room.is-whole > .setting-card { display: block; overflow: clip; }
+.settings-room.is-whole > .setting-card > .setting-list { overflow: visible; }"""
 
 GOOD_MACHINE = """.machine-grid { display: grid; grid-template-columns: minmax(0, 1fr); }
 .machine-rack-list { contain: size; flex: 1 1 auto; }
@@ -286,9 +347,8 @@ GOOD_BOARD = """@media (min-width: 1101px) {
   html[data-board-view="machine"] .lane-servers .machine-cards { flex: 1 1 auto; min-height: 0; height: 100%; }
 }"""
 
-#: launch-settings.css as it is: the parameters' slot of the stage and the how-to's boxes share the old room's prefix, and are no room of it.
-GOOD_SETTINGS = """.launch-workspace-params { height: 100%; min-width: 0; }
-.launch-workspace-how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); height: 100%; }"""
+#: launch-settings.css as it is: the how-to's boxes share the old room's prefix, and are no room of it.
+GOOD_SETTINGS = """.launch-workspace-how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); height: 100%; }"""
 
 GOOD_PATH = """.machine-build.is-path { --stage-height: 440px; display: grid; grid-template-columns: 272px minmax(0, 1fr); grid-template-rows: minmax(var(--stage-height), 1fr); }
 .launch-path { overflow: hidden; contain: size; }
@@ -356,7 +416,7 @@ def test_fit():
           "negative: the builder answers ⤢ again — named (issue #497)")
     check(named('shown: line ? this.step : "howto"', 'shown: this.step', "not drawn in every state"),
           "negative: the how-to leaves the stage for a room of its own — named")
-    check(named(".launch-workspace-params { height: 100%; min-width: 0; }", ".launch-workspace-params { height: 100%; min-width: 0; }\n.launch-workspace { flex: none; height: 250px; }", "window under the launch block"),
+    check(named(".launch-workspace-how { display: grid;", ".launch-workspace { flex: none; height: 250px; }\n.launch-workspace-how { display: grid;", "window under the launch block"),
           "negative: the old room's rule back in launch-settings.css — named (issue #104)")
     check(named(".machine-build { grid-column: 1;", ".machine-top > .launch-workspace { grid-column: 1; grid-row: 3; }\n  .machine-build { grid-column: 1;", "window under the launch block"),
           "negative: the old room's row back in machine.css — named (issue #104)")
@@ -370,34 +430,62 @@ def test_fit():
 
 
 def test_settings_bar():
-    print("the bar of a saved assembly's settings — on samples of its own:")
-    check(SettingsBar.problems(GOOD_BAR, GOOD_FOLD) == [], "the list scrolls over the bar, the bar is held in sight, its room is kept — no remarks")
+    print("the settings of an assembly, their command and their bar — on samples of its own:")
+    check(SettingsBar.problems(GOOD_BAR, GOOD_STEP) == [], "the table scrolls over the command and the bar, the bar is held in sight, its room is kept — no remarks")
 
     def named(old, new, part):
-        assert old in GOOD_BAR + GOOD_FOLD, old
-        got = SettingsBar.problems(GOOD_BAR.replace(old, new), GOOD_FOLD.replace(old, new))
+        assert old in GOOD_BAR + GOOD_STEP, old
+        got = SettingsBar.problems(GOOD_BAR.replace(old, new, 1), GOOD_STEP.replace(old, new, 1))
         return any(part in line for line in got)
 
     for what, old, new, part in (
-            ("the stage scrolls whole, the bar with it", "overflow: visible;", "overflow: auto;", "as one"),
-            ("the list has no scroll of its own", "min-height: 0; overflow: auto;", "min-height: 0;", "by itself"),
-            ("the list keeps its content's height", "flex: 1 1 0;", "flex: none;", "by itself"),
+            ("the stage scrolls whole, the bar with it", "overflow: visible; }\n.settings-room", "overflow: auto; }\n.settings-room", "as one"),
+            ("the step goes by the window and not by its room", "container: settings-step / size;", "container: settings-step / inline-size;", "own room from the window's"),
+            ("the room keeps its content's height", ".settings-room { display: flex; flex-direction: column; flex: 0 1 auto;", ".settings-room { display: flex; flex-direction: column; flex: none;",
+             "`.settings-room` needs display"),
+            ("the card does not lend its height to the table", ".setting-card { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0;", ".setting-card { display: flex; flex-direction: column; flex: 0 1 auto;",
+             "`.setting-card` needs display"),
+            ("the command is squeezed by a long table", ".setting-card > * { flex: none; }", "", "gives up its height"),
+            ("the table has no scroll of its own", "flex: 0 1 auto; min-height: 0; overflow: auto; }", "flex: 0 1 auto; min-height: 0; }", "by itself"),
+            ("the table keeps its content's height", ".setting-list { flex: 0 1 auto;", ".setting-list { flex: none;", "by itself"),
+            ("a low room keeps a table of two rows", ".settings-room.is-whole { display: block; overflow: auto; }", "", "scroll whole"),
+            ("a low room is asked for by its height", "@container settings-step (max-width: 1300px)", "@container settings-step (max-height: 360px)", "first weighs by its floor"),
+            ("a low room has two scrolls, one in the other", ".settings-room.is-whole > .setting-card > .setting-list { overflow: visible; }", "", "scroll whole"),
             ("the bar is not held in a low window", "position: sticky; bottom: 0;", "position: static;", "out of sight"),
-            ("the bar lies under what the list raises", " z-index: 1;", "", "lies over the bar"),
-            ("the list raises its own over the bar", " isolation: isolate;", "", "lies over the bar"),
-            ("the empty bar keeps its room", ".cw-foot:empty { height: 0; padding: 0; border: 0; box-shadow: none; }", "", "room is kept"),
+            ("the bar lies under what the table raises", " z-index: 1;", "", "lies over the bar"),
+            ("the table raises its own over the bar", " isolation: isolate;", "", "lies over the bar"),
+            ("the empty bar keeps its room", ".cw-foot:empty { height: 0; margin: 0; padding: 0; border: 0; }", "", "room is kept"),
+            ("the empty bar keeps its margin", ".cw-foot:empty { height: 0; margin: 0;", ".cw-foot:empty { height: 0;", "room is kept"),
             ("the empty bar is not on the page", ".cw-foot:empty { height: 0;", ".cw-foot:empty { display: none; height: 0;", "cannot keep the keyboard"),
             ("long names have no end", " max-height: 36.25px;", "", "push the buttons away"),
             ("long names are cut", "overflow-y: auto;", "overflow-y: hidden;", "push the buttons away"),
-            ("a wide window keeps less room than the bar takes", "scroll-padding-block-end: 60px;", "scroll-padding-block-end: 59px;", "under the bar"),
-            ("a phone keeps less room than the bar takes", "scroll-padding-block-end: 122px;", "scroll-padding-block-end: 104px;", "under the bar"),
+            ("a wide window keeps less room than the bar takes", "scroll-padding-block-end: 60px;", "scroll-padding-block-end: 52px;", "under the bar"),
+            ("a phone keeps less room than the bar takes", "scroll-padding-block-end: 122px;", "scroll-padding-block-end: 106px;", "under the bar"),
             ("the narrow bar says more lines and its room did not grow", "max-height: 54.375px;", "max-height: 72.5px;", "under the bar"),
-            ("the bar grew and its room did not", "padding: 10px 16px 12px;", "padding: 14px 16px 12px;", "under the bar")):
+            ("the bar grew and its room did not", "padding: 7px 12px 7px var(--ui-s4);", "padding: 15px 12px 15px var(--ui-s4);", "under the bar")):
         check(named(old, new, part), f"negative: {what} — named")
-    print("the bar of a saved assembly's settings (static/css/launch-path.css, static/css/fold.css):")
+    print("the settings of an assembly, their command and their bar (static/css/launch-path.css, static/css/settings-step.css):")
     real = SettingsBar.problems((ROOT / "static" / "css" / "launch-path.css").read_text(encoding="utf-8"),
-                                (ROOT / "static" / "css" / "fold.css").read_text(encoding="utf-8"))
-    check(real == [], "«Discard» and «Apply» are on the screen wherever the list stands, and cover no field Tab reaches" + (f" — {'; '.join(real)}" if real else ""))
+                                (ROOT / "static" / "css" / "settings-step.css").read_text(encoding="utf-8"))
+    check(real == [], "«Discard», «Apply» and the command are on the screen wherever the table stands, and cover no field Tab reaches" + (f" — {'; '.join(real)}" if real else ""))
+
+
+def test_power_list():
+    print("the list of the Power step — on samples of its own:")
+    check(PowerList.problems(GOOD_LIST) == [], "the list alone scrolls under the facts — no remarks")
+    for what, old, new, part in (
+            ("the stage scrolls whole, the facts with it", "overflow: visible;", "overflow: auto;", "scrolls the facts away"),
+            ("the list has no scroll of its own", " overflow: auto;", "", "by itself"),
+            ("the list keeps its content's height", "flex: 1 1 0;", "flex: none;", "by itself"),
+            ("the list cannot shrink", " min-height: 0;", "", "by itself"),
+            ("its parts stand beside one another", " flex-direction: column;", "", "beside one another"),
+            ("a long log squeezes the card", ".launch-stage-list > * { flex: none; }", "", "squeezed"),
+            ("the tabs lie over the menu of the path", " isolation: isolate;", "", "over the menus")):
+        assert old in GOOD_LIST, old
+        check(any(part in line for line in PowerList.problems(GOOD_LIST.replace(old, new, 1))), f"negative: {what} — named")
+    print("the list of the Power step (static/css/launch-path.css):")
+    real = PowerList.problems((ROOT / "static" / "css" / "launch-path.css").read_text(encoding="utf-8"))
+    check(real == [], "the facts of a saved assembly stay over its conversation and its log" + (f" — {'; '.join(real)}" if real else ""))
 
 
 def test_on_demand_drop():
@@ -433,6 +521,7 @@ def test_on_demand_drop():
 
 test_fit()
 test_settings_bar()
+test_power_list()
 test_on_demand_drop()
 print()
 if _fail:

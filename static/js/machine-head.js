@@ -2397,14 +2397,14 @@ export const MACHINE_HEAD_LIVE = new MachineHeadLive();
  */
 export class MachinePanes {
   /** What scrolls by itself on the page: the list of models, the column, the page on a wide window, the list beside the rack, the stage
-   *  of the launch block (a node's grid of cards, its texts), a saved assembly's settings in it, and the room of its path's nodes.
+   *  of the launch block (a node's grid of cards, its texts), the list of its Power step, the settings in it or their table, and the room of its path's nodes.
    *  Asked for when a pane is read, not while this class is built. `MachineDrag` belongs to machine-plan.js, and machine-head.js stands
    *  in the ring of imports that leads back into it: a read in a static field is a read of a binding the ring has entered but not
    *  finished, and the module that entered the ring first dies there. `machine-plan.js` and `cell-stop.js` died on this very line when
    *  booted first — the same trap that killed the board on 2026-11-20 (93d2bcae). The list says the same thing whenever it is asked:
    *  `MachineDrag.PAGE` is a constant of its class, so the late answer is the early one, and there is nothing to keep. */
   static get PANES() {
-    return [MachineDrag.PANE, MachineDrawer.DISK, MachineDrag.PAGE, "[data-machine-legend]", ".launch-stage", "[data-stage-list]", "[data-build-nodes]"];
+    return [MachineDrag.PANE, MachineDrawer.DISK, MachineDrag.PAGE, "[data-machine-legend]", ".launch-stage", "[data-stage-list]", "[data-setting-room]", "[data-setting-list]", "[data-build-nodes]"];
   }
 
   static read(root) {
@@ -2431,19 +2431,16 @@ export class MachinePanes {
     }
   }
 
-  /** Where the caret stands in the list's search box, in a launch value being typed, or in a box of a model's text (issue #186), while it has
-   *  the keyboard; and which node or press of the launch block has it (LaunchKeys). The value input is carried by its id and caret (issue
-   *  #33): every keystroke redraws the page, and a fresh input without them would make typing one click per letter. */
+  /** Where the caret stands in the list's search box, in the search of a grid of engine IDs, or in a box of a model's text (issue #186), while it
+   *  has the keyboard; and which node, press or setting of the launch block has it (LaunchKeys). */
   static typing(root) {
     const box = root?.ownerDocument?.activeElement, launch = LaunchKeys.held(root?.ownerDocument);
     if (launch) return { launch };
-    if (box?.matches?.('[data-build-empty="params"]')) return { clearSet: true };
     const drawer = MachineDrawer.focused(root, box);
     if (box?.matches?.("[data-machine-models-find]")) return { drawer, find: { start: box.selectionStart, end: box.selectionEnd } };
     // The search of an engine IDs' grid or of a model's marks picker (issue #720), with its caret.
     const fit = FitPicker.typedIn(root?.ownerDocument);
     if (fit) return { drawer, fit };
-    if (box?.matches?.("[data-launch-value]")) return { value: { id: box.dataset.launchValue, start: box.selectionStart, end: box.selectionEnd } };
     const text = LaunchWorkspace.typedIn(root?.ownerDocument);
     return text ? { text } : drawer ? { drawer } : null;
   }
@@ -2451,23 +2448,11 @@ export class MachinePanes {
   static resume(root, typing) {
     if (!typing) return;
     if (typing.launch) LaunchKeys.resume(root, typing.launch);
-    if (typing.clearSet) {
-      const clear = root.querySelector('[data-build-empty="params"]');
-      (clear || root.querySelector('[data-build-card="params"]'))?.focus({ preventScroll: true });
-    }
     if (typing.drawer) MachineDrawer.resume(root, typing.drawer);
     if (typing.find) {
       const box = root?.querySelector?.("[data-machine-models-find]");
       box?.focus?.();
       box?.setSelectionRange?.(typing.find.start, typing.find.end);
-    }
-    if (typing.value) {
-      // The settings panel's root stands in the room of the lane just thrown away, and the new room is empty until the builder carries the
-      // root into it (issue #682): the field is looked for only after that, or no tree holds it and the keyboard stays on the body.
-      MACHINE_BUILD.mounted(root?.ownerDocument);
-      const box = [...(root?.querySelectorAll?.("[data-launch-value]") || [])].find((el) => el.dataset.launchValue === typing.value.id);
-      box?.focus?.();
-      box?.setSelectionRange?.(typing.value.start, typing.value.end);
     }
     if (typing.text) LaunchWorkspace.resume(root, typing.text);
     if (typing.fit) FitPicker.resume(root, typing.fit);

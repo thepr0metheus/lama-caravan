@@ -36,8 +36,9 @@ PREAMBLE = r"""
 import "./_js_globals.mjs";
 import { pathToFileURL } from "node:url";
 const { AliasCatalog } = await import(pathToFileURL(process.env.JS_ROOT + "/alias-catalog.js").href);
-const { AdviceWrites, AliasLineWords, AliasValueCheck, BuildAliasValues, BuildDraft, BuildLineSources, BuildValueFields, CellLines,
+const { AdviceWrites, AliasLineWords, AliasValueCheck, BuildAliasValues, BuildDraft, BuildLineSources, BuildValueFields,
   ModelAdvicePlaces, PlannedBuild } = await import(pathToFileURL(process.env.JS_ROOT + "/build-values.js").href);
+const { CellLines } = await import(pathToFileURL(process.env.JS_ROOT + "/cell-lines.js").href);
 const { AliasRoles } = await import(pathToFileURL(process.env.JS_ROOT + "/alias-roles.js").href);
 const TABLE = """ + json.dumps(TABLE) + r""";
 // The roles of the table's aliases and the alias that holds each, as GET /api/aliases says them (`roles`).
@@ -58,8 +59,8 @@ const ofRoles = (object) => Object.fromEntries(Object.entries(object).filter(([i
 const refusedIds = (refused) => refused.map((why) => /\(([^()]+)\): /.exec(why)?.[1]).filter(Boolean).sort();
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sorted = (object) => Object.fromEntries(Object.entries(object).sort(([a], [b]) => a.localeCompare(b)));
-const reset = () => {};
-// The macrotask after every microtask queued: an asking of CellLines is answered by then. The harness unrefs a page's timers
+const reset = () => { CellLines.WAIT = 0; };
+// The macrotask after every microtask queued: an asking of CellLines, with no wait before it (`reset`), is answered by then. The harness unrefs a page's timers
 // (_js_globals.mjs); this one is the probe's own wait, and keeps node alive until it fires.
 const settled = () => new Promise((done) => { setTimeout(done, 0).ref?.(); });
 // A plan's Start on the machine's map (#651 step 5, the coordinator's letter of 2026-12-13): a build of llama.cpp's line on engine ID E1,
@@ -246,25 +247,21 @@ PINS = [
      "(сборка на значениях держит их); алиасы не прочитаны — ничего не записано и названо; шаблон алиаса не берёт значение — "
      "назван; флаг без алиаса — назван"),
 
-    ("a_row_says_what_its_command_writes_or_nothing_and_why", "",
+    ("a_number_the_launch_takes_by_itself_is_said_with_where_it_is_from", "",
      r"""(() => {
-       const alias = (id) => CATALOG.alias(id);
-       const of = (id, value, caravan) => AliasLineWords.of(alias(id), alias(id).commands.E1, value, caravan);
+       const auto = (id, caravan) => AliasLineWords.auto(CATALOG.alias(id), caravan);
        const llama = { window: 32768, threads: "6", llama: true };
-       return [of("temperature", "0.7"), of("flash-attention", true), of("swa-full", false), of("temperature", undefined),
-               of("context", "", llama), of("context", "0", llama), of("context", "0", { ...llama, llama: false }), of("threads", undefined, llama),
-               AliasLineWords.of(alias("temperature"), null, "1")];
+       return [auto("context", llama), auto("threads", llama), auto("context", { ...llama, llama: false }), auto("context", { ...llama, window: 0 }),
+               auto("threads", { ...llama, threads: "" }), auto("temperature", llama)];
      })()""",
-     '[{"words":["--temp","0.7"]},{"words":["--flash-attn","on"]},{"words":null,"why":"bvOffEmpty"},{"words":null,"why":"bvNoValue"},'
-     '{"words":["--ctx-size","32768"],"note":"bvModelWindow"},{"words":["--ctx-size","32768"],"note":"bvModelWindow"},'
-     '{"words":["--ctx-size","0"]},{"words":["--threads","6"],"note":"bvPlaceThreads"},{"words":null,"why":"bvNoCommand"}]',
-     "строка говорит, что пишет команда алиаса для значения: слова, или «ничего» и почему (нет значения, пустая команда «выкл»); "
-     "окно 0 или пустое у llama.cpp — окно модели, потоки без значения — потоки места; negative: у движка, что читает своё окно, "
-     "0 так и пишется"),
+     '[{"word":"32768","note":"bvFromFile","zero":true},{"word":"6","note":"bvFromPlace"},null,null,null,null]',
+     "никто не задал — запуск берёт число сам, и строка говорит какое и откуда: у llama.cpp — окно модели из её файла, и окно 0 значит его же; потоки — "
+     "потоки места; negative: у движка, что читает своё окно, такого числа нет; окна модели или потоков места никто не знает — ничего не выдумано; у остальных "
+     "настроек такого числа нет. Стоит ли оно в строке, решает она сама (test_js_settings_step.py): заданное число — не «само»"),
 
     ("the_line_s_words_are_coloured_by_their_source", "",
      r"""(() => {
-       const carried = new BuildValueFields(CATALOG, "E1", runnerOf("E1")).carried;
+       const carried = new BuildValueFields(CATALOG, "E1", runnerOf("E1")).owners;
        const reply = { ok: true, tokens: ["llama-server", "--port", "{{PORT}}", "--model", "/m/x.gguf", "--alias", "x", "--n-gpu-layers", "999", "--metrics",
                                           "--mmproj", "/m/mm.gguf", "--ctx-size", "8192", "--temp", "0.7", "--api-key", "k", "--no-webui", "--no-mmap"],
                        owners: [null, "PORT", "PORT", "LLAMA_MODELS_DIR", "LLAMA_MODELS_DIR", "ALIAS", "ALIAS", "N_GPU_LAYERS", "N_GPU_LAYERS",
@@ -288,7 +285,7 @@ PINS = [
 
     ("a_line_of_values_is_coloured_by_the_sources_the_controller_names", "",
      r"""(() => {
-       const carried = new BuildValueFields(CATALOG, "E1", runnerOf("E1")).carried;
+       const carried = new BuildValueFields(CATALOG, "E1", runnerOf("E1")).owners;
        const tokens = ["llama-server", "--port", "{{PORT}}", "--api-key", "k", "--ctx-size", "8192", "--seed", "1"];
        const said = { ok: true, tokens, owners: tokens.map(() => null),
                       sources: ["service", "service", "service", "build", "build", "alias", "alias", "own", "own"] };
@@ -307,7 +304,7 @@ PINS = [
        const tokens = ["bash", "run_strata.sh", "--context", "8192", "--name", "flash", "--", "--seed", "7"];
        const said = { ok: true, basis: "fields", tokens, owners: [null, null, "STRATA_CONTEXT", "STRATA_CONTEXT", "MODEL_NAME", "MODEL_NAME", null, "EXTRA_ARGS", "EXTRA_ARGS"] };
        const before = { ...said, owners: [...said.owners.slice(0, 6), "EXTRA_ARGS", "EXTRA_ARGS", "EXTRA_ARGS"] };
-       const kinds = (one) => BuildLineSources.words(one, new Set(), []).map((word) => word.kind).slice(-3);
+       const kinds = (one) => BuildLineSources.words(one, new Map(), []).map((word) => word.kind).slice(-3);
        return [kinds(said), kinds(before)];
      })()""",
      '[["service","own","own"],["own","own","own"]]',
@@ -324,7 +321,7 @@ PINS = [
        globalThis.__fetchReply = {};
        const sent = globalThis.__fetchCalls.map((one) => [one.path, JSON.parse(one.body)]).map(([path, body]) => [path, body.hostId,
          body.runnerCommand, "engineId" in body ? body.engineId : "-"]);
-       const none = new Set();
+       const none = new Map();
        return [sent, BuildLineSources.said(refused, none, []), BuildLineSources.said({ ok: true, tokens: [] }, none, []),
                BuildLineSources.said(null, none, [])];
      })()""",
@@ -334,10 +331,18 @@ PINS = [
      "айдишника (своя команда) — без поля; отказ контроллера блок говорит его словами; negative: пустой ответ — «нет строки», "
      "неотвеченный вопрос — «контроллер не ответил», а не «выберите модель»"),
 
+    ("the_whole_command_comes_with_its_words", "",
+     r"""(() => {
+       const none = new Map(), of = (more) => BuildLineSources.said({ ok: true, tokens: ["serve", "--name", "a b"], ...more }, none, []);
+       return [of({ command: "export A=1\nexec serve --name 'a b'" }).command, of({}).command, of({ command: " " }).command, "command" in BuildLineSources.said({ ok: true, tokens: [], command: "" }, none, [])];
+     })()""",
+     json.dumps(["export A=1\nexec serve --name 'a b'", "serve --name 'a b'", "serve --name 'a b'", False], separators=(",", ":")),
+     "команда целиком — та, что дал контроллер, со своими переносами; не дал — его слова одной строкой, слово с пробелом в кавычках; negative: нет слов — нет и команды"),
+
     ("a_refusal_of_the_line_is_said_by_its_key_in_the_reader_s_language", "",
      r"""await (async () => {
        const { setLang } = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href);
-       const none = new Set();
+       const none = new Map();
        const keyed = { ok: false, error: "no alias holds the role context", key: "aliasRoleNoHolder", params: { role: "context" }, tokens: [] };
        const said = BuildLineSources.said(keyed, none, []);
        const unknown = BuildLineSources.said({ ok: false, error: "engine id E9 does not exist", key: "noSuchKeyOfThePage", tokens: [] }, none, []);
@@ -366,16 +371,14 @@ PINS = [
        const e1 = new BuildAliasValues(CATALOG, "E1");
        const said = e1.values({ "top-p": "0.9", context: "32768", threads: true, "flash-attention": "maybe", "kv-cache": "q5_1",
                                 "all-experts-in-ram": false, "gpu-memory": "0.9", ghost: "1" });
-       return [said.values, Object.entries(said.refused).map(([id, why]) => [id, why.key, why.word]), e1.values(null), e1.values({}),
-               AliasLineWords.refused()];
+       return [said.values, Object.entries(said.refused).map(([id, why]) => [id, why.key, why.word]), e1.values(null), e1.values({})];
      })()""",
      '[{"all-experts-in-ram":false,"context":"32768","top-p":"0.9"},'
      '[["flash-attention","bvNotSwitch","maybe"],["threads","bvNotNumber","1"],["kv-cache","bvNotChoice","q5_1"]],'
-     '{"values":{},"refused":{}},{"values":{},"refused":{}},{"words":null,"why":"bvValueRefused"}]',
+     '{"values":{},"refused":{}},{"values":{},"refused":{}}]',
      "значения сборки читаются по айди алиаса (#651 шаг 5): то, что шаблон и команда на айдишнике берут, — в порядке /params; "
      "не взятое — с причиной и словом, которое набрал оператор (переключатель — «1»/«0»); значение алиаса без команды на "
-     "айдишнике и неизвестного алиаса не говорится; negative: сборка без значений — пусто, а не выдумка; строка для не взятого "
-     "значения не пишет ничего и говорит почему"),
+     "айдишнике и неизвестного алиаса не говорится; negative: сборка без значений — пусто, а не выдумка"),
 
     ("an_engine_id_starts_from_values_only_where_the_controller_says_so", "",
      r"""(() => {
@@ -468,27 +471,29 @@ PINS = [
     ("a_saved_build_s_line_is_asked_with_its_values_and_again_when_they_change", "",
      r"""await (async () => {
        const asked = [];
-       const lines = new CellLines({ doc: () => null, ask: async (...said) => {
+       const lines = new CellLines({ ask: async (...said) => {
          asked.push(JSON.parse(JSON.stringify(said)));
-         return { ok: true, tokens: ["llama-server", "--ctx-size", "8192"], sources: ["service", "alias", "alias"] };
+         return { ok: true, tokens: ["llama-server", "--ctx-size", said[3].context], sources: ["service", "alias", "alias"] };
        } });
        const values = { context: "8192" };
-       const build = (kept) => CellLines.build({ MODEL_FILE: "m.gguf", [AliasRoles.KEY]: { "context": "8192" } }, "h1", "E1", kept);
+       const build = (kept) => CellLines.build({ MODEL_FILE: "m.gguf", LLAMA_MODELS_DIR: "/m", [AliasRoles.KEY]: { "context": "8192" } }, "h1", "E1", kept);
+       const says = () => { const { state, words } = lines.said("c1"); return [state, words.map((one) => one.word).join(" ")]; };
        const first = build(values);
        values.context = "1";
-       lines.said("c1", first, true);
+       const told = [says(), lines.follow("c1", first, () => told.push(says())), says()];
        await settled();
-       const again = lines.said("c1", build({ context: "8192" }), true).said.state;
-       lines.said("c1", build({ context: "4096" }), true);
+       const same = lines.follow("c1", build({ context: "8192" }), () => {});
+       const next = [lines.follow("c1", build({ context: "4096" }), () => next.push(says())), says()];
        await settled();
-       return [first, asked, again, build(["8192"]).values, build(null).values, build(undefined).values];
+       return [first, asked, told, same, next, build(["8192"]).values, build(null).values, build(undefined).values];
      })()""",
-     '[{"config":{"MODEL_FILE":"m.gguf"},"hostId":"h1","engineId":"E1","values":{"context":"8192"}},'
-     '[[{"MODEL_FILE":"m.gguf"},"h1","E1",{"context":"8192"}],[{"MODEL_FILE":"m.gguf"},"h1","E1",{"context":"4096"}]],'
-     '"ready",null,null,null]',
-     "строку сохранённой сборки на значениях боковая панель спрашивает с её значениями (`slotValues` доски, копией) и спрашивает "
-     "снова, когда они меняются; те же значения — тот же ответ, без нового вопроса; negative: значения списком или их нет — "
-     "сборка без значений (null)"),
+     '[{"config":{"MODEL_FILE":"m.gguf","LLAMA_MODELS_DIR":"/m"},"hostId":"h1","engineId":"E1","values":{"context":"8192"}},'
+     '[[{"MODEL_FILE":"m.gguf","LLAMA_MODELS_DIR":"/m"},"h1","E1",{"context":"8192"}],[{"MODEL_FILE":"m.gguf","LLAMA_MODELS_DIR":"/m"},"h1","E1",{"context":"4096"}]],'
+     '[["asking",""],true,["asking",""],["ready","llama-server --ctx-size 8192"]],false,'
+     '[true,["asking","llama-server --ctx-size 8192"],["ready","llama-server --ctx-size 4096"]],null,null,null]',
+     "команду сохранённой сборки на значениях страница спрашивает с её значениями (`slotValues` доски, копией) и спрашивает "
+     "снова, когда они меняются; пока ответ в пути, стоят прежние слова; те же значения — тот же ответ, без нового вопроса; negative: "
+     "значения списком или их нет — сборка без значений (null)"),
 
     ("a_map_start_that_changes_no_role_leaves_the_values_of_a_build_as_they_are", "",
      r"""(() => {
@@ -542,9 +547,9 @@ PINS = [
        return [build.refusal, laidOrWhy(build, MAP_MOVE)];
      })()""",
      '["gemma starts by its fields: the caravan has not put it onto alias values, and its engine starts from alias commands. Put it '
-     'onto alias values in its settings (“Edit here”), then start it here. Nothing was stopped or started.",'
+     'onto alias values in its settings (“Put the assembly onto these values”), then start it here. Nothing was stopped or started.",'
      '{"threw":"gemma starts by its fields: the caravan has not put it onto alias values, and its engine starts from alias commands. '
-     'Put it onto alias values in its settings (“Edit here”), then start it here. Nothing was stopped or started."}]',
+     'Put it onto alias values in its settings (“Put the assembly onto these values”), then start it here. Nothing was stopped or started."}]',
      "сборка движка, который стартует из команд, без значений — отказ вслух, и `laid` ничего не кладёт: страница не подставляет "
      "значений, `{}` тем более (письмо координатора 13.12, пункт 2)"),
 

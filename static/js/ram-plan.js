@@ -309,8 +309,8 @@ export class RamPlanAsk {
     if (this.said === "plan") {
       const words = this.plan.ceilingWords();
       const holds = this.plan.conversation() ? this.plan.holdsWords() : null;
-      const text = [words?.text || t("launchCeilingMemoryUnsaid"), holds?.text].filter(Boolean).join(" · ");
-      return { state: words ? "ceiling" : "memory", text, title: words?.title || holds?.title || "", words };
+      const said = [words?.text || t("launchCeilingMemoryUnsaid"), holds?.text].filter(Boolean);
+      return { state: words ? "ceiling" : "memory", text: said.join(" · "), said, title: words?.title || holds?.title || "", words };
     }
     if (this.said === "failed") return { state: "failed", text: t("launchCeilingFailed"), title: "", words: null };
     if (this.said === "none") return { state: "none", text: t("launchCeilingNoNeed"), title: "", words: null };

@@ -1403,9 +1403,9 @@ BREAKAGES = {
         # A static initialiser reads `MachineDrag.PAGE` while machine-head.js evaluates: the page boots, `machine-plan.js` dies.
         ([], "static/js/machine-head.js",
          "  static get PANES() {\n"
-         "    return [MachineDrag.PANE, MachineDrawer.DISK, MachineDrag.PAGE, \"[data-machine-legend]\", \".launch-stage\", \"[data-stage-list]\", \"[data-build-nodes]\"];\n"
+         "    return [MachineDrag.PANE, MachineDrawer.DISK, MachineDrag.PAGE, \"[data-machine-legend]\", \".launch-stage\", \"[data-stage-list]\", \"[data-setting-room]\", \"[data-setting-list]\", \"[data-build-nodes]\"];\n"
          "  }",
-         "  static PANES = [MachineDrag.PANE, MachineDrawer.DISK, MachineDrag.PAGE, \"[data-machine-legend]\", \".launch-stage\", \"[data-stage-list]\", \"[data-build-nodes]\"];"),
+         "  static PANES = [MachineDrag.PANE, MachineDrawer.DISK, MachineDrag.PAGE, \"[data-machine-legend]\", \".launch-stage\", \"[data-stage-list]\", \"[data-setting-room]\", \"[data-setting-list]\", \"[data-build-nodes]\"];"),
         # The board's singleton builds `ServerOrder` as its module evaluates: `server-order.js` dies, the page does not notice.
         ([], "static/js/pool-board.js", "    this._sources = null;          //",
          "    this._sources = new ServerOrder();  //"),
@@ -1413,8 +1413,8 @@ BREAKAGES = {
         ([], "static/js/provider-glances.js", "    this.given = { edit, connect, remove, landed, resets };",
          "    this.given = { edit, connect, remove, landed: landed ?? READING_LANDED, resets };"),
         # The builder builds its settings panel as its module evaluates: `launch-settings.js` dies.
-        ([], "static/js/machine-build.js", "    this._panel = null;   //",
-         "    this._panel = new LaunchSettingsPanel(this);   //"),
+        ([], "static/js/machine-build.js", "    this.assembly = new LaunchAssembly();\n",
+         "    this.assembly = new LaunchAssembly();\n    this._panel = new LaunchSettingsPanel(this);\n"),
         # The sweep narrowed to nothing it can find: a guard that booted no module must not read as one that checked everything.
         ([], "scripts/test_js_boot.py", '(ROOT / "static" / "js").rglob("*.js")',
          '(ROOT / "static" / "js").rglob("*.mjs")'),
@@ -1483,10 +1483,10 @@ BREAKAGES = {
         # A launch argument is assembled again in the cell editor.
         ([], "static/js/command-preview.js",
          "target.textContent = reply.command;", 'target.textContent = `serve --host ${reply.command}`;'),
-        # The board's panel builds a llama.cpp line of its own again (#651): a flag pushed as a word of the board.
-        ([], "static/js/server-detail.js",
-         "return CELL_LINES.html(id, CellLines.build(cfg, node.id, s.engineId, s.slotValues), CELL_DETAILS.command === id);",
-         'return [cfg.MODEL_FILE, "--ctx-size", cfg.CTX_SIZE].join(" ");'),
+        # The Settings step of a saved build makes a llama.cpp line of its own again (#651, #752): a flag pushed as a word of the page.
+        ([], "static/js/cell-settings-step.js",
+         "const { reading, tab } = this, said = tab.lineOf(this.key, reading);",
+         'const { reading, tab } = this, said = { state: "ready", words: [{ word: "--ctx-size", kind: "alias" }] };'),
     ],
     "check_models_root": [
         # The defect of issue #214 coming back: a package start names its own place for the library again.

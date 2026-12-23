@@ -24,15 +24,10 @@ export class AliasFavorites {
     return written;
   }
 
-  star(id, attr, writable, hooks = "") {
-    const starred = this.has(id);
-    const tip = escapeHtml(t("paramsStarTip"));
-    if (!writable) return starred ? `<span class="cws-star on" title="${tip}">${CaravanIcon.html("favorite")}</span>` : "";
-    return `<button type="button" class="cws-star${starred ? " on" : ""}" ${attr}="${escapeHtml(id)}" ${hooks} aria-pressed="${starred}" title="${tip}" aria-label="${tip}">${CaravanIcon.html("favorite")}</button>`;
-  }
-
-  // Stable partition keeps an unstarred row in the view where it already belongs.
-  first(rows, id) {
-    return [...rows.filter((row) => this.has(id(row))), ...rows.filter((row) => !this.has(id(row)))];
+  /** `words`: what the star says of itself where it does more than /params says — its tip, and its name for a screen reader. */
+  star(id, attr, writable, hooks = "", { tip: said = t("paramsStarTip"), label = "" } = {}) {
+    const starred = this.has(id), tip = escapeHtml(said);
+    if (!writable) return starred ? `<span class="cws-star on"${label ? ` role="img" aria-label="${escapeHtml(label)}"` : ""} title="${tip}">${CaravanIcon.html("favorite")}</span>` : "";
+    return `<button type="button" class="cws-star${starred ? " on" : ""}" ${attr}="${escapeHtml(id)}" ${hooks} aria-pressed="${starred}" title="${tip}" aria-label="${escapeHtml(label || said)}">${CaravanIcon.html("favorite")}</button>`;
   }
 }

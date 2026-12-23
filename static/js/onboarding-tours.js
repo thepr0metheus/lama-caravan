@@ -77,19 +77,18 @@ function machineSteps() {
   ];
 }
 
-// The editor's tour runs while the editor stands in the second half of a build's Settings tab (#650, the owner's mockup 4), so its
-// steps stand on what that half shows, in its order: the way back to the alias values — the engine ID and the alias rows stand in the
-// first half, hidden while this one stands —, the service fields with the model, its place, its memory and the tools, the assembly fields
-// with the model's companions, the own words, the line, and Apply. A step on a part the half hides is dropped by the tour without a word
-// (onboarding.js visibleEl): round 2 of #650 hid the runner's switch, the tabs, the field grid's box and the old command panels, and the
-// tour lost four of its twelve steps. scripts/test_js_onboarding_tours.py holds every anchor to a box of the half. A pair's select is
-// hidden behind its switch, so its steps stand on their rows (2026-10-27). The last step stands on the editor itself: Apply and Discard
-// are the tab's foot's, and the foot appears only once something is changed (issue #195) — the step says where they stand and what
-// Apply does.
+// The editor's tour runs while the editor stands in the place of the table of a build's Settings step («Service fields», #650, #752), so its
+// steps stand on what is there, in its order: the way back to the table, the service fields with the model, its place, its memory and the
+// tools, the assembly fields with the model's companions, the own words, the launch command, and Apply. A step on a part that is hidden
+// there is dropped by the tour without a word (onboarding.js visibleEl): round 2 of #650 hid the runner's switch, the tabs, the field
+// grid's box and the old command panels, and the tour lost four of its twelve steps. scripts/test_js_onboarding_tours.py holds every anchor
+// to a box of that half. A pair's select is hidden behind its switch, so its steps stand on their rows (2026-10-27). The last step stands on
+// the editor itself: Apply and Discard stand under the command, and only once something is changed (issue #195) — the step says where, and
+// what Apply does.
 function configSteps(pfx) {
   const form = "#llamaRemoteEditForm";
   return [
-    { anchor: '[data-cell-settings-fields][aria-pressed="true"]', title: t("tourCfgValuesT"), body: t("tourCfgValuesB") },
+    { anchor: ".setting-back > [data-cell-settings-fields]", title: t("tourCfgValuesT"), body: t("tourCfgValuesB") },
     { anchor: `${form} .tr-block-head[data-tr-block="service"]`, title: t("tourCfgServiceT"), body: t("tourCfgServiceB") },
     { anchor: `${form} .model-file-field`, title: t("tourCfgModelT"), body: t("tourCfgModelB") },
     { anchor: `#${pfx}-computeTarget`, title: t("tourCfgComputeT"), body: t("tourCfgComputeB") },
@@ -100,7 +99,7 @@ function configSteps(pfx) {
     { anchor: `${form} .companion-field:has(#${pfx}-MMPROJ_FILE)`, title: t("tourCfgMmprojT"), body: t("tourCfgMmprojB") },
     { anchor: `${form} .companion-field:has(#${pfx}-SPEC_DRAFT_MODEL_FILE)`, title: t("tourCfgSpecT"), body: t("tourCfgSpecB") },
     { anchor: `${form} .tr-block-head[data-tr-block="own"]`, title: t("tourCfgOwnT"), body: t("tourCfgOwnB") },
-    { anchor: '.cws[data-cws-half="fields"] > [data-cw-layer="line"]', title: t("tourCfgLineT"), body: t("tourCfgLineB") },
+    { anchor: '.settings-room[data-cws-half="fields"] .setting-command', title: t("tourCfgLineT"), body: t("tourCfgLineB") },
     { anchor: "#cellEditor", title: t("tourCfgStartT"), body: t("tourCfgStartB") },
   ];
 }

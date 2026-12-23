@@ -13,9 +13,9 @@ FIXTURE = r"""
 const {UI_MENUS}=await import("/static/js/ui-menus.js");
 UI_MENUS.bind();
 const {CELL_DETAILS}=await import("/static/js/cell-details-control.js");
-const {CELL_LINES}=await import("/static/js/build-values.js");
 CELL_DETAILS.bind(document);
-CELL_LINES.ask=async config=>({tokens:["run",config.MODEL_FILE]});
+CELL_SETTINGS.bind(document);
+CELL_SETTINGS.lines.ask=async config=>({ok:true,tokens:["run",config.MODEL_FILE],sources:["service","service"],aliases:[null,null],command:"run "+config.MODEL_FILE});
 const {ui}=await import("/static/js/state.js");
 const {MACHINE_MODELS}=await import("/static/js/machine-models.js");
 const {ON_DEMAND:DRAWER_GROUPS}=await import("/static/js/on-demand-view.js");
@@ -103,9 +103,10 @@ class PanelTest(RackTest):
         self.views()
         self.updates()
         self.screens()
+        # The ⋯'s «Launch command and details» shows the Settings node with the command unfolded (#752); the command is the controller's, so it comes a moment later.
+        command = """[...document.querySelectorAll('.setting-command.is-open[data-t="cell-settings-line"]')].map(e=>[e.dataset.tId,e.querySelector("code")?.textContent||""])"""
         c.eval("""document.querySelector("[data-cell-details-command]").click();next()""")
-        command = """[...document.querySelectorAll('.cell-details-command[open] [data-t="cell-line"]')].map(e=>[e.dataset.tId,e.textContent])"""
-        saved = c.eval(command)
+        saved = c.eval(f"""(async()=>{{for(let i=0;i<250&&!{command}.some(([,said])=>said);i++)await new Promise(done=>setTimeout(done,20));return {command}}})()""")
         assert len(saved)==1 and saved[0][0]=="c16061d59" and "Q4_K_XL" in saved[0][1], saved
         c.click("#machine-edge-builds .edge-label")
         self.settle()

@@ -26,7 +26,6 @@ const {SetOnEngine}=await import('../static/js/launch-sets.js');
 const {CellDetails}=await import('../static/js/cell-details.js');
 const {CellDetailsControl}=await import('../static/js/cell-details-control.js');
 const {MachineBuild}=await import('../static/js/machine-build.js');
-const {LaunchSettingsPanel}=await import('../static/js/launch-settings.js');
 const rows=[{id:'llama-server',name:null,labelKey:'runnerLlama',registered:true,arguments:true},
  {id:'vortex',name:'Vortex <test>',note:'Owner <note>',registered:false,arguments:false},
  {id:'strata',name:'Strata',registered:true,arguments:true}];
@@ -102,15 +101,15 @@ assert.equal(SetOnEngine.apply({values:{context:8192}},'vortex',[meaning]).appli
 // A saved assembly's panels (issue #104, stage 2): the stage draws them a node at a time — no window, no tab strip of their own.
 const details=new CellDetails({key:'c-test',name:'Selected <model>',
  overview:{facts:[{id:'gpu',word:'VRAM',text:'22.3G'}],slots:'SLOTS'},
- settings:{editor:'EXISTING EDITOR',command:'ACTUAL COMMAND'},footSlot:true,foot:'PENDING APPLY',
+ settings:()=>'THE ROOM OF THE SETTINGS',footSlot:true,foot:()=>'PENDING APPLY',
  logTail:'ACTUAL LOG',chat:'OWN CHAT',talk:'VOICE LIVE PAGE',
  menu:{boot:{attrs:'data-boot="c-test"',supported:true,on:true},del:'',delTitle:'Only stopped'}});
-html=CellDetails.PANELS.map((id)=>details.panel(id)).join('')+details.footHtml()+details.moreHtml();
+html=CellDetails.PANELS.map((id)=>details.panel(id)).join('')+details.settings()+details.footHtml()+details.moreHtml();
 assert.ok(!html.includes('role="dialog"')&&!html.includes('backdrop')&&!html.includes('panel="memory"')&&!html.includes('role="tab"'));
 assert.equal(details.title,'Selected <model>');assert.equal(details.talkable,true);
-for(const fact of ['ACTUAL COMMAND','ACTUAL LOG','OWN CHAT','VOICE LIVE PAGE','PENDING APPLY','data-boot="c-test"','Only stopped','EXISTING EDITOR']) assert.ok(html.includes(fact),fact);
+for(const fact of ['ACTUAL LOG','OWN CHAT','VOICE LIVE PAGE','PENDING APPLY','data-boot="c-test"','Only stopped','THE ROOM OF THE SETTINGS']) assert.ok(html.includes(fact),fact);
 assert.ok(!new CellDetails({key:'c2'}).talkable,'no invented talk capability');
-// The Settings node (issue #652): its head and the settings stand in the list that scrolls; the bar of what is not applied under it, not in it.
+// The Settings node (issues #652, #752): its room, with the table that scrolls and the launch command in it, and the bar of what is not applied under the room, not in it.
 const {CellStage}=await import('../static/js/launch-cell-stage.js');
 // Its Power node (issue #676): the figures over what scrolls, who has its slots in it, the talk on the card and the log a press away.
 const power={state:'running',short:'runs',lamp:'on'},atTab=(tab)=>CellStage.html({shown:'power',key:'c-test',title:'Selected <model>',details,power,phase:{says:''},facts:{},running:true,tab});
@@ -118,10 +117,9 @@ const [figures,known]=atTab('talk').split('data-stage-list');
 assert.ok(figures.includes('22.3G')&&!figures.includes('SLOTS')&&known.includes('SLOTS')&&!known.includes('22.3G'),'the figures stand over what scrolls, the slots in it');
 assert.deepEqual(['OWN CHAT','ACTUAL LOG'].map((fact)=>[atTab('talk').includes(fact),atTab('log').includes(fact)]),[[true,false],[false,true]],'the talk and the log take turns on one card');
 const [scrolls,...bar]=CellStage.html({shown:'params',details}).split('<div class="cw-foot"');
-assert.ok(scrolls.startsWith('<div class="launch-stage-list" data-stage-list>')&&scrolls.includes('launch-stage-head')&&scrolls.includes('EXISTING EDITOR'),'the head and the settings are in what scrolls');
-assert.deepEqual([(scrolls.match(/<div\b/g)||[]).length-(scrolls.match(/<\/div>/g)||[]).length,bar],[0,[' data-cell-window-foot="c-test" data-running="" tabindex="-1" role="group" aria-label="Settings">PENDING APPLY</div>']],
+assert.deepEqual([scrolls,bar],['THE ROOM OF THE SETTINGS',[' data-cell-window-foot="c-test" data-running="" data-setting-foot tabindex="-1" role="group" aria-label="Settings">PENDING APPLY</div>']],
   'the bar stands after what scrolls, never inside it; it has a name and can hold the keyboard of a button gone from it (#750)');
-assert.ok(!CellStage.html({shown:'params',details:new CellDetails({key:'c3',settings:{rows:[]}})}).includes('cw-foot'),'negative: settings that may not be edited have no bar');
+assert.ok(!CellStage.html({shown:'params',details:new CellDetails({key:'c3',settings:()=>'ROOM'})}).includes('cw-foot'),'negative: settings that may not be edited have no bar');
 // A link's ?tab= by the old window's words opens the node that holds that panel now; a node's own name opens it; `params` keeps its old
 // meaning, the model's parameters (the Model node), and the settings are `settings`.
 const control=new CellDetailsControl();
@@ -179,7 +177,7 @@ build.read='read';build.warnings={};build.drawn={line:{name:'M',builds:built,fil
 build.follow(build.drawn.line,'h');build.pick('engine','E1');build.pick('quant','M/a/Q4/m.gguf');
 build.edit('context',5000);build.step='params';build.rememberReturn();
 const returning=new MachineBuild();returning.preferences=build.preferences;returning.read='read';returning.warnings={};
-returning.meanings=build.meanings;let picked='';assert.equal(returning.resume({picked:'',pick:n=>picked=n},'h'),true);assert.equal(picked,'M');
+let picked='';assert.equal(returning.resume({picked:'',pick:n=>picked=n},'h'),true);assert.equal(picked,'M');
 returning.drawn=build.drawn;returning.follow(build.drawn.line,'h');returning.restore();
 assert.equal(returning.picked.engine,'E1');assert.equal(returning.picked.quant,'M/a/Q4/m.gguf');
 // A return kept before issue #720 names its engine by the runner: the engine is not put back — no ID of that number —, the quant is.
@@ -206,13 +204,7 @@ quiet.restore();
 assert.deepEqual([idsCalls,quiet.idsAsked],[0,null],'negative: a drawing with no return to put back asks no engine IDs');
 AliasCatalogReader.PAGE.data=keptIds;AliasCatalogReader.PAGE.call=keptCall;AliasCatalogReader.PAGE.asking=null;
 assert.equal(returning.application().values.context,5000);assert.equal(returning.step,'params');
-const dict=[{id:'context',kind:{type:'integer'},carriers:{'llama-server':{fields:['CTX_SIZE'],main:true}}}];
-build.meanings=dict;const values=JSON.stringify(build.application());
-const panel=new LaunchSettingsPanel(build);await panel.confirmRemove('context');
-assert.equal(JSON.stringify(build.application()),values,'cancel leaves parameter, draft and command inputs untouched');
-const css=readFileSync('./static/css/launch-settings.css','utf8');
-assert.match(css,/\.launch-parameter-picker[^}]*height:/);
-console.log('catalog workspace: shared order, roles, bindings, the panels of a saved assembly, the nodes a link opens, cancel and launch return OK');
+console.log('catalog workspace: shared order, roles, bindings, the panels of a saved assembly, the nodes a link opens and launch return OK');
 '''
         probe = ROOT / "scripts/.probe_catalog_workspace.tmp.mjs"
         probe.write_text(source)

@@ -6,16 +6,19 @@ A record of the board cannot be compared with a record. An assembly of the launc
 field of the form, its defaults among them. On the stand one number changed and changed back left 26 other fields in the record and another start line,
 while the form read both records alike. So the operator who brought the former number back would be told to restart a model for nothing.
 
+The line has two forms: «saved», and «saved, waits for a restart». An assembly nothing was saved over since its launch has none (#752: a stopped one, and
+one brought back to what it runs, said nothing at all after «Apply»).
+
 The modules are loaded FOR REAL — this one, saved-run.js, the board's rows (remote-cells.js boardCell) and the numbers of the readings (state.js) —
 and the board is read as `refreshTopology` reads it: a reading sets out, lands, and is followed. Pinned by value, each with its negative:
   * nothing saved here says nothing, whatever the records say;
-  * a save over a running process says its line, and the next readings of the same process keep it;
-  * a save while the model is copied or read says the line too, and still does once the model runs: the start had read the settings of before. Brought
-    back to those: no line;
+  * a save over a running process waits for a restart, and the next readings of the same process keep it so;
+  * a save while the model is copied or read waits too, and still does once the model runs: the start had read the settings of before. Brought back to
+    those: saved, and nothing waits;
   * a reading that set out before the save's answer lands after it with the settings of before: the line does not blink;
-  * the values of the process brought back and saved: no line, now and after the board has read the record in its new words; changed again: the line;
+  * the values of the process brought back and saved: nothing waits, now and after the board has read the record in its new words; changed again: it waits;
   * the process ended, another began: no line; what this one runs is what was saved when it began, in whichever of its words;
-  * the machine silent: no line, and the same line when it is heard again; an assembly that stands: none;
+  * the machine silent: no line, and the same line when it is heard again; an assembly that stands: saved, and nothing waits;
   * settings another hand saved before the form was filled are not what the process runs: brought back to them, the line stays;
   * a save that left the record as it was: nothing waits;
   * what is a setting: a field, a value, the engine ID; not an empty field, not the order, not the role words the controller lays on a record;
@@ -46,7 +49,7 @@ const load = (name) => import(pathToFileURL(`${process.env.JS_ROOT}/${name}.js`)
 const { TOPOLOGY_READINGS, setTopology } = await load("state");
 const { SavedRun } = await load("saved-run");
 const { SettingsRun } = await load("settings-run");
-const LATER = "savedAfterRestart", RUNS = { phase: "running", pid: 41, startedAt: 1000 }, STANDS = { phase: "stopped", pid: null, startedAt: null };
+const LATER = "savedAfterRestart", DONE = "saved", RUNS = { phase: "running", pid: 41, startedAt: 1000 }, STANDS = { phase: "stopped", pid: null, startedAt: null };
 const pass = [];
 const says = (box, line, why) => { assert.equal(box.line, line, why); pass.push(why); };
 
@@ -105,10 +108,10 @@ assert.equal(box.answer, LATER, "and the hand that saved is told the same");
 says(box.reads(), LATER, "the board read the save, the same process runs");
 says(box.reads(), LATER, "and once more");
 box.apply({ parallel: "1" });
-says(box, "", "the values of the process brought back: nothing waits, though the record keeps fields it did not keep before");
-assert.equal(box.answer, "", "and the hand that saved is told so");
-says(box.reads(), "", "the board read the record in its new words: still nothing waits");
-says(box.fill(), "", "the form filled anew from it");
+says(box, DONE, "the values of the process brought back: nothing waits, though the record keeps fields it did not keep before");
+assert.equal(box.answer, DONE, "and the hand that saved is told so");
+says(box.reads(), DONE, "the board read the record in its new words: still nothing waits");
+says(box.fill(), DONE, "the form filled anew from it");
 box.apply({ parallel: "3" });
 says(box.reads(), LATER, "changed again: weighed against the process");
 
@@ -124,7 +127,7 @@ for (const [phase, pid] of [["downloading", null], ["starting", null], ["startin
   box.run = RUNS;
   says(box.reads(), LATER, when + "the model runs, on the settings of before");
   box.apply({ parallel: "1" });
-  says(box.reads(), "", when + "brought back to what it was started with: nothing waits");
+  says(box.reads(), DONE, when + "brought back to what it was started with: nothing waits");
   box.apply({ parallel: "2" });
   says(box.reads(), LATER, when + "and changed again");
 }
@@ -147,7 +150,7 @@ says(box.reads(), "", "another process runs what was saved");
 box.apply({ parallel: "1" });
 says(box.reads(), LATER, "saved over the new process, though the one before ran just that");
 box.apply({ parallel: "2" });
-says(box.reads(), "", "and brought back to what the new one runs");
+says(box.reads(), DONE, "and brought back to what the new one runs");
 
 box = new Box().fill();
 box.apply({ parallel: "2" }).reads();
@@ -163,8 +166,8 @@ says(box.reads(), LATER, "heard again, the same process: the same line");
 
 box = new Box(STANDS).fill();
 box.apply({ parallel: "2" });
-says(box, "", "saved while it stands: nothing waits");
-assert.equal(box.answer, "", "and the hand that saved is told so");
+says(box, DONE, "saved while it stands: nothing waits");
+assert.equal(box.answer, DONE, "and the hand that saved is told so");
 box.reads();
 box.run = RUNS;
 says(box.reads(), "", "started: it runs what was saved");
@@ -182,11 +185,11 @@ box.run = { phase: "running", pid: 50, startedAt: 5000 };
 box.reads();
 box.apply({ parallel: "2" }).reads();
 box.record = Box.launched("1");
-says(box.reads(), "", "the words of the launch and the words of the form are one and the same, whichever the process began with");
+says(box.reads(), DONE, "the words of the launch and the words of the form are one and the same, whichever the process began with");
 
 box = new Box().fill();
 box.apply({ parallel: "2" }).reads();
-says(box.another("1").reads(), "", "another hand brought back what the process runs: nothing waits");
+says(box.another("1").reads(), DONE, "another hand brought back what the process runs: nothing waits");
 box.apply({ parallel: "2" });
 says(box, LATER, "saved here once more: a save is weighed against the first reading after it, and what another hand saved later is not taken for it");
 
@@ -195,10 +198,10 @@ const kept = box.record;
 box.apply({ parallel: "2" });
 box.record = kept;
 says(box, LATER, "saved: the controller has not shown the record yet");
-says(box.reads(), "", "the save left the record as it was: nothing waits");
+says(box.reads(), DONE, "the save left the record as it was: nothing waits");
 
 for (const [change, line, why] of [
-  [[{}, { MMPROJ_FILE: null }], "", "an empty field and no field are one"],
+  [[{}, { MMPROJ_FILE: null }], DONE, "an empty field and no field are one"],
   [[{}, { THREADS: "8" }], LATER, "a field"],
   [[{ parallel: undefined }], LATER, "a value taken away"],
   [[{ "flash-attention": false }], LATER, "a switch said «off» that was not said"],
@@ -213,7 +216,7 @@ box.apply({ parallel: "2" }).reads();
 box.record = { ...box.record, slotConfig: Object.fromEntries(Object.entries(box.record.slotConfig).reverse()) };
 box.apply({ parallel: "1" }).reads();
 box.record = { ...box.record, slotConfig: Object.fromEntries(Object.entries({ ...box.record.slotConfig, roleWords: { parallel: "1", context: "8192" } }).reverse()) };
-says(box.reads(), "", "the order of the fields and the role words laid on the record are no settings");
+says(box.reads(), DONE, "the order of the fields and the role words laid on the record are no settings");
 
 box = new Box().fill();
 const train = SavedRun.of("box", box.id);

@@ -33,6 +33,7 @@ EXEMPT = {
     "test_js_engine_step_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#748): the «Engine ID» step of a machine's page.
     "test_js_quant_step_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#749): the «Quant» step of a machine's page.
     "test_js_settings_bar_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#652): the bar of a build's settings, where it stands.
+    "test_js_settings_step_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#752): the «Settings» step of a machine's page.
 }
 
 problems = []

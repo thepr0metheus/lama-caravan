@@ -38,11 +38,7 @@ import { ModelCopy, ModelLoad } from "./model-copy.js";
 import { StartStrip } from "./start-strip.js";
 import { MODEL_LIST } from "./model-list.js";
 import { fetchProxyDailyStats } from "./model-meta.js";
-import {
-  formatTps,
-  startTopologyMonitor,
-  stopTopologyMonitor,
-} from "./polling.js";
+import { formatTps, startTopologyMonitor, stopTopologyMonitor } from "./polling.js";
 import {
   CELL_FORM,
   editRouteContext,
@@ -67,6 +63,7 @@ import { POOL_BOARD } from "./pool-board.js";
 import { PROVIDER_GLANCES } from "./provider-glances.js";
 import { renderTopologyRouterCard, renderTopologyRouterDetail, setEngineModelExposed } from "./routers.js";
 import { SERVER_ORDER } from "./server-order.js";
+import { SETTINGS_HANDS } from "./settings-hands.js";
 import { StageParts } from "./stage-parts.js";
 import { state, topology, TOPOLOGY_READINGS, ui } from "./state.js";
 import { SUSPECT_BANNER } from "./suspect-banner.js";
@@ -584,7 +581,7 @@ export function patchMachinePage() {
 }
 
 export function topologyInteractionActive() {
-  if (topologyPointerDrag || _cvDrag || POOL_BOARD.busy || MACHINE_DRAG.busy || MACHINE_BUILD.busy) return true;
+  if (topologyPointerDrag || _cvDrag || POOL_BOARD.busy || MACHINE_DRAG.busy || MACHINE_BUILD.busy || SETTINGS_HANDS.busy) return true;
   // A focused select/text field anywhere on the poll-rebuilt page defers the rebuild too: a full render replaces the DOM under the user's cursor —
   // closing an open dropdown mid-choice (a port-registry router select) or stealing the caret from a text field (cell note). The deferred render
   // lands via flushPendingTopologyRender on focusout. Two fields defer nothing. One in a block the render never replaces (data-survives-render: the

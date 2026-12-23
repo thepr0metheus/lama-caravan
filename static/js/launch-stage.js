@@ -1,16 +1,16 @@
 import { CaravanIcon } from "./caravan-icons.js";
 // The stage of the machine page's launch block (issue #104, the owner's form 2 «Путь сбоку» of 2026-11-14): the content of the node the
 // path shows (launch-path.js), in a room of one height whatever it holds, so the page under the block never jumps between states. A
-// node's content is drawn here, a node a method (`DRAW`), from what the builder decided (machine-build.js `MachineBuild.pathView`): the
-// cards of a step in a grid with «✕ Clear the pick» above them where the old shelf swiped them sideways under arrows, the model's three
-// texts as one card (issue #747), the place with the card carried onto a lane, the plan and what it takes there, what a start
-// still waits for. Nothing is decided here; the absence of each fact is said in its own words (launch-workspace.js, the builder's
+// node's content is drawn here, a node a method (`DRAW`), from what the builder decided (machine-build.js `MachineBuild.pathView`): a step
+// of the build by its own module (launch-engine-stage.js, launch-quant-stage.js, launch-settings-step.js), the model's three texts as one
+// card (issue #747), the place with the card carried onto a lane, the plan and what it takes there, what a start still waits for. Nothing is decided here; the absence of each fact is said in its own words (launch-workspace.js, the builder's
 // `noneWords` and `setsWords`), never drawn as an empty card.
 import { t } from "./i18n.js";
 import { EngineStage } from "./launch-engine-stage.js";
 import { QuantStage } from "./launch-quant-stage.js";
 import { LaunchWorkspace } from "./launch-workspace.js";
 import { ModelRating } from "./model-rating.js";
+import { SettingsPaint } from "./settings-paint.js";
 import { StageParts } from "./stage-parts.js";
 import { Button } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
@@ -25,34 +25,17 @@ export class LaunchStage {
     return LaunchStage[LaunchStage.DRAW[view.shown] || LaunchStage.DRAW.howto](view);
   }
 
-  /** What scrolls of a drawn stage: the list of a saved assembly's settings, which stands over the bar of what is not applied (issue #652), or the
-   *  stage itself. Asked wherever the stage's scroll is kept or let go. */
+  /** What scrolls of a drawn stage: the table of the Settings step, over the command and the bar of what is not applied (issues #652, #752), on a stage too
+   *  small for that the whole step; the list under the facts of a saved assembly's Power step (issue #676); and of any other step the stage itself. Asked
+   *  wherever the stage's scroll is kept or let go. */
   static scroller(stage) {
-    return stage?.querySelector?.("[data-stage-list]") || stage;
+    const room = stage?.querySelector?.(SettingsPaint.ROOM);
+    return room ? SettingsPaint.scroller(room) : stage?.querySelector?.("[data-stage-list]") || stage;
   }
 
   /** A step's head: its name and what it is for, in one line. */
-  static headHtml(word, hint, selection = null) {
-    const slot = selection === null ? "" : `<div class="launch-stage-selection">${selection}</div>`;
-    return `<div class="launch-stage-head"><b>${escapeHtml(t(word))}</b>${slot}<span>${escapeHtml(t(hint))}</span></div>`;
-  }
-
-  /** What stands in a step's place, over its cards, with the press that empties it (the old ✕ on the rail): only while the assembly may be
-   *  changed. Locked, the step says how to change it instead; nothing picked says nothing — the cards are the choice. The press says what
-   *  it does to the pick — «Clear the pick», «Убрать выбор» — and never "place" or "free up space" (issue #132): «4 · Place» is another node
-   *  of the path, and «Free up space…» opens the disk clean-up; in Russian it read «Освободить место», the clean-up's words exactly. */
-  static pickedHtml(view, kind) {
-    const b = view.builder;
-    if (b.assembly.fixed) {
-      return `<p class="launch-stage-locked" data-t="machine-build-locked">${escapeHtml(t("pathLockedNote", { fix: t("launchSafetyFix") }))}</p>`;
-    }
-    const card = b.picked[kind] ? b.held[kind] : null;
-    if (!card || !b.editable()) return "";
-    const name = escapeHtml(b.constructor.named(card, b));
-    const title = kind === "params" ? ` title="${name}"` : "";
-    return `<div class="launch-stage-picked"><span${title}>${escapeHtml(t("pathPicked"))} <b>${name}</b></span>`
-      + `<button type="button" class="launch-stage-empty" data-build-empty="${kind}" data-machine-own data-t="machine-build-empty" data-t-id="${kind}">`
-      + `<span aria-hidden="true">${CaravanIcon.html("close")}</span> ${escapeHtml(t("machineBuildEmptyIt"))}</button></div>`;
+  static headHtml(word, hint) {
+    return `<div class="launch-stage-head"><b>${escapeHtml(t(word))}</b><span>${escapeHtml(t(hint))}</span></div>`;
   }
 
   /** What a step says beside its cards: which absence it is, each line by its hook. */
@@ -88,18 +71,8 @@ export class LaunchStage {
     return QuantStage.draftHtml(view);
   }
 
-  /** The settings: the sets offered for the engine picked — the maker's, a draft, the caravan's defaults, the saved ones, the cells' — in a
-   *  grid, what became of the saved sets, and under them the room the settings panel is mounted in (launch-settings.js LaunchSettingsPanel:
-   *  the values, their sources, the command). No engine picked: a set belongs to its engine, and that is said. */
-  static paramsHtml(view) {
-    const b = view.builder;
-    const head = LaunchStage.headHtml("machineBuildParams", "pathParamsHint", LaunchStage.pickedHtml(view, "params"));
-    if (!b.picked.engine) return head + LaunchStage.wordsHtml("params", [b.noneWords("params"), ...b.setsWords()]);
-    const cards = b.cards("params");
-    return `${head}<div class="launch-stage-grid is-sets">${cards.map((card) => b.cardHtml(card)).join("")}</div>`
-      + LaunchStage.wordsHtml("params", [...(cards.length ? [] : [b.noneWords("params")]), ...b.setsWords()])
-      + '<div class="launch-workspace-params" data-launch-workspace-params></div>';
-  }
+  /** The settings: the sets as tiles, the table, the launch command, and the bar of what is changed (launch-settings-step.js, issue #752). */
+  static paramsHtml(view) { return view.builder.panel.html(); }
 
   /** The place: the assembly as a card carried onto a lane of the rack above (MachineDrag, under the builder's key, once it is locked), the
    *  plan's line with its Cancel (MachineMap.choiceHtml — the same line the live patch writes anew while a plan is laid), what to do while

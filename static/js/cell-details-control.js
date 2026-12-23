@@ -1,10 +1,10 @@
-// The assembly shown in the machine page's launch block: the node a link opens it on, its ⋯ menu, its command kept open, its address
-// copied and its note saved. The node pressed is the builder's (machine-build.js `nodes`), kept per assembly across the board's drawings.
+// The assembly shown in the machine page's launch block: the node a link opens it on, its ⋯ menu, its address copied and its note saved. The node pressed
+// is the builder's (machine-build.js `nodes`), kept per assembly across the board's drawings; the ⋯'s launch command and details are the Settings
+// node's (cell-settings.js).
 import { api, copyText, toast } from "./utils.js";
 import { t } from "./i18n.js";
 import { CellStage } from "./launch-cell-stage.js";
 import { LaunchPath } from "./launch-path.js";
-import { CELL_LINES } from "./build-values.js";
 
 export class CellDetailsControl {
   /** A link's ?tab= by the words of the window it opened before issue #104 → the node of the path that holds that panel now: the overview,
@@ -30,8 +30,6 @@ export class CellDetailsControl {
     // The assembly the link names was looked for among this machine's and was not there: what is picked after that is the person's answer to it.
     this.sought = false;
     this.bound = false;
-    // The assembly whose launch command the operator keeps open (the ⋯'s Command opens it, its summary folds it): a drawing keeps it open.
-    this.command = "";
   }
 
   /** A link to /machine?host=…&cell=…&tab=… opens that assembly in the block, once a page, on the node and the tab it names — and so picks its model
@@ -111,22 +109,7 @@ export class CellDetailsControl {
       }
       return;
     }
-    // The ⋯'s Command: the builder shows the Settings node (`data-build-step`); its command is kept open across the drawing that shows it,
-    // and opened at once in the block the page holds now — the builder's drawing may have written it before this press reached here. A
-    // block opened asks the controller for the build's line (build-values.js CellLines): it is asked only while a block is open.
-    if (target.closest("[data-cell-details-command]")) {
-      this.command = id;
-      const at = globalThis.CSS?.escape ? globalThis.CSS.escape(id) : id.replace(/["\\]/g, "\\$&");
-      const command = target.ownerDocument?.querySelector?.(`[data-cell-details-live][data-cell-id="${at}"] .cell-details-command`);
-      if (command) command.open = true;
-      CELL_LINES.open(id);
-    }
-    const summary = target.closest(".cell-details-command > summary");
-    if (summary) {
-      this.command = summary.parentElement.open ? "" : id;
-      if (this.command) CELL_LINES.open(id);
-    }
-    const copy = target.closest("[data-cell-window-copy], [data-cell-command-copy]");
+    const copy = target.closest("[data-cell-window-copy]");
     if (copy) this.copy(copy);
     const save = target.closest("[data-cell-note-save]");
     if (save) this.saveNote(save);
@@ -134,7 +117,7 @@ export class CellDetailsControl {
   }
 
   async copy(button) {
-    const ok = await copyText(button.dataset.cellCommandCopy || button.dataset.cellWindowCopy || "");
+    const ok = await copyText(button.dataset.cellWindowCopy || "");
     toast(t(ok ? "cwCopied" : "cwCopyFailed"));
   }
 

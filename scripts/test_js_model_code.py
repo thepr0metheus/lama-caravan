@@ -61,7 +61,7 @@ const { AliasRoles } = await import("../static/js/alias-roles.js");
 const { MachineModels } = await import("../static/js/machine-models.js");
 const { MachineBuild } = await import("../static/js/machine-build.js");
 const { LaunchTarget } = await import("../static/js/launch-target.js");
-const { escapeHtml } = await import("../static/js/utils.js");
+const { Page, seen } = await import("./_js_dom.mjs");
 const table = __TABLE__;
 const registry = JSON.parse(readFileSync(new URL("../contract/controller.json", import.meta.url), "utf8")).runners;
 const runner = (id) => registry.find((row) => row.id === id);
@@ -143,18 +143,22 @@ const built = (engine, file) => {
   assert.ok(b.pick("engine", ALIASES.engineIds.find((row) => row.engine === engine).number) && b.pick("quant", file));
   return b;
 };
-const notice = (b) => { const html = b.panel.html(); const at = html.match(/<div class="launch-code[^"]*"[^>]*>.*?<\/div>/s); return at ? at[0] : ""; };
-const trustButton = { dataset: { launchTrust: "u-trust" }, hasAttribute: (name) => name === "data-launch-trust",
-                      closest: (selector) => (selector.includes("[data-launch-trust]") ? trustButton : null) };
+// The «Settings» step (launch-settings-step.js, #752), and its line about the model's own code: null where nothing is said of it.
+const step = (b) => new Page(b.panel.html());
+const notice = (b) => {
+  const at = step(b).querySelector('[data-t="machine-build-model-code"]'), press = at?.querySelector("button");
+  return at && { state: at.dataset.tState, role: at.getAttribute("role"), words: seen(at.querySelector("span")), press: press ? [seen(press), press.dataset.t, press.dataset.launchTrust] : null };
+};
+const row = (b, id) => { const at = step(b).querySelector(`[data-launch-field="${id}"]`); return at && seen(at.querySelector('.sr-field [aria-pressed="true"]')); };
+const offered = [en.pmTrustModelCode, "machine-build-trust-code", "u-trust"];
+const says = (state, press) => ({ state, role: state === "needs" ? "alert" : "status", press,
+  words: en[{ needs: "bvCodeNeeds", trusted: "bvCodeTrusted", unknown: "launchCodeUnknown" }[state]].replaceAll("{engine}", "vLLM") });
 {
   const b = built("vllm", files.needs);
   eq(b.held.quant.customCode, true, "the quant card picked keeps what its build says");
-  const before = notice(b);
-  pin(before.includes('data-t="machine-build-model-code" data-t-state="needs" role="alert"') && before.includes("launch-warning")
-      && before.includes(escapeHtml(en.launchCodeNeeds.replace("{engine}", "vLLM"))),
-      "the Settings step warns that the model loads with its own code and that vLLM refuses the start until the assembly trusts it");
-  pin(before.includes('data-launch-trust="u-trust" data-t="machine-build-trust-code"') && before.includes(`<span>${escapeHtml(en.pmTrustModelCode)}</span>`),
-      "the trust is offered beside the warning, as the value of the alias that holds the trust on vLLM's engine ID");
+  eq(notice(b), says("needs", offered),
+     "the Settings step warns that the model loads with its own code and that vLLM refuses the start until the assembly trusts it; the trust is offered beside "
+     + "the warning, as the value of the alias that holds the trust on vLLM's engine ID");
   eq([b.launch().fields.TRUST_REMOTE_CODE, b.launch().values["u-trust"], b.application().values["u-trust"]], [undefined, undefined, undefined],
      "negative: the page turns nothing on by itself — not the caravan's defaults, which say 1 here");
   eq([b.pick("params", "defaults"), b.launch().values["u-trust"], b.launch().fields.TRUST_REMOTE_CODE], [true, undefined, undefined],
@@ -163,42 +167,35 @@ const trustButton = { dataset: { launchTrust: "u-trust" }, hasAttribute: (name) 
   const refused = b.refusal({ RUNNER: "vllm", VLLM_MODEL: files.needs, TRUST_REMOTE_CODE: "" });
   pin(refused === en.launchCodeRefused.replace("{engine}", "vLLM"), "the last gate refuses the start before anything is saved, in the words of the warning");
   pin(b.refusal() !== "", "the launch on values is refused by its own values too: no value of the trust says it");
-  pin(b.panel.clicked({ target: trustButton }), "the offer is a press of the panel's");
+  pin(b.panel.clicked({ target: step(b).hit("[data-launch-trust]") }), "the offer is a press of the panel's");
   eq([b.launch().values["u-trust"], b.launch().laid?.[AliasRoles.TRUST_MODEL_CODE], b.launch().fields.TRUST_REMOTE_CODE], [true, "true", undefined],
      "the press writes the trust into the launch as the value of its alias, as a value the operator sets; no field of it");
-  const after = notice(b);
-  pin(after.includes('data-t-state="trusted"') && after.includes("launch-sub") && !after.includes("role=") && !after.includes("data-launch-trust")
-      && after.includes(escapeHtml(en.launchCodeTrusted.replace("{engine}", "vLLM"))),
-      "trusted: a quiet line says the code will run, and nothing is offered twice");
-  pin(b.panel.html().includes('data-launch-field="u-trust"'), "the trust stands among the settings, where it is turned off or taken out");
+  eq(notice(b), says("trusted", null), "trusted: a quiet line says the code will run, and nothing is offered twice");
+  eq(row(b, "u-trust"), en.bvOn, "the trust stands among the settings, where it is turned off or taken out");
   eq([b.refusal(), b.refusal({ RUNNER: "vllm", VLLM_MODEL: files.needs, TRUST_REMOTE_CODE: "1" })], ["", ""],
      "negative: a start that trusts the code is not refused — by the launch's values, or by a field");
   b.edit("u-trust", false);
-  pin(notice(b).includes('data-t-state="needs"') && b.refusal() !== "", "turned off again, the warning and the refusal are back");
+  pin(notice(b).state === "needs" && b.refusal() !== "", "turned off again, the warning and the refusal are back");
 }
 {
   const b = built("vllm", files.unknown);
-  const said = notice(b);
-  pin(said.includes('data-t-state="unknown"') && said.includes(escapeHtml(en.launchCodeUnknown.replace("{engine}", "vLLM"))) && said.includes("data-launch-trust")
-      && !said.includes("role="), "a model whose config.json nobody read is said not known — never as one that needs no code — with the offer");
+  eq(notice(b), says("unknown", offered), "a model whose config.json nobody read is said not known — never as one that needs no code — with the offer");
   eq(b.refusal({ TRUST_REMOTE_CODE: "" }), "", "negative: not known refuses no start: the page does not guess");
 }
-eq([notice(built("vllm", files.none)), notice(built("llama-server", files.needs))], ["", ""],
+eq([notice(built("vllm", files.none)), notice(built("llama-server", files.needs))], [null, null],
    "negative: nothing is said of a model that names no code, nor on an engine that carries no trust");
 eq(built("llama-server", files.needs).refusal({}), "", "negative: an engine that carries no trust refuses nothing");
 {
   AliasCatalogReader.PAGE.data = { ...ALIASES, roles: [{ id: AliasRoles.TRUST_MODEL_CODE, holder: null }] };
   const b = built("vllm", files.needs);
-  pin(notice(b).includes('data-t-state="needs"') && !notice(b).includes("data-launch-trust"),
-      "an engine ID where no alias holds the trust still says the warning, and offers no press that would write nothing");
+  eq(notice(b), says("needs", null),
+     "an engine ID where no alias holds the trust still says the warning, and offers no press that would write nothing");
   AliasCatalogReader.PAGE.data = ALIASES;
 }
 {
   const b = built("vllm", files.needs);
   b.assembly.fix(b.launch());
-  const html = b.panel.html();
-  pin(/<fieldset class="launch-edit-fields" disabled><div class="launch-body"><div class="launch-code/.test(html),
-      "a locked assembly's offer stands in its disabled settings: released, it is pressed");
+  eq(notice(b), says("needs", null), "a locked assembly says the same, with nothing to press: released, it offers the trust");
   pin(b.refusal({ TRUST_REMOTE_CODE: "" }) !== "", "and its Power is refused all the same");
 }
 
@@ -487,7 +484,7 @@ const cases = {
        [[{ "u-trust": true }], { "u-trust": true }, ready(), false], "the controller is asked for it again, of the launch that trusts, and the Power is ready");
     eq(desk.piece("machine-build-place-hint"), say("pathPlaceReadyHint", { power: en.launchSafetyPower }), "now the hint says how it is started");
     desk.b.fix();
-    pin(!desk.b.assembly.fixed && notice(desk.b).includes('data-t-state="trusted"') && desk.b.panel.html().includes('data-launch-field="u-trust"'),
+    pin(!desk.b.assembly.fixed && notice(desk.b).state === "trusted" && row(desk.b, "u-trust") === say("bvOn"),
         "released, the draft keeps the trust where the Settings step's own press puts it: among the settings, to be turned off or taken out there");
     eq(desk.b.preferences.draft(line.name, "vllm")?.values, { "u-trust": true }, "and the browser keeps that draft for this model and engine, as it keeps any edit");
   },
@@ -610,7 +607,7 @@ const cases = {
       eq([desk.b.held.params?.key ?? "", desk.trust, times(desk.text, warning())], [set, UNTRUSTED, 1],
          `«${set || "no set"}»: the trust is off and the warning stands — the caravan's defaults say the trust here, and are nobody's press`);
       desk.b.fix();
-      pin(notice(desk.b).includes('data-t-state="needs"'), `«${set || "no set"}»: released, the Settings step still asks for the trust: the warning wrote nothing into the draft`);
+      pin(notice(desk.b).state === "needs", `«${set || "no set"}»: released, the Settings step still asks for the trust: the warning wrote nothing into the draft`);
     }
   },
   async "a model that needs no trust"() {

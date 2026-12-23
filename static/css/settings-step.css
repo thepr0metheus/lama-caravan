@@ -1,0 +1,361 @@
+/* The «Settings» step of the launch block (issue #752, the owner's choice of 2026-12-22, «5 · Пульт в строках»): one setting a row, in a table that scrolls
+   between the row of facts over it and the launch command under it. The parts are drawn by settings-*.js; a row says what it is by its classes. Colours,
+   font sizes and radii are the tokens of ui.css (scripts/check_ui_tokens.py). */
+
+/* The step's room, named: how much a row gives up goes by the width of the room itself and not of the window. The table alone scrolls; the bar of what is
+   not applied stands outside of what scrolls (#652). */
+.launch-stage:has(.settings-room) { container: settings-step / size; gap: 0; padding: 0; overflow: visible; }
+.settings-room { display: flex; flex-direction: column; flex: 0 1 auto; min-width: 0; min-height: 0; isolation: isolate; }
+.setting-card { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; margin: 0 var(--ui-s4) var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r3); background: var(--ui-well);
+  overflow: hidden; }
+.setting-card > * { flex: none; }
+/* A row brought in sight stops short of the head of its group, which stands over the rows, and of the edge. The rows are held at their place by the page
+   itself (settings-paint.js): the browser's own anchoring would move them a second time. */
+.setting-card > .setting-list { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; scroll-padding: 27px 0 8px; scrollbar-width: thin; }
+
+/* ── the row of facts, the search, what is done with the settings as a whole ──
+   One line where the words of the language leave room for all of it; else the facts stand in one of their own over the search, and on a phone in two. The
+   search gives up its room before that: it is as wide as is left, between two bounds. */
+.settings-room > .stage-facts { flex: none; gap: var(--ui-s2) 18px; box-sizing: border-box; min-height: 52px; padding: var(--ui-s2) var(--ui-s4); }
+.settings-room > .stage-facts > dl > div { flex: none; max-width: 100%; }
+.settings-room > .stage-facts dt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-room button.setting-id { display: inline-flex; align-items: center; gap: 6px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--ui-r1); background: none; color: var(--ui-text); font: inherit; cursor: pointer; }
+.setting-id > svg { color: var(--ui-act-strong); }
+.settings-room button.setting-id:hover { background: color-mix(in srgb, var(--ui-text) 9%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ui-text) 9%, transparent); }
+
+/* The set a new build is taken from is a name, and a long one gives up its room before the search does (launch-path-line.js moves it under the mouse). */
+.set-fact { display: block; max-width: clamp(110px, 100cqw - 760px, 230px); }
+.set-fact > .launch-path-line { display: block; overflow: hidden; font: inherit; white-space: nowrap; }
+.setting-fact-more { color: color-mix(in srgb, var(--ui-busy) 80%, var(--ui-text)); font-weight: 550; }
+
+.setting-ends { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: 6px 18px; min-width: 0; }
+.setting-tools { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: 6px var(--ui-s2); min-width: 0; }
+.setting-find { position: relative; flex: 1 1 auto; width: 110px; max-width: 210px; }
+.setting-find > svg { position: absolute; left: 9px; top: 7px; color: var(--ui-muted); pointer-events: none; }
+.settings-room .setting-find > input { box-sizing: border-box; width: 100%; height: 28px; margin: 0; padding: 0 var(--ui-s2) 0 30px; border: 1px solid var(--ui-line); border-radius: var(--ui-r1); background: var(--ui-ground); color: var(--ui-text);
+  font: 400 var(--ui-fs-fact)/1 var(--ui-font); text-overflow: ellipsis; }
+.setting-find > input::placeholder { color: var(--ui-muted); }
+.setting-tabs { display: flex; flex: none; gap: var(--ui-s1); }
+.setting-tabs > button { min-height: 0; margin: 0; padding: 3px 9px; border: 1px solid transparent; border-radius: var(--ui-r1); background: none; color: var(--ui-muted); font: 600 var(--ui-fs-fact)/20px var(--ui-font); white-space: nowrap; }
+.setting-tabs > button > i { margin-inline-start: 3px; font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; opacity: .8; }
+.setting-tabs > button:hover { background: color-mix(in srgb, var(--ui-text) 6%, transparent); color: var(--ui-text); }
+.setting-tabs > button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--ui-act) 70%, transparent); background: color-mix(in srgb, var(--ui-act) 16%, transparent); color: var(--ui-text); }
+.setting-acts { display: flex; flex: none; align-items: center; gap: 2px 12px; }
+.setting-act { display: inline-flex; align-items: center; gap: 6px; min-height: 0; margin: 0; padding: var(--ui-s1) 0; border: 0; border-radius: var(--ui-r1); background: none; color: var(--ui-text-dim); font: 550 var(--ui-fs-fact)/20px var(--ui-font); text-decoration: none; white-space: nowrap; }
+.setting-act:hover:not(:disabled) { color: var(--ui-act-strong); }
+.setting-act:disabled { opacity: .45; cursor: default; }
+
+/* ── the first line of the card: something of the whole step ── */
+.setting-say { padding: 7px 12px 7px var(--ui-s4); border-bottom: 1px solid var(--ui-line); background: color-mix(in srgb, var(--ui-act) 9%, var(--ui-well)); color: var(--ui-text-dim); font: 400 var(--ui-fs-fact)/1.45 var(--ui-font); }
+.setting-say:has(+ .setting-list:empty:last-child) { border-bottom: 0; }
+.setting-say > div { display: flex; align-items: center; gap: var(--ui-s2); min-height: 26px; }
+.setting-say > div > svg { flex: none; }
+.setting-say > div > span { flex: 0 1 auto; min-width: 0; color: var(--ui-text); }
+.setting-say.is-warn { background: color-mix(in srgb, var(--ui-busy) 13%, var(--ui-well)); }
+.setting-say.is-warn > div > svg { color: var(--ui-busy); }
+.setting-say.is-good > div > svg { color: var(--ui-good); }
+.setting-say :is(p, ul) { margin: 0 0 2px 23px; padding: 0; }
+.setting-say li { margin-inline-start: 16px; }
+.setting-say-press { flex: none; height: 26px; margin-inline-start: auto; padding: 0 13px; border-color: color-mix(in srgb, var(--ui-act) 60%, var(--ui-line)); background: color-mix(in srgb, var(--ui-act) 26%, var(--ui-surface)); font-size: var(--ui-fs-fact); }
+.setting-back { display: flex; align-items: center; gap: var(--ui-s3); padding: 7px 12px; border-bottom: 1px solid var(--ui-line); color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.45 var(--ui-font); }
+.setting-back > .ui-btn { height: 26px; padding: 0 var(--ui-s3); font-size: var(--ui-fs-fact); }
+.setting-back > b { min-width: 0; font-weight: 500; }
+
+/* ── what scrolls ── */
+/* The list of engine IDs is a card of its own wherever else it stands (settings-id-grid.js); here it is the first part of this one. */
+.setting-picker { border-bottom: 1px solid var(--ui-line); }
+.setting-picker > .stage-card { border: 0; border-radius: 0; background: none; }
+
+/* The sets a new build may be taken from (settings-set-tiles.js): of one width and one height, so that none of them, taken, moves a row under them. How many
+   stand beside one another is the row's to say, for a wide stage and for a narrower one; on a phone it is two. */
+.set-tiles { display: flex; flex-wrap: wrap; gap: 6px; padding: var(--ui-s2) var(--ui-s3); }
+.set-tile { position: relative; display: flex; flex: 1 1 calc(100% / var(--tiles) - 6px); min-width: 205px; }
+.settings-room .set-tile-press, .set-tile-press { display: grid; flex: 1 1 0; min-width: 0; min-height: 0; margin: 0; padding: 4px 10px 5px; border: 1px solid var(--ui-line); border-radius: var(--ui-r1); background: var(--ui-surface); color: var(--ui-text);
+  text-align: start; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y; }
+.set-tile-press > .launch-path-line { display: block; min-width: 0; margin-inline-end: 20px; overflow: hidden; font: 650 var(--ui-fs-body)/17px var(--ui-font); white-space: nowrap; }
+.set-tile-press > small { min-width: 0; overflow: hidden; color: var(--ui-muted); font: 400 var(--ui-fs-label)/15px var(--ui-font); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.set-tile-press > small.is-warn { color: color-mix(in srgb, var(--ui-busy) 80%, var(--ui-text)); }
+.settings-room .set-tile-press:hover:not([aria-disabled]) { border-color: var(--ui-act); }
+.settings-room .set-tile.is-on > .set-tile-press { border-color: var(--ui-act-strong); background: color-mix(in srgb, var(--ui-act) 22%, var(--ui-surface)); box-shadow: inset 0 0 0 1px var(--ui-act-strong); }
+.set-tile.is-on > .set-tile-press > small { color: var(--ui-text-dim); }
+/* What a person changed is yellow: in the table, and here. */
+.settings-room .set-tile.is-draft > .set-tile-press { border-style: dashed; }
+.settings-room .set-tile.is-draft.is-on > .set-tile-press { border-style: solid; border-color: var(--ui-busy); background: color-mix(in srgb, var(--ui-busy) 14%, var(--ui-surface)); box-shadow: inset 0 0 0 1px var(--ui-busy); }
+.settings-room .set-tile-press[aria-disabled] { cursor: default; }
+.settings-room .set-tile-press.is-dim { background: transparent; }
+.set-tile-press.is-dim > .launch-path-line { color: var(--ui-muted); }
+/* In the hand: the tile steps back, and its copy goes under the pointer, outside the step (machine-build.js `lift`). */
+.set-tile-press.is-lifted { opacity: .25; }
+.set-tile-press.machine-build-ghost { background: var(--ui-raised); }
+/* What else is done with a set stands in the line of its name, so that the second line has all the width. */
+.set-tile > .ui-menu { position: absolute; right: 4px; top: 3px; }
+.settings-room .set-tile > .ui-menu > .ui-btn { width: 24px; height: 20px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--ui-r1); background: transparent; color: var(--ui-muted); opacity: 0; }
+.settings-room .set-tile:is(:hover, :focus-within, .is-on) > .ui-menu > .ui-btn, .settings-room .set-tile > .ui-menu > .ui-btn[aria-expanded="true"] { opacity: 1; }
+.settings-room .set-tile > .ui-menu > .ui-btn:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--ui-text) 10%, transparent); color: var(--ui-text); }
+@media (hover: none) { .settings-room .set-tile > .ui-menu > .ui-btn { opacity: 1; } }
+
+.setting-group { padding-bottom: var(--ui-s1); }
+.setting-group.is-away, .setting-row.is-away { display: none; }
+.setting-group-head { display: flex; align-items: center; gap: 7px; margin: 0; padding: 8px 16px 3px; border-top: 1px solid var(--ui-line); background-color: var(--ui-well); color: var(--ui-muted); font: 700 var(--ui-fs-caption)/13px var(--ui-font);
+  letter-spacing: .06em; text-transform: uppercase; }
+.setting-list > .setting-group:first-child > .setting-group-head { border-top-color: transparent; }
+.setting-group-head i { font-style: normal; font-weight: 500; font-size: var(--ui-fs-label); letter-spacing: 0; }
+/* The name of a group stays while its rows go under it. The folded ones have none. */
+.setting-group:is(.is-main, .is-plain, .is-lost, .is-unplaced) > .setting-group-head { position: sticky; top: 0; z-index: 2; }
+/* «Главное» has a ground of its own. */
+.setting-group.is-main { --setting-main: color-mix(in srgb, var(--ui-act) 9%, var(--ui-well)); padding-bottom: 7px; background: var(--setting-main); }
+.setting-group.is-main > .setting-group-head { border-top-color: transparent; background-color: var(--setting-main); }
+.setting-group:is(.is-lost, .is-unplaced) > .setting-group-head { color: var(--ui-busy); }
+
+.setting-row { display: grid; grid-template-columns: 24px minmax(130px, 235px) 238px minmax(60px, 1fr) minmax(90px, 1fr); align-items: center; column-gap: 10px; box-sizing: border-box; height: 32px; padding: 0 16px 0 10px; }
+.setting-row.is-main { height: 33px; }
+.setting-row:hover { background: color-mix(in srgb, var(--ui-text) 3.5%, transparent); }
+.setting-row.is-changed { background: color-mix(in srgb, var(--ui-busy) 11%, transparent); }
+/* Wide enough for the seven variants of «KV cache type» side by side. */
+@container settings-step (min-width: 1301px) {
+  .setting-row { grid-template-columns: 24px minmax(130px, 235px) minmax(190px, 360px) minmax(60px, 1fr) minmax(90px, 1fr); }
+}
+
+.sr-star { display: grid; place-items: center; }
+.settings-room .cws-star { display: grid; place-items: center; width: 24px; height: 24px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--ui-r1); background: none; color: color-mix(in srgb, var(--ui-muted) 55%, var(--ui-well)); font: 400 var(--ui-fs-row)/1 var(--ui-font); }
+.settings-room button.cws-star:hover { color: var(--ui-text); }
+.settings-room .cws-star.on { color: var(--ui-busy); }
+.sr-name { overflow: hidden; color: var(--ui-text); font: 600 var(--ui-fs-body)/1.35 var(--ui-font); text-overflow: ellipsis; white-space: nowrap; }
+.setting-row:is(.is-off, .is-none):not(.is-main) > .sr-name { color: var(--ui-muted); font-weight: 550; }
+
+/* The explanation, or what is more to the point: what stands there first is settings-note.js's to say. A row with no words in the command has its room too. */
+.sr-note { min-width: 0; overflow: hidden; color: var(--ui-muted); font: 400 var(--ui-fs-fact)/18px var(--ui-font); text-overflow: ellipsis; white-space: nowrap; }
+.setting-row.is-wide > .sr-note { grid-column: 4 / -1; }
+.sr-note.is-refused { color: color-mix(in srgb, var(--ui-bad) 75%, var(--ui-text)); }
+.sr-note:is(.is-was, .is-advice, .is-met) { display: flex; gap: var(--ui-s2); color: color-mix(in srgb, var(--ui-busy) 80%, var(--ui-text)); }
+.sr-note.is-met > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sn-was { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The press is whole; where there is no room for both, the words of what it was give up theirs. */
+.sn-advice { flex: none; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--ui-r1); background: none; color: inherit; font: inherit; white-space: nowrap; }
+.sn-advice > u { text-decoration-color: color-mix(in srgb, var(--ui-busy) 55%, transparent); text-underline-offset: 3px; }
+button.sn-advice:hover { color: var(--ui-text); }
+.sr-line { min-width: 0; overflow: hidden; background: none; color: var(--ui-muted); font: 400 var(--ui-fs-label)/18px var(--ui-mono); text-overflow: ellipsis; white-space: nowrap; }
+.sr-line.is-silent { font: 400 var(--ui-fs-fact)/18px var(--ui-font); }
+.sr-line.is-pattern { opacity: .7; }
+
+/* ── the field ── */
+.sr-field { position: relative; display: flex; align-items: center; min-width: 0; }
+.is-main > .sr-field { gap: 10px; padding-inline-end: 24px; }
+.is-main > .sr-field:has(> .sf-either) { padding-inline-end: 0; }
+.sf-box { position: relative; display: inline-flex; flex: none; width: 168px; }
+.settings-room .sr-field :is(.sf-box > input, .vc-input) { box-sizing: border-box; width: 100%; height: 26px; min-height: 0; margin: 0; padding: 0 26px 0 9px; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r1); background: var(--ui-ground); color: var(--ui-text);
+  font: 500 var(--ui-fs-fact)/1 var(--ui-mono); text-overflow: ellipsis; }
+.settings-room .sr-field input::placeholder { color: var(--ui-muted); opacity: 1; }
+.settings-room .sr-field input:is(.am-input):focus { border-color: var(--ui-act-strong); outline: 2px solid var(--ui-act-strong); outline-offset: 0; }
+.settings-room .sr-field input[aria-invalid="true"] { border-color: var(--ui-bad); }
+.is-main .sf-box { width: 96px; }
+.settings-room .is-main .sf-box > input { height: 27px; padding: 0 var(--ui-s2); font: 650 var(--ui-fs-row)/1 var(--ui-font); font-variant-numeric: tabular-nums; }
+/* A number whose values have notes (#692) is a box with a list: its hand stands beside it all the same. */
+.is-main > .sr-field > .sf-list { flex: 0 1 112px; }
+.settings-room .is-main > .sr-field > .sf-list .vc-input { height: 27px; padding-inline-start: var(--ui-s2); font: 650 var(--ui-fs-row)/1 var(--ui-font); font-variant-numeric: tabular-nums; }
+/* «−», «+» and «×» are whole in the narrowest column: the number between them is a short one, and gives up its room. */
+.is-main > .sr-field > .sf-box:has(+ .sf-nudge) { flex-shrink: 1; min-width: 44px; }
+/* A number that comes by itself is what the launch takes: in «Главное» it reads as a number, elsewhere as a hint. */
+.settings-room .is-main.is-auto .sf-box > input::placeholder { color: var(--ui-text); }
+.sf-clear { position: absolute; right: 2px; top: 2px; display: grid; place-items: center; width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--ui-r1); background: none; color: var(--ui-muted); }
+.sf-clear:hover { background: color-mix(in srgb, var(--ui-text) 9%, transparent); color: var(--ui-text); }
+.is-main > .sr-field > .sf-clear { right: 0; top: calc(50% - 9px); width: 18px; height: 18px; opacity: 0; }
+.setting-row.is-main:is(:hover, :focus-within) > .sr-field > .sf-clear { opacity: 1; }
+@media (hover: none) { .is-main > .sr-field > .sf-clear { opacity: 1; } }
+
+.sr-field .ui-seg { flex: none; gap: 0; padding: 2px; border-radius: var(--ui-r1); background: var(--ui-ground); }
+.sr-field .ui-seg-opt { height: 20px; padding: 0 9px; border-radius: var(--ui-r1); color: var(--ui-muted); font-weight: 550; white-space: nowrap; }
+.is-main > .sr-field .ui-seg-opt { height: 21px; }
+.sr-field .ui-seg-opt:hover { color: var(--ui-text); }
+.sr-field .ui-seg-opt[aria-pressed="true"] { background: color-mix(in srgb, var(--ui-act) 34%, var(--ui-surface)); color: var(--ui-text); font-weight: 650; }
+.sr-field .ui-seg-opt[aria-pressed="true"]:last-child { background: color-mix(in srgb, var(--ui-text) 10%, transparent); color: var(--ui-text-dim); }
+/* The variants are drawn as buttons and as a list, and one of the two is put away: which, is measured (settings-fit.js). The buttons keep their width to
+   be measured by. */
+.sf-either { display: flex; min-width: 0; }
+.sf-either:not(.is-list) > .sf-list { display: none; }
+.sf-either.is-list > .ui-seg { position: absolute; width: max-content; visibility: hidden; }
+
+/* A slider: its line is filled up to the hand; a hand on no value is hollow. */
+.settings-room .sf-slide { --sf-hand: var(--ui-act-strong); flex: 1 1 40px; min-width: 34px; width: 100%; height: 18px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--ui-r1); background: none; appearance: none; cursor: pointer; }
+.sf-slide::-webkit-slider-runnable-track { height: 4px; border-radius: var(--ui-r1); background: linear-gradient(90deg, var(--sf-hand) var(--sf-at), color-mix(in srgb, var(--ui-muted) 28%, transparent) var(--sf-at)); }
+.sf-slide::-webkit-slider-thumb { box-sizing: border-box; width: 12px; height: 12px; margin-top: -4px; border: 2px solid var(--ui-well); border-radius: 50%; background: var(--ui-text); box-shadow: 0 0 0 1px var(--sf-hand); appearance: none; }
+.sf-slide.is-unset::-webkit-slider-thumb { background: var(--ui-well); box-shadow: 0 0 0 1px var(--ui-muted); }
+.sf-slide::-moz-range-track { height: 4px; border-radius: var(--ui-r1); background: linear-gradient(90deg, var(--sf-hand) var(--sf-at), color-mix(in srgb, var(--ui-muted) 28%, transparent) var(--sf-at)); }
+.sf-slide::-moz-range-thumb { box-sizing: border-box; width: 12px; height: 12px; border: 2px solid var(--ui-well); border-radius: 50%; background: var(--ui-text); box-shadow: 0 0 0 1px var(--sf-hand); }
+.sf-slide.is-unset::-moz-range-thumb { background: var(--ui-well); box-shadow: 0 0 0 1px var(--ui-muted); }
+.sf-nudge { display: inline-flex; gap: var(--ui-s1); }
+.sf-nudge > button { display: grid; place-items: center; width: 26px; height: 22px; min-height: 0; margin: 0; padding: 0; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r1); background: var(--ui-well); color: var(--ui-text-dim); }
+.sf-nudge > button:hover:not(:disabled) { border-color: var(--ui-act-strong); color: var(--ui-text); }
+.sf-nudge > button:disabled { opacity: .4; cursor: default; }
+/* The value in words, where the settings may not be edited. */
+.sf-said { overflow: hidden; color: var(--ui-text); font: 600 var(--ui-fs-body)/1.35 var(--ui-font); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.is-main .sf-said { font-size: var(--ui-fs-row); font-weight: 650; }
+.sf-said.is-none { color: var(--ui-muted); font-weight: 500; }
+
+/* The value of a list, and of a number, a file or a text that has notes (#692, value-combo.js): a field with its list of values and their comments. The
+   list stands in the browser's top layer, where the rows that scroll do not cut it, and keeps by its field; a browser that cannot keep it there shows
+   it in the middle of the window. */
+.sf-list { flex: none; width: 168px; min-width: 0; }
+.vc, .vc-field { position: relative; min-width: 0; }
+.vc-field { display: flex; align-items: center; }
+.vc-input[readonly] { cursor: pointer; }
+.vc-toggle { position: absolute; right: 2px; display: grid; place-items: center; width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--ui-r1); background: none; color: var(--ui-muted); }
+.vc.is-open .vc-toggle svg { transform: rotate(180deg); }
+.vc.is-open > .vc-field { anchor-name: --vc-field; }
+.vc-pop { position: fixed; inset: 0; box-sizing: border-box; width: max-content; height: fit-content; min-width: 168px; max-width: min(460px, 100vw - 16px); margin: auto; padding: 0; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r2); background: var(--ui-raised);
+  color: var(--ui-text); box-shadow: var(--ui-shadow-pop); }
+@supports (position-area: bottom span-right) {
+  .vc-pop { position-anchor: --vc-field; position-area: bottom span-right; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; position-visibility: anchors-visible; inset: auto; min-width: anchor-size(width); margin: var(--ui-s1) 0; }
+}
+.vc-pop:not(:popover-open), .vc-pop[hidden] { display: none; }
+.vc-pop ul { margin: 0; padding: var(--ui-s1); list-style: none; max-height: min(260px, 60dvh); overflow-y: auto; scrollbar-width: thin; }
+.vc-opt { display: grid; grid-template-columns: minmax(64px, auto) minmax(0, 1fr) 16px; align-items: baseline; gap: var(--ui-s3); padding: 5px var(--ui-s2); border-radius: var(--ui-r1); cursor: pointer; }
+.vc-opt:hover { background: color-mix(in srgb, var(--ui-act) 13%, transparent); }
+.vc-opt.is-active { background: color-mix(in srgb, var(--ui-act) 24%, transparent); outline: 2px solid var(--ui-act-strong); outline-offset: -2px; }
+.vc-val { font: 600 var(--ui-fs-fact)/1.35 var(--ui-mono); overflow-wrap: anywhere; }
+.vc-val.is-unset { color: var(--ui-muted); font: 500 var(--ui-fs-fact)/1.35 var(--ui-font); }
+.vc-hint { color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+.vc-check { color: var(--ui-act-strong); }
+.vc-foot { padding: 6px var(--ui-s3) var(--ui-s2); border-top: 1px solid var(--ui-line); color: var(--ui-muted); font: 400 var(--ui-fs-label)/1.4 var(--ui-font); }
+
+/* ── what a group folds, what does not get into the launch, the details of the build ── */
+.setting-fold { display: inline-flex; align-items: center; gap: 6px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--ui-r1); background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.setting-fold > svg { color: var(--ui-act-strong); }
+.setting-fold:hover { color: var(--ui-text); }
+.setting-names { display: flex; flex-wrap: wrap; gap: 1px 14px; margin: 0; padding: 1px 16px 5px; }
+.setting-names > button { min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--ui-r1); background: none; color: var(--ui-muted); font: 400 var(--ui-fs-fact)/21px var(--ui-font); text-align: start; }
+.setting-names > button:hover { color: var(--ui-text); text-decoration: underline; text-decoration-color: var(--ui-act-strong); text-underline-offset: 3px; }
+.setting-names > button.is-advised { color: color-mix(in srgb, var(--ui-busy) 80%, var(--ui-text)); }
+.setting-row.is-missed > svg { justify-self: center; color: var(--ui-busy); }
+.setting-row.is-missed > .sr-note { color: color-mix(in srgb, var(--ui-busy) 80%, var(--ui-text)); }
+.setting-row.is-missed > .setting-press { justify-self: start; }
+.setting-nothing { margin: 0; padding: 12px 16px; color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.45 var(--ui-font); }
+.setting-nothing:has(> .ui-btn) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1) var(--ui-s3); padding-block: 7px; }
+.setting-nothing > .ui-btn { height: 28px; margin-inline-start: auto; padding: 0 var(--ui-s3); font-size: var(--ui-fs-fact); text-decoration: none; }
+.setting-nothing > .ui-btn > svg { color: var(--ui-act-strong); }
+.setting-press { flex: none; min-height: 0; margin: 0; padding: 3px var(--ui-s1); border: 0; border-radius: var(--ui-r1); background: none; color: var(--ui-act-strong); font: 600 var(--ui-fs-fact)/18px var(--ui-font); text-decoration: none; white-space: nowrap; }
+.setting-press:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.setting-group.is-details dl { display: grid; gap: 6px; margin: 0; padding: 2px 16px var(--ui-s2); }
+.setting-group.is-details dl > div { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: var(--ui-s1) 14px; }
+.setting-group.is-details dt { color: var(--ui-muted); font: 400 var(--ui-fs-fact)/20px var(--ui-font); }
+.setting-group.is-details dd { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--ui-s1) var(--ui-s2); min-width: 0; margin: 0; color: var(--ui-text-dim); font: 400 var(--ui-fs-fact)/20px var(--ui-font); overflow-wrap: anywhere; }
+.setting-group.is-details .nsd-fell { display: grid; flex: 1 0 100%; min-width: 0; margin: 0; }
+.nsd-fell > b { color: color-mix(in srgb, var(--ui-bad) 75%, var(--ui-text)); font-weight: 600; }
+.nsd-fell > code { color: var(--ui-muted); font: 400 var(--ui-fs-fact)/20px var(--ui-mono); }
+.settings-room .nsd-note-input { flex: 1 1 260px; box-sizing: border-box; min-width: 0; max-width: 620px; min-height: 30px; margin: 0; padding: 4px 9px; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r1); background: var(--ui-ground); color: var(--ui-text);
+  font: 400 var(--ui-fs-fact)/20px var(--ui-font); field-sizing: content; resize: vertical; }
+.nsd-note-input::placeholder { color: var(--ui-muted); }
+.setting-group.is-details .ui-btn { height: 30px; padding: 0 var(--ui-s3); font-size: var(--ui-fs-fact); }
+
+/* The engine's own fields stand in the table's place (#650): cell-settings.js brings the one editor here, whose parts fold.css lays. */
+.settings-room[data-cws-half="fields"] .setting-list { padding: 10px var(--ui-s4); }
+
+/* ── the launch command: the last part of the card ── */
+.setting-command { padding: 6px 12px 6px var(--ui-s4); border-top: 1px solid var(--ui-line); }
+.setting-command-row { display: flex; align-items: center; gap: var(--ui-s3); min-width: 0; }
+.setting-command-row > b { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--ui-text); font: 650 var(--ui-fs-fact)/20px var(--ui-font); text-overflow: ellipsis; white-space: nowrap; }
+.setting-command-words { flex: 1 1 0; min-width: 0; overflow: hidden; background: none; color: var(--ui-muted); font: 400 var(--ui-fs-label)/18px var(--ui-mono); text-overflow: ellipsis; white-space: nowrap; }
+/* A line scrolled to the words lit in it is not cut by «…»: a browser finds the place of the «…» as if nothing were scrolled and paints nothing after it, so the words
+   it was scrolled to were an empty block of colour. */
+.setting-command-words:has(> .is-lit) { text-overflow: clip; }
+.setting-command.is-asking .setting-command-words { opacity: .55; }
+.setting-command-gap { flex: 1 1 0; min-width: 0; color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.45 var(--ui-font); overflow-wrap: anywhere; }
+.setting-command.is-open > .setting-command-row { align-items: flex-start; }
+.setting-command.is-open .setting-command-words { max-height: min(112px, 24cqh); overflow: auto; line-height: 1.6; overflow-wrap: anywhere; scrollbar-width: thin; white-space: normal; }
+.setting-mark { display: grid; flex: none; place-items: center; width: 26px; height: 26px; min-height: 0; margin: -3px 0; padding: 0; border: 0; border-radius: var(--ui-r1); background: none; color: var(--ui-muted); }
+.setting-mark:hover { background: color-mix(in srgb, var(--ui-text) 8%, transparent); color: var(--ui-text); }
+.setting-mark[aria-disabled="true"] { background: none; color: var(--ui-muted); cursor: default; opacity: .55; }
+.bv-src-service { color: var(--ui-muted); }
+.bv-src-build { color: var(--ui-build-quant-ink); }
+.bv-src-alias { color: var(--ui-act-strong); }
+.bv-src-own { color: var(--ui-good); }
+.setting-command-words > .is-lit { background: var(--ui-act-strong); box-shadow: 0 0 0 2px var(--ui-act-strong); color: var(--ui-ground); }
+.setting-command-legend { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 5px 0 3px; font: 400 var(--ui-fs-label)/16px var(--ui-font); }
+.setting-command-legend > .is-aside { margin-inline-start: auto; color: var(--ui-muted); }
+.setting-command-warning { display: flex; align-items: center; gap: 6px; margin: 2px 0 1px; color: color-mix(in srgb, var(--ui-busy) 80%, var(--ui-text)); font: 400 var(--ui-fs-fact)/18px var(--ui-font); }
+.setting-command-warning > svg { flex: none; color: var(--ui-busy); }
+
+/* ── the bar of what is not applied (issue #652, settings-bar.js) ──
+   It reads as the last part of the card and stands outside of what scrolls, so its two buttons are on the screen wherever the table is. A window lower
+   than the page's stack scrolls the block as well — the page's body on a wide screen, the document on a narrow one: there the bar is held at the lower
+   edge of what is seen (launch-path.css). Its words are two lines at most — three where the bar is narrow and the buttons stand in a row of their own,
+   for there two do not hold what it says of one value — and scroll inside them: long names push neither button away. */
+.cw-foot { container: settings-bar / inline-size; flex: none; margin: 0 var(--ui-s4) var(--ui-s3); padding: 7px 12px 7px var(--ui-s4); border: 1px solid var(--ui-line); border-radius: 0 0 var(--ui-r3) var(--ui-r3);
+  background: color-mix(in srgb, var(--ui-act) 13%, var(--ui-well)); }
+/* Empty it takes no room and stays on the page: the keyboard of a button that is gone stands here (#750, held-control.js). */
+.cw-foot:empty { height: 0; margin: 0; padding: 0; border: 0; }
+.cw-foot:focus { outline: none; }
+.settings-room:has(+ .cw-foot:not(:empty)) .setting-card { margin-bottom: 0; border-bottom: 0; border-radius: var(--ui-r3) var(--ui-r3) 0 0; }
+.cw-dirty { display: flex; align-items: center; gap: var(--ui-s2); flex-wrap: wrap; }
+.cw-dirty > svg { flex: none; }
+.cw-dirty.is-saved > svg { color: var(--ui-good); }
+.cw-dirty-text { flex: 1 1 260px; min-width: 0; max-height: 36.25px; overflow-y: auto; scrollbar-width: thin; color: var(--ui-text-dim); font: 400 var(--ui-fs-fact)/1.45 var(--ui-font); overflow-wrap: anywhere; }
+.cw-dirty-text > b { color: var(--ui-text); font-weight: 650; }
+.cw-dirty-why { color: color-mix(in srgb, var(--ui-bad) 75%, var(--ui-text)); font-style: normal; }
+.cw-dirty > .cw-btn { height: 28px; padding: 0 13px; border-radius: var(--ui-r1); font-size: var(--ui-fs-fact); }
+.cw-dirty > .cw-btn:disabled { opacity: .45; cursor: default; }
+@container settings-bar (max-width: 520px) {
+  .cw-dirty-text { flex-basis: 100%; max-height: 54.375px; }
+  .cw-dirty:not(.is-saved) { justify-content: flex-end; }
+}
+
+:is(.set-tile-press, .set-tile > .ui-menu > .ui-btn, .setting-id, .setting-tabs > button, .setting-act, .setting-fold, .setting-names > button, .setting-press, .setting-mark, .sn-advice, .sf-clear, .sf-nudge > button, .sf-slide, .setting-command-words):focus-visible,
+.settings-room :is(.cws-star, .setting-find > input, .nsd-note-input):focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+
+/* ── what a narrower room gives up ── */
+@container settings-step (min-width: 1440px) {
+  .set-tile { flex-basis: calc(100% / var(--tiles-wide) - 6px); }
+}
+@container settings-step (max-width: 1300px) {
+  .setting-act > span { display: none; }
+}
+@container settings-step (max-width: 1040px) {
+  .settings-room > .stage-facts, .setting-ends { column-gap: 14px; }
+  .settings-room > .stage-facts > dl { column-gap: 18px; }
+  .setting-find { max-width: 180px; }
+  .setting-tabs > button { padding-inline: var(--ui-s2); }
+  .setting-acts { column-gap: 10px; }
+  /* What a row asks of the person is whole here; its words in the command are in the command under the table. */
+  .setting-row > .sr-note:is(.is-was, .is-advice, .is-refused, .is-met) { grid-column: 4 / -1; }
+  .setting-row > .sr-note:is(.is-was, .is-advice, .is-refused, .is-met) + .sr-line { display: none; }
+}
+@container settings-step (max-width: 860px) {
+  .set-fact { max-width: 230px; }
+  /* The name gives up its room before the advice does: its press is whole in the longest language. */
+  .setting-row { grid-template-columns: 24px minmax(130px, 190px) 238px minmax(60px, 1fr) minmax(90px, 1fr); }
+}
+/* No room for the explanations and the words of the command. What the row asks of the person stands under its name. */
+@container settings-step (max-width: 760px) {
+  .setting-row { grid-template-columns: 24px minmax(90px, 1fr) minmax(170px, 1.3fr); }
+  .setting-row > :is(.sr-note, .sr-line) { display: none; }
+  .setting-row:has(> .sr-note:is(.is-was, .is-advice, .is-refused, .is-met)) { height: auto; padding-block: 3px; }
+  .setting-row > .sr-note:is(.is-was, .is-advice, .is-refused, .is-met) { display: flex; flex-wrap: wrap; grid-column: 2 / -1; margin-top: -1px; white-space: normal; }
+  .setting-row.is-missed { grid-template-columns: 24px minmax(0, 1fr) auto; height: auto; padding-block: var(--ui-s1); }
+  .setting-row.is-missed > .sr-note { display: block; grid-column: 2 / -1; white-space: normal; }
+  .setting-row.is-missed > .setting-press { grid-column: 2 / -1; }
+}
+@container settings-step (max-width: 560px) {
+  .set-tile { flex-basis: calc(50% - 6px); min-width: 0; }
+  .setting-find { width: 120px; max-width: none; }
+  .setting-say > div { flex-wrap: wrap; }
+  .setting-say-press { flex: 0 1 auto; height: auto; min-height: 26px; padding-block: 3px; text-align: start; white-space: normal; }
+  .setting-group.is-details dl > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .setting-command-legend > .is-aside { margin-inline-start: 0; }
+}
+@container settings-step (max-width: 420px) {
+  .setting-row { grid-template-columns: 24px minmax(0, 1fr) 150px; column-gap: var(--ui-s2); }
+  .sf-box, .sf-list { width: 146px; }
+  .is-main > .sr-field { gap: 6px; padding-inline-end: 18px; }
+  .is-main .sf-box { width: 78px; }
+  .settings-room .is-main .sf-box > input { padding: 0 6px; }
+  /* The two tabs go under the search where a language's words leave it less than it needs. */
+  .setting-tools { flex: 1 1 0; flex-wrap: wrap; justify-content: flex-start; }
+  .setting-find { width: 110px; }
+}
+/* A low room, or a phone's: the step scrolls whole under the bar, for a table of two rows between its parts is no table. Which room is such is measured
+   (settings-fit.js); no rule here asks for the height of the block, for the page first weighs it by its floor. */
+.settings-room.is-whole { display: block; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; scroll-padding: 27px 0 8px; scrollbar-width: thin; }
+.settings-room.is-whole > .setting-card { display: block; overflow: clip; }
+.settings-room.is-whole > .setting-card > .setting-list { overflow: visible; }
+.settings-room.is-whole .setting-command.is-open .setting-command-words { max-height: 112px; }

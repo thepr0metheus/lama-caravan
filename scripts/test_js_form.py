@@ -1777,7 +1777,7 @@ check(yr["prism"][0]["state"] == "unset" and yr["prism"][0]["title"] == f"{UNSET
       and yr["prism"][3] == ["", "", "", "--jinja"],
       "PrismML ведёт себя так же: алиасы YaRN его айдишника пишут три значения, пара ложится в его свои слова; «задан» убирает "
       f"три значения и пару, --jinja остаётся (got {yr['prism']})")
-NO_SCALE = said("bvAdviceNone", words="--rope-scale 3.06", id="E1", flag="--rope-scale")
+NO_SCALE = f"--rope-scale 3.06 — {said('bvAdviceNone', id='E1', flag='--rope-scale')}"
 check(yr["noScale"]["hint"] == f"{YARN_HINT} {english('yarnUnplaced')} {NO_SCALE}" and yr["noScale"]["disabled"] is True
       and yr["noScaleWritten"] == ["", "", "", ""],
       "на E1 нет алиаса с --rope-scale — это слово названо под полем, как пропущенный совет модели; рецепт без него не целый: "

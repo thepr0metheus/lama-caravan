@@ -3,8 +3,8 @@ import { boardCell } from "./remote-cells.js";
 import { SavedRun } from "./saved-run.js";
 import { topology, TOPOLOGY_READINGS } from "./state.js";
 
-// «Saved, and the process still runs on what it was started with», for the settings of an assembly (issue #652). When the page says it and when
-// it stops is the page's one memory (saved-run.js); what that memory compares is told here.
+// «Saved», and «Saved, and the process still runs on what it was started with», for the settings of an assembly (issue #652). When the page says it and
+// when it stops is the page's one memory (saved-run.js); what that memory compares is told here.
 //
 // Two records of the board cannot be compared as they are. A field typed and brought back stays in the record as an empty word or as the default it
 // was shown by, and the form reads both records alike. To the operator these are the same settings, and nothing waits for a restart. So a
@@ -46,11 +46,11 @@ export class SettingsRun {
     return !!server && SettingsRun.of(server).sent !== null;
   }
 
-  /** The dictionary's key of the line under the settings of assembly `key`. "" is no line: nothing waits for a restart, or nobody knows what runs. */
+  /** The dictionary's key of the line under the settings of assembly `key`: saved here, and whether that waits for a restart. "" is no line: nothing was
+   *  saved here since its launch. */
   static line(key) {
     const server = boardCell(key);
-    const line = server ? SettingsRun.of(server).run.line(SettingsRun.PLACE) : "";
-    return line === "saved" ? "" : line;
+    return server ? SettingsRun.of(server).run.line(SettingsRun.PLACE) : "";
   }
 
   /** Settings in one string. An empty field, or an empty list of the train's places, is no field, and the order says nothing. The role words are the

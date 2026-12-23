@@ -269,21 +269,20 @@ excused. The view of the page did not change at this step: every build still sto
 
 ## A build's values by alias in the build form (#650, step 4)
 
-The Settings tab of a build (`static/js/cell-settings.js`, the rules in `static/js/build-values.js`) says the build by alias, as the
-owner's mockups of 2026-12-12 drew it.
+The Settings step of a build (`static/js/cell-settings.js`, the rules in `static/js/build-values.js`) says the build by alias, as the
+owner's mockups of 2026-12-12 drew it. Since #752 it is one table, a setting a row (`docs/frontend.md`, «The Settings step»).
 
-- **The engine ID.** A build picks an engine ID, not an engine. The tab leads with the build's ID, its engine and version, and how many
-  aliases have a command on it. The picker lists the IDs by engine; an ID whose engine does not take the build's model, and an ID of
+- **The engine ID.** A build picks an engine ID, not an engine. The step leads with the build's ID, its engine and version; how many
+  aliases have a command on it is said by the tab «All N». The picker lists the IDs by engine; an ID whose engine does not take the build's model, and an ID of
   commands only, are not offered, each with why. An ID of the build's engine is taken at once. An ID of another engine is tried first:
-  the tab says which set aliases have no command there (their values stay in the build and leave the line) and which values its commands
+  the step says which set aliases have no command there (their values stay in the build and leave the line) and which values its commands
   do not take (not written into its fields). A pick is applied by Apply, as a field is: the save sends `engineId`
   (`POST /api/topology/server-cell/save-config`), and the board's row of a build says the ID it is kept on (`engineId`).
 - **The rows.** The aliases with a command on the build's engine ID, by the groups and places of this page. A row's input is by the
-  alias's template, its hint says what the template takes, and beside it stands what the command writes into the line for the value —
-  or «nothing» and why. The caravan's own values are said as such: an unset window of a llama.cpp build is the model's, unset threads
-  are the place's. A row whose fields say what the template does not take says that the line takes the fields' words as they are,
-  as the line of today does. A switch offers «not set» only where the form can leave its fields with no value: a toggle the form
-  states itself is always on or off.
+  alias's template, its hover says what the template takes, and beside it stand the words the launch command has for the value, as the
+  controller built it — or that the value writes nothing. The caravan's own values are said as such: an unset window of a llama.cpp build
+  is the model's, unset threads are the place's. A value the template does not take is said so in its row and shuts Apply. «—» of a switch
+  and of a list means that nothing is set and the engine decides.
 - **Older builds.** The controller compares the old line with the proposed values before moving a build. If these
   differ, it preserves the fields and records a refusal. Review the values in Settings before applying them.
   A service field cannot supply a missing alias value.
@@ -297,8 +296,9 @@ owner's mockups of 2026-12-12 drew it.
   the alias's template does not take, is not written and is named, with the way to this page. A build of an engine that does not read
   llama.cpp's config is advised nothing.
 - **As today.** The service fields, the 27 build fields (plan question 4, advice A) and the build's own words stand behind one button,
-  «Service fields and assembly fields»; the fields the aliases show are not repeated there, nor the runner tabs. «Only set or advised»,
-  the search, the star, «Save as a set…» and Apply stay. The tab's links (`/engines`, `/params`) go in this tab, by the caravan's rule.
+  «Service fields and assembly fields»; the fields the aliases show are not repeated there, nor the runner tabs. The empty ones wait
+  behind «Show all» (#752). The search, the star, «Save as a set…» and Apply stay. The tab's links (`/engines`, `/params`) go in this
+  tab, by the caravan's rule.
 - **The line.** Under the rows, the line as the controller builds it (`/api/llama-command-preview`, `runnerCommand`, with the form's
   `engineId`, so the version checked is the one that start runs on), each word by its source: the service part, the build's fields,
   the aliases' commands, the build's own words. The service part is the launcher, where it listens, the model and its name, and every

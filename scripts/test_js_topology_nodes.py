@@ -182,9 +182,9 @@ const MDL = (extra = {}) => ({ name: "qwen3:8b", type: "", format: "gguf", famil
   maxContextLength: null, expiresAt: "", instances: null, ...extra });
 const SOON = new Date(1_700_000_100_000 + 600_000).toISOString();
 // What the launch block shows of a folded cell (issue #104, stage 2: the window and its tabs are gone), read back as values: the row of facts of
-// its Power node with what is to be known under it (issue #676), its panels as the stage's nodes draw them — the log, the settings with what is
-// not applied, the talk only where there is a way to talk (launch-cell-stage.js) — the "⋯" of its path, and, as a mark of the test's own, the
-// runner the panels are of. A pin of the builder compares these, not markup.
+// its Power node with what is to be known under it (issue #676), its panels as the stage's nodes draw them — the log, the talk only where there is a
+// way to talk (launch-cell-stage.js) —, the settings' own room with what is not applied (cell-settings.js, #752), the "⋯" of its path, and, as a mark
+// of the test's own, the runner the panels are of. A pin of the builder compares these, not markup.
 const { StageParts } = await import(pathToFileURL(process.env.JS_ROOT + "/stage-parts.js").href);
 const drawDetails = (node, server, options = {}) => {
   const picks = new Map();
@@ -193,7 +193,7 @@ const drawDetails = (node, server, options = {}) => {
   if (!d) return "";
   const { facts, notice, alerts, slots, empty } = d.overview;
   return StageParts.factsHtml(facts) + notice + alerts + slots + (empty && `<p class="cw-empty" data-details-empty>${empty}</p>`)
-    + ["log", "settings"].map((id) => d.panel(id)).join("") + (d.talkable ? d.panel("talk") : "") + d.footHtml() + d.moreHtml()
+    + d.panel("log") + (d.talkable ? d.panel("talk") : "") + d.settings() + d.footHtml() + d.moreHtml()
     + `<i data-details-runner="${d.runner}"></i>`;
 };
 const drawPair = (node, server, options={}) => m.nodeServerCardHtml(node, server, options) + drawDetails(node, server, options);
@@ -201,7 +201,7 @@ const CW = (html) => {
   const h = norm(html);
   const strip = (x) => String(x || "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
   const seg = (id) => { const at = h.indexOf(`data-cell-window-panel="${id}"`); if (at < 0) return null;
-    const next = h.indexOf("data-cell-window-panel=", at + 10); return h.slice(at, next < 0 ? h.length : next); };
+    const next = [h.indexOf("data-cell-window-panel=", at + 10), h.indexOf("data-setting-room", at)].filter((i) => i > 0); return h.slice(at, next.length ? Math.min(...next) : h.length); };
   const pairs = (x) => [...String(x || "").matchAll(/<dt>([^<]*)<\/dt><dd>([^<]*)<\/dd>/g)].map((m) => [m[1], m[2]]);
   const band = h.match(/<div class="cw-band ([a-z]+)" role="status" data-t="cell-window-band" data-t-id="[^"]*" data-t-state="([a-z]+)">/) || [];
   const sub = h.match(/<div class="cw-band-sub">(.*?)<\/div>(?:<button|<\/div>)/) || [];
@@ -231,12 +231,12 @@ const CW = (html) => {
     chat: (h.match(/data-cell-chat-view="([^"]*)" data-cell-chat-carried="([^"]*)" data-t="cell-chat" data-t-id="[^"]*" data-t-state="([a-z]+)"/) || []).slice(1),
     chatPage: (h.match(/class="cw-chat-page" href="([^"]*)"/) || [])[1] ?? "",
     chatModel: (h.match(/data-cell-chat-model="([^"]*)"/) || [])[1] ?? null,
-    // The settings edited in the window (cell-settings.js): the editor, the map's place and the foot's slot, [key, state] each.
+    // The settings edited in the block (cell-settings.js): the step's room, the map's place and the foot's slot, [key, state] each; the lines about the
+    // whole step.
     editor: (h.match(/data-cell-settings-view="([^"]*)" data-t="cell-settings" data-t-id="[^"]*" data-t-state="([a-z]+)"/) || []).slice(1),
+    says: [...h.matchAll(/class="setting-say[^"]*"[^>]*><div>.*?<span>([^<]*)<\/span>/g)].map((x) => x[1].replace(/&#39;/g, "'")),
     map: (h.match(/data-cell-window-place="([^"]*)" data-t="cell-window-place" data-t-id="[^"]*" data-t-state="([a-z]+)"/) || []).slice(1),
     foot: (h.match(/<div class="cw-foot" data-cell-window-foot="([^"]*)" data-running="([^"]*)"[^>]*>/) || []).slice(1),
-    settings: { rows: pairs(seg("settings")), buttons: buttons(seg("settings")),
-                lead: strip((String(seg("settings") || "").match(/<p class="cw-lead">(.*?)<\/p>/) || [])[1]) },
     memory: { cards: [...String(seg("memory") || "").matchAll(/<span class="cw-mem-name">([^<]*)<\/span><span class="cw-mem-figure"[^>]*>([^<]*)<\/span><span class="cw-mem-sub">([^<]*)<\/span>/g)].map((m) => [m[1], m[2], m[3]]),
               rows: pairs(seg("memory")), buttons: buttons(seg("memory")) },
   };
@@ -266,26 +266,6 @@ _SHARER_ROW = json.dumps({"id": "x-share", "words": {"name": {"en": "Sharer"}}, 
 
 # (id, setup, expression, expected JSON string, message). Filled from the pin
 # workflow; see the OOP-rewrite journal (private), phase 7, snapshot 6.
-# The side panel's line (#651, build-values.js CellLines), read back as values: the block of cell c22001 as the panel draws it — its state,
-# its head, its words and its copy — and what was asked of the controller. Each pin awaits its own asking.
-_LINE_SETUP = (r"""await (async () => { const made = document.createElement; const put = document.body.appendChild; let html = '';"""
-    r""" document.createElement = () => ({ style: {}, dataset: {}, setAttribute() {}, appendChild() {},"""
-    r""" set innerHTML(h) { html = h; }, get firstElementChild() { return { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], remove() {} }; } });"""
-    r""" document.body.appendChild = () => {};"""
-    r""" const dc = await import(pathToFileURL(process.env.JS_ROOT + "/cell-details-control.js").href);"""
-    r""" const bv = await import(pathToFileURL(process.env.JS_ROOT + "/build-values.js").href);"""
-    r""" bv.CELL_LINES.kept.clear(); bv.CELL_LINES.builds.clear(); globalThis.__fetchCalls.length = 0;"""
-    r""" const PATH = "/api/llama-command-preview";"""
-    r""" const asked = () => globalThis.__fetchCalls.filter((c) => c.path === PATH).map((c) => JSON.parse(c.body));"""
-    r""" const settle = () => new Promise((done) => { setTimeout(done, 20).ref?.(); });"""
-    r""" const put_ = (config, extra = {}) => st.setTopology({ ...st.topology, nodes: [{ ...node, servers: [mk({ phase: "stopped", engineId: "E1", slotConfig: config, ...extra })] }] });"""
-    r""" const draw = () => { html = ''; try { html = m.nodeServerDetailHtml("c22001"); } catch (e) { return 'threw: ' + e.message; }"""
-    r""" const block = html.match(/<div class="nsd-cfg-section" data-t="cell-line" data-t-id="([^"]*)" data-t-state="([^"]*)">(.*?)<\/div><pre[^>]*>([\s\S]*?)<\/pre><\/div>/);"""
-    r""" if (!block) return { html };"""
-    r""" const words = block[4].replace(/<[^>]*>/g, '').split(/\s+/).filter(Boolean);"""
-    r""" const copy = (block[3].match(/data-cell-command-copy="([^"]*)"/) || [])[1] ?? null;"""
-    r""" return { id: block[1], state: block[2], head: block[3].replace(/<button[\s\S]*$/, '').replace(/<[^>]*>/g, '').trim(), words, copy }; };""")
-
 PINS = [
     # ── card_phases ──
     ('card_anchor_stopped_configured_full',
@@ -1178,23 +1158,22 @@ PINS = [
     # #651 step 5 (a review finding at #673, the coordinator's letter of 2026-12-13): a build on values keeps the fields its move left for
     # the way back, the old window field among them, and no start reads them. The page says the window the controller says (`ctxMax`, and
     # `ctxServed` while the server runs): null is a window the engine decides, and no chip, line or fact says a number for it then; the
-    # trained window's 🎓 stays. The card's 🪟, its 🎓, the folded line's window, the window among the Power node's facts, the side panel's 🪟.
+    # trained window's 🎓 stays. The card's 🪟, its 🎓, the folded line's window, the window among the Power node's facts. The window in the table of
+    # the settings is held by test_js_cell_settings.py (idle_rows, window_of_the_model).
     ('window_is_the_controller_s_and_never_the_field_a_move_left',
      'st.setState({ config: {}, runners: [{ id: "llama-server", tokenContext: true }], artifacts: [], models: [], paths: {} });'
      ' const look = (srv) => { const card = norm(m.nodeServerCardHtml(node, srv)); const line = norm(m.nodeServerCardHtml(node, srv, { fold: true }));'
-     ' st.setTopology({ ...st.topology, nodes: [{ ...node, servers: [srv] }] }); let side = "";'
-     ' try { side = norm(m.nodeServerDetailHtml("c22001")); } catch (e) { side = "threw: " + e.message; }'
      ' const chip = (h) => (h.match(/<span class="mbadge mbadge-ctx"[^>]*>⟦context-window⟧ ([^<]*)<\\/span>/) || [])[1] ?? null;'
      ' return [chip(card), card.includes("mbadge-trained"), (line.match(/data-t="cell-row-ctx"[^>]*>([^<]*)</) || [])[1] ?? null,'
-     ' CW(drawDetails(node, { ...srv, phase: "running" })).facts.context?.[0] ?? null, side.startsWith("threw") ? side : chip(side)]; };'
+     ' CW(drawDetails(node, { ...srv, phase: "running" })).facts.context?.[0] ?? null]; };'
      ' const kept = { RUNNER: "llama-server", MODEL_FILE: "a.gguf", CTX_SIZE: "32768" };',
      '[look(mk({ ctxMax: null, ctxTrained: 131072, slotConfig: { ...kept, roleWords: { context: null } } })),'
      ' look(mk({ ctxMax: 65536, ctxTrained: 131072, slotConfig: { ...kept, roleWords: { context: "65536" } } })),'
      ' look(mk({ ctxMax: null, ctxTrained: 131072, slotConfig: kept }))]',
-     json.dumps([[None, True, "⟦trained⟧ 131k", "not reported", None], ["65.5k", True, "⟦context-window⟧ 65.5k / ⟦trained⟧ 131k", "65.5k of 131k", "65.5k"],
-                 [None, True, "⟦trained⟧ 131k", "not reported", None]], ensure_ascii=False),
+     json.dumps([[None, True, "⟦trained⟧ 131k", "not reported"], ["65.5k", True, "⟦context-window⟧ 65.5k / ⟦trained⟧ 131k", "65.5k of 131k"],
+                 [None, True, "⟦trained⟧ 131k", "not reported"]], ensure_ascii=False),
      '#651 шаг 5 (находка ревью к #673): окно сборки — слово контроллера (ctxMax): сборка на значениях со старым полем окна, '
-     'которое перенос оставил для отката, его не показывает ни на карточке, ни в строке, ни в фактах «Питания», ни в боковой панели; '
+     'которое перенос оставил для отката, его не показывает ни на карточке, ни в строке, ни в фактах «Питания»; '
      'ctxMax null — окно решает движок: числа окна нет, 🎓 остаётся; negative: окно значений показано везде одним числом; '
      'сборка на полях без ctxMax тоже не берёт число из поля'),
     ('ctx_999',
@@ -2969,114 +2948,18 @@ PINS = [
      "[(m.nodesLaneHtml().match(/data-fold-mode=\"line\"/g) || []).length, (cf.CARD_FOLD.densities = { cells: \"full\" }, (m.nodesLaneHtml().match(/data-fold-mode=/g) || []).length), (m.nodesLaneHtml().match(/data-t=\"cell-card\"/g) || []).length]",
      "[2,0,2]",
      "positive: лента ячеек просит сворачивание — две тихие ячейки стоят строками; лента «full» — ни одной строки, те же две карточки"),
-    # #651: a build of the llama.cpp family starts from the commands of its aliases, and the side panel shows the line the controller builds
-    # for it — the same the Settings tab names «Новая команда (на машине)» (build-values.js CellLines): one asking of
-    # /api/llama-command-preview with the build's config, its machine and its engine ID, made only while the operator keeps the block open.
-    # The page builds no line of its own: its copy of the builder drew, after #651 step 1, a line no start runs.
-    ("server_detail_line_is_the_controller_s",
+    # #651, #752: the launch command is the controller's, and it is asked for the one build whose Settings step stands on the page
+    # (test_js_cell_settings.py command, command_order, command_gaps, command_asked). The board's drawing asks for nobody's: a machine has a hundred builds,
+    # and to name the source of a word the controller goes over every field of a build.
+    ("settings_command_is_asked_by_no_drawing",
      "",
-     _LINE_SETUP +
-     " globalThis.__fetchReply[PATH] = { ok: true, tokens: [\"/l/llama-server\", \"--host\", \"127.0.0.1\", \"--port\", \"{{PORT}}\", \"--rope-scaling\", \"yarn\", \"--jinja\"],"
-     " command: \"/l/llama-server --host 127.0.0.1 --port {{PORT}} --rope-scaling yarn --jinja\", owners: [], basis: \"values\","
-     " sources: [\"service\", \"service\", \"service\", \"service\", \"service\", \"alias\", \"alias\", \"own\"] };"
-     " try { dc.CELL_DETAILS.command = \"c22001\";"
-     " put_({ RUNNER: \"llama-server\", MODEL_FILE: \"a.gguf\", CTX_SIZE: \"100000\", roleWords: { context: \"100000\" } });"
-     " const first = draw(); await settle(); const ready = draw(); const again = draw();"
-     " return [first, ready, again.state, asked()]; }"
-     " finally { dc.CELL_DETAILS.command = \"\"; delete globalThis.__fetchReply[PATH]; document.createElement = made; document.body.appendChild = put; } })()",
-     json.dumps([{"id": "c22001", "state": "asking", "head": "New command (on the machine)", "words": ["Building", "the", "line…"], "copy": None},
-                 {"id": "c22001", "state": "ready", "head": "New command (on the machine)",
-                  "words": ["/l/llama-server", "--host", "127.0.0.1", "--port", "{{PORT}}", "--rope-scaling", "yarn", "--jinja"],
-                  "copy": "/l/llama-server --host 127.0.0.1 --port {{PORT}} --rope-scaling yarn --jinja"},
-                 "ready",
-                 [{"config": {"RUNNER": "llama-server", "MODEL_FILE": "a.gguf", "CTX_SIZE": "100000"}, "runnerCommand": True,
-                   "hostId": "h1", "engineId": "E1"}]], ensure_ascii=False),
-     "positive: блок открыт — панель спрашивает строку у контроллера (config сборки без roleWords, машина, айдишник), пока ждёт — так и "
-     "говорит, ответ рисует слово в слово и копирует его command; negative: вторая и третья отрисовка доски не спрашивают снова — строка "
-     "та же, пока сборка та же"),
-    ("server_detail_line_asks_nothing_while_shut",
-     "",
-     _LINE_SETUP +
-     " try { put_({ RUNNER: \"llama-server\", MODEL_FILE: \"a.gguf\" }); const shut = draw();"
-     " return [shut.state, shut.words, shut.copy, asked().length]; }"
-     " finally { document.createElement = made; document.body.appendChild = put; } })()",
-     '["folded",[],null,0]',
-     "negative: блок закрыт — ни одного вопроса контроллеру (он перебирает поля сборки, чтобы назвать источник слова), и строки своей "
-     "страница не строит"),
-    ("server_detail_line_opens_by_the_operator",
-     "",
-     _LINE_SETUP +
-     " const painted = []; const doc = { querySelectorAll: (sel) => [{ set outerHTML(h) { painted.push([sel, (h.match(/data-t-state=\"([^\"]*)\"/) || [])[1]]); } }] };"
-     " bv.CELL_LINES.doc = () => doc;"
-     " globalThis.__fetchReply[PATH] = { ok: true, tokens: [\"/l/llama-server\", \"--jinja\"], command: \"\", owners: [] };"
-     " try { put_({ RUNNER: \"llama-server\", MODEL_FILE: \"a.gguf\" }); draw();"
-     " const view = { dataset: { cellId: \"c22001\" }, querySelector: () => null };"
-     " const details = { open: false }; const summary = { parentElement: details };"
-     " const target = { closest: (sel) => sel === \"[data-cell-details-live]\" ? view : sel === \".cell-details-command > summary\" ? summary : null, ownerDocument: null };"
-     " dc.CELL_DETAILS.click({ target }); await settle(); const opened = [dc.CELL_DETAILS.command, asked().length, painted.slice()];"
-     " details.open = true; dc.CELL_DETAILS.click({ target }); const shut = [dc.CELL_DETAILS.command, asked().length];"
-     " details.open = false; dc.CELL_DETAILS.click({ target }); await settle();"
-     " return [opened, shut, asked().length, draw().copy]; }"
-     " finally { dc.CELL_DETAILS.command = \"\"; bv.CELL_LINES.doc = () => globalThis.document; delete globalThis.__fetchReply[PATH];"
-     " document.createElement = made; document.body.appendChild = put; } })()",
-     json.dumps([["c22001", 1, [['[data-t="cell-line"][data-t-id="c22001"]', "asking"], ['[data-t="cell-line"][data-t-id="c22001"]', "ready"]]],
-                 ["", 1], 2, "/l/llama-server --jinja"]),
-     "positive: оператор открыл блок — строка спрошена сразу и нарисована дважды: «спрашиваю» и ответ; закрыл — вопросов нет; открыл снова — "
-     "спрошено ещё раз (строку, которую контроллер не дал, следующий взгляд не теряет); копия без command ответа — его слова через пробел"),
-    ("server_detail_line_asks_again_for_a_changed_build",
-     "",
-     _LINE_SETUP +
-     " try { dc.CELL_DETAILS.command = \"c22001\";"
-     " put_({ RUNNER: \"llama-server\", MODEL_FILE: \"a.gguf\" }); draw(); await settle(); draw();"
-     " put_({ RUNNER: \"llama-server\", MODEL_FILE: \"a.gguf\", CTX_SIZE: \"8192\" }); const changed = draw(); await settle();"
-     " put_({ RUNNER: \"llama-server\", MODEL_FILE: \"a.gguf\", CTX_SIZE: \"8192\" }, { engineId: \"E7\" }); draw(); await settle();"
-     " return [changed.state, asked().map((body) => [body.config.CTX_SIZE ?? null, body.engineId])]; }"
-     " finally { dc.CELL_DETAILS.command = \"\"; document.createElement = made; document.body.appendChild = put; } })()",
-     '["asking",[[null,"E1"],["8192","E1"],["8192","E7"]]]',
-     "positive: сборка поменялась (окно, айдишник) — панель спрашивает строку заново; negative: сборка та же — нет"),
-    ("server_detail_line_keeps_the_answer_of_the_build_as_it_stands",
-     "",
-     _LINE_SETUP +
-     " const ask = bv.CELL_LINES.ask; const replies = []; bv.CELL_LINES.ask = (config) => new Promise((done) => replies.push([config.MODEL_FILE, done]));"
-     " try { dc.CELL_DETAILS.command = \"c22001\";"
-     " put_({ RUNNER: \"llama-server\", MODEL_FILE: \"a.gguf\" }); draw();"
-     " put_({ RUNNER: \"llama-server\", MODEL_FILE: \"b.gguf\" }); draw(); await settle();"
-     " replies[1][1]({ ok: true, tokens: [\"/l/llama-server\", \"--model\", \"b.gguf\"], command: \"\", owners: [] }); await settle();"
-     " replies[0][1]({ ok: true, tokens: [\"/l/llama-server\", \"--model\", \"a.gguf\"], command: \"\", owners: [] }); await settle();"
-     " return [replies.map(([model]) => model), draw().words]; }"
-     " finally { bv.CELL_LINES.ask = ask; dc.CELL_DETAILS.command = \"\"; document.createElement = made; document.body.appendChild = put; } })()",
-     '[["a.gguf","b.gguf"],["/l/llama-server","--model","b.gguf"]]',
-     "negative: ответ о прежней сборке пришёл позже ответа о нынешней — панель его не рисует: строка та, что у сборки сейчас"),
-    ("server_detail_line_says_the_refusal",
-     "",
-     _LINE_SETUP +
-     " try { dc.CELL_DETAILS.command = \"c22001\";"
-     " globalThis.__fetchReply[PATH] = { ok: false, error: \"engine ID E1 names no engine\", tokens: [] };"
-     " put_({ RUNNER: \"llama-server\", MODEL_FILE: \"a.gguf\" }); draw(); await settle(); const refused = draw();"
-     " globalThis.__fetchReply[PATH] = { ok: true, tokens: [], command: \"\", owners: [] };"
-     " put_({ RUNNER: \"llama-server\", MODEL_FILE: \"\" }); draw(); await settle(); const none = draw();"
-     " globalThis.__fetchReply[PATH] = () => { throw new TypeError(\"network\"); };"
-     " put_({ RUNNER: \"llama-server\", MODEL_FILE: \"b.gguf\" }); draw(); await settle(); const lost = draw();"
-     " return [refused, none.state, none.words.join(' '), lost.state, lost.words.join(' ')]; }"
-     " finally { dc.CELL_DETAILS.command = \"\"; delete globalThis.__fetchReply[PATH]; document.createElement = made; document.body.appendChild = put; } })()",
-     json.dumps([{"id": "c22001", "state": "refused", "head": "New command (on the machine)", "words": ["engine", "ID", "E1", "names", "no", "engine"], "copy": None},
-                 "none", "The line cannot be built now: pick a model and an engine.", "unavailable", "The controller did not return a command."], ensure_ascii=False),
-    "positive: отказ контроллера панель говорит его словами — это отказ, который встретит старт; пустая строка (модели нет) и сеть, "
-     "которая не ответила, — каждое своим словом, без копии и без слов строки"),
-    # #651 step 5: a build on values starts from its values, not from its fields — the panel asks its line with the values the board's
-    # row says the build keeps (`slotValues`), and a change of them alone is a changed build.
-    ("server_detail_line_is_asked_with_the_build_s_values",
-     "",
-     _LINE_SETUP +
-     " try { dc.CELL_DETAILS.command = \"c22001\"; const cfg = { RUNNER: \"llama-server\", MODEL_FILE: \"a.gguf\" };"
-     " put_(cfg, { slotValues: { context: \"8192\" } }); draw(); await settle(); draw();"
-     " put_(cfg, { slotValues: { context: \"4096\" } }); draw(); await settle();"
-     " put_(cfg); draw(); await settle();"
-     " return asked().map((body) => [body.engineId, \"values\" in body ? body.values : \"-\"]); }"
-     " finally { dc.CELL_DETAILS.command = \"\"; document.createElement = made; document.body.appendChild = put; } })()",
-     '[["E1",{"context":"8192"}],["E1",{"context":"4096"}],["E1","-"]]',
-     "#651 шаг 5: строку сборки на значениях панель спрашивает с её значениями (`slotValues` строки доски); смена одних значений — "
-     "другая сборка, и строка спрашивается снова; negative: те же значения — без вопроса; сборка без значений — без поля значений"),
+     "await (async () => { const asked = () => globalThis.__fetchCalls.filter((c) => c.path === \"/api/llama-command-preview\").length, before = asked();"
+     " const rows = [mk({ phase: \"stopped\", engineId: \"E1\" }), { ...mk({ phase: \"running\" }), cellId: \"c22002\" }]; st.setTopology({ ...st.topology, nodes: [{ ...node, servers: rows }] });"
+     " m.nodesLaneHtml(); m.nodesLaneHtml(\"h1\"); const drawn = rows.map((row) => CW(drawDetails(node, row, { fold: true })).editor[0]);"
+     " await new Promise((done) => { setTimeout(done, 20).ref?.(); }); return [drawn, asked() - before]; })()",
+     '[["c22001","c22002"],0]',
+     "negative: доска нарисована, и шаг «Настройки» двух сборок тоже — контроллер ни о чьей команде не спрошен: спрашивает шаг, который стоит на странице, "
+     "и только о своей сборке (#651, #752)"),
     ("settings_tab_gets_the_build_s_values_from_the_board",
      "",
      "await (async () => { const cs = await import(pathToFileURL(process.env.JS_ROOT + \"/cell-settings.js\").href);"
@@ -3086,18 +2969,6 @@ PINS = [
      '[{"context":"8192"},null,null]',
      "#651 шаг 5: вкладка «Настройки» получает значения сборки из строки доски (`slotValues`) вместе с её конфигом; negative: "
      "значения списком и сборка без значений — вкладка значений не держит (null)"),
-    # 2026-10-17: the cell's address in its window is a plain link in this tab — no target, no ↗ (the arrow promised a new tab).
-    ("server_detail_names_no_address_of_the_cell",
-     "",
-     "(() => { const made = document.createElement; const put = document.body.appendChild; let html = ''; document.createElement = () => ({ style: {}, dataset: {}, setAttribute() {}, appendChild() {}, set innerHTML(h) { html = h; }, get firstElementChild() { return { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], remove() {} }; } }); document.body.appendChild = () => {};"
-     " const open = (s) => { html = ''; st.setTopology({ ...st.topology, nodes: [{ ...node, servers: [s] }] }); try { html = m.nodeServerDetailHtml(\"c22001\"); } catch (e) {} return html; };"
-     " try { return [mk({ phase: \"stopped\" }), mk({ phase: \"running\" }), mk({ phase: \"stopped\", slotConfig: { CELL_KIND: \"command\", RUNNER: \"custom\", COMMAND: \"python srv.py --port $PORT\" }, savedCommand: \"python srv.py --port $PORT\" })].map((s) => { const h = open(s);"
-     " return [h.includes(\"nsd-addr\"), /10\\.0\\.0\\.5:\\d/.test(h), /[^\\w{]22001\\b/.test(h), (h.match(/--port <span class=\"cmd-value\">([^<]*)</) || h.match(/export PORT=([^<\\n]*)/) || [])[1] ?? null]; }); }"
-     " finally { document.createElement = made; document.body.appendChild = put; } })()",
-     '[[false,false,false,null],[false,false,false,null],[false,false,false,"{{PORT}}"]]',
-     "negative (2026-11-08): подробности ячейки не называют её адреса — ни ссылки, ни «10.0.0.5:22001»: порт у ячейки только на прогон, а "
-     "запросы приходят к ней через модель машины; команда командной ячейки говорит порт заглушкой {{PORT}}, которую скаут заполняет при "
-     "старте (LlamaArgs::LEASED_PORT), а не номером; у ячейки llama.cpp строка — контроллера (#651), и при закрытом блоке её слов нет"),
 
     # ── the voice window's 🎙 on a cell's card (voice-talk.js TalkCell.buttonHtml) ──
     ('talk_button_running_voice_cell',
@@ -4023,6 +3894,11 @@ def _ago(age):
     return _en("nodeScoutLastReport").replace("{ago}", age)
 
 
+# «Build details» of the Settings step as values: the rows of a build the board has (server-detail.js).
+_DETAIL = ('const { ServerDetail } = await import(pathToFileURL(process.env.JS_ROOT + "/server-detail.js").href);'
+           ' const board = (servers, more = {}) => st.setTopology({ ...st.topology, ...more, nodes: [{ ...node, servers }] });')
+
+
 # The window of variant Г (1.3.621) as the board builds it: what each part is drawn from, read back by CW(). The words come out of en.js.
 def _j(value):
     return json.dumps(value, ensure_ascii=False)
@@ -4068,10 +3944,10 @@ PINS += [
      "negative: ячейка без модели, командная сборка, путь диска машины — ссылок нет"),
     ("win_panels_no_tabs",
      'const detailControl = await import(pathToFileURL(process.env.JS_ROOT + "/cell-details-control.js").href);',
-     '(w => [w.panels, w.strip, typeof detailControl.CELL_DETAILS.tabs])(CW(drawDetails(node, mk({ phase: "stopped" }), { fold: true })))',
-     '[["log","settings"],false,"undefined"]',
-     "issue #104, этап 2: у сборки — панели узлов сцены (журнал, настройки), без чата у ячейки, с которой не говорят; negative: ни полосы "
-     "вкладок, ни вкладки, которую держало бы окно, — узел, показанный сцене, держит сам блок сборки (machine-build.js nodes)"),
+     '(w => [w.panels, w.editor, w.strip, typeof detailControl.CELL_DETAILS.tabs])(CW(drawDetails(node, mk({ phase: "stopped" }), { fold: true })))',
+     '[["log"],["c22001","idle"],false,"undefined"]',
+     "issue #104, этап 2: у сборки — панель узла сцены (журнал) и свой шаг настроек (#752), без чата у ячейки, с которой не говорят; negative: ни "
+     "полосы вкладок, ни вкладки, которую держало бы окно, — узел, показанный сцене, держит сам блок сборки (machine-build.js nodes)"),
 
 
     ("win_failed_log_and_band",
@@ -4109,37 +3985,24 @@ PINS += [
 
     ("win_settings_editor_of_llama",
      "",
-     '(w => [w.settings, w.editor, w.map, w.foot, w.memory.rows, w.memory.buttons])(CW(drawDetails(node, mk({ phase: "stopped", slotConfig: { RUNNER: "llama-server", MODEL_FILE: "a.gguf", CTX_SIZE: "32768", PARALLEL: "2", THREADS: "8" } }), { fold: true })))',
-     '[{"rows": [], "buttons": [], "lead": "What this assembly runs with; its fields open with the button below."}, ["c22001", "idle"], [], ["c22001", ""], [], []]',
-     "positive: ячейка llama.cpp, которую можно настраивать, — редактор её полей в узле «Настройки» (idle, пока форма не заполнена для неё) "
-     "вместо сводки «главного»; кнопки в диалог нет — вкладка и есть полный редактор, второй двери к тем же полям нет (issue #195); "
+     '(w => [w.says, w.editor, w.map, w.foot, w.memory.rows, w.memory.buttons])(CW(drawDetails(node, mk({ phase: "stopped", slotConfig: { RUNNER: "llama-server", MODEL_FILE: "a.gguf", CTX_SIZE: "32768", PARALLEL: "2", THREADS: "8" } }), { fold: true })))',
+     _j([[_en("bvIdle")], ["c22001", "idle"], [], ["c22001", ""], [], []]),
+     "positive: ячейка llama.cpp, которую можно настраивать, — редактор её настроек в узле «Настройки» (idle, пока форма не заполнена для неё: значения "
+     "открыты для чтения, так и сказано); кнопки в диалог нет — шаг и есть полный редактор, второй двери к тем же полям нет (issue #195); "
      "в «Памяти» — место карты вместо сводки сохранённого размещения; подвал есть, пуст, сборка не работает"),
-    ("win_settings_summary_while_busy",
-     'rc._pendingCellActions.set("c22001", "start");',
-     '(w => [w.settings.rows, w.editor, w.map, w.foot])(CW(drawDetails(node, mk({ phase: "stopped", slotConfig: { RUNNER: "llama-server", MODEL_FILE: "a.gguf", CTX_SIZE: "32768", PARALLEL: "2", THREADS: "8" } }), { fold: true })))',
-     _j([[[_en("cwRowContext"), "32768"], [_en("cwRowSlots"), "2"], [_en("cwRowThreads"), "8"]], [], [], []]),
-     "negative: ячейку сейчас настраивать нельзя — редактора, карты и подвала нет; «главное» llama.cpp — из полей ячейки, пустые не рисуются"),
-    ("win_settings_summary_reads_a_build_on_values_by_its_roles",
-     'rc._pendingCellActions.set("c22001", "start"); st.setState({ ...st.state, runners: [' + _LLAMA_ROW + '] });',
-     '[{ context: "65536", parallel: "2", "kv-cache": "q8_0", batch: "2048", ubatch: "512", threads: null },'
-     ' { context: null, parallel: null, "kv-cache": null, batch: null, ubatch: null, threads: "8" }, {}]'
-     '.map((words) => CW(drawDetails(node, mk({ phase: "stopped", slotConfig: { RUNNER: "llama-server", MODEL_FILE: "a.gguf", CTX_SIZE: "131072",'
-     ' PARALLEL: "4", CACHE_TYPE_K: "f16", CACHE_TYPE_V: "f16", BATCH_SIZE: "256", UBATCH_SIZE: "128", THREADS: "2", PLACE_THREADS: "16", roleWords: words } }),'
-     ' { fold: true })).settings.rows)',
-     _j([[[_en("cwRowContext"), "65536"], [_en("cwRowSlots"), "2"], [_en("cwRowCache"), "K q8_0 · V q8_0"], [_en("cwRowThreads"), "16"],
-          [_en("cwRowBatch"), "2048 / 512"]],
-         [[_en("cwRowThreads"), "8"]],
-         [[_en("cwRowThreads"), "16"]]]),
-     "#651 шаг 5: «главное» сборки на значениях — из слов её значений: окно, слоты, кэш одним типом на K и V, пакеты, потоки; роль "
-     "потоков пуста — потоки места (16), как пишет строка запуска; negative: поля, что оставил перенос (131072, 4 слота, f16, 256/128, "
-     "2 потока), не показаны ни при пустых ролях, ни при ролях без держателя"),
-    ("win_settings_threads_are_those_the_start_takes",
-     'rc._pendingCellActions.set("c22001", "start");',
-     '["16", "8", ""].map((threads) => CW(drawDetails(node, mk({ phase: "stopped", slotConfig: { RUNNER: "llama-server", MODEL_FILE: "a.gguf", THREADS: threads, PLACE_THREADS: "16" } }), { fold: true })).settings.rows)'
-     '.concat([CW(drawDetails(node, mk({ phase: "stopped", slotConfig: { RUNNER: "llama-server", MODEL_FILE: "a.gguf", CTX_SIZE: "4096" } }), { fold: true })).settings.rows])',
-     _j([[[_en("cwRowThreads"), "16"]], [[_en("cwRowThreads"), "8"]], [[_en("cwRowThreads"), "16"]], [[_en("cwRowContext"), "4096"]]]),
-     "issue #127: «потоки процессора» — те, с которыми ячейка стартует: заданные оператором (8) над потоками места (16), а не заданы — места; "
-     "negative: ни тех, ни других — строки нет, ничего не выдумано"),
+    # Edits are shut (#752): the values stand in words in the same table (test_js_cell_settings.py shut, idle_rows, threads_of_the_start), and the first line
+    # says why. Here: which reason the board tells the step.
+    ("win_settings_say_why_they_are_shut",
+     "",
+     '(() => { const look = (server) => (w => [w.says[0], w.editor, w.foot])(CW(drawDetails(node, server, { fold: true })));'
+     ' const at = (put, extra = {}) => { put?.(); const seen = look(mk({ phase: "stopped", slotConfig: { RUNNER: "llama-server", MODEL_FILE: "a.gguf", CTX_SIZE: "32768" }, ...extra }));'
+     ' for (const kept of [rc._pendingCellActions, rc._deletingSlots]) kept.clear(); return seen; };'
+     ' return [at(() => rc._pendingCellActions.set("c22001", "start")), at(() => rc._pendingCellActions.set("c22001", "stop"), { phase: "running" }), at(() => rc._deletingSlots.add("c22001")),'
+     ' at(null)]; })()',
+     _j([[_en("bvShutStart"), ["c22001", "idle"], []], [_en("bvShutStop"), ["c22001", "idle"], []], [_en("bvShutDelete"), ["c22001", "idle"], []],
+         [_en("bvIdle"), ["c22001", "idle"], ["c22001", ""]]]),
+     "сборку запускают, останавливают, удаляют — первая строка шага «Настройки» называет причину, и места для «Применить» под ним нет; negative: с ней ничего не делают — "
+     "настройки открыты для чтения, пока их не взяла форма, и место для «Применить» есть"),
     ("win_editor_for_a_cell_with_no_model",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }] });',
      '(w => [w.editor, w.map, w.foot, w.action && w.action.state])(CW(drawDetails(node, { cellId: "c22001", port: null, isSlot: true, phase: "reserved" }, { fold: true })))',
@@ -4151,17 +4014,27 @@ PINS += [
      '[CW(drawDetails(node, mk({ phase: "running" }), { fold: true })).foot, CW(drawDetails(node, mk({ phase: "warming" }), { fold: true })).foot]',
      _j([["c22001", "1"], ["c22001", "1"]]),
      "positive: работающая и прогревающаяся держат настройки, с которыми запущены, — подвал знает это (скажет «до перезапуска»)"),
+    # Between two whole drawings of the lanes the block is written over itself with the details it has (machine-models.js `patchBuild`): what a person has changed
+    # meanwhile was in the table and not in the bar under it, and «Discard» and «Apply» went from under the hand for a second (#752).
+    ("win_foot_is_of_the_moment",
+     "",
+     'await (async () => { const { CELL_SETTINGS } = await import(pathToFileURL(process.env.JS_ROOT + "/cell-settings.js").href), picks = new Map(); let changed = "";'
+     ' CELL_SETTINGS.footHtml = (key, { running }) => changed && `${key} ${running} ${changed}`;'
+     ' try { m.nodeServerCardHtml(node, mk({ phase: "running" }), { fold: true, picks }); const said = () => /role="group"[^>]*>(.*)<\\/div>$/.exec(picks.get("c22001").details.footHtml())[1];'
+     ' return [said(), (changed = "Not applied: Batch size.", said()), (changed = "", said())]; } finally { delete CELL_SETTINGS.footHtml; } })()',
+     _j(["", "c22001 true Not applied: Batch size.", ""]),
+     "positive (issue #752): строка «Не применено» под таблицей — на миг рисования, как и сама таблица: полоса машины нарисована до правки, а блок пишется поверх себя "
+     "после неё — строка на месте; negative: правку отменили — и её нет, хотя полоса машины не перерисована"),
     ("win_settings_editor_for_whisper_too",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }, { id: "whisper" }] });',
-     '(w => [w.settings.rows, w.editor, w.map, w.foot, w.settings.lead])(CW(drawDetails(node, mk({ phase: "stopped", model: "ggml-large.bin", slotConfig: { RUNNER: "whisper", MODEL_FILE: "ggml-large.bin", THREADS: "8" } }), { fold: true })))',
-     _j([[], ["c22001", "idle"], [], ["c22001", ""], _en("cwSetLead").replace("'", "&#39;")]),
-     "issue #195: у раннера не llama.cpp строк «главного» нет — его поля называются иначе, и сводка не выдаёт чужие; "
-     "но вкладка «Настройки» — полный редактор всякой настраиваемой ячейки: у whisper она есть (idle), с тем же lead и подвалом; "
-     "строки «все поля в полных настройках» больше нет — полные настройки в этой же вкладке, по кнопке"),
+     '(w => [w.editor, w.map, w.foot, w.says])(CW(drawDetails(node, mk({ phase: "stopped", model: "ggml-large.bin", slotConfig: { RUNNER: "whisper", MODEL_FILE: "ggml-large.bin", THREADS: "8" } }), { fold: true })))',
+     _j([["c22001", "idle"], [], ["c22001", ""], [_en("bvIdle")]]),
+     "issue #195: шаг «Настройки» — полный редактор всякой настраиваемой ячейки, а не только llama.cpp: у whisper он есть (idle), с теми же словами и местом "
+     "для «Применить»"),
     ("win_busy_settings_and_menu",
      'rc._pendingCellActions.set("c22001", "start");',
-     '(w => [w.settings.buttons, w.settings.lead, w.memory.buttons, w.items.delete, w.items.port ?? null])(CW(drawDetails(node, mk({ phase: "stopped" }), { fold: true })))',
-     '[[], "The settings cannot be opened now: the assembly is being started, stopped or deleted, or its engine keeps them.", [], [false, "Cannot remove while active"], null]',
+     '(w => [w.foot, w.says[0], w.memory.buttons, w.items.delete, w.items.port ?? null])(CW(drawDetails(node, mk({ phase: "stopped" }), { fold: true })))',
+     _j([[], _en("bvShutStart"), [], [False, "Cannot remove while active"], None]),
      "negative: ячейка в движении — настроек и размещения не открыть (сказано почему), удалить нельзя (пункт закрыт с причиной); "
      "пункта «сменить порт» нет вовсе (2026-11-08): порт у ячейки есть только пока она работает"),
 
@@ -4246,7 +4119,7 @@ PINS += [
     ("win_chat_running_llama",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true, talk: { modes: ["heard-chat", "text-chat"], turns: 8 } }] });',
      '(w => [w.chat, w.chatPage, w.panels])(CW(drawDetails(node, mk({ phase: "running" }), { fold: true })))',
-     '[["c22001", "8", "idle"], "", ["log", "settings", "talk"]]',
+     '[["c22001", "8", "idle"], "", ["log", "talk"]]',
      "positive (1.3.624): работающая ячейка-чат llama.cpp — во вкладке «Разговор» текстовый чат, ход разговора на 8 сообщений; "
      "negative (2026-11-08): своей страницы llama.cpp нет — ячейка слушает петлю своей машины, браузер до неё не дойдёт"),
     ("win_chat_held_with_the_cells_model",
@@ -4270,7 +4143,7 @@ PINS += [
     ("win_chat_not_for_embeddings",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true, talk: { modes: ["heard-chat", "text-chat"], turns: 8 } }] });',
      '(w => [w.chat, w.panels])(CW(drawDetails(node, mk({ phase: "running", slotConfig: { RUNNER: "llama-server", MODEL_FILE: "a.gguf", ENABLE_EMBEDDINGS: "1" } }), { fold: true })))',
-     '[[], ["log", "settings"]]',
+     '[[], ["log"]]',
      "negative: сервер эмбеддингов того же раннера — не чат: ни чата, ни панели вкладки «Разговор»"),
     ("win_chat_running_engine",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }, { id: "ollama", engineCell: true, labelKey: "engineOllama", icon: "🟠", talk: { modes: ["text-chat"], turns: 8 } }] }); const withEngine = { ...node, engines: [ENG({ models: [MDL({ loaded: true })] })] }; const eng = (kinds, phase = "running") => CW(drawDetails(withEngine, mk({ phase, model: "", modelPath: "", cellMeta: kinds ? { engine: "ollama", kinds } : {}, slotConfig: { RUNNER: "ollama", ENGINE_MODEL: "qwen3:8b", ENGINE_PORT: "11434" } }), { fold: true }));',
@@ -5618,31 +5491,44 @@ PINS += [
      "false",
      "negative: a comment on the model of another cell (c22002) is not on the card of c22001, and a card with none has no line"),
     ("server_detail_reads_the_model_comment_whole",
-     "",
-     "(() => { const made = document.createElement; const put = document.body.appendChild; let html = '';"
-     " document.createElement = () => ({ style: {}, dataset: {}, setAttribute() {}, appendChild() {},"
-     " set innerHTML(h) { html = h; }, get firstElementChild() { return { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], remove() {} }; } });"
-     " document.body.appendChild = () => {};"
-     " const open = (notes) => { html = ''; st.setTopology({ ...st.topology, cellModelNotes: notes, nodes: [{ ...node, servers: [mk({ phase: \"stopped\" })] }] });"
-     " try { html = m.nodeServerDetailHtml(\"c22001\"); } catch (e) {} return html; };"
-     " try { const with_ = open({ \"c22001\": \"Whole <b>text</b>, all of it.\" }), without = open({});"
-     " return [(with_.match(/<div class=\"nsd-model-note-text\">([^<]*)<\\/div>/) || [])[1] || null, with_.includes('nsd-note-input'), with_.indexOf('nsd-model-note') > with_.indexOf('nsd-note-input'),"
-     " without.includes('cell-model-note-full'), without.includes('nsd-note-input')]; }"
-     " finally { document.createElement = made; document.body.appendChild = put; } })()",
-     json.dumps(["Whole &lt;b&gt;text&lt;/b&gt;, all of it.", True, True, False, True]),
-     "positive: the cell's window reads the model's comment whole (not two lines), escaped, under the cell's own NOTE box, which is still there to write in; "
-     "negative: a cell whose model has no comment has no such block"),
-    ("server_detail_says_no_firewall_and_no_address",
-     "",
-     "(() => { const made = document.createElement; const put = document.body.appendChild; let html = ''; document.createElement = () => ({ style: {}, dataset: {}, setAttribute() {}, appendChild() {}, set innerHTML(h) { html = h; }, get firstElementChild() { return { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], remove() {} }; } }); document.body.appendChild = () => {};"
-     " const open = (firewall) => { html = ''; st.setTopology({ ...st.topology, nodes: [{ ...node, servers: [mk({ phase: \"running\", firewall })] }] });"
-     " try { html = m.nodeServerDetailHtml(\"c22001\"); } catch (e) {} return html; };"
-     " try { return [{ state: \"restricted\", allowedFrom: [\"10.0.0.20\"] }, { state: \"all\", allowedFrom: [\"Anywhere\"] }, undefined].map((fw) => { const h = open(fw);"
-     " return [(h.match(/class=\"node-fw-badge fw-([a-z]+)\"/) || [])[1] ?? null, h.includes('nsd-addr-link') || h.includes('class=\"nsd-addr\"'), h.includes(\"10.0.0.5:22001\")]; }); }"
-     " finally { document.createElement = made; document.body.appendChild = put; } })()",
-     '[[null,false,false],[null,false,false],[null,false,false]]',
-     "negative (2026-11-08, шаг 7): ячейка слушает петлю своей машины — значка брандмауэра в строке статуса нет ни при каком слове о нём "
-     "(до шага 7: закрытый и открытый — свой значок); адреса ячейки нет ни ссылкой, ни текстом"),
+     _DETAIL + ' const at = (notes) => { board([mk({ phase: "stopped" })], { cellModelNotes: notes, cellNotes: { c22001: "of <mine>" } }); return ServerDetail.rows("c22001"); };'
+     ' const whole = at({ c22001: "Whole <b>text</b>, all of it." }), bare = at({});',
+     '[whole.map(({ id }) => id), whole[2].html.replace(/^<span data-t="cell-model-note-full" title="[^"]*">|<\\/span>$/g, ""), /<textarea class="nsd-note-input"[^>]*>([^<]*)</.exec(whole[1].html)[1],'
+     ' whole[1].html.includes("data-cell-note-save"), bare.map(({ id }) => id)]',
+     json.dumps([["state", "note", "model"], "Whole &lt;b&gt;text&lt;/b&gt;, all of it.", "of &lt;mine&gt;", True, ["state", "note"]]),
+     "positive: the details of a build read the model's comment whole (not two lines), escaped, after the build's own note, which is still there to write in; "
+     "negative: a build whose model has no comment has no such row"),
+    ("server_detail_names_no_firewall_and_no_address",
+     _DETAIL,
+     '[["running", { state: "restricted", allowedFrom: ["10.0.0.20"] }], ["running", { state: "all", allowedFrom: ["Anywhere"] }], ["running", undefined], ["stopped", undefined]].map(([phase, firewall]) => {'
+     ' board([mk({ phase, firewall })]); const h = ServerDetail.rows("c22001").map(({ html }) => html).join(""); return [h.includes("node-fw-badge"), /10\\.0\\.0\\.5/.test(h), /22001/.test(h), h.includes("<a ")]; })',
+     json.dumps([[False] * 4] * 4),
+     "negative (2026-11-08, шаг 7): ячейка слушает петлю своей машины — в подробностях сборки нет ни значка брандмауэра, ни её адреса, ни порта, ни ссылки: порт у неё "
+     "только на прогон, а запросы приходят к ней через модель машины"),
+    ("server_detail_says_the_state_in_words",
+     _DETAIL + ' const at = (extra, settle) => { board([mk(extra)]); return norm(ServerDetail.rows("c22001", settle)[0].html).replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim(); };',
+     '[at({ phase: "stopped" }), at({ phase: "running", gpuIndexes: [0], gpuMem: { 0: 10240 }, service: "caravan-c22001", pid: 41 }), at({ phase: "running" }), at({ phase: "stopped" }, { motion: "start" }),'
+     ' at({ phase: "stopped" }, { deleting: true })]',
+     json.dumps([_en("cwStateStopped"), _en("cwStateRunning") + " GPU0 10.0/24G caravan-c22001 · PID 41", _en("cwStateRunning") + " CPU", _en("cwStateStarting"), _en("cwStateDeleting")]),
+     "«Состояние» в подробностях сборки — словами: стоит; работает, сколько держит на карте из её объёма, служба и номер процесса; без карты — CPU; запускают и "
+     "удаляют — так и сказано, хотя доска ещё говорит «стоит»"),
+    ("server_detail_says_why_it_fell",
+     _DETAIL + ' const html = (extra, settle) => { board([mk(extra)]); return ServerDetail.rows("c22001", settle)[0].html; };'
+     ' const says = (...one) => norm(html(...one)).replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim(); const tail = "E load: quantized V cache requires flash_attn";'
+     ' const fell = { phase: "error", lastError: "CUDA error: out of memory <24G>", crash: { count: 1, tail: "L1" } };'
+     ' const refused = { error: "the on-demand group g1 has no place for c1 now", key: "onDemandStartAfterFall", params: { cell: "c1", group: "g1" } };',
+     '[says(fell), /<code dir="ltr">([^<]*)<\\/code>/.exec(html(fell))?.[1] ?? null, says({ ...fell, crash: { count: 1, refused } }), says({ ...fell, crash: { count: 1, refused: { error: "package <rejected>" } } }),'
+     ' says({ ...fell, crash: { count: 1, tail } }), [says({ phase: "error" }), html({ phase: "error" }).includes("<code")],'
+     ' [[{ ...fell, phase: "stopped" }], [{ ...fell, phase: "running" }], [fell, { motion: "start" }], [fell, { deleting: true }]].map((one) => says(...one))]',
+     json.dumps([
+         " ".join([_en("pathPhaseError"), _en("llamaErrOOM"), "CUDA error: out of memory &lt;24G&gt;"]), "CUDA error: out of memory &lt;24G&gt;",
+         " ".join([_en("pathPhaseError"), _en("llamaErrOOM"), _en("onDemandStartAfterFall").replace("{cell}", "c1").replace("{group}", "g1"), "CUDA error: out of memory &lt;24G&gt;"]),
+         " ".join([_en("pathPhaseError"), _en("llamaErrOOM"), "package &lt;rejected&gt;", "CUDA error: out of memory &lt;24G&gt;"]),
+         " ".join([_en("pathPhaseError"), _en("llamaErrKvCache"), "CUDA error: out of memory &lt;24G&gt;"]), [" ".join([_en("pathPhaseError"), _en("llamaErrUnknown")]), False],
+         [_en("cwStateStopped"), _en("cwStateRunning") + " CPU", _en("cwStateStarting"), _en("cwStateDeleting")]]),
+     "упавшая сборка говорит в «Состоянии», отчего она упала: причину словами читателя (их даёт CellError, и строку лога, которая называет её точнее, он читает тоже), и слова самой машины "
+     "без разметки. Группа не дала машине поднять модель — сказано и это; отказ без ключа — словами контроллера. Причины в логе нет — так и сказано. "
+     "negative: стоит, работает, запускают, удаляют — о прошлом падении ни слова"),
 ]
 
 
@@ -5683,16 +5569,10 @@ PINS += [
      "issue #217: UD-вариант (…-UD-Q4_K_M) назван квантом UD-Q4_K_M в чипе 🎛, а имя модели обрезано до основы — префикс не теряется и не висит в имени; "
      "boundary: ячейка без модели имени не имеет (\"\"), и там, где её надо назвать, её называет её id — не порт, который несёт её ряд"),
     ("server_detail_by_its_cell_alone",
-     "",
-     "(() => { const made = document.createElement; const put = document.body.appendChild; let html = '';"
-     " document.createElement = () => ({ style: {}, dataset: {}, setAttribute() {}, appendChild() {},"
-     " set innerHTML(h) { html = h; }, get firstElementChild() { return { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], remove() {} }; } });"
-     " document.body.appendChild = () => {};"
-     " st.setTopology({ ...st.topology, nodes: [{ ...node, servers: [mk({ phase: \"stopped\" })] }, { ...node, id: \"h2\", name: \"Other\", servers: [{ ...mk({ phase: \"running\" }), cellId: \"c22002\", port: 22001 }] }] });"
-     " const open = (...args) => { html = ''; try { html = m.nodeServerDetailHtml(...args); } catch (e) { return 'threw: ' + e.message; } return (html.match(/data-cell-command=\"([^\"]*)\"/) || [])[1] ?? null; };"
-     " try { return [open(\"c22002\"), open(\"c22001\"), open(\"c9999\"), open(\"h1\", 22001), open(\"\"), open()]; }"
-     " finally { document.createElement = made; document.body.appendChild = put; } })()",
-     '["c22002","c22001",null,null,null,null]',
+     _DETAIL + ' st.setTopology({ ...st.topology, nodes: [{ ...node, servers: [mk({ phase: "stopped" })] }, { ...node, id: "h2", name: "Other", servers: [{ ...mk({ phase: "running" }), cellId: "c22002", port: 22001 }] }] });'
+     ' const at = (...args) => { const found = ServerDetail.find(...args); return found ? [found.id, found.node.id] : null; };',
+     '[at("c22002"), at("c22001"), at("c9999"), at("h1", 22001), at(""), at(), ServerDetail.rows("c9999").length]',
+     '[["c22002","h2"],["c22001","h1"],null,null,null,null,0]',
      "positive: подробности ячейки находят её по имени на любой машине — c22002 на второй машине, где её прогон держит тот же номер порта, что "
      "был у первой; negative: имя, которого нет, ничего не открывает, и старый вызов (машина, порт) — тоже, как и пустое имя"),
 ]

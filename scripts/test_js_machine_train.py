@@ -25,7 +25,8 @@ const assert = (await import("node:assert/strict")).default;
 const {MachineTrain} = await import("../static/js/machine-train.js");
 const {AliasDraft} = await import("../static/js/alias-draft.js");
 const {AliasCatalog} = await import("../static/js/alias-catalog.js");
-const {BuildAliasValues, AliasLineWords} = await import("../static/js/build-values.js");
+const {BuildAliasValues} = await import("../static/js/build-values.js");
+const {SettingRow} = await import("../static/js/settings-model.js");
 const {OnDemandMember} = await import("../static/js/on-demand-list.js");
 const {OnDemandView} = await import("../static/js/on-demand-view.js");
 const {MachineDrag, MachinePlan} = await import("../static/js/machine-plan.js");
@@ -419,7 +420,7 @@ d.part.masks=["nomatch"];assert.equal(editor.result(),"");
 const placed={place:"ram",value:"4"};
 assert.deepEqual(BuildAliasValues.stored({wave:placed}),{wave:placed});
 assert.deepEqual(new BuildAliasValues(catalog,"E1").values({wave:placed}).values,{wave:placed});
-assert.deepEqual(AliasLineWords.of(alias,cmd,placed).words,["--size","4"]);
+assert.deepEqual([new SettingRow({alias,command:cmd,value:placed}).pattern,new SettingRow({alias,command:cmd,value:placed}).shown],["--size {v}","4"],"a part on a place is said by the command of that place, and by its number alone");
 d.selectPart(false);assert.equal(d.payload().commands.E1.places,undefined);
 
 for (const saved of ["28", {place:"ram",value:"12"}]) for (const beforePair of [false,true]) {
@@ -524,8 +525,8 @@ const {CellSettings}=await import("../static/js/cell-settings.js");
 const editorCell=new CellSettings({admin:()=>true});
 const beforePath={place:"ram",value:"aux.gguf",layers:48};
 for(const [value,advice,type] of [[beforePath,"aux.gguf","file"],[true,true,"boolean"],[false,false,"boolean"]]){
-  const row={alias:{id:"aux",name:"Aux",template:{type}},value,advice,held:true,command:{words:["--aux"]},line:{words:["--aux"]}};
-  assert.match(editorCell.aliasRow("c",row,{number:"E1"},true),/bv-advice is-same/);
+  const row=new SettingRow({alias:{id:"aux",name:"Aux",template:{type}},value,advice,command:{words:["--aux"]},editable:true});
+  assert.deepEqual([row.taken,row.advised],[true,false]);
 }
 const {CellForm}=await import("../static/js/remote-cells.js");
 const {BuildEdit}=await import("../static/js/build-edit.js");
@@ -535,7 +536,7 @@ form.values={aux:beforePath};editorCell.takeBase();
 assert.equal(CellSettings.valueWords(beforePath),"aux.gguf");
 assert.equal(editorCell.writeValue("aux","other.gguf"),true);
 assert.deepEqual(form.valuesNow(),{aux:{...beforePath,value:"other.gguf"}});
-assert.deepEqual(editorCell.valuesDirty(),["aux"]);assert.equal(editorCell.pending(),true);
+assert.deepEqual(editorCell.edit.mine.values,["aux"]);assert.equal(editorCell.pending(),true);
 assert.match(editorCell.footHtml("c1"),/data-cell-window-apply/);
 editorCell.writeValue("aux","");
 assert.deepEqual(form.valuesNow(),{});assert.equal(editorCell.pending(),true);

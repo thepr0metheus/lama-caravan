@@ -20,6 +20,10 @@ export class NewCellDefaults {
   /** The same folder as a cell of another machine is told it: written into the form's hidden field, and into the config of a cell the
    *  launch builder assembles for a machine that is not this one. */
   static REMOTE_MODELS_DIR = `~/${this.MODELS_HOME_FOLDER}`;
+  /** The field of a build that says where its library lies. */
+  static LIBRARY = "LLAMA_MODELS_DIR";
+  /** The fields of a build as its machine starts it: with the machine's own library where the record names none. */
+  static housed(fields) { return fields[this.LIBRARY] ? fields : { ...fields, [this.LIBRARY]: this.REMOTE_MODELS_DIR }; }
   /** A cell not made yet keeps the models it downloads (the owner, 2026-10-13: written once, not at every start). */
   static CACHE_MODELS = true;
   /** The fields a runner's panel holds by itself — the language, the size, the engine its panel marks as its default. A cell saved by the form

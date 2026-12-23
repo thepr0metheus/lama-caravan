@@ -67,9 +67,9 @@ PINS = [
     ("routing_tour_when_standalone", 'globalThis.ROUTER_STANDALONE = true;', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, st[1].anchor, st[2].anchor, autos[0].key]; })()',
      '[6,"[data-t=\'pb-clients\']","[data-t=\'pb-direct\']","routing"]', "standalone-Маршрутизация — свой тур: приветствие, клиенты, «Напрямую», пулы, модели, очередь — и свой ключ автостарта (наборов нет с 1.3.675)"),
     ("editor_tour_when_shown_in_the_tab", 'globalThis.__fields = { cellEditor: { closest: () => null } };', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, st[0].anchor, st[0].title]; })()',
-     json.dumps([13, '[data-cell-settings-fields][aria-pressed="true"]', "T:tourCfgValuesT"]),
-     "редактор показан во вкладке «Настройки» (узел вне скрытого дома) — тур редактора, 13 шагов; первый стоит на кнопке «‹ Значения "
-     "алиасов» и говорит, что айдишник движка и строки алиасов — в первой половине (#650 круг 3)"),
+     json.dumps([13, ".setting-back > [data-cell-settings-fields]", "T:tourCfgValuesT"]),
+     "редактор показан на шаге «Настройки» (узел вне скрытого дома) — тур редактора, 13 шагов; первый стоит на кнопке «Назад к "
+     "настройкам» и говорит, где таблица настроек и айдишник движка (#650 круг 3, #752)"),
     ("no_editor_tour_while_the_node_is_home", 'globalThis.__fields = { cellEditor: { closest: (sel) => (sel === "[hidden]" ? {} : null) }, cellEditorHome: { hidden: true } };', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, st.some((x) => String(x.anchor || "").includes("llamaRemoteEditForm"))]; })()',
      '[11,false]', "negative: узел редактора в своём скрытом доме — тур доски, не редактора (issue #195: диалога, который узнавали по открытому оверлею, больше нет)"),
     ("no_editor_tour_for_the_retired_overlay", 'globalThis.__fields = { topologyLlamaEditOverlay: { hidden: false } };', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, st.some((x) => String(x.anchor || "").includes("te-") || String(x.anchor || "").includes("topologyLlamaEdit"))]; })()',
@@ -106,12 +106,12 @@ PINS = [
     ("editor_anchors_stand_on_what_the_form_shows", 'globalThis.__fields = { cellEditor: { closest: () => null } };',
      '(() => { m.initOnboarding(); buttons.onClick(); out.editorAnchors = steps().map((x) => x.anchor); const st = steps(); return [st[8].anchor, st[9].anchor, st[11].anchor, st.map((x) => x.title)]; })()',
      json.dumps(["#llamaRemoteEditForm .companion-field:has(#tr-MMPROJ_FILE)", "#llamaRemoteEditForm .companion-field:has(#tr-SPEC_DRAFT_MODEL_FILE)",
-                 '.cws[data-cws-half="fields"] > [data-cw-layer="line"]',
+                 '.settings-room[data-cws-half="fields"] .setting-command',
                  [f"T:tourCfg{name}T" for name in ("Values", "Service", "Model", "Compute", "Insight", "Vram", "Backups", "Build", "Mmproj",
                                                    "Spec", "Own", "Line", "Start")]]),
-     "шаги формы стоят на том, что форма показывает, в её порядке: значения алиасов, служебные поля, поля сборки, свои слова, строка, "
-     "«Применить»; пара — на своей строке, а не на select за переключателем (2026-10-27); команда — на строке «Новая команда (на машине)» "
-     "вкладки, а не на старых панелях, которые вторая половина прячет (#650 круг 3)"),
+     "шаги формы стоят на том, что форма показывает, в её порядке: дорога к таблице настроек, служебные поля, поля сборки, свои слова, команда, "
+     "«Применить»; пара — на своей строке, а не на select за переключателем (2026-10-27); команда — на команде запуска под полями, а не на "
+     "старых панелях, которые вторая половина прячет (#650 круг 3, #752)"),
     ("labels_from_i18n", '', '(() => { m.initOnboarding(); buttons.onClick(); const L = tours.at(-1).cfg.labels; return [typeof L === "function" ? L() : L, buttons.title()]; })()',
      '[{"next":"T:tourNext","back":"T:tourBack","done":"T:tourDone","skip":"T:tourSkip"},"T:tourBtnTitle"]', "подписи кнопок и заголовок кнопки тура — из i18n"),
     ("auto_start_ready_and_guard", '', '(() => { m.initOnboarding(); const a = autos[0]; const notReady = a.ready(); globalThis.__fields = { appLoader: null }; globalThis.__q[".topology-board"] = {}; const ready = a.ready(); globalThis.__q[".ob-root"] = {}; a.fn(); const skipped = tours.length; delete globalThis.__q[".ob-root"]; a.fn(); return [a.key, notReady, ready, skipped, tours.length]; })()',
@@ -124,6 +124,14 @@ PINS = [
      '[0,null,1,"1",900,1,true,0]', "первое открытие редактора: пока узел в доме — ничего; вкладка взяла узел (он вышел из дома) — флаг, слушатели, через 0.9 с тур; наблюдатель отключён, слушатели сняты"),
     ("editor_first_open_cancelled_by_interaction", 'globalThis.__fields = { cellEditorHome: { contains: () => false }, cellEditor: { closest: () => null } };', '(() => { m.initOnboarding(); globalThis.__observers[0].fire(); docListeners.pointerdown[0](); globalThis.__timers.at(-1).fn(); return [tours.length, localStorage.getItem("caravanTourSeen:config")]; })()',
      '[0,"1"]', "клик за 0.9 с отменяет тур редактора, флаг всё равно записан — второй раз не предложит"),
+    ("editor_tour_names_what_the_page_has", '',
+     'await (async () => { const pages = {}; for (const lang of ["en", "zh", "es", "de", "ru", "ar"]) { const one = await import(pathToFileURL(process.env.JS_ROOT + "/i18n/" + lang + ".js").href); pages[lang] = new Set(Object.values(one.default ?? Object.values(one)[0])); }'
+     ' const lost = (tours) => Object.entries(tours).flatMap(([lang, texts]) => Object.entries(texts).filter(([key]) => key.startsWith("tourCfg")).flatMap(([key, text]) =>'
+     ' [...text.matchAll(/«([^»]+)»|„([^“]+)“|「([^」]+)」/g)].map(([, ...said]) => said.find(Boolean)).filter((name) => !pages[lang].has(name)).map((name) => `${lang} ${key}: ${name}`)));'
+     ' return [lost(S.TOUR_STRINGS), lost({ ru: { tourCfgMadeUpB: "Нажмите «Такой кнопки нет», потом «Применить»." } })]; })()',
+     json.dumps([[], ["ru tourCfgMadeUpB: Такой кнопки нет"]], ensure_ascii=False),
+     "каждое имя, которое тур редактора берёт в кавычки, есть на странице — слово словаря того же языка (#752: шаг о полях сборки звал включить "
+     "галочку «Только заданные и с советом», которой на странице больше нет); negative: выдуманная кнопка названа"),
     ("editor_watch_skipped_when_seen_or_no_home", '', '(() => { localStorage.setItem("caravanTourSeen:config", "1"); globalThis.__fields = { cellEditorHome: { contains: () => true } }; m.initOnboarding(); const a = globalThis.__observers.length; localStorage.clear(); globalThis.__fields = { topologyLlamaEditOverlay: { hidden: true } }; m.initOnboarding(); return [a, globalThis.__observers.length]; })()',
      '[0,0]', "negative: тур редактора уже виден или дома редактора на странице нет (только оверлей прежнего редактора контроллера — не в счёт) — наблюдатель не ставится"),
 ]
@@ -433,28 +441,27 @@ class Selectors:
 
 
 class SecondHalfView:
-    """The second half of a build's Settings tab as the browser shows it on a llama.cpp build (#650, the owner's mockup 4): the one
-    editor node of index.html taken out of its hidden home into the tab's host, the tab's layers around it, the tabs form.js builds into
-    the field grid at the opening, and the rules that hide or unbox a part there — the host's own (fold.css at rest), the tab's style that
-    puts away the runner's switch (cell-settings.js `hideHtml`), and the markup's `hidden` and inline `display`.
+    """The Settings step of a build with «Service fields» in the place of its table, as the browser shows it on a llama.cpp build (#650, #752):
+    the one editor node of index.html taken out of its hidden home into the step's host, the parts of the step around it, the tabs form.js
+    builds into the field grid at the opening, and the rules that hide or unbox a part there — the page's own (fold.css and settings-step.css
+    at rest), the step's style that puts away the runner's switch (cell-settings.js `hideHtml`), and the markup's `hidden` and inline `display`.
 
     The tour drops a step whose anchor finds no shown part without a word (onboarding.js visibleEl passes over a part under `[hidden]`,
     of `display: none` itself or above it, or with no box of its own — `display: contents`), and the tour gets shorter: round 2 of #650
-    hid four of the editor tour's twelve anchors and its test stayed green. The tab's markup and the built tabs are written here as the
+    hid four of the editor tour's twelve anchors and its test stayed green. The step's markup and the built tabs are written here as the
     code draws them, each tied to the line that draws it (`DRAWN`): a change there fails the tie, not the page. Not read: the other
-    stylesheets, @media blocks, sizes, the fields put away by alias (they carry no step), and what the form's script shows or hides by
-    runner after the opening — the steps stand on parts the markup shows at rest."""
+    stylesheets, @media and @container blocks, sizes, the fields put away by alias (they carry no step), and what the form's script shows or
+    hides by runner after the opening — the steps stand on parts the markup shows at rest."""
 
     HOST = "cws-engine-k"
-    FRAME = ('<section class="cw-sec cws" data-cell-settings-view="k" data-t-state="open" data-cws-half="fields">'
-             '<div class="cws-eid" data-cw-layer="engine-id"><span class="cws-eid-label"></span></div>'
-             '<p class="cw-lead"></p>'
-             '<div class="cws-top" data-cw-layer="top"></div>'
-             '<div class="cws-meanings" data-cw-layer="values"><div class="cwm bv-row" data-cw-alias="context"></div></div>'
-             '<div class="cw-buttons cws-actions" data-cw-layer="actions"><button type="button" class="cw-btn" data-cell-settings-fields="k"'
-             ' aria-pressed="true" data-t-state="open">x</button><span class="cw-btn is-pressed" aria-current="true">x</span></div>'
-             '<div class="bv-line" data-cw-layer="line" data-t="cell-settings-line"><p class="bv-line-head">x</p></div>'
-             '<div class="cws-engine" id="cws-engine-k" data-cw-layer="engine" data-t="cell-settings-fields-host"></div></section>')
+    FRAME = ('<section class="settings-room" data-setting-room data-cell-settings-view="k" data-t-state="open" data-cws-half="fields">'
+             '<div class="stage-facts"><button type="button" class="setting-id" data-cell-settings-picker="k">x</button></div>'
+             '<div class="setting-card">'
+             '<div class="setting-back"><button type="button" class="ui-btn" data-cell-settings-fields="k" data-t-state="open">x</button><b>x</b></div>'
+             '<div class="setting-list" data-setting-list>'
+             '<div class="cws-engine" id="cws-engine-k" data-t="cell-settings-fields-host"></div></div>'
+             '<section class="setting-command"><div class="setting-command-row"><b>x</b><code class="setting-command-words">x</code></div></section>'
+             '</div></section>')
     #: The tab's own style while it holds a build on an engine ID: the runner's switch put away (the fields of the aliases as well).
     HIDE = "#cws-engine-k .cell-kind-row{display:none}"
     #: The tabs form.js builds into the field grid at the opening (renderFields): their bar, their body, the panel of the stars.
@@ -463,16 +470,17 @@ class SecondHalfView:
              '<section class="advanced-group extra-args-group"><h3>x</h3><div class="advanced-grid extra-args-grid"></div></section>'
              '<div class="fav-mirrors"></div></div></div></div>')
     DRAWN = (
-        ("static/js/cell-settings.js", 'data-cws-half="${this.half(k)}"'),
+        ("static/js/cell-settings-step.js", '<section class="${SETTINGS_FIT.roomClass}" data-setting-room data-cell-settings-view="${this.k}"'),
+        ("static/js/settings-fit.js", 'return `settings-room${'),
+        ("static/js/cell-settings-step.js", 'data-cws-half="${this.half}">${this.headHtml()}'),
         ("static/js/cell-settings.js", 'return this.fieldsOpen(key) ? "fields" : "values";'),
-        ("static/js/cell-settings.js", '<div class="cws-eid" data-cw-layer="engine-id">'),
-        ("static/js/cell-settings.js", '<p class="cw-lead">'),
-        ("static/js/cell-settings.js", '<div class="cws-top" data-cw-layer="top">'),
-        ("static/js/cell-settings.js", '<div class="cws-meanings" data-cw-layer="values">'),
-        ("static/js/cell-settings.js", '<div class="cw-buttons cws-actions" data-cw-layer="actions">'),
-        ("static/js/cell-settings.js", ' aria-pressed="true" data-t-state="open">${CaravanIcon.html("back")} ${escapeHtml(t("bvFieldsClose", { n: fields }))}</button>'),
-        ("static/js/cell-settings.js", 'data-cw-layer="line" data-t="${CellSettings.HOOKS.line}"'),
-        ("static/js/cell-settings.js", '<div class="cws-engine" id="${host}" data-cw-layer="engine"'),
+        ("static/js/cell-settings-step.js", '<div class="setting-card">${this.half === "fields" ? this.backHtml() : this.saysHtml()}'),
+        ("static/js/cell-settings-step.js", '<div class="setting-back"><button type="button" class="ui-btn" data-cell-settings-fields="${k}"'),
+        ("static/js/cell-settings-step.js", '<div class="setting-list" data-setting-list>${this.half === "fields" ? "" : '),
+        ("static/js/cell-settings-step.js", '<div class="cws-engine" id="${escapeHtml(CellSettings.engineHost(this.key))}" data-in-place="engine"'),
+        ("static/js/cell-settings-step.js", '</div></div>${this.commandHtml()}</div>'),
+        ("static/js/settings-command.js", '<section class="setting-command${open ? " is-open" : ""}'),
+        ("static/js/settings-command.js", '<div class="setting-command-row"><b title="${escapeHtml(name)}">'),
         ("static/js/cell-settings.js", 'static ENGINE = "cws-engine-";'),
         ("static/js/cell-settings.js", 'rules.push(`${host} .cell-kind-row`);'),
         ("static/js/cell-settings.js", '{display:none}</style>'),
@@ -606,16 +614,16 @@ def main():
           "negative: шагов «жизнь ячейки» и «новая ячейка» нет — их кнопок на главной доске нет с переезда ячеек на страницу машины")
     print()
 
-    print("якоря тура формы — на том, что показывает вторая половина вкладки «Настройки» (index.html, fold.css, слои вкладки):")
+    print("якоря тура формы — на том, что показывает шаг «Настройки» с открытыми «Служебными полями» (index.html, fold.css, settings-step.css, части шага):")
     html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
-    fold = (ROOT / "static" / "css" / "fold.css").read_text(encoding="utf-8")
+    fold = "\n".join((ROOT / "static" / "css" / name).read_text(encoding="utf-8") for name in ("fold.css", "settings-step.css"))
     view = SecondHalfView(html, fold)
     untied = [snippet for path, snippet in SecondHalfView.DRAWN if snippet not in (ROOT / path).read_text(encoding="utf-8")]
-    check(not untied, f"слои вкладки и вкладки полей в модели — как их рисует код (cell-settings.js, form.js); не найдены: {untied}")
+    check(not untied, f"части шага и вкладки полей в модели — как их рисует код (cell-settings-step.js, settings-command.js, form.js); не найдены: {untied}")
     anchors = got.get("editorAnchors") or []
     unseen = [a for a in anchors if not view.find(a)]
     check(len(anchors) == 13 and not unseen,
-          "#650 круг 3: каждый из 13 шагов тура редактора стоит на части, которую вторая половина показывает: ни под [hidden], "
+          "#650 круг 3: каждый из 13 шагов тура редактора стоит на части, которую шаг показывает: ни под [hidden], "
           f"ни под display: none, и со своим боксом; negative: на коде круга 2 четыре шага из 12 тур выбрасывал молча (не видны: {unseen})")
     on_selects = [a for a in anchors if any(n.tag == "select" for n in view.matched(a))]
     check(not on_selects,
@@ -624,22 +632,20 @@ def main():
     gone = {"#llamaRemoteEditForm .cell-kind-toggle": "переключатель раннера — стиль вкладки прячет его ряд",
             "#llamaRemoteEditForm .advanced-tab-bar": "вкладки полей — fold.css прячет их полосу",
             "#tr-dynamicFields": "сетка полей — display: contents, своего бокса нет",
-            "#tr-previewCmdline, #tr-cmdPreview": "старые панели команды — fold.css прячет одну, другая скрыта разметкой",
-            '[data-cw-layer="engine-id"]': "айдишник движка — он в первой половине",
-            '[data-cw-layer="values"]': "строки алиасов — они в первой половине"}
+            "#tr-previewCmdline, #tr-cmdPreview": "старые панели команды — fold.css прячет одну, другая скрыта разметкой"}
     found = {anchor: bool(view.matched(anchor)) and view.find(anchor) is None for anchor in gone}
     check(all(found.values()),
           "negative: модель видит, что вторая половина прячет: " + "; ".join(why for anchor, why in gone.items() if found[anchor])
           + (f" (не так: {[a for a, ok in found.items() if not ok]})" if not all(found.values()) else ""))
-    check(not view.matched("#llamaRemoteEditForm .nope-field") and len(view.matched("#tr-previewCmdline, #tr-cmdPreview")) == 2,
-          "negative: якорь, которого в разметке нет, не находится; список «A, B» находит оба")
+    check(not view.matched("#llamaRemoteEditForm .nope-field") and not view.matched("[data-setting-row]") and len(view.matched("#tr-previewCmdline, #tr-cmdPreview")) == 2,
+          "negative: якорь, которого в разметке нет, не находится — и строки настроек тоже: на месте таблицы стоят поля; список «A, B» находит оба")
     lost = SecondHalfView(html, fold.replace(".cws-engine #cellEditor .tr-block-head {", ".cws-engine #cellEditor .tr-block-off {", 1))
     home = SecondHalfView(html.replace('<div id="cellEditor"', '<div hidden id="cellEditor"', 1), fold)
     check(".cws-engine #cellEditor .tr-block-head {" in fold
           and [a for a in anchors if not lost.find(a)] == [a for a in anchors if "tr-block-head" in a]
           and [a for a in anchors if home.find(a)] == [a for a in anchors if not a.startswith(("#llamaRemoteEditForm", "#tr-", "#cellEditor"))],
           "negative: без правила, что ставит заголовки блоков во второй половине, три шага на них не видны (общее правило их прячет); "
-          "редактор, скрытый сам, уносит все шаги на нём — остаются только кнопка и строка вкладки")
+          "редактор, скрытый сам, уносит все шаги на нём — остаются только кнопка «Назад к настройкам» и команда запуска")
     print()
 
     print("шаг тура страницы машины про модели:")

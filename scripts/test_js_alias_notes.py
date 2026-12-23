@@ -198,11 +198,11 @@ const spec={id:'u-ctx',kind:'free',word:'8192',options:opts,label:'Window',own:s
   assert.ok(html.includes('role="combobox"')&&html.includes('aria-expanded="false"')&&html.includes('aria-controls="vc-list-u-ctx"')&&html.includes('aria-haspopup="listbox"'),'the field is a combobox that says what it opens');
   assert.ok(html.includes('role="listbox"')&&html.includes('id="vc-list-u-ctx"')&&count(html,/role="option"/g)===3,'the list is a listbox of options');
   assert.ok(/role="option"[^>]*aria-selected="true"[^>]*data-vc-value="8192"/.test(html)&&count(html,/aria-selected="true"/g)===1,'the value now is the selected option');
-  assert.ok(html.includes('data-t="value-note"')&&html.includes('enough for chat'),'under the selected value: its note');
+  assert.ok(/data-vc-value="8192"><span class="vc-val">8192<\/span><span class="vc-hint">enough for chat<\/span>/.test(html),'each option of the list stands with its note');
+  assert.equal(count(html,/enough for chat/g),1,'negative: no line under the field says it again: the row is one line (#752)');
   assert.ok(html.includes(say('bvComboOwn')),'a free value is offered: «or type your own»');
   assert.ok(!html.includes('readonly'),'negative: a number, file or text is typed into the field');
   const closed=/class="vc-pop"[^>]*hidden/.test(html);assert.ok(closed,'the list is closed at first');
-  const plain=ValueCombo.html({...spec,word:'1234'});assert.ok(!plain.includes('data-t="value-note"'),'negative: a value with no hint has no note');
   const list=ValueCombo.html({id:'u-split',kind:'list',word:'layer',options:[{value:'',note:'',unset:true},{value:'none',note:''},{value:'layer',note:'by layers'}],label:'Split'});
   assert.ok(list.includes('readonly')&&!list.includes(say('bvComboOwn')),'a list is chosen, not typed: no «type your own»');
   assert.ok(list.includes(say('bvUnset')),'a list has its «not set»');
@@ -254,12 +254,24 @@ const fake=(selected)=>{
   ValueCombo.state={id:'',active:-1};
 }
 console.log('alias notes: the combo OK');
-// ═══ 5. the build window: the switch's note under it, the list's and the hints' combo in the row
+// ═══ 5. the table of a launch (#752): a row is one line, so the note of a value stands in the tip of its box or of its button — the description a
+// screen reader says of it, and what the mouse shows
 {
-  const note=ValueCombo.noteHtml({valueNotes:[{value:'on',note:'needs a quantised V cache'},{value:'off',note:'every request starts from zero'}]},'on',say('bvOn'));
-  assert.ok(note.includes('needs a quantised V cache')&&note.includes(say('bvOn')),'under the switch: the note of the value chosen, with its word');
-  assert.equal(ValueCombo.noteHtml({valueNotes:[{value:'on',note:'x'}]},'off',say('bvOff')),'','negative: a value with no note shows none');
-  assert.equal(ValueCombo.noteHtml({},'on',say('bvOn')),'','negative: an alias with no notes shows none');
+  const {SettingField}=await import('../static/js/settings-field.js'),{SettingRow}=await import('../static/js/settings-model.js');
+  const hooks={control:(id)=>`id="bv-${id}"`,word:(id,word)=>`data-w="${word}"`};
+  const field=(alias,command,value,meaning=null)=>new SettingField(new SettingRow({alias,command,value,editable:true}),{meaning,hooks}).html();
+  const tipOf=(html,part)=>new RegExp(`${part}[^>]*title="([^"]*)"`).exec(html)?.[1]??null;
+  const flash={id:'u-fa',name:'Flash',comment:'',template:{type:'boolean'},valueNotes:[{value:'on',note:'needs a quantised V cache'}]};
+  const sw=field(flash,{on:['--flash-attn','on'],off:['--flash-attn','off']},true);
+  assert.equal(tipOf(sw,'data-w="1"'),'needs a quantised V cache','a switch: the note of a word is the tip of its button');
+  assert.equal(tipOf(sw,'data-w="0"'),null,'negative: a word with no note has no tip');
+  assert.equal(tipOf(field({...flash,valueNotes:[]},{on:[],off:[]},true),'data-w="1"'),null,'negative: an alias with no notes shows none');
+  const ctx={id:'u-ctx',name:'Window',comment:'',template:{type:'number',integer:true,min:512,max:131072},valueNotes:opts},words={words:['--ctx-size','{v}']};
+  assert.equal(tipOf(field(ctx,words,'8192'),'id="bv-u-ctx"'),'8192 — enough for chat','a number: the note of the value it has, with the value');
+  assert.ok(!tipOf(field(ctx,words,'1234'),'id="bv-u-ctx"').includes('—'),'negative: a value with no hint has no note: the tip says the bounds');
+  const kv={id:'u-kv',name:'Cache',comment:'',template:{type:'list'},valueNotes:[{value:'f16',note:'full precision'}]},variants={words:['-ctk','{v}'],choices:['f16','q8_0']};
+  assert.equal(tipOf(field(kv,variants,'f16'),'id="bv-u-kv"'),'f16 — full precision','a list: the note of the variant chosen');
+  assert.equal(tipOf(field(kv,variants,'q8_0','cache'),'data-w="f16"'),'full precision','a list as buttons: each variant has its own note, chosen or not');
 }
 console.log('alias notes: the build window OK');
 

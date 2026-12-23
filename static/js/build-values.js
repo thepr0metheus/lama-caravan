@@ -1,15 +1,15 @@
-import { CaravanIcon } from "./caravan-icons.js";
 // #650, #651, #659. The form keeps alias values by ID, including the entire placement of a part.
 // Roles connect aliases with the runner's fields. The controller supplies the conversion of a legacy build.
-// Settings owns the edits. CellLines asks the controller for the actual launch line.
+// Settings owns the edits. CellLines (cell-lines.js) asks the controller for the actual launch line.
 import { AliasCatalog } from "./alias-catalog.js";
 import { AliasCommandText } from "./alias-command-text.js";
 import { AliasRoles } from "./alias-roles.js";
 import { CellFields } from "./cell-plan.js";
 import { toggleFields } from "./constants.js";
 import { errorWords, t } from "./i18n.js";
+import { IsolatedWords } from "./isolated-words.js";
 import { OwnLine } from "./own-line.js";
-import { api, escapeHtml } from "./utils.js";
+import { api } from "./utils.js";
 /** Whether a template takes a value, as the controller checks it (template.rs `check_value`): the same verdict for the same value, pinned
  *  by `contract/build_values.json` («checks»). A refusal is the key of its words and what they name; null is a value the template takes. */
 export class AliasValueCheck {
@@ -235,7 +235,7 @@ export class PlannedBuild {
     if (!catalog) return refused("machinePlanUnread");
     const aliases = new BuildAliasValues(catalog, catalog.buildId(String(server?.engineId || ""), String(row?.id || "")));
     if (!aliases.fromCommands) return new PlannedBuild({ config });
-    if (!values) return refused("machinePlanOnFields");
+    if (!values) return refused("machinePlanOnFields", { press: t("bvDraftTake") });
     return PlannedBuild.made({ config, values, aliases, row, cell });
   }
 
@@ -306,9 +306,11 @@ export class BuildValueFields extends BuildAliasValues {
     return fields.length ? fields : null;
   }
 
-  /** Every field an alias of the ID reads on a build on fields: a word of such a field in the line of a build on fields is the alias's
-   *  (BuildLineSources). */
-  get carried() { return new Set(this.aliases.flatMap((alias) => this.fieldsOf(alias.id) || [])); }
+  /** Every field an alias of the ID reads on a build on fields, with the alias it is of: a word of such a field in the line of a build on fields is that
+   *  alias's (BuildLineSources). */
+  get owners() { return new Map(this.aliases.flatMap((alias) => (this.fieldsOf(alias.id) || []).map((field) => [field, alias.id]))); }
+
+  get carried() { return new Set(this.owners.keys()); }
 
   /** The word a field says, as the line builder reads it (rules `ConfigField::word`): nothing for an empty or a false value, else the
    *  value without its edge spaces. */
@@ -350,48 +352,17 @@ export class BuildValueFields extends BuildAliasValues {
   }
 }
 
-/** What an alias writes into the line for a value, as the row says it: the words, or nothing and why. The caravan's own values for an
- *  unset role (the model's window, the place's threads: line.rs `CaravanValues`) are said as such — the line under the rows shows them. */
+/** What a row of the build form says of an alias besides its value: the number the caravan gives an unset role, and what may be typed. */
 export class AliasLineWords {
-  /** `command`: the alias's command on the engine ID; `value`: a word, true/false, or undefined for no value. `caravan`: what the caravan
-   *  fills for an unset role here — {window, threads} — and `llama`: whether the engine's window of 0 is the model's (llama.cpp's). */
-  static of(alias, command, value, { window = 0, threads = "", llama = false } = {}) {
-    if (!command) return { words: null, why: "bvNoCommand" };
-    if (AliasRoles.placed(value)) return AliasCommandText.placed(command, value);
-    if (Array.isArray(command.on) || Array.isArray(command.off)) {
-      if (value === undefined) return { words: null, why: "bvNoValue" };
-      const words = value ? command.on || [] : command.off || [];
-      return words.length ? { words } : { words: null, why: value ? "bvOnEmpty" : "bvOffEmpty" };
-    }
-    const unset = value === undefined || value === "";
-    if (alias.role === AliasRoles.CONTEXT && llama && (unset || value === "0") && window > 0) {
-      return { words: AliasCommandText.render(command.words || [], String(window)), note: "bvModelWindow" };
-    }
-    if ([AliasRoles.THREADS, AliasRoles.BATCH_THREADS].includes(alias.role) && unset && threads) {
-      return { words: AliasCommandText.render(command.words || [], threads), note: "bvPlaceThreads" };
-    }
-    if (unset) return { words: null, why: "bvNoValue" };
-    return { words: AliasCommandText.render(command.words || [], String(value)) };
+  /** The number a launch takes for an alias nobody set, `{ word, note }` with the key of the words that say where it is from (line.rs `CaravanValues`): the
+   *  model's window for the context on an engine of llama.cpp (`llama`), where a window of 0 says the same (`zero`), and the place's threads. Null for none. */
+  static auto(alias, { window = 0, threads = "", llama = false } = {}) {
+    if (alias.role === AliasRoles.CONTEXT && llama && window > 0) return { word: String(window), note: "bvFromFile", zero: true };
+    if ([AliasRoles.THREADS, AliasRoles.BATCH_THREADS].includes(alias.role) && threads) return { word: threads, note: "bvFromPlace" };
+    return null;
   }
 
-  /** What the line writes for a value its alias's template or command does not take: nothing — the controller refuses such a value at
-   *  a save and at a start, and the line block says its words. */
-  static refused() {
-    return { words: null, why: "bvValueRefused" };
-  }
-
-  /** The alias's command on the engine ID beside its field, the words the line gets made of: its words with `{v}` where the value goes
-   *  («--parallel {v}»); a switch says both commands, an empty one as nothing («on --cont-batching · off nothing»). "" for no command. */
-  static command(command) {
-    if (!command) return "";
-    if (Array.isArray(command.on) || Array.isArray(command.off)) {
-      const side = (words) => (words?.length ? AliasCommandText.join(words) : t("bvCommandNone"));
-      return `${t("bvOn")} ${side(command.on)} · ${t("bvOff")} ${side(command.off)}`;
-    }
-    return AliasCommandText.join(command.words || []);
-  }
-
-  /** The hint under an alias's input: what the template takes, in words («Integer · 1–999 999», «List · 6 choices on E5»). */
+  /** The hint of an alias's input: what the template takes, in words («Integer · 1–999 999», «List · 6 choices on E5»). */
   static hint(alias, command, number) {
     const tpl = alias.template || {};
     if (tpl.type === "number") {
@@ -499,12 +470,14 @@ export class ModelAdvicePlaces {
     this.unplaced = unplaced.sort((a, b) => a.at - b.at).map(({ one }) => one);
   }
 
-  /** The words of the page an unplaced advice is named by (`one` of `unplaced`), on engine ID `id`. */
-  static said(one, id) {
-    const words = one.words.join(" ");
-    if (one.why === "none") return t("bvAdviceNone", { words, id, flag: one.flag });
-    return t(one.why === "many" ? "bvAdviceMany" : "bvAdviceTemplate", { words, aliases: one.aliases.join(", ") });
+  /** Why an advice (`one` of `unplaced`) is no setting's on engine ID `id`, in words. */
+  static why(one, id) {
+    if (one.why === "none") return IsolatedWords.text("bvAdviceNone", { id, flag: one.flag });
+    return IsolatedWords.text(one.why === "many" ? "bvAdviceMany" : "bvAdviceTemplate", { aliases: one.aliases.join(", ") });
   }
+
+  /** The same after the advice itself: where no table names it. */
+  static said(one, id) { return `${one.words.join(" ")} — ${ModelAdvicePlaces.why(one, id)}`; }
 
   /** The advice for alias `id`, or undefined where the model advises nothing it writes. */
   of(id) { return this.byAlias[id]; }
@@ -634,7 +607,7 @@ export class BuildLineSources {
   /** The four sources, each with the words of its legend. */
   static WORDS = { service: "bvLineService", build: "bvLineBuild", alias: "bvLineAlias", own: "bvLineOwn" };
 
-  /** The source of a word made by field `owner` (null: no field), with `carried` the fields of the aliases and `reserved` the fields that
+  /** The source of a word made by field `owner` (null: no field), with `carried` the fields of the aliases (BuildValueFields.owners) and `reserved` the fields that
    *  write a flag the engine keeps for itself. */
   static of(owner, carried, reserved) {
     if (!owner) return "service";
@@ -643,28 +616,30 @@ export class BuildLineSources {
     return BuildLineSources.SERVICE.includes(owner) || reserved.has(owner) ? "service" : "build";
   }
 
-  /** The words of a reply with their sources: [{word, kind}]. `flags`: the flags the build's engine ID keeps for the caravan
-   *  (`reservedFlags`); a field that writes one of them is the service part's. */
+  /** The words of a reply with their sources: [{word, kind, alias}] — `alias` only where a word is of one the answer tells of. `flags`: the flags the
+   *  build's engine ID keeps for the caravan (`reservedFlags`); a field that writes one of them is the service part's. */
   static words(reply, carried, flags) {
     const tokens = Array.isArray(reply?.tokens) ? reply.tokens : [];
+    const said = (word, kind, alias) => ({ word, kind, ...(kind === "alias" && alias ? { alias } : {}) });
     // A line of values names the source of each word itself (#651: the controller lays it unit by unit); it is read only whole.
     const sources = Array.isArray(reply?.sources) ? reply.sources : [];
     if (tokens.length && sources.length === tokens.length && sources.every((kind) => kind in BuildLineSources.WORDS)) {
-      return tokens.map((word, at) => ({ word, kind: sources[at] }));
+      return tokens.map((word, at) => said(word, sources[at], reply.aliases?.[at]));
     }
     const owners = Array.isArray(reply?.owners) ? reply.owners : [];
     const reserved = new Set(tokens.flatMap((word, at) => (owners[at] && flags.includes(AliasCommandText.flag(word)) ? [owners[at]] : [])));
-    return tokens.map((word, at) => ({ word, kind: BuildLineSources.of(owners[at] ?? null, carried, reserved) }));
+    return tokens.map((word, at) => said(word, BuildLineSources.of(owners[at] ?? null, carried, reserved), carried.get(owners[at])));
   }
 
-  /** What the line block says of a reply: `ready` with its words; `refused` with the controller's refusal, the one a start meets — its
+  /** What the line block says of a reply: `ready` with its words, and `command` — the line whole, as it is copied: the controller's own text, with its line
+   *  breaks and its `exec`, and its words where it gave none; `refused` with the controller's refusal, the one a start meets — its
    *  sentence, and the key and the parameters it is said by where the controller named them (`refusal`); `none` where the controller
    *  built no line (no model yet); `unavailable` where it could not be asked. */
   static said(reply, carried, flags) {
     if (!reply) return { state: "unavailable", words: [] };
     if (reply.ok === false) return { state: "refused", words: [], ...BuildLineSources.refusal(reply) };
-    const words = BuildLineSources.words(reply, carried, flags);
-    return { state: words.length ? "ready" : "none", words };
+    const words = BuildLineSources.words(reply, carried, flags), whole = typeof reply.command === "string" ? reply.command : "";
+    return words.length ? { state: "ready", words, command: whole.trim() ? whole : AliasCommandText.join(words.map(({ word }) => word)) } : { state: "none", words };
   }
 
   /** A refusal of the line as the block keeps it: the controller's sentence (`error`, "" for none), and the key and the parameters a
@@ -765,128 +740,3 @@ export class AliasCatalogReader {
     return this.asking;
   }
 }
-
-/**
- * The line a saved build of the llama.cpp family starts with, as the controller builds it (#651): the side panel of a node's server
- * (topology-nodes.js nodeServerDetailHtml) shows it, the same line the Settings tab names «Новая команда (на машине)» (cell-settings.js
- * lineHtml), asked the same way (BuildLineSources.ask: the build's config, its machine, its engine ID). The page builds no line of its own:
- * until #651 the panel rewrote the builder in JS, and after #651 step 1 that copy drew a line no start runs.
- *
- * The controller names each word's source by trying the build's fields one by one (`CellCommand::token_owners`), so a line is asked only
- * while the operator keeps the panel's block open, and once per build as it stands (`basis`: its config, machine and engine ID): a drawing
- * of the board asks nothing again, a changed build is asked anew. The answer is kept and drawn into each block of the build when it comes
- * (`paint`). An open made by the operator asks again (`open`): a line the controller could not give is not kept from the next look.
- */
-export class CellLines {
-  /** The hook of the block (docs/testability.md): its state is `asking`, `ready`, `refused`, `none`, `unavailable`, or `folded` — the
-   *  block shut and nothing asked yet. */
-  static HOOK = "cell-line";
-
-  /** `ask(config, hostId, engineId, values)`: the asking (BuildLineSources.ask); `doc()`: the document the blocks are painted in. */
-  constructor({ ask = (...said) => BuildLineSources.ask(...said), doc = () => globalThis.document } = {}) {
-    this.ask = ask;
-    this.doc = doc;
-    /** Cell id → the build last drawn: { config, hostId, engineId }. */
-    this.builds = new Map();
-    /** Cell id → the last asking: { basis, said, command }. */
-    this.kept = new Map();
-  }
-
-  /** The build as it is asked: its saved fields, without the role words the controller lays over them for the page (AliasRoles.KEY,
-   *  never saved), its machine, its engine ID ("" for none) and its values by alias ID (#651 step 5: the board's `slotValues`; null for a
-   *  build that keeps none) — a build on values is started from its values, not its fields, and its line is asked so. */
-  static build(config, hostId, engineId, values = null) {
-    const fields = { ...(config || {}) };
-    delete fields[AliasRoles.KEY];
-    const kept = values && typeof values === "object" && !Array.isArray(values) ? { ...values } : null;
-    return { config: fields, hostId: String(hostId || ""), engineId: String(engineId || ""), values: kept };
-  }
-
-  static basis(build) {
-    return JSON.stringify([build.config, build.hostId, build.engineId, build.values]);
-  }
-
-  /** What the block of cell `id` says, the build `build` drawn: the kept answer while the build stands as it was asked; else — the block
-   *  open — the asking, started here; else nothing asked ("folded"). */
-  said(id, build, open) {
-    this.builds.set(id, build);
-    const kept = this.kept.get(id);
-    if (kept?.basis === CellLines.basis(build)) return kept;
-    if (!open) return { said: { state: "folded", words: [] }, command: "" };
-    return this.#asking(id, build);
-  }
-
-  /** The operator opened the block of cell `id`: its line asked again — unless the same build is being asked now — and the block drawn
-   *  at once. False for a cell no block of which was drawn. */
-  open(id) {
-    const build = this.builds.get(id);
-    if (!build) return false;
-    const kept = this.kept.get(id);
-    if (kept?.said.state !== "asking" || kept.basis !== CellLines.basis(build)) this.#asking(id, build);
-    this.paint(id);
-    return true;
-  }
-
-  #asking(id, build) {
-    const entry = { basis: CellLines.basis(build), said: { state: "asking", words: [] }, command: "" };
-    this.kept.set(id, entry);
-    Promise.resolve()
-      .then(() => this.ask(build.config, build.hostId, build.engineId, build.values))
-      .then((reply) => reply, () => null)
-      .then((reply) => {
-        if (this.kept.get(id) !== entry) return;
-        entry.said = BuildLineSources.said(reply, new Set(), []);
-        entry.command = entry.said.state === "ready" && typeof reply?.command === "string" && reply.command.trim()
-          ? reply.command : entry.said.words.map((one) => one.word).join(" ");
-        this.paint(id);
-      });
-    return entry;
-  }
-
-  /** The block of cell `id`, the build `build` drawn; `open`: the operator keeps it open. */
-  html(id, build, open) {
-    const { said, command } = this.said(id, build, open);
-    const k = escapeHtml(id);
-    const copy = said.state === "ready"
-      ? ` <button class="nsd-copy-btn" type="button" data-cell-command-copy="${escapeHtml(command)}" title="${escapeHtml(t("copyCommand"))}">${CaravanIcon.html("copy")}</button>`
-      : "";
-    const head = `<div class="nsd-cfg-head">${escapeHtml(t("bvLineHead"))}${copy}</div>`;
-    const body = said.state === "ready"
-      ? `<pre class="command-preview nsd-cmd-pre">${CellLines.wordsHtml(said.words.map((one) => one.word))}</pre>`
-      : `<pre class="command-preview nsd-cmd-pre muted">${escapeHtml(CellLines.gap(said))}</pre>`;
-    return `<div class="nsd-cfg-section" data-t="${CellLines.HOOK}" data-t-id="${k}" data-t-state="${said.state}">${head}${body}</div>`;
-  }
-
-  /** What the block says while it has no words: the words of the Settings tab's line (cell-settings.js CellSettings.lineGap). */
-  static gap(said) {
-    if (said.state === "refused") return BuildLineSources.refusalWords(said);
-    if (said.state === "folded") return "";
-    return t({ asking: "bvLineAsking", unavailable: "commandPreviewUnavailable" }[said.state] || "bvLineNone");
-  }
-
-  /** The words, a flag with its value on a line of their own. */
-  static wordsHtml(words) {
-    const parts = [];
-    for (let at = 0; at < words.length; at += 1) {
-      const word = words[at];
-      const value = words[at + 1];
-      if (word.startsWith("--") && value !== undefined && !value.startsWith("-")) {
-        parts.push(`<span class="cmd-token">${escapeHtml(word)} <span class="cmd-value">${escapeHtml(value)}</span></span>`);
-        at += 1;
-      } else parts.push(`<span class="cmd-token">${escapeHtml(word)}</span>`);
-    }
-    return parts.join("\n");
-  }
-
-  /** Each block of cell `id` in the document, drawn again with what is kept. */
-  paint(id) {
-    const build = this.builds.get(id);
-    const doc = this.doc();
-    if (!build || !doc?.querySelectorAll) return;
-    const at = String(id).replace(/["\\]/g, "\\$&");
-    for (const block of doc.querySelectorAll(`[data-t="${CellLines.HOOK}"][data-t-id="${at}"]`)) block.outerHTML = this.html(id, build, true);
-  }
-}
-
-/** The page's one keeper of the lines (the board draws a panel a cell, the details control opens them). */
-export const CELL_LINES = new CellLines();

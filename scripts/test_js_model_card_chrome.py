@@ -49,6 +49,7 @@ const { setLang, initLanguage } = await import("/static/js/i18n.js");
 const { PATH_LINE } = await import("/static/js/launch-path-line.js");
 const { MODEL_TEXT } = await import("/static/js/model-text.js");
 const { MachineDrawer } = await import("/static/js/machine-drawer.js");
+const { CELL_SETTINGS } = await import("/static/js/cell-settings.js");
 PATH_LINE.bind(document);
 MachineDrawer.bind(document, () => null);
 const made = JSON.parse(document.getElementById("made-up").textContent);
@@ -60,12 +61,14 @@ const topology = { nodes: [node], modelRatings: made.ratings };
 setState({ models: made.rows, artifacts: made.folders, runners: made.runners || [] });
 setTopology(topology);
 const root = document.getElementById("topologyLlamaServers"), live = new MachineHeadLive();
+// The settings of a saved build are told of every drawing, as topology-render.js tells them.
+const mounted = () => CELL_SETTINGS.mounted();
 const draw = () => {
-  MachinePanes.replace(root, NodesLane.nodesLaneHtml(BOARD_VIEW.machine));
+  MachinePanes.replace(root, NodesLane.nodesLaneHtml(BOARD_VIEW.machine), mounted);
   build.mounted(document);
   models.mounted(document);
 };
-const patch = () => live.patch(root, MachineLane.machineHeadOf(node));
+const patch = () => live.patch(root, MachineLane.machineHeadOf(node), mounted);
 const said = [], sent = [], copied = [];
 const notify = (words) => said.push(words);
 MODEL_TEXT.bind(document, { redraw: draw, notify, bring: RoomScroll.bring });

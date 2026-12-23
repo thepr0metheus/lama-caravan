@@ -9,7 +9,7 @@ builder (MACHINE_BUILD, CellDetails, CELL_SETTINGS) over a made-up build of the 
 
 Pinned, in four windows — 1680×1000, 1432×900, 1440×300 (lower than the page's stack: the page's body scrolls) and 393×852 by touch — and in the
 page's six languages:
-  * nothing changed: no bar, and no room kept for it — the list reaches the lower edge of the block;
+  * nothing changed: no bar, and no room kept for it — the step reaches the lower edge of the block;
   * a value changed: the bar stands at the lower edge of what is seen of the block, both buttons are whole on the screen and a press lands on them,
     wherever the list and the page are scrolled;
   * the bar coming and going moves nothing: the field typed into, the scroll of the list and of the page, the caret;
@@ -25,7 +25,7 @@ page's six languages:
     last row is clear of it; the readings of the same process leave it and move nothing; a new change takes its place, «Discard» gives it back;
     another process, and it goes with its room;
   * «Discard» and «Apply» pressed by a key (issue #750): the bar goes and the keyboard stays in its place, over the readings of the board too; Tab goes on
-    to what follows the bar, Shift+Tab back to the end of the list, and to the buttons when the bar is there again.
+    to what follows the bar, Shift+Tab back to the end of the step, and to the buttons when the bar is there again.
 
 Needs Google Chrome (or Chromium): without one it prints «SKIPPED: Chrome not found» and ends with 0. CI's images have none, so it is not named
 in .github/workflows/ci.yml (scripts/check_ci_coverage.py EXEMPT); AGENTS.md says when to run it. What of it a stylesheet's text can say is
@@ -35,7 +35,6 @@ Run: python3 scripts/test_js_settings_bar_chrome.py
 """
 import http.server
 import json
-import re
 import shutil
 import sys
 import tempfile
@@ -45,7 +44,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_js_build_focus import BoardPage, Chrome, ROOT  # noqa: E402
+from test_js_build_focus import BoardPage, Chrome  # noqa: E402
 
 LANGUAGES = ("ru", "en", "de", "es", "zh", "ar")
 #: (width, height, a finger rather than a mouse): the task's windows.
@@ -77,7 +76,8 @@ try {
   const { AliasCatalogReader } = await import(R + "build-values.js");
   const { AliasFavorites } = await import(R + "alias-favorites.js");
   const { setState, topology, TOPOLOGY_READINGS } = await import(R + "state.js");
-  const { SettingsRun } = await import(R + "settings-run.js");
+  const { SavedForm } = await import("/scripts/_js_saved_form.mjs");
+  const { SettingsPaint } = await import(R + "settings-paint.js");
   const { t } = await import(R + "i18n.js");
   setState({ runners: (await (await fetch("/contract/controller.json")).json()).runners });
   const BV = await (await fetch("/contract/build_values.json")).json();
@@ -87,17 +87,15 @@ try {
   for (const alias of BV.aliases) if (LONG[alias.id]) alias.name = LONG[alias.id];
   AliasCatalogReader.PAGE.data = { groups: BV.groups, aliases: BV.aliases, unread: 0, roles: BV.aliases.filter((a) => a.role).map((a) => ({ id: a.role, holder: a.id })),
     engineIds: BV.engineIds.map((row) => ({ ...row, fromCommands: true })) };
-  const board = { editable: true, engine: "llama-server", engineId: "E1", config: { RUNNER: "llama-server" }, provenance: null,
-                  values: { context: "8192", parallel: "2", temperature: "0.6", "top-p": "0.9", "top-k": "40", "min-p": "0.1", batch: "512" } };
-  const form = { key: "", values: null, saved: { ...board.values }, held: { hostId: "" }, heard: {},
-    holds: (key) => !!form.key && form.key === String(key), cellId: () => form.key, runner: () => "llama-server", engineId: () => "E1", hostId: () => "", element: () => null,
-    fill: (key) => { form.key = String(key); form.values = { ...form.saved }; form.say("filled"); return true; },
-    read: () => ({ ...board.config }), readAs: () => form.read(), valuesNow: () => ({ ...form.values }), putValues: (next) => { form.values = { ...next }; }, mount: () => true,
-    // The controller keeps what is sent, and the page hears its answer, as the real save tells it (remote-cells.js submitRemoteLlamaStart).
-    // Its question is a window, which takes the keyboard from the bar and leaves it to nobody.
-    save: async () => { document.activeElement?.blur?.(); form.say("answered"); SettingsRun.saved(KEY, { config: form.read(), values: form.valuesNow(), engineId: "E1" }); form.saved = { ...form.values }; board.values = { ...form.saved };
-      form.say("saved", { config: form.read(), values: form.valuesNow(), engineId: "E1", cacheModels: false }, KEY); return true; },
-    on: (kind, fn) => { (form.heard[kind] ||= []).push(fn); }, say: (kind, ...said) => { for (const fn of form.heard[kind] || []) fn(...said); } };
+  const board = { shut: "", engine: "llama-server", engineId: "E1", config: { RUNNER: "llama-server" }, provenance: null,
+                  values: { context: "8192", parallel: "2", temperature: "0.6", "top-p": "0.9", "top-k": "40", "min-p": "0.1", batch: "512" }, details: [] };
+  const form = new SavedForm({ read: () => board, write: (key, record) => Object.assign(board, record) });
+  // The launch command, as the controller answers for it: one word of the service part, then the words of every value.
+  settings.lines.ask = async (config, hostId, engineId, values) => {
+    const said = Object.entries(values || {}).flatMap(([id, value]) => [[`--${id}`, id], [String(value), id]]);
+    const tokens = ["llama-server", ...said.map(([word]) => word)];
+    return { ok: true, basis: "values", tokens, sources: ["service", ...said.map(() => "alias")], aliases: [null, ...said.map(([, id]) => id)], command: tokens.join(" ") };
+  };
   // The stars' writes get no answer: what is looked at is the press, not the drawing that comes after it.
   settings.bind(document, { form, admin: () => true, catalog: { data: { sets: [], meanings: [] }, read: async () => ({}), favorites: new AliasFavorites(() => new Promise(() => {})) } });
   const lane = document.getElementById("topologyLlamaServers");
@@ -109,13 +107,15 @@ try {
     process = pid;
     const server = { clientId: "box", cellId: KEY, phase: "running", pid, startedAt: pid * 1000, engineId: "E1", slotConfig: board.config, slotValues: board.values };
     TOPOLOGY_READINGS.land(TOPOLOGY_READINGS.setOut(), { ...topology, nodes: [{ id: "box", servers: [server] }] });
-    const details = new CellDetails({ key: KEY, name: "Model · Q4", runner: "llama-server", settings: { editor: settings.html(KEY, board) }, footSlot: true,
-      foot: settings.footHtml(KEY, { running: true }), running: true });
+    settings.tell(KEY, board);
+    const details = new CellDetails({ key: KEY, name: "Model · Q4", runner: "llama-server", settings: () => settings.html(KEY), footSlot: true,
+      foot: () => settings.footHtml(KEY, { running: true }), running: true });
     const cell = { details, quant: "Q4", runner: "llama.cpp", runnerId: "llama-server" };
     const block = b.html(null, BOARD_VIEW.machine, { runners: { rows: [{ id: "llama-server" }], gate: () => ({ ok: true }) },
       inspection: { id: KEY, name: "Model", line: null, title: `Model · Q4 · ${told}`, server, cell, facts: { quant: "Q4", sets: "parallel 2", verdict: "GPU 0" } } });
     MachinePanes.replace(lane, `<section class="node-card machine-page online"><div class="ui-win ui-win--page"><div class="ui-win-head" style="height:51px;box-sizing:border-box"></div>`
-      + `<div class="ui-win-body"><div class="machine-grid"><div class="machine-top"><section class="machine-map" style="height:394px;box-sizing:border-box"></section>${block}</div></div></div></div></section>`);
+      + `<div class="ui-win-body"><div class="machine-grid"><div class="machine-top"><section class="machine-map" style="height:394px;box-sizing:border-box"></section>${block}</div></div></div></div></section>`,
+      () => settings.mounted());
     b.mounted(document);
     settings.followBoard(document);
   };
@@ -123,18 +123,25 @@ try {
   b.nodes.set(KEY, "params");
   draw();
   await settings.open(KEY, document);
-  document.querySelector("[data-cell-settings-only]").click();   // every row of the ID, not only the ones that hold a value: a long list
+  document.querySelector('[data-setting-tab="all"]').click();   // every row of the ID, not only the ones that hold a value: a long list
   draw();
+  for (let i = 0; i < 100 && !document.querySelector(".setting-command-words"); i++) await new Promise((done) => setTimeout(done, 20));   // the command stands under the list
 
   const one = (q) => document.querySelector(q);
-  const list = () => one("[data-stage-list]") || one("[data-build-stage]");
+  const step = () => one("[data-setting-room]");
+  // What scrolls the rows: their table, or the whole step where it is too small for that.
+  const list = () => SettingsPaint.scroller(step());
   const outer = () => { const body = one(".ui-win-body"); return body.scrollHeight > body.clientHeight + 1 && getComputedStyle(body).overflowY === "auto" ? body : document.scrollingElement; };
   const box = (el) => { const r = el?.getBoundingClientRect(); return r ? { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height } : null; };
-  // Whether a press lands on `el`: whole on the screen, and what lies at its middle and at its two ends is it.
-  const pressable = (el) => {
+  // Whether a press lands on `el`: whole on the screen, and what lies at its middle and at its two ends is it — and, for `lines` of three heights, near its
+  // upper and lower edges too.
+  const pressable = (el, lines = [.5]) => {
     const r = box(el);
     if (!r || r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) return false;
-    return [.1, .5, .9].every((at) => { const top = document.elementFromPoint(r.left + (r.right - r.left) * at, (r.top + r.bottom) / 2); return !!top && (el === top || el.contains(top)); });
+    return lines.every((down) => [.1, .5, .9].every((at) => {
+      const top = document.elementFromPoint(r.left + (r.right - r.left) * at, r.top + r.height * down);
+      return !!top && (el === top || el.contains(top) || el.parentElement.contains(top));
+    }));
   };
   const field = (id) => one(`[data-cell-settings-value="${id}"]`);
   window.__page = {
@@ -143,14 +150,18 @@ try {
     followed: () => { const was = one("[data-cell-window-apply]"); settings.followBoard(document); return !!was && was === one("[data-cell-window-apply]"); },
     look: () => {
       const held = document.activeElement?.closest?.("[data-cell-settings-view]") ? document.activeElement : null;
-      const foot = one("[data-cell-window-foot]"), words = one(".cw-dirty-text"), block = box(one('[data-t="machine-build"]'));
+      const foot = one("[data-setting-foot]"), words = one(".cw-dirty-text"), block = box(one('[data-t="machine-build"]'));
       const bar = foot.firstElementChild ? box(foot) : null;
       const of = held ? box(held) : null;
-      return { bar, kept: foot.getBoundingClientRect().height, block, list: box(list()), stage: box(one("[data-build-stage]")), seen: Math.min(block.bottom, innerHeight), top: list().scrollTop, outer: outer().scrollTop,
+      // The bar is the last part of the step's card: at the block's end it stands the card's own margin over it, in a lower window on its edge.
+      const margin = parseFloat(getComputedStyle(foot).marginBottom) || 0;
+      return { bar, kept: foot.getBoundingClientRect().height + margin, block, list: box(list()), step: box(step()), stage: box(one("[data-build-stage]")), seen: Math.min(block.bottom - margin, innerHeight),
+        top: list().scrollTop, outer: outer().scrollTop,
         buttons: [pressable(one("[data-cell-window-discard]")), pressable(one("[data-cell-window-apply]"))], many: foot.querySelectorAll("button").length, says: words?.textContent || "",
         read: words ? { cut: words.scrollHeight - words.clientHeight, scrolls: getComputedStyle(words).overflowY, wide: words.scrollWidth - words.clientWidth } : null,
         held: held ? { id: held.dataset.cellSettingsValue || held.id || held.className, box: of, value: held.value, caret: held.selectionStart ?? null,
-                       under: !!bar && of.bottom > bar.top + .5 && of.top < bar.bottom - .5, cut: of.bottom > innerHeight + .5 || of.bottom > box(list()).bottom + .5 } : null };
+                       under: !!bar && of.bottom > bar.top + .5 && of.top < bar.bottom - .5, cut: of.bottom > innerHeight + .5 || of.bottom > box(list()).bottom + .5,
+                       whole: pressable(held, [.1, .5, .9]) } : null };
     },
     box: (id) => box(field(id)), seen: (q) => pressable(one(q)),
     part: (id, q) => box(one(`[data-cw-alias="${id}"] ${q}`)),
@@ -163,7 +174,7 @@ try {
       while (top < bottom && !list().contains(document.elementFromPoint(x, top))) top += 1;
       return bottom - top; },
     scroll: (by) => { list().scrollTop += by; },
-    last: () => { const rows = [...document.querySelectorAll("[data-cw-alias]:not(.cws-off)")]; return box(rows[rows.length - 1]); },
+    last: () => { const rows = [...document.querySelectorAll("[data-cw-alias]:not(.is-away)")]; return box(rows[rows.length - 1]); },
     // The list scrolled so that `id` stands with its lower edge `up` px over the lower edge of what is seen of the block.
     place: (id, up) => {
       const el = field(id), room = list(), page = outer();
@@ -172,9 +183,9 @@ try {
     },
     end: () => { const page = outer(); page.scrollTop = page.scrollHeight; list().scrollTop = list().scrollHeight; },
     away: () => { list().scrollTop = 0; outer().scrollTop = Math.max(0, outer().scrollTop - 40); },
-    hold: (name) => one(name === "place" ? "[data-cell-window-foot]" : `[data-cell-window-${name}]`).focus(),
-    keyboard: () => { const at = document.activeElement, stops = [...list().querySelectorAll("a[href], button:not([disabled]), input, select, textarea, summary")].filter((el) => el.getClientRects().length);
-      return at === one("[data-cell-window-foot]") ? "the bar's place" : at.id === "follows" ? "what follows" : at === stops.at(-1) ? "the end of the list" : at.dataset?.t || at.tagName; },
+    hold: (name) => one(name === "place" ? "[data-setting-foot]" : `[data-cell-window-${name}]`).focus(),
+    keyboard: () => { const at = document.activeElement, stops = [...step().querySelectorAll("a[href], button:not([disabled]), input, select, textarea, summary")].filter((el) => el.getClientRects().length);
+      return at === one("[data-setting-foot]") ? "the bar's place" : at.id === "follows" ? "what follows" : at === stops.at(-1) ? "the end of the step" : at.dataset?.t || at.tagName; },
     select: (id) => field(id).select(), blur: () => document.activeElement?.blur?.(),
     // What scrolls around the block: the page's body in a wide window, the document in a narrower one.
     room: () => parseFloat(getComputedStyle(innerWidth > 1100 ? one(".ui-win-body") : document.documentElement).scrollPaddingBlockEnd) || 0,
@@ -270,7 +281,7 @@ class SettingsBarTest:
 
     def in_sight(self, what, look):
         held = look["held"]
-        self.expect(f"{what}: the field with the keyboard is in sight, not under the bar", bool(held) and not held["under"] and not held["cut"], (held, look["bar"], look["list"]))
+        self.expect(f"{what}: the field with the keyboard is whole in sight, under no bar and no head of a group", bool(held) and not held["under"] and not held["cut"] and held["whole"], (held, look["bar"], look["list"]))
 
     def waits(self, what, look):
         """The line of what was applied, where the bar stood: whole words, no button, at the lower edge of what is seen of the block."""
@@ -300,8 +311,8 @@ class SettingsBarTest:
             seen += [page.ask("keyboard()"), tab()]
             page.ask('hold("place")')
             seen.append(tab(BACK))
-            self.expect(f"«{name}» by a key: the keyboard stands in the bar's place, also after a reading; Tab goes on after it, Shift+Tab to the end of the list",
-                        seen == ["the bar's place", "the bar's place", "what follows", "the end of the list"], seen)
+            self.expect(f"«{name}» by a key: the keyboard stands in the bar's place, also after a reading; Tab goes on after it, Shift+Tab to the end of the step",
+                        seen == ["the bar's place", "the bar's place", "what follows", "the end of the step"], seen)
         page.ask('place("batch", 90)')
         page.type("batch", "5")
         page.ask('hold("place")')
@@ -313,7 +324,6 @@ class SettingsBarTest:
         """A press in a row that has not the keyboard, the field that has it scrolled out of sight: brought back, that field would take the pressed row
         from under the hand. «▾» and a value of its list leave the keyboard where it is (value-combo.js), a star takes it, a name takes it from all."""
         page = self.page
-        LIST = 135   # a list of four values and the gap over it
         for typed, other in (("threads", "rope-scaling"), ("context-checkpoints", "draft-kv-cache")):
             def scrolled(part, up):
                 page.ask(f'place("{typed}", {160 if phone else 90})')
@@ -330,19 +340,19 @@ class SettingsBarTest:
                 self.expect(f"«{typed}» typed, {what}: the list and the page stay where they were scrolled", (look["top"], look["outer"]) == (was["top"], was["outer"]),
                             (was["top"], look["top"], was["outer"], look["outer"]))
 
-            was = scrolled(".vc-field", lambda: min(LIST, page.ask("clear()") - 40))
+            was = scrolled(".vc-field", lambda: page.ask("clear()") / 2)
             page.press(page.ask(f'part("{other}", "[data-vc-toggle]")'))
             time.sleep(.1)
             stays(f"«▾» of «{other}» pressed", was)
             values = page.ask("values()")
-            fits = page.ask("clear()") - 40 >= LIST   # a phone's list is lower than that where the bar's words take three lines
-            self.expect(f"«{typed}» typed, «▾» of «{other}» pressed: every value of its list is seen", len(values) >= 4 and all(seen for _, seen in values[:None if fits else 1]), (fits, values))
-            word = next((word for word, seen in reversed(values) if seen), None)
+            # The list stands over the page: every value of it is seen, however low the step is.
+            self.expect(f"«{typed}» typed, «▾» of «{other}» pressed: every value of its list is seen", len(values) >= 4 and all(seen for _, seen in values), values)
+            word = values[-1][0] if values else None
             page.press(page.ask(f'part("{other}", "[data-vc-value=\\"{word}\\"]")'))
             time.sleep(.1)
             stays(f"the value «{word}» of «{other}» taken from its list", was)
             self.expect(f"the value «{word}» of «{other}» taken from its list: the field says it", page.look()["held"]["value"] == word, page.look()["held"])
-            for part, what in (("[data-cell-settings-star]", "star"), (".bv-name b", "name")):
+            for part, what in (("[data-cell-settings-star]", "star"), (".sr-name", "name")):
                 box = page.ask(f'part("{other}", "{part}")')
                 was = scrolled(part, lambda: (box["top"] - box["bottom"]) / 2)
                 half = page.ask(f'part("{other}", "{part}")')
@@ -356,7 +366,7 @@ class SettingsBarTest:
         # Nothing changed: no bar, no room for it.
         still = page.look()
         self.expect("nothing changed: no bar and no room for it", still["bar"] is None and still["kept"] == 0, still)
-        self.expect("nothing changed: the list reaches the lower edge of the block", abs(still["list"]["bottom"] - still["stage"]["bottom"]) <= 1, (still["list"], still["stage"]))
+        self.expect("nothing changed: the step reaches the lower edge of the block", abs(still["step"]["bottom"] - still["stage"]["bottom"]) <= 1, (still["step"], still["stage"]))
         # The field typed into in the middle of the list: the bar comes, and nothing moves.
         page.ask('place("batch", 110)' if not phone else 'place("batch", 140)')
         page.press(page.ask('box("batch")'))
@@ -416,9 +426,9 @@ class SettingsBarTest:
         for _ in range(24):
             page.chrome.key("Tab", 9)
             look = page.look()
-            if look["held"] and (look["held"]["under"] or look["held"]["cut"]):
+            if look["held"] and (look["held"]["under"] or look["held"]["cut"] or not look["held"]["whole"]):
                 hidden.append(look["held"]["id"])
-        self.expect("Tab: no field it reaches is under the bar", not hidden, hidden)
+        self.expect("Tab: no field it reaches is under the bar, the command or the head of a group", not hidden, hidden)
         # A phone's keyboard takes the lower half of the window from under a field, and the next key is typed there.
         if phone:
             page.ask('place("batch", 120)')
@@ -466,7 +476,7 @@ class SettingsBarTest:
         page.ask("draw(42)")
         gone = page.look()
         self.expect("another process: no line and no room for it", gone["bar"] is None and gone["kept"] == 0, (gone["bar"], gone["says"], gone["kept"]))
-        self.expect("another process: the list reaches the lower edge of the block", abs(gone["list"]["bottom"] - gone["stage"]["bottom"]) <= 1, (gone["list"], gone["stage"]))
+        self.expect("another process: the step reaches the lower edge of the block", abs(gone["step"]["bottom"] - gone["stage"]["bottom"]) <= 1, (gone["step"], gone["stage"]))
         self.by_keys()
         self.aside(phone)
         return self.problems
@@ -492,9 +502,8 @@ class Runner:
         if not binary:
             print("SKIPPED: Chrome not found")
             return 0
-        links = re.findall(r'<link rel="stylesheet" href="/css/[^"]+">', (ROOT / "static" / "index.html").read_text(encoding="utf-8"))
         harness = Path(tempfile.mkdtemp(prefix="caravan-bar-page-")) / "page.html"
-        harness.write_text(HARNESS.replace("%LINKS%", "\n".join(links).replace('href="/css/', 'href="/static/css/')), encoding="utf-8")
+        harness.write_text(HARNESS.replace("%LINKS%", BoardPage.links()), encoding="utf-8")
         http.server.ThreadingHTTPServer.request_queue_size = 512
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), BoardPage)
         server.daemon_threads = True
