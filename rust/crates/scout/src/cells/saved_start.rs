@@ -15,10 +15,46 @@ use crate::config::ScoutConfig;
 use crate::entry::known::{KnownCells, LastList, LastWord};
 use crate::http_client::HttpClient;
 use rules::Coerce;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 use wire::Percent;
+
+/// Why the controller refuses a start: its words, and the key the pages say them by in the reader's language, with its params, where it gave one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StartRefused {
+    /// The words.
+    pub words: String,
+    key: Value,
+    params: Value,
+}
+
+impl StartRefused {
+    /// The words a journal and a page have room for.
+    const LETTERS: usize = 300;
+
+    /// The refusal the answer `said` gives.
+    pub fn of(said: &Value) -> Self {
+        let word = |key: &str| said.get(key).cloned().unwrap_or(Value::Null);
+        Self { words: Coerce::text(said.get("error")), key: word("key"), params: word("params") }
+    }
+
+    /// The same, of these words alone.
+    fn words(words: String) -> Self {
+        Self { words, key: Value::Null, params: Value::Null }
+    }
+
+    /// `{error, key, params}`: the last two where the controller gave them.
+    pub fn json(&self) -> Value {
+        let mut out = json!({"error": Coerce::first_letters(&self.words, Self::LETTERS)});
+        for (key, said) in [("key", &self.key), ("params", &self.params)] {
+            if !said.is_null() {
+                Coerce::put(&mut out, key, said.clone());
+            }
+        }
+        out
+    }
+}
 
 /// What the controller says of a cell's start.
 #[derive(Debug, PartialEq)]
@@ -32,7 +68,7 @@ pub enum SavedStart {
     /// It refuses the start, in these words: the cards of an on-demand group switched on are the group's (issue #344). Nothing starts —
     /// the request kept here neither. A controller that does not answer refuses it too where its last word on the cell was a refusal
     /// (issue #355), and the words say so.
-    Refused(String),
+    Refused(StartRefused),
     /// It did not say: it does not answer and its last word let the start through or named no such thing, or the cell cannot be started
     /// as it stands. The machine goes by what it has.
     NotKnown,
@@ -54,15 +90,25 @@ impl SavedStarts {
         Self { config, http, known }
     }
 
-    /// What the controller says of the cell `id`.
+    /// What the controller says of the cell `id`, which its machine starts at its boot.
     pub fn of(&self, id: &str) -> SavedStart {
+        self.asked(id, "")
+    }
+
+    /// What it says of the cell `id`, which fell and which the watchdog would bring back: said to it, for a card of a group may be another
+    /// assembly's by now, and a boot finds it empty (issue #755).
+    pub fn after_fall(&self, id: &str) -> SavedStart {
+        self.asked(id, "&fell=1")
+    }
+
+    fn asked(&self, id: &str, why: &str) -> SavedStart {
         let controller = self.config.text("controllerUrl");
         let controller = controller.trim_end_matches('/');
         if controller.is_empty() {
             return SavedStart::NotKnown;
         }
         let url = format!(
-            "{controller}/api/fleet/cell-start?hostId={}&cell={}",
+            "{controller}/api/fleet/cell-start?hostId={}&cell={}{why}",
             Percent::encode(&self.config.text("hostId")),
             Percent::encode(id)
         );
@@ -75,7 +121,7 @@ impl SavedStarts {
             return self.unheard(id);
         };
         if said.get("refused") == Some(&Value::Bool(true)) {
-            return SavedStart::Refused(Coerce::text(said.get("error")));
+            return SavedStart::Refused(StartRefused::of(&said));
         }
         if !Coerce::truthy(said.get("ok")) {
             return SavedStart::NotKnown;
@@ -104,14 +150,14 @@ impl SavedStarts {
     /// leaves the machine what it has, as before.
     fn last_word(list: &LastList, id: &str) -> SavedStart {
         match list.word(id) {
-            LastWord::Refused(words) => SavedStart::Refused(format!(
+            LastWord::Refused(words) => SavedStart::Refused(StartRefused::words(format!(
                 "the controller does not answer, and its last word refused this start: {words} — the start waits for the controller"
-            )),
-            LastWord::PastTheCut => SavedStart::Refused(format!(
+            ))),
+            LastWord::PastTheCut => SavedStart::Refused(StartRefused::words(format!(
                 "the controller does not answer, and its last list of this machine's cells was longer than the {} this scout keeps: \
                  its last word on this cell is not kept — the start waits for the controller",
                 KnownCells::MAX
-            )),
+            ))),
             LastWord::Unsaid => SavedStart::NotKnown,
         }
     }
@@ -123,7 +169,6 @@ mod tests {
 
     use super::*;
     use crate::tests::{StandIn, TestFolder};
-    use serde_json::json;
     use std::fs;
 
     fn asking(folder: &TestFolder, controller: &str) -> SavedStarts {
@@ -155,7 +200,7 @@ mod tests {
         let folder = TestFolder::new("saved-last-word");
         heard(&folder, json!([{"id": "c3f9a02b1", "startRefused": words}, {"id": "c3f9a02b2", "startRefused": null}]));
         let nobody = asking(&folder, "http://127.0.0.1:9");
-        let SavedStart::Refused(said) = nobody.of("c3f9a02b1") else {
+        let SavedStart::Refused(StartRefused { words: said, .. }) = nobody.of("c3f9a02b1") else {
             panic!("a silent controller's last refusal holds");
         };
         assert!(said.contains(words) && said.contains("does not answer"), "its words, and that they are its last: {said}");
@@ -181,7 +226,7 @@ mod tests {
         let folder = TestFolder::new("saved-past-the-cut");
         heard(&folder, crate::tests::cells_past_the_cut("c3f9a02b1", &[(501, words)]));
         let nobody = asking(&folder, "http://127.0.0.1:9");
-        let SavedStart::Refused(said) = nobody.of("c3f9a02b1") else {
+        let SavedStart::Refused(StartRefused { words: said, .. }) = nobody.of("c3f9a02b1") else {
             panic!("the cell past the cut is refused");
         };
         assert!(said.contains("500") && said.contains("does not answer"), "why, and that the controller is silent: {said}");
@@ -190,7 +235,7 @@ mod tests {
         heard(&folder, crate::tests::cells_past_the_cut("c3f9a02b1", &[(1, words), (500, words), (501, words)]));
         let nobody = asking(&folder, "http://127.0.0.1:9");
         for id in ["c00000001", "c000001f4"] {
-            let SavedStart::Refused(said) = nobody.of(id) else {
+            let SavedStart::Refused(StartRefused { words: said, .. }) = nobody.of(id) else {
                 panic!("{id}: its refusal holds");
             };
             assert!(said.contains(words), "{id}: in its own words: {said}");
@@ -229,7 +274,7 @@ mod tests {
         known.take(&json!({"ok": true, "cells": long}));
         let reading = known.last_list();
         known.take(&json!({"ok": true, "cells": [{"id": "c000001f5", "startRefused": null}]}));
-        let SavedStart::Refused(said) = SavedStarts::last_word(&reading, "c000001f5") else {
+        let SavedStart::Refused(StartRefused { words: said, .. }) = SavedStarts::last_word(&reading, "c000001f5") else {
             panic!("the reading decides alone: a list taken after it changes nothing of it");
         };
         assert!(said.contains("500"), "past the cut of the list it read: {said}");
@@ -296,7 +341,9 @@ mod tests {
         );
         assert_eq!(
             asking(&folder, refused.address()).of("c3f9a02b1"),
-            SavedStart::Refused("c3f9a02b1 would start on GPU 1, which the on-demand group g1 holds while it is on".to_string()),
+            SavedStart::Refused(StartRefused::words(
+                "c3f9a02b1 would start on GPU 1, which the on-demand group g1 holds while it is on".to_string()
+            )),
             "issue #344: a start the controller refuses is no silence — the machine does not go by what it has"
         );
         let strange = answering(json!({"ok": true}));

@@ -8,6 +8,7 @@
 //! (`/api/cell-talk`, `at_once`): the rule stops no assembly that answers one. An assembly of no group, and one of a group switched off, are
 //! no concern of this desk: their pages talk with them as before.
 
+use super::failures::StartFailure;
 use super::page_messages::{MessageEnd, PageMessages, RefusedWhy, Talking, WaitingMessage};
 use super::switch::OnDemandSwitch;
 use super::view::{CellView, GroupView};
@@ -171,7 +172,14 @@ impl<'app> PageTalk<'app> {
         };
         match self.state(view, cell) {
             OnDemandState::Off(words) => return refused(RefusedWhy::Off, words),
-            OnDemandState::Failed(words) => return refused(RefusedWhy::Failed, words),
+            OnDemandState::Failed(words) => {
+                let error = AppError::with_status(words, 503);
+                let swap = self.app.on_demand.swap_of(&view.group.id);
+                // A person stopped it (#755): the page has words of its own for that, and none for what an engine says.
+                let stopped = swap.failed.get(&cell.cell).is_some_and(StartFailure::stopped);
+                let said = if stopped { error.said("onDemandWhyStopped", std::iter::empty::<(&str, &str)>()) } else { error };
+                return Err((RefusedWhy::Failed, said));
+            }
             OnDemandState::Open if self.answers(cell, &mut desk.healthy) => return Ok(true),
             OnDemandState::Open | OnDemandState::Held => {}
         }

@@ -325,6 +325,17 @@ impl CellProcess {
         matches!(child.try_wait(), Ok(None)).then(|| (i64::from(child.id()), launched))
     }
 
+    /// The process of the run this scout launched, until it is gone: of one being stopped too (#755).
+    pub fn launched_pid(&self) -> Option<i64> {
+        let mut inner = self.inner();
+        inner.launched_at?;
+        match &mut inner.held {
+            Held::Child(child) => matches!(child.try_wait(), Ok(None)).then(|| i64::from(child.id())),
+            Held::Stopping(pid) => Some(*pid),
+            Held::Adopted(_) | Held::Nothing => None,
+        }
+    }
+
     /// The process of the run that runs now, launched by this scout or held again after a restart; none for one being stopped, and
     /// none at all.
     pub fn running_pid(&self) -> Option<i64> {

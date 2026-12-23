@@ -11,6 +11,7 @@ mod command;
 mod llama;
 pub(crate) mod models_root;
 mod room;
+pub(crate) mod turn;
 
 use crate::cells::Cells;
 use crate::cells::lease::PortLease;
@@ -109,6 +110,16 @@ impl StartRequest {
         }
     }
 
+    /// What this start promises of `cell`, recorded the moment the cell is its own: the memory it will keep, which the next start is refused by
+    /// while this one still loads (`MemoryLedger`), the whole need the scope of its process is sized by (issues #166, #189), what its model is
+    /// called and whether its files stay.
+    pub(crate) fn promises(&self, cell: &Cell, name: &str) {
+        let (ram_mib, sizing, cache_models) = (self.promised_ram(), self.scope_sizing(), self.cache_models());
+        let mut facts = cell.facts();
+        (facts.ram_mib, facts.ram_sizing, facts.cache_models) = (ram_mib, sizing, cache_models);
+        facts.name = name.to_string();
+    }
+
     /// Whether the controller asks for this start's models in the SSD cache: its runner needs a fast disk of the operator's choosing (`workFolder`).
     pub(crate) fn work_folder(&self) -> bool {
         Coerce::truthy(self.payload.get("workFolder"))
@@ -164,7 +175,8 @@ impl StartRequest {
         let range = PortLease::of(self.payload.get("ports"))?;
         let recorded = self.cells.records.ports_besides(&cell.id);
         let listening = self.cells.machine.listening_ports_now();
-        let port = match self.cells.table.lease(cell, &range, &recorded, listening.as_ref()) {
+        let connected = self.cells.machine.connected_ports();
+        let port = match self.cells.table.lease(cell, &range, &recorded, listening.as_ref(), connected.as_ref()) {
             Ok(port) => port,
             Err(words) => {
                 // The cell says why it did not start, as a start that failed on its way does: a refusal that left it with nothing to say
@@ -201,47 +213,6 @@ impl StartRequest {
             if let Value::String(text) = value {
                 *text = filled(text);
             }
-        }
-    }
-
-    /// The refusal when `cell` already runs or its start is under way; `None` when it may start.
-    pub(crate) fn busy(&self, cell: &Arc<Cell>) -> Option<Value> {
-        let id = &cell.id;
-        if cell.process.status().get("running") == Some(&Value::Bool(true)) {
-            return Some(json!({"ok": false, "error": format!("the cell {id} is already running")}));
-        }
-        let startup = cell.facts().startup.clone();
-        let phase = startup.get("phase").and_then(Value::as_str);
-        if let Some(phase) = phase.filter(|phase| matches!(*phase, "resolving" | "downloading" | "loading")) {
-            return Some(
-                json!({"ok": false, "error": format!("startup already in progress for the cell {id} ({phase})"), "phase": phase}),
-            );
-        }
-        // A process of this cell that this scout started and lost track of still runs, a start that was loading when the scout was killed (2026-10-14). A second copy beside it loads its
-        // model again and fights it for the card: it is held again instead, and the board shows it.
-        let lost = self.cells.survivor(id);
-        if lost != 0 {
-            self.cells.adopt_found(id, lost);
-            let error = format!(
-                "the cell {id} is already running (pid {lost}, started by this scout and lost track of) — it is held again; stop it from the board to start it anew"
-            );
-            return Some(json!({"ok": false, "adopted": true, "pid": lost, "error": error}));
-        }
-        None
-    }
-
-    /// The start of `cell` is under way, `shown` the model its card names: how the run before it ended says nothing of this one (#751).
-    pub(crate) fn begins(&self, cell: &Cell, shown: &str) {
-        cell.process.forget_end();
-        let now = self.cells.clock.epoch() as i64;
-        self.cells.table.say(&cell.id, &json!({"phase": "resolving", "modelPath": shown, "downloadedBytes": 0, "totalBytes": 0, "error": "", "startedAt": now}));
-    }
-
-    /// A launch thread. A system that gives no thread says it on the cell's card.
-    pub(crate) fn in_background(&self, id: &str, launch: impl FnOnce() + Send + 'static) {
-        let started = std::thread::Builder::new().name(format!("start-{id}")).spawn(launch);
-        if let Err(error) = started {
-            self.cells.table.say(id, &json!({"phase": "error", "error": error.to_string()}));
         }
     }
 }

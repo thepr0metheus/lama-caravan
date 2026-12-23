@@ -41,6 +41,10 @@ pub struct CellView {
     pub loading: bool,
     /// Whether its run is known to have taken all it takes (#751): it got ready, or its scout says which runs load and names it as none.
     loaded: bool,
+    /// Whether that report itself names a start of it, or a run that loads (#755): `coming` is said of a start still asked too.
+    pub(super) on_its_way: bool,
+    /// How many starts of it in a row did not take, by that report (`AssemblyRuns::falls`).
+    pub(super) falls: i64,
     /// When its run got ready, the machine's clock; none for a run its scout did not see get ready.
     pub(super) ready_at: Option<i64>,
     /// When its run began, this controller's clock (`HostReport::started`).
@@ -101,6 +105,7 @@ impl CellView {
         let loads = node.and_then(|node| node.get(MachineModels::LOADING)) == Some(&Value::Bool(true));
         let loading = up && loads && started_at.is_none_or(|at| rules.now() - at as f64 <= OnDemandSwitch::START_LIMIT);
         let ready = up && node.and_then(|node| node.get("ready")).is_some_and(Value::is_object);
+        let starts = !running && node.is_some_and(AssemblyRuns::up);
         let last_run = RunMeasure::of(fields, slot);
         let mover = rules.mover(cell, slot, said.machine, &last_run);
         let found = node.filter(|_| running).and_then(|node| GroupRules::found_on(said.record, node));
@@ -116,9 +121,11 @@ impl CellView {
             output: MachineOutputs::output_id(&group.host, &rules.name(cell, slot)),
             up,
             ready,
-            coming: asked || (!running && node.is_some_and(AssemblyRuns::up)),
+            coming: asked || starts,
             loading,
             loaded: up && !loading && (ready || CardsRead::of(said.record).is_some()),
+            on_its_way: starts || loading,
+            falls: node.map_or(0, AssemblyRuns::falls), // absent-ok: a cell its machine does not name has no start that fell.
             ready_at: node.and_then(|node| whole(node.get("ready")?.get("at"))),
             started_at,
             error: node
@@ -139,9 +146,20 @@ impl CellView {
         })
     }
 
+    /// Its run is over, whatever the last report says of it.
+    pub(super) fn fell(&mut self) {
+        (self.up, self.ready, self.loading, self.loaded, self.coming, self.on_its_way) =
+            (false, false, false, false, false, false);
+    }
+
     /// Whether its machine's word has it on its way onto its card: its start, or its run that still loads.
     pub(super) fn arriving(&self) -> bool {
         self.coming || self.loading
+    }
+
+    /// Whether it comes onto another card than `card` already, started past the switch: nobody leaves `card` for it, and it is not started there.
+    pub(super) fn elsewhere(&self, card: u32) -> bool {
+        self.arriving() && self.mover.pair.is_none() && self.card != Some(card)
     }
 
     /// The primary of a pair stays fixed. For a single board the last placement takes precedence over the settings, and where there is none
@@ -185,6 +203,8 @@ pub struct GroupView {
     pub reported_at: Option<f64>,
     /// When the machine read its cards for that report, its own clock (#751, `CardsRead`); none for a scout that does not say.
     pub(super) cards_read_at: Option<i64>,
+    /// When it made that report, by the same clock.
+    said_at: Option<i64>,
     /// The machine's memory free at its last report, MiB; none where it said none.
     pub free_ram_mib: Option<f64>,
     /// The assemblies apart from the group's own that hold its cards, by that report (issue #333).
@@ -197,6 +217,13 @@ impl GroupView {
     /// A booking cannot extend a machine report's lifetime, even for a watchdog restart.
     pub(super) fn current_report(app: &App, reported_at: Option<f64>, now: f64) -> bool {
         reported_at.is_some_and(|at| now - at <= app.paths.host_report_ttl as f64)
+    }
+
+    /// Whether `cell` got ready after the machine read its cards for that report: what it holds is not in their figures. One said to have got ready
+    /// after the report itself did so before the machine's clock was set back (#755).
+    pub(super) fn ready_since(&self, cell: &CellView) -> bool {
+        let after = |moment: Option<i64>| cell.ready_at.zip(moment).is_some_and(|(ready, moment)| ready > moment);
+        after(self.cards_read_at) && !after(self.said_at)
     }
 
     /// The assembly `cell` of the group.
@@ -231,12 +258,12 @@ impl GroupView {
         let said = MachineSaid { record: &record, nodes: AssemblyRuns::nodes(&record), machine: &machine };
         let cells = group.cells.iter().filter_map(|cell| CellView::of(rules, fields, &group, cell, &said)).collect();
         let reported_at = record.get("lastSeen").and_then(Value::as_f64);
-        let cards_read_at = CardsRead::of(&record);
+        let (cards_read_at, said_at) = (CardsRead::of(&record), CardsRead::said_at(&record));
         let ram = record.get("cpu").and_then(|cpu| cpu.get("ram"));
         let gb = |key: &str| ram.and_then(|ram| ram.get(key)).and_then(Coerce::float);
         let free_ram_mib = gb("totalGb").zip(gb("usedGb")).map(|(total, used)| (total - used).max(0.0) * 1024.0);
         let held_by = rules.holders(&group);
-        Self { group, cells, reported_at, cards_read_at, free_ram_mib, held_by, rooms: CardRoom::of_record(&record) }
+        Self { group, cells, reported_at, cards_read_at, said_at, free_ram_mib, held_by, rooms: CardRoom::of_record(&record) }
     }
 }
 

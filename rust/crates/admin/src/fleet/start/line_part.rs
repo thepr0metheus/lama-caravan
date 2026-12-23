@@ -5,7 +5,7 @@ use super::{ScoutCellConfig, ScoutStart};
 use crate::config::builder::{CellCommand, FoundFiles};
 use crate::domain::build_fields::BuildFields;
 use crate::domain::build_fields::Field;
-use crate::domain::engine_ids::EngineIdRow;
+use crate::domain::engine_ids::{EngineIdRow, OwnLine};
 use crate::fleet::adapter_assets::AdapterAssets;
 use crate::fleet::build_line::BuildLine;
 use crate::fleet::launch::LaunchScript;
@@ -58,7 +58,7 @@ impl ScoutStart<'_> {
             None => line.command(body, &run)?,
         };
         Coerce::put(payload, "command", json!(command));
-        Coerce::put(payload, "healthPath", json!(runner.health_path(&config)));
+        Coerce::put(payload, "healthPath", json!(OwnLine::health_path(None, runner, &config)));
         let host = self.host_record(body);
         // The version in use on the machine — the one chosen for it, else the one its package pins —, where the machine says it stands
         // whole: the start runs on it (issues #229, #306). A trial runs on the version it tries, which its scout fills in. A package's
@@ -155,7 +155,8 @@ impl ScoutStart<'_> {
         Coerce::put(payload, "modelFiles", json!(model_files));
         Coerce::put(payload, "command", json!(command));
         Coerce::put(payload, "shellLine", json!(shell_line));
-        Coerce::put(payload, "healthPath", json!(launch.health));
+        let runner = self.app.runners.for_config(&cell.sent);
+        Coerce::put(payload, "healthPath", json!(OwnLine::health_path(Some(row), runner, &cell.sent)));
         if !env.is_empty() {
             Coerce::put(payload, "env", Value::Object(env));
         }

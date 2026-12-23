@@ -1,6 +1,7 @@
 //! The machine a scout runs on, as its OS tells it: the cards and the processes on them, CPU and memory, how hot its parts are, who the
 //! firewall lets in, what listens, and which address faces the controller.
 
+mod connections;
 mod drives;
 mod gpus;
 mod hardware;
@@ -10,6 +11,7 @@ mod resources;
 mod thermometers;
 mod ufw;
 
+pub use connections::Connections;
 pub use gpus::GpuProbe;
 pub use hardware::{Hardware, HardwareSystem, SysRoot};
 pub use listeners::Listeners;
@@ -57,6 +59,8 @@ pub struct Machine {
     meminfo: PathBuf,
     /// Where this machine's kernel keeps its thermometers (`ScoutPaths::hwmon`).
     hwmon: SysRoot,
+    /// Where it says its connections (`ScoutPaths::proc_root`).
+    proc_root: PathBuf,
     /// Who knows the cells' runs; nobody on a machine whose cells are not put together yet.
     runs: OnceLock<Arc<dyn RunsHere>>,
 }
@@ -89,7 +93,8 @@ impl Machine {
         linux: bool,
     ) -> Self {
         let (meminfo, hwmon) = (paths.meminfo.clone(), SysRoot::at(paths.hwmon.clone()));
-        Self { config, commands, clock, answers: Mutex::new(Answers::default()), linux, meminfo, hwmon, runs: OnceLock::new() }
+        let (answers, runs, proc_root) = (Mutex::new(Answers::default()), OnceLock::new(), paths.proc_root.clone());
+        Self { config, commands, clock, answers, linux, meminfo, hwmon, proc_root, runs }
     }
 
     /// From now on `runs` says the cells' runs here: the looks at the cards go by them. The first word stands.
@@ -223,6 +228,11 @@ impl Machine {
         let ports = Listeners::ports(self.commands.as_ref());
         self.answers().listening = Kept { answer: ports.clone(), at: now };
         ports
+    }
+
+    /// The ports the system keeps connections on, asked of it now (`Connections`); `None` when it will not say.
+    pub fn connected_ports(&self) -> Option<BTreeSet<i64>> {
+        Connections::ports(&self.proc_root)
     }
 
     /// Who `ufw` lets reach `port`, kept 30 s per port: a single slot for all of them cost a host of three cells 232 `sudo` forks a minute.

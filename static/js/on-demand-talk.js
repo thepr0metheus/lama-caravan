@@ -8,7 +8,8 @@
 // (`lastRun`), why no card takes it (`cardFit`) — and the page only puts it in words: one table of states (`SAYS`), and the strip of the swap is the one Routing draws (OnDemandSwap, issue #743).
 //
 // The table is the plan's, accepted on 2026-12-22 (#746, section 4); scripts/test_js_on_demand_talk.py holds every row of it by the words seen.
-import { t } from "./i18n.js";
+import { Counting } from "./i18n-data.js";
+import { lang, t } from "./i18n.js";
 import { OnDemandGroup, OnDemandPlace, OnDemandSwap, OnDemandWaits } from "./on-demand.js";
 import { escapeHtml } from "./utils.js";
 
@@ -53,7 +54,7 @@ export class OnDemandTalk {
     stuck: (talk, sent) => [t("onDemandTalkStuck"), ...talk.residents, t(sent ? "onDemandTalkCancelOrStop" : "onDemandTalkStopAnother"), talk.start],
     held: (talk) => talk.held,
     none: (talk) => [talk.unfit],
-    failed: (talk) => [talk.lastFailure || t("onDemandTalkFailed", { why: t("onDemandTalkWhyUnsaid") }), talk.barred],
+    failed: (talk) => [talk.lastFailure || t("onDemandTalkFailed", { why: t("onDemandTalkWhyUnsaid") }), talk.barred, talk.again],
     unsaid: (talk) => [talk.lastFailure],
   };
 
@@ -143,7 +144,11 @@ export class OnDemandTalk {
     const { group, cell, place } = this, { others, names, said, leaving } = place, many = others.length > 1;
     if (!others.length) return [t("onDemandTalkBusyUnsaid")];
     const here = many ? t("onDemandTalkOnMany", { card: place.cards.join(", "), names }) : t("onDemandTalkOn", { name: names });
-    if (this.keeps) return [here, t(many ? "onDemandTalkKeepsAll" : "onDemandTalkKeeps")];
+    if (this.keeps) {
+      const lacks = OnDemandWaits.lacks(said, (id) => group.name(id));
+      if (lacks) return [here, t(many ? "onDemandTalkKeepsAllLack" : "onDemandTalkKeepsLack", { lacks })];
+      return [here, t(many ? "onDemandTalkKeepsAll" : "onDemandTalkKeeps")];
+    }
     // One the rule never takes off its card, and what a person does about it.
     if (said?.why === "unmeasured") return [many ? here : "", ...said.cells.flatMap((id) => [t("onDemandTalkStaysUnweighed", { name: group.name(id) }), t("onDemandTalkStopIt")])];
     if (said?.alone && leaving?.length) return [t("onDemandTalkAlone", { why: t(OnDemandTalk.UNWEIGHED[cell.lastRun?.state] || "onDemandTalkWhyUnsaid"), names: group.names(leaving) })];
@@ -166,9 +171,16 @@ export class OnDemandTalk {
     return [t("onDemandTalkHeld", { card: Array.isArray(cards) ? cards.join(", ") : "?", name: name || cellId }), t("onDemandTalkHeldRule")];
   }
 
-  /** The last start failed, in the engine's own words; "" where the controller keeps none. */
+  /** When a message starts it again, where that is no matter of a moment (issue #755). */
+  get again() {
+    const time = this.group.retryTime(this.cell);
+    return time ? t("onDemandTalkRetryAt", { time }) : "";
+  }
+
+  /** The last start failed, in the engine's own words, or a person stopped it as it loaded; "" where the controller keeps none. */
   get lastFailure() {
     const { said } = this;
+    if (said?.reason === "failed" && said.stopped) return t("onDemandTalkStopped");
     return said?.reason === "failed" ? t("onDemandTalkFailed", { why: OnDemandTalk.bare(said.error) || t("onDemandTalkWhyUnsaid") }) : "";
   }
 
@@ -191,5 +203,5 @@ export class OnDemandTalk {
     settings: ({ card, setCard }) => (Number.isInteger(setCard) ? t("onDemandTalkMissSettings", { card, set: setCard }) : t("onDemandTalkMissNoCard")),
   };
 
-  static gib(mib) { return t("trainGib", { n: String(Number((Number(mib) / 1024).toFixed(1))) }); }
+  static gib(mib) { return t("trainGib", { n: Counting.of(lang).figure(Number((Number(mib) / 1024).toFixed(1))) }); }
 }

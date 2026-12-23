@@ -24,108 +24,13 @@ use super::evict::Eviction;
 use super::failures::StartFailure;
 use super::hands::{CardHands, ScoutHands};
 use super::holders::CardHolder;
+pub use super::lane::{Lane, SwapPhase};
 use super::view::GroupView;
 use crate::app::App;
 use plumbing::log::Log;
-use rules::YieldWhy;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-
-/// Where the swap of one card of a group stands.
-#[derive(Debug, Clone, PartialEq)]
-pub enum SwapPhase {
-    /// No swap under way.
-    Steady,
-    /// Those that make room are held, and the answers of all of them end before any stops (issue #751).
-    Draining {
-        /// The assemblies that leave, the longest silent first.
-        from: Vec<String>,
-        /// The next one.
-        to: String,
-        /// Why they give the card up.
-        why: YieldWhy,
-        /// When they were held.
-        since: f64,
-    },
-    /// The next assembly's start.
-    Starting {
-        /// The assembly started.
-        to: String,
-        /// Those that left the card for it; none where it was free.
-        from: Vec<String>,
-        /// When the start was first asked for, or is to be.
-        since: f64,
-        /// The controller's and scout's refusals while the card was still taken.
-        tries: u32,
-        /// The controller saw too little free VRAM after the stop. Placement still needs a measured fit.
-        waiting_vram: bool,
-        /// When the next try is due, while it is not asked yet.
-        next_try: f64,
-        /// Whether the machine took the start.
-        asked: bool,
-    },
-    /// The card leaves the group, or the group is switched off (issue #333): the assembly on it is held, and its answers end before it
-    /// stops; none comes next.
-    Leaving {
-        /// The assembly on the card.
-        from: String,
-        /// When it was held.
-        since: f64,
-    },
-}
-
-/// One card of a group: who has it, and its swap under way (issue #317).
-#[derive(Debug, Clone)]
-pub struct Lane {
-    /// Where its swap stands.
-    pub phase: SwapPhase,
-    /// The assemblies on it and when each arrived, ordered by cell ID.
-    pub holders: Vec<(String, f64)>,
-    /// When its swap under way began: the hold, or the start on it free.
-    pub began: Option<f64>,
-    /// The assembly started on it with no request waiting, a group switched on taking its cards (issue #333), until it is ready or fails.
-    pub idle: Option<String>,
-    /// The journal's entry of its swap under way, said whole when it closes.
-    pub note: Option<Value>,
-    /// When a run was last seen to leave the card, whoever stopped it: its driver gives the memory back a moment after.
-    pub left_at: Option<f64>,
-}
-
-impl Default for Lane {
-    fn default() -> Self {
-        Self { phase: SwapPhase::Steady, holders: Vec::new(), began: None, idle: None, note: None, left_at: None }
-    }
-}
-
-impl Lane {
-    /// The assemblies the lane's swap moves — those it holds, the one it starts, last, the one it lets go; none while it is steady.
-    pub fn moving(&self) -> Vec<&str> {
-        match &self.phase {
-            SwapPhase::Steady => Vec::new(),
-            SwapPhase::Draining { from, to, .. } => from.iter().chain([to]).map(String::as_str).collect(),
-            SwapPhase::Starting { to, .. } => vec![to],
-            SwapPhase::Leaving { from, .. } => vec![from],
-        }
-    }
-
-    /// Whether `cell` is on the lane or comes onto it.
-    pub fn has(&self, cell: &str) -> bool {
-        self.held(cell).is_some() || self.moving().contains(&cell)
-    }
-
-    /// When `cell` arrived, if it is on the card.
-    pub fn held(&self, cell: &str) -> Option<f64> {
-        self.holders.iter().find_map(|(on, since)| (on == cell).then_some(*since))
-    }
-
-    /// Record `cell`'s arrival, preserving the time of a resident already recorded.
-    pub fn keep(&mut self, cell: &str, now: f64) {
-        if let Err(at) = self.holders.binary_search_by(|(on, _)| on.as_str().cmp(cell)) {
-            self.holders.insert(at, (cell.to_string(), now));
-        }
-    }
-}
 
 /// A group's cards and their swaps, kept by this controller between two passes. Lost with its process: the next one reads the cards off
 /// the reports.
@@ -174,9 +79,14 @@ impl GroupSwap {
         self.lanes.values().any(|lane| lane.moving().contains(&cell))
     }
 
-    /// Whether a start is under way on any card of the group.
+    /// Whether somebody is about to leave any of its cards for another.
+    fn drains(&self) -> bool {
+        self.lanes.values().any(|lane| matches!(lane.phase, SwapPhase::Draining { .. }))
+    }
+
+    /// Whether a start of the group's own is under way on any of its cards. One it did not ask holds up no other: it may hang as it loads.
     pub fn starting(&self) -> bool {
-        self.lanes.values().any(|lane| matches!(lane.phase, SwapPhase::Starting { .. }))
+        self.lanes.values().any(|lane| matches!(lane.phase, SwapPhase::Starting { .. }) && !lane.adopted())
     }
 }
 
@@ -190,7 +100,7 @@ pub struct OnDemandMemory {
     /// What people write on the machines' pages to the groups' assemblies, and the answers under way to them (issue #746).
     pub(super) pages: std::sync::Arc<super::page_messages::PageMessages>,
     swaps: Mutex<BTreeMap<String, GroupSwap>>,
-    /// The marks the outputs were last written with: written again only when they change.
+    /// The marks the outputs were last written with, whoever wrote them (`wrote`): the switch writes them again only when they change.
     pub(crate) published: Mutex<BTreeMap<String, Value>>,
     /// When each machine was last asked for its word (`word.rs`).
     pub(super) asked: Mutex<BTreeMap<String, f64>>,
@@ -208,6 +118,12 @@ impl OnDemandMemory {
         self.swaps.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The outputs are written with these marks: by a pass, by a report that changed what a machine's cells do, or by a save of the board. A pass that
+    /// remembered its own writes alone left a mark of a moment before in the file, and the requests went to a model that was no more (#755).
+    pub(crate) fn wrote(&self, marks: BTreeMap<String, Value>) {
+        *self.published.lock().unwrap_or_else(PoisonError::into_inner) = marks;
+    }
+
     /// The swap of group `id`, as it stands; a group never seen has a steady one.
     pub fn swap_of(&self, id: &str) -> GroupSwap {
         // absent-ok: a group this controller has not passed over yet has no swap under way.
@@ -220,6 +136,8 @@ pub struct OnDemandSwitch<'app> {
     pub(super) app: &'app App,
     /// What it does to the machines (`hands.rs`).
     pub(super) hands: Box<dyn CardHands + 'app>,
+    /// Whether what it decides is said in the journal: what it would decide is no decision.
+    aloud: bool,
 }
 
 impl<'app> OnDemandSwitch<'app> {
@@ -229,12 +147,24 @@ impl<'app> OnDemandSwitch<'app> {
 
     /// The switch of `app`, with the scout's hands.
     pub fn of(app: &'app App) -> Self {
-        Self { app, hands: Box::new(ScoutHands { app }) }
+        Self::with_hands(app, Box::new(ScoutHands { app }))
+    }
+
+    /// The switch of `app` asked what it would decide (`after_fall.rs`).
+    pub(super) fn asked(app: &'app App) -> Self {
+        Self { aloud: false, ..Self::of(app) }
     }
 
     /// The switch of `app` with these hands: a test's.
     pub fn with_hands(app: &'app App, hands: Box<dyn CardHands + 'app>) -> Self {
-        Self { app, hands }
+        Self { app, hands, aloud: true }
+    }
+
+    /// A decision said in the journal.
+    pub(super) fn says(&self, words: &str) {
+        if self.aloud {
+            Log::line(words);
+        }
     }
 
     /// The switch on a thread of its own: a pass every `on_demand_tick` (`CARAVAN_ON_DEMAND_TICK`), a second unless the environment
@@ -260,7 +190,8 @@ impl<'app> OnDemandSwitch<'app> {
         // A pass must not put a refusal back after a switch, a card change, or a removal cleared it.
         let _membership = self.app.on_demand.membership();
         super::OnDemandGroups::of(self.app).settle_unswitched();
-        let views = GroupView::all(self.app);
+        let mut views = GroupView::all(self.app);
+        let kept: Vec<String> = views.iter().map(|view| view.group.id.clone()).collect();
         for view in &views {
             if let Some(swap) = self.app.on_demand.swaps().get_mut(&view.group.id) {
                 swap.keep_failures(view);
@@ -271,8 +202,16 @@ impl<'app> OnDemandSwitch<'app> {
         if !views.is_empty()
             && let Some(demand) = ProxyDemand::of(self.app).read()
         {
-            for view in &views {
-                let mut swap = self.app.on_demand.swap_of(&view.group.id);
+            for id in &kept {
+                let mut swap = self.app.on_demand.swap_of(id);
+                // Somebody may be stopped at this turn, and at a turn before it another group's start may have ended: it took its memory since the
+                // machine was read (#755).
+                if swap.drains() {
+                    views = GroupView::all(self.app);
+                }
+                let Some(view) = views.iter().find(|view| view.group.id == *id) else {
+                    continue;
+                };
                 let beside = MachineStarts::of(&views, view, &self.app.on_demand.swaps());
                 self.step(view, &demand, &mut swap, &beside);
                 if self.needs_word(view, &demand, &swap, &beside) {
@@ -281,7 +220,6 @@ impl<'app> OnDemandSwitch<'app> {
                 self.app.on_demand.swaps().insert(view.group.id.clone(), swap);
             }
         }
-        let kept: Vec<String> = views.iter().map(|view| view.group.id.clone()).collect();
         self.app.on_demand.swaps().retain(|id, _| kept.contains(id));
         self.publish();
         awaited
@@ -293,14 +231,16 @@ impl<'app> OnDemandSwitch<'app> {
         if *self.app.on_demand.published.lock().unwrap_or_else(PoisonError::into_inner) == marks {
             return;
         }
+        // Before the write: one that comes after it says its own.
+        self.app.on_demand.wrote(marks);
         self.hands.publish();
-        *self.app.on_demand.published.lock().unwrap_or_else(PoisonError::into_inner) = marks;
     }
 
     /// One group's pass; `beside` the starts under way on the other groups of its machine.
     fn step(&self, view: &GroupView, demand: &Demand, swap: &mut GroupSwap, beside: &MachineStarts) {
         let now = self.app.now();
         swap.keep_to(view, now);
+        swap.adopt(view, demand, now);
         self.say_held(view, swap);
         self.evict(view, demand, swap, now);
         let on = view.group.on;
@@ -320,7 +260,7 @@ impl<'app> OnDemandSwitch<'app> {
                 }
                 // Another group may have planned a start while this lane was draining.
                 SwapPhase::Draining { .. } if beside.any() => {}
-                SwapPhase::Draining { .. } => self.draining(view, demand, swap, card, now),
+                SwapPhase::Draining { .. } => self.draining(view, demand, swap, card, beside, now),
                 SwapPhase::Starting { to, asked: true, .. } if !on => {
                     Log::line(&format!("[on-demand] {}: switched off while {to} starts on GPU {card} — it stops", view.group.id));
                     let lane = swap.lanes.entry(card).or_default();

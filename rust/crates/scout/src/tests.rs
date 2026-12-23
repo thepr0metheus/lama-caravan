@@ -75,6 +75,35 @@ impl Clock for HandClock {
     }
 }
 
+/// A clock at whose next look something happens on the machine: between two questions, the second of which looks at the clock first.
+#[derive(Default)]
+pub struct AtNextLook(Mutex<Option<Box<dyn FnOnce() + Send>>>);
+
+impl AtNextLook {
+    /// What happens at its next look, once.
+    pub fn set(&self, happens: impl FnOnce() + Send + 'static) {
+        *self.0.lock().unwrap() = Some(Box::new(happens));
+    }
+}
+
+impl Clock for AtNextLook {
+    fn epoch(&self) -> f64 {
+        let happens = self.0.lock().unwrap().take();
+        if let Some(happens) = happens {
+            happens();
+        }
+        1_000.0
+    }
+
+    fn monotonic(&self) -> f64 {
+        self.epoch()
+    }
+
+    fn thread_cpu(&self) -> Option<f64> {
+        None
+    }
+}
+
 /// The disks in the test's hand: the disk under a folder the test spoke of is what the test said, and any other is roomy in
 /// both its size and its free space — enough for any copy or move a test asks for and for any budget it can name — so that no
 /// test is refused for the disk it runs on; 28 of them went red with under 2 GB free in their temporary folder (2026-11-07).
@@ -240,11 +269,15 @@ pub struct TestCells {
 impl TestCells {
     /// The cells kept in `folder`, their controller at `controller`.
     pub fn of(folder: &TestFolder, controller: &str) -> Self {
-        let said =
-            serde_json::json!({"modelsBasePath": folder.path.join("cache"), "controllerUrl": controller, "hostId": "the box"});
+        Self::with(folder, controller, Arc::new(NoTools), HandClock::at(1000))
+    }
+
+    /// The same, of a machine of these tools and this clock. Its `llama-server`, where a test lays one, is `bin/llama-server`.
+    pub fn with(folder: &TestFolder, controller: &str, commands: Arc<dyn Commands>, clock: Arc<dyn Clock>) -> Self {
+        let said = serde_json::json!({"modelsBasePath": folder.path.join("cache"), "controllerUrl": controller, "hostId": "the box",
+            "llamaServerBin": folder.path.join("bin").join("llama-server")});
         std::fs::write(folder.path.join("config.json"), said.to_string()).unwrap();
         let config = Arc::new(crate::config::ScoutConfig::load(&folder.path.join("config.json")).unwrap());
-        let (commands, clock): (Arc<dyn Commands>, Arc<dyn Clock>) = (Arc::new(NoTools), HandClock::at(1000));
         let paths = crate::paths::ScoutPaths {
             root: folder.path.clone(),
             server_cells: folder.path.join("server-cells"),

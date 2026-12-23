@@ -2772,7 +2772,7 @@ value is not its markup and is its owner's to say, and the height a person pulle
 | `stuck` | it stands, and the memory of the card or of the machine is too little even with everybody off the card (`place.why` `no-room`) | it stands; who is on the card, and that the caravan takes nobody off; stop another model — under a message that waits, or cancel it; its last start |
 | `held` | an assembly outside the group holds the card | who, and that the caravan does not take it off |
 | `none` | no card of the group takes it | why, card by card, in figures |
-| `failed` | its last start failed | why, in the engine's words; and where no model leaves a card for it any more with these settings (`place.why` `failed`), that, and what to do about it |
+| `failed` | its last start failed | why, in the engine's words; and where no model leaves a card for it any more with these settings (`place.why` `failed`), that, and what to do about it. Where a person stopped it as it loaded (`waits.stopped`, issue #755), that in the page's own words. Where the refusal stands for more than a minute yet (`waits.retryAt`): after which time a message starts it again (`OnDemandGroup.retryTime`) |
 | `quiet`, `silent` | the entry does not answer, or the machine does not | no model changes now |
 | `unsaid` | a state this page does not know | none |
 
@@ -2786,7 +2786,7 @@ works out nothing of its own. The first row that holds is said:
 
 | `place` | words |
 |---|---|
-| `why` is `no-room`: nobody leaves (state `stuck`) | one is there: the caravan does not take it off, for even without it the memory of the card or the RAM of the machine is not enough; several: it takes none of them off, the room it can make is not enough |
+| `why` is `no-room`: nobody leaves (state `stuck`) | one is there: the caravan does not take it off; several: it takes none of them off. Why, in figures: this model needs so much of the RAM or of the card, and without those there it would be so much (`lacks`, issue #755). A controller of before #755 names no memory, and the words name both |
 | `why` is `unmeasured`: nobody leaves | each of `cells` is named and stays on the card, for nobody measured what it holds; stop it |
 | `alone`, and somebody `leaves` | nobody measured what the one written to needs, and why (its settings were changed, or it never started well): the caravan first takes everybody off, by name, and then starts it |
 | `leaves` is empty | who is on the card, and that there is room for this one too |
@@ -2795,8 +2795,10 @@ works out nothing of its own. The first row that holds is said:
 | null | who is on the card, and no promise: the controller's figures are not of now, or the card is in a swap for another |
 
 So the words over the field, those under a message and the strip never disagree: all of them are the controller's one answer, the same before a message
-comes and while it waits. Which memory is short — the card's or the machine's — it does not say (`waits` is one word, `no-room`), so the words of
-`stuck` name both. Of two cards that take the model it names the one that frees first (`place.card`); while it says none the words name both and promise
+comes and while it waits. Which memory is short — the card's or the machine's — is its word too (issue #755): `OnDemandWaits.lacks` puts `lacks` and
+`without` in words, the same for `stuck`, for the queue on Routing and for the hover of the group's list («waits: needs 36 GiB of RAM, without A there would be
+34»). The need is rounded up to a tenth and the rest down, so that two near figures never read alike. Where the controller names a memory with no figures — those on the
+card may still leave, or its machine is silent — the words have none: «the machine is short of RAM». Of two cards that take the model it names the one that frees first (`place.card`); while it says none the words name both and promise
 no single one.
 
 The words advise a stop and no restart: one started again keeps its card, and the one that waits waits on (`StartsByHand`, rust/crates/admin/src/fleet/on_demand/by_hand.rs).
@@ -3869,7 +3871,9 @@ reader, one reading for both cards.
   on its way, and the cell's window logs it. The ⚠ carries the number while the attempt is being made. What the
   scout owes it stops saying when the run's port is seen listening, so a cell that has served for a day is not "on
   its second attempt". How soon the start is stays with the scout: `due` is its clock, and a countdown read from a
-  report goes stale between two of them.
+  report goes stale between two of them. Where the controller refused that start, the note says why (`crash.refused`, `{error, key, params}`, issue #755):
+  the chip's hover and the line of the fall in the window's log add it to the reason of the fall, in the reader's language (`errorWords`). A model of an
+  on-demand group whose card is another's by then does not come back by itself (`onDemandStartAfterFall`), and nothing says «restarting…».
 
 ## pace.js
 

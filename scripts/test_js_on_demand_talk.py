@@ -37,6 +37,9 @@ const NO_ROOM = { waits: { reason: "no-room", card: 1, expectSeconds: 24.6 }, qu
 const leaves = (...ids) => ({ place: { card: 1, leaves: ids.map((cellId) => ({ cellId, at: 1010 })), at: ids.length ? 1010 : null, why: null, alone: false } });
 const alone = (...ids) => ({ place: { ...leaves(...ids).place, alone: true } });
 const nobody = (why, cells) => ({ place: { card: 1, leaves: [], at: null, why, alone: false, ...(cells ? { cells } : {}) } });
+/** Nobody leaves, and the controller says of what memory there stays too little (#755), without `ids`. */
+const RAM = { of: "ram", needMiB: 36864, leftMiB: 34816 }, CARD = { of: "card", needMiB: 31232, leftMiB: 24576 };
+const lacking = (lacks, ...ids) => ({ place: { ...nobody("no-room").place, lacks, without: ids }, waits: { ...NO_ROOM.waits, lacks, without: ids }, queue: NO_ROOM.queue });
 const cell = (cellId, name, over = {}) => ({ cellId, output: "mm:" + cellId, name, mark: "held", lastRun: RUN, queue: QUEUE, waits: null,
   goes: { card: 1, reason: "busy" }, cardFit: { by: "lastRun", takes: [1], refused: [], needMiB: 20480, words: "" }, ...over });
 const holder = (cellId, since = 800) => ({ cellId, since });
@@ -81,6 +84,11 @@ KEEPS_RU = "Караван её не снимет: даже без неё это
 KEEPS_EN = "The caravan does not take it off: even without it, the memory of the card or the RAM of the machine is not enough for this model."
 KEEPS_ALL_RU = "Караван никого не снимет: места, которое он может освободить, этой модели не хватит."
 KEEPS_ALL_EN = "The caravan takes none of them off: the room it can make is not enough for this model."
+#: The same where the controller says which memory it is (#755): what this model needs of it, and what there would be without those there.
+LACK_RAM_RU, LACK_RAM_EN = "нужно 36 ГиБ ОЗУ, без {names} будет 34", "needs 36 GiB of RAM, without {names} there would be 34"
+LACK_CARD_RU, LACK_CARD_EN = "нужно 30,5 ГиБ на GPU 1, без {names} будет 24", "needs 30.5 GiB on GPU 1, without {names} there would be 24"
+KEEPS_LACK_RU, KEEPS_LACK_EN = "Караван её не снимет: этой модели {lacks}.", "The caravan does not take it off: this model {lacks}."
+KEEPS_ALL_LACK_RU, KEEPS_ALL_LACK_EN = "Караван никого не снимет: этой модели {lacks}.", "The caravan takes none of them off: this model {lacks}."
 ANOTHER_RU, ANOTHER_EN = "Остановите другую модель на этой машине.", "Stop another model on this machine."
 CANCEL_RU, CANCEL_EN = "Отмените сообщение или остановите другую модель на этой машине.", "Cancel the message, or stop another model on this machine."
 #: The one the rule never takes off, and what a person does about it.
@@ -212,6 +220,31 @@ PINS = [
         ("stuck", f"Модель стоит. {MANY_RU} {KEEPS_ALL_RU} {ANOTHER_RU} Старт ≈25 с.", f"{MANY_RU} {KEEPS_ALL_RU} {CANCEL_RU} Старт ≈25 с."),
         ("stuck", f"The model is stopped. {MANY_EN} {KEEPS_ALL_EN} {ANOTHER_EN} A start takes ≈25 s.", f"{MANY_EN} {KEEPS_ALL_EN} {CANCEL_EN} A start takes ≈25 s."),
         "то же, когда на карте несколько моделей: мало и без всех"),
+
+    row("stuck_by_ram", "{ mine: lacking([RAM], 'c1') }",
+        ("stuck", f"Модель стоит. {ON_RU} {KEEPS_LACK_RU.format(lacks=LACK_RAM_RU.format(names=QWEN))} {ANOTHER_RU} Старт ≈25 с.",
+         f"{ON_RU} {KEEPS_LACK_RU.format(lacks=LACK_RAM_RU.format(names=QWEN))} {CANCEL_RU} Старт ≈25 с."),
+        ("stuck", f"The model is stopped. {ON_EN} {KEEPS_LACK_EN.format(lacks=LACK_RAM_EN.format(names=QWEN))} {ANOTHER_EN} A start takes ≈25 s.",
+         f"{ON_EN} {KEEPS_LACK_EN.format(lacks=LACK_RAM_EN.format(names=QWEN))} {CANCEL_EN} A start takes ≈25 s."),
+        "#755: не хватает ОЗУ машины — названа она, с двумя числами, а не «памяти карты или ОЗУ». Слова те же, что в строке очереди на «Маршрутизации»"),
+
+    row("stuck_by_the_card", "{ mine: lacking([CARD], 'c1') }",
+        ("stuck", f"Модель стоит. {ON_RU} {KEEPS_LACK_RU.format(lacks=LACK_CARD_RU.format(names=QWEN))} {ANOTHER_RU} Старт ≈25 с.",
+         f"{ON_RU} {KEEPS_LACK_RU.format(lacks=LACK_CARD_RU.format(names=QWEN))} {CANCEL_RU} Старт ≈25 с."),
+        ("stuck", f"The model is stopped. {ON_EN} {KEEPS_LACK_EN.format(lacks=LACK_CARD_EN.format(names=QWEN))} {ANOTHER_EN} A start takes ≈25 s.",
+         f"{ON_EN} {KEEPS_LACK_EN.format(lacks=LACK_CARD_EN.format(names=QWEN))} {CANCEL_EN} A start takes ≈25 s."),
+        "#755: не хватает памяти карты — названа карта"),
+
+    row("stuck_many_by_both", "{ mine: lacking([RAM, CARD], 'c1', 'c3'), third: { goes: { card: 1, reason: 'on' } }, lanes: [lane({ holders: [holder('c1'), holder('c3')] })] }",
+        ("stuck", f"Модель стоит. {MANY_RU} {KEEPS_ALL_LACK_RU.format(lacks='; '.join([LACK_RAM_RU, LACK_CARD_RU]).format(names=f'{QWEN}, gemma-5-31B'))} {ANOTHER_RU} Старт ≈25 с.",
+         f"{MANY_RU} {KEEPS_ALL_LACK_RU.format(lacks='; '.join([LACK_RAM_RU, LACK_CARD_RU]).format(names=f'{QWEN}, gemma-5-31B'))} {CANCEL_RU} Старт ≈25 с."),
+        ("stuck", f"The model is stopped. {MANY_EN} {KEEPS_ALL_LACK_EN.format(lacks='; '.join([LACK_RAM_EN, LACK_CARD_EN]).format(names=f'{QWEN}, gemma-5-31B'))} {ANOTHER_EN} A start takes ≈25 s.",
+         f"{MANY_EN} {KEEPS_ALL_LACK_EN.format(lacks='; '.join([LACK_RAM_EN, LACK_CARD_EN]).format(names=f'{QWEN}, gemma-5-31B'))} {CANCEL_EN} A start takes ≈25 s."),
+        "#755: мало обеих, на карте две модели — названы обе памяти и обе модели"),
+
+    row("busy_by_ram_the_strip_cannot_say", "{ mine: { waits: { reason: 'no-room', card: 1, lacks: [{ of: 'ram' }] }, queue: NO_ROOM.queue, place: null } }",
+        ("busy", f"{STANDS_RU} {ON_RU} Старт ≈25 с.", "ждёт: машине не хватает ОЗУ"), ("busy", f"{STANDS_EN} {ON_EN} A start takes ≈25 s.", "waits: the machine is short of RAM"),
+        "#755: полосы нет, под сообщением — строка очереди. Она тоже называет ОЗУ, а не карту"),
 
     ("the_strip_and_the_words_change_places", "",
      """await (async () => { await I.setLang("ru"); try { return [leaves("c1"), nobody("no-room"), { place: null }].map((place) => { const talk = talkOf({ mine: { ...NO_ROOM, ...place } });
@@ -348,7 +381,7 @@ PINS = [
         "карты держат две сборки вне группы: каждая со своей картой, карта без номера — «?»"),
 
     row("none", "{ mine: { goes: { card: null, reason: 'none' }, cardFit: { by: 'lastRun', takes: [], needMiB: 30310.4, words: 'needs 29.6 GiB', refused: [{ card: 1, reason: 'small', totalMiB: 24576 }] } } }",
-        ("none", "Модель не помещается на карту: на GPU 1 24 ГиБ, а ей нужно 29.6 ГиБ.", "Модель не помещается на карту: на GPU 1 24 ГиБ, а ей нужно 29.6 ГиБ."),
+        ("none", "Модель не помещается на карту: на GPU 1 24 ГиБ, а ей нужно 29,6 ГиБ.", "Модель не помещается на карту: на GPU 1 24 ГиБ, а ей нужно 29,6 ГиБ."),
         ("none", "The model does not fit on the card: GPU 1 has 24 GiB, and it needs 29.6 GiB.", "The model does not fit on the card: GPU 1 has 24 GiB, and it needs 29.6 GiB."),
         "«none»: модель не помещается, и названы оба числа"),
 
@@ -379,6 +412,16 @@ PINS = [
         ("failed", f"Прошлый старт не вышел: CUDA error: out of memory. {BARRED_RU}", f"Прошлый старт не вышел: CUDA error: out of memory. {BARRED_RU}"),
         ("failed", f"The last start failed: CUDA error: out of memory. {BARRED_EN}", f"The last start failed: CUDA error: out of memory. {BARRED_EN}"),
         "#751, уточнение 15: модель неизвестного размера не поместилась и на свободной карте. Названы причина и два выхода"),
+
+    row("stopped_as_it_loaded", "{ mine: { mark: 'failed', goes: { card: null, reason: 'failed' }, waits: { reason: 'failed', error: 'c2 was stopped while it was loading', stopped: true, retryAt: 1030 } } }",
+        ("failed", "Модель остановили, пока она загружалась.", "Модель остановили, пока она загружалась."),
+        ("failed", "The model was stopped while it was loading.", "The model was stopped while it was loading."),
+        "#755: её остановил человек. «Прошлый старт не вышел» и английские слова контроллера читались бы как поломка"),
+
+    row("refused_for_minutes", "{ mine: { mark: 'failed', goes: { card: null, reason: 'failed' }, waits: { reason: 'failed', error: 'CUDA error: out of memory', retryAt: 1600 } } }",
+        ("failed", *["Прошлый старт не вышел: CUDA error: out of memory. Караван снова запустит её по первому сообщению после 00:26."] * 2),
+        ("failed", *["The last start failed: CUDA error: out of memory. The caravan starts it again with the first message after 12:26 AM."] * 2),
+        "#755: модель упала дважды подряд, и отказ держится 10 минут. Человек видит, когда писать снова"),
 
     row("failed_then_free", "{ mine: { mark: 'held', goes: { card: 1, reason: 'free' }, waits: { reason: 'failed', error: 'no room on the card' } }, lanes: [lane({ holders: [] })] }",
         ("free", f"{STANDS_RU} Прошлый старт не вышел: no room on the card. Карта свободна. Старт ≈25 с.",

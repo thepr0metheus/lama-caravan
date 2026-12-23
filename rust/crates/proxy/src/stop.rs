@@ -18,6 +18,8 @@ pub enum Ending {
         words: String,
         /// The kind the board branches on.
         kind: &'static str,
+        /// For how many seconds more it stands, where that is known.
+        wait: Option<u64>,
     },
     /// The caravan refused it on the way in words of its own, which the client is told as they are: the board's reader did
     /// not read a picture, or a picture is not inside the request. The words say what to do, so they are not the dialect's.

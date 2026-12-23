@@ -215,14 +215,14 @@ impl<'app> RemoteCells<'app> {
         Ok((status, raw))
     }
 
-    /// llama-server's `/health` state, remembered a moment: ok, loading or down.
-    pub fn llama_health(&self, way: &CellDoorway) -> String {
+    /// What a server answers at `path`, by its status as llama-server's `/health` says it, remembered a moment: ok, loading or down.
+    pub fn llama_health(&self, way: &CellDoorway, path: &str) -> String {
         let key = way.key();
         let now = self.app.now();
         if let Some(hit) = self.app.remote.health.get(&key, now, Some(3.0)) {
             return hit;
         }
-        let state = match self.get(way, "/health", 1200) {
+        let state = match self.get(way, path, 1200) {
             Ok((200, _)) => "ok",
             Ok((503, _)) => "loading",
             Ok((status, _)) if status < 400 => "loading",
@@ -325,20 +325,32 @@ impl<'app> RemoteCells<'app> {
     /// Health and startup progress of a generic command cell. One with no health path is as well as its port: whether it listens, as
     /// its machine's scout sees it on the loopback (`listening`); `unknown` when the scout could not read its listeners.
     pub fn command_cell_health(&self, way: &CellDoorway, health_path: &str, listening: Option<bool>) -> Value {
-        let path = Coerce::strip(health_path);
-        if path.is_empty() {
+        let Some(path) = Self::health_at(health_path) else {
             let state = match listening {
                 Some(true) => "ok",
                 Some(false) => "down",
                 None => "unknown",
             };
             return json!({"status": state, "downloadedBytes": 0, "totalBytes": 0});
-        }
-        let path = if path.starts_with('/') { path.to_string() } else { format!("/{path}") };
+        };
         match self.get(way, &path, 1000) {
             Ok((code, raw)) => Self::health_of_answer(code, &raw, &path),
             Err(_) => json!({"status": "down", "downloadedBytes": 0, "totalBytes": 0}),
         }
+    }
+
+    /// Whether its server got ready, by the word its machine's scout takes for that (`ReadyWatch`): an answer of 2xx at its health path; one with no
+    /// such path is ready unless it is known not to listen. Any other answer is no such word, and one of 404 or 409 may be the scout's own: it has no
+    /// run of the cell any more (#755).
+    pub fn command_cell_ready(&self, way: &CellDoorway, health_path: &str, listening: Option<bool>) -> bool {
+        let Some(path) = Self::health_at(health_path) else { return listening != Some(false) };
+        self.get(way, &path, 1000).is_ok_and(|(code, _)| (200..300).contains(&code))
+    }
+
+    /// The path of a cell's health as it is asked; none where none is said.
+    fn health_at(said: &str) -> Option<String> {
+        let path = Coerce::strip(said);
+        (!path.is_empty()).then(|| if path.starts_with('/') { path.to_string() } else { format!("/{path}") })
     }
 
     /// The input modalities a running llama-server accepts, read from its `/props`; `None` while it says none.
@@ -503,7 +515,7 @@ mod tests {
         let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
         let (port, asked) = scout_once("HTTP/1.1 200 OK\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"status\":\"ok\"}");
         let way = CellDoorway::of(&app, &json!({"agentUrl": format!("http://127.0.0.1:{port}")}), "c22035").unwrap();
-        assert_eq!(RemoteCells::of(&app).llama_health(&way), "ok");
+        assert_eq!(RemoteCells::of(&app).llama_health(&way, "/health"), "ok");
         assert_eq!(asked.join().unwrap(), "GET /api/cell/c22035/health HTTP/1.1\r\n", "the door's path, not the cell's port");
     }
 
@@ -517,6 +529,18 @@ mod tests {
         assert_eq!(cells.command_cell_health(&way, "", Some(true))["status"], "ok");
         assert_eq!(cells.command_cell_health(&way, "", Some(false))["status"], "down");
         assert_eq!(cells.command_cell_health(&way, " ", None)["status"], "unknown", "negative: not known is not down");
+        let ready = [Some(true), Some(false), None].map(|listening| cells.command_cell_ready(&way, "", listening));
+        assert_eq!(ready, [true, false, true], "and as ready");
+    }
+
+    #[test]
+    fn a_health_path_typed_without_its_slash_is_asked_like_any_other() {
+        let folder = TestFolder::new("command-slash");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+        let (port, asked) = scout_once("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        let way = CellDoorway::of(&app, &json!({"agentUrl": format!("http://127.0.0.1:{port}")}), "c1").unwrap();
+        assert!(RemoteCells::of(&app).command_cell_ready(&way, "ready", None));
+        assert_eq!(asked.join().unwrap(), "GET /api/cell/c1/ready HTTP/1.1\r\n");
     }
 
     #[test]

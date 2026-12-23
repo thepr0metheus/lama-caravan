@@ -414,9 +414,52 @@ fn one_that_did_not_start_on_an_empty_card_sends_nobody_away_again() {
     assert_eq!(row["goes"], json!({"card": null, "reason": "failed"}));
     assert_eq!(
         row["waits"],
-        json!({"reason": "failed", "error": "CUDA error: out of memory"}),
-        "the page says the rest in its languages"
+        json!({"reason": "failed", "error": "CUDA error: out of memory", "retryAt": null}),
+        "it ends by itself never, and the page says the rest in its languages"
     );
+}
+
+/// The reader's experiment on !1234: ON of the processor holds nothing of the card and 20 GiB of the machine's memory. NEXT needs 10 of them, no
+/// measurement names its card, and it falls every time. ON was taken off for it twelve times in twenty minutes: the card alone was looked at to
+/// say that nobody has to leave.
+#[test]
+fn one_that_did_not_start_sends_nobody_away_for_the_machine_s_memory_either() {
+    let stand = Stand::new("unfit-for-memory");
+    let measured = |cell: &str, cards: Value, ram: i64| {
+        let mut said = stand.said_of(&[(cell, 4_000, 950)], 20.0);
+        let ready = &mut on(&mut said)["ready"];
+        (ready["vramMiB"], ready["ramMiB"]) = (cards, json!(ram));
+        FleetReads::of(&stand.app).record(&said, false).unwrap();
+    };
+    measured(ON, json!([]), 20_480);
+    measured(NEXT, Value::Null, 10_240);
+    let reports = |runs: bool, used_gb: f64| {
+        let mut said = stand.said_of(if runs { &[(ON, 0, 900)] } else { &[] }, used_gb);
+        if runs {
+            let ready = &mut on(&mut said)["ready"];
+            (ready["vramMiB"], ready["ramMiB"]) = (json!([]), json!(20_480));
+        }
+        said["computeApps"] = json!([]);
+        FleetReads::of(&stand.app).record(&said, false).unwrap();
+    };
+    let last = |what: &str| stand.hands.done().last().is_some_and(|said| said == what);
+    let serves = || !last(&format!("stop {ON}")) && !last(&format!("start {NEXT}"));
+    for _ in 0..20 * 60 {
+        stand.answers(if last(&format!("start {NEXT}")) {
+            Readiness::Failed("CUDA error: out of memory".to_string())
+        } else {
+            Readiness::Ready(None)
+        });
+        reports(serves(), if serves() { 56.0 } else { 36.0 });
+        stand.goes_on(1, &[WAITS]);
+    }
+    assert_eq!((stand.count(&format!("stop {ON}")), stand.count(&format!("start {NEXT}"))), (1, 1), "{:?}", stand.hands.done());
+    let words = "CUDA error: out of memory — no other assembly leaves the card for it again with these settings: change them, or switch the group off and on";
+    assert_eq!(stand.mark(NEXT), OnDemandState::Failed(words.to_string()), "its requests hear why at once");
+    reports(true, 40.0);
+    stand.goes_on(2, &[WAITS]);
+    assert_eq!(stand.count(&format!("start {NEXT}")), 2, "negative: with memory for both nobody has to leave, and it is tried");
+    assert_eq!(stand.count(&format!("stop {ON}")), 1);
 }
 
 /// The two ways a person has, a card nobody holds, and a controller started anew: each gives NEXT one more try.
@@ -482,8 +525,8 @@ fn one_that_did_not_start_is_tried_again_once_something_changed() {
     assert_eq!(stand.count(&format!("start {NEXT}")), 2, "kept in memory only: a cause may have been an engine updated since");
 }
 
-/// Whose fault it was: what befell the assembly itself is remembered. A machine that is silent, a run of it that is there already (case 24)
-/// and a person's stop say nothing of its settings, and it is tried as any.
+/// Whose fault it was: what befell the assembly itself is remembered. A machine that is silent and a person's stop say nothing of its settings,
+/// and it is tried as any. A run of it that is there already is no failure at all (`a_refused_start_whose_run_is_there_is_waited_for`).
 #[test]
 fn only_a_fault_of_its_own_is_remembered() {
     let refused = |words: &str| vec![Err(words.to_string())];
@@ -496,8 +539,6 @@ fn only_a_fault_of_its_own_is_remembered() {
         ("no-memory-for-a-minute", vec![Err("only 3.0 GiB VRAM is free on GPU 0".to_string()); 20], Readiness::Absent, 60, true),
         ("hangs", vec![], Readiness::NotYet, limit, true),
         ("silent", refused("hotel unreachable: timed out"), Readiness::Silent, 0, false),
-        ("runs-already", refused("the cell is already running"), Readiness::NotYet, 0, false),
-        ("answers-already", refused("the cell is already running"), Readiness::Ready, 0, false),
         ("stopped-by-hand", vec![], Readiness::Absent, limit, false),
         ("silent-since", vec![], Readiness::Silent, limit, false),
     ] {
@@ -534,10 +575,31 @@ fn one_of_known_size_that_failed_is_tried_as_before() {
     assert_eq!(stand.leavers(), [ON]);
 }
 
+/// LONE is on its way onto the card NEXT did not start on. The card has room for NEXT by the last report, but LONE has it, and would have to leave: the
+/// requests of NEXT hear so at once.
+#[test]
+fn one_that_did_not_start_hears_so_while_another_comes_onto_the_card() {
+    let stand = Stand::of_unknown_size("unfit-behind-a-start");
+    stand.goes_on(1, &[WAITS]);
+    stand.answers(Readiness::Failed("CUDA error: out of memory".to_string()));
+    stand.goes_on(1, &[WAITS]);
+    stand.answers(Readiness::NotYet);
+    stand.beats(&[]);
+    let lone = (LONE, Some(999.0), 0, None);
+    stand.goes_on(2, &[lone]);
+    assert_eq!(stand.count(&format!("start {LONE}")), 1, "{:?}", stand.hands.done());
+    stand.pass(40);
+    stand.goes_on(1, &[WAITS, lone]);
+    assert!(matches!(stand.lane().phase, SwapPhase::Starting { .. }), "{:?}", stand.lane());
+    assert!(matches!(stand.mark(NEXT), OnDemandState::Failed(_)), "{:?}", stand.mark(NEXT));
+}
+
 /// The coordinator's point 3: the card is kept for nobody that cannot have it. LAST fits beside the two, and is started with no request.
 #[test]
 fn the_card_is_not_kept_for_one_that_did_not_start() {
     let stand = Stand::of_unknown_size("unfit-and-others").with_last(4_000);
+    // The report LAST was measured by names it on the card: it is not, and NEXT gets the card to itself.
+    stand.holds(&[]);
     stand.goes_on(1, &[WAITS]);
     stand.answers(Readiness::Failed("CUDA error: out of memory".to_string()));
     stand.goes_on(1, &[WAITS]);

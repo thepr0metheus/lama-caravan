@@ -16,12 +16,12 @@ impl GroupSwap {
     /// names a resident no more may as well be of before its start. Its two times are of the machine's own clock, and are weighed against
     /// each other only. A scout that does not say when it read its cards is weighed by when its report came, as before.
     pub(super) fn weighs(&self, view: &GroupView, card: u32) -> bool {
-        let Some(read_at) = view.cards_read_at else {
+        if view.cards_read_at.is_none() {
             return true;
-        };
+        }
         let left_at = self.lanes.get(&card).and_then(|lane| lane.left_at);
         left_at.is_none_or(|left| view.reported_at.is_some_and(|heard| heard > left))
-            && view.cells.iter().all(|cell| !cell.unconfirmed && cell.ready_at.is_none_or(|ready| ready <= read_at))
+            && view.cells.iter().all(|cell| !cell.unconfirmed && !view.ready_since(cell))
     }
 
     /// Whether who leaves `card`, and when, can be said by that report: it weighs the card, and is of after this controller's own last start
@@ -55,14 +55,15 @@ impl OnDemandSwitch<'_> {
         if let Some(since) = returning {
             return anew(since);
         }
+        let heard = view.reported_at.is_some_and(|at| at > swap.settled_at);
         let waits = view.cells.iter().any(|cell| {
             demand.of_cell(cell).waiting > 0
                 && swap.lane_of(&cell.cell).is_none()
-                && !swap.stands(view, cell)
+                // The report of before may name a start on its way that is over (#755).
+                && !(heard && swap.stands(view, cell))
                 && !swap.blocks_retry(view, cell, now)
         });
         let deciding = now >= swap.pause_until && !swap.starting() && !beside.any();
-        let heard = view.reported_at.is_some_and(|at| at > swap.settled_at);
         let given =
             |card: &u32| swap.weighs(view, *card) && !view.cells.iter().any(|cell| cell.card == Some(*card) && cell.arriving());
         waits && deciding && anew(swap.settled_at) && !(heard && view.group.cards().iter().all(given))

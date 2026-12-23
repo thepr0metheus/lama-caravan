@@ -127,6 +127,12 @@ What happens to one `POST /v1/chat/completions` arriving on the entry:
      `Ending::Blocked` (503, `queue_timeout`) — the pool's next row if one became fit meanwhile, else the client's 503.
      The record says it each pass (`queue.since`, `leaveAt`, `leaveTo`) and when it got its slot (`slotAt`): the board
      draws the model's queue from them (static/js/model-queue.js).
+   - **The word of an on-demand group** (`rules::OnDemandMark`, `Admission::on_demand_now`). A machine's model of such a group carries the mark the controller
+     writes with the outputs, and a waiting request reads it anew each pass: `held` waits in the queue whatever places are free, `open` goes by the places. A
+     refusal ends the request at once with `Ending::Blocked` (503) and a kind a program branches on (`OnDemandMark::refusal`): `on_demand_off` — the group is
+     switched off; `on_demand_failed` — the model did not start; `on_demand_stopped` — a person stopped it while it was loading, and a new request starts it
+     again (issue #755). Where the refusal stands for minutes — the model fell twice in a row — the mark has `retryAt`, and the client hears `Retry-After` in
+     seconds and «Try again in 10 min.» for «Try again later.». The ordinary refusal of 30 s has no such field.
    - On admission an `admitted` event is written, and the place is held until the answer has gone out.
 
 7. **Upstream connect.**

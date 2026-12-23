@@ -41,6 +41,7 @@ use nodes::TopologyNodes;
 use rules::{AppError, Coerce, EntryModels, ModelKind, Pool};
 use serde_json::{Map, Value, json};
 use server::TopologyServer;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use windows::PoolWindows;
 
@@ -49,14 +50,17 @@ struct OutputSources {
     engines: Vec<Value>,
     machines: Vec<Value>,
     pools: Vec<Value>,
+    /// The marks of the on-demand groups the machines' outputs carry.
+    marks: BTreeMap<String, Value>,
 }
 
 impl OutputSources {
     fn of(app: &App, server_obj: &Value, hosts: &[Value], pools: &Value) -> Self {
         let engines = EngineOutputs::of(app).outputs(hosts);
         // An assembly of an on-demand group carries its group's mark (issue #302): what the proxy holds its requests by.
-        let machines = OnDemandSwitch::of(app).marked(MachineOutputs::outputs(hosts, server_obj, &app.runners));
-        Self { engines, machines, pools: Coerce::list(Some(pools)) }
+        let marks = OnDemandSwitch::of(app).marks();
+        let machines = OnDemandSwitch::marked(&marks, MachineOutputs::outputs(hosts, server_obj, &app.runners));
+        Self { engines, machines, pools: Coerce::list(Some(pools)), marks }
     }
 
     /// The routers of `proxy_config` with their outputs rewritten from these, when that changes them; `None` when they say so already.
@@ -96,6 +100,8 @@ impl RouterOutputs {
             if let Some(routers) = sources.rewrite(&config.load_from(payload)?)? {
                 Coerce::put(payload, "routers", routers);
             }
+            // Said in the writers' turn: of two writes at once, the marks kept are those of the later one (#755).
+            app.on_demand.wrote(sources.marks);
             Ok(())
         })
     }

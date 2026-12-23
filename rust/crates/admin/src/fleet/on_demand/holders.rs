@@ -200,7 +200,8 @@ impl GroupRules<'_, '_> {
             }
         }
         let asked = boards.first().copied();
-        let booked = swap.booked(cell);
+        // A fallen one its machine starts again is in no lane: the card is its by the group's «yes» (#755).
+        let booked = swap.booked(cell).or_else(|| self.app.on_demand.by_hand.given(&group.host, cell));
         if booked.is_none() || booked != asked || boards.iter().any(|n| !group.cards().contains(n)) {
             return Err(AppError::with_status(format!("{cell} must wait for its group's card reservation"), 409));
         }

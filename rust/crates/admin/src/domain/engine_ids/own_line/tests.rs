@@ -7,8 +7,10 @@ use crate::domain::aliases::Aliases;
 use crate::domain::author::Author;
 use crate::domain::engine_ids::EngineIds;
 use crate::domain::param_entries::ParamEntries;
+use crate::domain::runner::LINKED_SERVE;
 use crate::fleet::adapter_assets::AdapterAssets;
 use crate::fleet::cell_ops::CellOps;
+use crate::fleet::cell_talk::CellTalk;
 use crate::fleet::on_demand::OnDemandGroups;
 use crate::fleet::reports::FleetReads;
 use crate::fleet::start::ScoutStart;
@@ -18,6 +20,8 @@ use crate::tests::{HandClock, OwnerAliases, PinsHeld, StandIn, TestApp, TestFold
 use crate::topology::server::TopologyServer;
 use crate::web::server::ServedOnce;
 use serde_json::{Value, json};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The engine of the tests: a folder of an engine no registry row describes, as PolyStrata's on the live caravan (E34, 20.12.2026).
 const ENGINE: &str = "lineengine";
@@ -539,4 +543,123 @@ fn an_own_line_on_an_engine_whose_runner_keeps_the_fast_disk_moves_there_only_wi
     reported(&app, &scout, true, false);
     let inside = ScoutStart::of_group(&app, "g7").payload(&body).unwrap();
     assert_eq!(inside["workFolder"], json!(true), "{inside}");
+}
+
+/// Where a build on the line says that it is ready in the tests below: an address no engine of the catalog says it at.
+const READY_AT: &str = "/readyz";
+
+/// An engine ID of `engine` that starts by its own line and says at `READY_AT` that it is ready: its number.
+fn line_ready_at(app: &App, engine: &str) -> String {
+    let version = if app.runners.knows(engine) { json!({"kind": "package"}) } else { json!({"kind": "exact", "value": "v1.0"}) };
+    let line = json!({"command": "{home}/serve --host {host} --port {port} --model {model}", "health": READY_AT});
+    let said = json!({"engine": engine, "version": version, "launch": line});
+    app.admin.saving(|doc| EngineIds::put(doc, &app.runners, &said).unwrap()["engineId"]["number"].as_str().unwrap().to_string())
+}
+
+/// The reader's Important 1 on !1236: where a build says that it is ready is one fact. Its start tells it to the machine, and whoever asks the
+/// build itself reads the same (`EngineIds::health_path`): the line's address on an ID's own line, whatever its engine's is and its settings say; the
+/// settings' of a command, none where they say none; of an engine that names only where its server says it, that one.
+#[test]
+fn a_build_is_asked_where_its_start_told_the_machine_that_it_says_it_is_ready() {
+    let folder = TestFolder::new("own-line-ready-at");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    std::fs::create_dir_all(app.models_dir().join("Org/M-GGUF/Q4_K_M")).unwrap();
+    std::fs::write(app.models_dir().join(MODEL), b"GGUF").unwrap();
+    let scout = shelf_scout();
+    reported(&app, &scout, true, false);
+    // Two packages of their own start line, added by link: one names only where its server says it, one another path for a build that names none.
+    let linked = |id: &str, health: &str| {
+        let link = json!({"url": format!("https://example.org/{id}.git"), "tag": "v1", "commit": "0123456789abcdef0123456789abcdef01234567"});
+        let package =
+            LINKED_SERVE.replace("sierra-serve", id).replace("health = \"/health\"\ndefault_health_path = \"/health\"", health);
+        json!({"from": "link", "by": "admin", "at": 900, "agreed": [], "link": link, "package": package})
+    };
+    app.admin.saving(|doc| {
+        let one = linked("sierra-one", "health = \"/up\"");
+        let two = linked("sierra-two", "health = \"/up\"\ndefault_health_path = \"/ready\"");
+        doc.insert("addedEngines".to_string(), json!({"sierra-one": one, "sierra-two": two}));
+        for engine in ["sierra-one", "sierra-two"] {
+            let path = format!("/home/u/engines/{engine}/v1");
+            let installed = json!({"engine": engine, "version": "v1", "state": "installed", "path": path});
+            Topology::of(doc).hosts()["box"]["installedEngines"].as_array_mut().unwrap().push(installed);
+        }
+    });
+    let on_line = |engine: &str| {
+        let config = json!({"RUNNER": engine, "MODEL_FILE": MODEL, "HEALTH_PATH": "/typed"});
+        json!({"hostId": "box", "engineId": line_ready_at(&app, engine), "config": config, "values": {}})
+    };
+    let command =
+        |health: &str| json!({"hostId": "box", "config": {"RUNNER": "custom", "COMMAND": "serve $PORT", "HEALTH_PATH": health}});
+    let by_package = |engine: &str| json!({"hostId": "box", "config": {"RUNNER": engine, "MODEL_FILE": MODEL}});
+    let builds = [
+        (on_line(ENGINE), Some(READY_AT), READY_AT),
+        (on_line("strata"), Some(READY_AT), READY_AT),
+        (on_line("llama-server"), Some(READY_AT), READY_AT),
+        (command("/up"), Some("/up"), "/up"),
+        (command(""), Some(""), ""),
+        (by_package("sierra-one"), Some("/up"), "/up"),
+        (by_package("sierra-two"), Some("/ready"), "/ready"),
+        // llama.cpp's own server starts by no command line: its start names no address, its scout asks it where llama.cpp says it, and a word typed for a
+        // command that stood in these settings before says nothing of it.
+        (json!({"hostId": "box", "config": {"MODEL_FILE": MODEL, "HEALTH_PATH": "/typed"}, "values": {}}), None, "/health"),
+    ];
+    let asked_at = |slot: &Value| app.admin.read(|doc| EngineIds::health_path(doc, &app.runners, slot));
+    for (slot, told, asked) in builds {
+        app.admin.saving(|doc| Topology::of(doc).put_slot(CELL, slot.clone()));
+        let start = ScoutStart::of(&app)
+            .payload(&start_body(&app))
+            .unwrap_or_else(|why| panic!("{} {}: {slot}", why.status, why.message));
+        assert_eq!(start.get("healthPath").and_then(Value::as_str), told, "its start: {slot}");
+        assert_eq!(asked_at(&slot), asked, "whoever asks it: {slot}");
+    }
+    // What no line says and nobody here knows — an engine taken away since, a cell no build keeps — is asked as llama.cpp's server, as it was started.
+    for slot in [json!({"hostId": "box", "config": {"RUNNER": "nobody-knows"}}), Value::Null] {
+        assert_eq!(asked_at(&slot), "/health", "{slot}");
+    }
+}
+
+/// The same Important 1, by whoever asks: a build on an ID's own line, taken over by its machine's program amid its load, loads for its group, for a
+/// message of its page and on the board until the line's address answers. Its engine names no address, or one the line's server does not answer at:
+/// the group took the first for ready as soon as its port listened, the board wrote that it runs.
+#[test]
+fn a_build_on_its_own_line_loads_for_its_group_its_page_and_the_board_until_the_lines_address_answers() {
+    for (engine, on_its_way) in [(ENGINE, "warming"), ("strata", "loading"), ("llama-server", "warming")] {
+        let folder = TestFolder::new(&format!("own-line-loads-{engine}"));
+        let clock = HandClock::at(5000);
+        let app = TestApp::with_clock(&folder.path, &[], clock.clone());
+        let loaded = Arc::new(AtomicBool::new(false));
+        let ready = Arc::clone(&loaded);
+        let scout = StandIn::serving_at_once(move |request| {
+            if request.split_whitespace().nth(1) != Some(&format!("/api/cell/{CELL}{READY_AT}")) {
+                return StandIn::answer("404 Not Found", "", b"{}");
+            }
+            if ready.load(Ordering::SeqCst) {
+                return StandIn::answer("200 OK", "", b"{\"status\": \"ok\"}");
+            }
+            StandIn::answer(
+                "503 Service Unavailable",
+                "",
+                br#"{"error": {"code": 503, "message": "Loading model", "type": "unavailable_error"}}"#,
+            )
+        });
+        let number = line_ready_at(&app, engine);
+        app.admin.saving(|doc| {
+            let run = json!({"id": CELL, "running": true, "phase": "running", "adopted": true, "listening": true});
+            let host = json!({"id": "box", "name": "Box", "ip": "127.0.0.1", "agentUrl": scout.address(), "gpus": [], "llamaNodes": [run]});
+            Topology::of(doc).hosts().insert("box".to_string(), host);
+            let config = json!({"RUNNER": engine, "MODEL_FILE": MODEL});
+            Topology::of(doc).put_slot(CELL, json!({"hostId": "box", "engineId": number, "config": config, "values": {}}));
+        });
+        let said = || {
+            let card = TopologyServer::of(&app).state()["llamaServers"][0].clone();
+            let talk = CellTalk::of(&app);
+            let board = [card["phase"].clone(), card["status"]["phase"].clone(), card["modelReady"].clone()];
+            (talk.healthy(CELL), talk.answers(CELL), board)
+        };
+        assert_eq!(said(), (false, false, [json!(on_its_way), json!(on_its_way), json!(false)]), "{engine}: it loads");
+        loaded.store(true, Ordering::SeqCst);
+        // The board remembers what llama.cpp's server said for 3 s.
+        clock.pass(4);
+        assert_eq!(said(), (true, true, [json!("running"), json!("running"), json!(true)]), "{engine}: it is ready");
+    }
 }

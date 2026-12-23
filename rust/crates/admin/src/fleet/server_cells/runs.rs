@@ -67,6 +67,14 @@ impl AssemblyRuns {
         !Self::failed(node) && (Coerce::truthy(node.get("running")) || Self::STARTING.contains(&phase.as_str()))
     }
 
+    /// How many starts of this node in a row did not take, the last of them among them, until one gets ready: its scout counts them
+    /// (`crash.failedInRow`, issue #755). One of before says which start it owes the cell, the one after them.
+    pub fn falls(node: &Value) -> i64 {
+        let said = |key: &str| node.get("crash").and_then(|crash| crash.get(key)).and_then(Value::as_i64);
+        // absent-ok: a node of no crash fell at no start.
+        said("failedInRow").or_else(|| said("retryTry").map(|start| start - 1)).unwrap_or(0)
+    }
+
     /// Each cell a report names with a run, by its id: up or failed. A cell it names with neither has none.
     fn heard(record: &Value) -> BTreeMap<String, Run> {
         Self::nodes(record)

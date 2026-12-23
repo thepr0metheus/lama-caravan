@@ -6,6 +6,7 @@
 //! reads the same facts from here, so the window never offers what the start refuses, nor refuses what the start takes.
 
 use super::{EngineIdLaunch, EngineIdRow, LineRefusal};
+use crate::domain::build_fields::BuildFields;
 use crate::domain::runner::Runner;
 use serde_json::{Value, json};
 
@@ -39,6 +40,13 @@ impl<'a> OwnLine<'a> {
             Some(line) => line.keeps_values(),
             None => runner.starts_from_commands(),
         }
+    }
+
+    /// Where a build of `runner` with the settings `config` on engine ID `row` says that it is ready: where the ID's own line says it, whatever its
+    /// engine's says, else by its runner (`Runner::health_path`). One fact for its start, which tells it to the machine, and for whoever asks the
+    /// build itself (`EngineIds::health_path`): a reader that knew only the runner took such a build for ready once its port listened (#755).
+    pub fn health_path(row: Option<&EngineIdRow>, runner: &dyn Runner, config: &BuildFields) -> String {
+        row.and_then(|row| row.launch.as_ref()).map_or_else(|| runner.health_path(config), |launch| launch.health.clone())
     }
 
     /// Whether the line takes the build's own words (`{extra}`).

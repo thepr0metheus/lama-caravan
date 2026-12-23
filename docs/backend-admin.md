@@ -101,7 +101,8 @@ across a call to the network.
 `assignments`, `clientAliases`, `layout` — the order of the server cards (pools and machines), see
 `board_layout.rs` — and `serverSlots`, the cells the board keeps, each under its own id (`rules::CellId`): `c<port>` for a cell
 made before 2026-11-07, `c` and eight hex digits for a new one. A slot holds no port: its scout leases one when the cell starts and
-gives it back at the stop (Papyrus `caravan-scout-port-lease`, step 2). `store/cell_ids.rs` moves a document of before once, when
+gives it back at the stop (Papyrus `caravan-scout-port-lease`, step 2). A cell that is stopped and started again may get another: the
+scout passes over the ports the system still keeps closed connections on (issue #757). Who needs a cell's port reads the machine's report. `store/cell_ids.rs` moves a document of before once, when
 it is opened: a slot under `<host>:<port>` goes under `c<port>` without its port and its config's `PORT`, and so do the machines'
 `autostart` and `autostartRequests`; the scout comes to the same names on its own (`cells/migration.rs`). On load it drops, once, what scout reports and
 adoption left in the document (`AdminStore.SCOUT_WORDS`, the `deletedAgents` tombstones).
@@ -1843,13 +1844,15 @@ Key functions: `fetch_model_pricing`, `per_million`.
 
 Remote-node probes and the in-memory telemetry rings behind topology cards. Probes, each behind its
 own `TtlCache` and each through the cell's machine's scout (`cell_doorway.rs`, since 2026-11-08 — a cell listens on its
-machine's loopback): `llama_health` (`/health` → ok / loading — llama.cpp
+machine's loopback): `llama_health` (ok / loading — llama.cpp
 answers 503 while loading into VRAM — / down, 3s), `llama_modalities` (`/props`, the
 authoritative vision/audio source, 300s), and `command_cell_health` (HEALTH_PATH JSON with
 download/load progress bytes, or, when unset, whether its port listens as its scout sees it on the loopback — `listening`
 of its report; `unknown` when the scout could not read its listeners), and `cell_about` (what a cell
 this controller holds no settings for says it is: engine, model, kinds — and since 1.3.502 its
-`langs`, `maxAudioMs` and `targetLang`, which the entry tells its clients of an ear, 30s). A 401 or 403 on a health path is
+`langs`, `maxAudioMs` and `targetLang`, which the entry tells its clients of an ear, 30s). `llama_health` and `command_cell_health`
+ask a build where its start told the machine that it says it is ready (`EngineIds::health_path`, issue #755): at the address of its engine ID's own
+line, else at its runner's. A 401 or 403 on a health path is
 `broken` — "the cell refuses the caravan": a server started with a key of its own, which the
 proxy's requests meet as well — not the `ok` any answer below 500 used to be (2026-09-26). A 503 that says «Loading model» is
 `loading`, not `broken`: llama.cpp's server, and InferSSD's fork of it, listens before it loads its model and answers so meanwhile, and
@@ -2223,12 +2226,22 @@ resident never got the card. Now:
 - all of them leave together. They are held at once, the answers of all end, all stop, and then the next one starts. While one of them may
   not leave, nobody does;
 - the request that went away before the first stop stops nobody;
+- nor does the next one that a person started on another card meanwhile: it is waited for where it loads, and is not started here too
+  (`CellView::elsewhere`, issue #755);
+- right before the first stop the place is weighed once more, by the machine's last word (`GroupSwap::has_room`, issue #755). Another group of the
+  machine may have taken its memory since, or the settings of the next one changed. Too little, and nobody stops: the rule gives the card anew;
 - where one does not stop (`GroupSwap::unstopped`), the next one does not start, the swap rests for 30 s (`PAUSE`), those that stopped come
   back by the ordinary rules, and the one that stayed is asked first the next time.
 
 An occupied card is kept for the first in line that can have it, and no assembly starts there without a request meanwhile. It is kept for
 none of these: one that somebody did not stop for (`Place::Stuck`), one the card is too small for whoever leaves (`no-room`), one whose way
 is barred by a resident of unknown size (`unmeasured`), and one that failed on a card given to it alone (`failed`, below).
+
+**Which memory is short** (issue #755). `Room::shortages` names every memory that does not hold a start, the machine's before the card's, where one name
+was said for both. With everybody gone that may go, `NoPlace::NoRoom` carries a `Shortfall`: each memory that stays short, what the start needs, what there
+would be, and those counted as gone. A memory is said to be short only where everybody's part of it is measured: a part nobody measured may be enough yet, and
+then those of unknown size are named instead (`Unmeasured`). `waits` and `place` say the same (`Line::card_reason`, `Place::json`). Figures are said by a word of now
+alone (`Line::told`); while residents may still leave, and while they end their answers, the memory is named without them (`short_now`).
 
 **What a running assembly holds** is `CellView::holds`, not what its next start needs (`CellView::start_need`). Settings saved over a
 running process change the next start alone. So a resident is weighed by what its machine finds it to hold now, and by the measurement of
@@ -2240,20 +2253,56 @@ waits itself it needs nothing of the card.
 **An assembly of unknown size** — never measured, or changed since — takes the card alone: everybody who holds something of it leaves first,
 under the same conditions, and it starts on the free card. Its run is measured there, and from then on it is weighed like any other. Where
 it fails on a card of its own (`GroupSwap::bar`), nobody leaves for it again with the same settings: its requests hear why at once, and it
-starts only where nobody has to leave. The memory of it is this process's; other settings, the group switched off and on, or a good start
-end it. A person's stop, a silent machine and «already running» are no failures of its own.
+starts only where nobody has to leave, for the card's memory or for the machine's (`goes_beside`). The memory of it is this process's; other settings,
+the group switched off and on, or a good start end it. A person's stop, a silent machine and «already running» are no failures of its own. One whose
+settings were changed while the card was freed for it is of unknown size from that moment: before the first stop everybody else is asked to
+leave too, and a start planned beside somebody is given back to the rule (`OnDemandSwitch::outdated`, issue #755).
 
 **The machine's word** (`word.rs`, `reports/cards_read.rs`). A start is weighed by a report whose cards were read after the last run on
 them got ready or left: `gpusReadAt` and `ready` are times of the machine's own clock and are compared with each other alone
-(`GroupSwap::weighs`). While a request waits for such a word, the controller asks the machine for it (`needs_word`), one question at a time and no more
-often than once in 3 s; a machine's own report comes once a minute. A scout older than #751 sends no `gpusReadAt`: its group works by the
+(`GroupSwap::weighs`). A run ready later than the report itself was made (`time`, the same clock) got ready before somebody set that clock back, and is
+compared with nothing (`GroupView::ready_since`, issue #755). While a request waits for such a word, the controller asks the machine for it (`needs_word`), one question at a time and no more
+often than once in 3 s; a machine's own report comes once a minute. A start on its way holds the question up only by a report newer than the group's own last change: the one of
+before may name a start that is over (issue #755). A scout older than #751 sends no `gpusReadAt`: its group works by the
 time its reports come, as before. A swap of one for another waits for no new word — what the one that left held counts at once
 (`room_of`); only a start that finds too little memory waits, and one that finds it beside residents goes back to the queue.
 
 **A start or a restart past the group** (`by_hand.rs`): the board's button, a schedule, an agent. `cell_ops/starts.rs` tells the group
 before the stop, and until a report names the new run the assembly is on its way onto its card (`CellView::coming`). So a restarted
 assembly keeps its card, and the one that waits waits for it by the ordinary rule. It ends too where the machine refuses the start, or where a
-report of 10 s after it names neither a run nor a start.
+report of 10 s after it names neither a run nor a start. Each such start has a mark of its own: of two asked in the same second the machine takes one,
+and the refusal of the other ends nothing of it (issue #755).
+
+**A start the machine makes, whoever asked it** (`awaiting.rs`, issue #755). Once the machine took a start, the group asks it for a word a second
+(`CardHands::readiness`). A start the group did not ask — the machine's own after a fall, a person's, an agent's — is waited for the same way from
+the moment a request waits for it (`GroupSwap::adopt`): the group asks for no second one, and its requests wait. Such a start (`Lane::adopted`) holds up
+no other, is not taken back when its requests leave, and has no entry in the journal of swaps. The card opened is the one the machine found the run on, where that
+is another card of the group than the one chosen (`opened`). What the machine says:
+
+| it says | what it is | what the requests get |
+|---|---|---|
+| `Ready` | it answered its health; a run the scout took over after its own restart is asked its health by the controller, where its start said it (`EngineIds::health_path`), and only an answer of 2xx is one: 404 and 409 the scout says itself, of a run that is no more | the card opens to them |
+| `NotYet` | it loads, or fell once and its machine starts it again in 10 s | they wait |
+| `FellAgain` | it fell twice in a row (`ScoutHands::FALLS`) | a refusal with the reason, for 10 min |
+| `Failed` | the machine refused it, or does not start it again | a refusal with the reason, for 30 s |
+| `Stopped` | somebody stopped it: the machine names it among `stopped` | a refusal, «was stopped while it was loading», for 30 s; the card is given to the next |
+| `Lost` | neither a run nor a stop: the machine's program was started again while it copied the files | they wait, the machine is asked for a new report at once, and the rule starts it anew |
+| `Absent` | the same of a scout before 23.12.2026, which does not name who was stopped | they wait, as before |
+| `Silent` | no answer | they wait |
+
+`Stopped` and `Lost` are facts after 5 s and two answers in a row (`GONE_FOR`): a person who starts a model again presses «Stop» and «Start» a second or two
+apart. Silence neither counts nor starts the count anew.
+
+**How long a refusal stands** (`failures.rs`): 30 s (`RETRY_DELAY`), then a new request is tried again. One that fell twice in a row is refused for 10 min
+(`FELL_DELAY`), as long as its machine counts the falls of a run: each try of it takes somebody off the card and loads for minutes. Readiness, other settings, a
+start somebody asks and the group switched off and on end it at once; the machine's own third try does not. `waits` says the moment it ends (`retryAt`), and the mark
+the proxy reads says it for the long one alone: a program hears `Retry-After` then (docs/backend-proxy.md).
+
+**A fallen assembly coming back by itself** (`after_fall.rs`, issue #755). Its machine's watchdog asks before each try (`GET /api/fleet/cell-start?fell=1`).
+`OnDemandGroups::lets_back` goes over the pass on copies, with one request of the assembly more: where the group would start it for that request now, on a card nobody
+leaves for it, the machine may; the answer keeps that card for it until a report names the run, as a start by hand does. Else the start is refused (`onDemandStartAfterFall`), the
+machine says so beside the reason of the fall (`crash.refused`), and owes no try more: a request brings the assembly in its turn. A boot asks without `fell`
+and is not refused by this rule, for the last report is of before the machine went down.
 
 **What the list says** (`waits.rs`, `place.rs`, `marks.rs`). `GET /api/on-demand/groups` answers `place` for each assembly whose card is
 occupied: which card, who `leaves` it and the first moment each may, `at` — the moment of the last of them —, and `why` nobody does. It is the
@@ -2261,8 +2310,13 @@ pass's own weighing, so the page repeats no rule (static/js/on-demand.js). It is
 proxy's word is not of now, the card is in a swap already, or the assembly takes a pair of cards. In the journal and in `waits` one that
 leaves is said as ever (`from`, `holder`); several are said beside it (`fromAll`, `holders`).
 
+**Who writes the marks** (`marks.rs`). The machines' outputs with their marks are written by a pass that sees them changed, by a report that changed what a
+machine's cells do, and by a save of the board. Whoever writes them says which marks these were, in the writers' turn (`OnDemandMemory::wrote`, issue #755): so
+the next pass puts right what another wrote a moment before. An assembly is `open` where a report newer than the switch's last change names it up and loaded,
+else where the switch itself opened its card; while it loads it is `held`, whoever started it.
+
 A pair of cards (`pairs.rs`) is given as before: its cards are cleared one resident at a time, by the pauses alone.
-Tests: `switch/several/`, `switch/reading/`, rules' own in `rules/src/on_demand.rs`.
+Tests: `switch/several/`, `switch/reading/`, `switch/rare/`, `switch/fallen/`, rules' own in `rules/src/on_demand.rs`.
 
 ## `fleet/on_demand/page_talk.rs`, `fleet/on_demand/page_messages.rs`
 

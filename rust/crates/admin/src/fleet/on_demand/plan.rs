@@ -16,7 +16,6 @@ use super::place::{Place, SharedCard};
 use super::placement::Choice;
 use super::switch::{GroupSwap, OnDemandSwitch, SwapPhase};
 use super::view::{CellView, GroupView};
-use plumbing::log::Log;
 use rules::YieldWhy;
 use rules::on_demand::ShareStep;
 use std::collections::BTreeSet;
@@ -153,7 +152,7 @@ impl OnDemandSwitch<'_> {
             ShareStep::Join(cell) => self.start_on(view, swap, card.card, &cell, StartWhy::Request, now),
             ShareStep::MakeRoom { from, to } => {
                 let names = from.join(", ");
-                Log::line(&format!(
+                self.says(&format!(
                     "[on-demand] {}: {names} gives GPU {} to {to} for no room once its answers end",
                     view.group.id, card.card
                 ));
@@ -243,7 +242,7 @@ impl OnDemandSwitch<'_> {
 
     /// Plan the start of `cell` on `card`, for `why`.
     fn start_on(&self, view: &GroupView, swap: &mut GroupSwap, card: u32, cell: &str, why: StartWhy, now: f64) {
-        Log::line(&format!("[on-demand] {}: {cell} goes on GPU {card}, {}", view.group.id, why.words()));
+        self.says(&format!("[on-demand] {}: {cell} goes on GPU {card}, {}", view.group.id, why.words()));
         let lane = swap.lanes.entry(card).or_default();
         lane.began = Some(now);
         lane.idle = why.unasked().then(|| cell.to_string());
@@ -261,7 +260,7 @@ impl OnDemandSwitch<'_> {
 
     /// No card of the group takes `cell`: the requests that wait for it hear why, a while, and it is weighed again after.
     fn refuse(&self, view: &GroupView, swap: &mut GroupSwap, cell: &str, words: String, now: f64) {
-        Log::line(&format!("[on-demand] {}: {words}", view.group.id));
+        self.says(&format!("[on-demand] {}: {words}", view.group.id));
         swap.record_failure(cell, words, now);
     }
 }

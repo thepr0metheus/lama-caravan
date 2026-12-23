@@ -15,13 +15,14 @@ use serde_json::Value;
 pub struct HostFigures;
 
 impl HostFigures {
-    /// The record's own: when it was heard, the processes on its cards, how hot each of its parts runs (#340: a record read from the file
+    /// The record's own: when it was heard and the moments it says of itself, the processes on its cards, how hot each of its parts runs (#340: a record read from the file
     /// says none until the next report, not knowing and not a cold machine), the scout's counters of its watch, a build's progress, the
     /// crashes of the last quarter of an hour, an engine's trial as it goes. No record holds an install job since #715
     /// (`HostReport::of`).
-    const RECORD: [&'static str; 9] = [
+    const RECORD: [&'static str; 10] = [
         "lastSeen",
         "gpusReadAt",
+        "time",
         "computeApps",
         "temperatures",
         "temperaturesUnread",
@@ -181,7 +182,7 @@ mod tests {
             "modelCache": {"keep": 1, "off": false, "dir": "/c", "dirChosen": true, "managedBytes": at, "disk": {"freeBytes": at},
                            "foreign": {"files": 0}, "work": {"dir": "/w", "chosen": true, "bytes": at, "inventory": []},
                            "engineData": {"dirs": [{"dir": "/home/u/Strata-data/mtp", "exists": true, "bytes": at, "files": 3}], "bytes": at, "files": 3}},
-            "firstSeen": 10, "lastSeen": at, "gpusReadAt": at,
+            "firstSeen": 10, "lastSeen": at, "gpusReadAt": at, "time": at,
         })
     }
 
@@ -236,6 +237,7 @@ mod tests {
         for gone in [
             "lastSeen",
             "gpusReadAt",
+            "time",
             "computeApps",
             "temperatures",
             "temperaturesUnread",

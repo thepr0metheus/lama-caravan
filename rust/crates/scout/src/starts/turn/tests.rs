@@ -1,0 +1,406 @@
+//! One start of a cell at a time (issue #755), on a machine of the test's own: a controller that serves one model file, a `llama-server` that is
+//! a script, and a tool that lists the listening ports — asked by a start after it found the cell free and before it says it is under way.
+
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing, reason = "a test may stop where it found something wrong")]
+
+use crate::cells::Cells;
+use crate::commands::{Commands, NoAnswer, Ran};
+use crate::errors::AppError;
+use crate::starts::StartRequest;
+use crate::tests::{HandClock, StandIn, TestCells, TestFolder};
+use os::clock::Clock;
+use serde_json::{Value, json};
+use std::os::unix::fs::PermissionsExt;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+/// The cell the tests start, and the one port its range offers.
+pub(crate) const CELL: &str = "c22107";
+const PORT: i64 = 22107;
+/// The one model file the controller serves.
+pub(crate) const MODEL: &str = "m/a/Q4/model.gguf";
+
+/// No tool answers. The first start to list the ports waits there for a second one, a moment at most.
+#[derive(Default)]
+struct Gate {
+    came: Mutex<usize>,
+    more: Condvar,
+}
+
+impl Commands for Gate {
+    fn run(&self, argv: &[&str], _timeout: Duration) -> Result<Ran, NoAnswer> {
+        if argv.first() == Some(&"ss") {
+            let mut came = self.came.lock().unwrap();
+            *came += 1;
+            self.more.notify_all();
+            if *came == 1 {
+                drop(self.more.wait_timeout_while(came, Duration::from_millis(300), |came| *came < 2).unwrap());
+            }
+        }
+        Err(NoAnswer::NotFound)
+    }
+}
+
+/// How the cell is started: by its own command, or as llama.cpp's.
+#[derive(Debug, Clone, Copy)]
+enum Kind {
+    Own,
+    Llama,
+}
+
+/// The machine.
+pub(crate) struct TurnRig {
+    folder: TestFolder,
+    _controller: StandIn,
+    pub(crate) rig: TestCells,
+    pub(crate) clock: Arc<HandClock>,
+}
+
+impl TurnRig {
+    /// Its controller serves the model file and nothing else.
+    pub(crate) fn new(name: &str) -> Self {
+        Self::with_controller(name, Self::model)
+    }
+
+    /// The answer to a request of the model file; nothing here otherwise.
+    pub(crate) fn model(head: &str) -> Vec<u8> {
+        let target = head.split_whitespace().nth(1).unwrap_or_default();
+        match target.split_once("path=") {
+            Some((_, asked)) if asked == MODEL => StandIn::answer("200 OK", b"GGUF model"),
+            _ => StandIn::answer("404 Not Found", b"nothing here"),
+        }
+    }
+
+    pub(crate) fn with_controller(name: &str, answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> Self {
+        let folder = TestFolder::new(&format!("turn-{name}"));
+        let controller = StandIn::serving(answer);
+        let clock = HandClock::at(1000);
+        let clocks: Arc<dyn Clock> = clock.clone();
+        let rig = TestCells::with(&folder, controller.address(), Arc::new(Gate::default()), clocks);
+        let made = Self { folder, _controller: controller, rig, clock };
+        let server = made.folder.path.join("bin").join("llama-server");
+        std::fs::create_dir_all(server.parent().unwrap()).unwrap();
+        std::fs::write(&server, format!("#!/bin/sh\n{}\n", made.line())).unwrap();
+        std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+        made
+    }
+
+    pub(crate) fn cells(&self) -> &Arc<Cells> {
+        &self.rig.cells
+    }
+
+    pub(crate) fn path(&self, name: &str) -> std::path::PathBuf {
+        self.folder.path.join(name)
+    }
+
+    pub(crate) fn file(&self, name: &str) -> String {
+        self.path(name).display().to_string()
+    }
+
+    /// 20 GiB of the machine's memory are free from now on.
+    pub(crate) fn short_of_memory(&self) {
+        std::fs::write(self.path("meminfo"), "MemTotal: 62914560 kB\nMemAvailable: 20971520 kB\n").unwrap();
+    }
+
+    /// What a run of the cell does: it says it was made, and stays.
+    pub(crate) fn line(&self) -> String {
+        format!("echo run >> '{}'; exec sleep 30", self.file("runs"))
+    }
+
+    /// What a run does that says when it can hear a stop (`hears`) and when it heard one (`heard`), and leaves once it is let go (`leaves`): what is
+    /// said of a run being stopped is asked then, however slow the machine.
+    pub(crate) fn slow_to_leave(&self) -> String {
+        let [hears, heard, leaves] = ["hears", "heard", "leaves"].map(|name| self.file(name));
+        format!(
+            "trap 'touch \"{heard}\"; until [ -e \"{leaves}\" ]; do sleep 0.05; done; exit 0' TERM; touch \"{hears}\"; while :; do sleep 0.05; done"
+        )
+    }
+
+    /// The file `name` of such a run is there.
+    pub(crate) fn comes(&self, name: &str) {
+        for _ in 0..1000 {
+            if self.path(name).exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("no {name} in 20 s");
+    }
+
+    /// Such a run leaves now.
+    pub(crate) fn let_go(&self) {
+        std::fs::write(self.path("leaves"), "").unwrap();
+    }
+
+    /// The process the cell's record names: a start writes it a moment after it says «running».
+    fn recorded(&self) -> Option<i64> {
+        for _ in 0..500 {
+            if let Some(pid) = self.cells().records.get(CELL).get("pid").and_then(Value::as_i64) {
+                return Some(pid);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        None
+    }
+
+    /// How many processes were made for the cell: the first one's word waited for, and a moment more for another's.
+    pub(crate) fn runs(&self) -> usize {
+        let said = || std::fs::read_to_string(self.folder.path.join("runs")).unwrap_or_default().lines().count();
+        for _ in 0..500 {
+            if said() > 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        said()
+    }
+
+    fn asks(&self, kind: Kind) -> Value {
+        let ports = json!({"base": PORT, "upper": PORT});
+        match kind {
+            Kind::Own => json!({"cellId": CELL, "ports": ports, "cellKind": "command", "command": "exec sleep 30",
+                "shellLine": self.line(), "modelFiles": [], "config": {"MODEL_NAME": "voice"}, "cacheModels": false}),
+            Kind::Llama => json!({"cellId": CELL, "ports": ports, "modelPath": MODEL, "args": ["--model", "{{MODEL_PATH}}"],
+                "config": {"MODEL_FILE": MODEL}, "cacheModels": false}),
+        }
+    }
+
+    /// An own command's request, for the tests beside.
+    pub(crate) fn command(&self) -> Value {
+        self.asks(Kind::Own)
+    }
+
+    /// A llama cell's: its model comes from the controller.
+    pub(crate) fn llama(&self) -> Value {
+        self.asks(Kind::Llama)
+    }
+
+    pub(crate) fn start(&self, asked: &Value) -> Result<Value, AppError> {
+        Cells::start(self.cells(), asked.as_object().unwrap().clone())
+    }
+
+    /// What the cell says of its start once nothing of it is on its way.
+    pub(crate) fn settled(&self) -> Value {
+        for _ in 0..1000 {
+            let said = Value::Object(self.cells().table.startup(CELL));
+            if !matches!(said["phase"].as_str(), Some("resolving" | "downloading" | "loading")) {
+                return said;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the start did not end in 10 s: {:?}", self.cells().table.startup(CELL));
+    }
+}
+
+impl Drop for TurnRig {
+    /// Its runs end with the test.
+    fn drop(&mut self) {
+        self.cells().stop(None);
+    }
+}
+
+/// A group and a person ask for the same cell in one second: one run is made, its port, its record and its phase are its own, and the other
+/// start hears that it is under way.
+#[test]
+fn two_starts_in_one_second_make_one_run() {
+    for kind in [Kind::Own, Kind::Llama] {
+        let rig = TurnRig::new(&format!("two-{kind:?}"));
+        let asked = rig.asks(kind);
+        let answers = std::thread::scope(|scope| {
+            let both = [(); 2].map(|()| scope.spawn(|| rig.start(&asked).unwrap()));
+            both.map(|one| one.join().unwrap())
+        });
+        let (taken, refused): (Vec<&Value>, Vec<&Value>) = answers.iter().partition(|said| said["ok"] == true);
+        assert_eq!((taken.len(), refused.len()), (1, 1), "{kind:?}: one is taken: {answers:?}");
+        assert_eq!(refused[0]["underWay"], true, "{kind:?}: the other hears it is under way: {refused:?}");
+        assert_eq!(rig.settled()["phase"], "running", "{kind:?}: the first goes on: {:?}", rig.settled());
+        let cell = rig.cells().table.at(CELL);
+        let run = cell.process.own_run().map(|(pid, _)| pid);
+        assert_eq!(cell.port(), Some(PORT), "{kind:?}: its port stays its own");
+        assert_eq!(rig.recorded(), run, "{kind:?}: its record is of its run");
+        assert_eq!(rig.runs(), 1, "{kind:?}: one process");
+    }
+}
+
+/// The process of a start comes a moment before its phase says «running». A start asked in that moment finds the one before it all the same: it
+/// was in neither of the two, and the second went on beside it.
+#[test]
+fn a_start_whose_process_comes_between_two_looks_is_under_way() {
+    let rig = TurnRig::new("between-looks");
+    let cell = rig.cells().table.at(CELL);
+    rig.cells().table.say(CELL, &json!({"phase": "loading"}));
+    let mut run = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+    let said = std::thread::scope(|scope| {
+        let mut facts = cell.facts();
+        let second = scope.spawn(|| rig.cells().turn(&cell).err());
+        // It looks as far as it can while the phase is kept from it. One slower than this finds the process at its first look.
+        std::thread::sleep(Duration::from_millis(200));
+        cell.process.adopt(i64::from(run.id()), serde_json::Map::new(), None, 900, None);
+        facts.startup.insert("phase".to_string(), json!("running"));
+        drop(facts);
+        second.join().unwrap()
+    });
+    run.kill().unwrap();
+    run.wait().unwrap();
+    assert_eq!(said.map(|said| said["underWay"].clone()), Some(json!(true)), "the second start goes no further");
+}
+
+/// What a start of a busy cell hears: that it is under way, and how far it came. A cell being stopped is not under way.
+#[test]
+fn a_busy_cell_says_how_far_it_came() {
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let rig = TurnRig::with_controller("busy", move |head| {
+        wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        TurnRig::model(head)
+    });
+    let asked = rig.asks(Kind::Llama);
+    assert_eq!(rig.start(&asked).unwrap()["ok"], true);
+    let second = rig.start(&asked).unwrap();
+    assert_eq!((&second["ok"], &second["underWay"]), (&json!(false), &json!(true)), "its files come: {second}");
+    assert!(["resolving", "downloading"].contains(&second["phase"].as_str().unwrap()), "{second}");
+    for _ in 0..4 {
+        go.send(()).unwrap();
+    }
+    assert_eq!(rig.settled()["phase"], "running");
+    let third = rig.start(&asked).unwrap();
+    assert_eq!(
+        (&third["underWay"], &third["phase"]),
+        (&json!(true), &json!("loading")),
+        "its server has not answered yet: {third}"
+    );
+}
+
+/// A cell being stopped is on no way up: whoever waits for the cell must not take it for a start under way.
+#[test]
+fn a_cell_being_stopped_is_not_under_way() {
+    let rig = TurnRig::new("being-stopped");
+    let mut slow = rig.asks(Kind::Own);
+    slow["shellLine"] = json!(rig.slow_to_leave());
+    assert_eq!(rig.start(&slow).unwrap()["ok"], true);
+    assert_eq!(rig.settled()["phase"], "running");
+    rig.comes("hears");
+    std::thread::scope(|scope| {
+        let stopping = scope.spawn(|| rig.cells().stop(Some(CELL)));
+        rig.comes("heard");
+        let said = rig.start(&slow).unwrap();
+        rig.let_go();
+        assert_eq!((&said["ok"], said.get("underWay")), (&json!(false), None), "{said}");
+        assert_eq!(stopping.join().unwrap()["ok"], true);
+    });
+}
+
+/// A run of the cell that this scout lost track of is the one its asker wants: it is held again, and the asker hears it is under way. The crash said of
+/// the cell was a second copy's, started beside it.
+#[test]
+fn a_run_the_scout_lost_is_held_again_and_is_under_way() {
+    let rig = TurnRig::new("lost-run");
+    let mut run = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+    let pid = i64::from(run.id());
+    let marks = rig.path("proc").join(pid.to_string());
+    std::fs::create_dir_all(&marks).unwrap();
+    std::fs::write(marks.join("environ"), format!("CARAVAN_SCOUT_CELL={CELL}\0")).unwrap();
+    let cell = rig.cells().table.at(CELL);
+    cell.facts().crash = Some(crate::cells::watchdog::CrashNote::unseen(990.0, "out of memory".to_string(), String::new()));
+    let said = rig.start(&rig.asks(Kind::Own)).unwrap();
+    let heard = [&said["ok"], &said["underWay"], &said["adopted"], &said["pid"]];
+    let (held, crash) = (cell.process.running_pid(), cell.facts().crash.clone());
+    // Its parent is this test: one that is no more would stay a zombie, and the stop at the end would wait for it.
+    run.kill().unwrap();
+    run.wait().unwrap();
+    assert_eq!(heard, [&json!(false), &json!(true), &json!(true), &json!(pid)], "{said}");
+    assert_eq!((held, crash), (Some(pid), None));
+}
+
+/// A start refused leaves the cell to the next one, whatever refused it: no memory, no port, no folder for its copies, no file.
+#[test]
+fn a_refused_start_leaves_the_next_one_its_turn() {
+    let rig = TurnRig::new("refused");
+    rig.short_of_memory();
+    let short = json!({"reserveMiB": 30720, "who": "llama.cpp", "why": "", "lower": "N_GPU_LAYERS"});
+    for kind in [Kind::Own, Kind::Llama] {
+        let good = rig.asks(kind);
+        let with = |key: &str, value: Value| {
+            let mut asked = good.clone();
+            asked[key] = value;
+            asked
+        };
+        let neighbour = rig.cells().table.at("c22999");
+        let lease = crate::cells::lease::PortLease::of(Some(&json!({"base": PORT, "upper": PORT}))).unwrap();
+        for (why, asked) in [("memory", with("ram", short.clone())), ("no folder", with("workFolder", json!(true)))] {
+            let said = rig.start(&asked);
+            assert!(said.as_ref().map_or(true, |said| said["ok"] == false), "{kind:?}, {why}: refused: {said:?}");
+        }
+        rig.cells().table.lease(&neighbour, &lease, &std::collections::BTreeSet::new(), None, None).unwrap();
+        assert!(rig.start(&good).is_err(), "{kind:?}: no port is free");
+        rig.cells().table.release(&neighbour);
+        let missing = if matches!(kind, Kind::Own) {
+            with("modelFiles", json!(["m/none.gguf"]))
+        } else {
+            with("modelPath", json!("m/none.gguf"))
+        };
+        assert_eq!(rig.start(&missing).unwrap()["ok"], true, "{kind:?}: the file is looked for after the answer");
+        assert_eq!(rig.settled()["phase"], "error", "{kind:?}: and is not there");
+        let taken = rig.start(&good).unwrap();
+        assert_eq!(taken["ok"], true, "{kind:?}: the next start is taken: {taken}");
+        assert_eq!(rig.settled()["phase"], "running", "{kind:?}");
+        rig.cells().stop(Some(CELL));
+    }
+}
+
+/// The thread of a start that panics says the start failed and gives the port back: the phase it left would keep the cell busy for good. Its
+/// words go to no other start: a cell stopped meanwhile is another one.
+#[test]
+fn a_start_that_breaks_off_is_not_under_way_for_good() {
+    let rig = TurnRig::new("breaks-off");
+    let asked = rig.asks(Kind::Own);
+    let request = || StartRequest::of(Arc::clone(rig.cells()), asked.as_object().unwrap().clone());
+    let broken = |cell: &Arc<crate::cells::table::Cell>| {
+        let mut start = request();
+        let turn = rig.cells().turn(cell).unwrap();
+        start.lease_port(cell).unwrap();
+        turn.begins("m");
+        start
+    };
+    let cell = rig.cells().table.at(CELL);
+    broken(&cell).in_background(&cell, || panic!("a fault of the scout's own"));
+    let said = rig.settled();
+    assert_eq!((&said["phase"], cell.port()), (&json!("error"), None), "it failed, and holds no port: {said}");
+    assert!(said["error"].as_str().unwrap().contains("broke off"), "{said}");
+    assert_eq!(rig.start(&asked).unwrap()["ok"], true, "the next start is taken");
+    assert_eq!(rig.settled()["phase"], "running");
+
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    rig.cells().stop(Some(CELL));
+    let old = rig.cells().table.at(CELL);
+    broken(&old).in_background(&old, move || {
+        wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        panic!("a fault of the scout's own");
+    });
+    rig.cells().stop(Some(CELL));
+    assert_eq!(rig.start(&asked).unwrap()["ok"], true);
+    assert_eq!(rig.settled()["phase"], "running");
+    go.send(()).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(rig.settled()["phase"], "running", "negative: the start before the stop says nothing of this one");
+    assert_eq!(rig.cells().table.at(CELL).port(), Some(PORT), "negative: nor takes its port");
+}
+
+/// A start refused before it began says nothing of the crash before it: how often the cell fell, why, and that the watchdog brings it back
+/// stay said. A start taken begins the count anew.
+#[test]
+fn a_refused_start_leaves_the_crash_before_it_said() {
+    let rig = TurnRig::new("crash-said");
+    rig.short_of_memory();
+    let note = crate::cells::watchdog::CrashNote::unseen(990.0, "out of memory".to_string(), String::new());
+    let cell = rig.cells().table.at(CELL);
+    cell.facts().crash = Some(note.clone());
+    for kind in [Kind::Own, Kind::Llama] {
+        let mut asked = rig.asks(kind);
+        asked["ram"] = json!({"reserveMiB": 30720, "who": "llama.cpp", "why": "", "lower": "N_GPU_LAYERS"});
+        assert_eq!(rig.start(&asked).unwrap()["ok"], false, "{kind:?}");
+        assert_eq!(cell.facts().crash.as_ref(), Some(&note), "{kind:?}: refused");
+    }
+    assert_eq!(rig.start(&rig.asks(Kind::Own)).unwrap()["ok"], true);
+    assert_eq!(cell.facts().crash, None, "taken");
+}

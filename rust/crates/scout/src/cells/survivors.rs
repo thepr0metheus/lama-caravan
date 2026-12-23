@@ -70,11 +70,7 @@ impl Cells {
                     self.records.forget(id);
                     return None;
                 }
-                let path = if Coerce::truthy(record.get("healthPath")) {
-                    Coerce::text(record.get("healthPath"))
-                } else {
-                    "/health".to_string()
-                };
+                let path = CellRecords::health_path(record.get("healthPath"));
                 if !self.healthy(port, Duration::from_secs(4), 3, &path) {
                     // Something owns the port but stayed quiet. On a loaded host that is a timeout, not a death: forgetting here stranded a live cell as "stopped" for good.
                     Log::line(&format!(
@@ -92,15 +88,7 @@ impl Cells {
 
     /// True if the server on `port` answers its health endpoint with 2xx. The path is not always `/health`: the controller computes it per cell. Retries because this runs at the scout's start, exactly when the
     /// host is busiest.
-    fn healthy(&self, port: i64, timeout: Duration, attempts: u32, health_path: &str) -> bool {
-        let path = Coerce::strip(health_path);
-        let path = if path.is_empty() {
-            "/health".to_string()
-        } else if path.starts_with('/') {
-            path.to_string()
-        } else {
-            format!("/{path}")
-        };
+    fn healthy(&self, port: i64, timeout: Duration, attempts: u32, path: &str) -> bool {
         for attempt in 0..attempts {
             if let Ok(answer) = self.http.ask("GET", &format!("http://{}:{port}{path}", CellDoor::LISTEN), &[], &[], timeout) {
                 return (200..300).contains(&answer.head.status);

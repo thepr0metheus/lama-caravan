@@ -3,6 +3,8 @@
 
 use super::*;
 
+#[path = "again/tests.rs"]
+mod again;
 #[path = "changed/tests.rs"]
 mod changed;
 
@@ -91,6 +93,10 @@ impl Stand {
     fn place(&self, cell: &str) -> Value {
         cards::said(self, &self.group(), cell)["place"].clone()
     }
+
+    fn waits(&self, cell: &str) -> Value {
+        cards::said(self, &self.group(), cell)["waits"].clone()
+    }
 }
 
 /// NEXT needs 30 000 MiB of the 32 607: neither of the two frees enough, both do. Both take no new request from the same moment, both end
@@ -105,9 +111,9 @@ fn all_that_are_in_the_way_leave_together() {
         assert_eq!(cards::said(&stand, &stand.group(), cell)["waits"]["next"], NEXT);
     }
     let since = stand.app.now();
-    let waits = cards::said(&stand, &stand.group(), NEXT)["waits"].clone();
-    let said = json!({"reason": "draining", "card": 0, "holder": ON, "holders": [ON, LONE], "since": since, "why": "no-room", "expectSeconds": 30.0});
-    assert_eq!(waits, said);
+    let said = json!({"reason": "draining", "card": 0, "holder": ON, "holders": [ON, LONE], "since": since, "why": "no-room", "expectSeconds": 30.0,
+        "lacks": [{"of": "card"}]});
+    assert_eq!(stand.waits(NEXT), said);
     stand.goes_on(5, &[WAITS, (LONE, None, 1, None)]);
     assert_eq!(stand.hands.done(), Vec::<String>::new(), "LONE answers still: ON is not stopped before it either");
     stand.goes_on(1, &[WAITS]);
@@ -352,11 +358,7 @@ fn a_card_the_waiting_one_cannot_have_is_given_to_the_others() {
             let other = (LAST, asked.then_some(1_010.0), 0, None);
             stand.proxy(&[WAITS, other]);
             assert_eq!(stand.place(NEXT)["why"], name);
-            assert_eq!(
-                cards::said(&stand, &stand.group(), NEXT)["waits"],
-                json!({"reason": "no-room", "card": 0}),
-                "nobody is ahead"
-            );
+            assert_eq!(stand.waits(NEXT)["reason"], "no-room", "nobody is ahead");
             stand.goes_on(3, &[WAITS, other]);
             assert_eq!(stand.hands.done(), [format!("start {LAST}")], "{name}, a request of it waits: {asked}");
         }
@@ -377,9 +379,86 @@ fn the_list_says_who_leaves_for_whom_and_when() {
     stand.takes(NEXT, 7_000, 2_048);
     stand.holds(&[(ON, 16_000), (LONE, 8_000)]);
     assert_eq!(stand.place(NEXT), json!({"card": 0, "leaves": [], "at": null, "why": null, "alone": false}), "beside them");
-    stand.takes(NEXT, 20_000, 61_440);
-    stand.holds(&[(ON, 16_000), (LONE, 8_000)]);
-    assert_eq!(stand.place(NEXT), json!({"card": 0, "leaves": [], "at": null, "why": "no-room", "alone": false}));
+}
+
+/// Issue #755: the card had room, the machine lacked memory, and the list knew the card alone. Each memory that is short is named, `waits` and
+/// `place` alike, with what the start needs and what there would be with everybody gone; the 2 GiB kept for the machine are in neither.
+#[test]
+fn the_list_names_each_memory_that_stays_short_and_its_figures() {
+    let ram = json!({"of": "ram", "needMiB": 61_440.0, "leftMiB": 47_104.0});
+    let card = json!({"of": "card", "needMiB": 32_000.0, "leftMiB": 31_607.0});
+    for (name, takes, lacks) in [
+        ("ram", (20_000, 61_440), json!([ram])),
+        ("card", (32_000, 2_048), json!([card])),
+        ("both", (32_000, 61_440), json!([ram, card])),
+    ] {
+        let stand = Stand::crowded(&format!("short-of-{name}"), 30_000, 2_048);
+        stand.takes(NEXT, takes.0, takes.1);
+        stand.holds(&[(ON, 16_000), (LONE, 8_000)]);
+        stand.proxy(&[WAITS]);
+        let without = json!([ON, LONE]);
+        assert_eq!(
+            stand.place(NEXT),
+            json!({"card": 0, "leaves": [], "at": null, "why": "no-room", "alone": false, "lacks": lacks, "without": without}),
+            "{name}"
+        );
+        assert_eq!(stand.waits(NEXT), json!({"reason": "no-room", "card": 0, "lacks": lacks, "without": without}), "{name}");
+        // Silent for long, the machine says its memory of before: which one is short is said, and no figure of it.
+        stand.pass(600);
+        stand.proxy(&[WAITS]);
+        assert_eq!(stand.place(NEXT), Value::Null, "{name}");
+        let named: Vec<Value> = lacks.as_array().unwrap().iter().map(|one| json!({"of": one["of"]})).collect();
+        assert_eq!(stand.waits(NEXT), json!({"reason": "no-room", "card": 0, "lacks": named}), "{name}");
+    }
+}
+
+/// Those there leave for it once they may, so nothing stays short: the memory that is short meanwhile is named, and no figure. It is named the
+/// same while they end their answers (trap 12 of #755: that word had the card alone too).
+#[test]
+fn the_memory_short_until_they_leave_is_named_with_no_figure() {
+    for (name, takes, lacks) in [
+        ("ram", (7_000, 45_056), json!([{"of": "ram"}])),
+        ("card", (30_000, 2_048), json!([{"of": "card"}])),
+        ("both", (30_000, 45_056), json!([{"of": "ram"}, {"of": "card"}])),
+    ] {
+        let stand = Stand::crowded(&format!("short-until-{name}"), 30_000, 2_048);
+        stand.takes(NEXT, takes.0, takes.1);
+        stand.holds(&[(ON, 16_000), (LONE, 8_000)]);
+        let answers = (ON, None, 1, None);
+        stand.proxy(&[WAITS, answers]);
+        assert_eq!(stand.waits(NEXT), json!({"reason": "no-room", "card": 0, "lacks": lacks}), "{name}");
+        assert_eq!(stand.place(NEXT).get("lacks"), None, "{name}: they leave");
+        stand.goes_on(1, &[WAITS]);
+        let said = stand.waits(NEXT);
+        assert_eq!((&said["reason"], &said["why"], &said["lacks"]), (&json!("draining"), &json!("no-room"), &lacks), "{name}");
+        assert_eq!(said.get("without"), None, "{name}");
+    }
+}
+
+/// No figure says which memory is short: what it needs was never measured. The list says that it names none, and the page keeps its words of before.
+#[test]
+fn the_list_names_no_memory_nobody_weighed() {
+    let stand = Stand::crowded("short-of-unknown", 30_000, 2_048);
+    stand.app.admin.saving(|doc| doc["topology"]["serverSlots"][NEXT].as_object_mut().unwrap().remove("lastRun"));
+    stand.proxy(&[WAITS, (ON, None, 1, None)]);
+    assert_eq!(stand.waits(NEXT), json!({"reason": "no-room", "card": 0, "lacks": []}));
+    assert_eq!(stand.place(NEXT)["alone"], true);
+}
+
+/// A card is cleared for a model of two by no figure (`release_for_pair`): the machine's memory named short would be a reason nobody leaves for.
+#[test]
+fn the_list_names_no_memory_to_a_model_of_two_cards() {
+    let stand = train_queue("short-of-a-pair");
+    stand.takes(ON, 40_000, 90_112);
+    cards::report(&stand, &[cards::SMALL], 10.0);
+    stand.proxy(&[]);
+    stand.tick();
+    stand.pass(60);
+    cards::report(&stand, &[cards::SMALL], 10.0);
+    stand.proxy(&[(ON, Some(901.0), 0, None), (cards::SMALL, None, 0, Some(stand.app.now() - 11.0))]);
+    stand.tick();
+    let said = stand.waits(ON);
+    assert_eq!((&said["reason"], &said["holder"], &said["lacks"]), (&json!("draining"), &json!(cards::SMALL), &json!([])));
 }
 
 /// The line for an occupied card: the oldest request goes first of those that can have it, and the list says so.
@@ -389,10 +468,10 @@ fn one_in_line_waits_behind_the_first_that_can_have_the_card() {
     stand.holds(&[(ON, 16_000), (LONE, 8_000)]);
     let line = [WAITS, (LAST, Some(1_010.0), 0, None), (ON, None, 1, None)];
     stand.proxy(&line);
-    let waits = |cell: &str| cards::said(&stand, &stand.group(), cell)["waits"].clone();
+    let waits = |cell: &str| stand.waits(cell);
     assert_eq!(
-        (waits(NEXT), waits(LAST)),
-        (json!({"reason": "no-room", "card": 0}), json!({"reason": "behind", "card": 0, "first": NEXT}))
+        (waits(NEXT)["reason"].clone(), waits(LAST)),
+        (json!("no-room"), json!({"reason": "behind", "card": 0, "first": NEXT}))
     );
     assert_eq!(
         stand.place(LAST)["leaves"],

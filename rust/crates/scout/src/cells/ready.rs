@@ -9,12 +9,13 @@
 //! `nvidia-smi` or `ps` did not answer measures no card, which is not an empty card, and `ps` alone no memory, which is not 0.
 
 use crate::cells::Cells;
+use crate::cells::records::CellRecords;
 use crate::cells::table::Cell;
 use crate::log::Log;
 use crate::machine::{GpuProbe, Machine};
 use crate::process::HostProcesses;
 use crate::ticking::Ticking;
-use rules::{CellDoor, Coerce, RunReady};
+use rules::{CellDoor, RunReady};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,9 +35,10 @@ pub struct ReadyNote {
 impl Cells {
     /// Whether the run of `cell` still loads: this scout launched it, and its server has not answered its health yet (issue #751). A run
     /// nobody asks says no load — one adopted after a restart, a command whose start named no address of its health —: it may answer for
-    /// hours, and would load for ever.
+    /// hours, and would load for ever. One a stop takes down before its first answer loads until its process is gone (#755): said neither to load
+    /// nor to be ready, it would read as one that was up before this scout came, and get requests.
     pub fn loading(&self, cell: &Cell) -> bool {
-        cell.unanswered() && !self.records.health_unsaid(&cell.id)
+        cell.process.launched_pid().is_some_and(|pid| !cell.answered(pid)) && !self.records.health_unsaid(&cell.id)
     }
 }
 
@@ -71,7 +73,7 @@ impl ReadyWatch {
             let Some((pid, launched)) = cell.process.own_run() else {
                 continue;
             };
-            if cell.facts().ready.as_ref().is_some_and(|note| note.pid == pid) {
+            if cell.answered(pid) {
                 continue;
             }
             let (Some(port), Some(path)) = (cell.port(), self.health_path(&id)) else {
@@ -94,7 +96,7 @@ impl ReadyWatch {
     /// the launch — the next turn asks.
     fn health_path(&self, id: &str) -> Option<String> {
         let record = self.cells.records.get(id);
-        Some(Coerce::stripped(record.get("healthPath"))).filter(|path| path.starts_with('/'))
+        (!record.is_empty()).then(|| CellRecords::health_path(record.get("healthPath")))
     }
 
     fn healthy(&self, port: i64, path: &str) -> bool {

@@ -45,16 +45,12 @@ impl CommandStart {
         Ok((command, shell_line))
     }
 
-    /// Why this start cannot go: the cell is busy, or the machine holds too little of its cards or of its memory for what the start
-    /// asks, or the need of it stands above the bound the machine draws around one more of its cells. All four are said before a
-    /// port is leased, so a refusal leaves the cell holding nothing.
+    /// Why this start cannot go: the machine holds too little of its cards or of its memory for what the start asks, or the need of it
+    /// stands above the bound the machine draws around one more of its cells. All three are said before a port is leased, so a refusal
+    /// leaves the cell holding nothing.
     fn refusal(&self, cell: &Arc<Cell>) -> Option<Value> {
         let start = &self.start;
-        start
-            .busy(cell)
-            .or_else(|| start.short_of_vram(&cell.id))
-            .or_else(|| start.short_of_ram(&cell.id))
-            .or_else(|| start.above_bound(cell))
+        start.short_of_vram(&cell.id).or_else(|| start.short_of_ram(&cell.id)).or_else(|| start.above_bound(cell))
     }
 
     fn answer(mut self) -> Result<Value, AppError> {
@@ -64,7 +60,12 @@ impl CommandStart {
         let adapter_assets = AdapterAssetsSpec::parse(self.start.payload.get("adapterAssets"))?;
         self.start.process_env()?;
         let id = self.start.cell_id()?;
-        let cell = self.start.cells.table.at(&id);
+        let cells = Arc::clone(&self.start.cells);
+        let cell = cells.table.at(&id);
+        let turn = match cells.turn(&cell) {
+            Ok(turn) => turn,
+            Err(busy) => return Ok(busy),
+        };
         if let Some(refusal) = self.refusal(&cell) {
             return Ok(refusal);
         }
@@ -73,22 +74,13 @@ impl CommandStart {
         let port = self.start.lease_port(&cell)?;
         let (command, shell_line) = self.lines()?;
         let environment = self.start.process_env()?;
-        let ram_mib = self.start.promised_ram();
-        let sizing = self.start.scope_sizing();
         let start = &self.start;
         let model_path = StartRequest::word_of(&start.payload, "modelPath");
         let name = ModelName::of(Some(&Value::Object(start.config.clone())), &model_path, &id);
-        let cache_models = start.cache_models();
-        {
-            let mut facts = cell.facts();
-            facts.ram_mib = ram_mib;
-            facts.ram_sizing = sizing;
-            facts.name.clone_from(&name);
-            facts.cache_models = cache_models;
-        }
+        start.promises(&cell, &name);
         start.cells.asks(&cell, &files, &keeper);
         let shown = files.first().cloned().unwrap_or_else(|| Coerce::first_letters(&command, 80).to_string());
-        start.begins(&cell, &shown);
+        turn.begins(&shown);
         let said = StartRequest::word_of(&start.payload, "healthPath");
         let health_unsaid = said.is_empty();
         let health_path = if health_unsaid { "/health".to_string() } else { Coerce::text(start.payload.get("healthPath")) };
@@ -98,21 +90,21 @@ impl CommandStart {
             keeper,
             id: id.clone(),
             port,
-            cell,
+            cell: Arc::clone(&cell),
             command,
             shell_line,
             files,
-            cache_models,
+            cache_models: start.cache_models(),
             hints: start.hints(),
             environment,
             name,
             health_path,
             health_unsaid,
-            ram_mib,
-            sizing,
+            ram_mib: start.promised_ram(),
+            sizing: start.scope_sizing(),
             adapter_assets,
         };
-        start.in_background(&id, move || launch.run());
+        start.in_background(&cell, move || launch.run());
         Ok(json!({"ok": true, "status": "starting", "phase": "resolving", "cellId": id, "port": port}))
     }
 

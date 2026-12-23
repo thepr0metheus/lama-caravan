@@ -73,6 +73,12 @@ impl CellOps<'_> {
         Ok(Launch::Asked(started))
     }
 
+    /// What a machine hears before it starts a cell by itself: at its boot, or as its watchdog, which says that the cell `fell` (#755). A scout of
+    /// before never says it, and no group is asked whether the cell may come back.
+    pub fn start_asked(&self, host_id: &str, id: &str, fell: bool) -> Value {
+        if fell { self.start_after_fall(host_id, id) } else { self.start_request(host_id, id) }
+    }
+
     /// What a machine asks before it starts a cell by itself, its watchdog or its boot: the request of the cell's settings as they are saved now, for the settings are this controller's (the owner, 2026-11-02).
     /// `request` null: no such cell here. Not ok: the cell cannot be started as it stands, and the machine goes by what it has — unless
     /// the answer says `refused`: the on-demand groups refuse its start (issue #344), or no version of its package is in use there (#424),
@@ -98,9 +104,31 @@ impl CellOps<'_> {
         let made = self.start_body(host_id, id, &slot);
         match made.and_then(|body| ScoutStart::of(self.app).payload(&body).map_err(NoStart::Unmade)) {
             Ok(request) => json!({"ok": true, "request": request}),
-            Err(NoStart::Refused(error)) => json!({"ok": false, "refused": true, "error": error.message}),
+            Err(NoStart::Refused(error)) => Self::refused(&error),
             Err(NoStart::Unmade(error)) => json!({"ok": false, "error": error.message}),
         }
+    }
+
+    /// The same for a cell that fell: its on-demand group lets it back only where a request would put it
+    /// now (`OnDemandGroups::lets_back`). From the answer on it is on its way.
+    pub fn start_after_fall(&self, host_id: &str, id: &str) -> Value {
+        let back = match OnDemandGroups::of(self.app).lets_back(&HostIds::canonical(host_id), id) {
+            Ok(back) => back,
+            Err(error) => return Self::refused(&error),
+        };
+        let said = self.start_request(host_id, id);
+        // Not ok and not refused: the machine goes by the request it kept, and that is a start too.
+        if let Some(back) = back.filter(|_| said.get("refused").is_none()) {
+            back.taken(self.app.now());
+        }
+        said
+    }
+
+    /// A start refused, as its machine reads it: the words, and the key the board says them by with its params, where there is one.
+    fn refused(error: &AppError) -> Value {
+        let mut said = json!({"ok": false, "refused": true});
+        Coerce::extend(&mut said, &error.answer());
+        said
     }
 
     /// What a start of cell `id` of `host_id` starts from now, its slot as the start reads it (issue #344): none of a cell whose record

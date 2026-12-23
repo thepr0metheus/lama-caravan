@@ -8,11 +8,13 @@ pub mod logs;
 pub mod migration;
 pub mod peak;
 pub mod probe;
+pub mod reading;
 pub mod ready;
 pub mod reconcile;
 pub mod records;
 mod runs;
 pub mod saved_start;
+pub mod stopped;
 mod stopping;
 mod survivors;
 pub mod suspect;
@@ -45,6 +47,7 @@ use saved_start::SavedStarts;
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
+use stopped::StoppedCells;
 use table::{Cell, CellTable};
 
 /// What the cells are made of.
@@ -83,6 +86,8 @@ pub struct Cells {
     pub probe: ServerProbe,
     /// What outlives a restart.
     pub records: CellRecords,
+    /// Which of them were stopped, and not started since.
+    pub stopped: StoppedCells,
     /// What the host says of its processes.
     pub processes: HostProcesses,
     /// The PrismML runtime.
@@ -154,6 +159,7 @@ impl Cells {
             saved: SavedStarts::new(Arc::clone(&config), Arc::clone(&http), KnownCells::new(Arc::clone(&state))),
             probe: ServerProbe::new(Arc::new(HttpServerAsk { http: Arc::clone(&http) }), Arc::clone(&clock)),
             engine_data: EngineData::new(&state, Arc::clone(&clock)),
+            stopped: StoppedCells::new(Arc::clone(&state)),
             records: CellRecords::new(state, Arc::clone(&clock)),
             processes: processes.clone(),
             prism: PrismRuntime::new(Arc::clone(&config), Arc::clone(&commands), Arc::clone(&http), &paths.home),
@@ -223,16 +229,13 @@ impl Cells {
         json!({"ok": true, "cellId": id, "run": name, "lines": chosen.lines(lines), "runs": runs})
     }
 
-    /// Starts a cell as the controller asks: a llama cell or a command cell, whichever the payload names. A start by hand clears the cell's crash count: it counts since the operator last touched it.
+    /// Starts a cell as the controller asks: a llama cell or a command cell, whichever the payload names. A start taken clears the cell's crash
+    /// count (`StartTurn::begins`): it counts since somebody last started the cell. A refused one leaves it.
     pub fn start(cells: &Arc<Self>, payload: Map<String, Value>) -> Result<Value, AppError> {
         // A move of the cache or of the work folder copies what a start would read or write.
         cells.models.relocation.refuse_while_moving()?;
         let start = StartRequest::of(Arc::clone(cells), payload.clone());
         let id = start.cell_id().ok();
-        // A refusal leaves no slot: only a cell that exists is touched.
-        if let Some(cell) = id.as_deref().and_then(|id| cells.table.find(id)) {
-            cell.facts().crash = None;
-        }
         let result = start.run();
         let started = result.as_ref().is_ok_and(|said| said.get("ok") == Some(&Value::Bool(true)));
         if let Some(cell) = id.as_deref().filter(|_| started).and_then(|id| cells.table.find(id)) {

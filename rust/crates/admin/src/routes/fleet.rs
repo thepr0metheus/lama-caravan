@@ -182,8 +182,8 @@ impl FleetRoutes {
         Ok(())
     }
 
-    /// The start of a cell as its settings are saved now, for its machine: what its watchdog and its boot start. `request` is null
-    /// when there is no such cell here; `refused` says the on-demand groups refuse its start, in the words of `error` (issue #344). The cell is named by its id (`cell`); a scout of before names its port, the cell `c<port>`.
+    /// The start of a cell as its settings are saved now, for its machine: what its watchdog (`fell=1`, #755) and its boot start. `request` is null
+    /// when there is no such cell here; `refused` says the on-demand groups refuse its start, in the words of `error` (issue #344) and by `key`. The cell is named by its id (`cell`); a scout of before names its port, the cell `c<port>`.
     fn cell_start(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
         let host = h.parsed.param_or("hostId", "");
         let said = h.parsed.param_or("cell", &h.parsed.param_or("port", ""));
@@ -191,7 +191,7 @@ impl FleetRoutes {
             h.ok(&json!({"ok": true, "request": null}));
             return Ok(());
         };
-        let answer = CellOps::of(app).start_request(&host, &id);
+        let answer = CellOps::of(app).start_asked(&host, &id, h.parsed.param_or("fell", "") == "1");
         let supported = h.field_or_empty(rules::AutostartRecovery::HEADER) == "1";
         h.ok(&rules::AutostartRecovery::for_scout(answer, supported));
         Ok(())

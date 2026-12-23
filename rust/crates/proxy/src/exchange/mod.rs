@@ -174,7 +174,7 @@ impl<'a> Exchange<'a> {
         const KIND: &str = "blocked";
         let route = &self.record.route;
         let words = format!("proxy route {} is {}", route.label, route.mode);
-        let told = self.dialect.failure(STATUS, KIND);
+        let told = self.dialect.failure(STATUS, KIND, None);
         // A client gone before its refusal changes nothing here.
         drop(self.client.send_told(&told, &self.record.id));
         let result = self.record.blocked_json(STATUS, &words, KIND, self.proxy.clock.epoch());
@@ -304,6 +304,7 @@ impl<'a> Exchange<'a> {
     }
 
     fn take_ending(&mut self, ending: Ending) {
+        let wait = if let Ending::Blocked { wait, .. } = &ending { *wait } else { None };
         let (words, kind) = match ending {
             Ending::ClientGone => {
                 self.note_client_gone();
@@ -312,7 +313,7 @@ impl<'a> Exchange<'a> {
                 return;
             }
             Ending::Stopped(words) => (words, "stopped"),
-            Ending::Blocked { status, words, kind } => {
+            Ending::Blocked { status, words, kind, .. } => {
                 self.facts.status = status;
                 (words, kind)
             }
@@ -322,7 +323,7 @@ impl<'a> Exchange<'a> {
             // A wait's end goes on to the pool's next row (`left_the_queue`) before it comes here.
             Ending::Yielded(waited) => (waited.to_string(), "queue_timeout"),
         };
-        self.tell_failure(kind);
+        self.tell_failure(kind, wait);
         self.facts.error = words;
         self.facts.error_kind = kind.to_string();
     }
@@ -343,11 +344,11 @@ impl<'a> Exchange<'a> {
     }
 
     /// The failure, in the dialect's words. A client gone before its refusal changes nothing here.
-    fn tell_failure(&mut self, kind: &str) {
+    fn tell_failure(&mut self, kind: &str, wait: Option<u64>) {
         let told = if self.client.head_sent() {
-            self.client.send_stream_error(&self.dialect.stream_failure(kind))
+            self.client.send_stream_error(&self.dialect.stream_failure(kind, wait))
         } else {
-            let told = self.dialect.failure(self.facts.status, kind);
+            let told = self.dialect.failure(self.facts.status, kind, wait);
             self.client.send_told(&told, &self.record.id)
         };
         drop(told);
@@ -366,3 +367,6 @@ impl<'a> Exchange<'a> {
         self.proxy.recorder.event(event, &self.record.route.label, &self.record.id, item, fields);
     }
 }
+
+#[cfg(test)]
+mod tests;

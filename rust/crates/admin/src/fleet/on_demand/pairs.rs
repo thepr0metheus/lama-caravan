@@ -51,6 +51,10 @@ impl GroupSwap {
     /// A new report, an edit or a stopped demand can invalidate a reservation before the next attempt.
     pub(super) fn revoked(&self, view: &GroupView, card: u32, to: &str, demand: &Demand) -> bool {
         let Some(cell) = view.cell(to) else { return true };
+        // A start the group did not ask is not the group's to take back (#755).
+        if self.lanes.get(&card).is_some_and(Lane::adopted) {
+            return false;
+        }
         let Some(pair) = cell.mover.pair else {
             // A request can go away while the driver is returning the previous resident's memory.
             return self

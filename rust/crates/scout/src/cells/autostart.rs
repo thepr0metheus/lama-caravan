@@ -370,9 +370,9 @@ impl Autostart {
                     Log::line(&format!("[autostart] {id} unknown to the controller, kept without starting"));
                     return None;
                 }
-                SavedStart::Refused(words) => {
-                    Log::line(&format!("[autostart] {id} not started — the controller refuses its start: {words}"));
-                    self.note_refused(id, Some(&words));
+                SavedStart::Refused(why) => {
+                    Log::line(&format!("[autostart] {id} not started — the controller refuses its start: {}", why.words));
+                    self.note_refused(id, Some(&why.words));
                     return None;
                 }
                 SavedStart::NotKnown => {

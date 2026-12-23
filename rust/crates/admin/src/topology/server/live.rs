@@ -53,9 +53,10 @@ impl<'app> TopologyServer<'app> {
     pub(super) fn live_health(&self, row: &LiveRow<'_>, is_command: bool, way: Option<&CellDoorway>) -> LiveHealth {
         let remote = RemoteCells::of(self.app);
         let listening = row.node.get("listening").and_then(Value::as_bool);
-        let body = way.filter(|_| is_command && row.running).map(|way| {
-            remote.command_cell_health(way, &self.app.runners.for_config(&row.config).health_path(&row.config), listening)
-        });
+        // A cell no build keeps is asked as one with no settings: at `/health`, llama.cpp's.
+        let slot = row.slot.unwrap_or(&Value::Null);
+        let path = self.app.admin.read(|doc| EngineIds::health_path(doc, &self.app.runners, slot));
+        let body = way.filter(|_| is_command && row.running).map(|way| remote.command_cell_health(way, &path, listening));
         let phase = Coerce::text(body.as_ref().and_then(|health| health.get("status")));
         let word = if is_command {
             match phase.as_str() {
@@ -66,7 +67,7 @@ impl<'app> TopologyServer<'app> {
                 _ => None,
             }
         } else if row.running {
-            way.map(|way| remote.llama_health(way))
+            way.map(|way| remote.llama_health(way, &path))
         } else {
             None
         };

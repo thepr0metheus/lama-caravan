@@ -18,7 +18,7 @@ impl Lane {
 
     /// Lets go of the swap under way with nothing said of it: the rule gives the card anew.
     pub(super) fn settle(&mut self) {
-        (self.phase, self.began, self.idle) = (SwapPhase::Steady, None, None);
+        (self.phase, self.began, self.idle, self.gone_since) = (SwapPhase::Steady, None, None, None);
     }
 
     /// Whether a run left the card within the minute before `since`: a start is asked again that long (`OnDemandSwitch::TRIES`).

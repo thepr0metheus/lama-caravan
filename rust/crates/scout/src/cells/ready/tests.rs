@@ -66,6 +66,9 @@ impl Commands for Tools {
     }
 }
 
+/// What a test lets happen on the machine at a moment of its own.
+type Happening = Option<Box<dyn Fn() + Send>>;
+
 /// One machine of the test's own, its cell's server standing in on the one port the start may lease.
 pub(crate) struct ReadyRig {
     pub(crate) folder: TestFolder,
@@ -73,6 +76,8 @@ pub(crate) struct ReadyRig {
     pub(crate) clock: Arc<HandClock>,
     pub(crate) tools: Arc<Tools>,
     ready: Arc<AtomicBool>,
+    /// What happens on the machine while its server is asked its figures.
+    at_metrics: Arc<Mutex<Happening>>,
     server: StandIn,
 }
 
@@ -80,8 +85,14 @@ impl ReadyRig {
     pub(crate) fn new(name: &str) -> Self {
         let folder = TestFolder::new(&format!("ready-{name}"));
         let ready = Arc::new(AtomicBool::new(false));
-        let says = Arc::clone(&ready);
-        let server = StandIn::serving(move |_| {
+        let at_metrics: Arc<Mutex<Happening>> = Arc::default();
+        let (says, meanwhile) = (Arc::clone(&ready), Arc::clone(&at_metrics));
+        let server = StandIn::serving(move |head| {
+            if head.starts_with("GET /metrics ")
+                && let Some(happens) = meanwhile.lock().unwrap().as_ref()
+            {
+                happens();
+            }
             if says.load(Ordering::SeqCst) {
                 StandIn::answer("200 OK", b"{\"status\": \"ok\"}")
             } else {
@@ -118,7 +129,7 @@ impl ReadyRig {
         });
         // The kernel's groups of the test's own, where a test lays the scope of its run (`PeakWatch` reads `memory.peak` there).
         cells.processes = cells.processes.clone().groups_under(folder.path.join("cgroup"));
-        Self { folder, cells: Arc::new(cells), clock, tools, ready, server }
+        Self { folder, cells: Arc::new(cells), clock, tools, ready, at_metrics, server }
     }
 
     /// The server's port: the one the start leases.
@@ -254,6 +265,37 @@ fn a_run_says_it_loads_until_its_first_healthy_answer() {
     assert_eq!(rig.view().get("loading"), None, "negative: a stopped cell loads nothing");
 }
 
+/// The reader's Important 1 on !1236: a server on its way out holds its port and answers nobody, so its figures are waited for a second. The run
+/// ended in that second: the view said it runs and no word of a load, which reads as ready, and a request went to it.
+#[test]
+fn a_run_that_ends_while_it_is_looked_at_is_not_said_to_run_without_its_load() {
+    let rig = ReadyRig::new("ends-meanwhile");
+    rig.started();
+    let cell = rig.cells.table.at(CELL);
+    *rig.at_metrics.lock().unwrap() = Some(Box::new(move || drop(cell.process.stop())));
+    let said = || {
+        let view = rig.view();
+        (view["running"].clone(), view.get("loading").cloned())
+    };
+    assert_eq!(said(), (json!(true), Some(json!(true))), "as it was when it was looked at");
+    assert_eq!(said(), (json!(false), None), "negative: it is gone, and loads nothing");
+}
+
+/// The same second the other way: its server answered its health meanwhile. A run is ready or it loads, never both.
+#[test]
+fn a_run_that_gets_ready_while_it_is_looked_at_says_no_load() {
+    let rig = ReadyRig::new("ready-meanwhile");
+    let pid = rig.started();
+    let cell = rig.cells.table.at(CELL);
+    *rig.at_metrics.lock().unwrap() = Some(Box::new(move || {
+        let figures = RunReady { at: 1_000, health_seconds: 3.0, vram_mib: None, ram_mib: None };
+        cell.facts().ready = Some(ReadyNote { pid, figures });
+    }));
+    let view = rig.view();
+    assert_eq!((view["ready"]["healthSeconds"].clone(), view.get("loading")), (json!(3.0), None), "{view}");
+    rig.stop();
+}
+
 /// Issue #751: a run nobody asks its health would load for ever by the rule above.
 #[test]
 fn a_run_nobody_asks_its_health_says_no_load() {
@@ -261,6 +303,21 @@ fn a_run_nobody_asks_its_health_says_no_load() {
     rig.started_asked_at("");
     assert_eq!(rig.view()["running"], true);
     assert_eq!(rig.view().get("loading"), None, "a command whose start named no address of its health");
+    rig.stop();
+}
+
+/// The reader's Minor 6 on !1234: an address typed as `health` was asked by nobody, and its run loaded for good.
+#[test]
+fn a_health_address_typed_without_its_slash_is_asked_like_any_other() {
+    let rig = ReadyRig::new("no-slash");
+    let watch = ReadyWatch::new(Arc::clone(&rig.cells));
+    rig.started_asked_at(" health ");
+    assert_eq!(rig.view().get("loading"), Some(&json!(true)));
+    rig.ready.store(true, Ordering::SeqCst);
+    rig.clock.pass(3);
+    watch.tick();
+    assert_eq!(rig.server.targets().last().map(String::as_str), Some("/health"));
+    assert_eq!((rig.view()["ready"]["healthSeconds"].clone(), rig.view().get("loading")), (json!(3.0), None));
     rig.stop();
 }
 

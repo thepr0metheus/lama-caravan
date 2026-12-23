@@ -2,6 +2,9 @@
 //! by its reports, and between the stop and the start of a restart none names a run on the card — the rule gave the card to the one that
 //! waited, and one of the two had no memory left (0 answers of 8 on the stand). From before the stop until a report names the new run, the
 //! assembly is on its way onto its card (`CellView::coming`).
+//!
+//! Two of them may be asked in the same second, a person's and the group's own, and the machine takes one (#755): each has a mark of its own, and
+//! the refusal of one ends no other.
 
 use super::stopped::TransferStops;
 use super::switch::OnDemandMemory;
@@ -13,56 +16,92 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 /// A start asked, or taken by its machine and not named by a report yet.
 struct Asked {
     host: String,
+    cell: String,
     /// The process of the run before it: a report made before its stop may come after the start.
     before: Option<i64>,
     /// When the machine took the start; none while it is asked.
     taken_at: Option<f64>,
+    /// The card its group gave it for this start; none of a start its group was not asked about.
+    given: Option<u32>,
 }
 
-/// The starts asked past the switch, by cell.
+/// The starts asked, each under a number of its own.
 #[derive(Default)]
-pub(super) struct StartsByHand(Mutex<BTreeMap<String, Asked>>);
+struct Asks {
+    last: u64,
+    starts: BTreeMap<u64, Asked>,
+}
+
+/// The starts asked past the switch.
+#[derive(Default)]
+pub(super) struct StartsByHand(Mutex<Asks>);
 
 impl StartsByHand {
     /// A report heard so long after the machine took a start, and naming no run of it, is of a machine that lost it: it rebooted midway.
     const LOST: f64 = 10.0;
 
-    fn lock(&self) -> MutexGuard<'_, BTreeMap<String, Asked>> {
+    fn lock(&self) -> MutexGuard<'_, Asks> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Whether `cell` of machine `host` is being started past the switch, by no report yet.
     pub(super) fn under_way(&self, host: &str, cell: &str) -> bool {
-        self.lock().get(cell).is_some_and(|asked| asked.host == host)
+        self.lock().starts.values().any(|asked| asked.cell == cell && asked.host == host)
+    }
+
+    /// Whether a start of `cell` is being asked of machine `host` at this moment: it answered none of it yet.
+    pub(super) fn being_asked(&self, host: &str, cell: &str) -> bool {
+        self.lock().starts.values().any(|asked| asked.cell == cell && asked.host == host && asked.taken_at.is_none())
+    }
+
+    /// The card its group gave `cell` of machine `host` for the start under way: its booking there, as a lane is of a start of the group's own.
+    pub(super) fn given(&self, host: &str, cell: &str) -> Option<u32> {
+        self.lock().starts.values().filter(|asked| asked.cell == cell && asked.host == host).find_map(|asked| asked.given)
+    }
+
+    fn begun(&self, asked: Asked) -> StartByHand<'_> {
+        let mut asks = self.lock();
+        asks.last += 1;
+        let number = asks.last;
+        asks.starts.insert(number, asked);
+        StartByHand { starts: self, number, taken: false }
     }
 
     /// A report of machine `host`, heard at `now`: a start the machine took is over here once it is named — on its way, or running under
     /// another process than before.
     fn heard(&self, host: &str, report: &Value, now: f64) {
-        self.lock().retain(|cell, asked| {
+        self.lock().starts.retain(|_, asked| {
             let Some(taken_at) = asked.taken_at.filter(|_| asked.host == host) else {
                 return true;
             };
             let new =
                 |node: &Value| AssemblyRuns::up(node) && TransferStops::pid(node).is_none_or(|pid| Some(pid) != asked.before);
-            let named = AssemblyRuns::nodes(report).into_iter().any(|(id, node)| id == *cell && new(node));
+            let named = AssemblyRuns::nodes(report).into_iter().any(|(id, node)| id == asked.cell && new(node));
             !named && now <= taken_at + Self::LOST
         });
     }
 }
 
-/// A start being asked: forgotten with this value unless the machine took it.
+/// A start being asked: forgotten with this value unless the machine took it. Another of the same cell is not its own to forget.
 #[must_use]
 pub struct StartByHand<'memory> {
     starts: &'memory StartsByHand,
-    cell: String,
+    number: u64,
     taken: bool,
 }
 
 impl StartByHand<'_> {
+    /// Its group gave it `card`.
+    pub(super) fn onto(self, card: u32) -> Self {
+        if let Some(asked) = self.starts.lock().starts.get_mut(&self.number) {
+            asked.given = Some(card);
+        }
+        self
+    }
+
     /// The machine took it at `now`: the next report that names the run ends it.
     pub fn taken(mut self, now: f64) {
-        if let Some(asked) = self.starts.lock().get_mut(&self.cell) {
+        if let Some(asked) = self.starts.lock().starts.get_mut(&self.number) {
             asked.taken_at = Some(now);
         }
         self.taken = true;
@@ -72,7 +111,7 @@ impl StartByHand<'_> {
 impl Drop for StartByHand<'_> {
     fn drop(&mut self) {
         if !self.taken {
-            self.starts.lock().remove(&self.cell);
+            self.starts.lock().starts.remove(&self.number);
         }
     }
 }
@@ -82,8 +121,7 @@ impl OnDemandMemory {
     pub(in crate::fleet) fn starts_by_hand(&self, host: &str, cell: &str, record: &Value) -> StartByHand<'_> {
         let before =
             AssemblyRuns::nodes(record).into_iter().find_map(|(id, node)| (id == cell).then(|| TransferStops::pid(node))?);
-        self.by_hand.lock().insert(cell.to_string(), Asked { host: host.to_string(), before, taken_at: None });
-        StartByHand { starts: &self.by_hand, cell: cell.to_string(), taken: false }
+        self.by_hand.begun(Asked { host: host.to_string(), cell: cell.to_string(), before, taken_at: None, given: None })
     }
 
     /// A report of machine `host`, under the document's lock that keeps it: what this controller keeps of the runs until a report says them.

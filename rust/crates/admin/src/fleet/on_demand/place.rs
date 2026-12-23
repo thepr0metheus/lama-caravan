@@ -30,21 +30,23 @@ impl Place {
         matches!(self, Self::After(_))
     }
 
-    /// `{card, leaves, at, why, alone}`: who leaves and the first moment each may, the moment the last of them may, or why nobody does.
-    /// `alone`: what it needs of the card is unknown, so all that hold something of it leave first, whatever is free. Not where it goes beside
-    /// those there.
+    /// `{card, leaves, at, why, alone}`: who leaves and the first moment each may, the moment the last of them may, or why nobody does: with
+    /// `no-room` the memory that stays short (`Shortfall::json`), with `unmeasured` whose is not known (`cells`). `alone`: what it needs of the
+    /// card is unknown, so all that hold something of it leave first, whatever is free. Not where it goes beside those there.
     pub(super) fn json(&self, card: u32, alone: bool) -> Value {
         let alone = alone && *self != Self::After(Vec::new());
         let (leavers, why): (&[Leaver], _) = match self {
             Self::After(leavers) | Self::Stuck(leavers) => (leavers, None),
-            Self::Never(NoPlace::NoRoom) => (&[], Some("no-room")),
+            Self::Never(NoPlace::NoRoom(_)) => (&[], Some("no-room")),
             Self::Never(NoPlace::Unmeasured(_)) => (&[], Some("unmeasured")),
             Self::Failed => (&[], Some("failed")),
         };
         let leaves: Vec<Value> = leavers.iter().map(|one| json!({"cellId": one.cell, "at": one.at})).collect();
         let mut said = json!({"card": card, "leaves": leaves, "at": self.at(), "why": why, "alone": alone});
-        if let Self::Never(NoPlace::Unmeasured(cells)) = self {
-            Coerce::put(&mut said, "cells", json!(cells));
+        match self {
+            Self::Never(NoPlace::NoRoom(short)) => Coerce::extend(&mut said, &short.json()),
+            Self::Never(NoPlace::Unmeasured(cells)) => Coerce::put(&mut said, "cells", json!(cells)),
+            Self::After(_) | Self::Stuck(_) | Self::Failed => {}
         }
         said
     }

@@ -1,26 +1,76 @@
-//! The latest start refusal per assembly. Its words and its retry delay share one record.
+//! The latest start refusal per assembly: its words, how the start ended, and when its requests may ask for another share one record.
 
+use super::beside::MachineStarts;
+use super::hands::ScoutHands;
 use super::placement::Choice;
 use super::switch::{GroupSwap, OnDemandMemory};
 use super::view::{CellView, GroupView};
-use rules::on_demand::ShareFacts;
+use rules::AfterFailure;
+
+/// How a start came to nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ended {
+    /// The machine refused it, no card takes it, or its run ended and is not made again.
+    Failed,
+    /// It loads past its limit: its run is still there.
+    Late,
+    /// Its run fell for the second time in a row (`ScoutHands::FALLS`).
+    FellAgain,
+    /// A person stopped it as it loaded.
+    Stopped,
+}
 
 /// A failed start or placement. The words stay visible after requests can queue again.
 #[derive(Debug, Clone)]
 pub struct StartFailure {
     pub(super) words: String,
-    retry_at: f64,
+    ended: Ended,
+    /// The second its requests are refused till: whole, for a page and a program count to it.
+    retry_at: i64,
+    /// The settings it fell with again and again: other ones may do (#755). None of a failure of another kind.
+    fell_with: Option<String>,
     /// The settings, whose need of a card is unknown, that did not start on one given to them alone (#751).
     unfit: Option<String>,
+}
+
+impl StartFailure {
+    /// Whether a person stopped it as it loaded.
+    pub(super) fn stopped(&self) -> bool {
+        self.ended == Ended::Stopped
+    }
+}
+
+/// What the requests of an assembly hear now of its last start.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Refusal {
+    pub(super) words: String,
+    /// The second it ends at; none for one that does not end by itself (`GroupSwap::barred`).
+    pub(super) retry_at: Option<i64>,
+    /// What a program hears beside the words: that second too, where it is no matter of a moment.
+    pub(super) after: AfterFailure,
 }
 
 impl GroupSwap {
     /// For 30 seconds the proxy tells waiting requests why the assembly could not start.
     const RETRY_DELAY: f64 = 30.0;
+    /// One that fell twice in a row is refused for so long: each try of it takes somebody off the card, and loads for minutes. As long as its
+    /// machine counts the falls of a run (the scout's `Watchdog::WINDOW_SEC`). No longer: what felled it may pass — somebody took the memory.
+    const FELL_DELAY: f64 = 600.0;
 
     pub(super) fn record_failure(&mut self, cell: &str, words: String, now: f64) {
+        self.keep_failure(cell, (Ended::Failed, words), None, now);
+    }
+
+    /// The start of `cell` ended so, in these words.
+    pub(super) fn fail(&mut self, view: &GroupView, cell: &str, ended: Ended, words: String, now: f64) {
+        let settings = view.cell(cell).map(|cell| cell.settings.clone()).filter(|_| ended == Ended::FellAgain);
+        self.keep_failure(cell, (ended, words), settings, now);
+    }
+
+    fn keep_failure(&mut self, cell: &str, (ended, words): (Ended, String), fell_with: Option<String>, now: f64) {
         let unfit = self.failed.remove(cell).and_then(|before| before.unfit);
-        self.failed.insert(cell.to_string(), StartFailure { words, retry_at: now + Self::RETRY_DELAY, unfit });
+        let delay = if fell_with.is_some() { Self::FELL_DELAY } else { Self::RETRY_DELAY };
+        self.failed.insert(cell.to_string(), StartFailure { words, ended, retry_at: (now + delay) as i64, fell_with, unfit });
     }
 
     /// The start of `cell` just failed. Where what it takes of the card is unknown, and `own` says the failure befell the assembly itself, its
@@ -40,28 +90,36 @@ impl GroupSwap {
         let unfit = self.failed.get(&cell.cell).and_then(|failure| failure.unfit.as_ref());
         unfit == Some(&cell.settings)
             && match cell.mover.choose(&view.rooms, view.group.cards(), &self.free_for(view, Some(&cell.cell))) {
-                Choice::Busy(cards) => !cards.into_iter().any(|card| self.held_by_nobody(view, card)),
+                Choice::Busy(cards) => !cards.into_iter().any(|card| self.goes_beside(view, card, cell)),
                 Choice::On(_) | Choice::Refused(_) => false,
             }
     }
 
-    /// Whether those on the occupied card `card` hold nothing of it: one of unknown size goes there beside them.
-    fn held_by_nobody(&self, view: &GroupView, card: u32) -> bool {
-        let holds = |(cell, _): &(String, f64)| view.cell(cell).is_none_or(|on| ShareFacts::in_the_way(on.holds(card).card));
-        self.sharing(view, card).is_some_and(|lane| !lane.holders.iter().any(holds))
+    /// Whether `cell` goes on the occupied card `card` with nobody gone, by that report alone: the pass decides no start while another group of
+    /// the machine makes one.
+    fn goes_beside(&self, view: &GroupView, card: u32, cell: &CellView) -> bool {
+        self.sharing(view, card).is_some() && self.has_room(view, card, cell, &[], &MachineStarts::default())
     }
 
     /// What its requests hear of its last start; none once they wait in its queue again. One nobody leaves a card for says what a person can
     /// do too, for nothing else brings it there.
-    pub(super) fn refusal(&self, view: &GroupView, cell: &CellView, now: f64) -> Option<String> {
+    pub(super) fn refusal(&self, view: &GroupView, cell: &CellView, now: f64) -> Option<Refusal> {
         let failure = self.failed.get(&cell.cell)?;
-        if self.barred(view, cell) {
-            let words = &failure.words;
-            return Some(format!(
-                "{words} — no other assembly leaves the card for it again with these settings: change them, or switch the group off and on"
-            ));
+        let barred = self.barred(view, cell);
+        if !barred && now >= failure.retry_at as f64 {
+            return None;
         }
-        (now < failure.retry_at).then(|| failure.words.clone())
+        let words = if barred {
+            format!(
+                "{} — no other assembly leaves the card for it again with these settings: change them, or switch the group off and on",
+                failure.words
+            )
+        } else {
+            failure.words.clone()
+        };
+        let retry_at = (!barred).then_some(failure.retry_at);
+        let said = retry_at.filter(|_| failure.ended == Ended::FellAgain);
+        Some(Refusal { words, retry_at, after: AfterFailure { stopped: failure.stopped(), retry_at: said } })
     }
 
     /// While waiting requests hear the refusal, the scheduler leaves the assembly alone.
@@ -93,14 +151,23 @@ impl GroupSwap {
         reset.is_none_or(|reset| at.is_some_and(|at| at > reset)).then_some(words)
     }
 
+    /// The failures kept that still say something: none of an assembly that got ready since, none of settings that are no more, and none of a run
+    /// that is over once its machine makes another start of it — somebody asked for it, and its requests wait for that one (#755). Its machine's
+    /// own next attempt after a second fall is no such start, nor is the run that loads past its limit.
     pub(super) fn keep_failures(&mut self, view: &GroupView) {
         if !view.group.on {
             self.failed.clear();
         }
         let fresh = view.reported_at.is_some_and(|at| at > self.settled_at);
-        let still_failed = |id: &str| view.cell(id).is_some_and(|cell| !(fresh && cell.ready));
-        self.failed.retain(|id, _| still_failed(id));
-        self.idle_refused.retain(|id| still_failed(id));
+        let ready = |cell: &CellView| fresh && cell.ready;
+        self.failed.retain(|id, failure| {
+            view.cell(id).is_some_and(|cell| {
+                let started = fresh && cell.on_its_way && cell.falls < ScoutHands::FALLS && failure.ended != Ended::Late;
+                let changed = failure.fell_with.as_ref().is_some_and(|settings| *settings != cell.settings);
+                !(ready(cell) || started || changed)
+            })
+        });
+        self.idle_refused.retain(|id| view.cell(id).is_some_and(|cell| !ready(cell)));
         self.cell_failure_reset_at.retain(|id, _| view.cell(id).is_some());
     }
 }

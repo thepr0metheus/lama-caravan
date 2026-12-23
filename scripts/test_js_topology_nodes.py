@@ -1248,6 +1248,18 @@ PINS = [
      '(h.match(/<span class="mbadge mbadge-crashed" title="([^"]*)"/) || [])[1] ?? null',
      '"This assembly crashed 1 time(s) since it was last started by hand. Last one at 2026-09-24T21:00:00+0400: CUDA error: out of memory\\n\\nI load_model: loading\\nE ggml_cuda: CUDA error: out of memory"',
      'positive: скаут (2.6+) прислал последние строки лога упавшего запуска — они в подсказке 💥 после причины, через пустую строку, как у ячейки контроллера её журнал'),
+    ('crash_note_says_why_it_does_not_come_back',
+     'const crash = { count: 1, at: "12:00", kind: "gpu-oom", reason: "CUDA error: out of memory", tail: "L1" };'
+     ' const refused = { error: "the on-demand group g1a2b3c4d has no place for c1 now", key: "onDemandStartAfterFall", params: { cell: "c1", group: "g1a2b3c4d" } };'
+     ' const says = (over) => { const srv = mk({ phase: "error", model: "", crash: { ...crash, ...over }, slotConfig: { CELL_KIND: "command", COMMAND: "python srv.py" } });'
+     ' const tip = (m.nodeServerCardHtml(node, srv).match(/<span class="mbadge mbadge-crashed" title="([^"]*)"/) || [])[1] ?? null, { details } = CW(drawDetails(node, srv)).log;'
+     ' return [tip?.split("\\n\\n").slice(1), details.slice(details.indexOf("last at 12:00: CUDA error: out of memory"))]; };',
+     '[says({ refused }), says({ refused: { error: "package rejected" } }), says({})]',
+     '[[["The machine does not start c1 again by itself: the on-demand group g1a2b3c4d has no place for it now. A new request starts it in its turn.", "L1"],'
+     ' ["last at 12:00: CUDA error: out of memory", "The machine does not start c1 again by itself: the on-demand group g1a2b3c4d has no place for it now. A new request starts it in its turn."]],'
+     ' [["package rejected", "L1"], ["last at 12:00: CUDA error: out of memory", "package rejected"]], [["L1"], ["last at 12:00: CUDA error: out of memory"]]]',
+     '#755: группа не дала машине поднять упавшую модель. Причина падения стоит как стояла, а рядом — в подсказке и в журнале окна — сказано, почему машина её не поднимает и кто запустит. '
+     'Отказ без ключа сказан словами машины. negative: отказа нет — только причина и строки лога'),
     ('error_block_title_carries_the_log_tail',
      '',
      '(m.nodeServerCardHtml(node, mk({ phase: "error", lastError: "CUDA out of memory", crash: { count: 4, gaveUp: true, reason: "CUDA out of memory", tail: "L1\\nL2" } })).match(/llama-err-block" title="([^"]*)"/) || [])[1] ?? null',

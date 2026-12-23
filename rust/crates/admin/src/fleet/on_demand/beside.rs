@@ -29,15 +29,15 @@ impl MachineStarts {
         let mut starts = Self::default();
         for other in neighbours {
             let lanes = swaps.get(&other.group.id).into_iter().flat_map(|swap| swap.lanes.values());
-            let started: Vec<&str> = lanes
+            let started: Vec<(&str, bool)> = lanes
                 .filter_map(|lane| match &lane.phase {
-                    SwapPhase::Starting { to, .. } => Some(to.as_str()),
+                    SwapPhase::Starting { to, .. } => Some((to.as_str(), lane.adopted())),
                     _ => None,
                 })
                 .collect();
-            starts.count += started.len();
             // One started past the switch takes the same memory (#751), and holds up nobody's start: it may hang as it loads.
-            let coming = other.cells.iter().filter(|cell| cell.arriving() || started.contains(&cell.cell.as_str()));
+            starts.count += started.iter().filter(|(_, adopted)| !adopted).count();
+            let coming = other.cells.iter().filter(|cell| cell.arriving() || started.iter().any(|(to, _)| *to == cell.cell));
             starts.ram_mib += coming.filter_map(CellView::ram_mib).sum::<f64>();
         }
         starts

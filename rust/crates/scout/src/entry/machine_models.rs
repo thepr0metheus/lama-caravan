@@ -93,6 +93,8 @@ impl MachineModels {
         for (id, cell) in self.cells.table.all() {
             let record = self.cells.records.get(&id);
             let request = kept.get(&id).filter(|request| Coerce::truthy(Some(*request)));
+            // Before its state and its places, as in its view (`Cells::view`): its run may end while its server is waited for.
+            let loads = self.cells.loading(&cell);
             let state = Self::state(&cell);
             let told = known.get(&id);
             if state == "stopped" && record.is_empty() && request.is_none() && told.is_none() {
@@ -123,7 +125,7 @@ impl MachineModels {
             };
             let port = cell.port();
             let (slots, busy) = self.places(port, state);
-            let loading = state == "running" && self.cells.loading(&cell);
+            let loading = loads && state == "running";
             let since = record.get("startedAt").cloned();
             found.insert(id.clone(), Copy { id, port, name, runner, state, loading, since, slots, busy });
         }

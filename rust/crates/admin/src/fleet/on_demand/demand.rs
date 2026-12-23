@@ -82,6 +82,13 @@ impl Demand {
         Some(Self { at, outputs, pages: BTreeMap::new() })
     }
 
+    /// One request of the assembly `cell` more, which came at `now`.
+    pub(super) fn asks(&mut self, cell: &str, now: f64) {
+        let said = self.pages.entry(cell.to_string()).or_default();
+        said.waiting += 1;
+        said.waiting_since.get_or_insert(now);
+    }
+
     fn output_of(item: &Value) -> Option<String> {
         item.get("routedOutputId").and_then(Value::as_str).filter(|id| id.starts_with("mm:")).map(str::to_string)
     }

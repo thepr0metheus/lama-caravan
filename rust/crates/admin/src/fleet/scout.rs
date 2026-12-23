@@ -23,6 +23,30 @@ impl ScoutAuth {
     }
 }
 
+/// The refusal of a start its machine makes already, or runs already: it says `underWay` beside its English words (issue #755). To whoever wanted
+/// the cell up it is no failure.
+pub struct UnderWay;
+
+impl UnderWay {
+    const STARTS: &'static str = "cellStartUnderWay";
+    const RUNS: &'static str = "cellStartRunsAlready";
+
+    /// The key a page says it by. `None` of any other refusal, and of a scout of before, which has no such field.
+    fn key(failure: &HttpError) -> Option<&'static str> {
+        let HttpError::Status(_, said) = failure else {
+            return None;
+        };
+        let said: Value =
+            serde_json::from_str(said).ok().filter(|said: &Value| said.get("underWay") == Some(&Value::Bool(true)))?;
+        Some(if said.get("phase").and_then(Value::as_str) == Some("running") { Self::RUNS } else { Self::STARTS })
+    }
+
+    /// Whether `refusal` is one.
+    pub fn is(refusal: &AppError) -> bool {
+        refusal.said.as_ref().is_some_and(|said| [Self::STARTS, Self::RUNS].contains(&said.key))
+    }
+}
+
 /// The scout of one machine.
 pub struct ScoutCall<'app> {
     app: &'app App,
@@ -90,7 +114,13 @@ impl<'app> ScoutCall<'app> {
 
     /// Calls the scout; a failure is a legible refusal.
     pub fn post(&self, path: &str, payload: &Value, timeout: u64) -> Result<Value, AppError> {
-        self.sent(path, payload, timeout).map_err(|failure| AppError::with_status(self.words_of(&failure), 502))
+        self.sent(path, payload, timeout).map_err(|failure| {
+            let refused = AppError::with_status(self.words_of(&failure), 502);
+            match UnderWay::key(&failure) {
+                Some(key) => refused.said(key, std::iter::empty::<(&str, &str)>()),
+                None => refused,
+            }
+        })
     }
 
     /// Calls the scout as `post` does, and a refusal keeps the status the scout gave it: its caller tells "not now" (409) from "cannot". A scout

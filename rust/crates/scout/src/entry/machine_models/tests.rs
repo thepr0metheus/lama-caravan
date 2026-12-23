@@ -4,7 +4,8 @@
 
 use super::*;
 use crate::cells::ready::ReadyNote;
-use crate::tests::{HandClock, TestCells, TestFolder};
+use crate::tests::{AtNextLook, HandClock, NoTools, StandIn, TestCells, TestFolder};
+use os::clock::Clock;
 use rules::RunReady;
 use std::net::TcpListener;
 use std::time::Duration;
@@ -19,8 +20,13 @@ struct Rig {
 
 impl Rig {
     fn new(name: &str) -> Self {
+        Self::by(name, HandClock::at(1_000))
+    }
+
+    /// The same, its cells by `clock`.
+    fn by(name: &str, clock: Arc<dyn Clock>) -> Self {
         let folder = TestFolder::new(&format!("models-{name}"));
-        let TestCells { state, cells } = TestCells::of(&folder, "http://127.0.0.1:9");
+        let TestCells { state, cells } = TestCells::with(&folder, "http://127.0.0.1:9", Arc::new(NoTools), clock);
         let autostart = Arc::new(Autostart::new(Arc::clone(&state), Arc::clone(&cells), HandClock::at(1_000)));
         let models =
             MachineModels::new(Arc::clone(&cells), autostart, Arc::clone(&cells.config), Arc::new(KnownCells::new(state)));
@@ -30,7 +36,11 @@ impl Rig {
     /// Starts a cell of the model `model` and waits for its process and its record.
     fn started(&self, cell: &str, model: &str) -> Arc<Cell> {
         // A port nobody holds: the listener lets it go at once.
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        self.started_on(TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port(), cell, model)
+    }
+
+    /// The same, its server at `port`.
+    fn started_on(&self, port: u16, cell: &str, model: &str) -> Arc<Cell> {
         let payload = json!({"cellId": cell, "ports": {"base": port, "upper": port}, "cellKind": "command", "command": "exec sleep 30",
             "shellLine": "exec sleep 30", "healthPath": "/health", "modelFiles": [], "config": {"MODEL_NAME": model, "RUNNER": "custom"},
             "cacheModels": false});
@@ -87,4 +97,31 @@ fn a_model_loads_until_one_of_its_copies_answers() {
     for cell in [first, second] {
         cell.process.stop();
     }
+}
+
+/// The reader's Important 1 on !1236, in the list: a server on its way out answers nobody, and the run ends while its figures are waited for. The
+/// list said it runs and no word of a load: a lamp of a model that answers.
+#[test]
+fn a_copy_that_ends_while_the_list_is_made_is_not_said_to_run_without_its_load() {
+    let rig = Rig::new("ends-meanwhile");
+    let cells = Arc::clone(&rig.cells);
+    let server = StandIn::serving(move |_| {
+        drop(cells.table.at("c0a1b2c3d").process.stop());
+        StandIn::answer("503 Service Unavailable", b"{}")
+    });
+    rig.started_on(server.address().rsplit(':').next().unwrap().parse().unwrap(), "c0a1b2c3d", "gemma");
+    let looked = json!(["running", true, [["c0a1b2c3d", "running", true]]]);
+    assert_eq!(rig.said("gemma"), looked, "as it was when it was looked at");
+    let gone = json!(["stopped", null, [["c0a1b2c3d", "stopped", null]]]);
+    assert_eq!(rig.said("gemma"), gone, "negative: it is gone, and loads nothing");
+}
+
+/// The run ended between the question whether it loads and the one whether it runs, which looks at the clock first. What does not run loads nothing.
+#[test]
+fn a_copy_gone_between_the_two_questions_says_no_load() {
+    let clock = Arc::new(AtNextLook::default());
+    let rig = Rig::by("gone-between", clock.clone());
+    let cell = rig.started("c0a1b2c3d", "gemma");
+    clock.set(move || drop(cell.process.stop()));
+    assert_eq!(rig.said("gemma"), json!(["stopped", null, [["c0a1b2c3d", "stopped", null]]]));
 }

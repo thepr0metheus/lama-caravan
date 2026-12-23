@@ -56,13 +56,12 @@ impl ServerTrialLine {
         // absent-ok: words of no last word name the row's id.
         let started = server.split_whitespace().last().unwrap_or_default();
         let name = Path::new(started).file_name().map_or_else(|| row.id.to_string(), |name| name.to_string_lossy().into_owned());
-        let health = runner.health_path(config);
         let env = payload.get("env").and_then(Value::as_object).into_iter().flatten();
         Ok(TrialStart {
             shell_line: format!("{server} {}", line.join(" ")),
             command: format!("{name} {}", shown.join(" ")),
             env: env.map(|(key, value)| (key.clone(), Coerce::text(Some(value)))).collect(),
-            health_path: if health.is_empty() { row.health.to_string() } else { health },
+            health_path: runner.health_path(config),
             files: vec![model],
             in_place: payload.get("inPlace").and_then(Value::as_object).cloned().unwrap_or_default(), // absent-ok: no file read in place.
             ram: payload.get("ram").and_then(Value::as_object).cloned(),

@@ -73,13 +73,28 @@ impl<'app> CellTalk<'app> {
     /// Whether cell `id`, reported running, takes requests yet, by its own health: not while it loads its model, nor while nothing answers
     /// there. One that says it is broken is asked all the same: its own words are the answer.
     pub fn answers(&self, id: &str) -> bool {
-        let Ok((way, cell, _)) = self.cell_node(id) else { return false };
-        let runner = self.runner_of(&cell.config);
-        // The path of the cell's own settings, else where its engine's server says it: a cell of llama.cpp has no such setting.
-        let own = runner.health_path(&BuildFields::of_value(&cell.config));
-        let path = if own.is_empty() { runner.row().health } else { &own };
-        let listening = cell.node.get("listening").and_then(Value::as_bool);
-        let health = RemoteCells::of(self.app).command_cell_health(&way, path, listening);
-        !matches!(health.get("status").and_then(Value::as_str), Some("loading" | "downloading" | "down"))
+        self.health(id).is_some_and(|said| !matches!(said.as_str(), "loading" | "downloading" | "down"))
+    }
+
+    /// Whether it is ready by that health, for a run its scout did not see get ready (`RemoteCells::command_cell_ready`, #755).
+    pub fn healthy(&self, id: &str) -> bool {
+        let cells = RemoteCells::of(self.app);
+        self.health_door(id).is_some_and(|(way, path, listening)| cells.command_cell_ready(&way, &path, listening))
+    }
+
+    /// What cell `id`, reported running, says of its health, in one word (`RemoteCells::command_cell_health`); none where it cannot be asked.
+    fn health(&self, id: &str) -> Option<String> {
+        let (way, path, listening) = self.health_door(id)?;
+        Some(Coerce::text(RemoteCells::of(self.app).command_cell_health(&way, &path, listening).get("status")))
+    }
+
+    /// Where the health of cell `id`, reported running, is asked: the way to it, the path, "" where none is said, and whether its machine sees it
+    /// listen.
+    fn health_door(&self, id: &str) -> Option<(CellDoorway, String, Option<bool>)> {
+        let (way, cell, _) = self.cell_node(id).ok()?;
+        let ready_at =
+            |doc: &Document| RunningCell::slot(doc, &cell.id).map(|slot| EngineIds::health_path(doc, &self.app.runners, slot));
+        let path = self.app.admin.read(ready_at).ok()?;
+        Some((way, path, cell.node.get("listening").and_then(Value::as_bool)))
     }
 }

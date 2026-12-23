@@ -3,6 +3,7 @@
 
 use crate::cells::Cells;
 use crate::cells::records::CellRecords;
+use crate::cells::table::Cell;
 use crate::log::Log;
 use crate::models::CellsInUse;
 use crate::process::{CellScope, HostProcesses};
@@ -11,6 +12,7 @@ use rules::Coerce;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 impl Cells {
@@ -52,7 +54,7 @@ impl Cells {
             if !keeps_cache && !stopped_nothing {
                 own.extend(self.keeper.files_of(&asked));
             }
-            self.table.drop_cell(id);
+            self.gone(id, &cell);
             self.records.forget(id);
             // What its server said of itself is that run's: a cell that takes the port next starts with none of it. (The names it served
             // need no forgetting: the entry keeps them for one run, by when it started.)
@@ -72,6 +74,16 @@ impl Cells {
         match results.len() {
             1 => results.pop().unwrap_or(Value::Null),
             _ => json!({"ok": true, "results": results}),
+        }
+    }
+
+    /// The stopped cell leaves the table, and is said stopped until its next start (`StoppedCells`). A start in its turn goes first, and is ended
+    /// by this; one that waits its turn finds its cell gone. A cell another stop let go of meanwhile is not this one's.
+    fn gone(&self, id: &str, cell: &Arc<Cell>) {
+        let _one = cell.one_start();
+        if self.table.holds(id, cell) {
+            self.table.drop_cell(id);
+            self.stopped.add(id);
         }
     }
 

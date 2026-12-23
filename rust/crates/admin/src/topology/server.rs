@@ -513,6 +513,13 @@ mod tests {
         );
         let given_up = TopologyServer::crash_note(Some(&json!({"count": 4, "reason": "r", "gaveUp": true}))).unwrap();
         assert!(given_up.get("retryTry").is_none(), "negative: nothing owed, nothing said");
+        // Issue #755: its group refused to bring it back. That is no cause of the fall, and stands beside it.
+        assert!(given_up.get("refused").is_none(), "negative: nobody refused it");
+        let refused =
+            json!({"error": "no place for it", "key": "onDemandStartAfterFall", "params": {"cell": "c1", "group": "g1"}});
+        let note = json!({"count": 1, "reason": "CUDA error: out of memory", "gaveUp": true, "refused": refused});
+        let said = TopologyServer::crash_note(Some(&note)).unwrap();
+        assert_eq!((&said["reason"], &said["refused"]), (&json!("CUDA error: out of memory"), &refused));
     }
 
     #[test]

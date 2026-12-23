@@ -147,6 +147,16 @@ impl CellRecords {
         })
     }
 
+    /// Where a run is asked its health, from what its start named (`healthPath`): an address typed without its «/» gets it, none is `/health`.
+    pub(super) fn health_path(said: Option<&Value>) -> String {
+        let said = if Coerce::truthy(said) { Coerce::stripped(said) } else { String::new() };
+        match said.as_str() {
+            "" => "/health".to_string(),
+            path if path.starts_with('/') => said,
+            path => format!("/{path}"),
+        }
+    }
+
     /// The port a record says its run holds; `None` for a record that says none.
     pub fn port_of(record: &Map<String, Value>) -> Option<i64> {
         record.get("port").and_then(Value::as_i64).filter(|port| *port > 0)

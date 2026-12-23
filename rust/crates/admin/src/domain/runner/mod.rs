@@ -144,7 +144,7 @@ pub struct RunnerRow {
     pub llama_config: bool,
     /// When the command IS the config: typed by a person rather than built from fields.
     pub free_form_command: bool,
-    /// What `health_path` answers when the config names no path.
+    /// What `health_path` answers when the config names no path; `health` where this says none.
     pub default_health_path: &'static str,
     /// When `start.sh`'s config block must carry a concrete `LLAMA_MODELS_DIR`.
     pub needs_models_dir: bool,
@@ -646,10 +646,15 @@ pub trait Runner: Send + Sync {
         BuildRoles::of(self.row(), config).window(trained).ok().flatten()
     }
 
-    /// The health path of this config.
+    /// Where a build of `config` says that it is ready: the path its settings name, else its package's for settings that name none, else where its
+    /// engine's server says it. A server that starts by no command line is told no path (`ScoutStart::server_part`) and asked where its engine's
+    /// says it: a path in its settings was typed for a command that stood there before.
     fn health_path(&self, config: &BuildFields) -> String {
-        let explicit = config.word(Field::HEALTH_PATH);
-        if explicit.is_empty() { self.row().default_health_path.to_string() } else { explicit }
+        let row = self.row();
+        let typed = if row.command_path { config.word(Field::HEALTH_PATH) } else { String::new() };
+        let said = [typed.as_str(), row.default_health_path, row.health].into_iter().find(|path| !path.is_empty());
+        // absent-ok: no path at all is said as none: such a build is as ready as its port listens (`RemoteCells::command_cell_ready`).
+        said.unwrap_or_default().to_string()
     }
 
     /// Service flags owned by Caravan on this engine (`GET /api/aliases`, `AliasCommandRule`), which no alias command may write.
@@ -712,12 +717,14 @@ struct UnknownRunner {
 impl UnknownRunner {
     /// Reads what the default reads (`default`, the row of `llama.cpp`'s package): the conservative keeping for a cell whose runner nothing
     /// here knows — or whose runner declares no files (`RunnerRegistry::for_gc`): what such a cell reads is not known, and the GC errs
-    /// toward keeping (issue #215).
+    /// toward keeping (issue #215). With no line of its engine ID's own it starts as the default does (`ScoutStart::server_part`), and is asked where
+    /// the default says that it is ready.
     fn reading_as(default: &RunnerRow) -> Self {
         Self {
             row: RunnerRow {
                 model_field: Some("MODEL_FILE"),
                 model_files: default.model_files,
+                health: default.health,
                 command_path: false,
                 ..RunnerRow::BASE
             },

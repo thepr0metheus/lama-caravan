@@ -9,7 +9,8 @@
 //
 // The page reads the proxy's `waitingSince` against its clock, as the model queue does. The clock comes in as `now` so the tests
 // can check the words without a wall clock (scripts/test_js_on_demand.py).
-import { t } from "./i18n.js";
+import { Counting, Dating } from "./i18n-data.js";
+import { lang, t } from "./i18n.js";
 import { QueueTime } from "./model-queue.js";
 import { escapeHtml } from "./utils.js";
 
@@ -27,24 +28,39 @@ export class OnDemandWaits {
 
   // An unmeasured or changed assembly has no estimate. Use the key that says so.
   static TABLE = {
-    failed: (w) => w.error ? { key: "onDemandWhyFailed", vars: { why: String(w.error) } } : { key: "onDemandFailedTitlePlain" },
+    failed: (w) => w.stopped ? { key: "onDemandWhyStopped", vars: {} } : w.error ? { key: "onDemandWhyFailed", vars: { why: String(w.error) } } : { key: "onDemandFailedTitlePlain" },
     starting: (w) => OnDemandWaits.said(w.expectSeconds, "onDemandWhyStarting", "onDemandWhyStartingNoTime"),
     draining: (w, names) => ({
       ...(w.holders?.length > 1 ? { key: "onDemandWhyDrainingMany", vars: { names: w.holders.map(names).join(", ") } } : { key: "onDemandWhyDraining", vars: { name: names(w.holder) } }),
-      ...(w.why === "no-room" ? { detail: OnDemandWaits.noRoom(w) } : {}),
+      ...(w.why === "no-room" ? { detail: OnDemandWaits.noRoom(w, names) } : {}),
     }),
     leaving: (w, names) => ({ key: "onDemandWhyLeaving", vars: { name: names(w.next) } }),
     behind: (w, names) => ({ key: "onDemandWhyBehind", vars: { name: names(w.first) } }),
     free: (w) => OnDemandWaits.said(w.expectSeconds, "onDemandWhyFree", "onDemandWhyFreeNoTime"),
-    "no-room": (w) => OnDemandWaits.noRoom(w),
+    "no-room": (w, names) => OnDemandWaits.noRoom(w, names),
     // An assembly outside the group holds the cards that take it (issue #333): named with its cards, never as one of the group's.
     held: (w) => ({ key: "onDemandWhyHeld", vars: { held: OnDemandWaits.heldWords(w.heldBy) } }),
   };
 
-  static noRoom({ card }) {
-    return Number.isInteger(card) && card >= 0
-      ? { key: "onDemandWhyNoRoom", vars: { card } }
-      : { key: "onDemandWhyNoRoomNoCard", vars: {} };
+  /** Too little memory: which one, and by how much, as the controller says it (`lacks`, issue #755). It names one without figures while those on the
+   *  card may still leave, and none where nobody measured what the start needs; one of before #755 never does. Then the words are of the card. */
+  static noRoom(w, names) {
+    const lacks = OnDemandWaits.lacks(w, names);
+    if (lacks) return { key: "onDemandWhyLacks", vars: { lacks } };
+    const short = (w.lacks || []).map((one) => one.of), ram = short.includes("ram");
+    if (ram && !short.includes("card")) return { key: "onDemandWhyNoRam", vars: {} };
+    if (!(Number.isInteger(w.card) && w.card >= 0)) return { key: "onDemandWhyNoRoomNoCard", vars: {} };
+    return { key: ram ? "onDemandWhyNoRamNoRoom" : "onDemandWhyNoRoom", vars: { card: w.card } };
+  }
+
+  /** The memory that stays too little whoever leaves: what the start needs, and what there would be without those the controller names (`without`).
+   *  The need is rounded up and the rest down, or two near figures would read alike. "" — no figures, or nobody is named. */
+  static lacks({ card, lacks = [], without = [] }, names) {
+    const others = without.map(names).filter(Boolean).join(", ");
+    if (!others) return "";
+    const gib = (mib, round) => Counting.of(lang).figure(round(Number((mib / 102.4).toFixed(3))) / 10);
+    return lacks.map(({ of, needMiB, leftMiB }) =>
+      t(of === "ram" ? "onDemandLackRam" : "onDemandLackCard", { card, names: others, need: gib(needMiB, Math.ceil), left: gib(leftMiB, Math.floor) })).join("; ");
   }
 
   /** The assemblies outside a group that hold its cards, in words: «GPU 1 — Basalt», «GPU 0, 1 — Basalt»; one whose cards neither its
@@ -216,12 +232,21 @@ export class OnDemandGroup {
     return this.on !== false && cell?.mark !== "open" && (cell?.mark === "failed" || cell?.waits?.reason === "failed");
   }
 
+  /** The hour after which a request of an assembly refused for minutes is tried again (issue #755). "" — it is not refused, or for less than a minute,
+   *  or for good (`retryAt` is null then), or the page has no clock. */
+  retryTime(cell) {
+    const at = cell?.waits?.retryAt;
+    return this.now !== null && at - this.now > 60 ? Dating.of(lang).time(at) : "";
+  }
+
   /** Why an assembly failed to start or its requests wait, as the page's key for the words and their holes. */
   why(cell) {
     if (this.failed(cell)) {
-      // Nobody leaves a card for it again with these settings (issue #751), and a person has something to do about it.
-      const barred = cell.place?.why === "failed" ? { detail: { key: "onDemandWhyBarred" } } : {};
-      return { ...OnDemandWaits.words({ reason: "failed", error: cell.waits?.error }), ...barred };
+      // Nobody leaves a card for it again with these settings (issue #751), and a person has something to do about it; or its requests are refused
+      // for minutes (issue #755), and then it is tried again.
+      const time = this.retryTime(cell);
+      const detail = cell.place?.why === "failed" ? { key: "onDemandWhyBarred" } : time ? { key: "onDemandWhyRetryAt", vars: { time } } : null;
+      return { ...OnDemandWaits.words({ ...cell.waits, reason: "failed" }), ...(detail ? { detail } : {}) };
     }
     const { waits, place } = cell || {};
     if (waits?.reason === "failed") return null;

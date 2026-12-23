@@ -253,7 +253,8 @@ fn dialect() {
     let data = table("dialect");
     let dialect = OpenAiDialect::new(data["model"].as_str().unwrap());
     for row in rows(&data, "failure") {
-        let told = dialect.failure(u16::try_from(row["status"].as_u64().unwrap()).unwrap(), row["kind"].as_str().unwrap());
+        let status = u16::try_from(row["status"].as_u64().unwrap()).unwrap();
+        let told = dialect.failure(status, row["kind"].as_str().unwrap(), row["wait"].as_u64());
         assert_eq!(
             told_in_table_words(&told),
             json!({"told": row["told"], "payload": row["payload"], "headers": row["headers"]}),
@@ -261,7 +262,7 @@ fn dialect() {
         );
     }
     for row in rows(&data, "stream_failure") {
-        assert_eq!(dialect.stream_failure(row["kind"].as_str().unwrap()), row["payload"], "{row}");
+        assert_eq!(dialect.stream_failure(row["kind"].as_str().unwrap(), row["wait"].as_u64()), row["payload"], "{row}");
     }
     for row in rows(&data, "answer_error") {
         let told = dialect.answer_error(

@@ -6,11 +6,16 @@
     {"status": 500, "kind": "x", "told": 500, "payload": {"error": {"message": "The model `m` failed. Try again later.", "type": "server_error", "param": null, "code": "x"}}, "headers": []},
     {"status": 499, "kind": "x", "told": 502, "payload": {"error": {"message": "The model `m` failed. Try again later.", "type": "server_error", "param": null, "code": "x"}}, "headers": []},
     {"status": 503, "kind": "queue_timeout", "told": 503, "payload": {"error": {"message": "The model `m` failed. Try again later.", "type": "server_error", "param": null, "code": "queue_timeout"}}, "headers": []},
+    {"status": 503, "kind": "on_demand_stopped", "told": 503, "payload": {"error": {"message": "The model `m` was stopped while it was loading. Try again later.", "type": "server_error", "param": null, "code": "on_demand_stopped"}}, "headers": []},
+    {"status": 503, "kind": "on_demand_failed", "wait": 45, "told": 503, "payload": {"error": {"message": "The model `m` failed. Try again in 45 s.", "type": "server_error", "param": null, "code": "on_demand_failed"}}, "headers": [["Retry-After", "45"]]},
+    {"status": 503, "kind": "on_demand_failed", "wait": 571, "told": 503, "payload": {"error": {"message": "The model `m` failed. Try again in 10 min.", "type": "server_error", "param": null, "code": "on_demand_failed"}}, "headers": [["Retry-After", "571"], ["x-should-retry", "false"]]},
     {"status": 503, "kind": "blocked", "told": 503, "payload": {"error": {"message": "This consumer is paused on the caravan's board.", "type": "server_error", "param": null, "code": null}}, "headers": [["Retry-After", "30"]]},
     {"status": 429, "kind": "x", "told": 429, "payload": {"error": {"message": "The model `m` has reached its usage limit. Try again in 30 s.", "type": "rate_limit_error", "param": null, "code": "rate_limit_exceeded"}}, "headers": [["Retry-After", "30"]]}
   ],
   "stream_failure": [
     {"kind": "upstream_reset", "payload": {"error": {"message": "The model `m` failed. Try again later.", "type": "server_error", "param": null, "code": "upstream_reset"}}},
+    {"kind": "on_demand_stopped", "payload": {"error": {"message": "The model `m` was stopped while it was loading. Try again later.", "type": "server_error", "param": null, "code": "on_demand_stopped"}}},
+    {"kind": "on_demand_failed", "wait": 571, "payload": {"error": {"message": "The model `m` failed. Try again in 10 min.", "type": "server_error", "param": null, "code": "on_demand_failed"}}},
     {"kind": "", "payload": {"error": {"message": "The model `m` failed. Try again later.", "type": "server_error", "param": null, "code": "proxy_error"}}}
   ],
   "answer_error": [

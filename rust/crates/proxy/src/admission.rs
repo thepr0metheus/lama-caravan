@@ -6,7 +6,7 @@ use crate::proxy::Proxy;
 use crate::queue::Slot;
 use crate::record::RequestRecord;
 use crate::stop::Ending;
-use rules::{LeaveTo, MachineOutput, OnDemandState, Policy, QueueLeave};
+use rules::{AfterFailure, LeaveTo, MachineOutput, OnDemandMark, OnDemandState, Policy, QueueLeave};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -59,12 +59,13 @@ impl<'a> Admission<'a> {
 
     /// What the group's controller says of `output` now (issue #302), read anew at each turn: a request's own reading is of the
     /// moment it came, and the card changes hands while it waits. None for an output of no group.
-    fn on_demand_now(proxy: &Proxy, output: &MachineOutput) -> Option<OnDemandState> {
-        output.on_demand.as_ref()?;
+    fn on_demand_now(proxy: &Proxy, output: &MachineOutput) -> Option<OnDemandMark> {
+        let mark = output.on_demand.as_ref()?;
         let settings = proxy.settings.current();
         let found = settings.models.output(&output.id).and_then(|output| output.machine.as_ref());
         // An output gone from the settings is held: its group's controller says what becomes of it, not a guess here.
-        Some(found.and_then(|machine| machine.on_demand.as_ref()).map_or(OnDemandState::Held, |mark| mark.state.clone()))
+        let gone = || OnDemandMark { state: OnDemandState::Held, after: AfterFailure::default(), group: mark.group.clone() };
+        Some(found.and_then(|machine| machine.on_demand.clone()).unwrap_or_else(gone))
     }
 
     /// The request's line in the journal and on the board.
@@ -124,14 +125,15 @@ impl<'a> Admission<'a> {
             }
             self.tell_board(&leave, seat.position(), started, elapsed_ms);
             let turn = Self::on_demand_now(self.proxy, self.output);
-            if let Some(OnDemandState::Failed(why) | OnDemandState::Off(why)) = &turn {
-                // A group switched off waits for no turn: nothing comes onto its cards until an operator switches it on (issue #333).
-                let kind = if matches!(turn, Some(OnDemandState::Off(_))) { "on_demand_off" } else { "on_demand_failed" };
+            if let Some((why, kind)) = turn.as_ref().and_then(OnDemandMark::refusal) {
                 self.note(kind, Some(entry), json!({"queuedMs": elapsed_ms, "error": why}));
-                return Err(Ending::Blocked { status: 503, words: why.clone(), kind });
+                let left = turn.as_ref().and_then(|mark| mark.after.retry_at).map(|at| (at as f64 - now).ceil());
+                let wait = left.filter(|left| *left > 0.0).map(|left| left as u64);
+                return Err(Ending::Blocked { status: 503, words: why.to_string(), kind, wait });
             }
             // A held request asks for no place at all: a place taken and given back would wake every other waiter, and they the next.
-            let slot = if turn == Some(OnDemandState::Held) { None } else { seat.try_take(self.places) };
+            let held = turn.is_some_and(|mark| mark.state == OnDemandState::Held);
+            let slot = if held { None } else { seat.try_take(self.places) };
             if let Some(slot) = slot {
                 self.proxy.board.update_active(&self.record.route.id, &self.record.id, json!({"slotAt": Self::thousandths(now)}));
                 self.note("admitted", Some(entry), json!({"queuedMs": elapsed_ms}));
@@ -179,7 +181,8 @@ impl<'a> Admission<'a> {
     fn limit_reached(leave: &QueueLeave) -> Ending {
         // absent-ok: `due` said it has a time, or this is not reached.
         let limit = leave.after.unwrap_or_default() as i64;
-        Ending::Blocked { status: 503, words: format!("the model's queue waited its limit of {limit} s"), kind: "queue_timeout" }
+        let words = format!("the model's queue waited its limit of {limit} s");
+        Ending::Blocked { status: 503, words, kind: "queue_timeout", wait: None }
     }
 
     fn note(&self, event: &str, item: Option<&Value>, fields: Value) {
@@ -198,6 +201,7 @@ impl<'a> Admission<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clock::{Clock, SystemClock};
     use crate::config::ProxyConfig;
     use rules::LeaveTo;
 
@@ -232,18 +236,15 @@ mod tests {
         let (proxy, file) = proxy("held", &json!({"group": "g1", "state": "held"}));
         let held = output(&proxy);
         assert!(!Admission::has_room(&proxy, &held, &Policy::read(None)), "negative: no place while another has the card");
-        assert_eq!(Admission::on_demand_now(&proxy, &held), Some(OnDemandState::Held));
+        let now = |proxy: &Proxy| Admission::on_demand_now(proxy, &held).map(|mark| mark.state);
+        assert_eq!(now(&proxy), Some(OnDemandState::Held));
         std::thread::sleep(Duration::from_millis(20));
         write(&file, &json!({"group": "g1", "state": "open"}));
-        assert_eq!(
-            Admission::on_demand_now(&proxy, &held),
-            Some(OnDemandState::Open),
-            "the request read at its coming sees the card come"
-        );
+        assert_eq!(now(&proxy), Some(OnDemandState::Open), "the request read at its coming sees the card come");
         assert!(Admission::has_room(&proxy, &output(&proxy), &Policy::read(None)), "open, it takes its places");
         std::thread::sleep(Duration::from_millis(20));
         write(&file, &json!({"group": "g1", "state": "failed", "why": "no room on GPU 0"}));
-        assert_eq!(Admission::on_demand_now(&proxy, &held), Some(OnDemandState::Failed("no room on GPU 0".to_string())));
+        assert_eq!(now(&proxy), Some(OnDemandState::Failed("no room on GPU 0".to_string())));
         drop(std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()));
     }
 
@@ -307,20 +308,41 @@ mod tests {
         let failed = json!({"group": "g1", "state": "failed", "why": "c0a1b2c3e: the model file is not there"});
         let (ended, _) = wait("held-then-failed", &held, Some((Duration::from_millis(400), failed)), 10.0);
         match ended {
-            Err(Ending::Blocked { status, words, kind }) => {
+            Err(Ending::Blocked { status, words, kind, wait }) => {
                 assert_eq!((status, words.as_str(), kind), (503, "c0a1b2c3e: the model file is not there", "on_demand_failed"));
+                assert_eq!(wait, None, "negative: nobody said when it is tried again");
             }
             other => panic!("a start that failed is said to its waiting request: {:?}", other.map_err(|_| "another ending")),
         }
         let off = json!({"group": "g1", "state": "off", "why": "the on-demand group g1 is off"});
         let (ended, taken) = wait("off", &off, None, 10.0);
         match ended {
-            Err(Ending::Blocked { status, words, kind }) => {
+            Err(Ending::Blocked { status, words, kind, .. }) => {
                 assert_eq!((status, words.as_str(), kind), (503, "the on-demand group g1 is off", "on_demand_off"));
             }
             other => panic!("a group switched off says so at once: {:?}", other.map_err(|_| "another ending")),
         }
         assert_eq!(taken, 0, "negative: no place was taken for it");
+    }
+
+    /// Issue #755: a person stopped the model as it loaded, and a program branches on a kind of its own; one that falls every time is refused for
+    /// minutes, and the program hears for how long.
+    #[test]
+    fn a_refusal_says_what_befell_the_start_and_how_long_it_stands() {
+        let stopped =
+            json!({"group": "g1", "state": "failed", "why": "c0a1b2c3e was stopped while it was loading", "stopped": true});
+        let Err(Ending::Blocked { kind, wait: left, .. }) = wait("stopped", &stopped, None, 10.0).0 else {
+            panic!("it was let in")
+        };
+        assert_eq!((kind, left), ("on_demand_stopped", None));
+        let until = SystemClock::new().epoch() as i64 + 500;
+        let fell = json!({"group": "g1", "state": "failed", "why": "CUDA error: out of memory", "retryAt": until});
+        let Err(Ending::Blocked { kind, wait: left, .. }) = wait("fell", &fell, None, 10.0).0 else { panic!("it was let in") };
+        assert_eq!(kind, "on_demand_failed");
+        assert!(left.is_some_and(|left| (490..=500).contains(&left)), "{left:?}");
+        let over = json!({"group": "g1", "state": "failed", "why": "CUDA error: out of memory", "retryAt": 1_000});
+        let Err(Ending::Blocked { wait: left, .. }) = wait("over", &over, None, 10.0).0 else { panic!("it was let in") };
+        assert_eq!(left, None, "negative: that moment is over, and the group is about to say so");
     }
 
     #[test]

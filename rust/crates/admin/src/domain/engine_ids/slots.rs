@@ -174,6 +174,14 @@ impl EngineIds {
         config
     }
 
+    /// Where the build saved in `slot` says that it is ready, as its start told its machine: `OwnLine::health_path` of the engine ID the slot names.
+    /// Empty where nothing names an address. Its group and its page's conversation (`CellTalk`) and the board ask the build itself there.
+    pub fn health_path(doc: &Document, registry: &RunnerRegistry, slot: &Value) -> String {
+        let row = Self::kept_number(slot).as_str().and_then(|number| Self::find(doc, registry, number).ok().flatten());
+        let config = Self::slot_fields(doc, registry, slot);
+        OwnLine::health_path(row.as_ref(), registry.for_config(&config), &config)
+    }
+
     /// Resolve the version rule for a start request `body` (`ScoutStart`): explicit `body.engineId` wins, else a saved `slot` under
     /// `body.cellId` whose `engineId` matches `engine`, else `host_exact_version` on `host_id`.
     pub fn start_exact_version(

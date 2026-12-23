@@ -2,7 +2,7 @@
 //! way 10 s later, at most 3 times in 10 minutes; then it stays down and says why. A clean exit is not a crash.
 
 use crate::cells::Cells;
-use crate::cells::saved_start::SavedStart;
+use crate::cells::saved_start::{SavedStart, StartRefused};
 use crate::cells::suspect::CrashSuspect;
 use crate::cells::table::Cell;
 use crate::log::Log;
@@ -22,6 +22,9 @@ pub struct CrashNote {
     pub at: String,
     /// Why, in the log's words.
     pub reason: String,
+    /// Why nobody but a person or a request starts it again, as the controller refused the watchdog: `{error, key, params}`. Never in place
+    /// of `reason`: a card another assembly has now is not what this one died of (#755).
+    pub refused: Option<Value>,
     /// The log's last lines.
     pub tail: String,
     /// When the restarts were.
@@ -34,6 +37,11 @@ pub struct CrashNote {
     pub never_ready: bool,
     /// The starts in a row that died before the port listened.
     unready: i64,
+    /// Nobody heard the run it fell on last on its port: what the system keeps there is not that run's own (#757).
+    unheard: bool,
+    /// The starts in a row that did not take, the one it fell on last among them; a run that had been ready begins the row anew (#755). An
+    /// on-demand group waits for the start after the first of them and refuses after the second.
+    failed_in_row: i64,
     /// Which start the watchdog owes the cell: `Some(3)` while its third start is scheduled or being made, `None` when it owes nothing —
     /// the cell got ready on it, or the scout stopped trying. The number is the scout's to know: a page that counted the deaths it saw
     /// would disagree with the scout about a cell it restarted while nobody was looking (issue #162).
@@ -46,7 +54,7 @@ impl CrashNote {
     pub fn unseen(now: f64, reason: String, tail: String) -> Self {
         // absent-ok: a system that cannot place the moment has no time to show.
         let at = LocalTime::of(now as i64).map_or_else(String::new, |moment| moment.iso_with_zone());
-        Self { count: 1, at, reason, tail, gave_up: true, ..Self::default() }
+        Self { count: 1, at, reason, tail, gave_up: true, failed_in_row: 1, ..Self::default() }
     }
 
     /// The note as the controller reads it, or `None`.
@@ -65,6 +73,7 @@ impl CrashNote {
         out.insert("count".to_string(), json!(self.count));
         out.insert("at".to_string(), json!(self.at));
         out.insert("reason".to_string(), json!(self.reason));
+        out.insert("failedInRow".to_string(), json!(self.failed_in_row));
         if !self.tail.is_empty() {
             out.insert("tail".to_string(), json!(self.tail));
         }
@@ -76,6 +85,9 @@ impl CrashNote {
         }
         if let Some(start) = self.retry {
             out.insert("retryTry".to_string(), json!(start));
+        }
+        if let Some(refused) = &self.refused {
+            out.insert("refused".to_string(), refused.clone());
         }
         Some(Value::Object(out))
     }
@@ -161,10 +173,14 @@ impl Watchdog {
                 }
                 continue;
             }
-            let gave_up = note.as_ref().is_some_and(|note| note.gave_up);
-            if !running && Coerce::truthy(status.get("crashed")) && !gave_up {
+            if running || note.as_ref().is_some_and(|note| note.gave_up) {
+                continue;
+            }
+            if Coerce::truthy(status.get("crashed")) {
                 // absent-ok: a first crash starts a note of none.
                 self.crashed(&id, &cell, &status, note.unwrap_or_default(), now);
+            } else if let Some(note) = note.filter(|note| note.retry.is_some()) {
+                Self::unmade(&id, &cell, note, now);
             }
         }
     }
@@ -192,11 +208,14 @@ impl Watchdog {
         note.reason = ProcessEnd::reason(status);
         // A run that listened got ready, and the starts before it were not "never ready"; one that was watched and never listened was a start that did not take. A run nobody could watch changes nothing.
         let listened = cell.facts().listened.take();
+        note.unheard = listened != Some(true);
         match listened {
             Some(true) => note.unready = 0,
             Some(false) => note.unready += 1,
             None => {}
         }
+        let was_ready = cell.facts().ready.take().is_some();
+        note.failed_in_row = if was_ready { 1 } else { note.failed_in_row + 1 };
         note.tail = cell.process.log().tail();
         Self::schedule(id, &mut note, now);
         let words = format!("{}\n{how}\n{}", note.reason, note.tail);
@@ -204,6 +223,22 @@ impl Watchdog {
         if status.get("runner").and_then(Value::as_str) != Some("prism") {
             self.suspect.crashed(&words);
         }
+    }
+
+    /// The start the watchdog owes the cell came to no process — a file of it did not come, say —: an attempt that did not take, like one
+    /// that died before its port listened. No fall of the cell. One still on its way has not ended.
+    fn unmade(id: &str, cell: &Cell, mut note: CrashNote, now: f64) {
+        let startup = cell.facts().startup.clone();
+        if startup.get("phase").and_then(Value::as_str) != Some("error") {
+            return;
+        }
+        note.reason = Coerce::first_letters(&Coerce::text(startup.get("error")), ProcessEnd::REASON_LETTERS).to_string();
+        note.unready += 1;
+        note.failed_in_row += 1;
+        Self::schedule(id, &mut note, now);
+        let mut facts = cell.facts();
+        // No process was made of that request: the next attempt starts it anew, and does not repeat the run of the settings before it.
+        (facts.request, facts.crash) = (None, Some(note));
     }
 
     fn schedule(id: &str, note: &mut CrashNote, now: f64) {
@@ -232,8 +267,8 @@ impl Watchdog {
             }
         } else {
             note.due = Some(now + Self::RESTART_SEC);
-            // The operator's own start was the first; every one the watchdog brings adds one.
-            note.retry = Some(note.count + 1);
+            // The operator's own start was the first; every one the watchdog brings adds one, a start that came to no process too.
+            note.retry = Some(note.retry.unwrap_or(note.count) + 1);
             Log::line(&format!("[watchdog] {id} crashed ({}) — restarting in {} s", note.reason, Self::RESTART_SEC));
         }
     }
@@ -241,15 +276,17 @@ impl Watchdog {
     /// The cell once more: with the settings saved since its start, when they changed, for a cell that failed at its start is what an operator changes them for (2026-11-01: three tries with the old ones). Else its
     /// process as it ran: nothing new to bring, and a controller that does not answer stops nothing.
     fn again(&self, id: &str, cell: &Arc<Cell>, run: u64) -> Value {
-        let saved = self.cells.saved.of(id);
+        let saved = self.cells.saved.after_fall(id);
         // A report may have withdrawn this very run while the controller was being asked (#680).
         let restart = cell.restart();
         if restart.revoked || restart.run != run || self.cells.records.restart_revoked(id) || !self.cells.table.holds(id, cell) {
             return json!({"ok": false, "refused": true, "error": "This run was deleted, moved or replaced."});
         }
+        let anew = self.port_of_another(cell);
         match saved {
-            SavedStart::Request(request) if cell.facts().request.as_ref() != Some(&request) => {
-                Log::line(&format!("[watchdog] {id} comes back with the settings saved since its start"));
+            SavedStart::Request(request) if anew || cell.facts().request.as_ref() != Some(&request) => {
+                let how = if anew { "on another port" } else { "with the settings saved since its start" };
+                Log::line(&format!("[watchdog] {id} comes back {how}"));
                 match Cells::start(&self.cells, request) {
                     Ok(said) => said,
                     Err(error) => json!({"ok": false, "error": error.message}),
@@ -258,9 +295,25 @@ impl Watchdog {
             // Issue #344: the cards of an on-demand group switched on are the group's, and the process as it ran is no way round that.
             SavedStart::NoCell => json!({"ok": false, "refused": true, "error": "The controller has no cell here to restart."}),
             SavedStart::Forget => json!({"ok": false, "refused": true, "error": "The cell was deleted or moved."}),
-            SavedStart::Refused(words) => json!({"ok": false, "refused": true, "error": words}),
-            _ => cell.process.relaunch(self.cells.promises_of_others(id)),
+            SavedStart::Refused(why) => {
+                let mut said = why.json();
+                Coerce::put(&mut said, "ok", json!(false));
+                Coerce::put(&mut said, "refused", json!(true));
+                said
+            }
+            _ => match self.cells.turn(cell) {
+                Ok(_turn) => cell.process.relaunch(self.cells.promises_of_others(id)),
+                Err(busy) => busy,
+            },
         }
+    }
+
+    /// Whether the system keeps connections on the port of the run `cell` fell on, and nobody heard that run there: they are another program's that
+    /// went, and on that port the run may fall again (#757). A run that was heard has its own there, and its engine takes the port back.
+    fn port_of_another(&self, cell: &Cell) -> bool {
+        let unheard = cell.facts().crash.as_ref().is_some_and(|note| note.unheard);
+        let connected = self.cells.machine.connected_ports();
+        unheard && cell.port().zip(connected).is_some_and(|(port, connected)| connected.contains(&port))
     }
 
     fn restart(&self, id: &str, cell: &Arc<Cell>, mut note: CrashNote, now: f64) {
@@ -275,6 +328,11 @@ impl Watchdog {
         }
         let run = cell.restart().run;
         let result = self.again(id, cell, run);
+        // Another start of it is under way, asked meanwhile: that one forgot the fall, and nothing is owed (#755).
+        if result.get("underWay") == Some(&Value::Bool(true)) {
+            Log::line(&format!("[watchdog] {id} not restarted: {}", Coerce::text(result.get("error"))));
+            return;
+        }
         // A failed attempt belongs to its original run. Never write its refusal over a replacement's crash history.
         let restart = cell.restart();
         if restart.run != run && result.get("ok") != Some(&Value::Bool(true)) {
@@ -286,10 +344,10 @@ impl Watchdog {
         if result.get("ok") == Some(&Value::Bool(true)) {
             Log::line(&format!("[watchdog] {id} restarted (pid {})", Coerce::text(result.get("pid"))));
         } else if result.get("refused") == Some(&Value::Bool(true)) {
-            // Asked again in ten seconds it says the same: the cell stays down, and the operator's start is the next.
-            note.reason = Coerce::first_letters(&Coerce::text(result.get("error")), ProcessEnd::REASON_LETTERS).to_string();
-            Log::line(&format!("[watchdog] {id} not restarted — the controller refuses its start: {}", note.reason));
-            (note.gave_up, note.retry) = (true, None);
+            // Asked again in ten seconds it says the same: the cell stays down, and the next start is a person's or a request's.
+            let why = StartRefused::of(&result);
+            Log::line(&format!("[watchdog] {id} not restarted — the controller refuses its start: {}", why.words));
+            (note.gave_up, note.retry, note.refused) = (true, None, Some(why.json()));
         } else {
             let said = if Coerce::truthy(result.get("error")) {
                 Coerce::text(result.get("error"))
@@ -297,6 +355,7 @@ impl Watchdog {
                 "the restart failed".to_string()
             };
             note.reason = Coerce::first_letters(&said, ProcessEnd::REASON_LETTERS).to_string();
+            note.failed_in_row += 1;
             Self::schedule(id, &mut note, now);
         }
         cell.facts().crash = Some(note);
@@ -314,6 +373,11 @@ mod tests {
     use crate::process::{HostProcesses, LogPatterns, MemoryScope, ProcessParts};
     use crate::tests::NoTools;
     use os::clock::SystemClock;
+
+    #[path = "attempts/tests.rs"]
+    mod attempts;
+    #[path = "port/tests.rs"]
+    mod port;
 
     fn status(code: Value, words: &str) -> Map<String, Value> {
         let mut out = Map::new();
@@ -363,23 +427,29 @@ mod tests {
     /// say but «не запустилась» with a «Запустить» on it — while the scout was going to start it again in ten seconds.
     #[test]
     fn a_crash_says_which_start_is_coming_and_when() {
-        let mut note = CrashNote { count: 1, at: "t".into(), reason: "r".into(), ..CrashNote::default() };
+        let mut note = CrashNote { count: 1, at: "t".into(), reason: "r".into(), failed_in_row: 1, ..CrashNote::default() };
         Watchdog::schedule("c8000", &mut note, 100.0);
-        assert_eq!(note.public(), Some(json!({"count": 1, "at": "t", "reason": "r", "retryTry": 2})));
+        assert_eq!(note.public(), Some(json!({"count": 1, "at": "t", "reason": "r", "failedInRow": 1, "retryTry": 2})));
         // The restart went off and the model is being read again: the scout still owes the cell that start, and the board says which.
         note.due = None;
-        assert_eq!(note.public(), Some(json!({"count": 1, "at": "t", "reason": "r", "retryTry": 2})));
+        assert_eq!(note.public(), Some(json!({"count": 1, "at": "t", "reason": "r", "failedInRow": 1, "retryTry": 2})));
     }
 
     /// The other half of the same words: what the scout does NOT owe. A cell that stayed down is not a cell on its way back, and the
     /// page must not offer a Stop of a restart that is never coming.
     #[test]
     fn a_cell_the_scout_left_alone_owes_no_start() {
-        let mut note =
-            CrashNote { count: 4, at: "t".into(), reason: "r".into(), restarts: vec![1.0, 2.0, 3.0], ..CrashNote::default() };
+        let mut note = CrashNote {
+            count: 4,
+            at: "t".into(),
+            reason: "r".into(),
+            restarts: vec![1.0, 2.0, 3.0],
+            failed_in_row: 4,
+            ..CrashNote::default()
+        };
         Watchdog::schedule("c8000", &mut note, 100.0);
         assert!(note.gave_up);
-        assert_eq!(note.public(), Some(json!({"count": 4, "at": "t", "reason": "r", "gaveUp": true})));
+        assert_eq!(note.public(), Some(json!({"count": 4, "at": "t", "reason": "r", "failedInRow": 4, "gaveUp": true})));
         assert_eq!(CrashNote::unseen(100.0, "gone".into(), String::new()).public().unwrap().get("retryTry"), None);
     }
 
@@ -399,7 +469,7 @@ mod tests {
         let table = CellTable::new(parts, Arc::new(SplitGguf::new().unwrap()), clock);
         let cell = table.at("c8000");
         let lease = PortLease::of(Some(&json!({"base": 22001, "upper": 22003}))).unwrap();
-        let port = table.lease(&cell, &lease, &BTreeSet::new(), None).unwrap();
+        let port = table.lease(&cell, &lease, &BTreeSet::new(), None, None).unwrap();
         cell.facts().crash = Some(CrashNote { count: 1, retry: Some(2), ..CrashNote::default() });
         let owed = || cell.facts().crash.clone().unwrap().public().and_then(|note| note.get("retryTry").cloned());
         // A pass that found nothing listening judges nothing: the start is still owed, and the board says which.
@@ -420,6 +490,7 @@ mod tests {
         let note = CrashNote::unseen(1_700_000_000.0, ProcessEnd::unseen("load_model: loading model"), "t".into());
         let said = note.public().unwrap();
         assert_eq!((said["count"].clone(), said["gaveUp"].clone(), note.due), (json!(1), json!(true), None), "{said}");
+        assert_eq!(said["failedInRow"], 1, "one start that did not take, for whoever counts them (#755)");
         assert!(said["reason"].as_str().unwrap().ends_with("its exit code is lost — its last words: load_model: loading model"));
         assert!(!ProcessEnd::unseen("").contains("last words"), "negative: a log that said nothing gives no words to quote");
     }
@@ -673,7 +744,12 @@ mod tests {
         };
         let refused = restarted("refused", json!({"ok": false, "refused": true, "error": words}));
         assert!(refused.gave_up, "it stays down: asked again it would say the same");
-        assert_eq!((refused.due, refused.retry, refused.reason.as_str()), (None, None, words), "no start owed, and why");
+        assert_eq!((refused.due, refused.retry), (None, None), "no start owed");
+        assert_eq!(
+            (refused.refused.unwrap()["error"].as_str(), refused.reason.as_str()),
+            (Some(words), "exited (code 1)"),
+            "why nobody starts it, and what it died of (#755)"
+        );
         let unknown = restarted("unknown", json!({"ok": false, "error": "cell has no saved model"}));
         assert!(
             !unknown.gave_up && unknown.due.is_some(),
@@ -691,7 +767,8 @@ mod tests {
         let alone = |last: Value| json!([{"id": "c3f9a02b1", "modelPath": "m.gguf", "startRefused": last}]);
         let waits = restarted_by("silent-waits", "http://127.0.0.1:9", Some(alone(json!(words))));
         assert!(waits.gave_up, "it stays down: {waits:?}");
-        assert!(waits.reason.contains(words) && waits.reason.contains("does not answer"), "in the controller's words: {waits:?}");
+        let said = waits.refused.clone().unwrap()["error"].to_string();
+        assert!(said.contains(words) && said.contains("does not answer"), "in the controller's words: {waits:?}");
         assert_eq!((waits.due, waits.retry), (None, None), "no start owed");
         let taken = restarted_by("silent-taken", "http://127.0.0.1:9", Some(alone(Value::Null)));
         assert!(!taken.gave_up && taken.due.is_some(), "negative: taken, the next try is due: {taken:?}");
@@ -703,14 +780,18 @@ mod tests {
     fn a_restart_with_no_controller_leaves_a_cell_past_the_cut_down() {
         let said = crate::tests::cells_past_the_cut("c3f9a02b1", &[(501, crate::tests::RECORD_WAITS)]);
         let past = restarted_by("silent-past-the-cut", "http://127.0.0.1:9", Some(said));
-        assert!(past.gave_up && past.reason.contains("500"), "it stays down, and why: {past:?}");
+        assert!(
+            past.gave_up && past.refused.clone().unwrap()["error"].to_string().contains("500"),
+            "it stays down, and why: {past:?}"
+        );
         assert_eq!((past.due, past.retry), (None, None), "no start owed");
     }
 
     #[test]
     fn a_note_of_no_crash_says_nothing() {
         assert_eq!(CrashNote::default().public(), None);
-        let note = CrashNote { count: 2, at: "t".into(), reason: "r".into(), gave_up: true, ..CrashNote::default() };
-        assert_eq!(note.public(), Some(json!({"count": 2, "at": "t", "reason": "r", "gaveUp": true})));
+        let note =
+            CrashNote { count: 2, at: "t".into(), reason: "r".into(), gave_up: true, failed_in_row: 1, ..CrashNote::default() };
+        assert_eq!(note.public(), Some(json!({"count": 2, "at": "t", "reason": "r", "failedInRow": 1, "gaveUp": true})));
     }
 }

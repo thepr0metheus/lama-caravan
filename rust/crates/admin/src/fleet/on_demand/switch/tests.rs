@@ -8,7 +8,7 @@ use crate::fleet::reports::FleetReads;
 use crate::fleet::server_cells::ServerCells;
 use crate::tests::{HandClock, TestApp, TestFolder};
 use os::clock::Clock;
-use rules::OnDemandMark;
+use rules::{OnDemandMark, YieldWhy};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -24,6 +24,8 @@ struct Asked {
     starts: Mutex<VecDeque<Result<(), String>>>,
     stops: Mutex<VecDeque<Result<(), String>>>,
     ready: Mutex<Option<Readiness>>,
+    /// The cells whose last start was refused: their machine names no run of theirs, unless the test says another word (`ready`).
+    refused: Mutex<BTreeSet<String>>,
     reports: Mutex<usize>,
 }
 
@@ -38,11 +40,19 @@ impl CardHands for TestHands {
 
     fn start(&self, cell: &str) -> Result<(), String> {
         self.0.done.lock().unwrap().push(format!("start {cell}"));
-        self.0.starts.lock().unwrap().pop_front().unwrap_or(Ok(()))
+        let said = self.0.starts.lock().unwrap().pop_front().unwrap_or(Ok(()));
+        let mut refused = self.0.refused.lock().unwrap();
+        match &said {
+            Ok(()) => refused.remove(cell),
+            Err(_) => refused.insert(cell.to_string()),
+        };
+        said
     }
 
-    fn readiness(&self, _host: &str, _cell: &str) -> Readiness {
-        self.0.ready.lock().unwrap().clone().unwrap_or(Readiness::NotYet)
+    fn readiness(&self, _host: &str, cell: &str) -> Readiness {
+        let refused = self.0.refused.lock().unwrap().contains(cell);
+        let of_the_start = if refused { Readiness::Absent } else { Readiness::NotYet };
+        self.0.ready.lock().unwrap().clone().unwrap_or(of_the_start)
     }
 
     fn publish(&self) {
@@ -518,7 +528,7 @@ fn a_card_after_a_stop_waits_for_measured_memory_then_starts_once() {
     stand.pass(3);
     stand.report_with_card(&[], 10.0, Some(21_342.0));
     stand.tick();
-    *stand.hands.0.ready.lock().unwrap() = Some(Readiness::Ready);
+    *stand.hands.0.ready.lock().unwrap() = Some(Readiness::Ready(None));
     stand.tick();
     assert_eq!(stand.hands.done(), [format!("stop {ON}"), format!("start {NEXT}")]);
     assert_eq!(stand.mark(NEXT), rules::OnDemandState::Open);
@@ -729,7 +739,7 @@ fn a_resident_gives_up_its_place_when_the_next_needs_it() {
     );
     stand.tick();
     assert_eq!(stand.mark(NEXT), rules::OnDemandState::Held, "negative: started is not ready");
-    *stand.hands.0.ready.lock().unwrap() = Some(Readiness::Ready);
+    *stand.hands.0.ready.lock().unwrap() = Some(Readiness::Ready(None));
     stand.pass(1);
     stand.tick();
     let swap = stand.swap();
@@ -898,7 +908,7 @@ fn a_start_that_fails_tells_the_waiting_requests_why_and_the_group_may_try_again
         stand.report_with_card(&[NEXT], 10.0, free_mib);
         stand.tick();
         assert_eq!(cards::said(&stand, &stand.group(), NEXT)["waits"]["error"], "the model could not be loaded");
-        *stand.hands.0.ready.lock().unwrap() = Some(Readiness::Ready);
+        *stand.hands.0.ready.lock().unwrap() = Some(Readiness::Ready(None));
         stand.tick();
         let ready = cards::said(&stand, &stand.group(), NEXT);
         assert_eq!(ready["mark"], "open");
@@ -943,7 +953,7 @@ fn a_scout_failure_is_used_only_when_the_group_has_no_refusal_and_the_run_is_cur
     report_failure();
     assert_eq!(waits(), json!({"reason": "failed", "error": "the engine exited"}));
     stand.app.on_demand.swaps().get_mut(&id).unwrap().record_failure(NEXT, "not enough VRAM".to_string(), stand.app.now());
-    assert_eq!(waits(), json!({"reason": "failed", "error": "not enough VRAM"}));
+    assert_eq!(waits(), json!({"reason": "failed", "error": "not enough VRAM", "retryAt": stand.app.now_whole() + 30}));
 
     stand.switch(false).unwrap();
     assert!(waits().is_null());
@@ -1049,7 +1059,7 @@ impl Stand {
     }
 
     fn ready(&self) {
-        *self.hands.0.ready.lock().unwrap() = Some(Readiness::Ready);
+        *self.hands.0.ready.lock().unwrap() = Some(Readiness::Ready(None));
     }
 }
 
@@ -1688,7 +1698,13 @@ fn the_list_counts_ram_reserved_by_a_neighbour_s_start() {
     assert!(matches!(cards::lane(&stand, &big, 1).phase, SwapPhase::Starting { .. }));
     stand.proxy(&[(cards::BIG, Some(990.0), 0, None), (cards::WIDE, Some(995.0), 0, None)]);
     stand.tick();
-    assert_eq!(cards::said(&stand, &small, cards::WIDE)["waits"], json!({"reason": "no-room", "card": 0}));
+    let lacks = json!([{"of": "ram", "needMiB": 20_480.0, "leftMiB": 16_384.0}]);
+    let said = json!({"reason": "no-room", "card": 0, "lacks": lacks, "without": [cards::SMALL]});
+    assert_eq!(
+        cards::said(&stand, &small, cards::WIDE)["waits"],
+        said,
+        "54 GiB are free, 36 of them go to BIG, 2 are the machine's"
+    );
     assert_eq!(holder_ids(&cards::lane(&stand, &small, 0)), [cards::SMALL]);
     assert_eq!(stand.hands.done(), [format!("start {}", cards::BIG)]);
 }
@@ -2220,6 +2236,11 @@ mod reading;
 
 #[path = "several/tests.rs"]
 mod several;
+
+#[path = "fallen/tests.rs"]
+mod fallen;
+#[path = "rare/tests.rs"]
+mod rare;
 
 #[test]
 fn losing_a_draining_proxys_report_is_not_permission_to_stop_a_resident() {

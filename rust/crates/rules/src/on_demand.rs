@@ -9,6 +9,10 @@
 //! once their agents have been quiet the group's wait since their last answers (`Stay`, issue #744): as few as free enough, all of them
 //! together (issue #751).
 
+mod room;
+
+pub use room::{Room, RoomShortage, Shortfall};
+
 use crate::coerce::Coerce;
 use serde_json::{Value, json};
 use std::cmp::Ordering;
@@ -26,6 +30,33 @@ pub enum OnDemandState {
     Off(String),
 }
 
+/// What the requests of an assembly that did not start are told beside the words of why (issue #755).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AfterFailure {
+    /// A person stopped it as it loaded: a new request starts it again.
+    pub stopped: bool,
+    /// When its group tries it again, in seconds of the epoch: said where that is minutes away.
+    pub retry_at: Option<i64>,
+}
+
+impl AfterFailure {
+    /// The two as fields, each only where there is something to say.
+    pub fn json(&self) -> Value {
+        let mut said = json!({});
+        if self.stopped {
+            Coerce::put(&mut said, "stopped", json!(true));
+        }
+        if let Some(at) = self.retry_at {
+            Coerce::put(&mut said, "retryAt", json!(at));
+        }
+        said
+    }
+
+    fn read(said: &Value) -> Self {
+        Self { stopped: said.get("stopped") == Some(&Value::Bool(true)), retry_at: said.get("retryAt").and_then(Value::as_i64) }
+    }
+}
+
 /// The controller's mark on the output of an assembly of a group.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OnDemandMark {
@@ -33,11 +64,25 @@ pub struct OnDemandMark {
     pub group: String,
     /// What a request finds there now.
     pub state: OnDemandState,
+    /// Of a start that failed: what its requests are told beside its words.
+    pub after: AfterFailure,
 }
 
 impl OnDemandMark {
     /// The field of an output that carries it.
     pub const FIELD: &'static str = "onDemand";
+    /// The kind of the refusal of an assembly a person stopped as it loaded (#755).
+    pub const STOPPED: &'static str = "on_demand_stopped";
+
+    /// The refusal a request finds there now: the words of the journal and the kind a program branches on. None while it may wait or go.
+    pub fn refusal(&self) -> Option<(&str, &'static str)> {
+        match &self.state {
+            OnDemandState::Open | OnDemandState::Held => None,
+            // A group switched off waits for no turn: nothing comes onto its cards until an operator switches it on (issue #333).
+            OnDemandState::Off(why) => Some((why, "on_demand_off")),
+            OnDemandState::Failed(why) => Some((why, if self.after.stopped { Self::STOPPED } else { "on_demand_failed" })),
+        }
+    }
 
     /// The mark an output carries; none for an output of no group, or a mark that does not read — an output it cannot read is
     /// an output as any other, refused when it stands, never one that holds its requests for ever.
@@ -51,7 +96,8 @@ impl OnDemandMark {
             Some("off") => OnDemandState::Off(Coerce::stripped(said.get("why"))),
             _ => return None,
         };
-        (!group.is_empty()).then_some(Self { group, state })
+        let after = if matches!(state, OnDemandState::Failed(_)) { AfterFailure::read(said) } else { AfterFailure::default() };
+        (!group.is_empty()).then_some(Self { group, state, after })
     }
 
     /// The mark as an output carries it.
@@ -59,7 +105,11 @@ impl OnDemandMark {
         match &self.state {
             OnDemandState::Open => json!({"group": self.group, "state": "open"}),
             OnDemandState::Held => json!({"group": self.group, "state": "held"}),
-            OnDemandState::Failed(why) => json!({"group": self.group, "state": "failed", "why": why}),
+            OnDemandState::Failed(why) => {
+                let mut said = json!({"group": self.group, "state": "failed", "why": why});
+                Coerce::extend(&mut said, &self.after.json());
+                said
+            }
             OnDemandState::Off(why) => json!({"group": self.group, "state": "off", "why": why}),
         }
     }
@@ -78,57 +128,6 @@ impl YieldWhy {
         match self {
             Self::NoRoom => "no-room",
         }
-    }
-}
-
-/// Memory available for a start, or required by one, in MiB. Each figure can be unknown independently.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Room {
-    /// Memory of the GPU.
-    pub card: Option<f64>,
-    /// Memory of the machine.
-    pub ram: Option<f64>,
-}
-
-/// Which memory a measured start exceeds, with its need and the space left in MiB.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum RoomShortage {
-    /// The card has too little memory.
-    Card {
-        /// What the last run held.
-        need: f64,
-        /// The memory available on the card.
-        left: f64,
-    },
-    /// The machine has too little memory.
-    Ram {
-        /// What the last run held.
-        need: f64,
-        /// What the machine leaves after its reserve.
-        left: f64,
-    },
-}
-
-impl Room {
-    /// The measured shortage, checking RAM first so its existing refusal keeps its words.
-    pub fn shortage(self, need: Self) -> Option<RoomShortage> {
-        let short = |left: Option<f64>, need: Option<f64>| left.zip(need).filter(|(left, need)| left < need);
-        if let Some((left, need)) = short(self.ram, need.ram) {
-            return Some(RoomShortage::Ram { need, left });
-        }
-        short(self.card, need.card).map(|(left, need)| RoomShortage::Card { need, left })
-    }
-
-    /// Whether a start fits all the measured pairs. None where no pair was measured.
-    pub fn takes(&self, card_need: Option<f64>, ram_need: Option<f64>) -> Option<bool> {
-        let weighed = self.card.zip(card_need).is_some() || self.ram.zip(ram_need).is_some();
-        weighed.then(|| self.shortage(Self { card: card_need, ram: ram_need }).is_none())
-    }
-
-    /// The room after a stop. An unknown amount freed adds nothing known to a measured figure.
-    pub fn freed(&self, card_held: Option<f64>, ram_held: Option<f64>) -> Self {
-        let add = |left: Option<f64>, back: Option<f64>| left.map(|left| back.map_or(left, |back| left + back));
-        Self { card: add(self.card, card_held), ram: add(self.ram, ram_held) }
     }
 }
 
@@ -158,6 +157,15 @@ impl ShareFacts {
     /// What its last run held is known: only then can a stop of it be weighed as room for another.
     fn measured(&self) -> bool {
         self.card_mib.is_some() || self.ram_mib.is_some()
+    }
+
+    /// What its run holds of the memory `short` is of is known.
+    fn says(&self, short: &RoomShortage) -> bool {
+        let part = match short {
+            RoomShortage::Card { .. } => self.card_mib,
+            RoomShortage::Ram { .. } => self.ram_mib,
+        };
+        part.is_some()
     }
 
     /// Whether one that holds `held` of a card is in the way of another whose need of the card is unknown: all but one known to hold nothing.
@@ -231,10 +239,10 @@ pub struct Leaver {
 }
 
 /// Why nobody leaves for an assembly.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum NoPlace {
     /// The memory is too little with every resident gone.
-    NoRoom,
+    NoRoom(Shortfall),
     /// It is in the way of these, by cell ID, whose memory is not measured: the rule moves none of them.
     Unmeasured(Vec<String>),
 }
@@ -352,15 +360,18 @@ impl CardShare {
         if let Some(set) = set {
             return Ok(set.into_iter().map(|one| Movable { ..*one }).collect());
         }
-        let short = able.iter().fold(room, |room, one| room.freed(one.on.card_mib, one.on.ram_mib)).shortage(need);
-        let unsaid = |on: &ShareFacts| match short {
-            Some(RoomShortage::Card { .. }) => on.card_mib.is_none(),
-            Some(RoomShortage::Ram { .. }) => on.ram_mib.is_none(),
-            None => !on.measured(),
-        };
-        let mut unmeasured: Vec<String> = standing.iter().filter(|(on, _)| unsaid(on)).map(|(on, _)| on.cell.clone()).collect();
+        let all_gone = able.iter().fold(room, |room, one| room.freed(one.on.card_mib, one.on.ram_mib));
+        let short: Vec<RoomShortage> = all_gone.shortages(need).collect();
+        // A part of a memory that nobody measured may be enough yet: that memory is not said to be short.
+        let certain = |one: &&RoomShortage| standing.iter().all(|(on, _)| on.says(one));
+        let lacks: Vec<RoomShortage> = short.iter().filter(certain).copied().collect();
+        if !lacks.is_empty() {
+            return Err(NoPlace::NoRoom(Shortfall { lacks, without: able.iter().map(|one| one.on.cell.clone()).collect() }));
+        }
+        let stays = |on: &ShareFacts| if short.is_empty() { !on.measured() } else { short.iter().any(|one| !on.says(one)) };
+        let mut unmeasured: Vec<String> = standing.iter().filter(|(on, _)| stays(on)).map(|(on, _)| on.cell.clone()).collect();
         unmeasured.sort();
-        Err(if unmeasured.is_empty() { NoPlace::NoRoom } else { NoPlace::Unmeasured(unmeasured) })
+        Err(NoPlace::Unmeasured(unmeasured))
     }
 }
 
@@ -574,7 +585,11 @@ mod tests {
         assert_eq!(place(&[(&big, OLD), (&small, OLD)], 10.0), leaves(&[("small", NOW)]), "long due: now");
         let answers = ShareFacts { running: 1, ..big.clone() };
         assert_eq!(place(&[(&answers, OLD), (&small, OLD)], 25.0), leaves(&[("big", NOW + 10.0)]), "its answer, then its pause");
-        assert_eq!(place(&[(&big, OLD), (&small, OLD)], 32.0), Err(NoPlace::NoRoom));
+        assert_eq!(
+            place(&[(&big, OLD), (&small, OLD)], 32.0),
+            short(&[RoomShortage::Card { need: 32.0, left: 31.8 }], &["small", "big"]),
+            "nor both"
+        );
         let unmeasured = ShareFacts { card_mib: None, ..small.clone() };
         assert_eq!(place(&[(&big, OLD), (&unmeasured, OLD)], 30.9), Err(NoPlace::Unmeasured(vec!["small".to_string()])));
         assert_eq!(
@@ -606,8 +621,55 @@ mod tests {
         assert_eq!(place([&no_ram, &no_card], 20_000.0, 1_100.0), named(&["no-card"]), "one of the other memory is not blamed");
         let (first, second) = (on("a", None, None), on("b", None, None));
         assert_eq!(place([&second, &first], 20_000.0, 500.0), named(&["a", "b"]), "in one order, whatever the list's");
+        assert_eq!(place([&no_ram, &no_card], 20_000.0, 30_000.0), named(&["no-card", "no-ram"]), "neither memory is certain");
         let other = ShareFacts { cell: "other".to_string(), ..whole.clone() };
-        assert_eq!(place([&whole, &other], 20_000.0, 4_000.0), Err(NoPlace::NoRoom), "negative: all is measured");
+        assert_eq!(
+            place([&whole, &other], 20_000.0, 4_000.0),
+            short(&[RoomShortage::Card { need: 20_000.0, left: 17_408.0 }], &["other", "whole"]),
+            "negative: all is measured"
+        );
+    }
+
+    fn short(lacks: &[RoomShortage], without: &[&str]) -> Result<Vec<Leaver>, NoPlace> {
+        let without = without.iter().map(ToString::to_string).collect();
+        Err(NoPlace::NoRoom(Shortfall { lacks: lacks.to_vec(), without }))
+    }
+
+    /// Issue #755: the machine lacked 2 GiB of its memory, the card had room, and the page named the card. Each memory that stays short with
+    /// every resident gone is said, with what the start needs of it and what there would be.
+    #[test]
+    fn each_memory_that_stays_short_is_said_with_its_figures() {
+        let on = |cell: &str, done: f64, card: f64, ram: f64| ShareFacts {
+            ram_mib: Some(ram),
+            ..share(cell, 0, None, Some(done), Some(card))
+        };
+        let (first, second) = (on("first", 700.0, 20_000.0, 20_480.0), on("second", 800.0, 1_000.0, 0.0));
+        let room = Room { card: Some(9_000.0), ram: Some(14_336.0) };
+        let place = |standing: &[(&ShareFacts, f64)], card: f64, ram: f64| {
+            CardShare::place(standing, &ShareFacts { ram_mib: Some(ram), ..needs(card) }, room, STAY, NOW)
+        };
+        let both = [(&second, OLD), (&first, OLD)];
+        let ram = RoomShortage::Ram { need: 36_864.0, left: 34_816.0 };
+        let card = RoomShortage::Card { need: 30_001.0, left: 30_000.0 };
+        assert_eq!(place(&both, 25_000.0, 36_864.0), short(&[ram], &["first", "second"]), "the card has room without them");
+        assert_eq!(place(&both, 30_001.0, 8_192.0), short(&[card], &["first", "second"]), "the machine has");
+        assert_eq!(place(&both, 30_001.0, 36_864.0), short(&[ram, card], &["first", "second"]), "neither has");
+        assert!(place(&both, 30_000.0, 34_816.0).is_ok(), "negative: as much as there is");
+    }
+
+    /// A memory somebody's part of is not measured may be enough yet: only the other one is said to be short.
+    #[test]
+    fn a_memory_that_may_be_enough_is_not_said_short() {
+        let on = |cell: &str, card, ram| ShareFacts { ram_mib: ram, ..share(cell, 0, None, Some(OLD), card) };
+        let whole = on("whole", Some(8_192.0), Some(5_000.0));
+        let place = |other: &ShareFacts, card: f64, ram: f64| {
+            let next = ShareFacts { ram_mib: Some(ram), ..needs(card) };
+            CardShare::place(&[(&whole, OLD), (other, OLD)], &next, Room { card: Some(1_024.0), ram: Some(1_000.0) }, STAY, NOW)
+        };
+        let ram = RoomShortage::Ram { need: 30_000.0, left: 6_100.0 };
+        assert_eq!(place(&on("a", None, Some(100.0)), 20_000.0, 30_000.0), short(&[ram], &["a", "whole"]));
+        let card = RoomShortage::Card { need: 20_000.0, left: 17_408.0 };
+        assert_eq!(place(&on("b", Some(8_192.0), None), 20_000.0, 30_000.0), short(&[card], &["b", "whole"]));
     }
 
     /// Every card of 2, 3 and 4 residents over a grid of sizes, silences and arrivals, against the rule said the other way round: all the
@@ -691,11 +753,12 @@ mod tests {
             let next = ShareFacts { ram_mib: Some(ram), ..needs(card) };
             let began = std::time::Instant::now();
             let place = CardShare::place(&standing, &next, Room { card: Some(0.0), ram: Some(0.0) }, STAY, NOW);
-            assert_eq!(
-                place.map(|leavers| leavers.len()),
-                if card > 21_000.0 { Err(NoPlace::NoRoom) } else { Ok(18) },
-                "{card}, {ram}"
-            );
+            let said = place.map(|leavers| leavers.len());
+            if card > 21_000.0 {
+                assert!(matches!(said, Err(NoPlace::NoRoom(_))), "{card}, {ram}: {said:?}");
+            } else {
+                assert_eq!(said, Ok(18), "{card}, {ram}");
+            }
             assert!(began.elapsed().as_millis() < 500, "{card}, {ram}: {:?}", began.elapsed());
         }
     }
@@ -863,14 +926,6 @@ mod tests {
     }
 
     #[test]
-    fn the_room_grows_by_what_a_stopped_assembly_held() {
-        let room = Room { card: Some(1_024.0), ram: Some(4_096.0) };
-        assert_eq!(room.freed(Some(8_192.0), Some(2_048.0)), Room { card: Some(9_216.0), ram: Some(6_144.0) });
-        assert_eq!(room.freed(Some(8_192.0), None), Room { card: Some(9_216.0), ram: Some(4_096.0) });
-        assert_eq!(Room::default().freed(Some(8_192.0), Some(2_048.0)), Room::default());
-    }
-
-    #[test]
     fn an_assembly_of_a_group_is_a_model_clients_call_on_the_card_or_not() {
         use crate::{ClientDeny, Credentials, EntryModels, ModelCatalogue};
         let output = |id: &str, name: &str, mark: Value| {
@@ -889,13 +944,19 @@ mod tests {
 
     #[test]
     fn a_mark_reads_as_it_is_written_and_no_other_way() {
+        let stopped = AfterFailure { stopped: true, retry_at: None };
+        let later = AfterFailure { stopped: false, retry_at: Some(1_700_000_600) };
+        for after in [stopped, later] {
+            let mark = OnDemandMark { group: "g3f9a02b1".to_string(), state: OnDemandState::Failed("fell".to_string()), after };
+            assert_eq!(OnDemandMark::read(&json!({"onDemand": mark.json()})), Some(mark));
+        }
         for state in [
             OnDemandState::Open,
             OnDemandState::Held,
             OnDemandState::Failed("no room on GPU 1".to_string()),
             OnDemandState::Off("the on-demand group g3f9a02b1 is off".to_string()),
         ] {
-            let mark = OnDemandMark { group: "g3f9a02b1".to_string(), state };
+            let mark = OnDemandMark { group: "g3f9a02b1".to_string(), state, after: AfterFailure::default() };
             assert_eq!(OnDemandMark::read(&json!({"onDemand": mark.json()})), Some(mark));
         }
         for said in [

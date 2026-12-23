@@ -1,8 +1,9 @@
 //! The start of the next assembly on a card of a group, once the card is given to it (issues #302, #317, #741, #751): what stands in its way
-//! by the machine's last word, asked of the machine, asked again while the driver gives the memory back, its health waited for, and the card
-//! opened to it — or the refusal its requests hear in words. The stops before it are `swap.rs`.
+//! by the machine's last word, asked of the machine, asked again while the driver gives the memory back, and the card opened to it — or the
+//! refusal its requests hear in words. The stops before it are `swap.rs`; what the machine says of it once it took it is `awaiting.rs`.
 
 use super::beside::MachineStarts;
+use super::failures::Ended;
 use super::hands::Readiness;
 use super::switch::{GroupSwap, OnDemandSwitch, SwapPhase};
 use super::view::{CellView, GroupView};
@@ -13,7 +14,7 @@ use rules::{Coerce, ScopeBound};
 use serde_json::json;
 
 /// Why a start is not asked yet, in words.
-enum StartBlock {
+pub(super) enum StartBlock {
     /// The next word of the machine may say the room: the driver returns the memory of a card just vacated with a delay, and the word of
     /// before a stop does not say it freed.
     Unsaid(String),
@@ -31,21 +32,7 @@ impl OnDemandSwitch<'_> {
             return;
         };
         if asked {
-            match self.hands.readiness(&view.group.host, &to) {
-                Readiness::Ready => self.opened(view, swap, card, &to, &from, now),
-                Readiness::Failed(words) => {
-                    self.failed(view, swap, card, &to, words, now);
-                    swap.bar(view, &to, || true);
-                }
-                late @ (Readiness::NotYet | Readiness::Absent | Readiness::Silent) if now - since > Self::START_LIMIT => {
-                    let words = format!("{to} did not answer its health in {} min", (Self::START_LIMIT / 60.0) as i64);
-                    self.failed(view, swap, card, &to, words, now);
-                    // One that is there no more a person stopped.
-                    swap.bar(view, &to, || late == Readiness::NotYet);
-                }
-                Readiness::NotYet | Readiness::Absent | Readiness::Silent => {}
-            }
-            return;
+            return self.awaited(view, swap, card, (&to, &from, since), now);
         }
         if now < next_try {
             return;
@@ -60,20 +47,25 @@ impl OnDemandSwitch<'_> {
                 return self.blocked(view, swap, card, block, now);
             }
             if let Err(words) = super::OnDemandGroups::of(self.app).place(&to, card) {
-                return self.failed(view, swap, card, &to, words, now);
+                return self.failed(view, swap, card, &to, (Ended::Failed, words), now);
             }
         }
-        let phase = match self.hands.start(&to) {
-            Ok(()) => SwapPhase::Starting { to, from, since, tries, waiting_vram: false, next_try, asked: true },
+        match self.hands.start(&to) {
+            Ok(()) => {}
             Err(words) if words.contains("VRAM") && Self::retry_vram(swap, card, now, false) => return,
-            Err(words) => {
-                self.failed(view, swap, card, &to, words, now);
-                // A machine that is silent refused nothing, and one that has a run of it already did not refuse it for its settings.
-                let said = || self.hands.readiness(&view.group.host, &to);
-                return swap.bar(view, &to, || matches!(said(), Readiness::Failed(_) | Readiness::Absent));
-            }
-        };
-        swap.lanes.entry(card).or_default().phase = phase;
+            // A machine that has a run of it already made another start of it, a moment before (#755): that one is waited for. Its words are English,
+            // and one of before says nothing else.
+            Err(words) => match self.hands.readiness(&view.group.host, &to) {
+                Readiness::Ready(_) | Readiness::NotYet => {}
+                said => {
+                    self.failed(view, swap, card, &to, (Ended::Failed, words), now);
+                    // A machine that is silent refused nothing.
+                    return swap.bar(view, &to, || said != Readiness::Silent);
+                }
+            },
+        }
+        swap.lanes.entry(card).or_default().phase =
+            SwapPhase::Starting { to, from, since, tries, waiting_vram: false, next_try, asked: true };
     }
 
     /// Whether the start planned on card `card` goes by a word of the machine that is not its word any more: the rule gives the card anew.
@@ -91,10 +83,13 @@ impl OnDemandSwitch<'_> {
         let came = |cell: &CellView| cell.arriving() || cell.started_at.is_some_and(|at| at as f64 >= since.floor());
         let taken = view.cells.iter().any(|cell| cell.cell != *to && cell.card == Some(card) && came(cell));
         let unweighed = from.is_empty() && !waiting_vram && !swap.weighs(view, card);
+        // What the start takes of the card is not known any more, for its settings changed since, and somebody is still on it (#755).
+        let beside_somebody = next.is_some_and(|cell| cell.start_need().card.is_none()) && swap.in_use(view, card, &[]);
         // The report may have expired after selection, including while waiting to retry VRAM.
         let expired = next.is_some_and(|cell| cell.mover.pair.is_some())
             && !GroupView::current_report(self.app, view.reported_at, self.app.now());
-        old_run || taken || unweighed || expired
+        let elsewhere = next.is_some_and(|cell| cell.elsewhere(card));
+        old_run || taken || unweighed || beside_somebody || expired || elsewhere
     }
 
     /// The start planned on card `card` finds too little memory: asked again while a card just left gives it back, back to the queue where
@@ -112,7 +107,9 @@ impl OnDemandSwitch<'_> {
             _ if from.is_empty() && swap.lanes.get(&card).is_some_and(|lane| !lane.holders.is_empty()) => {
                 swap.lanes.entry(card).or_default().settle();
             }
-            StartBlock::Unsaid(words) | StartBlock::Refused(words) => self.failed(view, swap, card, &to, words, now),
+            StartBlock::Unsaid(words) | StartBlock::Refused(words) => {
+                self.failed(view, swap, card, &to, (Ended::Failed, words), now);
+            }
         }
     }
 
@@ -134,7 +131,13 @@ impl OnDemandSwitch<'_> {
 
     /// The refusal when the last run's VRAM or RAM does not fit. The RAM available excludes the machine's reserve.
     /// The scout applies its normal start checks, including for assemblies without a measurement.
-    fn short_of_ram(&self, view: &GroupView, swap: &GroupSwap, card: u32, beside: &MachineStarts) -> Option<StartBlock> {
+    pub(super) fn short_of_ram(
+        &self,
+        view: &GroupView,
+        swap: &GroupSwap,
+        card: u32,
+        beside: &MachineStarts,
+    ) -> Option<StartBlock> {
         let SwapPhase::Starting { to, from, waiting_vram, since, .. } = &swap.lanes.get(&card)?.phase else { return None };
         let next = view.cell(to)?;
         if let Some(words) = next.short_pair(view) {
@@ -174,18 +177,43 @@ impl OnDemandSwitch<'_> {
         }
     }
 
-    /// Card `card` opened to `to`: its turn begins, and the swap is said.
-    fn opened(&self, view: &GroupView, swap: &mut GroupSwap, card: u32, to: &str, from: &[String], now: f64) {
-        let lane = swap.lanes.entry(card).or_default();
-        let began = lane.began.unwrap_or(now); // absent-ok: a swap of no beginning took no time that was counted.
-        lane.keep(to, now);
-        (lane.phase, lane.began, lane.idle) = (SwapPhase::Steady, None, None);
-        swap.note(card, Self::from_words(from));
-        swap.note(card, json!({"to": to, "readyAt": now, "seconds": Coerce::rounded(now - began, 1)}));
-        swap.close(card);
+    /// Card `card` opened to `to`: its turn begins, and the swap is said — or the card `on` its machine found it on, where that is another of the
+    /// group's (#755): the machine went on with a run of before the card was chosen. The next report would put it on the card written down.
+    pub(super) fn opened(
+        &self,
+        view: &GroupView,
+        swap: &mut GroupSwap,
+        (chosen, on): (u32, Option<u32>),
+        to: &str,
+        from: &[String],
+        now: f64,
+    ) {
+        let single = view.cell(to).is_some_and(|cell| cell.mover.pair.is_none());
+        let other = on.filter(|on| *on != chosen && single && view.group.cards().contains(on));
+        let card = other.unwrap_or(chosen);
+        if other.is_some()
+            && let Err(words) = super::OnDemandGroups::of(self.app).place(to, card)
+        {
+            Log::line(&format!("[on-demand] {}: {to} is on GPU {card}, and is not written down there: {words}", view.group.id));
+        }
+        let lane = swap.lanes.entry(chosen).or_default();
+        let (began, adopted) = (lane.began, lane.adopted());
+        lane.settle();
+        swap.lanes.entry(card).or_default().keep(to, now);
+        // absent-ok: a swap of no beginning took no time that was counted.
+        let took = now - began.unwrap_or(now);
+        if !adopted {
+            swap.note(chosen, Self::from_words(from));
+            swap.note(chosen, json!({"card": card, "to": to, "readyAt": now, "seconds": Coerce::rounded(took, 1)}));
+            swap.close(chosen);
+        }
         swap.started(to, self.app.now_whole());
         let gave = if from.is_empty() { "the free".to_string() } else { format!("{}'s", from.join(", ")) };
-        Log::line(&format!("[on-demand] {}: {to} took {gave} GPU {card} in {:.1} s", view.group.id, now - began));
+        Log::line(&if adopted {
+            format!("[on-demand] {}: {to} is ready on GPU {card}, started past the switch", view.group.id)
+        } else {
+            format!("[on-demand] {}: {to} took {gave} GPU {card} in {took:.1} s", view.group.id)
+        });
         // Its machine's last report is of before the start, and a message of a page goes to a cell its machine reports running (issue #746).
         FleetReads::of(self.app).pull_after(&view.group.host, "the start");
         // That report may still say the card as it stood before the load, for a scout of before #751 reads the cards every 10 s at most: no
@@ -193,21 +221,34 @@ impl OnDemandSwitch<'_> {
         swap.settled_at = self.app.now();
     }
 
-    /// The start of `to` on card `card` failed: the requests that wait for it hear why, and the card is the group's to give again.
-    fn failed(&self, view: &GroupView, swap: &mut GroupSwap, card: u32, to: &str, words: String, now: f64) {
+    /// The start of `to` on card `card` came to nothing, as `ended` says: the requests that wait for it hear why, and the card is the group's to
+    /// give again.
+    pub(super) fn failed(
+        &self,
+        view: &GroupView,
+        swap: &mut GroupSwap,
+        card: u32,
+        to: &str,
+        (ended, words): (Ended, String),
+        now: f64,
+    ) {
         Log::line(&format!("[on-demand] {}: {to} did not start on GPU {card}: {words}", view.group.id));
-        swap.note(card, json!({"to": to, "failedAt": now, "error": words}));
-        swap.close(card);
-        swap.record_failure(to, words, now);
-        swap.settled_at = now;
+        if !swap.lanes.entry(card).or_default().adopted() {
+            swap.note(card, json!({"to": to, "failedAt": now, "error": words}));
+            swap.close(card);
+        }
         let lane = swap.lanes.entry(card).or_default();
         // A process that began may have taken memory, which its driver gives back as after a stop.
         if matches!(lane.phase, SwapPhase::Starting { asked: true, .. }) {
             lane.leave(to, now);
         }
-        (lane.phase, lane.began) = (SwapPhase::Steady, None);
-        if lane.idle.take().is_some_and(|idle| idle == to) {
+        // Started for nobody, it is not tried so again. Nor is one a person stopped, or one that falls every time.
+        let idle = lane.idle.as_deref() == Some(to);
+        lane.settle();
+        if idle || matches!(ended, Ended::Stopped | Ended::FellAgain) {
             swap.idle_refused.insert(to.to_string());
         }
+        swap.fail(view, to, ended, words, now);
+        swap.settled_at = now;
     }
 }

@@ -14,8 +14,8 @@ impl ServiceFields {
     /// What the caravan reads of every build beside the service part of its line, each by its reader: the runner it starts by and the
     /// kind of its cell (`RunnerRegistry::for_config`); its name at the entry and on the board, its model name else its alias (vLLM's
     /// `served_name`, Strata's `name_words`, a package's `{name}`, llama.cpp's `--alias`, the board's `MachineCells`); the variables its
-    /// start exports, the folder a command starts in and the folder of the models it exports (`LaunchScript`); the path its health is
-    /// asked at (`Runner::health_path`); the ceiling of its memory (`NAMED_HIGH_FIELD`).
+    /// start exports, the folder a command starts in and the folder of the models it exports (`LaunchScript`); the path a command's
+    /// health is asked at (`Runner::health_path`); the ceiling of its memory (`NAMED_HIGH_FIELD`).
     const CARAVAN: [&'static str; 9] =
         ["RUNNER", "CELL_KIND", "MODEL_NAME", "ALIAS", "ENV", "WORKDIR", "LLAMA_MODELS_DIR", "HEALTH_PATH", NAMED_HIGH_FIELD];
 

@@ -15,7 +15,7 @@ use super::waits::Line;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::server_cells::RunMeasure;
-use rules::{Coerce, OnDemandMark, OnDemandState};
+use rules::{AfterFailure, Coerce, OnDemandMark, OnDemandState};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -85,14 +85,14 @@ impl OnDemandSwitch<'_> {
         for view in &views {
             let swap = swaps.get(&view.group.id);
             for cell in &view.cells {
-                let state = Self::state_of(view, swap, cell, now);
-                marks.insert(cell.output.clone(), OnDemandMark { group: view.group.id.clone(), state }.json());
+                marks.insert(cell.output.clone(), Self::mark_of(view, swap, cell, now).json());
             }
         }
         for view in &views {
             for holder in &view.held_by {
                 if let Some(words) = &holder.barred {
-                    let mark = OnDemandMark { group: view.group.id.clone(), state: OnDemandState::Failed(words.clone()) };
+                    let state = OnDemandState::Failed(words.clone());
+                    let mark = OnDemandMark { group: view.group.id.clone(), state, after: AfterFailure::default() };
                     marks.entry(holder.output.clone()).or_insert_with(|| mark.json());
                 }
             }
@@ -100,9 +100,8 @@ impl OnDemandSwitch<'_> {
         marks
     }
 
-    /// The machines' outputs, those of an assembly of a group with its mark: what the routers are written with.
-    pub fn marked(&self, mut outputs: Vec<Value>) -> Vec<Value> {
-        let marks = self.marks();
+    /// The machines' outputs, those of an assembly of a group with its mark of `marks`: what the routers are written with.
+    pub fn marked(marks: &BTreeMap<String, Value>, mut outputs: Vec<Value>) -> Vec<Value> {
         for output in &mut outputs {
             let mark = output.get("id").and_then(Value::as_str).and_then(|id| marks.get(id)).cloned();
             if let (Some(mark), Some(fields)) = (mark, output.as_object_mut()) {
@@ -112,9 +111,16 @@ impl OnDemandSwitch<'_> {
         outputs
     }
 
+    /// The mark of `cell`: what a request of it finds now, and what one that hears a refusal is told beside its words.
+    fn mark_of(view: &GroupView, swap: Option<&GroupSwap>, cell: &CellView, now: f64) -> OnDemandMark {
+        // absent-ok: where nothing is refused, nothing is told beside it.
+        let after = swap.and_then(|swap| swap.refusal(view, cell, now)).map(|refusal| refusal.after).unwrap_or_default();
+        OnDemandMark { group: view.group.id.clone(), state: Self::state_of(view, swap, cell, now), after }
+    }
+
     /// What a request of `cell` finds now. Off while its group is switched off (issue #333); failed while its failure is said; held while
-    /// a swap moves it — gives its card up, or is being started; open while it has a card — as the switch knows it, else as a report
-    /// newer than the switch's last change says.
+    /// a swap moves it — gives its card up, or is being started —, and while it loads, whoever started it (#755); open while it has a card — as
+    /// a report newer than the switch's last change says, else as the switch knows it: the next pass goes by the same (`GroupSwap::keep_to`).
     pub(super) fn state_of(view: &GroupView, swap: Option<&GroupSwap>, cell: &CellView, now: f64) -> OnDemandState {
         if !view.group.on {
             return OnDemandState::Off(view.group.off_words());
@@ -122,15 +128,13 @@ impl OnDemandSwitch<'_> {
         let Some(swap) = swap else {
             return if cell.up { OnDemandState::Open } else { OnDemandState::Held };
         };
-        let reported_up = swap.reported_up(view, cell);
         let failed = swap.failed.contains_key(&cell.cell) && !swap.reported_ready(view, cell);
         if failed {
-            return swap.refusal(view, cell, now).map_or(OnDemandState::Held, OnDemandState::Failed);
+            return swap.refusal(view, cell, now).map_or(OnDemandState::Held, |refusal| OnDemandState::Failed(refusal.words));
         }
-        if !swap.moves(&cell.cell) && (swap.holds(&cell.cell).is_some() || reported_up) {
-            return OnDemandState::Open;
-        }
-        OnDemandState::Held
+        let heard = view.reported_at.is_some_and(|at| at > swap.settled_at);
+        let there = if heard { cell.up && !cell.loading } else { swap.holds(&cell.cell).is_some() };
+        if there && !swap.moves(&cell.cell) { OnDemandState::Open } else { OnDemandState::Held }
     }
 
     /// The swaps of the group's cards and each assembly's queue, as the API says them: `(switch, cells)` — `cells` by the cell's id. The
@@ -200,7 +204,7 @@ impl OnDemandSwitch<'_> {
             }
             said
         });
-        let mark = OnDemandMark { group: line.view.group.id.clone(), state }.json();
+        let mark = Self::mark_of(line.view, Some(line.swap), cell, line.now).json();
         let card = line.swap.lane_of(&cell.cell).map(|(card, _)| card);
         let goes = Goes::of(line.view, line.swap, cell, line.now);
         let mut fit = cell.mover.fit(&line.view.rooms, line.view.group.cards()).json();

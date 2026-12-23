@@ -35,12 +35,15 @@ impl Cells {
     /// What the controller reads of a cell: its own name (`id`) always, and the port its run holds while it holds one — `null`
     /// otherwise, said as none, never as a number of a cell that does not run.
     fn view_with(&self, cell: &Cell, look: &mut OneLook) -> Map<String, Value> {
+        // Asked first: a server on its way out is waited for a second below, and its run may be gone by then.
+        let loads = self.loading(cell);
         let mut view = self.status_of(cell, look);
         view.insert("id".to_string(), json!(cell.id));
         Self::with_ready(cell, &mut view);
         Self::with_peak(cell, &mut view);
-        // Beside `running`, which stays the word a request is sent by (issue #751); no word at all of a run that does not load.
-        if self.loading(cell) {
+        // Beside `running`, which stays the word a request is sent by (issue #751); no word at all of a run that does not load, nor of one that
+        // ended or got ready since it was asked.
+        if loads && view.get("running") == Some(&Value::Bool(true)) && !view.contains_key("ready") {
             view.insert("loading".to_string(), json!(true));
         }
         view
@@ -126,7 +129,8 @@ impl Cells {
         status
     }
 
-    /// The card's words for a crash: the watchdog stopped trying, and why.
+    /// The card's words for a crash: what the cell died of, and why the watchdog stopped trying, where it did: the controller refused it, or
+    /// it fell too often.
     fn crash_reason(status: &Map<String, Value>, crash: Option<&Value>) -> String {
         let reason =
             if Coerce::truthy(status.get("lastError")) { Coerce::text(status.get("lastError")) } else { ProcessEnd::how(status) };
@@ -135,7 +139,9 @@ impl Cells {
         };
         let count = Coerce::text(crash.get("count"));
         let why = if Coerce::truthy(crash.get("reason")) { Coerce::text(crash.get("reason")) } else { reason };
-        if Coerce::truthy(crash.get("neverReady")) {
+        if let Some(refused) = crash.get("refused") {
+            format!("{why} — not restarting it: {}", Coerce::text(refused.get("error")))
+        } else if Coerce::truthy(crash.get("neverReady")) {
             format!("never ready in {count} starts — not restarting it: {why}")
         } else {
             format!("crashed {count} times in {} minutes — not restarting it: {why}", Watchdog::WINDOW_SEC / 60)
@@ -226,12 +232,31 @@ impl Cells {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a test may stop where it found something wrong")]
 
-    use crate::tests::{TestCells, TestFolder};
+    use crate::cells::ledger::Promises;
+    use crate::tests::{AtNextLook, NoTools, TestCells, TestFolder};
+    use rules::ScopeSizing;
     use serde_json::{Map, json};
     use std::fs;
+    use std::sync::Arc;
 
     /// The cell the test runs.
     const CELL: &str = "c0a1b2c3d";
+
+    /// The reader's Important 1 on !1236: the run ended between the question whether it loads and the one whether it runs, which looks at the clock
+    /// first. What does not run loads nothing.
+    #[test]
+    fn a_run_gone_between_the_two_questions_says_no_load() {
+        let folder = TestFolder::new("view-gone-between");
+        let clock = Arc::new(AtNextLook::default());
+        let rig = TestCells::with(&folder, "http://127.0.0.1:9", Arc::new(NoTools), clock.clone());
+        let cell = rig.cells.table.at(CELL);
+        cell.process.start_command("exec sleep 30", Map::new(), None, &Map::new(), &ScopeSizing::default(), Promises::NONE);
+        assert!(rig.cells.loading(&cell), "it runs, and its server has not answered");
+        let run = Arc::clone(&cell);
+        clock.set(move || drop(run.process.stop()));
+        let view = rig.cells.view(&cell);
+        assert_eq!((&view["running"], view.get("loading")), (&json!(false), None), "{view:?}");
+    }
 
     /// Issue #516: a running cell says what its processes map of each of its model files and how much of each lies in memory —
     /// where it said one sum for the cell (#502, `mappedBytes` and `residentFileBytes`), which told no part of its model from

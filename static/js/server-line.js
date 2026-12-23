@@ -13,7 +13,7 @@ import { CELL_SETTINGS } from "./cell-settings.js";
 import { CellSlots } from "./cell-slots.js";
 import { CellSpeed } from "./cell-speed.js";
 import { modelsByPath } from "./form.js";
-import { t } from "./i18n.js";
+import { errorWords, t } from "./i18n.js";
 import { runnerRegistry, usesLlamaConfig } from "./llama-edit.js";
 import { CellFit, MachineMap } from "./machine-head.js";
 import { CardShare, runnerDeviceCaps, ServedModel } from "./memory.js";
@@ -217,7 +217,8 @@ export class ServerLine {
       prevErr ? { tone: "bad", title: t("cellPrevAttempt"), detail: prevSaid.friendly, hint: prevSaid.hint || "",
                   raw: String(prevErr.tail || prevErr.detail || "") } : null,
       crash ? { tone: "bad", title: t("cellCrashedChip", { count: String(crash.count) }),
-                detail: t("cwCrashDetail", { at: String(crash.at || "?"), reason: String(crash.reason || "?") }), raw: String(crash.tail || "") } : null,
+                detail: t("cwCrashDetail", { at: String(crash.at || "?"), reason: String(crash.reason || "?") }),
+                hint: crash.refused ? errorWords(crash.refused) : "", raw: String(crash.tail || "") } : null,
       // Issue #162: what the scout means to do next — which start, and how soon. Said while it is owed; nothing owed is nothing said.
       retryWait ? { tone: "bad", title: t("cwLogRetry"), detail: t("launchRetryTry", { n: String(retryWait.try) }) } : null,
     ].filter(Boolean);

@@ -34,7 +34,10 @@ impl Handlers {
         ("/api/pairing", |scout| Ok(scout.report.pairing())),
         ("/api/health", Self::health),
         ("/api/state", |scout| Ok(Value::Object(scout.report.public()))),
-        ("/api/llama-node/status", |scout| Ok(json!({"ok": true, "nodes": scout.cells.views()}))),
+        // The cells first: one stopped between the two is said by one of them.
+        ("/api/llama-node/status", |scout| {
+            Ok(json!({"ok": true, "nodes": scout.cells.views(), "stopped": scout.cells.stopped.names()}))
+        }),
         ("/api/monitor/nvidia-smi", |scout| Ok(scout.machine.nvidia_smi())),
         ("/api/monitor/btop", |scout| Ok(scout.machine.btop_snapshot())),
         ("/api/host/processes", |scout| Ok(scout.machine.top_processes())),

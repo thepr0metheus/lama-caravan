@@ -750,6 +750,14 @@ fn a_message_that_gets_no_answer_says_why() {
     let again = page.ask(NEXT, "Hello");
     assert_eq!(refused(&page, &again, "failed"), "the model file is not there", "as a program hears it while it is said");
 
+    let page = Page::new("stopped-as-it-loads");
+    let id = page.ask(NEXT, "Hello");
+    page.until("it is asked to start", |page| page.hands().contains(&format!("start {NEXT}")));
+    *page.stand.hands.0.ready.lock().unwrap() = Some(Readiness::Stopped);
+    page.until("it is over", |page| page.state(&id) != "waiting");
+    assert_eq!(refused(&page, &id, "failed"), format!("{NEXT} was stopped while it was loading"));
+    assert_eq!(page.said(&id)["key"], "onDemandWhyStopped", "its page says it in the reader's language (#755)");
+
     let stand = Stand::new("page-fits-no-card");
     stand.measure(NEXT, 99_999, 4_096);
     let page = Page::over(stand, Page::one_card, &[ON]);

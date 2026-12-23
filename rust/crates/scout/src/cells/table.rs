@@ -4,13 +4,13 @@
 
 use crate::cells::lease::PortLease;
 use crate::cells::peak::PeakNote;
+use crate::cells::reading::{MapLook, RunPace};
 use crate::cells::ready::ReadyNote;
 use crate::cells::watchdog::CrashNote;
 use crate::errors::{AppError, PyRepr};
 use crate::models::files::SplitGguf;
 use crate::models::keeper::CellsInUse;
-use crate::models::pace::CopyPace;
-use crate::process::{CellProcess, MappedFiles, MemoryScope, ProcessParts};
+use crate::process::{CellProcess, MemoryScope, ProcessParts};
 use os::clock::Clock;
 use rules::{CellId, Coerce, ScopeSizing};
 use serde_json::{Map, Value, json};
@@ -18,51 +18,6 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-
-/// How fast a cell's run reads: the window of its bytes read, kept for one process. A new run of the cell starts the window again, and a count that went back (a child that left) does too.
-#[derive(Debug, Default)]
-pub struct RunPace {
-    pid: i64,
-    pace: CopyPace,
-}
-
-impl RunPace {
-    /// The run's bytes read now; its pace over the last seconds, or `None` while not measured.
-    pub fn read(&mut self, pid: i64, done: Option<i64>, now: f64) -> Option<i64> {
-        let done = done?;
-        if pid != self.pid {
-            self.pid = pid;
-            self.pace = CopyPace::default();
-        }
-        self.pace.add(done, now);
-        self.pace.rate()
-    }
-}
-
-/// What a running cell maps of each of its model files (`MappedFiles`, #502, #516), read again no more often than every `EVERY` seconds: `smaps`
-/// walks the pages of every map, and the map of a 100 GB model is millions of them, while a heartbeat and a board's poll both ask
-/// every few seconds. Kept for one process: a new run of the cell is looked at afresh.
-#[derive(Debug, Default)]
-pub struct MapLook {
-    pid: i64,
-    at: Option<f64>,
-    said: Option<MappedFiles>,
-}
-
-impl MapLook {
-    const EVERY: f64 = 30.0;
-
-    /// The last look at the run of `pid`, while it is fresh at `now`; `None`: look again. The look itself is taken with the cell's
-    /// lock let go, as every slow question of a cell is, and kept here after (`keep`).
-    pub fn fresh(&self, pid: i64, now: f64) -> Option<Option<MappedFiles>> {
-        (self.pid == pid && self.at.is_some_and(|at| now - at < Self::EVERY)).then(|| self.said.clone())
-    }
-
-    /// What a look at the run of `pid` at `now` said.
-    pub fn keep(&mut self, pid: i64, now: f64, said: Option<MappedFiles>) {
-        *self = Self { pid, at: Some(now), said };
-    }
-}
 
 /// What a cell knows of itself, behind its one lock.
 #[derive(Debug)]
@@ -117,6 +72,8 @@ pub struct Cell {
     pub process: CellProcess,
     facts: Mutex<CellFacts>,
     restart: Mutex<Restart>,
+    /// One start of it at a time (`StartTurn`, issue #755).
+    starting: Mutex<()>,
     /// The port its run holds: leased by its start and given back when the cell stops or its start fails, set by nothing but the table.
     port: Mutex<Option<i64>>,
 }
@@ -141,12 +98,24 @@ impl Cell {
             peak: None,
         };
         let process = CellProcess::new(parts, id);
-        Self { id: id.to_string(), process, facts: Mutex::new(facts), restart: Mutex::default(), port: Mutex::new(None) }
+        Self {
+            id: id.to_string(),
+            process,
+            facts: Mutex::new(facts),
+            restart: Mutex::default(),
+            starting: Mutex::default(),
+            port: Mutex::new(None),
+        }
     }
 
     /// Serializes the final restart with a confirmed move or deletion, without holding the facts or process lock.
     pub(crate) fn restart(&self) -> MutexGuard<'_, Restart> {
         self.restart.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Held by a start until the cell says it is under way, and by a stop as the cell leaves the table.
+    pub(crate) fn one_start(&self) -> MutexGuard<'_, ()> {
+        self.starting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// What it knows of itself, under its lock.
@@ -185,7 +154,12 @@ impl Cell {
     /// Whether this scout launched the run it has now, and the run has not answered its health (`ReadyNote`). False for no run, and for
     /// one adopted after a restart: it was up before this scout came.
     pub(super) fn unanswered(&self) -> bool {
-        self.process.own_run().is_some_and(|(pid, _)| !self.facts().ready.as_ref().is_some_and(|note| note.pid == pid))
+        self.process.own_run().is_some_and(|(pid, _)| !self.answered(pid))
+    }
+
+    /// Whether the run of `pid` answered its health.
+    pub(super) fn answered(&self, pid: i64) -> bool {
+        self.facts().ready.as_ref().is_some_and(|note| note.pid == pid)
     }
 }
 
@@ -201,7 +175,7 @@ pub struct CellTable {
 
 impl CellTable {
     /// The phases of a start whose files are still coming, found, copied, read: the cache's folder does not move under them.
-    const LOADING: [&'static str; 3] = ["resolving", "downloading", "loading"];
+    pub(crate) const LOADING: [&'static str; 3] = ["resolving", "downloading", "loading"];
     /// The phases of a start that has asked the cache for its files and not let go of them.
     const STARTING: [&'static str; 4] = ["resolving", "downloading", "loading", "running"];
 
@@ -252,18 +226,20 @@ impl CellTable {
         self.find(id).is_some_and(|current| Arc::ptr_eq(&current, cell))
     }
 
-    /// A port for `cell`'s run, from `lease`'s range: the lowest no other cell of the table holds, no other cell's record names (`recorded`) and nothing listens on. Chosen and taken under the
-    /// table's lock, so that two starts at once never take one port; a port the cell held before is no other cell's, and may be its again. The refusal's words when every port is taken.
+    /// A port for `cell`'s run, from `lease`'s range: the lowest no other cell of the table holds, no other cell's record names (`recorded`) and nothing listens on, one the system keeps connections on
+    /// (`connected`) after every other. Chosen and taken under the table's lock, so that two starts at once never take one port; a port the cell held before is no other cell's, and may be its again. The
+    /// refusal's words when every port is taken.
     pub fn lease(
         &self,
         cell: &Arc<Cell>,
         lease: &PortLease,
         recorded: &BTreeSet<i64>,
         listening: Option<&BTreeSet<i64>>,
+        connected: Option<&BTreeSet<i64>>,
     ) -> Result<i64, String> {
         let rows = self.rows();
         let held: BTreeSet<i64> = rows.iter().filter(|(id, _)| *id != cell.id).filter_map(|(_, other)| other.port()).collect();
-        let port = lease.pick(&held, recorded, listening)?;
+        let port = lease.pick(&held, recorded, listening, connected)?;
         cell.set_port(Some(port));
         Ok(port)
     }
@@ -423,11 +399,11 @@ mod tests {
         let table = table();
         let (none, lease) = (BTreeSet::new(), range(22001, 22003));
         let first = table.at("c1");
-        assert_eq!(table.lease(&first, &lease, &none, None), Ok(22001));
+        assert_eq!(table.lease(&first, &lease, &none, None, None), Ok(22001));
         let second = table.at("c2");
-        assert_eq!(table.lease(&second, &lease, &none, None), Ok(22002), "the first cell holds 22001");
+        assert_eq!(table.lease(&second, &lease, &none, None, None), Ok(22002), "the first cell holds 22001");
         assert_eq!(
-            table.lease(&first, &lease, &none, None),
+            table.lease(&first, &lease, &none, None, None),
             Ok(22001),
             "a cell's own port is no other cell's: it may be its again"
         );
@@ -435,16 +411,16 @@ mod tests {
         table.drop_cell("c1");
         let third = table.at("c3");
         assert_eq!(
-            table.lease(&third, &lease, &none, None),
+            table.lease(&third, &lease, &none, None, None),
             Ok(22001),
             "freed at the stop: the cell left the table, and its port with it"
         );
         table.release(&second);
         assert_eq!(second.port(), None, "a start that failed holds no port");
-        assert_eq!(table.lease(&table.at("c4"), &lease, &none, None), Ok(22002), "and its port is free again");
-        assert_eq!(table.lease(&table.at("c5"), &lease, &none, None), Ok(22003));
+        assert_eq!(table.lease(&table.at("c4"), &lease, &none, None, None), Ok(22002), "and its port is free again");
+        assert_eq!(table.lease(&table.at("c5"), &lease, &none, None, None), Ok(22003));
         assert_eq!(
-            table.lease(&table.at("c6"), &lease, &none, None),
+            table.lease(&table.at("c6"), &lease, &none, None, None),
             Err("no free port for a cell in 22001–22003".to_string()),
             "every port held: refused, and nothing is taken"
         );
@@ -459,7 +435,7 @@ mod tests {
                 let table = Arc::clone(&table);
                 std::thread::spawn(move || {
                     let cell = table.at(&format!("c{at}"));
-                    table.lease(&cell, &range(22001, 22100), &BTreeSet::new(), None).unwrap()
+                    table.lease(&cell, &range(22001, 22100), &BTreeSet::new(), None, None).unwrap()
                 })
             })
             .collect();
@@ -474,7 +450,7 @@ mod tests {
         let found = table.at("c22007");
         table.hold(&found, Some(22007));
         let lease = range(22007, 22008);
-        assert_eq!(table.lease(&table.at("c9"), &lease, &BTreeSet::new(), None), Ok(22008));
+        assert_eq!(table.lease(&table.at("c9"), &lease, &BTreeSet::new(), None, None), Ok(22008));
         assert_eq!(Cell::words("c9", Some(22008)), ":22008", "a cell that holds a port is said by it");
         assert_eq!(Cell::words("c9", None), "c9", "and one that holds none by its name");
     }

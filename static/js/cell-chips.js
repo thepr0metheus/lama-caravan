@@ -4,7 +4,7 @@ import { CellMake } from "./cell-make.js";
 import { EngineMark } from "./engine-mark.js";
 import { EngineWords } from "./engine-words.js";
 import { mbadge } from "./form.js";
-import { lang, t } from "./i18n.js";
+import { errorWords, lang, t } from "./i18n.js";
 import { runnerJobs, runnerRegistry } from "./llama-edit.js";
 import { cellJobs, JOB_LABELS, JOB_MARKS, jobsFromKinds } from "./model-jobs.js";
 import { _modelBenchKey, fetchServerBenchIfNeeded, serverBenchCache } from "./model-meta.js";
@@ -148,6 +148,8 @@ export class CellChips {
                t("cellCrashedTip", { count: String(crash.count),
                                      at: String(crash.at || "?"),
                                      reason: String(crash.reason || "?") })
+                 // Why its machine does not bring it back (issue #755), beside what it died of.
+                 + (crash.refused ? `\n\n${errorWords(crash.refused)}` : "")
                  + (crash.tail ? `\n\n${crash.tail}` : ""), "cell-crashed")
       : "";
     const staleSrcChip = (s.cellMeta || {}).sourceState === "stale"

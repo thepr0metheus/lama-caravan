@@ -174,6 +174,7 @@
 "ctx_slot_cfg_no_runner_registry_asis": [["nodeServerCardHtml", 4428, "d4b8a3d3670d3483"]],
 "crash_chip_says_how_many": [["nodeServerCardHtml", 4616, "20d84402d8607792"]],
 "crash_chip_carries_the_log_tail": [["nodeServerCardHtml", 4671, "090e42312818fbb6"]],
+"crash_note_says_why_it_does_not_come_back": [["nodeServerCardHtml", 5296, "b4fe0e65a9086617"], ["nodeServerCardHtml", 1344, "a8b87e9a8f9495b5"], ["nodeServerCardHtml", 5174, "3ab8943e5cb1d5c9"], ["nodeServerCardHtml", 1344, "a8b87e9a8f9495b5"], ["nodeServerCardHtml", 5156, "5353bc765dea49f2"], ["nodeServerCardHtml", 1344, "a8b87e9a8f9495b5"]],
 "error_block_title_carries_the_log_tail": [["nodeServerCardHtml", 5391, "34fa3f62e2b93b49"]],
 "error_block_title_without_a_tail": [["nodeServerCardHtml", 5377, "08bacd869ee2cf32"]],
 "crash_chip_absent_when_never": [["nodeServerCardHtml", 4219, "e4e012628b7fc685"]],

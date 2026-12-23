@@ -70,43 +70,42 @@ impl LlamaStart {
         self.fill_legacy_config(&model);
         let mut start = self.start;
         let id = start.cell_id()?;
-        let cell = start.cells.table.at(&id);
+        let cells = Arc::clone(&start.cells);
+        let cell = cells.table.at(&id);
+        let turn = match cells.turn(&cell) {
+            Ok(turn) => turn,
+            Err(busy) => return Ok(busy),
+        };
         // The machine's memory is asked before the port is leased: a start of a model that cannot be held there is refused by its own figure, and a refusal leaves the cell holding nothing (issue #166).
         // The bound of the machine answers last: the promise the ledger refuses is the figure the operator set, and its words name the way out (issue #203, step A3b).
-        if let Some(refusal) = start.busy(&cell).or_else(|| start.short_of_ram(&id)).or_else(|| start.above_bound(&cell)) {
+        if let Some(refusal) = start.short_of_ram(&id).or_else(|| start.above_bound(&cell)) {
             return Ok(refusal);
         }
+        // The shelf this start keeps its files on, and the cache told what it asks of it, before a byte is copied: the controller marks such
+        // a start `workFolder` — a runner whose engine needs a fast disk, and an assembly of an on-demand group (issue #303).
+        let keeper = Arc::clone(start.shelf()?.1);
         let port = start.lease_port(&cell)?;
         let environment = start.process_env()?;
         let config = start.config.clone();
         let name = ModelName::of(Some(&Value::Object(config.clone())), &model, &id);
-        cell.facts().name.clone_from(&name);
-        // What this start promises to keep in the machine's memory is recorded the moment the cell is its own: the next start is refused by it
-        // while this one is still loading (`MemoryLedger`), and the scope the process runs under is sized by the whole need beside it (issue #166, #189).
-        cell.facts().ram_mib = start.promised_ram();
-        cell.facts().ram_sizing = start.scope_sizing();
+        start.promises(&cell, &name);
         // The projector and the draft are this start's only when the command it was sent loads them: what follows, from the cache's word to the cell's report, reads these two.
         let args = SentArgs::of(&start.payload);
-        // The shelf this start keeps its files on, and the cache told what it asks of it, before a byte is copied: the controller marks such
-        // a start `workFolder` — a runner whose engine needs a fast disk, and an assembly of an on-demand group (issue #303).
-        let (_, keeper) = start.shelf()?;
         let work = start.work_folder();
         // The cache is told what this start asks of it before the first byte is copied: a trim that another start's end triggers must find these files wanted, whole or half copied.
-        start.cells.asks(&cell, &[model.clone(), mmproj.clone(), spec.clone()], keeper);
-        let cache_models = start.cache_models();
-        cell.facts().cache_models = cache_models;
-        start.begins(&cell, &model);
+        start.cells.asks(&cell, &[model.clone(), mmproj.clone(), spec.clone()], &keeper);
+        turn.begins(&model);
         let launch = LlamaLaunch {
             cells: Arc::clone(&start.cells),
             id: id.clone(),
             port,
-            cell,
+            cell: Arc::clone(&cell),
             binary,
             config,
             model,
             mmproj,
             spec,
-            cache_models,
+            cache_models: start.cache_models(),
             work,
             args,
             hints: start.hints(),
@@ -114,7 +113,7 @@ impl LlamaStart {
             name,
             runner,
         };
-        start.in_background(&id, move || launch.run());
+        start.in_background(&cell, move || launch.run());
         Ok(json!({"ok": true, "status": "starting", "phase": "resolving", "cellId": id, "port": port}))
     }
 }

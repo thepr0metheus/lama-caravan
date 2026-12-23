@@ -15,7 +15,7 @@ use super::beside::MachineStarts;
 use super::switch::{GroupSwap, OnDemandSwitch, SwapPhase};
 use super::view::{CellView, GroupView};
 use plumbing::log::Log;
-use rules::on_demand::Room;
+use rules::on_demand::{Room, ShareFacts};
 use rules::{Coerce, ScopeBound, YieldWhy};
 use serde_json::{Value, json};
 
@@ -34,19 +34,40 @@ impl OnDemandSwitch<'_> {
     const HISTORY: usize = 20;
 
     /// Those that leave card `card` are held: once the proxy has said their answers after the hold, and none of them runs, they stop, and
-    /// the next one starts. All of them or nobody: while one still answers none is stopped (issue #751).
-    pub(super) fn draining(&self, view: &GroupView, demand: &super::demand::Demand, swap: &mut GroupSwap, card: u32, now: f64) {
+    /// the next one starts. All of them or nobody: while one still answers none is stopped (issue #751), nor where the next one would have no
+    /// room any more (#755). `beside` the starts under way on the machine's other groups.
+    pub(super) fn draining(
+        &self,
+        view: &GroupView,
+        demand: &super::demand::Demand,
+        swap: &mut GroupSwap,
+        card: u32,
+        beside: &MachineStarts,
+        now: f64,
+    ) {
         let Some(SwapPhase::Draining { mut from, to, why, since }) = swap.lanes.get(&card).map(|lane| lane.phase.clone()) else {
             return;
         };
         let leaving: Vec<&CellView> = from.iter().filter_map(|cell| view.cell(cell)).collect();
-        // A person started one of them again meanwhile, and it leaves by the rule once it is loaded; or nobody waits for the card any more.
+        // A person started one of them again meanwhile, and it leaves by the rule once it is loaded; or the next one, on another card (#755); or
+        // nobody waits for the card any more.
         let again = leaving.iter().any(|cell| cell.arriving());
-        if again || view.cell(&to).is_none_or(|next| demand.of_cell(next).waiting == 0) {
+        let waits = |next: &&CellView| !next.elsewhere(card) && demand.of_cell(next).waiting > 0;
+        let Some(next) = view.cell(&to).filter(waits).filter(|_| !again) else {
             swap.lanes.entry(card).or_default().settle();
             return;
-        }
+        };
         if demand.at < since + Self::HOLD_SEEN || leaving.iter().any(|cell| demand.of_cell(cell).running > 0) {
+            return;
+        }
+        let pair = leaving.iter().chain([&next]).any(|cell| cell.mover.pair.is_some());
+        if !pair && !swap.has_room(view, card, next, &from, beside) {
+            Log::line(&format!(
+                "[on-demand] {}: {} stays on GPU {card}: {to} would not have room there any more",
+                view.group.id,
+                from.join(", ")
+            ));
+            swap.lanes.entry(card).or_default().settle();
             return;
         }
         // One that did not stop before is asked first: while it stays, the others need not go.
@@ -66,7 +87,6 @@ impl OnDemandSwitch<'_> {
             gone.push(cell.clone());
         }
         Log::line(&format!("[on-demand] {}: {} stopped on GPU {card} for {to} ({why:?})", view.group.id, from.join(", ")));
-        let pair = from.iter().chain([&to]).any(|name| view.cell(name).is_some_and(|cell| cell.mover.pair.is_some()));
         let stopped_at = swap.settled_at;
         let lane = swap.lanes.entry(card).or_default();
         if pair {
@@ -216,6 +236,22 @@ impl GroupSwap {
             card: free.map(|free| free + card_back),
             ram: view.free_ram_mib.map(|free| free + ram_back - own - beside.ram_mib - ScopeBound::RESERVE_MIB),
         }
+    }
+
+    /// Whether `cell` has the room it needs on card `card` once those of `gone` left it, as the rule gives it (`CardShare`). One whose need of
+    /// the card is not known has it where nobody else holds anything of the card.
+    pub(super) fn has_room(&self, view: &GroupView, card: u32, cell: &CellView, gone: &[String], beside: &MachineStarts) -> bool {
+        let need = cell.start_need();
+        let back: Vec<&str> = gone.iter().map(String::as_str).collect();
+        !(need.card.is_none() && self.in_use(view, card, gone))
+            && self.room_of(view, card, &back, beside).shortage(need).is_none()
+    }
+
+    /// Whether somebody on card `card`, apart from those of `gone`, holds something of it, or may.
+    pub(super) fn in_use(&self, view: &GroupView, card: u32, gone: &[String]) -> bool {
+        let holds = |cell: &str| view.cell(cell).is_none_or(|on| ShareFacts::in_the_way(on.holds(card).card));
+        let mut stay = self.lanes.get(&card).into_iter().flat_map(|lane| &lane.holders).filter(|(cell, _)| !gone.contains(cell));
+        stay.any(|(cell, _)| holds(cell))
     }
 
     /// Fields said of the swap under way on card `card`, kept until it closes.

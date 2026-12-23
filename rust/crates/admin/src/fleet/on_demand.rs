@@ -33,6 +33,8 @@ pub use switch::{OnDemandMemory, OnDemandSwitch};
 use view::GroupView;
 
 mod admission;
+mod after_fall;
+mod awaiting;
 mod beside;
 mod by_hand;
 mod cards;
@@ -43,6 +45,7 @@ mod evict;
 mod failures;
 mod hands;
 mod holders;
+mod lane;
 mod lanes;
 mod leaving;
 mod marks;

@@ -1,5 +1,6 @@
 //! How a request is told its failures: the entry's way for a consumer.
 
+use crate::on_demand::OnDemandMark;
 use crate::openai_error::OpenAiError;
 use serde_json::Value;
 
@@ -46,8 +47,9 @@ impl OpenAiDialect {
         error
     }
 
-    /// A failure of the caravan's own, in words that name nothing behind the model.
-    pub fn error(&self, status: u16, kind: &str) -> OpenAiError {
+    /// A failure of the caravan's own, in words that name nothing behind the model; `wait` — for how many seconds more it stands, where that is
+    /// known.
+    pub fn error(&self, status: u16, kind: &str, wait: Option<u64>) -> OpenAiError {
         if kind == "blocked" {
             return OpenAiError::paused();
         }
@@ -56,20 +58,23 @@ impl OpenAiDialect {
         }
         let told = if status < 500 { 502 } else { status };
         let code = if kind.is_empty() { "proxy_error" } else { kind };
+        let what = if kind == OnDemandMark::STOPPED { "was stopped while it was loading" } else { "failed" };
+        let when = wait.map_or_else(|| "later".to_string(), |wait| format!("in {}", OpenAiError::duration(wait)));
         OpenAiError {
             code: Some(code.to_string()),
-            ..OpenAiError::new(told, format!("The model `{}` failed. Try again later.", self.model))
+            retry_after: wait,
+            ..OpenAiError::new(told, format!("The model `{}` {what}. Try again {when}.", self.model))
         }
     }
 
     /// (status, body, fields) of a failure the caravan tells itself.
-    pub fn failure(&self, status: u16, kind: &str) -> Told {
-        self.error(status, kind).into()
+    pub fn failure(&self, status: u16, kind: &str, wait: Option<u64>) -> Told {
+        self.error(status, kind, wait).into()
     }
 
     /// The data of the error event once a stream is open.
-    pub fn stream_failure(&self, kind: &str) -> Value {
-        self.error(502, kind).payload()
+    pub fn stream_failure(&self, kind: &str, wait: Option<u64>) -> Value {
+        self.error(502, kind, wait).payload()
     }
 
     /// Whether an upstream header reaches the client.

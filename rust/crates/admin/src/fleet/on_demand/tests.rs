@@ -919,7 +919,12 @@ fn a_machine_s_own_start_after_the_controller_comes_back_is_refused_on_the_cards
     let words = format!(
         "{OTHER} would start on GPU 1, which the on-demand group {id} holds while it is on: run it on another card, or switch the group off first"
     );
-    assert_eq!(ops.start_request("hotel", OTHER), json!({"ok": false, "refused": true, "error": words}));
+    assert_eq!(
+        ops.start_request("hotel", OTHER),
+        json!({"ok": false, "refused": true, "error": words, "key": "onDemandStartHeld",
+            "params": {"cell": OTHER, "cards": "GPU 1", "group": id}}),
+        "the words for its journal, and what the board says them by"
+    );
     let own = ops.start_request("hotel", LLAMA);
     assert_eq!(
         (own["ok"].clone(), own["request"]["cellId"].clone()),

@@ -96,6 +96,7 @@ impl Exchange<'_> {
                     status: 503,
                     words: "the cell's queue gave up on the request".to_string(),
                     kind: "queue_timeout",
+                    wait: None,
                 },
             });
         }

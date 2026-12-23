@@ -564,20 +564,25 @@ mod tests {
         }
     }
 
-    /// Issue #751: when the machine read its cards, by its own clock, whichever way it said it — its beat, or its state asked by us.
+    /// Issue #751: when the machine read its cards, by its own clock, whichever way it said it — its beat, or its state asked by us. And beside it
+    /// the moment of the report itself, by that clock (#755).
     #[test]
     fn the_moment_the_cards_were_read_survives_both_reports() {
-        let said = json!({"host": {"id": "box"}, "gpusReadAt": 1_790_000_007_i64});
+        let said = json!({"host": {"id": "box"}, "gpusReadAt": 1_790_000_007_i64, "time": 1_790_000_008_i64});
         for payload in [&said, &HostReport::of_state(&said, "http://a:1", 100)] {
-            assert_eq!(HostReport::of(payload, 100).unwrap()["gpusReadAt"], 1_790_000_007_i64);
+            let record = HostReport::of(payload, 100).unwrap();
+            assert_eq!((&record["gpusReadAt"], &record["time"]), (&json!(1_790_000_007_i64), &json!(1_790_000_008_i64)));
         }
-        let old = json!({"host": {"id": "box"}});
+        let old = json!({"host": {"id": "box"}, "time": 1_790_000_008_i64});
         for payload in [&old, &HostReport::of_state(&old, "http://a:1", 100)] {
-            assert_eq!(
-                HostReport::of(payload, 100).unwrap().get("gpusReadAt"),
-                None,
-                "negative: an old scout's word names no moment"
-            );
+            let record = HostReport::of(payload, 100).unwrap();
+            for moment in ["gpusReadAt", "time"] {
+                assert_eq!(
+                    record.get(moment),
+                    None,
+                    "negative: an old scout's word names no moment to weigh by, and its record none"
+                );
+            }
         }
     }
 

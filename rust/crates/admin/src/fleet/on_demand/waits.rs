@@ -4,11 +4,12 @@
 use super::beside::MachineStarts;
 use super::course::Course;
 use super::demand::Demand;
+use super::failures::StartFailure;
 use super::place::{Place, SharedCard};
 use super::placement::Choice;
 use super::switch::{GroupSwap, SwapPhase};
 use super::view::{CellView, GroupView};
-use rules::on_demand::NoPlace;
+use rules::on_demand::{NoPlace, Room, RoomShortage, Shortfall};
 use rules::{Coerce, YieldWhy};
 use serde_json::{Value, json};
 
@@ -26,10 +27,10 @@ pub(super) struct Line<'a> {
 
 impl Line<'_> {
     /// Why the assembly failed to start, or why its requests wait, as a reason and its figures:
-    /// `failed` (its words), `starting` (on `card`, since when, and
-    /// the seconds its last start took), `draining` (a resident gives up its place: `why`), `leaving` (it gives its place to `next`),
+    /// `failed` (its words; `stopped` where a person stopped it as it loaded; `retryAt`, the second its requests are refused till, null where that
+    /// does not end by itself, and not there once a request is tried again), `starting` (on `card`, since when, and the seconds its last start took), `draining` (a resident gives up its place: `why`), `leaving` (it gives its place to `next`),
     /// `held` (an assembly of no group holds the card, issue #333), `free` (the card has a place), `behind` (another is ahead of it),
-    /// or `no-room` (too little memory on the card or the machine).
+    /// or `no-room` (too little memory on the card or the machine). `draining` and `no-room` name the memory that is short (`lacks`).
     pub(super) fn wait_reason(&self, cell: &CellView, serving: bool) -> Value {
         let (view, swap) = (self.view, self.swap);
         if view.group.on
@@ -37,7 +38,14 @@ impl Line<'_> {
             && !swap.reported_ready(view, cell)
             && let Some(words) = swap.failure_words(cell)
         {
-            return json!({"reason": "failed", "error": words});
+            let mut said = json!({"reason": "failed", "error": words});
+            if swap.failed.get(&cell.cell).is_some_and(StartFailure::stopped) {
+                Coerce::put(&mut said, "stopped", json!(true));
+            }
+            if let Some(refusal) = swap.refusal(view, cell, self.now) {
+                Coerce::put(&mut said, "retryAt", json!(refusal.retry_at));
+            }
+            return said;
         }
         let measured = cell.last_run.get("state").and_then(Value::as_str) == Some("measured");
         let took = cell.last_run.get("healthSeconds").cloned().filter(|_| measured);
@@ -51,6 +59,7 @@ impl Line<'_> {
                     if from.len() > 1 {
                         Coerce::put(&mut said, "holders", json!(from));
                     }
+                    Coerce::extend(&mut said, &self.short_now(cell, *card));
                     return said;
                 }
                 SwapPhase::Draining { from, to, since, .. } if from.contains(&cell.cell) => {
@@ -80,7 +89,7 @@ impl Line<'_> {
             Course::Sharing(card) => card,
         };
         // absent-ok: a request waits by the word of a proxy, which says what the residents do; the course found one of the cards shared.
-        let (card, place) = self.soonest(cell).unwrap_or((card, Place::Never(NoPlace::NoRoom)));
+        let (card, place) = self.soonest(cell).unwrap_or((card, Place::Never(NoPlace::NoRoom(Shortfall::default()))));
         let ahead = |other: &&CellView| {
             swap.lane_of(&other.cell).is_none()
                 && !swap.stands(view, other)
@@ -95,7 +104,32 @@ impl Line<'_> {
         if place == Place::After(Vec::new()) {
             return json!({"reason": "free", "card": card, "expectSeconds": took});
         }
-        json!({"reason": YieldWhy::NoRoom.code(), "card": card})
+        let mut said = json!({"reason": YieldWhy::NoRoom.code(), "card": card});
+        let lacks = match &place {
+            Place::Never(NoPlace::NoRoom(short)) if self.told(card) => short.json(),
+            Place::Never(NoPlace::NoRoom(short)) => Self::named(short.lacks.iter().copied()),
+            _ => self.short_now(cell, card),
+        };
+        Coerce::extend(&mut said, &lacks);
+        said
+    }
+
+    /// What is too little for a start of `cell` on `card` as it stands, while those there may leave. Nothing where no figure says it: what it
+    /// needs is not measured, or it takes two cards, which are cleared for it by no figure (`release_for_pair`).
+    fn short_now(&self, cell: &CellView, card: u32) -> Value {
+        let room = self.swap.room_of(self.view, card, &[], self.beside);
+        let need = if cell.mover.pair.is_some() { Room::default() } else { cell.start_need() };
+        Self::named(room.shortages(need))
+    }
+
+    /// `lacks` with no figure: each memory by its name alone, `{of}`.
+    fn named(short: impl Iterator<Item = RoomShortage>) -> Value {
+        json!({"lacks": short.map(|one| json!({"of": one.of()})).collect::<Vec<_>>()})
+    }
+
+    /// Whether what `card` does can be said with figures: the words of its machine and of the proxy are of now.
+    fn told(&self, card: u32) -> bool {
+        self.heard && self.swap.tells(self.view, card)
     }
 
     /// The occupied cards of the group `cell` may go on; none where it needs none of them.
@@ -132,7 +166,7 @@ impl Line<'_> {
             return self.occupied(cell).first().map_or(Value::Null, |card| Place::Failed.json(*card, alone));
         }
         match self.soonest(cell) {
-            Some((card, place)) if self.heard && self.swap.tells(self.view, card) => place.json(card, alone),
+            Some((card, place)) if self.told(card) => place.json(card, alone),
             _ => Value::Null,
         }
     }

@@ -133,7 +133,7 @@ pub use model_kind::{MayRead, ModelKind, RowKind};
 pub use model_name::ModelName;
 pub use model_queue::{LeaveTo, ModelQueuePolicy, QueueLeave};
 pub use model_schedules::{ModelSchedules, ScheduleState, WallClock, WeekWindows};
-pub use on_demand::{OnDemandMark, OnDemandState, YieldWhy};
+pub use on_demand::{AfterFailure, OnDemandMark, OnDemandState, YieldWhy};
 pub use openai_error::OpenAiError;
 pub use policy::Policy;
 pub use pool_refusal::PoolRefusal;

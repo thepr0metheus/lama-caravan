@@ -142,12 +142,13 @@ PINS = [
     ("wait_reasons", '',
      '''(() => { const names = (id) => ({ c1: "Flash-Basalt", c2: "Mini-Q4" })[id] || "?";
         const w = (reason, over = {}) => OnDemandWaits.words({ reason, ...over }, names);
-        return { failed: w("failed", { error: "no room on the card" }), starting: w("starting", { expectSeconds: 29.5 }),
+        return { failed: w("failed", { error: "no room on the card" }), stopped: w("failed", { error: "c2 was stopped while it was loading", stopped: true }), starting: w("starting", { expectSeconds: 29.5 }),
           startingNo: w("starting", { expectSeconds: null }), draining: w("draining", { holder: "c1" }), drainingMany: w("draining", { holder: "c1", holders: ["c1", "c2"] }), leaving: w("leaving", { next: "c2" }),
           behind: w("behind", { first: "c1" }), free: w("free", { expectSeconds: 47 }), freeNo: w("free", {}),
           noRoom: w("no-room", { card: 0 }), noCard: w("no-room", { card: null }),
           unknown: w("teleport"), none: w(null), noReason: w(undefined), noNames: w("draining", { holder: "cX" }) }; })()''',
      '''{"failed": {"key": "onDemandWhyFailed", "vars": {"why": "no room on the card"}},
+        "stopped": {"key": "onDemandWhyStopped", "vars": {}},
         "starting": {"key": "onDemandWhyStarting", "vars": {"time": "≈30 s"}},
         "startingNo": {"key": "onDemandWhyStartingNoTime", "vars": {}},
         "draining": {"key": "onDemandWhyDraining", "vars": {"name": "Flash-Basalt"}},
@@ -162,6 +163,28 @@ PINS = [
         "none": null, "noReason": null, "noNames": {"key": "onDemandWhyDraining", "vars": {"name": "?"}}}''',
      "известные причины названы. Без номера карты или оценки старта фраза обходится без них. Неизвестная причина показана как пришла. "
      "При отсутствии причины возвращается null"),
+
+    ("wait_names_the_memory_that_is_short", '',
+     """await (async () => { const names = (id) => ({ c1: "Qwen4", c2: "gemma" })[id] || "", GIB = 1024;
+        const ram = { of: "ram", needMiB: 36 * GIB, leftMiB: 34 * GIB }, card = { of: "card", needMiB: 30.5 * GIB, leftMiB: 24 * GIB };
+        const says = (over, reason = "no-room") => { const said = OnDemandWaits.words({ reason, card: 1, ...over }, names), of = said.detail || said; return t(of.key, of.vars); };
+        const all = () => [says({ lacks: [ram], without: ["c1"] }), says({ lacks: [card], without: ["c1"] }), says({ lacks: [ram, card], without: ["c1", "c2"] }),
+          says({ lacks: [{ ...ram, needMiB: 36 * GIB + 1, leftMiB: 36 * GIB - 1 }], without: ["c1"] }), says({ lacks: [{ ...ram, needMiB: 3 * GIB, leftMiB: 2.4 * GIB }], without: ["c1"] }),
+          says({ lacks: [{ of: "ram" }] }), says({ lacks: [{ of: "card" }] }), says({ lacks: [{ of: "ram" }, { of: "card" }] }), says({ lacks: [ram], without: [] }), says({ lacks: [] }), says({}),
+          says({ lacks: [{ of: "ram" }], holder: "c1", why: "no-room" }, "draining"), says({ lacks: [{ of: "card" }], holder: "c1", why: "no-room" }, "draining"), says({ holder: "c1", why: "no-room" }, "draining")];
+        const en = all(); await I.setLang("ru"); try { return { ru: all(), en, shape: OnDemandWaits.words({ reason: "no-room", card: 1, lacks: [ram], without: ["c1"] }, names) }; } finally { await I.setLang("en"); } })()""",
+     """{"ru": ["ждёт: нужно 36 ГиБ ОЗУ, без Qwen4 будет 34", "ждёт: нужно 30,5 ГиБ на GPU 1, без Qwen4 будет 24",
+               "ждёт: нужно 36 ГиБ ОЗУ, без Qwen4, gemma будет 34; нужно 30,5 ГиБ на GPU 1, без Qwen4, gemma будет 24", "ждёт: нужно 36,1 ГиБ ОЗУ, без Qwen4 будет 35,9", "ждёт: нужно 3 ГиБ ОЗУ, без Qwen4 будет 2,4",
+               "ждёт: машине не хватает ОЗУ", "ждёт: на GPU 1 не осталось места", "ждёт: машине не хватает ОЗУ, и на GPU 1 не осталось места", "ждёт: машине не хватает ОЗУ",
+               "ждёт: на GPU 1 не осталось места", "ждёт: на GPU 1 не осталось места", "ждёт: машине не хватает ОЗУ", "ждёт: на GPU 1 не осталось места", "ждёт: на GPU 1 не осталось места"],
+        "en": ["waits: needs 36 GiB of RAM, without Qwen4 there would be 34", "waits: needs 30.5 GiB on GPU 1, without Qwen4 there would be 24",
+               "waits: needs 36 GiB of RAM, without Qwen4, gemma there would be 34; needs 30.5 GiB on GPU 1, without Qwen4, gemma there would be 24", "waits: needs 36.1 GiB of RAM, without Qwen4 there would be 35.9", "waits: needs 3 GiB of RAM, without Qwen4 there would be 2.4",
+               "waits: the machine is short of RAM", "waits: no room left on GPU 1", "waits: the machine is short of RAM, and no room is left on GPU 1", "waits: the machine is short of RAM",
+               "waits: no room left on GPU 1", "waits: no room left on GPU 1", "waits: the machine is short of RAM", "waits: no room left on GPU 1", "waits: no room left on GPU 1"],
+        "shape": {"key": "onDemandWhyLacks", "vars": {"lacks": "нужно 36 ГиБ ОЗУ, без Qwen4 будет 34"}}}""",
+     "#755: машине не хватало 2 ГиБ ОЗУ, а строка писала «на GPU 1 не осталось места». Названа та память, о которой говорит контроллер (`waits.lacks`), и рядом 2 числа: сколько нужно и сколько будет "
+     "без тех, кого он назвал (`without`). Мало обеих — названы обе. Близкие числа не читаются одинаково: нужное округлено вверх, остаток вниз. Дробь пишется по языку страницы: 30,5 по-русски, 30.5 по-английски. Чисел нет — слова без чисел, и у «карты уступают» "
+     "тоже. negative: контроллер не назвал память или он старый — слова прежние"),
 
     ("wait_names_who_leaves_for_an_unknown_size", '',
      """await (async () => { const says = (waiting) => { const g = swapGroup({ waiting: { lastRun: UNMEASURED, goes: { card: 1, reason: "busy" }, ...waiting } }); return g.whyWords(g.member("c2")); };
@@ -182,6 +205,18 @@ PINS = [
         "не стартует: CUDA error: out of memory"]""",
      "#751, уточнение 15: модель неизвестного размера не поместилась и на свободной карте — ради неё больше никого не снимают (`place.why: failed`). Строка говорит и причину, и "
      "что делать. negative: обычный отказ на 30 с — только причина"),
+
+    ("wait_says_when_a_long_refusal_ends", '',
+     """await (async () => { const FELL = { reason: "failed", error: "CUDA error: out of memory" }, STOPPED = { reason: "failed", error: "c2 was stopped while it was loading", stopped: true };
+        const says = (waits, over = {}, clock = NOW) => { const g = swapGroup({ waiting: { mark: "failed", waits, goes: { card: null, reason: "failed" }, ...over } }); g.now = clock; return g.whyWords(g.member("c2")); };
+        const all = () => [says({ ...FELL, retryAt: NOW + 600 }), says({ ...FELL, retryAt: NOW + 600 }, {}, null), says({ ...FELL, retryAt: NOW + 30 }), says(FELL), says({ ...FELL, retryAt: null }, nobody("failed")), says({ ...STOPPED, retryAt: NOW + 30 })];
+        const en = all(); await I.setLang("ru"); try { return { ru: all(), en }; } finally { await I.setLang("en"); } })()""",
+     """{"ru": ["не стартует: CUDA error: out of memory · первый запрос после 00:26 запустит её снова", "не стартует: CUDA error: out of memory", "не стартует: CUDA error: out of memory", "не стартует: CUDA error: out of memory",
+               "не стартует: CUDA error: out of memory · Караван больше не снимает ради неё другие модели: поменяйте её настройки или выключите и включите группу", "остановлена, пока загружалась"],
+        "en": ["will not start: CUDA error: out of memory · the first request after 12:26 AM starts it again", "will not start: CUDA error: out of memory", "will not start: CUDA error: out of memory", "will not start: CUDA error: out of memory",
+               "will not start: CUDA error: out of memory · the caravan takes no other model off for it any more: change its settings, or switch the group off and on", "stopped while it was loading"]}""",
+     "#755: модель, упавшая дважды подряд, получает отказ на 10 минут, и строка называет час, после которого запрос запустит её снова (`waits.retryAt`). Остановленную человеком называет остановленной, "
+     "а не «не стартует». negative: обычный отказ на 30 с, страница без часов, отказ без часа и отказ без срока (`null`) — слова прежние"),
 
     ("waits_how_an_estimate_reads", '',
      '[OnDemandWaits.approx(29.5), OnDemandWaits.approx(0), OnDemandWaits.approx(null), OnDemandWaits.approx(-5)]',
@@ -616,7 +651,7 @@ PINS = [
           noRoom: [said("ru", "onDemandWhyNoRoom", { card: 0 }), said("zh", "onDemandWhyNoRoom", { card: 0 })],
           holders: langs.map((code) => said(code, "machineHolders", { count: 2 })),
           page: t("onDemandReading") }; })()''',
-     '''{"count": 169, "missing": [], "mismatched": [],
+     '''{"count": 181, "missing": [], "mismatched": [],
         "requests": [["0 requests", "1 request", "3 requests"], ["0 запросов", "1 запрос", "3 запроса"],
           ["0 solicitudes", "1 solicitud", "3 solicitudes"], ["0 Anfragen", "1 Anfrage", "3 Anfragen"],
           ["0 个请求", "1 个请求", "3 个请求"], ["لا طلب", "طلب واحد", "3 طلبات"]],

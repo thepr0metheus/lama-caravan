@@ -13,7 +13,7 @@ const AHEAD: i64 = 5_000;
 
 /// A run as its scout names it: the cell, its process, how many seconds it runs, and how many ago it got ready — none while it loads.
 #[derive(Clone, Copy)]
-struct Run(&'static str, i64, i64, Option<i64>);
+pub(super) struct Run(pub(super) &'static str, pub(super) i64, pub(super) i64, pub(super) Option<i64>);
 
 impl Run {
     /// The fields a scout says of a llama.cpp's run, its memory measured at its first healthy answer.
@@ -34,7 +34,7 @@ impl Run {
 
 impl Stand {
     /// The machine reports as its scout does since #751: its runs, then its card, read `ago` seconds before.
-    fn says(&self, runs: &[Run], free_mib: i64, ago: i64) {
+    pub(super) fn says(&self, runs: &[Run], free_mib: i64, ago: i64) {
         self.says_with_ram(runs, free_mib, ago, 40.0);
     }
 
@@ -43,7 +43,7 @@ impl Stand {
     }
 
     /// That report, or the machine's state asked of its scout.
-    fn said(&self, runs: &[Run], free_mib: i64, ago: i64, used_gb: f64) -> Value {
+    pub(super) fn said(&self, runs: &[Run], free_mib: i64, ago: i64, used_gb: f64) -> Value {
         let now = self.clock.epoch() as i64 + AHEAD;
         let apps: Vec<Value> = runs
             .iter()
@@ -59,7 +59,7 @@ impl Stand {
     }
 
     /// `cell` is started past the switch from now on, as the board's button does.
-    fn by_hand(&self, cell: &str) -> StartByHand<'_> {
+    pub(super) fn by_hand(&self, cell: &str) -> StartByHand<'_> {
         let record = self.app.admin.change(|doc| Topology::of(doc).hosts()["hotel"].clone());
         self.app.on_demand.starts_by_hand("hotel", cell, &record)
     }
@@ -74,7 +74,7 @@ impl Stand {
     }
 
     /// LONE is an assembly of the group too, measured.
-    fn with_lone(self) -> Self {
+    pub(super) fn with_lone(self) -> Self {
         OnDemandGroups::of(&self.app).add(&json!({"groupId": self.group(), "cellId": LONE})).unwrap();
         self.measure(LONE, 8_192, 4_096);
         self
@@ -91,7 +91,7 @@ impl Stand {
     }
 
     /// So many seconds of passes, each with the proxy's word of its moment.
-    fn seconds(&self, count: u64, said: &[(&str, Option<f64>, usize, Option<f64>)]) {
+    pub(super) fn seconds(&self, count: u64, said: &[(&str, Option<f64>, usize, Option<f64>)]) {
         for _ in 0..count {
             self.pass(1);
             self.proxy(said);
@@ -101,7 +101,7 @@ impl Stand {
 }
 
 /// NEXT waits for the card since a while.
-const WAITS: [(&str, Option<f64>, usize, Option<f64>); 1] = [(NEXT, Some(995.0), 0, None)];
+pub(super) const WAITS: [(&str, Option<f64>, usize, Option<f64>); 1] = [(NEXT, Some(995.0), 0, None)];
 
 /// The reader's experiment on !1227: the report says 9000 MiB free, read as ON still loaded; 1000 are left once it is ready, and NEXT needs
 /// 8192. Started by that figure, NEXT died with «CUDA error: out of memory».
@@ -118,6 +118,24 @@ fn a_reading_of_before_a_load_gives_the_card_to_nobody() {
     stand.says(&[Run(ON, 70, 34, Some(6))], 9_000, 0);
     stand.seconds(2, &WAITS);
     assert_eq!(stand.hands.done(), [format!("start {NEXT}")], "negative: a reading of after the load gives it the room it says");
+}
+
+/// The reader's experiment on !1234: the machine's clock was set back an hour as ON ran, so ON «got ready» after every reading of the cards. NEXT
+/// was not started for twenty minutes, the machine was asked 400 times, and nothing said why. A moment later than the report itself is of
+/// another clock, and says nothing of when the cards were read.
+#[test]
+fn a_clock_set_back_holds_up_nobody() {
+    for (name, back, goes) in [("set-back", 3_600, true), ("not-set", 0, false)] {
+        let stand = Stand::measured_pair(&format!("clock-{name}"), 1_000.0);
+        let mut said = stand.said(&[Run(ON, 70, 300, Some(3))], 9_000, 7, 40.0);
+        for moment in ["time", "gpusReadAt"] {
+            said[moment] = json!(said[moment].as_i64().unwrap() - back);
+        }
+        FleetReads::of(&stand.app).record(&said, false).unwrap();
+        stand.seconds(2, &WAITS);
+        let started = if goes { vec![format!("start {NEXT}")] } else { Vec::new() };
+        assert_eq!(stand.hands.done(), started, "{name}: the cards were read 4 s before ON got ready, by one and the same clock");
+    }
 }
 
 /// Trap 2 of #751: the report was made as ON loaded, and came after. Whatever it says is free, ON still takes.
