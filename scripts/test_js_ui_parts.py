@@ -223,8 +223,7 @@ out.menu = {
   full: new P.Menu({ label: "Machine <actions>", attrs: 'data-t="m"', items: [{ text: "Reboot…", attrs: 'data-reboot-host="box"', title: 'a "b"' }, "-",
                                                                  { text: "Power off…", danger: true, disabled: true }] }).html(),
   empty: new P.Menu({ label: "x" }).html(),
-  choice: new P.Menu({ label: "Group GPU 1", open: true, error: "shelf <full>", note: "No other <cells>",
-    items: [{ text: "Assembly <A>", label: "Assembly <A> on GPU 1", detail: "needs <more>", disabled: true }] }).html(),
+  noted: new P.Menu({ label: "Group GPU 1", open: true, note: "Not for <this> model", items: [{ text: "Block <A>", disabled: true }] }).html(),
   over: new P.Menu({ label: "Engine", over: true, toggle: 'data-t="acts" data-t-id="zeta"', items: [{ text: "On <params>", href: "/params?engine=a&b", mark: "<svg>", attrs: 'data-t="go"' },
     { text: "Block", attrs: 'data-t="block"' }] }).html(),
   noLabel: err(() => new P.Menu({ items: [] })),
@@ -722,11 +721,11 @@ def main():
           and '<a href="/params?engine=a&amp;b" role="menuitem" class="ui-menu-item" data-t="go"><span aria-hidden="true"><svg></span> On &lt;params&gt;</a>' in mn["over"]
           and '<button type="button" role="menuitem" class="ui-menu-item" data-t="block">Block</button>' in mn["over"],
           "меню поверх страницы (#748): список идёт в верхний слой браузера, у кнопки свои крючки, пункт с адресом — ссылка со значком, соседний — кнопка")
-    check(not any("popover" in mn[name] or "<a " in mn[name] for name in ("full", "empty", "choice")), "negative: без `over` и `href` меню прежнее: ни верхнего слоя, ни ссылок")
-    check('aria-expanded="true"' in mn["choice"] and 'role="menu" aria-label="Group GPU 1">' in mn["choice"]
-          and 'role="alert">shelf &lt;full&gt;' in mn["choice"] and 'No other &lt;cells&gt;' in mn["choice"]
-          and 'aria-label="Assembly &lt;A&gt; on GPU 1" aria-description="needs &lt;more&gt;" disabled>Assembly &lt;A&gt;<small>needs &lt;more&gt;</small>' in mn["choice"],
-          "открытое меню сохраняет отказ, а недоступный пункт показывает причину и имя группы")
+    check(not any("popover" in mn[name] or "<a " in mn[name] for name in ("full", "empty", "noted")), "negative: без `over` и `href` меню прежнее: ни верхнего слоя, ни ссылок")
+    check('aria-expanded="true"' in mn["noted"] and mn["noted"].endswith(
+              '<div class="ui-menu-list" role="menu" aria-label="Group GPU 1"><button type="button" role="menuitem" class="ui-menu-item" disabled>Block &lt;A&gt;</button>'
+              '<p class="ui-menu-note">Not for &lt;this&gt; model</p></div></div>'),
+          "меню, нарисованное открытым: список не скрыт, закрытый пункт, под пунктами — примечание")
     check(mn["noLabel"] == "Menu: needs a label" and mn["noWords"] == "Menu item: needs its words",
           "negative: меню без подписи и пункт без слов — отказ")
     pg = got["page"]

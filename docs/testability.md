@@ -2485,7 +2485,7 @@ Since #738 the drawer has one detailed list. A `data-build-fold` button keeps it
 header and its actions visible. Its count changes to matches/total while filtering.
 `data-build-id` identifies the row across updates. Its `.build-line` carries `data-build-phase`. The pick button’s `aria-label` and `title` give the status and number.
 No row says its state in visible words (#737): the dot says it, dotted for `unknown`, and only the memory stands at the right (`.build-data`). `[data-build-summary]` counts the whole machine even during search. `data-build-mixed` marks a mix of known
-and uncertain states. Group menu actions `data-od-list-press` = `move-in` or `move-out` carry `data-od-list-cell` and `data-od-list-group`.
+and uncertain states.
 The `machine-map-group` caption with `data-t-id="outside"` follows them. It lists every other assembly of the machine once by cell ID,
 independent of the model picked in Models. Running assemblies come first, then those starting or stopping, then the rest in machine order.
 Stopped assemblies use `machine-map-config` with the model, quant, engine and any duplicate reference (#110). If membership is unavailable
@@ -2514,8 +2514,8 @@ and puts `on-demand-list-switch-refused` beside it (#737): an «!» with no word
 begins with the same reason. It stands until the next press, and goes when the group comes to stand where the refused press asked. The reason is said
 aloud once, in `on-demand-list-voice` under the list (`role="alert"`, drawn empty). Nothing under the rows says a word of it: the two ways out of a
 card held by an assembly outside the group, `data-od-list-press="take-and-switch"` and `"stop-and-switch"`, are built by
-`OnDemandList.recover` for the card's tile on Routing (#754), and the drawer draws neither. The same group's menu offers `choose-in` and
-`choose-out`, which show options `move-in` or `move-out` with `data-od-list-cell`. The card caption takes the group colour while the group is on.
+`OnDemandList.recover` for the card's tile on Routing (#754), and the drawer draws neither. The menu has the two lines named above and no other
+(#737): an assembly is moved by its grip. The card caption takes the group colour while the group is on.
 Under the head each assembly of the group has a row: a running one or one on its
 way has the same row as outside the group (`machine-map-legend`, its figure, colour and call line), one that stands
 `on-demand-list-row` (`aria-pressed`, `[data-machine-pick]`), and one the machine does not list `on-demand-list-row` with
@@ -2673,8 +2673,8 @@ The panel leaves the lanes exposed during a drag. The map and launch block keep 
 On a short phone screen with an empty builder, drag a row and check that the page can scroll the lanes to the top.
 Hold the pointer at the list's bottom edge to scroll to a group. Check the drop with `elementFromPoint` and the
 group's add or remove request. Both confirmation buttons leave a pinned panel open and return focus to the group switch.
-Across a live update or redraw, check the focused menu item's `data-od-list-press` and `data-od-list-cell` within the
-same group. If the item disappears, focus returns to the menu button. The active number field keeps its caret.
+Across a live update or redraw, check the focused menu item's `data-od-list-press` within the same group. If the item
+disappears, focus returns to the menu button. The active number field keeps its caret.
 The list inside the Models panel (under the map until #491; the bench of cards went on 2026-11-02, and `machine-bench`, `machine-bench-cell`, `machine-bench-ctx`,
 `machine-bench-job`, `machine-bench-repo` and `machine-bench-rate` with it) is `machine-models` (`data-t-state` = `models`, or `empty` when neither the library nor a cell
 names one): a `machine-model` per model's folder (`data-t-id` = the folder, `data-t-state` = `cells` or `none`), by name whatever the case (issue #121),

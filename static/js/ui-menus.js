@@ -1,8 +1,8 @@
 // The parts' "⋯" menus come alive here (ui-parts.js, Menu), for every screen at once: one listener on the document, bound
 // once by the page's entry. A menu opens by its button, and closes by its button again, by Escape (the focus back on its
 // button), by a click anywhere outside it, and when one of its items is chosen — the item's own listener, the board's,
-// runs as well: the menu only steps out of the way. A choice that stays in the menu may ask for confirmation above it.
-// The confirmation takes its own clicks and Escape. One menu is open at a time. A list that stands over the page (`popover`, Menu `over`) goes to the
+// runs as well: the menu only steps out of the way. A question can come up over an open menu — a row carried into a group leaves
+// the menu as it stood — and takes its own clicks and Escape. One menu is open at a time. A list that stands over the page (`popover`, Menu `over`) goes to the
 // browser's top layer while it is open: a room that scrolls does not cut it, and ui.css keeps it by its button.
 //
 // Escape that closes a menu is the menu's: no listener after this one sees it, and the cell window's own Escape stands
@@ -62,7 +62,7 @@ export class UiMenus {
     const item = target?.closest?.(".ui-menu-item");
     if (item) {
       // A list over the page goes with the keyboard in it: its button takes that, as after Escape.
-      if (!item.hasAttribute("data-ui-menu-keep-open")) this.closeAll(!!item.closest(UiMenus.LIST)?.popover);
+      this.closeAll(!!item.closest(UiMenus.LIST)?.popover);
       return;
     }
     if (!target?.closest?.(UiMenus.LIST)) this.closeAll();

@@ -77,6 +77,12 @@ export class MachineBuildsPanel {
       state.apply(panel);
       this.scroll(panel, previous);
     });
+    // A group's menu opens in the list, under its heading. At the list's lower edge that is out of sight: the list brings it up whole (#737).
+    doc.addEventListener("click", e => {
+      const list = e.target.closest?.("[data-ui-menu-toggle]")?.closest("[data-machine-legend]");
+      const menu = list?.querySelector(".ui-menu-list:not([hidden])");
+      if (menu) list.scrollTop += Math.max(0, Math.ceil(menu.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom));
+    });
   }
 
   apply(panel) {

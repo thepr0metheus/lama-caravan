@@ -914,11 +914,7 @@ a.ui-menu-item { box-sizing: border-box; text-decoration: none; }
 .ui-menu-item:focus-visible { outline: 2px solid var(--ui-act); outline-offset: -2px; }
 .ui-menu-item--danger { color: color-mix(in srgb, var(--ui-bad) 72%, var(--ui-text)); }
 .ui-menu-item[disabled] { opacity: .5; cursor: default; }
-.ui-menu-item--detailed { flex-direction: column; align-items: start; justify-content: center; padding-block: var(--ui-s1); }
-.ui-menu-item--detailed[disabled] { color: var(--ui-muted); opacity: 1; }
-.ui-menu-item--detailed small { margin-top: var(--ui-s1); color: var(--ui-text-dim); }
 .ui-menu-note { margin: var(--ui-s1) var(--ui-s2); color: var(--ui-text-dim); font-size: var(--ui-fs-fact); overflow-wrap: anywhere; }
-.ui-menu-note--error { color: var(--ui-bad); }
 .ui-menu-sep { height: 1px; margin: 4px 6px; background: var(--ui-line); }
 .ui-addr {
   display: inline-flex;

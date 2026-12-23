@@ -154,7 +154,7 @@ BREAKAGES = {
     "test_js_machine_edge_tabs": [
         ([], "static/js/machine-head.js", "body: `${grid}${drawer.html()}`", "body: grid"),
         ([], "static/js/machine-drawer.js", 'if (e.target.closest("#confirmOverlay")) return;', ''),
-        ([], "static/js/machine-drawer.js", "el.dataset.odListCell === focus.cell && ", ""),
+        ([], "static/js/machine-drawer.js", "el.dataset.odListPress === focus.action && ", ""),
         # The tab's box belongs to the board alone (the owner, 2026-12-05: «сделай как на нём»): a narrower label here is the
         # same fact in two places, and the two drawers drift apart again.
         ([], "static/css/machine.css", ".machine-drawer .edge-tab { position: static; }",
@@ -2204,20 +2204,18 @@ BREAKAGES = {
          ".quants-row.is-low { opacity: .62; }",
          ".quants-row.is-low { opacity: .62; color: #ff0000; }"),
     ],
-    # Issue #457: switch and recovery addresses, palette order, and the controller's verdicts in the group menu.
+    # Issue #457: switch and recovery addresses, palette order, and the controller's verdicts on a drag.
     "test_js_on_demand_list": [
         ([], "static/js/on-demand-list.js", "static SERIES = [4, 2];", "static SERIES = [2, 4];"),
         ([], "static/js/on-demand-list.js", "on: group.on, busy, disabled: busy", "on: !group.on, busy, disabled: busy"),
         ([], "static/js/on-demand-view.js", "const on = intended ?? !group.on;", "const on = !group.on;"),
         ([], "static/js/on-demand-view.js", "{ groupId, cellId, switchOn: true }", "{ groupId, cellId }"),
         ([], "static/js/on-demand-view.js", "{ groupId, on: true, stopCellId: cellId }", "{ groupId, on: true }"),
-        ([], "static/js/on-demand-drop.js", 'if (move.decision !== "ok") {',
-         'if (move.decision !== "ok" && !(menu && !move.transfer && move.decision === "no")) {'),
+        ([], "static/js/on-demand-drop.js", 'if (move.decision !== "ok") {', 'if (move.decision !== "ok" && move.decision !== "no") {'),
         ([], "static/js/on-demand-view.js", "feedback: OnDemandList.switchKey(groupId)", "feedback: OnDemandList.groupKey(groupId)"),
         ([], "static/js/on-demand-view.js", '      reread: true,\n      rereadOnRefusal:', '      reread: false,\n      rereadOnRefusal:'),
         ([], "static/js/on-demand-drop.js", "if (!await move.question(view)) return false;",
-         "if (!(menu && !move.out && move.runs) && !await move.question(view)) return false;"),
-        ([], "static/js/on-demand-list.js", "open, error, ...this.choices(group, way, label, busy)", "open, ...this.choices(group, way, label, busy)"),
+         "if (!(!move.out && move.runs) && !await move.question(view)) return false;"),
         ([], "static/js/on-demand-list.js", '(menu?.contentHtml() || "")', '(menu?.html() || "")'),
         # #737: the «!» of a refused switch — its name and hint, the hint of the switch, how long it stands and when it is said aloud.
         ([], "static/js/on-demand-list.js", 'aria-label="${why}" title="${why}" data-t="on-demand-list-switch-refused"',
@@ -2226,11 +2224,25 @@ BREAKAGES = {
         ([], "static/js/on-demand-view.js", "?.on === this.listAsked.get(groupId)) {", "?.on === null) {"),
         ([], "static/js/on-demand-view.js", '      this.say("");\n', ""),
         ([], "static/js/on-demand-view.js", "        if (refused) this.say(", "        this.say("),
+        # #737 remark 10: the group's menu is two lines and the rule between them, and the drag is the only way in and out: its lock, its reason and
+        # where its refusal leaves the keyboard.
+        ([], "static/js/on-demand-list.js", '      "-",\n', '      { text: t("onDemandListTransferIn") },\n      "-",\n'),
+        ([], "static/js/on-demand-list.js", '      "-",\n', ""),
+        ([], "static/js/on-demand-drop.js", "    this.pending.add(cellId);\n", ""),
+        ([], "static/js/on-demand-drop.js", "    for (const lock of keys) view.listBusy.add(lock);\n", ""),
+        ([], "static/js/on-demand-drop.js", "        else show(move.reason);\n", ""),
+        ([], "static/js/on-demand-view.js", '    view.focusList(said.odListGroup, "on-demand-list-menu", "[data-ui-menu-toggle]");\n', ""),
+        ([], "static/js/on-demand-view.js", "    view.doc.activeElement?.blur?.();\n", ""),
+        ([], "static/js/on-demand-view.js", "event.detail > 1 && ", "false && "),
+        ([], "static/js/on-demand-view.js", 'event.detail > 1 && listed.closest(".ui-menu-list")', "event.detail > 1"),
     ],
     # #737: a build's row says its state with its dot, its hint and its name, and with no word at the right.
     "test_js_builds_rows": [
         ([], "static/js/machine-builds-row.js", '<span class="build-data">', '<span class="build-data">${escapeHtml(state)} '),
         ([], "static/js/machine-builds-row.js", "quant, row.tId, state,", "quant, row.tId,"),
+        # #737 remark 10: a group's menu opened under the list's lower edge comes into sight, and one in sight moves nothing.
+        ([], "static/js/machine-builds-panel.js", "if (menu) list.scrollTop += ", "if (menu && !list) list.scrollTop += "),
+        ([], "static/js/machine-builds-panel.js", "list.scrollTop += Math.max(0, Math.ceil(", "list.scrollTop += (Math.ceil("),
     ],
     # Issue #458: the machine's GPU lanes and group list after removing the old controls.
     "test_js_on_demand": [
@@ -2370,10 +2382,9 @@ BREAKAGES = {
     "test_js_ui_parts": [
         ([], "static/js/ui-parts.js", 'if (!this.badge) return words;', "if (!this.badge || !this.labelSeries) return words;"),
         ([], "static/js/ui-parts.js", 'JSON.stringify([labelSeries ?? null, badge || ""])', 'JSON.stringify([badge || ""])'),
-        ([], "static/js/ui-parts.js", 'class="ui-menu-note ui-menu-note--error" role="alert"', 'class="ui-menu-note ui-menu-note--error"'),
+        ([], "static/js/ui-parts.js", '<p class="ui-menu-note">${escapeHtml(this.note)}</p>', '<p class="ui-menu-note">${this.note}</p>'),
     ],
     "test_js_ui_menus": [
-        ([], "static/js/ui-menus.js", 'if (!item.hasAttribute("data-ui-menu-keep-open")) this.closeAll(', "this.closeAll("),
         ([], "static/js/ui-menus.js", "!!item.closest(UiMenus.LIST)?.popover", ""),
         ([], "static/js/ui-menus.js", "    if (list.popover) list.showPopover?.();\n", ""),
         ([], "static/js/ui-menus.js", '    if (this.doc.querySelector?.("#confirmOverlay:not([hidden])")) return;\n', ""),

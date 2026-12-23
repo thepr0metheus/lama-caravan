@@ -18,9 +18,9 @@ class RackConfirm(RackTransfer):
         node.servers.push({...node.servers[0],cellId,model:cellId});
       probe.view.name=()=>"author/Qwen · Q4"+(document.documentElement.lang==="ru"?"":"W".repeat(240));
       await probe.refreshOnDemand("preview");draw();await next();
-      window.targetMenu=()=>panel().querySelector('[data-t="on-demand-list-menu"][data-t-id="'+probe.reading.groups[0].id+'"]');
-      window.toggle=()=>targetMenu().querySelector("[data-ui-menu-toggle]");
-      toggle().scrollIntoView();toggle().focus();
+      window.menu=()=>row().closest("[data-machine-legend]").querySelector('[data-t="on-demand-list-menu"][data-t-id="'+owner()+'"]');
+      window.toggle=()=>menu().querySelector("[data-ui-menu-toggle]");
+      window.list=()=>menu().querySelector(".ui-menu-list");
       probe.clicks=[];
       document.addEventListener("click", e=>probe.clicks.push(e.target.id),true);
     })()"""
@@ -40,7 +40,7 @@ class RackConfirm(RackTransfer):
         self.c.call("Input.dispatchKeyEvent", dict(type="keyDown", key="Enter", windowsVirtualKeyCode=13, text="\r"))
         self.c.call("Input.dispatchKeyEvent", dict(type="keyUp", key="Enter", windowsVirtualKeyCode=13))
 
-    def question(self, width, height, theme, lang):
+    def question(self, width, height, theme, lang, menu=False):
         self.start("dialog", True)
         self.rack.output = os.getenv("CONFIRM_SHOTS")
         c = self.c
@@ -50,16 +50,12 @@ class RackConfirm(RackTransfer):
         }})""")
         c.eval(self.setup)
         assert c.eval("panel().querySelectorAll('.build-line [data-machine-pick]').length===6")
-        self.enter()
-        for action in ("choose-in", "move-in"):
-            for _ in range(8):
-                if c.eval("document.activeElement.dataset.odListPress") == action:
-                    break
-                c.key("Tab", 9)
-                c.eval("next()")
-            assert c.eval("[document.activeElement.dataset.odListPress,document.activeElement.dataset.odListGroup]") == [action,self.target]
+        if menu:
+            # A menu left open does not stand in the way of a drag, and stays open under its question.
+            c.eval("toggle().scrollIntoView({block:'center'});toggle().focus()")
             self.enter()
-            c.eval("next()")
+            assert c.eval("!list().hidden")
+        self.invoke("drag", self.target)
         time.sleep(.3)
         _, asks, owner = self.observed(0)
         assert len(asks) == 1 and self.cell in asks[0] and owner == self.source, asks
@@ -94,7 +90,8 @@ class RackConfirm(RackTransfer):
         c = self.c
         self.rack.screenshot(name)
         cancel = self.bounds(name, "confirmCancel")
-        assert cancel["focus"]
+        # The keyboard stands on «Cancel» at once. After a mouse its frame is drawn at the first key, which the steps below press.
+        assert c.eval("document.activeElement===confirmCancel")
         yes = self.bounds(name, "confirmDelete")
         assert all(box["first"] and box["last"] for box in (cancel, yes)), (cancel, yes)
         self.read(name, "confirmTitle")
@@ -123,7 +120,13 @@ class RackConfirm(RackTransfer):
         print(name, action, clicks, wire)
         assert clicks == ([] if action == "escape" else ["confirmDelete" if accept else "confirmCancel"]), clicks
         assert len(asks) == 1 and owner == (self.target if accept else self.source)
-        assert c.eval("confirmOverlay.hidden && targetMenu().contains(document.activeElement) && document.activeElement.dataset.odListPress==='choose-back'")
+        assert c.eval("confirmOverlay.hidden && !confirmOverlay.contains(document.activeElement)")
+        if action in ("escape", "cancel"):
+            # The question took its own Escape and its own click: the menu under it stands. The next Escape is the menu's, and the keyboard goes back
+            # to its button.
+            assert c.eval("!list().hidden"), "the menu under the question closed with it"
+            c.key("Escape", 27)
+            assert c.eval("list().hidden && document.activeElement===toggle()")
 
     def shared(self):
         c = self.c
@@ -166,10 +169,10 @@ class RackConfirm(RackTransfer):
                 (1432, 952, "dark", "ru", "enter")):
             self.c.open(url)
             try:
-                self.question(width, height, theme, lang)
+                self.question(width, height, theme, lang, menu=action in ("escape", "cancel"))
                 self.check(f"{width}x{height}-{theme}-{lang}", action)
                 if width == 1432:
                     self.shared()
             finally:
                 self.c.call("Page.close")
-        print("OK: transfer confirmation, real keyboard, mouse and wheel")
+        print("OK: the question of a drag, real keyboard, mouse and wheel")

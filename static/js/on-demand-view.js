@@ -36,7 +36,6 @@ export class OnDemandView {
     this.listWords = new Map(); // such a key → the words of its last refusal, until the next press of it
     this.listAsked = new Map(); // a group's id → where the last refused press asked its switch to stand (`switchRefusal`)
     this.listBlocked = new Set(); // a refused switch that offers an action for the holder named by the current reading
-    this.listChoice = null;    // {groupId, way} while the group's menu shows transfer choices
   }
 
   /** Delegate presses to the document because the board can replace the group's rows and controls. */
@@ -74,7 +73,7 @@ export class OnDemandView {
     const openMenu = this.doc.querySelector?.('[data-t="on-demand-list-menu"] > .ui-menu-list:not([hidden])')?.parentElement?.dataset?.tId;
     return new OnDemandList({ groups: node ? this.groups().forHost(node.id) : [], said: this.read(), node, admin: this.admin(),
                               panels: this.panels, typed: this.typed, busy: this.listBusy, words: this.listWords, carry: this.drop.carry, refusal: this.drop.refusal,
-                              switchRefusal: (groupId) => this.switchRefusal(groupId), blocked: this.listBlocked, openMenu, choice: this.listChoice, name: this.name, ceilings: this.ceilings });
+                              switchRefusal: (groupId) => this.switchRefusal(groupId), blocked: this.listBlocked, openMenu, ceilings: this.ceilings });
   }
 
   /** The line of each assembly of a group in the list, written in place on the monitor's beat (OnDemandList.paint): its slice counts down and its
@@ -134,6 +133,8 @@ export class OnDemandView {
     if (enable && !enable.disabled) return this.enableMember(enable.dataset.odGroup, enable.dataset.odEnable);
     const listed = event.target.closest?.("[data-od-list-press]");
     if (listed) {
+      // The second click of a double press on «…»: the list has only just brought this line of the menu under the pointer (machine-builds-panel.js).
+      if (event.detail > 1 && listed.closest(".ui-menu-list")) return;
       const press = OnDemandView.LIST_PRESSES[String(listed.dataset.odListPress || "")];
       if (press && this.admin() && !listed.disabled) press(this, listed.dataset);
       return;
@@ -197,30 +198,8 @@ export class OnDemandView {
     target?.focus();
   }
 
-  chooseTransfer(groupId, way) {
-    if (!this.listGroup(groupId) || this.listBusy.has(OnDemandList.groupKey(groupId))) return;
-    this.listWords.delete(OnDemandList.menuKey(groupId));
-    this.drop.clearFeedback();
-    if (way && this.preview) this.drop.preview(null, groupId);
-    this.listChoice = way ? { groupId, way } : null;
-    this.redraw();
-    this.focusTransfer(groupId, way);
-  }
-
-  focusTransfer(groupId, way) {
-    const selector = way ? ".ui-menu-list:not([hidden]) button:not([disabled])" : "[data-ui-menu-toggle]";
-    this.focusList(groupId, "on-demand-list-menu", selector);
-  }
-
   publish(answer) {
     ui.latestOnDemand = { answer, seen: this.node()?.lastSeen, at: Date.now() };
-  }
-
-  moveAssembly(groupId, cellId, way) {
-    const group = this.listGroup(groupId);
-    if (!group || !cellId || this.listChoice?.groupId !== groupId || this.listChoice.way !== way) return false;
-    if (way === "in" && !group.admitOf(cellId) && !this.list(this.node()).members().has(cellId)) return false;
-    return this.drop.prepare(cellId, { groupId, way }, "group");
   }
 
   /** First try the plain switch. Only a keyed holder refusal unlocks either single-request recovery. */
@@ -268,16 +247,14 @@ OnDemandView.LIST_PRESSES = {
   switch: (view, said) => view.switchGroup(said.odListGroup, "switch", "", said.odListOn === "true"),
   "take-and-switch": (view, said) => view.switchGroup(said.odListGroup, "take-and-switch", said.odListCell),
   "stop-and-switch": (view, said) => view.switchGroup(said.odListGroup, "stop-and-switch", said.odListCell),
+  // The cross goes with the words it closes. The keyboard steps to the group's «…» before the drawing, which keeps it there: a control the drawing
+  // does not find again sends it to the drawer's own tab (machine-drawer.js `resume`).
   "dismiss-drop": (view, said) => {
     view.drop.clearFeedback();
+    view.doc.activeElement?.blur?.();
+    view.focusList(said.odListGroup, "on-demand-list-menu", "[data-ui-menu-toggle]");
     view.redraw();
-    view.focusTransfer(said.odListGroup, null);
   },
-  "choose-in": (view, said) => view.chooseTransfer(said.odListGroup, "in"),
-  "choose-out": (view, said) => view.chooseTransfer(said.odListGroup, "out"),
-  "choose-back": (view, said) => view.chooseTransfer(said.odListGroup, null),
-  "move-in": (view, said) => view.moveAssembly(said.odListGroup, said.odListCell, "in"),
-  "move-out": (view, said) => view.moveAssembly(said.odListGroup, said.odListCell, "out"),
 };
 
 /** The panel of a group's figures opened or closed (`open`: undefined turns it over). Closed, what was typed in it goes: «Cancel» is that. The

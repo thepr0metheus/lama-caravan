@@ -43,6 +43,19 @@ PINS = [
        ["box · Running 1/1","Assemblies running: 1 of 1",0],["box · Running 1/1","Assemblies running: 1 of 1",0],
        ["box · Running 0/1","Assemblies running: 0 of 1",1],["box · Running 0/1","Assemblies running: 0 of 1",0]]''',
      "both headers read unique builds, explicit run beats a late running report"),
+    ("menu_in_sight", r"""const {MachineBuildsPanel}=await import("../static/js/machine-builds-panel.js");
+      // The list ends at 300 px and stands scrolled by 40. A press of a group's «…» leaves its menu open down to `bottom`, or closes it.
+      const pressed=(bottom,open=true)=>{
+        const heard=[], menu={getBoundingClientRect:()=>({bottom})};
+        const list={scrollTop:40,getBoundingClientRect:()=>({bottom:300}),querySelector:sel=>open&&sel===".ui-menu-list:not([hidden])"?menu:null};
+        MachineBuildsPanel.bind({addEventListener:(name,fn,first)=>{if(name==="click"&&!first)heard.push(fn)}});
+        const toggle={closest:sel=>sel==="[data-machine-legend]"?list:null};
+        heard.forEach(fn=>fn({target:{closest:sel=>sel==="[data-ui-menu-toggle]"?toggle:null}}));
+        return list.scrollTop;
+      };""",
+     "[pressed(396.4),pressed(300),pressed(210),pressed(396.4,false)]",
+     "[137,40,40,40]",
+     "#737: a menu opened under the list's lower edge comes up whole; one in sight, or closed by the press, moves nothing"),
     ("joint_holder", """const check=(id,queue)=>{
         const g=group("one",["a"]), other=group("other",[],[1]);
         g.cells[0].run={state:"unknown",card:null};

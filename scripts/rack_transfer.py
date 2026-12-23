@@ -1,4 +1,4 @@
-"""#733/#734. Real rack, menu, pointer, polling and HTTP encoding. Only the controller is a local double."""
+"""#733/#734. Real rack, pointer, polling and HTTP encoding. Only the controller is a local double."""
 import json
 import os
 import re
@@ -52,7 +52,6 @@ class RackTransfer:
       if(scenario==="incomplete")delete preview.expected.revision;
       if(scenario==="mismatch")preview.expected.to.cellIds=["absent"];
       if(scenario==="denied")member.run.revision="newer";
-      if(scenario==="partial")delete to.cells;
       if(scenario==="unreported")delete member.run;
       let actual=structuredClone(reading);
       const saved={ok:true,committed:true,revision,cellId,transition:!running?"none":to.on?"pending":"stopping",
@@ -115,11 +114,26 @@ class RackTransfer:
       const row=()=>panel().querySelector('[data-machine-pick="'+cellId+'"]');
       const owner=()=>row()?.closest("[data-od-list-group]")?.dataset.odListGroup;
       const next=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))));
+      // The same assembly carried twice more, out of its group and into the other one: neither may add a question or a write to the move under way.
       const duplicate=()=>{
-        if(state.admin) view.drop.prepare(cellId,{groupId:from.id,way:"out"},"group");
-        view.drop.take(cellId,{group:running?"holds":"bench"});
-        view.drop.drop({groupId:to.id,way:"in"});
-        view.drop.end();
+        for(const place of [{groupId:from.id,way:"out"},{groupId:to.id,way:"in"}]){
+          view.drop.take(cellId,{group:running?"holds":"bench"});
+          view.drop.drop(place);
+          view.drop.end();
+        }
+      };
+      // Where a hand goes to let an assembly go in the section of group `id` ("" — outside the groups): the section's part in the middle half of the
+      // list. A section out of there is reached as a person does it, the pointer at the list's edge (`lean`): the list scrolls itself until it comes.
+      const spot=id=>{
+        const list=panel().querySelector("[data-machine-legend]"), box=list.getBoundingClientRect(), x=box.x+box.width/2;
+        const rows=[...list.children].filter(el=>!el.hidden && (el.dataset.odListGroup||"")===id).map(el=>el.getBoundingClientRect());
+        const part=(a,b)=>[Math.max(a,rows[0].top),Math.min(b,rows.at(-1).bottom)];
+        const [from,to]=part(box.top+box.height/4,box.bottom-box.height/4);
+        if(to-from>8)return {lean:false,at:[x,(from+to)/2]};
+        const up=to<=from && rows.at(-1).bottom<box.top+box.height/2;
+        const left=up?list.scrollTop:list.scrollHeight-list.clientHeight-list.scrollTop;
+        const [a,b]=part(box.top,box.bottom);
+        return left<1?{lean:false,at:[x,(a+b)/2]}:{lean:true,at:[x,up?box.top+2:box.bottom-2]};
       };
       const invalidate=()=>{
         if(scenario==="role"){state.admin=false;ui.accountRole="viewer";}
@@ -127,6 +141,7 @@ class RackTransfer:
         if(scenario==="lost-source")from.cells=[];
         if(scenario==="withdrawn")to.transfers=[];
         if(scenario==="off-now")to.on=false;
+        if(scenario==="partial"){delete to.cells;actual=structuredClone(reading);draw();}
         if(scenario==="stale"){
           const fresh=structuredClone(reading);
           fresh.groups[1].cells.push({cellId:"other",name:"Other"});
@@ -136,7 +151,7 @@ class RackTransfer:
           draw();
         }
       };
-      Object.assign(window,{probe:state,panel,row,owner,next,duplicate,refresh,invalidate,
+      Object.assign(window,{probe:state,panel,row,owner,next,duplicate,spot,refresh,invalidate,
         why:errorWords(scenario==="save"?save:scenario==="changed"?changed:refusal),saveWords:errorWords(save)});
       draw();
     })"""
@@ -162,25 +177,47 @@ class RackTransfer:
         self.drag.settle()
         assert self.c.eval("owner()") == self.source
 
-    def invoke(self, route, target):
+    def carry(self, cell, group, finger=False, during=""):
+        """Take the assembly by its six dots and let it go in the section of `group`, "" for outside the groups, with the mouse or a finger.
+        `during` runs on the page while the assembly is in the hand."""
         c = self.c
-        if route == "group":
-            c.click(f'[data-t="on-demand-list-menu"][data-t-id="{target}"] [data-ui-menu-toggle]')
-            c.click(f'[data-od-list-press="choose-in"][data-od-list-group="{target}"]')
+        grip = f'.build-line:has([data-machine-pick="{cell}"]) .ui-legend-grip'
+        self.drag.settle()
+        self.drag.reveal(grip)
+        if finger:
+            c.call("Emulation.setTouchEmulationEnabled", dict(enabled=True, maxTouchPoints=1))
+
+        def hand(mouse, touch, at):
+            if finger:
+                RackLiveTouch(self.rack).touch(touch, at)
+            else:
+                c.call("Input.dispatchMouseEvent", dict(type=mouse, x=at[0], y=at[1], button="left",
+                                                        buttons=int(mouse != "mouseReleased"), clickCount=int(mouse != "mouseMoved")))
+        start = c.eval(f"(r=>[r.x+r.width/2,r.y+r.height/2])(document.querySelector('{grip}').getBoundingClientRect())")
+        hand("mousePressed", "Start", start)
+        hand("mouseMoved", "Move", [start[0]+18, start[1]])
+        if during:
+            c.eval(during + ";next()")
+        for _ in range(300):
+            spot = c.eval(f"spot('{group}')")
+            hand("mouseMoved", "Move", spot["at"])
+            if not spot["lean"]:
+                break
             c.eval("next()")
-            item = f'[data-od-list-press="move-in"][data-od-list-cell="{self.cell}"]'
-            c.click(item)
-        elif route == "touch":
+        assert not spot["lean"], (group, spot)
+        hand("mouseReleased", "End", None if finger else spot["at"])
+        c.eval("next()")
+        if finger:
+            c.call("Emulation.setTouchEmulationEnabled", dict(enabled=False))
+
+    def invoke(self, route, target):
+        if route == "touch":
             RackLiveTouch(self.rack).drag(self.cell, target)
         elif route == "drag":
-            grip = f'.build-line:has([data-machine-pick="{self.cell}"]) .ui-legend-grip'
-            head = f'.on-demand-list-item--top[data-od-list-group="{target}"]'
-            self.drag.take(grip)
-            self.rack.mouse("mouseMoved", head)
-            self.rack.mouse("mouseReleased", head)
+            self.carry(self.cell, target)
         else:
             raise ValueError(route)
-        c.eval("next()")
+        self.c.eval("next()")
 
     def observed(self, count):
         data = self.c.eval("[probe.wire,probe.asks,probe.errors,writes,owner()]")
@@ -203,10 +240,12 @@ class RackTransfer:
         c = self.c
         self.start(case)
         if case == "partial":
-            c.eval("duplicate();next()")
-            wire, asks, _ = self.observed(0)
-            assert not asks
-            self.check_read(wire)
+            # The groups came whole when the assembly was taken, and come without the members of one before it is let go.
+            self.carry(self.cell, self.target, during="invalidate()")
+            assert not self.observed(0)[1]
+            said = c.eval(f"""panel().querySelector('[data-od-list-group="{self.target}"] .on-demand-drop-notice[role=alert]')?.innerText""")
+            assert said and "Группы изменились" in said and self.cell in said, said
+            assert c.eval("!row().closest('.build-line').querySelector('.ui-legend-grip')"), "no assembly can be taken now"
             return
         if case == "read":
             c.eval("refresh()")
@@ -225,10 +264,7 @@ class RackTransfer:
         assert owner == self.source, owner
         if case in ("viewer", "same", "old", "v2", "busy", "raw", *self.incomplete):
             assert not asks, asks
-            if case == "busy" and route == "group":
-                # A known refusal disables the candidate before a click can start a move.
-                assert c.eval(f"""panel().querySelector('[data-od-list-press="move-in"][data-od-list-cell="{self.cell}"]').disabled""")
-            elif case in self.incomplete or case == "busy":
+            if case in self.incomplete or case == "busy":
                 self.check_read(wire)
             if case in ("busy", "raw"):
                 c.eval("report();draw();next()")
@@ -262,8 +298,6 @@ class RackTransfer:
         c.click("#confirmCancel" if case == "cancel" else "#confirmDelete")
         c.eval("next()")
         assert c.eval("confirmOverlay.hidden && !!document.querySelector('#machine-edge-builds[data-open]')")
-        if route == "group" and case == "cancel":
-            assert c.eval('document.activeElement.dataset.odListPress==="choose-back"')
         if case == "lost-source":
             assert self.observed(0)[1] == asks
             return
@@ -305,10 +339,9 @@ class RackTransfer:
             assert self.observed(1)[2] == self.target, "membership lost on next report"
 
     def run(self, url):
-        cases = [(path, case) for path in ("drag", "group") for case in ("cancel", "accept", "off", "busy")]
-        cases.extend([("touch", "accept"), ("group", "changed")])
+        cases = [("touch", "accept")]
         cases.extend(("drag", case) for case in
-                     ("read", "same", "viewer", "raw", "old", "v2", *self.incomplete, "partial",
+                     ("cancel", "accept", "off", "busy", "read", "same", "viewer", "raw", "old", "v2", *self.incomplete, "partial",
                       "stopped", "delayed", "earlier", "phase", "withdrawn", "off-now", "lost-source", "truncated", "missing-read", "missing-run", "role", "stale", "changed", "save", "lost", "unknown", "failed"))
         failures = []
         for path, case in cases:

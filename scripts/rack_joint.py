@@ -11,13 +11,13 @@ class RackJoint(RackTransfer):
     close = "#machine-edge-builds [data-drawer-close]"
 
     def run(self, url):
-        cases = ["late", "auto", "menu", "closed", "touch", "cancel", "lost", "changed",
+        cases = ["late", "auto", "drag", "closed", "touch", "cancel", "lost", "changed",
                  "old", "failed-read", "denied", "revision"]
         failures = []
         for case in cases:
             self.c.open(url)
             try:
-                self.start("auto" if case in ("menu", "auto") else "lost" if case == "lost" else "accept", True)
+                self.start("auto" if case in ("drag", "auto") else "lost" if case == "lost" else "accept", True)
                 self.c.eval("next()")
                 if case == "late":
                     self.late()
@@ -25,7 +25,7 @@ class RackJoint(RackTransfer):
                     self.preview(case)
                 elif case == "closed":
                     self.closed()
-                elif case in ("auto", "menu"):
+                elif case in ("auto", "drag"):
                     self.automatic(case)
                 else:
                     self.gesture(case)
@@ -137,7 +137,7 @@ class RackJoint(RackTransfer):
         c = self.c
         c.eval("probe.beforeRead=()=>new Promise(done=>probe.resume=done)")
         if case == "lost":
-            self.invoke("group",self.target)
+            self.invoke("drag", self.target)
         else:
             touch = RackLiveTouch(self.rack)
             c.call("Emulation.setTouchEmulationEnabled", dict(enabled=True, maxTouchPoints=1))

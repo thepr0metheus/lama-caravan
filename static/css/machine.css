@@ -757,12 +757,11 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
 .on-demand-list-switch { display: inline-flex; flex: none; align-items: center; gap: var(--ui-s1); color: var(--ui-muted);
   font: 650 var(--ui-fs-fact)/1.2 var(--ui-font); }
 .on-demand-list-switch[data-od-list-state="on"] { color: var(--ui-good); }
-/* The rack's list scrolls. Keep the group's choices in its flow so an open menu at the end can be scrolled into view. */
+/* The rack's list scrolls. Keep the group's menu in its flow so an open one at the end can be scrolled into view. */
 .on-demand-list-line .ui-menu { display: contents; }
 .on-demand-list-line .ui-menu .ui-btn--icon { grid-column: 3; width: 28px; height: 28px; }
-.on-demand-list-line .ui-menu-list { position: static; grid-column: 1 / -1; min-width: 0; max-height: min(50vh, 420px); overflow: auto; }
+.on-demand-list-line .ui-menu-list { position: static; grid-column: 1 / -1; min-width: 0; }
 .on-demand-list-line .ui-menu-item { text-align: start; overflow-wrap: anywhere; }
-.machine-builds .on-demand-list-line .ui-menu-item[data-od-list-cell] { flex-shrink: 0; padding-block: var(--ui-s1); }
 /* The panel of the group's two figures, under its head while it stands open. */
 .on-demand-list-panel { display: grid; gap: var(--ui-s2); margin: var(--ui-s1) 0 var(--ui-s2); padding: var(--ui-s2); border-radius: var(--ui-r1); background: var(--ui-well); }
 .on-demand-list-panel .dlg-field-box input { width: 90px; }

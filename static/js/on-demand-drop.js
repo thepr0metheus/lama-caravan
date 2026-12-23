@@ -3,7 +3,7 @@
 // a row of the list beside the lanes is taken as it is taken onto a lane — by the pointer, so a mouse and a finger alike —, and while it is
 // carried over the list the place under it is this module's: a group's section takes it in, the outside section takes a member out.
 //
-// #733. All three entry points use one consent and one lock per assembly, including mixed gestures.
+// #733. Every drop asks for one consent and holds one lock per assembly: the next drag of it waits until the first is over.
 import { MachineBuildTargets } from "./machine-build-targets.js";
 import { OnDemandMove } from "./on-demand-move.js";
 import { OnDemandTransfer } from "./on-demand-transfer.js";
@@ -153,27 +153,24 @@ export class OnDemandDrop {
   }
 
   // Remember the original route while the controller reads the current permissions.
-  preview(cellId, groupId = null, list = this.view.list(this.view.node())) {
+  preview(cellId, list) {
     const routes = new Map(list.groups.map(group => [group.id, group.launchKey]));
     const source = new Map();
     for (const group of list.groups) {
       for (const cell of group.cells) if (!cell.gone) source.set(cell.cellId, group.id);
     }
-    this.intent = { cellId, groupId, routes, source, host: list.node.id, pick: this.view.selection?.(), ready: this.view.preview() };
-    return this.intent;
+    this.intent = { cellId, routes, source, host: list.node.id, pick: this.view.selection?.(), ready: this.view.preview() };
   }
 
-  async fresh(cellId, place, menu, show) {
-    const view = this.view;
-    const intent = this.intent || this.preview(cellId);
+  async fresh(cellId, place, show) {
+    const { view, intent } = this;
     const changed = t("onDemandTransferChanged", { cell: cellId });
     if (!await intent.ready) {
       show(view.read()?.error ? t("onDemandNoAnswer", { error: view.read().error }) : changed);
       return null;
     }
     const move = this.read(cellId, place);
-    const selected = menu ? intent.groupId === place.groupId && view.listChoice?.way === place.way : intent.cellId === cellId;
-    if (this.intent !== intent || !selected || view.selection?.() !== intent.pick || !move || move.same
+    if (this.intent !== intent || intent.cellId !== cellId || view.selection?.() !== intent.pick || !move || move.same
         || intent.host !== move.list.node.id || intent.source.get(cellId) !== move.source?.id
         || [move.group, move.source].some(g => g && intent.routes.get(g.id) !== g.launchKey)) {
       show(changed);
@@ -190,7 +187,7 @@ export class OnDemandDrop {
     const list = this.view.list(this.view.node?.());
     this.carry = list?.carriable
       ? new OnDemandCarry({ cellId, runs: OnDemandDrop.runs(facts), list }) : null;
-    if (this.carry && this.view.preview) this.preview(cellId, null, list);
+    if (this.carry && this.view.preview) this.preview(cellId, list);
   }
 
   /** The whole section owns its interior gaps. A drop outside names the source of this drag. */
@@ -231,7 +228,7 @@ export class OnDemandDrop {
    *  question answered «no». */
   drop(place) {
     if (!this.carry || !place) return Promise.resolve(false);
-    return this.prepare(this.carry.cellId, place, "drag", this.carry);
+    return this.prepare(this.carry.cellId, place, this.carry);
   }
 
   read(cellId, place, carry) {
@@ -245,7 +242,7 @@ export class OnDemandDrop {
     return new OnDemandMove(list, cellId, group, place.way, runs);
   }
 
-  async prepare(cellId, place, origin, carry = null) {
+  async prepare(cellId, place, carry) {
     const view = this.view;
     if (!cellId || this.pending.has(cellId) || view.rowing) return false;
     let move = this.read(cellId, place, carry);
@@ -256,25 +253,23 @@ export class OnDemandDrop {
     if (move.same) return false;
     const keys = new Set([move.group, move.source].filter(Boolean).map(g => OnDemandList.groupKey(g.id)));
     if ([...keys].some(key => view.listBusy.has(key))) return false;
-    const menu = origin === "group";
-    const key = menu ? OnDemandList.menuKey(place.groupId) : OnDemandList.groupKey(place.groupId);
+    const key = OnDemandList.groupKey(place.groupId);
     const token = this.latest = {};
     this.refusal = null;
     view.listWords.delete(key);
     const show = (words, direct = true) => {
-      if (menu) view.listWords.set(key, direct ? words : errorWords(words));
-      else if (this.latest === token) this.refusal = new DropRefusal(place.groupId, cellId, words, direct);
+      if (this.latest === token) this.refusal = new DropRefusal(place.groupId, cellId, words, direct);
     };
     this.pending.add(cellId);
     for (const lock of keys) view.listBusy.add(lock);
     try {
       const changed = t("onDemandTransferChanged", { cell: cellId });
       if (view.preview) {
-        move = await this.fresh(cellId, place, menu, show);
+        move = await this.fresh(cellId, place, show);
         if (!move) return false;
       }
-      if (carry?.list && (carry.from(carry.list.groups)?.id !== move.source?.id
-          || [move.group, move.source].some(group => group && carry.snapshot.get(group.id) !== group.launchKey))) {
+      if (carry.from(carry.list.groups)?.id !== move.source?.id
+          || [move.group, move.source].some(group => group && carry.snapshot.get(group.id) !== group.launchKey)) {
         show(changed);
         return false;
       }
@@ -299,7 +294,6 @@ export class OnDemandDrop {
       this.pending.delete(cellId);
       for (const lock of keys) view.listBusy.delete(lock);
       view.redraw();
-      if (menu) view.focusTransfer(place.groupId, place.way);
     }
   }
 

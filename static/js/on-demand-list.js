@@ -1,5 +1,4 @@
 import { CellCall } from "./cell-call.js";
-import { OnDemandMove } from "./on-demand-move.js";
 import { CaravanIcon } from "./caravan-icons.js";
 // #455, #467, #659. MachineRack lists each group member once, including a member holding two cards.
 // The host's spare cards can form a group singly or in pairs. The controller decides admission.
@@ -36,17 +35,16 @@ export class OnDemandList {
    * @param words a press's key → the words of its last refusal, until the next press
    * @param switchRefusal a group's id → why the last press of its switch was refused, "" for no refusal (on-demand-view.js `switchRefusal`)
    * @param blocked the groups whose last switch was refused because an outside assembly held the card: who draws the ways out of it (`recover`) asks
-   * @param openMenu the id of the menu the operator opened; `choice` is its choice of transfers, or null
-   * @param name names an assembly as the machine page names it
+   * @param openMenu the id of the group whose «⋯» the operator opened
    * @param refusal the last refused drop, kept across redraws until dismissal or another transfer
    * @param carry the assembly the rack's drag carries and the place under the pointer (on-demand-drop.js OnDemandCarry); null while none is
    * @param ceilings the page's OnDemandCeilings: where the RAM limit of a build that stands is asked and kept (machine-builds-list.js); none —
    *   only a limit written in the build's settings is said
    */
   constructor({ groups = [], said = null, node = null, admin = false, panels = new Set(), typed = new Map(), busy = new Set(), words = new Map(),
-                switchRefusal = () => "", blocked = new Set(), openMenu = "", choice = null, name = null, carry = null, refusal = null, ceilings = null } = {}) {
+                switchRefusal = () => "", blocked = new Set(), openMenu = "", carry = null, refusal = null, ceilings = null } = {}) {
     Object.assign(this, { groups: Array.isArray(groups) ? groups : [], said, node: node || {}, admin: !!admin, panels, typed, busy, words,
-                          switchRefusal, blocked, openMenu, choice, name, carry, refusal, ceilings });
+                          switchRefusal, blocked, openMenu, carry, refusal, ceilings });
     this.membership = new OnDemandMembership(this.groups, said?.answer);
     this.reports = new Map();
     for (const group of this.groups) {
@@ -77,8 +75,6 @@ export class OnDemandList {
   }
 
   static switchKey(groupId) { return `switch:${groupId}`; }
-
-  static menuKey(groupId) { return `menu:${groupId}`; }
 
   /** The key of the press that makes a group on card `card` of machine `hostId`: a refusal stands on the page of the machine it was asked for. */
   static addKey(hostId, card) {
@@ -212,64 +208,18 @@ export class OnDemandList {
     return `<div class="on-demand-list-recovery">${take}${press("stop-and-switch", t("onDemandListStopOn"))}</div>`;
   }
 
-  /** The menu keeps the current choice under its own group. Candidate refusals are already in the group reading. */
+  /** What is rare: the group's two figures, and its delete. An assembly comes in and goes out by the drag alone (#737). */
   menu(group, card, busy) {
     const id = escapeHtml(group.id);
-    const label = t("onDemandListGroup", { card });
-    const open = this.openMenu === group.id;
-    const way = this.carriable && open && this.choice?.groupId === group.id ? this.choice.way : null;
-    const error = this.words.get(OnDemandList.menuKey(group.id));
-    const attrs = `data-t="on-demand-list-menu" data-t-id="${id}"`;
-    if (way) {
-      const action = t(way === "in" ? "onDemandListTransferIn" : "onDemandListTransferOut");
-      return new Menu({ label: `${action} · ${label}`, attrs, open, error, ...this.choices(group, way, label, busy) });
-    }
     const figures = t("onDemandListFiguresTitle", { slice: t("onDemandMinutes", { n: group.sliceMinutes }),
                                                     wait: t("pbQueueSec", { n: String(group.waitSeconds) }) });
-    return new Menu({ label, attrs, open, items: [
+    return new Menu({ label: t("onDemandListGroup", { card }), attrs: `data-t="on-demand-list-menu" data-t-id="${id}"`, open: this.openMenu === group.id, items: [
       { text: t("onDemandListFigures"), title: figures, disabled: busy,
         attrs: `data-od-list-press="figures" data-od-list-group="${id}" data-t="on-demand-list-figures" data-t-id="${id}"` },
-      this.transferItem(group, t("onDemandListTransferIn"), label, "choose-in", { disabled: busy || !this.carriable }),
-      this.transferItem(group, t("onDemandListTransferOut"), label, "choose-out", { disabled: busy || !this.carriable }),
       "-",
       { text: t("onDemandListDelete"), title: t("onDemandListDeleteTitle"), danger: true, disabled: busy,
         attrs: `data-od-list-press="delete" data-od-list-group="${id}" data-t="on-demand-list-delete" data-t-id="${id}"` },
     ] });
-  }
-
-  incoming(group) {
-    const candidates = new Map((group.admits || []).map(row => [String(row.cellId), row]));
-    for (const source of this.groups) {
-      if (source.id === group.id) continue;
-      for (const cell of source.cells) {
-        if (cell.gone) continue;
-        const move = new OnDemandMove(this, cell.cellId, group, "in");
-        candidates.set(cell.cellId, { cellId: cell.cellId, name: cell.name, may: move.decision === "ok", error: move.reason });
-      }
-    }
-    return candidates.size ? [...candidates.values()] : group.admits;
-  }
-
-  choices(group, way, label, busy) {
-    const inside = way === "out";
-    const rows = inside ? group.cells : this.incoming(group);
-    const items = [this.transferItem(group, t("onDemandListMenuBack"), label, "choose-back", { disabled: busy })];
-    if (!rows?.length) return { items, note: t(rows === null ? "onDemandListAdmitsUnknown" : "onDemandListNoChoices") };
-    for (const row of rows) {
-      const cell = String(row.cellId);
-      const name = this.name?.(cell) || row.name || cell;
-      const text = name === cell ? cell : name + " · " + cell;
-      const detail = inside ? String(row.gone || "") : row.may === true ? "" : errorWords(row);
-      items.push(this.transferItem(group, text, label, inside ? "move-out" : "move-in",
-        { cell, detail, disabled: busy || (!inside && row.may !== true) }));
-    }
-    return { items };
-  }
-
-  transferItem(group, text, label, action, { cell = "", detail = "", disabled = false } = {}) {
-    return { text, label: `${text} · ${label}`, detail, disabled,
-      attrs: `data-od-list-press="${action}" data-od-list-group="${escapeHtml(group.id)}" data-ui-menu-keep-open`
-        + (cell ? ` data-od-list-cell="${escapeHtml(cell)}"` : "") };
   }
 
   /** The panel of a group's two figures (what the window's «Изменить» held): the figures typed and not saved yet where there are some, else the

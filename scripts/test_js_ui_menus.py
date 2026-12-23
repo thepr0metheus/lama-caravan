@@ -73,8 +73,7 @@ const menu = (id) => {
   list.hidden = true;
   const item = new El(`item-${id}`, { cls: ["ui-menu-item"], parent: list });
   const gap = new El(`gap-${id}`, { cls: ["ui-menu-sep"], parent: list });
-  const kept = new El("kept", { cls: ["ui-menu-item"], attrs: { "data-ui-menu-keep-open": "" }, parent: list });
-  return { box, toggle, list, item, kept, gap };
+  return { box, toggle, list, item, gap };
 };
 const a = menu("a"), b = menu("b");
 const outside = new El("outside", { parent: page });
@@ -90,7 +89,6 @@ click(a.toggle); out.open = state();
 click(a.toggle); out.again = state();
 click(a.toggle); click(b.toggle); out.second = state();
 click(b.gap); out.insideGap = state();
-click(b.kept); out.kept = state();
 overlay.hidden = false;
 out.confirm = { escape: key("Escape"), ...state() };
 overlay.hidden = true;
@@ -116,7 +114,6 @@ top.list.hidePopover = () => calls.push("hide");
 const taken = () => [state().a, !top.list.hidden, top.toggle.attrs["aria-expanded"], calls.splice(0), top.toggle.focused];
 const fresh = () => { top.toggle.focused = false; };
 click(top.toggle); out.topOpen = taken();
-click(top.kept); out.topKept = taken();
 click(top.item); out.topItem = taken();
 fresh(); click(top.toggle); click(outside); out.topOutside = taken();
 click(top.toggle); click(a.toggle); out.topOther = taken();
@@ -152,10 +149,8 @@ def main():
     check(got["second"] == {"a": False, "aExpanded": "false", "b": True, "bExpanded": "true"},
           "открыто одно меню за раз: второе закрывает первое")
     check(got["insideGap"]["b"] is True, "negative: щелчок внутри открытого списка мимо пункта (черта) — список остаётся")
-    check(got["kept"] == {"a": False, "aExpanded": "false", "b": True, "bExpanded": "true"},
-          "пункт с выбором сборки сохраняет меню открытым")
     check(got["confirm"]["escape"] is False and got["confirm"]["b"] is True and got["confirmClick"]["b"] is True,
-          "подтверждение переноса получает Escape и щелчок, сохраняя меню под собой")
+          "вопрос, который задали при открытом меню (строку унесли в группу), получает Escape и щелчок, меню под ним остаётся")
     check(got["item"]["b"] is False, "пункт выбран — меню отходит в сторону (сам пункт слушает доска)")
     check(got["outside"]["a"] is False, "щелчок мимо меню — закрывает")
     check(got["escape"] == {"stopped": True, "a": False, "aExpanded": "false", "b": False, "bExpanded": "false", "focused": True},
@@ -168,7 +163,6 @@ def main():
 
     # Поверх страницы (#748): открыто ли соседнее, открыто ли своё, что сказано кнопкой, что просили у браузера, на кнопке ли клавиатура.
     check(got["topOpen"] == [False, True, "true", ["show"], False], "список поверх страницы открыт: браузер поднял его в верхний слой")
-    check(got["topKept"] == [False, True, "true", [], False], "negative: пункт, который меню не закрывает, — слой тот же")
     check(got["topItem"] == [False, False, "false", ["hide"], True],
           "пункт выбран: слой убран, клавиатура на кнопке «⋯» — пункта, где она была, на экране уже нет")
     check(got["topOutside"] == [False, False, "false", ["show", "hide"], False], "щелчок мимо закрывает, клавиатуру не забирает: она там, куда нажали")

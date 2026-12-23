@@ -1,4 +1,4 @@
-// #733/#734. One decision for a handle, an assembly menu and a group menu.
+// #733/#734. One decision for a drag: over a group, let go, and once more after the question.
 // An ordinary add is never a fallback for a transfer.
 import { OnDemand } from "./on-demand.js";
 import { errorWords, t } from "./i18n.js";

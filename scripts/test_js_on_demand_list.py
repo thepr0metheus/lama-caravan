@@ -133,6 +133,12 @@ const heldBy = [{ cellId: "c7", name: "Outside", cards: [1] }];
 const pressGroup = (action, cellId = "") => pressOn({ odListPress: action, odListGroup: ID, odListCell: cellId, odListOn: "true" });
 const groupHtml = list => itemsOf(list).filter(item => item.itemCls?.endsWith("--top") || item.itemCls?.endsWith("--end")).map(item => item.html).join("");
 const headOf = (list) => itemsOf(list).find((item) => item.itemCls?.endsWith("--top"));
+// What the «⋯» of the first group holds, top to bottom: the role, the words and the press of every element in it, and whether it is shut; null — no menu.
+const menuOf = (list) => {
+  const inside = headOf(list).html.match(/<div class="ui-menu-list"[^>]*>(.*?)<\/div><\/div>/)?.[1];
+  return inside === undefined ? null : [...inside.matchAll(/<\w+([^>]*)>([^<]*)/g)].map(([, attrs, words]) =>
+    [attrs.match(/ role="(\w+)"/)?.[1] ?? "", strip(words), attrs.match(/ data-od-list-press="([\w-]+)"/)?.[1] ?? "", / disabled$/.test(attrs)]);
+};
 const heldError = () => Object.assign(new Error("controller's refusal"), {
   data: { key: "onDemandCardsHeld", params: { group: ID, held: "GPU 1: c7 «Outside»" } }
 });
@@ -160,6 +166,13 @@ const outQuestion = async (v) => {
   v.view.drop.end();
   await pending;
   return v.log.asks[0];
+};
+// One drag as the page makes it: taken, let go over the place, over at once (`end`); the request goes on after it.
+const dragTo = (view, cellId, way, { groupId = ID, facts = { group: "bench" } } = {}) => {
+  view.drop.take(cellId, facts);
+  const sent = view.drop.drop({ groupId, way });
+  view.drop.end();
+  return sent;
 };
 const settle = () => new Promise((done) => setImmediate(done));
 const reset = () => { st.ui.latestOnDemand = undefined; st.ui.accountRole = "admin"; };
@@ -313,7 +326,7 @@ PINS = [
                     "on-demand-list-item on-demand-list-item--in", "on-demand-list-item on-demand-list-item--end",
                     "on-demand-list-item on-demand-list-item--add"],
         "marks": ["data-od-list-group=\\"g1a2b3c4d\\"", "data-od-list-group=\\"g1a2b3c4d\\"", "data-od-list-group=\\"g1a2b3c4d\\"", "data-od-list-group=\\"g1a2b3c4d\\""],
-        "cap": "GPU 1 · RTX 5090", "menu": true, "press": 5,
+        "cap": "GPU 1 · RTX 5090", "menu": true, "press": 3,
         "rows": [["machine-map-legend", "c1", "71.9 GB", true], ["on-demand-list-row", "c2", "", true], ["on-demand-list-row", "c3", "", true]],
         "under": [false, false, false],
         "inline": [["card", "Flash-Basalt on the card"], ["waiting", "row c2 waits its turn · 1 request, 14 s"], ["stand", "row c3"]],
@@ -373,9 +386,9 @@ PINS = [
           words: [strip(words[0].html).includes("The group was not deleted: <no>"), words[0].html.includes('role="alert" data-t="on-demand-list-refused"'),
                   strip(words.find((i) => i.key === "od-add:0").html), words.some((i) => String(i.html || "").includes("another machine"))] }; })()''',
      '''{"shut": false, "panel": [["5", "1", "60"], ["10", "0", "120"], true], "typed": [["7", "1", "60"], ["10", "0", "120"]],
-        "busy": [6, true], "words": [true, true, "On-demand group on GPU 0 · RTX 3090 The group was not made: x", false]}''',
+        "busy": [4, true], "words": [true, true, "On-demand group on GPU 0 · RTX 3090 The group was not made: x", false]}''',
      "панель фигур — только открытая, со значениями группы в диапазонах контроллера, набранное и не сохранённое стоит вместо них; пока нажатие "
-     "на проводе — четыре пункта «⋯», переключатель и «Сохранить» закрыты, кнопка новой группы тоже; слова отказа — под головой и под кнопкой; negative: отказ "
+     "на проводе — обе строки «⋯», переключатель и «Сохранить» закрыты, кнопка новой группы тоже; слова отказа — под головой и под кнопкой; negative: отказ "
      "для карты другой машины на этой странице не стоит"),
 
     ("paint_in_place", '',
@@ -737,24 +750,15 @@ PINS = [
 
     ("test_stopped_confirmation", '',
      r'''await (async () => {
-       const run = async (way, menu) => {
+       const run = async (way) => {
          const { view, log } = viewOf({ shown: [group({ admits: ADMITS })], ask: false });
-         const id = "g1a2b3c4d", cellId = way === "in" ? "c7" : "c3";
-         if (menu) {
-           view.chooseTransfer(id, way);
-           await view.moveAssembly(id, cellId, way);
-         } else {
-           view.drop.take(cellId, { group: "bench" });
-           const pending = view.drop.drop({ groupId: id, way });
-           view.drop.end();
-           await pending;
-         }
+         await dragTo(view, way === "in" ? "c7" : "c3", way);
          return [log.asks.length, log.writes];
        };
-       return [await run("in", false), await run("out", false), await run("in", true), await run("out", true)];
+       return [await run("in"), await run("out")];
      })()''',
-     '''[[1, []], [1, []], [1, []], [1, []]]''',
-     "#733: отмена добавления или вывода остановленной сборки через ручку и меню группы исключает немедленную запись"),
+     '''[[1, []], [1, []]]''',
+     "#733: отмена добавления или вывода остановленной сборки исключает немедленную запись"),
 
     ("test_transfer_messages", '',
      r'''await (async () => {
@@ -786,6 +790,7 @@ PINS = [
         const lone = viewOf({ shown: [group({ cells: [cell("c1", "Flash-Basalt", { mark: "open" })] })] });
         const offView = viewOf({ shown: [group({ on: false })] });
         return { stoppedIn: await run("c7", { group: "bench" }, IN), runningIn: await run("c7", { group: "holds" }, IN),
+          runningIntoOff: await run("c7", { group: "holds" }, IN, { ask: false, shown: [group({ on: false, admits: ADMITS })] }),
           refusedIn: await run("c8", { group: "bench" }, IN), sameIn: await run("c1", { group: "holds" }, IN), unknownIn: await run("c5", { group: "bench" }, IN),
           controllerSaysNo: await run("c7", { group: "bench" }, IN, { fail: keyed }),
           runningOut: await run("c1", { group: "holds" }, OUT), runningOutNo: await run("c1", { group: "holds" }, OUT, { ask: false }),
@@ -799,6 +804,7 @@ PINS = [
           questions: [await outQuestion(lone), await outQuestion(offView)] }; })()''',
      r'''{"stoppedIn": {"took": true, "writes": [["/api/on-demand/group/add", {"groupId": "g1a2b3c4d", "cellId": "c7"}]], "asks": ["c7\nFrom Outside groups to GPU 1 · NVIDIA GeForce RTX 5090 · On.\nIf there is room on the card, the enabled group may start the assembly automatically."], "opts": [{"title": "Move an assembly into the group", "confirmLabel": "Move an assembly into the group"}], "rereads": 1, "words": []},
         "runningIn": {"took": true, "writes": [["/api/on-demand/group/add", {"groupId": "g1a2b3c4d", "cellId": "c7"}]], "asks": ["c7\nFrom Outside groups to GPU 1 · NVIDIA GeForce RTX 5090 · On.\nThe assembly will finish its replies. It may need to restart on the new GPU."], "opts": [{"title": "Move an assembly into the group", "confirmLabel": "Move an assembly into the group"}], "rereads": 1, "words": []},
+        "runningIntoOff": {"took": false, "writes": [], "asks": ["c7\nFrom Outside groups to GPU 1 · NVIDIA GeForce RTX 5090 · Off.\nThe destination group will stay off. It will reject requests until switched on. The assembly will finish its replies and stop without restarting."], "opts": [{"title": "Move an assembly into the group", "confirmLabel": "Move an assembly into the group"}], "rereads": 0, "words": []},
         "refusedIn": {"took": false, "writes": [], "asks": [], "opts": [], "rereads": 0, "words": ["The assembly did not join the group: this assembly starts on GPU 0, 1 at once. In a group an assembly runs on one card."]},
         "sameIn": {"took": false, "writes": [], "asks": [], "opts": [], "rereads": 0, "words": []},
         "unknownIn": {"took": false, "writes": [], "asks": [], "opts": [], "rereads": 0, "words": ["The controller did not report which assemblies can move."]},
@@ -1070,68 +1076,146 @@ PINS = [
      json.dumps([["!"] + ["c7 did not stop (offline). The state of group g1a2b3c4d did not change."] * 2, True, "false", 1]),
      "ошибка остановки локализована тремя полями ответа; отказ оставляет переключатель в прежнем состоянии, полосы перечитываются"),
 
-    ("transfer_menu_copy_numbers", '',
-     '''(() => {
-        const shown = group({ cells: [cell("c1","Same"),cell("c2","Same"),cell("c3","c3")],
-          admits: [{cellId:"c4",may:true,name:"Same"},{cellId:"c5",may:true},{cellId:"c6",may:false,name:"Same",error:"No slot"}] });
-        const list = listOf([shown], { name: id => id === "c4" ? "A&B · Q4" : "" });
-        const items = way => list.choices(list.groups[0],way,"GPU 1",false).items.slice(1)
-          .map(x => [x.text,x.label,x.disabled,x.detail]);
-        return [items("in"),items("out")];
-     })()''',
-     '''[[["A&B · Q4 · c4","A&B · Q4 · c4 · GPU 1",false,""],["c5","c5 · GPU 1",false,""],
-          ["Same · c6","Same · c6 · GPU 1",true,"No slot"]],
-         [["Same · c1","Same · c1 · GPU 1",false,""],["Same · c2","Same · c2 · GPU 1",false,""],["c3","c3 · GPU 1",false,""]]]''',
-     "имя и номер указаны до выбора в обе стороны, один номер без повтора при отсутствии имени, запрет и причина сохранены"),
-
-    ("transfer_menu_reads_admits_and_keeps_errors", '',
+    # #737 remark 10: the two lines that repeated the drag left the menu of the group, with the list they opened.
+    ("group_menu_is_two_lines", '',
      r'''await (async () => {
-        const v = viewOf({ shown: [group({ admits: ADMITS })], fail: Object.assign(new Error("shelf said <full>"), {data:{error:"shelf said <full>"}}) });
-        v.view.doc.querySelector = () => ({ parentElement: { dataset: { tId: ID } } });
-        v.view.name = (id) => ({ c7: "Works", c8: "Too many cards", c9: "Elsewhere" })[id];
-        const read = () => headOf(v.view.list(NODE)).html;
-        const initial = read();
-        v.view.click(pressGroup("choose-in"));
-        const choosing = read();
-        const before = [v.log.writes.length, v.log.refreshes];
-        await v.view.moveAssembly(ID, "c8", "in");
-        await v.view.moveAssembly(ID, "c5", "in");
-        await v.view.moveAssembly(ID, "c7", "in");
-        const refused = read();
-        v.view.click(pressGroup("choose-out"));
-        const out = read();
-        return {
-          initial: ["Move an assembly into the group", "Take out of the group"].every((word) => initial.includes(word + " · On-demand group on GPU 1")),
-          open: choosing.includes('aria-expanded="true"'), before,
-          visible: choosing.includes("Too many cards") && choosing.includes("starts on GPU 0, 1 at once"),
-          disabled: /data-od-list-cell="c8" disabled>/.test(choosing), foreign: choosing.includes("c9 is an assembly of india"),
-          noUnknown: !choosing.includes('data-od-list-cell="c5"'),
-          failure: refused.includes('role="alert">shelf said &lt;full&gt;') && refused.includes('aria-expanded="true"') && refused.includes('data-od-list-cell="c7"'),
-          out: out.includes('data-od-list-press="move-out"') && out.includes('data-od-list-cell="c1"') && !out.includes('data-od-list-cell="c7"'),
-          writes: v.log.writes, reads: [v.log.refreshes, v.log.rereads],
+        const beside = group({ id: "g2", cards: [0], cells: [cell("c5", "Other")] });
+        const candidates = group({ admits: ADMITS, transfers: [{ cellId: "c5", fromGroupId: "g2", may: true }] });
+        const lists = {
+          off: listOf([group({ on: false })]), empty: listOf([group({ cells: [], on: false })]), unknown: listOf([group({ on: undefined })]),
+          candidates: listOf([candidates, beside]), second: listOf([beside, group()]), refused: listOf([group()], { switchRefusal: () => HELD() }),
+          figures: listOf([group()], { panels: new Set([ID]) }), open: listOf([candidates, beside], { openMenu: ID }),
+          carried: listOf([candidates, beside], { carry: new OnDemandCarry({ cellId: "c7" }) }),
         };
+        const on = menuOf(listOf([group()]));
+        const shownIn = (list) => headOf(list).html.match(/aria-expanded="(true|false)"[^>]*>(?:(?!<div).)*<div class="ui-menu-list"[^>]*?( hidden)?>/)?.slice(1).map((word) => word?.trim() ?? "");
+        const words = [];
+        for (const lang of ["en", "zh", "es", "de", "ru", "ar"]) { await I.setLang(lang); words.push(menuOf(listOf([group()])).map(([, said]) => said).filter(Boolean)); }
+        await I.setLang("en");
+        return { on, differ: Object.keys(lists).filter((name) => JSON.stringify(menuOf(lists[name])) !== JSON.stringify(on)),
+          busy: menuOf(listOf([group()], { busy: new Set([OnDemandList.groupKey(ID)]) })), shut: shownIn(listOf([group()])), open: shownIn(lists.open),
+          viewer: menuOf(listOf([candidates], { admin: false })), broken: menuOf(listOf([{ id: ID, hostId: "hotel", unreadable: "does not read" }])),
+          two: words.every((pair) => pair.length === 2), ru: words[4] };
      })()''',
-     '''{"initial":true,"open":true,"before":[0,0],"visible":true,"disabled":true,"foreign":true,"noUnknown":true,
-         "failure":true,"out":true,"writes":[["/api/on-demand/group/add",{"groupId":"g1a2b3c4d","cellId":"c7"}]],"reads":[1,0]}''',
-     "два пункта меню называют группу, открываются без запроса; admits показывает запрещённые сборки с причиной, клик по ним ничего не пишет; "
-     "отказ после записи остаётся внутри открытого меню, а выбор «Вынести» перечисляет сборки самой группы"),
+     '''{"on": [["menuitem", "Slice and wait…", "figures", false], ["separator", "", "", false], ["menuitem", "Delete the group…", "delete", false]],
+        "differ": [], "busy": [["menuitem", "Slice and wait…", "figures", true], ["separator", "", "", false], ["menuitem", "Delete the group…", "delete", true]],
+        "shut": ["false", "hidden"], "open": ["true", ""], "viewer": null, "broken": null, "two": true, "ru": ["Отрезок и ожидание…", "Удалить группу…"]}''',
+     "#737, замечание 10: в меню «…» группы 2 строки и черта между ними: «Отрезок и ожидание…» и «Удалить группу…». Так у включённой, выключенной, пустой группы, при "
+     "неизвестном состоянии, у второй группы машины, при отказе переключателю, при открытой панели, во время переноса и когда сборок для переноса много; открытое меню "
+     "остаётся открытым при перерисовке. Идёт запись — обе строки закрыты. negative: у зрителя и у нечитаемой группы меню нет"),
 
-    ("transfer_menu_asks_for_running_assemblies", '',
-     '''await (async () => {
-        const run = async (way, cellId, runs, ask, on = true) => {
-          const v = viewOf({ shown: [group({ on, admits: ADMITS })], ask });
-          v.view.facts = () => ({ group: runs ? "holds" : "bench" });
-          v.view.chooseTransfer(ID, way);
-          await v.view.moveAssembly(ID, cellId, way);
-          return [v.log.writes, v.log.asks, v.log.rereads];
+    # At the list's lower edge the opened menu comes up under the pointer (machine-builds-panel.js), so a double press on «…» ends on one of its lines.
+    ("double_press_presses_no_line", '',
+     r'''await (async () => {
+        const at = (press, detail, inMenu) => ({ detail, target: { closest: (sel) => (sel !== "[data-od-list-press]" ? null
+          : { dataset: { odListPress: press, odListGroup: ID }, closest: (own) => (inMenu && own === ".ui-menu-list" ? {} : null) }) } });
+        const tried = async (...events) => {
+          const { view, log } = viewOf({ ask: false });
+          for (const event of events) await view.click(event);
+          return [log.asks.length, view.panels.has(ID)];
         };
-        return { on: await run("in","c7",true,true), off: await run("in","c7",true,false,false),
-          runningOut: await run("out","c1",true,false), standingOut: await run("out","c3",false,true) };
+        return { second: [await tried(at("delete", 2, true)), await tried(at("figures", 2, true))],
+          first: [await tried(at("delete", 1, true)), await tried(at("figures", 1, true))],
+          keyboard: await tried(at("delete", 0, true)), twice: await tried(at("figures", 1, true), at("figures", 2, true)),
+          outside: await tried(at("figures", 1, true), at("cancel", 2, false)) };
      })()''',
-     r'''{"on": [[["/api/on-demand/group/add", {"groupId": "g1a2b3c4d", "cellId": "c7"}]], ["c7\nFrom Outside groups to GPU 1 · NVIDIA GeForce RTX 5090 · On.\nThe assembly will finish its replies. It may need to restart on the new GPU."], 1], "off": [[], ["c7\nFrom Outside groups to GPU 1 · NVIDIA GeForce RTX 5090 · Off.\nThe destination group will stay off. It will reject requests until switched on. The assembly will finish its replies and stop without restarting."], 0], "runningOut": [[], ["Flash-Basalt · c1\nFrom GPU 1 · NVIDIA GeForce RTX 5090 · On to Outside groups.\nFlash-Basalt · c1 finishes its answers and stops. GPU 1 goes to the group's next assembly."], 0],
-        "standingOut": [[["/api/on-demand/group/remove", {"groupId": "g1a2b3c4d", "cellId": "c3"}]], ["Mini-Llama · c3\nFrom GPU 1 · NVIDIA GeForce RTX 5090 · On to Outside groups.\nThis action does not start the assembly."], 1]}''',
-     "работающую сборку переносят после подтверждения с последствиями для включённой и выключенной группы; "
-     "кнопка переноса не включает группу, а остановленную выносят после вопроса и одним remove"),
+     '''{"second": [[0, false], [0, false]], "first": [[1, false], [0, true]], "keyboard": [1, false], "twice": [0, true], "outside": [0, false]}''',
+     "#737, замечание 10: двойное нажатие на «…» нижней группы не нажимает строку, которую список подвёл под указатель: ни вопроса об удалении, ни панели; "
+     "negative: первое нажатие строки и нажатие с клавиатуры работают, второе нажатие вне меню тоже"),
+
+    ("presses_drawn_are_presses_handled", '',
+     r'''await (async () => {
+        const v = viewOf({ shown: [group({ admits: ADMITS, heldBy })] });
+        v.view.panels.add(ID);
+        await dragTo(v.view, "c8", "in");
+        const list = v.view.list(NODE), [one] = list.groups;
+        const html = itemsOf(list).map((item) => item.html || "").join("") + list.recover(one, one.onlyHolder, false);
+        const drawn = new Set([...html.matchAll(/ data-od-list-press="([\w-]+)"/g)].map(([, press]) => press));
+        return [[...drawn].sort(), Object.keys(OnDemandView.LIST_PRESSES).sort()];
+     })()''',
+     json.dumps([["add", "cancel", "delete", "dismiss-drop", "figures", "stop-and-switch", "switch", "take-and-switch"]] * 2),
+     "#737, замечание 10: таблица нажатий списка держит ровно те, что где-то нарисованы: пять нажатий меню переноса ушли вместе со строками; "
+     "negative: нет ни кнопки без обработчика, ни обработчика без кнопки"),
+
+    ("drag_question_names_the_copy", '',
+     r'''await (async () => {
+        const shown = group({ cells: [cell("c1", "Same"), cell("c2", "Same"), cell("c3", "c3")],
+          admits: [{ cellId: "c4", may: true, name: "Same" }, { cellId: "c5", may: true }, { cellId: "c6", may: false, name: "Same", error: "No slot" }] });
+        const run = (way) => async (cellId) => {
+          const { view, log } = viewOf({ shown: [shown], ask: false });
+          view.name = (id) => (id === "c4" ? "A&B · Q4" : "");
+          await dragTo(view, cellId, way);
+          return log.asks.length ? log.asks[0].split("\n")[0] : view.drop.refusal.words;
+        };
+        return [await Promise.all(["c4", "c5", "c6"].map(run("in"))), await Promise.all(["c1", "c2", "c3"].map(run("out")))];
+     })()''',
+     '''[["A&B · Q4 · c4", "c5", "The assembly did not join the group: No slot"], ["Same · c1", "Same · c2", "c3"]]''',
+     "из одинаковых сборок вопрос называет ту, что несли: имя и номер в обе стороны, один номер без повтора при отсутствии имени; "
+     "запрещённую вопрос не называет, причина стоит под заголовком группы"),
+
+    ("drag_says_one_reason_over_the_group_and_after", '',
+     r'''await (async () => {
+        const v = viewOf({ shown: [group({ admits: ADMITS })], fail: Object.assign(new Error("shelf said <full>"), { data: { error: "shelf said <full>" } }) });
+        const run = async (cellId) => {
+          v.view.drop.take(cellId, { group: "bench" });
+          const over = v.view.drop.carry.inWords(v.view.listGroup(ID));
+          await dragTo(v.view, cellId, "in");
+          const notice = headOf(v.view.list(NODE)).html.match(/<div class="on-demand-drop-notice" role="alert">.*?<span>([^<]*)<\/span><\/div>/)?.[1];
+          return [over, notice, v.log.writes.length];
+        };
+        return { cards: await run("c8"), foreign: await run("c9"), unsaid: await run("c5"), failed: await run("c7"), reads: [v.log.refreshes, v.log.rereads] };
+     })()''',
+     '''{"cards": ["Not here: this assembly starts on GPU 0, 1 at once. In a group an assembly runs on one card.",
+                  "The assembly did not join the group: this assembly starts on GPU 0, 1 at once. In a group an assembly runs on one card.", 0],
+        "foreign": ["Not here: c9 is an assembly of india, the group is on hotel", "The assembly did not join the group: c9 is an assembly of india, the group is on hotel", 0],
+        "unsaid": ["Not here: The controller did not report which assemblies can move.", "The controller did not report which assemblies can move.", 0],
+        "failed": ["After confirmation the assembly joins the GPU 1 group. If there is room on the card, the enabled group may start the assembly automatically.",
+                   "The assembly did not join the group: shelf said &lt;full&gt;", 1], "reads": [2, 0]}''',
+     "причину, которую прежде говорила строка меню, говорит перетаскивание: одну и ту же над группой и под её заголовком после броска, словами страницы по ключу или "
+     "фразой контроллера; запрещённую и неизвестную не пишут; отказ после записи стоит там же, разметка экранирована, запрос один"),
+
+    ("second_drag_waits_for_the_first", '',
+     r'''await (async () => {
+        const v = viewOf({ shown: [group({ admits: ADMITS }), group({ id: "g2", cards: [0], cells: [cell("c5", "Other")], admits: ADMITS })] });
+        const answers = [];
+        v.view.ask = (words) => new Promise((done) => { v.log.asks.push(words); answers.push(done); });
+        let release;
+        v.log.gate = new Promise((done) => { release = done; });
+        // The same assembly once more and to another group, and another assembly out of the group the first one goes to.
+        const more = async () => [await dragTo(v.view, "c7", "in"), await dragTo(v.view, "c7", "in", { groupId: "g2" }), await dragTo(v.view, "c3", "out"),
+                                  v.log.asks.length, v.log.writes.length];
+        const first = dragTo(v.view, "c7", "in");
+        await settle();
+        const asking = await more();
+        answers[0](true); await settle();
+        const writing = await more();
+        release();
+        const took = await first;
+        const next = dragTo(v.view, "c7", "in"); await settle();
+        const again = v.log.asks.length;
+        answers.at(-1)(false);
+        return { asking, writing, took, again, next: await next, writes: v.log.writes.length, locks: [v.view.drop.pending.size, v.view.listBusy.size] };
+     })()''',
+     '''{"asking": [false, false, false, 1, 0], "writing": [false, false, false, 1, 1], "took": true, "again": 2, "next": false, "writes": 1, "locks": [0, 0]}''',
+     "пока первый перенос спрашивает и пока он на проводе, второе перетаскивание той же сборки — в ту же группу и в другую — и другая сборка из занятой группы не дают ни "
+     "вопроса, ни записи; первый закончился — следующий снова спрашивает; отказ на вопрос снимает замок"),
+
+    ("dismissed_refusal_leaves_the_keyboard_on_the_menu", '',
+     r'''await (async () => {
+        const { view, log } = viewOf({ shown: [group({ id: "g2", cards: [0], cells: [] }), group({ admits: ADMITS })] });
+        const focused = [];
+        const menus = ["g2", ID].map((tId) => ({ dataset: { tId }, querySelector: (sel) => (sel === "[data-ui-menu-toggle]" ? { focus: () => focused.push(tId) } : null) }));
+        view.doc.querySelectorAll = (sel) => (sel === '[data-t="on-demand-list-menu"]' ? menus : []);
+        const noticed = () => groupHtml(view.list(NODE)).includes("on-demand-drop-notice");
+        await dragTo(view, "c8", "in");
+        const before = noticed();
+        view.doc.activeElement = { blur: () => { view.doc.activeElement = null; } };
+        view.redraw = () => focused.push("drawn");
+        view.click(pressGroup("dismiss-drop"));
+        return [before, noticed(), focused, log.writes.length];
+     })()''',
+     '''[true, false, ["g1a2b3c4d", "drawn"], 0]''',
+     "крестик у отказа убирает его и ставит клавиатуру на «…» той же группы, а не соседней, и до перерисовки: после неё ящик увёл бы её на свой язычок"),
 ]
 
 

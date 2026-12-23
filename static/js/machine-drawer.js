@@ -144,7 +144,7 @@ export class MachineDrawer {
     if (!tab || !root?.contains?.(tab)) return null;
     return { pick: control.dataset.machinePick, fold: control.dataset.buildFold, tab: tab.dataset.tId, mode: tab.dataset.open, hook: control.dataset.t, id: control.dataset.tId,
              close: control.matches("[data-drawer-close]"), menu: control.closest(".ui-menu")?.dataset.tId,
-             action: control.dataset.odListPress, group: control.dataset.odListGroup, cell: control.dataset.odListCell,
+             action: control.dataset.odListPress, group: control.dataset.odListGroup,
              figure: control.dataset.odListFigure ? control : null };
   }
 
@@ -152,7 +152,7 @@ export class MachineDrawer {
     const menu = [...tab.querySelectorAll(".ui-menu")].find((el) => el.dataset.tId === focus.menu);
     if (!menu) return null;
     const item = focus.action && [...menu.querySelectorAll("[data-od-list-press]")].find((el) =>
-      el.dataset.odListPress === focus.action && el.dataset.odListCell === focus.cell && el.dataset.odListGroup === focus.group && !el.disabled && !el.closest("[hidden]"));
+      el.dataset.odListPress === focus.action && el.dataset.odListGroup === focus.group && !el.disabled && !el.closest("[hidden]"));
     return item || menu.querySelector("[data-ui-menu-toggle]");
   }
 

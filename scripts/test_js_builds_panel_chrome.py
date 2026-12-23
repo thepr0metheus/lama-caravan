@@ -102,6 +102,7 @@ class PanelTest(RackTest):
         assert c.eval("pick.cellId") == "c16061d59"
         self.views()
         self.updates()
+        self.menu()
         self.screens()
         # The ⋯'s «Launch command and details» shows the Settings node with the command unfolded (#752); the command is the controller's, so it comes a moment later.
         command = """[...document.querySelectorAll('.setting-command.is-open[data-t="cell-settings-line"]')].map(e=>[e.dataset.tId,e.querySelector("code")?.textContent||""])"""
@@ -443,6 +444,61 @@ class PanelTest(RackTest):
         c.eval("""row("speech").focus();draw()""")
         assert c.eval("document.activeElement===row('speech')")
         assert c.eval("calls.length===0 && writes.length===0")
+
+    def menu(self):
+        """#737 remark 10: the group's menu is two lines and the line between them. Opened at the lower edge of a low list it comes into sight whole, and a
+        drawing of the page leaves the keyboard on the line it stands on."""
+        c = self.c
+        menu = '[data-t="on-demand-list-menu"][data-t-id="g1"]'
+        seen = f"""(()=>{{const box=list().getBoundingClientRect();
+          return [...panel().querySelectorAll('{menu} .ui-menu-list > *')].map(el=>{{
+            const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+            return [el.innerText,r.height>0&&r.top>=box.top-1&&r.bottom<=box.bottom+1&&el.contains(hit)]}})}})()"""
+        whole = [["Отрезок и ожидание…", True], ["", True], ["Удалить группу…", True]]
+        c.call("Emulation.setDeviceMetricsOverride", dict(width=1440, height=300, deviceScaleFactor=1, mobile=False))
+        self.settle()
+        edge = f"""(()=>{{const top=panel().querySelector('{menu}').closest('.on-demand-list-top'),l=list();document.activeElement.blur();
+          l.scrollTop=0;l.scrollTop=top.getBoundingClientRect().bottom-l.getBoundingClientRect().bottom;return next()}})()"""
+        for how in ("mouse", "keyboard"):
+            c.eval(edge)
+            if how == "mouse":
+                c.click(menu + " [data-ui-menu-toggle]")
+            else:
+                c.eval(f"panel().querySelector('{menu} [data-ui-menu-toggle]').focus({{preventScroll:true}})")
+                c.key(" ", 32)
+            c.eval("next()")
+            lines = c.eval(seen)
+            print("Chrome group menu at the lower edge", how, lines)
+            assert lines == whole, (how, lines)
+            for press in ("figures", "delete"):
+                c.key("Tab", 9)
+                c.eval("patch();draw();next()")
+                held = c.eval("[document.activeElement.dataset.odListPress,document.activeElement.dataset.odListGroup,document.activeElement.checkVisibility()]")
+                assert held == [press, "g1", True], (how, press, held)
+            c.key("Escape", 27)
+            assert c.eval(f"document.activeElement===panel().querySelector('{menu} [data-ui-menu-toggle]') && panel().querySelector('{menu} .ui-menu-list').hidden")
+        self.double_press(menu, edge)
+        c.call("Emulation.setDeviceMetricsOverride", dict(width=1432, height=952, deviceScaleFactor=1, mobile=False))
+        c.eval("list().scrollTop=0")
+        self.settle()
+        assert c.eval("calls.length===0 && writes.length===0")
+
+    def double_press(self, menu, edge):
+        """The list brings a line of the menu under the pointer that opened it. The second click of a double press falls on that line and presses nothing:
+        the menu opens and shuts, as it does where the list stands still."""
+        c = self.c
+        c.eval(edge)
+        c.eval("""window.fell=[];window.asked=0;window.ask=view.ask;view.ask=async()=>{asked++;return false};
+          document.addEventListener("click",e=>fell.push([e.detail,e.target.closest("[data-od-list-press]")?.dataset.odListPress||""]),{capture:true});1""")
+        at = c.eval(f"(r=>[r.x+r.width/2,r.y+r.height/2])(panel().querySelector('{menu} [data-ui-menu-toggle]').getBoundingClientRect())")
+        for count in (1, 2):
+            for kind in ("mousePressed", "mouseReleased"):
+                c.call("Input.dispatchMouseEvent", dict(type=kind, x=at[0], y=at[1], button="left", clickCount=count))
+        c.eval("next()")
+        said = c.eval(f"[fell,asked,!!panel().querySelector('.on-demand-list-panel'),panel().querySelector('{menu} .ui-menu-list').hidden]")
+        c.eval("view.ask=ask;1")
+        print("Chrome double press at the lower edge", said)
+        assert said == [[[1, ""], [2, "delete"]], 0, False, True], said
 
     def screens(self):
         c = self.c

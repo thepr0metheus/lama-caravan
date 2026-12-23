@@ -135,6 +135,9 @@ class RackDrop:
         self.settle()
         self.c.click('[data-od-list-press="dismiss-drop"]')
         assert self.c.eval("!document.querySelector('.on-demand-drop-notice') && !!document.querySelector('#machine-edge-builds[data-open]')")
+        # The cross goes with the words it closed. The keyboard is not lost with it: it stands on the «…» of the group that said them.
+        held = self.c.eval("[document.activeElement.matches('[data-ui-menu-toggle]'),document.activeElement.closest('[data-t=\"on-demand-list-menu\"]')?.dataset.tId]")
+        assert held == [True, "lower"], held
 
     def cancel(self):
         self.take(self.source)

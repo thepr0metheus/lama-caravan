@@ -87,26 +87,24 @@ if (html.includes("machine-edge-builds")) {
   press(label, "pointerover"); changes.pop();
   for (const [from, to] of [[label, shade], [inside, shade], [shade, shade], [label, label]]) stroke(from, to);
 
-  // A live relist and a full redraw use the same focus record. Try another group, command and candidate before the right one.
+  // A live relist and a full redraw use the same focus record. The menu of another group comes before the right one, the other line beside the right line.
   const tab = tabs[2];
   const root = { contains: () => true, querySelectorAll: () => tabs };
-  const item = (action, cell, name) => ({
-    dataset: { odListPress: action, odListCell: cell, odListGroup: "group" },
-    matches: () => false, closest: (q) => q === ".ui-menu" ? menu : q === MachineDrawer.TAB ? tab : null, focus: () => restored.push(name),
+  const item = (action) => ({
+    dataset: { odListPress: action, odListGroup: "group" },
+    matches: () => false, closest: (q) => q === ".ui-menu" ? menu : q === MachineDrawer.TAB ? tab : null, focus: () => restored.push(action),
   });
   const toggle = { focus: () => restored.push("toggle") };
-  const command = item("choose-in", undefined, "command");
-  const chosen = item("move-in", "b", "candidate");
-  const items = [item("choose-out", undefined, "wrong"), command, item("move-in", "a", "wrong"), chosen];
+  const items = [item("figures"), item("delete")];
   const menu = { dataset: { tId: "group" }, querySelector: () => toggle, querySelectorAll: () => items };
   tab.querySelectorAll = (q) => q === ".ui-menu" ? [{ dataset: { tId: "other" } }, menu] : [];
   const restore = (old) => MachineDrawer.resume(root, MachineDrawer.focused(root, old));
-  restore(item("choose-in"));
-  restore(item("move-in", "b"));
-  chosen.disabled = true;
-  restore(item("move-in", "b"));
+  restore(item("figures"));
+  restore(item("delete"));
+  items[1].disabled = true;
+  restore(item("delete"));
   items.pop();
-  restore(item("move-in", "b"));
+  restore(item("delete"));
   const number = { ...item(), dataset: { odListFigure: "group" }, name: "sliceMinutes", value: "24", focus: () => restored.push("original") };
   const fresh = { ...number, replaceWith() {}, focus: () => restored.push("new") };
   tab.querySelectorAll = () => [fresh];
@@ -218,8 +216,8 @@ class MachineEdgeTabs:
                    f"A press begun on a tab pins its panel wherever it ends, one begun in the panel leaves it, one on the shade closes it: {result['crossed']}")
         self.check(result["dialog"] == ["true", "true"],
                    "Cancel and confirm leave Assemblies pinned after the dialog hides")
-        self.check(result["restored"][:4] == ["command", "candidate", "toggle", "toggle"],
-                   "The exact transfer command or candidate regains focus, the toggle only if unavailable")
+        self.check(result["restored"][:4] == ["figures", "delete", "toggle", "toggle"],
+                   "The same line of the group's menu regains focus, the toggle only if the line is shut or gone")
         self.check(result["restored"][4:] == ["original"],
                    "A redraw keeps the active numeric field itself to retain the caret")
         self.tab_geometry()

@@ -317,7 +317,7 @@ same talk. While it waits you see for how long, what the card waits for, and Can
 and pictures back into the field. Leave the page, and the message leaves the queue. An assembly that answers you keeps its card until the answer
 ends.
 
-In **Assemblies**, select a row to inspect the assembly. Drag the six dots to a group to add it. With the keyboard, open the group’s menu and choose the assembly by number. If the controller refuses the move, the reason stays visible after you release the pointer. If it refuses to switch a group on or off, the switch stays where it was with an «!» beside it: point at either to read why. If two assemblies share a request name, change `MODEL_NAME` for one of the two IDs shown.
+In **Assemblies**, select a row to inspect the assembly. Drag the six dots to a group to add it, to another group to move it, or to **Outside groups** to take it out. Hold it at the edge of the list and the list scrolls. If the controller refuses the move, the reason stays visible after you release the pointer. If it refuses to switch a group on or off, the switch stays where it was with an «!» beside it: point at either to read why. If two assemblies share a request name, change `MODEL_NAME` for one of the two IDs shown.
 
 An assembly that joins an on-demand group starts copying its model files to the machine's SSD cache before its first start. The machine page shows the copy's parts as they arrive. Later starts read the same files from that disk, even when the model cache is off. Stopping the assembly keeps the copy. Removing it from the group lets the shelf evict the copy when it needs the space.
 
@@ -1291,10 +1291,9 @@ controller stops it itself (issue #355, `heldBy[].stopping`). An assembly taken 
   there, and edits them (issue #455); an assembly of the list is dragged into a group or out of it, running
   or stopped, by mouse or finger, the group saying the controller's verdict (`admits`) before the drop
   (issue #456). The group's row shows its switch, state and any refusal. If one outside assembly holds the
-  card, the operator can take it into the group and switch on, or stop it and switch on. The group's menu
-  also moves assemblies in and out using the controller's verdicts. An enabled group's card caption takes
-  the group's colour (issue #457). The card keeps its «On demand» chip in both switch states. The group list
-  contains the switch and settings (#458). `POST /api/on-
+  card, the operator can take it into the group and switch on, or stop it and switch on. An enabled group's
+  card caption takes the group's colour (issue #457). The card keeps its «On demand» chip in both switch
+  states. The group list contains the switch and settings (#458). `POST /api/on-
   demand/group/create|change|switch|delete|add|remove` writes these changes.
 - `POST /api/cell-talk/message` — a message to an assembly of a switched-on on-demand group, stopped or not (issue #746). It waits for its
   card in one queue with the programs' requests; its number is answered at once. `GET /api/cell-talk/message?id=<number>` says what became of

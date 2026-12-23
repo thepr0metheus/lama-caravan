@@ -1,4 +1,4 @@
-"""#733. Pick one of five copies in the group menu by its public name, before consent."""
+"""#733/#737. Take one of five assemblies of one name by its six dots: the question names that very one before consent."""
 import json
 import os
 import time
@@ -8,15 +8,15 @@ from rack_confirm import RackConfirm
 
 class RackIdentity(RackConfirm):
     wanted = "c20000004"
+    refused = "c30000001"
     setup_copies = r"""(async (action, reverse, name, lang) => {
-      const {t}=await import('/static/js/i18n.js');
       await setLang(lang);
       document.documentElement.dir=lang==="ar"?"rtl":"ltr";
       (await import('/static/js/dialog-llamas.js')).initDialogLlamas();
       const [from,to]=probe.reading.groups;
       const copies=from.cells.slice();
       if(reverse)copies.reverse();
-      for(const {cellId} of copies)node.servers.push({...node.servers[0],cellId,model:cellId});
+      for(const {cellId} of [...copies,{cellId:"c30000001"}])node.servers.push({...node.servers[0],cellId,model:cellId});
       probe.view.name=id=>id==="c30000001"?"":name;
       if(!name)for(const copy of copies)delete copy.name;
       const out=action==="remove";
@@ -46,133 +46,49 @@ class RackIdentity(RackConfirm):
           from:record(from),to:record(to)});
       };
       await probe.refreshOnDemand("preview");draw();await next();
-      const card="GPU "+group.cards[0];
-      const toggle=[...panel().querySelectorAll('.on-demand-list-line button[aria-haspopup="menu"]')]
-        .find(b=>b.ariaLabel.includes(card));
-      toggle.scrollIntoView({block:"center"});toggle.focus();
-      window.openGroup=toggle;
-      const menu=()=>panel().querySelector('.on-demand-list-line [role="menu"]:not([hidden])');
-      const items=()=>[...menu().querySelectorAll('[role="menuitem"]')];
-      const choice=t(out?"onDemandListTransferOut":"onDemandListTransferIn");
-      window.pickByText=word=>items().find(b=>b.firstChild.textContent===word);
-      Object.assign(window,{menu,items,choice,card});
-      return [toggle.ariaLabel,group.id,to.transfers[0]?.expected];
+      return [group.id,to.transfers[0]?.expected];
     })"""
-
-    def reach(self, expression, keyboard, wheel):
-        c = self.c
-        if keyboard:
-            for _ in range(15):
-                if c.eval(f"document.activeElement===({expression})"):
-                    break
-                c.key("Tab", 9)
-                c.eval("next()")
-            assert c.eval(f"document.activeElement===({expression}) && document.activeElement.matches(':focus-visible')")
-        elif wheel:
-            self.wheel(expression)
-        else:
-            c.eval(f"({expression}).scrollIntoView({{block:'center'}});next()")
-        x, y, hit = c.eval(f"""(el=>{{
-          const r=el.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
-          return [x,y,el.contains(document.elementFromPoint(x,y))];
-        }})({expression})""")
-        assert hit, (expression, x, y)
-        return x, y
-
-    def press(self, expression, keyboard, shot=None, wheel=False):
-        x, y = self.reach(expression, keyboard, wheel)
-        if shot:
-            visible = self.c.eval(f"""(b=>{{
-              const range=document.createRange();
-              range.selectNodeContents(b.firstChild);
-              return [...range.getClientRects()].filter(r=>r.width).map(r=>[
-                r.top,r.bottom,b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))]);
-            }})({expression})""")
-            print(shot, "text hits", visible)
-            self.rack.screenshot(shot)
-            assert visible and all(hit for _, _, hit in visible), visible
-        if keyboard:
-            self.enter()
-        else:
-            for kind in ("mousePressed", "mouseReleased"):
-                self.c.call("Input.dispatchMouseEvent", dict(type=kind, x=x, y=y, button="left", clickCount=1))
-        self.c.eval("next()")
-
-    def wheel(self, item):
-        c = self.c
-        c.eval("menu().scrollIntoView({block:'end'});next()")
-        x, y, delta = c.eval(f"""(()=>{{
-          const box=menu().getBoundingClientRect(), target={item}.getBoundingClientRect();
-          return [box.x+box.width/2,box.bottom-20,target.bottom-box.bottom+8];
-        }})()""")
-        assert delta > 0, delta
-        c.call("Input.dispatchMouseEvent", dict(type="mouseWheel", x=x, y=y, deltaX=0, deltaY=delta))
-        time.sleep(.2)
-        print(item, "wheel", delta, c.eval("menu().scrollTop"))
-        assert c.eval("menu().scrollTop>0")
-
-    def geometry(self, case):
-        boxes = self.c.eval("""items().map(b=>{
-          const r=b.getBoundingClientRect(),range=document.createRange();
-          range.selectNodeContents(b);
-          const lines=[...range.getClientRects()].filter(l=>l.width);
-          return [r.height, b.scrollWidth-b.clientWidth,
-            lines.every(l=>l.left>=r.left && l.right<=r.right && l.top>=r.top && l.bottom<=r.bottom)];
-        })""")
-        print(case, "bounds", boxes)
-        assert all(ok and not overflow for _, overflow, ok in boxes), boxes
-
-    def inspect(self, case, group, name):
-        c = self.c
-        self.drag.settle()
-        entries = c.eval("""items().map(b=>[b.firstChild.textContent,b.ariaLabel,b.disabled,b.ariaDescription])""")
-        names = [n["name"]["value"] for n in c.call("Accessibility.getFullAXTree")["nodes"]
-                 if n["role"]["value"] == "menuitem"]
-        print(case, entries, names)
-        self.rack.screenshot(case+"-choices")
-        for i in range(5):
-            label = self.label(name, f"c2000000{i}")
-            accessible = label + " · " + group
-            assert [label, accessible, False, None] in entries and names.count(accessible) == 1, (label, entries, names)
 
     @staticmethod
     def label(name, cell):
         return f"{name} · {cell}" if name else cell
 
-    def refused(self, case, group):
+    def named(self, case):
+        """A screen reader tells the five rows apart too: the name of each has the ID of its assembly, and no other row's has it."""
+        names = [n["name"]["value"] for n in self.c.call("Accessibility.getFullAXTree")["nodes"]
+                 if n["role"]["value"] == "button" and not n["ignored"]]
+        copies = [[name for name in names if f"c2000000{i}" in name] for i in range(5)]
+        print(case, copies)
+        assert all(len(of) == 1 for of in copies) and len({of[0] for of in copies}) == 5, copies
+
+    def denied(self, case, group, finger):
+        """An assembly the group refuses, let go over it: the reason stands under the group's heading, nothing is asked and nothing is sent."""
         c = self.c
-        item = 'pickByText("c30000001")'
-        assert c.eval(f"[{item}.disabled,{item}.ariaLabel,{item}.ariaDescription,{item}.querySelector('small').innerText]") == [
-            True, "c30000001 · " + group, "No free slot", "No free slot"]
-        self.press(item, False, case+"-denied")
+        self.carry(self.refused, group, finger)
+        words = c.eval(f"""panel().querySelector('.on-demand-list-item--top[data-od-list-group="{group}"] .on-demand-drop-notice')?.innerText""")
+        self.rack.screenshot(case+"-denied")
+        assert words and "No free slot" in words, words
         assert c.eval("confirmOverlay.hidden && !probe.asks.length && probe.wire.every(x=>x[0]==='GET')")
 
-    def test_identity(self, action, keyboard, size, name, lang, cancel, reverse):
+    def test_identity(self, action, finger, keyboard, size, name, lang, cancel, reverse):
         width, height = size
         order = "reversed" if reverse else "original"
-        case = f"{order}-{width}-{lang}-{action}-{'key' if keyboard else 'mouse'}"
+        case = f"{order}-{width}-{lang}-{action}-{'finger' if finger else 'mouse'}"
         self.start("dialog", True)
         self.rack.output = os.getenv("IDENTITY_SHOTS")
         c = self.c
         c.call("Emulation.setDeviceMetricsOverride", dict(width=width, height=height, deviceScaleFactor=1, mobile=False))
-        # Same requested copy at both ends of the menu. Tab must also reach the bottom in a short window.
-        args = json.dumps([action, reverse, name, lang])
-        group, group_id, expected = c.eval(f"{self.setup_copies}(...{args})")
-        if keyboard:
-            for kind in ("keyDown", "keyUp"):
-                c.call("Input.dispatchKeyEvent", dict(type=kind, key="Tab", windowsVirtualKeyCode=9, modifiers=8))
-        self.press("openGroup", keyboard)
-        self.press("pickByText(choice)", keyboard)
-        self.inspect(case, group, name)
-        label = self.label(name, self.wanted)
-        item = f"pickByText({json.dumps(label)})"
-        self.geometry(case)
-        if action == "add" and not keyboard:
-            self.refused(case, group)
-        self.press(item, keyboard, case+"-picked", wheel=height == 300)
+        # The wanted one stands last of the five, and first of them when `reverse`: a low window has it out of sight at one of the two.
+        group, expected = c.eval(f"{self.setup_copies}(...{json.dumps([action, reverse, name, lang])})")
+        self.drag.settle()
+        self.named(case)
+        if action == "add" and not cancel:
+            self.denied(case, group, finger)
+        self.carry(self.wanted, "" if action == "remove" else group, finger)
         time.sleep(.3)
         self.rack.screenshot(case+"-question")
-        assert c.eval("confirmText.innerText.split('\\n')[0]") == label
+        said = c.eval("confirmText.innerText.split('\\n')[0]")
+        assert said == self.label(name, self.wanted), said
         assert c.eval("probe.asks.length===1 && probe.wire.every(x=>x[0]==='GET')")
         if keyboard:
             if not cancel:
@@ -182,28 +98,28 @@ class RackIdentity(RackConfirm):
             c.click("#confirmCancel" if cancel else "#confirmDelete")
         c.eval("next()")
         wire, asks, errors, writes = c.eval("[probe.wire.filter(x=>x[0]!=='GET'),probe.asks,probe.errors,writes]")
-        body = dict(groupId=group_id, cellId=self.wanted)
+        body = dict(groupId=group, cellId=self.wanted)
         if action == "transfer":
-            body = dict(fromGroupId=self.target, toGroupId=group_id, cellId=self.wanted, expected=expected)
+            body = dict(fromGroupId=self.target, toGroupId=group, cellId=self.wanted, expected=expected)
         print(case, "consent", asks, wire)
         assert not errors and not writes and len(asks) == 1, (errors, writes, asks)
         assert wire == ([] if cancel else [["POST", "/api/on-demand/group/"+action, body]]), wire
 
     def run(self, url):
         name = "author/Qwen · Q4"
-        for action, keyboard, size, label, lang, cancel, reverse in (
-                ("transfer", True, (1440, 300), name, "ru", False, False),
-                ("transfer", True, (1440, 300), name, "ru", False, True),
-                ("transfer", False, (1440, 300), name, "ru", False, False),
-                ("remove", True, (1440, 300), name, "ru", False, True),
-                ("remove", False, (1440, 300), name, "ru", False, False),
-                ("add", True, (1432, 952), name, "ru", True, True),
-                ("add", False, (360, 640), 'A<&>" · Q4', "ar", False, False),
-                ("add", False, (390, 740), "", "ru", False, False),
-                ("remove", True, (360, 640), "W" * 100 + " · Q4", "ru", True, True)):
+        for action, finger, keyboard, size, label, lang, cancel, reverse in (
+                ("transfer", False, True, (1440, 300), name, "ru", False, False),
+                ("transfer", False, False, (1440, 300), name, "ru", False, True),
+                ("transfer", True, False, (390, 740), name, "ru", False, False),
+                ("remove", False, True, (1440, 300), name, "ru", False, True),
+                ("remove", False, False, (1440, 300), name, "ru", False, False),
+                ("add", False, True, (1432, 952), name, "ru", True, True),
+                ("add", True, False, (360, 640), 'A<&>" · Q4', "ar", False, False),
+                ("add", True, False, (390, 740), "", "ru", False, False),
+                ("remove", True, True, (360, 640), "W" * 100 + " · Q4", "ru", True, True)):
             self.c.open(url)
             try:
-                self.test_identity(action, keyboard, size, label, lang, cancel, reverse)
+                self.test_identity(action, finger, keyboard, size, label, lang, cancel, reverse)
             finally:
                 self.c.call("Page.close")
-        print("OK: group candidate identities, accessibility tree, Tab and wheel")
+        print("OK: one of five assemblies of one name, by the mouse and by a finger")

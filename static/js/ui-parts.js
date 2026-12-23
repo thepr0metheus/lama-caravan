@@ -682,12 +682,12 @@ export class Addr extends Part {
 
 /**
  * The "⋯" of an object: a button that opens what else can be done with it — what is rare, and what cannot be undone and asks first (in red, `danger`).
- * `items`: [{text, attrs, label, title, detail, danger, disabled, href, mark}], "-" for a line between groups; an item carries the attributes the board's
+ * `items`: [{text, attrs, title, danger, disabled, href, mark}], "-" for a line between groups; an item carries the attributes the board's
  * listeners already bind by; `href` makes it a link, `mark` is the markup of its icon. `toggle`: more attributes of the button. `over`: the list stands over
  * the page, where no room that scrolls cuts it (#748). ui-menus.js (UiMenus) opens and closes it: its button, Escape, a click outside it, an item chosen.
  */
 export class Menu extends Part {
-  constructor({ label = "", items = [], attrs = "", toggle = "", open = false, over = false, note = "", error = "" } = {}) {
+  constructor({ label = "", items = [], attrs = "", toggle = "", open = false, over = false, note = "" } = {}) {
     super();
     if (!label) throw new Error("Menu: needs a label");
     this.items = (Array.isArray(items) ? items : []).map((item) => {
@@ -695,7 +695,7 @@ export class Menu extends Part {
       if (!item || !item.text) throw new Error("Menu item: needs its words");
       return item;
     });
-    Object.assign(this, { label: String(label), attrs, toggle, open, over, note, error });
+    Object.assign(this, { label: String(label), attrs, toggle, open, over, note });
   }
 
   html() {
@@ -707,12 +707,10 @@ export class Menu extends Part {
   /** The contents without the toggle and visibility, so a live list can compare what the menu offers. */
   contentHtml() {
     const items = this.items.map((item) => (item === "-" ? '<div class="ui-menu-sep" role="separator"></div>'
-      : `<${item.href ? `a href="${escapeHtml(item.href)}"` : 'button type="button"'} role="menuitem" class="ui-menu-item${item.danger ? " ui-menu-item--danger" : ""}${item.detail ? " ui-menu-item--detailed" : ""}"`
-        + `${Part.attr("aria-label", item.label)}${Part.attr("aria-description", item.detail)}${Part.attr("title", item.title)}${Part.extra(item.attrs)}${item.disabled ? " disabled" : ""}>`
-        + `${item.mark ? `<span aria-hidden="true">${item.mark}</span> ` : ""}${escapeHtml(item.text)}${item.detail ? `<small>${escapeHtml(item.detail)}</small>` : ""}</${item.href ? "a" : "button"}>`)).join("");
-    const note = this.note ? `<p class="ui-menu-note">${escapeHtml(this.note)}</p>` : "";
-    const error = this.error ? `<p class="ui-menu-note ui-menu-note--error" role="alert">${escapeHtml(this.error)}</p>` : "";
-    return error + items + note;
+      : `<${item.href ? `a href="${escapeHtml(item.href)}"` : 'button type="button"'} role="menuitem" class="ui-menu-item${item.danger ? " ui-menu-item--danger" : ""}"`
+        + `${Part.attr("title", item.title)}${Part.extra(item.attrs)}${item.disabled ? " disabled" : ""}>`
+        + `${item.mark ? `<span aria-hidden="true">${item.mark}</span> ` : ""}${escapeHtml(item.text)}</${item.href ? "a" : "button"}>`)).join("");
+    return items + (this.note ? `<p class="ui-menu-note">${escapeHtml(this.note)}</p>` : "");
   }
 }
 

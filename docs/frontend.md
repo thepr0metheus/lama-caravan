@@ -4141,6 +4141,10 @@ group is on. The lane's caption key lets the live patch update it when the group
 available. The administrator can edit the slice and wait, delete a group after confirmation or create an empty group on a free
 card. A member missing from the machine's list has no pick action. A keyed update keeps the open editor and menu.
 
+The «…» of a group is two lines, its figures and its deletion, whatever the group does (#737): an assembly is moved by the drag alone. The menu opens in
+the list, under its heading. Where that is under the list's lower edge, `MachineBuildsPanel` scrolls the list until the menu is in sight whole. That can
+bring a line of the menu under the pointer, so the second click of a double press on «…» shuts the menu and presses nothing.
+
 `OnDemandMember` is one assembly of a group as the list says it: `state` — `card`, `leaving`, `coming`, `waiting`, `failed`, `stand`, `gone`,
 the section's order — and `words`, the line under its row («on the card · 2:28 more of 5:00», «waits its turn · 1 request, 14 s», «stands ·
 start ≈8 s»), with the controller's reason in its hover. What nobody said is said: a start never measured is «start: not measured», a proxy
@@ -4168,9 +4172,9 @@ answer. The line under a standing assembly's name that #479 meant for the limit 
 An administrator can drag an assembly by the six dots (`MachineDrag`, 5 px threshold). The whole group accepts a drop, including
 the heading, gaps and lower edge, even when empty or folded. Outside groups takes a member out. The frame and status explain the
 decision without moving the rows. After release the full refusal stays in an alert through refresh, filtering and folding (#732).
-A name conflict and a busy card have separate explanations. The grip only starts a drag. For keyboard moves, open the destination group’s menu
-with Enter or Space, use Tab to reach the command, then select the assembly by number. Use the source group’s menu for removal.
-Escape closes the menu. Scrolling over the text stays native.
+A name conflict and a busy card have separate explanations. The grip only starts a drag, and the drag is the only way to move an assembly (#737):
+the keyboard has none. Held at an edge of the list, the assembly makes the list scroll (`MachineDrag.leanStep`), so a row of its very end reaches a group
+at its top. The cross of a refusal leaves the keyboard on the «…» of the group that said it. Scrolling over the text stays native.
 
 Each move needs one confirmation, even for a stopped assembly. A fresh reading checks the source, target, permission and
 consequences. Cancellation, a known refusal, the current group or a changed decision sends no write. The drawer blocks a second
