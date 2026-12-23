@@ -197,6 +197,36 @@ m.mcFilterList({ children: items }, ""); out.filter.blank = items.map((i) => i.h
                  other: draw("tr-MMPROJ_FILE", "Qwen3-GGUF/Qwen/Q4_K_M/x.gguf") !== null, flat: draw("tr-MODEL_FILE", "plain.gguf") !== null, empty: draw("tr-MODEL_FILE", "") !== null };
   document.createElement = keep; globalThis.CSS = keepCss;
 }
+// The searchable list says what its select holds, whoever wrote it (#750): a press in it, the form (remote-cells.js CellForm.set), somebody else's save. The
+// select is hidden under it, so a button left with the former file showed the projector another person had already taken away.
+{
+  const keep = document.createElement;
+  const make = (tag) => {
+    const el = { tag, id: "", className: "", dataset: {}, style: {}, attrs: {}, children: [], heard: {}, value: "", html: "", get innerHTML() { return el.html; }, set innerHTML(html) { el.html = html; el.children = []; },
+      setAttribute(name, word) { el.attrs[name] = word; }, appendChild(one) { el.children.push(one); return one; }, cloneNode: () => ({ ...el }),
+      addEventListener(name, fn) { (el.heard[name] ||= []).push(fn); }, dispatchEvent(event) { for (const fn of el.heard[event.type] || []) fn(event); return true; },
+      classList: { contains: (one) => el.className.split(" ").includes(one), toggle: (one, on) => { el.className = [...el.className.split(" ").filter((name) => name !== one), ...(on ? [one] : [])].join(" "); }, add: (one) => el.classList.toggle(one, true) },
+      within: () => el.children.flatMap((one) => [one, ...one.within()]),
+      querySelectorAll: (one) => el.within().filter((inner) => inner.classList.contains(one.slice(1))),
+      querySelector: (one) => (one.startsWith(".mc-item[") ? el.querySelectorAll(".mc-item").find((row) => row.dataset.value === one.match(/data-value=["']([^"']*)["']/)[1])
+        : one.startsWith(".mc-item-") ? named(el, one.slice(1)) : el.querySelectorAll(one)[0]) || null };
+    return el;
+  };
+  // A row is written as markup: what the list asks of it is the piece with a class, and the button takes a copy of the piece.
+  const named = (el, cls) => { const found = new RegExp(`class="${cls}[^"]*"[^>]*>([\\s\\S]*)`).exec(el.html); if (!found) return null; const one = make("span"); one.className = cls; one.html = found[1]; one.textContent = found[1].replace(/<\/span>[\s\S]*/, "").replace(/<[^>]*>/g, ""); return one; };
+  document.createElement = make;
+  const select = make("select");
+  Object.assign(select, { id: "tr-MMPROJ_FILE", value: "m/p.gguf", parentNode: { insertBefore: (wrap) => { select.previousElementSibling = wrap; } } });
+  m.makeModelCombobox(select);
+  m.updateModelComboboxItems(select, [{ value: "", label: "Text only" }, { value: "m/p.gguf", kind: "mmproj" }, { value: "m/q.gguf", kind: "mmproj" }], "m/p.gguf");
+  const wrap = select.previousElementSibling, button = wrap.querySelector(".mc-trigger");
+  const shown = () => [button.within().map((one) => one.html).join(" ").match(/Text only|[pqx]\.gguf/)?.[0] ?? null, wrap.querySelectorAll(".mc-item").filter((row) => row.classList.contains("selected")).map((row) => row.dataset.value)];
+  const written = (word) => { select.value = word; select.dispatchEvent(new Event("change", { bubbles: true })); return shown(); };
+  const opened = shown(), heard = [];
+  select.addEventListener("change", () => heard.push(select.value));
+  out.comboFollows = { opened, written: ["", "m/q.gguf", "m/x.gguf"].map(written), pressed: (m.mcSelectItem(select, "m/p.gguf"), shown()), heard };
+  document.createElement = keep;
+}
 // The rows of every package with a table (issue #440): one code over the registry's `table` and `onDisk`, not a code a runner — a row a
 // word, standing on its folder of the library, named by the table and the row; its size is the library's row of that folder; a word whose
 // folders the controller's library does not hold whole is dimmed, on every form. Moonshine's languages are rows of its table like any
@@ -267,7 +297,7 @@ m.mcFilterList({ children: items }, ""); out.filter.blank = items.map((i) => i.h
     return [title ?? null, (marks ?? "").replace(/<[^>]*>/g, "")];
   });
 }
-// What the model fields keep when the selects are drawn again.
+// The files the three lists hold when they are drawn again: the lists' own words, and no word of a config behind them (#750).
 {
   const saved = st.state;
   st.setState({ ...st.state, config: { MODEL_FILE: "cfg.gguf", MMPROJ_FILE: "cfg-mm.gguf", SPEC_DRAFT_MODEL_FILE: "cfg-d.gguf" } });
@@ -280,17 +310,24 @@ m.mcFilterList({ children: items }, ""); out.filter.blank = items.map((i) => i.h
   globalThis.__fields["tr-MODEL_FILE"].value = "own.gguf";
   out.choice.own = m.modelChoiceOf("tr-").model;
   {
-    // An empty field of a cell's form stands for that cell's config, not for the controller's default model.
+    // Three empty lists over a saved cell's config, over none, and a form with no lists at all.
     const form = globalThis.__fields;
     globalThis.__fields = { "tr-MODEL_FILE": { value: "", dataset: {} }, "tr-MMPROJ_FILE": { value: "" }, "tr-SPEC_DRAFT_MODEL_FILE": { value: "" } };
-    (globalThis.__stubReturns ||= {})["remote-cells.formConfigOf"] = (pfx) => (pfx === "tr-" ? { MODEL_FILE: "" } : null);
-    const empty = m.modelChoiceOf("tr-").model;
-    globalThis.__stubReturns["remote-cells.formConfigOf"] = (pfx) => (pfx === "tr-" ? { MODEL_FILE: "cell.gguf", MMPROJ_FILE: "cell-mm.gguf" } : null);
-    const own = m.modelChoiceOf("tr-");
+    (globalThis.__stubReturns ||= {})["remote-cells.formConfigOf"] = (pfx) => (pfx === "tr-" ? { MODEL_FILE: "cell.gguf", MMPROJ_FILE: "cell-mm.gguf", SPEC_DRAFT_MODEL_FILE: "cell-d.gguf" } : null);
+    const saved = m.modelChoiceOf("tr-");
     delete globalThis.__stubReturns["remote-cells.formConfigOf"];
-    const none = m.modelChoiceOf("tr-").model;
-    out.choice.ofTheCell = [empty, own.model, own.mmproj, none];
+    out.choice.empty = [saved, m.modelChoiceOf("tr-"), m.modelChoiceOf("no-")].map((one) => Object.values(one).join("|"));
     globalThis.__fields = form;
+  }
+  {
+    // The list of chat templates marks the one the field holds, not the controller's default.
+    const form = globalThis.__fields, was = st.state, list = { innerHTML: "" }, field = { value: "" };
+    st.setState({ ...st.state, chatTemplates: [{ path: "/t/a.jinja" }], config: { CHAT_TEMPLATE_FILE: "/t/a.jinja" } });
+    globalThis.__fields = { "tr-chatTemplateFileOptions": list, "tr-CHAT_TEMPLATE_FILE": field };
+    const marked = () => { m.renderChatTemplateOptions("tr-"); return />([^<]*a\.jinja[^<]*)</.exec(list.innerHTML)[1] !== "/t/a.jinja"; };
+    const empty = marked(); field.value = "/t/a.jinja";
+    out.choice.template = [empty, marked()];
+    globalThis.__fields = form; st.setState(was);
   }
   globalThis.__fields = keep;
   st.setState(saved);
@@ -503,7 +540,7 @@ out.ctxNative.applyNothing = [m.applyCtxNative("te-"), globalThis.__fields["te-C
     st.setState({ ...st.state, config: { MODEL_FILE: "gone/q/absent.gguf" }, artifacts: [],
                   models: [{ path: "x/q/x.gguf", kind: "model", sizeGb: 4 }] });
     const opts = [];
-    globalThis.__fields = { "tr-MODEL_FILE": { value: "", dataset: {}, innerHTML: "",
+    globalThis.__fields = { "tr-MODEL_FILE": { value: "gone/q/absent.gguf", dataset: {}, innerHTML: "",
                                                appendChild: (o) => opts.push([o.value, o.selected]), previousElementSibling: wrap },
                             "tr-MMPROJ_FILE": other(), "tr-SPEC_DRAFT_MODEL_FILE": other() };
     (globalThis.__stubReturns ||= {})["llama-edit.runnerRegistry"] = () => [];
@@ -538,6 +575,7 @@ out.ctxNative.applyNothing = [m.applyCtxNative("te-"), globalThis.__fields["te-C
   globalThis.__stubReturns["remote-cells.formConfigOf"] = () => ({ MODEL_FILE: "" });
   out.modelEstimate = { empty: draw() };
   globalThis.__stubReturns["remote-cells.formConfigOf"] = () => ({ MODEL_FILE: "big.gguf" });
+  globalThis.__fields["tr-MODEL_FILE"].value = "big.gguf";
   out.modelEstimate.saved = draw();
   delete globalThis.__stubReturns["remote-cells.formConfigOf"];
   TR_GPUS.length = 0;
@@ -1317,6 +1355,11 @@ check(got["hfLink"] == {"href": "/hf?q=Qwen%2FQwen3-GGUF", "text": "HF", "target
       "(stopPropagation); negative: у поля mmproj, у файла без папки репозитория и у пустого поля ссылки нет "
       f"(получено {got['hfLink']})")
 
+check(got["comboFollows"] == {"opened": ["p.gguf", ["m/p.gguf"]], "written": [["Text only", [""]], ["q.gguf", ["m/q.gguf"]], ["x.gguf", []]], "pressed": ["p.gguf", ["m/p.gguf"]],
+                              "heard": ["", "m/q.gguf", "m/x.gguf", "m/p.gguf"]},
+      "#750: кнопка списка и отмеченная строка говорят то, что стоит в поле, кто бы его ни записал — нажатие, форма (CellForm.set) или чужое сохранение; "
+      "прежде кнопка оставалась с проектором, который другой человек уже убрал. Файл, которого в списке нет, назван по имени и не отмечен "
+      f"(получено {got['comboFollows']})")
 check(rc["vllmTrusted"]["TRUST"] == "1" and rc["vllm"]["TRUST"] == "" and rc["empty"]["TRUST"] == "",
       "TRUST_REMOTE_CODE (--trust-remote-code у vLLM): отмеченный флажок → \"1\" (не \"on\" — значение флажка), неотмеченный и отсутствующий → \"\", а не \"0\"")
 
@@ -1407,14 +1450,14 @@ check(got["filter"]["q"] == [False, True, True], "фильтр регистро�
 check(got["filter"]["blank"] == [False, False, False], "пустой запрос показывает всё")
 
 print("modelChoiceOf:")
-check(got["choice"]["normal"] == {"model": "cfg.gguf", "mmproj": "cfg-mm.gguf", "draft": "x-d.gguf"}
-      and got["choice"]["own"] == "own.gguf",
-      "перерисовка держит значения формы, пустое поле — из конфига (как было); своё значение важнее конфига")
-check(got["choice"]["ofTheCell"] == ["", "cell.gguf", "cell-mm.gguf", "cfg.gguf"],
-      f"defect-history: пустое поле формы ячейки — это её конфиг, а не модель контроллера: список прыгал на неё, и «Применить» её сохраняла; "
-      f"negative: у ячейки поле пусто — пусто и остаётся; у формы без конфига — модель контроллера, как было (got {got['choice']['ofTheCell']})")
+check(got["choice"]["normal"] == {"model": "", "mmproj": "", "draft": "x-d.gguf"} and got["choice"]["own"] == "own.gguf",
+      f"перерисовка держит то, что стоит в списках, а модель контроллера в пустой список не приходит (2026-11-01) (got {got['choice']['normal']})")
+check(got["choice"]["empty"] == ["||"] * 3,
+      f"defect-history #750: пустой список — это выбор «нет»: проектор, черновик и модель из записи, с которой открыли форму, в него не возвращаются (got {got['choice']['empty']})")
+check(got["choice"]["template"] == [False, True],
+      f"#750, тот же приём: в списке шаблонов чата «текущим» назван тот, что стоит в поле; пустое поле не берёт шаблон контроллера (got {got['choice']['template']})")
 check(got.get("redraw") == [True, ["gone/q/absent.gguf", True]] and "redrawError" not in got,
-      "перерисовка списка сохраняет выбранной модель из конфига ячейки, даже если файла нет на диске "
+      "перерисовка списка сохраняет выбранной модель ячейки, даже если файла нет на диске "
       f"(got {got.get('redraw')}, {got.get('redrawError', '')})")
 
 pb = got.get("planBar") or {}

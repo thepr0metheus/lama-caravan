@@ -60,6 +60,8 @@ class EditorLook:
     #: Filtered away — in the meanings layer and in the editor moved into the tab, the hiding is the same rule's word.
     HIDDEN = {".cwm.cws-off": "the filtered meaning row is drawn anyway: .cwm.cws-off needs display: none",
               "#cellEditor .field.cws-off": "the filtered editor field is drawn anyway: #cellEditor .field.cws-off needs display: none"}
+    #: A field of the engine's tab panels gives its third row no height (monitor.css); the one with the words of what is saved now under it (#750) does.
+    SAVED_NOW = ".topo-edit-form .advanced-tab-panel .field:has(> .bv-saved-now)"
 
     @classmethod
     def problems(cls, fold_css):
@@ -81,6 +83,8 @@ class EditorLook:
         for sel, phrase in cls.HIDDEN.items():
             if declared(fold_css, sel).get("display") != "none":
                 bad.append(phrase)
+        if declared(fold_css, cls.SAVED_NOW).get("grid-template-rows", "").split()[-1:] != ["auto"]:
+            bad.append("the words of what is saved now take no room under a field: they lie over the next field's name")
         return bad
 
 
@@ -205,6 +209,9 @@ def main():
           "negative: a filtered meaning row shown again — the filter redrawn instead of hid — named")
     check(named("#cellEditor .field.cws-off { display: none; }", "#cellEditor .field.cws-off { display: block; }", "filtered editor field is drawn anyway"),
           "negative: a filtered editor field shown again — the editor not filtered at all — named")
+
+    check(named(":has(> .bv-saved-now) { grid-template-rows: 16px 28px auto; }", ":has(> .bv-saved-now) { grid-template-rows: 16px 28px 0; }", "take no room"),
+          "negative: the words of what is saved now laid over the next field — named")
 
     order = SecondHalfOrder.problems(fold)
     check(order == [], "the second half stands in the mockup's order: service fields, assembly fields, own words, the line last"

@@ -1636,7 +1636,7 @@ BREAKAGES = {
     # Each breakage is the defect the guard is for: a second copy of the rule in the Apply path, and a browser
     # pin that no longer reads the shared table.
     "check_kv_cache_rule": [
-        ([], "static/js/remote-cells.js",
+        ([], "static/js/cell-config-check.js",
          '  const kv = isCommandPath ? "" : KvCache.refusedType(said);',
          '  const kv = isCommandPath ? "" : ((cfg) => { const flash = String(cfg.ENABLE_FLASH_ATTN ?? "").trim().toLowerCase();'
          ' if (!flash || ["1", "true", "yes", "on"].includes(flash)) return "";'

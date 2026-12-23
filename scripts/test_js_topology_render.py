@@ -550,6 +550,20 @@ PINS += [
      "not that reading"),
 ]
 
+# Issue #750: a part of a machine's page written in place leaves the settings' own fields (one node, moved and never copied) out of the page. What the writing
+# is given puts them back before the list stands where it was scrolled to (machine-models.js `patchBuild`).
+PINS += [
+    ("a_part_of_the_machine_page_written_in_place_gets_the_settings_fields_back",
+     'const mh = await import(pathToFileURL(process.env.JS_ROOT + "/machine-head.js").href); const cs = await import(pathToFileURL(process.env.JS_ROOT + "/cell-settings.js").href);'
+     ' const card = { dataset: { nodeId: "box" } }, part = { querySelectorAll: () => [], querySelector: () => null }, was = document.querySelector; let back = 0;'
+     ' st.setTopology({ ...st.topology, nodes: [{ id: "box", role: "host", gpus: [], servers: [] }] });'
+     ' document.querySelector = (one) => (one === ".node-card.machine-page" ? card : null); cs.CELL_SETTINGS.mounted = () => { back += 1; };'
+     ' mh.MACHINE_HEAD_LIVE.patch = (root, head, bind) => { const before = back; bind(part); globalThis.__given = [root === card, back - before]; };',
+     '(() => { try { m.patchMachinePage(); return globalThis.__given; } finally { document.querySelector = was; delete cs.CELL_SETTINGS.mounted; delete mh.MACHINE_HEAD_LIVE.patch; } })()',
+     '[true, 1]',
+     "a plan laid between two readings writes a machine's page in place: the settings' fields, open in the second half, go back into the part that was written"),
+]
+
 PINS += [
     # 2026-10-12: Routing is the pools' board — what it draws is structure, moved from any page.
     ("fingerprint_follows_the_pools_board",

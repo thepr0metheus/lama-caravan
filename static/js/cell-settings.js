@@ -18,6 +18,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { toast, escapeHtml } from "./utils.js";
 import { lang as pageLang, t } from "./i18n.js";
 import { AliasCatalog } from "./alias-catalog.js";
+import { BuildEdit } from "./build-edit.js";
 import { AliasCatalogReader, AliasLineWords, BuildAliasValues, BuildDraft, BuildLineSources, BuildValueFields, ModelAdvicePlaces } from "./build-values.js";
 import { Qwen4Build } from "./cell-config.js";
 import { CellDetails } from "./cell-details.js";
@@ -35,6 +36,8 @@ import { runnerRegistry, usesLlamaConfig } from "./llama-edit.js";
 import { MachineBuild } from "./machine-build.js";
 import { FitPicker } from "./model-fits.js";
 import { LaunchThreads } from "./placement.js";
+import { boardCell } from "./remote-cells.js";
+import { SavedNow } from "./saved-now.js";
 import { SettingsBar } from "./settings-bar.js";
 import { SettingsIdGrid } from "./settings-id-grid.js";
 import { SettingsRun } from "./settings-run.js";
@@ -71,12 +74,6 @@ export class CellSettings {
     return CellSettings.ENGINE + key;
   }
 
-  /** The fields whose values differ between two readings of the form. */
-  static changed(a, b) {
-    const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
-    return [...keys].filter((k) => !BuildAliasValues.same(a?.[k], b?.[k])).sort();
-  }
-
   /** What the line under the rows says of the set the build was launched from (issue #205, the owner's variant B): its three states,
    *  decided from the mark the build's record keeps and the sets the page holds — never from a guess.
    *  "absent": no mark is kept — the honest line the tab always said (`cwSetProvenance`).
@@ -97,24 +94,13 @@ export class CellSettings {
     return globalThis.CSS?.escape ? globalThis.CSS.escape(value) : String(value).replace(/["\\]/g, "\\$&");
   }
 
-  /** Draws with `paint` and gives the keyboard back: an input of the tab that had it gets it again, caret and all, when the drawing replaced it —
-   *  with the text the hand typed, where the drawing says the same value without the spaces at its edges (a value is read trimmed, as the line
-   *  builder reads a field): the space typed before the next word stays in the box; a value another hand wrote meanwhile is drawn as it is. The
-   *  search of the engine IDs' grid has no id: it is given back by its grid's name (FitPicker, issue #720), a press of the grid by its hook. */
+  /** Draws with `paint` and gives the keyboard back to the control of the tab that had it (launch-path.js LaunchKeys), the search of the engine IDs'
+   *  grid by its grid's name (FitPicker, issue #720). */
   static keepFocus(doc, paint) {
-    const el = doc?.activeElement;
-    const id = el?.id && el.closest?.("[data-cell-settings-view]") ? el.id : "";
-    const at = id && typeof el.selectionStart === "number" ? [el.selectionStart, el.selectionEnd] : null;
-    const typed = id && typeof el.value === "string" ? el.value : null;
-    const searched = FitPicker.typedIn(doc), held = LaunchKeys.held(doc);
+    const held = LaunchKeys.held(doc), searched = FitPicker.typedIn(doc);
     paint();
     FitPicker.resume(doc, searched);
     LaunchKeys.resume(doc, held);
-    const again = id ? doc.getElementById?.(id) : null;
-    if (!again || again === el) return;
-    if (typed !== null && again.value === typed.trim()) again.value = typed;
-    again.focus?.({ preventScroll: true });
-    if (at && typeof again.setSelectionRange === "function") again.setSelectionRange(at[0], at[1]);
   }
 
   constructor({ catalog = null, aliases = null, admin = () => false, line = null, basis = null, draft = null, fits = null } = {}) {
@@ -142,14 +128,9 @@ export class CellSettings {
     // before the form holds it. `provenance` is the mark of the last set the build was launched from (issue #205): null when none is
     // kept. `values` the build's values by alias ID (`slotValues`): null for a build that keeps none.
     this.cells = new Map();
-    // The build the form is filled with for its tab; the fields and the values it was filled with (null: it held no values), and what the
-    // form says now; and the engine ID the form said at the filling, so a pick of another ID is not applied until Apply, as a value is not.
+    // The build the form is filled with for its tab, and what the person changed of it (`edit`).
     this.key = "";
-    this.baseFields = {};
-    this.nowFields = {};
-    this.baseValues = null;
-    this.nowValues = null;
-    this.baseId = "";
+    this.change = null;
     this.recovery = null;
     this.query = "";
     this.onlySet = true;
@@ -172,13 +153,15 @@ export class CellSettings {
     // build let go is let go too.
     this.draft = CellSettings.NO_DRAFT;
     this.draftSeq = 0;
-    // The field of the engine editor where the hands were, while its host stood in a tab (mounted gives the typing back).
-    this.editorFocus = null;
     // The page's language and moment for the provenance line's date, read at each drawing — a test gives its own.
     this.when = () => ({ lang: pageLang, now: Date.now() });
   }
 
   // ── what the tab reads ──────────────────────────────────────────────────────────────────────────────
+
+  /** What the form was filled with, what it says now, and the record it stands on (build-edit.js); made at its first use, for that module stands in the
+   *  import cycle too. */
+  get edit() { return this.change ??= new BuildEdit(); }
 
   /** True while the form holds build `key` for its tab. */
   holds(key) {
@@ -197,34 +180,13 @@ export class CellSettings {
     return this.fieldsOpen(key) ? "fields" : "values";
   }
 
-  /** The fields whose value differs from what the form was filled with: what Apply would save. */
-  dirty() {
-    return CellSettings.changed(this.baseFields, this.nowFields);
-  }
-
-  /** The aliases whose value differs from what the form was filled with. */
-  valuesDirty() {
-    return CellSettings.changed(this.baseValues || {}, this.nowValues || {});
-  }
-
-  /** Whether the form holds values for a build it was filled with none for: Apply puts it onto them. */
-  ontoValues() {
-    return this.holds(this.key) && this.baseValues === null && this.nowValues !== null;
-  }
-
-  /** The engine ID the form saves, when it is not the one it said at the filling: a pick here not applied. */
-  idChanged() {
-    return this.holds(this.key) && this.idOfForm() !== this.baseId;
-  }
-
-  /** Anything not applied: a field, a value, the build put onto values, or the engine ID. */
-  pending() {
-    return this.dirty().length > 0 || this.valuesDirty().length > 0 || this.ontoValues() || this.idChanged();
-  }
-
-  idOfForm() {
-    return String(this.form?.engineId?.() || "");
-  }
+  /** What is not applied: the fields and the aliases whose value the person changed; the build put onto values from its fields; an engine ID picked; and
+   *  anything of these, or the switch of the copy on the machine's disk. */
+  dirty() { return this.edit.mine.fields; }
+  valuesDirty() { return this.edit.mine.values; }
+  ontoValues() { return this.holds(this.key) && this.edit.onto; }
+  idChanged() { return this.holds(this.key) && this.edit.mine.id; }
+  pending() { return this.holds(this.key) && this.edit.pending; }
 
   /** The engine the build's config is written for: the form's runner while it holds the build, else what the board says. */
   engineOf(key) {
@@ -289,7 +251,7 @@ export class CellSettings {
     const held = kept !== null || !!(this.holds(k) && this.recovery && values.fromCommands && number);
     const draft = !held && this.holds(k) && this.draft.state === "ready" ? this.draft.values : null;
     const read = values.values(kept ?? draft);
-    const base = this.holds(k) ? values.values(this.baseValues).values : read.values;
+    const base = this.holds(k) ? values.values(this.edit.base.values).values : read.values;
     const model = CellSettings.modelOf(fields);
     const engine = values.row?.engine || "";
     const advice = new ModelAdvicePlaces(usesLlamaConfig(engine) ? model?.advice : [], values);
@@ -304,7 +266,7 @@ export class CellSettings {
       return { alias, command, value, held, state, refusal, advice: advice.of(alias.id),
                line: refusal ? AliasLineWords.refused() : AliasLineWords.of(alias, command, value, caravan) };
     });
-    return { catalog, number, values, kept, read, rows, advice, fields, engine };
+    return { catalog, number, values, kept, read, rows, advice, fields, engine, met: this.holds(k) ? this.edit.met : { fields: {}, values: {}, id: null } };
   }
 
   /** The values the build says as a set, for «Сохранить как набор…»: `{values, omitted}` (#651 step 5.4c, the remainder's R3). A build on
@@ -383,16 +345,12 @@ export class CellSettings {
     return true;
   }
 
-  /** What the form holds for the build of this tab is the new start — its fields, its values and its engine ID — and what it says now;
-   *  all of it let go where the form holds another build, or none. */
+  /** What the form holds for the build of this tab is the new start, over the record the board's row says; all of it let go where the form holds another
+   *  build, or none. A build not made yet, or one that waits for a choice, has no record: it is saved whole. */
   takeBase() {
     const held = this.holds(this.key);
-    this.baseFields = held ? { ...this.form.read() } : {};
-    this.nowFields = { ...this.baseFields };
-    this.baseValues = held ? this.form.valuesNow() : null;
-    this.nowValues = this.baseValues ? { ...this.baseValues } : null;
-    this.baseId = held ? this.idOfForm() : "";
-    if (held) SettingsRun.filled(this.key, { config: this.baseFields, values: this.baseValues, engineId: this.baseId });
+    this.change = held ? new BuildEdit(BuildEdit.recorded(boardCell(this.key)), BuildEdit.readBy(this.form)) : new BuildEdit();
+    if (held) SettingsRun.filled(this.key, this.edit.base);
     // Snapshot the public refusal at filling. A board redraw must not renew an edit in progress.
     const refusal = held && this.form.held?.startRefusal;
     this.recovery = refusal?.key === "buildAdoptRefused" ? { id: this.key, hostId: this.form.held.hostId, version: refusal.version } : null;
@@ -402,7 +360,7 @@ export class CellSettings {
   /** The form was filled — by this tab or by another hand: for the build held, what it says is the new start. A build that keeps no
    *  values while its engine ID starts from them has what its fields say asked (`askDraft`). */
   refill(doc = globalThis.document) {
-    if (!this.key) return;
+    if (!this.key || this.writing) return;   // what this tab writes itself is no new start (`told`)
     this.takeBase();
     this.dropDraft();
     this.paintAll(doc);
@@ -410,19 +368,39 @@ export class CellSettings {
     this.askLine(doc);
   }
 
-  /** The form was saved — by this tab's Apply: the config and the values sent are what the build has now. */
-  settle(doc = globalThis.document, saved = null, values = undefined) {
-    if (!this.holds(this.key)) return;
-    this.nowFields = { ...this.form.read() };
-    this.baseFields = { ...(saved || this.nowFields) };
-    this.nowValues = this.form.valuesNow();
-    const sent = values === undefined ? this.nowValues : values;
-    this.baseValues = sent ? { ...sent } : null;
-    this.baseId = this.idOfForm();
+  /** The form was saved — by this tab's Apply: `sent`, the record of build `id`, is what it has now. What was typed meanwhile waits. */
+  settle(doc = globalThis.document, sent = BuildEdit.readBy(this.form), id = this.key) {
+    if (!this.holds(this.key) || id !== this.key) return;
+    if (this.edit.record) this.told(sent, doc, { own: true });
+    else {
+      this.change = new BuildEdit(sent, sent);
+      this.edit.now = BuildEdit.readBy(this.form);
+    }
     this.recovery = null;
-    if (this.baseValues) this.dropDraft();
+    if (this.edit.base.values) this.dropDraft();
     this.paint(doc);
     this.paintFoot(doc);
+  }
+
+  /** The build is saved as `saved` from now on (issue #750): the form is told what differs, what the person changed stays in it (BuildEdit.tell), and the tab is
+   *  drawn once, the search, the filter, the picker and the caret as they were. `own`: the record is of this tab's Apply. False where nothing differs. */
+  told(saved, doc = globalThis.document, { own = false } = {}) {
+    const { edit } = this, engine = this.catalogOfAliases()?.engineId(saved.engineId)?.engine;
+    if (!own && !BuildEdit.any(BuildEdit.between(edit.record, saved))) return false;
+    let came = false;
+    this.writing = true;
+    try {
+      CellSettings.keepFocus(doc, () => { came = edit.tell(this.form, this.key, saved, { own, engine }); });
+    } finally {
+      this.writing = false;
+    }
+    if (own && !came) return true;
+    if (!own) SettingsRun.filled(this.key, edit.base);
+    if (edit.now.values === null) this.dropDraft();
+    this.paintAll(doc);
+    this.askDraft(doc);
+    this.askLine(doc);
+    return true;
   }
 
   /** May the form be filled for build `key` now? The edits here not applied would go: not without the operator's word. */
@@ -439,8 +417,7 @@ export class CellSettings {
     this.writing = true;
     try {
       this.form.putValues(next);
-      this.nowValues = this.form.valuesNow();
-      this.nowFields = { ...this.form.read() };
+      this.edit.now = BuildEdit.readBy(this.form);
     } finally {
       this.writing = false;
     }
@@ -456,7 +433,7 @@ export class CellSettings {
     const next = { ...(this.form.valuesNow() || {}) };
     if (typeof value === "boolean") next[id] = value;
     else if (String(value ?? "").trim() === "") delete next[id];
-    else next[id] = BuildAliasValues.edit(next[id] ?? this.baseValues?.[id], String(value).trim());
+    else next[id] = BuildAliasValues.edit(next[id] ?? this.edit.base.values?.[id], String(value).trim());
     return this.putValues(next, doc);
   }
 
@@ -482,12 +459,9 @@ export class CellSettings {
    *  now, drawn. */
   sync(doc = globalThis.document) {
     if (this.writing || !this.holds(this.key)) return false;
-    const before = { fields: this.nowFields, values: this.nowValues };
-    this.nowFields = { ...this.form.read() };
-    this.nowValues = this.form.valuesNow();
-    const same = !CellSettings.changed(before.fields, this.nowFields).length && (before.values === null) === (this.nowValues === null)
-      && !CellSettings.changed(before.values || {}, this.nowValues || {}).length;
-    if (same) return false;
+    const before = this.edit.now;
+    this.edit.now = BuildEdit.readBy(this.form);
+    if (!BuildEdit.any(BuildEdit.between(before, this.edit.now))) return false;
     this.paint(doc);
     this.paintFoot(doc);
     this.askLine(doc);
@@ -526,11 +500,13 @@ export class CellSettings {
     this.paintFoot(doc);
     let ok = false;
     try {
+      this.edit.now = BuildEdit.readBy(this.form);
       // Recovery needs its own conditional submit. Never fall back to an ordinary save, even on an older form.
-      ok = this.recovery ? !!(await this.form.saveRecovery(this.recovery)) : !!(await this.form.save());
+      ok = this.recovery ? !!(await this.form.saveRecovery(this.recovery)) : !!(await this.form.save({ edit: this.edit }));
     } finally {
       this.busy = false;
     }
+    this.catchUp(doc);
     this.paintFoot(doc);
     return ok;
   }
@@ -746,6 +722,7 @@ export class CellSettings {
       + `<button type="button" class="cws-eid-pick" data-cell-settings-picker="${k}" data-t="${H.engineId}" data-t-id="${k}"`
       + ` data-t-state="${this.picking && held ? "open" : "closed"}"${held && (row || this.recovery) ? "" : " disabled"}>${label} <span aria-hidden="true">${CaravanIcon.html("down")}</span></button>`
       + `<span class="cws-eid-note">${escapeHtml(counts)}</span>`
+      + (reading.met.id === null ? "" : SavedNow.html(key, "engine-id", SavedNow.words(reading.met.id)))
       + `<a class="cws-eid-link" href="/engines">${escapeHtml(t("bvEnginesPage"))} ${CaravanIcon.html("external")}</a></div>`
       // The trial first, under the row: what changes and its buttons stand in sight, not under the long list (the owner's mockup 3).
       + (held && this.trial ? this.trialHtml(key, reading) : "")
@@ -773,6 +750,25 @@ export class CellSettings {
    *  it is fixed or cleared, so it is never put away —, or the model's advice. */
   static says(row) {
     return row.value !== undefined || row.refusal !== null || row.advice !== undefined;
+  }
+
+  /** The row of the tab the keyboard stands in, by its alias or its field; null when it stands in none. */
+  static underCaret(doc = globalThis.document) {
+    const row = doc?.activeElement?.closest?.("[data-cw-alias], .field[data-field]");
+    return row?.dataset?.cwAlias ?? row?.dataset?.field ?? null;
+  }
+
+  /** Whether a row of build `key` stands in sight, and whether the search found it: the one rule of the rows, said by their markup
+   *  (`aliasRow`) and by the filter over rows already drawn (`applyFilter`), so a list written again is never whole for a moment (#750). The
+   *  search and «only those set and advised» are of the build the form holds. The filter leaves a row with a change not applied, and the
+   *  row the keyboard stands in: a number erased for another to be typed does not go from under the caret. */
+  sight(key, row, reading, at = CellSettings.underCaret()) {
+    const held = this.holds(key);
+    const q = held ? this.query.trim().toLowerCase() : "";
+    const { alias } = row;
+    const found = q !== "" && (reading.catalog.matches(alias, q) || BuildAliasValues.word(row.value).toLowerCase().includes(q));
+    const kept = () => CellSettings.says(row) || at === alias.id || this.valuesDirty().includes(alias.id);
+    return { found, shown: q !== "" ? found : !held || !this.onlySet || kept() };
   }
 
   /** A value as a row says it in words: a switch's on or off, any other value as it is. */
@@ -827,8 +823,8 @@ export class CellSettings {
 
   /** One alias's row: its star, name and comment; its value typed by its template with what the template takes; its command and what
    *  that writes into the line; the model's advice. A row of a build that keeps no values takes no edit: it says the value its fields say
-   *  (a draft's), or a dash. */
-  aliasRow(key, row, reading, held) {
+   *  (a draft's), or a dash. `sight`: whether it stands in sight and is found by the search. */
+  aliasRow(key, row, reading, held, sight = this.sight(key, row, reading)) {
     const k = escapeHtml(String(key));
     const H = CellSettings.HOOKS;
     const { alias } = row;
@@ -836,7 +832,9 @@ export class CellSettings {
     const star = this.favorites?.star(alias.id, "data-cell-settings-star", this.admin(), `data-t="${H.star}" data-t-id="${k}:${id}"`) || "";
     // The word in the box: the value, a switch's "1" or "0" — or, for a value the template does not take, the word it says.
     const word = row.value === undefined ? String(row.refusal?.word ?? "") : typeof row.value === "boolean" ? (row.value ? "1" : "0") : CellSettings.valueWords(row.value);
-    const attrs = `id="bv-${id}" data-cell-settings-value="${id}"`;
+    const met = reading.met?.values ?? {}, saved = Object.hasOwn(met, alias.id) ? SavedNow.html(key, alias.id, SavedNow.words(met[alias.id])) : "";
+    const described = saved ? ` aria-describedby="${escapeHtml(SavedNow.id(alias.id))}"` : "";
+    const attrs = `id="bv-${id}" data-cell-settings-value="${id}"${described}`;
     let control;
     if (!row.held || !held) {
       // In words: the value, a switch's on or off, «not set» — and a dash where the build keeps no values and its fields say none here.
@@ -845,7 +843,7 @@ export class CellSettings {
     } else if (alias.template?.type === "boolean") {
       control = LaunchFields.segments({ label: alias.name, current: word,
         options: [{ value: "1", label: t("bvOn") }, { value: "0", label: t("bvOff") }, { value: "", label: t("bvUnset") }],
-        attrs: (one) => `data-cell-settings-value="${id}" data-cell-settings-word="${escapeHtml(one)}"` });
+        attrs: (one) => `data-cell-settings-value="${id}" data-cell-settings-word="${escapeHtml(one)}"${described}` });
     } else if (ValueCombo.takes(alias)) control = ValueCombo.field(alias, row, word, attrs);
     else control = LaunchFields.input({ value: word, attrs, numeric: alias.template?.type === "number" });
     const under = ValueCombo.under(alias, word, row.held && held);   // the note of the value a switch, or a row said in words, has (a combo draws its own)
@@ -865,16 +863,16 @@ export class CellSettings {
             + ` data-t-id="${k}:${id}">${escapeHtml(t("bvAdviceTake"))}</button>` : "") + `</span>`;
     }
     const comment = String(alias.comment || "").split("\n")[0];
-    return `<div class="cwm bv-row" data-cw-alias="${id}" data-t="${H.alias}" data-t-id="${k}:${id}" data-t-state="${row.state}">${star}`
+    return `<div class="cwm bv-row${sight.shown ? "" : " cws-off"}${sight.found ? " cws-found" : ""}" data-cw-alias="${id}" data-t="${H.alias}" data-t-id="${k}:${id}" data-t-state="${row.state}">${star}`
       + `<div class="bv-name"><b title="${escapeHtml(alias.comment || "")}">${escapeHtml(alias.name)}</b>`
       + `<span class="bv-comment">${escapeHtml(comment)}</span></div>`
-      + `<div class="bv-input">${control}${under}<span class="am-hint${row.refusal ? " warn" : ""}">${escapeHtml(hint)}</span></div>`
+      + `<div class="bv-input">${control}${saved}${under}<span class="am-hint${row.refusal ? " warn" : ""}">${escapeHtml(hint)}</span></div>`
       + `<div class="bv-words">${command ? `<code class="bv-command">${escapeHtml(command)}</code>` : ""}`
       + `<code class="bv-result${row.line.words ? " is-words" : ""}">${escapeHtml(line)}</code>${advice}</div></div>`;
   }
 
   /** The rows by group, each group headed by its name and how many of its rows say a value; then the advice not placed, and the line about
-   *  the set the build was launched from. Search and the filter are not here — they dim rows after the drawing. */
+   *  the set the build was launched from. Rows the search or the filter puts away are drawn away, and a group with none in sight with them. */
   valuesHtml(key) {
     const k = escapeHtml(String(key));
     const H = CellSettings.HOOKS;
@@ -903,10 +901,11 @@ export class CellSettings {
       else groups.push({ id: row.alias.group, rows: [row] });
     }
     const starred = (rows) => this.favorites?.first(rows, (row) => row.alias.id) || rows;
-    const html = groups.map((group) => `<div class="cws-group" data-cw-group="${escapeHtml(group.id)}" data-t="${H.group}" data-t-id="${k}:${escapeHtml(group.id)}">`
+    const sights = new Map(reading.rows.map((row) => [row, this.sight(key, row, reading)]));
+    const html = groups.map((group) => `<div class="cws-group${group.rows.some((row) => sights.get(row).shown) ? "" : " cws-off"}" data-cw-group="${escapeHtml(group.id)}" data-t="${H.group}" data-t-id="${k}:${escapeHtml(group.id)}">`
       + `<p class="cws-group-head">${escapeHtml(reading.catalog.groupName(group.id))} <span class="cws-group-count">`
       + `${escapeHtml(t("bvGroupCount", { n: group.rows.filter((row) => row.held && row.value !== undefined).length, total: group.rows.length }))}</span></p>`
-      + starred(group.rows).map((row) => this.aliasRow(key, row, reading, held)).join("") + `</div>`).join("");
+      + starred(group.rows).map((row) => this.aliasRow(key, row, reading, held, sights.get(row))).join("") + `</div>`).join("");
     return this.draftHtml(key, reading) + html + unplaced + this.provenanceHtml(key);
   }
 
@@ -1092,13 +1091,14 @@ export class CellSettings {
   changedNames(key) {
     const catalog = this.catalogOfAliases();
     const picked = this.idChanged();
-    const names = picked ? [`${t("bvEngineId")} ${this.idOfForm()}`.trim()] : [];
+    const names = picked ? [`${t("bvEngineId")} ${this.edit.now.engineId}`.trim()] : [];
     if (this.ontoValues()) names.push(t("bvOntoValues"));
     else for (const id of this.valuesDirty()) names.push(catalog?.alias(id)?.name || id);
     for (const field of this.dirty()) {
       if (picked && field === "RUNNER") continue;
       if (!names.includes(field)) names.push(field);
     }
+    if (this.edit.mine.cache) names.push(t("cacheModelsTitle"));
     return names;
   }
 
@@ -1109,9 +1109,18 @@ export class CellSettings {
     return bar || SettingsBar.savedHtml(key, SettingsRun.line(key));
   }
 
-  /** A reading of the board landed, drawn or held back (topology-render.js): another process, and the foot's line goes. */
+  /** What somebody else saved of the build the form holds — another tab, an agent, this page's own train — comes into the tab (`told`), by the board's row as
+   *  it stands now. Not while the question or the save of this tab's Apply is on its way, nor from a reading that set out before its answer. */
+  catchUp(doc = globalThis.document) {
+    if (this.busy || !this.holds(this.key) || !this.edit.record || SettingsRun.waits(this.key)) return false;
+    const record = BuildEdit.recorded(boardCell(this.key));
+    return !!record && this.told(record, doc);
+  }
+
+  /** A reading of the board landed, drawn or held back (topology-render.js): what is saved now, and another process, whose foot has no line. */
   followBoard(doc = globalThis.document) {
     SettingsRun.follow();
+    this.catchUp(doc);
     const slot = doc?.querySelector?.("[data-cell-window-foot]");
     if (slot) SettingsBar.follow(doc, slot, this.footHtml(slot.dataset.cellWindowFoot, { running: slot.dataset.running === "1" }));
   }
@@ -1166,23 +1175,21 @@ export class CellSettings {
     this.applyFilter(doc, key);
   }
 
-  /** Search and «only those set and advised» over the rows, «only those set» over the fields of the second half, without redrawing
-   *  either: rows that miss are put away (`cws-off`), rows the search found are marked (`cws-found`). A group whose rows are all away goes
-   *  with them. */
+  /** Search and «only those set and advised» over the rows (`sight`), «only those set» over the fields of the second half, without
+   *  redrawing either: rows that miss are put away (`cws-off`), rows the search found are marked (`cws-found`). A group whose rows are all
+   *  away goes with them. */
   applyFilter(doc = globalThis.document, key = this.key) {
     if (!key) return false;
     const view = doc?.querySelector?.(`[data-cell-settings-view="${CellSettings.css(key)}"]`);
     if (!view) return false;
-    const q = this.query.trim().toLowerCase();
-    const searching = q !== "";
     const reading = this.aliases.data ? this.reading(key) : null;
+    const at = CellSettings.underCaret(doc);
     for (const el of view.querySelectorAll("[data-cw-alias]")) {
       const row = reading?.rows.find((one) => one.alias.id === el.dataset.cwAlias);
-      const found = !!row && (reading.catalog.matches(row.alias, q) || BuildAliasValues.word(row.value).toLowerCase().includes(q));
-      const said = !!row && CellSettings.says(row);
-      const shown = (!searching || found) && (searching || !this.onlySet || !this.holds(key) || said);
+      if (!row) continue;
+      const { shown, found } = this.sight(key, row, reading, at);
       el.classList.toggle("cws-off", !shown);
-      el.classList.toggle("cws-found", searching && found);
+      el.classList.toggle("cws-found", found);
     }
     for (const group of view.querySelectorAll("[data-cw-group]")) {
       group.classList.toggle("cws-off", ![...group.querySelectorAll("[data-cw-alias]")].some((el) => !el.classList.contains("cws-off")));
@@ -1191,10 +1198,11 @@ export class CellSettings {
     // words never (it is where they are typed); a group of the editor whose fields are all away goes with them, and the half says how
     // many fields are away and shows them at a press — none is put away without a word.
     const hidden = (field) => CellSettings.hides(reading, field);
+    const dirty = new Set(this.dirty());
     let away = 0;
     for (const row of view.querySelectorAll(".field[data-field]")) {
       const field = row.dataset.field;
-      const shown = field === BuildLineSources.OWN || !this.onlySet || String(this.nowFields[field] ?? "") !== "";
+      const shown = field === BuildLineSources.OWN || !this.onlySet || String(this.edit.now.config[field] ?? "") !== "" || dirty.has(field) || field === at;
       row.classList.toggle("cws-off", !shown);
       row.classList.toggle("cws-found", false);
       if (!shown && !hidden(field) && CellSettings.shownPart(row)) away++;
@@ -1203,6 +1211,7 @@ export class CellSettings {
       const fields = [...group.querySelectorAll(".field[data-field]")];
       group.classList.toggle("cws-off", !fields.some((el) => !el.classList.contains("cws-off") && !hidden(el.dataset.field)));
     }
+    SavedNow.under(view.querySelector("#cellEditor"), key, reading?.met.fields ?? {});
     const more = view.querySelector("[data-cws-more]");
     if (more) {
       more.hidden = away === 0;
@@ -1244,7 +1253,9 @@ export class CellSettings {
     clearTimeout(this.lineTimer);
     this.lineTimer = setTimeout(async () => {
       const reading = this.aliases.data ? this.reading(key) : null;
-      const reply = await (this.lineAsk ?? BuildLineSources.ask)(this.form.read(), this.form.held.hostId, this.idOfForm(), this.form.valuesNow());
+      // The line of what Apply saves: the record with the change over it, or the form of a build that is saved whole.
+      const { config, engineId, values } = this.edit.record ? this.edit.over() : BuildEdit.readBy(this.form);
+      const reply = await (this.lineAsk ?? BuildLineSources.ask)(config, this.form.held.hostId, engineId, values);
       if (seq !== this.lineSeq || key !== this.key) return;
       this.line = BuildLineSources.said(reply, CellSettings.carried(reading), reading?.values.row?.reservedFlags || []);
       this.drawLine(doc, key);
@@ -1354,17 +1365,11 @@ export class CellSettings {
     ValueCombo.bind(doc);   // the list of a value (#692): its keys, its presses, its outside click
     doc.addEventListener("input", (e) => this.onInput(e, doc));
     doc.addEventListener("change", (e) => this.onChange(e, doc));
-    // The editor remembers where its hands are: the drawing that recreates the host under it gives the typing back (mounted).
-    doc.addEventListener("focusin", (e) => {
-      const el = e.target;
-      if (el?.id && el?.closest?.("#cellEditor")) {
-        this.editorFocus = { id: el.id, at: typeof el.selectionStart === "number" ? [el.selectionStart, el.selectionEnd] : null };
-      }
-    });
     if (!form) return;
     form.on?.("filled", () => this.refill(doc));
-    form.on?.("saved", (config, values) => this.settle(doc, config, values));
+    form.on?.("saved", (sent, id) => this.settle(doc, sent, id));
     form.on?.("moved", () => this.paintAll(doc));
+    form.on?.("answered", () => this.busy && SettingsBar.answered(doc));
     for (const kind of ["input", "change"]) form.element?.()?.addEventListener?.(kind, () => this.sync(doc));
   }
 
@@ -1449,17 +1454,9 @@ export class CellSettings {
   }
 
   /** After the board was drawn again (topology-render.js), the editor stands where its host says (`CellForm.mount` stays the only hand
-   *  that places it); the hand that was typing there gets its caret back. */
-  mounted(doc = globalThis.document) {
-    if (!this.form || !this.fieldsOpen(this.key)) return false;
-    const moved = this.form.mount(CellSettings.engineHost(this.key));
-    const f = this.editorFocus;
-    const again = moved && f ? doc.getElementById?.(f.id) : null;
-    if (again && doc.activeElement !== again) {
-      again.focus?.({ preventScroll: true });
-      if (f.at && typeof again.setSelectionRange === "function") again.setSelectionRange(f.at[0], f.at[1]);
-    }
-    return moved;
+   *  that places it); the drawing gives the keyboard back to the field that had it (launch-path.js LaunchKeys). */
+  mounted() {
+    return !!this.form && this.fieldsOpen(this.key) && this.form.mount(CellSettings.engineHost(this.key));
   }
 }
 

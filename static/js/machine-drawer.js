@@ -82,14 +82,19 @@ export class MachineDrawer {
       const tab = e.target.closest(MachineDrawer.TAB);
       if (tab?.dataset.open && e.relatedTarget && !tab.contains(e.relatedTarget) && !dragging() && !layerAbove(doc)) MachineDrawer.show(tab, null);
     });
+    let began = null;
+    doc.addEventListener("pointerdown", (e) => { began = e.target; }, true);
     doc.addEventListener("click", (e) => {
       // The confirmation buttons hide their dialog before the click bubbles here.
       if (e.target.closest("#confirmOverlay")) return;
       const tab = e.target.closest(MachineDrawer.TAB);
-      if (tab && e.target.closest(".edge-label")) {
+      // A click on the tab itself is one on the shade of its pinned panel, or a press begun on one part of the tab and let go over another: that one is of
+      // the part it began on (#750).
+      const at = e.target === tab && began ? began : e.target;
+      if (tab && at.closest(".edge-label")) {
         if (tab.dataset.open === "pinned") MachineDrawer.close(tab);
         else MachineDrawer.show(tab, "pinned");
-      } else if (tab && (e.target === tab || e.target.closest("[data-drawer-close]"))) MachineDrawer.close(tab);
+      } else if (tab && (at === tab || e.target.closest("[data-drawer-close]"))) MachineDrawer.close(tab);
       else if (!tab && open() && !layerAbove(doc)) MachineDrawer.close(open());
     });
     doc.addEventListener("keydown", (e) => {

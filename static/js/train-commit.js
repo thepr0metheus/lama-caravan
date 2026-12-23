@@ -1,6 +1,7 @@
 // #704. The panel under the map, written by its parts, and what stands at its right: nothing until a person changes something, then what the
 // change will do and its two buttons. A part whose words did not change keeps its elements: the field under the caret, the button under the
 // finger, the paragraph a screen reader listens to.
+import { BuildEdit } from "./build-edit.js";
 import { RackFace } from "./rack-face.js";
 import { RackPosition } from "./rack-gauge.js";
 import { TrainView } from "./train-view.js";
@@ -95,6 +96,7 @@ export class TrainCommit {
       editor.own = false;
       return;
     }
+    if (!(await this.fresh())) return;
     editor.changed = false;
     const stamp = ++editor.serial;
     editor.saving = editor.own = true;
@@ -113,6 +115,8 @@ export class TrainCommit {
       run.note("train", TrainView.launch(draft));
       if (stamp !== editor.serial) return;
       this.settle(draft);
+      // Until the board reads the save back, a plan asked anew is of what was saved.
+      editor.initial = editor.request(draft);
       editor.draw();
       // A board that cannot be read refuses nothing: its next reading brings the record.
       await Promise.resolve(editor.saved()).catch(() => {});
@@ -123,6 +127,47 @@ export class TrainCommit {
     editor.saving = false;
     editor.draw();
     editor.refresh();
+  }
+
+  /** Whether the record is still the one the change was weighed over: the board is read once more, for somebody else may have saved since its last reading (#750). Their
+   *  record has the change weighed anew (`again`), and that plan wants another press. A board that cannot be read lets nothing be written over. */
+  async fresh() {
+    const { editor } = this, { key } = editor;
+    editor.saving = true;
+    editor.draw();
+    try {
+      await editor.saved();
+      return key === editor.key;
+    } catch (failure) {
+      if (key !== editor.key) return false;
+      Object.assign(editor, { saving: false, stale: true, failure });
+      editor.draw();
+      return false;
+    }
+  }
+
+  /** The plan of a record another hand saved, and over it the change made here and not applied (#750): the plan that change began with, its last question, the
+   *  numbers typed, and whether one of them was asked about. The change is asked about anew over what is saved now. */
+  async again({ current, proposal, inputs, asked }) {
+    // An object of its own: the editor holds another one once one more record comes, and none once the person lets the change go.
+    const { editor } = this, mine = { current, proposal, inputs, asked };
+    Object.assign(editor, { mine, inputs });
+    await editor.preview();
+    if (editor.mine !== mine || !editor.current) return;
+    if (proposal) {
+      const { initial } = editor, was = current.train;
+      const over = (saved, from, to) => BuildEdit.laid(saved, BuildEdit.changed(from, to), to);
+      const config = over(initial.config, was.config, proposal.config);
+      // The places of the parts are one field: of it too only what was moved here.
+      if (config.trainLayout) config.trainLayout = over(initial.config.trainLayout, was.config.trainLayout, proposal.config.trainLayout);
+      await editor.preview(proposal.placement, "", { ...initial, config, ...(proposal.values ? { values: over(initial.values, was.values, proposal.values) } : {}) });
+    }
+    if (asked) for (const id of editor.dirty) await editor.recheck(id);
+    if (editor.mine !== mine) return;
+    editor.mine = null;
+    if (!editor.draft) return;
+    editor.changed = true;
+    editor.draw();
   }
 
   /** The person's change is what stands now. A number typed meanwhile stays theirs. */
@@ -143,11 +188,13 @@ export class TrainCommit {
   }
 
   paint() {
-    const { panel, pending, hover, holdWagon } = this.editor;
+    const { panel, pending, hover, holdWagon, mine } = this.editor;
     const was = panel.trainParts;
     const now = this.parts();
     // A press lies on a wagon: its element lives until the click.
     if (was && !pending && !hover && holdWagon?.()) now.body = was.body;
+    // The plan of a record another hand saved is on its way: the wagons stand as they were, and with them the field that has the keyboard.
+    if (mine && pending && !this.view && was?.body.includes("train-wagons")) now.body = was.body;
     const changed = Object.keys(now).filter((part) => now[part] !== was?.[part]);
     if (!changed.length) return;
     const position = panel.ownerDocument && new RackPosition(panel);

@@ -2,7 +2,7 @@
 // word on which saved assembly that config is (issue #110, #122). The decision is here; the cell form, the controller and the words to the
 // operator are handed in.
 import { PlannedBuild } from "./build-values.js";
-import { lang, t } from "./i18n.js";
+import { errorWords, lang, t } from "./i18n.js";
 import { MachineMap } from "./machine-head.js";
 import { OnDemand } from "./on-demand.js";
 import { MachinePlanStart } from "./machine-plan.js";
@@ -123,6 +123,36 @@ export class LaunchTarget {
         && (answer.hostId == null || OnDemand.hostKey(answer.hostId) === OnDemand.hostKey(hostId))) return answer;
     notify(t("machineBuildSameUnread", { error: t("machineBuildSameNoWord") }));
     return null;
+  }
+}
+
+/** What the plan's Start needs of a saved assembly laid on another place (MachinePlanStart): its record, with the plan's fields to go over it. Somebody — an agent, another
+ *  tab — may save the assembly while the operator is asked or a neighbour is stopped, and a Start that wrote what it had read before would write over them (#750). */
+export class SavedTarget {
+  /**
+   * @param map (plan) → the machine's map with the plan on it, of what the board says now (machine-head.js MachineMap)
+   * @param build (server, cellId) → the record as the Start saves it (build-values.js PlannedBuild); its `refusal` is said, and nothing starts
+   * @param read () → the board read anew
+   * @param notify (words) → said to the operator
+   */
+  constructor({ map, build, read, notify }) {
+    Object.assign(this, { map, build, read, notify });
+  }
+
+  /** {build, cacheModels, room, question, anew}, or null when nothing starts: the machine has no such assembly, or the plan cannot be laid over it, the reason said. */
+  async of(plan) {
+    const where = this.map(plan), server = where.serverOf(plan.cellId);
+    if (!server || !where.cells.has(plan.cellId)) return null;
+    const build = await this.build(server, plan.cellId);
+    if (build.refusal) { this.notify(build.refusal); return null; }
+    return { build, cacheModels: server.cacheModels, room: where.node, question: build.asked(plan.fields, where.planQuestion(server)), anew: () => this.anew(plan) };
+  }
+
+  /** The same of the record the board holds by now. A board that cannot be read lets nothing start, and one with no such assembly any more. */
+  async anew(plan) {
+    try { await this.read(); } catch (error) { this.notify(errorWords(error)); return null; }
+    if (!this.map(plan).serverOf(plan.cellId)) { this.notify(t("buildRecoveryChanged")); return null; }
+    return this.of(plan);
   }
 }
 

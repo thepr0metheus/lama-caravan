@@ -23,7 +23,9 @@ page's six languages:
   * a reading of the board draws the page again and leaves the list where it was scrolled;
   * applied over the running process: the bar's place says so in whole words, with no button, at the lower edge of what is seen of the block, and the
     last row is clear of it; the readings of the same process leave it and move nothing; a new change takes its place, «Discard» gives it back;
-    another process, and it goes with its room.
+    another process, and it goes with its room;
+  * «Discard» and «Apply» pressed by a key (issue #750): the bar goes and the keyboard stays in its place, over the readings of the board too; Tab goes on
+    to what follows the bar, Shift+Tab back to the end of the list, and to the buttons when the bar is there again.
 
 Needs Google Chrome (or Chromium): without one it prints «SKIPPED: Chrome not found» and ends with 0. CI's images have none, so it is not named
 in .github/workflows/ci.yml (scripts/check_ci_coverage.py EXEMPT); AGENTS.md says when to run it. What of it a stylesheet's text can say is
@@ -58,6 +60,7 @@ HARNESS = r"""<!doctype html><html lang="en" data-theme="dark"><head><meta chars
 <main id="topologyView" class="app-view topology-view active" data-view="topology"><section class="topology-board"><div class="topology-column topology-server-column">
 <div class="topology-lanes nodes-on"><section class="lane-servers board-col"><div class="board-col-body board-scroll"><div id="boardMachineCards" class="machine-cards">
 <div id="topologyLlamaServers" class="topology-stack nodes-mode"></div></div></div></section></div></div></section></main>
+<button id="follows" style="position:fixed;inset:0 auto auto 0;opacity:0;pointer-events:none">What follows the block</button>
 <script type="module">
 const R = "/static/js/", KEY = "c22011";
 const asked = new URLSearchParams(location.search);
@@ -91,8 +94,9 @@ try {
     fill: (key) => { form.key = String(key); form.values = { ...form.saved }; form.say("filled"); return true; },
     read: () => ({ ...board.config }), readAs: () => form.read(), valuesNow: () => ({ ...form.values }), putValues: (next) => { form.values = { ...next }; }, mount: () => true,
     // The controller keeps what is sent, and the page hears its answer, as the real save tells it (remote-cells.js submitRemoteLlamaStart).
-    save: async () => { SettingsRun.saved(KEY, { config: form.read(), values: form.valuesNow(), engineId: "E1" }); form.saved = { ...form.values }; board.values = { ...form.saved };
-      form.say("saved", form.read(), form.valuesNow()); return true; },
+    // Its question is a window, which takes the keyboard from the bar and leaves it to nobody.
+    save: async () => { document.activeElement?.blur?.(); form.say("answered"); SettingsRun.saved(KEY, { config: form.read(), values: form.valuesNow(), engineId: "E1" }); form.saved = { ...form.values }; board.values = { ...form.saved };
+      form.say("saved", { config: form.read(), values: form.valuesNow(), engineId: "E1", cacheModels: false }, KEY); return true; },
     on: (kind, fn) => { (form.heard[kind] ||= []).push(fn); }, say: (kind, ...said) => { for (const fn of form.heard[kind] || []) fn(...said); } };
   // The stars' writes get no answer: what is looked at is the press, not the drawing that comes after it.
   settings.bind(document, { form, admin: () => true, catalog: { data: { sets: [], meanings: [] }, read: async () => ({}), favorites: new AliasFavorites(() => new Promise(() => {})) } });
@@ -168,6 +172,9 @@ try {
     },
     end: () => { const page = outer(); page.scrollTop = page.scrollHeight; list().scrollTop = list().scrollHeight; },
     away: () => { list().scrollTop = 0; outer().scrollTop = Math.max(0, outer().scrollTop - 40); },
+    hold: (name) => one(name === "place" ? "[data-cell-window-foot]" : `[data-cell-window-${name}]`).focus(),
+    keyboard: () => { const at = document.activeElement, stops = [...list().querySelectorAll("a[href], button:not([disabled]), input, select, textarea, summary")].filter((el) => el.getClientRects().length);
+      return at === one("[data-cell-window-foot]") ? "the bar's place" : at.id === "follows" ? "what follows" : at === stops.at(-1) ? "the end of the list" : at.dataset?.t || at.tagName; },
     select: (id) => field(id).select(), blur: () => document.activeElement?.blur?.(),
     // What scrolls around the block: the page's body in a wide window, the document in a narrower one.
     room: () => parseFloat(getComputedStyle(innerWidth > 1100 ? one(".ui-win-body") : document.documentElement).scrollPaddingBlockEnd) || 0,
@@ -271,6 +278,36 @@ class SettingsBarTest:
         self.expect(f"{what}: the line stands at the lower edge of what is seen of the block", bool(bar) and abs(bar["bottom"] - look["seen"]) <= 1.5, (bar, look["seen"]))
         self.expect(f"{what}: it says that the settings wait for a restart, in whole words and with no button",
                     look["says"] == self.page.ask("waits()") and look["many"] == 0 and words.get("cut", 1) <= 0 and words.get("wide", 1) <= 0, (look["says"], look["many"], words))
+
+    def by_keys(self):
+        """«Discard» and «Apply» by a key: where the keyboard is after it, and where Tab goes on from there."""
+        page = self.page
+        BACK = 8   # Shift, as the protocol counts the modifiers
+
+        def tab(modifiers=0):
+            for kind in ("keyDown", "keyUp"):
+                page.chrome.call("Input.dispatchKeyEvent", {"type": kind, "key": "Tab", "windowsVirtualKeyCode": 9, "modifiers": modifiers})
+            return page.ask("keyboard()")
+
+        for name in ("discard", "apply"):
+            page.ask('place("batch", 90)')
+            page.type("batch", "3" if name == "discard" else "2")
+            page.ask(f'hold("{name}")')
+            page.chrome.key(" ", 32)
+            time.sleep(.15)
+            seen = [page.ask("keyboard()")]
+            page.ask("draw()")
+            seen += [page.ask("keyboard()"), tab()]
+            page.ask('hold("place")')
+            seen.append(tab(BACK))
+            self.expect(f"«{name}» by a key: the keyboard stands in the bar's place, also after a reading; Tab goes on after it, Shift+Tab to the end of the list",
+                        seen == ["the bar's place", "the bar's place", "what follows", "the end of the list"], seen)
+        page.ask('place("batch", 90)')
+        page.type("batch", "5")
+        page.ask('hold("place")')
+        seen = [tab(), tab()]
+        self.expect("the bar is there again: Tab goes from its place to its buttons", seen == ["cell-window-discard", "cell-window-apply"], seen)
+        page.button("discard")
 
     def aside(self, phone):
         """A press in a row that has not the keyboard, the field that has it scrolled out of sight: brought back, that field would take the pressed row
@@ -430,6 +467,7 @@ class SettingsBarTest:
         gone = page.look()
         self.expect("another process: no line and no room for it", gone["bar"] is None and gone["kept"] == 0, (gone["bar"], gone["says"], gone["kept"]))
         self.expect("another process: the list reaches the lower edge of the block", abs(gone["list"]["bottom"] - gone["stage"]["bottom"]) <= 1, (gone["list"], gone["stage"]))
+        self.by_keys()
         self.aside(phone)
         return self.problems
 

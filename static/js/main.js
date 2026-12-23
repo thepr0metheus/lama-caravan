@@ -31,7 +31,7 @@ import { LaunchSafety } from "./launch-safety.js";
 import { LaunchConfig } from "./launch-config.js";
 import { AliasCatalogReader, PlannedBuild } from "./build-values.js";
 import { AliasRoles } from "./alias-roles.js";
-import { LaunchGroup, LaunchTarget } from "./launch-target.js";
+import { LaunchGroup, LaunchTarget, SavedTarget } from "./launch-target.js";
 import { MACHINE_DRAG, MachinePlanStart } from "./machine-plan.js";
 import { drawLiveTopologyCable, drawTopologyCables } from "./cables.js";
 import { drawCanvasConnectors } from "./canvas.js";
@@ -357,6 +357,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     // does not trust (issue #154; the Power of such a launch is shut before it comes to that, issue #703): said, and nothing saved or started.
     refused: (config) => MACHINE_BUILD.refusal(config),
   });
+  const savedTarget = new SavedTarget({
+    map: (plan) => new MachineMap(machinePageNode(), { cells: MACHINE_PICK.cells, plan }), build: plannedBuild, read: () => refreshTopology(), notify: toast,
+  });
   const group = new LaunchGroup({
     demand: ON_DEMAND, match: (plan, notify) => launchTarget.match(plan, notify), redraw: renderTopology,
     confirm: (words) => appConfirm(words, { danger: false, confirmLabel: t("pathEnableGroup") }),
@@ -412,12 +415,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (!allowed) return null;
         return { ...allowed, verify: async () => ready() && await allowed.verify() && train.local === owner && owner.verifyStops(train, plan) };
       }
-      const where = new MachineMap(machinePageNode(), { cells: MACHINE_PICK.cells, plan });
-      const server = where.serverOf(plan.cellId);
-      if (!server || !MACHINE_PICK.cells.has(plan.cellId)) return null;
-      const build = await plannedBuild(server, plan.cellId);
-      if (build.refusal) { toast(build.refusal); return null; }
-      return { build, cacheModels: server.cacheModels, room: where.node, question: build.asked(plan.fields, where.planQuestion(server)) };
+      return savedTarget.of(plan);
     },
     confirm: (question) => appConfirm(question, { danger: false, confirmLabel: t("dlgStartLabel"), scene: "start" }),
     notify: toast,

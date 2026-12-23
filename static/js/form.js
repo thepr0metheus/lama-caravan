@@ -504,6 +504,12 @@ export function makeModelCombobox(selectEl) {
   wrap.appendChild(panel);
   selectEl.parentNode.insertBefore(wrap, selectEl);
   selectEl.style.display = "none";
+  // Whoever writes the select says so with `change`: a press in the list, the form (remote-cells.js CellForm.set), somebody else's save. The button and the
+  // marked row are what the person sees of it.
+  selectEl.addEventListener("change", () => {
+    wrap.querySelectorAll(".mc-item").forEach((el) => el.classList.toggle("selected", el.dataset.value === selectEl.value));
+    mcUpdateTrigger(selectEl);
+  });
 
   const openPanel = () => {
     panel.hidden = false;
@@ -559,8 +565,6 @@ export function mcSelectItem(selectEl, value) {
   if (!wrap?.classList.contains("mc-wrap")) return;
   wrap.querySelector(".mc-panel").hidden = true;
   wrap.querySelector(".mc-trigger").setAttribute("aria-expanded", "false");
-  wrap.querySelectorAll(".mc-item").forEach((el) => el.classList.toggle("selected", el.dataset.value === value));
-  mcUpdateTrigger(selectEl);
 }
 
 export function mcUpdateTrigger(selectEl) {
@@ -744,17 +748,12 @@ export function updateModelComboboxItems(selectEl, items, currentValue) {
 }
 // ── End model combobox ────────────────────────────────────────────────────────
 
-// What a form's model fields hold when its selects are drawn again (e.g. once
-// a machine's cached list arrives): the form's own values, falling back to its config.
+// The files a form's three lists hold. A filling puts the record's own words into them (llama-edit.js applyConfigToForm), so an empty list is a choice: text
+// only, no draft, no model yet. Read as a list not filled yet, it stood for the config behind the form: the projector a person had taken away came back with the
+// next drawing of the lists, and Apply kept it (#750); so did the controller's default model, and a start copied a file nobody asked for (2026-11-01).
 export function modelChoiceOf(pfx = "") {
-  // The config this form was opened on, not the controller's: a cell with an empty field read as the controller's default model, the
-  // list jumped to it on the next redraw, and Apply kept it, so that a start copied a file nobody asked for (the owner's check, 2026-11-01).
-  const config = formConfigOf(pfx) || state.config;
-  return {
-    model: $(pfx + "MODEL_FILE")?.value || config.MODEL_FILE || "",
-    mmproj: $(pfx + "MMPROJ_FILE")?.value || config.MMPROJ_FILE || "",
-    draft: $(pfx + "SPEC_DRAFT_MODEL_FILE")?.value || config.SPEC_DRAFT_MODEL_FILE || "",
-  };
+  const held = (field) => $(pfx + field)?.value || "";
+  return { model: held("MODEL_FILE"), mmproj: held("MMPROJ_FILE"), draft: held("SPEC_DRAFT_MODEL_FILE") };
 }
 
 /**
@@ -861,12 +860,10 @@ export function renderModelSelects(pfx = "") {
   renderModelInsight(pfx);
 }
 
-// The model, projector and draft pickers drawn for the model the form holds: the options of THIS model first, then
-// each field's value. False when the form has no such pickers (nothing drawn).
+// The model, projector and draft pickers drawn for the model the form holds: its options first, then each field's value. False for a form without them.
 function drawModelPickers(pfx = "") {
   const models = state.models || [];
-  // Preserve the form's current selection if the element already has a value (e.g. after
-  // cache-list arrives and we re-render without losing what the user picked).
+  // What the lists hold is kept over the drawing (e.g. when the machine's cached list arrives).
   const modelEl = $(pfx + "MODEL_FILE");
   const mmprojEl = $(pfx + "MMPROJ_FILE");
   const draftEl = $(pfx + "SPEC_DRAFT_MODEL_FILE");
@@ -908,6 +905,7 @@ function drawModelPickers(pfx = "") {
   // Keep hidden <select> in sync for .value reads and option checks elsewhere
   modelEl.innerHTML = "";
   modelItems.forEach((item) => modelEl.appendChild(option(item.value, item.value, item.value === currentModel)));
+  modelEl.value = currentModel;   // a browser chooses the first model of a list that has no row for none
   updateModelComboboxItems(modelEl, modelItems, currentModel);
 
   // The companions this model may launch with (ModelCompanions): the server's lists.
@@ -915,14 +913,16 @@ function drawModelPickers(pfx = "") {
   const companions = new ModelCompanions(selectedRow, currentModel, runner, (path) => byPath.get(path));
   const takes = (kind) => CompanionTaking.takes(runner, ModelCompanions.FIELD[kind]);
 
-  // Auto-correct stale companions: files that are not this model's companions — a companion the runner names itself is not stale, and one it
-  // takes none of is not put right at all (CompanionTaking, issue #712): the file the build holds there is the build's own.
+  // Auto-correct stale companions: files that are not this model's companions — a companion the runner names itself is not stale, one it takes
+  // none of is not put right at all (CompanionTaking, issue #712), and one the build is saved with beside this model is the build's own (#750).
+  const saved = formConfigOf(pfx);
+  const own = (kind, word) => !!saved && String(saved.MODEL_FILE || "") === currentModel && String(saved[ModelCompanions.FIELD[kind]] || "") === word;
   if (currentModel) {
-    if (currentMmproj && takes("mmproj") && !companions.keeps("mmproj", currentMmproj)) {
+    if (currentMmproj && takes("mmproj") && !own("mmproj", currentMmproj) && !companions.keeps("mmproj", currentMmproj)) {
       currentMmproj = selectedRow?.suggestedMmproj || "";
       if (mmprojEl) mmprojEl.value = currentMmproj;
     }
-    if (takes("draft") && (currentDraft ? !companions.keeps("draft", currentDraft) : companions.strata)) {
+    if (takes("draft") && !own("draft", currentDraft) && (currentDraft ? !companions.keeps("draft", currentDraft) : companions.strata)) {
       currentDraft = companions.suggestedDraft();
       if (draftEl) draftEl.value = currentDraft;
     }
@@ -949,7 +949,7 @@ function drawModelPickers(pfx = "") {
   // Spec draft items
   if (draftEl) {
     const draftItems = [
-      ...(!companions.strata || !companions.suggestedDraft()
+      ...(!companions.strata || !companions.suggestedDraft() || !currentDraft
         ? [{ value: "", label: t("noDraftOption"), kind: "draft" }] : []),
       ...models
         .filter((row) => row.kind === "draft" && offered("draft", row.path, currentDraft))
@@ -970,7 +970,7 @@ function drawModelPickers(pfx = "") {
 export function renderChatTemplateOptions(pfx = "") {
   const datalist = $(pfx + "chatTemplateFileOptions");
   if (!datalist) return;
-  const current = $(pfx + "CHAT_TEMPLATE_FILE")?.value || state.config.CHAT_TEMPLATE_FILE || "";
+  const current = $(pfx + "CHAT_TEMPLATE_FILE")?.value || "";
   const suggested = openClawQwenTemplatePath();
   const paths = [suggested, ...(state.chatTemplates || []).map((row) => row.path)].filter(Boolean);
   const unique = [...new Set(paths)];
@@ -1465,6 +1465,7 @@ export class FormSpeculation {
  * ModelPick.writes, the rule the launch builder writes the same fields with) — all but those the cell's runner names itself
  * (ModelCompanions.owned) — then draws the previews from them (renderCellPreviews) — writing the fields and drawing from them are one
  * call, so neither can be reordered away from the other. Called on MODEL_FILE change, on form open and on a backup load.
+ * `saved`: the form opens on a saved build. It shows what the record says and writes nothing of its own over it (#750).
  */
 export function maybeAutofillModelHelpersPfx(pfx, opts = {}) {
   const modelVal = $(pfx + "MODEL_FILE")?.value || "";
@@ -1477,7 +1478,7 @@ export function maybeAutofillModelHelpersPfx(pfx, opts = {}) {
     values: { ALIAS: aliasEl?.value, MMPROJ_FILE: $(pfx + "MMPROJ_FILE")?.value, SPEC_DRAFT_MODEL_FILE: draftEl?.value },
     autoAlias: aliasEl?.dataset?.autoAlias,
   };
-  const { writes } = ModelPick.writes({
+  const { writes } = opts.saved ? { writes: {} } : ModelPick.writes({
     model: modelVal, row: selected, runner: runnerRow(pfx), rowOf: (path) => modelsByPath().get(path),
     artifact: (state.artifacts || []).find((a) => a.path === modelVal), current, follow: !!opts.aliasFollow,
     keepDraft: !opts.aliasFollow,
@@ -1503,9 +1504,7 @@ export function maybeAutofillModelHelpersPfx(pfx, opts = {}) {
     mcUpdateTrigger(mmprojEl);
   }
   // OFFLOAD_MMPROJ — the projector offloaded when there is one to offload. Only the operator's pick writes it, and what a pick writes it STATES (as a
-  // press does): a box ticked and not stated is read «» and builds --no-mmproj-offload under a ticked box. The form's opening and a backup's load write
-  // nothing here — not over a word the config stated (a stated «0» kept «1» at its next Apply), and not for a build that says nothing of it: the box
-  // shows what the config says (off), which is what the line builds.
+  // press does): a box ticked and not stated is read «» and builds --no-mmproj-offload under a ticked box. A form opened, or a backup loaded, shows its config.
   const offloadEl = $(pfx + "OFFLOAD_MMPROJ");
   if (offloadEl && writes.OFFLOAD_MMPROJ !== undefined && opts.aliasFollow) {
     const wantOffload = writes.OFFLOAD_MMPROJ === "1";
@@ -1515,7 +1514,7 @@ export function maybeAutofillModelHelpersPfx(pfx, opts = {}) {
     } else if (offloadEl.value !== writes.OFFLOAD_MMPROJ) offloadEl.value = writes.OFFLOAD_MMPROJ;
     if (optionalToggleFields.includes("OFFLOAD_MMPROJ")) dirtyOptionalToggles.add("OFFLOAD_MMPROJ");
   }
-  if (draftEl) {
+  if (draftEl && !opts.saved) {
     const draftWas = draftEl.value;
     if (writes.SPEC_DRAFT_MODEL_FILE !== undefined && draftEl.value !== writes.SPEC_DRAFT_MODEL_FILE) {
       draftEl.value = writes.SPEC_DRAFT_MODEL_FILE;
@@ -1528,7 +1527,7 @@ export function maybeAutofillModelHelpersPfx(pfx, opts = {}) {
   }
 
   // Embedding models default to CPU (light & bursty — keep VRAM for chat); otherwise just sync the compute-target cards to the current fields.
-  if (selected?.capability === "embedding_likely" && computeTargetGpus(pfx).length) {
+  if (!opts.saved && selected?.capability === "embedding_likely" && computeTargetGpus(pfx).length) {
     applyComputeTarget(pfx, { mode: "cpu" });
   } else {
     refreshComputeTarget(pfx);

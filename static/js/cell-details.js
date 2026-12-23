@@ -152,10 +152,11 @@ export class CellDetails {
   }
 
   /** What is not applied of the settings edited in the Settings node. Its slot stands while the settings may be edited there (the board
-   *  patches it as the fields change), empty while nothing is pending. */
+   *  patches it as the fields change), empty while nothing is pending; it takes the keyboard of a button that is gone from it (held-control.js). */
   footHtml() {
     if (!this.footSlot) return "";
-    return `<div class="cw-foot" data-cell-window-foot="${escapeHtml(this.key)}" data-running="${this.running ? "1" : ""}">${this.foot}</div>`;
+    return `<div class="cw-foot" data-cell-window-foot="${escapeHtml(this.key)}" data-running="${this.running ? "1" : ""}" tabindex="-1" role="group"`
+      + ` aria-label="${escapeHtml(t("machineBuildParams"))}">${this.foot}</div>`;
   }
 
   /** What the cell reported going wrong, then the server's own log under it (the builder's, from cell-log.js). */

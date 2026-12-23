@@ -40,7 +40,7 @@ const hidden = ["running", "stopped", "starting", "running"].map((phase) => {
 });
 const html = machine.html();
 // Drive the same delegated listeners as main.js. Minimal DOM doubles record what a keyboard or pointer user can observe.
-const changes = [], restored = [], dialog = [];
+const changes = [], restored = [], dialog = [], crossed = [];
 if (html.includes("machine-edge-builds")) {
   const { MachineDrawer } = await import("../static/js/machine-drawer.js");
   const events = {};
@@ -79,6 +79,14 @@ if (html.includes("machine-edge-builds")) {
   }
   press({ closest: () => null });
 
+  // A press meets two parts of a tab when the panel slides over its label, or the hand moves on: the browser says such a click of the tab itself, as it
+  // says the one on the shade of a pinned panel. Where the press began tells them apart (#750).
+  const shade = tabs[0], label = shade.querySelector(), inside = { closest: (q) => q === MachineDrawer.TAB ? shade : null };
+  shade.closest = (q) => q === MachineDrawer.TAB ? shade : null;
+  const stroke = (from, to) => { events.pointerdown?.({ target: from }); press(to); crossed.push(changes.pop()); };
+  press(label, "pointerover"); changes.pop();
+  for (const [from, to] of [[label, shade], [inside, shade], [shade, shade], [label, label]]) stroke(from, to);
+
   // A live relist and a full redraw use the same focus record. Try another group, command and candidate before the right one.
   const tab = tabs[2];
   const root = { contains: () => true, querySelectorAll: () => tabs };
@@ -104,7 +112,7 @@ if (html.includes("machine-edge-builds")) {
   tab.querySelectorAll = () => [fresh];
   restore(number);
 }
-''' + emit("{ html, hidden, changes, dialog, restored }")
+''' + emit("{ html, hidden, changes, dialog, restored, crossed }")
 
 
 class MachineEdgeTabs:
@@ -164,6 +172,9 @@ class MachineEdgeTabs:
                 moved += [d for d in PANEL_RIGHT.findall(body)]
         self.check(not resized,
                    "The machine page keeps the board's tab box: it overrides no width or padding of `.edge-label`")
+        # #750. The panel slides out for 150 ms from 18 px to the right, over the left half of its 34 px tab: a press there met the panel.
+        above = [s for s, b in RULES.findall(css) if s.strip().splitlines()[-1] == ".machine-drawer .edge-label" and re.search(r"(^|;)\s*z-index\s*:\s*1\s*(;|$)", b)]
+        self.check(len(above) == 1, "A tab lies over the panel that slides out from under it: a press on any part of it is its own")
         self.check(not moved,
                    "The machine page keeps the board's panel anchor: it overrides no `right` of `.edge-panel`")
         # #702, the owner on 2026-12-16: «Хочу, чтобы работало по старому». A panel opened under «Где что лежит» stood far from its tab,
@@ -203,6 +214,8 @@ class MachineEdgeTabs:
         self.check(result["changes"] == [["builds"], [], ["builds"], ["builds"], ["disk"], ["builds"], [],
                                          ["builds"], [], True, ["builds"], []],
                    "Hover previews, a press pins, switches or closes, Escape restores focus, outside dismisses")
+        self.check(result["crossed"] == [["models"], ["models"], [], ["models"]],
+                   f"A press begun on a tab pins its panel wherever it ends, one begun in the panel leaves it, one on the shade closes it: {result['crossed']}")
         self.check(result["dialog"] == ["true", "true"],
                    "Cancel and confirm leave Assemblies pinned after the dialog hides")
         self.check(result["restored"][:4] == ["command", "candidate", "toggle", "toggle"],

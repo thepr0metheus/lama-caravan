@@ -231,7 +231,7 @@ const CW = (html) => {
     // The settings edited in the window (cell-settings.js): the editor, the map's place and the foot's slot, [key, state] each.
     editor: (h.match(/data-cell-settings-view="([^"]*)" data-t="cell-settings" data-t-id="[^"]*" data-t-state="([a-z]+)"/) || []).slice(1),
     map: (h.match(/data-cell-window-place="([^"]*)" data-t="cell-window-place" data-t-id="[^"]*" data-t-state="([a-z]+)"/) || []).slice(1),
-    foot: (h.match(/<div class="cw-foot" data-cell-window-foot="([^"]*)" data-running="([^"]*)">/) || []).slice(1),
+    foot: (h.match(/<div class="cw-foot" data-cell-window-foot="([^"]*)" data-running="([^"]*)"[^>]*>/) || []).slice(1),
     settings: { rows: pairs(seg("settings")), buttons: buttons(seg("settings")),
                 lead: strip((String(seg("settings") || "").match(/<p class="cw-lead">(.*?)<\/p>/) || [])[1]) },
     memory: { cards: [...String(seg("memory") || "").matchAll(/<span class="cw-mem-name">([^<]*)<\/span><span class="cw-mem-figure"[^>]*>([^<]*)<\/span><span class="cw-mem-sub">([^<]*)<\/span>/g)].map((m) => [m[1], m[2], m[3]]),

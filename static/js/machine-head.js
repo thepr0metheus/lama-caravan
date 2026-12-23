@@ -2474,7 +2474,8 @@ export class MachinePanes {
     if (typing.fit) FitPicker.resume(root, typing.fit);
   }
 
-  static replace(root, html) {
+  /** `placed` puts back what the drawing left out of the page (topology-render.js: the settings' fields): a pane is as long as it was only then. */
+  static replace(root, html, placed = () => {}) {
     MACHINE_BUILD.train?.remember(root);
     const builds = MachineBuildsPanel.remember(root.querySelector?.(".machine-builds"));
     const tops = MachinePanes.read(root);
@@ -2482,6 +2483,7 @@ export class MachinePanes {
     const typing = MachinePanes.typing(root);
     const open = root.querySelector?.(MachineDrawer.OPEN);
     root.innerHTML = html;
+    placed();
     // The launch switches were written fresh with the page: carry each from the state it was in, so a cover/lever/ready
     // change made by the press that redrew runs its transition instead of jumping (issue #4).
     LAUNCH_SAFETY_MOTION.settle(root, root?.ownerDocument);
@@ -2489,10 +2491,8 @@ export class MachinePanes {
     MachinePanes.writeStrips(root, lefts);
     // The list beside the rack scrolled back to where it was: its open row's part goes with it now, not at the scroll's event a frame later.
     MachinePick.follow(root?.querySelector?.("[data-machine-legend]"));
-    if (open?.dataset?.open && !typing?.drawer) {
-      const tab = root.querySelector(`#${open.id}`);
-      if (tab) MachineDrawer.show(tab, open.dataset.open, true);
-    }
+    const tab = open?.dataset?.open && !typing?.drawer ? root.querySelector(`#${open.id}`) : null;
+    if (tab) MachineDrawer.show(tab, open.dataset.open, true);
     MachineBuildsPanel.restore(root, builds);
     MachinePanes.resume(root, typing);
     LANE_LIGHT.show(root, true);

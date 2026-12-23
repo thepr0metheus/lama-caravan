@@ -2082,6 +2082,10 @@ const paneRoot = () => {
   const bare = { drawn: "", querySelector: () => null, set innerHTML(html) { this.drawn = html; } };
   M.MachinePanes.replace(bare, "<cards>");
   out.panes.boardDrawn = bare.drawn;
+  // What the drawing left out is put back before the panes stand where they were: a list is as long as it was only then (#750).
+  const late = paneRoot(), order = [];
+  M.MachinePanes.replace(late.root, "<new>", () => order.push([late.root.drawn, late.made["[data-stage-list]"].scrollTop]));
+  out.panes.placed = [order, late.made["[data-stage-list]"].scrollTop];
 }
 {
   // Issue #33: every keystroke in a launch value redraws the page; the fresh input takes the keyboard back where the old
@@ -3817,6 +3821,8 @@ def main():
     check(pn["stage"] == 88, "issue #104: сцена блока сборки — сетка карточек узла, его тексты — сохраняет прокрутку при перерисовке")
     check(pn["settings"] == 54, "issue #652: и список настроек сборки, который крутится сам над полосой «Не применено», остаётся на месте")
     check(pn["nodes"] == 61, "issue #104 (низкий блок): комната узлов пути, пролистанная оператором, остаётся на месте при перерисовке")
+    check(pn["placed"] == [[["<new>", 0]], 54],
+          f"#750: то, что рисование оставило за страницей — вторая половина настроек, — возвращается до прокрутки: список снова той длины, на которой стоял (получено {pn['placed']})")
     check(pn["noPage"] == [0, 0, 0, 0, 0, 0, 0] and pn["noRoot"] == [0, 0, 0, 0, 0, 0, 0] and pn["boardDrawn"] == "<cards>",
           "negative: на главной доске панелей нет: она рисуется как рисовалась")
     check(got["planLines"] == [["c22020", False, "<c22020 start=true>"], ["c22020", True, "<c22020 start=true>"], ["new", True, "<new start=false>"]],

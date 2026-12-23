@@ -668,6 +668,7 @@ themselves.
 - `cell-settings-provenance`
 - `cell-settings-query`
 - `cell-settings-save-set`
+- `cell-settings-saved-now`
 - `cell-settings-star`
 - `cell-settings-take`
 - `cell-settings-trial`
@@ -2302,6 +2303,9 @@ words (`savedAfterRestart`). It stands until the board's record names another pr
 «Discard» brings it again. With the values of the process brought back and applied, or with no process, there is no `cell-window-saved` and the
 toast says «Saved.». A reload of the page may end it. On the machine's page the foot stands at the lower edge of what is seen of the block: check
 that both buttons can be pressed without a scroll, and that the field with the keyboard is not under them.
+A setting somebody else has saved while it is edited here (issue #750) has `cell-settings-saved-now` under it, `data-t-id` the build and the alias's ID, the
+field's name or `engine-id`: «Currently saved: 2048» in the reader's words, tied to the field by `aria-describedby`. It goes when the two words are the same again, after
+«Discard» and after «Apply». A setting nobody edits here takes the new word by itself and has no such line.
 The line under the meanings about the set the cell was launched from is
 `cell-settings-provenance` (`data-t-state` absent when the config keeps no mark
 of a set, named when the mark's set resolves by its id; a mark whose set was
@@ -2424,6 +2428,8 @@ applied yet (`data-t-state` = `weighing`, `unchecked`, `unplaced`, `saving`, or 
 Enter checks a number in the lane its part lies in: with no such lane the state is `unplaced`. `machine-train-line`
 is the line that stands; its `data-t-state` is the key of its words: `changeAfterRestart` over a start or a process that runs something
 else, then `savedAfterRestart`, or `saved` where nothing waits for a restart. The buttons are `machine-train-discard`, `machine-train-apply` and `machine-train-retry`.
+Beside a number with a unit stand «−» and «+» (#750): `[data-train-adjust="<alias ID>/-1"]` and `…/1`. Press «+» 5 times at once: the number grows by 5. At the
+alias's `min` or `max` the button has `aria-disabled="true"` and says the bound in its name. Give the test the unit as the controller sends it, «ГиБ».
 After Apply on a running assembly check that one `save-config` was sent, that the line outlives the next board record,
 and that it is gone once the record names another `pid`. After Apply during a start check that the line stands when the model runs.
 Run `scripts/test_js_machine_{train,plan,build,parts}.py` with Python 3 and Node. The forecast

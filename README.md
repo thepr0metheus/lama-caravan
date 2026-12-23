@@ -605,6 +605,7 @@ below the launch limit after the reserve.
 After you lock a new assembly, the train below the bars shows the model and the parts its engine
 can place separately. If the engine needs a GPU, choose one in the model wagon. A suggested GPU
 does not start the assembly. Drag a wagon to a lane or select the wagon and then the lane.
+The − and + beside a number of GiB change it by one, and the forecast follows each press.
 Scroll within the train for more parts. Cancel discards pending edits. For a new assembly,
 Apply updates the local plan. Confirm Start to save and run it. Unlocking discards the plan.
 For an open saved assembly, Apply saves the changes directly. If the forecast changes during
@@ -1003,7 +1004,9 @@ once no request passes through it, ten minutes at the most.
   button (Start, Stop, Start again, Pick a model), and tabs — Overview, Memory, Settings, Log, and Talk
   for an assembly that talks. A button that cannot act now stays, shut, with the reason on hover. A
   llama.cpp assembly's settings are edited right in the window — its fields searched in the Settings tab,
-  its placement map in the Memory tab, what is not applied at the foot with Discard and Apply; the Log
+  its placement map in the Memory tab, what is not applied at the foot with Discard and Apply. Apply writes
+  only what you changed. A setting saved elsewhere meanwhile appears in the open tab by itself; if you were
+  changing the same one, your value stays and the saved one is named under it. The Log
   tab reads the server's own log from its machine, and a chat assembly's Talk tab has a text chat — a
   model's assembly in Ollama or LM Studio too.
 - Hosts can be rebooted, powered off or let go (their scout disconnected)

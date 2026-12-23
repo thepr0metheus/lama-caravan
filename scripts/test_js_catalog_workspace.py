@@ -114,7 +114,8 @@ assert.ok(!new CellDetails({key:'c2'}).talkable,'no invented talk capability');
 const {CellStage}=await import('../static/js/launch-cell-stage.js');
 const [scrolls,...bar]=CellStage.html({shown:'params',details}).split('<div class="cw-foot"');
 assert.ok(scrolls.startsWith('<div class="launch-stage-list" data-stage-list>')&&scrolls.includes('launch-stage-head')&&scrolls.includes('EXISTING EDITOR'),'the head and the settings are in what scrolls');
-assert.deepEqual([(scrolls.match(/<div\b/g)||[]).length-(scrolls.match(/<\/div>/g)||[]).length,bar],[0,[' data-cell-window-foot="c-test" data-running="">PENDING APPLY</div>']],'the bar stands after what scrolls, never inside it');
+assert.deepEqual([(scrolls.match(/<div\b/g)||[]).length-(scrolls.match(/<\/div>/g)||[]).length,bar],[0,[' data-cell-window-foot="c-test" data-running="" tabindex="-1" role="group" aria-label="Settings">PENDING APPLY</div>']],
+  'the bar stands after what scrolls, never inside it; it has a name and can hold the keyboard of a button gone from it (#750)');
 assert.ok(!CellStage.html({shown:'params',details:new CellDetails({key:'c3',settings:{rows:[]}})}).includes('cw-foot'),'negative: settings that may not be edited have no bar');
 // A link's ?tab= by the old window's words opens the node that holds that panel now; a node's own name opens it; `params` keeps its old
 // meaning, the model's parameters (the Model node), and the settings are `settings`.

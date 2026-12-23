@@ -297,6 +297,9 @@ jobs:
           python3 scripts/test_js_on_demand_talk.py
           python3 scripts/test_js_page_chat.py
           python3 scripts/test_js_cell_settings.py
+          # What a person changed of a saved build, the record saved now and what goes to it (issue #750).
+          python3 scripts/test_js_build_edit.py
+          python3 scripts/test_js_settings_merge.py
           # The one rule both faces of a meaning draw by (issue #197, track B).
           python3 scripts/test_js_alias_settings.py
           python3 scripts/test_js_ui_parts.py

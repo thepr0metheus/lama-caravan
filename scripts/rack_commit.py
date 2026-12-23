@@ -26,7 +26,8 @@ class RackCommit:
     """One window of the machine's page. `run` takes a case by its name; `cases` says at which windows each is worth a run."""
 
     cases = {"running": (1432, 1024, 393), "stopped": (1432,), "starting": (1432, 393), "fresh": (1432, 393), "refused": (1432, 393), "typed": (1432, 393), "unplaced": (1432, 393), "unplanned": (1432,),
-             "stale": (1432,), "drag": (1432, 393), "keyboard": (1432,), "touch": (393,), "process": (1432,), "race": (1432,), "tongues": (1432, 1024, 393)}
+             "stale": (1432,), "drag": (1432, 393), "keyboard": (1432,), "touch": (393,), "process": (1432,), "race": (1432,), "another": (1432, 393), "elsewhere": (1432, 393), "inside": (1432, 393), "typing": (1432, 393), "tongues": (1432, 1024, 393),
+             "steps": (1432,), "taps": (393,), "bounds": (1432, 393)}
     languages = ("ru", "en", "de", "es", "zh", "ar")
     less, more = '[data-train-adjust="wave0/-1"]', '[data-train-adjust="wave0/1"]'
     field = '[data-train-value="wave0"]'
@@ -34,13 +35,14 @@ class RackCommit:
 
     fixture = r"""(async ({running, commands}) => {
       const {OnDemandView}=await import("/static/js/on-demand-view.js");
+      const {topologyInteractionActive}=await import("/static/js/topology-render.js");
       const G=2**30, train=b.train, server=node.servers[0];
       const at=value=>value && typeof value==="object" ? value : {place:"ram",value};
       Object.assign(server,{slotConfig:{MODEL_FILE:"Model/Q4.gguf",GPU:"0"},slotValues:{wave0:"30"},cacheModels:false},
         running ? {phase:"running",status:"running",pid:4100+(window.starts=(window.starts??-1)+1),startedAt:1790000000,gpuMem:{0:22528},ramBytes:31*G} : {});
       node.servers.push({cellId:"c2",phase:"stopped",status:"stopped",slotConfig:{MODEL_FILE:"Other/a.gguf",GPU:"1"},slotValues:{wave0:"7"},engineId:"E1"});
-      // The controller: `held` keeps an answer until `next()`, `refusal` is what it says of the next plans, `unread` — the board does not answer.
-      const box=window.box={held:false,waiting:[],refusal:null,saveRefusal:null,unread:false,asked:[],writes:[],board:0,record:null,seen:[]};
+      // The controller: `held` keeps an answer until `next()`, `refusal` is what it says of the next plans, `unread` — the reading from which the board does not answer.
+      const box=window.box={held:false,waiting:[],refusal:null,saveRefusal:null,unread:0,asked:[],writes:[],board:0,record:null,seen:[]};
       const plan=body=>{
         const change=body.placement, values=structuredClone(body.values||{}), config={...body.config,trainLayout:{}};
         const was=at(values.wave0);
@@ -48,7 +50,7 @@ class RackCommit:
         if(change?.kind==="model") config.GPU=String(change.cards[0]);
         const loose=values.wave0==null, now=at(values.wave0), card=Number(config.GPU), onCard=now.place==="card";
         const gib=Number(now.value||0);
-        return {parts:[{kind:"part",aliasId:"wave0",name:"Experts",part:{unit:"GiB"},bytes:72*G,now:loose?null:{place:now.place,...(onCard?{card:now.card}:{})},
+        return {parts:[{kind:"part",aliasId:"wave0",name:"Experts",part:{unit:"ГиБ"},bytes:72*G,now:loose?null:{place:now.place,...(onCard?{card:now.card}:{})},
             places:[{place:"card",card:0,may:true,takesValue:false},{place:"card",card:1,may:true,takesValue:false},{place:"ram",may:true,takesValue:true},
               {place:"ssd",may:false,error:"Not supported"}]}],
           train:{engineId:body.engineId||"E1",config,values,changes:change?[change.kind==="part"?{aliasId:"wave0",to:now}:{kind:"model",to:{cards:[card]}}]:[],
@@ -71,12 +73,22 @@ class RackCommit:
         return reply(box.refusal?said(box.refusal):plan(body));
       };
       train.write=write;
-      // The board: its next reading carries what was saved. A poll reads the same and moves a figure.
-      box.poll=()=>{ if(box.record) Object.assign(server,box.record); node.gpus[0].memoryFreeMiB--; patch(); };
-      train.saved=async()=>{ box.board++; if(box.unread) throw new Error("No answer"); box.poll(); };
+      // The board: its next reading is a record of its own and carries what was saved. A poll reads the same and moves a figure. The page draws a reading by its own
+      // rule: while a text field has the keyboard the drawing waits until it leaves (topology-render.js, main.js). `slow` keeps a reading until `land()`.
+      box.poll=()=>{ node.servers[0]={...node.servers[0],...box.record}; node.gpus[0].memoryFreeMiB--; box.paint(); };
+      box.paint=()=>{ box.late=topologyInteractionActive(); if(!box.late) patch(); };
+      window.leaves??=document.addEventListener("focusout",()=>setTimeout(()=>{ if(window.box.late) window.box.paint(); })) ?? true;
+      window.saved=async()=>{ box.board++; if(box.unread && box.board>=box.unread) throw new Error("No answer");
+        if(box.slow) await new Promise(ok=>{box.lands=ok;}); box.poll(); };
+      box.land=async()=>{ box.slow=false; box.lands(); await box.settled(); };
+      // Another hand saves the assembly: the board says so at its next reading.
+      box.theirs=config=>{ const {slotConfig,slotValues,engineId}=node.servers[0]; box.record={slotConfig:{...slotConfig,...config},slotValues,engineId}; };
+      // A text field of the page that is none of the train's: a number of the assembly's settings.
+      box.outside=()=>{ const field=Object.assign(document.createElement("input"),{type:"text",id:"outside",value:"4"});
+        field.style.cssText="position:fixed;left:4px;bottom:4px;width:60px;z-index:99999"; document.querySelector("#topologyLlamaServers").append(field); };
       box.next=async()=>{ for(const go of box.waiting.splice(0)) go(); await box.settled(); };
       box.settled=async()=>{ for(let i=0;i<8;i++) await new Promise(done=>setTimeout(done)); };
-      box.process=async change=>{ Object.assign(server,change); node.gpus[0].memoryFreeMiB--; patch(); await box.settled(); };
+      box.process=async change=>{ Object.assign(node.servers[0],change); node.gpus[0].memoryFreeMiB--; patch(); await box.settled(); };
       box.pick=async id=>{ selectCell(id); await box.settled(); };
       const panel=()=>document.querySelector("[data-machine-train]");
       const shown=el=>el.checkVisibility({visibilityProperty:true,opacityProperty:true}) && el.getBoundingClientRect().width>0;
@@ -136,6 +148,11 @@ class RackCommit:
         assert at, f"no button «{words}»: {self.look()}"
         for kind in ("mousePressed", "mouseReleased"):
             self.c.call("Input.dispatchMouseEvent", dict(type=kind, x=at[0], y=at[1], button="left", clickCount=1))
+        self.settle()
+
+    def tap(self, words):
+        """The same button as a screen reader presses it: the keyboard stays where it stands."""
+        assert self.c.eval(f"(el=>el && !el.disabled && (el.click(),true))([...document.querySelectorAll('.train-commit button')].find(el=>el.innerText.trim()==={words!r}))"), self.look()
         self.settle()
 
     def click(self, selector):
@@ -208,8 +225,9 @@ class RackCommit:
     def run(self, width, case):
         self.case = case
         height = {1432: 900, 1024: 768, 393: 852}[width]
-        self.rack.prepare(width, mobile=case == "touch")
-        self.c.call("Emulation.setDeviceMetricsOverride", dict(width=width, height=height, deviceScaleFactor=1, mobile=case == "touch"))
+        mobile = case in ("touch", "taps")
+        self.rack.prepare(width, mobile=mobile)
+        self.c.call("Emulation.setDeviceMetricsOverride", dict(width=width, height=height, deviceScaleFactor=1, mobile=mobile))
         self.c.call("Accessibility.enable")
         getattr(self, case)()
 
@@ -235,7 +253,7 @@ class RackCommit:
             self.sees("saving", [SAVING, RESTART], [[CANCEL, False], [APPLY, False]])
             self.c.eval("box.next()")
             self.sees("saved", [LATER], left=HELP, number="29")
-            assert self.c.eval("[box.writes.length,box.writes[0].values.wave0.value,box.board]") == [1, "29", 1]
+            assert self.c.eval("[box.writes.length,box.writes[0].values.wave0.value,box.board]") == [1, "29", 2], "the board is read before the save and after it"
             self.c.eval("box.next()")
             self.sees("read again", [LATER], number="29")
             self.c.eval("box.held=false;box.poll();box.settled()")
@@ -269,7 +287,12 @@ class RackCommit:
             self.c.eval("box.process({pid:5200,startedAt:1790000900})")
             self.sees("restarted", left=HELP, number="29")
             self.click(self.less)
-            self.sees("changed under the new process", [RESTART], READY)
+            self.sees("changed under the new process", [RESTART], READY, number="28")
+            self.c.eval("node.servers[0].slotConfig={...node.servers[0].slotConfig,CTX_SIZE:'4096'};patch();box.settled()")
+            self.sees("another window changed the settings under it", [RESTART], READY, number="28")
+            assert self.c.eval("[box.asked.at(-1).config.CTX_SIZE,box.asked.at(-1).placement.value]") == ["4096", "28"], "the change is weighed over what is saved now"
+            self.press(CANCEL)
+            self.sees("let go", left=HELP, number="29")
             assert self.c.eval("box.writes.length") == 3
 
     def stopped(self):
@@ -356,11 +379,120 @@ class RackCommit:
         self.sees("weighed", [LATER], number="29")
         assert self.c.eval("box.seen.filter(seen=>seen!=='button').every(([wagons])=>wagons===2)"), "the wagons went off the screen"
         self.click(self.less)
-        self.c.eval("box.unread=true")
+        self.c.eval("box.unread=box.board+2")
         self.press(APPLY)
         self.sees("saved, the board not read", [LATER], left=HELP, number="28", alert=[])
-        self.c.eval("box.unread=false;box.poll();box.settled()")
+        self.c.eval("box.unread=0;box.poll();box.settled()")
         self.sees("read at last", [LATER], left=HELP, number="28")
+
+    def another(self):
+        """Somebody else saved the model between the board's last reading and «Apply»: nothing is written over it before the person has seen the plan of both."""
+        self.start(True)
+        self.c.eval("box.pick('c1')")
+        self.click(self.less)
+        self.c.eval("box.theirs({CTX_SIZE:'4096'})")
+        self.press(APPLY)
+        self.sees("their record is there", [RESTART], READY, number="29")
+        assert "План изменился." in self.look()["left"] and self.c.eval("[box.writes.length,box.board]") == [0, 1], self.look()
+        self.press(APPLY)
+        self.sees("applied over it", [LATER], left=HELP, number="29")
+        assert self.c.eval("[box.writes.length,box.writes[0].config.CTX_SIZE,box.writes[0].values.wave0.value]") == [1, "4096", "29"]
+        self.click(self.less)
+        self.c.eval("box.unread=1")
+        self.press(APPLY)
+        self.sees("the board cannot be read", ["No answer"], [[CANCEL, True], [RETRY, True]], number="28")
+        self.c.eval("box.unread=0")
+        self.press(RETRY)
+        self.sees("asked again", [RESTART], READY, number="28")
+        assert self.c.eval("box.writes.length") == 1
+
+    def elsewhere(self):
+        """The same, and the person clicks into a number of the assembly's settings while the board is read."""
+        self.start(True)
+        self.c.eval("box.pick('c1')")
+        self.click(self.less)
+        self.c.eval("box.outside();box.theirs({CTX_SIZE:'4096'});box.slow=true")
+        self.press(APPLY)
+        self.click("#outside")
+        self.c.key("End", 35)
+        self.c.key("2", 50)
+        self.over_theirs(["outside", "4", "2"])
+
+    def inside(self):
+        """The same, and the keyboard stays in the number of the train itself: a screen reader presses «Apply» with no move of the keyboard."""
+        self.start(True)
+        self.c.eval("box.pick('c1')")
+        self.click(self.field)
+        self.c.eval("document.activeElement.select()")
+        self.c.key("2", 50)
+        self.c.key("9", 57)
+        self.enter()
+        self.c.eval("box.theirs({CTX_SIZE:'4096'});box.slow=true")
+        self.tap(APPLY)
+        self.over_theirs(["wave0", "2", "9"])
+
+    def over_theirs(self, typed):
+        """«Apply» of 29 is pressed, the board is read and brings somebody's record, and the keyboard stands in a text field: the page waits with its drawing until the
+        keyboard leaves the field (topology-render.js), and the record does not wait. Nothing is written over it, and the field keeps its words and its caret."""
+        writes = "[box.writes.length,...box.writes.slice(-1).flatMap(({config,values})=>[config.CTX_SIZE,values.wave0.value])]"
+        caret = "[document.activeElement.id||document.activeElement.dataset.trainValue,document.activeElement.value]"
+        field, before, after = typed
+        self.c.key("ArrowLeft", 37)
+        self.sees("the board is read", [SAVING, RESTART], [[CANCEL, False], [APPLY, False]], number="29")
+        # The plan of their record takes its time, and the person goes on typing.
+        self.c.eval("box.held=true;box.land()")
+        self.keeps("the plan of their record is on its way", self.look())
+        self.c.key("0", 48)
+        for _ in range(4):
+            assert self.c.eval(caret) == [field, before + "0" + after], self.c.eval(caret)
+            self.c.eval("box.next()")
+        self.c.eval("box.held=false")
+        self.c.key("Backspace", 8)
+        self.settle()
+        assert self.c.eval(f"[...{caret},box.late]") == [field, before + after, True], self.c.eval(caret)
+        self.sees("their record is there", [RESTART], READY, number="29")
+        assert "План изменился." in self.look()["left"] and self.c.eval(writes) == [0], (self.look(), self.c.eval(writes))
+        self.tap(APPLY)
+        self.sees("applied over it", [LATER], left=HELP, number="29")
+        assert self.c.eval(writes) == [1, "4096", "29"], self.c.eval(writes)
+        # The page has not drawn the save either, and the next change is of what was saved.
+        self.c.eval(f"document.querySelector('{self.less}').click();box.settled()")
+        self.sees("changed again", [RESTART], READY, number="28")
+        self.tap(APPLY)
+        self.sees("saved again", [LATER], left=HELP, number="28")
+        assert self.c.eval(writes) == [2, "4096", "28"], self.c.eval(writes)
+        assert self.c.eval(f"[{caret}[0],box.late]") == [field, True], self.c.eval(caret)
+        self.c.eval("document.activeElement.blur();box.settled()")
+        self.sees("the page is drawn at last", [LATER], left=HELP, number="28")
+        assert self.c.eval("box.late") is False
+
+    def typing(self):
+        """A reading of the on-demand groups draws the page's map in place whatever has the keyboard (polling.js GroupRead). It brings somebody's record while the person
+        types in the number of the train: the figures and the caret stay, and Enter has the number weighed over that record."""
+        caret = f"[document.activeElement===document.querySelector('{self.field}'),document.activeElement.value]"
+        self.start(True)
+        self.c.eval("box.pick('c1')")
+        self.click(self.field)
+        self.c.eval("document.activeElement.select()")
+        self.c.key("2", 50)
+        self.c.key("5", 53)
+        self.c.key("ArrowLeft", 37)
+        self.sees("typed", [UNCHECKED, RESTART], WAITS, number="25")
+        self.c.eval("box.held=true;box.theirs({CTX_SIZE:'4096'});node.servers[0]={...node.servers[0],...box.record};patch();box.settled()")
+        self.keeps("the plan of their record is on its way", self.look())
+        assert self.c.eval(caret) == [True, "25"], self.c.eval(caret)
+        self.c.key("0", 48)
+        for _ in range(3):
+            assert self.c.eval(caret) == [True, "205"], self.c.eval(caret)
+            self.c.eval("box.next()")
+        self.c.eval("box.held=false")
+        self.c.key("Backspace", 8)
+        self.sees("not weighed yet", [UNCHECKED, RESTART], WAITS, number="25")
+        assert self.c.eval(caret) == [True, "25"], self.c.eval(caret)
+        self.enter()
+        self.sees("weighed over their record", [RESTART], READY, number="25")
+        assert self.c.eval("[box.asked.at(-1).config.CTX_SIZE,box.asked.at(-1).placement.value,box.writes.length]") == ["4096", "25", 0]
+        assert self.c.eval(caret) == [True, "25"], self.c.eval(caret)
 
     def draft(self, values):
         """A new assembly, saved nowhere yet, with these values."""
@@ -626,6 +758,66 @@ class RackCommit:
         self.sees("saved", [LATER], number="29", focus="panel")
         self.c.eval("box.process({pid:5200,startedAt:1790000900})")
         self.sees("restarted", left=HELP)
+
+    def hold(self, way, selector, between):
+        """One press of a button — by the mouse, a finger or a key — with something that happens between its two halves."""
+        at = self.c.eval(f"(()=>{{const r=document.querySelector('{selector}').getBoundingClientRect();return {{x:r.x+r.width/2,y:r.y+r.height/2}}}})()")
+        if way == "mouse":
+            halves = [("Input.dispatchMouseEvent", dict(type=kind, button="left", clickCount=1, **at)) for kind in ("mousePressed", "mouseReleased")]
+        elif way == "finger":
+            halves = [("Input.dispatchTouchEvent", dict(type="touchStart", touchPoints=[at])), ("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))]
+        else:
+            key, code, text = {"Enter": ("Enter", 13, "\r"), "Space": (" ", 32, " ")}[way]
+            halves = [("Input.dispatchKeyEvent", dict(type=kind, key=key, code=way, windowsVirtualKeyCode=code, **({"text": text} if kind == "keyDown" else {}))) for kind in ("keyDown", "keyUp")]
+        self.c.call(*halves[0])
+        self.c.eval(between)
+        self.c.call(*halves[1])
+        self.settle()
+
+    def steps(self, ways=("mouse", "Enter", "Space")):
+        """«+» five times in a row (#750). The answer to one press redraws the panel under the next: no press is lost, and the keyboard stays on the button."""
+        for way in ways:
+            self.start(True)
+            self.c.eval("box.pick('c1')")
+            self.sees(f"{way}: clean", left=HELP, number="30")
+            self.c.eval(f"box.held=true;document.querySelector('{self.more}').focus();void 0")
+            for number in range(31, 36):
+                self.hold(way, self.more, "box.next()")
+                assert [self.look()["number"], self.c.eval("box.asked.at(-1).placement.value")] == [str(number)] * 2, (way, number, self.look())
+            self.c.eval("box.next();box.held=false")
+            self.sees(f"{way}: five presses", [RESTART], READY, number="35")
+            assert self.c.eval(f"document.activeElement===document.querySelector('{self.more}')"), (way, "the keyboard left the button")
+            self.hold(way, self.less, "0") if way in ("mouse", "finger") else self.c.key("Tab", 9)
+            self.sees(f"{way}: and the button beside it", [RESTART], READY, number="34" if way in ("mouse", "finger") else "35")
+            self.c.click('[data-train-action="cancel"]')
+            self.settle()
+            self.sees(f"{way}: discarded", left=HELP, number="30")
+            assert not self.c.eval("box.writes.length")
+
+    def taps(self):
+        self.c.call("Emulation.setTouchEmulationEnabled", dict(enabled=True, maxTouchPoints=1))
+        self.steps(("finger",))
+
+    def bounds(self):
+        """At the end of what the alias takes the button is off, says why, and keeps the keyboard; the other one goes on."""
+        self.start(True)
+        self.c.eval("""b.aliasesRead=()=>({data:{aliases:[{id:'wave0',name:'Experts',template:{type:'number',integer:true,min:29,max:31},
+          commands:{E1:{places:{ram:['--experts-gib','{v}']}}}}]}});box.pick('c1')""")
+        for selector, other, end, step, why in ((self.more, self.less, "31", "Увеличить", "Больше 31 ГиБ нельзя: граница алиаса"),
+                                                (self.less, self.more, "29", "Уменьшить", "Меньше 29 ГиБ нельзя: граница алиаса")):
+            assert [step, True] in self.voice()["buttons"], (end, self.voice()["buttons"])
+            self.c.eval(f"document.querySelector('{selector}').focus();void 0")
+            for number in ("31", "31") if end == "31" else ("30", "29", "29"):
+                self.hold("Enter", selector, "0")
+                assert self.look()["number"] == number, (end, number, self.look())
+            self.sees(f"at {end}", [RESTART], READY, number=end)
+            assert [f"{step} · {why}", False] in self.voice()["buttons"], (end, self.voice()["buttons"])
+            seen = self.c.eval(f"(el=>[el.title,document.activeElement===el,getComputedStyle(el).opacity])(document.querySelector('{selector}'))")
+            assert seen == [why, True, "0.55"], (end, seen)
+            asked = self.c.eval("box.asked.length")
+            self.click(selector)
+            assert [self.c.eval("box.asked.length"), self.look()["number"]] == [asked, end], "a button that is off asked for a plan"
+            assert self.c.eval(f"document.querySelector('{other}').getAttribute('aria-disabled')") is None
 
     def tongues(self):
         """Every state in every language of the page: nothing is cut, covered or moved, and no word of the change is left in another language."""

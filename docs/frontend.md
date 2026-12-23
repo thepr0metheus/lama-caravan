@@ -417,14 +417,31 @@ estimates the room after those stops. Confirmation triggers a new reading before
 Only a proven shortage rules out a complete placement. A lower bound or missing measurement leaves
 the fit unknown. A reviewed custom line without a registry runner keeps its ordinary launch path.
 Builds based on fields omit alias values in both the assembly match and save.
-Apply on a saved assembly still writes its config directly.
+Apply on a saved assembly writes its config directly, after one more reading of the board (`TrainCommit.fresh`, #750). When somebody else has saved
+the assembly since the last reading, nothing is written: the change is weighed over their record, and Apply wants another press. When the board cannot
+be read, nothing is written either, and «Try again» asks for the plan.
+The page may hold a newer record than it has drawn: while a text field has the keyboard its drawing waits (`topologyInteractionActive`). The train
+does not wait with it. `MachineTrain.mountBuild` takes the record the board holds, not the one of the last drawing, and is mounted again after every
+reading that Apply asks for, before the save and after it. Nothing else of the page is drawn, so the field keeps its words and its caret. Until the plan
+of the new record comes, the wagons stand as they were. A save that reaches the controller between that reading and the write is not seen: the controller
+compares no records.
 `TrainCommit` (train-commit.js, #704) owns the right side of the panel. The side is empty until a person changes something.
 A change brings Discard and Apply, and Apply stays disabled with its reason beside it until the controller has weighed the change.
 Enter weighs a typed number in the lane its part lies in. With no lane yet, or on a card that takes no number, the reason asks for a lane.
+`TrainSteps` (train-steps.js, #750) owns «−» and «+» beside a number that has a unit. The controller has one unit, «ГиБ»; the page says it in its
+own language. A press changes the number by 1 and has the plan weighed at once. At the alias's `min` or `max` the button of that side says so in
+its name and its tip; it is off by `aria-disabled`, so the keyboard stays on it. The answer to a press draws the button under the next one
+anew: a press begun on the old button and let go on the new one counts, so five quick presses change the number by 5.
 While the assembly starts or has a process (`SavedRun.launched`), a line above the buttons says that the change waits for a restart.
 A start reads the saved settings before its first phase, so a save made while the model is copied or read waits for the next start too.
 A number brought back to what the process runs waits for nothing, and there is no line.
 The page never restarts the model. Discard returns what was saved last.
+Another hand can save the assembly while a change is not applied: an agent, another tab, the settings under the train. The change stays
+(`TrainCommit.again`, #750). The page asks for the plan of what is saved now, lays over it the wagons moved and the numbers typed here, and has them
+weighed anew. The note at the left says that the plan changed, and Apply writes those changes alone. A wagon dropped less than an answer ago goes
+back to its lane. The number a person is typing keeps its field, its caret and its figures, unless the plan of their record is refused or has no such
+part. The change waits (`MachineTrain.mine`) until it is laid over their record: one more record may come first, or the plan may be refused once, and
+«Try again» lays the change again.
 `SavedRun` (saved-run.js) remembers a save for every place that saves an assembly: which launch there was then, what it runs, what is
 saved now and which place saved it. "Saved. Takes effect after the model restarts." stands at that place until another launch.
 A launch begins with its start, before there is a process. A record without a pid after one with a pid is another launch.
@@ -440,6 +457,8 @@ A machine's page, `/models` and `/system` have no frame since 1.3.699 (the owner
 On `/machine`, Models, Disk and Assemblies open over the map and builder on the right edge (#491, #671).
 `MachineDrawer` (machine-drawer.js) uses the board monitor's label dimensions. Hover and keyboard focus preview a panel.
 Click, tap, Enter or Space pins it. Press again, click outside, use the close button or press Escape to dismiss it.
+The panel slides out from behind its label for 150 ms, so the label lies over it (`z-index`). When the browser tells a click of the whole tab,
+the press is of the part it began on. A press pins the panel wherever on the label it comes and however early (#750).
 `MachinePanes.replace` (machine-head.js) keeps panel scroll positions and restores focus after a redraw.
 `MachineHeadLive` updates the running indicator from the same counts as the band.
 A drag scrolls the Models panel or the Assemblies list at its edge (`PaneLean`, machine-plan.js). During a drag the
@@ -502,7 +521,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   keyboard stands on (`LaneLight`, below). Three running assemblies drew six marks in two places, and nobody could tell whose each was (#653).
   Under the bar the same assembly's limits are said in words, each ending where its mark ends: «slows down past 44.0», «at most 48.4» (`Lane`
   `under`, ui.css `.ui-lane-limit-words`). The words stand in the room between two bars, take no height and are hidden from a screen reader,
-  which hears the limits in the block's name.
+  which hears the limits in the block's name. While «Assemblies» is open over the end of the lanes, the words end where it begins (machine.css, by
+  `--machine-builds-width`): the list is where the limits are looked at, and it covered both numbers.
   Other processes can use the available RAM. The scheduler checks its own promises when planning a start. The existing live patch
   updates the overlay and tooltips as the scout reports changes (#219).
 - The lanes stand as a rack (`MachineRack`, the owner's choice К1 of 2026-10-31: "which part of the cards is taken by which model, and by which
@@ -564,7 +584,9 @@ The head of a machine's page — variant В «Карта памяти» of the s
   pointer alone; one that does not takes its place. A running cell dropped on the list of models gets its own Stop. Nothing changes on the
   machine before the plan's Start (`MachinePlanStart`): it stops those that give way, waits until they have let go, saves the config
   and starts the cell; a step that fails says so and the plan stays, as a plan for a cell that stands once those that gave way are
-  gone (`act` answers whether the cell was asked: `cellServiceAction` says its own reason and returns false, 1.3.696). While a start
+  gone (`act` answers whether the cell was asked: `cellServiceAction` says its own reason and returns false, 1.3.696). Of a saved
+  assembly it saves the record the board holds, with the plan's fields over it (launch-target.js `SavedTarget`, #750): the board is read
+  after the operator's word, and once more when others had to let go. A board that cannot be read lets nothing stop or start. While a start
   carries a plan out, the plan is drawn on the machine the operator was shown (`MachinePlan.begin`): a stop reaches the topology before
   the cards' next reading does. It goes when the topology shows the start, at most after `SEEN_MS`. The right column of the page is as
   it was. All of this is checked end to end on the stand (`docs/stand.md`). While a cell is carried, every lane says whether it may lie
@@ -591,9 +613,10 @@ The head of a machine's page — variant В «Карта памяти» of the s
   (`patchBuild`). So is the keyboard (launch-path.js `LaunchKeys`, issue #703): on a node of the path it stays by the node's step; on the
   press that trusts a model's code it stays while the press is offered, and once the press is made, and gone, it stands on the node shown; on a
    press or a link of the facts and the card (the Model step, the Engine ID step) it stays on it, or, where that one is gone or shut, on the first
-   one of the same part (issue #747), and with none left on the node shown, never at the top of the page; in the conversation it stays on what
-   held it, the caret and the selection with it (cell-chat-page.js, issue #746). The «⋯» of the stage whose list stands
-   open is open again after a drawing (`LaunchKeys.MENU`, issue #748). A drawing that gives the keyboard back scrolls no room. On the live page a new draft's first step had stood hidden above a room left scrolled to its end by the draft before it,
+   one of the same part (issue #747), and with none left on the node shown, never at the top of the page; in the settings of a saved assembly and
+   on the bar under them it stays on its control (`HeldControl`, issue #750); in the conversation it stays on what held it, the caret and the
+   selection with it (cell-chat-page.js, issue #746). The «⋯» of the stage whose list stands open is open again after a
+   drawing (`LaunchKeys.MENU`, issue #748). A drawing that gives the keyboard back scrolls no room. On the live page a new draft's first step had stood hidden above a room left scrolled to its end by the draft before it,
   whose first step had the same name, so it was taken for the node already brought there. There is ONE
   navigation, the path: its state line (a lamp, a phase word, an optional sentence — `PathPhase`), then the nodes on a rail — Model → 1 Engine →
   2 Quant → 3 Settings → the «Lock assembly» switch → 4 Place → the «Power» switch with its ▸ → Talk — each with its value, a dot of its
@@ -625,7 +648,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   with it, issue #104). A mouse carries a card, or an engine ID's button, onto the path (`gesture`); a finger is
   the stage's own scroll. The block is drawn three parts apart (`parts`: its own tag, the path, the
   stage) and the live patch writes again only the part that changed (`MachineModels.patchBuild`), the stage keeping its scroll; a full drawing
-  keeps a scrolled stage of the same node (`MachinePanes.PANES`), and another node starts at the top (`leave`). What scrolls in the
+  keeps a scrolled stage of the same node (`MachinePanes.PANES`), and another node starts at the top (`leave`). The scroll is put back last, once
+  the settings' fields are in their place and the filter has put rows away: a list is as long as it was only then (issue #750). What scrolls in the
   Settings node of a saved assembly is its list, over the bar of what is not applied (`LaunchStage.scroller`, `data-stage-list`, issue #652).
   A link may name an assembly this machine does not have: deleted, or never its own. The state line then says «No such assembly here» and
   names both (`PathPhase` `absent`, issue #652); the steps are those of an empty draft. Only a machine on the line is said to lack it. The
@@ -1452,6 +1476,8 @@ The launch-config form: renders field groups from the constants definitions, mod
 recommendations, Qwen template autofill. `readConfigForm(pfx)` reads the DOM back into a config
 object — the read path of the cell editor (`tr-`). The prefix stays a parameter, so tests drive the
 same code with any prefix; the classic form's Gemma modes, raw view and static fields went in 6.9.
+A model combobox hides its `<select>` and follows it: whoever writes the select sends `change`, and the
+button and the marked row say the new word (#750).
 
 `ModelChoices.items(pfx)` (1.3.638) is the list the model picker offers — the library's GGUF files, the safetensors folders and
 the rows of every package's table of models (whisper's sizes, Moonshine's languages, NLLB's checkpoints) — each with its `window`
@@ -1482,7 +1508,8 @@ it is —, held to the program's line by `contract/runner_lines.json`.
   it searches the whole path. Only the words listed (`REPO_WORDS`) become chips, and only when the file's own name
   lacks them.
 - A model pick writes more than `MODEL_FILE`: the runner follows the artifact (a listener of
-  llama-edit.js), then `maybeAutofillModelHelpersPfx` writes `ALIAS`, the projector and the draft.
+  llama-edit.js), then `maybeAutofillModelHelpersPfx` writes `ALIAS`, the projector and the draft. A form opened on a saved cell writes
+  none of them: it shows what the record says, an empty name as an empty field (issue #750).
   A split model is one choice, its first part: the later parts are not listed (`laterPart`, by model-copy.js
   `ModelCopy.part` — the rule /models reads too), and the row says
   the size of the WHOLE model and how many parts it has ("68 GB ×2"; a part the list did not find — "×1/3" — is
@@ -2703,7 +2730,7 @@ come in through `deps` (the real modules by default, read at call time — the b
 gives its own (scripts/test_js_launch_config.py, which also reads the built config back through the real `readConfigForm`: the cell
 the form would save, field for field). main.js wraps it as `launchConfig`: a set of exact settings — one taken from an assembly —
 is kept as it is (machine-build.js `MachineBuild.kept`, issue #122), and the config is checked as the form checks its own
-(remote-cells.js `cellConfigChecked`).
+(remote-cells.js `cellConfigChecked`; the rules are cell-config-check.js `CellConfigCheck.of`).
 
 Before issue #198 this module filled the cell editor's form for the cell to be (`CellForm.fill(key, { pickModel: true, hidden: true })`)
 and read the config back out of its inputs. The rules were the form's, so the builder had to borrow the form to ask them: a Start was
@@ -2886,18 +2913,21 @@ engine. «Only set or advised» puts away the empty fields there, and the head o
 (`ShownLine`), and the field «API key» is a password box (`secretFields`, constants.js) — the key itself stays in the build's config,
 which the form saves back. `CellSettings.mounted`, called by
 topology-render.js after each lane repaint, brings the editor back to a reopened tab and carries the caret across. A search by an alias's
-name, ID, comment, role or command, or by a value, and «only set or advised» (on by default) filter by class (`cws-off` hides, `cws-found` marks): never redrawn, so the caret survives. A value written redraws the rows once,
-and the box and its caret are given back, with the text typed: a value is read without the spaces at its edges, and the space typed
+name, ID, comment, role or command, or by a value, and «only set or advised» (on by default) filter by class (`cws-off` hides, `cws-found` marks): never redrawn, so the caret survives. One rule says whether a row
+stands in sight (`sight`), for the filter and for the markup of a list written again, so the whole list is not seen even for a moment
+(issue #750). «Only set or advised» leaves two rows more: one with a change not applied, and the one the keyboard is in. A value written redraws the rows once,
+and the control the keyboard was on gets it back with its caret (`HeldControl`, held-control.js) and the text typed: a value is read without the spaces at its edges, and the space typed
 before the next word stays in the box. The stars are the aliases' favorites of /params (alias-favorites.js): a starred row stands first
 in its group. «+ Add alias» goes to /params, and «Save as a set…» keeps the build's values as a set — by meaning, until the sets move to
 aliases (B11). The links go in this tab (`check_same_tab_links.py`). A form filled for a build by another hand (the launch builder's
 headless fill, launch-config.js) is handed here with `adopt(key)`, and `release(key)` when that hand lets it go.
 
-What differs from what the form was filled with is said at the tab's foot by name — the engine ID picked, an alias's field by the alias's
-name, any other field by its own (four, then "and N more") — with Discard (the form filled again) and Apply (the form's own save, its
-question and its answer; a running build keeps its old settings until it restarts, and the foot says so — before the save, and after it).
+What the person changed is said at the tab's foot by name — the engine ID picked, an alias's field by the alias's
+name, any other field by its own (four, then "and N more") — with Discard (the form filled again, from the record saved now) and Apply (the form's
+own save, its question and its answer; a running build keeps its old settings until it restarts, and the foot says so — before the save, and
+after it). What the change is, what «Apply» writes and what somebody else's change does to the open tab is build-edit.js, below.
 How the foot is drawn and what it says after a save is settings-bar.js and settings-run.js, below. While the save is on its way the foot is
-busy. The config sent becomes the new start: a field typed while the save was on its way stays not applied. The form is one,
+busy. A field typed while the save was on its way stays not applied. The form is one,
 and holds one build: the tab keeps its edits and asks about them itself (`leave`), and a tab of another build does not fill the form while
 a field or an engine ID here is not applied. When the form is filled for another build by any hand, the tab held before is drawn idle.
 
@@ -2905,14 +2935,60 @@ The map is a second `PlacementPanel` drawn from the form into the Memory tab (me
 wholesale, so the build, the search and the edits are kept here. The form's filling and saving are heard through `CellForm.on`, and the
 form moving between hosts — `moved` — redraws the tab so the button reads how the editor stands.
 
-- Owns: `CELL_SETTINGS` — the build the form holds for its window (`key`), the config and the engine ID it was filled with (`base`,
-  `baseId`) and what the form says now (`values`), the search, «only set or advised», the picker and its trial, the line as last answered,
+- Owns: `CELL_SETTINGS` — the build the form holds for its window (`key`), what the person changed of it (`edit`, a `BuildEdit`), the search,
+  «only set or advised», the picker and its trial, the line as last answered,
   whether a save is under way, and whether it is bound. The rules it draws with are build-values.js's.
-- Key exports: `CellSettings` (`HOOKS`, `ENGINE`, `HOME`, `LINE_WAIT`, `changed`, `provenance`, `keepFocus`, `holds`, `fieldsOpen`,
-  `dirty`, `idChanged`, `pending`, `reading`, `numberOf`, `open`, `adopt`, `release`, `refill`, `settle`, `leave`, `setValue`, `takeAdvice`,
+- Key exports: `CellSettings` (`HOOKS`, `ENGINE`, `HOME`, `LINE_WAIT`, `provenance`, `keepFocus`, `underCaret`, `sight`, `holds`, `fieldsOpen`,
+  `dirty`, `idChanged`, `pending`, `reading`, `numberOf`, `open`, `adopt`, `release`, `refill`, `settle`, `told`, `catchUp`, `leave`, `setValue`, `takeAdvice`,
   `sync`, `apply`, `discard`, `fields`, `saveAsSet`, `togglePicker`, `pickId`, `takeId`, `cancelTrial`, `html`, `valuesHtml`, `footHtml`,
   `followBoard`, `paint`, `paintFoot`, `askLine`, `mounted`, `bind`), `CELL_SETTINGS`; settings-id-grid.js `SettingsIdGrid` (`fits`, `read`, `grid`,
   `offer`, `legendHtml`, `html`).
+
+## build-edit.js / train-places.js / saved-now.js / held-control.js
+
+What a person changed in the settings of a saved assembly, and what «Apply» writes of it (issue #750). The controller replaces a record with what it
+is sent: the config, the values by alias ID, the engine ID and the cache switch. Until #750 the page sent what the form reads. The form has no
+field for the train's cards (`trainLayout`), so every «Apply» wiped the projector's card, and a draft with its own card was refused with 409. The
+form also writes its defaults over what the record leaves unsaid, more than 120 fields for a short record made through the API. And it was filled
+once: what somebody else saved since then was put back.
+
+`BuildEdit` keeps three things: the record the form stands on (`record`), what the form read of it (`base`), and what the form says now (`now`).
+
+1. The person's change is the difference of the last two (`mine`). What the form fills by itself is in both, so it is no change.
+2. A save writes the record saved now with that change over it (`over`). A field the form does not know stays. A field that is gone with
+   another model or another engine goes from the record too.
+3. The person's word on a part of the train is a number: the part keeps the place it is saved in.
+4. `TrainPlaces.kept` lets a place of `trainLayout` go with its part. All of them go when the person moves the model or changes the engine:
+   the controller refuses a place that names a part no card has (`check_companions`). The draft's card is named twice, in the list and in the value of
+   the role `draft-device`, and goes from both.
+
+`submitRemoteLlamaStart` reads the board once more after the person's «OK» and builds the request of that reading. No reading, no save: the page says the
+error. An assembly gone from the board meanwhile is not saved. Between this reading and the save a fraction of a second stays open. A new assembly and
+one that waits for a choice (`buildAdoptRefused`) have no record to compare with (`recorded` answers null) and are saved whole, as before.
+
+Every reading of the board that landed is compared with `record` (`CellSettings.followBoard`, `told`). What somebody else changed comes into the open form
+(`tell`), what the person typed stays. The other hand may be another browser, or the train, the plan's start and the model list of this very page.
+One number is written into its own field: the caret, the scroll, the search and the open half stay. Another model or engine, or a word a list does not
+offer, fills the form again with the person's words laid over it. A reading that set out before the answer to the page's own save is passed over
+(`SettingsRun.waits`), and so is every one while a save or its question is under way.
+
+When both changed one setting, the typed word stays and a line under it says what is saved: «Currently saved: 2048» (`SavedNow`, hook
+`cell-settings-saved-now`), for as long as the two differ. No value saved is said as that, and a secret is not written out. The line describes
+its control (`aria-describedby`). «Apply» writes the typed word, «Discard» shows the saved one. The same word typed by both is no change.
+
+`HeldControl` keeps the keyboard where it was when the settings are written again: on the same field with its caret, on the same segment of
+a switch, on the same button. Under the settings stands the bar (settings-bar.js). «Discard» or «Apply» pressed by a key goes with the bar or waits for an
+answer: the keyboard then stands in the bar's place, and the next Tab goes on from there.
+
+Known limits: a field typed for an engine somebody else has replaced meanwhile goes with that engine's fields. A backup loaded into the fields tells
+the tab nothing: the bar under the settings comes with the next change, and «Apply» then writes the backup's words too.
+
+Pinned in `scripts/test_js_build_edit.py` (the three records, on hand-made ones), `scripts/test_js_settings_merge.py` (the real tab, form and save over a
+page double: the whole request, somebody else's change, the keyboard) and `scripts/test_js_remote_cells.py`.
+
+- Owns: nothing of the page; a `BuildEdit` belongs to the tab, a `HeldControl` lives for one drawing.
+- Key exports: `BuildEdit` (`NOTHING`, `OF_MODEL`, `recorded`, `readBy`, `changed`, `between`, `any`, `mine`, `pending`, `copy`, `over`, `reads`, `stand`,
+  `tell`, `met`), `TrainPlaces` (`KEY`, `kept`), `SavedNow` (`words`, `id`, `html`, `under`), `HeldControl` (`ROOM`, `BAR`, `in`, `back`).
 
 ## settings-bar.js / settings-run.js
 
@@ -2920,7 +2996,8 @@ The foot of the Settings tab (issue #652). `SettingsBar` draws it and keeps it o
 of what the stage scrolls: on a window of 1877 × 952 its buttons lay 590 px under what was seen. The Settings node now has two parts
 (`CellStage.paramsHtml`): the list, which scrolls by itself (`data-stage-list`), and the foot under it, which sticks to the lower edge of what
 is seen of the block (launch-path.css). So the buttons are on the screen wherever the list or the page is scrolled. With nothing to say the
-foot is empty and takes no room. Its coming moves nothing, with one exception: a field that has the keyboard and would lie under the foot is
+foot is empty and takes no room. It stays on the page all the same, a group named «Settings»: the keyboard of a button that is gone, or waits
+for an answer, stands there (`paint`, `answered`; issue #750). Its coming moves nothing, with one exception: a field that has the keyboard and would lie under the foot is
 brought clear of it (`keep`), by just what the foot hides of it. A press moves the list only when it is on such a field itself, half under the
 foot: the whole field comes in sight. A press in any other row leaves the list where it is — «▾» (it takes no keyboard, so the field typed into
 may be far out of sight), a value of an open list, a star, the row's name. The words take two lines at most, three in a narrow block; the rest
@@ -2933,10 +3010,11 @@ or read, so a save made meanwhile waits for the next one. An assembly that stand
 
 `SettingsRun` decides whether there is such a line. When the page says it and when it stops is `SavedRun` (saved-run.js), the page's one memory
 of what a process runs; the train under the map keeps its own place in it, and the line stands only where «Apply» was pressed last. What is
-compared there is told by `SettingsRun`: two records of the board cannot be compared as text. The first «Apply» of the settings writes the
-default of every field of the form into the record, and the form reads the record of before and the one of after alike. So a record and what
-the form reads of it are the same settings (`filled`), and so are what the form sent and the record that came of it (`read`). The values of
-the process brought back and applied leave nothing to wait for: no line, and the toast. An empty field is no field, the order of the fields
+compared there is told by `SettingsRun`: two records of the board cannot be compared as text. A field typed and brought back stays in the record as
+an empty word or as the default it was shown by, and the form reads both records alike. So a record and what
+the form reads of it are the same settings (`filled`), and so are the record sent, what the form reads of it and the record that came of it (`saved`, `read`). The
+places of the train's parts (`trainLayout`) are no field of the form and are taken from the record (`ofForm`): a projector moved to another card is another start (issue
+#750). The values of the process brought back and applied leave nothing to wait for: no line, and the toast. An empty field is no field, the order of the fields
 says nothing, and the role words the controller lays over a record (`AliasRoles.KEY`) are left out. The cache switch is not counted, as the
 tab does not count it as a change.
 
@@ -2955,8 +3033,8 @@ Pinned in `scripts/test_js_settings_run.py` (which settings are the same, and th
 `scripts/test_js_settings_bar_chrome.py` (where the foot stands in four windows and six languages).
 
 - Owns: `SettingsRun.kept` (one per assembly the board named: which words are the same settings, and what was saved and not read back yet).
-- Key exports: `SettingsBar` (`HOOKS`, `NAMED`, `html`, `savedHtml`, `follow`, `paint`, `keep`, `bind`), `SettingsRun` (`follow`, `filled`,
-  `saved`, `line`, `words`).
+- Key exports: `SettingsBar` (`HOOKS`, `NAMED`, `html`, `savedHtml`, `follow`, `paint`, `answered`, `keep`, `bind`), `SettingsRun` (`follow`, `filled`,
+  `saved`, `waits`, `line`, `words`, `ofForm`).
 
 ## build-values.js
 
@@ -4370,8 +4448,8 @@ row of, draws nothing: a row that is not shown is not a command that was never s
 `scripts/test_js_remote_cells.py` and (the call from `refreshTopology`) `scripts/test_js_topology_render.py`.
 
 The llama.cpp panels are the same thing (issue #388): «Command (on client)» (`tr-currentCmdline`) and the baseline `_cmdBaselineTokens` that «New
-command (on client)» is compared with. `setEditCurrentCommand` draws them at the form's **open**, from the form's fields (they have run the
-autofill, so an unedited form says «no changes»); the open also notes which saved config it drew from (`_editCmdKey`, `SavedCommand.configKey`).
+command (on client)» is compared with. `setEditCurrentCommand` draws them at the form's **open**, from the form's fields (a saved cell's are as
+its record says them, so an unedited form says «no changes»); the open also notes which saved config it drew from (`_editCmdKey`, `SavedCommand.configKey`).
 After that the cell saves something — «Apply» — and `CellForm.followBoard` → `SavedCommand.follow()` draws the panel and the baseline again from the
 row's `slotConfig`, asking the controller's `/api/llama-command-preview` for that config (not for the fields: a typed field that is not applied stays a
 change in «New command»). It asks only when the row's saved config is not the one noted, so a reading every 1.5–5 s costs nothing; until the answer
@@ -4473,16 +4551,21 @@ The new-cell wizard that «＋ Add model» on a machine's card and page opened (
 builder's Start assembles the new cell's config from the launch data (launch-config.js `LaunchConfig.of`). The plan saves
 the config through `save-config` and starts the returned cell through `server-cell/action`. In the Settings tab the operator
 opens the model picker from its field. The picker and memory estimate read the form's model, projector and draft through
-`modelChoiceOf`. No form has a
+`modelChoiceOf`: the words in the form's lists. An empty list is a choice — text only, no draft — and no file of the record the form was opened on
+comes back into it (#750). No form has a
 PORT field since 2026-11-08: a cell's port is leased by its scout at each start, and a command's preview says `{{PORT}}`
 (`LEASED_PORT`, the twin of `LlamaArgs::LEASED_PORT`). A saved cell reveals the caravan's
 cells on its machine's chips (`CARD_FOLD.reveal`), so the new cell is not saved out of sight.
 
 `CellForm` (`CELL_FORM`, 1.3.625) is the `tr-` form — the one editor of a cell's settings, standing in the Settings tab
 of its block (cell-settings.js): `fill` (the cell's saved config; `fillCellForm` does the filling and shows no screen of its own),
-`holds`, `read`, `set` (as typing would), `checked`, `locked`, `settle` (what leaving a field does), `save` (the
+`holds`, `read`, `set` (as typing would), `checked`, `locked`, `settle` (what leaving a field does), `caching` (the switch of the copy on
+the machine's disk, read or turned), `lay` (the inputs written with the four parts of a record), `sendable` (a record as a save sends
+it, with the rules said before it), `save` (the
 editor's Apply, true when saved — `submitRemoteLlamaStart` answers it; `{confirmed: true}` skips its question when the
-caller asked it already), `placeMap`, and the events `filled`, `saved` (with the config sent) and `moved` (the host the
+caller asked it already; `edit` is what the person changed of a saved assembly, build-edit.js: with it the record read after the question is
+sent with that change over it, without it the form whole), `placeMap`, and the events `filled`, `answered` (the question of a save is closed),
+`saved` (with the record sent and the id of its assembly) and `moved` (the host the
 editor came to and the one it left). Every method takes a cell's key — its id, or `new:<machine>`
 for a cell not made yet. The «Assembly settings» dialog that used to hold this form is removed whole (issue #195, step 2):
 its overlay, its header Apply and Cancel, `openCellForm`, `show`, the `hidden` event and the keeper negotiation went with it.

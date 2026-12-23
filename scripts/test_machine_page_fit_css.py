@@ -235,8 +235,10 @@ class SettingsBar:
             bad.append(f"a window lower than the stack scrolls the bar out of sight: `{cls.BAR}` needs position: sticky, bottom: 0")
         if not (CssRules.px(bar.get("z-index")) or 0) > 0 or room.get("isolation") != "isolate":
             bad.append(f"what the list raises lies over the bar: `{cls.BAR}` needs a z-index and `{cls.LIST}` isolation: isolate")
-        if empty.get("display") != "none":
-            bad.append("nothing changed, and the bar's room is kept: `.cw-foot:empty` needs display: none")
+        if any(empty.get(name) != "0" for name in ("height", "padding", "border")) or empty.get("box-shadow") != "none":
+            bad.append("nothing changed, and the bar's room is kept: `.cw-foot:empty` needs height, padding and border: 0 and box-shadow: none")
+        if empty.get("display") == "none":
+            bad.append("the bar's place cannot keep the keyboard of a button that is gone (#750): `.cw-foot:empty` may not be display: none")
         if words.get("overflow-y") != "auto" or CssRules.px(words.get("max-height")) is None:
             bad.append("long names push the buttons away or are cut: `.cw-dirty-text` needs a max-height in px and overflow-y: auto")
         for query, holder, folded in cls.HOLDERS:
@@ -255,7 +257,7 @@ GOOD_BAR = """.launch-stage:has(> .launch-stage-list) { gap: 0; padding: 0; over
 
 GOOD_FOLD = """.cw-btn { height: 34px; }
 .cw-foot { padding: 10px 16px 12px; border-top: 1px solid var(--line); }
-.cw-foot:empty { display: none; }
+.cw-foot:empty { height: 0; padding: 0; border: 0; box-shadow: none; }
 .cw-dirty { display: flex; gap: 10px; flex-wrap: wrap; }
 .cw-dirty-text { max-height: 36.25px; overflow-y: auto; }
 @container settings-bar (max-width: 520px) { .cw-dirty-text { max-height: 54.375px; } }"""
@@ -383,7 +385,8 @@ def test_settings_bar():
             ("the bar is not held in a low window", "position: sticky; bottom: 0;", "position: static;", "out of sight"),
             ("the bar lies under what the list raises", " z-index: 1;", "", "lies over the bar"),
             ("the list raises its own over the bar", " isolation: isolate;", "", "lies over the bar"),
-            ("the empty bar keeps its room", ".cw-foot:empty { display: none; }", "", "room is kept"),
+            ("the empty bar keeps its room", ".cw-foot:empty { height: 0; padding: 0; border: 0; box-shadow: none; }", "", "room is kept"),
+            ("the empty bar is not on the page", ".cw-foot:empty { height: 0;", ".cw-foot:empty { display: none; height: 0;", "cannot keep the keyboard"),
             ("long names have no end", " max-height: 36.25px;", "", "push the buttons away"),
             ("long names are cut", "overflow-y: auto;", "overflow-y: hidden;", "push the buttons away"),
             ("a wide window keeps less room than the bar takes", "scroll-padding-block-end: 60px;", "scroll-padding-block-end: 59px;", "under the bar"),

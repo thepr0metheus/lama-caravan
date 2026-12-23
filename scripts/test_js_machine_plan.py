@@ -61,7 +61,7 @@ PROBE = r'''
 import "./_js_globals.mjs";
 import { readFileSync } from "node:fs";
 const en = (await import("../static/js/i18n/en.js")).default;
-globalThis.__stubReturns = { "i18n.t": (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (_, n) => (vars[n] === undefined ? `{${n}}` : vars[n])) };
+globalThis.__stubReturns = { "i18n.t": (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (_, n) => (vars[n] === undefined ? `{${n}}` : vars[n])), "i18n.errorWords": (error) => String(error?.message || error) };
 const P = await import("../static/js/machine-plan.js");
 const out = {};
 {
@@ -766,6 +766,33 @@ const keeps = (s) => s.cellId === "c22009";
     bound.set("c22020", { how: "plan", fields: { DEVICE: "CUDA1" } });
     await Promise.all(listen.map((fn) => fn({ target: { closest: (sel) => (sel === "[data-machine-plan-start]" ? {} : null) }, preventDefault() {} })));
     out.laid.bound = saved;
+    // #750: somebody — an agent, another tab — saves the assembly while its plan is asked about, and once more while a neighbour is stopped for it. Each reading of the
+    // board is a row of its own. Its Start keeps their record and lays the place over it; with no record sure under it nothing is stopped, saved or started.
+    const { SavedTarget } = await import("../static/js/launch-target.js");
+    const started = async ({ asked = () => {}, stopping = () => {}, unread = false }) => {
+      const log = [], presses = [], plan = new P.MachinePlan();
+      const board = { id: "box", servers: [server({ "u-window": "16384" }), { cellId: "c22007" }] };
+      const save = (values, more = {}) => { board.servers[0] = { ...server(values), ...more }; };
+      const target = new SavedTarget({ build: async (one, cell) => PlannedBuild.of({ server: one, row, catalog, cell }), notify: (words) => log.push(["said", words]),
+        map: () => ({ node: board, cells: new Map([["c22020", {}]]), serverOf: (id) => board.servers.find((one) => one.cellId === id) || null, planQuestion: () => "go?" }),
+        read: async () => { log.push(["read"]); if (unread) throw new Error("no answer"); } });
+      new P.MachinePlanStart({ phase: async (id) => (id === "c22007" ? "stopped" : "starting"), pause: async () => {}, now: () => 0,
+        save: async (body) => { log.push(["save", body.config.CTX_SIZE, body.config.DEVICE, body.values, body.cacheModels]); return { ok: true }; },
+        act: async (id, action) => { log.push([action, id]); if (action === "stop") stopping(save, board); return true; } })
+        .bind({ addEventListener: (type, fn) => presses.push(fn) }, { plan, target: (one) => target.of(one), notify: (words) => log.push(["said", words]),
+          confirm: async (question) => { log.push(["ask", question]); asked(save, board); return true; } });
+      plan.set("c22020", { how: "plan", fields: { DEVICE: "CUDA1" } }, { evict: ["c22007"] });
+      await Promise.all(presses.map((fn) => fn({ target: { closest: (sel) => (sel === "[data-machine-plan-start]" ? {} : null) }, preventDefault() {} })));
+      return { log, on: plan.on, busy: plan.busy };
+    };
+    out.savedSince = {
+      nobody: await started({}),
+      asked: await started({ asked: (save) => save({ "u-window": "32768" }, { cacheModels: true }) }),
+      stopping: await started({ stopping: (save) => save({ "u-window": "65536" }, { cacheModels: true }) }),
+      onFields: await started({ asked: (save) => save(null) }),
+      gone: await started({ asked: (save, board) => { board.servers.shift(); } }),
+      unread: await started({ unread: true }),
+    };
   }
   {
     // The reader's Important 1 on !1149 (0bc5ae062): the controller is asked which kept cell is the launch of the very build its save
@@ -1497,6 +1524,23 @@ def section_start(got):
     check(refused.get("error", "").startswith("gemma starts by its fields") and refused["log"] == [],
           f"сборка движка, который стартует из команд, без значений: отказ вслух до остановки соседа — никто не остановлен, ничего не "
           f"сохранено и не запущено (получено {refused})")
+    since = got["savedSince"]
+    ends = lambda window, cache=False: [["save", "8192", "CUDA1", {"u-window": window}, cache], ["start", "c22020"]]  # noqa: E731
+    begins, quiet = [["ask", "go?"], ["read"]], {"on": False, "busy": False}
+    check(since["nobody"] == {"log": [*begins, ["stop", "c22007"], ["read"], *ends("16384")], **quiet},
+          f"#750: старт по плану читает доску после согласия оператора и после остановки соседа (получено {since['nobody']})")
+    check(since["asked"] == {"log": [*begins, ["stop", "c22007"], ["read"], *ends("32768", True)], **quiet},
+          f"#750: пока оператора спрашивали, сборку сохранил другой: старт сохраняет его окно 32768 и его кэш, своё — только место; "
+          f"negative: прежний код писал окно 16384, которое прочёл до вопроса (получено {since['asked']})")
+    check(since["stopping"] == {"log": [*begins, ["stop", "c22007"], ["read"], *ends("65536", True)], **quiet},
+          f"#750: сборку сохранили, пока останавливали соседа: старт сохраняет окно 65536 и чужой кэш (получено {since['stopping']})")
+    check(since["onFields"]["log"][:2] == begins and len(since["onFields"]["log"]) == 3 and since["onFields"]["log"][2][1].startswith("c22020 starts by its fields")
+          and since["onFields"]["on"] is True,
+          f"#750: другой сохранил сборку без значений: отказ словами до остановки соседа (получено {since['onFields']})")
+    check(since["gone"]["log"][:2] == begins and [line[0] for line in since["gone"]["log"][2:]] == ["said"] and since["gone"]["log"][2][1].startswith("The assembly changed."),
+          f"#750, negative: сборки на доске больше нет — сказано, ничего не остановлено и не сохранено (получено {since['gone']})")
+    check(since["unread"] == {"log": [*begins, ["said", "no answer"]], "on": True, "busy": False},
+          f"#750, negative: доска не прочитана — сказано, ничего не остановлено и не сохранено, план цел (получено {since['unread']})")
     copy = got["copyOnCard"]
     final = {"u-window": "8192", "u-main": "1"}
     check(copy["kept"]["done"] is True and copy["kept"]["log"] == [["same", final], ["stop", "c22007"], ["phase", "c22007"],

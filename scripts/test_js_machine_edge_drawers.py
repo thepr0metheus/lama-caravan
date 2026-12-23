@@ -11,7 +11,11 @@ Pinned, in a real Chrome over the real modules and stylesheets (the page of scri
   * hovered, a tab opens its panel at the drawer's top, its right edge at the tab, its height beside the tab's own label;
   * the pointer walks in 20 steps from the tab to a row of the panel: the panel stays open and its box does not change;
   * the page scrolls under the open panel: the box does not change, and the row aimed at is under the pointer;
-  * a press on the tab pins the panel in the same place, and its close button closes it.
+  * a press on the tab pins the panel in the same place, and its close button closes it;
+  * a press as quick as a hand's pins it too (#750). The panel slides out from under the tab for 150 ms, and it lay over the tab's left half
+    meanwhile: the press met the panel, which did nothing, or began on the tab and ended on the panel, which closed it. So every part of the tab is
+    pressed at several moments of the slide, held still there, and let go a few pixels off it; a finger pins and closes; text selected in a pinned
+    panel and let go over its tab leaves it open; a press on the shade beside it closes it.
 
 Needs Google Chrome (or Chromium): without one it prints «SKIPPED: Chrome not found». CI's images have none
 (scripts/check_ci_coverage.py EXEMPT).
@@ -49,6 +53,70 @@ class EdgeDrawerTest:
 
     def move(self, x, y):
         self.c.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
+
+    #: Where on the tab a press lands, as a share of its width, and how much of the slide has passed by then, in ms. At 390 px the page itself scrolls,
+    #: and the browser's own scrollbar over the right end of the tab takes the presses there.
+    SHARES, NARROW, MOMENTS = (.04, .3, .5, .9), (.04, .3, .5), (0, 40, 149)
+
+    def mouse(self, kind, x, y, held=0):
+        self.c.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "buttons": held, "clickCount": 1})
+
+    def state(self, tab):
+        return self.c.eval(f"document.querySelector('#machine-edge-{tab}').dataset.open || ''")
+
+    def come(self, away):
+        """A hand that has touched nothing here yet: no keyboard on a tab (its panel would not slide), the pointer on the page and not on the shade of a
+        panel closed a moment ago, which is the tab's own."""
+        self.c.eval("document.activeElement?.blur()")
+        self.move(away[0] + 9, away[1])
+        self.c.eval("document.getAnimations().forEach((one) => one instanceof CSSTransition && one.finish())")
+
+    def presses(self, tab):
+        """The ways of a hand to the tab of a closed panel; every one ends with the pointer gone from it, where a panel only looked at would close."""
+        c, name, away = self.c, f"#machine-edge-{tab}", (self.width / 2, 60)
+        left, top, right, bottom = self.box(f"{name} .edge-label")
+        y, missed, still = (top + bottom) / 2, [], []
+        for moment in self.MOMENTS:
+            for share in self.NARROW if self.width == 390 else self.SHARES:
+                x = left + (right - left) * share
+                self.come(away)
+                self.move(x, y)
+                still.append(c.eval(f"""(() => {{ const slides = document.querySelector('{name}-panel').getAnimations();
+                  for (const slide of slides) {{ slide.pause(); slide.currentTime = {moment}; }}
+                  return slides.length && document.querySelector('{name}-panel').getBoundingClientRect().right; }})()"""))
+                self.mouse("mousePressed", x, y, 1)
+                self.mouse("mouseReleased", x, y)
+                self.move(*away)
+                if self.state(tab) != "pinned":
+                    missed.append(f"{share:.0%} of its width at {moment} ms: {self.state(tab) or 'closed'}")
+                c.key("Escape", 27)
+        self.expect(f"{tab}: the panel is held on its way, over the tab at first ({still}, the tab from {left})", all(still) and still[0] > left + 9 > still[-1])
+        self.expect(f"{tab}: a quick press on any part of the tab pins its panel ({'; '.join(missed)})", not missed)
+        self.come(away)
+        self.move(left + 3, y)
+        self.mouse("mousePressed", left + 3, y, 1)
+        self.c.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": left - 4, "y": y, "button": "left", "buttons": 1})
+        self.mouse("mouseReleased", left - 4, y)
+        self.move(*away)
+        self.expect(f"{tab}: a press begun on the tab and let go beside it pins the panel, not {self.state(tab) or 'closed'!r}", self.state(tab) == "pinned")
+        head = self.box(f"{name}-panel .machine-panel-head")
+        self.mouse("mousePressed", head[0] + 4, head[1] + 8, 1)
+        self.c.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": left + 12, "y": y, "button": "left", "buttons": 1})
+        self.mouse("mouseReleased", left + 12, y)
+        self.expect(f"{tab}: text selected in the pinned panel and let go over the tab leaves it open", self.state(tab) == "pinned")
+        shade = (4, 890)
+        self.expect(f"{tab}: the shade lies beside the pinned panel", c.eval(f"document.elementFromPoint({shade[0]}, {shade[1]})?.id") == name[1:])
+        self.mouse("mousePressed", *shade, 1)
+        self.mouse("mouseReleased", *shade)
+        self.expect(f"{tab}: a press on the shade closes the panel", not self.state(tab))
+        self.move(*away)
+        c.call("Emulation.setTouchEmulationEnabled", {"enabled": True})
+        for want in ("pinned", ""):
+            c.call("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": left + 6, "y": y}]})
+            c.call("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            time.sleep(.4)
+            self.expect(f"{tab}: a finger on the tab {'pins' if want else 'closes'} the panel, not {self.state(tab)!r}", self.state(tab) == want)
+        c.call("Emulation.setTouchEmulationEnabled", {"enabled": False})
 
     def run(self, tab):
         c = self.c
@@ -98,6 +166,7 @@ class EdgeDrawerTest:
         self.expect(f"{tab}: the pinned panel stays where it opened", self.box(f"{name}-panel") == panel)
         c.click(f"{name}-panel [data-drawer-close]")
         self.expect(f"{tab}: the close button closes the panel", not c.eval(f"document.querySelector('{name}').dataset.open"))
+        self.presses(tab)
         return self.problems
 
 
@@ -133,7 +202,7 @@ class Runner:
             print("machine edge drawers FAILED:\n  - " + "\n  - ".join(problems))
             return 1
         print("machine edge drawers OK: at 1440, 1024 and 390 px each of the three panels opens beside its tab at the drawer's top, "
-              "stays open and in place while the pointer walks to a row and while the page scrolls")
+              "stays open and in place while the pointer walks to a row and while the page scrolls, and a press on any part of the tab pins it")
         return 0
 
 

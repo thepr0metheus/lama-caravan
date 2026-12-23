@@ -21,9 +21,10 @@ class RackLimits:
         const box=e=>{const r=e.getBoundingClientRect();return [r.left,r.top,r.right,r.bottom]}, shown=e=>e.checkVisibility({visibilityProperty:true,opacityProperty:true});
         const lines=[...document.querySelectorAll(".ui-lane-limit")].filter(shown), words=[...document.querySelectorAll(".ui-lane-limit-words > span")].filter(shown), places=words.map(box);
         const lane=document.querySelector('[data-t-id="ram"].ui-lane'), bar=box(lane.querySelector(".ui-lane-bar"));
+        const drawer=document.querySelector("#machine-edge-builds[data-open] .edge-panel"), covered=drawer?Math.max(0,...places.map(w=>w[2]-box(drawer)[0])):0;
         const next=[...lane.nextElementSibling.querySelectorAll(".ui-lane-label,small,.rack-capacity,.machine-lane-pic,.ui-lane-bar,.rack-facts > *")].filter(shown).map(box);
         const meet=(a,b)=>a[0]<b[2] && a[2]>b[0] && a[1]<b[3] && a[3]>b[1];
-        return {owners:[...new Set([...lines,...words.map(e=>e.parentElement)].map(e=>e.dataset.laneOwner))].join("+"),lines:lines.length,words:words.map(e=>e.innerText),
+        return {owners:[...new Set([...lines,...words.map(e=>e.parentElement)].map(e=>e.dataset.laneOwner))].join("+"),lines:lines.length,words:words.map(e=>e.innerText),covered,
           fits:places.every(w=>w[0]>=bar[0]-.6 && w[2]<=bar[2]+.6 && !meet(w,bar) && !next.some(n=>meet(w,n))) && !(places.length>1 && meet(places[0],places[1]))};
       };
       window.watch=()=>{window.frames=new Set();const tick=()=>{if(!window.frames)return;frames.add(seen().owners);requestAnimationFrame(tick)};requestAnimationFrame(tick)};
@@ -50,7 +51,7 @@ class RackLimits:
         self.c.call("Emulation.setDeviceMetricsOverride", dict(width=width, height=height, deviceScaleFactor=1, mobile=touch))
         self.c.eval(f"setLang('{lang}').then(draw)")
         self.c.eval(self.fixture)
-        assert self.seen() == {"owners": "", "lines": 0, "words": [], "fits": True}, self.seen()
+        assert self.seen() == {"owners": "", "lines": 0, "words": [], "covered": 0, "fits": True}, self.seen()
         come = self.finger if touch else self.mouse
         for owner, lane in (("c1", "ram"), ("c2", "gpu-0")):
             come(self.block(owner, lane))
@@ -59,7 +60,7 @@ class RackLimits:
         if touch:
             self.finger(".machine-rack-lanes .rack-header")
         else:
-            self.list_and_keys()
+            self.list_and_keys(lang)
             self.c.call("Input.dispatchMouseEvent", dict(type="mouseMoved", x=2, y=2))
         assert self.seen()["owners"] == "", self.seen()
         self.places(come)
@@ -83,12 +84,14 @@ class RackLimits:
         assert frames == [owner], (owner, frames)
         self.shows(owner)
 
-    def list_and_keys(self):
+    def list_and_keys(self, lang):
         self.c.click("#machine-edge-builds .edge-label")
         self.c.eval("Promise.all(document.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished)).then(()=>true)")
         row = '.machine-builds .build-pick[data-lane-owner="{}"]'
         self.mouse(row.format("c3"))
         self.shows("c3")
+        self.beside_the_drawer(row.format("c1"), lang)
+        self.mouse(row.format("c3"))
         # A click chooses the build and leaves its focus on the row: with the mouse away there is nothing, after a reading and a whole drawing too.
         self.c.click(row.format("c3"))
         self.c.call("Input.dispatchMouseEvent", dict(type="mouseMoved", x=2, y=2))
@@ -112,6 +115,17 @@ class RackLimits:
         assert self.seen()["owners"] == (lies or keys), (keys, lies, self.seen())
         self.c.key("Escape", 27)
         self.c.eval("document.activeElement.blur()")
+
+    def beside_the_drawer(self, row, own):
+        """The list lies over the end of the lanes and of the lines: the words end where it begins, in every language, wherever the limits fall (#653)."""
+        for lang in self.languages:
+            self.c.eval(f"setLang('{lang}').then(draw)")
+            for high, hard in self.limits:
+                self.c.eval(f"held({high},{hard})")
+                self.mouse(row)
+                self.shows("c1")
+                assert self.seen()["covered"] == 0, (lang, high, self.seen())
+        self.c.eval(f"held(88,96.8);setLang('{own}').then(draw)")
 
     def places(self, come):
         """The words of every language in the room under the bar, wherever the limits fall."""

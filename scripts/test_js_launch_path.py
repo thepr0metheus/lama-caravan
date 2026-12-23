@@ -50,6 +50,7 @@ const en = (await import('../static/js/i18n/en.js')).default;
 globalThis.__stubReturns = { 'i18n.t': (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (m, name) => vars[name] ?? m) };
 const { PathPhase, PowerChecks, PlaceEstimate } = await import('../static/js/launch-path-state.js');
 const { LaunchKeys, LaunchPath } = await import('../static/js/launch-path.js');
+const { HeldControl } = await import('../static/js/held-control.js');
 const { LaunchStage } = await import('../static/js/launch-stage.js');
 const { CellStage } = await import('../static/js/launch-cell-stage.js');
 const { LaunchSafety } = await import('../static/js/launch-safety.js');
@@ -428,6 +429,55 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
   LaunchKeys.resume(stopping, LaunchKeys.held(card(link, change("power"), change("fix", { disabled: true })).hold("machine-build-switch", "power")));
   assert.equal(stopping.activeElement, node, "a press gone with nothing left of its part: the node the stage shows has the keyboard, not the top of the page");
   assert.equal(LaunchKeys.held(card(...box("note")).hold("machine-build-text-input", "note")), null, "negative: the box itself is not named here: launch-workspace.js keeps its caret as well");
+}
+
+// ── the keyboard on a control of a saved assembly's settings (issue #750), across a drawing ──
+{
+  // The settings as a drawing writes them: each control by what names it; `moved` — a field of the engine's editor, one node put into every drawing;
+  // `card` — a press of the engine IDs' grid, which is a card (issue #748). `node` is the node of the path the stage shows.
+  const page = (...all) => {
+    const doc = { activeElement: null };
+    const els = all.map((of) => {
+      const { id = "", value, moved = false, room = true, card = false, ...dataset } = of;
+      const el = { id, dataset, isConnected: true, how: [], value: value?.[0], selectionStart: value?.[1] ?? null, selectionEnd: value?.[2] ?? null, card, matches: (sel) => card && sel === LaunchKeys.PRESS,
+        closest: (sel) => (room && sel === HeldControl.ROOM || moved && sel === HeldControl.MOVED ? {} : null),
+        focus: (how) => { doc.activeElement = el; el.how.push(how); }, setSelectionRange: (a, b) => { el.range = [a, b]; } };
+      return el;
+    });
+    const node = { how: [], focus: (how) => { doc.activeElement = node; node.how.push(how); } };
+    return Object.assign(doc, { els, node, ownerDocument: doc, getElementById: (id) => els.find((el) => el.id === id) ?? null,
+      querySelector: (sel) => (sel === `${LaunchKeys.NODE}[aria-pressed="true"]` ? node : null),
+      querySelectorAll: (sel) => (sel === LaunchKeys.PRESS ? els.filter((el) => el.card) : sel === `${HeldControl.ROOM} button` ? els.filter((el) => el.selectionStart === null) : []) });
+  };
+  // From one drawing to the next, the keyboard on the control number `at`: which one of the new page has it, how it was given, its words and its caret.
+  const carried = (before, at, after) => {
+    before.activeElement = before.els[at];
+    const held = LaunchKeys.held(before);
+    for (const el of before.els) if (!after.els.includes(el)) el.isConnected = false;
+    LaunchKeys.resume(after, held);
+    const now = after.activeElement;
+    return now && [after.els.indexOf(now), now.how, now.value ?? null, now.range ?? null];
+  };
+  const still = [{ preventScroll: true }], on = { cellSettingsValue: "flash", cellSettingsWord: "1" }, off = { ...on, cellSettingsWord: "0" }, star = { t: "cell-settings-star", tId: "c1:flash" };
+  const box = (value) => ({ id: "bv-context", value });
+  assert.deepEqual(carried(page(on, off, star), 1, page(star, on, off)), [2, still, null, null], "a segment of a switch keeps the keyboard by its alias and its word: a hook it has none");
+  assert.deepEqual(carried(page(on, star), 1, page(on, { ...star, tId: "c1:batch" }, star)), [2, still, null, null], "a press keeps it by its hook and its row, not another row's");
+  assert.deepEqual(carried(page(box(["81 ", 3, 3])), 0, page(on, box(["81", 0, 0]))), [1, still, "81 ", [3, 3]], "a value keeps it with its caret, and the space typed before the next word");
+  assert.deepEqual(carried(page(box(["81", 2, 2])), 0, page(box(["4096", 0, 0]))), [0, still, "4096", [2, 2]], "a value another hand wrote meanwhile is as it was drawn");
+  {
+    const before = page({ id: "tr-ALIAS", value: ["a", 1, 1], moved: true }), after = page(on), field = before.els[0];
+    after.els.push(field);
+    assert.deepEqual(carried(before, 0, after), null, "negative: the page drawn anew does not say whose the keyboard is by itself");
+    assert.deepEqual([field.how, field.range], [still, [1, 1]], "a field of the editor is itself after it was moved: it has the keyboard and its caret");
+  }
+  assert.deepEqual([carried(page(on), 0, page(off)), carried(page({ room: false, ...star }), 0, page(star)), carried(page({}), 0, page({}))], [null, null, null],
+    "negative: a control the drawing has no more, one outside the settings and one nothing names give the keyboard to nobody");
+  { const same = page(on), el = same.els[0]; same.activeElement = el; const held = LaunchKeys.held(same); LaunchKeys.resume(same, held); assert.deepEqual(el.how, [], "negative: what the drawing left in place is not focused again"); }
+  // A star's own press shuts the star, and the keyboard is gone before the drawing: that one the grid gives back by itself (engine-id-grid.js `star`).
+  const mark = (id) => ({ t: "model-fit-star", tId: `m:${id}`, card: true }), left = page(mark("E1"));
+  assert.deepEqual(carried(page(mark("E1"), mark("E2")), 1, page(mark("E2"), mark("E1"))), [0, still, null, null], "a press of the engine IDs' grid keeps it wherever a drawing puts its ID");
+  carried(page(mark("E1"), mark("E2")), 1, left);
+  assert.equal(left.activeElement, left.node, "an ID gone from the grid between two drawings: its press is gone, and the node the stage shows has the keyboard, not the top of the page");
 }
 
 // ── the keyboard in a conversation of the block (issue #746): what stands in the block is the page's, and a person types in it while the page

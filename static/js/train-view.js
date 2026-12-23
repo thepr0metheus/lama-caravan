@@ -169,13 +169,28 @@ export class TrainView {
     return [TrainView.gpu(index), name].filter(Boolean).join(" · ");
   }
 
+  /** One press of «−» or «+» away from the number of a part: the number it leads to, and the bound of the alias where it leads nowhere (null:
+   *  there is a way). Counted from what the person has already, typed or saved. NaN: there is no number yet. */
+  stepped(row, delta) {
+    const { min, max } = this.aliases.find((one) => one.id === row.part.aliasId)?.template || {};
+    const number = Number(this.inputs[row.key] || AliasRoles.valueWord(this.train.values?.[row.key]) || NaN);
+    const next = Math.min(Math.max(Number((number + delta).toFixed(9)), min ?? -Infinity), max ?? Infinity);
+    return { next, bound: (next - number) * delta <= 0 ? (delta < 0 ? min : max) : null };
+  }
+
   amountInput(row, example) {
     const id = esc(row.key);
     const value = esc(this.inputs[row.key] ?? "");
     const input = `<input data-machine-own data-train-value="${id}" type="number" value="${value}" aria-label="${esc(t("trainValue"))}" placeholder="${esc(String(example ?? t("trainValue")))}">`;
-    if (row.part.unit !== "GiB") return input;
-    const step = (delta, key, icon) => `<button type="button" data-machine-own data-train-adjust="${id}/${delta}" value="${delta}" aria-label="${esc(t(key))}">${RackFace.icon(icon)}</button>`;
-    return `<span class="train-step">${step(-1, "rackStepDown", "minus")}${input}${esc(t("trainGib", {n:""}).trim())}${step(1, "rackStepUp", "plus")}</span>`;
+    // The controller names a unit by its own word, the page by the reader's: a step asks only whether there is one.
+    if (!row.part.unit) return input;
+    const step = (delta, key, icon, end) => {
+      const { bound } = this.stepped(row, delta);
+      const why = bound === null ? "" : t(end, { n: t("trainGib", { n: bound }) });
+      return `<button type="button" data-machine-own data-train-adjust="${id}/${delta}" value="${delta}" aria-label="${esc([t(key), why].filter(Boolean).join(" · "))}"`
+        + `${why ? ` title="${esc(why)}" aria-disabled="true"` : ""}>${RackFace.icon(icon)}</button>`;
+    };
+    return `<span class="train-step">${step(-1, "rackStepDown", "minus", "rackStepMin")}${input}${esc(t("trainGib", {n:""}).trim())}${step(1, "rackStepUp", "plus", "rackStepMax")}</span>`;
   }
 
   wagon(row, i, forecast) {

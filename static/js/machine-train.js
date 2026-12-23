@@ -9,6 +9,7 @@ import { RackGauge, RackPosition } from "./rack-gauge.js";
 import { DraftTrain, PlacePreview } from "./place-preview.js";
 import { SavedRun } from "./saved-run.js";
 import { TrainCommit } from "./train-commit.js";
+import { TrainSteps } from "./train-steps.js";
 import { TrainView } from "./train-view.js";
 import { errorWords, t } from "./i18n.js";
 import { escapeHtml as esc } from "./utils.js";
@@ -23,6 +24,7 @@ export class MachineTrain {
       this.reset();
     });
     this.place = new PlacePreview(write, () => this.draw());
+    this.steps = new TrainSteps(this);
     this.serial = 0;
     this.key = "";
     this.reset();
@@ -43,7 +45,8 @@ export class MachineTrain {
     // `asked`: a finished gesture whose plan is not taken yet. `own`: the board has not read my save back yet.
     this.pending = this.dropped = this.saving = this.asked = this.own = false;
     this.inputs = {};
-    this.address = this.proposal = this.hoverRequest = null;
+    // `mine`: the change made here, while it waits to be laid over a record another hand saved (TrainCommit.again).
+    this.mine = this.address = this.proposal = this.hoverRequest = null;
     this.report = "";
     this.unsupported = this.stale = false;
     this.release?.();
@@ -55,11 +58,17 @@ export class MachineTrain {
     if (rack && this.panel && rack.contains(this.panel)) this.position = new RackPosition(rack);
   }
 
+  /** The record the board holds of the assembly shown, drawn or not: the page waits with its drawing while a text field has the keyboard (topology-render.js), and
+   *  what is weighed and saved here waits for no drawing (#750). One the board has no more is as it was drawn: the controller answers for it. */
+  static held(node, { id, server }) {
+    return node?.servers?.find((one) => String(one.cellId) === id) || server;
+  }
+
   mountBuild(builder, doc) {
     const shown = builder.drawn.inspection;
     const admin = builder.admin();
-    const inspection = admin && shown?.id === builder.inspected ? shown : null;
     const node = builder.trainNode();
+    const inspection = admin && shown && shown.id === builder.inspected ? { ...shown, server: MachineTrain.held(node, shown) } : null;
     const launch = admin && node && builder.trainLaunch();
     const local = launch && launch.host === node.id ? new DraftTrain(builder, launch) : null;
     const target = inspection && node ? PlacePreview.of(builder, inspection) : null;
@@ -106,12 +115,18 @@ export class MachineTrain {
           event.preventDefault();
           this.cards(false);
         } else map?.onkeydown(event);
+        if (event.key === " ") this.steps.press(event.target);
       };
+      panel.onkeyup = event => { if (event.key === " ") this.steps.release(event.target); };
       panel.onfocusout = event => {
         const to = event.relatedTarget;
         if (to && to !== panel && !to.closest(".train-controls,[data-train-cards]") && this.cardsOpen) this.cards(false, false);
       };
-      panel.onpointerdown = event => this.rememberPress(event);
+      panel.onpointerdown = event => {
+        this.steps.press(event.pointerType === "touch" || event.button ? null : event.target);
+        this.rememberPress(event);
+      };
+      panel.onpointerup = event => this.steps.release(event.target);
       panel.onclick = (event) => {
         if (event.target.closest("[data-train-builds]")) {
           event.stopPropagation();
@@ -124,15 +139,8 @@ export class MachineTrain {
         }
         if (event.target.closest("[data-train-cards]")) return this.cards(!this.cardsOpen);
         if (event.target.closest("[data-train-close]")) return this.cards(false);
-        const adjust = event.target.closest("[data-train-adjust]");
-        if (adjust) {
-          const input = adjust.parentElement.querySelector("input");
-          const number = Number(input.value || input.placeholder);
-          if (!Number.isFinite(number) || this.saving) return input.focus();
-          input.value = String(number + Number(adjust.value));
-          this.edit(input.dataset.trainValue, input.value);
-          return this.recheck(input.dataset.trainValue);
-        }
+        const adjust = event.target.closest(TrainSteps.BUTTON);
+        if (adjust) return this.steps.make(adjust);
         const button = event.target.closest("[data-train-action]");
         const wagon = this.wagonOf(event.target);
         if (!button && !wagon) return;
@@ -176,6 +184,9 @@ export class MachineTrain {
       }
       return this.refresh(!!local);
     }
+    // A change not applied here outlives a record another hand saved (TrainCommit.again), and the next one, saved before the change is laid over the first.
+    const { current, proposal, inputs, asked } = this;
+    const mine = !local && this.address?.hostId === node?.id && this.address?.cellId === inspection?.id ? this.mine || { current, proposal, inputs, asked } : null;
     this.key = key;
     this.reset();
     this.local = local;
@@ -185,7 +196,7 @@ export class MachineTrain {
     if (local) return this.local.open(this);
     this.address = { hostId: node.id, cellId: inspection.id, train: true };
     this.initial = this.question(server);
-    return this.preview();
+    return mine ? new TrainCommit(this).again(mine) : this.preview();
   }
 
   /** What the board's record says is saved, as the controller is asked about it. */
@@ -408,11 +419,11 @@ export class MachineTrain {
     this.draw();
   }
 
-  async preview(placement, target = "") {
+  async preview(placement, target = "", over = placement && this.request(this.draft || this.current)) {
     if (this.local && !this.local.active) return;
     this.interrupt();
     const stamp = this.serial;
-    const body = placement ? { ...this.request(this.draft || this.current), placement } : this.initial;
+    const body = placement ? { ...over, placement } : this.initial;
     if (placement && body.evict && !this.local.keepsStops(placement, this.draft || this.current)) delete body.evict;
     this.hover = null;
     this.failure = "";
@@ -489,12 +500,12 @@ export class MachineTrain {
       this.cardsOpen = this.changed = this.asked = false;
       this.inputs = {};
       this.selected = "";
-      this.draft = this.proposal = this.report = null;
+      this.draft = this.proposal = this.report = this.mine = null;
       return this.clearHover();
     }
     if (action === "retry") {
       if (this.stale) return this.refresh(true);
-      return this.local && !this.initial ? this.local.open(this) : this.preview();
+      return this.local && !this.initial ? this.local.open(this) : this.mine ? new TrainCommit(this).again(this.mine) : this.preview();
     }
     if (!this.current && !this.draft && this.local && this.initial && action === "main") {
       return this.preview({ kind: "model", cards: [Number(value)] });

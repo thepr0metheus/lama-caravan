@@ -14,7 +14,7 @@ import {
 } from "./command-preview.js";
 import { dirtyOptionalToggles, modelFields, numericFields, optionalToggleFields, toggleFields } from "./constants.js";
 import { NewCellDefaults } from "./cell-defaults.js";
-import { CellConfig, Qwen4Build } from "./cell-config.js";
+import { CellConfig, ModelCompanions, Qwen4Build } from "./cell-config.js";
 import { FieldSlots } from "./field-slots.js";
 import { CellDraft, CellFields } from "./cell-plan.js";
 import {
@@ -221,7 +221,7 @@ export class PanelField {
 export function applyConfigToForm(config, pfx = "") {
   const row = runnerRegistry().find((entry) => entry.id === String(config.RUNNER ?? "").trim().toLowerCase());
   const pickedField = CellConfig.packageStart(row) && PackageFields.pickedField(row);
-  modelFields.forEach((field) => {
+  [...modelFields, ModelCompanions.FIELD.draft].forEach((field) => {
     const el = $(pfx + field);
     if (!el) return;
     // A value the list does not offer yet (a checkpoint not offered on this machine): a select would take it as nothing at all, and the
@@ -330,7 +330,7 @@ export function applyConfigToForm(config, pfx = "") {
 }
 
 export function suggestedSnapshotName(pfx = "") {
-  const modelFile = ($(pfx + "MODEL_FILE")?.value) || (state && state.config && state.config.MODEL_FILE) || "";
+  const modelFile = $(pfx + "MODEL_FILE")?.value || "";
   const base = (modelFile.split("/").pop() || "config").replace(/\.gguf$/i, "");
   const d = new Date();
   const date = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;

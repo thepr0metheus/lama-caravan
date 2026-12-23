@@ -948,15 +948,13 @@ export class MachineModels {
     if (!old) return;
     // A box of a model text being typed in (issue #186) is written again with the block or the stage, so its caret is asked for before either
     // is replaced and given back after — the words themselves are not asked: the drawing writes them from the page's draft.
-    const typed = LaunchWorkspace.typedIn(root.ownerDocument);
+    const doc = root.ownerDocument, typed = LaunchWorkspace.typedIn(doc);
     // The search of the engine IDs' grid (issue #720) is written again with the stage too: its caret is given back the same way.
-    const fit = FitPicker.typedIn(root.ownerDocument);
-    const keepText = (part) => { if (typed) LaunchWorkspace.resume(part, typed); if (fit) FitPicker.resume(part, fit); };
+    const fit = FitPicker.typedIn(doc);
     // So is the keyboard on a node of the path or on the press that trusts a model's code (issue #703): the node is in the one part, and the
     // press in the other, so it is given back once both are written.
-    const keys = LaunchKeys.held(root.ownerDocument);
-    const before = { html: this.build.rendered, parts: this.build.parts };
-    const html = this.buildRailHtml();
+    const keys = LaunchKeys.held(doc);
+    const before = { html: this.build.rendered, parts: this.build.parts }, html = this.buildRailHtml();
     if (!html || html === before.html) return;
     const parts = this.build.parts;
     const path = old.querySelector?.('[data-t="machine-build-path"]');
@@ -969,6 +967,16 @@ export class MachineModels {
       const nodes = part?.querySelector?.("[data-build-nodes]");
       if (nodes) nodes.scrollTop = nodesTop;
     };
+    // What a stage written again, alone or in its block, is given back: the text typed, the shelf, its presses with the settings' fields (topology-render.js
+    // `bindMachinePart`) and, now that it is as long as it was, its scroll — of the same block at the same node (#750).
+    const top = Number(LaunchStage.scroller(stage)?.scrollTop) || 0, same = stage?.dataset?.tId === MachineModels.nodeOf(parts?.stage);
+    const giveBack = (part, written, block = old) => {
+      if (typed) LaunchWorkspace.resume(part, typed);
+      if (fit) FitPicker.resume(part, fit);
+      this.build.mounted(doc);
+      bindCellControls(part);
+      if (same && written && block.dataset?.tId === old.dataset?.tId) LaunchStage.scroller(written).scrollTop = top;
+    };
     if (parts && before.parts && parts.shell === before.parts.shell && path && stage) {
       if (parts.path !== before.parts.path) {
         path.outerHTML = parts.path;
@@ -976,34 +984,26 @@ export class MachineModels {
         keepRoom(written);
         // The switches were just written fresh: carry each from the state it was in, so its cover/lever/ready change runs the
         // CSS transition instead of jumping (issue #4).
-        LAUNCH_SAFETY_MOTION.settle(written, root.ownerDocument);
+        LAUNCH_SAFETY_MOTION.settle(written, doc);
         bindCellControls(written);
-        this.build.reveal(root.ownerDocument);
+        this.build.reveal(doc);
       }
       if (parts.stage !== before.parts.stage) {
-        const same = stage.dataset?.tId === MachineModels.nodeOf(parts.stage);
-        const top = Number(LaunchStage.scroller(stage).scrollTop) || 0;
         // The requests a saved assembly answers, opened by the operator in its Power node, stay open across the writing (request-reasoning.js).
         const opened = new Set([...(stage.querySelectorAll?.("[data-reasoning-request][open]") || [])].map((row) => row.dataset.reasoningRequest));
         stage.outerHTML = parts.stage;
         const written = old.querySelector("[data-build-stage]");
         for (const row of written?.querySelectorAll?.("[data-reasoning-request]") || []) row.open = opened.has(row.dataset.reasoningRequest);
-        if (same && written) LaunchStage.scroller(written).scrollTop = top;
-        keepText(written);
-        this.build.mounted(root.ownerDocument);
-        bindCellControls(written);
+        giveBack(written, written);
       }
-      LaunchKeys.resume(old, keys);
-      return;
+      return LaunchKeys.resume(old, keys);
     }
     old.outerHTML = html;
     const section = root.querySelector('[data-t="machine-build"]');
     keepRoom(section);
-    keepText(section);
+    LAUNCH_SAFETY_MOTION.settle(section, doc);
+    giveBack(section, section.querySelector?.("[data-build-stage]"), section);
     LaunchKeys.resume(section, keys);
-    LAUNCH_SAFETY_MOTION.settle(section, root.ownerDocument);
-    this.build.mounted(root.ownerDocument);
-    bindCellControls(section);
   }
 
   /** The node a drawn stage shows, read off its own tag (`data-t-id`). */

@@ -940,18 +940,20 @@ export class MachinePlanStart {
    *  machine keeps of that launch's assembly (issue #110): the save writes the plan's place into that cell, which is started, and none is
    *  made; @param build what the save keeps of the planned build (build-values.js PlannedBuild): a build read off the board keeps its
    *  values, the plan's roles placed in them; @param config the config as stored, for a start handed no `build`: the launch built under
-   *  the map, which keeps no values yet (PlannedBuild.onFields); @param cacheModels its own setting; @param setProvenance the mark of the
+   *  the map, which keeps no values yet (PlannedBuild.onFields); @param cacheModels its own setting; @param anew () → the same two of the
+   *  record the board holds by now, null when nothing starts, the reason said; @param setProvenance the mark of the
    *  set the launch was taken from (issue #205), {id, name} — the save keeps it beside the config, stamped with its own moment; null when
    *  the launch is from no saved set, and then the save keeps the mark the cell already has
    *  @param made (key, cellId) → heard as soon as the save made the launch's cell, or wrote into the one the machine keeps of it, `key` the
    *  one the plan was laid under: the plan is that cell's from then on (MachinePlan.becomes), whatever the start does next
    *  @returns whether the cell was asked to start; false when an action was refused. */
-  async run({ plan, makeOn = "", reuse = "", build = null, config, cacheModels, setProvenance = null, made = () => {} }) {
+  async run({ plan, makeOn = "", reuse = "", build = null, config, cacheModels, anew = null, setProvenance = null, made = () => {} }) {
     const key = plan.cellId;
     const leaving = plan.leaving();
     // What the save keeps, laid before anything stops: a build the plan cannot be laid over is refused in words, and nobody is stopped
     // for it (#651 step 5, the coordinator's letter of 2026-12-13).
-    const laid = (build || PlannedBuild.onFields(config)).laid({ ...(plan.launchFields ?? plan.fields) });
+    const lay = (kept) => kept.laid({ ...(plan.launchFields ?? plan.fields) });
+    let laid = lay(build || PlannedBuild.onFields(config));
     const checked = plan.forecast || plan.train;
     const command = candidate => JSON.stringify([candidate.config, candidate.values, candidate.engineId]);
     if ((plan.trainBase && !checked) || (checked && command(checked) !== command(laid))) throw new Error(t("trainUnconfirmed"));
@@ -960,6 +962,13 @@ export class MachinePlanStart {
     }
     for (const id of leaving) await this.waitFor(id);
     plan.letGone();
+    // They took their time to leave, and the record may be another by now (launch-target.js SavedTarget).
+    if (leaving.length && anew) {
+      const now = await anew();
+      if (!now) return false;
+      laid = lay(now.build);
+      ({ cacheModels } = now);
+    }
     // The mark rides beside the config, never in it: a field of the config is a setting the engine runs (issue #205). Values go with a
     // build that keeps them, as they are, and with no other: a save of its config alone made a build on values over again from its fields.
     // A launch built under the map names the engine ID it was built on (issue #720); a kept build names none and stays on its own.
@@ -976,7 +985,7 @@ export class MachinePlanStart {
   }
 
   /** The plan's two buttons. `target` says what a start needs of the planned cell: {build | config, cacheModels, setProvenance, question,
-   *  room}, where `build` is the cell as the save keeps it (`run`), and
+   *  room, anew}, where `build` is the cell as the save keeps it and `anew` the same read once more (`run`), and
    *  `makeOn`, the machine, for the launch being built, which the save makes — at once or as a promise (the launch's config is assembled from its data,
    *  launch-config.js `LaunchConfig.of`, issue #198) — or `reuse`, the cell the machine keeps of the launch's assembly, which is started instead (issue
    *  #110); `redraw` draws the map again; `made` (key, cellId) hears the launch become a cell (`run`). Refused or failed, the plan stays and
@@ -1002,6 +1011,9 @@ export class MachinePlanStart {
         what = await target(plan);
         if (!what || !(await confirm(what.question))) return;
         if (what.verify && !await what.verify()) return;
+        // The operator took their time to answer, and somebody may have saved the assembly meanwhile.
+        if (what.anew) what = await what.anew();
+        if (!what) return;
       } finally {
         this.asking = false;
       }
@@ -1011,7 +1023,7 @@ export class MachinePlanStart {
       redraw();
       try {
         if (await this.run({ plan, makeOn: String(what.makeOn || ""), reuse: String(what.reuse || ""), build: what.build || null,
-                             config: what.config, cacheModels: what.cacheModels, setProvenance: what.setProvenance || null, made })) plan.clear();
+                             config: what.config, cacheModels: what.cacheModels, anew: what.anew || null, setProvenance: what.setProvenance || null, made })) plan.clear();
         else plan.end();
       } catch (err) {
         plan.end();

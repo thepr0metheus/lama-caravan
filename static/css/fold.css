@@ -312,6 +312,9 @@ a.cw-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .bv-words code.bv-command { color: color-mix(in srgb, var(--muted) 85%, var(--text)); }
 .bv-words code.bv-result.is-words { color: var(--accent); }
 .bv-unheld { font-size: 11.5px; line-height: 1.4; color: var(--yellow); }
+/* What is saved now of a setting somebody else saved while a word of one's own stands in it (#750, saved-now.js). */
+.bv-saved-now { font-size: 11.5px; line-height: 1.4; color: color-mix(in srgb, var(--yellow) 80%, var(--text)); overflow-wrap: anywhere; }
+.topo-edit-form .advanced-tab-panel .field:has(> .bv-saved-now) { grid-template-rows: 16px 28px auto; }
 .bv-advice { font-size: 11.5px; color: var(--yellow); }
 .bv-advice.is-same { color: var(--good); }
 .cws .bv-advice-take {
@@ -333,7 +336,9 @@ a.cw-btn { display: inline-flex; align-items: center; text-decoration: none; }
    away. */
 .cw-foot { container: settings-bar / inline-size; flex: none; padding: 10px 16px 12px; border-top: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line));
   background: color-mix(in srgb, var(--accent) 7%, var(--panel)); box-shadow: 0 -12px 16px -14px #000; }
-.cw-foot:empty { display: none; }
+/* Empty it takes no room and stays on the page: the keyboard of a button that is gone stands here (#750, held-control.js). */
+.cw-foot:empty { height: 0; padding: 0; border: 0; box-shadow: none; }
+.cw-foot:focus { outline: none; }
 .cw-dirty { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .cw-dirty-text { flex: 1 1 260px; min-width: 0; max-height: 36.25px; overflow-y: auto; scrollbar-width: thin; font-size: 12.5px; line-height: 1.45; color: var(--text);
   overflow-wrap: anywhere; }

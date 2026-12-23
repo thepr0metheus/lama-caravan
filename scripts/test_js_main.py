@@ -280,28 +280,33 @@ PINS = [
      '   aliases: [{ id: "u-window", name: "u-window", group: "g", place: 1, template: { type: "number", integer: true, min: 0 }, commands: { E1: { words: ["--ctx-size", "{v}"] } } }],'
      '   engineIds: [{ number: "E1", engine: "llama-server", fromCommands: true }] };'
      ' const plan = pl.MACHINE_PLAN; const out = {};'
-     ' const press = async (values, aliases = ALIASES) => { await bootBoard(); plan.clear();'
+     ' const press = async (values, aliases = ALIASES, since = null) => { await bootBoard(); plan.clear();'
      '   const node = { id: "box", cpu: { ram: { totalGb: 60, usedGb: 10 } }, gpus: [], servers: [{ cellId: "c22001", engineId: "E1", phase: "stopped",'
      '     slotConfig: { MODEL_FILE: "m.gguf", CTX_SIZE: "8192" }, slotValues: values, cacheModels: true }] };'
      '   mh.MACHINE_PICK.cells = new Map([["c22001", { name: "m", host: "box", fit: { how: "free", fields: {} } }]]);'
      '   plan.set("c22001", { how: "free", fields: { DEVICE: "CUDA1", MAIN_GPU: "1" } }, { target: "1" });'
      '   globalThis.__fetchReply["/api/aliases"] = aliases;'
      '   globalThis.__stubReturns["topology-render.machinePageNode"] = () => node;'
-     '   globalThis.__stubReturns["dialogs.appConfirm"] = async (q) => { globalThis.__calls.push(["confirm", q]); return true; };'
+     '   globalThis.__stubReturns["dialogs.appConfirm"] = async (q) => { globalThis.__calls.push(["confirm", q]);'
+     # Another hand saves the assembly while the operator is asked: the board's next reading has a record of its own (#750).
+     '     if (since) node.servers[0] = { ...node.servers[0], slotValues: since }; return true; };'
      '   globalThis.__stubReturns["remote-cells.cellServiceAction"] = async (id, a) => { globalThis.__calls.push(["act", id, a]); if (a === "start") node.servers[0].phase = "starting"; return true; };'
      '   docFire("click", { target: { closest: (sel) => (sel === "[data-machine-plan-start]" ? {} : null) }, preventDefault() {} }); await settle(); await settle();'
      '   const r = { saved: globalThis.__fetchCalls.filter((c) => c.path.endsWith("/save-config")).map((c) => JSON.parse(c.body)),'
      '               asked: globalThis.__calls.filter((c) => c[0] === "confirm").map((c) => c[1]), acted: globalThis.__calls.filter((c) => c[0] === "act").map((c) => c.slice(1)),'
      '               told: E("toast").textContent, on: plan.on };'
+     '   if (since) r.order = names().filter((x) => ["confirm", "refreshTopology", "act"].includes(x)).slice(0, 3);'
      '   reset(); return r; };'
-     ' out.values = await press({ "u-window": "16384" }); out.fields = await press(null); out.unread = await press({ "u-window": "16384" }, { __status: 500, error: "down" });'
+     ' out.values = await press({ "u-window": "16384" }); out.since = await press({ "u-window": "16384" }, ALIASES, { "u-window": "32768" }); out.fields = await press(null); out.unread = await press({ "u-window": "16384" }, { __status: 500, error: "down" });'
      ' plan.clear(); return out; })()',
      '{"values":{"saved":[{"cellId":"c22001","config":{"MODEL_FILE":"m.gguf","CTX_SIZE":"8192","DEVICE":"CUDA1"},"values":{"u-window":"16384"},"cacheModels":true}],"asked":["Not written: no alias on E1 holds the role «Main GPU». Start m on GPU 1?"],"acted":[["c22001","start"]],"told":"","on":false},'
+     '"since":{"saved":[{"cellId":"c22001","config":{"MODEL_FILE":"m.gguf","CTX_SIZE":"8192","DEVICE":"CUDA1"},"values":{"u-window":"32768"},"cacheModels":true}],"asked":["Not written: no alias on E1 holds the role «Main GPU». Start m on GPU 1?"],"acted":[["c22001","start"]],"told":"","on":false,"order":["confirm","refreshTopology","act"]},'
      '"fields":{"saved":[],"asked":[],"acted":[],"told":"m starts by its fields: the caravan has not put it onto alias values, and its engine starts from alias commands. Put it onto alias values in its settings (“Edit here”), then start it here. Nothing was stopped or started.","on":true},'
      '"unread":{"saved":[],"asked":[],"acted":[],"told":"The aliases could not be read: the plan cannot write the values of m. Nothing was stopped or started.","on":true}}',
      "#651 шаг 5 (письмо координатора 13.12): вход доски сохраняет сборку на значениях с её значениями — окно 16384 остаётся при поле 8192, "
      "поле места идёт в конфиг; роль без алиаса названа перед вопросом; negative: сборка движка, который стартует из команд, без значений и "
-     "непрочитанные алиасы — отказ словами: ничего не спрошено, не остановлено, не сохранено и не запущено, план на месте"),
+     "непрочитанные алиасы — отказ словами: ничего не спрошено, не остановлено, не сохранено и не запущено, план на месте; #750: сборку "
+     "сохранил другой, пока оператора спрашивали, — доска прочитана после ответа, и сохранено его окно 32768 с местом плана"),
     # 2026-11-08: the launch built under the map is no cell: its Start has the form fill a new assembly of the machine, the save with no cellId makes
     # it and names it, and the start asks for it by that name; the builder lets it go and the page chooses it at once, whatever the start says.
     # Issue #122: before the question the controller is asked which kept cell is that config's assembly (POST …/same-assembly), and its

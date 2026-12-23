@@ -529,7 +529,13 @@
 
 /* Keep the board monitor's label box and panel anchor (#491, #671). A low window shortens the labels.
    The longest translation can grow when the viewport fits the extra height. */
-html[data-board-view="machine"] { scrollbar-width: thin; }
+html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width: min(465px, calc(100vw - 42px)); }
+/* «Assemblies» open lies over the end of the lanes: the words of the RAM limits end where it begins (#653). It stands 33 px off the window's edge, by its
+   label; the lanes end 38 px off it, and their figures stand after the bar. */
+@media (min-width: 1101px) {
+  html:has(#machine-edge-builds[data-open]) .ui-lane-under {
+    inset-inline-end: calc(33px + var(--machine-builds-width) - 38px - var(--ui-s3) - var(--metric-width)); }
+}
 .machine-drawer {
   --machine-drawer-top: clamp(104px, 18dvh, 165px);
   top: var(--machine-drawer-top);
@@ -549,7 +555,8 @@ html[data-board-view="machine"] { scrollbar-width: thin; }
 .machine-drawer .edge-tab[data-open="pinned"]::before { content: ""; position: fixed; inset: 0; z-index: -1;
   background: color-mix(in srgb, var(--panel) 24%, transparent); }
 .machine-dragging .machine-drawer .edge-tab[data-open]::before { display: none; }
-.machine-drawer .edge-label { position: relative; cursor: pointer; font-family: inherit; }
+/* Over the panels: one slides out from 18 px to the right, over half a tab, and took the press meant for the tab (#750). */
+.machine-drawer .edge-label { position: relative; z-index: 1; cursor: pointer; font-family: inherit; }
 .machine-drawer .edge-label span { max-height: clamp(90px, 100dvh - 474px, 142px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .machine-drawer .edge-label[aria-expanded="true"] { background: var(--accent); color: var(--ui-on-series); }
 .machine-drawer .edge-label:focus-visible { outline: 2px solid var(--ui-text); outline-offset: -4px; }
@@ -1004,7 +1011,7 @@ html[data-board-view="machine"] { scrollbar-width: thin; }
   padding: 0; border: 0; background: transparent; color: var(--ui-act-strong); font-weight: 700; }
 .train-controls { inset-inline: 0; margin-inline: auto; width: min(470px, 100%); max-height: 260px; bottom: 100%; }
 .train-controls div { width: 100%; }
-.train-controls button:disabled { opacity: .55; cursor: not-allowed; }
+.train-controls button:disabled, .train-step [aria-disabled] { opacity: .55; cursor: not-allowed; }
 .train-refusal { color: var(--ui-bad); overflow-wrap: anywhere; }
 .train-controls input { accent-color: var(--ui-act); }
 .train-commit { grid-area: 1 / 1 / -1 / -1; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; pointer-events: none; }
@@ -1119,7 +1126,7 @@ html[data-board-view="machine"] { scrollbar-width: thin; }
 
 /* #733. The search field stays outside the scrolling machine list. */
 .machine-drawer .machine-builds {
-  width: min(465px, calc(100vw - 42px)); max-height: min(810px, calc(100dvh - var(--machine-drawer-top) - 16px));
+  width: var(--machine-builds-width); max-height: min(810px, calc(100dvh - var(--machine-drawer-top) - 16px));
   padding: var(--ui-s4); background: var(--ui-well); color: var(--ui-text);
 }
 .machine-builds .machine-panel-head { gap: var(--ui-s2); margin-bottom: var(--ui-s2); }

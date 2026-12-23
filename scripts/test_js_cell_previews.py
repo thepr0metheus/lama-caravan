@@ -352,7 +352,7 @@ PINS = [
          f'await (async () => {{ pickModel("{GR00T_1}"); await untilAsked(); return lastConfig().ALIAS; }})()',
          "gr00t-n1.7-3b",
          "order: the preview asks after the form writes ALIAS"),
-    # ── opening the form: the autofill rules of the open, and the preview after them ──
+    # ── opening the form on a saved cell: it says the record and writes nothing over it (#750), and the preview after it ──
     _pin("strata_open_keeps_the_chosen_packed_alternative",
          "",
          f'await (async () => {{ await openSaved({{ RUNNER: "strata", MODEL_FILE: "{STRATA_1}", '
@@ -371,10 +371,10 @@ PINS = [
          "",
          f'await (async () => {{ await openSaved({{ RUNNER: "gr00t", MODEL_FILE: "{GR00T_1}", MODEL_NAME: "gr00t-n1.7-droid" }}); '
          f'await untilAsked(); return {{ ...{CELL}, name: F()["tr-MODEL_NAME"].value }}; }})()',
-         {"runner": "gr00t", "alias": "gr00t-n1.7-3b", "name": "gr00t-n1.7-droid",
-          "request": _requested("gr00t", {"MODEL_FILE": GR00T_1, "ALIAS": "gr00t-n1.7-3b", "MODEL_NAME": "gr00t-n1.7-droid"})},
-         "negative: a cell saved with a model name opens with it; the empty ALIAS is filled in, and the preview "
-         "still names the cell by its MODEL_NAME"),
+         {"runner": "gr00t", "alias": "", "name": "gr00t-n1.7-droid",
+          "request": _requested("gr00t", {"MODEL_FILE": GR00T_1, "ALIAS": "", "MODEL_NAME": "gr00t-n1.7-droid"})},
+         "negative: a cell saved with a model name and no alias opens with that name and no alias, and the preview "
+         "names the cell by its MODEL_NAME"),
     # ── loading a backup: the same two calls as an opening ──
     _request_pin("backup_without_names_fills_the_alias_and_shows_it",
          "",
@@ -389,13 +389,12 @@ PINS = [
          {"runner": "gr00t", "alias": "robot-saved",
           "request": _requested("gr00t", {"MODEL_FILE": GR00T_1, "ALIAS": "robot-saved"})},
          "negative: a backup saved with its own alias keeps it, over the alias of the model the form held"),
-    _request_pin("open_without_names_fills_the_alias_and_shows_it",
+    _request_pin("open_without_names_says_none",
          "",
          f'await (async () => {{ await openSaved({{ RUNNER: "gr00t", MODEL_FILE: "{GR00T_1}" }}); await untilAsked(); return {CELL}; }})()',
-         {"runner": "gr00t", "alias": "gr00t-n1.7-3b",
-          "request": _requested("gr00t", {"MODEL_FILE": GR00T_1, "ALIAS": "gr00t-n1.7-3b"})},
-         "positive: a cell saved with neither name opens with the alias derived from its model, and the preview "
-         "carries it (the open drew the preview first and wrote the alias after)"),
+         {"runner": "gr00t", "alias": "", "request": _requested("gr00t", {"MODEL_FILE": GR00T_1, "ALIAS": ""})},
+         "defect-history: a cell saved with neither name opens with neither, and the preview is asked for that record — the "
+         "alias the open derived from the model was in no record, and the next Apply wrote it there (#750)"),
 
     # ── a typed edit: the form's own listeners draw every preview ──
     _request_pin("typed_alias_in_gr00t_names_the_typed_alias",

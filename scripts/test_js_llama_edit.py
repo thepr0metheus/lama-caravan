@@ -871,6 +871,20 @@ PINS += [
      ' added.length = 0; try { le.applyConfigToForm({ MODEL_FILE: "" }, "tr-"); } catch (e) {} document.createElement = made; return [first, offered, [sel.value, added]]; })()',
      '[["not/offered/here",["not/offered/here"]],["a.gguf",[]],["",[]]]',
      'значение, которого нет в списке, остаётся значением поля: select принял бы его за пустоту; negative: то, что в списке, не дублируется, и пустое ничего не добавляет'),
+    ('form_keeps_a_draft_its_list_does_not_offer',
+     _ON,
+     '(() => { const list = () => ({ tagName: "SELECT", options: [], picked: "", dataset: {}, get value() { return this.picked; },'
+     ' set value(word) { this.picked = this.options.some((one) => one.value === word) ? word : ""; }, appendChild(o) { this.options.push(o); } });'
+     ' const made = document.createElement; document.createElement = () => ({ value: "", textContent: "" }); const [mmproj, draft] = [list(), list()]; F({ "tr-MMPROJ_FILE": mmproj, "tr-SPEC_DRAFT_MODEL_FILE": draft });'
+     ' const open = (config) => { try { le.applyConfigToForm(config, "tr-"); } catch (e) {} return [mmproj.value, draft.value]; };'
+     ' const seen = [open({ MMPROJ_FILE: "far/p.gguf", SPEC_DRAFT_MODEL_FILE: "far/d.gguf" }), open({})]; document.createElement = made; return seen; })()',
+     '[["far/p.gguf","far/d.gguf"],["",""]]',
+     '#750: проектор и черновик записи стоят в своих списках сразу после заполнения, хотя списки их ещё не предлагают: перерисовка берёт слово из списка, а не из записи; negative: запись без них оставляет списки пустыми'),
+    ('a_backup_is_named_by_the_model_of_the_form',
+     'st.setState({ ...st.state, config: { MODEL_FILE: "m/default.gguf" } });',
+     '["", "m/own.gguf"].map((value) => { F({ "tr-MODEL_FILE": { value } }); return le.suggestedSnapshotName("tr-").replace(/-\\d{8}-stable$/, ""); })',
+     '["config","own"]',
+     '#750, тот же приём: имя резервной копии — по модели, что стоит в форме; без модели — «config», а не имя модели контроллера'),
     ('frcm_seamless_panel',
      _ON + ' const panel = (flag) => { onMachine(flag); F({ cellEditor: { dataset: {}, style: { removeProperty() {}, setProperty() {} }, prepend() {}, querySelector: () => null, querySelectorAll: () => [] },'
      ' "tr-CELL_KIND": { value: "" }, "tr-RUNNER": { value: "seamless" }, "tr-seamlessFields": { style: {} } });'
@@ -1624,7 +1638,7 @@ const change = async id => {
     const before = read();
     F({ cellEditorHome: new Host(), "cws-engine-c22002": new Host() });
     const switched = await settings.fields("c22002");
-    const compact = [settings.key, form.key(), ...read(), edit.value, context.value, settings.baseFields.MODEL_FILE];
+    const compact = [settings.key, form.key(), ...read(), edit.value, context.value, settings.edit.base.config.MODEL_FILE];
     edit.value = "draft";
     settings.sync();
     F({ cellEditorHome: new Host(), "cws-engine-c22001": new Host() });

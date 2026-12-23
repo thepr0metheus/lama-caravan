@@ -251,11 +251,9 @@ export function renderTopology() {
   // The main board shows each machine at a glance; a machine's own window, its whole card
   // (board-view.js; the owner, 2026-10-11).
   const llamaServersEl = $("topologyLlamaServers");
-  if (llamaServersEl) MachinePanes.replace(llamaServersEl, BOARD_VIEW.isMachine ? nodesLaneHtml(BOARD_VIEW.machine) : machinesLaneHtml());
-  // One engine editor stands in a cell window's Settings tab while that tab holds it (cell-settings.js, issue #197): the
-  // drawing above may have replaced the host around it, and the node — one, moved, never copied — outlived that outside
-  // the page. Where the form says it stands, it goes back.
-  CELL_SETTINGS.mounted(document);
+  // One engine editor stands in a build's Settings tab while that tab holds it (cell-settings.js, issue #197): the drawing may replace the host around
+  // it, and the node — one, moved, never copied — goes back into it before the lists stand where they were scrolled to (#750).
+  if (llamaServersEl) MachinePanes.replace(llamaServersEl, BOARD_VIEW.isMachine ? nodesLaneHtml(BOARD_VIEW.machine) : machinesLaneHtml(), () => CELL_SETTINGS.mounted());
   if (BOARD_VIEW.isMachine) {
     MACHINE_MODELS.readOnce();
     // The launch builder's saved sets: read once a page, as the texts of the list are; its shelf where it was swiped to, its ends said.
@@ -575,11 +573,13 @@ export function machinePageNode() {
   return (id && (topology?.nodes || []).find((n) => n.id === id)) || null;
 }
 
+/** What a part of a machine's page written in place is given: its presses, and the settings' fields, which the writing left out of the page. */
+const bindMachinePart = (root) => { bindServerSlotControls(root); CELL_SETTINGS.mounted(); };
 /** That page's map drawn again in place, for a plan laid or moved between two readings. */
 export function patchMachinePage() {
   const n = machinePageNode();
   const el = document.querySelector(".node-card.machine-page");
-  if (n && el) MACHINE_HEAD_LIVE.patch(el, machineHeadOf(n), bindServerSlotControls);
+  if (n && el) MACHINE_HEAD_LIVE.patch(el, machineHeadOf(n), bindMachinePart);
 }
 
 export function topologyInteractionActive() {
@@ -930,7 +930,7 @@ export function syncTopologyLive() {
     });
 
     // A machine's page: the map of its memory and the words of its band (machine-head.js).
-    if (nodeEl.matches?.(".machine-page")) MACHINE_HEAD_LIVE.patch(nodeEl, machineHeadOf(n), bindServerSlotControls);
+    if (nodeEl.matches?.(".machine-page")) MACHINE_HEAD_LIVE.patch(nodeEl, machineHeadOf(n), bindMachinePart);
 
     // GPU rows: utilisation/temp/power, VRAM bar + text, sparkline.
     (n.gpus || []).forEach((g) => {

@@ -29,6 +29,7 @@ const {BuildAliasValues, AliasLineWords} = await import("../static/js/build-valu
 const {OnDemandMember} = await import("../static/js/on-demand-list.js");
 const {OnDemandView} = await import("../static/js/on-demand-view.js");
 const {MachineDrag, MachinePlan} = await import("../static/js/machine-plan.js");
+const {MachineBuild} = await import("../static/js/machine-build.js");
 const G = 2 ** 30;
 const node = {id:"box", gpus:[0,1].map(index => ({index,memoryTotalMiB:24576})), cpu:{ram:{totalGb:64}}};
 const volume={device:"nvme0n1",totalBytes:916*G,freeBytes:183*G};
@@ -474,7 +475,7 @@ const fresh=new MachineTrain({write:async (path,body)=>{
   ticks++;
   const next=structuredClone(body.config.fromControllerOnly||body.placement?proposal:answer);
   next.parts[0].places[0].takesValue=true;
-  next.parts[0].part={unit:"GiB"};
+  next.parts[0].part={unit:"ГиБ"};
   if(body.placement) next.train.values.wave.value=body.placement.value;
   else if(body.values.wave) next.train.values.wave=body.values.wave;
   return next;
@@ -527,10 +528,10 @@ for(const [value,advice,type] of [[beforePath,"aux.gguf","file"],[true,true,"boo
   assert.match(editorCell.aliasRow("c",row,{number:"E1"},true),/bv-advice is-same/);
 }
 const {CellForm}=await import("../static/js/remote-cells.js");
+const {BuildEdit}=await import("../static/js/build-edit.js");
 const form=editorCell.form=new CellForm();
 editorCell.key="c1";form.held={cellId:editorCell.key};form.read=()=>({});form.engineId=()=>"E1";
-editorCell.baseId="E1";form.values={aux:beforePath};
-editorCell.baseValues=editorCell.nowValues=form.valuesNow();
+form.values={aux:beforePath};editorCell.takeBase();
 assert.equal(CellSettings.valueWords(beforePath),"aux.gguf");
 assert.equal(editorCell.writeValue("aux","other.gguf"),true);
 assert.deepEqual(form.valuesNow(),{aux:{...beforePath,value:"other.gguf"}});
@@ -542,8 +543,8 @@ editorCell.writeValue("aux","other.gguf");
 assert.deepEqual(form.valuesNow(),{aux:{...beforePath,value:"other.gguf"}});
 editorCell.writeValue("aux","aux.gguf");assert.equal(editorCell.pending(),false);
 assert.equal(editorCell.footHtml("c1"),"");assert.equal(beforePath.value,"aux.gguf");
-assert.deepEqual(CellSettings.changed({x:beforePath},{x:{value:"aux.gguf",layers:48,place:"ram"}}),[]);
-assert.deepEqual(CellSettings.changed({x:beforePath},{x:{...beforePath,layers:47}}),["x"]);
+assert.deepEqual(BuildEdit.changed({x:beforePath},{x:{value:"aux.gguf",layers:48,place:"ram"}}),[]);
+assert.deepEqual(BuildEdit.changed({x:beforePath},{x:{...beforePath,layers:47}}),["x"]);
 editorCell.writeValue("aux","");editorCell.settle();assert.equal(editorCell.pending(),false);
 editorCell.writeValue("aux","new.gguf");assert.deepEqual(form.valuesNow(),{aux:"new.gguf"});
 for(const state of ["starting","running","leaving"]){
@@ -778,19 +779,24 @@ for(const state of ["starting","running","leaving"]){
    *  a save left for the board. */
   const saved=async (process,commands=true)=>{
     const server={...cell.server,slotValues:{wave:"30"},...(process||{})};
-    const run={server,asked:[],waiting:[],holds:!!process,free:1,id:`w${++cells}`};
+    const run={server,asked:[],waiting:[],holds:!!process,free:1,id:`w${++cells}`,parts:{wave:"Experts"}};
     const place=value=>value && typeof value==="object" ? value : {place:"ram",value};
+    const lane=({place,card})=>({place,...(card==null?{}:{card})});
     const plan=body=>{
-      const next=structuredClone(answer), moved=body.placement;
-      const wave=moved ? {place:moved.place,...(moved.card==null?{}:{card:moved.card}),value:moved.value??place(body.values.wave).value} : body.values.wave;
-      const at=place(wave);
-      next.parts=[{kind:"part",aliasId:"wave",name:"Experts",part:{unit:"GiB"},bytes:G,now:wave==null?null:{place:at.place,...(at.card==null?{}:{card:at.card})},
-        places:[{place:"card",card:1,may:true,takesValue:false},{place:"ram",may:true,takesValue:true},{place:"ssd",may:false,error:"no reading from the disk"}]}];
-      Object.assign(next.train,{engineId:body.engineId,config:{...body.config,trainLayout:{}},values:{...body.values,wave},changedBytes:G,
-        changes:moved?[{aliasId:"wave",to:at}]:[],argv:commands?["--experts",at.place,String(at.value)]:null});
+      const next=structuredClone(answer), moved=body.placement, values={wave:undefined,...body.values};
+      if(moved) values[moved.aliasId]={...lane(moved),value:moved.value??place(values[moved.aliasId]).value};
+      next.parts=Object.entries(run.parts).map(([aliasId,name])=>({kind:"part",aliasId,name,part:{unit:"ГиБ"},bytes:G,now:values[aliasId]==null?null:lane(place(values[aliasId])),
+        places:[{place:"card",card:1,may:true,takesValue:false},{place:"ram",may:true,takesValue:true},{place:"ssd",may:false,error:"no reading from the disk"}]}));
+      Object.assign(next.train,{engineId:body.engineId,config:{trainLayout:{},...body.config},values,changedBytes:G,
+        changes:moved?[{aliasId:moved.aliasId,to:values[moved.aliasId]}]:[],
+        argv:commands?Object.keys(run.parts).flatMap(id=>[`--${id}`,place(values[id]).place,String(place(values[id]).value)]):null});
       return next;
     };
-    const box=run.train=new MachineTrain({saved:()=>run.board?.(),write:(path,body)=>new Promise((ok,no)=>{
+    // The page's builder lays the train: it holds the record of its last drawing, and the board holds its own.
+    const page=new MachineBuild();
+    page.aliasesRead=()=>({data:{aliases:run.aliases}});
+    page.bind({addEventListener(){}},{admin:()=>true,trainNode:()=>({...node,servers:[{cellId:run.id,...server}],gpus:[{...node.gpus[0],memoryFreeMiB:run.free},node.gpus[1]]}),
+      saved:()=>run.board?.(),write:(path,body)=>new Promise((ok,no)=>{
       const save=path.endsWith("save-config");
       run.asked.push(body);
       run.waiting.push(refusal=>{
@@ -799,7 +805,9 @@ for(const state of ["starting","running","leaving"]){
         ok(save?{ok:true}:plan(body));
       });
     })});
-    run.mount=()=>box.mount(root,{id:run.id,title:"demo",server,holds:run.holds},{...node,gpus:[{...node.gpus[0],memoryFreeMiB:run.free},node.gpus[1]]});
+    page.doc=root;
+    const box=run.train=page.train;
+    run.mount=()=>{page.inspected=run.id;page.drawn.inspection={id:run.id,title:"demo",server:structuredClone(server),holds:run.holds};page.mountTrain();};
     run.poll=async()=>{run.free++;if(run.record)Object.assign(server,run.record);run.mount();await tick();};
     run.answer=async refusal=>{run.waiting.splice(0).forEach((settle,i,all)=>settle(i===all.length-1?refusal:undefined));await tick();};
     run.type=value=>panel.oninput({target:{dataset:{trainValue:"wave"},value,hasAttribute:()=>false}});
@@ -937,12 +945,12 @@ for(const state of ["starting","running","leaving"]){
     shows(step("the next start after a failure runs what was saved"),[]);
   }
   {
-    // The poll may read the save back before the save is answered, and a board that cannot be read refuses nothing.
+    // The poll may read the save back before the save is answered, and a board that cannot be read after it refuses nothing.
     const run=await saved({pid:5});
     await run.answer();
     await run.change("24");
-    run.board=()=>Promise.reject(new Error("no board"));
     await run.press("save");
+    run.board=()=>Promise.reject(new Error("no board"));
     run.record={slotConfig:run.asked.at(-1).config,slotValues:run.asked.at(-1).values,engineId:"E1"};
     await run.poll();
     shows("read before the answer",[say("trainSaving"),RESTART],[["Discard",false],["Apply",false]]);
@@ -1013,6 +1021,326 @@ for(const state of ["starting","running","leaving"]){
     hand.abort();
     shows("and after it",[RESTART],READY);
   }
+  // #750. «−» and «+» beside the number of a part that has a unit. The controller has one word for a unit, «ГиБ», in every language of the page.
+  {
+    const buttons=()=>[...panel.innerHTML.matchAll(/<button([^>]*data-train-adjust="wave\/[^>]*)>/g)].map(([,attrs])=>{
+      const attr=name=>attrs.match(new RegExp(`(?:^|\\s)${name}="([^"]*)"`))?.[1]??"";
+      return [attr("aria-label"),attr("title"),attr("aria-disabled")!=="true"];
+    });
+    const BOTH=[["Decrease","",true],["Increase","",true]];
+    const field=()=>{
+      const [,value,placeholder]=panel.innerHTML.match(/data-train-value="wave"[^>]*? value="([^"]*)"[^>]*? placeholder="([^"]*)"/);
+      return {value,placeholder,dataset:{trainValue:"wave"},focus(){this.focused=true;}};
+    };
+    const number=()=>field().value||field().placeholder;
+    const press=by=>{
+      const input=field(), button={dataset:{trainAdjust:`wave/${by}`},value:String(by),isConnected:true,parentElement:{querySelector:()=>input}};
+      panel.onclick({target:{closest:selector=>selector==="[data-train-adjust]"?button:null}});
+      return input;
+    };
+    const values=run=>run.asked.filter(body=>body.placement).map(body=>body.placement.value);
+    const wide=template=>[{id:"wave",name:"Experts",template:{type:"number",...template},commands:{E1:{places:{ram:["--experts","{v}"]}}}}];
+    {
+      const run=await saved({pid:20});
+      await run.answer();
+      assert.deepEqual([buttons(),number()],[BOTH,"30"]);
+      assert.match(panel.innerHTML,/placeholder="30">GiB<button/,"the unit in the reader's language");
+      // Five presses one after another: a press counts from the number the person has, whether the answer to the one before is here or not.
+      for(const shown of ["31","32","33","34","35"]){press(1);assert.equal(number(),shown);}
+      await tick();
+      assert.deepEqual(values(run),["31","32","33","34","35"]);
+      await run.answer();
+      shows("five presses, then the answers",[RESTART],READY);
+      assert.equal(run.train.draft.train.values.wave.value,"35");
+      for(const shown of ["34","33"]){press(-1);await run.answer();assert.equal(number(),shown);}
+      shows("a press and its answer, twice",[RESTART],READY);
+      await run.press("cancel");await run.answer();
+      shows("discarded",[],[],{note:HELP});
+      assert.deepEqual([buttons(),number()],[BOTH,"30"]);
+      press(1);press(-1);await tick();await run.answer();
+      shows("there and back: nothing to apply",[]);
+      assert.equal(number(),"30");
+    }
+    for(const [template,from,presses] of [
+      [{integer:true,min:1,max:32},"30",[[1,"31",BOTH],[1,"32",[BOTH[0],["Increase · "+say("rackStepMax",{n:"32 GiB"}),say("rackStepMax",{n:"32 GiB"}),false]]],[1,"32"],[-1,"31",BOTH]]],
+      [{integer:true,min:1,max:32},"2",[[-1,"1",[["Decrease · "+say("rackStepMin",{n:"1 GiB"}),say("rackStepMin",{n:"1 GiB"}),false],BOTH[1]]],[-1,"1"],[1,"2",BOTH]]],
+      [{min:.5,max:3},"1.3",[[-1,"0.5"],[1,"1.5",BOTH],[1,"2.5"],[1,"3"]]],
+      [{min:0},"1.1",[[-1,"0.1"],[-1,"0"],[-1,"0"],[1,"1"]]],
+      // The bounds were narrowed after the number was saved: the way back is open.
+      [{integer:true,min:1,max:16},"30",[[1,"30"],[-1,"16",[BOTH[0],["Increase · "+say("rackStepMax",{n:"16 GiB"}),say("rackStepMax",{n:"16 GiB"}),false]]]]],
+    ]){
+      const run=await saved({pid:21,slotValues:{wave:from}});
+      run.aliases=wide(template);run.mount();await tick();
+      await run.answer();
+      let was=number(), asked=0;
+      for(const [by,shown,seen] of presses){
+        press(by);await tick();
+        if(shown!==was) asked++;
+        assert.deepEqual([number(),values(run).length],[shown,asked],`${JSON.stringify(template)} from ${from}: ${by}`);
+        if(seen) assert.deepEqual(buttons(),seen,`${JSON.stringify(template)} at ${shown}`);
+        await run.answer();
+        if(seen) assert.deepEqual(buttons(),seen,`${JSON.stringify(template)} at ${shown}, weighed`);
+        was=shown;
+      }
+    }
+    {
+      // A press made while «Apply» waits for a new plan is a new change, and nothing is saved by itself. One made while the save is on its way changes nothing.
+      const run=await saved({pid:26});
+      await run.answer();
+      press(1);await tick();await run.answer();
+      run.free++;run.mount();await tick();
+      await run.press("save");press(1);await tick();
+      await run.answer();await run.answer();
+      assert.deepEqual([number(),run.record],["32",undefined],"a press after «Apply»");
+      shows("pressed while «Apply» waited",[RESTART],READY);
+      await run.press("save");await tick();
+      const asked=run.asked.length;
+      assert.deepEqual([press(1).focused,number(),run.asked.length],[true,"32",asked],"a press during the save");
+      await run.answer();
+      assert.equal(run.record.slotValues.wave.value,"32");
+    }
+    {
+      // No number yet: the press puts the caret in the field.
+      const run=await saved({pid:22,slotValues:{}});
+      await run.answer();
+      assert.equal(press(1).focused,true);
+      assert.deepEqual([buttons(),values(run)],[BOTH,[]]);
+      // No unit: a number has no step of its own.
+      run.train.write=async body=>({...structuredClone(answer),parts:[{kind:"part",aliasId:"wave",name:"Experts",part:{},now:{place:"ram"},places:[{place:"ram",may:true,takesValue:true}]}]});
+      run.free++;run.mount();await tick();await tick();
+      assert.deepEqual(buttons(),[]);
+      assert.match(panel.innerHTML,/data-train-value="wave"/);
+    }
+    // Another hand saves the assembly — an agent, another tab, the settings under the train — while a change made here is not applied. The change stays: it is
+    // weighed anew over what is saved now, and «Apply» writes it alone.
+    {
+      const theirs=async (run,values,config={})=>{
+        run.record={slotConfig:{...run.server.slotConfig,...config},slotValues:{...run.server.slotValues,...values},engineId:run.server.engineId};
+        await run.poll();
+      };
+      const ram=value=>({place:"ram",value});
+      const lies=run=>run.train.draft?.train.values;
+      const applied=async run=>{await run.press("save");return run.asked.at(-1);};
+      {
+        const run=await saved({pid:23});
+        await run.answer();
+        press(1);await tick();await run.answer();
+        await theirs(run,{keep:"7"},{window:"9216"});
+        await run.answer();
+        assert.equal(number(),"31","the number pressed is there with the first plan of the new record");
+        shows("and is weighed over it",[say("trainWeighing"),RESTART],WAITS);
+        await run.answer();
+        shows("weighed",[RESTART],READY);
+        assert.match(column().note,new RegExp(say("rackChanged").slice(0,12)),"the plan is not the one the person saw");
+        assert.deepEqual(lies(run),{keep:"7",wave:ram("31")});
+        const {values,config}=await applied(run);
+        assert.deepEqual([values,config.window],[{keep:"7",wave:ram("31")},"9216"],"«Apply» writes the change over what is saved now");
+        await run.answer();await run.poll();await run.answer();
+        shows("saved",[LATER]);
+      }
+      {
+        // A wagon moved, then a number of another part, then another wagon: all of it stays, and their number of a part this hand did not touch.
+        const run=await saved({pid:24,slotConfig:{source:"synthetic",trainLayout:{projector:0}},slotValues:{wave:"30",tide:"4",reef:"5",keep:"1"}});
+        run.parts={wave:"Experts",tide:"Tide",reef:"Reef"};
+        await run.answer();
+        const move=async (id,lane)=>{const hand=run.train.carry(run.id,id);hand.hover(lane);hand.drop();await run.answer();};
+        run.free++;run.mount();await tick();await run.answer();
+        await move("tide","1");
+        press(1);await tick();await run.answer();
+        await theirs(run,{keep:"7",reef:"6"},{trainLayout:{projector:1}});
+        await run.answer();await run.answer();
+        shows("a wagon and a number",[RESTART],READY);
+        assert.deepEqual(lies(run),{keep:"7",reef:"6",wave:ram("31"),tide:{place:"card",card:1,value:"4"}});
+        assert.deepEqual(run.train.draft.train.config.trainLayout,{projector:1});
+        await run.press("cancel");await run.answer();
+        shows("discarded: what is saved now",[],[]);
+        assert.deepEqual([number(),run.train.current.train.values.reef],["30","6"]);
+      }
+      {
+        // The same number: theirs is what «Discard» brings; saved as it is typed here, it leaves nothing to apply.
+        const run=await saved({pid:25});
+        await run.answer();
+        press(1);await tick();await run.answer();
+        await theirs(run,{wave:ram("28")});await run.answer();await run.answer();
+        shows("their 28, this 31",[RESTART],READY);
+        assert.equal(number(),"31");
+        await theirs(run,{wave:ram("31")});await run.answer();await run.answer();
+        shows("they saved 31",[],[]);
+        assert.equal(number(),"31");
+        press(1);await tick();await run.answer();
+        await theirs(run,{wave:ram("20")});await run.answer();await run.answer();
+        await run.press("cancel");await run.answer();
+        assert.equal(number(),"20");
+      }
+      {
+        // Typed and not checked it stays so. Asked about and not answered, or refused, it is asked about anew.
+        const run=await saved({pid:26});
+        await run.answer();
+        run.type("24");
+        await theirs(run,{keep:"2"});await run.answer();
+        shows("typed",[say("trainUnchecked"),RESTART],WAITS);
+        assert.equal(number(),"24");
+        await run.enter();
+        await theirs(run,{keep:"3"});await run.answer();
+        shows("asked about when they saved",[say("trainWeighing"),RESTART],WAITS);
+        await run.answer("no room for it");
+        shows("refused",["no room for it"],WAITS);
+        await theirs(run,{keep:"4"});await run.answer();await run.answer();
+        shows("there is room now",[RESTART],READY);
+        assert.deepEqual(lies(run),{keep:"4",wave:ram("24")});
+        // «Discard» while it is weighed anew: it does not come back.
+        await theirs(run,{keep:"5"});await run.answer();
+        await run.press("cancel");await run.answer();await run.answer();
+        shows("discarded meanwhile",[],[]);
+        assert.equal(number(),"30");
+        // … or while the machine's memory, which moved under the first plan, is read once more.
+        press(1);await tick();await run.answer();
+        await theirs(run,{keep:"9"});await run.poll();await run.answer();
+        assert.deepEqual([number(),run.waiting.length],["31",1]);
+        await run.press("cancel");await run.answer();await run.answer();
+        shows("discarded before it was weighed",[],[]);
+        assert.equal(number(),"30");
+        // They save twice before the first plan is here.
+        press(1);await tick();await run.answer();
+        await theirs(run,{keep:"6"});await theirs(run,{keep:"8"});await run.answer();await run.answer();
+        assert.equal(number(),"31");
+        assert.equal(run.train.initial.values.keep,"8");
+        // Another assembly begins with nothing typed.
+        const {id}=run;
+        run.id="elsewhere";run.mount();await tick();await run.answer();
+        shows("another assembly",[],[]);
+        assert.equal(number(),"30");
+        run.id=id;run.mount();await tick();await run.answer();
+        assert.equal(number(),"30");
+      }
+      const saves=(run,from)=>run.asked.slice(from).filter(body=>Object.hasOwn(body,"cacheModels"));
+      {
+        // «Apply» reads the board before it writes. Somebody else saved since the last reading: their number is not written over, and the plan of both waits for
+        // another press.
+        const run=await saved({pid:27});
+        await run.answer();
+        press(1);await tick();await run.answer();
+        const asked=run.asked.length;
+        run.board=()=>{run.board=null;return theirs(run,{keep:"7"});};
+        await run.press("save");
+        assert.deepEqual(saves(run,asked),[],"nothing is written over a record that is not the one weighed");
+        await run.answer();await run.answer();
+        shows("weighed over their record",[RESTART],READY);
+        assert.match(column().note,new RegExp(say("rackChanged").slice(0,12)));
+        await run.press("save");
+        assert.deepEqual(saves(run,asked).map(body=>body.values),[{keep:"7",wave:ram("31")}]);
+        await run.answer();
+        shows("saved",[LATER]);
+      }
+      {
+        // A text field has the keyboard, and the page waits with its drawing until it leaves (topology-render.js). The record does not wait with it: what the board
+        // holds after its reading is what «Apply» answers to, before the save and after it.
+        const run=await saved({pid:29});
+        await run.answer();
+        press(1);await tick();await run.answer();
+        const asked=run.asked.length;
+        run.board=()=>{run.server.slotValues={...run.server.slotValues,keep:"7"};};
+        await run.press("save");
+        assert.deepEqual(saves(run,asked),[],"their record is on the page and is not drawn yet");
+        await run.answer();await run.answer();
+        shows("weighed over the record nobody has drawn",[RESTART],READY);
+        assert.match(column().note,new RegExp(say("rackChanged").slice(0,12)));
+        run.board=()=>{Object.assign(run.server,run.record);};
+        await run.press("save");await run.answer();await run.answer();
+        shows("saved, and not drawn",[LATER]);
+        press(1);await tick();await run.answer();
+        shows("the next change",[RESTART],READY);
+        await run.press("save");await run.answer();
+        assert.deepEqual(saves(run,asked).map(body=>body.values),[{keep:"7",wave:ram("31")},{keep:"7",wave:ram("32")}]);
+        await run.poll();await run.answer();
+        shows("drawn at last",[LATER]);
+        // The board has the assembly no more: the controller is asked to save it, and says so.
+        press(1);await tick();await run.answer();await run.answer();
+        const {id}=run, before=run.asked.length;
+        run.board=()=>{run.id="another";};
+        await run.press("save");
+        run.id=id;
+        assert.equal(saves(run,before).length,1);
+        await run.answer("no such assembly");
+        shows("no such assembly",["no such assembly"],WAITS);
+      }
+      {
+        // Their record comes twice, or its plan is refused once, before the change is laid over it: a wagon moved and a number typed are not lost. The wagons stand as
+        // they were while the plan is on its way, and a press on them counts from nothing.
+        const run=await saved({pid:30,slotConfig:{source:"synthetic"},slotValues:{wave:"30",tide:"4",keep:"1"}});
+        run.parts={wave:"Experts",tide:"Tide"};
+        await run.answer();
+        run.free++;run.mount();await tick();await run.answer();
+        const hand=run.train.carry(run.id,"tide");hand.hover("1");hand.drop();await run.answer();
+        run.type("24");
+        const stood=panel.innerHTML.match(/<div class="train-wagons">.*?<div class="train-controls"/s)[0];
+        const stands=why=>assert.ok(panel.innerHTML.includes(stood),why);
+        await theirs(run,{keep:"5"});
+        stands("their first record");
+        const asked=run.asked.length;
+        press(1);await tick();
+        assert.deepEqual([run.asked.length,number()],[asked,"24"],"a press while the plan is on its way");
+        run.type("25");
+        await theirs(run,{keep:"6"});
+        stands("their second record");
+        await run.answer("the machine is busy");
+        shows("the plan of their record is refused",[],RETRY);
+        await run.press("retry");await run.answer();await run.answer();
+        shows("asked again",[say("trainUnchecked"),RESTART],WAITS);
+        assert.deepEqual([number(),lies(run)],["25",{keep:"6",wave:"30",tide:{place:"card",card:1,value:"4"}}]);
+        // Each of the next records comes while the change is being laid over the one before.
+        for(const keep of ["7","8","9"]){await theirs(run,{keep});await run.answer();}
+        await run.answer();
+        assert.deepEqual([number(),lies(run)],["25",{keep:"9",wave:"30",tide:{place:"card",card:1,value:"4"}}]);
+        // «Discard» while the change is laid over their record: the next record does not bring it back.
+        await theirs(run,{keep:"10"});await run.answer();
+        await run.press("cancel");
+        await theirs(run,{keep:"11"});await run.answer();await run.answer();
+        shows("discarded",[],[]);
+        assert.deepEqual([number(),run.train.current.train.values.tide],["30","4"]);
+      }
+      {
+        // The board cannot be read: nothing is written, the change stays, and the button asks again.
+        const run=await saved({pid:28});
+        await run.answer();
+        press(1);await tick();await run.answer();
+        const asked=run.asked.length;
+        run.board=()=>new Promise((ok,no)=>{run.unread=()=>no({error:"no answer from the board"});});
+        await run.press("save");
+        shows("the board is read",[say("trainSaving"),RESTART],[["Discard",false],["Apply",false]]);
+        run.unread();await tick();
+        shows("it is not",["no answer from the board"],[["Discard",true],["Try again",true]]);
+        assert.deepEqual([number(),saves(run,asked)],["31",[]]);
+        run.board=null;
+        await run.press("retry");await run.answer();
+        shows("the plan is here again",[RESTART],READY);
+        await run.press("save");
+        assert.deepEqual(saves(run,asked).map(body=>body.values),[{wave:ram("31")}]);
+        await run.answer();
+        // Saved, and the board cannot be read after it. The machine's memory moved meanwhile: the plan asked anew is of what was saved.
+        await run.poll();await run.answer();
+        press(1);await tick();await run.answer();
+        await run.press("save");
+        run.free++;run.mount();
+        run.board=()=>Promise.reject({error:"no answer from the board"});
+        await run.answer();
+        assert.deepEqual(run.asked.at(-1).values,{wave:ram("32")});
+        await run.answer();
+        assert.equal(number(),"32");
+        run.board=null;await run.poll();await run.answer();
+        shows("read at last",[LATER]);
+        // The person turned to another assembly while the board was read: this one is not written behind their back.
+        press(1);await tick();await run.answer();
+        const before=run.asked.length;
+        run.board=()=>new Promise(ok=>{run.read=ok;});
+        await run.press("save");
+        run.id="elsewhere";run.mount();await tick();
+        run.read();await tick();await run.answer();
+        assert.deepEqual(saves(run,before),[]);
+        shows("the other assembly",[],[]);
+      }
+    }
+  }
 }
 // #704. «Apply» of a new assembly: its wagons stay on the screen, and its new basis is asked for exactly as a page opened on it asks.
 {
@@ -1027,7 +1355,7 @@ for(const state of ["starting","running","leaving"]){
     const write=to=>async(path,body)=>{
       to.push(body);
       const card=body.placement?.cards?.[0]??body.config.card??0, value=body.placement?.value;
-      return {parts:[{kind:"part",aliasId:"wave",name:"Experts",part:{unit:"GiB"},bytes:G,now:{place:"ram"},places:[{place:"ram",may:true,takesValue:true}]}],
+      return {parts:[{kind:"part",aliasId:"wave",name:"Experts",part:{unit:"ГиБ"},bytes:G,now:{place:"ram"},places:[{place:"ram",may:true,takesValue:true}]}],
         train:{config:{...body.config,card,trainLayout:{}},values:{...body.values,...(value?{wave:{place:"ram",value}}:{})},engineId:"E1",changes:[],
           layout:{cards:[card],primary:card,modes:[]},ramShortGiB:0,memory:{ramWeightsBytes:G,cards:[{card,totalBytes:G,freeMiB:4096,shortGiB:0}]}}};
     };

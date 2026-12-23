@@ -2,14 +2,15 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { NewCellDefaults } from "./cell-defaults.js";
 // Remote cell lifecycle: reserve/start/stop, tr- edit form, remote backups.
 import { CARD_FOLD } from "./card-fold.js";
+import { CellConfigCheck } from "./cell-config-check.js";
 import { CellFields } from "./cell-plan.js";
 import { CellStop } from "./cell-stop.js";
 import { dirtyOptionalToggles, optionalToggleFields } from "./constants.js";
 import { appConfirm, appConfirmTyped, appPrompt } from "./dialogs.js";
 import { refreshFavoritesPanel } from "./favorites.js";
-import { KvCache } from "./kv-cache.js";
 import { AliasRoles } from "./alias-roles.js";
 import { AliasCatalog } from "./alias-catalog.js";
+import { BuildEdit } from "./build-edit.js";
 import { AliasCatalogReader, BuildAliasValues } from "./build-values.js";
 import {
   badge,
@@ -279,7 +280,7 @@ export function startRemoteStartWatch() {
 export class CellForm {
   /** "moved" carries the host the editor came to and the one it left — a tab that lost it redraws its button at once
    *  (cell-settings.js), not at the next drawing of the board. */
-  static EVENTS = ["filled", "saved", "moved"];
+  static EVENTS = ["filled", "saved", "moved", "answered"];
   /** What the key of a cell not made yet begins with; the machine's id follows. */
   static NEW = "new:";
 
@@ -380,6 +381,41 @@ export class CellForm {
     return readConfigForm("tr-");
   }
 
+  /** Whether the models are kept on the machine's disk: the switch as it stands, turned to `on` first where one is said. */
+  caching(on = null) {
+    const el = $("tr-cacheModels");
+    if (el && on !== null) el.checked = on;
+    return !!el?.checked;
+  }
+
+  /** The inputs written with a record — its config, values, engine ID and the switch of the disk. The ID and the values are held before anything of the
+   *  form is drawn: every reader of a role reads the build by them (`rolesOf`, #651 step 5), the estimate the filling draws among them, and the
+   *  aliases they are read by are asked for here where the page has not read them (`readAliases`). `saved`: the record of a saved build, shown as it
+   *  is; into any other the form writes what the library pairs with its model. */
+  lay({ config, values, engineId, cacheModels }, { saved = false } = {}) {
+    this.caching(cacheModels);
+    this.engine = { number: String(engineId || ""), runner: cellRunnerId(config) };
+    this.values = values && typeof values === "object" && !Array.isArray(values) ? { ...values } : null;
+    this.advised = {};
+    this.readAliases();
+    this.openedOn = config;
+    applyConfigToForm(config, "tr-");
+    // Set hidden LLAMA_MODELS_DIR so command preview shows ~remote path
+    const dir = $("tr-LLAMA_MODELS_DIR");
+    if (dir) dir.value = NewCellDefaults.REMOTE_MODELS_DIR;
+    maybeAutofillModelHelpersPfx("tr-", { saved });
+  }
+
+  /** A record as it may be sent, by the rules a save is held to (`cellConfigChecked`); null where one stops it, and its words are said. Its values are read by
+   *  role as a saved build's are: the aliases are read for it first, and without them the roles cannot be said — the check is not skipped. */
+  async sendable(record) {
+    if (record.values && !AliasCatalogReader.PAGE.data) await AliasCatalogReader.PAGE.read().catch(() => null);
+    const roles = this.rolesOf(record.config, record.values, record.engineId);
+    const { config, refused } = roles ? cellConfigChecked(record.config, $("tr-MODEL_FILE")?.value || "", roles) : { refused: t("bvCatalogUnread") };
+    if (refused) toast(refused);
+    return refused ? null : { ...record, config };
+  }
+
   /** The values the form holds, a copy; null where it holds none. */
   valuesNow() {
     return this.values ? { ...this.values } : null;
@@ -411,12 +447,12 @@ export class CellForm {
 
   /** `config` with the role words of the values the form holds laid over it (AliasRoles.laidOf, the controller's `words_of`): every reader
    *  of a role reads the build the form holds as it reads a saved build on values. `config` as it is where the form holds no values; null
-   *  where it holds values and the aliases are not read: no role can be said then. */
-  rolesOf(config) {
-    if (!this.values) return config;
+   *  where it holds values and the aliases are not read: no role can be said then. `values` and `engineId` of a record beside the form's: its own. */
+  rolesOf(config, values = this.values, engineId = "") {
+    if (!values) return config;
     const catalog = this.catalog();
     if (!catalog) return null;
-    return { ...config, [AliasRoles.KEY]: AliasRoles.laidOf(catalog, this.aliasesId(catalog), this.values) };
+    return { ...config, [AliasRoles.KEY]: AliasRoles.laidOf(catalog, engineId || this.aliasesId(catalog), values) };
   }
 
   /** The page's one reading of the aliases as a catalog; null while it holds none, or a reading that makes none. */
@@ -555,10 +591,10 @@ export class CellForm {
     return modelWindowFor("tr-");
   }
 
-  /** The editor's Apply (the Settings tab's foot). `confirmed`: the question Apply asks was answered by the button that
-   *  called it, and is not asked twice. */
-  save({ confirmed = false } = {}) {
-    return submitRemoteLlamaStart({ confirmed });
+  /** The editor's Apply (the Settings tab's foot). `confirmed`: the question Apply asks was answered by the button that called it, and is not asked
+   *  twice. `edit`: what the person changed of a saved build (build-edit.js); the form is saved whole without one. */
+  save({ confirmed = false, edit = null } = {}) {
+    return submitRemoteLlamaStart({ confirmed, edit });
   }
 
   /** The Apply of a build the controller could not restore (#651 step 5.5): the save the Settings tab holds for it, its condition `{ id, hostId,
@@ -634,7 +670,8 @@ export class CellForm {
     this.listeners[kind]?.push(fn);
   }
 
-  /** "filled" carries nothing; "saved" carries the config sent; "moved" the host the editor came to and the one it left. */
+  /** "filled" carries nothing; "saved" the record sent and the id of the build it was sent for; "moved" the host the editor came to and the one it left;
+   *  "answered" nothing: the question of a save is closed. */
   emit(kind, ...args) {
     for (const fn of this.listeners[kind] || []) fn(...args);
   }
@@ -1261,7 +1298,7 @@ export function formOnControllerMachine(pfx) {
   return pfx === "tr-" && isControllerMachine(CELL_FORM.held.hostId);
 }
 
-// What an empty model field of this form stands for (form.js modelChoiceOf): the config it was opened on; null for a form that has none.
+// The config this form was opened on, null for a form that has none: a projector and a draft it names beside its model are the build's own (form.js drawModelPickers).
 export function formConfigOf(pfx) {
   return pfx === "tr-" ? CELL_FORM.openedOn : null;
 }
@@ -1503,48 +1540,21 @@ export function fillCellForm(hostId, gpuName, clientGpus, cellId = "") {
 
   // 4: for an existing cell, the authoritative config is the slotConfig the
   // controller persisted for this cell — the form opens on it alone (NewCellDefaults.opening), so it shows what
-  // the cell was actually configured with, not the defaults of a new one (#667).
+  // the cell was actually configured with, not the defaults of a new one (#667), and not a projector the library has beside its model today (#750).
   // This is the single source of truth (serverSlots on the controller); we no
   // longer keep a per-host localStorage copy that could drift from it.
-  let slotHasConfig = false;
-  let slotCache = false;
-  if (slot?.slotConfig && Object.keys(slot.slotConfig).length) {
-    slotHasConfig = true;
-    slotCache = slot.cacheModels === true;
-  }
+  //
+  // A build the controller could not restore (#651 step 5.5) is filled with the wait the row says and with no pick of its own: not the engine ID its
+  // pending request named, no model, no value — the operator picks them in the Settings tab, and Apply sends what they picked.
+  const slotHasConfig = !!slot?.slotConfig && Object.keys(slot.slotConfig).length > 0;
+  const waiting = slot?.startRefusal?.key === "buildAdoptRefused" ? { ...slot.startRefusal } : null;
+  CELL_FORM.held.startRefusal = waiting;
   // The cache switch shows the cell's own value. It opened checked for every
   // cell, a saved "off" included, and the next Apply turned the cache back on:
   // the form's default presented as the cell's setting. A new cell keeps the
   // models (the owner, 2026-10-13: written once, not at every start).
-  const cacheEl = $("tr-cacheModels");
-  if (cacheEl) cacheEl.checked = slotHasConfig ? !!slotCache : NewCellDefaults.CACHE_MODELS;
-
-  // The engine ID the board says the build is kept on, for the runner the filling writes into the form (CellForm.engineId; `cellRunnerId`
-  // is the rule `effectiveRunnerId` reads the written fields by), and the values it keeps — held before anything of the form is drawn:
-  // every reader of a role reads the build by them (CellForm.rolesOf, #651 step 5), the estimate the filling draws among them. The aliases
-  // they are read by are asked for here where the page has not read them yet (CellForm.readAliases).
-  //
-  // A build the controller could not restore (#651 step 5.5) is filled with the wait the row says and with no pick of its own: not the engine ID its
-  // pending request named, no model, no value — the operator picks them in the Settings tab, and Apply sends what they picked.
-  const waiting = slot?.startRefusal?.key === "buildAdoptRefused" ? { ...slot.startRefusal } : null;
-  CELL_FORM.held.startRefusal = waiting;
-  CELL_FORM.engine = { number: waiting ? "" : String(slot?.engineId || ""), runner: cellRunnerId(remoteDefaults) };
-  const kept = waiting ? null : slot?.slotValues;
-  CELL_FORM.values = kept && typeof kept === "object" && !Array.isArray(kept) ? { ...kept } : null;
-  CELL_FORM.advised = {};
-  CELL_FORM.readAliases();
-
-  CELL_FORM.openedOn = remoteDefaults;
-  applyConfigToForm(remoteDefaults, "tr-");
-
-  // Set hidden LLAMA_MODELS_DIR so command preview shows ~remote path
-  const trMdEl = $("tr-LLAMA_MODELS_DIR");
-  if (trMdEl) trMdEl.value = NewCellDefaults.REMOTE_MODELS_DIR;
-
-  // Auto-correct mmproj on form open: localStorage may have a stale/wrong mmproj
-  // from a previous host config. Re-run autofill so the right projector is selected
-  // for the current MODEL_FILE (same logic as when the user changes the model).
-  maybeAutofillModelHelpersPfx("tr-");
+  CELL_FORM.lay({ config: remoteDefaults, values: waiting ? null : slot?.slotValues, engineId: waiting ? "" : slot?.engineId,
+                  cacheModels: slotHasConfig ? slot.cacheModels === true : NewCellDefaults.CACHE_MODELS }, { saved: slotHasConfig && !waiting });
 
   // Current command + New-command diff baseline: an existing cell shows its own current command; a cell not made yet has none.
   const existingCell = !!(CELL_FORM.held.cellId && slotHasConfig);
@@ -1599,76 +1609,52 @@ export function fillCellForm(hostId, gpuName, clientGpus, cellId = "") {
   fetchAndRenderRemoteBackups(hostId).catch(() => {});
 }
 
-// What a config the form holds is saved as, or why it is not: the rules the
-// form's Apply says before it asks anything — a command needs its command, a
-// model server its model (an engine the shared picker aims at — its package's
-// `shared_picker = "aim"`, vLLM's — takes the model picked, `picked`, into its
-// own model field), llama.cpp a pair of cache types it starts with. One reading for the Apply and for a launch
-// built on a machine's page (machine-build.js), which is saved as the form
-// would save it. {config, refused}: `refused` the words, "" when nothing stops it.
-export function cellConfigChecked(config, picked = "", roles = config) {
-  // Command-path runners (custom/vllm/whisper) carry no MODEL_FILE — their
-  // artifact lives in COMMAND/VLLM_MODEL/WHISPER_MODEL respectively.
-  const runnerId = (config.RUNNER || "").trim() || cellRunnerId({ CELL_KIND: config.CELL_KIND });
-  const isCommandPath = !usesLlamaConfig(runnerId);
-  if (runnerId === "custom") return { config, refused: (config.COMMAND || "").trim() ? "" : t("enterCommand") };
-  const row = runnerRegistry().find((r) => r.id === runnerId.toLowerCase());
-  if (row?.sharedPicker === "aim" && row.modelField) {
-    // A model picked in the list names its place among the controller's models, on any machine: only with nothing picked is there nothing to serve.
-    const field = row.modelField;
-    if (String(config[field] || "").trim()) return { config, refused: "" };
-    const model = String(picked || "").trim();
-    return model ? { config: { ...config, [field]: model }, refused: "" } : { config, refused: t("selectModel") };
-  }
-  if (!isCommandPath && !(config.MODEL_FILE || "").trim()) return { config, refused: t("selectModel") };
-  // A pair llama.cpp does not start with is said now, with the way out — not after the cell
-  // has crashed four times and given up (the fields of the llama form mean nothing to the others).
-  // The draft's V cache is held to the same rule (issue #202), and its refusal names the draft's
-  // cache: the way out is that cache's to take, not the model's own V cache. The build is read by
-  // role (#650 step 3): the fields its row names for each role, or the role words laid on it — `roles`, the config with the role words of
-  // the values the form holds laid over it (CellForm.rolesOf, #651 step 5); the config itself for a build read from its fields.
-  const said = AliasRoles.of(row, roles);
-  const kv = isCommandPath ? "" : KvCache.refusedType(said);
-  const kvRole = isCommandPath ? "" : KvCache.refusedRole(said);
-  const kvRefusal = kvRole === AliasRoles.DRAFT_KV_CACHE ? t("kvDraftCacheNeedsFlash", { type: kv }) : t("kvCacheNeedsFlash", { type: kv });
-  return { config, refused: kv ? kvRefusal : "" };
-}
+/** The rules said before a save (cell-config-check.js), as a launch built on a machine's page asks them (main.js). */
+export const cellConfigChecked = (...said) => CellConfigCheck.of(...said);
 
 /** Apply: the cell's config saved — true when it was; a refusal said before asking, a confirm declined and a failed save are
  *  false, and the Settings tab waits on that answer (cell-settings.js). The Apply only saves: the start is the cell's own ▶.
  *  A kept cell is saved by its id; a cell not made yet by its machine — the controller makes it and names it in its answer,
  *  and the form holds it by that id from then on (CellForm.cellId). Neither carries a port: a cell's scout leases one at each
- *  start. The busy signal while the save is on its way is the tab's foot's (its buttons disabled, cell-settings.js `apply`). */
-export async function submitRemoteLlamaStart({ confirmed = false, recovery = null } = {}) {
+ *  start. The busy signal while the save is on its way is the tab's foot's (its buttons disabled, cell-settings.js `apply`).
+ *  `edit`: what the person changed of a saved build (BuildEdit). Its record is read again after their word — between two readings of the board somebody else
+ *  may have saved it —, and what is sent is that record with their change over it (#750). With none the form is saved whole. */
+export async function submitRemoteLlamaStart({ confirmed = false, recovery = null, edit = null } = {}) {
   if (CELL_FORM.purging) { toast(t("topologyPurgeCacheBlocksStart")); return false; }
-  const cacheModels = !!$("tr-cacheModels")?.checked;
   // What is missing is said before anything is asked: "Apply?" and then
   // "select a model" was two dialogs for nothing (an empty model is what
   // "+ Add model" opens with).
-  const read = readConfigForm("tr-");
-  // The values the form holds are read by role as a saved build's are: the aliases are read for it first, and without them the build's
-  // roles cannot be said — the check is not skipped, the Apply is refused with why.
-  const values = CELL_FORM.valuesNow();
-  if (values && !AliasCatalogReader.PAGE.data) await AliasCatalogReader.PAGE.read().catch(() => null);
-  const roles = CELL_FORM.rolesOf(read);
-  if (!roles) { toast(t("bvCatalogUnread")); return false; }
-  const { config, refused } = cellConfigChecked(read, $("tr-MODEL_FILE")?.value || "", roles);
-  if (refused) { toast(refused); return false; }
+  const whole = edit?.record ? null : BuildEdit.readBy(CELL_FORM);
+  let sent = await CELL_FORM.sendable(whole ?? edit.over());
+  if (!sent) return false;
   // An Apply only saves the config, so it must not promise a start — it used to
   // ask "Start the server on :N?" and then just save, which reads as a failed start.
-  if (!confirmed && !(await appConfirm(t("dlgApplyCellConfig"), { danger: false, confirmLabel: "OK", scene: "start" }))) return false;
+  if (!confirmed) {
+    const yes = await appConfirm(t("dlgApplyCellConfig"), { danger: false, confirmLabel: "OK", scene: "start" });
+    CELL_FORM.emit("answered");
+    if (!yes) return false;
+  }
 
   let saved = false;
-  const cellId = CELL_FORM.held.cellId, sent = { config: read, values, engineId: CELL_FORM.engineId() };   // by the answer the form may hold another cell
+  const { cellId, hostId } = CELL_FORM.held;   // by an answer the form may hold another cell
   try {
+    const mine = whole ? null : edit.copy();   // what is typed from here on waits for the next Apply
+    if (mine) {
+      await refreshTopology();
+      const record = BuildEdit.recorded(boardCell(cellId));
+      if (!record) toast(t("buildRecoveryChanged"));
+      sent = record && await CELL_FORM.sendable(mine.over(record));
+      if (!sent) return false;
+    }
+    const { config, values, engineId, cacheModels } = sent;
     const res = await api("/api/topology/server-cell/save-config", {
       method: "POST",
       body: JSON.stringify({
         // A recovery names the build by its whole condition and no machine beside it (CellForm.saveRecovery); any other save, by the cell's id.
-        ...(recovery ? { cellId: recovery } : CELL_FORM.held.cellId ? { cellId: CELL_FORM.held.cellId } : { hostId: CELL_FORM.held.hostId }),
+        ...(recovery ? { cellId: recovery } : cellId ? { cellId } : { hostId }),
         config, cacheModels,
         // The engine ID picked in the Settings tab (#650 step 4); none said, the controller keeps the build's or gives the engine's first.
-        ...(CELL_FORM.engineId() ? { engineId: CELL_FORM.engineId() } : {}),
+        ...(engineId ? { engineId } : {}),
         // The values the form holds, as they are (#651 step 5): the controller keeps them and writes none of the fields from them.
         ...(values ? { values } : {}),
       }),
@@ -1677,7 +1663,7 @@ export async function submitRemoteLlamaStart({ confirmed = false, recovery = nul
     if (!CELL_FORM.held.cellId && res?.cellId) CELL_FORM.held.cellId = String(res.cellId);
     // Saved is not applied: a running cell keeps the settings it started with (2026-10-17: a split mode picked on the running 70B, nothing
     // happened). The Settings tab says so for as long as it is so (settings-run.js); the short word is for a save nothing waits for.
-    if (!SettingsRun.saved(cellId, sent)) toast(t("saved"));
+    if (!SettingsRun.saved(cellId, sent, whole ?? mine.reads(sent))) toast(t("saved"));
     // A cell this editor saves is the caravan's: a chip that hides the caravan's cells gives way, or a cell just made from a shelf's "+"
     // would be saved out of sight.
     CARD_FOLD.reveal(CELL_FORM.held.hostId, "caravan");
@@ -1687,7 +1673,7 @@ export async function submitRemoteLlamaStart({ confirmed = false, recovery = nul
     saved = true;
     // What the controller saved is no longer waiting for a recovery: the next filling says what the row says then.
     CELL_FORM.held.startRefusal = null;
-    CELL_FORM.emit("saved", config, values);
+    CELL_FORM.emit("saved", sent, cellId);
   } catch (e) {
     // A refusal that has a key (a build that changed, values that are missing) is said in the reader's language, as every page says one.
     toast(e?.data?.key ? errorWords(e) : String(e));

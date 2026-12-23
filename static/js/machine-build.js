@@ -1147,7 +1147,8 @@ export class MachineBuild {
     this.admin = admin;
     if (trainNode) {
       this.trainNode = trainNode;
-      this.train = new MachineTrain({ write, saved, config });
+      // «Apply» under the map asks for the board and answers to what it brought, whether the page draws it now or later (MachineTrain.held).
+      this.train = new MachineTrain({ write, config, saved: async () => { await saved(); this.mountTrain(); } });
     }
     // The quant row reads the hub through the page's own way (issue #263): its redraw is the page's. The line's scroll (issue #268) is the
     // carousel's own, bound once on the document by the page's entry (main.js); fetching a missing quant is /hf's, the step's «download»

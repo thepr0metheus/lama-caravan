@@ -1519,10 +1519,10 @@ PINS = [
      "every filling is heard, with nothing carried — the tab refills its readings from it; a second filling of the same cell is heard too"),
     ('cellform_saved_heard_with_the_config_sent',
      KEPT_CELLS + ' rc.CELL_FORM.fill("c22013"); F({ "tr-MODEL_FILE": { value: "m/model.gguf" } }); globalThis.__fetchCalls.length = 0;',
-     'await (async () => { const heard = []; rc.CELL_FORM.on("saved", (cfg) => heard.push(["PORT" in cfg, cfg.MODEL_FILE]));'
+     'await (async () => { const heard = []; rc.CELL_FORM.on("saved", ({ config }, id) => heard.push(["PORT" in config, config.MODEL_FILE, id]));'
      ' const ok = await rc.CELL_FORM.save(); return [ok, heard, calls().map((c) => c.path)]; })()',
-     json.dumps([True, [[False, "m/model.gguf"]], ["/api/topology/server-cell/save-config"]]),
-     "the tab's Apply is the form's own save: it saves, answers true, and the save is heard with the config sent — which carries no PORT"),
+     json.dumps([True, [[False, "m/model.gguf", "c22013"]], ["/api/topology/server-cell/save-config"]]),
+     "the tab's Apply is the form's own save: it saves, answers true, and the save is heard with the record sent — which carries no PORT — and the build it was sent for"),
     # #653: the board's row says the card the build is on since then. The folder of a backup is still named by the machine's first card, as
     # every folder kept before it is: the save sends that name, not the row's.
     ('backup_save_names_the_machines_first_card',
@@ -1565,8 +1565,8 @@ PINS = [
     ('cellform_events_are_the_forms_own',
      '',
      'rc.CellForm.EVENTS',
-     json.dumps(["filled", "saved", "moved"]),
-     "issue #195: события формы — заполнена, сохранена, редактор переехал; «диалог закрыт» ушло вместе с диалогом, "
+     json.dumps(["filled", "saved", "moved", "answered"]),
+     "issue #195, #750: события формы — заполнена, сохранена, редактор переехал, на вопрос о сохранении ответили; «диалог закрыт» ушло вместе с диалогом, "
      "и слушателя его не родится (on зовёт только то, что форма говорит)"),
     ('page_link_click_stays_with_the_link',
      '',
@@ -1656,7 +1656,7 @@ PINS += [
 # (`renderField`) and the projector's own (`CELL_FORM.bindOffload`) — a press marked by the test itself hid a switch whose listener marks nothing (the review's
 # I1 on !1155). An optional switch the build does not state is not written at all (CellConfig.of): the engine decides.
 KEPT_FORM = r"""
-globalThis.__kept = async (saved, { press = [], set = [], models = [], ctx = "", pick = false, reopen = false, run = {}, story = null } = {}) => {
+globalThis.__kept = async (saved, { press = [], set = [], models = [{ kind: "model", path: "m/a.gguf" }], ctx = "", pick = false, reopen = false, run = {}, story = null } = {}) => {
   globalThis.__withLlama();
   const modelsWere = st.state.models; st.setState({ ...st.state, models });
   const fm = await import(pathToFileURL(process.env.JS_ROOT + "/form.js").href);
@@ -1665,7 +1665,14 @@ globalThis.__kept = async (saved, { press = [], set = [], models = [], ctx = "",
     querySelector: () => wrap, querySelectorAll: () => [], cloneNode: () => wrap, innerHTML: "", textContent: "" });
   wrap = new Proxy(box(), { get: (t, k) => (k in t || typeof k === "symbol" || k === "then") ? t[k] : (() => undefined) });
   const parent = { insertBefore() {}, appendChild() {}, removeChild() {}, children: [], querySelector: () => null, querySelectorAll: () => [], classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, style: {}, dataset: {} };
-  const fake = (id) => made[id] ??= new Proxy({ id, value: "", checked: false, type: cst.toggleFields.includes(String(id).slice(3)) ? "checkbox" : "text", hidden: false, disabled: false,
+  // The lists of the model's files, as a browser keeps a <select>: it holds a word only while it has an option for it, its options taken away take the word
+  // with them, and an option put into a list that holds none is chosen (issue #750: a list that kept its word whatever it offered hid a projector that came back).
+  const list = () => ({ tagName: "SELECT", options: [], get value() { return this.options.find((one) => one.selected)?.value ?? ""; },
+    set value(word) { const held = this.options.find((one) => one.value === String(word)); for (const one of this.options) one.selected = one === held; },
+    get innerHTML() { return ""; }, set innerHTML(html) { this.options.length = 0; },
+    appendChild(one) { if (one.selected) this.value = null; else if (!this.value && !this.options.some((other) => other.selected)) one.selected = true; this.options.push(one); return one; } });
+  const LISTS = ["tr-MODEL_FILE", "tr-MMPROJ_FILE", "tr-SPEC_DRAFT_MODEL_FILE"];
+  const fake = (id) => made[id] ??= new Proxy(Object.defineProperties({ id, value: "", checked: false, type: cst.toggleFields.includes(String(id).slice(3)) ? "checkbox" : "text", hidden: false, disabled: false,
     style: { removeProperty() {}, setProperty() {} }, dataset: {}, textContent: "", innerHTML: "", options: [], children: [],
     classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, closest: () => null,
     // What the page binds to an element is kept, and a `change` sent to the element reaches it, as a browser does.
@@ -1675,7 +1682,7 @@ globalThis.__kept = async (saved, { press = [], set = [], models = [], ctx = "",
     querySelector(sel) { const m = sel === "input" ? /id="([^"]+)"/.exec(this.innerHTML || "") : null; return m ? fake(m[1]) : null; }, querySelectorAll: () => [],
     cloneNode: () => fake("__clone" + (nth++)), getAttribute: () => null, hasAttribute: () => false, matches: () => false,
     getBoundingClientRect: () => ({ top: 0, left: 0, width: 0, height: 0, right: 0, bottom: 0 }),
-    get parentNode() { return parent; }, get parentElement() { return parent; }, get nextSibling() { return null; }, get previousElementSibling() { return wrap; }, get isConnected() { return true; } },
+    get parentNode() { return parent; }, get parentElement() { return parent; }, get nextSibling() { return null; }, get previousElementSibling() { return wrap; }, get isConnected() { return true; } }, LISTS.includes(id) ? Object.getOwnPropertyDescriptors(list()) : {}),
     { get: (t, k) => (k in t || typeof k === "symbol" || k === "then") ? t[k] : (() => undefined), set: (t, k, v) => { t[k] = v; return true; } });
   const named = (k) => typeof k === "string" && (k.startsWith("tr-") || k === "cellEditor" || k === "toast");
   globalThis.__fields = new Proxy({}, { get: (t, k) => (named(k) ? fake(k) : undefined), has: (t, k) => named(k),
@@ -1756,7 +1763,7 @@ FIELDS_OF_A_NEW_BUILD = ["PARALLEL", "N_GPU_LAYERS", "CACHE_TYPE_K", "CACHE_TYPE
 KEPT = '{ RUNNER: "llama-server", MODEL_FILE: "m/a.gguf", CTX_SIZE: "4096" }'
 OPTIONAL_SWITCHES = ["ENABLE_JINJA", "ENABLE_FLASH_ATTN", "ENABLE_CONT_BATCHING", "ENABLE_WEBUI", "OFFLOAD_MMPROJ"]
 PROJECTOR = '{ RUNNER: "llama-server", MODEL_FILE: "m/a.gguf", MMPROJ_FILE: "m/mm.gguf"'
-SUGGESTS = '[{ path: "m/a.gguf", suggestedMmproj: "m/mm.gguf" }]'
+SUGGESTS = '[{ kind: "model", path: "m/a.gguf", suggestedMmproj: "m/mm.gguf" }]'
 
 PINS += [
     ('settings_saved_over_a_running_process_say_so_until_it_ends', SAVED_OVER,
@@ -1768,10 +1775,10 @@ PINS += [
      "readings of the board keep it; changed again, the bar with its buttons; «Discard», the line again; another process, no line"),
     ('settings_brought_back_to_the_process_wait_for_nothing', SAVED_OVER,
      'await __savedOver(async ({ say, reads, threads, apply, row }) => { const first = Object.keys(row().slotConfig).length; threads("8"); await apply(); say(); reads(); threads(""); await apply(); say(); reads(); say();'
-     ' if (Object.keys(row().slotConfig).length < first + 10) throw new Error("the record was to come back in other words"); threads("8"); await apply(); say(); })',
+     ' if (Object.keys(row().slotConfig).length !== first + 1) throw new Error("the record was to come back in other words"); threads("8"); await apply(); say(); })',
      json.dumps([[en("savedAfterRestart"), 0, ""], ["", 0, en("saved")], ["", 0, ""], [en("savedAfterRestart"), 0, ""]]),
      "#652: the value the process runs brought back and applied: no line — nothing is left to change —, and «Saved.» by the short toast, though the record of the board now names "
-     "every field of the form and named three when the process began"),
+     "the field it was typed into, empty, and did not name it when the process began (#750: and no other field of the form)"),
     ('settings_saved_while_the_model_stands_say_saved_in_a_toast', SAVED_OVER,
      'await __savedOver(async ({ say, reads, threads, apply }) => { reads({ phase: "stopped", pid: null, startedAt: null }); threads("8"); await apply(); say(); reads(); say();'
      ' reads({ phase: "running", pid: 50, startedAt: 5000 }); say(); })',
@@ -1864,7 +1871,7 @@ PINS += [
      "#667, review of 7060b2e05 (I-R1): the operator picks a model that has a projector in a new build: the box is ticked and the pick STATES it — «1» goes out "
      "(it went out «1» on main; the box ticked with no key built --no-mmproj-offload under a ticked box)"),
     ('new_build_pick_of_a_model_with_no_projector_states_it_off', KEPT_FORM,
-     'await (async () => { const k = await __kept(null, { models: [{ path: "m/a.gguf", suggestedMmproj: "" }], pick: true }); return [k.offload, k.config.OFFLOAD_MMPROJ ?? null]; })()',
+     'await (async () => { const k = await __kept(null, { models: [{ kind: "model", path: "m/a.gguf", suggestedMmproj: "" }], pick: true }); return [k.offload, k.config.OFFLOAD_MMPROJ ?? null]; })()',
      json.dumps([False, "0"]),
      "negative: a pick of a model with no projector says «0», as it did on main: the pick is the operator's, and what it writes is stated"),
     ('kept_build_with_no_word_of_the_projector_opens_it_off_and_saves_no_key', KEPT_FORM,
@@ -2119,7 +2126,7 @@ PINS += [
      'не сказать, догадки нет'),
     ('apply_sends_the_values_the_form_holds_as_they_are',
      APPLY_ON_VALUES + ' bv.AliasCatalogReader.PAGE.data = ' + VALUES_CATALOG + ';',
-     'await (async () => { ' + SAVES + ' const f = rc.CELL_FORM; const heard = []; f.on("saved", (config, values) => heard.push([config.MODEL_FILE, values]));'
+     'await (async () => { ' + SAVES + ' const f = rc.CELL_FORM; const heard = []; f.on("saved", ({ config, values }) => heard.push([config.MODEL_FILE, values]));'
      ' f.engine = { number: "E1", runner: "llama-server" }; f.values = { context: "8192", "flash-attention": true };'
      ' const first = await rc.submitRemoteLlamaStart({ confirmed: true }); f.values = null; const second = await rc.submitRemoteLlamaStart({ confirmed: true });'
      ' return [first, second, saves(), heard, toastText()]; })()',
@@ -2192,7 +2199,7 @@ PINS += [
      "stand under another build's Apply; negative: the same build filled again says its wait again"),
     ('recovery_save_sends_the_condition_whole_as_the_cell_id_and_tells_saved_once',
      RECOVERED,
-     'await (async () => { ' + SAVE_BODIES + ' const f = rc.CELL_FORM; const heard = []; f.on("saved", (config, values) => heard.push([config.MODEL_FILE, values]));'
+     'await (async () => { ' + SAVE_BODIES + ' const f = rc.CELL_FORM; const heard = []; f.on("saved", ({ config, values }) => heard.push([config.MODEL_FILE, values]));'
      ' f.engine = { number: "E1", runner: "llama-server" }; f.values = { context: "4096" };'
      ' const ok = await f.saveRecovery(' + CONDITION + '); const [body] = bodies();'
      ' return [ok, body.cellId, "hostId" in body, "recovery" in body, body.engineId, body.values, heard, f.held.startRefusal, toastText()]; })()',

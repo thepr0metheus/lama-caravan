@@ -204,6 +204,7 @@ globalThis.__stubReturns = {
 };
 
 const { CellSettings } = await import(pathToFileURL(root + "/cell-settings.js").href);
+const { BuildEdit } = await import(pathToFileURL(root + "/build-edit.js").href);
 const { ModelFitsReading } = await import(pathToFileURL(root + "/model-fits.js").href);
 const { SettingsIdGrid } = await import(pathToFileURL(root + "/settings-id-grid.js").href);
 const en = (await import(pathToFileURL(root + "/i18n/en.js").href)).default;
@@ -260,7 +261,7 @@ class Form {
   constructor(saved, values) {
     this.saved = saved; this.savedValues = values; this.key = ""; this.fields = {}; this.values = null; this.calls = []; this.runnerId = "llama-server";
     this.eid = { number: "", runner: "" };
-    this.listeners = { filled: [], saved: [], moved: [] }; this.saveAnswer = true; this.duringSave = null;
+    this.listeners = { filled: [], saved: [], moved: [], answered: [] }; this.saveAnswer = true; this.duringSave = null;
     this.host = ""; this.hosts = {}; this.node = { id: "cellEditor", parentElement: null }; this.onWrite = null; this.held = { hostId: "h1" };
     this.unsaid = new Set();
   }
@@ -323,7 +324,7 @@ class Form {
     if (!this.saveAnswer) return false;
     this.saved[this.key] = sent;
     this.savedValues[this.key] = values;
-    this.emit("saved", sent, values);
+    this.emit("saved", { config: sent, values, engineId: this.engineId(), cacheModels: false }, this.key);
     return true;
   }
   element() { return null; }
@@ -377,7 +378,13 @@ const state = (html) => (String(html).match(/data-t-state="([a-z-]+)"/) || [])[1
 // The rows as drawn, in order: [alias ID, state].
 const rows = (html) => [...String(html).matchAll(/data-t="cell-settings-alias" data-t-id="[^"]*:([^"]+)" data-t-state="([a-z]+)"/g)].map((m) => [m[1], m[2]]);
 // One row's markup: from its start to the next row's.
-const rowOf = (html, id) => String(html).split('<div class="cwm bv-row"').find((piece) => piece.startsWith(` data-cw-alias="${id}"`)) || "";
+const rowOf = (html, id) => String(html).split('<div class="cwm bv-row').find((piece) => piece.slice(piece.indexOf('"')).startsWith(`" data-cw-alias="${id}"`)) || "";
+// The rows and the groups the markup leaves in sight, and the rows it marks as found (#750): what a block written again shows in its first frame.
+const drawnRows = (html) => {
+  const rows = [...String(html).matchAll(/<div class="cwm bv-row([^"]*)" data-cw-alias="([^"]+)"/g)].map((m) => [m[2], m[1].trim().split(" ")]);
+  return { rows: rows.filter(([, cls]) => !cls.includes("cws-off")).map(([id]) => id), found: rows.filter(([, cls]) => cls.includes("cws-found")).map(([id]) => id), all: rows.length,
+           groups: [...String(html).matchAll(/<div class="cws-group([^"]*)" data-cw-group="([^"]+)"/g)].filter((m) => !m[1].includes("cws-off")).map((m) => m[2]) };
+};
 const said = (html, id) => (rowOf(html, id).match(/<code class="bv-result[^"]*">([^<]*)<\/code>/) || [])[1] ?? null;
 // The alias's command beside its field (#650): the words with {v}, or a switch's two commands.
 const command = (html, id) => (rowOf(html, id).match(/<code class="bv-command">([^<]*)<\/code>/) || [])[1] ?? null;
@@ -489,7 +496,7 @@ out.idle = {
                words: (idle.match(/data-cell-settings-fields="c1"[^>]*>([^<]*)</) || [])[1] },
   host: { state: (idle.match(/id="cws-engine-c1"[^>]*data-t-state="([a-z]+)"/) || [])[1], hook: /data-t="cell-settings-fields-host"/.test(idle) },
   provenance: idle.includes(esc(en.cwSetProvenance)),
-  changed: CellSettings.changed({ A: "1", B: "" }, { A: "1", B: "x", C: "" }),
+  changed: BuildEdit.changed({ A: "1", B: "" }, { A: "1", B: "x", C: "" }),
 };
 const other = (h, key) => ({ lead: (h.match(/<p class="cw-lead">([^<]*)<\/p>/) || [])[1], open: new RegExp(`data-cell-settings-open="${key}"`).test(h),
   fields: new RegExp(`data-cell-settings-fields="${key}"`).test(h), host: h.includes(`id="cws-engine-${key}"`), rows: rows(h),
@@ -711,6 +718,17 @@ await tick();
     cs.applyFilter(P.doc);
     out.filterRefused = [shown, off(refusedRow)];
   }
+  // The row the keyboard stands in never goes from under the caret (#750): a value typed into a row the search had found and erased again, a field of
+  // the second half erased for another word; and an erased field that was saved stays until it is applied, wherever the caret goes.
+  {
+    const at = (row) => { P.doc.activeElement = row && { closest: (s) => (s === "[data-cw-alias], .field[data-field]" ? row : null) }; cs.applyFilter(P.doc); };
+    const seen = [];
+    for (const row of [threads, key, null]) { at(row); seen.push([off(threads), off(key)]); }
+    const { base } = cs.edit;
+    cs.edit.base = { ...base, config: { ...base.config, API_KEY: "word" } }; cs.applyFilter(P.doc); seen.push([off(threads), off(key)]);
+    cs.edit.base = base; cs.applyFilter(P.doc); seen.push([off(threads), off(key)]);
+    out.filterCaret = seen;
+  }
   // A build on its fields (c4) on an ID whose builds start from values: the second half shows it its service fields alone, as it shows a
   // build on values (#651 step 5.4c, the remainder's R3: `CellSettings.hides`) — the fields of its aliases and a field outside them (MMAP)
   // are away, and the note does not count them; a service field with no word (API_KEY) is the half's and counted. PARALLEL holds a word,
@@ -726,16 +744,43 @@ await tick();
     const words4 = { textContent: "" };
     const more4 = { hidden: true, querySelector: (s) => (s === "[data-cws-more-words]" ? words4 : null) };
     F.view.layers["[data-cws-more]"] = more4;
-    const was = cs.nowFields;
-    cs.nowFields = { ...was, PARALLEL: "2" };
+    const { now } = cs.edit;
+    cs.edit.now = { ...now, config: { ...now.config, PARALLEL: "2" } };
     cs.applyFilter(P.doc, "c4");
-    cs.nowFields = was;
+    cs.edit.now = now;
     out.filterOnFields = { parallel: off(parallel), topK: off(topK), mmap: off(mmapOwn), key: off(keyOwn), editorGroups: groups4.map(off),
                            more: [more4.hidden, words4.textContent] };
     for (const k of [...P.doc.els.keys()]) if (!had.has(k)) P.doc.els.delete(k);
   }
   A.view.aliasRows.length = 0; A.view.groupRows.length = 0; A.view.fieldRows.length = 0; A.view.editorGroups.length = 0;
   delete A.view.layers["[data-cws-more]"];
+}
+
+// ── the same said by the markup (#750): the block of the build is written again by every reading of the board, and its rows never stand unfiltered ──
+{
+  const form2 = fresh(), P2 = page();
+  P2.cell("c1");
+  const c2 = new CellSettings({ catalog: new Catalog({ meanings: DICT }), aliases: new Aliases(ANSWER), line: async () => null, draft: draftAsk, fits: NO_FITS() });
+  const idleRows = drawnRows(c2.html("c1", board("c1")));
+  c2.bind(P2.doc, { form: form2, confirm });
+  await c2.open("c1", P2.doc);
+  // As the board draws it: whole, with the config and the values the board has.
+  const look = () => drawnRows(c2.html("c1", board("c1")));
+  const drawn = { idle: idleRows, set: look() };
+  c2.query = "--TEMP "; drawn.command = look();
+  c2.query = "32768"; drawn.value = look();
+  c2.query = "no such alias"; drawn.none = look();
+  c2.query = ""; c2.onlySet = false; drawn.every = look();
+  c2.onlySet = true;
+  // A number erased, for another to be typed: its row stays under the caret. A row that was empty and is let empty goes as before.
+  c2.setValue("context", "", P2.doc); drawn.erased = look();
+  c2.setValue("context", "9", P2.doc); drawn.typed = look();
+  c2.setValue("context", "", P2.doc);
+  c2.setValue("top-p", "0.9", P2.doc);   // the build keeps a word its alias refuses: Apply would wait for it
+  drawn.saved = await c2.apply(P2.doc); drawn.applied = look();
+  // Another build drawn beside the one the form holds is not searched, and shows its rows whole.
+  c2.query = "--temp"; drawn.other = drawnRows(c2.html("c2", board("c2")));
+  out.drawnFilter = drawn;
 }
 
 // ── a value written: the form takes it into its values, no field touched; the row says changed, the foot names the alias, the caret
@@ -1143,7 +1188,7 @@ form.calls.length = 0;
 const B = P.cell("c2");
 out.other = [await cs.open("c2", P.doc), form.hostId(), form.hosts[CellSettings.ENGINE + "c1"].children.map((n) => n.id), state(A.view.outerHTML), state(B.view.outerHTML)];
 
-// ── the board drew again: the tab gives the node its place and the hand its caret ──
+// ── the board drew again: the tab gives the node its place; the hand its caret the drawing does (launch-path.js LaunchKeys) ──
 {
   const C = fresh();
   const Q = page();
@@ -1152,15 +1197,15 @@ out.other = [await cs.open("c2", P.doc), form.hostId(), form.hosts[CellSettings.
   cq.bind(Q.doc, { form: C, confirm });
   await cq.open("c1", Q.doc);
   await cq.fields("c1", Q.doc);
-  const focusin = Q.doc.byKind.focusin[0];
-  focusin({ target: { id: "tr-CTX_SIZE", selectionStart: 2, selectionEnd: 4, closest: (s) => (s === "#cellEditor" ? {} : null) } });
-  Q.doc.ids.set("tr-CTX_SIZE", { focus() { this.focused = (this.focused || 0) + 1; }, setSelectionRange(a, b) { this.range = [a, b]; } });
-  out.mountedBefore = cq.mounted(Q.doc);
+  // The operator typed in a field of the editor and left it: a part of the page written later takes them nowhere (#750).
+  Q.doc.ids.set("tr-CTX_SIZE", { focus() { this.focused = (this.focused || 0) + 1; } });
+  for (const fn of Q.doc.byKind.focusin || []) fn({ target: { id: "tr-CTX_SIZE", selectionStart: 2, selectionEnd: 4, closest: (s) => (s === "#cellEditor" ? {} : null) } });
+  out.mountedBefore = cq.mounted();
   C.node.parentElement = null;
   C.hosts["cws-engine-c1"] = { id: "cws-engine-c1", children: [] };
-  out.mounted = [cq.mounted(Q.doc), C.hostId(), C.node.parentElement?.id, Q.doc.ids.get("tr-CTX_SIZE").focused, Q.doc.ids.get("tr-CTX_SIZE").range];
+  out.mounted = [cq.mounted(), C.hostId(), C.node.parentElement?.id, Q.doc.ids.get("tr-CTX_SIZE").focused ?? 0];
   cq.key = "c5";
-  out.mountedIdle = cq.mounted(Q.doc);
+  out.mountedIdle = cq.mounted();
 }
 
 // ── a build on its fields (c4, on E1, whose engine starts from values): held, what its fields say as values is asked of the controller,
@@ -1287,7 +1332,7 @@ let busyFoot = null;
 form.duringSave = async () => { busyFoot = B.foot.innerHTML; form.values = { ...form.values, parallel: "8" }; };
 const twice = [cs.apply(P.doc), cs.apply(P.doc)];
 out.apply = { results: await Promise.all(twice), saves: form.calls.filter((c) => c[0] === "save").length, busyState: state(busyFoot),
-              values: cs.valuesDirty(), saved: form.savedValues["c2"].context, base: cs.baseValues.context, fields: form.saved["c2"] };
+              values: cs.valuesDirty(), saved: form.savedValues["c2"].context, base: cs.edit.base.values.context, fields: form.saved["c2"] };
 form.duringSave = null;
 form.saveAnswer = false;
 cs.setValue("threads", "12", P.doc);
@@ -1402,7 +1447,7 @@ out.openGone = [await cs.open("c0ffee", P.doc), cs.key, cs.holds("c1")];
   fs.fields.CTX_SIZE = "65536";
   fs.values = { ...fs.values, context: "65536" };
   const adopted = sc.adopt("c2", { onlySet: false }, SP.doc);
-  out.adopt = { adopted, key: sc.key, holds: sc.holds("c2"), base: [sc.baseValues?.context, sc.baseFields.CTX_SIZE], onlySet: sc.onlySet,
+  out.adopt = { adopted, key: sc.key, holds: sc.holds("c2"), base: [sc.edit.base.values?.context, sc.edit.base.config.CTX_SIZE], onlySet: sc.onlySet,
                 dirty: [...sc.dirty(), ...sc.valuesDirty()], pending: sc.pending(),
                 editorHome: fs.hostId(), oldHostEmpty: fs.hosts[CellSettings.ENGINE + "c1"]?.children.length,
                 notHeld: sc.adopt("c5", {}, SP.doc), noKey: sc.adopt("", {}, SP.doc), keyAfter: sc.key };
@@ -1554,7 +1599,7 @@ out.openGone = [await cs.open("c0ffee", P.doc), cs.key, cs.holds("c1")];
                    ordinary: F.calls.filter(([method]) => method === "save").length };
   F.saveRecovery = async (condition) => {
     out.recovery.confirmed = [F.cellId(), F.engineId(), F.read().MODEL_FILE, F.valuesNow(), condition];
-    F.emit("saved", F.read(), F.valuesNow());
+    F.emit("saved", BuildEdit.readBy(F), F.key);
     return true;
   };
   out.recovery.applied = [await tab.apply(Q.doc), tab.pending()];
@@ -1851,8 +1896,8 @@ def main():
     check(pv["rule"] == ["absent", "named", "gone", "gone"], "правило трёх состояний — значениями")
 
     print("открытие:")
-    check(got["bound"] == {"listeners": {"filled": 1, "saved": 1, "moved": 1}, "doc": ["click", "click", "keydown", "mousedown", "click", "input", "change", "focusin"], "editor": True},
-          "bind: вкладка слышит «заполнена», «сохранена», «переехал»; слушатели страницы — один раз (negative: второй bind не добавляет)")
+    check(got["bound"] == {"listeners": {"filled": 1, "saved": 1, "moved": 1, "answered": 1}, "doc": ["click", "click", "keydown", "mousedown", "click", "input", "change"], "editor": True},
+          "bind: вкладка слышит «заполнена», «сохранена», «переехал», «ответили»; слушатели страницы — один раз (negative: второй bind не добавляет)")
     check(got["noKeeper"] == ["undefined", "undefined"], "negative: хранитель правок диалога ушёл вместе с диалогом — вопрос задаёт вкладка")
     check(got["readState"] == {"reads": [False, True], "data": True},
           "наборы запуска читаются одним чтением, пока читаются; negative: ensureDictionary(fresh) перечитывает")
@@ -1958,6 +2003,22 @@ def main():
     check(got["filterRefused"] == [False, True],
           "слово, которого шаблон не берёт, видно и при «только заданные», даже без совета: «Применить» ждёт, пока его исправят; "
           "стёрто — строка без значения и совета гаснет")
+    df = got["drawnFilter"]
+    said_rows = C1_SET | {"top-p", "temperature"}
+    check(set(df["set"]["rows"]) == said_rows and df["set"]["found"] == [] and df["set"]["all"] > len(said_rows) and set(df["set"]["groups"]) < set(df["every"]["groups"]),
+          "#750, ошибка 2: сама разметка блока говорит, какие строки видны с галочкой «Только заданные и с советом»: заданные и с советом, пустые группы погашены "
+          f"(получено {df['set']})")
+    check(df["command"]["rows"] == df["command"]["found"] == ["temperature"] and len(df["command"]["groups"]) == 1 and df["value"]["rows"] == ["context"]
+          and df["none"]["rows"] == [] and df["none"]["groups"] == [],
+          f"и поиск — по команде и по значению, с отметкой найденного; negative: слово, которого нет нигде, не оставляет ни строк, ни групп (получено {df['command']}, {df['value']}, {df['none']})")
+    check(len(df["every"]["rows"]) == df["every"]["all"] == len(df["idle"]["rows"]) and len(df["other"]["rows"]) == df["other"]["all"] and df["other"]["found"] == [],
+          "negative: без галочки, у сборки, которую форма не держит, и рядом с чужим поиском — все строки")
+    check(set(df["erased"]["rows"]) == said_rows and set(df["typed"]["rows"]) == said_rows and df["saved"] is True and set(df["applied"]["rows"]) == said_rows - {"context"},
+          "число стёрли, чтобы набрать другое: строка не уходит из-под каретки; negative: пустое значение применено — строка больше не заданная "
+          f"(получено {df['erased']['rows']}, после «Применить» {df['applied']['rows']})")
+    check(got["filterCaret"] == [[False, True], [True, False], [True, True], [True, False], [True, True]],
+          "строка, в которой стоит каретка, не гаснет — ни у значений, ни у служебных полей; стёртое поле, которое было сохранено, видно, пока это не применили; "
+          f"negative: без каретки и без правки пустые строки погашены (получено {got['filterCaret']})")
     check(got["filterShowAll"] == [True, False, False, False, True],
           "#650: «Показать все» снимает «только заданные»: погашенные поля второй половины снова стоят, строки «ещё N полей» нет")
 
@@ -2269,8 +2330,9 @@ def main():
     check(got["other"] == [True, "cellEditorHome", [], "idle", "open"],
           "другой сборке форма открылась, пока редактор стоял в первой вкладке: редактор ушёл домой, первая вкладка — idle")
     m = got["mounted"]
-    check(got["mountedBefore"] is True and m == [True, "cws-engine-c1", "cws-engine-c1", 2, [2, 4]],
-          "доска перерисована и хост заменён — редактор вернулся в него же, печатающей руке отдан фокус с кареткой")
+    check(got["mountedBefore"] is True and m == [True, "cws-engine-c1", "cws-engine-c1", 0],
+          "доска перерисована и хост заменён — редактор вернулся в него же; #750: в поле, из которого человек уже вышел, каретка не возвращается "
+          f"(получено {m})")
     check(got["mountedIdle"] is False, "negative: редактор не в этой вкладке — перерисовка ничего не двигает")
 
     print("«+ Добавить алиас» и «Сохранить как набор…»:")

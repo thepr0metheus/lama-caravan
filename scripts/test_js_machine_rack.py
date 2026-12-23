@@ -80,7 +80,7 @@ const write=async(path,body)=>{
 const finish=(error=false,count=1)=>{
   const change=requests.at(-1).placement, card=change?.card??0;
   const parts=Array.from({length:count},(_,i)=>({kind:"part",aliasId:"wave"+i,name:i?"Long component ".repeat(6):"Experts",
-    part:i?{}:{unit:"GiB"},bytes:72*G,now:change&&!i?change:{place:"ram"},places:[{place:"card",card:1,may:true,takesValue:false},{place:"ram",may:true,takesValue:true},{place:"ssd",may:false,error:"Not supported"}]}));
+    part:i?{}:{unit:"ГиБ"},bytes:72*G,now:change&&!i?change:{place:"ram"},places:[{place:"card",card:1,may:true,takesValue:false},{place:"ram",may:true,takesValue:true},{place:"ssd",may:false,error:"Not supported"}]}));
   resolve(error?{error:"Calculation failed. ".repeat(20)}:{parts,train:{engineId:"E1",config:{...server.slotConfig,card},values:{wave0:change?.value??"30"},
     changes:change?[change]:[],changedBytes:30*G,layout:window.running?{cards:[1],primary:1,modes:[]}:{cards:[0],primary:0,modes:[]},
     memory:{modelBytes:113202019848,residentExpertsBytes:30*G,ramWeightsBytes:30*G,ramCacheBytes:0,
@@ -89,7 +89,7 @@ const finish=(error=false,count=1)=>{
         : [{card:0,weightsBytes:22*G,cacheBytes:G,totalBytes:23*G,shortGiB:2,freeMiB:21000}]}}});
 };
 b.read="read"; b.warnings={}; b.sets=[];
-b.bind(document,{admin:()=>true,write,trainNode:()=>node,patch,redraw:draw,saved:()=>{},notes:()=>({texts:{},unread:false})});
+b.bind(document,{admin:()=>true,write,trainNode:()=>node,patch,redraw:draw,saved:()=>window.saved?.(),notes:()=>({texts:{},unread:false})});
 const {FoldPeek}=await import("/static/js/card-fold.js");
 MachineDrawer.bind(document,FoldPeek.layerAbove);
 const {ON_DEMAND} = await import("/static/js/on-demand-view.js");

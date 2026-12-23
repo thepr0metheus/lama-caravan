@@ -784,9 +784,13 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   stage = written.stage;
   stage.querySelector = (sel) => (sel === "[data-stage-list]" ? lists.old : null);
   Object.defineProperty(stage, "outerHTML", { configurable: true, set(html) { writes.push(["stage", html.slice(0, 60)]); } });
+  // The second half of the settings is one editor put back into the list with what is bound to the stage (topology-render.js): before that the list is
+  // shorter than the place it stood at (#750).
+  let whole = false;
+  lists.written = { top: 0, get scrollTop() { return this.top; }, set scrollTop(at) { this.top = whole ? at : 0; } };
   written.stage = { scrollTop: 0, dataset: { tId: "engine" }, querySelectorAll: () => [], querySelector: (sel) => (sel === "[data-stage-list]" ? lists.written : null) };
   build.engineCatalog = [{ id: "llama-server", note: "faster", labelKey: "runnerLlama", registered: true }];
-  models.patchBuild(root, () => {});
+  models.patchBuild(root, () => { whole = true; });
   out.patchList = { writes: writes.map(([w]) => w), list: lists.written.scrollTop, stage: written.stage.scrollTop };
   written.stage = said;
   // A box of the model's comment is open in the stage and holds the keyboard (issue #186): the board's beat writes the stage
@@ -824,6 +828,27 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   out.patchWhole = { writes: writes.map(([w]) => w), nodesTop: wholeNodes.scrollTop, held };
   section.querySelector = bySelector;
   root.ownerDocument.activeElement = null;
+}
+// Issue #750: the block written whole for the same saved build at the same step — another hand changed its name — is the same list under the operator:
+// it stands where it was, and the field of the engine's editor, which goes back into the list last, has the keyboard again.
+{
+  const run = (id, step) => {
+    const build = new B.MachineBuild(), said = [], doc = {}, stageOf = (node) => `<div data-build-stage data-t="machine-build-stage" data-t-id="${node}">`;
+    const models = new MachineModels({ map: { plan: null }, build, runners, choice: {} });
+    let back = false, whole = false;
+    const block = (tId, node, list) => ({ dataset: { tId }, querySelector: (sel) => (sel === "[data-build-stage]" ? { dataset: { tId: node }, querySelector: () => list } : null), querySelectorAll: () => [] });
+    const old = block("c1", "params", { scrollTop: 41 });
+    const list = { top: 0, get scrollTop() { return this.top; }, set scrollTop(at) { this.top = back ? at : 0; } };
+    Object.defineProperty(old, "outerHTML", { set() { whole = true; } });
+    doc.activeElement = { id: "tr-ALIAS", dataset: {}, isConnected: true, matches: () => false, closest: (sel) => (["[data-cell-settings-view]", "#cellEditor"].includes(sel) ? {} : null), focus() { said.push(`focus ${back}`); doc.activeElement = this; } };
+    const fresh = block(id, step, list), field = doc.activeElement;
+    fresh.ownerDocument = doc;
+    Object.assign(build, { rendered: "old", parts: { shell: "c1 old", path: "", stage: stageOf("params") }, mounted: () => {} });
+    models.buildRailHtml = () => { Object.assign(build, { rendered: "new", parts: { shell: `${id} new`, path: "", stage: stageOf(step) } }); field.isConnected = false; doc.activeElement = null; return "new"; };
+    models.patchBuild({ ownerDocument: doc, querySelector: () => (whole ? fresh : old) }, () => { back = true; field.isConnected = true; });
+    return [list.top, said];
+  };
+  out.patchSameBuild = [run("c1", "params"), run("c2", "params")[0], run("c1", "talk")[0]];
 }
 // The cell the launch's Start made empties the steps and the stage starts again; another model empties what was picked.
 {
@@ -2372,12 +2397,15 @@ def section_stage(got):
           and got["patchStage"]["opened"] == [True, False],
           f"сменилось содержимое сцены того же узла — переписана сцена, прокрутка сохранена, раскрытые оператором запросы сборки остались раскрытыми; "
           f"negative: нераскрытые не раскрылись (получено {got['patchStage']})")
-    check(got["patchList"] == {"writes": ["stage"], "list": 41, "stage": 0}, f"#652: сцена с настройками сборки записана заново — список настроек остался там, куда его пролистали (получено {got['patchList']})")
+    check(got["patchList"] == {"writes": ["stage"], "list": 41, "stage": 0}, f"#652: сцена с настройками сборки записана заново — список настроек остался там, куда его пролистали, и когда его вторая половина возвращается в него последней (#750) (получено {got['patchList']})")
     check(got["patchTyped"] == {"writes": ["stage"], "focused": 1, "caret": [5, 5]},
           "в сцене стоит поле комментария с клавиатурой — переписанная сцена живого патча вернула ему и клавиатуру, и место каретки "
           "(побитие доски не рвёт набранное) (получено {got['patchTyped']})")
     check(got["patchTrust"] == {"writes": ["stage"], "focused": 1},
           f"#703: живой патч пишет сцену заново под клавиатурой на «Доверять коду модели» — новая кнопка получает клавиатуру (получено {got['patchTrust']})")
+    check(got["patchSameBuild"] == [[41, ["focus true"]], 0, 0],
+          "#750: блок той же сборки записан целиком (другой человек сменил ей имя) — список настроек стоит, где стоял, каретка в поле второй половины; "
+          f"negative: другая сборка и другой шаг начинаются сверху (получено {got['patchSameBuild']})")
     check(got["patchWhole"] == {"writes": ["section"], "nodesTop": 51, "held": [['[data-build-nodes] [data-build-step][data-build-step="quant"]', ["section"]]]},
           f"negative: сменился тег самого блока (фиксация) — блок переписан целиком, и комната узлов того же пути стоит, где её оставил оператор, "
           f"а не у верха; узел, что держал клавиатуру, держит её снова (#703) (получено {got['patchWhole']})")

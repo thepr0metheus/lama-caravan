@@ -287,6 +287,10 @@ owner's mockups of 2026-12-12 drew it.
 - **Older builds.** The controller compares the old line with the proposed values before moving a build. If these
   differ, it preserves the fields and records a refusal. Review the values in Settings before applying them.
   A service field cannot supply a missing alias value.
+- **What Apply writes (#750).** Only what the person changed, over the assembly as the page reads it right before the save. The rest of the assembly
+  stays, the fields the form does not know among it, such as the card chosen for the projector. A value saved elsewhere while the tab is open
+  (another browser, a dragged part, an agent) comes into the tab by itself. A value the person is changing stays, and the line under it says what is saved:
+  «Currently saved: 2048». Apply writes the typed value, Discard shows the saved one.
 - **The model's advice.** A library row says the model's advice as llama.cpp's flag groups (`advice` of the models of `/api/state`,
   `models/advice.rs` `ModelAdvice`: the flags the tables of defaults add to the line, measured by llama.cpp's builder). The form puts
   each in the one alias whose command on the ID writes the same flag, with «Take». An advice no alias writes, or two aliases write, or

@@ -1,3 +1,4 @@
+import { HeldControl } from "./held-control.js";
 import { t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
 
@@ -43,11 +44,17 @@ export class SettingsBar {
     if (slot.innerHTML !== html && !slot.querySelector("[data-cell-window-apply]")) SettingsBar.paint(doc, slot, html);
   }
 
-  /** The bar drawn in its slot. It may have come, or grown, over the field being typed into: that field is kept in sight. */
+  /** The bar drawn in its slot. It may have come, or grown, over the field being typed into: that field is kept in sight. The keyboard on one of its
+   *  buttons stays there, or in the bar's place: the next Tab goes on from beside the buttons (#750). */
   static paint(doc, slot, html) {
+    const held = HeldControl.in(doc);
     slot.innerHTML = html;
+    if (held?.bar) held.back(doc);
     SettingsBar.keep(doc);
   }
+
+  /** The question of «Apply» is answered. Its window took the keyboard and leaves it to nobody: it goes back to the bar's place. */
+  static answered(doc) { doc?.querySelector?.(HeldControl.BAR)?.focus?.({ preventScroll: true }); }
 
   /** While the bar stands, the field of the list that has the keyboard is not under it: the list goes by what is hidden of the field, and by
    *  nothing where all of it is seen. */
