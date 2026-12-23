@@ -10,15 +10,15 @@ its programs, with CARAVAN_RUST_REQUIRED="1".
 
 The scripts are not listed by hand: a program script is one whose code reads CARAVAN_RUST_REQUIRED (`os.environ.get(...)` or
 `os.environ[...]`, read as code: the name in a string or a comment is not a read), for that is what lets it pass without a program.
-One rule, read by this guard and by the `checks` job, which asks it (`--list`) for the scripts it leaves out, and says in one line,
-with no «ok», where they run.
+One rule, read by this guard and by the program of the `checks` job, scripts/ci_checks.py, which asks it for the scripts it leaves out,
+and says in one line, with no «ok», where they run.
 
 Fails on:
 - no program script at all — the guard would watch nothing;
 - a program script no job runs that needs `rust` and sets CARAVAN_RUST_REQUIRED: "1" (a job that `extends` another takes its needs
   and variables) — it would run nowhere for real;
 - a job that names a program script and lacks either — it would pass there with nothing checked;
-- the `checks` job not leaving them out by this guard's list, or not saying where they run;
+- the `checks` job not run by scripts/ci_checks.py, or that program not leaving them out by this guard's list, or not saying where they run;
 - a guard among them (a check_*.py) whose breakages no such job runs (`test_guards_fail.py --only <guard>`): the self-test in
   `checks` names it as run elsewhere, and that place must be there.
 Negative self-test: scripts/test_guards_fail.py.
@@ -71,14 +71,16 @@ class ProgramScripts:
 class ProgramScriptsGuard:
     """Every item of the module's docstring."""
 
-    #: How the `checks` job asks for the list and leaves the scripts out.
-    ASKS = "$(python3 scripts/check_ci_program_scripts.py --list)"
-    LEAVES = '*" $f "*) continue'
-    SAYS = "not here:"
+    #: The program of the `checks` job, and how it asks for the list and leaves the scripts out.
+    RUNS = "scripts/ci_checks.py"
+    ASKS = "self.elsewhere = ProgramScripts(root).paths"
+    LEAVES = "script not in self.elsewhere]"
+    SAYS = "not here: {len(self.elsewhere)} scripts"
 
     def __init__(self, root=ROOT):
         self.scripts = ProgramScripts(root)
         self.ci = CiFile(root)
+        self.runs = (root / self.RUNS).read_text(encoding="utf-8")
 
     def problems(self):
         if not self.scripts.paths:
@@ -100,20 +102,19 @@ class ProgramScriptsGuard:
                     out.append(f"{CiFile.PATH}: задание {job.name} запускает {script} без needs: [rust] или без CARAVAN_RUST_REQUIRED: "
                                "\"1\" — там он пройдёт без программы")
         checks = self.ci.jobs.get("checks")
-        if checks is None:
-            out.append(f"{CiFile.PATH}: нет задания checks — гвард не видит, где скрипты программ могли бы пройти пустыми")
-        else:
-            for piece, what in ((self.ASKS, "не спрашивает у гварда список скриптов программ"),
-                                (self.LEAVES, "не пропускает скрипты из этого списка"),
-                                (self.SAYS, "не говорит одной строкой, где они идут")):
-                if piece not in checks.text:
-                    out.append(f"{CiFile.PATH}: задание checks {what} («{piece}») — их «ok» снова будет значить «ничего не проверено»")
+        if checks is None or self.RUNS not in checks.runs:
+            out.append(f"{CiFile.PATH}: задание checks не запускает {self.RUNS} — гвард не видит, где скрипты программ могли бы пройти пустыми")
+        for piece, what in ((self.ASKS, "не спрашивает у гварда список скриптов программ"),
+                            (self.LEAVES, "не пропускает скрипты из этого списка"),
+                            (self.SAYS, "не говорит одной строкой, где они идут")):
+            if piece not in self.runs:
+                out.append(f"{self.RUNS}: программа задания checks {what} («{piece}») — их «ok» снова будет значить «ничего не проверено»")
         return out
 
 
 def main():
     parser = argparse.ArgumentParser(description="Scripts that need the Rust programs, and where CI runs them (#370).")
-    parser.add_argument("--list", action="store_true", help="print the program scripts, space-separated, for the checks job to leave out")
+    parser.add_argument("--list", action="store_true", help="print the program scripts, space-separated, for a loop over the rest")
     args = parser.parse_args()
     guard = ProgramScriptsGuard()
     if args.list:

@@ -14,6 +14,7 @@ class OwnLineInAGroup(GroupTransfer):
     """The build joins the group standing, takes the card from the neighbour, starts outside the group as it did before, and is taken in again
     while it runs. Which files it reads is said by the machine: the build's own log and the files of the SSD cache."""
 
+    SAYS = "own line"
     ENGINE, VERSION = "lineengine", "v1"
     LINE = "{home}/serve --host {host} --port {port} --model {model}"
     MODEL = "Acme/own-line-model/Q8/own-line-Q8.gguf"
@@ -28,10 +29,6 @@ class OwnLineInAGroup(GroupTransfer):
         self.neighbour = self.cell
         self.shelf = self.machine / "work"
         self.library = self.data / "models"
-
-    @staticmethod
-    def note(event, **fields):
-        print("own line " + json.dumps({"event": event, **fields}), flush=True)
 
     def answered(self, target, body):
         status, said, _ = self.w.ask("POST", target, body)

@@ -13,7 +13,10 @@ What fails:
 - shutil.which("node") outside _node.py: node is found by find_node, which also looks where nvm and fnm put it;
 - the stub loader's hook (a data: URL that calls register) written outside _node.py: probe_args writes it;
 - _node.py itself without --single-threaded in NODE_FLAGS, or a node_args or probe_args that does not put NODE_FLAGS
-  right after the path.
+  right after the path;
+- two scripts that write their probe under one name. The `checks` job runs four scripts at a time (#759), and each writes its
+  probe into scripts/ and removes it: two that share a name start node on each other's pins. test_js_topology_render.py wrote
+  under the name of test_js_client_proxies.py, and beside each other they failed 12 times out of 12.
 
 Negative self-test: scripts/test_guards_fail.py.
 
@@ -37,6 +40,8 @@ class NodeStarts:
     #: A data: URL that loads a module and calls register(): the stub loader's hook, which probe_args writes.
     HOOK = re.compile(r"data:text/javascript,.*register\(")
     STARTERS = ("node_args", "probe_args")
+    #: The name of a probe, or the start of the names a script makes from it (`f".probe_js_river_{name}.tmp.mjs"`).
+    PROBE = re.compile(r"(?:scripts/)?(\.probe_\w+)(?:\.tmp\.mjs)?")
     #: The path given to the starters when _node.py is checked: any path will do.
     SAMPLE = "/opt/node/bin/node"
 
@@ -65,9 +70,8 @@ class NodeStarts:
         return names
 
     @classmethod
-    def problems_in(cls, rel: str, src: str):
+    def problems_in(cls, tree):
         """Every place of one script that starts node by hand, as (line, what is wrong)."""
-        tree = ast.parse(src)
         names = cls.node_names(tree)
         bad = {}
         for n in ast.walk(tree):
@@ -102,14 +106,23 @@ class NodeStarts:
             bad.append(f"scripts/{self.HOME}: probe_args не ставит NODE_FLAGS сразу за путём к node")
         return bad
 
+    @classmethod
+    def probes(cls, tree) -> set:
+        """The names of the probes a script writes."""
+        said = (n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str))
+        return {found.group(1) for found in map(cls.PROBE.fullmatch, said) if found}
+
     def problems(self):
-        bad, starts = self.home_problems(), 0
+        bad, starts, writers = self.home_problems(), 0, {}
         for path in self.scripts():
-            src = path.read_text(encoding="utf-8")
+            tree = ast.parse(path.read_text(encoding="utf-8"))
             rel = path.relative_to(self.root).as_posix()
-            bad += [f"{rel}:{line}: {what}" for line, what in self.problems_in(rel, src)]
-            starts += sum(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in self.STARTERS
-                          for n in ast.walk(ast.parse(src)))
+            bad += [f"{rel}:{line}: {what}" for line, what in self.problems_in(tree)]
+            starts += sum(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in self.STARTERS for n in ast.walk(tree))
+            for name in self.probes(tree):
+                writers.setdefault(name, []).append(rel)
+        bad += [f"{' и '.join(scripts)} пишут пробу под одним именем {name}.tmp.mjs — задание checks пускает скрипты рядом (#759), "
+                "и один запускает node на пробе другого" for name, scripts in sorted(writers.items()) if len(scripts) > 1]
         return bad, starts
 
 

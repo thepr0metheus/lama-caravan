@@ -47,10 +47,22 @@ substitutes for the MR. The optional manual scout recording is separate from the
 Only the job's `cargo test --locked --workspace` sets `CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
 It retains source lines for backtraces, default debug assertions and the full test selection.
 Local builds, Clippy and the release profile (including fat LTO) keep their settings. Cache keys
-use `rust-line-tables` with the same lock and toolchain files. The first build in each runner slot
-is cold so the archive does not carry both sets of test artifacts. The existing `rust-` cleanup
-still covers old keys. Compare warm runs separately. Cargo's test-profile time covers all
-compiling targets, not just admin. The container peak at its limit cannot measure memory demand.
+use `rust-line-tables-scout-apart` with the same lock and toolchain files. The first build in each
+runner slot is cold so the archive does not carry both sets of test artifacts, nor the scout's old
+build folder. The existing `rust-` cleanup still covers old keys. Compare warm runs separately.
+Cargo's test-profile time covers all compiling targets, not just admin. The container peak at its
+limit cannot measure memory demand.
+
+The job makes its two release builds at the same time, the controller and the proxy in `rust/target`,
+the scout in `rust/target/scout` (#759). Two cargo commands on one build folder wait for each other,
+so the scout's has a folder of its own. It lies inside the cached one, so one record of
+`scripts/ci_rust_cache.py` covers both. The job waits for both and fails if either failed.
+`scripts/test_ci_release_builds.py` runs that step with a stand-in for cargo.
+
+The `checks` job runs the scripts through `scripts/ci_checks.py`: the short ones four at a time,
+`test_guards_fail.py` and `test_public_copy_guards.py` alone. A script therefore writes only into a
+temporary folder of its own, or under a name no other script uses. `check_ci_merge.py` pins the whole
+text of `ci_checks.py`, so a change of it needs the new hash there, in the same reviewed diff.
 
 For rollback, first restore the default-branch workflow rule alongside the MR rule in a reviewed
 MR. Update the guard and its negative tests in that MR. Keep every MR check. Verify a successful
@@ -163,6 +175,14 @@ machine paired from the board, a model, a cell, a client's request through the e
 Each run gives its controller an entry port of its own and a range of cell ports of its own, held
 against other processes (`PortBlock` in `scripts/_ports.py`), so two sessions on one Mac may run
 them at once.
+
+`test_rust_whole.py` tells five stories, each on a caravan of its own, and nearly all of their time is
+waiting: a machine's beat, a group's minute, a report that comes late. So they are told beside each
+other (`scripts/_whole_stories.py`, #759). The CI job tells three beside the main one
+(`--beside 3`). A desk's Mac, which other desks load, tells one by default, as before. Three of the
+stories wait until the main one has a machine, a model and a running cell: without those none of them
+can pass, and the main one's own words say what is broken. The log keeps the order of the stories,
+and the ends of the programs' logs stand with the story that failed.
 
 A comparison sees only what it was asked. So a rule that can lose data has a permanent test beside
 its code, and every such test has been seen to go red on a broken copy of the rule.

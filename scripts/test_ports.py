@@ -14,9 +14,12 @@ process's, on the real one.
 
 Run: python3 scripts/test_ports.py
 """
+import contextlib
 import socket
 import subprocess
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from _ports import PORTS, PortBlock, PortPool, free_port
@@ -85,6 +88,30 @@ class BlockKernel:
                 kernel.closed += 1
                 kernel.held.discard(self.port)
         return Sock()
+
+
+class Meeting(set):
+    """What a pool gave, where two threads that ask at once meet: each has looked before either has written."""
+
+    def __init__(self):
+        super().__init__()
+        self.both = threading.Barrier(2)
+
+    def __contains__(self, port):
+        there = super().__contains__(port)
+        with contextlib.suppress(threading.BrokenBarrierError):
+            self.both.wait(0.3)  # The other never comes where one asks after the other.
+        return there
+
+
+def threads():
+    print("two threads ask at once:")
+    pool = PortPool(ScriptedKernel([5000, 5000, 5001]))
+    pool.given = Meeting()
+    with ThreadPoolExecutor(max_workers=2) as askers:
+        got = sorted(asker.result() for asker in [askers.submit(pool.take) for _ in range(2)])
+    check(got == [5000, 5001],
+          f"the kernel offers 5000 to both: one gets it, the other draws again (got {got}) — the stories of test_rust_whole.py ask so (#759)")
 
 
 def blocks():
@@ -158,6 +185,8 @@ def main():
     pool = PortPool(cycling)
     many = [pool.take() for _ in range(100)]
     check(len(set(many)) == 100, "a hundred asks of a kernel that offers 150 numbers over and over: a hundred different ports")
+
+    threads()
 
     print("a kernel with no new port:")
     stuck = ScriptedKernel([7000] * 500)

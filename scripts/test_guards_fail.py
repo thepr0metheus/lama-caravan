@@ -749,7 +749,7 @@ BREAKAGES = {
     "check_ci_merge": [
         ([], ".gitlab-ci.yml", "    - python3 --version\n", "    - exit 0\n    - python3 --version\n"),
         ([], ".gitlab-ci.yml", "    CARGO_TERM_COLOR: never\n", '    CARGO_TERM_COLOR: never\n    "RUSTFLAGS": "-C debug-assertions=no"\n'),
-        ([], ".gitlab-ci.yml", "      prefix: rust-line-tables\n", "      prefix: rust\n"),
+        ([], ".gitlab-ci.yml", "      prefix: rust-line-tables-scout-apart\n", "      prefix: rust-line-tables\n"),
         ([], ".gitlab-ci.yml", "workflow:\n  rules:\n", "workflow:\n  rules:\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n"),
         ([], ".gitlab-ci.yml", "workflow:\n  rules:\n", "workflow:\n  rules:\n    - when: never\n"),
         ([], ".gitlab-ci.yml", "checks:\n", "checks:\n  rules: [{changes: ['*.py']}]\n"),
@@ -765,13 +765,24 @@ BREAKAGES = {
         ([], ".gitlab-ci.yml", "    - python3 scripts/test_rust_conformance.py --slow\n", "    - python3 scripts/test_rust_conformance.py\n"),
         ([], ".gitlab-ci.yml", "    - python3 scripts/test_rust_admin_conformance.py\n", ""),
         ([], ".gitlab-ci.yml", "    - python3 scripts/test_rust_scout_conformance.py\n", "    - python3 scripts/test_rust_scout_conformance.py || true\n"),
-        ([], ".gitlab-ci.yml", "      exit $fail\n", "      exit 0\n"),
+        # The program of the `checks` job is a step of a file of its own (#759): a script failed and the job passes, a failure swallowed, a
+        # script lost, an early end. `test_ci_checks` below names what each of them breaks.
+        ([], "scripts/ci_checks.py", "return 0 if Checks(parser.parse_args().root.resolve()).run() else 1",
+         "Checks(parser.parse_args().root.resolve()).run()\n    return 0"),
+        ([], "scripts/ci_checks.py", "return Ended(run.returncode == 0, ", "return Ended(True, "),
+        ([], "scripts/ci_checks.py", "if script != self.OF_THE_REPORT and", 'if script not in (self.OF_THE_REPORT, "scripts/test_ports.py") and'),
+        ([], "scripts/ci_checks.py", '        """Every script told; whether all of them passed."""\n',
+         '        """Every script told; whether all of them passed."""\n        return True\n'),
+        ([], ".gitlab-ci.yml", "    - python3 scripts/ci_checks.py\n", "    - python3 scripts/ci_checks.py || true\n"),
         ([], ".gitlab-ci.yml", "    - CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace\n", ""),
         ([], ".gitlab-ci.yml", "cargo test --locked --workspace", "cargo test --locked --workspace -- --skip admin"),
         ([], ".gitlab-ci.yml", "CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo", "CARGO_PROFILE_TEST_DEBUG=0 cargo"),
         ([], ".gitlab-ci.yml", "    CARGO_TERM_COLOR: never\n", "    CARGO_TERM_COLOR: never\n    CARGO_PROFILE_RELEASE_LTO: off\n"),
         ([], ".gitlab-ci.yml", "    - cd rust\n", "    - cd rust\n    - export CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=false\n"),
-        ([], ".gitlab-ci.yml", "    - cargo build --locked --release -p proxy -p admin\n", ""),
+        # The two release builds at the same time (#759): one is not built, one that failed passes, one is left running.
+        ([], ".gitlab-ci.yml", "      cargo build --locked --release -p proxy -p admin || programs=$?\n", ""),
+        ([], ".gitlab-ci.yml", '      wait "$scout" || machine=$?\n', '      wait "$scout" || true\n'),
+        ([], ".gitlab-ci.yml", '      wait "$scout" || machine=$?\n', ""),
         ([], ".gitlab-ci.yml", "workflow:\n", 'variables: {RUSTFLAGS: "-C debug-assertions=no"}\nworkflow:\n'),
         ([], "rust/Cargo.toml", 'lto = "fat"', 'lto = "off"'),
         ([], "rust/Cargo.toml", "[profile.release]", "[profile.test]\ndebug-assertions = false\n\n[profile.release]"),
@@ -1932,7 +1943,9 @@ BREAKAGES = {
         ([], ".gitlab-ci.yml", '    CARAVAN_RUST_REQUIRED: "1"\n    CARAVAN_RUST_ADMIN_BIN: rust/target/release/caravan-admin\n',
          "    CARAVAN_RUST_ADMIN_BIN: rust/target/release/caravan-admin\n"),
         # `checks` running them again: the eight quiet «ok» lines are back.
-        ([], ".gitlab-ci.yml", '        case " $elsewhere " in *" $f "*) continue ;; esac\n', ""),
+        ([], "scripts/ci_checks.py", " and script not in self.elsewhere]", "]"),
+        # `checks` running something else than the program this guard reads.
+        ([], ".gitlab-ci.yml", "    - python3 scripts/ci_checks.py\n", "    - python3 scripts/check_ci_coverage.py\n"),
         # The boot smoke's breakages run nowhere: the self-test in `checks` names them as run elsewhere, and elsewhere is gone.
         ([], ".gitlab-ci.yml", "    - python3 scripts/test_guards_fail.py --only check_boot_smoke\n", ""),
         # A new script that passes without a program, and no job runs it with one.
@@ -1971,11 +1984,29 @@ BREAKAGES = {
         ([], ".gitlab-ci.yml", "      prefix: rust", "      prefix: cargo"),
         # A key without the compiler: a new Rust is restored into the old build.
         ([], ".gitlab-ci.yml", "        - rust/rust-toolchain.toml\n", ""),
+        # The scout's build in a folder nobody keeps: made from nothing by every job, and nothing says so (#759).
+        ([], ".gitlab-ci.yml", "CARGO_TARGET_DIR=target/scout cargo", "CARGO_TARGET_DIR=../scout-target cargo"),
         # CARGO_HOME back in the image: cargo downloads its crates past the cache.
         ([], ".gitlab-ci.yml", "    CARGO_HOME: $CI_PROJECT_DIR/.cargo-home\n", ""),
         # Another job restoring the build with no check at all.
         ([], ".gitlab-ci.yml", "rust-conformance:\n  image: python:3.12\n",
          "rust-conformance:\n  image: python:3.12\n  cache:\n    key: rust\n    paths:\n      - rust/target/\n"),
+    ],
+    # What scripts/ci_checks.py does, on a made-up tree (issue #759). Its text is pinned by check_ci_merge, and a pin is moved together with
+    # the text: here each way a check could be lost while the job passes is seen by what it does.
+    "test_ci_checks": [
+        # A script failed, and the job passes.
+        ([], "scripts/ci_checks.py", "return 0 if Checks(parser.parse_args().root.resolve()).run() else 1",
+         "Checks(parser.parse_args().root.resolve()).run()\n    return 0"),
+        # A failure swallowed: the script's line says «ok».
+        ([], "scripts/ci_checks.py", "return Ended(run.returncode == 0, ", "return Ended(True, "),
+        # A script lost: the last one found never runs, and nothing says so.
+        ([], "scripts/ci_checks.py", "self.here = [script for script in found if", "self.here = [script for script in found[:-1] if"),
+        # An early end: the first failure hides every script after it.
+        ([], "scripts/ci_checks.py", '                self.say(f"FAIL {script}\\n{end.output}")\n',
+         '                self.say(f"FAIL {script}\\n{end.output}")\n                return False\n'),
+        # A long one beside the short ones: eight processes at a time, and the `rust` job waits for its cores.
+        ([], "scripts/ci_checks.py", "while wait(short.values(), self.SILENT).not_done:", "while False:"),
     ],
     # Every CI job ends its script by saying the most memory its container held (issue #531): the runner's slots are sized by these
     # lines. Each breakage is a way a job ends silent, or says a number that is not its peak.
@@ -2402,6 +2433,9 @@ BREAKAGES = {
          "register('{harness.as_uri()}');\", str(path)], capture_output=True"),
         ([], "scripts/_node.py", 'NODE_FLAGS = ("--single-threaded",)', "NODE_FLAGS = ()"),
         ([], "scripts/check_static_modules.py", "    node = find_node()\n", '    node = shutil.which("node")\n'),
+        # Two scripts with one probe: beside each other in the `checks` job, each runs the other's pins (#759). The names stand without
+        # their beginning: the guard reads this file too.
+        ([], "scripts/test_js_topology_render.py", "js_topology_render.tmp.mjs", "js_client_proxies.tmp.mjs"),
     ],
     # A snapshot's answer is written in one place, emit() in scripts/_js_pins.py (issue #190): the answer
     # printed with console.log and then process.exit(0) is cut at the pipe's ~64 KB, and the reader blames
@@ -2444,8 +2478,8 @@ BREAKAGES = {
         # The written file is not handed over: no way to take the recording from the job's trace.
         ([], ".gitlab-ci.yml", "    - base64 -w 76 tests/frozen/scout.jsonl\n", ""),
         # The comparison may run with no binary and say "nothing compared": the re-recording would print the old file back as fresh.
-        ([], ".gitlab-ci.yml", '    CARAVAN_RUST_REQUIRED: "1"\n    CARAVAN_RUST_SCOUT_BIN: rust/target/x86_64-unknown-linux-musl/release/caravan-scout\n  script:\n    - python3 scripts/test_rust_scout_conformance.py\n',
-         '    CARAVAN_RUST_SCOUT_BIN: rust/target/x86_64-unknown-linux-musl/release/caravan-scout\n  script:\n    - python3 scripts/test_rust_scout_conformance.py\n'),
+        ([], ".gitlab-ci.yml", '    CARAVAN_RUST_REQUIRED: "1"\n    CARAVAN_RUST_SCOUT_BIN: rust/target/scout/x86_64-unknown-linux-musl/release/caravan-scout\n  script:\n    - python3 scripts/test_rust_scout_conformance.py\n',
+         '    CARAVAN_RUST_SCOUT_BIN: rust/target/scout/x86_64-unknown-linux-musl/release/caravan-scout\n  script:\n    - python3 scripts/test_rust_scout_conformance.py\n'),
         # A racing field exempted without a witness: the list grows because a run was red once, and the promise stops promising.
         ([], "scripts/test_rust_scout_conformance.py",
          'RACING_BY_RECORDING = {"ready": "two recordings of one scout binary, minutes apart on 2026-12-01 (jobs 9325 and 9326): '
@@ -2939,6 +2973,8 @@ def main():
     # cases (the rings of #206 and #208 put back) must actually run, or they are decoration. Named here.
     guards.append("test_js_boot")
     guards.append("test_js_llama_edit")
+    # And the program that runs them all in CI: a check it loses is a check nobody runs (#759).
+    guards.append("test_ci_checks")
     # So is the mirror's: one rule read by the sync's greps and by check_public_leaks.py, and the pair has to
     # be watched parting (issue #236).
     guards.append("test_public_leaks_agree")

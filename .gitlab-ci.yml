@@ -2,9 +2,9 @@
 # the public copy's and is switched off there, so this is the first place the whole list runs on
 # every merge request.
 #
-# The scripts are found on disk by a glob, so a new scripts/check_*.py or scripts/test_*.py joins the
-# run by itself. scripts/check_ci_coverage.py still guards the list in the workflow. Two scripts the
-# glob does not match run by name below, with their flags.
+# The scripts are found on disk by a glob (scripts/ci_checks.py), so a new scripts/check_*.py or
+# scripts/test_*.py joins the run by itself. scripts/check_ci_coverage.py still guards the list in the
+# workflow. Two scripts the glob does not match run by name below, with their flags.
 #
 # Only an MR starts a pipeline. Protected main requires a successful pipeline and semi-linear
 # history without automatic rebase: its merge commit has the tested tree. Verify the six jobs
@@ -119,30 +119,9 @@ checks:
         cp "$f" /tmp/check.mjs
         node --check /tmp/check.mjs || { echo "FAIL $f"; exit 1; }
       done
-    # All the guards and tests. A passing script prints one line — its name and its own last line, so the log says what it
-    # measured and not only that it passed (a guard that could not measure says so there, #363) — a failing one prints its
-    # output, and the job fails at the end, so one run shows every red script and not only the first.
-    #
-    # The scripts that start the Rust programs are left out here (#370): this image has none, and they would pass with nothing
-    # checked — «boot smoke: SKIPPED» read «ok» in every green pipeline. They run in the jobs below that have the programs, with
-    # CARAVAN_RUST_REQUIRED="1"; scripts/check_ci_program_scripts.py finds them and holds them to those jobs.
-    - |
-      fail=0
-      elsewhere=$(python3 scripts/check_ci_program_scripts.py --list) || { echo "FAIL scripts/check_ci_program_scripts.py --list"; exit 1; }
-      echo "mr-report: scripts/check_mr_report.py reads MR inputs there; scripts/test_mr_report_check.py exercises it here"
-      for f in scripts/check_*.py scripts/test_*.py; do
-        if [ "$f" = scripts/check_mr_report.py ]; then continue; fi
-        case " $elsewhere " in *" $f "*) continue ;; esac
-        if out=$(python3 "$f" 2>&1); then
-          echo "ok   $f: $(printf '%s\n' "$out" | tail -n 1)"
-        else
-          echo "FAIL $f"
-          echo "$out"
-          fail=1
-        fi
-      done
-      echo "not here: $(set -- $elsewhere; echo $#) scripts need the Rust programs and run in the rust-* jobs: $elsewhere"
-      exit $fail
+    # All the guards and tests, four at a time (#759), but for the ones that start the Rust programs: this image has none, and they
+    # run in the jobs below that have them. A line for each script that passed, its whole output for each that failed.
+    - python3 scripts/ci_checks.py
 
 # The caravan's Rust (docs/rust-code.md): the compiler's own checks, the tests, the program. The image is ci/rust.Dockerfile: the Rust
 # of rust/rust-toolchain.toml (scripts/check_rust_contract.py holds the two equal) with clippy, rustfmt, the musl target, and the
@@ -165,8 +144,9 @@ rust:
   cache:
     key:
       # A new lock or a new compiler starts a new cache: the old build is not restored into one it does not fit.
-      # Start clean once: otherwise each archive keeps both sets of test artifacts indefinitely.
-      prefix: rust-line-tables
+      # So does a new prefix, for a build that keeps its files elsewhere: every archive would carry the old ones for good, the test
+      # artifacts of before #691 and the scout's folder of before #759.
+      prefix: rust-line-tables-scout-apart
       files:
         - rust/Cargo.lock
         - rust/rust-toolchain.toml
@@ -181,8 +161,22 @@ rust:
     - cargo clippy --locked --workspace --all-targets -- -D warnings
     # Only this command changes profile settings. Keep assertions, test selection and release intact.
     - CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace
-    - cargo build --locked --release -p proxy -p admin
-    - cargo build --locked --release --target x86_64-unknown-linux-musl -p scout
+    # The two release builds at the same time (#759): one after the other they took about 160 s and 45 s. Two cargo commands on one build
+    # folder wait for each other, so the scout's has a folder of its own, inside the one the cache keeps. What it says stands whole after
+    # the words of the other. Either one that failed fails the job, once both have ended.
+    - |
+      said=$(mktemp)
+      CARGO_TARGET_DIR=target/scout cargo build --locked --release --target x86_64-unknown-linux-musl -p scout > "$said" 2>&1 &
+      scout=$!
+      programs=0
+      cargo build --locked --release -p proxy -p admin || programs=$?
+      machine=0
+      wait "$scout" || machine=$?
+      cat "$said"
+      if [ "$programs" != 0 ] || [ "$machine" != 0 ]; then
+        echo "FAIL release builds: the controller and the proxy ended with $programs, the scout with $machine"
+        exit 1
+      fi
     # THIRD-PARTY-NOTICES.md whole, licence texts included, as cargo says it now (issue #233): the checks job, with no cargo, holds
     # it to the lock alone. The build fetched the crates of Linux; the notices read the Mac scout's too, so every crate comes first.
     - cargo fetch --locked
@@ -191,7 +185,7 @@ rust:
   artifacts:
     paths:
       - rust/target/release/caravan-proxy
-      - rust/target/x86_64-unknown-linux-musl/release/caravan-scout
+      - rust/target/scout/x86_64-unknown-linux-musl/release/caravan-scout
       - rust/target/release/caravan-admin
     expire_in: 1 day
 
@@ -216,13 +210,13 @@ rust-admin-conformance:
     CARAVAN_RUST_REQUIRED: "1"
     CARAVAN_RUST_ADMIN_BIN: rust/target/release/caravan-admin
     CARAVAN_RUST_PROXY_BIN: rust/target/release/caravan-proxy
-    CARAVAN_RUST_SCOUT_BIN: rust/target/x86_64-unknown-linux-musl/release/caravan-scout
+    CARAVAN_RUST_SCOUT_BIN: rust/target/scout/x86_64-unknown-linux-musl/release/caravan-scout
   script:
     - python3 scripts/test_rust_admin_conformance.py
     - python3 scripts/test_rust_engine_catalog.py
     - python3 scripts/test_rust_param_agent.py
     - python3 scripts/test_rust_alone.py
-    - python3 scripts/test_rust_whole.py
+    - python3 scripts/test_rust_whole.py --beside 3
     - python3 scripts/check_boot_smoke.py
     # The boot smoke's own breakages, seen failing where the controller is (#370): the `checks` job names it as run here.
     - python3 scripts/test_guards_fail.py --only check_boot_smoke
@@ -235,7 +229,7 @@ rust-scout-conformance:
   needs: [rust]
   variables:
     CARAVAN_RUST_REQUIRED: "1"
-    CARAVAN_RUST_SCOUT_BIN: rust/target/x86_64-unknown-linux-musl/release/caravan-scout
+    CARAVAN_RUST_SCOUT_BIN: rust/target/scout/x86_64-unknown-linux-musl/release/caravan-scout
   script:
     - python3 scripts/test_rust_scout_conformance.py
 

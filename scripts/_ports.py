@@ -15,6 +15,7 @@ Import `free_port` from here; check_test_ports.py refuses a new copy of the eigh
 A range of ports is the other thing given here, `PortBlock`: held, not only numbered, for it is safe against other processes too.
 """
 import socket
+import threading
 
 
 class PortPool:
@@ -27,18 +28,22 @@ class PortPool:
     def __init__(self, make_socket=socket.socket):
         self.make_socket = make_socket
         self.given = set()
+        #: One asks at a time: the stories of test_rust_whole.py ask from threads of their own (issue #759), and two that look at once both
+        #: find the port new.
+        self.asking = threading.Lock()
 
     def take(self):
-        for _ in range(self.ATTEMPTS):
-            sock = self.make_socket()
-            try:
-                sock.bind(("127.0.0.1", 0))
-                port = sock.getsockname()[1]
-            finally:
-                sock.close()
-            if port not in self.given:
-                self.given.add(port)
-                return port
+        with self.asking:
+            for _ in range(self.ATTEMPTS):
+                sock = self.make_socket()
+                try:
+                    sock.bind(("127.0.0.1", 0))
+                    port = sock.getsockname()[1]
+                finally:
+                    sock.close()
+                if port not in self.given:
+                    self.given.add(port)
+                    return port
         raise RuntimeError(f"no port the kernel has not already given in {self.ATTEMPTS} draws")
 
 

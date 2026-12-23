@@ -205,6 +205,8 @@ jobs:
           python3 scripts/test_rust_param_agent.py
           python3 scripts/test_rust_alone.py
           python3 scripts/test_rust_whole.py
+          # Its stories told beside each other, by made-up ones: the log's order, a failure named, who waits for whom (issue #759).
+          python3 scripts/test_whole_stories.py
           # The stand on the programs of this tree: an assembly of llama.cpp and one of vLLM started from its bench (issues #571, #585).
           python3 scripts/test_stand_whole.py
           python3 scripts/check_oauth_owner.py
@@ -474,12 +476,16 @@ jobs:
           # The scripts that need the Rust programs run where the programs are, never as a quiet pass (issue #370).
           python3 scripts/check_ci_program_scripts.py
           python3 scripts/test_program_scripts_required.py
+          # The program of the CI job that runs these scripts four at a time: none lost, none failed in silence (issue #759).
+          python3 scripts/test_ci_checks.py
           # Only a complete MR pipeline can replace the second run on main (#691).
           python3 scripts/check_ci_merge.py
           python3 scripts/test_ci_merge.py
           # The Rust build kept between pipelines, trusted only for the sources it was built from, and every job's memory peak (#531).
           python3 scripts/check_ci_rust_cache.py
           python3 scripts/test_ci_rust_cache.py
+          # The two release builds of that job at the same time: neither lost, neither left running, their lines apart (issue #759).
+          python3 scripts/test_ci_release_builds.py
           python3 scripts/check_ci_memory_peak.py
           python3 scripts/test_ci_memory_peak.py
           # The CI jobs' own images with their tools in, each the one its file in ci/ makes (issue #532).

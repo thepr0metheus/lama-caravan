@@ -58,15 +58,16 @@ class Provider(BaseHTTPRequestHandler):
 
 
 class Check:
-    """What was expected and did not come."""
+    """What was expected and did not come, and where it is said (`say`)."""
 
-    def __init__(self):
+    def __init__(self, say=print):
         self.failed = []
+        self.say = say
 
     def that(self, fact, words):
         if not fact:
             self.failed.append(words)
-            print(f"FAIL {words}")
+            self.say(f"FAIL {words}")
 
 
 class Caravan:

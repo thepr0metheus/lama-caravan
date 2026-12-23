@@ -11,6 +11,8 @@ class GroupTransfer:
     """A client of the public routes and an observer of the scout and proxy. One assembly throughout."""
 
     POST = "/api/on-demand/group/transfer"
+    #: What its lines begin with.
+    SAYS = "transfer"
 
     def __init__(self, whole, model, contents, name):
         self.w = whole
@@ -23,9 +25,8 @@ class GroupTransfer:
         self.machine = whole.scout.base
         self.trace = self.machine / "model.jsonl"
 
-    @staticmethod
-    def note(event, **fields):
-        print("transfer " + json.dumps({"at": time.time(), "event": event, **fields}), flush=True)
+    def note(self, event, **fields):
+        self.w.check.say(f"{self.SAYS} " + json.dumps({"at": time.time(), "event": event, **fields}))
 
     @staticmethod
     def require(condition, detail):

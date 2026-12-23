@@ -6,8 +6,13 @@ with stand-ins for the other two: what those comparisons cannot see is a seam be
 controller's library to the scout's cache byte for byte, a cell starts, a client's request goes through the entry to it and is written in the journal, and all of it goes away
 again. The card and the cell's server are stand-ins: scripts/test_rust_scout_conformance.py's. Nothing of the machine is touched but its processes.
 
-Run: python3 scripts/test_rust_whole.py    (after `cargo build --release -p proxy -p admin -p scout` in rust/)
+That is the main story. The others are of groups on demand on a machine with two cards, and all of them are told beside each other, each on a caravan of
+its own (scripts/_whole_stories.py, #759): nearly all of their minutes is waiting. CI tells three beside the main one; a desk's machine, which other
+desks load, one, as before #759.
+
+Run: python3 scripts/test_rust_whole.py [--beside N]    (after `cargo build --release -p proxy -p admin -p scout` in rust/)
 """
+import argparse
 import contextlib
 import hashlib
 import http.client
@@ -23,7 +28,6 @@ import tempfile
 import threading
 import time
 import tomllib
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -31,6 +35,7 @@ from _contract import Contract  # noqa: E402
 from _ports import free_port  # noqa: E402
 from _whole_late_report import LateReport  # noqa: E402
 from _whole_own_line import OwnLineInAGroup  # noqa: E402
+from _whole_stories import Stories, Story  # noqa: E402
 from _whole_transfer import GroupTransfer  # noqa: E402
 from test_rust_alone import Caravan, Check, SlowClient, listening, until  # noqa: E402
 from test_rust_scout_conformance import StandIns  # noqa: E402
@@ -553,7 +558,7 @@ class Whole:
         self.check.that(not copied.exists(), "the clearing left the copy")
         said = self.ask("POST", "/api/topology/client-llama/cache-keep", {**where, "keep": 1})[1].get("modelCache") or {}
         if not said.get("canThrough"):
-            print("rust whole: no FUSE on this machine, the way through the controller was not tried")
+            self.check.say("rust whole: no FUSE on this machine, the way through the controller was not tried")
             return
         status, answer, _ = self.ask("POST", "/api/topology/client-llama/cache-off", {**where, "off": True, "library": ""})
         self.check.that(status == 200 and (answer.get("modelCache") or {}).get("through") is True, f"turning it off with no folder: {status} {answer}")
@@ -582,7 +587,7 @@ class Whole:
         if scoped:
             self.check.that(until(lambda: not Path(f"/proc/{child}").exists(), 20), f"what the cell left stayed: pid {child}")
             return
-        print("rust whole: the machine makes no scopes here, what a cell leaves behind was not looked for")
+        self.check.say("rust whole: the machine makes no scopes here, what a cell leaves behind was not looked for")
         os.kill(child, signal.SIGKILL)
 
     def comes_back_with_what_was_saved(self):
@@ -613,7 +618,7 @@ class Whole:
     def a_machine_that_was_off_starts_what_was_saved(self):
         """The settings changed while the machine was off, and the scout could not be told: at its boot it asks the controller, and starts what is saved now. Only where a machine says which boot it is: elsewhere nothing starts at boot."""
         if not Path("/proc/sys/kernel/random/boot_id").exists():
-            print("rust whole: this machine says no boot id, a start at boot was not tried")
+            self.check.say("rust whole: this machine says no boot id, a start at boot was not tried")
             return
         self.cell_id = self.board_id
         config = {"MODEL_FILE": MODEL, "CTX_SIZE": "2048", "PARALLEL": "3", "MODEL_NAME": NAME}
@@ -767,8 +772,9 @@ class Whole:
         self.board_id = self.cell_id = self.saved({"DEVICE": "CUDA0", "MODEL_FILE": MODEL, "CTX_SIZE": "2048", "N_GPU_LAYERS": "99", "MODEL_NAME": NAME})
         story(self)
 
-    def run(self):
-        for step in (self.pair, self.model_comes, self.start_cell, self.a_fast_disk_for_the_groups, self.measured_in_a_group, self.one_copy_of_an_assembly, self.through_the_scout_s_door, self.places_reach_the_board, self.through_the_entry, self.a_page_writes_to_a_stopped_assembly, self.both_assemblies_answer_on_one_card, self.stop_cell, self.cache_turned_off, self.cache_cleared, self.through_the_controller, self.what_a_cell_left_goes_with_its_stop, self.comes_back_with_what_was_saved, self.a_machine_that_was_off_starts_what_was_saved, self.a_mark_outlives_its_model, self.cannot_replace_itself, self.a_cell_to_keep, self.let_go, self.a_new_scout_finds_its_cells):
+    def run(self, its_cell_runs):
+        """The steps in their order. `its_cell_runs` is told once a machine is paired, a model came to it and a cell ran."""
+        for step in (self.pair, self.model_comes, self.start_cell, its_cell_runs, self.a_fast_disk_for_the_groups, self.measured_in_a_group, self.one_copy_of_an_assembly, self.through_the_scout_s_door, self.places_reach_the_board, self.through_the_entry, self.a_page_writes_to_a_stopped_assembly, self.both_assemblies_answer_on_one_card, self.stop_cell, self.cache_turned_off, self.cache_cleared, self.through_the_controller, self.what_a_cell_left_goes_with_its_stop, self.comes_back_with_what_was_saved, self.a_machine_that_was_off_starts_what_was_saved, self.a_mark_outlives_its_model, self.cannot_replace_itself, self.a_cell_to_keep, self.let_go, self.a_new_scout_finds_its_cells):
             step()
             if self.check.failed:
                 return
@@ -1049,7 +1055,7 @@ class TakingARelease:
 
     def run(self):
         if Bundles.kind() is None:
-            print("rust whole: the release stories skipped, no release is built for this machine's kind (contract/scout_platforms.json)")
+            self.check.say("rust whole: the release stories skipped, no release is built for this machine's kind (contract/scout_platforms.json)")
             return
         for step in (self.nothing_to_hand_out, self.handed_out, self.pair, self.refused_and_nothing_changes, self.taken, self.service_starts_the_new_one,
                      self.follows_only_a_changed_scout, self.waits_for_a_stream_through_its_entry):
@@ -1064,6 +1070,33 @@ def programs():
     named = {"admin": ("CARAVAN_RUST_ADMIN_BIN", "caravan-admin"), "proxy": ("CARAVAN_RUST_PROXY_BIN", "caravan-proxy"), "scout": ("CARAVAN_RUST_SCOUT_BIN", "caravan-scout")}
     found = {key: Path(os.environ.get(variable) or release / name).resolve() for key, (variable, name) in named.items()}
     return found if all(path.exists() for path in found.values()) else None
+
+
+def one_machine(base, found, check, its_cell_runs):
+    """The main story: a machine paired from the board, its model, its cell and a client's request, then a scout that takes a release."""
+    library = base / "controller" / "data" / "models" / MODEL
+    library.parent.mkdir(parents=True)
+    library.write_bytes(MODEL_BYTES)
+    caravan = Caravan(base / "controller", found["admin"], found["proxy"], {"LLAMA_TOPOLOGY_SERVER_URL": "http://127.0.0.1:{port}"})
+    scout = None
+    try:
+        caravan.wait()
+        caravan.sign_in()
+        (base / "machine").mkdir()
+        scout = Scout(base / "machine", found["scout"])
+        until(lambda: listening(scout.port), 15)
+        Whole(caravan, scout, check).run(its_cell_runs)
+        if not check.failed:
+            scout.stop()
+            scout = None
+            (base / "machine-two").mkdir()
+            taking = TakingARelease(caravan, base / "machine-two", found["scout"], check)
+            scout = taking.scout
+            taking.run()
+    finally:
+        if scout:
+            scout.stop()
+        caravan.stop()
 
 
 def two_card_stand(base, found, check, story):
@@ -1088,58 +1121,38 @@ def two_card_stand(base, found, check, story):
         caravan.stop()
 
 
+def told(base, found, beside_at_once):
+    """The stories of this test, each on a caravan of its own in a folder of its own under `base`, `beside_at_once` of them beside the main one."""
+    def on_two_cards(name, story):
+        return Story(name, base / name, lambda folder, check: two_card_stand(folder, found, check, story))
+
+    def late(enabled):
+        return on_two_cards(f"late-{enabled}", lambda whole: LateReport(whole, MODEL, MODEL_BYTES, NAME).run(enabled))
+
+    stories = Stories(
+        Story("main", base / "main", lambda folder, check: one_machine(folder, found, check, stories.begin)),
+        beside=[on_two_cards("own-line", lambda whole: OwnLineInAGroup(whole).run())],
+        later=[on_two_cards("transfer", lambda whole: GroupTransfer(whole, MODEL, MODEL_BYTES, NAME).run()), late(False), late(True)],
+        beside_at_once=beside_at_once)
+    return stories
+
+
 def main():
+    parser = argparse.ArgumentParser(description="The caravan in Rust whole, its three programs together.")
+    parser.add_argument("--beside", type=int, default=1, metavar="N", help="how many stories are told beside the main one at a time (default: 1)")
+    beside = parser.parse_args().beside
+    if beside < 1:
+        parser.error("--beside: one at least")
     found = programs()
     if found is None:
         if os.environ.get("CARAVAN_RUST_REQUIRED"):
             raise SystemExit("the three programs are not there")
         print("rust whole: skipped, the programs are not there")
         return 0
-    check, beside = Check(), Check()
-    with tempfile.TemporaryDirectory(prefix="rust-whole-") as raw, ThreadPoolExecutor(max_workers=1) as aside:
+    check = Check()
+    with tempfile.TemporaryDirectory(prefix="rust-whole-") as raw:
         base = Path(raw).resolve()
-        # Most of this story is the minute a neighbour keeps its card (#756): it is told while the others are, on a caravan of its own.
-        own_line = aside.submit(two_card_stand, base / "own-line", found, beside, lambda whole: OwnLineInAGroup(whole).run())
-        library = base / "controller" / "data" / "models" / MODEL
-        library.parent.mkdir(parents=True)
-        library.write_bytes(MODEL_BYTES)
-        caravan = Caravan(base / "controller", found["admin"], found["proxy"], {"LLAMA_TOPOLOGY_SERVER_URL": "http://127.0.0.1:{port}"})
-        scout = None
-        try:
-            caravan.wait()
-            caravan.sign_in()
-            (base / "machine").mkdir()
-            scout = Scout(base / "machine", found["scout"])
-            until(lambda: listening(scout.port), 15)
-            Whole(caravan, scout, check).run()
-            if not check.failed:
-                scout.stop()
-                scout = None
-                (base / "machine-two").mkdir()
-                taking = TakingARelease(caravan, base / "machine-two", found["scout"], check)
-                scout = taking.scout
-                taking.run()
-            if check.failed:
-                for log in (base / "machine" / "scout.log", base / "machine-two" / "scout.log", base / "controller" / "controller.log"):
-                    if not log.exists():
-                        continue
-                    print("\n".join(line for line in log.read_text(errors="replace").splitlines() if '"GET /' not in line and '"POST /' not in line)[-1500:])
-        finally:
-            if scout:
-                scout.stop()
-            caravan.stop()
-
-        if not check.failed:
-            try:
-                two_card_stand(base / "transfer", found, check, lambda whole: GroupTransfer(whole, MODEL, MODEL_BYTES, NAME).run())
-                for enabled in (False, True):
-                    two_card_stand(base / f"late-{enabled}", found, check,
-                                   lambda whole, late=enabled: LateReport(whole, MODEL, MODEL_BYTES, NAME).run(late))
-            except Exception as problem:
-                check.that(False, f"transfer: {problem!r}")
-        if own_line.exception():
-            beside.that(False, f"a build on an engine ID's own line in a group: {own_line.exception()!r}")
-        check.failed += beside.failed
+        failed = told(base, found, beside).run()
 
     # Nothing of the run outlives it (AGENTS.md; issue #247, where stand-ins of these runs slept on the owner's Mac with no parent
     # left). Each program of the run carries the run's folder in its command line, so the run can name what it left. The negative
@@ -1152,7 +1165,9 @@ def main():
     gone = lambda: not left_running(str(base))  # noqa: E731
     check.that(until(gone, 15), f"processes of this run are left running: {left_running(str(base))}")
     if check.failed:
-        raise SystemExit(f"rust whole: {len(check.failed)} failed")
+        failed.append("nothing of the run outlives it")
+    if failed:
+        raise SystemExit(f"rust whole: failed: {', '.join(failed)}")
     print("rust whole: ok, a machine, a model, a cell and a client's request, in Rust from end to end, and a scout that takes a new release from the board "
           "and from the controller by itself when it changed, and restarts only once a stream through its entry is answered whole")
     return 0

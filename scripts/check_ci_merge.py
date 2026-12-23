@@ -40,7 +40,7 @@ class MergeChecks:
             "python3 -m py_compile $(git ls-files '*.py')",
             "python3 scripts/testability_names.py --check",
             "61a3f5c66876243cc75b184fe52fd0707a3f572e3cf5f9ec304d498d8625200f",
-            "34ca8735339a08a95901d9473badaa4107ddee29eb49368724f80c24958fa229",
+            "python3 scripts/ci_checks.py",
         ],
         "rust": [
             "python3 scripts/ci_rust_cache.py prepare",
@@ -48,8 +48,7 @@ class MergeChecks:
             "cargo fmt --all -- --check",
             "cargo clippy --locked --workspace --all-targets -- -D warnings",
             "CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace",
-            "cargo build --locked --release -p proxy -p admin",
-            "cargo build --locked --release --target x86_64-unknown-linux-musl -p scout",
+            "71a335d1e2d46afafd54ac522baa6fd813fb7ac9d2e4d99a0b2e680d50fb951c",
             "cargo fetch --locked",
             "python3 ../scripts/third_party_notices.py --check",
             "python3 ../scripts/ci_rust_cache.py record",
@@ -60,7 +59,7 @@ class MergeChecks:
             "python3 scripts/test_rust_engine_catalog.py",
             "python3 scripts/test_rust_param_agent.py",
             "python3 scripts/test_rust_alone.py",
-            "python3 scripts/test_rust_whole.py",
+            "python3 scripts/test_rust_whole.py --beside 3",
             "python3 scripts/check_boot_smoke.py",
             "python3 scripts/test_guards_fail.py --only check_boot_smoke",
             "python3 scripts/test_stand_whole.py",
@@ -68,11 +67,18 @@ class MergeChecks:
         "rust-scout-conformance": ["python3 scripts/test_rust_scout_conformance.py"],
     }
 
+    # A step that is a program of its own: pinned whole too, for its one line of YAML says nothing of what it runs (#759).
+    PROGRAMS = {"scripts/ci_checks.py": "0ba2a5533f05fd88bbc2437225875421d02dbf5deb224253993391c8eff8bcfe"}
+
     def __init__(self, root):
         self.root = root
         self.ci = CiFile(root)
 
     def problems(self):
+        for path, pinned in self.PROGRAMS.items():
+            digest = hashlib.sha256((self.root / path).read_bytes()).hexdigest()
+            if digest != pinned:
+                yield f"{path}: изменена программа обязательных проверок, проверьте diff и сценарии отказа ({digest})"
         lines = (self.root / CiFile.PATH).read_text().splitlines()
         heads = [line.rstrip() for line in lines if line and not line.startswith((" ", "#"))]
         if sorted(heads) != sorted(name + ":" for name in self.KEYS):
@@ -101,8 +107,8 @@ class MergeChecks:
 
     def cargo_problems(self):
         rust = self.ci.outline("rust")
-        if rust.scalars.get(("cache", "key", "prefix")) != "rust-line-tables":
-            yield "rust: профилю test нужен отдельный ключ кэша rust-line-tables"
+        if rust.scalars.get(("cache", "key", "prefix")) != "rust-line-tables-scout-apart":
+            yield "rust: профилю test и отдельной папке сборки скаута нужен свой ключ кэша rust-line-tables-scout-apart"
         # Read the raw keys too: quoted names, aliases and duplicate keys can hide a Cargo override.
         block = self.ci.jobs["rust"].text
         variables = []

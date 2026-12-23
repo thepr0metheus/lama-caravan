@@ -761,7 +761,7 @@ def main():
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
              + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
-    path = ROOT / "scripts" / ".probe_js_client_proxies.tmp.mjs"
+    path = ROOT / "scripts" / ".probe_js_topology_render.tmp.mjs"
     path.write_text(probe)
     try:
         env = {**os.environ, "JS_ROOT": str(ROOT / "static" / "js"), "JS_STUBS": STUBS,

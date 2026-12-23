@@ -20,6 +20,8 @@ Fails on, for every job that caches one of the folders the script checks or runs
   the runner's disk for good;
 - CARGO_HOME of the job not the folder of the project the cached registry lies in (`RustCache.CARGO_HOME`): cargo downloads its
   crates past the cache;
+- a cargo command given a build folder of its own (`CARGO_TARGET_DIR`, `--target-dir`; the scout's build has one, #759) outside the
+  cached ones: nobody keeps that build and nobody checks it, and the job makes it from nothing every time, in silence;
 - a cache written in a form this guard does not read — a flow list, a flow mapping, an alias, a merge key, a list of caches: what it
   holds would be read as nothing, and every rule above would pass or fail on a guess;
 and when no job caches the build at all: every `rust` job builds everything again, as it did before #531.
@@ -27,6 +29,7 @@ Negative self-test: scripts/test_guards_fail.py.
 
 Run: python3 scripts/check_ci_rust_cache.py
 """
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -69,6 +72,9 @@ class RustCacheGuard:
 
     STEP = re.compile(r"\bpython3\s+(?:\.\./)?scripts/ci_rust_cache\.py\s+(prepare|record)\b")
     CARGO = re.compile(r"(?:^|[\s;&|(])cargo\s")
+    #: A build folder of a command's own, and a step that goes into another folder: the first is said as seen from the second.
+    TARGET = re.compile(r"(?:\bCARGO_TARGET_DIR=|\s--target-dir[= ])(\S+)")
+    CD = re.compile(r"cd (\S+)")
     KEY_FILES = ("rust/Cargo.lock", "rust/rust-toolchain.toml")
     CARGO_HOMES = tuple(f"{project}/{RustCache.CARGO_HOME}" for project in ("$CI_PROJECT_DIR", "${CI_PROJECT_DIR}"))
 
@@ -90,6 +96,16 @@ class RustCacheGuard:
     def places(job, pattern):
         """(step, offset, match) of every match of `pattern` in the job's steps, in the order the commands run, within a step too."""
         return [(index, found.start(), found) for index, step in enumerate(job.steps) for found in pattern.finditer(step)]
+
+    @classmethod
+    def own_targets(cls, job):
+        """(the line, the folder) of every command given a build folder of its own, the folder as seen from the root of the project."""
+        at = "."
+        for line in "\n".join(job.steps).splitlines():
+            if moved := cls.CD.fullmatch(line):
+                at = posixpath.normpath(posixpath.join(at, moved.group(1)))
+            for found in cls.TARGET.finditer(line):
+                yield line, posixpath.normpath(posixpath.join(at, found.group(1)))
 
     def job_problems(self, job):
         where = f"{CiFile.PATH}: задание {job.name}"
@@ -125,6 +141,10 @@ class RustCacheGuard:
         if job.cargo_home not in self.CARGO_HOMES:
             out.append(f"{where}: CARGO_HOME — «{job.cargo_home or 'не задан'}», а кэш держит реестр крейтов в {RustCache.CARGO_HOME} "
                        "папки проекта: cargo качает крейты мимо кэша")
+        for line, folder in self.own_targets(job):
+            if not any(folder == kept or folder.startswith(f"{kept}/") for kept in RustCache.FOLDERS):
+                out.append(f"{where}: «{line[:60]}» собирает в {folder}, а кэш держит {', '.join(RustCache.FOLDERS)}: эту сборку никто не "
+                           "хранит и не проверяет, и задание каждый раз делает её с нуля")
         return out
 
 
