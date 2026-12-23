@@ -9,6 +9,7 @@ pub mod consumers;
 pub mod data;
 pub mod entry_move;
 pub mod misses;
+pub mod next_row;
 pub mod oauth;
 pub mod pool_edits;
 pub mod pool_ports;

@@ -1,5 +1,6 @@
 //! Every pool as the board draws it.
 
+use super::next_row::NextRow;
 use super::pools::PoolDesk;
 use super::refs::CloudModelRefs;
 use crate::common::cloud_file::{AccountModelJobs, AddedModels, ModelLevels};
@@ -33,15 +34,17 @@ impl PoolDesk<'_> {
         serde_json::from_slice(&std::fs::read(path).ok()?).ok()
     }
 
-    /// The proxy's word on each pool, while the proxy is alive to say it: which step served last, why the others did not, the switches.
-    pub fn runtime(&self) -> Value {
+    /// The proxy's word on each pool, while the proxy is alive to say it: which step served last, why the others did not, the switches; and
+    /// which row takes the next request of each of `pools`, known or not (`NextRow`).
+    pub fn runtime(&self, pools: &Value, next: &NextRow) -> Value {
         let state = self.state_file().filter(Value::is_object);
+        let next = next.answers(pools, state.as_ref(), self.app.now());
         let Some(state) = state.filter(|state| ProxyHeartbeat::fresh(state.get("time"), self.app.now())) else {
-            return json!({"available": false, "pools": {}, "events": []});
+            return json!({"available": false, "pools": {}, "events": [], "next": next});
         };
         let rows = state.get("pools");
         let at = |key: &str, otherwise: Value| rows.and_then(|rows| rows.get(key)).cloned().unwrap_or(otherwise);
-        json!({"available": true, "pools": at("pools", json!({})), "events": at("events", json!([]))})
+        json!({"available": true, "pools": at("pools", json!({})), "events": at("events", json!([])), "next": next})
     }
 
     /// The levels of the subscription models as Routing's right column draws them.
@@ -56,16 +59,7 @@ impl PoolDesk<'_> {
     fn windows_of(raw: Option<&Value>) -> Option<Vec<UsageWindow>> {
         let rows = raw?;
         let rows = rows.as_array().map_or(&[][..], Vec::as_slice);
-        let read = |row: &Value| {
-            let seconds = row.get("seconds").and_then(Coerce::int)?;
-            let used_pct = row.get("usedPct").and_then(Coerce::int)?;
-            let reset_at = match row.get("resetAt").filter(|said| Coerce::truthy(Some(*said))) {
-                Some(said) => Some(Coerce::int(said)?),
-                None => None,
-            };
-            Some(UsageWindow { seconds, used_pct, reset_at })
-        };
-        Some(rows.iter().filter_map(read).collect())
+        Some(rows.iter().filter_map(UsageWindow::read).collect())
     }
 
     fn account_row(step: &Value, sources: &CloudSources, levels: &ModelLevels, readings: &Value, now: f64) -> Value {

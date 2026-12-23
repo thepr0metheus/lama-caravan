@@ -16,7 +16,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LANGS = ROOT / "static" / "js" / "i18n"
-BOARD = ROOT / "static" / "js" / "pool-board.js"
+# The page of Routing, and the pools' cards on it (cut out of it in #754).
+BOARD = [ROOT / "static" / "js" / name for name in ("pool-board.js", "pool-rows.js")]
 
 _fail = []
 
@@ -61,7 +62,7 @@ class ColumnTitles:
             bad.append("the board's script still names a column of sets")
         if re.search(r't\("topologyLlamaServersSection"\)', js):
             bad.append("the board's script still reads the plain word for a pool (topologyLlamaServersSection)")
-        if not re.search(r'<span class="pb-pool-id" aria-hidden="true">id:</span>\s*<input class="pb-pool-name" data-pb-pool-name', js):
+        if not re.search(r'<span class="pb-pool-id" aria-hidden="true">id:</span>[\s`+]*<input class="pb-pool-name" data-pb-pool-name', js):   # one string or two joined
             bad.append("a pool's card does not say id: before its name")
         return bad
 
@@ -109,7 +110,7 @@ def test_the_board():
     check(len(files) == 6, f"языков 6 ({len(files)})")
     bad = ColumnTitles.language_problems(files)
     check(bad == [], "название колонки пулов «ID (слово языка)» во всех языках, а колонки наборов нет ни в одном" + (f" — {'; '.join(bad[:3])}" if bad else ""))
-    bad = ColumnTitles.script_problems(BOARD.read_text(encoding="utf-8"))
+    bad = ColumnTitles.script_problems("\n".join(path.read_text(encoding="utf-8") for path in BOARD))
     check(bad == [], "Маршрутизация: голова и путь в полосе называют колонку одними словами, карточка пула говорит «id:»" + (f" — {'; '.join(bad)}" if bad else ""))
 
 

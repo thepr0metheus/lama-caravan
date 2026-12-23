@@ -38,23 +38,36 @@ impl<'a> Admission<'a> {
             record,
             output,
             leave,
-            places: Self::places_of(proxy, output, policy),
+            places: Self::places_of(proxy.places.of(output), policy),
             client_timeout: policy.queue.client_timeout(record.route.client_timeout_seconds).max(10),
         }
     }
 
-    /// How many requests the model takes at once.
-    fn places_of(proxy: &Proxy, output: &MachineOutput, policy: &Policy) -> u32 {
-        let said = proxy.places.of(output).map(i64::from);
+    /// How many requests the model takes at once, by what was said of its places.
+    fn places_of(said: Option<u32>, policy: &Policy) -> u32 {
         // absent-ok: a figure past `u32` is no place count: one is what a model has at least.
-        u32::try_from(said.unwrap_or(policy.max_slots)).unwrap_or(1).max(1)
+        u32::try_from(said.map_or(policy.max_slots, i64::from)).unwrap_or(1).max(1)
     }
 
     /// Whether a place of the model is free now: `output_has_capacity`. An assembly of an on-demand group that is not on the card has
     /// none: a request waits for its turn (issue #302).
     pub fn has_room(proxy: &Proxy, output: &MachineOutput, policy: &Policy) -> bool {
-        let open = output.on_demand.as_ref().is_none_or(|mark| mark.state == OnDemandState::Open);
-        open && proxy.queue.taken(&output.group()) < Self::places_of(proxy, output, policy)
+        Self::open(output) && proxy.queue.taken(&output.group()) < Self::places_of(proxy.places.of(output), policy)
+    }
+
+    /// The same by the last number said of its places: a look at the pools asks no machine (issue #754).
+    pub fn had_room(proxy: &Proxy, output: &MachineOutput, policy: &Policy) -> bool {
+        Self::open(output) && proxy.queue.taken(&output.group()) < Self::places_of(proxy.places.last(output), policy)
+    }
+
+    fn open(output: &MachineOutput) -> bool {
+        output.on_demand.as_ref().is_none_or(|mark| mark.state == OnDemandState::Open)
+    }
+
+    /// Whether a request to the model is turned away at once and goes on: by its group, which failed to start it or is switched off, or by
+    /// its machine's entry, no copy of it running (issue #754). One that stands in a group is waited for.
+    pub fn turns_away(output: &MachineOutput) -> bool {
+        output.on_demand.as_ref().map_or(output.no_copy, |mark| mark.refusal().is_some())
     }
 
     /// What the group's controller says of `output` now (issue #302), read anew at each turn: a request's own reading is of the

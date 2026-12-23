@@ -196,6 +196,8 @@ jobs:
           # The 💬 of a row of the list (issue #343): the five answers of the controller's count, the facts line, the tip, the six tables.
           python3 scripts/test_js_engine_comment_count.py
           python3 scripts/test_rust_conformance.py
+          # Whom the caravan names for a pool's next request, against whom the request reaches (issue #754).
+          python3 scripts/test_rust_next_row.py
           python3 scripts/test_rust_scout_conformance.py
           # The machine the scout's comparison stands on, and the memory promises that lets it make (issue #212).
           python3 scripts/test_scout_machine_stand.py
@@ -388,6 +390,10 @@ jobs:
           python3 scripts/test_js_pools.py
           python3 scripts/test_js_provider_glances.py
           python3 scripts/test_js_pool_board.py
+          python3 scripts/test_js_model_state.py
+          python3 scripts/test_js_pool_tiles.py
+          python3 scripts/test_js_pool_rows.py
+          python3 scripts/test_js_pool_panel.py
           python3 scripts/test_js_pool_reveal.py
           python3 scripts/test_js_step_carry.py
           python3 scripts/test_js_subscription_resets.py

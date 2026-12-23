@@ -53,7 +53,7 @@ class MergeChecks:
             "python3 ../scripts/third_party_notices.py --check",
             "python3 ../scripts/ci_rust_cache.py record",
         ],
-        "rust-conformance": ["python3 scripts/test_rust_conformance.py --slow"],
+        "rust-conformance": ["python3 scripts/test_rust_conformance.py --slow", "python3 scripts/test_rust_next_row.py"],
         "rust-admin-conformance": [
             "python3 scripts/test_rust_admin_conformance.py",
             "python3 scripts/test_rust_engine_catalog.py",

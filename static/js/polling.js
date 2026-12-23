@@ -442,6 +442,9 @@ export function stopSystemMonitor() {
 
 export async function refreshTopologyMonitor() {
   if (activeView !== "topology" || systemMonitorTimer) return;
+  // Every mark of Routing is the groups' (issue #754): a monitor that is late, or waits after a failure, keeps nobody from them. The topology's beat
+  // draws what came. How often they are asked stays their own pace's.
+  if (window.ROUTER_STANDALONE && !MONITOR_PACE.due()) void refreshOnDemand();
   try {
     await MONITOR_PACE.poll(async () => {
       // Timeout matters: without it one hung request (e.g. during a service

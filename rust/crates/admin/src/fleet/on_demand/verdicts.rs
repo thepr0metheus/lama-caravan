@@ -6,7 +6,7 @@
 //! not fit, or that its disk is busy with something else for now. And but for a change of the fleet between the two readings.
 
 use super::OnDemandGroups;
-use super::admission::GroupRules;
+use super::admission::{GroupRules, Kept};
 use super::placement::CardRoom;
 use super::switch::GroupSwap;
 use super::transfer::Admission;
@@ -106,7 +106,7 @@ impl OnDemandGroups<'_> {
                         .iter()
                         .find(|view| view.group.id == group.id)
                         .map(|view| self.shown(&rules, &fields, view, &views, &swaps, transfers)),
-                    Err(why) => Some(json!({"id": id, "unreadable": why})),
+                    Err(why) => Some(rules.kept.unread(id, why)),
                 })
                 .collect()
         });
@@ -115,5 +115,18 @@ impl OnDemandGroups<'_> {
             Coerce::put(&mut list, "transferVersion", json!(1));
         }
         Ok(list)
+    }
+}
+
+impl Kept<'_> {
+    /// A record that does not read, with its machine where it names one: the pages of the others go on (issue #754).
+    fn unread(&self, id: &str, why: &str) -> Value {
+        let record = self.section(OnDemandGroups::SECTION).and_then(|groups| groups.get(id));
+        let host = HostIds::canonical(&Coerce::stripped(record.and_then(|record| record.get("hostId"))));
+        let mut said = json!({"id": id, "unreadable": why});
+        if !host.is_empty() {
+            Coerce::put(&mut said, "hostId", json!(host));
+        }
+        said
     }
 }

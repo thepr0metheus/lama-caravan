@@ -227,6 +227,23 @@ the last 50 switches (`PoolSteps::snapshot`) — `outputHealth`, `slotTotals`, a
 entry listens (the board's `PortDoor`). `pid` and `sourceCommit` say which process wrote it, and `counts` how many rows
 of the journal and writes of this file failed: telemetry does not fail a request, but it is not silent.
 
+`nextRows` says, for each pool and before a request comes, how the next one would go through its rows (#754, `next_rows.rs`):
+`{"<pool id>": {"order": ["<row id>", …], "reasons": {"<row id>": "<word>"}}}`. The first of `order` takes the request, the next one gets it when
+that one does not answer, and an empty `order` means nobody answers. It is a request's own rule and not a second one: `PoolSteps::order` judges
+the rows with the same code as a request (`rows.rs`, `limits.rs`), picks with the same `pick`, and passes over a row that turns a request away at
+once — its group failed to start it or is switched off, or no copy of it runs (`Admission::turns_away`). What a request would learn on its way is
+not learned here: the last reading of a limit stands whatever its age, a limit nobody read is the word `unread`, no provider's page and no
+machine is asked, and nothing is written — no choice, no switch, no try. The words of `reasons` are those of `pools`, and `unread` and `turned_away`
+beside them. The thread that writes the file counts them at each of its turns, so a file that is fresh says rows that are; a thread that asks
+providers (`pool_watch.rs`) would hold them back while a page is silent. What only the controller knows it takes off that order itself: a machine
+that went silent, a model no card of its group takes (`rust/crates/admin/src/cloud/next_row.rs`, `poolsRuntime.next` of `GET /api/topology`).
+Held by `scripts/test_rust_next_row.py`: in every state of a row, the row named and the row that answered a real request.
+
+A new process takes the readings of `subscriptionUsage` over from the file the process before it left (`SubscriptionUsage::recall`), with their
+age: it chooses the row the old one would have, and asks a page anew when the old one would have. An account whose page said that it has no
+limits is kept there too, with no windows. A file that is missing, empty or broken leaves nothing to take over and stops nothing. A provider's
+refusal (429, 402, 401) is not kept: the next request hears it again, as before.
+
 The file is rewritten within 250 ms of a change and every 5 s whatever
 happened (`Proxy::state_writer_loop`), and the controller takes a file older than `STALE_SECONDS` (30 s)
 for a proxy that is gone (`ProxyHeartbeat`, `rust/crates/admin/src/common/misc.rs`). It used to be

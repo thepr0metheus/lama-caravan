@@ -90,7 +90,7 @@ sent by its key, which the door refuses in the rule's words; the bare id could n
 input, or absence; unknown, unverified and incompatible names are refused by `Reader::writes()`. The same vocabulary describes
 request refusals, but the current row selector does not yet use the board's wiring.
 
-The column is read top to bottom: Direct, the reader block, the pool cards. Direct is the first block and is not pinned there
+The column is read top to bottom: Direct, the reader block, the line about a silent proxy while there is one (issue #754), the pool cards. Direct is the first block and is not pinned there
 (the owner, 2026-11-06: "просто пусть будет всегда самым верхним"), and the reader block stands directly below it. The order
 is said once, in `poolsHtml`, and no part of the column has a `position:` of its own; `contract/media_reader_board.json`
 (`column`) holds it, including the empty-pools case: the block stays, but there are no pool cards.

@@ -199,6 +199,7 @@ rust-conformance:
     CARAVAN_RUST_PROXY_BIN: rust/target/release/caravan-proxy
   script:
     - python3 scripts/test_rust_conformance.py --slow
+    - python3 scripts/test_rust_next_row.py
 
 # The controller against what it promised, on every path of the API with a fake world around it (scripts/test_rust_admin_conformance.py), the
 # two programs together (scripts/test_rust_alone.py), the three programs from a machine's pairing to a client's request (scripts/test_rust_whole.py),

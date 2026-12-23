@@ -38,7 +38,7 @@ The rule, held here:
    are values, not promises: `PoolFlow.way` takes `(item, port, pools)`, so a pin that normalizes its arguments invents a
    shape of its own and the guard would be held to that.
 8. The order of the Pools column is said once, in `poolsHtml`, and the table's `column` group holds it: Direct, the reader
-   block, the pool cards. Nothing in that column pins itself — Direct is simply the first block (the owner, 2026-11-06) — so a
+   block, the line about a silent proxy, the pool cards. Nothing in that column pins itself — Direct is simply the first block (the owner, 2026-11-06) — so a
    part has no `position:` of its own, and the pin `the_reader_block_sits_below_direct` runs the group, including the parts it
    names as not drawn.
 9. Two bodies, each said once: `PoolCards.body(pool)` puts the pool under `pool` for the pool's door, and

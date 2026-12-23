@@ -18,6 +18,7 @@ pub mod exchange;
 pub mod front;
 pub mod listener;
 pub mod log;
+pub mod next_rows;
 pub mod output_health;
 pub mod places;
 pub mod pool_steps;

@@ -1,16 +1,16 @@
 // The words of a step of the launch path that stay on one line however long they are (issue #747; the owner, 2026-12-22, of the model's name:
-// «еще не нравится что если название модели длинное - то оно в несколько строк», and of the two ways shown: «Многоточие»). At rest words that
-// do not fit end with «…»; while a person points at the step — the mouse over it, Tab on it, a finger's tap — they travel to their last letter,
-// stand there and come back. The stylesheet moves them (launch-path.css `.launch-path-line`) and holds them still where less motion is asked for;
-// what only the page knows is measured here: how far they have to go and how long that takes. It is measured when the hand comes, not at every
-// drawing of the page. A step takes this by `line` in LaunchPath.NODES. The name of a set of settings goes the same way on its tile and in the row of
-// facts over them (issue #752, settings-set-tiles.js, launch-settings-step.js).
+// «еще не нравится что если название модели длинное - то оно в несколько строк», and of the two ways shown: «Многоточие»), the models' names on
+// Routing (issue #754) and the name of a set of settings on its tile and in the row of facts over them (issue #752, settings-set-tiles.js,
+// launch-settings-step.js). At rest words that do not fit end with «…»; while a person points at the step or the row — the mouse over it, Tab on
+// it, a finger's tap — they travel to their last letter, stand there and come back. The stylesheet moves them (path-line.css `.launch-path-line`)
+// and holds them still where less motion is asked for; what only the page knows is measured here: how far they have to go and how long that takes.
+// It is measured when the hand comes, not at every drawing of the page. A step takes this by `line` in LaunchPath.NODES.
 import { escapeHtml } from "./utils.js";
 
 export class PathLine {
   static LINE = ".launch-path-line";
-  /** What is pointed at for its words to set out. */
-  static NODE = ":is(.launch-path-node, .set-tile-press, .set-fact)";
+  /** What a person points at: a step of the path, a set of settings; on Routing the row the name stands in. */
+  static NODE = ":is(.launch-path-node, .set-tile-press, .set-fact, .pb-model, .pb-row, .pb-direct-row, .pb-dock-step)";
   /** Pixels a second, and the seconds the words stand at their first and at their last letter before they turn. */
   static PACE = 50;
   static STANDS = { first: .3, last: .8 };
@@ -47,7 +47,7 @@ export class PathLine {
   }
 
   left() {
-    if (this.line?.isConnected && this.line !== this.tapped && !this.line.closest(PathLine.NODE).matches(":hover, :focus-visible")) this.line = null;
+    if (this.line?.isConnected && this.line !== this.tapped && !this.line.closest(PathLine.NODE).matches(":hover, :focus-visible, :has(:focus-visible)")) this.line = null;
   }
 
   /** Nothing hovers after a finger: the step it tapped is the one pointed at until it taps somewhere else. */

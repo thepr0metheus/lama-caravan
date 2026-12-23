@@ -81,6 +81,16 @@ impl UsageWindow {
     pub fn as_json(&self) -> Value {
         json!({"seconds": self.seconds, "usedPct": self.used_pct, "resetAt": self.reset_at})
     }
+
+    /// One window read back from those words. `None` for what is no such reading: a window that does not read is not one of nothing used.
+    pub fn read(said: &Value) -> Option<Self> {
+        let reset_at = match said.get("resetAt").filter(|at| Coerce::truthy(Some(*at))) {
+            Some(at) => Some(Coerce::int(at)?),
+            None => None,
+        };
+        let number = |field: &str| said.get(field).and_then(Coerce::int);
+        Some(Self { seconds: number("seconds")?, used_pct: number("usedPct")?, reset_at })
+    }
 }
 
 /// The window that keeps a step closed, and by how much.

@@ -18,12 +18,15 @@ names a stylesheet in which
   - the strip below hides the windows' reset times: the card does not say them any more, the strip is where they are;
   - a card's grip keeps room in the head (until 1.3.541 it kept 20px, empty, and every name of a client, a set and a pool stood that
     much to the right of the mockup's); or a client's key does not stand at the right of its first line;
-  - a pool's row is not as the owner left it to be drawn (1.3.543, "choose the most beautiful variant yourself"): its ✕ or its grip keep
-    room at rest (a row's model and place were cut for tools nobody saw); its rank is a circle again; its state is a pill with a
-    frame and not a dot and a word; a pool of one row has a box and a rank-wide gap again, a line under its name in the mockup.
+  - a pool's row is not as the owner chose it (1.3.543; the marks and the cards, issue #754): its ✕ or its grip keep room at rest (a row's
+    model and place were cut for tools nobody saw); its rank is a circle again; its word is a pill with a frame, or a word that asks to be
+    looked at has no dot; a pool of one row has a box again, a line under its name in the mockup; the model's name is cut before the
+    machine's is;
+  - a look of a model (static/js/model-mark.js) has no shape in static/css/pool-tiles.css: its mark would be drawn as nothing (issue #754).
 
 Run: python3 scripts/test_routing_cards_css.py
 """
+import re
 import sys
 from pathlib import Path
 
@@ -32,6 +35,7 @@ from _css_rules import CssRules  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 CSS = ROOT / "static" / "css" / "pool-board.css"
+TILES, MARKS = ROOT / "static" / "css" / "pool-tiles.css", ROOT / "static" / "js" / "model-mark.js"
 
 _fail = []
 
@@ -151,15 +155,17 @@ class ModelsCss:
 
     @classmethod
     def row_problems(cls, css):
-        """A pool's rows: their tools out of the way at rest, a number and not a circle, a dot and a word and not a pill, a line and not a box for a pool of one."""
+        """A pool's rows: their tools out of the way at rest, a number and not a circle, a dot and a word and not a pill, a line and not a box for a pool of one, the
+        model's name cut last."""
         base_css, blocks = cls.split(css)
         rules = CssRules.rules(base_css)
         touch = CssRules.rules("\n".join(inner for query, inner in blocks if "hover: none" in query))
         tool, shown = cls.declared(rules, ".pb .pb-row .pb-tool"), cls.declared(rules, ".pb .pb-row:hover .pb-tool")
         grip, rank = cls.declared(rules, ".pb .pb-row [data-pool-grip]"), cls.declared(rules, ".pb-rank")
-        status, dot = cls.declared(rules, ".pb-status"), cls.declared(rules, ".pb-row .pb-status:not(.quiet)::before")
+        word, dots = cls.declared(rules, ".pb-word"), [cls.declared(rules, f".pb-row > .pb-word.{tone}::before") for tone in ("warn", "wait")]
+        name, place = cls.declared(rules, ".pb-row-name"), cls.declared(rules, ".pb-place > span")
         row = cls.declared(rules, ".pb .pb-row")
-        one, one_open = cls.declared(rules, ".pb .pb-pool.single .pb-row"), cls.declared(rules, ".pb .pb-pool.single .pb-row.open")
+        one, one_open = cls.declared(rules, ".pb .pb-pool.single .pb-row:not(.run)"), cls.declared(rules, ".pb .pb-pool.single .pb-row.open")
         bad = []
         if tool.get("width") != "0":
             bad.append(f"a row's ✕ keeps room at rest: .pb .pb-row .pb-tool has width {tool.get('width')!r}, not 0 (the model's name is cut for a tool nobody sees)")
@@ -173,17 +179,22 @@ class ModelsCss:
             bad.append(f"a row has the old pool card's glow ring (modals.css, `.pool-step.serving`) again: box-shadow {row.get('box-shadow')!r}, not none")
         if "border-radius" in rank or "border" in rank or "width" in rank:
             bad.append("a row's rank is a circle again: a number is what the row has")
-        if status.get("border") != "0" or status.get("padding") != "0":
-            bad.append(f"a row's state is a pill with a frame again: .pb-status has border {status.get('border')!r}, padding {status.get('padding')!r}")
-        if dot.get("content") != '""' or dot.get("border-radius") != "50%":
-            bad.append("a row's state has no dot before its word")
+        if "border" in word or "padding" in word:
+            bad.append(f"a row's word is a pill with a frame again: .pb-word has border {word.get('border')!r}, padding {word.get('padding')!r}")
+        if any(dot.get("content") != '""' or dot.get("border-radius") != "50%" for dot in dots):
+            bad.append("a word that asks to be looked at has no dot before it")
         if one.get("background") != "none" or one.get("border-color") != "transparent":
             bad.append("a pool of one row has a box again: its row is the line under the name")
-        if not one.get("grid-template-columns", "").startswith("minmax(0, 1fr)"):
-            bad.append("a pool of one row has a column for a rank: its room goes to the model's name")
+        if word.get("flex") != "none" or cls.yields(place) < 1000 * cls.yields(name) or not cls.yields(name):
+            bad.append(f"the machine's name does not give its room first, then the model's: flex {place.get('flex')!r}, {name.get('flex')!r}, the word {word.get('flex')!r}")
         if one_open.get("border-color") in (None, "transparent"):
             bad.append("a row with no cable, in a pool of one, has no place drawn: it is where the cable is to come")
         return bad
+
+    @staticmethod
+    def yields(rule):
+        """How readily an element gives its room to its neighbours: the shrink of its `flex`."""
+        return float((rule.get("flex", "0 1 auto").split() + ["1"])[1]) if rule.get("flex") != "none" else 0
 
     @classmethod
     def problems(cls, css):
@@ -215,13 +226,16 @@ GOOD_CSS = """
 .pb .pb-row .pb-tool { flex: none; width: 0; margin-left: -8px; padding: 0; overflow: hidden; }
 .pb .pb-row:hover .pb-tool, .pb .pb-row:focus-within .pb-tool { width: auto; margin-left: 0; padding: 0 4px; }
 @media (hover: none) { .pb .pb-row .pb-tool { width: auto; margin-left: 0; padding: 0 4px; } }
-.pb .pb-row { position: relative; display: grid; box-shadow: none; }
+.pb .pb-row { position: relative; display: flex; box-shadow: none; }
 .pb .pb-row [data-pool-grip] { position: absolute; left: 1px; top: 0; bottom: 0; width: 9px; }
 .pb-rank { color: var(--muted); font-size: 11px; text-align: center; }
-.pb-status { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; border-radius: 0; font-size: 11px; }
-.pb-row .pb-status:not(.quiet)::before, .pb-dock-step .pb-status:not(.quiet)::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.pb .pb-pool.single .pb-row { grid-template-columns: minmax(0, 1fr) auto auto; height: 22px; padding: 0 12px 0 0; border-color: transparent; background: none; }
-.pb .pb-pool.single .pb-row.open { border-color: var(--line); padding: 0 12px 0 10px; }
+.pb-row-name { flex: 0 1 auto; min-width: 0; }
+.pb-place > span { flex: 0 1000000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pb-word { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; }
+.pb-row > .pb-word.warn::before, .pb-row > .pb-word.wait::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pb .pb-pool.single .pb-row { height: 22px; margin-left: -5px; padding-left: 5px; }
+.pb .pb-pool.single .pb-row:not(.run) { border-color: transparent; background: none; }
+.pb .pb-pool.single .pb-row.open { margin-left: 0; padding-left: 10px; border-color: var(--line); }
 """
 
 
@@ -308,22 +322,49 @@ def test_rows():
           "negative: on a touch screen the ✕ never shows — named")
     grip = swapped(GOOD_CSS, ".pb .pb-row [data-pool-grip] { position: absolute;", ".pb .pb-row [data-pool-grip] { position: static;")
     check(ModelsCss.row_problems(grip) == ["a row's grip keeps room in the row: position 'static', not absolute"], "negative: the grip in the row's flow — named")
-    ring = swapped(GOOD_CSS, ".pb .pb-row { position: relative; display: grid; box-shadow: none; }", ".pb .pb-row { position: relative; display: grid; }")
+    ring = swapped(GOOD_CSS, ".pb .pb-row { position: relative; display: flex; box-shadow: none; }", ".pb .pb-row { position: relative; display: flex; }")
     check(ModelsCss.row_problems(ring) == ["a row has the old pool card's glow ring (modals.css, `.pool-step.serving`) again: box-shadow None, not none"],
           "negative: the glow ring of the main board's old pool card shows on the serving row — named")
     circle = swapped(GOOD_CSS, ".pb-rank { color: var(--muted); font-size: 11px; text-align: center; }", ".pb-rank { color: var(--muted); font-size: 11px; text-align: center; border-radius: 50%; }")
     check(ModelsCss.row_problems(circle) == ["a row's rank is a circle again: a number is what the row has"], "negative: the rank in a circle — named")
-    pill = swapped(GOOD_CSS, "gap: 6px; padding: 0; border: 0; border-radius: 0; font-size: 11px; }", "gap: 6px; padding: 1px 7px; border: 1px solid #333; border-radius: 999px; font-size: 11px; }")
-    check(ModelsCss.row_problems(pill) == ["a row's state is a pill with a frame again: .pb-status has border '1px solid #333', padding '1px 7px'"], "negative: a pill with a frame — named")
-    no_dot = swapped(GOOD_CSS, '.pb-row .pb-status:not(.quiet)::before, .pb-dock-step .pb-status:not(.quiet)::before { content: ""; flex: none;', '.pb-row .pb-status:not(.quiet)::before, .pb-dock-step .pb-status:not(.quiet)::before { content: none; flex: none;')
-    check(ModelsCss.row_problems(no_dot) == ["a row's state has no dot before its word"], "negative: a word with no dot — named")
-    boxed = swapped(GOOD_CSS, "padding: 0 12px 0 0; border-color: transparent; background: none; }", "padding: 0 12px 0 0; border-color: #333; background: none; }")
+    pill = swapped(GOOD_CSS, "gap: 6px; font-size: 11px; }", "gap: 6px; padding: 1px 7px; border: 1px solid #333; font-size: 11px; }")
+    check(ModelsCss.row_problems(pill) == ["a row's word is a pill with a frame again: .pb-word has border '1px solid #333', padding '1px 7px'"], "negative: a pill with a frame — named")
+    no_dot = swapped(GOOD_CSS, '.pb-row > .pb-word.warn::before, .pb-row > .pb-word.wait::before {', '.pb-row > .pb-word.wait::before {')
+    check(ModelsCss.row_problems(no_dot) == ["a word that asks to be looked at has no dot before it"], "negative: a word with no dot — named")
+    boxed = swapped(GOOD_CSS, ".pb-row:not(.run) { border-color: transparent;", ".pb-row:not(.run) { border-color: #333;")
     check(ModelsCss.row_problems(boxed) == ["a pool of one row has a box again: its row is the line under the name"], "negative: a pool of one with a framed row — named")
-    columns = swapped(GOOD_CSS, ".pb .pb-pool.single .pb-row { grid-template-columns: minmax(0, 1fr) auto auto;", ".pb .pb-pool.single .pb-row { grid-template-columns: 14px minmax(0, 1fr) auto auto;")
-    check(ModelsCss.row_problems(columns) == ["a pool of one row has a column for a rank: its room goes to the model's name"], "negative: a pool of one with a rank's column — named")
-    lost_place = swapped(GOOD_CSS, ".pb .pb-pool.single .pb-row.open { border-color: var(--line);", ".pb .pb-pool.single .pb-row.open { border-color: transparent;")
+    cut = swapped(GOOD_CSS, ".pb-place > span { flex: 0 1000000 auto;", ".pb-place > span { flex: 0 1 auto;")
+    check(ModelsCss.row_problems(cut) == ["the machine's name does not give its room first, then the model's: flex '0 1 auto', '0 1 auto', the word 'none'"],
+          "negative: the model's name is cut together with the machine's — named")
+    lost_place = swapped(GOOD_CSS, ".pb .pb-pool.single .pb-row.open { margin-left: 0; padding-left: 10px; border-color: var(--line);", ".pb .pb-pool.single .pb-row.open { margin-left: 0; padding-left: 10px; border-color: transparent;")
     check(ModelsCss.row_problems(lost_place) == ["a row with no cable, in a pool of one, has no place drawn: it is where the cable is to come"],
           "negative: a row with no cable that is drawn as nothing — named")
+
+
+class MarksCss:
+    """The mark of a model: each of its looks has a shape (a circle, a ring, bars), or nothing is drawn at all."""
+
+    LOOK = re.compile(r'^    (\w+): \["pbMark', re.M)
+    SHAPE = ("background", "border", "box-shadow")
+
+    @classmethod
+    def problems(cls, css, script):
+        drawn = {selector for selector, declarations in CssRules.rules(CssRules.split(css)[0]) if any(name in declarations for name in cls.SHAPE)}
+        looks = cls.LOOK.findall(script)
+        return ([] if looks else ["no look is read in static/js/model-mark.js"]) + [
+            f"the mark «{look}» has no shape" for look in looks if f'.pb-mark[data-look="{look}"]::before' not in drawn]
+
+
+def test_marks():
+    print("the marks (static/css/pool-tiles.css), on their own samples and on the page's:")
+    script = '  static WORDS = {\n    live: ["pbMarkLive", "pbMarkLiveNext"],\n    off: ["pbMarkOff", "pbMarkOffNext"],\n  };\n'
+    css = '.pb-mark[data-look="live"]::before { background: green; }\n.pb-mark[data-look="off"]::before { box-shadow: inset 0 0 0 1.5px grey; }\n'
+    check(MarksCss.problems(css, script) == [], "sample: a circle and a ring: no remarks")
+    check(MarksCss.problems(without(css, "background: green;"), script) == ["the mark «live» has no shape"], "negative: a mark with nothing to draw — named")
+    check(MarksCss.problems(css, script.replace("off:", "gone:")) == ["the mark «gone» has no shape"], "negative: a look the styles do not know — named")
+    check(MarksCss.problems(css, "") == ["no look is read in static/js/model-mark.js"], "negative: the table of looks moved — said, not passed over")
+    bad = MarksCss.problems(TILES.read_text(encoding="utf-8"), MARKS.read_text(encoding="utf-8"))
+    check(bad == [], "every look of a model has its shape" + (f" — {'; '.join(bad)}" if bad else ""))
 
 
 def test_the_board():
@@ -333,7 +374,7 @@ def test_the_board():
     check(bad == [], "the cards: quiet tools, lines of 24px, the socket on the edge, heads of one line starting at the card's edge" + (f" — {'; '.join(bad)}" if bad else ""))
 
 
-for fn in (test_the_rule, test_cards, test_rows, test_the_board):
+for fn in (test_the_rule, test_cards, test_rows, test_marks, test_the_board):
     fn()
 
 print()

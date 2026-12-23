@@ -10,12 +10,16 @@ use crate::clock::Clock;
 use crate::output_health::OutputHealth;
 use crate::subscription_usage::SubscriptionUsage;
 use files::Settings;
+use limits::Limits;
+pub use order::RowsOrder;
 use rows::RowState;
 use rules::{CloudProvider, Coerce, MachineOutput, Pool, PoolRefusal, QueueLeave, RowWork, WallClock};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
+mod limits;
+mod order;
 mod rows;
 #[cfg(test)]
 mod tests;
@@ -86,14 +90,19 @@ struct Blocked {
     until: f64,
 }
 
+impl Blocked {
+    /// Whether a reset of the account's limits by hand at `reset_at` ends it: a refusal for a limit that came before, and no other.
+    fn lifted_by(&self, reset_at: f64) -> bool {
+        self.reason == "quota" && self.at <= reset_at
+    }
+}
+
 /// What the proxy remembers between requests.
 #[derive(Debug, Default)]
 struct Memory {
     selected: BTreeMap<String, String>,
     states: Map<String, Value>,
     tried: BTreeMap<String, f64>,
-    /// When an account's page last said it has no limit windows at all.
-    unlimited: BTreeMap<String, f64>,
     blocked: BTreeMap<String, Blocked>,
     resets_seen: BTreeMap<String, f64>,
     events: VecDeque<Value>,
@@ -140,7 +149,7 @@ impl PoolSteps {
     /// told the failure it met, not that no row fits. `ready` asks for a row ready now. Nothing is recorded: the next `resolve` decides.
     pub fn can_go_on(&self, ask: &PoolQuestion<'_>, ready: bool) -> bool {
         let now = self.clock.epoch();
-        self.rows(ask, now).iter().any(|row| row.eligible && (!ready || row.reason == "ready"))
+        self.rows(ask, Limits::Fresh, now).iter().any(|row| row.eligible && (!ready || row.reason == "ready"))
     }
 
     /// The row that serves, and the journal's `pool_switch` when the pool's choice has moved.
@@ -153,14 +162,8 @@ impl PoolSteps {
             return (RowChoice::Refused(PoolRefusal::of_context(ask.pool)), None);
         }
         let policy = &ask.settings.policy;
-        let rows = self.rows(ask, now);
-        let waits = |row: &RowState| policy.queue.yield_sec > 0 && row.eligible && row.reason == "busy";
-        let first_ready = rows.iter().find(|row| row.eligible && (row.reason == "ready" || waits(row)));
-        // A probe is the pool's last resort: a row that may serve now goes first, and a fresh-dead output is re-checked only when
-        // nothing else fits — no request is spent on a doubtful cell while a sound one can answer (issue #209).
-        let chosen = first_ready
-            .or_else(|| rows.iter().find(|row| row.eligible && row.reason != "probe"))
-            .or_else(|| rows.iter().find(|row| row.eligible));
+        let rows = self.rows(ask, Limits::Fresh, now);
+        let chosen = Self::pick(&rows, policy).and_then(|at| rows.get(at));
         let event = self.remember(ask.pool, &rows, chosen.map(|row| row.step_id.as_str()), now);
         let Some(chosen) = chosen else {
             let said: Vec<Value> = rows.iter().map(RowState::as_json).collect();

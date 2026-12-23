@@ -112,6 +112,9 @@ pub struct MachineOutput {
     pub upstream_port: u16,
     /// Whether the board knows it stands still.
     pub stopped: bool,
+    /// Whether its machine says that no copy of it runs: its entry turns a request to it away at once. False where nothing is said of the
+    /// copies, as no server but a machine's entry says anything (issue #754).
+    pub no_copy: bool,
     /// What stands behind the address.
     pub kind: UpstreamType,
     /// The controller's mark when it is an assembly of an on-demand group (issue #302): none for any other output.
@@ -147,6 +150,7 @@ impl MachineOutput {
             upstream_host,
             upstream_port,
             stopped: Coerce::truthy(output.get("stopped")),
+            no_copy: output.get("copyPorts").and_then(Value::as_array).is_some_and(Vec::is_empty),
             on_demand: OnDemandMark::read(output),
             kind,
             id,
@@ -181,6 +185,19 @@ mod tests {
             ),
             "h:11434"
         );
+    }
+
+    #[test]
+    fn no_copy_runs_only_where_the_machine_says_so() {
+        let no_copy = |said: Value| {
+            let mut raw =
+                json!({"id": "mm:a", "upstreamType": "machine", "upstreamModel": "m", "upstreamHost": "h", "upstreamPort": 8092});
+            raw["copyPorts"] = said;
+            MachineOutput::read(&raw).unwrap().no_copy
+        };
+        assert!(no_copy(json!([])));
+        assert!(!no_copy(json!([22001])));
+        assert!(!no_copy(Value::Null), "negative: nothing said of the copies is not a word that none runs");
     }
 
     #[test]

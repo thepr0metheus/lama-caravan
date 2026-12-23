@@ -170,6 +170,11 @@ models, machines and providers. `scripts/test_rust_admin_conformance.py`, `test_
 and `test_rust_scout_conformance.py` hold each program to them. An answer changed on purpose is
 written again with `--write`, and the file's diff in the merge request says what changed.
 
+`scripts/test_rust_next_row.py` holds the proxy to its own word (#754). It puts the first row of a pool
+in some 40 states, with a made-up machine and made-up providers behind the real program, reads which row
+the proxy names for the next request (`nextRows` in its state file), sends that request and compares who
+answered it.
+
 `scripts/test_rust_alone.py` and `scripts/test_rust_whole.py` run the real programs together: a
 machine paired from the board, a model, a cell, a client's request through the entry, a new release.
 Each run gives its controller an entry port of its own and a range of cell ports of its own, held

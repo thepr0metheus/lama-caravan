@@ -6,14 +6,14 @@ use crate::clock::Clock;
 use rules::{CloudPools, Credentials, ModelCatalogue};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const NOW: f64 = 1_000_000.0;
+pub(super) const NOW: f64 = 1_000_000.0;
 const CHAT: &str = "/v1/chat/completions";
 
 #[derive(Default)]
-struct HandClock(Mutex<f64>);
+pub(super) struct HandClock(Mutex<f64>);
 
 impl HandClock {
-    fn set(&self, at: f64) {
+    pub(super) fn set(&self, at: f64) {
         *self.0.lock().unwrap() = at;
     }
 }
@@ -46,9 +46,9 @@ impl WallClock for UtcZone {
 
 /// The usage page, with what it says now and how many times it was asked.
 #[derive(Default)]
-struct Page {
-    says: Mutex<Option<Value>>,
-    asked: AtomicUsize,
+pub(super) struct Page {
+    pub(super) says: Mutex<Option<Value>>,
+    pub(super) asked: AtomicUsize,
 }
 
 struct SharedPage(Arc<Page>);
@@ -64,33 +64,33 @@ fn account(id: &str, kind: &str) -> Value {
     json!({"id": id, "name": id, "type": kind, "accountType": kind, "baseUrl": "http://provider/v1", "authMode": "apiKey"})
 }
 
-fn on_machine(id: &str, model: &str) -> Value {
+pub(super) fn on_machine(id: &str, model: &str) -> Value {
     json!({"id": id, "output": format!("mm:{model}")})
 }
 
-fn on_account(id: &str, account: &str, model: &str) -> Value {
+pub(super) fn on_account(id: &str, account: &str, model: &str) -> Value {
     json!({"id": id, "accountId": account, "model": model})
 }
 
 /// A pool of `rows`, the settings around it and the state of a process that has just started.
-struct Stand {
-    clock: Arc<HandClock>,
-    page: Arc<Page>,
-    steps: PoolSteps,
-    settings: Settings,
-    pool: Pool,
+pub(super) struct Stand {
+    pub(super) clock: Arc<HandClock>,
+    pub(super) page: Arc<Page>,
+    pub(super) steps: PoolSteps,
+    pub(super) settings: Settings,
+    pub(super) pool: Pool,
     /// The machine's models with no place free.
-    busy: Vec<&'static str>,
+    pub(super) busy: Vec<&'static str>,
     /// Whether the board's reader reads the request's pictures for a row that cannot (`PoolQuestion::reads`).
     reads: bool,
 }
 
 impl Stand {
-    fn new(rows: Value) -> Self {
+    pub(super) fn new(rows: Value) -> Self {
         Self::with_policy(rows, json!({}))
     }
 
-    fn with_policy(rows: Value, policy: Value) -> Self {
+    pub(super) fn with_policy(rows: Value, policy: Value) -> Self {
         let output = |name: &str, stopped: bool| {
             json!({"id": format!("mm:{name}"), "upstreamType": "machine", "upstreamModel": name, "name": name, "hostId": "box",
                    "upstreamHost": "box", "upstreamPort": 1, "jobs": ["llm"], "inputs": ["text"], "stopped": stopped})
@@ -106,10 +106,23 @@ impl Stand {
         let unsaid = json!({"id": "mm:unsaid", "upstreamType": "machine", "upstreamModel": "unsaid", "name": "unsaid", "hostId": "box",
                             "upstreamHost": "box", "upstreamPort": 1, "jobs": ["llm"]});
         // An assembly of an on-demand group, off the card: it stands, and its requests wait for its turn (issue #302).
-        let mut parked = output("parked", true);
-        parked["onDemand"] = json!({"group": "g1", "state": "held"});
+        let marked = |name: &str, stopped: bool, mark: Value| {
+            let mut row = output(name, stopped);
+            row["onDemand"] = mark;
+            row
+        };
+        let mut parked = marked("parked", true, json!({"group": "g1", "state": "held"}));
+        parked["copyPorts"] = json!([]);
+        // Its neighbours: one on the card, one whose start failed, one whose group is switched off. And a model of no group no copy of
+        // which runs, though nobody said it stands: it fell, or its files are still on their way (issue #754).
+        let on_card = marked("on-card", false, json!({"group": "g1", "state": "open"}));
+        let failing = marked("failing", true, json!({"group": "g1", "state": "failed", "why": "no room on GPU 0"}));
+        let switched_off = marked("switched-off", true, json!({"group": "g2", "state": "off", "why": "the group is off"}));
+        let mut fallen = output("fallen", false);
+        fallen["copyPorts"] = json!([]);
         let proxies = json!({"routes": [], "policy": policy, "routers": [{"id": "router:default",
-            "outputs": [output("free", false), output("full", false), output("still", true), seer, quiet, unsaid, parked]}]});
+            "outputs": [output("free", false), output("full", false), output("still", true), seer, quiet, unsaid, parked, on_card, failing,
+                switched_off, fallen]}]});
         let cloud = json!({
             "accounts": [account("key", "custom"), account("other", "custom"), account("out", "custom"), account("listed", "custom"),
                          account("api", "openai"), account("sub", "openai-subscription")],
@@ -154,7 +167,7 @@ impl Stand {
     }
 
     /// The row that serves a chat, or what the pool refused it with.
-    fn served(&self, excluded: &[&str]) -> String {
+    pub(super) fn served(&self, excluded: &[&str]) -> String {
         match self.resolve_on(CHAT, b"{}", excluded).0 {
             RowChoice::Machine(row) => row.row_id,
             RowChoice::Cloud(row) => row.row_id,
@@ -168,7 +181,7 @@ impl Stand {
     }
 
     /// Why the first row is as it is, a chat being asked with `excluded` tried.
-    fn first_reason(&self, excluded: &[&str]) -> String {
+    pub(super) fn first_reason(&self, excluded: &[&str]) -> String {
         self.served(excluded);
         self.rows_said()[0]["reason"].as_str().unwrap().to_string()
     }
@@ -190,11 +203,11 @@ impl Stand {
         )
     }
 
-    fn reads(&self, used_pct: i64, reset_at: Option<i64>) {
+    pub(super) fn reads(&self, used_pct: i64, reset_at: Option<i64>) {
         self.steps.usage.keep("sub", vec![rules::UsageWindow { seconds: 18_000, used_pct, reset_at }], self.clock.epoch());
     }
 
-    fn provider(&self, id: &str) -> CloudProvider {
+    pub(super) fn provider(&self, id: &str) -> CloudProvider {
         self.settings.models.provider(id).unwrap()
     }
 }

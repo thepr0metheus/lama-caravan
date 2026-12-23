@@ -9,11 +9,13 @@ use crate::config::ProxyConfig;
 use crate::drain::Drain;
 use crate::draining::Draining;
 use crate::log::Log;
+use crate::next_rows::NextRows;
 use crate::places::MachinePlaces;
 use crate::pool_steps::{PoolQuestion, PoolSteps, RowChoice};
 use crate::provider_access::{ProviderAccess, SharedAccess};
 use crate::queue::ModelQueue;
 use crate::recorder::Recorder;
+use crate::subscription_usage::SubscriptionUsage;
 use files::{AtomicFile, Journal, Settings, SettingsFiles, SettingsPaths};
 use net::KeptConnections;
 use rules::{EffortFit, MachineOutput, Pool};
@@ -70,6 +72,11 @@ impl Proxy {
     pub fn with_clock(config: ProxyConfig, clock: Arc<dyn Clock>) -> Self {
         let board = Arc::new(Board::default());
         let access = Arc::new(ProviderAccess::new(config.secrets_file.clone(), config.cert_file.clone(), Arc::clone(&clock)));
+        let pools = PoolSteps::new(Arc::clone(&clock), Arc::new(SystemZone), Box::new(SharedAccess(Arc::clone(&access))));
+        // The file the process before this one left. None yet, or one that does not read, leaves nothing to recall.
+        if let Some(left) = std::fs::read(&config.state_file).ok().and_then(|text| serde_json::from_slice(&text).ok()) {
+            pools.usage.recall(&left, clock.epoch());
+        }
         Self {
             settings: SettingsFiles::new(SettingsPaths {
                 proxies: config.proxies_file.clone(),
@@ -85,7 +92,7 @@ impl Proxy {
             ),
             queue: ModelQueue::default(),
             places: MachinePlaces::new(Arc::clone(&clock)),
-            pools: PoolSteps::new(Arc::clone(&clock), Arc::new(SystemZone), Box::new(SharedAccess(Arc::clone(&access)))),
+            pools,
             access,
             kept: Arc::new(KeptConnections::default()),
             efforts: EffortFit::default(),
@@ -125,13 +132,14 @@ impl Proxy {
     }
 
     /// The serving process alone publishes the combined view. A drain reports only its own requests.
-    fn write_state(&self, draining: &mut Draining) {
+    fn write_state(&self, draining: &mut Draining, next: &NextRows) {
         let now = self.clock.epoch();
         let mut state = self.board.state_json(now, self.started_at, std::process::id(), &self.config.commit);
         if let Some(fields) = state.as_object_mut() {
-            fields.insert("subscriptionUsage".to_string(), self.pools.usage.snapshot());
+            fields.insert(SubscriptionUsage::FIELD.to_string(), self.pools.usage.snapshot());
             fields.insert("outputHealth".to_string(), self.pools.health.snapshot(now));
             fields.insert("pools".to_string(), self.pools.snapshot());
+            fields.insert(NextRows::FIELD.to_string(), next.snapshot());
             // The file the board reads the proxy's door from: where the ports listen.
             fields.insert("listenHost".to_string(), serde_json::json!(self.config.host));
             fields.insert("slotTotals".to_string(), self.places.totals());
@@ -163,12 +171,14 @@ impl Proxy {
         };
         let mut held = lock.map(|file| (file, Draining::before(&self.config, || self.clock.epoch())));
         let mut turns_quiet = Self::BEAT_TURNS;
+        let mut next = NextRows::default();
         // Only the listener knows when the last connection is gone. It may still be
         // returning from accept when SIGTERM arrives, even with an open count of zero.
         loop {
             let leaving = self.drain.is_on();
             let handover = held.as_ref().is_some_and(|(_, draining)| leaving || !draining.empty());
-            if self.board.take_dirty() || handover || turns_quiet >= Self::BEAT_TURNS {
+            let moved = !leaving && next.count(self);
+            if self.board.take_dirty() || moved || handover || turns_quiet >= Self::BEAT_TURNS {
                 if leaving {
                     let snapshot =
                         self.board.state_json(self.clock.epoch(), self.started_at, std::process::id(), &self.config.commit);
@@ -178,7 +188,7 @@ impl Proxy {
                     }
                     drop(held.take());
                 } else if let Some((_, draining)) = &mut held {
-                    self.write_state(draining);
+                    self.write_state(draining, &next);
                 }
                 turns_quiet = 0;
             }

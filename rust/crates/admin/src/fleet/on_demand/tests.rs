@@ -12,6 +12,7 @@ use crate::fleet::machine_models::MachineOutputs;
 use crate::fleet::reports::FleetReads;
 use crate::fleet::server_cells::{AssemblyRuns, KeptCells};
 use crate::fleet::start::ScoutStart;
+use crate::paths::HostIds;
 use crate::tests::{HandClock, PinsHeld, StandIn, TestApp, TestFolder};
 use std::sync::Arc;
 
@@ -1183,7 +1184,7 @@ fn a_group_with_invalid_cards_is_said_and_deleted_whole() {
     let id = made(&app, json!([1]), &[PINNED])["id"].as_str().unwrap().to_string();
     app.admin.saving(|doc| doc["topology"][OnDemandGroups::SECTION][id.as_str()]["cards"] = json!([0, 1, 2]));
     let why = "invalid group cards: GPU 0, 1, 2";
-    assert_eq!(desk(&app).list("hotel").unwrap()["groups"], json!([{"id": id, "unreadable": why}]));
+    assert_eq!(desk(&app).list("hotel").unwrap()["groups"], json!([{"id": id, "hostId": "hotel", "unreadable": why}]));
     assert_eq!(
         desk(&app).held_on(PINNED),
         None,
@@ -1196,6 +1197,38 @@ fn a_group_with_invalid_cards_is_said_and_deleted_whole() {
         "the word its assembly's copies were held by is taken back: {gone}"
     );
     assert_eq!(desk(&app).list("").unwrap()["groups"], json!([]));
+}
+
+/// Issue #754: a record that does not read says its machine, as a group that reads does, wherever the record itself names one: that machine's
+/// pages say what they cannot show, and the others go on. What names no machine may be any machine's, and says so by saying none.
+#[test]
+fn a_record_that_does_not_read_says_whose_it_is() {
+    let (_folder, app) = controller("whose-record");
+    let id = made(&app, json!([1]), &[PINNED])["id"].as_str().unwrap().to_string();
+    let machine_of = |record: Value| {
+        app.admin.saving(|doc| doc["topology"][OnDemandGroups::SECTION][id.as_str()] = record);
+        let said = desk(&app).list("").unwrap()["groups"][0].clone();
+        assert!(said["unreadable"].is_string(), "{said}");
+        said.get("hostId").cloned()
+    };
+    let old = HostIds::LEGACY[0];
+    assert_eq!(
+        machine_of(json!({"hostId": "hotel", "cards": [0, 1, 2], "cellIds": []})),
+        Some(json!("hotel")),
+        "its cards do not read"
+    );
+    assert_eq!(
+        machine_of(json!({"hostId": "hotel", "cards": [1], "cellIds": [7]})),
+        Some(json!("hotel")),
+        "its assemblies do not"
+    );
+    assert_eq!(
+        machine_of(json!({"hostId": format!(" {old} ")})),
+        Some(json!(HostIds::canonical(old))),
+        "by the name the board has for it"
+    );
+    assert_eq!(machine_of(json!({"cards": [1], "cellIds": []})), None, "no machine is named");
+    assert_eq!(machine_of(json!("a word")), None, "nor by a record that is none");
 }
 
 /// Issue #454, «взять в группу и включить»: an assembly of no group that holds the card of a group switched off is taken in, and the group

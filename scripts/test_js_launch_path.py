@@ -712,6 +712,7 @@ class PathWords:
     #: оно в несколько строк», and the choice of «Многоточие»): one line, cut by «…», the place of a mark given to it while no mark stands there. The
     #: rules by their selectors, each with what it must say; test_js_model_card_chrome.py measures the same in Chrome.
     ONE_LINE = ((".launch-path-words .launch-path-line", ("display: block", "white-space: nowrap")),
+                (".launch-path-line", ("overflow: hidden",)),   # what leaves the line on the way covers nothing beside it (Routing's rows, issue #754)
                 (".launch-path-line > span", ("overflow: hidden", "text-overflow: ellipsis")),
                 (".launch-path-words:has(> .launch-path-line) + .launch-path-mark:empty", ("display: none",)))
 
@@ -752,8 +753,8 @@ class LaunchPathTest:
         finally:
             probe.unlink(missing_ok=True)
         print((result.stdout + result.stderr).strip())
-        # The path's own sheet and the switch's, whose line is the switch's own (launch-safety.css).
-        css = "\n".join((ROOT / "static" / "css" / name).read_text(encoding="utf-8") for name in ("launch-path.css", "launch-safety.css"))
+        # The path's own sheet, the line of a name that Routing shows too (path-line.css), and the switch's, whose line is the switch's own (launch-safety.css).
+        css = "\n".join((ROOT / "static" / "css" / name).read_text(encoding="utf-8") for name in ("path-line.css", "launch-path.css", "launch-safety.css"))
         bad = PathWords.problems(css)
         cut = PathWords.problems(css.replace("-webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;\n  font: 600",
                                              "white-space: nowrap; overflow: hidden; text-overflow: ellipsis;\n  font: 600", 1))

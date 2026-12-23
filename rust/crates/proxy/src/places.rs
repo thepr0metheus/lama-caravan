@@ -67,6 +67,11 @@ impl MachinePlaces {
         asked
     }
 
+    /// The last number said of them, however long ago: for a look at the pools, which asks no machine (issue #754).
+    pub fn last(&self, output: &MachineOutput) -> Option<u32> {
+        self.said.lock().unwrap_or_else(PoisonError::into_inner).get(&output.group()).and_then(|kept| kept.places)
+    }
+
     /// The numbers said so far, by the queue's name: what the board reads as `slotTotals`, and finds a model's by its output's `slotGroup`.
     pub fn totals(&self) -> Value {
         let said = self.said.lock().unwrap_or_else(PoisonError::into_inner);

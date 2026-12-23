@@ -1,10 +1,10 @@
 //! Why one row of a pool is fit or not now: `_candidate`, `_local_candidate` and `_reading` of `PoolSteps`.
 
-use super::{PoolQuestion, PoolSteps};
+use super::limits::Limits;
+use super::{Blocked, PoolQuestion, PoolSteps};
 use files::Settings;
 use rules::{
-    Carried, CloudProvider, Coerce, MachineOutput, PoolRow, Reader, RequestKind, ResponsesPassthrough, RowKind, RowWork,
-    UsageReserve, UsageWindow, Verdict, Wired,
+    Carried, CloudProvider, MachineOutput, PoolRow, Reader, RequestKind, ResponsesPassthrough, RowKind, RowWork, Verdict, Wired,
 };
 use serde_json::{Map, Value, json};
 
@@ -45,24 +45,24 @@ impl RowState {
         Value::Object(out)
     }
 
-    fn fit(mut self, reason: &'static str) -> Self {
+    pub(super) fn fit(mut self, reason: &'static str) -> Self {
         self.eligible = true;
         self.reason = reason;
         self
     }
 
-    fn unfit(mut self, reason: &'static str) -> Self {
+    pub(super) fn unfit(mut self, reason: &'static str) -> Self {
         self.eligible = false;
         self.reason = reason;
         self
     }
 
-    fn with(mut self, field: &str, value: Value) -> Self {
+    pub(super) fn with(mut self, field: &str, value: Value) -> Self {
         self.said.insert(field.to_string(), value);
         self
     }
 
-    fn then(mut self, field: &str, value: Value) -> Self {
+    pub(super) fn then(mut self, field: &str, value: Value) -> Self {
         self.after_reason.insert(field.to_string(), value);
         self
     }
@@ -96,16 +96,16 @@ struct AskedWork {
     chat: bool,
 }
 
-/// What a request asks of every row: the kind of work its path names, and what its body carries. One argument,
-/// because both are read for each row and passing them apart is how a row came to be judged by only one of them.
-struct Asked<'a> {
+/// What a request asks of every row: the kind of work its path names, what its body carries, how the limits are learned, and the moment. One
+/// argument, because all are read for each row and passing them apart is how a row came to be judged by only one of them.
+pub(super) struct Asked<'a> {
     work: AskedWork,
     carried: &'a Carried,
+    pub(super) limits: Limits,
+    pub(super) now: f64,
 }
 
 impl PoolSteps {
-    const FRESH_SEC: f64 = 300.0;
-    const FAILED_REFRESH_SEC: f64 = 30.0;
     /// The providers a Responses request may go to as it is: the subscription speaks it, and so does api.openai.com. The rest take chat requests only.
     const RESPONSES_TYPES: [&'static str; 1] = ["openai"];
 
@@ -115,7 +115,8 @@ impl PoolSteps {
         settings.models.schedules().closed(key, now, self.zone.as_ref())
     }
 
-    fn output_row(&self, ask: &PoolQuestion<'_>, step: &PoolRow, output: &str, now: f64, asked: &Asked<'_>) -> RowState {
+    fn output_row(&self, ask: &PoolQuestion<'_>, step: &PoolRow, output: &str, asked: &Asked<'_>) -> RowState {
+        let now = asked.now;
         let mut said = Map::new();
         said.insert("stepId".to_string(), json!(step.id));
         said.insert("kind".to_string(), json!("output"));
@@ -161,32 +162,8 @@ impl PoolSteps {
         row.fit(if free { "ready" } else { "busy" })
     }
 
-    /// A reset seen for the first time: an account's refusal for its quota and its last try at the page are over.
-    fn note_reset(&self, owner: &str, reset_at: f64) {
-        let mut memory = self.memory();
-        // absent-ok: no reset seen yet is the start of time.
-        if reset_at <= memory.resets_seen.get(owner).copied().unwrap_or(0.0) {
-            return;
-        }
-        memory.resets_seen.insert(owner.to_string(), reset_at);
-        if memory.blocked.get(owner).is_some_and(|blocked| blocked.reason == "quota" && blocked.at <= reset_at) {
-            memory.blocked.remove(owner);
-        }
-        // absent-ok: never tried is older than any reset.
-        if memory.tried.get(owner).copied().unwrap_or(0.0) < reset_at {
-            memory.tried.remove(owner);
-        }
-    }
-
-    fn account_row(
-        &self,
-        ask: &PoolQuestion<'_>,
-        step: &PoolRow,
-        account: &str,
-        model: &str,
-        asked: &Asked<'_>,
-        now: f64,
-    ) -> RowState {
+    fn account_row(&self, ask: &PoolQuestion<'_>, step: &PoolRow, account: &str, model: &str, asked: &Asked<'_>) -> RowState {
+        let now = asked.now;
         let mut said = Map::new();
         said.insert("stepId".to_string(), json!(step.id));
         said.insert("kind".to_string(), json!("account"));
@@ -216,11 +193,16 @@ impl PoolSteps {
         let row = row.with("usageAccountId", json!(owner));
         // absent-ok: an account never reset has a reset of 0.
         let reset_at = ask.settings.resets.get(&owner).copied().unwrap_or(0.0);
-        self.note_reset(&owner, reset_at);
+        // A look weighs the reset itself: it leaves the noting of it to a request.
+        let look = asked.limits == Limits::Last;
+        if !look {
+            self.note_reset(&owner, reset_at);
+        }
         if ask.excluded.contains(&owner) {
             return row.unfit("upstream_refused");
         }
-        if let Some(blocked) = self.memory().blocked.get(&owner).filter(|blocked| blocked.until > now) {
+        let holds = |blocked: &&Blocked| blocked.until > now && !(look && blocked.lifted_by(reset_at));
+        if let Some(blocked) = self.memory().blocked.get(&owner).filter(holds) {
             return row.then("resetAt", json!(blocked.until)).unfit(blocked.reason);
         }
         if models.catalogue().lists(&provider.credential_account_id, model) == Some(false) {
@@ -231,7 +213,7 @@ impl PoolSteps {
             Sight::ReadFirst => row.read_for(),
             Sight::Sees => row,
         };
-        self.by_account(ask, row, provider, model, reset_at, now)
+        self.by_account(ask, row, provider, model, reset_at, asked)
     }
 
     /// A row that may serve, by what its account is: a subscription by its windows, a key ready now.
@@ -242,106 +224,15 @@ impl PoolSteps {
         provider: CloudProvider,
         model: &str,
         reset_at: f64,
-        now: f64,
+        asked: &Asked<'_>,
     ) -> RowState {
         let mut row = if provider.subscription {
-            self.subscription_row(ask, row, &provider, model, reset_at, now)
+            self.subscription_row(ask, row, &provider, model, reset_at, asked)
         } else {
             row.fit("ready")
         };
         row.provider = Some(provider);
         row
-    }
-
-    fn subscription_row(
-        &self,
-        ask: &PoolQuestion<'_>,
-        row: RowState,
-        provider: &CloudProvider,
-        model: &str,
-        reset_at: f64,
-        now: f64,
-    ) -> RowState {
-        let (windows, at, known) = self.reading(ask.settings, provider, reset_at, now);
-        let said: Vec<Value> = windows.iter().map(UsageWindow::as_json).collect();
-        let row = row.with("windows", json!(said)).with("readAt", json!(at));
-        if !known {
-            return row.unfit("usage_unknown");
-        }
-        let (stop, switch) = ask.settings.models.levels().of(&provider.account_id, model);
-        if windows.iter().any(|window| window.reset_at.is_none() && (stop.names(window.seconds) || switch.names(window.seconds)))
-        {
-            return row.unfit("usage_unknown");
-        }
-        if let Some(hit) = stop.verdict(&windows, now) {
-            return row.then("reserve", hit.as_json()).then("resetAt", json!(hit.reset_at)).unfit("reserve");
-        }
-        let exhausted: Vec<&UsageWindow> = windows.iter().filter(|window| window.used_pct >= 100).collect();
-        if !exhausted.is_empty() {
-            let soonest = exhausted.iter().map(|window| window.reset_at.map_or(now + 30.0, |at| at as f64)).reduce(f64::max);
-            return row.then("resetAt", json!(soonest)).unfit("quota");
-        }
-        self.switch_row(row, &switch, &windows, now)
-    }
-
-    fn switch_row(&self, row: RowState, switch: &UsageReserve, windows: &[UsageWindow], now: f64) -> RowState {
-        match switch.verdict(windows, now) {
-            // Fit, but giving way: served only when no row above its own switch level is fit.
-            Some(hit) => row.then("reserve", hit.as_json()).then("resetAt", json!(hit.reset_at)).fit("switch"),
-            None => row.fit("ready"),
-        }
-    }
-
-    /// (windows, when they were read, whether they can be read at all): the last reading while it is fresh, or the account's usage page: a
-    /// row held at its switch level gets no traffic, so no answer brings a new reading, and a reset that came early would stay unseen until
-    /// the old reset time.
-    fn reading(
-        &self,
-        settings: &Settings,
-        provider: &CloudProvider,
-        reset_at: f64,
-        now: f64,
-    ) -> (Vec<UsageWindow>, Option<f64>, bool) {
-        let owner = &provider.usage_account_id;
-        let (windows, at) = self.usage.reading(owner);
-        let expired = windows.iter().any(|window| window.reset_at.is_some_and(|at| at as f64 <= now));
-        if at.is_some_and(|at| at >= reset_at && now - at < Self::FRESH_SEC) && !expired {
-            return (windows, at, true);
-        }
-        if let Some(seen) =
-            self.memory().unlimited.get(owner).copied().filter(|seen| *seen >= reset_at && now - seen < Self::FRESH_SEC)
-        {
-            return (Vec::new(), Some(seen), true);
-        }
-        let due = {
-            let mut memory = self.memory();
-            let due = memory.tried.get(owner).is_none_or(|tried| now - tried >= Self::FAILED_REFRESH_SEC);
-            if due {
-                memory.tried.insert(owner.clone(), now);
-            }
-            due
-        };
-        if due && let Some(page) = self.pages.page(settings, provider) {
-            let fresh = UsageWindow::from_usage_page(&page);
-            if !fresh.is_empty() {
-                self.usage.keep(owner, fresh.clone(), now);
-                return (fresh, Some(now), true);
-            }
-            if Self::says_no_limits(&page) {
-                self.memory().unlimited.insert(owner.clone(), now);
-                return (Vec::new(), Some(now), true);
-            }
-        }
-        (windows, at, false)
-    }
-
-    fn says_no_limits(page: &Value) -> bool {
-        let Some(rate) = page.get("rate_limit").filter(|rate| rate.is_object()) else {
-            return false;
-        };
-        rate.get("allowed") == Some(&Value::Bool(true))
-            && !Coerce::truthy(rate.get("limit_reached"))
-            && ["primary_window", "secondary_window"].iter().all(|slot| rate.get(*slot).is_none_or(Value::is_null))
     }
 
     /// What this row is to the pictures the request carries. Only a picture is asked, because this rule decides images: audio
@@ -366,7 +257,8 @@ impl PoolSteps {
         }
     }
 
-    pub(super) fn rows(&self, ask: &PoolQuestion<'_>, now: f64) -> Vec<RowState> {
+    /// Every row of the pool judged now, the accounts' limits learned as `limits` says.
+    pub(super) fn rows(&self, ask: &PoolQuestion<'_>, limits: Limits, now: f64) -> Vec<RowState> {
         let carried = Carried::of_body(ask.body);
         let asked = Asked {
             work: AskedWork {
@@ -374,6 +266,8 @@ impl PoolSteps {
                 chat: ask.path.is_empty() || RequestKind::is_chat(ask.path),
             },
             carried: &carried,
+            limits,
+            now,
         };
         ask.pool
             .rows
@@ -385,8 +279,8 @@ impl PoolSteps {
                     said.insert("kind".to_string(), json!("open"));
                     RowState::of(step, said).unfit("not_connected")
                 }
-                RowWork::Output(output) => self.output_row(ask, step, output, now, &asked),
-                RowWork::Account { account, model } => self.account_row(ask, step, account, model, &asked, now),
+                RowWork::Output(output) => self.output_row(ask, step, output, &asked),
+                RowWork::Account { account, model } => self.account_row(ask, step, account, model, &asked),
             })
             .collect()
     }

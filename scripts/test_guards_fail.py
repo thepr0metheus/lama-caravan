@@ -497,8 +497,8 @@ BREAKAGES = {
           '.pb-direct {\n  position: sticky; top: 0; margin: 0 0 12px;'),
         # The same order said a second way, in the drawing: the reader block put before Direct.
         ([], "static/js/pool-board.js",
-          'return PoolBoard.column("pools", head, [direct, block, empty, cards].join(""));',
-          'return PoolBoard.column("pools", head, [block, direct, empty, cards].join(""));'),
+          'return PoolBoard.column("pools", head, [direct, block, proxy, empty, cards].join(""));',
+          'return PoolBoard.column("pools", head, [block, direct, proxy, empty, cards].join(""));'),
         # The pin that runs the table's `column` goes: the order becomes a habit of the drawing, with nothing to hold it.
         ([], "scripts/test_js_pool_board.py",
           '("the_reader_block_sits_below_direct",',
@@ -2426,6 +2426,7 @@ BREAKAGES = {
         ([], "static/js/polling.js", "previous.host === BOARD_VIEW.machine && ", ""),
         ([], "static/js/polling.js", "await ON_DEMAND_PACE.poll(() => this.fetch())", "await this.fetch()"),
         ([], "static/js/polling.js", "else await refreshOnDemand();", "else void refreshOnDemand();"),
+        ([], "static/js/polling.js", "  if (window.ROUTER_STANDALONE && !MONITOR_PACE.due()) void refreshOnDemand();\n", ""),
     ],
     "check_node_start": [
         ([], "scripts/_js_pins.py", "probe_args(node, harness, path), capture_output=True",

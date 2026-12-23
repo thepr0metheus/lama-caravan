@@ -150,6 +150,8 @@ const said = {
     unsaidTo: [looseWaits[1].includes("pb-queue-ticks"), !looseWaits[1].includes("pb-queue-scale-note")],
     head: loose.waitingHead() },
   empty: { chip: empty.chip(), html: empty.html().includes("Nobody is waiting") && empty.html().includes("Busy: 0 of ?") && empty.html().includes('data-t-state="idle"') },
+  // `serves` false: the model's engine answers nobody. Nobody in it — no places are counted; a request that still runs keeps its line and the head over it.
+  offCard: [empty, hq].map((q) => { const html = q.html(() => null, (id) => id, "", "", null, false); return [html.includes("Busy:"), html.includes("pb-queue-slot")]; }),
   scales: [QueueScale.of(1500), QueueScale.of(90), QueueScale.of(10), QueueScale.of(270), QueueScale.of(0)].map((x) => [x.ticks, x.labels.map((l) => l.text)]),
   times: [QueueTime.clock(65), QueueTime.clock(3723), QueueTime.clock(-5), QueueTime.left(24.2), QueueTime.left(0), QueueTime.left(1400)],
   fields: ModelQueueSettings.FIELDS.map((f) => [f.key, f.fallback, f.min, f.max, f.per]),
@@ -215,8 +217,8 @@ def main():
           "запрос со slotAt — уже в слоте, хоть фаза ещё «queued»; negative: слотов никто не сказал — «?», а не 1")
     check(got["spans"] == [[100, 1500, 1400, 6.7], [65, 90, 25, 72.2]],
           "шкала ждущего: ждёт 100 из 1500 с (6,7%), ждёт 65 из 90 с (72,2%), сколько осталось")
-    check(got["rows"] == ["waiting in the queue · 25 s left", "waiting in the queue · 23:20 left", None, None],
-          "строка пула, чей запрос ждёт: «ждёт в очереди · ещё 25 с»; negative: строка без ждущих и чужой пул — ничего")
+    check(got["rows"] == ["waiting · 25 s left", "waiting · 23:20 left", None, None],
+          "строка пула, чей запрос ждёт: «ждёт · ещё 25 с»; negative: строка без ждущих и чужой пул — ничего")
     check(got["head"] == "Waiting: 2 · longest — 1:40 · next leaves in 25 s", "над списком: сколько ждут, дольше всех, ближайший уход")
     h = got["html"]
     check(h["state"] and h["running"] and h["waits"] == 2, "полоса: состояние «ждут», слот «идёт 2:10 · конец неизвестен», два ждущих")
@@ -310,15 +312,13 @@ def main():
     others = sorted(p.name for p in (ROOT / "static" / "js").glob("*.js") if p.name != "model-queue.js"
                     and any(s in p.read_text(encoding="utf-8") for s in ("pb-queue-scale-note", "pbQueueScaleOwn", "pbQueueScaleRun")))
     check(others == [], "negative: второй копии подписи или её слов мимо правила шкалы нет — ни в одном другом модуле доски")
-    # 1.3.670: the list is written anew on every reading of the monitor (PoolBoard.paintQueue fills `data-pb-queue-live`), so it
-    # cannot be the scroller — its scroll went back to the top each time; and it is not held to 112px over an empty foot.
+    # The list scrolls in its holder, which takes what the strip's height leaves of the model's phrase and facts: it is not held to 112px over an empty foot.
     css = (ROOT / "static" / "css" / "pool-board.css").read_text(encoding="utf-8")
     rule = lambda sel: (re.search(r"(?m)^" + re.escape(sel) + r" \{([^}]*)\}", css) or [None, ""])[1]
     check("overflow" not in rule(".pb-queue") and "max-height" not in rule(".pb-queue")
-          and "overflow-y: auto" in rule(".pb-queue-live") and "minmax(0, 1fr)" in rule(".pb-queue-main"),
-          "список очереди прокручивается в держателе, который остаётся (`.pb-queue-live`), и держатель берёт высоту полосы; "
-          "negative: у самого списка, который переписывается каждую секунду, ни прокрутки, ни предела в 112 px (владелец, 2026-10-27: "
-          "«вижу баг визуальный внизу» — второй ждущий был разрезан пополам)")
+          and "overflow-y: auto" in rule(".pb-queue-live") and re.search(r"grid-template-rows: auto minmax\(\d+px, 1fr\)", rule(".pb-queue-main")) is not None,
+          "список очереди прокручивается в своём держателе (`.pb-queue-live`), и держатель берёт высоту полосы, а без места — не меньше своей; "
+          "negative: у самого списка ни прокрутки, ни предела в 112 px (владелец, 2026-10-27: «вижу баг визуальный внизу» — второй ждущий был разрезан пополам)")
     check(got["pills"] == ["Queue: at once · no limit", "Queue: 1.5 min · 25 min", "Queue: at once · 1:30", "Queue: 1.67 min · no limit"],
           "кнопка в шапке «Модели»: «Очередь: 1,5 мин · 25 мин»; нули — «сразу» и «без предела»; сохранённое не кратным полминуте (100 с) — "
           "минуты с двумя знаками, а не длинная дробь")
@@ -345,6 +345,7 @@ def main():
     check(got["panel"] == [True, True, True, True, True, "", True],
           "поля: терпение в минутах с шагом 0,5 и потолком — пределом (25), предел в минутах до 60, ожидание клиентов в минутах от 1 до 1440 "
           "(60 несказанное); без предела потолок терпения — его граница, 60 мин; negative: закрытая кнопка — полей нет")
+    check(got["offCard"] == [[False, False], [True, True]], "модель не на карте: мест у неё нет, и «Занято 0 из ?» не написано (#754); negative: запрос ещё выполняется — его строка и заголовок над ней стоят")
     check(got["button"] == [True, True], "кнопка говорит обе настройки и что открыта")
     print()
     if _fail:

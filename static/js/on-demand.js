@@ -38,8 +38,9 @@ export class OnDemandWaits {
     behind: (w, names) => ({ key: "onDemandWhyBehind", vars: { name: names(w.first) } }),
     free: (w) => OnDemandWaits.said(w.expectSeconds, "onDemandWhyFree", "onDemandWhyFreeNoTime"),
     "no-room": (w, names) => OnDemandWaits.noRoom(w, names),
-    // An assembly outside the group holds the cards that take it (issue #333): named with its cards, never as one of the group's.
-    held: (w) => ({ key: "onDemandWhyHeld", vars: { held: OnDemandWaits.heldWords(w.heldBy) } }),
+    // An assembly outside the group holds the cards that take it (issue #333): named with its cards, never as one of the group's. Where it stands on
+    // a card of a switched-on group the controller stops it itself (`stopping`, issue #355), and then nobody has to do anything (issue #754).
+    held: ({ heldBy }) => ({ key: heldBy?.length && heldBy.every((one) => one.stopping) ? "onDemandWhyHeldStops" : "onDemandWhyHeld", vars: { held: OnDemandWaits.heldWords(heldBy) } }),
   };
 
   /** Too little memory: which one, and by how much, as the controller says it (`lacks`, issue #755). It names one without figures while those on the
@@ -151,8 +152,8 @@ export class OnDemandGroup {
     return id ? this.lanes.find((lane) => lane.next === id || lane.holders.some((holder) => holder.cellId === id)) || null : null;
   }
 
-  /** A record that does not read: the answer gives it only `{id, unreadable}`. That is not an empty group — it is a broken one,
-   *  and it has to be told apart from "this machine has no group". */
+  /** A record that does not read: the answer gives it only `{id, hostId, unreadable}`, with no `hostId` where the record names no machine. That is
+   *  not an empty group — it is a broken one, and it has to be told apart from "this machine has no group". */
   get unreadable() { return this.raw.unreadable ? String(this.raw.unreadable) : ""; }
 
   /** An assembly of the group by its id; null when the group has it not. */

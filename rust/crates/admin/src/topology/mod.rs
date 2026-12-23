@@ -16,6 +16,7 @@ use crate::cloud::api::CloudApi;
 use crate::cloud::board_providers::ProviderDesk;
 use crate::cloud::data::CloudData;
 use crate::cloud::entry_move::EntryMove;
+use crate::cloud::next_row::NextRow;
 use crate::cloud::pools::PoolDesk;
 use crate::cloud::schedules::ModelScheduleDesk;
 use crate::common::cloud_file::AccountModelJobs;
@@ -235,7 +236,7 @@ impl<'app> TopologyState<'app> {
         }
         let live = CloudData::of(self.app).live_models(proxy_config.get("routers"));
         board.annotate_consumers(&mut proxies, Some(&live));
-        let cloud_part = self.cloud_part(&proxy_config, &live)?;
+        let cloud_part = self.cloud_part(&proxy_config, &live, &hosts)?;
         board.annotate_tallies(&mut proxies);
         board.annotate_route_windows(&mut proxies, &proxy_config, &server_obj);
         let words = self.board_words(&config);
@@ -268,7 +269,7 @@ impl<'app> TopologyState<'app> {
     }
 
     /// The accounts, the pools and what a client may be offered of them, for the board's answer.
-    fn cloud_part(&self, proxy_config: &Value, live: &EntryModels) -> Result<Value, AppError> {
+    fn cloud_part(&self, proxy_config: &Value, live: &EntryModels, hosts: &[Value]) -> Result<Value, AppError> {
         let cloud = CloudData::of(self.app);
         let desk = PoolDesk::of(self.app);
         let mut cloud_accounts = cloud.accounts_state();
@@ -280,6 +281,7 @@ impl<'app> TopologyState<'app> {
             cloud_accounts.as_array_mut().map_or(&mut [], Vec::as_mut_slice),
             pools.as_array_mut().map_or(&mut [], Vec::as_mut_slice),
         );
+        let runtime = desk.runtime(&pools, &NextRow::of(self.app, proxy_config.get("routers"), hosts));
         let (entry_names, deny_choices, live_catalog) = Self::entry_reading(Some(live));
         Ok(json!({
             "cloudAccounts": cloud_accounts,
@@ -288,7 +290,7 @@ impl<'app> TopologyState<'app> {
             "denyChoices": deny_choices,
             "liveCatalog": live_catalog,
             "entryMove": entry_move,
-            "poolsRuntime": desk.runtime(),
+            "poolsRuntime": runtime,
             // The reader block's row (`top.reader`, static/js/reader-block.js), from the reading the rest of this answer reads.
             "reader": PoolDesk::reader(live),
             "modelLevels": desk.model_levels(),

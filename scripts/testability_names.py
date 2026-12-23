@@ -120,8 +120,8 @@ COMPOSED = {
     "cell-ram": "cell-memory.js: CellMemory.badge",
     "cell-gpu": "cell-memory.js: CellMemory.badge",
     "cell-mem-limit": "cell-memory.js: CellMemory.scopeChip (the hook in CellMemory.SCOPE_HOOK, #183)",
-    # static/js/pool-board.js — the input dot of a card, the handle of a cable pulled from the right: data-t="${hook}" of PoolBoard.PULL
-    "pb-pull-model": "pool-board.js: PoolBoard.pullHtml",
+    # static/js/pool-parts.js — the input dot of a card, the handle of a cable pulled from the right: data-t="${hook}" of PoolParts.PULL
+    "pb-pull-model": "pool-parts.js: PoolParts.pullHtml",
     # static/js/reader-block.js — the reader block on Routing's Pools column (2026-11-06): the section and its one row for
     # the whole board. Its data-t-state is the word the rule answered (rust/crates/rules/src/media_reader.rs,
     # `Reader::word()`), held to the arms by scripts/check_media_reader_board.py, and the block's own state is `named` or
@@ -281,9 +281,11 @@ COMPOSED = {
     "node-caravan": "topology-nodes.js: nodeCaravanGroupHtml() passes EngineStrip its hook",
     # A runtime the scout installed apart (PrismML) in an engine's card on /engines: the same strip, its own hook (issue #227, part 2).
     "engines-runtime": "machine-engines.js: runtimeStripHtml() passes EngineStrip its hook",
-    # Routing's "＋" rows that start a new cable from any point of them: one helper draws both. They stand in the
-    # strip below the board (1.3.533), and on the card of a pool or a set that has nothing yet.
-    "pb-add-row": "pool-board.js: newOutHtml() in a pool's strip, and on a pool with no row",
+    # Routing's "＋ row" that starts a new cable from any point of it: one helper draws it in the strip below the board
+    # (1.3.533) and on the card of a pool that has no row yet.
+    "pb-add-row": "pool-parts.js: PoolParts.newOutHtml() in a pool's strip, and on a pool with no row",
+    # «Switch on» of an on-demand group: one button on two places of Routing, named by the place (issue #754).
+    "pb-dock-switch": "model-panel.js: GroupSwitches.buttonHtml(…, {hook}) beside a model's phrase in the panel under Routing",
     # A cell's context — the window set and the most its model was trained for — is one chip with two places (1.3.648).
     "cell-row-ctx": "card-rows.js: CellContext.html() on a cell's line, its default name",
     "machine-model-ctx": "machine-models.js: launchHtml() names CellContext's chip on a saved launch",

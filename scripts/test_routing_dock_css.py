@@ -29,6 +29,9 @@ column of a fixed 58px, and "ID (POOLS)" broke into two lines over the next row.
 longest label (`fit-content`, up to a limit), a label never wraps (`nowrap`), and one too long is cut with an
 ellipsis.
 
+And a grid of the strip whose column is as wide as its words ask for (issue #754): with two long names in «On the card now» the
+column grew past its place, and the model's phrase, whole a moment ago, was cut by the edge beside the queue's settings.
+
 Run: python3 scripts/test_routing_dock_css.py
 """
 import re
@@ -130,6 +133,18 @@ class DockCss:
         return bad
 
 
+    #: The strip's own parts, one inside another: what may stand in a box narrower than its words.
+    PARTS = re.compile(r"\.pb-(dock|queue)(-[\w-]+)?$")
+
+    @classmethod
+    def column_problems(cls, css):
+        """The grids of the strip that name no columns: such a column is never narrower than a line that does not break, a name, and takes every
+        other line of the grid past the edge with it."""
+        grids = {selector: declarations.get("grid-template-columns", "") for selector, declarations in CssRules.rules(css)
+                 if declarations.get("display") == "grid" and "width" not in declarations and cls.PARTS.search(CssRules.subject(selector))}
+        return [f"{selector} is as wide as its longest name asks for: its grid names no columns" for selector, columns in grids.items() if not columns]
+
+
 GOOD = """/* the board */
 .pb { position: relative; padding: 14px 20px 0; }
 /* the strip: in the flow under the columns, always shown */
@@ -224,6 +239,21 @@ def test_fit():
           "место не в px — сказано, а не угадано")
 
 
+COLUMNS = """.pb-dock-cell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
+.pb-dock-body > .pb-queue-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 340px; }
+.pb-queue-pos { display: grid; width: 18px; }
+.pb-cloud { display: grid; }
+.pb-dock-line { display: flex; }"""
+
+
+def test_columns():
+    print("столбцы сеток полосы — на своих образцах:")
+    check(DockCss.column_problems(COLUMNS) == [], "у каждой сетки полосы столбцы названы; кружок своей ширины, сетка вне полосы и строка без сетки — без замечаний")
+    wide = COLUMNS.replace(" grid-template-columns: minmax(0, 1fr);", "")
+    check(DockCss.column_problems(wide) == [".pb-dock-cell is as wide as its longest name asks for: its grid names no columns"],
+          "negative: без столбцов сетка шире своего места, названо")
+
+
 def test_the_board():
     print("доска (static/css/pool-board.css):")
     css = CSS.read_text(encoding="utf-8")
@@ -235,9 +265,11 @@ def test_the_board():
     check(route == [], "подписи пути в полосе в одну строку, колонка по самой длинной" + (f" — {'; '.join(route)}" if route else ""))
     fit = DockCss.fit_problems(css)
     check(fit == [], "строки полосы держат высоту, колонки не резервируют высоту полосы" + (f" — {'; '.join(fit)}" if fit else ""))
+    columns = DockCss.column_problems(css)
+    check(columns == [], "сетки полосы не шире своего места" + (f" — {'; '.join(columns)}" if columns else ""))
 
 
-for fn in (test_the_rule, test_flush, test_route, test_fit, test_the_board):
+for fn in (test_the_rule, test_flush, test_route, test_fit, test_columns, test_the_board):
     fn()
 
 print()

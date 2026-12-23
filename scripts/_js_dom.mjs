@@ -1,7 +1,7 @@
 // A page small enough to read, for the snapshots that press what the code drew and look at what stayed where it was (test_js_on_demand.py,
 // test_js_on_demand_talk.py, test_js_cell_chat.py, test_js_settings_step.py, test_js_cell_settings.py). It parses the markup the code writes, finds by the simple
-// selectors the code asks with — a tag, `*`, `.class`, `#id`, `[attr]`, `[attr="value"]`, `[attr*="part"]`, several of them on one element, one inside another
-// or right inside it (`>`), a list, `:is(…)` standing alone, `:popover-open` — and holds
+// selectors the code asks with — a tag, `*`, `.class`, `#id`, `[attr]`, `[attr="value"]`, `[attr*="part"]`, `:not(…)` of one of them, several of them on one element,
+// one inside another or right in it (`>`), a list, `:is(…)` standing alone, `:popover-open` — and holds
 // the keyboard as a browser does: an element thrown out of the page, or shut, has it no more. A selector it does not read is an error, never an
 // empty answer: a press that finds nothing for that reason would pass as a press that did nothing.
 // What a browser alone can say — sizes, sight, the caret under a real key — is the real browser's (test_js_page_chat_chrome.py).
@@ -28,20 +28,18 @@ export const parse = (html, doc = null) => {
   return root.childNodes;
 };
 
-/** One compound of a selector — `tag.class#id[attr="value"]`, less what a `:not(…)` at its end names — as a test of an element. */
+/** One compound of a selector — `tag.class#id[attr="value"]:not(…)` — as a test of an element. */
 const compound = (sel) => {
-  if (sel === "*") return () => true;
-  const less = /^(.*):not\(([^()]+)\)$/.exec(sel);
-  if (less) { const [is, not] = [compound(less[1] || "*"), compound(less[2])]; return (node) => is(node) && !not(node); }
-  const parts = [...sel.matchAll(/^[a-z0-9]+|[.#][\w-]+|\[[\w-]+(?:\*?="[^"]*")?\]|:popover-open/g)].map((m) => m[0]);
-  if (!parts.length || parts.join("") !== sel) throw new Error(`the page of the snapshots reads a tag, .class, #id, [attr], [attr="value"], [attr*="part"] and :not(…) at the end, not ${sel}`);
+  const parts = [...sel.matchAll(/^(?:[a-z0-9]+|\*)|[.#][\w-]+|\[[\w-]+(?:\*?=(?:"[^"]*"|'[^']*'))?\]|:not\([^()]+\)|:popover-open/g)].map((m) => m[0]);
+  if (!parts.length || parts.join("") !== sel) throw new Error(`the page of the snapshots reads a tag, .class, #id, [attr], [attr="value"], [attr*="part"] and :not(…), not ${sel}`);
   const asks = parts.map((part) => {
     const said = part.slice(1);
-    if (part[0] === ":") return (node) => !!node.onTop;
+    if (part === ":popover-open") return (node) => !!node.onTop;
+    if (part[0] === ":") { const less = compound(part.slice(5, -1)); return (node) => !less(node); }
     if (part[0] === ".") return (node) => node.classes.includes(said);
     if (part[0] === "#") return (node) => node.id === said;
-    if (part[0] !== "[") return (node) => node.tag === part;
-    const [, name, some, value] = /^\[([\w-]+)(?:(\*?)="([^"]*)")?\]$/.exec(part);
+    if (part[0] !== "[") return (node) => part === "*" || node.tag === part;
+    const [, name, some, , value] = /^\[([\w-]+)(?:(\*?)=(["'])(.*)\3)?\]$/.exec(part);
     return (node) => node.hasAttribute(name) && (value === undefined || (some ? node.getAttribute(name).includes(value) : node.getAttribute(name) === value));
   });
   return (node) => asks.every((ask) => ask(node));
@@ -71,6 +69,14 @@ const reads = (selector) => {
     }));
   }
   return known.get(text);
+};
+
+/** Whether `node` is what the chain says up to `at`, in what it says before it. */
+const stands = (node, links, at = links.length - 1) => {
+  if (!links[at].is(node)) return false;
+  if (!at) return true;
+  for (let one = node.parent; one; one = links[at].right ? null : one.parent) if (stands(one, links, at - 1)) return true;
+  return false;
 };
 
 /** What an element and a text share: their place. */
@@ -111,10 +117,11 @@ export class El extends Placed {
   get tagName() { return this.nodeName; }
   get ownerDocument() { return this.doc; }
   get classes() { return String(this.attrs.class || "").split(/\s+/).filter(Boolean); }
+  /** The classes as the code changes them in place: one it does not have is written, one it has goes. */
   get classList() {
-    const put = (name, on) => { this.attrs.class = [...this.classes.filter((one) => one !== name), ...(on ? [name] : [])].join(" "); return on; };
-    return { contains: (name) => this.classes.includes(name), add: (name) => { put(name, true); }, remove: (name) => { put(name, false); },
-             toggle: (name, on = !this.classes.includes(name)) => put(name, on) };
+    const has = (name) => this.classes.includes(name), write = (names) => this.setAttribute("class", names.join(" "));
+    const toggle = (name, on = !has(name)) => { if (on !== has(name)) write(on ? [...this.classes, name] : this.classes.filter((one) => one !== name)); return on; };
+    return { contains: has, toggle, add: (name) => toggle(name, true), remove: (name) => toggle(name, false) };
   }
   get children() { return this.childNodes.filter((one) => one.nodeType === 1); }
   get firstChild() { return this.childNodes[0] || null; }
@@ -175,18 +182,7 @@ export class El extends Placed {
   }
 
   contains(node) { for (let one = node; one; one = one.parent) if (one === this) return true; return false; }
-  matches(selector) {
-    return reads(selector).some((chain) => {
-      if (!chain.at(-1).is(this)) return false;
-      let one = this;
-      for (let i = chain.length - 2; i >= 0; i -= 1) {
-        one = one.parent;
-        while (one && !chain[i].is(one)) one = chain[i + 1].right ? null : one.parent;
-        if (!one) return false;
-      }
-      return true;
-    });
-  }
+  matches(selector) { return reads(selector).some((links) => stands(this, links)); }
   // Up the tree the element stands in, as the browser's: a handler that looks for an attribute the markup does not carry finds nothing here
   // either, which is the whole point of pressing what was drawn.
   closest(selector) { for (let one = this; one; one = one.parent) if (one.matches(selector)) return one; return null; }

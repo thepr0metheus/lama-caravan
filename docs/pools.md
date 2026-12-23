@@ -242,10 +242,13 @@ chat while it is a subscription (a recording, a text to embed: 1.3.501 — a poo
 answers such a request 400, not a wait), rests after the provider
 refused it for a limit (429 quota, 402 payment, 401 sign-in), is not listed by its provider any more,
 or — a subscription — is at its stop level, out of its limit, or with limits that cannot be read now
-(a failed reading is never zero usage); a local row when its cell is off (the output's health
-verdict), its output is gone, or its cell is busy while a later row is free — a lone busy cell keeps
-the request waiting in its queue. The pool takes the **first** row that fits: when an earlier row fits
-again, the next request goes back to it. A row below its switch level still fits but gives way.
+(a failed reading is never zero usage); a local row when its output is gone, when no copy of its model
+runs, or when the model does not answer (the output's health verdict) — but a model of an on-demand
+group fits off its card too: the request brings it up and waits for it. A busy model fits: the request
+waits in its queue, and goes on to a later row that is ready when it has waited as long as the queue's
+settings let it (`queueYieldSec`; 0 — at once); while no later row is ready, it waits on. The pool takes
+the **first** row that fits: when an earlier row fits again, the next request goes back to it. A row
+below its switch level still fits but gives way.
 
 A request moves on to the next row that can take it when a row fails it before the first byte: a
 limit (429, 402, 401), a connect error, a 5xx. A client's own error (4xx) is relayed as it came; a
@@ -262,7 +265,38 @@ chosen when the pool has more than one row: the conversation lives with one acco
 
 The proxy publishes its last choice per pool, every row's reason and the last 50 switches in `pools`
 in its state file; switches also enter the proxy's event journal. A restart clears the choices and
-the rests; the next request reads the limits and chooses again.
+the rests: a provider that refused a request for its limit, its payment or its sign-in is asked again
+by the next one. It keeps what was read of the limits (#754): a row at its stop level, or with a limit
+that is spent, is passed over as before.
+
+### Who takes the next request (#754)
+
+Before a request comes the board says for each pool which row would take it: a row, nobody, or that it is not known
+(`poolsRuntime.next` of `GET /api/topology`). The request meant is the usual one of the pool: a chat without a picture, a recording for a pool of
+speech. It is the rule above and no second one: the proxy goes through the rows as a request would (`nextRows` of its state
+file, docs/backend-proxy.md) and leaves nothing behind — no model wakes, no switch enters the history, no provider is asked.
+
+| What a request would find | The answer |
+|---|---|
+| a row that serves or that a request waits for: its model is on the card, comes onto it, stands in its group, is busy for as long as requests wait for a busy model | that row |
+| a row that turns it away at once: its start failed and its group does not try again yet, its group is switched off, no copy of it runs, no card of its group takes it | the next row |
+| a row that does not serve: switched off, open, closed by its schedule, its limit at the stop level or spent, no sign-in, refused by its provider a moment ago | the next row |
+| a model of a silent machine, on its card or outside every group: the request tries it in vain and goes on | the next row |
+| a subscription whose limit was never read | not known, unless a row before it serves |
+| a proxy silent for more than 15 s | not known |
+
+The answer is what the caravan knows before the request comes. The request learns more on its way, and then another row answers it than the one that
+was named:
+
+- A machine counts as silent once its last report is three minutes old, and one not heard since the controller started once that start is. Until then
+  nobody knows, and its row may still be named.
+- A model that falls by itself is named for some seconds more: the controller asks the machines every 5 s, and each one that does not answer adds up
+  to 2 s to a round. What the caravan does itself — a start, a change of the model on a card, a switch — is said within half a second.
+- A model outside every group, on its way up, is named. llama.cpp says that it loads, and the request waits for it; an engine that opens its port only
+  when the model is loaded (vLLM) refuses the request, and the request goes on at once. In a group the request waits with either.
+- A provider that answers 500 or does not connect is named each time, for each request tries it first: the proxy remembers a refusal for a limit, a
+  payment or a sign-in (429, 402, 401), and no other.
+- A reading of a limit of any age counts here; a real request reads one older than five minutes anew, and may learn otherwise.
 
 ## The file
 

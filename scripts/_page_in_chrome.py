@@ -1,4 +1,4 @@
-"""A page of static/ in a real headless Chrome over made-up answers of the controller: what the tests that measure a page share (#745, #725).
+"""A page of static/ in a real headless Chrome over made-up answers of the controller: what the tests that measure a page share (#745, #725, #754).
 
 What fits where only a browser knows: the width of a word is its font's. The page is the real one, its modules and its stylesheets from this
 tree; only the controller's answers are the test's.
@@ -18,14 +18,16 @@ KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 
 
 class PageController(http.server.ThreadingHTTPServer):
-    """The controller one page asks: the page's files, and its answers from `said` (path → answer, or what makes it of the query). What `said`
-    has no word for is refused, as a controller without that way would."""
+    """The controller one page asks: the page's files, and its answers from `said` (path → answer, or what makes it of the query; «POST path» → what makes
+    of a press's body the code and the answer). What `said` has no word for is refused, as a controller without that way would. `asked` — every
+    question of the page in their order: when, its kind and its path."""
 
     daemon_threads = True
 
     def __init__(self, page, said):
         self.page = page
         self.said = {"/health": {"ok": True, "version": "0"}, "/api/auth/me": {"enabled": False}, **said}
+        self.asked = []
         super().__init__(("127.0.0.1", 0), PageAnswer)
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
@@ -42,6 +44,7 @@ class PageAnswer(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         asked = urlsplit(self.path)
         if asked.path.startswith("/api/") or asked.path == "/health":
+            self.server.asked.append((time.monotonic(), "GET", asked.path))
             answer = self.server.answer(asked.path, {key: values[0] for key, values in parse_qs(asked.query).items()})
             return self.give(200 if answer else 404, "application/json", json.dumps(answer or {"ok": False}).encode())
         name = asked.path.lstrip("/")
@@ -49,6 +52,13 @@ class PageAnswer(http.server.BaseHTTPRequestHandler):
         if STATIC not in file.parents or not file.is_file():
             return self.give(404, "text/plain", b"")
         return self.give(200, KINDS.get(file.suffix, "application/octet-stream"), file.read_bytes())
+
+    def do_POST(self):
+        path, body = urlsplit(self.path).path, self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.server.asked.append((time.monotonic(), "POST", path))
+        door = self.server.said.get(f"POST {path}")
+        code, answer = door(json.loads(body or b"{}")) if door else (404, {"ok": False, "error": "no such door"})
+        return self.give(code, "application/json", json.dumps(answer).encode())
 
     def give(self, code, kind, body):
         self.send_response(code)

@@ -97,6 +97,36 @@ PINS = [
       } finally { globalThis.fetch=fetch; window.ROUTER_STANDALONE=route; st.ui.latestOnDemand=latest; reset(); }
     })()''', '[[true,false,false],true,true,["/api/system-monitor","/api/on-demand/groups"]]',
      "routing waits for groups before repainting, another monitor cannot duplicate the delayed reading"),
+    ("routing_groups_past_a_monitor_that_does_not_answer", "", '''await (async()=>{
+      const fetch=globalThis.fetch, clock=Date.now, route=window.ROUTER_STANDALONE, latest=st.ui.latestOnDemand;
+      const monitor="/api/system-monitor", groups="/api/on-demand/groups";
+      const asked=one=>calls().filter(c=>c.path.startsWith(one)).length;
+      const beat=async ms=>{
+        __paceNow+=ms; m.refreshTopologyMonitor();
+        for (let turn=0; turn<4; turn++) await new Promise(done=>setImmediate(done));
+        return [asked(monitor),asked(groups)];
+      };
+      const opened=reply=>{ reset(); window.ROUTER_STANDALONE=true; st.ui.latestOnDemand=null; __fetchReply={[monitor]:reply,[groups]:{groups:[]}}; };
+      try {
+        Date.now=()=>__paceNow;
+        opened({__status:503,error:"busy"});
+        const refused=[];
+        for (const ms of [0,1000,1000,4000,1000,1000]) refused.push(await beat(ms));
+        opened(MON({newestSample:0}));
+        let release;
+        const gate=new Promise(done=>{release=done});
+        globalThis.fetch=(url,opts)=>{ const data=fetch(url,opts); return String(url).startsWith(monitor)?gate.then(()=>data):data; };
+        const late=[await beat(0),await beat(1000),!!st.ui.latestOnDemand?.answer,m.MONITOR_PACE.inflight];
+        release(); late.push(await beat(0));
+        globalThis.fetch=fetch;
+        opened(MON({newestSample:0}));
+        const well=[];
+        for (const ms of [0,1000,1000,3000]) well.push(await beat(ms));
+        return [refused,late,well];
+      } finally { globalThis.fetch=fetch; Date.now=clock; window.ROUTER_STANDALONE=route; st.ui.latestOnDemand=latest; reset(); }
+    })()''', '[[[1,0],[1,1],[2,1],[3,1],[3,2],[3,2]],[[1,0],[1,1],true,true,[1,1]],[[1,1],[2,1],[3,1],[4,2]]]',
+     "#754: every mark of Routing is the groups' — a monitor that refuses or hangs keeps nobody from them: they are asked from the next beat on, "
+     "once in five seconds; negative: with a monitor that answers nothing is asked twice"),
     ("machine_group_pace", "", '''await (async()=>{
       const {BOARD_VIEW:b}=await import(pathToFileURL(process.env.JS_ROOT+"/board-view.js").href);
       const path="/api/on-demand/groups", full=path+"?hostId=box&transfers=1";

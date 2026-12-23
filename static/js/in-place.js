@@ -8,6 +8,7 @@
 //
 // No page of its own here: the element is handed in. What a field holds is its value and not its markup — the drawing's owner says it.
 import { HfPaint } from "./hf-paint.js";
+import { PathLine } from "./launch-path-line.js";
 
 export class InPlace {
   /** Writes `html`, the markup of one element, over `el`. */
@@ -30,6 +31,8 @@ export class InPlace {
       if (pulled !== null) el.setAttribute("style", pulled);
       return;
     }
+    // A name that goes under the mouse: how far and how fast it goes was measured on the page, and no drawing knows it.
+    if (el.matches(PathLine.LINE) && el.textContent === next.textContent) return;
     HfPaint.attributes(next, el);
     let at = el.firstChild;
     for (const want of [...next.childNodes]) {
@@ -55,10 +58,10 @@ export class InPlace {
   }
 
   /** What makes two elements one and the same of two drawings: the name the drawing gives it — a row among rows of one look has one, or the row under it
-   *  would take its place when it goes —, else the tag, the name the tests know it by, and its first class. */
+   *  would take its place when it goes —, else the tag, the name the tests know it by with the id of what it shows, and its first class. */
   static key(node) {
     if (node.nodeType !== 1) return node.nodeName;
     if (node.hasAttribute("data-in-place")) return `${node.nodeName} = ${node.getAttribute("data-in-place")}`;
-    return [node.nodeName, node.getAttribute("data-t"), String(node.getAttribute("class") || "").split(" ")[0]].join(" ");
+    return [node.nodeName, node.getAttribute("data-t"), node.getAttribute("data-t-id"), String(node.getAttribute("class") || "").split(" ")[0]].join(" ");
   }
 }

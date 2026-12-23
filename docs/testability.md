@@ -1617,11 +1617,17 @@ themselves.
 - `pb-dock-cell`
 - `pb-dock-client`
 - `pb-dock-empty`
+- `pb-dock-fact`
+- `pb-dock-facts`
 - `pb-dock-foot`
 - `pb-dock-id`
 - `pb-dock-levels`
 - `pb-dock-pool`
+- `pb-dock-say`
+- `pb-dock-side`
 - `pb-dock-step`
+- `pb-dock-switch`
+- `pb-dock-why`
 - `pb-dock-work`
 - `pb-entry`
 - `pb-history`
@@ -1630,17 +1636,20 @@ themselves.
 - `pb-limits`
 - `pb-machine`
 - `pb-machine-cells`
+- `pb-marks-key`
 - `pb-model`
 - `pb-model-closed`
 - `pb-model-grab`
 - `pb-model-level`
 - `pb-model-remove`
 - `pb-model-schedule`
+- `pb-model-size`
 - `pb-model-switch`
 - `pb-model-unused`
 - `pb-model-work`
 - `pb-models`
 - `pb-models-none`
+- `pb-more`
 - `pb-move`
 - `pb-move-client`
 - `pb-move-delete`
@@ -1661,6 +1670,7 @@ themselves.
 - `pb-pool-copy`
 - `pb-pool-delete`
 - `pb-pool-name`
+- `pb-pool-nobody`
 - `pb-pool-turns`
 - `pb-pool-window`
 - `pb-pool-window-auto`
@@ -1669,11 +1679,14 @@ themselves.
 - `pb-probe`
 - `pb-probe-close`
 - `pb-probe-status`
+- `pb-proxy`
+- `pb-proxy-silent`
 - `pb-pull-model`
 - `pb-queue`
 - `pb-queue-chip`
 - `pb-queue-edit`
 - `pb-queue-field`
+- `pb-queue-mute`
 - `pb-queue-panel`
 - `pb-queue-settings`
 - `pb-queue-side`
@@ -1686,8 +1699,9 @@ themselves.
 - `pb-reader-note`
 - `pb-route`
 - `pb-row`
+- `pb-row-next`
 - `pb-row-remove`
-- `pb-row-wait`
+- `pb-row-word`
 - `pb-schedule`
 - `pb-schedule-add`
 - `pb-schedule-cell-note`
@@ -1703,7 +1717,10 @@ themselves.
 - `pb-settings`
 - `pb-settings-panel`
 - `pb-swap`
-- `pb-turn`
+- `pb-tile`
+- `pb-tile-card`
+- `pb-tile-news`
+- `pb-tile-note`
 
 **pool**
 - `pool-add-step`
@@ -2032,8 +2049,8 @@ until `routing-queue-settings-toggle` is clicked, so a test types into them afte
 A SERVERS row whose cell is not serving says so: `routing-out-state` stands at the row's end
 with the state in `data-t-state` — `stopped`, `starting`, `stopping`, `failed` or `unknown`
 (no record of the cell, or a phase the board does not know); a running row has none, and the
-row itself carries `data-cell-state`. A model that loads is `starting` until it answers its health (issue #751), here and on the pools'
-board (`data-t-state` of `pb-model` and `pb-dock-cell`). A machine's stopped cells that nothing leads to are
+row itself carries `data-cell-state`. A model that loads is `starting` until it answers its health (issue #751); on the pools'
+board it is `up` (below). A machine's stopped cells that nothing leads to are
 under one row, `routing-quiet-cells` (`data-t-id` = the machine's key), folded until clicked —
 their rows are not in the DOM while it is folded. `routing-unassigned` is the head's badge of
 ports that could feed this router and do not (a `<details>`: its list opens on a click, and a
@@ -2061,6 +2078,31 @@ from when — or `unread` while the spend reading is not there: the figure alone
 the figure is too high (requests with no price; logs that do not reach back). The same line stands in the account's window.
 The spend line's cost is `spend-cost` (`data-t-state` `priced` — "≈ $12 at API prices"; `partly` — the sum leaves out models the
 price table does not know, named; `unknown` — no request had a price: the models named, no sum, never "≈ $0").
+
+On Routing a machine (`pb-machine`, `data-t-id` = the machine; `data-t-state` = `silent` for one nobody hears) holds the count of its models
+(`pb-machine-cells`) and a tile for each video card (`pb-tile`, `data-t-id` = `gpu-<index of its first card>`; `rest` for the models of no card and no
+group), whose head is `pb-tile-card` — one for each card of a group of two — with `pb-tile-news` where something is wrong with the card in the place of
+its free memory, and `pb-tile-note` for a line of words under the head: a refusal, an empty card. `on-demand-list-switch` (`data-t-id` = the group) is «Switch on»
+of a group that is off; refused because an assembly outside the group holds the card, it gives its place to the two ways out
+(`data-od-list-press` = `take-and-switch` and `stop-and-switch`). A model is a `pb-model` (`data-t-id` = `out:<output>`) with what it does in `data-t-state`: `live`, `held` (parked: a request brings
+it up), `ask` (parked, and a request waits), `up`, `down`, `ending`, `bar` (it stands on the card of a switched-on group it is not in), `bad`, `again`, `dead`
+and `unsure` (its start failed: refused for a while, tried again, refused for good, not known — the groups did not read), `goff` (its group is off), `off`,
+`idle` (stopped, the groups did not read), `lost` (its machine is silent), `untold`, `gone` — the same words in `data-look` of every mark and in `data-t-state` of `pb-dock-cell`. What it takes
+is `pb-model-size`; those that no pool names and nothing brings up are folded under `pb-more`.
+
+In the pools' column `pb-proxy` holds `pb-proxy-silent` while the proxy is silent. A pool is a `pb-pool` (`data-t-id` = the pool), `pb-pool-nobody` in its
+head when no row would take a request. A row is a `pb-row` (`data-t-id` = `<pool>/<row>`), its `data-t-state` the model's look or, of an account's model, the
+controller's word (`ready`, `switch`, `reserve`, `quota`, `login`…), or `open`, `gone`, `closed`, `disabled`. `pb-row-next` stands in the one row that takes
+the pool's next request — in none while nobody does or it is not known, nor in a pool of one row — and `pb-row-word` is what the mark leaves unsaid, its tone
+in `data-t-state`: `go`, `warn`, `wait`, `mute`.
+
+The panel under the columns is `pb-dock`, with what it is about in `data-t-state`: `client`, `pool`, `model`, `direct`, or `empty` — then `pb-dock-empty`,
+with the key to the marks in `pb-marks-key`. A panel that is not pinned is `inert`: click a card before pressing anything in it. `pb-dock-id` and
+`pb-dock-body` carry the card (`model:out:<output>`, `pool:<pool>`) in `data-t-id`. A machine's model is `pb-dock-cell`: its phrase `pb-dock-say`, why it does
+not start `pb-dock-why`, its facts `pb-dock-fact` with the fact's key in `data-t-id` (`pbFactCard`, `pbFactHolds`, `pbFactTakes`, `pbFactLoad`,
+`pbFactOn`, `pbFactYields`…), «Switch the group on» `pb-dock-switch`; its queue is `pb-queue`, or `pb-queue-mute` while the proxy is silent. A pool is
+`pb-dock-pool`: each row a `pb-dock-step` (`data-t-id` and `data-t-state` as its `pb-row`) with its phrase `pb-dock-say`, and beside them
+`pb-dock-side`.
 
 On Routing's MODELS column an account's card (`pb-account`, `data-t-id` = the account) holds
 only the models added to it, each a `pb-model` (`data-t-id` = `acc:<account>/<model>`); none

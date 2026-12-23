@@ -36,8 +36,8 @@ linked last and only on `/hf`: the page's own layout, written for it rather than
 rules across files would reorder equal-specificity rules and change the cascade. Add new rules to
 the file whose range they belong to; never move existing rules between files (some slices even
 start mid-topic — `form.css` opens with a comment referring to a rule in the previous slice).
-Files written later for one subject sit among the slices (`cables`, `columns`, `fold`, `pool-board`, `river`, `swap-strip` — the strip of
-a group's swap, which Routing and the machine's page both draw, issue #746), and `machine.css`
+Files written later for one subject sit among the slices (`cables`, `columns`, `fold`, `pool-board`, `pool-tiles` — the cards' tiles
+and the marks of what a model does, issue #754 —, `river`, `swap-strip` — the strip of a group's swap, which Routing and the machine's page both draw, issue #746), and `machine.css`
 (1.3.630, the machine page's head) is linked last on the board's page. `ui.css`
 (1.3.627, the parts below) is linked second on every page, right after `base`: its classes are all `ui-*`, so no slice's rule
 names them, and a screen moved onto the parts keeps its own layout in its own file, linked after it.
@@ -143,7 +143,8 @@ Poll cadences:
 | `/api/topology` | 1.5 s — the live beat (self-rescheduling timeout) on the main board and a machine's page; on Routing too (`refreshRoutingState`, 1.3.691: until then nothing read it again once the page was open); also refetched after most POSTs. Each read names the version the page holds (`?since=` and `If-None-Match`, issue #85): nothing changed — 304 and no body; something did — only what changed | `scheduleLiveRefresh()` → `refreshLiveState()` → `refreshTopology()` |
 | `/api/models/rows` | only when the topology's `modelsStamp` differs from the page's — a model downloaded, moved or deleted since the page opened | `model-list.js` `MODEL_LIST.follow()` in `refreshTopology()` |
 | `/api/topology` (start watch) | every 2 s while a remote server is resolving/downloading/loading; stops itself | `remote-cells.js` `startRemoteStartWatch()` |
-| `/api/system-monitor` | 1 s while a monitor runs; feeds `ui.latestSystemMonitor`; the standalone Routing's only recurring poll (drives its live stats) | `polling.js` `startTopologyMonitor()` / `startSystemMonitor()` |
+| `/api/system-monitor` | 1 s while a monitor runs; feeds `ui.latestSystemMonitor`; on Routing it drives the live stats | `polling.js` `startTopologyMonitor()` / `startSystemMonitor()` |
+| `/api/on-demand/groups` | 5 s, on Routing and a machine's page, after an answer of the monitor; on Routing also while the monitor is late or waits after a failure: every mark of a model there is the groups' (#754) | `polling.js` `refreshOnDemand()` |
 | `/api/monitor/nvidia-smi` | user-set 1–30 s, only while the drawer tab is hovered/focused | `polling.js` `startMonitor()` |
 | `/api/proxy-daily-stats` | once at boot, then 60 s | `main.js` / `model-meta.js` |
 | `/api/model-pricing` | 24 h | `main.js` |
@@ -4240,16 +4241,16 @@ off"). The model never says how long its answer is, so the bar ends where the cl
 without a deadline keeps the stripes with no end. A model no request is on finds its slots by the name of its queue on its output (`slotGroup`, which
 the controller gives each output of a cell or of a machine's model — `capacity.slot_groups`; `PoolBoard.slotsOf`): before 1.3.664 an idle
 model's strip said "0 of ?". `chip()` is the model's line ("1 of 1 · 2 waiting", amber while someone waits, nothing while nothing
-happens); `rowWait(pool, row)` the words of a pool's row whose request waits ("waiting in the queue · 25 s left"); `html(rowOf)` the queue in
+happens); `rowWait(pool, row)` the words of a pool's row whose request waits ("waiting · 25 s left"); `html(rowOf)` the queue in
 the model's strip — the slots on their clients' scales, each waiting request with its position, "next for the slot" on
 the first, how long it waited and how long is left, a bar on a scale of round steps (`QueueScale`: ticks and labels, minutes or seconds,
 the unit at the end) and a mark of its end — "→ row 2" by the number of the pool's next ready row (`PoolBoard.rowOf`, from the proxy's word
-on each row) or "→ 503". `QueueTime` says the times ("1:05"; what is left rounded up). The board draws the three into its markup and,
-every time the monitor is read (`ACTIVITY_SEEN`, one listener with the cables' drops), in place (`PoolBoard.paintQueue`, by the
-`data-pb-queue-chip`, `data-pb-row-wait` and `data-pb-queue-live` marks): what would read the same is not touched. The list scrolls in
-the `data-pb-queue-live` holder, which stays while the list in it is written anew, and takes the strip's height (pool-board.css): the list
+on each row) or "→ 503". `QueueTime` says the times ("1:05"; what is left rounded up). The three stand in the parts of the page that live (pool-live.js,
+issue #754): the tile of the machine, the pool's row, the panel; on the monitor's beat each is written over in place, and what would read the same is
+not touched. The list scrolls in its holder (`data-pb-scroll="dock"`), which stays while the list in it is written anew, and takes the height the phrase
+and the facts of the model leave it (pool-board.css): the list
 was a scroller of its own, 112px high — the second of two waiting requests was cut in half over an empty foot, and a scroll went back to
-the top with every reading (1.3.670). Pinned by `test_js_model_queue.py` and `test_js_pool_board.py`.
+the top with every reading (1.3.670). A model on no card has no places, and the head «Busy 1 of 1» does not stand over its queue (`stands`, issue #754). Pinned by `test_js_model_queue.py` and `test_js_pool_board.py`.
 
 The messages a person writes on the machine's page (issue #746) are no requests of the entry, so the monitor has no rows of them: `html(…, page)`
 takes what the group's answer says of them (`OnDemand.fromPage`). One being answered is a slot taken — never more than there are — with a row of
@@ -4984,15 +4985,15 @@ reading and works out nothing of its own; `POOL_BOARD` is the page's one board, 
   the board no longer has stands apart, to be taken off. Each tick is saved at once (`toggleDeny`,
   `POST /api/consumers/deny`, the whole list), the board drawn with the answer and the box keeping the keyboard's focus;
   not read — the window says so, not an empty list.
-- **«Напрямую»** (`directHtml`, `data-pb-direct-block`; option В2) — the first block of the pools' column, and not pinned
+- **«Напрямую»** (`StraightBlock`, pool-rows.js; `data-pb-direct-block`; option В2) — the first block of the pools' column, and not pinned
   there (the owner, 2026-11-06: it is always the top block, and the reader block stands directly below it): a row for each
   model a client calls by its own name, without a pool, while such a request runs or ran
-  a moment ago (`PoolFlow` `direct`) — one row a model, whatever number of clients, with its lamp, where it stands and
+  a moment ago (`PoolFlow` `direct`) — one row a model, whatever number of clients, with the mark of what it does, where it stands and
   who calls it — and, while a client, a model or one of its rows is pinned, the models called straight over three days
-  (`calls`, `rust/crates/admin/src/cloud/misses.rs` `ClientTallies`): "12 in 3 days". Named by `topology.liveCatalog` (every model the
+  (`calls`, `rust/crates/admin/src/cloud/misses.rs` `ClientTallies`): "12 in 3 days" (`directRows`). Named by `topology.liveCatalog` (every model the
   board knows, with its pool of one row and whether it runs); a call to a model the board no longer knows makes no row,
   a request to one it does not know does, named by its pool's id. None — the head says "nobody now" and the block is one
-  line. It is drawn anew in place, before the cables are measured (`paintDirect`), as the paths come and go.
+  line. It is written over in place, before the cables are measured (`paintDirect`), as the paths come and go.
 - **The move** (`moveHtml`, `data-pb-move`; `rust/crates/admin/src/cloud/entry_move.rs`) — once after the move to clients without sets:
   what each client had and what it sees now, the sets that went with their pools, and the pools that became twins of
   their model — one row named as that model, which every client now calls straight by the same name — each ticked to
@@ -5001,7 +5002,7 @@ reading and works out nothing of its own; `POOL_BOARD` is the page's one board, 
   says why) and "Keep all" deletes nothing; either marks the move seen (`POST /api/entry-move/seen`), and the window
   does not come back. Esc does not close it: it waits for its answer.
 - **What a model does** (1.3.502) — beside a pool's name
-  (`kindHtml`), the controller's word on what the pool's rows do together (`pool.kind`,
+  (`PoolParts.kindHtml`), the controller's word on what the pool's rows do together (`pool.kind`,
   `rust/crates/rules/src/model_kind.rs` — what GET /v1/models tells the clients): the jobs' marks (model-jobs.js
   `JOB_MARKS`), 🖼 for a chat that takes pictures, the jobs, pictures and languages in the hint; ⚠ when
   the rows do different work — the list then says nothing of the model. Unknown, nothing is drawn.
@@ -5013,23 +5014,21 @@ reading and works out nothing of its own; `POOL_BOARD` is the page's one board, 
   card wears the marks, or a quiet "?" while nobody said it (`workChipHtml`). A subscription's and an
   Anthropic key's or a DeepSeek key's models — their type says it (`modelJobs.fixed`) — and a controller that says
   nothing of words get neither.
-- **Pools** — each pool a card: its name in place (saved on change, the pool cards' `save`), ✕ for its
+- **Pools** — each pool a card (`PoolCard`, pool-rows.js): its name in place (saved on change, the pool cards' `save`), ✕ for its
   deletion (the pool cards' `remove`: what holds it, where it goes); its last switches (🕘 until 1.3.532),
-  its settings and its "＋ row" are in its strip (1.3.533, `poolDetailsHtml`). Its rows in order (`pool-ladder`, carried by ⠿ — StepCarry, the order saved by the
+  its settings and its "＋ row" are in the panel below (1.3.533, pool-panel.js). Its rows in order (`pool-ladder`, carried by ⠿ — StepCarry, the order saved by the
   pool cards' `sort`), each of three kinds: a subscription's model with its account, a machine's model or an engine's
-  (`mm:<hash>`, `eng:<id>`; only an engine's row says a port, `PoolBoard.enginePort`), or a row with no cable. Each says the proxy's
-  word on it (`status`, `PoolCards.REASONS`: serving, the levels reached, a cell off or busy, a
-  sign-in missing…), the serving one lit; a target that is gone is said in red, with no cable. A row
-  whose cell does not run now says so first, in the controller's word of the moment (`cellWord`,
-  `CELL_LOOKS`, 1.3.504): "cell off", starting, stopping, failed in red — the proxy's last word may be
-  from before the cell stopped. The
-  "＋ row" row, in the pool's strip (and on a pool with no row), is a row that starts a new cable (`newOutHtml`,
+  (`mm:<hash>`, `eng:<id>`; only an engine's row says a port, `PoolParts.enginePort`), or a row with no cable. What a row says — the triangle
+  of the one that takes the pool's next request, the mark of what its model does, its card, a word where these leave something unsaid — is decided in
+  pool-step.js (issue #754); until then each row said the proxy's last word on it, which may be from before its model stopped. A target that is gone is
+  said in red, with no cable. The
+  "＋ row" row, in the pool's panel (and on a pool with no row), is a row that starts a new cable (`PoolParts.newOutHtml`,
   1.3.500 — a button added an open row until then): carried from any point of it onto a model, it adds the
   row with its cable in one write
   (`POST /api/pools/add-row` with `target`); dropped elsewhere it adds nothing, and a click does nothing.
   A row with no cable comes only from a cell deleted under it. ✕ removes a row after a question
   (`POST /api/pools/remove-step`). "＋ New pool" makes an empty one, its name chosen in the field.
-  **Pool settings** in the pool's strip, shut until opened (`settingsHtml`; the owner, 2026-10-12 — they had
+  **Pool settings** in the pool's panel, shut until opened (`settingsHtml`; the owner, 2026-10-12 — they had
   left with the main board's pool cards in 1.3.486; under the rows until 1.3.532): the window the pool states to its clients, blank for
   "not stated", and "use the smallest window its steps' models report" (`contextAuto`), both saved
   together by the pool cards' `save` (`saveWindow`), a refusal putting back what the controller keeps.
@@ -5040,8 +5039,8 @@ reading and works out nothing of its own; `POOL_BOARD` is the page's one board, 
 - **Models** — the accounts' and machines' cards, each in its seat with a grip, in the order `topology.layout.serverOrder` keeps for them
   (1.3.683: `PoolBoard.sources`, a `ServerOrder` of its own, read at every drawing so a poll older than a save does not put the old order
   back; `ORDERS.models` merges the carried order into the whole list, and the cards the column does not show keep their places). A model or a source blocked for some clients says for whom, in the colour of a refusal: "⊘ Bot" on a
-  machine's model or an account's model (`closedBy`, `denyKey`: `out:<output>` → `model:<output>`, `acc:<a>/<m>` →
-  `model:acc:<a>/<m>`), on an account's or a machine's head for the source whole (`hostsOf`: the machine a card's outputs
+  machine's model or an account's model (`closedBy`, `PoolParts.closedHtml`, `PoolParts.denyKey`: `out:<output>` → `model:<output>`, `acc:<a>/<m>` →
+  `model:acc:<a>/<m>`), on an account's or a machine's head for the source whole (`PoolParts.hostsOf`: the machine a card's outputs
   stand on), the clients named in its hover (the owner, 2026-10-27, of the mockups: "closed to: SpiderMonkey"). Until
   1.3.675 the models a built-in client sees carried its kind's mark (OW, OC); every client sees every model now, and a mark
   for each would say nothing. Then each account: the models added to it (the owner, 2026-10-12: "only the ones I added",
@@ -5069,17 +5068,13 @@ reading and works out nothing of its own; `POOL_BOARD` is the page's one board, 
   `levelTagHtml`, from the proxy's last word on the row: the stop first; the long word in its hover), its ⏱ (a chip while
   a schedule is on, a tool while there is none), "in no pool" when none uses it, and ✕; its handle ⠿ stands in the line's
   left edge. The pools that use a model are its strip's route. Each machine: a monitor, its name (its address in the hover)
-  and in its head how many cells are in which state ("3 running · 5 stopped", `cellsSummary`: a failed cell is not a
-  stopped one, a state nobody expected is "unknown", so the numbers add up to the cells there are); each cell and
-  engine model (`localOutputGroups` of the router's outputs) a line — the mark of its first job (every job in the hover),
-  its name (an engine's model its port too, `PoolBoard.enginePort`), and at the right "in no pool", a word when its state is news (starting, stopping, failed, unknown) and
-  its lamp: lit while it serves, a ring while it does not run, amber on the way up or down, red when it failed; the
-  stopped cells no row names fold under one button (`PoolBoard.foldCells`). A machine whose entry lists its models (scout
+  and under it the count of its models by what they do, then a tile for each of its video cards with the models that belong to it, and last the tile of
+  the models that do not come up by themselves (pool-tiles.js, issue #754: the owner's choice of 2026-12-22, «Плитки карт»). Each model
+  (`localOutputGroups` of the router's outputs) is a line — the mark of what it does, the marks of its jobs (every job in the hover),
+  its name (an engine's model its port too, `PoolParts.enginePort`), and at the right the memory it takes. A machine whose entry lists its models (scout
   2.28+) stands by them, by name, with no port (1.3.655, step 3 of the owner's plan: the pools' rows name the machines'
-  models): its cells are their copies, and no cell stands on the card by itself since 2026-11-08
-  (`PoolBoard.machines`, `localOutputGroups`); its head counts the models, and the fold says "+ 2 stopped models" (`pbMoreModels`).
-  A machine with no entry stands by its cells, as before. A row, the strip and the history find a cell off the card all the
-  same (`allMachines`). Subscriptions are added on the main board
+  models): its cells are their copies, and no cell stands on the card by itself since 2026-11-08 (`PoolBoard.machines`, `localOutputGroups`).
+  A machine with no entry stands by its cells, as before. A row, the panel and the history find a cell off the card all the same (`PoolReading.output`). Subscriptions are added on the main board
   (provider-glances.js), so the column's head has no ＋: an account's own "＋ model" adds its models; it stands in the
   account's head, quiet until the card is pointed at (a card with no model shows it at rest).
   An account's card sets nothing of
@@ -5101,7 +5096,7 @@ under a column). A pool row's cable has a wide invisible twin the pointer finds 
 that names both ends; a client's and a «Напрямую» row's are what was called, with nothing to cut and no twin. A press on an
 output's dot that travels more than 5 px (`SLOP`) carries a new cable (`press`, `follow`, `release`; one that leaves the strip
 comes out of its top edge, `track`): a row's on a model (`POST /api/pools/connect-row`), a pool's "＋ row" — in its strip — on
-a model (`POST /api/pools/add-row`), a model's — from its ⠿ or its input dot (1.3.587, `PoolBoard.pullHtml`, hook
+a model (`POST /api/pools/add-row`), a model's — from its ⠿ or its input dot (1.3.587, `PoolParts.pullHtml`, hook
 `pb-pull-model`, drawn from the pointer to the dot, `REVERSE`) — on a pool (`POST /api/pools/add-row`) or on the Pools column
 off any pool (`POST /api/pools/create` with its `target`). A client draws no cable and a pool's input is no handle since
 1.3.675 (`source` starts nothing of another kind). What each kind lands on is one table (`ONTO`), and what joining an output to
@@ -5118,32 +5113,26 @@ it. It stands under the output in the board's scrolled box (upward when there is
 board anew (`showChooser`). A cable that cannot be placed is named in `drops`; one whose end is missing for a known reason —
 a row whose model is gone (said on the row), a port that is no client of the entry — is not (`quiet`).
 
-The strip below (1.3.532, `pool-dock.js`, `PoolDock`; of three mockups the owner chose "details in a
-strip below", 2026-10-13): the last thing in the board's box, `position: sticky; bottom: 0`, 156 px high,
-so pointing at a card moves nothing. It reads the board's trace — the card under the
+The panel below (1.3.532, `pool-dock.js`, `PoolDock`; of three mockups the owner chose "details in a
+strip below", 2026-10-13): the last thing in the board's box, under the columns in the flow, of one height whatever it says and always
+shown since issue #8 (2026-11-12: «давай этот блок внизу всегда отображать. под ним не должно быть контента»), so pointing at a card moves
+nothing and no card stands under it. It reads the board's trace — the card under the
 pointer, or the pinned one: `PoolDock.aim(key)` says which card, `dockReader` gives its name, the route
 lit across the columns (`routeOf`, in names, a model two accounts offer told by its account) and its
-details (`dockDetailsHtml`); `paintDock` draws it anew in place with every `lightPath`, and a strip that
-would read the same is left alone, so a field typed in it keeps its focus. It shows only while a card is
-pointed at or pinned (1.3.538; the owner, 2026-10-14: "do not show the bottom strip when nothing is pointed
-at or selected"): with no trace it is `data-t-state="empty"`, which hides it (`visibility: hidden`, a
-quarter of a second late so that a pointer crossing the gap between two cards does not flash it) and draws
-nothing new — it keeps what it said last, and keeps its place, so nothing moves when it shows and a board
-scrolled to its end does not jump when it goes. Only a pinned strip takes the pointer: pointed at, it is
-`inert`, the pointer passes through it, and a card under it can still be pointed at and pinned. To use a
+details (`dockDetailsHtml`). It is one of the parts of the page that live (pool-live.js): `paintDock` writes over it where it stands with every
+`lightPath` and on the monitor's beat, and one that would read the same is left alone, so a field typed in it keeps its focus. A pointer that left
+the cards leaves the last one's words there for 300 ms (`point`, `PoolDock.LINGER`): the gap between two cards does not flash the hint. With nothing
+chosen it says what to do and, on a line under it, what the marks of the page mean (`PoolDock.KEY`, issue #754); a board with no machine and no account
+says where to begin. Only a pinned panel takes the pointer: any other is `inert`. To use a
 control in it, click the card first (it pins; Esc lets go). A client's details are its two GET questions, "Test as the client" and
-its errors, in one wrapper that carries its port (`display: contents`), so every handler finds the client
-by `closest("[data-pb-client]")` as it did on its card. A pool's (1.3.533, `poolDetailsHtml`) are its rows
-as the proxy says them — the rank, the model and where it stands, the state in words (also the quiet
-ones), and under a row when the pool goes on to the next one (`turnText`) — then "＋ row", whose dot is
-pulled onto a model, "Pool settings" and "Switch history", all in a wrapper that carries the pool
-(`data-pb-pool`, `data-pool-id`). An empty pool keeps its "＋" on its card: it is all it needs there. A row of «Напрямую»
-is about its model (`PoolDock.aim`: `direct:<pool>` → the model's details). A model's
-(1.3.534, `modelDetailsHtml`) are, for a subscription's, the account's two limit bars with the model's own
-levels and their handles — pressing a handle in the strip holds the board still as it did on the card
-(`switchDrag`) — and, under each bar, when its window resets (1.3.541: the card's meters say it in their hover only), and for an
-account with no limits to read, its state in words; for a cell, its state in
-words, "running" too, which its card says by its lamp alone. A client's card is a name, a key, how many models it sees
+its errors, in one wrapper that carries its id (`display: contents`), so every handler finds the client
+by `closest("[data-pb-client]")` as it did on its card. A pool's and a machine's model's are drawn by modules of their own (pool-panel.js,
+model-panel.js, below). An empty pool keeps its "＋" on its card: it is all it needs there. A row of «Напрямую»
+is about its model (`PoolDock.aim`: `direct:<pool>` → the model's details). A subscription's model
+(1.3.534, `modelDetailsHtml`) has the account's two limit bars with the model's own
+levels and their handles — pressing a handle in the panel holds the board still as it did on the card
+(`switchDrag`) — and, under each bar, when its window resets (1.3.541: the card's meters say it in their hover only); one of an
+account with no limits to read, its state in words. A client's card is a name, a key, how many models it sees
 and a badge "⚠ N" (`missBadge`: how many times the lines it keeps say it was refused, "+" when lines were
 cut off); the entry's address stands once under the column's head (`entryHtml`, with its ⧉).
 
@@ -5171,16 +5160,11 @@ is the only place with the accent: pools had a colour of their own from 1.3.503 
 and three of the eleven shared theirs with another. The calm look (1.3.531, the owner: "crowded and
 motley"): a card's tools — the ✕ of its head, a row's ✕, a client's ⧉ — and the grips show
 while the pointer is on the card or the keyboard in it (`--pb-quiet` is their opacity at rest, .8
-where there is no hover), the marks of jobs and the key are grey. A row says its state by a dot and a word
-in the state's colour only when the state is news (`statusHtml`; a pill with a frame until 1.3.543, when the
-owner left the look of the rows to be chosen and the mockup's was taken): serving, closed, off, missing, a sign-in asked
-for, a silent proxy, an unknown reason. The two states that
-are no news (`quiet`, `status`: the row is fit and waits its turn, the proxy has not asked it yet) are a bare
-dot, filled or hollow, with the words in its title and, in full, in the strip. A row's rank is a number
-(green on the serving row), not a circle; its grip and ✕ take no room at rest. A pool of one row is one
-line under its name (`single`: no box, no rank — it was "=" until 1.3.543); of two rows and more a ladder (`turns`: "N in turn"); what the pool does
-between its rows (`turnText` — a subscription's model at its switch levels, `levelsText`, a cell when busy
-or silent, else when it refuses) stands in its strip, with its settings, its history and its "＋ row". "⇅ Arrange" asks `POST /api/pools/arrange`. The cards of Clients and Pools stand in
+where there is no hover), the marks of jobs and the key are grey. What a row's model does is said by its mark, and a word stands only where the mark
+leaves something unsaid (pool-step.js, issue #754; a dot and a word of the proxy's last answer until then). A row's rank is a number,
+in the accent on the row that takes the next request; its grip and ✕ take no room at rest. A pool of one row is one
+line under its name (`PoolCard`, `single`: no box, no rank, no triangle — there is nobody to be the next instead of); of two rows and more a
+ladder (`turns`: "N in turn"); what the pool does with each of its rows stands in its panel, with its settings, its history and its "＋ row". "⇅ Arrange" asks `POST /api/pools/arrange`. The cards of Clients and Pools stand in
 seats (`seat`, `data-pb-seat`) in their columns (`data-pb-list`), carried by the ⠿ in their head
 (`cardCarry`, StepCarry with `CARDS`); the order a carry leaves is saved by its column's door
 (`ORDERS`: `POST /api/pools/order`, `/api/consumers/order`), and a refusal draws
@@ -5218,9 +5202,7 @@ columns. A drawing replaces the columns, so each one's place is read before and 
 (`columnScrolls`, `scrollColumns`: in `html`/`mount` for the page's drawing and in `redraw` for the board's own). The
 dots of the cables stand 8 px out of a card and a scroller cuts what stands out of it: a body has `--pb-col-room`
 (14 px) of padding inside and the same as a negative margin outside (the column that holds it too, so its head stands over
-the cards' edge), and `--pb-foot` (172 px) under its last card, more than
-the strip is high (156 px, pulled up over the columns' foot by a negative top margin), so the last card can be lifted
-clear of it. A column's scroll does not bubble: the board hears it on the way down and draws the cables again once a
+the cards' edge), and `--pb-foot` (14 px) under its last card. A column's scroll does not bubble: the board hears it on the way down and draws the cables again once a
 frame (`scrolled`); the layer of cables cuts what runs off the board (`overflow: hidden`), the cable in the hand does
 not. A cable in the hand that leans on the top or the bottom scrolls the column the pointer is over (`columnAt`,
 `lean`, `scrollStep`; across, the box); a card is carried along its column, scrolls that column when it leans on the
@@ -5253,15 +5235,119 @@ to the model. Such a cable is drawn while it carries one, pinned or not. The boa
 
 Each model of the right column has a ⏱ beside its name (`schedule`, model-schedule.js): quiet while
 the model has no schedule or one switched off, "until 19:00" while one is open, "closed until 19:00"
-while one is closed. A pool's row of a model closed now says so before the proxy's last word, which
-may be from before the window closed (`status`). While the pointer paints the schedule's hours, the
+while one is closed. A pool's row of a model closed now says so before the
+word of its state (`PoolStep.word`). While the pointer paints the schedule's hours, the
 board is not drawn anew either.
 
 - Owns: `POOL_BOARD` — what the operator opened (`expanded`, `history`, `picking` — the
   account whose "＋ model" is open and what is typed, `tests` — the clients whose tests are open, `denying` — the client
   whose refusals' window is open and what is typed, `moveKept` — the twins the move's window keeps), the catalogues read,
-  the cable being carried, what «Напрямую» drew last (`directDrawn`).
+  the cable being carried, the parts of the page as they were last written (`live`), the card whose words the panel still says (`left`).
 - Key exports: `PoolBoard`, `POOL_BOARD`.
+
+## model-mark.js / model-state.js / model-room.js
+
+What a machine's model does and what it takes, read one way for the whole page of Routing (issue #754): the tile of its card, a pool's row,
+«Напрямую», the count under the machine's name and the panel below show one model with one mark and one figure. Until then the page asked the scout
+alone, and said «assembly off» of a model that starts by itself and of one that never does.
+
+`ModelState.look` is decided from three voices: the machine's scout (output-cells.js: its process stands, starts, failed, is stopped), the answer of
+the on-demand groups (on-demand.js: whether a request brings it up) and the monitor (who waits in its queue, a few seconds before the groups' answer).
+
+| look | when | what a request gets |
+|---|---|---|
+| `live` | it stands on its card | an answer at once |
+| `held` | parked: its group is on, it is off the cards | it comes up by itself |
+| `ask` | parked, and a request waits for it already | the same |
+| `up` | it is on its way to the card | waits for it, in a group; outside one its engine may refuse until it is loaded |
+| `down` | it gives its card up to another of its group | waits, it is parked next |
+| `ending` | its group was switched off, it still ends its answers | a refusal |
+| `bar` | it is outside the group on whose card it stands, and the group is on | a refusal |
+| `bad` | its start failed, and requests are refused for a while (`waits.retryAt`) | a refusal |
+| `again` | the same, and the while is over; or it fell, and its machine does not raise it by itself: its group has no place for it now (`crash.refused`, #755) | it is tried again |
+| `dead` | nobody tries it again by itself: `retryAt` is null (`place.why` `failed`), no card takes it (`cardFit.words`), or it fell outside every group and its machine gave up | a refusal |
+| `unsure` | it fell, its machine does not raise it, and the groups did not read: one of them may raise it by a request | nobody knows |
+| `goff` | its group is off | a refusal |
+| `off` | it is in no group and does not run | a refusal |
+| `idle` | it is stopped and the groups did not read | nobody knows |
+| `lost` | its machine is silent | nobody knows |
+| `untold` | its machine says nothing of it | nobody knows |
+| `gone` | there is no such model any more | a refusal |
+
+`ModelStates.groupsOf(node)` says why the groups of a machine are not known — `reading`, `silent`, `broken` — and what of them reads all the same: a
+group beside a broken record keeps its tile. `ModelMark` draws the look: shapes, not only colours (pool-tiles.css), the state's word as the accessible
+name and «state: what comes of a request» in the hover; where the word stands beside the mark a screen reader is told it once (`beside`). `ModelRoom` is
+how much of which card it holds or would take: measured on the cards now (`now`), by its last run (`last`), of a run before its settings changed
+(`stale`), or never measured (`none`) — said in words, never as nothing taken. Pinned by `test_js_model_state.py`.
+
+- Owns: nothing; a reading of the page keeps one state and one room for each model.
+- Key exports: `ModelMark` (`html`, `word`, `next`, `both`, `say`), `ModelState`, `ModelStates`, `ModelRoom`.
+
+## pool-tiles.js / group-switches.js
+
+The Models column's machine (issue #754; the owner, 2026-12-22, of the mock-ups: «Плитки карт»). Under its name the count of its models by what they
+do, each model once (`MachineTiles.COUNT`); then a tile for each video card in the order of their numbers (`CardTile`) with how much of the card is
+free — the machine page's own figure and place (`TileCard.free`, `CardRoom`) — or what is wrong with it: its group is off, an assembly outside the group
+holds it. In the tile stand the assemblies of the group that has the card, before them one outside every group that stands there. A group of two cards is
+one tile with a line for each. The bar under a name is the card's memory, in one measure for every card of the page (`RackScale`): those that stand take
+it one after another, the share of any other starts at its beginning. Last the tile of the models that do not come up by themselves: those a pool's row
+names stand in it always, the rest fold under one button. A silent machine has its tiles and no figure of its memory: it is of the time it was heard.
+
+«Включить» of a group that is off is the press of the machine's page (`GroupSwitches` over on-demand-view.js `switchGroup`), with its refusal and the two
+ways out of one that an assembly outside the group caused (`OnDemandList.recover`): the drawer of the machine's page draws neither since #737. A refusal is
+over once the group came on, by whoever's press. Pinned by `test_js_pool_tiles.py`.
+
+- Owns: `GroupSwitches.views` — a view of the groups for each machine: the press on the wire, its refusal, its ways out.
+- Key exports: `MachineTiles`, `CardTile`, `ModelRow`, `TileCard`, `GroupSwitches`.
+
+## pool-step.js / pool-rows.js
+
+A pool's row (issue #754). `PoolSteps` joins a pool's rows with the controller's answer who takes the pool's next request (`poolsRuntime.next`,
+docs/pools.md: a row, nobody, or not known); the page works none of it out, and «not known» marks no row. `PoolStep` decides what the row says: the
+triangle (`next`), the mark, the card it stands on (its machine too where the page has several), and a word only where these leave something unsaid
+(`word`) — a request of the pool that waits here, a schedule that holds the model closed, a load that the next request would wait for, a state that is
+neither live nor parked. One that does not start says nothing but its red mark (#737). `PoolTarget` is the same without a row: a model of «Напрямую».
+
+`PoolCard` draws the pool, `StraightBlock` «Напрямую», `ProxyLine` the line over the pools while the proxy is silent: then nobody knows who answers and
+no triangle stands. A pool that nobody would answer says so in its head. Pinned by `test_js_pool_rows.py`.
+
+- Owns: nothing.
+- Key exports: `PoolTarget`, `PoolStep`, `PoolSteps`, `PoolCard`, `StraightBlock`, `ProxyLine`.
+
+## model-panel.js / pool-panel.js
+
+What the panel under the board says of a machine's model and of a pool (issue #754). `ModelPanel`: the mark and one phrase — what the model does and what
+comes of a request —, beside it «Switch the group on» where its group is off, under it why it does not start, then the facts in a line: its card, the
+memory it holds or will take, its load, who stands on that card now, how long the group waits before it gives the card up; when they do not fit, the names
+of those on the card are cut first. Then its queue (model-queue.js), which says no reason the phrase has said, and counts places only where the engine
+answers (`ModelState.serves`), as the model's tile does. While the proxy is silent nobody knows who waits, and that is what it says.
+
+`PoolPanel`: each row of the pool with its mark, its name, its card and one phrase of what the pool's next request does here (`RowPhrase`): it takes it,
+the request comes here if row N refuses, the pool passes it over and why. Beside the rows a new row to pull onto a model, the pool's settings and the
+history of its switches. The controller's words on a row — `ready`, `busy`, `switch`, `probe`, `unread` — let a request go there; every other one is why
+it is passed over (`PoolStep.FIT`). Both are pinned by `test_js_pool_panel.py`.
+
+- Owns: nothing.
+- Key exports: `ModelPanel`, `PoolPanel`, `RowPhrase`.
+
+## pool-reading.js / pool-live.js / pool-parts.js
+
+`PoolReading` is what one drawing of Routing reads, each thing once: two parts of the page that show one model read one word of it. The board makes a new
+one for every drawing and every beat of the monitor (`PoolBoard.reading`).
+
+`PoolLive` keeps the parts of the page that change while a person looks at them — each machine, each pool, «Напрямую», the line of the proxy, the panel —
+as they were last written, and writes over the ones that read otherwise since, in place (in-place.js): the keyboard keeps its button, a long name goes on
+moving under the pointer. A function handed to `paint` only draws: it keeps nothing itself. After a drawing of the whole page the rings turn on from where
+they were (`turn`) and the keyboard goes back to its button (`addressOf`, `focus`).
+
+`PoolParts` are the small things the cards, the tiles and the rows share: the grip, a model's socket and its handle, who is blocked for it, that no pool
+names it, the marks of its jobs, the chip of its card, the row a new cable starts from — and a model's key.
+
+What of all this only a browser shows — what is cut, what stands on what, the way of a long name, a cable in the hand, the keyboard through a drawing —
+is held by `scripts/test_js_routing_chrome.py`, in four windows and six languages, by hand (AGENTS.md).
+
+- Owns: `PoolLive` — the markup of each part as it was written.
+- Key exports: `PoolReading`, `PoolLive`, `PoolParts`.
 
 ## model-schedule.js
 

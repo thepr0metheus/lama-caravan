@@ -81,7 +81,7 @@ LONG_MODULES = {
     "model-moves.js": 663,
     "models-page.js": 1304,
     "placement.js": 1118,
-    "pool-board.js": 3216,
+    "pool-board.js": 2782,
     "remote-cells.js": 1822,
     "river-frog.js": 652,
     "system-panels.js": 678,

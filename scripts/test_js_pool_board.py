@@ -101,6 +101,8 @@ const { PoolCards } = await import(pathToFileURL(process.env.JS_ROOT + "/pools.j
 // that wrote them again would be the fact held a second time.
 const { ReaderBlock } = await import(pathToFileURL(process.env.JS_ROOT + "/reader-block.js").href);
 const { CableFlow } = await import(pathToFileURL(process.env.JS_ROOT + "/cable-flow.js").href);
+const { PoolParts } = await import(pathToFileURL(process.env.JS_ROOT + "/pool-parts.js").href);
+const { PoolDock } = await import(pathToFileURL(process.env.JS_ROOT + "/pool-dock.js").href);
 const en = (await import(pathToFileURL(process.env.JS_ROOT + "/i18n/en.js").href)).default;
 const { escapeHtml: esc } = await import(pathToFileURL(process.env.JS_ROOT + "/utils.js").href);
 // Routing's tour stands on this board's parts (static/js/onboarding-tours.js): each anchor must be one the board draws.
@@ -198,7 +200,8 @@ const board = (over = {}) => {
     doc: { elementFromPoint: (x, y) => (over.at ? over.at(x, y) : null) },
     agents: over.agents || (() => undefined),   // the monitor's rows of requests, by client id
     slots: over.slots || (() => undefined),     // the slots the proxy counted, by upstream group
-    onDemand: over.onDemand || (() => undefined),   // the on-demand groups the monitor last read: why a local model's requests wait
+    // the on-demand groups the monitor last read: what a local model does, and why its requests wait. Read, and none, until a pin says otherwise
+    onDemand: over.onDemand || (() => ({ answer: { ok: true, groups: [] }, at: 1000000 })),
     now: over.now || (() => 1000000),           // 1000 s: a request that finished at 998 finished 2 s ago
   });
   b.catalogues.set("sub", CATALOGUE);
@@ -219,7 +222,7 @@ const rigged = (b) => {
   const svg = { innerHTML: "" }; const dots = {};
   for (const [sel, [left, top]] of Object.entries(SPOTS)) dots[sel] = node({}, null, R(left, top));
   const cols = { ...R(0, 0), querySelector: (s) => (s === "[data-pb-cables]" ? svg : dots[s] || null) };
-  b.root = { querySelector: (s) => (s === "[data-pb-cols]" ? cols : null) };
+  b.root = { querySelector: (s) => (s === "[data-pb-cols]" ? cols : null), querySelectorAll: () => [] };
   return { svg, dots };
 };
 // One request of the monitor, by the id of the client it came from (Hermes, a client of the entry).
@@ -229,6 +232,8 @@ const SAW = (item, id = "client-hermes") => ({ [id]: { routeId: id, active: [], 
 const part = (h, from, to = "</article>") => { const i = h.indexOf(from); return i < 0 ? "" : h.slice(i, h.indexOf(to, i) + to.length); };
 // The text of the markup as a person reads it: the drawing escapes it (utils.escapeHtml).
 const unesc = (s) => String(s).replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+// A model's mark in a piece of the drawing: its look and what it says.
+const mark = (h) => { const [, look, word] = /<i class="pb-mark" data-look="(\w+)"[^>]*? title="([^"]*)"/.exec(h) || []; return look ? [look, unesc(word)] : null; };
 // One whole item of a list drawn as HTML — a pool's row, a model's row — found by what it contains.
 const item = (h, start, has) => h.split(start).slice(1).map((x) => start + x).find((x) => x.includes(has)) || "";
 // The monitor at `now` ms with a model's queue (model-queue.js): Hermes's request waits on Standart's row r1 (Box's model Coder) for
@@ -265,8 +270,9 @@ const stage = (b, cards, over = {}) => {
   Object.assign(dock, { setAttribute() {}, removeAttribute() {}, innerHTML: "" });
   b.root = { querySelector: (sel) => (sel === "[data-pb-root]" ? box : sel === "[data-pb-dock]" ? dock : null),
     querySelectorAll: (sel) => (sel === "[data-pb-scroll]" ? Object.values(bodies) : sel === "[data-pb-node]" ? els : []) };
+  // the board's own wait before it follows a path; the panel's one (PoolDock.LINGER) is not this story's (test_js_pool_panel.py)
   Object.assign(b.win, { innerWidth: wide, innerHeight: 800, matchMedia: () => ({ matches: !!over.calm }),
-    setTimeout: (fn, ms) => { timers.push([fn, ms]); return timers.length; }, clearTimeout: (id) => cleared.push(id) });
+    setTimeout: (fn, ms) => { if (ms === PoolDock.LINGER) return -1; timers.push([fn, ms]); return timers.length; }, clearTimeout: (id) => { if (id > 0) cleared.push(id); } });
   return { calls, timers, cleared, box, bodies };
 };
 const said = (s) => s.calls.map(([where, o]) => [where, o.top ?? o.left, o.behavior]);
@@ -312,19 +318,11 @@ PINS = [
      '[m.PoolBoard.windowText(272000), m.PoolBoard.windowText(128500), m.PoolBoard.windowText(0), m.PoolBoard.windowText(undefined), m.PoolBoard.windowText("x")]',
      '["272K","129K","","",""]',
      "окно модели в списке — тысячами токенов; negative: не сказано — ничего, а не «0K»"),
-    ("fold_cells",
-     '',
-     '(() => { const outs = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }]; const st8 = { a: "running", b: "stopped", c: "stopped", d: "failed" };'
-     ' const f = (named, exp) => { const r = m.PoolBoard.foldCells(outs, (o) => st8[o.id], (o) => named.includes(o.id), exp); return [r.shown.map((o) => o.id), r.quiet.map((o) => o.id), r.folded]; };'
-     ' return [f([], false), f(["b"], false), f([], true)]; })()',
-     '[[["a","d"],["b","c"],true],[["a","b","c","d"],[],false],[["a","b","c","d"],[],true]]',
-     "две и больше остановленных ячеек, которых не называет ни одна строка, сложены под кнопку; упавшая — на виду; "
-     "negative: названная строкой — на виду, а одна оставшаяся не складывается; раскрыто — все"),
     ("a_row_says_only_an_engines_port",
      '',
      '(() => { const cells = { name: (o) => String(o.label || "") }; const eng = (port) => ({ upstreamType: "engine", label: "qwen3:8b · Ollama", upstreamPort: port });'
      ' const outs = [MM("mm:coder", "Coder", [22008]), eng(11434), eng(0), eng(null), { upstreamType: "llama", label: "x", upstreamPort: 22001 }];'
-     ' return [outs.map((o) => m.PoolBoard.enginePort(o)), outs.map((o) => m.PoolBoard.outLabel(o, cells)), outs.map((o) => m.PoolBoard.where(o, { name: "Box" }))]; })()',
+     ' return [outs.map((o) => PoolParts.enginePort(o)), outs.map((o) => PoolParts.outLabel(o, cells)), outs.map((o) => PoolParts.where(o, { name: "Box" }))]; })()',
      '[[null,11434,null,null,null],["Coder","qwen3:8b · Ollama :11434","qwen3:8b · Ollama","qwen3:8b · Ollama","x"],["Box","Box :11434","Box","Box","Box"]]',
      "порт на строке — только движка (Ollama 11434): у модели входа машины своего порта нет, а ячейка держит порт, только пока работает "
      "(2026-11-07), — ни в имени, ни в месте; negative: движок без порта — без «:0» и «:null»; выход старого вида (ячейка по порту) — без порта"),
@@ -353,40 +351,6 @@ PINS = [
      '[true,false,false,true]',
      "negative: клиентов нет — сказано словами и где их создают; ＋ клиента и ＋ подписки в Маршрутизации нет — их добавляют на "
      "главной доске (владелец, 2026-10-12); ＋ пула остаётся: пулы собирают здесь"),
-    ("pool_rows_three_kinds",
-     '',
-     '(() => { const [b] = board(); const h = b.poolsHtml(); const std = part(h, \'data-pb-pool="std"\'); const row = (id) => item(std, \'<li class="pool-rung">\', `data-pb-row="${id}"`);'
-     ' const [a, c, o] = ["sub", "r1", "r2"].map(row);'
-     ' return [a.includes("<b>gpt-sol</b><small>⟦cloud⟧ ChatGPT</small>"), a.includes(\'data-t-state="stop"\') && a.includes(">" + en.poolStopReached + "<"),'
-     ' c.includes("<b>Coder</b><small>⟦machines⟧ Box</small>"), c.includes("pool-step pb-row serving") && c.includes(">" + en.poolServing + "<"),'
-     ' o.includes(en.pbRowOpen) && o.includes("pb-row open") && o.includes(\'class="pb-dot out open"\') && !o.includes("pb-status"),'
-     ' [a, c, o].map((r) => (r.match(/class="pb-rank">(\\d)</) || [])[1]),'
-     ' !std.includes("pb-new-out") && !std.includes("data-pb-add-row"),'
-     ' std.includes(\'class="pool-ladder pb-rows"\')]; })()',
-     '[true,true,true,true,true,["1","2","3"],true,true]',
-     "три вида строк: модель подписки с аккаунтом, модель машины с машиной (без порта: ячейка держит его, только пока работает), строка без каната; слово прокси на каждой, "
-     "служащая строка подсвечена; номера по порядку; «＋ строка» с пунктирной точкой стоит в полосе, а не под строками (1.3.533; "
-     "её тянут к модели с 1.3.500, кнопки щелчком нет); negative: у строки без каната плашка не повторяет то, что уже сказано на месте её цели"),
-    ("pool_row_gone_said_red",
-     '',
-     '(() => { const [b] = board(); const eco = part(b.poolsHtml(), \'data-pb-pool="eco"\'); const r = part(eco, \'data-pb-row="r1"\', "</li>");'
-     ' return [r.includes(\'class="pb-target gone"\') && r.includes("<b>mm:lost</b>") && r.includes(en.poolOutputMissing), eco.includes("data-pb-history"),'
-     ' r.includes(\'data-t-state="unknown"\') && r.includes(en.poolNoRequest)]; })()',
-     '[true,false,true]',
-     "ячейки, к которой ведёт строка, нет — сказано красным, без каната; у пула без истории нет кнопки 🕘; "
-     "negative: прокси ещё не решал о пуле — «запросов не было», а не «готов»"),
-    ("selected_but_passed_by_is_not_serving",
-     'st.topology.poolsRuntime.pools.std = { selectedStepId: "r1", steps: [{ stepId: "r1", reason: "unavailable" }] };',
-     '(() => { const [b] = board(); const c = item(part(b.poolsHtml(), \'data-pb-pool="std"\'), \'<li class="pool-rung">\', \'data-pb-row="r1"\');'
-     ' return [c.includes("pb-row serving"), c.includes(\'data-t-state="off-cell"\') && c.includes(en.poolCellOff)]; })()',
-     '[false,true]',
-     "negative: строка, которую прокси выбрал последней, но о которой сказал «сборка выключена», — не «служит»: слово прокси главнее"),
-    ("pool_status_login_and_silent",
-     'st.topology.cloudAccounts[0].hasCredential = false;',
-     '(() => { const [b] = board(); const a = part(b.poolsHtml(), \'data-pb-row="sub"\', "</li>"); st.topology.poolsRuntime = { available: false, pools: {}, events: [] };'
-     ' const [b2] = board(); const c = part(b2.poolsHtml(), \'data-pb-row="r1"\', "</li>"); return [a.includes(\'data-t-state="login"\') && a.includes(en.poolLoginNeeded), c.includes(en.poolProxySilent)]; })()',
-     '[true,true]',
-     "подписка без входа говорит об этом раньше прокси; прокси молчит — так и сказано"),
     ("history_toggle",
      '',
      'await (async () => { const [b] = board(); const pool = st.topology.pools.find((p) => p.id === "std"); const card = () => part(b.poolsHtml(), \'data-pb-pool="std"\');'
@@ -492,26 +456,23 @@ PINS = [
      ' MM("mm:lone", "Lone", [], { upstreamHost: "10.0.0.9", hostId: "lone" })); T.nodes[0].entryModels.push({ id: "gemma", state: "running", copies: [{ id: "c22020", port: 22020, state: "running" }] });'
      ' T.nodes.push({ id: "lone", entryModels: [{ id: "Lone", state: "stopped", copies: [] }] }); st.setTopology(T);',
      r"""(() => { const [b] = board(); const html = b.modelsHtml(); const box = part(html, 'data-pb-machine="box"'), lone = part(html, 'data-pb-machine="10.0.0.9"');
-       const wide = (h) => h.includes('class="pb-card pb-src wide-marks"'); const open = () => { b.expanded.add("m:box"); return part(b.modelsHtml(), 'data-pb-machine="box"'); };
-       return [html.includes('class="pb-card pb-src wide-marks" data-pb-machine="box"'), html.includes('class="pb-card pb-src" data-pb-machine="10.0.0.9"'),
-         box.includes('<b title="10.0.0.5">Box</b>'), lone.includes("<b>10.0.0.9</b>") && !lone.includes("<b title="), box.includes("⟦speech-translate⟧")]; })()""",
-     r'''[true,true,true,true,true]''',
-     "карточка машины со знаком из двух («🎧🌐» — слышит и переводит) даёт всем своим строкам место пошире, чтобы имена стояли в одну линию; negative: без такого знака место обычное; "
+       const holder = (key) => new RegExp(`<article class="([^"]*)" data-pb-live="[^"]*" data-pb-machine="${key}"`).exec(html)[1];
+       return [holder("box"), holder("10.0.0.9"), box.includes('<b title="10.0.0.5">Box</b>'), lone.includes("<b>10.0.0.9</b>") && !lone.includes("<b title="), box.includes("⟦speech-translate⟧")]; })()""",
+     r'''["pb-host wide-marks","pb-host",true,true,true]''',
+     "машина со знаком дела из двух («🎧🌐» — слышит и переводит) даёт всем своим строкам место пошире, чтобы имена стояли в одну линию; negative: без такого знака место обычное; "
      "адрес в подсказке имени — только когда он не то же, что имя (имя машины неизвестно — адрес и есть имя, подсказка не повторяет его)"),
     ("machine_card_layout",
      '',
      r"""(() => { const [b] = board(); const card = part(b.modelsHtml(), 'data-pb-machine="box"'); const head = part(card, '<div class="pb-src-head">', "</div>");
        const row = (h, id) => item(h, '<div class="pb-model', `data-pb-key="out:${id}"`);
-       b.expanded.add("m:box"); const open = part(b.modelsHtml(), 'data-pb-machine="box"'); const stopped = row(open, "mm:gemma");
+       b.expanded.add("m:box"); const open = part(b.modelsHtml(), 'data-pb-machine="box"');
        return [head.includes('<span class="pb-src-icon" aria-hidden="true"><svg') && head.includes('data-icon="machines"'), head.includes('<b title="10.0.0.5">Box</b>'),
-         head.indexOf("<b") < head.indexOf("pb-src-note"), row(card, "mm:coder").includes('class="pb-led"') && row(card, "mm:coder").includes('title="running"'),
-         stopped.includes('class="pb-led off"') && stopped.includes('title="stopped"') && !stopped.includes("pb-cell-state"),
-         row(card, "mm:small").includes('<span class="pb-cell-state">failed</span>') && row(card, "mm:small").includes('class="pb-led bad"')
-           && row(card, "mm:small").indexOf("pb-cell-state") < row(card, "mm:small").indexOf('class="pb-led bad"') && !row(card, "mm:small").includes("pb-model-remove"),
-         ["mm:coder", "mm:small"].map((id) => row(card, id).includes('<span class="pb-model-mark" aria-hidden="true"></span>')), /router-out-host-addr/.test(card)]; })()""",
-     r'''[true,true,true,true,true,true,[true,true],false]''',
-     "карточка машины: линия монитора, имя (адрес — в подсказке), справа сводка ячеек; в строке ячейки лампа справа — зелёная, кольцо, красная; остановленная говорит только кольцом "
-     "(слово — в подсказке лампы), упавшая — ещё и словом; место перед именем занято всегда, чтобы имена стояли в одну линию; negative: смайлика 🖥 и адреса рядом с именем нет"),
+         card.indexOf("</b></div>") < card.indexOf('data-t="pb-machine-cells"'), mark(row(card, "mm:coder")), mark(row(open, "mm:gemma")), mark(row(card, "mm:small")),
+         ["mm:coder", "mm:small"].map((id) => { const r = row(card, id); return r.includes('</i><span class="pb-model-mark" aria-hidden="true"></span><span class="pb-model-name">') && !r.includes("pb-model-remove") && !r.includes("pb-led"); }),
+         /router-out-host-addr/.test(card)]; })()""",
+     r'''[true,true,true,["live","live: answers at once"],["off","off: it will not come up by itself, the pools pass it over"],["dead","does not start: it will not start by itself, the pools pass it over"],[true,true],false]''',
+     "машина: линия монитора и имя (адрес — в подсказке), под ними счёт её моделей; в строке модели сначала значок состояния — живая, выключена, не встаёт, — потом место для знака дела и имя "
+     "(место занято всегда, чтобы имена стояли в одну линию); negative: ламп старого вида, смайлика 🖥 и адреса рядом с именем нет"),
     ("models_levels_unknown_draws_no_handles",
      'delete st.topology.modelLevels;',
      '(() => { const [b] = board(); return [b.levelsOf("sub", "gpt-sol"), b.modelDetailsHtml("acc:sub/gpt-sol").includes("max=0")]; })()',
@@ -763,57 +724,55 @@ PINS = [
     ("models_machine",
      '',
      '(() => { const [b] = board(); const card = () => part(b.modelsHtml(), \'data-pb-machine="box"\'); const shut = card(); b.expanded.add("m:box"); const open = card();'
-     ' const cell = (h, id) => item(h, \'<div class="pb-model\', `data-pb-key="out:${id}"`);'
-     ' return [keys(shut, "out:"), shut.includes(fill(en.pbMoreModels, { n: "2" })), keys(open, "out:"), cell(shut, "mm:coder").includes("pb-use none"),'
-     ' shut.includes(\'data-t-state="failed"\') && shut.includes(\'class="pb-led bad"\'),'
-     ' (() => { const c = cell(shut, "mm:coder"); const at = (x) => c.indexOf(x); return at(\'<span class="pb-model-name" title="Coder">Coder</span>\') > 0 && !c.includes("pb-cell-port") && !/22008|8092/.test(c) && at(\'<span class="pb-led" role="img"\') > at("Coder</span>"); })(),'
-     ' cell(shut, "mm:small").includes(en.pbInNoPool), shut.includes(\'data-t="pb-machine-cells">1 running · 2 stopped · 1 failed</span>\'), open.includes("1 running · 2 stopped · 1 failed")]; })()',
-     '[["mm:coder","mm:small"],true,["mm:coder","mm:gemma","mm:big","mm:small"],false,true,true,true,true,true]',
-     "машина: работающая и упавшая модели на виду, две остановленные без строк сложены под «+ 2 stopped models»; открыта — все; в шапке — сколько "
-     "моделей в каком состоянии, ВСЕ четыре (в том числе сложенные); модель из пула про пулы молчит (1.3.534: они в полосе), а модель вне пулов "
-     "говорит «ни в одном»; negative: у строки модели нет порта — ни входа машины, ни её работающей копии (2026-11-07: ячейка держит порт, только "
-     "пока работает), лампа стоит после имени"),
+     ' const cell = (h, id) => item(h, \'<div class="pb-model\', `data-pb-key="out:${id}"`); const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim();'
+     ' const more = (h) => text(part(h, \'<button class="pb-more"\', "</button>")), count = (h) => text(part(h, \'<p class="pb-count"\', "</p>")); const c = cell(shut, "mm:coder");'
+     ' return [keys(shut, "out:"), more(shut), keys(open, "out:"), more(open), c.includes("pb-use none"), cell(shut, "mm:small").includes(en.pbInNoPool), /pb-cell-port|22008|8092/.test(c),'
+     ' c.indexOf(\'<i class="pb-mark"\') < c.indexOf("<span>Coder</span>"), count(shut), count(open)]; })()',
+     '[["mm:coder","mm:small"],"+ 2 off",["mm:coder","mm:gemma","mm:big","mm:small"],"Show fewer",false,true,false,true,"1 live 1 does not start 2 off","1 live 1 does not start 2 off"]',
+     "машина: живая и та, что не встаёт, на виду, две выключенные без строк сложены под «+ 2 off»; открыта — все; под именем — счёт по состояниям, ВСЕ четыре модели (в том числе "
+     "сложенные); модель из пула про пулы молчит (1.3.534: они в полосе), а модель вне пулов говорит «ни в одном»; значок стоит перед именем; negative: у строки модели нет порта — ни входа "
+     "машины, ни её работающей копии (2026-11-07: ячейка держит порт, только пока работает)"),
     # ── a model of a machine's entry (1.3.506): called by its name, no port of its own ──
     ("machine_models_on_the_card",
      'const T = TOPO(); T.routers[0].outputs.unshift(MM("mm:a1", "gemma", [22020], { jobs: ["llm", "asr"] }));'
      ' T.nodes[0].entryModels.push({ id: "gemma", state: "starting", copies: [{ id: "c22020", port: 22020, state: "running" }, { id: "c4b5c6d7e", port: null, state: "starting" }] });'
      ' T.pools[1].steps.push({ id: "r2", kind: "output", output: "mm:a1", enabled: true }); st.setTopology(T);',
      '(() => { const [b] = board(); const card = part(b.modelsHtml(), \'data-pb-machine="box"\'); const mm = item(card, \'<div class="pb-model\', \'data-pb-key="out:mm:a1"\');'
-     ' const row = st.topology.pools[1].steps[2]; const target = b.targetHtml(row);'
+     ' const row = st.topology.pools[1].steps[2]; const drawn = part(b.poolsHtml(), \'data-t-id="eco/r2"\', "</li>");'
      ' const hint = b.targets().find((x) => x.key === "out:mm:a1");'
-     ' return [keys(card, "out:")[0], mm.includes(\'<span class="pb-model-name" title="gemma">gemma</span><span class="pb-copies"\'), mm.includes("×2"), /:(8092|22020)/.test(mm),'
-     ' mm.includes(\'data-t-state="starting"\'), b.rowName(row), target.includes("<small>⟦machines⟧ Box</small>"), [hint.label, hint.hint],'
+     ' return [keys(card, "out:")[0], mm.includes(\'<span>gemma</span></strong></span><span class="pb-copies"\'), mm.includes("×2"), /:(8092|22020)/.test(mm),'
+     ' mm.includes(\'data-t-state="up"\'), b.rowName(row), drawn.includes(">gemma</span>") && drawn.includes(\'<span title="Box">Box</span>\'), /:(8092|22020)/.test(drawn), [hint.label, hint.hint],'
      ' mm.includes(\'<span class="pb-model-mark" aria-hidden="true" title="\' + en.jobLlm + ", " + en.jobAsr + \'">⟦text⟧</span>\')]; })()',
-     '["mm:a1",true,true,false,true,"gemma",true,["gemma","Box"],true]',
+     '["mm:a1",true,true,false,true,"gemma",true,false,["gemma","Box"],true]',
      "модель входа машины на карточке машины — первой, по имени, без порта (порт входа у всех моделей машины один), с числом "
-     "копий — работающих и стоящих, со знаком работы (из того, что она сама говорит на выходе) и словом скаута о ней; в строке пула, в её цели и в списке "
+     "копий — работающих и стоящих, со знаком работы (из того, что она сама говорит на выходе) и со значком того, что с ней (встаёт на карту); в строке пула и в списке "
      "мест — имя модели и машина; negative: порта нет нигде — ни входа машины, ни работающей копии"),
     # ── a model that loads (issue #751): it has a process and answers nobody yet ──
-    ("lamp_of_a_model_that_loads",
+    ("mark_of_a_model_that_loads",
      '',
      '(() => { const said = (loading) => { const T = TOPO(); if (loading) Object.assign(T.nodes[0].entryModels[0], { loading }); st.setTopology(T); const [b] = board();'
      ' const card = part(b.modelsHtml(), \'data-pb-machine="box"\'); const row = item(card, \'<div class="pb-model\', \'data-pb-key="out:mm:coder"\'); const strip = b.modelDetailsHtml("out:mm:coder");'
-     ' const lamp = (h) => /class="(pb-led[^"]*)"/.exec(h)[1]; const state = (h) => /data-t-state="(\\w+)"/.exec(h)[1];'
-     ' return [state(row), lamp(row), (/class="(pb-cell-state[^"]*">[^<]*)</.exec(row) || [])[1] || "", state(strip), lamp(strip), /pb-machine-cells">([^<]*)</.exec(card)[1]]; };'
+     ' const state = (h) => /data-t-state="(\\w+)"/.exec(h)[1]; const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim();'
+     ' return [state(row), mark(row), state(strip), mark(strip)[0], text(part(card, \'<p class="pb-count"\', "</p>"))]; };'
      ' return [said(true), said(false)]; })()',
-     '[["starting","pb-led wait","pb-cell-state wait\\">starting","starting","pb-led wait","2 stopped · 1 starting · 1 failed"],'
-     '["running","pb-led","","running","pb-led","1 running · 2 stopped · 1 failed"]]',
-     "#751: пока модель загружается, лампочка жёлтая и рядом слово «стартует» того же цвета — в строке машины и в полосе под ней, и сводка машины считает её "
-     "стартующей; negative: ответила — лампочка горит, слова нет, как и у модели старого скаута, который о загрузке не говорит"),
+     '[["up",["up","coming onto the card"],"up","up","1 coming up 1 does not start 2 off"],'
+     '["live",["live","live: answers at once"],"live","live","1 live 1 does not start 2 off"]]',
+     "#751: пока модель загружается, у неё значок «встаёт на карту» — в строке машины и в полосе под ней, и счёт машины называет её так же; "
+     "negative: ответила — живая, как и модель старого скаута, который о загрузке не говорит"),
     # ── a machine stands by its models (1.3.655): since 2026-11-07 a cell is a copy of one, no output of its own ──
     ("machine_stands_by_its_models",
      'const T = TOPO(); T.routers[0].outputs.push({ id: "eng:lone", upstreamType: "engine", upstreamHost: "10.0.0.9", upstreamPort: 11434, upstreamModel: "qwen3:8b",'
      ' engine: "ollama", label: "qwen3:8b · Ollama", hostId: "lone" }); T.nodes.push({ id: "lone", engines: [{ kind: "ollama", state: "ok" }] }); st.setTopology(T);',
      '''(() => { const [b] = board(); const html = b.modelsHtml(); const box = part(html, 'data-pb-machine="box"'), lone = part(html, 'data-pb-machine="10.0.0.9"');
        b.expanded.add("m:box"); const open = part(b.modelsHtml(), 'data-pb-machine="box"'); const eng = item(lone, '<div class="pb-model', 'data-pb-key="out:eng:lone"');
-       return [keys(box, "out:"), box.includes(fill(en.pbMoreModels, { n: "2" })), box.includes("stopped cells"), keys(open, "out:"), keys(lone, "out:"),
-         eng.includes('<span class="pb-model-name" title="qwen3:8b · Ollama">qwen3:8b · Ollama</span><span class="pb-cell-port">:11434</span>'), eng.includes('data-t-state="running"'),
+       return [keys(box, "out:"), box.includes(">+ 2 off</button>"), box.includes("stopped cells"), keys(open, "out:"), keys(lone, "out:"),
+         eng.includes('<span>qwen3:8b · Ollama</span></strong></span><span class="pb-cell-port">:11434</span>'), eng.includes('data-t-state="live"'),
          b.targets().filter((x) => x.key.startsWith("out:")).map((x) => [x.key, x.hint]), b.output("mm:big")?.out?.id || null,
-         box.includes('data-t="pb-machine-cells">1 running · 2 stopped · 1 failed</span>')]; })()''',
+         (box.match(/<p class="pb-count".*?<\\/p>/) || [""])[0].replace(/<[^>]+>/g, "")]; })()''',
      '[["mm:coder","mm:small"],true,false,["mm:coder","mm:gemma","mm:big","mm:small"],["eng:lone"],true,true,'
-     '[["out:mm:coder","Box"],["out:mm:gemma","Box"],["out:mm:big","Box"],["out:mm:small","Box"],["out:eng:lone","10.0.0.9 :11434"]],"mm:big",true]',
+     '[["out:mm:coder","Box"],["out:mm:gemma","Box"],["out:mm:big","Box"],["out:mm:small","Box"],["out:eng:lone","10.0.0.9 :11434"]],"mm:big","1 live 1 does not start 2 off"]',
      "машина стоит в колонке моделями своего входа, по именам, в порядке контроллера; две остановленные модели, которых не зовёт ни один пул, "
-     "сложены под «+ 2 stopped models»; машина без моделей входа стоит моделями своего движка — у них порт движка (11434 — порт движка, не "
+     "сложены под «+ 2 off»; машина без моделей входа стоит моделями своего движка — у них порт движка (11434 — порт движка, не "
      "ячейки); в выборе для строки — те же модели и где они стоят; сложенную модель строка и история находят по выходу; negative: «ячеек» "
      "в кнопке нет — строка машины всегда модель, а не ячейка по порту, как до 2026-11-07"),
     # ── the account itself is set up on the main board (the owner, 2026-10-12) ──
@@ -1074,7 +1033,7 @@ PINS = [
      ' return [head("std").includes(`<span class="pb-kind" data-t="pb-kind" data-t-state="known" title="${esc(en.jobLlm + " · " + en.pbKindPictures)}">⟦text⟧⟦image⟧</span>`),'
      ' head("eco").includes(`<span class="pb-kind mixed" data-t="pb-kind" data-t-state="mixed" title="${esc(en.pbKindMixed)}">⟦warn⟧</span>`),'
      ' head("ears").includes(`title="${esc(en.jobAsr + " · ru")}">⟦asr⟧</span>`), head("quiet").includes("pb-kind"),'
-     ' m.PoolBoard.kindHtml(undefined), m.PoolBoard.kindHtml({ jobs: ["nonsense"] })]; })()',
+     ' PoolParts.kindHtml(undefined), PoolParts.kindHtml({ jobs: ["nonsense"] })]; })()',
      '[true,true,true,false,"",""]',
      "у пула — что делает модель (1.3.502): значки работ и 🖼 у чата с картинками, работа, картинки и "
      "языки — в подсказке; ⚠ — строки пула делают разную работу; negative: вид неизвестен или работы нет в словаре — ничего"),
@@ -1284,44 +1243,17 @@ PINS = [
      r'''[[[],["Twin"],["x · ChatGPT","x · OpenRouter","y"]],[[],["Econom"],["gpt-luna","mm:lost"]],[["Bot"],[],[]]]''',
      "путь в именах по колонкам: модель, которую дают два аккаунта, названа с аккаунтом (иначе «x, x»), прочие — просто именем; пул, который никто не звал, — "
      "пустой уровень клиентов; клиент, который ничего не звал, — только он сам, остальные уровни пусты (не выдумка); модель, которой нет на доске (mm:lost), названа тем, что в строке"),
-    ("dock_painting",
-     '',
-     r'''(() => { const [b] = board(); const writes = []; const el = { set innerHTML(v) { writes.push(v); }, get innerHTML() { return writes[writes.length - 1] || ""; }, attrs: {},
-         setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } };
-       const seen = () => [writes.length, el.attrs["data-t-state"], "inert" in el.attrs];
-       b.root = { querySelector: (s) => (s === "[data-pb-dock]" ? el : null) }; b.dockDrawn = "";
-       b.paintDock(); const idle = seen(); b.trace = { key: "pool:std", pinned: false }; b.paintDock(); const lit = seen();
-       b.paintDock(); const same = writes.length; b.trace = { key: "pool:std", pinned: true }; b.paintDock(); const pinned = seen();
-       b.trace = null; b.paintDock(); return [idle, lit, same, pinned, seen()]; })()''',
-     r'''[[0,"empty",true],[1,"pool",true],1,[2,"pool",false],[2,"empty",true]]''',
-     "полоса рисуется заново на месте, когда путь сменился, и её состояние идёт за путём: пустая и inert, наведённая — inert, закреплённая — нет; "
-     "когда путь погас, она остаётся видимой и хранит, что говорила (пока указатель переходит с карточки на карточку, она не мигает пустой); "
-     "negative: та же полоса второй раз не переписывается (поле в ней не теряет фокус, карточка не мигает), а полоса, нарисованная доской, на которую не навели, — тоже"),
-    ("dock_follows_the_pointer",
-     '',
-     r'''(() => { const [b] = board(); const writes = []; const el = { set innerHTML(v) { writes.push(v); }, get innerHTML() { return writes[writes.length - 1] || ""; }, attrs: {},
-         setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } };
-       const rootEl = { classList: { toggle() {} }, querySelectorAll: () => [] };
-       b.root = { querySelector: (s) => (s === "[data-pb-root]" ? rootEl : s === "[data-pb-dock]" ? el : null) }; b.dockDrawn = "";
-       b.hover({ target: node({}, node({ "data-pb-node": "client:client-hermes" })) }); const onClient = [writes.length, el.attrs["data-t-state"], el.innerHTML.includes("Hermes")];
-       b.hover({ target: node({}, node({ "data-pb-node": "pool:std" })) }); const onPool = [writes.length, el.attrs["data-t-state"], el.innerHTML.includes("Standart")];
-       b.pin({ target: node({}, node({ "data-pb-node": "pool:eco" })) }); const pinned = [writes.length, el.innerHTML.includes("Econom"), el.innerHTML.includes(esc(en.pbDockPinned))];
-       b.hover({ target: node({}, node({ "data-pb-node": "client:client-hermes" })) }); const stillPinned = writes.length;
-       b.trace = null; b.lightPath(); return [onClient, onPool, pinned, stillPinned, el.attrs["data-t-state"], el.innerHTML.includes("Econom")]; })()''',
-     '[[1,"client",true],[2,"pool",true],[3,true,true],3,"empty",true]',
-     "полоса идёт за указателем: навели на клиента — его полоса, на пул — полоса пула, щелчок закрепил — полоса пула «закреплено»; negative: пока закреплено, "
-     "наведение на другого клиента полосу не меняет; путь погас — полоса пуста («empty»), остаётся видимой и ничего нового не рисовала"),
     ("dock_takes_the_pointer_only_when_pinned",
      '',
      r'''(() => { const [b] = board(); const aside = (h) => h.match(/<aside[^>]*>/)[0]; const inert = (h) => / inert[ >]/.test(aside(h));
        const idle = b.dockHtml(); b.trace = { key: "pool:std", pinned: false }; const pointed = b.dockHtml(); b.trace = { key: "pool:std", pinned: true }; const pinned = b.dockHtml();
        b.trace = null; const after = b.dockHtml(); b.trace = { key: "pool:std", pinned: false }; b.hover({ target: node({}, node({ "data-pb-dock": "" })) }); const onStrip = b.trace;
        b.trace = { key: "pool:std", pinned: false }; b.hover({ target: node({}) });
-       return [inert(idle), inert(pointed), inert(pinned), inert(after), after.includes("Standart"), aside(after).includes('data-t-state="empty"'), onStrip, b.trace]; })()''',
-     '[true,true,false,true,true,true,null,null]',
-     "полоса принимает указатель, только когда карточка закреплена: пока на неё лишь навели или ничего нет — она inert, указатель идёт сквозь неё, "
-     "и карточка под ней по-прежнему наводится и закрепляется; пустая полоса хранит то, что говорила (чтобы не мигать), остаётся видимой и inert; "
-     "negative: наведение на пустое место путь гасит, как раньше, и у полосы в этом голоса нет — событие, пришедшее с неё, пути не держит"),
+       return [inert(idle), inert(pointed), inert(pinned), inert(after), aside(after).includes('data-t-state="empty"'), onStrip, b.trace]; })()''',
+     '[true,true,false,true,true,null,null]',
+     "панель принимает указатель, только когда карточка закреплена: пока на неё лишь навели или ничего нет — она inert, указатель идёт сквозь неё, "
+     "и карточка под ней по-прежнему наводится и закрепляется; без карточки она остаётся видимой, пустой и inert; "
+     "negative: наведение на пустое место путь гасит, как раньше, и у панели в этом голоса нет — событие, пришедшее с неё, пути не держит"),
     ("pin_lets_go_on_an_empty_place",
      '',
      r'''(() => { const [b] = board(); const cols = node({ "data-pb-cols": "" }), root = node({ "data-pb-root": "" });
@@ -1349,7 +1281,7 @@ PINS = [
      "другой карточки закрепляет уже её; negative: поле самой закреплённой карточки, кнопка другой карточки и поле в полосе путь держат; ничего не закреплено — поле его не закрепляет"),
     ("pool_name_is_an_id",
      '',
-     r'''(() => { const [b] = board(); const pool = b.poolHtml(st.topology.pools[0]);
+     r'''(() => { const [b] = board(); const pool = part(b.poolsHtml(), 'data-pb-pool="std"');
        const head = (h) => h.slice(h.indexOf("<header"), h.indexOf("</header>"));
        return [/<span class="pb-pool-id" aria-hidden="true">id:<\/span>\s*<input class="pb-pool-name"/.test(pool), head(pool).indexOf("pb-card-grip") < head(pool).indexOf("pb-pool-id"),
          b.inner().includes("data-pb-set-name")]; })()''',
@@ -1454,15 +1386,6 @@ PINS = [
      '["open","closed","none",true]',
      "⏱ у каждой модели правой колонки, среди меток справа от имени, после метки «switch…»: у модели аккаунта и у ячейки машины; без расписания — тихий ⏱; "
      "перед именем — ручка модели (1.3.503)"),
-    ("row_of_a_closed_model_says_so",
-     'const NOW = Date.UTC(2026, 9, 12, 8, 0) / 1000; BOARD_CLOCK.hear(NOW); st.setTopology({ ...st.topology, modelSchedules: { zone: { name: "UTC", known: true, offsetMinutes: 0 }, models: { "acc:sub/gpt-sol": { enabled: true, windows: [], open: true, until: NOW + 3600, opensAt: null }, "out:mm:coder": { enabled: true, windows: [], open: false, until: null, opensAt: NOW + 11 * 3600 } } } });',
-     '(() => { const [b] = board(); const h = b.html(st.topology);'
-     ' const r1 = item(h, \'<li class="pool-rung">\', \'data-t-id="std/r1"\'); const sub = item(h, \'<li class="pool-rung">\', \'data-t-id="std/sub"\');'
-     ' return [r1.includes(\'data-t-state="closed"\'), r1.includes(">" + fill(en.pbSchedClosedUntil, { time: "19:00" }) + "<"),'
-     ' r1.includes("pb-row serving"), sub.includes(\'data-t-state="stop"\')]; })()',
-     '[true,true,false,true]',
-     "строка ячейки, закрытой расписанием, говорит «закрыта до 19:00» — слово контроллера сейчас важнее последнего слова прокси «отвечает»; "
-     "negative: строка модели, которая открыта, говорит своё, как раньше"),
     ("chip_opens_the_window_escape_closes",
      'const NOW = Date.UTC(2026, 9, 12, 8, 0) / 1000; BOARD_CLOCK.hear(NOW); st.setTopology({ ...st.topology, modelSchedules: { zone: { name: "UTC", known: true, offsetMinutes: 0 }, models: { "acc:sub/gpt-sol": { enabled: true, windows: [], open: true, until: NOW + 3600, opensAt: null }, "out:mm:coder": { enabled: true, windows: [], open: false, until: null, opensAt: NOW + 11 * 3600 } } } });',
      'await (async () => { const [b] = board(); await b.click({ target: node({ "data-ms-open": "acc:sub/gpt-sol", "data-ms-title": "gpt-sol" }), stopPropagation() {} });'
@@ -1491,16 +1414,6 @@ PINS = [
      '[[false,false,true],0,[["/api/pools/connect-row",{"poolId":"std","rowId":"r2","target":{"output":"mm:gemma"},"nameAfter":"Gemma"}]],false]',
      "нажатие, которое не уехало дальше 5 px, — щелчок, а не канат: над моделью отпущено — ничего не послано (щелчок открывает список); "
      "уехало — канат, и он ложится на модель"),
-    ("row_says_its_cell_is_off",
-     '',
-     '''(() => { const [b] = board(); const S = (output, serving) => { const pool = { id: "p", steps: [{ id: "r", kind: "output", output, enabled: true }] };
-       const state = { selectedStepId: serving ? "r" : null, steps: serving ? [{ stepId: "r", reason: "ready" }] : [] };
-       const said = b.status(pool, pool.steps[0], state); return [said.look, said.text]; };
-       return [S("mm:gemma"), S("mm:gemma", true), S("mm:small"), S("mm:coder", true), S("mm:coder"), S("mm:lost")]; })()''',
-     '[["off-cell","assembly off"],["off-cell","assembly off"],["missing","failed"],["serving","Serving now"],["unknown","No request yet"],["unknown","No request yet"]]',
-     "строка пула, чья сборка не работает, говорит это словом контроллера сейчас (1.3.504; владелец: «не видно, что канат ведёт к "
-     "выключенной ячейке»): остановлена — «assembly off», даже если прокси последним словом сказал «отвечает»; упала — красным; "
-     "negative: у работающей ячейки и у ячейки, которой нет, — слово прокси, как раньше"),
     ("carry_swallows_its_click",
      '',
      '''await (async () => { const model = node({ "data-pb-model": "", "data-output": "mm:gemma", "data-name": "Gemma" }); const [b] = board({ at: () => model }); const added = [];
@@ -1671,7 +1584,7 @@ PINS = [
      '',
      r"""(() => { const [b] = board(); const svg = { d: "", live: null, querySelector() { return this.live; }, insertAdjacentHTML() { this.live = { setAttribute: (k, v) => { svg.d = v; } }; } };
        const cols = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }), querySelector: (s) => (s === "[data-pb-live-layer]" ? svg : null) };
-       b.root = { querySelector: (s) => (s === "[data-pb-cols]" ? cols : null) };
+       b.root = { querySelector: (s) => (s === "[data-pb-cols]" ? cols : null), querySelectorAll: () => [] };
        const dot = node({ "data-pb-in": "" }, null, { getBoundingClientRect: () => ({ left: 95, top: 500, width: 10, height: 10 }) });
        const go = (kind) => { b.drag = { kind, moved: true, dot, pointer: { x: 400, y: 100 }, over: null }; b.track(); return svg.d.split(" C")[0]; };
        return ["model", "row", "new-row"].map(go); })()""",
@@ -1822,58 +1735,41 @@ PINS = [
      "negative (1.3.531, владелец: «пёстро»): у пула нет своего цвета — ни метки в голове, ни переменной на карточке; "
      "помощников hueOf и hueStyle больше нет: канаты и рамки одного цвета, цвет у пути под курсором"),
     ("single_and_turns",
-     '',
-     r"""(() => { const [b] = board(); const one = { id: "solo", name: "Solo", steps: [{ id: "a", kind: "account", accountId: "sub", model: "gpt-sol", enabled: true }] };
-       const none = { id: "void", name: "Void", steps: [] };
-       const h1 = b.poolHtml(one), h3 = b.poolHtml(st.topology.pools[0]), h0 = b.poolHtml(none);
-       const notes = (h) => (h.match(/<div class="pb-turn"[^>]*>[^<]*<\/div>/g) || []).map((x) => x.replace(/<[^>]+>/g, ""));
-       b.settings.add("solo"); const opened = b.poolHtml(one);
-       const d1 = b.poolDetailsHtml(one), d3 = b.poolDetailsHtml(st.topology.pools[0]), d0 = b.poolDetailsHtml(none);
+     """st.topology.pools.push({ id: "solo", name: "Solo", steps: [{ id: "a", kind: "account", accountId: "sub", model: "gpt-sol", enabled: true }] }, { id: "void", name: "Void", steps: [] });""",
+     r"""(() => { const [b] = board(); const [three, , one, none] = st.topology.pools;
+       const card = (pool) => item(b.poolsHtml(), "<article ", `data-pb-pool="${pool.id}"`);
+       const h1 = card(one), h3 = card(three), h0 = card(none);
+       b.settings.add("solo"); const opened = card(one);
+       const d1 = b.poolDetailsHtml(one), d3 = b.poolDetailsHtml(three), d0 = b.poolDetailsHtml(none);
        const steps = (h) => (h.match(/data-t="pb-dock-step"/g) || []).length;
        return [[/class="pb-card pb-pool single"/.test(h1), h1.includes("pb-eq") || h1.includes(">=<"), h1.includes('class="pb-rank"'), h1.includes('data-pb-out="new-row"'),
-           h1.includes("pb-new-out"), h1.includes('data-t="pb-pool-turns"'), h1.includes('data-t="pb-settings-panel"'), opened.includes('data-t="pb-settings-panel"'), opened.includes("data-pb-settings"), notes(h1)],
-         [/class="pb-card pb-pool turns"/.test(h3), h3.includes(fill(en.pbPoolTurns, { n: "3" })), (h3.match(/class="pb-rank"/g) || []).length, h3.includes("pb-new-out"), notes(h3)],
+           h1.includes("pb-new-out"), h1.includes('data-t="pb-pool-turns"'), h1.includes('data-t="pb-settings-panel"'), opened.includes('data-t="pb-settings-panel"'), opened.includes("data-pb-settings")],
+         [/class="pb-card pb-pool turns"/.test(h3), h3.includes(fill(en.pbPoolTurns, { n: "3" })), (h3.match(/class="pb-rank"/g) || []).length, h3.includes("pb-new-out")],
          [/class="pb-card pb-pool"/.test(h0), h0.includes("pb-new-out"), h0.includes('class="pb-eq"'), h0.includes('data-t="pb-pool-turns"')],
-         [d1.includes('data-pb-out="new-row"'), d1.includes("data-pb-settings"), notes(d1), steps(d1)],
-         [d3.includes('data-pb-out="new-row"'), notes(d3), steps(d3)],
-         [d0.includes("pb-new-out"), d0.includes("data-pb-settings"), d0.includes("pb-dock-steps")]]; })()""",
-     r'''[[true,false,false,false,false,false,false,false,false,[]],[true,true,3,false,[]],[true,true,false,false],[true,true,[],1],[true,["⟦turns⟧ next when 30% (5h) is left","⟦turns⟧ next when the assembly is busy or silent"],3],[false,true,false]]''',
+         [d1.includes('data-pb-out="new-row"'), d1.includes("data-pb-settings"), steps(d1)],
+         [d3.includes('data-pb-out="new-row"'), steps(d3)],
+         [d0.includes("pb-new-out"), d0.includes("data-pb-settings"), steps(d0)],
+         [h1, h3, h0, d1, d3, d0].some((h) => h.includes("pb-turn\""))]; })()""",
+     r"""[[true,false,false,false,false,false,false,false,false],[true,true,3,false],[true,true,false,false],[true,true,1],[true,3],[false,true,0],false]""",
      "пул из одной строки — одна строка под именем, без «=», без номера и ручки (1.3.543; до неё стоял знак «=»), а пул из нескольких — лесенка, «3 по очереди» в шапке; ни ＋, ни ⚙, ни 🕘, "
-     "ни настроек, ни слов «когда пул идёт дальше» на карточке нет — они в полосе пула (1.3.533), и там: у пула из одной строки «＋ строка» и настройки, без слов между строками; "
-     "у пула из трёх — по строке на каждую и два слова между ними, после последней слова нет; negative: пустой пул — обычная карточка с «＋ строка», а полоса его — "
-     "только настройки: ни «＋ строки», ни списка (она на карточке)"),
+     "ни настроек на карточке нет — они в панели внизу (1.3.533): «＋ строка», настройки и по фразе на строку; слов между строками нет нигде (#754); "
+     "negative: пустой пул — обычная карточка с «＋ строка», а в панели его — только настройки: ни «＋ строки» (она на карточке), ни одной строки"),
     ("dock_pool_strip",
-     '',
+     'st.topology.poolsRuntime.next = { std: { answer: "row", stepId: "r1", reasons: { sub: "reserve", r1: "ready", r2: "not_connected" } } };',
      r"""(() => { const [b] = board(); const text = (x) => x.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-       b.trace = { key: "pool:std", pinned: true }; const h = b.dockHtml(); const steps = h.match(/<li class="pb-dock-step"[^>]*>.*?<\/li>/g) || [];
+       b.trace = { key: "pool:std", pinned: true }; const h = b.dockHtml(); const steps = h.match(/<li class="pb-dock-step[^"]*"[^>]*>.*?<\/li>/g) || [];
        b.trace = { key: "row:std/r1", pinned: false }; const viaRow = b.dockHtml(); b.trace = { key: "pool:gone", pinned: true }; const gone = b.dockHtml();
        return [text(part(h, '<b class="pb-dock-name"', "</b>")), steps.map((x) => [(x.match(/data-t-id="([^"]*)"/) || [])[1], (x.match(/data-t-state="([^"]*)"/) || [])[1], text(x)]),
          h.includes('<div class="pb-dock-pool" data-pb-pool="std" data-pool-id="std" data-t="pb-dock-pool">'), h.includes('data-pb-out="new-row"'), h.includes('data-t="pb-settings"'),
          viaRow.includes('data-pb-pool="std"'), gone.includes('data-t-state="empty"'), b.dockDetailsHtml({ kind: "pool", id: "nope" })]; })()""",
-     r'''["Standart",[["std/sub","stop","1 gpt-sol ⟦cloud⟧ ChatGPT Stop level reached ⟦turns⟧ next when 30% (5h) is left"],["std/r1","serving","2 Coder ⟦machines⟧ Box Serving now ⟦turns⟧ next when the assembly is busy or silent"],["std/r2","open","3 not connected — drag from the dot to a model"]],true,true,true,true,true,""]''',
-     "полоса пула: его имя, по строке на каждую — номер, модель с местом, слово прокси целиком (у строки без каната слова нет), под строкой — когда пул идёт дальше; "
+     r'''["Standart",[["std/sub","reserve","1 gpt-sol ChatGPT stop level reached: the pool passes it over"],["std/r1","live","2 Coder Box live: takes the next request at once"],["std/r2","open","3 not connected not connected: the pool passes it over"]],true,true,true,true,true,""]''',
+     "полоса пула: его имя, по строке на каждую — номер, модель с местом и одна фраза, что будет со следующим запросом (#754; все фразы — test_js_pool_panel.py); "
      "«＋ строка» с точкой каната и «Pool settings»; пул, на котором стоит строка под курсором, показан тем же; negative: пула, которого нет, полоса не показывает — она пуста («empty»)"),
-    ("row_state_dot_when_no_news",
-     '',
-     r"""(() => { const row = (h, id) => part(h, `data-pb-row="${id}"`, "</li>"); const pill = (h) => (h.match(/<span class="pb-status[^>]*>[^<]*<\/span>/) || [""])[0];
-       const draw = () => part(board()[0].poolsHtml(), 'data-pb-pool="eco"'); const first = draw();
-       st.topology.poolsRuntime.pools.eco = { selectedStepId: "", steps: [{ stepId: "sub", reason: "ready" }, { stepId: "r1", reason: "weird" }] }; const second = draw();
-       st.topology.poolsRuntime = { available: false, pools: {}, events: [] }; const third = draw();
-       const [b] = board(); const strip = b.poolDetailsHtml(st.topology.pools.find((p) => p.id === "eco"));
-       st.topology.poolsRuntime = { available: true, pools: { eco: { selectedStepId: "", steps: [{ stepId: "sub", reason: "ready" }, { stepId: "r1", reason: "weird" }] } }, events: [] };
-       const strip2 = board()[0].poolDetailsHtml(st.topology.pools.find((p) => p.id === "eco"));
-       return [pill(row(first, "sub")), pill(row(second, "sub")), pill(row(second, "r1")), pill(row(third, "sub")), pill(row(part(board()[0].poolsHtml(), 'data-pb-pool="std"'), "r2")),
-         strip.includes('<span class="pb-status unknown" title="">' + en.poolProxySilent + "</span>"),
-         strip2.includes('<span class="pb-status ready" title="ready">' + en.poolReady + "</span>"), strip2.includes('<span class="pb-status unknown" title="weird">' + en.poolUnavailable + "</span>")]; })()""",
-     r'''["<span class=\"pb-status unknown quiet\" role=\"img\" title=\"No request yet\" aria-label=\"No request yet\"></span>","<span class=\"pb-status ready quiet\" role=\"img\" title=\"Ready\" aria-label=\"Ready\"></span>","<span class=\"pb-status unknown\" title=\"weird\">Unavailable</span>","<span class=\"pb-status unknown\" title=\"\">The proxy is silent</span>","",true,true,true]''',
-     "строка пула говорит своё состояние плашкой только когда оно — новость; когда нет — точкой: готова и ждёт очереди — закрашенной, прокси её ещё не спрашивал — пустой, "
-     "слова в её подсказке; negative: прокси молчит и причина неизвестна — это плашка со словами, не точка (отсутствие не рисуем нормой); у строки без каната ни плашки, ни точки; "
-     "в полосе слова целиком"),
     ("dock_cable_leaves_the_strip",
      '',
      r"""(() => { const make = (inStrip, colsBottom = 600) => { const [b] = board(); const svg = { d: "", live: null, querySelector() { return this.live; }, insertAdjacentHTML() { this.live = { setAttribute: (k, v) => { svg.d = v; } }; } };
        const cols = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: colsBottom, width: 800, height: colsBottom }), querySelector: (s) => (s === "[data-pb-live-layer]" ? svg : null) };
-       b.root = { querySelector: (s) => (s === "[data-pb-cols]" ? cols : null) };
+       b.root = { querySelector: (s) => (s === "[data-pb-cols]" ? cols : null), querySelectorAll: () => [] };
        const dock = node({ "data-pb-dock": "" }, null, { getBoundingClientRect: () => ({ top: 450, bottom: 600, left: 0, right: 800 }) });
        const dot = node({ "data-pb-out": "new-row" }, inStrip ? dock : null, { getBoundingClientRect: () => ({ left: 95, top: 500, width: 10, height: 10 }) });
        b.drag = { kind: "new-row", moved: true, dot, pointer: { x: 400, y: 100 }, over: null }; b.track(); return svg.d.split(" C")[0]; };
@@ -1896,12 +1792,12 @@ PINS = [
      r"""(() => { const [b] = board(); const text = (x) => x.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
        const strip = (key) => { b.trace = { key, pinned: true }; return b.dockHtml(); }; const body = (h) => text(part(h, '<div class="pb-dock-body"', "</div></aside>"));
        const sol = strip("model:acc:sub/gpt-sol"), key = strip("model:acc:or/b/two"), run = strip("model:out:mm:coder"), dead = strip("model:out:mm:small"), gone = strip("model:acc:gone/x"), ghost = strip("model:out:mm:ghost");
-       const cell = (h) => [(h.match(/data-t="pb-dock-cell" data-t-state="([^"]*)"/) || [])[1], text(part(h, '<div class="pb-dock-cell"', "</div>"))];
+       const cell = (h) => [(h.match(/data-t="pb-dock-cell" data-t-state="([^"]*)"/) || [])[1], text(part(h, '<b class="pb-dock-phrase"', "</b>"))];
        return [text(part(sol, '<b class="pb-dock-name"', "</b>")), sol.includes('data-t="pb-dock-levels"'), sol.includes('[bars sub sub/gpt-sol'),
          key.includes(en.cloudConnected) && key.includes("pb-dock-note"), key.includes("[bars"), cell(run), cell(dead), body(gone), body(ghost)]; })()""",
-     r'''["gpt-sol",true,true,true,false,["running","running"],["failed","failed"],"",""]''',
+     r'''["gpt-sol",true,true,true,false,["live","Live: started by hand, it will not leave by itself"],["dead","Does not start: it will not start by itself, the pools pass it over"],"",""]''',
      "полоса модели: у модели подписки — две шкалы аккаунта с её порогами и ручками (одни и те же, что были на карточке), у аккаунта по ключу — его состояние словами, а не пустое место; "
-     "у ячейки — её состояние словами, в том числе «running», которого на карточке нет (там только лампа); negative: модель, которой нет на доске, названа тем, что в строке, а подробностей не выдумываем"),
+     "у модели машины — фраза о том, что она делает и что будет с запросом (#754; все фразы — test_js_pool_panel.py); negative: модель, которой нет на доске, названа тем, что в строке, а подробностей не выдумываем"),
     # ── what a key's model does, as the operator says it (1.3.631) ──
     ("model_work_marks",
      'st.topology.modelJobs = { offered: ["llm", "embed", "asr", "speech-translate", "tts"], set: { or: { "b/two": ["asr"], "c/three": ["asr", "tts"] } }, fixed: { sub: ["llm"] } }; st.topology.addedModels.or = ["b/two", "a/one", "c/three"];',
@@ -1954,23 +1850,12 @@ PINS = [
        b.doc.activeElement = node({ "data-pb-probe-model": "" }); return [held, b.typing()]; })()""",
      '[true,false]',
      "открытое поле «Что делает» держит рисунок доски, как имя пула: перерисованное, оно закрыло бы список под указателем; negative: другое поле — нет"),
-    ("cells_summary",
+    ("levels_text",
      '',
-     r"""[m.PoolBoard.cellsSummary(["running", "stopped", "stopped", "failed", "stopping", "starting"]), m.PoolBoard.cellsSummary(["stopped", "weird", undefined]), m.PoolBoard.cellsSummary([]), m.PoolBoard.cellsSummary(null)]""",
-     r'''["1 running · 2 stopped · 1 starting · 1 stopping · 1 failed","1 stopped · 2 unknown","",""]''',
-     "сводка машины: сколько ячеек в каком состоянии, состояния в одном порядке, слова — самих состояний ячейки; negative: упавшая ячейка не числится остановленной; "
-     "неожиданное состояние — «unknown», чтобы числа сходились с ячейками; ни одной ячейки — пусто"),
-    ("turn_text",
-     '',
-     '''(() => { const [b] = board(); const T = (row) => b.turnText(row); const L = m.PoolBoard.levelsText;
-       return [T({ kind: "account", accountId: "sub", model: "gpt-sol" }), T({ kind: "account", accountId: "sub", model: "gpt-luna" }),
-         T({ kind: "account", accountId: "or", model: "a/one" }), T({ kind: "account", accountId: "gone", model: "x" }), T({ kind: "output", output: "mm:x" }),
-         T({ kind: "open" }), T(null), L({ "604800": 20, "18000": 30 }), L({}), L({ "18000": 0, x: 5 }), L(null), L({ "86400": 15 })]; })()''',
-     '["next when 30% (5h) is left","next when 10% (5h) is left","next when it refuses","next when it refuses","next when the assembly is busy or silent","","",'
-     '"30% (5h) · 20% (7d)","","","","15% (24h)"]',
-     "когда пул идёт дальше: модель подписки — когда в окне останется её порог переключения (свой или общий по умолчанию), по каждому окну, "
-     "короткое первым; ячейка — когда занята или молчит; другое — когда откажет; negative: без порога и у пропавшего аккаунта — «когда "
-     "откажет»; у строки без каната — ничего"),
+     '''(() => { const L = m.PoolBoard.levelsText;
+       return [L({ "604800": 20, "18000": 30 }), L({}), L({ "18000": 0, x: 5 }), L(null), L({ "86400": 15 })]; })()''',
+     '["30% (5h) · 20% (7d)","","","","15% (24h)"]',
+     "уровень переключения словами — по каждому окну, короткое первым; negative: нет уровней, уровень 0 и окно без длины — ничего"),
     ("seats_grips_nodes",
      '',
      '''(() => { const [b] = board(); const seats = (h) => (h.match(/data-pb-seat="[^"]*"/g) || []).map((x) => x.slice(14, -1)); const h = b.html(st.topology);
@@ -2030,7 +1915,7 @@ PINS = [
        b.hover(over("row:std/sub")); b.hover(over("client:client-hermes")); const stale = (s.timers[0][0](), s.calls.length); s.timers[1][0]();
        b.hover(over("row:std/sub")); b.hover({ target: node({}) });
        const leftBoard = s.calls.length; s.timers[2][0](); return [s.timers.length, s.cleared, stale, said(s), leftBoard, s.calls.length]; })()""",
-     '[3,[0,1,0,3],0,[["models",464,"smooth"]],1,1]',
+     '[3,[1,3],0,[["models",464,"smooth"]],1,1]',
      "ожидание кончается, когда указатель ушёл на другую карточку (старый таймер снят, а если он всё же сработал, ничего не двигает: путь уже другой) или с карточек вовсе "
      "(щель между ними); negative: идёт за карточкой, на которой указатель постоял"),
     ("reveal_leaves_the_persons_own_scrolling_alone",
@@ -2088,7 +1973,7 @@ PINS = [
      '',
      r"""(() => { const [b] = board(); const s = stage(b, CARDS); b.hover(over("row:std/sub")); const waiting = s.timers.length; const pinned = b.pin(over("row:std/sub"));
        const rest = [s.cleared.slice(), said(s)]; const again = b.pin(over("row:std/sub")); return [waiting, pinned, rest, again, b.trace, said(s).length]; })()""",
-     '[1,true,[[0,1],[["models",464,"smooth"]]],true,null,1]',
+     '[1,true,[[1],[["models",464,"smooth"]]],true,null,1]',
      "щелчок по строке закрепляет путь, и доска идёт за ним сразу, не дожидаясь отдыха указателя (человек сделал это сам): ожидание, что шло после наведения, снято; negative: второй щелчок по той же карточке отпускает путь и ничего не крутит"),
     ("reveal_not_while_something_is_carried",
      '',
@@ -2104,7 +1989,7 @@ PINS = [
        const leave = () => listeners.find(([t]) => t === "pointerleave")[1]();
        b.hover(over("row:std/sub")); const waiting = b.revealTimer; leave(); const left = [s.cleared.slice(), b.revealTimer, b.trace];
        b.pin(over("pool:std")); leave(); return [waiting, left, b.trace && b.trace.pinned]; })()""",
-     '[1,[[0,1],0,null],true]',
+     '[1,[[1],0,null],true]',
      "указатель ушёл с доски (pointerleave): ожидание снято и путь, что шёл за указателем, погас; negative: закреплённый путь уходом не снимается"),
     ("reveal_without_smooth_scroll_sets_the_position",
      '',
@@ -2130,31 +2015,21 @@ PINS = [
      '["out:mm:coder","","out:mm:gemma","out:mm:big","",""]',
      "модель запроса — по строке пула, на которой он сейчас (а не по выходу, которым он шёл раньше); на строке подписки — ни одной очереди; "
      "пришедший к ячейке напрямую — по её выходу; negative: строки, которой у пула нет, и запроса без адреса — ни одной"),
-    ("queue_on_the_cells_line",
+    ("queue_on_the_models_line",
      '',
      r"""(() => { const [b] = board({ agents: () => QA(), slots: () => ({ "10.0.0.5:8092/Coder": 1 }) }); const models = b.modelsHtml();
        const line = item(models, '<div class="pb-model', 'data-pb-key="out:mm:coder"'); const idle = item(models, '<div class="pb-model', 'data-pb-key="out:mm:small"');
        const [b2] = board({ agents: () => QA() }); const unknown = item(b2.modelsHtml(), '<div class="pb-model', 'data-pb-key="out:mm:coder"');
-       return [line.includes('<span class="pb-queue-chip waiting" data-pb-queue-chip="out:mm:coder" data-t="pb-queue-chip" title="'
+       return [line.includes('<span class="pb-queue-chip waiting" data-t="pb-queue-chip" title="'
          + esc(fill(en.pbQueueChipTitle, { busy: "1", slots: "1", n: "1" })) + '">' + esc(fill(en.pbQueueChipWaiting, { busy: "1", slots: "1", n: "1" })) + "</span>"),
-         idle.includes('data-pb-queue-chip="out:mm:small" data-t="pb-queue-chip" hidden></span>'), unknown.includes(">1 of ? · 1 waiting<")]; })()""",
-     '[true,true,true]',
-     "строка ячейки: «1 из 1 · ждут 1», янтарная, с подсказкой; negative: у ячейки без запросов метка пустая и скрыта; слотов никто не сказал — «?»"),
-    ("queue_on_the_row_that_waits",
-     '',
-     r"""(() => { const [b] = board({ agents: () => QA() }); const std = part(b.poolsHtml(), 'data-pb-pool="std"');
-       const r1 = item(std, '<li class="pool-rung">', 'data-pb-row="r1"'); const sub = item(std, '<li class="pool-rung">', 'data-pb-row="sub"');
-       const eco = item(part(b.poolsHtml(), 'data-pb-pool="eco"'), '<li class="pool-rung">', 'data-pb-row="r1"');
-       return [r1.includes('<span class="pb-state waiting" data-pb-row-wait="std/r1">'), r1.includes('<span class="pb-wait" data-t="pb-row-wait">' + esc(fill(en.pbQueueRowWait, { time: "25 s" })) + "</span>"),
-         r1.includes("pb-row serving"), sub.includes("pb-state"), eco.includes('<span class="pb-state" data-pb-row-wait="eco/r1">'), eco.includes('data-t="pb-row-wait"></span>')]; })()""",
-     '[true,true,true,false,true,true]',
-     "строка пула, чей запрос ждёт: «ждёт в очереди · ещё 25 с» поверх её состояния (состояние остаётся в разметке); "
-     "negative: у строки подписки обёртки нет, у строки ячейки без ждущих — пустые слова"),
+         idle.includes("pb-queue-chip"), unknown.includes(">1 of ? · 1 waiting<")]; })()""",
+     '[true,false,true]',
+     "строка модели: «1 из 1 · ждут 1», янтарная, с подсказкой; negative: у модели без запросов метки нет; слотов никто не сказал — «?»"),
     ("queue_in_the_strip_of_a_cell",
      'st.topology.proxyPolicy = { queueYieldSec: 90, queueLimitSec: 1500 };',
      r"""(() => { const [b] = board({ agents: () => QA(), slots: () => ({ "10.0.0.5:8092/Coder": 1 }) }); const strip = b.modelDetailsHtml("out:mm:coder");
        const idle = b.modelDetailsHtml("out:mm:gemma");
-       return [strip.includes('<div class="pb-queue-live" data-pb-queue-live="out:mm:coder"><div class="pb-queue" data-t="pb-queue" data-t-state="waiting">'),
+       return [strip.includes('<div class="pb-queue-live" data-pb-scroll="dock"><div class="pb-queue" data-t="pb-queue" data-t-state="waiting">'),
          strip.includes(esc(fill(en.pbQueueRunning, { time: "2:10" }))), strip.includes(esc(en.pbQueueTo503)), strip.includes(esc(en.pbQueueNext)),
          strip.includes(esc(fill(en.pbQueueYieldSaid, { time: "1.5 min" }))) && strip.includes(esc(fill(en.pbQueueLimitSaid, { time: "25 min" }))),
          strip.includes('data-pb-queue-open data-t="pb-queue-edit"'), idle.includes('data-t-state="idle"') && idle.includes(esc(en.pbQueueNobody)),
@@ -2171,17 +2046,13 @@ PINS = [
                    { cellId: "c2", output: "mm:gemma", name: "Gemma", lastRun: { state: "unmeasured" }, mark: "held",
                      queue: { waiting: 2, waitingSince: 990, running: 0, lastDoneAt: null }, waits: { reason: "no-room", card: 1 } }],
            switch: { state: "steady", holders: [{ cellId: "c1", since: 900 }], next: null, since: null, history: [] } }] };
-       const [b] = board({ onDemand: () => ({ answer: said, at: 1000000 }) });
-       const [bare] = board();
-       const none = board({ onDemand: () => ({ answer: { ok: true, groups: [] }, at: 1000000 }) })[0];
-       const why = fill(en.onDemandWhyNoRoom || "waits: no room left on GPU {card}", { card: 1 });
-       return [b.queueWhy("out:mm:gemma"), b.queueWhy("out:mm:coder"), b.queueWhy("out:mm:none"), none.queueWhy("out:mm:gemma"),
-         b.modelDetailsHtml("out:mm:gemma").includes('<div class="pb-queue-why" data-t="pb-queue-why">' + esc(why) + "</div>"),
-         bare.modelDetailsHtml("out:mm:gemma").includes("pb-queue-why")]; })()""",
-     '["waits: no room left on GPU 1","","","",true,false]',
+       const [b] = board({ onDemand: () => ({ answer: said, at: 1000000 }) }), [none] = board();
+       const why = (one, key) => /<div class="pb-queue-why" data-t="pb-queue-why">([^<]*)</.exec(one.modelDetailsHtml(key))?.[1] ?? "";
+       return [why(b, "out:mm:gemma"), why(b, "out:mm:coder"), why(b, "out:mm:none"), why(none, "out:mm:gemma")]; })()""",
+     '["waits: no room left on GPU 1","","",""]',
      "модель, которая сборка группы по запросу, говорит под своими ждущими, почему они ждут (причина от контроллера, соединённая тем же id "
-     "выхода, которым доска ключит модель); negative: сборке, которой нечего ждать (она сама держит карты), чужой модели и доске, которой ещё "
-     "не читали групп, — строки нет"),
+     "выхода, которым доска ключит модель); negative: сборке, которой нечего ждать (она сама держит карты), чужой модели и доске, на которой "
+     "нет групп, — строки нет"),
     ("swap_strip_in_the_panel_of_the_waiting_model",
      '',
      r"""(() => { const RUN = { state: "measured", at: 700, healthSeconds: 23.7, vramMiB: [{ card: 1, mib: 20480 }], ramMiB: 4096 };
@@ -2230,18 +2101,14 @@ PINS = [
            switch: { state: "steady", holders: [{ cellId: "c1", since: 892 }], next: null, since: null, history: [] } }] });
        let now = 1000000, reading = { answer: said(), at: 1000000 };
        const [b] = board({ onDemand: () => reading, now: () => now });
-       const live = { dataset: { pbQueueLive: "out:mm:gemma" }, innerHTML: "" };
-       b.root = { querySelectorAll: (sel) => (sel === "[data-pb-queue-live]" ? [live] : []) };
-       const head = () => /<div class="pb-swap-head"[^>]*>([^<]*)<\/div>/.exec(live.innerHTML)?.[1] ?? null;
-       const painted = [b.paintQueue()]; const seen = [head()];
-       painted.push(b.paintQueue()); seen.push(head());
-       now += 1000; painted.push(b.paintQueue()); seen.push(head());
-       now += 4000; reading = { answer: said(), at: now }; painted.push(b.paintQueue()); seen.push(head());
-       return { painted, seen }; })()""",
-     '''{"painted": [1, 0, 1, 1], "seen": ["Swap on GPU 1 · not sooner than in 3:12", "Swap on GPU 1 · not sooner than in 3:12",
-        "Swap on GPU 1 · not sooner than in 3:11", "Swap on GPU 1 · not sooner than in 3:07"]}''',
+       const head = () => /<div class="pb-swap-head"[^>]*>([^<]*)<\/div>/.exec(b.modelDetailsHtml("out:mm:gemma"))?.[1] ?? null;
+       const seen = [head(), head()];
+       now += 1000; seen.push(head());
+       now += 4000; reading = { answer: said(), at: now }; seen.push(head());
+       return seen; })()""",
+     '''["Swap on GPU 1 · not sooner than in 3:12", "Swap on GPU 1 · not sooner than in 3:12", "Swap on GPU 1 · not sooner than in 3:11", "Swap on GPU 1 · not sooner than in 3:07"]''',
      "#743: отсчёт идёт по часам страницы на каждом чтении монитора, без перезагрузки; новое чтение групп через 5 с с тем же приходом на карту "
-     "продолжает отсчёт (3:07), а не начинает его заново. То же чтение в ту же секунду полосу не перерисовывает"),
+     "продолжает отсчёт (3:07), а не начинает его заново. Что то же чтение в ту же секунду ничего не пишет — test_js_pool_panel.py"),
     ("swap_strip_counts_by_the_controllers_clock",
      '',
      r"""(() => { const RUN = { state: "measured", at: 700, healthSeconds: 23.7, vramMiB: [{ card: 1, mib: 20480 }], ramMiB: 4096 };
@@ -2273,7 +2140,7 @@ PINS = [
            switch: { state: "steady", holders: [{ cellId: why ? "c1" : "c2", since: 700 }], next: null, since: null, history: [] } }] });
        // What a person reads of the queue, line by line: the heads, the strip's words, the rows of what the model answers; and the state the panel says.
        const read = (answer, over = {}) => { const [b] = board({ onDemand: () => ({ answer, at: 1000000 }), slots: () => ({ "10.0.0.5:8092/Coder": 1 }), ...over });
-         const html = part(b.modelDetailsHtml("out:mm:coder"), 'data-pb-queue-live="out:mm:coder"', '<div class="pb-queue-side"');
+         const html = part(b.modelDetailsHtml("out:mm:coder"), '<div class="pb-queue-live"', '<div class="pb-queue-side"');
          const words = (cls) => [...html.matchAll(new RegExp(`<(div|span) class="${cls}(?: waiting)?"[^>]*>([^<]*)<`, "g"))].map((x) => unesc(x[2]));
          return { heads: words("pb-queue-head"), strip: words("pb-swap-head"), answers: words("pb-queue-page"), state: /data-t="pb-queue" data-t-state="(\w+)"/.exec(html)?.[1] }; };
        const clock = (offset) => { BOARD_CLOCK.offset = offset; const got = read(said(asks(1, 988), waits), { now: () => (1000 - offset) * 1000 }).heads[1]; BOARD_CLOCK.offset = 0; return got; };
@@ -2297,51 +2164,6 @@ PINS = [
      "#746: сообщение со страницы машины идёт мимо программ, и монитор его не видит. Панель модели пишет его сама: «ждёт сообщение со страницы машины · 0:12» над "
      "полосой на месте «никто не ждёт» (рядом с ждущими программами — второй строкой), «модель отвечает на сообщение…» под занятыми слотами, и слот занят. "
      "Время — по часам контроллера. negative: контроллер такого сообщения не назвал (`queue.page` нет), он старше #746 или прокси молчит — панель прежняя"),
-    ("pool_row_says_why_its_on_demand_assembly_failed",
-     '',
-     r"""(() => { const cell = { cellId: "c2", output: "mm:gemma", mark: "held", waits: { reason: "failed", error: "model file <missing>" } };
-       const group = { id: "g1", on: true, cells: [cell] };
-       const [b] = board({ onDemand: () => ({ answer: { groups: [group] } }) });
-       const row = { id: "r1", kind: "output", output: cell.output };
-       const pool = { id: "test", steps: [row] };
-       const say = () => b.status(pool, row, null);
-       const failed = say();
-       const escaped = b.rowHtml(pool, row, 0, null).includes("model file &lt;missing&gt;");
-       const line = { dataset: {}, classList: { toggle() {} } };
-       const pill = { dataset: { pbRowStatus: "test/r1" }, closest: () => line };
-       b.top = { ...b.top, pools: [pool] };
-       b.root = { querySelectorAll: (sel) => sel === "[data-pb-row-status]" ? [pill] : [] };
-       b.paintQueue();
-       const updated = [line.dataset.tState, pill.innerHTML.includes("model file &lt;missing&gt;")];
-       cell.mark = "open";
-       const ready = say();
-       b.paintQueue();
-       const cleared = !pill.innerHTML.includes("model file");
-       cell.mark = "held";
-       group.on = false;
-       const off = say();
-       return [failed.look, failed.text, escaped, updated, ready.text.includes("model file"), cleared, off.text.includes("model file")]; })()""",
-     '["missing","",false,["missing",false],false,true,false]',
-     "#737: сборка группы по запросу, что не стартует, стоит в пуле красной точкой, без слов и причины (ни в строке, ни в подсказке, ни в живой перерисовке); "
-     "красная точка — это look «missing», не слова"),
-    ("pool_dot_of_a_failed_assembly_has_a_name",
-     '',
-     r"""(() => { const cell = { cellId: "c2", output: "mm:gemma", mark: "held", waits: { reason: "failed", error: "model file <missing>" } };
-       const [b] = board({ onDemand: () => ({ answer: { groups: [{ id: "g1", on: true, cells: [cell] }] } }) });
-       const row = { id: "r1", kind: "output", output: cell.output };
-       const pool = { id: "test", steps: [row] };
-       const dot = (html) => (html.match(/<span class="pb-status missing"[^>]*>/g) || []);
-       const first = dot(b.rowHtml(pool, row, 0, null).split("data-pb-row-status")[1] || "");
-       const full = dot(b.rowStatusHtml(pool, row, b.status(pool, row, null), true));
-       const line = { dataset: {}, classList: { toggle() {} } };
-       const pill = { dataset: { pbRowStatus: "test/r1" }, closest: () => line };
-       b.top = { ...b.top, pools: [pool] };
-       b.root = { querySelectorAll: (sel) => sel === "[data-pb-row-status]" ? [pill] : [] };
-       b.paintQueue();
-       return [first, full, dot(pill.innerHTML), /<span class="pb-status missing"[^>]*><\/span>/.test(pill.innerHTML)]; })()""",
-     '[["<span class=\\"pb-status missing\\" role=\\"img\\" aria-label=\\"Failed\\">"],["<span class=\\"pb-status missing\\" role=\\"img\\" aria-label=\\"Failed\\">"],["<span class=\\"pb-status missing\\" role=\\"img\\" aria-label=\\"Failed\\">"],true]',
-     "#737 review I-3: the red dot of a model that does not start has no words and no title, but is an image named «Failed» (the reason stays on its machine's page), "
-     "at the first drawing, in the dock's full line and in the live patch"),
     ("queue_names_the_builtin_clients_model",
      'WITH_OWUI();',
      r"""(() => { const agents = () => ({ "client-owui": { routeId: "client-owui", active: [{ id: "o1", route: "Open WebUI", phase: "queued", cloudPoolId: "live:mm:coder",
@@ -2394,33 +2216,18 @@ PINS = [
      '[[["/api/agent-proxies/policy",{"policy":{"queueYieldSec":30}}]],[{"queueYieldSec":30,"queueLimitSec":1500}],[],"25",["A whole number from 0 to 60"]]',
      "поле очереди, отпущенное, сохраняется в политику прокси, и доска рисуется с политикой, которую хранит контроллер; "
      "negative: 61 мин не отправлены — поле вернулось к 25, сказано, в каких границах"),
-    ("queue_painted_in_place",
-     '',
-     r"""(() => { let now = 1000000; const seen1 = QA(now); const [b] = board({ agents: () => seen1, slots: () => ({ "10.0.0.5:8092/Coder": 1 }), now: () => now });
-       const el = (attrs, extra = {}) => { const n = node(attrs, null, { textContent: "", innerHTML: "", hidden: true, title: null, ...extra });
-         n.classList.toggle = (c, on) => { if (on) n.classes.add(c); else n.classes.delete(c); };
-         n.setAttribute = (k, v) => { n.title = v; }; n.removeAttribute = () => { n.title = null; }; return n; };
-       const wait = el({ "data-t": "pb-row-wait" });
-       const els = { "[data-pb-queue-chip]": [el({ "data-pb-queue-chip": "out:mm:coder" }), el({ "data-pb-queue-chip": "out:mm:small" })],
-         "[data-pb-row-wait]": [el({ "data-pb-row-wait": "std/r1" }, { querySelector: () => wait })], "[data-pb-queue-live]": [el({ "data-pb-queue-live": "out:mm:coder" })] };
-       b.root = { querySelectorAll: (s) => els[s] || [] }; b.top = st.topology;
-       const first = b.paintQueue(); const chip = els["[data-pb-queue-chip]"][0]; const seen = [chip.textContent, chip.hidden, chip.classes.has("waiting"), wait.textContent,
-         els["[data-pb-row-wait]"][0].classes.has("waiting"), els["[data-pb-queue-live]"][0].innerHTML.includes("pb-queue-wait"), els["[data-pb-queue-chip]"][1].hidden];
-       const again = b.paintQueue(); now += 5000; const later = b.paintQueue();
-       return [first, seen, again, later, wait.textContent]; })()""",
-     '[4,["1 of 1 · 1 waiting",false,true,"waiting in the queue · 25 s left",true,true,true],0,2,"waiting in the queue · 20 s left"]',
-     "монитор прочитан: метка, строка пула и полоса рисуются на месте; negative: то же чтение не трогает ничего (0), "
-     "через 5 с меняется только то, где время (строка пула и полоса)"),
     ("queue_idle_strip_says_its_slots",
-     'st.topology.routers[0].outputs[1].slotGroup = "10.0.0.5:8092/Gemma";',
+     'st.topology.routers[0].outputs[1].slotGroup = "10.0.0.5:8092/Gemma";'
+     ' for (const [name, id, port] of [["Gemma", "c3f9a02b1", 22009], ["Big", "c22010", 22010]]) { const [box] = st.topology.nodes, one = box.entryModels.find((x) => x.id === name);'
+     ' one.state = "running"; Object.assign(one.copies[0], { state: "running", port }); Object.assign(box.servers.find((x) => x.cellId === id), { phase: "running", port }); }',
      r"""(() => { const busy = (n) => ">" + esc(fill(en.pbQueueBusy, { busy: "0", slots: n })) + "<";
        const [b] = board({ slots: () => ({ "10.0.0.5:8092/Gemma": 1, "10.0.0.5:8092/Big": 4 }) });
        const [b2] = board(); const [b3] = board({ slots: () => ({ "10.0.0.5:8092/Gemma": 0 }) });
        return [b.modelDetailsHtml("out:mm:gemma").includes(busy("1")), b2.modelDetailsHtml("out:mm:gemma").includes(busy("?")),
-         b3.modelDetailsHtml("out:mm:gemma").includes(busy("?")), b.modelDetailsHtml("out:mm:big").includes(busy("?"))]; })()""",
-     '[true,true,true,true]',
-     "полоса модели, которой никто не занят, говорит её слоты по имени её очереди (slotGroup выхода): «0 из 1» (владелец, 2026-10-26: «вижу баги внизу»); "
-     "negative: прокси слотов не сказал или сказал 0 — «?»; у выхода без имени очереди — тоже «?», чужие слоты (22010) ему не достаются"),
+         b3.modelDetailsHtml("out:mm:gemma").includes(busy("?")), b.modelDetailsHtml("out:mm:big").includes(busy("?")), b.modelDetailsHtml("out:mm:small").includes(busy("?"))]; })()""",
+     '[true,true,true,true,false]',
+     "полоса стоящей модели, которой никто не занят, говорит её слоты по имени её очереди (slotGroup выхода): «0 из 1» (владелец, 2026-10-26: «вижу баги внизу»); "
+     "negative: прокси слотов не сказал или сказал 0 — «?»; у выхода без имени очереди — тоже «?», чужие слоты (22010) ему не достаются; у модели, что не стоит на карте, слотов нет, и о них не сказано (#754)"),
     ("queue_side_door_beside_its_title",
      'st.topology.proxyPolicy = { queueYieldSec: 90, queueLimitSec: 1500 };',
      r"""(() => { const [b] = board(); const strip = b.modelDetailsHtml("out:mm:gemma"); const side = strip.slice(strip.indexOf('data-t="pb-queue-side"'));
@@ -2478,7 +2285,7 @@ PINS = [
        st.setTopology(TOPO()); const [c] = board(); const plain = c.modelsHtml();
        return [closed(row(box, "out:mm:coder")), closed(row(box, "out:mm:gemma")), closed(head(sub)), closed(head(box)), closed(row(sub, "acc:sub/gpt-sol")),
          row(box, "out:mm:coder").includes(`title="${esc(fill(en.pbClosedTitle, { names: "Bot" }))}"`), plain.includes("pb-model-closed"),
-         m.PoolBoard.denyKey("out:mm:x"), m.PoolBoard.denyKey("acc:a/m"), m.PoolBoard.denyKey("x"), m.PoolBoard.closedHtml([])]; })()""",
+         PoolParts.denyKey("out:mm:x"), PoolParts.denyKey("acc:a/m"), PoolParts.denyKey("x"), PoolParts.closedHtml([])]; })()""",
      '["Bot",null,"Bot","Bot",null,true,false,"model:mm:x","model:acc:a/m","",""]',
      "что запрещено клиенту, видно и на моделях (владелец, 2026-10-27, макет: «запрещена для: SpiderMonkey»): модель машины — на своей строке, аккаунт и машина целиком — "
      "в голове своей карточки, с именами клиентов в подсказке; ключ модели на доске → ключ её запрета: выход машины — model:<выход>, модель аккаунта — model:acc:…; "
@@ -2505,7 +2312,9 @@ PINS = [
     # «Напрямую» (the owner, 2026-10-27, option В2): pinned on the top of the pools' column, a row for each model called straight now — all of them.
     ("direct_rows",
      '',
-     r"""(() => { const look = (agents, trace = null) => { const [b] = board({ agents: () => agents }); b.trace = trace; return [b.directRows(), b.directHtml()]; };
+     r"""(() => { const look = (agents, trace = null) => { const [b] = board({ agents: () => agents }); b.trace = trace;
+         const rows = b.directRows().map(({ target, ...row }) => ({ ...row, key: m.PoolBoard.key(target) }));
+         return [rows, part(b.poolsHtml(), 'data-t="pb-direct"', "</section>")]; };
        const [rest, restHtml] = look(undefined);
        const [live, liveHtml] = look(RUN({ cloudPoolId: "live:mm:coder", poolStepId: "r1" }));
        const [ended, endedHtml] = look(SAW({ cloudPoolId: "live:mm:coder", poolStepId: "r1", finishedAt: 998 }));
@@ -2517,32 +2326,22 @@ PINS = [
        st.topology.proxies[0].calls = [{ pool: "live:gone", count: 1, last: 1 }]; const [gone] = look(undefined, { key: "client:client-hermes", pinned: true });
        const who = (h) => (h.match(/class="pb-direct-who" title="[^"]*">([^<]*)</) || [])[1];
        return [rest, restHtml.includes('data-t="pb-direct" data-t-state="quiet"') && restHtml.includes(">" + en.pbDirectNone + "<"), live,
-         liveHtml.includes('data-pb-node="direct:live:mm:coder"') && liveHtml.includes('<span class="pb-led" aria-hidden="true">'),
-         liveHtml.includes('<small class="pb-direct-where">⟦machines⟧ Box</small>'), liveHtml.includes(">" + fill(en.pbDirectPaths, { n: "1" }) + "<"), who(liveHtml),
+         liveHtml.includes('data-pb-node="direct:live:mm:coder"'), liveHtml.includes(">" + fill(en.pbDirectPaths, { n: "1" }) + "<"), who(liveHtml),
          ended[0].state, who(endedHtml), pinned, pinnedHtml.includes(">" + en.pbDirectPicked + "<"), who(pinnedHtml), model, row, hovered, unknown, gone]; })()""",
      json.dumps([[], True,
                  [{"pool": "live:mm:coder", "name": "Coder", "key": "out:mm:coder", "clients": ["client-hermes"], "state": "live", "count": 0}],
-                 True, True, True, "Hermes", "ended", "Hermes · just now",
+                 True, True, "Hermes", "ended", "Hermes · just now",
                  [{"pool": "live:mm:coder", "name": "Coder", "key": "out:mm:coder", "clients": ["client-hermes"], "state": "recent", "count": 3}], True, "Hermes · 3 in 3 days",
                  [{"pool": "live:mm:coder", "name": "Coder", "key": "out:mm:coder", "clients": ["client-hermes"], "state": "recent", "count": 3}],
                  [{"pool": "live:mm:gemma", "name": "Gemma", "key": "out:mm:gemma", "clients": [], "state": "recent", "count": 0}],
                  [],
                  [{"pool": "live:mm:zzz", "name": "live:mm:zzz", "key": "", "clients": ["client-hermes"], "state": "live", "count": 0}],
                  []]),
-     "«Напрямую»: в покое — ни строки, «сейчас никто»; запрос к модели напрямую — её строка по имени модели, с лампой, где она стоит и кто её зовёт, в голове — "
+     "«Напрямую»: в покое — ни строки, «сейчас никто»; запрос к модели напрямую — её строка по имени модели и кто её зовёт, в голове — "
      "сколько путей сейчас; запрос только что кончился — строка ещё стоит: «только что»; закреплён клиент — модели, что он звал напрямую за три дня, со счётом, "
      "в голове «звали раньше»; закреплена модель — её строка с теми, кто звал её напрямую; закреплена строка — она сама, даже без вызовов (остановленная Gemma); "
      "запрос к модели, которой доска не знает, — строка с id её пула (не догадка); negative: наведение без закрепления строк не добавляет; вызов за три дня к "
-     "модели, которой доска больше не знает, строки не даёт — канату некуда идти"),
-    ("direct_painted_in_place",
-     '',
-     r"""(() => { let agents; const [b] = board({ agents: () => agents });
-       const el = { innerHTML: "", attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } }; b.root = { querySelector: (s) => (s === "[data-pb-direct-block]" ? el : null) };
-       const same = b.paintDirect(); agents = RUN({ cloudPoolId: "live:mm:coder", poolStepId: "r1" }); const changed = b.paintDirect(); const after = [el.attrs["data-t-state"], el.innerHTML.includes(">Coder<")];
-       const again = b.paintDirect(); agents = undefined; const gone = b.paintDirect(); const quiet = el.attrs["data-t-state"]; b.root = null; const none = b.paintDirect();
-       return [same, changed, after, again, gone, quiet, none]; })()""",
-     '[false,true,["paths",true],false,true,"quiet",false]',
-     "«Напрямую» рисуется заново на месте, когда пути пришли или ушли (перед канатами, что к его строкам идут); negative: то же самое — не трогается; доски нет — ничего"),
+     "модели, которой доска больше не знает, строки не даёт — канату некуда идти. Как строка нарисована — test_js_pool_rows.py"),
     ("cable_of",
      '',
      r"""(() => { const [b] = board(); const c = (k) => { const x = b.cableOf(k); return x && [x.from, x.to, x.cuts, x.quiet, x.lit]; };
@@ -2584,14 +2383,15 @@ PINS = [
     ("the_reader_block_sits_below_direct",
      '',
      '(() => { const cases = %s; return cases.map((c) => {'
-     ' st.setTopology({ ...TOPO(), pools: Array.from({ length: c.pools }, (_, i) => ({ id: "p" + i, name: "P" + i, reader: "qwen-vl", wiring: "reads", steps: [] })) });'
+     ' st.setTopology({ ...TOPO(), pools: Array.from({ length: c.pools }, (_, i) => ({ id: "p" + i, name: "P" + i, reader: "qwen-vl", wiring: "reads", steps: [] })),'
+     ' poolsRuntime: { ...TOPO().poolsRuntime, next: c.silent ? { p0: { answer: "unknown", why: "proxy_silent" } } : {} } });'
      ' const [b] = board(); const h = b.poolsHtml();'
      ' return c.parts.map((p) => [p.part, h.indexOf(p.marker)]).filter(([, i]) => i >= 0).map(([n]) => n); }); })()'
      % json.dumps(COLUMN),
      json.dumps([[p["part"] for p in c["parts"] if p["drawn"]] for c in COLUMN]),
      "порядок — тот, что назван в таблице: direct, блок читателя, `empty`, карточки пулов; negative: блок читателя нарисован "
      "до direct, и часть, названная в таблице ненарисованной, но нарисованная, попадает в значение — случай без пулов называет "
-     "только direct и empty"),
+     "только direct и empty, строка о молчащем прокси стоит только пока он молчит"),
     # What a reader cable and a click on it send: the pool under `pool`, said once in `PoolCards.body` (pools.js). On the live
     # board, 2026-11-06, the cable sent the field without the pool around it, and the door answered `unknown pool: None`.
     ("the_reader_body_is_the_name_under_reader",

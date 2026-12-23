@@ -663,6 +663,16 @@ PINS = [
      '[false,false,"","",false,true,true,1,"ready",["/api/auth/me","/health"],true,[1500,1,false]]',
      "Маршрутизация (2026-10-12: доска пулов, pool-board.js): без доски и монитор-ящика; рендер, монитор, такт 1,5 с, читающий топологию (1.3.691: подпись «Обслуживает сейчас» стояла до перезагрузки), лоадер спрятан, ready; версия из /health; "
      "цены подгружены; negative: ?id= роутера больше ничего не называет — ни ui-идентификаторов роутера, ни вьюпорта холста"),
+    # Issue #754: a tile of a card on Routing switches its group on, so the page can read the groups and the machines again at once, not on their beat;
+    # and a model's long name goes under the hand, as the name of the Model step does on a machine's page.
+    ("standalone_reads_again_after_a_group_s_press", 'globalThis.ROUTER_STANDALONE = true;',
+     'await (async () => { const { POOL_BOARD } = await import(pathToFileURL(process.env.JS_ROOT + "/pool-board.js").href); const { PATH_LINE } = await import(pathToFileURL(process.env.JS_ROOT + "/launch-path-line.js").href);'
+     ' const asked = []; let met = 0; PATH_LINE.met = () => { met += 1; }; const topologies = () => names().filter((x) => x === "refreshTopology").length;'
+     ' try { await bootBoard(); globalThis.__stubReturns["polling.refreshOnDemand"] = async (...a) => { asked.push(a); return true; };'
+     '   await POOL_BOARD.refresh(); const before = topologies(); await POOL_BOARD.reread(); docFire("pointerover", { target: { closest: () => null } }); return [asked, topologies() - before, met]; }'
+     ' finally { delete PATH_LINE.met; globalThis.__stubReturns["polling.refreshOnDemand"] = async () => true; } })()',
+     '[[[true]],1,1]',
+     "#754: «Включить» на плитке карты сразу перечитывает группы и машины, а длинное имя модели узнаёт о мыши"),
     ("standalone_topology_refused", 'globalThis.ROUTER_STANDALONE = true; globalThis.__stubReturns["topology-render.refreshTopology"] = async () => { throw new Error("controller is down"); };',
      'await (async () => { await bootBoard(); await settle(); return [document.body.dataset.tState, document.body.dataset.tStateDetail, globalThis.__hidden, E("toast").textContent,'
      ' names().includes("renderTopology"), names().includes("startTopologyMonitor"), names().includes("scheduleLiveRefresh")]; })()',

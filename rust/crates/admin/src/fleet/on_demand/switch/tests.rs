@@ -1029,15 +1029,19 @@ fn a_proxy_that_says_nothing_decides_nothing() {
 
 /// The marks reach the file the proxy reads them from: the routers' outputs in its settings, written by the switch's own hands. On
 /// 2026-11-30 the output's normalizer let the mark fall on its way in: the switch decided, the API said `held`, and the proxy refused
-/// the request as of a stopped model.
+/// the request as of a stopped model. A report has the outputs written on a thread of its own, and the switch writes no marks that one
+/// said already (#755): that thread ends while the group is off, so the words read here are the switch's own.
 #[test]
 fn the_marks_reach_the_settings_the_proxy_reads() {
     let stand = Stand::new("settings");
+    stand.switch(false).unwrap();
     let model = |name: &str, state: &str| json!({"id": name, "caravan": {"state": state, "copies": []}});
     let payload = json!({"host": {"id": "hotel", "name": "hotel"}, "agentUrl": "http://127.0.0.1:8092",
         "llamaNodes": [{"id": ON, "running": true, "phase": "running", "pid": 7}],
         "entryModels": [model("sierra-a", "running"), model("sierra-b", "stopped"), model("sierra-c", "stopped")]});
     FleetReads::of(&stand.app).record(&payload, false).unwrap();
+    assert!(stand.app.cells_follow.idle(std::time::Duration::from_secs(10)), "the report's own write ends");
+    stand.switch(true).unwrap();
     OnDemandSwitch::of(&stand.app).publish();
     let config = crate::proxies::config::ProxiesConfig::of(&stand.app).load().unwrap();
     let outputs: Vec<Value> =
@@ -1306,6 +1310,7 @@ fn an_assembly_a_scout_started_past_the_rule_on_a_card_of_a_group_switched_on_ta
         "a request to it hears why at once, and is not let through to the group's card"
     );
     // The test's hands wrote nothing: the switch's own write the marks to the proxy's settings.
+    assert!(stand.app.cells_follow.idle(std::time::Duration::from_secs(10)), "the report's own write ends");
     stand.app.on_demand.published.lock().unwrap().clear();
     OnDemandSwitch::of(&stand.app).publish();
     let config = crate::proxies::config::ProxiesConfig::of(&stand.app).load().unwrap();

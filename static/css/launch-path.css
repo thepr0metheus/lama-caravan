@@ -84,16 +84,10 @@
    of the node and of the switch has it whole. The nodes' room scrolls, so a taller node moves nothing outside the path. */
 .launch-path-words strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
   font: 600 var(--ui-fs-body)/1.25 var(--ui-font); color: var(--ui-text-dim); }
-/* A step whose words are a name keeps them on one line (#747, launch-path-line.js, which measures `--line-…`): cut by «…» at rest, on their way to
-   the last letter and back while the step is pointed at. A name takes the step's whole width: the place of a mark is kept only for a mark. */
+/* A step whose words are a name keeps them on one line (#747, path-line.css) and takes the step's whole width: the place of a mark is kept only
+   for a mark. */
 .launch-path-words .launch-path-line { display: block; white-space: nowrap; }
-.launch-path-line > span { display: block; overflow: hidden; text-overflow: ellipsis; }
 .launch-path-words:has(> .launch-path-line) + .launch-path-mark:empty { display: none; }
-@media (prefers-reduced-motion: no-preference) {
-  :is(.launch-path-node, .set-tile-press, .set-fact):is(:hover, :focus-visible) .launch-path-line.is-long > span, .launch-path-line.is-long.is-tapped > span { width: max-content; overflow: visible;
-    animation: launch-path-line var(--line-time) var(--line-pace) var(--line-from) infinite alternate; }
-}
-@keyframes launch-path-line { to { transform: translateX(var(--line-way)); } }
 .launch-path-node.is-done strong { color: var(--ui-text); }
 .launch-path-node.is-bad strong { color: var(--ui-bad); }
 .launch-path-mark { flex: none; width: 14px; text-align: center; font: 700 var(--ui-fs-body)/1 var(--ui-font); color: var(--ui-act-strong); }

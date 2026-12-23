@@ -22,6 +22,7 @@ import { PeakMark } from "./peak-mark.js";
 import { BuildLimit } from "./build-limit.js";
 import { QUANT_CARD } from "./quant-card.js";
 import { PATH_LINE } from "./launch-path-line.js";
+import { POOL_BOARD } from "./pool-board.js";
 import { MODEL_TEXT } from "./model-text.js";
 import { QUANT_PLACE } from "./quant-place.js";
 import { MACHINE_MODELS } from "./machine-models.js";
@@ -73,6 +74,9 @@ function initRouterStandalonePage() {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !$("confirmOverlay").hidden) closeConfirmModal();
   });
+  PATH_LINE.bind(document);   // a model's long name goes under the hand
+  // A group switched on from a card's tile: the groups and the machines are read again at once, not on their beat (group-switches.js).
+  Object.assign(POOL_BOARD, { refresh: () => refreshOnDemand(true), reread: () => refreshTopology().catch(() => {}) });
   // Routing page is the pools' board (pool-board.js): it draws what the topology says, the live beat keeps the topology
   // fresh, and the monitor runs the drops along its cables. A `?id=` from the routers' days names nothing any more.
   BootStep.waitsFor("/api/topology");

@@ -106,6 +106,11 @@ impl ServiceChildren {
     pub fn new(now: f64, handed: HandOver) -> Self {
         Self { proxy: Mutex::new(KeptChild::new(handed)), started_at: now }
     }
+
+    /// When this controller started, by its own clock.
+    pub fn since(&self) -> f64 {
+        self.started_at
+    }
 }
 
 /// The view.

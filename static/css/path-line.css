@@ -1,0 +1,12 @@
+/* A name kept on one line however long it is (launch-path-line.js, which measures `--line-…`): cut by «…» at rest, on its way to its last letter and
+   back while a person points at the step or the row it stands in. The line itself cuts what has left it: whatever stands beside the name is not
+   covered on the way. The launch path of a machine's page (issue #747), the models of Routing (#754) and the sets of settings (#752). */
+.launch-path-line { display: block; min-width: 0; overflow: hidden; font: inherit; white-space: nowrap; }
+.launch-path-line > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.launch-path-node, .set-tile-press, .set-fact):is(:hover, :focus-visible) .launch-path-line.is-long > span, .pb-model:is(:hover, :has(:focus-visible)) .launch-path-line.is-long > span,
+  .pb-row:is(:hover, :has(:focus-visible)) .launch-path-line.is-long > span, .pb-direct-row:hover .launch-path-line.is-long > span,
+  .pb-dock-step:hover .launch-path-line.is-long > span,
+  .launch-path-line.is-long.is-tapped > span { width: max-content; overflow: visible; animation: launch-path-line var(--line-time) var(--line-pace) var(--line-from) infinite alternate; }
+}
+@keyframes launch-path-line { to { transform: translateX(var(--line-way)); } }

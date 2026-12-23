@@ -42,9 +42,9 @@ export class PoolCards {
     // to a row that promised it, and passes this one over (the picture rule, 2026-11-06).
     media_unsupported: ["poolMediaUnsupported", "off"],
     disabled: ["poolDisabled", "off"],
-    // A row of a local model (1.3.486): its cell gives way while busy and a later row is free,
-    // is passed by while off or gone, and a row that failed a request before its first byte
-    // is passed by for that request.
+    // A row of a local model: while it is busy a request waits in its queue as long as the queue's settings let it (`queueYieldSec`,
+    // 0 — not at all) and goes on to a later free row; one that is off or gone is passed by, and so is, for that request alone, one that
+    // failed it before its first byte. What the model itself does Routing says by its mark, not by these words (pool-step.js, #754).
     busy: ["poolBusy", "ready"],
     unavailable: ["poolCellOff", "off-cell"],
     // A fresh-dead output's probe turn has come: one request re-checks it instead of being refused (issue #209).

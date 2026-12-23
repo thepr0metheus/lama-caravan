@@ -1742,7 +1742,7 @@ or rules lead to it, `resolution` says where they go: `{moveTo}` another pool (`
 step with the levels its subscription has reached now — the proxy's last reading, judged by the rule
 the proxy enforces (`stopReached`, `switchReached`) — what holds it in Routing (`held`,
 `inUse`) and the levels' ceiling; `runtime()` is the proxy's word on each pool while the proxy is
-alive to say it. `migrate()` rewrites a file of the old form once (stamped `pools-of-steps-2026-10`):
+alive to say it, and `next` in it is which row of each takes the next request (`NextRow`, rust/crates/admin/src/cloud/next_row.rs, #754). `migrate()` rewrites a file of the old form once (stamped `pools-of-steps-2026-10`):
 a model block in Routing or pointed at becomes a pool with the block's id — so its `cb:<id>`
 cables and rules stay — its steps the members of the subscription pool it belonged to, or its
 one account, each with the block's model and the account's reserve as its levels; the other blocks
