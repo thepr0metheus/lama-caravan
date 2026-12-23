@@ -748,6 +748,10 @@ BREAKAGES = {
         ([], ".gitlab-ci.yml", "workflow:\n  rules:\n", "workflow:\n  rules:\n    - when: never\n"),
         ([], ".gitlab-ci.yml", "checks:\n", "checks:\n  rules: [{changes: ['*.py']}]\n"),
         ([], ".gitlab-ci.yml", "mr-report:\n", "mr-report:\n  allow_failure: true\n"),
+        # The report starts before it is written: at once, or without waiting for one of the five (#654).
+        ([], ".gitlab-ci.yml", "  needs:\n    - checks\n    - rust\n    - rust-conformance\n    - rust-admin-conformance\n    - rust-scout-conformance\n",
+         "  needs: []\n"),
+        ([], ".gitlab-ci.yml", "    - rust-scout-conformance\n", ""),
         ([], ".gitlab-ci.yml", "rust:\n  image:", "rust:\n  when: manual\n  image:"),
         ([], ".gitlab-ci.yml", "rust-admin-conformance:\n", "rust-admin-conformance:\n  only: [main]\n"),
         ([], ".gitlab-ci.yml", "rust-conformance:\n", 'rust-conformance:\n  "allow_failure": true\n'),

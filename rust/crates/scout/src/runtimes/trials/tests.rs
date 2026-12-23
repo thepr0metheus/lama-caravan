@@ -10,12 +10,12 @@ use crate::commands::{NoAnswer, Ran, SystemCommands};
 use crate::models::files::SplitGguf;
 use crate::process::{LogPatterns, MemoryScope, ProcessParts};
 use crate::runtimes::installs::{EngineInstalls, RunningCell};
-use crate::tests::{ScopesHere, TestFolder};
+use crate::tests::{ScopesHere, StandIn, TestFolder};
 use os::clock::SystemClock;
 use rules::{CellDoor, TrialDevices, TrialHeldCard, TrialState, TrialVerdict};
 use serde_json::json;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::Duration;
 
@@ -87,12 +87,14 @@ http.server.HTTPServer(("127.0.0.1", port), Answer).serve_forever()
 /// by the pid it wrote in its folder (`pid_file`) once it wrote it — 20 MiB of the machine's memory and a MiB of the card. No tool of
 /// the machine is asked but `ps` for nothing: a test machine with no `ps` (the CI's image) weighs the same. While the file `gate` lies
 /// there, the reading of the cards waits: a trial that has not chosen its card yet, for as long as a test needs (#362). While the file
-/// `apps_mute` lies there, the question of what computes on the cards is not answered at all, though the cards themselves are (#663).
+/// `apps_mute` lies there, the question of what computes on the cards is not answered at all, though the cards themselves are (#663). Who
+/// listens on the machine is what the file `listening` says, in the words of `ss`; without the file no tool says it.
 struct OneCard {
     free: i64,
     pid_file: PathBuf,
     gate: PathBuf,
     apps_mute: PathBuf,
+    listening: PathBuf,
 }
 
 impl OneCard {
@@ -121,6 +123,7 @@ impl Commands for OneCard {
                 }
                 ran(format!("0, Test Card, 24576, 100, {}, 0, 30, 50, GPU-test\n", self.free))
             }
+            ["ss", "-ltnpH"] => std::fs::read_to_string(&self.listening).map_or(Err(NoAnswer::NotFound), ran),
             _ => Err(NoAnswer::NotFound),
         }
     }
@@ -214,15 +217,17 @@ impl Stand {
         let table = Arc::new(CellTable::new(cells, Arc::new(SplitGguf::new().unwrap()), Arc::clone(&clock)));
         let config_file = test.path.join("scout-config.json");
         std::fs::write(&config_file, json!({"controllerUrl": ""}).to_string()).unwrap();
+        let tools = Arc::new(OneCard {
+            free,
+            pid_file: folder.join("pid"),
+            gate: test.path.join("gate"),
+            apps_mute: test.path.join("apps-mute"),
+            listening: test.path.join("listening"),
+        });
         let trials = EngineTrials::new(TrialParts {
             shelf: Arc::new(EngineShelf::new(test.path.join("engines"))),
             models: Arc::new(Library),
-            commands: Arc::new(OneCard {
-                free,
-                pid_file: folder.join("pid"),
-                gate: test.path.join("gate"),
-                apps_mute: test.path.join("apps-mute"),
-            }),
+            commands: Arc::clone(&tools) as Arc<dyn Commands>,
             http: Arc::new(HttpClient::new()),
             clock,
             environment,
@@ -232,7 +237,7 @@ impl Stand {
             log: EngineTrials::log_in(&test.path.join("engines")),
             scratch: EngineTrials::scratch_in(&test.path.join("engines")),
             linux: cfg!(target_os = "linux"),
-            processes: HostProcesses::new(PathBuf::from("/proc"), Arc::new(SystemCommands)).of_scout(&test.path.join("state")),
+            processes: HostProcesses::new(PathBuf::from("/proc"), tools).of_scout(&test.path.join("state")),
             ram: EngineRam { table },
         });
         Self { test, trials }
@@ -292,30 +297,43 @@ impl Stand {
         Some(Signals::alive(said.trim().parse().unwrap()))
     }
 
-    /// Begins a trial whose engine hands its port to the test before it goes on (`contend`, `leave`, `refuse`), and what it handed.
-    fn handing(&self, mode: &str) -> Handed {
+    /// Runs a trial whose engine hands its port to the test at each of its starts before it goes on (`contend`, `leave`, `refuse`). `take`
+    /// is called with the number of the start and the port, which nobody holds then; what it returns is held to the trial's end. The ports
+    /// in the order of the starts, the verdict, the status.
+    fn handing<T>(&self, mode: &str, take: impl Fn(usize, u16) -> T) -> (Vec<u16>, TrialVerdict, Value) {
         let handover = TcpListener::bind((CellDoor::LISTEN, 0)).unwrap();
+        handover.set_nonblocking(true).unwrap();
         self.begin(self.plan(&format!("{mode} {}", handover.local_addr().unwrap().port()), Some(2048), true));
-        let (gate, _) = handover.accept().unwrap();
-        gate.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        let mut gate = BufReader::new(gate);
-        let mut word = String::new();
-        gate.read_line(&mut word).unwrap();
-        Handed { port: word.trim().parse().unwrap(), gate }
+        let (mut ports, mut held) = (Vec::new(), Vec::new());
+        while self.trials.status()["done"] != json!(true) {
+            let Ok((gate, _)) = handover.accept() else {
+                std::thread::sleep(Duration::from_millis(20));
+                continue;
+            };
+            gate.set_nonblocking(false).unwrap();
+            gate.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut gate = BufReader::new(gate);
+            let mut word = String::new();
+            gate.read_line(&mut word).unwrap();
+            ports.push(word.trim().parse().unwrap());
+            held.push(take(ports.len(), ports[ports.len() - 1]));
+            gate.get_mut().write_all(b"+").unwrap();
+        }
+        let (verdict, status) = self.ended();
+        (ports, verdict, status)
     }
 }
 
-/// What an engine that hands its port to the test handed: the port it was given, and the gate it waits at before it goes on.
-struct Handed {
-    port: u16,
-    gate: BufReader<TcpStream>,
-}
-
-impl Handed {
-    /// Lets the engine go on: it tries its port, or ends without trying it (`leave`).
-    fn release(mut self) {
-        self.gate.get_mut().write_all(b"+").unwrap();
+/// The other process that takes a trial's port before its engine binds it, and listens there. The port is free then for everybody, so the
+/// tests beside this one may hold it for a moment: it is waited for, less than the engine waits at its gate.
+fn neighbour(port: u16) -> TcpListener {
+    for _ in 0..80 {
+        if let Ok(taken) = TcpListener::bind((CellDoor::LISTEN, port)) {
+            return taken;
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
+    panic!("the port {port} stayed in use, and the test could not take it");
 }
 
 #[test]
@@ -344,65 +362,125 @@ fn a_trial_keeps_its_port_while_preparing_the_launch() {
     assert_eq!(verdict.state, TrialState::Passed, "{status}");
 }
 
+/// Issue #654: from the moment before its engine starts until the engine binds it, a trial's port is free, and a neighbour may take it: a
+/// test of the same run did in CI, a program of the machine can. That says nothing of the version: its engine starts again on another port
+/// and is tried there. An engine says its refused bind in the system's words (`contend`) or in llama.cpp's own (`refuse`).
+#[test]
+fn a_trial_whose_port_a_neighbour_took_starts_its_engine_again_on_another_port_and_passes() {
+    for mode in ["contend", "refuse"] {
+        let stand = Stand::new(&format!("trial-port-again-{mode}"), 24_000);
+        let (ports, verdict, status) = stand.handing(mode, |start, port| (start == 1).then(|| neighbour(port)));
+        assert_eq!((verdict.state, verdict.why.as_str()), (TrialState::Passed, ""), "{mode}: {status}");
+        assert_eq!(verdict.answer, "The capital of France is Paris.", "{mode}");
+        assert!(ports.len() > 1 && !ports[1..].contains(&ports[0]), "{mode}: another port than the one taken: {ports:?}");
+        let said = format!("# port {} is in use by another process: the engine starts again on another port", ports[0]);
+        assert!(status["lines"].as_array().unwrap().contains(&json!(said)), "{mode}: said in the trial's lines: {status}");
+    }
+}
+
+/// A neighbour's server that took the port answers the health before a slow engine tries it. What it says is not the engine's (#654): the
+/// trial asked it in the engine's place, failed a good version by its answer and could have passed a bad one. Who listens is known by its
+/// pid, and the engine's own is no neighbour's.
+#[test]
+fn a_neighbour_s_server_on_the_engine_s_port_is_not_asked_in_its_place() {
+    let stand = Stand::new("trial-port-served", 24_000);
+    let folder = &stand.test.path;
+    let (ports, verdict, status) = stand.handing("contend", |start, port| {
+        let engine = std::fs::read_to_string(folder.join("engines/sample/1.0/pid")).unwrap();
+        let pid = if start == 1 { std::process::id().to_string() } else { engine };
+        let line = format!("LISTEN 0 5 {}:{port} 0.0.0.0:* users:((\"python3\",pid={pid},fd=3))\n", CellDoor::LISTEN);
+        std::fs::write(folder.join("listening"), line).unwrap();
+        if start == 1 {
+            let other = StandIn::on(neighbour(port), |head| {
+                StandIn::answer(if head.starts_with("GET ") { "200 OK" } else { "404 Not Found" }, b"no")
+            });
+            // The engine is slow: it waits at its gate until the neighbour was asked its health.
+            for _ in 0..80 {
+                if !other.asked().is_empty() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    });
+    assert_eq!((verdict.state, verdict.why.as_str()), (TrialState::Passed, ""), "{status}");
+    assert_eq!(verdict.answer, "The capital of France is Paris.");
+    let said = format!("# port {} is in use by another process: the engine starts again on another port", ports[0]);
+    assert!(status["lines"].as_array().unwrap().contains(&json!(said)), "said in the trial's lines: {status}");
+}
+
 #[test]
 fn a_trial_names_the_port_another_process_took_before_the_engine_bound_it() {
-    let handover = TcpListener::bind((CellDoor::LISTEN, 0)).unwrap();
     let stand = Stand::new("trial-port-taken", 24_000);
-    let mode = format!("contend {}", handover.local_addr().unwrap().port());
-    stand.begin(stand.plan(&mode, Some(2048), true));
-    let (gate, _) = handover.accept().unwrap();
-    gate.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-    let mut gate = BufReader::new(gate);
-    let mut word = String::new();
-    gate.read_line(&mut word).unwrap();
-    let port: u16 = word.trim().parse().unwrap();
-    let other = TcpListener::bind((CellDoor::LISTEN, port)).unwrap();
-    gate.get_mut().write_all(b"+").unwrap();
-    let (verdict, status) = stand.ended();
+    let (ports, verdict, status) = stand.handing("contend", |_, port| neighbour(port));
+    assert_eq!(ports.len(), TrialWork::STARTS, "every start lost its port, and the trial ends: {status}");
     assert_eq!(verdict.state, TrialState::Failed, "{status}");
     assert!(status["lines"].to_string().contains("Address already in use"), "{status}");
-    assert_eq!(verdict.why, format!("port {port} is in use by another process"), "{status}");
-    drop(other);
+    assert_eq!(verdict.why, format!("port {} is in use by another process", ports[ports.len() - 1]), "{status}");
 }
 
 /// Issue #582: an engine that ended by itself is named by its end, though another process listens on its port once it is gone. It never
-/// tried the port: whoever listens there is no reason of its end. In CI a neighbouring test took such a port, and the trial named the
-/// port in place of the engine's exit code.
+/// tried the port: whoever listens there is no reason of its end, and it is not started again. In CI a neighbouring test took such a port,
+/// and the trial named the port in place of the engine's exit code.
 #[test]
 fn an_engine_that_ends_by_itself_is_named_by_its_end_though_another_process_listens_on_its_port() {
     let stand = Stand::new("trial-port-left", 24_000);
-    let handed = stand.handing("leave");
-    let other = TcpListener::bind((CellDoor::LISTEN, handed.port)).unwrap();
-    handed.release();
-    let (verdict, status) = stand.ended();
+    let (ports, verdict, status) = stand.handing("leave", |_, port| neighbour(port));
+    assert_eq!(ports.len(), 1, "started once: {status}");
     assert_eq!(
         (verdict.state, verdict.why.as_str()),
         (TrialState::Failed, "the engine ended before it answered its health: exit code 3"),
         "{status}"
     );
-    drop(other);
+}
+
+/// The process that holds a port and listens nowhere, as a connection in TIME_WAIT holds one; it ends with the test. It waits for the port
+/// as `neighbour` does.
+struct Silent(std::process::Child);
+
+impl Silent {
+    fn on(port: u16) -> Self {
+        let holds = r#"
+import socket, sys, time
+held = socket.socket()
+for _ in range(60):
+    try:
+        held.bind((sys.argv[1], int(sys.argv[2])))
+        break
+    except OSError:
+        time.sleep(0.05)
+else:
+    sys.exit("the port stayed in use")
+print("bound", flush=True)
+time.sleep(30)
+"#;
+        let mut holder = std::process::Command::new("python3")
+            .args(["-c", holds, CellDoor::LISTEN, &port.to_string()])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut bound = String::new();
+        BufReader::new(holder.stdout.take().unwrap()).read_line(&mut bound).unwrap();
+        assert_eq!(bound.trim(), "bound", "the port was held before the engine tried it");
+        Self(holder)
+    }
+}
+
+impl Drop for Silent {
+    fn drop(&mut self) {
+        drop(self.0.kill());
+        drop(self.0.wait());
+    }
 }
 
 /// The engine's words alone are no other process (#475): an engine whose bind was refused says «Address already in use», but where
 /// nobody listens on its port once it is gone — a socket holds it and listens nowhere, as a connection in TIME_WAIT holds a port — the
-/// trial names its end, not the port.
+/// trial names its end, not the port. Another port is worth a start there too (#654): the engine never had this one.
 #[test]
 fn an_engine_that_could_not_bind_where_nobody_listens_is_named_by_its_end() {
     let stand = Stand::new("trial-port-unheard", 24_000);
-    let handed = stand.handing("contend");
-    let holds = "import socket, sys, time\nheld = socket.socket()\nheld.bind((sys.argv[1], int(sys.argv[2])))\nprint('bound', flush=True)\ntime.sleep(30)";
-    let mut holder = std::process::Command::new("python3")
-        .args(["-c", holds, CellDoor::LISTEN, &handed.port.to_string()])
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut bound = String::new();
-    BufReader::new(holder.stdout.take().unwrap()).read_line(&mut bound).unwrap();
-    handed.release();
-    let (verdict, status) = stand.ended();
-    drop(holder.kill());
-    drop(holder.wait());
-    assert_eq!(bound.trim(), "bound", "the port was held before the engine tried it");
+    let (ports, verdict, status) = stand.handing("contend", |_, port| Silent::on(port));
+    assert_eq!(ports.len(), TrialWork::STARTS, "{status}");
     assert!(status["lines"].to_string().contains("Address already in use"), "{status}");
     assert_eq!(
         (verdict.state, verdict.why.as_str()),
@@ -417,20 +495,15 @@ fn an_engine_that_could_not_bind_where_nobody_listens_is_named_by_its_end() {
 #[test]
 fn a_trial_names_the_port_an_engine_said_in_llama_cpp_s_words_it_could_not_bind() {
     let stand = Stand::new("trial-port-refused", 24_000);
-    let handed = stand.handing("refuse");
-    let port = handed.port;
-    let other = TcpListener::bind((CellDoor::LISTEN, port)).unwrap();
-    handed.release();
-    let (verdict, status) = stand.ended();
+    let (ports, verdict, status) = stand.handing("refuse", |_, port| neighbour(port));
     let lines = status["lines"].to_string();
     assert!(lines.contains("couldn't bind HTTP server socket"), "{status}");
     assert!(!lines.contains("Address already in use"), "the engine said none of the system's words: {status}");
     assert_eq!(
         (verdict.state, verdict.why),
-        (TrialState::Failed, format!("port {port} is in use by another process")),
+        (TrialState::Failed, format!("port {} is in use by another process", ports[ports.len() - 1])),
         "{status}"
     );
-    drop(other);
 }
 
 #[test]

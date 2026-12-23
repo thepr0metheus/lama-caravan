@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _outside import SilentOutside  # noqa: E402
 from _ports import PortBlock, free_port  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -88,7 +89,9 @@ class Caravan:
         self.link = base / "current"
         self.link.symlink_to(self.release)
         self.log = open(base / "controller.log", "wb")
+        self.outside = SilentOutside()
         env = {key: value for key, value in os.environ.items() if not key.startswith(("CARAVAN_", "LLAMA", "AGENT_PROXY"))}
+        env.update(self.outside.env())
         env.update({
             "CARAVAN_DATA_DIR": str(base / "data"), "CARAVAN_CONTAINER": "1", "CARAVAN_ROOT": str(self.link),
             "LLAMACPP_ADMIN_PORT": str(self.port), "LLAMACPP_ADMIN_HOST": "127.0.0.1", "LLAMA_TOPOLOGY_SERVER_IP": "192.0.2.1",
@@ -110,6 +113,14 @@ class Caravan:
         os.symlink(ROOT / "static", folder / "static")
         os.symlink(ROOT / "cells", folder / "cells")
         return folder
+
+    def install_proxy(self, program):
+        """A new file of the proxy under the release that runs, put in its place at once."""
+        place = self.release / "bin/caravan-proxy"
+        tmp = place.with_suffix(".new")
+        shutil.copy(program, tmp)
+        tmp.replace(place)
+        return place
 
     def ask(self, method, target, body=None, port=None, headers=None):
         connection = http.client.HTTPConnection("127.0.0.1", port or self.port, timeout=30)
@@ -149,7 +160,8 @@ class Caravan:
     def note_the_proxy(self):
         services = self.ask("GET", "/api/controller-info")[1].get("services") or []
         child = next((row for row in services if row.get("unit") == "agent-proxies (child)"), {})
-        self.proxy_pid = int(child.get("pid") or self.proxy_pid)
+        # A controller with no proxy names the process "0": that is no new proxy.
+        self.proxy_pid = int(child.get("pid") or 0) or self.proxy_pid
 
     def stop(self):
         if self.process.poll() is None:
@@ -189,15 +201,14 @@ class Handover:
     def active(self):
         return [item for agent in self.sample()["agents"].values() for item in agent["active"]]
 
-    def install(self):
-        program = self.caravan.release / "bin/caravan-proxy"
-        tmp = program.with_suffix(".new")
-        shutil.copy(self.program, tmp)
-        tmp.replace(program)
+    def held_by(self, leaving):
+        """How many requests a proxy told to leave still holds, by its own report."""
+        report = json.loads((self.state.with_suffix(".json.drains") / str(leaving)).read_text())
+        return sum(len(agent["active"]) for agent in report["agents"].values())
 
     def replace(self, owner):
         old = self.sample()["pid"]
-        self.install()
+        self.caravan.install_proxy(self.program)
         assert until(lambda: self.sample()["pid"] != old)
         assert not gone(owner)
         assert len(self.active()) == 1, "one queued request must survive replacement"
@@ -206,6 +217,21 @@ class Handover:
         client = http.client.HTTPConnection("127.0.0.1", self.caravan.entry, timeout=20)
         client.request("POST", "/v1/chat/completions", json.dumps({"model": "test", "messages": []}),
                        {"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+        return client
+
+    def request_of_the_new(self, key, leaving):
+        """One more request, held by the proxy that came. The one told to leave takes one more at the most: it is told while it waits for a
+        connection (Listener::LOOK_TURN), and answers to its end what comes in that turn, for nobody's request may be lost. Such a one is taken
+        back and asked again (#654, job 15342)."""
+        client = self.request(key)
+        assert until(lambda: len(self.active()) == 2)
+        if self.held_by(leaving) == 1:
+            return client
+        client.close()
+        assert until(lambda: len(self.active()) == 1)
+        client = self.request(key)
+        assert until(lambda: len(self.active()) == 2)
+        assert self.held_by(leaving) == 1, "a proxy told to leave took a second connection"
         return client
 
     def prepare(self):
@@ -226,7 +252,7 @@ class Handover:
             self.caravan.note_the_proxy()
             owner = self.caravan.proxy_pid
             assert owner
-            self.install()
+            self.caravan.install_proxy(self.program)
             report = Path(writer.name).parent / str(owner)
 
             def replaced():
@@ -278,8 +304,7 @@ class Handover:
             owner = self.sample()["pid"]
             old_id = self.active()[0]["id"]
             self.replace(owner)
-            with closing(self.request(key)):
-                assert until(lambda: len(self.active()) == 2)
+            with closing(self.request_of_the_new(key, owner)):
                 first.close()
                 assert until(lambda: gone(owner) and len(self.active()) == 1)
                 assert self.active()[0]["id"] != old_id
@@ -511,17 +536,18 @@ def a_release_starts_in_place(caravan, check, provider, entry, auth):
     check.that(until(lambda: provider.asked), "the slow chat did not reach the provider")
     knocks = Knocks([entry, caravan.port])
     # A really new file of the proxy, as a release brings: the old one is told to leave and finishes what it holds, the new one takes from the
-    # same socket.
-    new_proxy = caravan.base / "caravan-proxy-two"
-    shutil.copy(os.readlink(caravan.release / "bin" / "caravan-proxy"), new_proxy)
+    # same socket. The file comes before the link moves. The controller looks at the file twice a second and at the link every
+    # RELEASE_LOOKS_EVERY: moved with both new, the link left it to chance which look came first, and a release started first starts the only
+    # new proxy, while the test waited for one more (#654, job 13032).
+    caravan.note_the_proxy()
+    first_proxy = caravan.proxy_pid
+    new_proxy = caravan.install_proxy(os.readlink(caravan.release / "bin" / "caravan-proxy"))
+    check.that(until(lambda: caravan.note_the_proxy() or caravan.proxy_pid != first_proxy, 5), "the new file of the proxy did not start")
+    second_proxy = caravan.proxy_pid
     second = caravan.make_release("two", os.readlink(caravan.release / "caravan-admin"), new_proxy)
     temporary = caravan.base / "current.new"
     temporary.symlink_to(second)
-    caravan.note_the_proxy()
-    first_proxy = caravan.proxy_pid
     os.replace(temporary, caravan.link)
-    check.that(until(lambda: caravan.note_the_proxy() or caravan.proxy_pid != first_proxy, 5), "the new file of the proxy did not start")
-    second_proxy = caravan.proxy_pid
     log = caravan.base / "controller.log"
     started = lambda: log.read_text(errors="replace").count("lama-caravan listening on")  # noqa: E731
     check.that(until(lambda: started() == 2, RELEASE_LOOKS_EVERY * 3), f"the new release did not start in the controller's place: {log.read_text(errors='replace')[-1500:]}")

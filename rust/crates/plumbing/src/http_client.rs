@@ -62,13 +62,21 @@ impl HttpAnswer {
 /// The asking side: its roots of trust, read once.
 pub struct HttpClient {
     roots: Result<TrustedRoots, String>,
+    /// Asked in place of every `https://` address (`outside_at`); `None` asks the address itself.
+    outside: Option<String>,
 }
 
 impl HttpClient {
     /// The client, trusting `SSL_CERT_FILE` or the system's certificates.
     pub fn new() -> Self {
         let file = std::env::var_os("SSL_CERT_FILE").map(PathBuf::from);
-        Self { roots: TrustedRoots::read(file).map_err(|error| error.0) }
+        Self { roots: TrustedRoots::read(file).map_err(|error| error.0), outside: None }
+    }
+
+    /// The same client with the internet stood in for: `https://a.example/b` is asked at `{stand_in}/a.example/b`. The fleet's own addresses
+    /// are `http://` and are asked as they are. A test's way to ask nothing outside its machine (#654): there is no other reason to use it.
+    pub fn outside_at(self, stand_in: Option<&str>) -> Self {
+        Self { outside: stand_in.map(|at| at.trim_end_matches('/').to_string()), ..self }
     }
 
     /// One request. `timeout` holds for the connection and for each read after it. An answer of 400 or more is an error, as `urlopen` has it.
@@ -103,6 +111,8 @@ impl HttpClient {
         body: &[u8],
         timeout: Duration,
     ) -> Result<HttpAnswer, HttpError> {
+        let stood_in = self.outside.as_ref().zip(url.strip_prefix("https://")).map(|(at, rest)| format!("{at}/{rest}"));
+        let url = stood_in.as_deref().unwrap_or(url);
         let place = BaseUrl::read(url).ok_or_else(|| HttpError::BadAddress(url.to_string()))?;
         let socket = Dial { turn: timeout, limit: timeout }.open::<io::Error>(&place.host, place.port, &mut || Ok(()))?;
         socket.set_read_timeout(Some(timeout))?;
@@ -280,6 +290,20 @@ mod tests {
         };
         assert_eq!(words, "moved");
         assert!(matches!(client.following(&format!("{address}/same"), TIMEOUT), Err(HttpError::Status(304, _))));
+    }
+
+    #[test]
+    fn an_address_of_the_internet_is_asked_at_its_stand_in_and_one_of_the_fleet_as_it_is() {
+        const TABLE: &[Row] = &[
+            ("/registry.example.org/@a/b/latest?x=1", "302 Found", "Location: /elsewhere\r\n", ""),
+            ("/registry.example.org/elsewhere", "200 OK", "", "\"outside\""),
+            ("/health", "200 OK", "", "\"fleet\""),
+        ];
+        let (address, _asked) = stand_in(TABLE);
+        let client = HttpClient::new().outside_at(Some(&format!("{address}/")));
+        let outside = client.json_following("https://registry.example.org/@a/b/latest?x=1", &[], TIMEOUT).unwrap();
+        assert_eq!(outside, "outside", "a redirect of the outside stays with the stand-in");
+        assert_eq!(client.json("GET", &format!("{address}/health"), &[], b"", TIMEOUT).unwrap(), "fleet");
     }
 
     #[test]

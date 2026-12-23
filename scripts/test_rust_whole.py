@@ -68,8 +68,11 @@ class Scout:
         server = server.replace('print(f"cell on {port}', 'print("started with " + " ".join(argv), flush=True)\nprint(f"cell on {port}')
         # Asked to, it leaves a child with no environment: the mark gone, as vLLM's engine has it when it renames itself.
         server = server.replace('print("started with "', 'import os, subprocess\nif os.environ.get("STAND_IN_CHILD"): print("a child " + str(subprocess.Popen(["env", "-i", "sleep", "300"]).pid), flush=True)\nprint("started with "')
-        # Asked to, it pauses after each piece of a stream: a long answer, which a scout handed a release is to wait for.
+        # Asked to, it pauses after each piece of a stream.
         server = server.replace("                self.wfile.flush()\n", "                self.wfile.flush()\n                time.sleep(float(body.get(\"pause\") or 0))\n", 1)
+        # Asked to, it goes no further than the first piece of a stream while the file named lies there: a long answer, which a scout handed
+        # a release is to wait for.
+        server = server.replace("                self.wfile.flush()\n", "                self.wfile.flush()\n                while os.path.exists(body.get(\"held\") or \"\"):\n                    time.sleep(0.05)\n", 1)
         if two_cards:
             server = GroupTransfer.instrument(server, base)
         self.stand_ins.write("llama-server", server)
@@ -787,8 +790,8 @@ class TakingARelease:
     HOST = "whole-release"
     #: The cell whose stream a release waits for, started on the scout itself as a controller starts one.
     CELL = "c0b1c2d3e"
-    #: The stream's pause after each of its three pieces, seconds: the release comes in the first of them.
-    PAUSE = 1.5
+    #: How long the scout is watched while a stream passes through it, seconds: it must not end.
+    WATCHED = 1.5
 
     def __init__(self, caravan, base, program, check):
         self.caravan = caravan
@@ -796,6 +799,8 @@ class TakingARelease:
         self.bundles = Bundles(caravan)
         self.program = program
         self.home = base / "scout-home"
+        #: While this file lies there, the stream of the last story does not go on (`Scout`).
+        self.held = base / "stream-held"
         (self.home / "releases" / self.OLD).mkdir(parents=True)
         shutil.copy2(program, self.home / "releases" / self.OLD / "caravan-scout")
         (self.home / "current").symlink_to(Path("releases") / self.OLD)
@@ -926,14 +931,18 @@ class TakingARelease:
         return self.ask(method, target, body, port=self.scout.port, headers={"X-Caravan-Token": self.scout.token()})
 
     def cell_runs(self):
+        """The cell once its server listens. Its scout says `running` from the moment the process is there, and a request that came before
+        the server listened was refused (#654)."""
         nodes = self.on_scout("GET", "/api/llama-node/status")[1].get("nodes") or []
-        return next((node for node in nodes if node.get("id") == self.CELL and node.get("phase") == "running" and node.get("port")), None)
+        cell = next((node for node in nodes if node.get("id") == self.CELL and node.get("phase") == "running" and node.get("port")), None)
+        return cell if cell and listening(cell["port"]) else None
 
     def stream_through_the_entry(self, name, came, said):
-        """A client's stream through the scout's entry, read to its end: `came` is set once its head is here, `said` holds what came."""
-        connection = http.client.HTTPConnection("127.0.0.1", self.scout.port, timeout=30)
+        """A client's stream through the scout's entry, read to its end: `came` is set once its head is here, `said` holds what came. The
+        client's patience is longer than the story holds the stream."""
+        connection = http.client.HTTPConnection("127.0.0.1", self.scout.port, timeout=120)
         try:
-            body = json.dumps({"model": name, "stream": True, "pause": self.PAUSE, "messages": [{"role": "user", "content": "hi"}]})
+            body = json.dumps({"model": name, "stream": True, "held": str(self.held), "messages": [{"role": "user", "content": "hi"}]})
             connection.request("POST", "/v1/chat/completions", body, {"Content-Type": "application/json"})
             answer = connection.getresponse()
             said["status"] = answer.status
@@ -963,6 +972,8 @@ class TakingARelease:
         self.check.that(len(names) == 1, f"the entry's list: {names}")
         if self.check.failed:
             return
+        # The stream ends when this story lets it: on a busy machine an answer of a set length was over before the update began (#654).
+        self.held.touch()
         came, streamed = threading.Event(), {}
         reader = threading.Thread(target=self.stream_through_the_entry, args=(names[0], came, streamed), daemon=True)
         reader.start()
@@ -972,8 +983,9 @@ class TakingARelease:
         waits = said.get("waitsFor") if isinstance(said, dict) else None
         self.check.that(status == 200 and said.get("restarting") is True and (waits or {}).get("requests") == 1
                         and "1 request through the machine's entry" in (waits or {}).get("words", []), f"the update during the stream: {status} {said}")
-        time.sleep(self.PAUSE)
+        time.sleep(self.WATCHED)
         self.check.that(self.scout.process.poll() is None, "negative: the scout ended while the stream passed through it")
+        self.held.unlink()
         reader.join(20)
         body = streamed.get("body") or ""
         self.check.that(body.count("data: {") == 3 and body.strip().endswith("[DONE]"), f"the stream was cut: {streamed}")

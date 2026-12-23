@@ -554,6 +554,17 @@ class Scenario:
         time.sleep(2.1)
         return self.wait_cell(bool, "stayed")
 
+    def beaten(self, seconds=30):
+        """Waits for the mark of the scout's first heartbeat. The scout answers its health at once and marks the beat once its whole
+        report has gone out, seconds later: a step that read the mark before that read `pending` (issue #654)."""
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            mark = self.ask("GET", "/api/pairing").json["heartbeat"]
+            if mark["state"] != "pending":
+                return
+            time.sleep(0.1)
+        raise RuntimeError(f"{self.side.name}: no mark of the first heartbeat in {seconds} s: {mark}")
+
     def answers(self, port) -> bool:
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.5):
@@ -582,6 +593,7 @@ class Scenario:
                      "/api/vllm/update-status", "/api/telemetry?since=0", "/api/llama-node/log", "/api/llama-node/log?cell=x", "/api/llama-node/log?cell=c1", "/api/telemetry?since=9999999999"):
             self.step(f"GET {path}", "GET", path)
         self.step("the driver", "GET", "/api/host/driver")
+        self.beaten()
         self.step("state", "GET", "/api/state")
 
     def refusals(self):

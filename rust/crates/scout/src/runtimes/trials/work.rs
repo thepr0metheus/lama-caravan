@@ -1,16 +1,17 @@
 //! One trial, on the job's thread (#223). Before the engine starts: the version installed whole, its model where the machine reads it
 //! without a copy, a card with room or the processor (`TrialRoom`), room in the machine's memory for what a cell of its start holds
 //! (`EngineRam`) — any of them missing refuses the trial in words, and nothing ran. Then the launcher's files from the controller, as a
-//! cell's start takes them; the caches outside the library weighed; the engine started on a free port of the loopback, on the version's
-//! folder, shown its card alone, inside a cell's memory scope; its health waited for; the one request of its job asked; its memory read
-//! every turn of both waits; the engine stopped, its whole group; the caches weighed again, a model it downloaded by itself failing it.
-//! What it said is the verdict.
+//! cell's start takes them; the caches outside the library weighed; the engine started on a free port of the loopback — on another one where
+//! a neighbour took the port first (#654) —, on the version's folder, shown its card alone, inside a cell's memory scope; its health waited
+//! for; the one request of its job asked; its memory read every turn of both waits; the engine stopped, its whole group; the caches
+//! weighed again, a model it downloaded by itself failing it. What it said is the verdict.
 
 use super::TrialParts;
 use super::caches::TrialCaches;
 use super::engine::{TrialEngine, TrialLog};
 use super::gauge::TrialGauge;
 use super::room::{PlaceNow, TrialPlace, TrialRoom};
+use super::running::{Running, Unanswered};
 use crate::machine::GpuProbe;
 use crate::runtimes::engine_ram::{Held, RamRoom};
 use crate::runtimes::installs::{EngineShelf, MarkState};
@@ -22,7 +23,7 @@ use os::Signals;
 use rules::{CellDoor, Coerce, TrialAsk, TrialCache, TrialFigures, TrialPlan, TrialState, TrialVerdict};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -35,63 +36,6 @@ pub(super) struct TrialWork {
     pub(super) verdict: Arc<Mutex<Option<Value>>>,
     /// Where it runs while it runs, said beside the job's lines too (#362): from the moment it chose its place to its end.
     pub(super) place: PlaceNow,
-}
-
-/// The engine while it is tried: its process, the gauge of its memory, its output's reader, its address, its memory's ceiling, and
-/// whether it said that its bind was refused.
-struct Running {
-    engine: TrialEngine,
-    gauge: TrialGauge,
-    tail: TrialLog,
-    address: SocketAddr,
-    /// The hard ceiling of the memory scope the engine runs in, MiB; none where it runs in no scope of a figure.
-    ceiling_mib: Option<f64>,
-    /// Whether a line of its output said that its bind was refused, in the words of `BIND_REFUSED`.
-    said_bind_refused: bool,
-}
-
-impl Running {
-    /// The words that say a bind was refused: the system's for EADDRINUSE, glibc's and macOS's alike, which Python's error says, and
-    /// llama.cpp's own, which says none of the system's («couldn't bind HTTP server socket, hostname: …, port: …», b12774,
-    /// `tools/server/server-http.cpp`). A server that words it otherwise is named by its end, its last lines saying why. The board,
-    /// reading a cell's log, hears «failed to bind» too (`static/js/topology-nodes.js`) and names no engine that says it; the trial does
-    /// not hear it.
-    const BIND_REFUSED: [&'static str; 2] = ["address already in use", "couldn't bind"];
-
-    /// Why the engine ended, where its scope's ceiling ended it: SIGKILL the trial did not send, inside a ceiling — the kernel killed it
-    /// there, alone, and no neighbour (#223). None where it runs, ended otherwise, or ran under no ceiling.
-    fn killed_at_ceiling(&mut self) -> Option<String> {
-        let ceiling = self.ceiling_mib?;
-        (self.engine.ended()? == -i64::from(Signals::KILL))
-            .then(|| format!("the engine was killed at its memory ceiling of {:.1} GiB", ceiling / 1024.0))
-    }
-
-    /// Why the engine did not start, where it could not take its port (#475): it said that its bind was refused, and once its group is
-    /// gone another process listens on the port. A listener alone is no reason (#582): an engine that ended by itself either never bound
-    /// the port or let it go as it ended, so whoever listens there did not end it — in CI, a neighbouring test took such a port. The
-    /// words alone are none either: a bind refused for a connection in TIME_WAIT says them, and nobody listens there. None where either
-    /// is missing.
-    fn port_taken(&mut self) -> Option<String> {
-        let taken = self.said_bind_refused
-            && self.engine.gone()
-            && TcpStream::connect_timeout(&self.address, TrialWork::HEALTH_ASK).is_ok();
-        taken.then(|| format!("port {} is in use by another process", self.address.port()))
-    }
-
-    /// Its new lines into the job's, each heard for the words of a refused bind; with `last`, what is left after its last line too.
-    fn pour(&mut self, last: bool, out: &JobOutput<'_>) {
-        for line in self.tail.lines(last) {
-            let heard = line.to_lowercase();
-            self.said_bind_refused |= Self::BIND_REFUSED.iter().any(|words| heard.contains(words));
-            out.say(&line);
-        }
-    }
-
-    /// One turn's look: its new lines into the job's, its memory read.
-    fn look(&mut self, parts: &TrialParts, out: &JobOutput<'_>) {
-        self.pour(false, out);
-        self.gauge.read(parts.commands.as_ref(), self.engine.pid);
-    }
 }
 
 /// What a trial stands on once it may start the engine.
@@ -108,9 +52,11 @@ struct Ready {
 impl TrialWork {
     /// A turn of the waits: a health asked, the memory read, the output poured.
     const TURN: Duration = Duration::from_secs(1);
-    const HEALTH_ASK: Duration = Duration::from_secs(2);
+    pub(super) const HEALTH_ASK: Duration = Duration::from_secs(2);
     /// The most of an answer a trial reads.
     const MOST_ANSWER: u64 = 16 << 20;
+    /// The most starts of the engine in one trial, each on a port of its own.
+    pub(super) const STARTS: usize = 3;
 
     fn now(&self) -> i64 {
         self.parts.clock.epoch() as i64
@@ -247,11 +193,28 @@ impl TrialWork {
             address,
             ceiling_mib,
             said_bind_refused: false,
+            served_by_another: false,
         })
     }
 
-    /// The engine started, healthy and asked, then stopped: what it answered, or why the trial fails.
+    /// The engine tried: what it answered, or why the trial fails. Nobody can keep its port for it from the moment before its start until
+    /// it binds the port itself, and whoever takes a free port may take this one (#654). That says nothing of the version, so an engine
+    /// that lost its port starts again on another one, `STARTS` times at most.
     fn run_engine(&self, ready: &Ready, out: &JobOutput<'_>, figures: &mut TrialFigures) -> Result<String, String> {
+        let mut starts = 1;
+        loop {
+            match self.run_once(ready, out, figures) {
+                Err(Unanswered { why, no_port: true }) if starts < Self::STARTS => {
+                    out.say(&format!("# {why}: the engine starts again on another port"));
+                    starts += 1;
+                }
+                ended => return ended.map_err(|unanswered| unanswered.why),
+            }
+        }
+    }
+
+    /// One start of the engine: healthy and asked, then stopped.
+    fn run_once(&self, ready: &Ready, out: &JobOutput<'_>, figures: &mut TrialFigures) -> Result<String, Unanswered> {
         let mut running = self.launch(ready, out)?;
         let health = self.healthy(&mut running, out, figures);
         let failed_to_start = health.is_err();
@@ -263,7 +226,8 @@ impl TrialWork {
         // Its last lines before the verdict: an engine that could not bind its port says so as it ends.
         running.pour(true, out);
         let port_taken = if failed_to_start { running.port_taken() } else { None };
-        let answered = answered.map_err(|why| killed_at_ceiling.or(port_taken).unwrap_or(why));
+        let no_port = failed_to_start && running.no_port();
+        let answered = answered.map_err(|why| Unanswered { why: killed_at_ceiling.or(port_taken).unwrap_or(why), no_port });
         running.gauge.into_figures(figures);
         // What the engine made from its model is the trial's, and goes with it; a folder that will not go is said, and the next trial
         // empties it.
@@ -285,7 +249,8 @@ impl TrialWork {
         })
     }
 
-    /// Its health waited for, turn by turn, up to the plan's limit: refused when the engine ends first or never answers.
+    /// Its health waited for, turn by turn, up to the plan's limit: refused when the engine ends first, when another process answers on its
+    /// port, or when nobody does.
     fn healthy(&self, running: &mut Running, out: &JobOutput<'_>, figures: &mut TrialFigures) -> Result<(), String> {
         let (clock, path) = (&self.parts.clock, &self.plan.start.health_path);
         let url = format!("http://{}{path}", running.address);
@@ -297,6 +262,9 @@ impl TrialWork {
             }
             let answers = self.parts.http.answer("GET", &url, &[], &[], Self::HEALTH_ASK);
             if answers.is_ok_and(|answer| (200..300).contains(&answer.head.status)) {
+                if running.another_serves(&self.parts) {
+                    return Err(format!("another process answered on {path} in the engine's place"));
+                }
                 let seconds = Coerce::rounded(clock.monotonic() - begun, 1);
                 figures.health_seconds = Some(seconds);
                 out.say(&format!("healthy on {path} after {seconds} s"));

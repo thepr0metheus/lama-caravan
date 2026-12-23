@@ -14,6 +14,7 @@ mod caches;
 mod engine;
 mod gauge;
 mod room;
+mod running;
 #[cfg(test)]
 mod tests;
 mod work;

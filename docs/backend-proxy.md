@@ -242,7 +242,8 @@ timeouts, cancellation and the upstream connection.
 
 On each 250 ms turn with predecessors, the new writer combines their private reports with its own
 board in `agents.*.active`. A second replacement reads the individual reports again. A report
-never contains another process's requests. The writer removes reports of processes that have exited.
+never contains another process's requests. The writer removes reports of processes that have exited, and
+the temporary file of a report whose process ended in the middle of its write (`<pid>.<pid>.<thread>.tmp`, #654).
 If a live process has a missing, unreadable or stale report (over 15 s), `missingDrains` tells the
 controller to suspend rotation. The oldest report time (`oldestDrainAt`) limits how soon the
 controller may assume every process saw an admission hold.

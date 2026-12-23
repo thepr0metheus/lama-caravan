@@ -207,7 +207,7 @@ impl App {
             proxies: ProxyStore::new(paths.agent_proxy_config_file.clone()),
             cloud_file: CachedJsonStore::new(paths.cloud_providers_file.clone()),
             secrets_file: CachedJsonStore::new(paths.provider_secrets_file.clone()),
-            http: HttpClient::new(),
+            http: HttpClient::new().outside_at(env.get(Self::OUTSIDE)),
             commit: OnceLock::new(),
             version: OnceLock::new(),
             store_memory: StoreMemory::default(),
@@ -308,6 +308,9 @@ impl App {
 
     /// The real hub's address, where no environment names one that stands in for it.
     pub const HUB: &'static str = "https://huggingface.co";
+
+    /// What a test names to stand in for the internet: the controller asks it in place of every `https://` address (`HttpClient::outside_at`).
+    pub const OUTSIDE: &'static str = "CARAVAN_OUTSIDE_URL";
 
     /// The hub's address: the real one, unless the environment names one that stands in for it. A test's and a stand's way to it: there is no other reason to set it.
     pub fn hub(&self) -> &str {

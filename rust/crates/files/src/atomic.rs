@@ -58,6 +58,15 @@ impl AtomicFile {
         let thread: String = format!("{:?}", std::thread::current().id()).chars().filter(char::is_ascii_digit).collect();
         path.with_file_name(format!("{name}.{}.{thread}.tmp", std::process::id()))
     }
+
+    /// What `temporary` named so: the file it was to replace, and the process that wrote it. `None` for a name it does not give. A process
+    /// that ends between the write and the rename leaves its temporary file, and whoever knows that it ended removes it by this.
+    pub fn of_temporary(name: &str) -> Option<(&str, u32)> {
+        let number = |word: &str| !word.is_empty() && word.bytes().all(|letter| letter.is_ascii_digit());
+        let (rest, thread) = name.strip_suffix(".tmp")?.rsplit_once('.')?;
+        let (target, writer) = rest.rsplit_once('.')?;
+        (number(thread) && number(writer)).then(|| Some((target, writer.parse().ok()?)))?
+    }
 }
 
 #[cfg(test)]
@@ -73,6 +82,26 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"two");
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
         fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_temporary_name_says_the_file_it_was_to_replace_and_its_writer_and_no_other_name_does() {
+        let temporary = AtomicFile::temporary(Path::new("/data/state.json"));
+        let name = temporary.file_name().unwrap().to_str().unwrap();
+        assert_eq!(AtomicFile::of_temporary(name), Some(("state.json", std::process::id())), "{name}");
+        for other in [
+            "state.json",
+            "7.tmp",
+            "7.8.tmp",
+            "7.8.x.tmp",
+            "7.8..tmp",
+            "7..8.tmp",
+            "7.+8.9.tmp",
+            "7.8.9.tmp.part",
+            "7.99999999999.9.tmp",
+        ] {
+            assert_eq!(AtomicFile::of_temporary(other), None, "{other}");
+        }
     }
 
     #[test]

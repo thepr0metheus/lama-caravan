@@ -224,6 +224,17 @@ impl Stand {
         panic!("{id} never came to the state asked");
     }
 
+    /// Waits for the end of a check of content: the record that proves a file is there before it, while its other files still read `checking`.
+    fn check_ended(&self, id: &str) {
+        for _ in 0..1000 {
+            if self.as_admin("GET", &format!("/api/hf/verify?job={id}"), None).1["job"]["done"] == true {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the check {id} never ended");
+    }
+
     fn audit(&self, agent: &str) -> Vec<Value> {
         self.as_admin("GET", &format!("/api/auth/agent-audit?agentId={agent}"), None).1["events"].as_array().unwrap().clone()
     }
@@ -496,13 +507,7 @@ fn a_cut_download_or_a_file_no_check_has_read_is_no_copy_and_the_check_alone_pro
     let (status, checking) = stand.download(&token, "local", &["m-Q8_0.gguf"]);
     assert_eq!(status, 200, "{checking}");
     assert_eq!((checking["status"].clone(), checking["started"].clone()), (json!("checking"), json!(false)), "{checking}");
-    assert!(checking["checkId"].is_string());
-    for _ in 0..500 {
-        if copy_of(q8)["state"] == "present" {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    stand.check_ended(checking["checkId"].as_str().unwrap());
     assert_eq!(copy_of(q8), json!({"state": "present"}), "the check read the hub's sha256 and its record proves the copy");
     std::fs::write(stand.app.models_dir().join(q8), bytes(5000, 9)).unwrap();
     assert_eq!(copy_of(q8)["state"], "unverified", "negative: a file written since its check is not the copy the check read");

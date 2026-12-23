@@ -94,8 +94,12 @@ class StandControllerApi:
         data = json.dumps(body).encode() if body is not None else None
         request = urllib.request.Request(self.url + path, data=data, method=method,
                                          headers={"Content-Type": "application/json"})
-        with self.opener.open(request, timeout=timeout) as response:
-            return json.loads(response.read() or b"{}")
+        try:
+            with self.opener.open(request, timeout=timeout) as response:
+                return json.loads(response.read() or b"{}")
+        except TimeoutError as late:
+            # The last line of a stand that did not come up: «timed out» alone does not say what the controller left unanswered (#654).
+            raise TimeoutError(f"{method} {path}: the controller gave no answer in {timeout} s") from late
 
     def wait_up(self, seconds=45):
         deadline = time.time() + seconds

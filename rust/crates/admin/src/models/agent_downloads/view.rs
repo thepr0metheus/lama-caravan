@@ -108,8 +108,9 @@ impl<'app> DownloadView<'app> {
         (files, json!({"state": check, "error": error}))
     }
 
-    /// A job as the agent reads it. `ready`: every byte came and every file read to what proves it — the hub's sha256 by the /hf page's
-    /// check, or its source's size and checksum for a job held to sums; a copy counts only so.
+    /// A job as the agent reads it. `ready`: every byte came, and the check ended with every file read to what proves it — the hub's sha256
+    /// by the /hf page's check, or its source's size and checksum for a job held to sums; a copy counts only so. The last file's row alone is
+    /// no `ready`: until the check ends, a file asked for joins it and is read by nothing (#654).
     pub fn row(&self, id: &str, job: &Value) -> Value {
         let (files, integrity) = match job.get("sums").and_then(Value::as_object) {
             Some(sums) => Self::by_sums(job, sums),
@@ -117,7 +118,8 @@ impl<'app> DownloadView<'app> {
         };
         let done = Coerce::truthy(job.get("done"));
         let proven = !files.is_empty() && files.iter().all(|file| file["integrity"] == "same");
-        let ready = done && job["status"] == "done" && proven;
+        let checked = integrity.get("state").and_then(Value::as_str) == Some("checked");
+        let ready = done && job["status"] == "done" && checked && proven;
         let mine = self.mine(job);
         let mut row = json!({
             "jobId": id, "repo": job["repo"], "storeId": Self::store_of(job), "state": job["status"], "error": job["error"],

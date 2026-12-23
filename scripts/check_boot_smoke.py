@@ -33,6 +33,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from _outside import SilentOutside
 from _ports import PORTS
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -69,6 +70,7 @@ class BootSmoke:
         self.root = root
         self.tmp = Path(tempfile.mkdtemp(prefix="caravan-boot-smoke-"))
         self.port = self.free_port()
+        self.outside = SilentOutside()
         self.proc: subprocess.Popen | None = None
         self.log = self.tmp / "server.log"
         self.failures: list[str] = []
@@ -88,7 +90,7 @@ class BootSmoke:
         home = self.tmp / "home"
         home.mkdir(parents=True, exist_ok=True)
         keep = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ", "SYSTEMROOT")}
-        return {**keep, "HOME": str(home), "CARAVAN_DATA_DIR": str(self.tmp / "data"),
+        return {**keep, **self.outside.env(), "HOME": str(home), "CARAVAN_DATA_DIR": str(self.tmp / "data"),
                 "LLAMACPP_ADMIN_HOST": "127.0.0.1", "LLAMACPP_ADMIN_PORT": str(self.port), "CARAVAN_ROOT": str(self.root)}
 
     def seed_model(self) -> None:

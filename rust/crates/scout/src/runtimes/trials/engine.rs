@@ -32,7 +32,7 @@ impl TrialEngine {
     /// `argv` — `bash -lc` and the start line, inside a cell's memory scope where the machine makes one — in `folder`, with exactly
     /// `environment` — the scout's own with the start's over it —, marked with `tag` and the scout of `scout_home`, both its streams into
     /// `log`, which it starts empty. Keep the port reserved through preparation and give it up exactly before spawn: the engine
-    /// takes its own socket, so even here a different process can bind first.
+    /// takes its own socket, so even here a different process can bind first, and the trial starts it again (`TrialWork::run_engine`).
     pub fn start(
         argv: &[String],
         environment: &BTreeMap<String, String>,

@@ -28,6 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _frozen_answers import FrozenAnswers, OwnWords, keep_from_file  # noqa: E402
+from _outside import SilentOutside  # noqa: E402
 from _ports import free_port  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -328,6 +329,8 @@ class Controller:
         for key in list(full):
             if key.startswith(("CARAVAN_", "LLAMA", "AGENT_PROXY", "CLOUD_PROVIDERS", "PROVIDER_SECRETS", "MODEL_CATALOG", "TOKEN_HISTORY")):
                 full.pop(key)
+        self.outside = SilentOutside()
+        full.update(self.outside.env())
         full.update(env)
         # The machines' histories take their samples on a tick of their own (issue #85): one that fell between a report and a read
         # would put a history into an answer and the next run might not. A tick a day takes its one pass at the start, before any
@@ -1262,7 +1265,10 @@ class Run:
                 for scenario in scenarios.all():
                     if not only or only == scenario.__name__:
                         scenario()
+                asked_outside = controller.outside.asked()
                 if not only:
+                    if not asked_outside:
+                        comparison.differences.append("the stand-in of the internet was asked nothing: the benchmark pages were read from the internet itself")
                     # What it left once it ended (SIGTERM): a change of its last seconds waits for the admin document's writer, and goes to
                     # the file on the way out (issue #105).
                     controller.stop()
@@ -1272,6 +1278,7 @@ class Run:
                 controller.stop()
             # The check's own witness (issue #675): the paths the stand-in was asked for, proving the freshness check reached it and not the internet.
             print("hub saw: " + (", ".join(sorted(set(hub.SEEN))) or "nothing"))
+            print("asked of the internet, and left unanswered: " + (", ".join(asked_outside) or "nothing"))
         return comparison
 
 

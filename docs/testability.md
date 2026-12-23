@@ -265,6 +265,22 @@ GET /api/packages
                   {"ecosystem": "Debian:12", "name": "glibc", "version": "…"}, …]}
 ```
 
+## The internet, stood in for
+
+A test of the programs asks nothing outside its machine: whether the runner's network answers must not decide a run (#654). The
+controller asks the internet by itself, for the benchmark tables, for npm's versions, for prices. So a test starts it with
+`CARAVAN_OUTSIDE_URL=http://127.0.0.1:<port>`, and the controller asks there in place of every `https://` address:
+`https://a.example/b` at `http://127.0.0.1:<port>/a.example/b`. The fleet's own addresses are `http://` and are asked as they are.
+
+- `SilentOutside` (`scripts/_outside.py`) is that port for a test of the running programs. It takes a connection and never answers:
+  a page that waits for an outside answer is late by its whole wait on every run, and not once a month on a bad day of the network.
+  A test with more patience than that still passes. So what may not wait at all has a unit test, with a stand-in the test itself
+  holds silent: `a_read_of_the_board_does_not_wait_for_npm`.
+- `TestApp`, the controller of a unit test, asks a port that refuses at once. A test of what the internet says names its own stand-in.
+- The library of models is stood in for by a server that answers, `CARAVAN_HUB_URL`.
+
+A live controller is given neither variable.
+
 ## Read-only account
 
 Roles are `admin` and `viewer`. `viewer` is enforced **server-side**, in the auth

@@ -224,13 +224,19 @@ impl<'app> ModelCatalog<'app> {
         if numbers.is_empty() { vec![0] } else { numbers }
     }
 
-    fn npm_latest_cached(&self) -> String {
+    /// npm's latest as kept, and whether npm is to be asked again: the copy is a day old, and the breaker lets a call through.
+    fn npm_kept(&self, now: f64) -> (String, bool) {
         let data = self.read_locked();
         let empty = json!({});
         let cached = data.get("codexNpm").unwrap_or(&empty);
-        let kept = Coerce::text(cached.get("version"));
+        let old = now - Self::float_of(cached, "checkedAt") >= Self::NPM_TTL_SEC;
+        (Coerce::text(cached.get("version")), old && !self.endpoint_blocked(Self::NPM_ENDPOINT))
+    }
+
+    fn npm_latest_cached(&self) -> String {
         let now = self.app.now();
-        if now - Self::float_of(cached, "checkedAt") < Self::NPM_TTL_SEC || self.endpoint_blocked(Self::NPM_ENDPOINT) {
+        let (kept, old) = self.npm_kept(now);
+        if !old {
             return kept;
         }
         let asked = self.guarded(Self::NPM_ENDPOINT, || {
@@ -246,12 +252,29 @@ impl<'app> ModelCatalog<'app> {
         version
     }
 
-    /// The version the operator set, else the newest of npm's latest and the floor; and which of them it is.
+    /// The version the operator set, else the newest of npm's latest and the floor; and which of them it is. Waits for npm when its copy
+    /// is a day old: a call that goes to the internet anyway asks this.
     pub fn codex_client_version(&self) -> (String, &'static str) {
+        self.client_version(|| self.npm_latest_cached())
+    }
+
+    /// The same as it is known now, for a read of the board: that waits for no answer of the internet, or a silent network holds every
+    /// board. A copy a day old is asked again in a thread of its own, for the reads after this one.
+    pub fn known_client_version(&self) -> (String, &'static str) {
+        self.client_version(|| {
+            let (kept, old) = self.npm_kept(self.app.now());
+            if old {
+                self.in_background(Self::NPM_ENDPOINT, |app| drop(ModelCatalog::of(app).npm_latest_cached()));
+            }
+            kept
+        })
+    }
+
+    fn client_version(&self, npm: impl FnOnce() -> String) -> (String, &'static str) {
         if let Some(said) = self.app.env.get(Self::VERSION_VARIABLE).map(str::trim).filter(|said| !said.is_empty()) {
             return (said.to_string(), "env");
         }
-        let npm = self.npm_latest_cached();
+        let npm = npm();
         if !npm.is_empty() && Self::version_numbers(&npm) > Self::version_numbers(Self::CODEX_CLIENT_VERSION_FLOOR) {
             return (npm, "npm");
         }
@@ -321,29 +344,36 @@ impl<'app> ModelCatalog<'app> {
 
     /// An account's list refreshed in a thread of its own, at most one per account. A failure is the breaker's to count.
     pub fn kick_refresh(&self, account_id: &str) {
+        let account = account_id.to_string();
+        self.in_background(account_id, move |app| {
+            if let Ok(models) = CloudApi::of(app).refresh_account_models(&account, None) {
+                ModelCatalog::of(app).store_models(&account, &models);
+            }
+        });
+    }
+
+    /// `work` in a thread of its own, at most one at a time for each `what`.
+    fn in_background(&self, what: &str, work: impl FnOnce(&App) + Send + 'static) {
         let Some(app) = self.app.shared() else {
             return;
         };
+        let what = what.to_string();
         {
             let mut going = app.catalog.refreshing.lock().unwrap_or_else(PoisonError::into_inner);
-            if !going.insert(account_id.to_string()) {
+            if !going.insert(what.clone()) {
                 return;
             }
         }
-        let account = account_id.to_string();
-        let name = format!("model-catalog-{account}");
-        let started = std::thread::Builder::new().name(name).spawn({
+        let started = std::thread::Builder::new().name(format!("model-catalog-{what}")).spawn({
             let app = app.clone();
-            let account = account.clone();
+            let what = what.clone();
             move || {
-                if let Ok(models) = CloudApi::of(&app).refresh_account_models(&account, None) {
-                    ModelCatalog::of(&app).store_models(&account, &models);
-                }
-                app.catalog.refreshing.lock().unwrap_or_else(PoisonError::into_inner).remove(&account);
+                work(&app);
+                app.catalog.refreshing.lock().unwrap_or_else(PoisonError::into_inner).remove(&what);
             }
         });
         if started.is_err() {
-            app.catalog.refreshing.lock().unwrap_or_else(PoisonError::into_inner).remove(&account);
+            app.catalog.refreshing.lock().unwrap_or_else(PoisonError::into_inner).remove(&what);
         }
     }
 }
@@ -351,6 +381,35 @@ impl<'app> ModelCatalog<'app> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::{StandIn, TestApp, TestFolder};
+
+    /// The first read of the board on a fresh controller waited for npm, 8 s an address; a stand gave up after 20 s (#654, job 13028).
+    #[test]
+    fn a_read_of_the_board_does_not_wait_for_npm() {
+        let folder = TestFolder::new("npm-silent");
+        let (speak, silence) = std::sync::mpsc::channel::<()>();
+        let npm = StandIn::serving(move |_| {
+            silence.recv().unwrap();
+            StandIn::answer("200 OK", "", br#"{"version": "99.0.0"}"#)
+        });
+        let app = TestApp::over(&folder.path, &[(App::OUTSIDE, npm.address())]);
+        let read = || CloudApi::of(&app).annotate_topology(&mut [], &mut []);
+        let first = read();
+        let floor = json!({"value": ModelCatalog::CODEX_CLIENT_VERSION_FLOOR, "source": "floor"});
+        assert_eq!(
+            first,
+            json!({"endpoints": {}, "codexClientVersion": floor}),
+            "a silence it had waited out would be counted here"
+        );
+        assert_eq!(read(), first, "nor does the next read, while npm is being asked");
+        speak.send(()).unwrap();
+        let answered = (0..500).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            read()["codexClientVersion"] == json!({"value": "99.0.0", "source": "npm"})
+        });
+        assert!(answered, "npm's answer comes to the reads after it");
+        assert_eq!(npm.targets(), ["/registry.npmjs.org/@openai/codex/latest"], "asked once");
+    }
 
     #[test]
     fn a_speaker_or_a_picture_is_no_chat() {

@@ -1,6 +1,7 @@
 //! A local copy against the hub: the route, the listing, the finder and the job, over a hub that stands in and a folder of the test's own. A hash here is
 //! worked out by the crate that holds the sums, not by the code under test.
 
+use super::super::agent_downloads::DownloadView;
 use super::super::hf::HubBrowser;
 use super::super::hub::tests::{RouteCall, Row, TestHub};
 use super::*;
@@ -697,6 +698,32 @@ fn a_gguf_is_same_differs_or_unknown_by_the_hubs_sha256_and_never_matched_by_sil
     assert_eq!((&job["totalFiles"], &job["totalBytes"], &job["bytesDone"]), (&json!(3), &json!(sizes), &json!(sizes)));
     assert_eq!(job["files"]["bad.gguf"]["expected"], json!("0".repeat(64)), "both sides in the answer");
     assert_eq!(job["files"]["bad.gguf"]["sha256"], json!(sha(&b"other".repeat(1000))));
+}
+
+/// The last file's row and the end of the check are two writes. A download that was `ready` between them stood beside `checking`, and its
+/// agent, asking for the next file at once, was given this check, which had nothing left to read (#654).
+#[test]
+fn a_download_is_ready_when_its_check_has_ended_and_not_with_its_last_row() {
+    let stand = Stand::new("ready-at-the-end", Vec::new());
+    let path = stand.folder.path.join("good.gguf");
+    std::fs::write(&path, b"good").unwrap();
+    let row = json!({"name": "good.gguf", "kind": "model", "size": 4, "oid": sha(b"good")});
+    let local = json!({"good.gguf": local_row(&path)});
+    let (works, _, results) = ModelVerify::work_of(std::slice::from_ref(&row), &local, Vec::new());
+    let doc = json!({"id": "job-1", "repo": "author/repo", "done": false, "files": {}, "startedAt": 1.0});
+    let verify = ModelVerify::of(&stand.app);
+    verify.jobs().push(("job-1".to_string(), VerifyJob { doc: Coerce::fields(&doc), results }));
+    let download =
+        json!({"status": "done", "done": true, "filePaths": ["repo/good.gguf"], "verifyFiles": [row], "verifyJobId": "job-1"});
+    let said = || {
+        let row = DownloadView::of(&stand.app, "codex").row("dl-1", &download);
+        (row["files"][0]["integrity"].clone(), row["integrity"]["state"].clone(), row["ready"].clone())
+    };
+
+    verify.with_job("job-1", |job| ModelVerify::store(job, &works[0], Ok(&sha(b"good"))));
+    assert_eq!(said(), (json!("same"), json!("checking"), json!(false)), "negative: the last row is in, the check still runs");
+    verify.run("job-1", works);
+    assert_eq!(said(), (json!("same"), json!("checked"), json!(true)), "the check ended");
 }
 
 #[test]

@@ -55,9 +55,18 @@ default:
       }
       trap memory_peak EXIT
 
+# The report of the merge request, the last of the six to start (issue #654): it names this pipeline, so it is written while the other
+# five run. With `needs: []` this job came first and failed before the report was there, 67 times in two weeks.
 mr-report:
   image: python:3.12
-  needs: []
+  needs:
+    - checks
+    - rust
+    - rust-conformance
+    - rust-admin-conformance
+    - rust-scout-conformance
+  # It reads no file of theirs. Without this line it would take the programs of `rust`, and could not be run again once they expire.
+  dependencies: []
   variables:
     GIT_DEPTH: "0"
   rules:

@@ -60,21 +60,31 @@ impl Draining {
         }
         pids.retain(|pid| *pid > 0 && *pid != std::process::id());
         // A killed writer or a container restart can leave a file without its reader.
-        if let Ok(entries) = fs::read_dir(&folder) {
-            for file in entries.flatten() {
-                if let Some(pid) = file.file_name().to_str().and_then(|name| name.parse::<u32>().ok())
-                    && !pids.contains(&pid)
-                    && !Signals::alive(i64::from(pid))
-                {
-                    drop(fs::remove_file(file.path()));
-                }
-            }
-        }
+        Self::clear(&folder, |pid| !pids.contains(&pid) && !Signals::alive(i64::from(pid)));
         let legacy = previous
             .as_ref()
             .and_then(|state| Legacy::from_state(state, &config.journal_folder))
             .filter(|legacy| pids.contains(&legacy.pid));
         Self { folder, pids, legacy }
+    }
+
+    /// The process whose report a file here is: whole, under its number, or the temporary file of its write, which a process that ends in
+    /// the middle of one leaves (#654). `None` for any other file.
+    fn writer_of(name: &str) -> Option<u32> {
+        let number = |word: &str| word.parse::<u32>().ok().filter(|pid| pid.to_string() == word);
+        match AtomicFile::of_temporary(name) {
+            Some((report, writer)) => number(report).filter(|pid| *pid == writer),
+            None => number(name),
+        }
+    }
+
+    /// Removes the reports of the processes that `ended`, and no other file.
+    fn clear(folder: &Path, ended: impl Fn(u32) -> bool) {
+        for file in fs::read_dir(folder).into_iter().flatten().flatten() {
+            if file.file_name().to_str().and_then(Self::writer_of).is_some_and(&ended) {
+                drop(fs::remove_file(file.path()));
+            }
+        }
     }
 
     pub(crate) fn empty(&self) -> bool {
@@ -142,7 +152,7 @@ impl Draining {
         self.pids.retain(|pid| {
             let file = self.folder.join(pid.to_string());
             if !Signals::alive(i64::from(*pid)) {
-                drop(fs::remove_file(file));
+                Self::clear(&self.folder, |writer| writer == *pid);
                 return false;
             }
             let report = if let Some(legacy) = self.legacy.as_mut().filter(|legacy| legacy.pid == *pid) {
@@ -225,6 +235,52 @@ mod tests {
         let mut view = json!({"time":100,"agents":{}});
         older.include(&mut view, || time.replace(101.0 + EntrySocket::STALE_SECONDS));
         assert_eq!(view["missingDrains"], json!([pid]));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A process that ends between the two halves of a report's write leaves the temporary one, under a name nobody looked for (#654).
+    #[test]
+    fn a_process_that_ended_in_the_middle_of_its_report_leaves_no_file_and_the_files_of_others_stay() {
+        let root = std::env::temp_dir().join(format!("caravan-drain-half-{}", std::process::id()));
+        let config = ProxyConfig::from_lookup(|name| match name {
+            "CARAVAN_RUST_ENTRY_PORT" => Some("23998".to_string()),
+            "CARAVAN_DATA_DIR" => Some(root.display().to_string()),
+            _ => None,
+        })
+        .unwrap();
+        let folder = Draining::folder(&config.state_file);
+        fs::create_dir_all(&folder).unwrap();
+        let mut ended = std::process::Command::new("true").spawn().unwrap();
+        let (left, runs) = (ended.id(), std::process::id());
+        ended.wait().unwrap();
+        let theirs = [left.to_string(), format!("{left}.{left}.3.tmp"), format!("{left}.{left}.12.tmp")];
+        let mut others = vec![
+            "writer".to_string(),
+            runs.to_string(),
+            format!("{runs}.{runs}.3.tmp"),
+            format!("{left}.{runs}.3.tmp"),
+            format!("{left}.{left}.x.tmp"),
+            format!("{left}.{left}..tmp"),
+            format!("{left}.3.tmp"),
+            format!("{left}.tmp"),
+            format!("a.{left}.{left}.3.tmp"),
+        ];
+        others.sort();
+        let put = || theirs.iter().chain(&others).for_each(|name| fs::write(folder.join(name), "{}").unwrap());
+        let there = || {
+            let names = fs::read_dir(&folder).unwrap().flatten();
+            let mut names: Vec<String> = names.map(|file| file.file_name().into_string().unwrap()).collect();
+            names.sort();
+            names
+        };
+
+        put();
+        let mut serving = Draining { folder: folder.clone(), pids: BTreeSet::from([left, runs]), legacy: None };
+        serving.include(&mut json!({"agents": {}}), || 100.0);
+        assert_eq!(there(), others, "a predecessor of this process left while it served");
+        put();
+        Draining::before(&config, || 100.0);
+        assert_eq!(there(), others, "one was killed before this process came, and nobody named it");
         fs::remove_dir_all(root).unwrap();
     }
 

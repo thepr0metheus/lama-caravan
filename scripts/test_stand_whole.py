@@ -43,6 +43,7 @@ STAND = ROOT / "scripts" / "stand"
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(STAND)]
 sys.dont_write_bytecode = True
 
+from _outside import SilentOutside  # noqa: E402
 from fake_llama import FakeServer  # noqa: E402
 from fake_vllm import FakeVllm  # noqa: E402
 from stand import Stand, StandControllerApi  # noqa: E402
@@ -63,7 +64,8 @@ class StandRun:
             (linked / f"caravan-{key}").symlink_to(path)
         meminfo = base / "meminfo"
         meminfo.write_text(self.kernel_words(Stand.RAM), encoding="utf-8")
-        env = {**os.environ, "CARAVAN_STAND_DIR": str(self.folder), "CARAVAN_STAND_PROGRAMS": str(linked), "PYTHONDONTWRITEBYTECODE": "1",
+        self.outside = SilentOutside()
+        env = {**os.environ, **self.outside.env(), "CARAVAN_STAND_DIR": str(self.folder), "CARAVAN_STAND_PROGRAMS": str(linked), "PYTHONDONTWRITEBYTECODE": "1",
                "CARAVAN_SCOUT_MEMINFO": str(meminfo)}
         self.log = base / "stand.log"
         with self.log.open("w", encoding="utf-8") as log:

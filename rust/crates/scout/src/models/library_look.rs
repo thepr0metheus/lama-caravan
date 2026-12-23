@@ -14,7 +14,7 @@ use rules::{Coerce, LibraryMark, ModelFiles, TableFolders, WeightFormats};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 /// Where a named library would be on this machine: what `POST /api/llama-node/cache/off` reads models from, and what it refuses.
@@ -165,7 +165,13 @@ impl LibraryLook {
                 drop(told.send(Self::look(&path, &splits, &formats)));
             })
             .map_err(|error| AppError::with_status(format!("no thread to look at {shown} with: {error}"), 500))?;
-        Ok(heard.recv_timeout(self.wait).unwrap_or_else(|_| json!({"path": shown, "state": "silent"})))
+        Ok(self.heard(&heard, &shown))
+    }
+
+    /// What the look of `shown` said within the wait, or that the folder is silent, with no count made up for it. An answer that is there
+    /// already is the answer, however short the wait (#654).
+    fn heard(&self, look: &Receiver<Value>, shown: &str) -> Value {
+        look.recv_timeout(self.wait).unwrap_or_else(|_| json!({"path": shown, "state": "silent"}))
     }
 
     fn look(path: &Path, splits: &SplitGguf, formats: &WeightFormats) -> Value {
@@ -370,26 +376,57 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    /// A folder of one model whose look does not end by itself, and its mark: the look reads the mark last, and this one is a pipe, read
+    /// once somebody writes to it. A folder of many files is no such folder: it was read before its look was waited for (#654).
+    fn hung(name: &str) -> (PathBuf, PathBuf) {
+        let root = folder(name);
+        put(&root, "Model/author/m.gguf");
+        let mark = root.join(LibraryMark::NAME);
+        assert!(std::process::Command::new("mkfifo").arg(&mark).status().unwrap().success(), "no pipe at {}", mark.display());
+        (root, mark)
+    }
+
     #[test]
     fn a_folder_that_does_not_answer_in_time_is_said_silent() {
-        let root = folder("silent");
-        for at in 0..2000 {
-            fs::write(root.join(format!("m{at}.gguf")), b"GGUF").unwrap();
-        }
-        // No wait at all, and a look that reads two thousand entries: it cannot have answered by the time it is asked.
-        let impatient = LibraryLook::waiting(splits(), Duration::ZERO);
+        let (silent, unwritten) = hung("silent");
+        let impatient = LibraryLook::waiting(splits(), Duration::from_millis(50));
         assert_eq!(
-            impatient.answer(Some(root.to_str().unwrap()), None).unwrap(),
-            json!({"path": root.display().to_string(), "state": "silent"}),
+            impatient.answer(Some(silent.to_str().unwrap()), None).unwrap(),
+            json!({"path": silent.display().to_string(), "state": "silent"}),
             "a look slower than the wait is said silent, with no count and no mark made up"
         );
-        let patient = LibraryLook::new(splits());
+        let (late, mark) = hung("late");
+        let patient = LibraryLook::waiting(splits(), Duration::from_secs(60));
+        let said = std::thread::scope(|scope| {
+            let look = scope.spawn(|| patient.answer(Some(late.to_str().unwrap()), None).unwrap());
+            fs::write(&mark, r#"{"name": "Main"}"#).unwrap();
+            look.join().unwrap()
+        });
         assert_eq!(
-            patient.answer(Some(root.to_str().unwrap()), None).unwrap()["models"],
-            json!(2000),
-            "negative: within the wait, the same folder is counted"
+            (said["state"].clone(), said["name"].clone(), said["models"].clone()),
+            (json!("folder"), json!("Main"), json!(1)),
+            "negative: a folder that answers within the wait is said whole"
         );
-        fs::remove_dir_all(&root).unwrap();
+        // The first look is still at its mark: written to, its thread ends before the folder goes.
+        fs::write(unwritten, "{}").unwrap();
+        for gone in [silent, late] {
+            fs::remove_dir_all(gone).unwrap();
+        }
+    }
+
+    /// The rule of the wait, with no folder and no speed of a disk in it (#654).
+    #[test]
+    fn an_answer_that_is_there_already_is_said_though_nothing_is_waited() {
+        let look = LibraryLook::waiting(splits(), Duration::ZERO);
+        let (told, heard) = channel();
+        let answer = json!({"path": "/models", "state": "folder", "marked": false, "name": "", "models": 2000, "more": false});
+        told.send(answer.clone()).unwrap();
+        assert_eq!(look.heard(&heard, "/models"), answer, "the wait is over, and the answer is there: it is the answer");
+        assert_eq!(
+            look.heard(&heard, "/models"),
+            json!({"path": "/models", "state": "silent"}),
+            "negative: no answer there, and none is made up"
+        );
     }
 
     #[test]

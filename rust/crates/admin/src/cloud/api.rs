@@ -198,7 +198,7 @@ impl<'app> CloudApi<'app> {
                 }
             }
         }
-        let (version, source) = catalog.codex_client_version();
+        let (version, source) = catalog.known_client_version();
         json!({"endpoints": catalog.endpoints_report(), "codexClientVersion": {"value": version, "source": source}})
     }
 }

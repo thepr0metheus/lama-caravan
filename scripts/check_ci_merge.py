@@ -24,7 +24,7 @@ class MergeChecks:
     KEYS = {
         "workflow": "rules",
         "default": "tags interruptible timeout before_script",
-        "mr-report": "image needs variables rules script",
+        "mr-report": "image needs dependencies variables rules script",
         "checks": "image before_script script",
         "rust": "image variables cache script artifacts",
         "rust-conformance": CONFORMANCE,
@@ -95,6 +95,8 @@ class MergeChecks:
             if name.endswith("-conformance"):
                 if not self.ci.jobs[name].needs_rust or outline.scalars.get(("variables", "CARAVAN_RUST_REQUIRED")) != '"1"':
                     yield f"{name}: нужны программы rust и CARAVAN_RUST_REQUIRED"
+        if sorted(self.ci.outline("mr-report").items.get(("needs",), [])) != sorted(set(self.STEPS) - {"mr-report"}):
+            yield "mr-report: стартует последним из шести, иначе он ищет доклад раньше, чем доклад написан (#654): в needs — остальные пять"
         yield from self.cargo_problems()
 
     def cargo_problems(self):

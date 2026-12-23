@@ -49,7 +49,7 @@ Below it stand the library crates, `rules`, `files`, `net`, `plumbing`, `wire` a
 |---|---|---|
 | `rust/crates/rules/src/app_error.rs` | The one kind of refusal; carries an HTTP status (default 400). The server maps it to a JSON error response. | `AppError` |
 | `rust/crates/plumbing/src/commands.rs` | A question to the machine's tools, as a parameter. A tool that did not run is an answer (`NoAnswer`), never a crash; `ToolAnswer` (`proxies/service.rs`) says it as `{ok, code, stdout, stderr}`, with `code: -1`. | `Commands`, `SystemCommands`, `Ran`, `NoAnswer` |
-| `rust/crates/files/src/atomic.rs` | A file replaced whole: a temporary file beside the target (`name.<pid>.tmp`), then a rename, so readers never see a partial file. Optional 0600 from the first byte. | `AtomicFile` (`write`, `write_private`, `narrow`) |
+| `rust/crates/files/src/atomic.rs` | A file replaced whole: a temporary file beside the target (`name.<pid>.<thread>.tmp`), then a rename, so readers never see a partial file. Optional 0600 from the first byte. | `AtomicFile` (`write`, `write_private`, `narrow`, `of_temporary`) |
 | `rust/crates/plumbing/src/http_client.rs` | A program asking over HTTP: the controller, a scout, a cell, an engine, the hub. One request on one connection. | `HttpClient`, `HttpError` |
 | `rust/crates/rules/src/python_json.rs` | A JSON value as Python's `json.dumps` writes it, to the byte: the files stay as they were, and the arguments of a tool call go inside a string a model reads. | `PythonJson` |
 | `common/artifacts.rs` | Which folders are models in their own right — a hub cache (`hf-cache`), a safetensors checkpoint, a folder a package's table of models names (#437, of the kind `table` since #438: the row says its runner). Outermost only: a snapshot directory inside a cache matches the rule too, but naming it as well would let one move carry half a model off. What a COPY weighs counts real files once, links never (a cache holds every blob under a link as well). A store's look (`models/store_probe.rs`) is this same program as a child process, so the models disk and a library are walked by the same lines. `/api/state`'s checkpoint rows (`models/checkpoints.rs` `st_artifacts`) are this same walk since issue #168: before that they were a walk of their own, grouping by every folder naming a `.safetensors`, and each snapshot of a cache — and the folder of the empty marker files `.no_exist` — came to the board as a file of its own to launch. | `ModelArtifacts` (`dirs`, `folder_weight`, `hidden`, `kind`) |
@@ -1805,10 +1805,12 @@ for six hours, after the network was back. The two counts are kept apart (`failC
 `retry_endpoint` the panel's retry button — 401/403 on spend/limit endpoints stay soft); (3) the
 codex `client_version`: `CARAVAN_CODEX_CLIENT_VERSION` env verbatim, else
 max(npm `@openai/codex` latest cached 24 h, floor 0.160.0) — the floor matters because npm lags
-behind the version gate newer subscription models require.
+behind the version gate newer subscription models require. A read of the board says the version as it is kept
+(`known_client_version`) and has a copy a day old asked again in a thread: until #654 the read itself waited for npm, 8 s for each of
+its addresses, and a silent network held every board. A call to the subscription waits for npm (`codex_client_version`).
 Owns: `state/model-catalog.json`, the refresh thread, breaker state.
 Key functions: `guarded_call`, `record_ok`/`record_fail`, `endpoint_blocked`, `endpoints_report`,
-`retry_endpoint`, `effective_codex_client_version`, `cached_model_ids`, `store_models`,
+`retry_endpoint`, `codex_client_version`, `known_client_version`, `cached_model_ids`, `store_models`,
 `models_stale`, `kick_refresh`.
 
 ## `cloud/pricing.rs`

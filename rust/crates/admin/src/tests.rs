@@ -342,6 +342,8 @@ impl TestApp {
             ("LLAMA_MODELS_DIR".to_string(), text(folder.join("models"))),
             ("HOME".to_string(), text(folder.join("home"))),
             ("CARAVAN_TEST_ALIAS_IDS".to_string(), "1".to_string()),
+            // No test asks the internet: port 0 refuses at once. A test of what the internet says names its own stand-in (#654).
+            (App::OUTSIDE.to_string(), "http://127.0.0.1:0".to_string()),
         ]);
         all.extend(vars.iter().map(|(name, value)| ((*name).to_string(), (*value).to_string())));
         let env = Environment::of(all, folder.join("home"));
