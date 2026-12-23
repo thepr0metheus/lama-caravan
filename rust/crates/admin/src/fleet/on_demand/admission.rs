@@ -153,18 +153,24 @@ pub(super) struct GroupRules<'app, 'doc> {
     pub(super) app: &'app App,
     /// The reading.
     pub(super) kept: Kept<'doc>,
-    transfer_at: OnceCell<f64>,
+    /// The moment of this reading, one for everything it says (`now`).
+    read_at: OnceCell<f64>,
 }
 
 impl<'app, 'doc> GroupRules<'app, 'doc> {
     /// The rules of `app` over `doc`.
     pub(super) fn of(app: &'app App, doc: &'doc Document) -> Self {
-        Self { app, kept: Kept::of(doc), transfer_at: OnceCell::new() }
+        Self { app, kept: Kept::of(doc), read_at: OnceCell::new() }
     }
 
-    /// Compare every run and transfer verdict in this reading against the same instant (#734).
+    /// The moment of this reading: every run, load and transfer verdict in it is weighed against the same instant (#734).
+    pub(super) fn now(&self) -> f64 {
+        *self.read_at.get_or_init(|| self.app.now())
+    }
+
+    /// Whether the report heard `at` is still the machine's word at that moment.
     pub(super) fn current_transfer_report(&self, at: Option<f64>) -> bool {
-        let now = *self.transfer_at.get_or_init(|| self.app.now());
+        let now = self.now();
         super::view::GroupView::current_report(self.app, at, now) && at.is_some_and(|seen| seen <= now)
     }
 

@@ -3,10 +3,38 @@
 //! group let go of — the assembly on it held to stop there, and to go on with its work on the group's card once it stopped (`leaving`,
 //! `move_on`). One reason to change: what the switch takes the cards to be before it decides anything on them.
 
-use super::switch::{GroupSwap, SwapPhase};
+use super::switch::{GroupSwap, Lane, OnDemandSwitch, SwapPhase};
 use super::view::GroupView;
 use crate::domain::on_demand::OnDemandGroup;
+use crate::fleet::reports::HostReport;
 use plumbing::log::Log;
+
+impl Lane {
+    /// Takes just `cell` off the card, which it left at `now`.
+    pub fn leave(&mut self, cell: &str, now: f64) {
+        self.holders.retain(|(on, _)| on != cell);
+        self.left_at = Some(now);
+    }
+
+    /// Lets go of the swap under way with nothing said of it: the rule gives the card anew.
+    pub(super) fn settle(&mut self) {
+        (self.phase, self.began, self.idle) = (SwapPhase::Steady, None, None);
+    }
+
+    /// Whether a run left the card within the minute before `since`: a start is asked again that long (`OnDemandSwitch::TRIES`).
+    pub(super) fn left_lately(&self, since: f64) -> bool {
+        self.left_at.is_some_and(|left| since - left <= OnDemandSwitch::RETRY_EVERY * f64::from(OnDemandSwitch::TRIES))
+    }
+
+    /// Keeps the residents `stays` names: the others left by `now`.
+    fn keep_only(&mut self, stays: impl Fn(&str) -> bool, now: f64) {
+        let before = self.holders.len();
+        self.holders.retain(|(on, _)| stays(on));
+        if self.holders.len() < before {
+            self.left_at = Some(now);
+        }
+    }
+}
 
 impl GroupSwap {
     /// The lanes kept to the group's cards and its machine's word: a lane for each card of the group, with the assemblies
@@ -26,21 +54,30 @@ impl GroupSwap {
                 };
                 let lane = self.lanes.entry(card).or_default();
                 if !lane.moving().contains(&cell.cell.as_str()) {
+                    // A run that began after its place was kept is another one, started again past the switch: its turn begins anew.
+                    let again =
+                        |since: f64| cell.started_at.is_some_and(|at| at as f64 > since + HostReport::STEADY_SECONDS as f64);
+                    if lane.held(&cell.cell).is_some_and(again) {
+                        lane.leave(&cell.cell, now);
+                    }
                     lane.keep(&cell.cell, now);
                 }
             }
             let up =
                 |card: u32, cell: &str| view.cells.iter().any(|view| view.up && view.card == Some(card) && view.cell == cell);
             for (card, lane) in &mut self.lanes {
-                lane.holders.retain(|(on, _)| up(*card, on));
+                lane.keep_only(|on| up(*card, on), now);
             }
         }
-        for lane in self.lanes.values_mut() {
+        let held = view.held_cards();
+        for (card, lane) in &mut self.lanes {
             let gone = |cell: &str| view.cell(cell).is_none();
-            lane.holders.retain(|(cell, _)| !gone(cell));
+            lane.keep_only(|cell| !gone(cell), now);
+            if held.contains(card) {
+                lane.left_at = Some(now);
+            }
             if lane.moving().iter().any(|cell| gone(cell)) {
-                lane.phase = SwapPhase::Steady;
-                (lane.began, lane.idle) = (None, None);
+                lane.settle();
             }
         }
         self.lanes.retain(|card, lane| {

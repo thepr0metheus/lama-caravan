@@ -27,11 +27,6 @@ impl Cells {
         self.table.all().iter().map(|(_, cell)| Value::Object(self.view_with(cell, &mut look))).collect()
     }
 
-    /// The single-cell view older controllers read: the first cell's.
-    pub fn first_view(&self) -> Value {
-        self.views().into_iter().next().unwrap_or_else(|| json!({"running": false, "phase": "idle"}))
-    }
-
     /// The view of one cell.
     pub fn view(&self, cell: &Cell) -> Map<String, Value> {
         self.view_with(cell, &mut OneLook::default())
@@ -44,6 +39,10 @@ impl Cells {
         view.insert("id".to_string(), json!(cell.id));
         Self::with_ready(cell, &mut view);
         Self::with_peak(cell, &mut view);
+        // Beside `running`, which stays the word a request is sent by (issue #751); no word at all of a run that does not load.
+        if self.loading(cell) {
+            view.insert("loading".to_string(), json!(true));
+        }
         view
     }
 

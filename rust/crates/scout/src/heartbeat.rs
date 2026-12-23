@@ -91,6 +91,14 @@ impl Heartbeat {
         }
     }
 
+    /// Whether a cell of `views` is on its way up: its start under way, or its run loading.
+    fn on_its_way(views: &[Value]) -> bool {
+        views.iter().any(|view| {
+            view.get("loading") == Some(&Value::Bool(true))
+                || view.get("phase").and_then(Value::as_str).is_some_and(|phase| Self::STARTING_PHASES.contains(&phase))
+        })
+    }
+
     /// One turn of the loop: beats, writes the outcome down, and says how long to rest. A scout nobody has paired yet has nobody to beat to: it records that it waits, rather than an error every minute. A short rest during a start, so that the admin UI receives download and loading progress in near-real-time.
     pub fn turn(&self) -> Duration {
         const DURING_A_START: u64 = 5;
@@ -98,11 +106,7 @@ impl Heartbeat {
         let status =
             if Coerce::truthy(self.config.get("controllerUrl").as_ref()) { self.outcome() } else { json!({"state": "unpaired"}) };
         self.record(&status);
-        let starting =
-            self.cells.views().iter().any(|view| {
-                view.get("phase").and_then(Value::as_str).is_some_and(|phase| Self::STARTING_PHASES.contains(&phase))
-            });
-        if starting {
+        if Self::on_its_way(&self.cells.views()) {
             return Duration::from_secs(DURING_A_START);
         }
         let said = self
@@ -147,5 +151,23 @@ impl Heartbeat {
         let status = self.outcome();
         self.record(&status);
         Ok(json!({"ok": true, "controllerUrl": url, "heartbeat": status}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Issue #751: a load was reported once a minute, for its cell has a process and stands `running` all along.
+    #[test]
+    fn a_cell_that_loads_is_on_its_way_until_it_answers() {
+        for phase in Heartbeat::STARTING_PHASES {
+            assert!(Heartbeat::on_its_way(&[json!({"id": "c1", "running": false, "phase": phase})]), "{phase}");
+        }
+        let ready = json!({"id": "c1", "running": true, "phase": "running", "ready": {"at": 1_000}});
+        assert!(!Heartbeat::on_its_way(std::slice::from_ref(&ready)), "negative: it answers");
+        let loads = json!({"id": "c2", "running": true, "phase": "running", "loading": true});
+        assert!(Heartbeat::on_its_way(&[ready, loads]), "one of the machine's cells loads");
+        assert!(!Heartbeat::on_its_way(&[json!({"id": "c1", "running": false, "phase": "stopped"})]), "negative: it stands");
     }
 }

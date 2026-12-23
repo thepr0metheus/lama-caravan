@@ -195,6 +195,12 @@ BREAKAGES = {
         ([], "rust/crates/scout/src/report.rs",
          'out.insert("service".to_string(), json!("caravan-scout"));',
          'out.insert("service".to_string(), json!("caravan-scout"));\n        out.insert("newPublicField".to_string(), json!(true));'),
+        # A field put into the report by the method of its own that says the runs and the cards (#751).
+        ([], "rust/crates/scout/src/report.rs",
+         'out.insert("gpusReadAt".to_string(), json!(look.at as i64));',
+         'out.insert("gpusReadAt".to_string(), json!(look.at as i64));\n        out.insert("newPublicField".to_string(), json!(true));'),
+        # A field the report says and the heartbeat does not carry: the group would go by the time the report came.
+        ([], "rust/crates/scout/src/report.rs", '"gpusReadAt",', ""),
     ],
     # What a request carries, named in one place (docs/vision-describe.md). Each breakage is the defect the guard is for.
     "check_media_parts": [

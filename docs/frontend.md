@@ -2706,10 +2706,10 @@ value is not its markup and is its owner's to say, and the height a person pulle
 | `starting`, `loading` | the caravan brings it, or a hand did | it comes onto the card, and how long a start takes |
 | `leaving` | the card is taken from it this minute | it gives the card up, and who comes next |
 | `free`, `busy` | it stands | write to it, and the caravan puts it on its card itself; who is on the card and what becomes of them (below); its last start |
-| `stuck` | it stands, no room is left, and the rule has weighed who is on the card and keeps them | it stands; who is on the card, and that the caravan takes nobody off; stop another model — under a message that waits, or cancel it; its last start |
+| `stuck` | it stands, and the memory of the card or of the machine is too little even with everybody off the card (`place.why` `no-room`) | it stands; who is on the card, and that the caravan takes nobody off; stop another model — under a message that waits, or cancel it; its last start |
 | `held` | an assembly outside the group holds the card | who, and that the caravan does not take it off |
 | `none` | no card of the group takes it | why, card by card, in figures |
-| `failed` | its last start failed | why, in the engine's words |
+| `failed` | its last start failed | why, in the engine's words; and where no model leaves a card for it any more with these settings (`place.why` `failed`), that, and what to do about it |
 | `quiet`, `silent` | the entry does not answer, or the machine does not | no model changes now |
 | `unsaid` | a state this page does not know | none |
 
@@ -2718,31 +2718,29 @@ is already cleared for the assembly or the assembly starts on it. The card's own
 `OnDemandTalk.now` puts it in the words `waits` has with no failure: the words, the strip and `comes` are the same as without one, and why the last
 start failed stands beside them — among the words over the field, and under the strip of a message that waits.
 
-Who is on the card is said by what the controller's rule does with them (`OnDemandPlace`, on-demand.js), and no word promises more. The first row
-that holds is said, in the rule's order:
+Who is on the card is said by what the controller does with them: `place` of the assembly's row (issue #751, `OnDemandPlace`, on-demand.js). The page
+works out nothing of its own. The first row that holds is said:
 
-| on the card | words |
+| `place` | words |
 |---|---|
-| a model of two cards is there or comes, or the controller has decided the swap (`draining`) | it finishes its answers and gives the card up: the rule asks for no figure (`release_for_pair`) |
-| the one written to has no figures of its own: changed since its last run, or never started well | it is started beside whoever is there; if the room is not enough, it does not start and the text comes back |
-| one there has none: its settings were saved while it runs, or nobody knows what it holds | it is named and stays on the card; stop it — «if there is not enough room» until the controller says that there is none and moves nobody |
-| nobody the rule can move is enough: it had 15 s to decide, and the controller still says `no-room` (`OnDemandSwap.keeps`, state `stuck`) | one: the caravan does not take it off, for even without it the memory of the card or the RAM of the machine is not enough; several: it takes none of them off, the room it can make is not enough |
-| one, and both are measured | «if there is no room beside it, it finishes its answers and gives the card up», and «but only if its room is enough for this model»; without the first «if» once the controller says there is no room (`no-room`) |
-| several, all measured | one of them at most goes, and only if its room is enough |
+| `why` is `no-room`: nobody leaves (state `stuck`) | one is there: the caravan does not take it off, for even without it the memory of the card or the RAM of the machine is not enough; several: it takes none of them off, the room it can make is not enough |
+| `why` is `unmeasured`: nobody leaves | each of `cells` is named and stays on the card, for nobody measured what it holds; stop it |
+| `alone`, and somebody `leaves` | nobody measured what the one written to needs, and why (its settings were changed, or it never started well): the caravan first takes everybody off, by name, and then starts it |
+| `leaves` is empty | who is on the card, and that there is room for this one too |
+| some of those on the card leave | who is on the card, and which of them the caravan takes off |
+| all of them leave, or a model of two cards is there or comes (`release_for_pair` asks for no figure) | they finish their answers and give the card up |
+| null | who is on the card, and no promise: the controller's figures are not of now, or the card is in a swap for another |
 
-The words advise a stop and no restart: between the stop and the start of a restart the card is free, the group puts the assembly that waits on it, and
-one of the two finds no room. Nor do they say «stop the others first» before a start beside them: with nobody waiting, the group fills a free card
-itself, with the one just stopped too (`take_idle`).
+So the words over the field, those under a message and the strip never disagree: all of them are the controller's one answer, the same before a message
+comes and while it waits. Which memory is short — the card's or the machine's — it does not say (`waits` is one word, `no-room`), so the words of
+`stuck` name both. Of two cards that take the model it names the one that frees first (`place.card`); while it says none the words name both and promise
+no single one.
 
-The answer does not say before the message whether there is room beside them, hence the first «if», nor before the rule decides whether the room of the
-one that goes is enough, hence the second. Which memory is short — the card's or the machine's — it does not say at all (`waits` is one word, `no-room`),
-so the words of `stuck` name both. They and the strip never stand together, and one takes the other's place in one drawing: `OnDemandSwap.movable`
-decides for both. A group of two cards whose cards both take the model
-names both and who is on them, and promises no single card: the rule clears the first it can.
+The words advise a stop and no restart: one started again keeps its card, and the one that waits waits on (`StartsByHand`, rust/crates/admin/src/fleet/on_demand/by_hand.rs).
 
 A start never measured is «not measured», no figure. `waitHtml` is what stands under a message that waits: `OnDemandSwap`'s strip, the same as
-Routing's, with the last start's failure under it where there was one, or the reason in words (`why`): the queue's own, but the words above where one on the card stays or this one is started beside it — «no
-room left on GPU 1» says nothing a person could do. `comes` says the card is promised to the assembly whatever becomes of the message. The field stands
+Routing's, with the last start's failure under it where there was one, or the reason in words (`why`): the queue's own, but the words above where nobody measured one of the two (`alone`, `unmeasured`) — «no
+room left on GPU 1» does not say why everybody leaves, nor whom a person has to stop. `comes` says the card is promised to the assembly whatever becomes of the message. The field stands
 open in every one of these states; it is shut only while a message waits. Pinned row by row, by the words seen, in `test_js_on_demand_talk.py`.
 
 - Owns: nothing.
@@ -3979,33 +3977,26 @@ assembly page and Routing read the same answer from `GET /api/on-demand/groups`.
 `"controller"` representing the same machine. `byOutput(outKey)` joins a Routing model to the assembly by its output id.
 `reason(outKey)` gives Routing's `pb-queue-why` line. An off group refuses requests at once.
 `swap(outKey)` gives Routing's `pb-swap` strip (`OnDemandSwap`, issue #743), which stands in the place of that line while the card
-comes to the model by a swap of its group. It repeats the controller's rule (`CardShare::step`, `Stay::free_at`) and makes no rule of
-its own: a resident gives its place up only with no answer and no queue, not before its slice (`sliceMinutes`) has run since it came
-onto the card (`switch.lanes[].holders[].since`), not before its agent has been quiet `waitSeconds` since its last answer (issue #744),
-and only a resident measured with its memory does. The first moment the rule allows is `OnDemandSwap.freeAt`; the controller and the
-page are held to one table of it, `contract/on_demand_stay.json`. While the slice runs the strip counts down to that moment, «not sooner
-than in M:SS»; after it, «after <model> answers and 10 s of quiet» with no countdown, and «after <model> answers» where the group waits
-0 s or the swap is decided already (`draining`); during the start, the load alone, by the last measured start.
+comes to the model by a swap of its group. Who leaves the card for it, and the first moment each may, the controller says in `place` of its row
+(issue #751, rust/crates/admin/src/fleet/on_demand/place.rs); the page has no copy of the rule. They leave together, so the strip goes by the last of
+them (`OnDemandSwap.last`). While the slice (`sliceMinutes`) of that one runs since it came onto the card (`switch.lanes[].holders[].since`), the strip
+counts down to its moment, «not sooner than in M:SS»; after it, «after <model> answers and 10 s of quiet» with no countdown, every one of them named
+where several leave; «after <model> answers» where the group waits 0 s or the swap is decided already (`draining`: `holder`, and `holders` for several);
+during the start, the load alone, by the last measured start. The moment of one that answers moves with the clock — it is its pause from now at the
+soonest —, so the countdown then goes to the end of its slice, which stands still.
 
-For `no-room` the strip weighs every card that takes the model (`cardFit.takes`), not the one `waits` names: that is the first busy card of
-the group, whichever frees first. It names the card with the earliest moment. A card the rule does not clear for this model is left out
-(`OnDemandSwap.cards`): one an assembly outside the group holds, one another assembly of the group waits for first. A card whose
-resident's moment passed more than 15 s ago (`OnDemandSwap.LATE`, three readings of the groups) while the controller still says no room is
-left out whole: the rule weighs only the resident quiet the longest, and where its memory is not enough nobody on the card moves — but for one
-quiet longer than that, whose slice is not over: the rule weighs it when it is. The 15 s run from the latest of three moments: the resident's own,
-the one the assembly has waited since (`queue.waitingSince`: a message that has just come is weighed at the group's next pass, and the page
-reads that at its next reading), and the one the rule was last free to decide from (`OnDemandGroup.openSince`). There is one start at a time on a
-machine, so they do not run while another model starts there, in this group or in another one (`OnDemandGroup.onMachine`), nor while an assembly
-moves onto the group's card. Every such card left out is `OnDemandSwap.keeps`: the rule moves nobody, and the machine's page says so
-(on-demand-talk.js). The moments are the controller's, so Routing reads them at the controller's clock (`BOARD_CLOCK`), not at the page's.
+The strip names the card the controller names, the one of the group that frees first. The moments are the controller's, so Routing reads them at the
+controller's clock (`BOARD_CLOCK`), not at the page's.
 
-`OnDemandPlace` is the card a request takes an assembly to and who is on it: `cards`, `others`, and what the rule does with them — `blind`: the
-assembly's own need is not known, so it is started beside them; `kept`: those it never takes off, for what they hold is not known; `cleared`: the
-card is given up whatever the figures are. The conversation of the machine's page says it in words (on-demand-talk.js). `whyWords` asks it too: the
-controller's `free` of a card somebody is on, for an assembly nobody weighed, is «starts beside …», not «there is room on the card».
+No strip where nobody leaves (`place.why`), where the controller promises nothing (`place` is null: its figures are not of now, the card is in a swap for
+another, the model takes two cards), for `behind`, `free` and `failed`, or for the model on the card: the line of why it waits stands there. The strip
+keeps one height, so a narrow panel cuts its words: each line says them whole in its hover.
 
-No strip where no card is left with a resident the rule moves, for `behind`, `free` and `failed`, or for the model on the card: the line of
-why it waits stands there. The strip keeps one height, so a narrow panel cuts its words: each line says them whole in its hover.
+`OnDemandPlace` is where a request takes an assembly and who is on that card: `cards`, `others`, `said` — the controller's `place` —, `leaving` — who gives
+the card up for it, by id: decided already, or once each may; null where nobody says — and `pairs`: a model of two cards is there or comes, and its
+cards are cleared by the pauses alone. The conversation of the machine's page says it in words (on-demand-talk.js). `whyWords` asks it too: «no room» of
+an assembly nobody measured is «first the caravan takes … off, then starts this one» (`onDemandWhyAlone`), and one that failed on a card given to it alone
+says what to do about it beside the failure (`onDemandWhyBarred`).
 
 `OnDemandGroup.lanes` reads `switch.lanes`, or the first card's lane for older controller answers. `turnOf(lane)` provides the
 slice figures where the controller gave a holder, a start time and a slice, and the group is on. `queue` is null when the proxy
@@ -4340,7 +4331,9 @@ nothing here finds a cell by a port.
 - `modelOf(out)` / `copies(out)` — the machine's model as its scout last said it (`entryModels`), and its cells.
 - `state(out)` — `running | stopped | starting | failed | unknown` from the scout's word on the model (an engine's model from
   its engine's state); a model the board does not have, or an output of any other kind, is `unknown` — never stopped, never
-  idle. A cloud output has none (`""`).
+  idle. A cloud output has none (`""`). A machine's model whose process is up and has not answered its health yet is `starting`
+  (issue #751): its scout says `loading: true` beside `running`, and its lamp is amber with the word beside it until it can answer.
+  Of two copies the one that answers makes the model `running`. An older scout sends no such word.
 - `name(out)` — the model's name, an engine's label (else "model · engine"), else the output's label; never a port, and ""
   when nothing names it. `topologyRouterOutputLabel` (routers.js) reads it, so every caption of an output reads the same.
 - `marks(out)` / `jobs(out)` — what the model does, as the cell card's chips draw it.

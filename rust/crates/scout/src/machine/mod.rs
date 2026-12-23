@@ -5,6 +5,7 @@ mod drives;
 mod gpus;
 mod hardware;
 mod listeners;
+mod looks;
 mod resources;
 mod thermometers;
 mod ufw;
@@ -12,6 +13,7 @@ mod ufw;
 pub use gpus::GpuProbe;
 pub use hardware::{Hardware, HardwareSystem, SysRoot};
 pub use listeners::Listeners;
+pub use looks::{CardsLook, RunsHere, RunsNow};
 pub use resources::{Resources, Rounded};
 pub use thermometers::Thermometers;
 pub use ufw::UfwRules;
@@ -19,34 +21,22 @@ pub use ufw::UfwRules;
 use crate::commands::Commands;
 use crate::config::ScoutConfig;
 use crate::paths::ScoutPaths;
+use looks::{Kept, OfRuns};
 use os::clock::Clock;
 use rules::{BaseUrl, Coerce, Temperatures, TemperaturesUnread};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, UdpSocket};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
-
-/// An answer kept for a while, and when it was asked: 0 for never.
-#[derive(Debug, Default)]
-struct Kept<T> {
-    answer: T,
-    at: f64,
-}
-
-impl<T: Clone> Kept<T> {
-    fn fresh(&self, now: f64, lasts: f64) -> Option<T> {
-        (self.at != 0.0 && now - self.at < lasts).then(|| self.answer.clone())
-    }
-}
 
 /// What the probes last answered.
 #[derive(Debug, Default)]
 struct Answers {
     drives: drives::Drives,
-    cards: Kept<(Vec<Value>, String)>,
-    apps: Kept<Option<Vec<Value>>>,
+    cards: OfRuns<CardsLook>,
+    apps: OfRuns<Option<Vec<Value>>>,
     listening: Kept<Option<BTreeSet<i64>>>,
     firewall: BTreeMap<String, Kept<Value>>,
     hardware: Kept<Value>,
@@ -67,6 +57,8 @@ pub struct Machine {
     meminfo: PathBuf,
     /// Where this machine's kernel keeps its thermometers (`ScoutPaths::hwmon`).
     hwmon: SysRoot,
+    /// Who knows the cells' runs; nobody on a machine whose cells are not put together yet.
+    runs: OnceLock<Arc<dyn RunsHere>>,
 }
 
 impl Machine {
@@ -97,31 +89,39 @@ impl Machine {
         linux: bool,
     ) -> Self {
         let (meminfo, hwmon) = (paths.meminfo.clone(), SysRoot::at(paths.hwmon.clone()));
-        Self { config, commands, clock, answers: Mutex::new(Answers::default()), linux, meminfo, hwmon }
+        Self { config, commands, clock, answers: Mutex::new(Answers::default()), linux, meminfo, hwmon, runs: OnceLock::new() }
+    }
+
+    /// From now on `runs` says the cells' runs here: the looks at the cards go by them. The first word stands.
+    pub fn with_runs(&self, runs: Arc<dyn RunsHere>) {
+        drop(self.runs.set(runs));
+    }
+
+    fn runs(&self) -> RunsNow {
+        // absent-ok: a machine of no cells has no run that comes or goes.
+        self.runs.get().map(|here| here.runs()).unwrap_or_default()
     }
 
     fn answers(&self) -> MutexGuard<'_, Answers> {
         self.answers.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn cards(&self) -> (Vec<Value>, String) {
-        let now = self.clock.epoch();
-        if let Some(kept) = self.answers().cards.fresh(now, Self::CARDS_LAST) {
+    /// The last look at the cards, taken again after 10 s, so polling `/api/state` does not spawn `nvidia-smi` on every request, and at once
+    /// when a cell's run came, got ready or went since (`OfRuns`). The runs are asked before the cards: a change during the look ends it.
+    pub fn look(&self) -> CardsLook {
+        let (runs, now) = (self.runs(), self.clock.epoch());
+        if let Some(kept) = self.answers().cards.fresh(&runs, now, Self::CARDS_LAST) {
             return kept;
         }
-        let read = GpuProbe::reading(self.commands.as_ref(), self.linux);
-        self.answers().cards = Kept { answer: read.clone(), at: now };
-        read
+        let (cards, error) = GpuProbe::reading(self.commands.as_ref(), self.linux);
+        let look = CardsLook { cards, error, at: now };
+        self.answers().cards.keep(look.clone(), runs, now);
+        look
     }
 
-    /// The cards, refreshed at most every 10 s, so polling `/api/state` does not spawn `nvidia-smi` on every request.
+    /// The cards of the last look.
     pub fn gpus(&self) -> Vec<Value> {
-        self.cards().0
-    }
-
-    /// Why `nvidia-smi` named no card at the last look, in its own words; "" when it named them, or is not installed here.
-    pub fn gpu_error(&self) -> String {
-        self.cards().1
+        self.look().cards
     }
 
     /// What the machine is made of and how its parts are wired (`hardware::Hardware`), read at most every minute.
@@ -165,7 +165,7 @@ impl Machine {
         empty.then(|| TemperaturesUnread::of(self.linux, mac, Thermometers::new(&self.hwmon).folder()).word())
     }
 
-    /// Per-process memory on the cards, refreshed at most every 5 s.
+    /// Per-process memory on the cards, kept 5 s and only while the cells' runs stay as they are, as the look at the cards is.
     pub fn compute_apps(&self) -> Vec<Value> {
         // absent-ok: the board draws a machine whose nvidia-smi did not answer as one with no process on its cards, as it always has.
         self.compute_apps_read().unwrap_or_default()
@@ -174,12 +174,12 @@ impl Machine {
     /// The same, and none where `nvidia-smi` did not answer: a peak weighs cards it read, and a card it could not read is not one a run
     /// left empty (#712). The one answer, cached for the report and for the watch over the peaks alike.
     pub fn compute_apps_read(&self) -> Option<Vec<Value>> {
-        let now = self.clock.epoch();
-        if let Some(kept) = self.answers().apps.fresh(now, Self::APPS_LAST) {
+        let (runs, now) = (self.runs(), self.clock.epoch());
+        if let Some(kept) = self.answers().apps.fresh(&runs, now, Self::APPS_LAST) {
             return kept;
         }
         let apps = GpuProbe::apps_read(self.commands.as_ref());
-        self.answers().apps = Kept { answer: apps.clone(), at: now };
+        self.answers().apps.keep(apps.clone(), runs, now);
         apps
     }
 

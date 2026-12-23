@@ -35,12 +35,15 @@ const cell = (cellId, name, over = {}) => ({ cellId, output: "mm:" + cellId, nam
   goes: { card: 1, reason: "busy" }, cardFit: { takes: [1], refused: [] }, ...over });
 const holds = (cellId, over = {}) => ({ card: 1, state: "steady", holders: [{ cellId, since: 800 }], next: null, since: null, ...over });
 const ON = { goes: { card: 1, reason: "on" } };
+/** Who leaves the card for the one written to and when, or that nobody does, in the controller's words (`place`, issue #751). */
+const GIVES = { place: { card: 1, leaves: [{ cellId: "c1", at: 1010 }], at: 1010, why: null, alone: false } };
+const NOBODY = { place: { card: 1, leaves: [], at: null, why: "no-room", alone: false } };
 /** What the controller says at each step of the swap: the reading's `mine` and the card's lane. */
 const STEP = {
-  busy: [{}, holds("c1")],
-  noRoom: [{ waits: { reason: "no-room", card: 1, expectSeconds: 24.6 } }, holds("c1")],
-  // The one on the card could go long ago, and the controller still says no room: the rule weighed it and keeps it.
-  stuck: [{ waits: { reason: "no-room", card: 1, expectSeconds: 24.6 }, queue: { ...QUEUE, waiting: 1, waitingSince: 950 } }, holds("c1"), { queue: { ...QUEUE, lastDoneAt: 900 } }],
+  busy: [GIVES, holds("c1")],
+  noRoom: [{ ...GIVES, waits: { reason: "no-room", card: 1, expectSeconds: 24.6 } }, holds("c1")],
+  // The rule weighed the one on the card and keeps it: even without it there is no room.
+  stuck: [{ ...NOBODY, waits: { reason: "no-room", card: 1, expectSeconds: 24.6 } }, holds("c1")],
   starting: [{ ...ON, waits: { reason: "starting", card: 1, since: 988, expectSeconds: 24.6 } }, { ...holds("c1"), state: "starting", holders: [], next: "c2", since: 988 }],
   clears: [{ ...ON, waits: { reason: "draining", card: 1, holder: "c1", since: 990, expectSeconds: 24.6 } }, { ...holds("c1"), state: "draining", next: "c2", since: 990 }],
   on: [ON, holds("c2")],
@@ -51,7 +54,7 @@ const STEP = {
   none: [{ goes: { card: null, reason: "none" }, cardFit: { takes: [], needMiB: 30720, refused: [{ card: 1, reason: "small", totalMiB: 24576 }] } }, holds("c1")],
 };
 const groupOf = (step, over = {}) => new OnDemandGroup({ id: "g1", hostId: "hotel", on: true, cards: [1], sliceMinutes: 2, waitSeconds: 10, heldBy: [],
-  cells: [cell("c1", "Qwen4", { ...ON, mark: "open", queue: { ...QUEUE, running: 1, lastDoneAt: 990 }, ...STEP[step][2] }), cell("c2", "Qwen3.8", STEP[step][0])],
+  cells: [cell("c1", "Qwen4", { ...ON, mark: "open", queue: { ...QUEUE, running: 1, lastDoneAt: 990 } }), cell("c2", "Qwen3.8", STEP[step][0])],
   switch: { state: "steady", holders: [], next: null, since: null, lanes: [STEP[step][1]], history: [] }, ...over }, 1000);
 
 const ANSWER = { mode: "text-chat", status: 200, text: "Hello! I am Qwen3.8.", ms: { first: 100, total: 600 }, tokens: { read: 20, written: 31 }, speed: { read: 300, written: 96.4 } };
@@ -125,10 +128,10 @@ PINS = [
      '''await both(async () => { const s = stand(); return { state: s.state(), order: s.order(), over: s.words("cell-chat-over"), lead: seen(s.of(".cw-lead")), box: s.box(),
           send: [s.words("cell-chat-send"), s.hook("cell-chat-send").disabled], off: s.all().includes(I.t("cwChatOff")) }; })''',
      json.dumps({"ru": {"state": "idle", "order": ["cell-chat-over", "cw-lead", "cell-chat-facts", "cell-chat-draft", "cw-chat-foot"],
-                        "over": "Модель стоит. Напишите ей, и Караван сам поставит её на GPU 1. Сейчас на карте Qwen4. Если рядом не хватит места, она закончит свои ответы и уступит карту. Но только если её места хватит этой модели. Старт ≈25 с.",
+                        "over": "Модель стоит. Напишите ей, и Караван сам поставит её на GPU 1. Сейчас на карте Qwen4. Она закончит свои ответы и уступит карту. Старт ≈25 с.",
                         "lead": "Прямо в сборку, мимо пулов и их маршрутов.", "box": {"value": "", "shut": False}, "send": ["Отправить", False], "off": False},
                  "en": {"state": "idle", "order": ["cell-chat-over", "cw-lead", "cell-chat-facts", "cell-chat-draft", "cw-chat-foot"],
-                        "over": "The model is stopped. Write to it, and the caravan puts it on GPU 1 itself. Qwen4 is on the card now. If there is no room beside it, it finishes its answers and gives the card up. But only if its room is enough for this model. A start takes ≈25 s.",
+                        "over": "The model is stopped. Write to it, and the caravan puts it on GPU 1 itself. Qwen4 is on the card now. It finishes its answers and gives the card up. A start takes ≈25 s.",
                         "lead": "Straight to the assembly, past the pools and their routes.", "box": {"value": "", "shut": False}, "send": ["Send", False], "off": False}}, ensure_ascii=False),
      "Т1, макет 1: слова над полем стоят первыми, поле и «Отправить» открыты, слов «Сборка не работает» нет"),
 
@@ -358,8 +361,8 @@ PINS = [
     ("cancel_that_did_not_go_through", "",
      '''await both(async () => { const s = stand({ script: { cancel: [new TypeError("Failed to fetch")] } }); await s.write(); s.doc.press('[data-t="cell-chat-cancel"]'); await settle(); await s.beat();
         return [s.words("cell-chat-wait"), s.hook("cell-chat-cancel").disabled, s.box().value]; })''',
-     json.dumps({"ru": ["Сообщение ждёт очереди · 1 с Отменить Сейчас на карте Qwen4. Если рядом не хватит места, она закончит свои ответы и уступит карту. Но только если её места хватит этой модели. Старт ≈25 с. Отменить не вышло: Failed to fetch", False, ""],
-                 "en": ["The message waits its turn · 1 s Cancel Qwen4 is on the card now. If there is no room beside it, it finishes its answers and gives the card up. But only if its room is enough for this model. A start takes ≈25 s. The message was not cancelled: Failed to fetch", False, ""]},
+     json.dumps({"ru": ["Сообщение ждёт очереди · 1 с Отменить Сейчас на карте Qwen4. Она закончит свои ответы и уступит карту. Старт ≈25 с. Отменить не вышло: Failed to fetch", False, ""],
+                 "en": ["The message waits its turn · 1 s Cancel Qwen4 is on the card now. It finishes its answers and gives the card up. A start takes ≈25 s. The message was not cancelled: Failed to fetch", False, ""]},
                 ensure_ascii=False),
      "отмена не дошла до контроллера: сообщение всё ещё ждёт, причина под ним, «Отменить» снова открыта"),
 

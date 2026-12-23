@@ -66,7 +66,7 @@ fn ask_machine(machine: &Machine, ask: &str) -> Value {
     }
     match ask {
         "gpus" => json!(machine.gpus()),
-        "gpu_error" => json!(machine.gpu_error()),
+        "gpu_error" => json!(machine.look().error),
         "compute_apps" => json!(machine.compute_apps()),
         "listeners" => machine.listeners(),
         "listening_ports" => json!(machine.listening_ports()),

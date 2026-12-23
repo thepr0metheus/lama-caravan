@@ -278,6 +278,58 @@ fn a_command_start_says_the_whole_volume_it_brings_not_the_file_it_is_on() {
     assert_eq!(rig.cells.table.startup(CELL)["phase"], json!("running"), "the start goes all the way to its process");
 }
 
+/// Issue #751: a start asked after a run that failed is not failed. While the files of a changed model came, the cell stood failed with the
+/// words of the run before: the group that had asked took them for the answer to its start, and the watchdog brought the old command back.
+#[test]
+fn a_start_after_a_failed_run_says_nothing_of_that_run() {
+    let gate = Arc::new(AtomicBool::new(false));
+    let held = Arc::clone(&gate);
+    let rig = CommandRig::with_controller(
+        "after-a-failure",
+        StandIn::serving(move |_| {
+            for _ in 0..10_000 {
+                if held.load(Ordering::SeqCst) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            StandIn::answer("200 OK", b"GGUF model")
+        }),
+    );
+    let start = |line: &str, files: &[&str], environment: Value| {
+        let payload = json!({"cellId": CELL, "ports": {"base": PORT, "upper": PORT}, "cellKind": "command", "command": line,
+            "shellLine": line, "modelFiles": files, "config": {"MODEL_NAME": "voice"}, "cacheModels": true, "env": environment});
+        Cells::start(&rig.cells, payload.as_object().unwrap().clone())
+    };
+    let view = || rig.cells.views().remove(0);
+    let comes = |phase: &str| {
+        for _ in 0..500 {
+            if view()["phase"] == phase {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    };
+    assert_eq!(start("echo CUDA error: out of memory; exit 3", &[], json!({})).unwrap()["ok"], true);
+    assert!(comes("error"), "{}", view());
+    assert!(view()["lastError"].as_str().unwrap().contains("out of memory"), "{}", view());
+    assert!(start(LINE, &[MODEL], json!(5)).is_err(), "a start refused");
+    assert_eq!(view()["phase"], "error", "negative: it changes nothing of a cell that failed: {}", view());
+    assert_eq!(start(LINE, &[MODEL], json!({})).unwrap()["ok"], true);
+    let said = view();
+    assert!(matches!(said["phase"].as_str(), Some("resolving" | "downloading")), "its files come: {said}");
+    assert_eq!(said.get("lastError").and_then(Value::as_str).unwrap_or_default(), "", "{said}");
+    let word = rig.cells.table.at(CELL).process.status().get("crashed").cloned();
+    assert_eq!(word, None, "the watchdog goes by this word");
+    gate.store(true, Ordering::SeqCst);
+    assert!(
+        rig.printed(&format!("root={}", rig.folder.path.join("cache").display())),
+        "and it goes on to its process: {}",
+        view()
+    );
+}
+
 // ── Issue #719: isolated adapter sync, SHA-256 verification, and fake-engine E2E with custom healthPath ──
 
 use crate::starts::StartRequest;

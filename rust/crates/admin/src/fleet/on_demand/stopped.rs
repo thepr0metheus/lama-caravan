@@ -44,7 +44,7 @@ impl OnDemandMemory {
     /// Under the same document lock as the host record. Only this host's consecutive reports count,
     /// including two delivered within one second. An empty report breaks the streak but an earlier
     /// sample can still arrive after it. Neither the scout's clock nor a timer orders these reports.
-    pub(in crate::fleet) fn transfer_report(&self, host: &str, report: &Value, now: i64) {
+    pub(super) fn transfer_report(&self, host: &str, report: &Value, now: i64) {
         let mut stops = self.stops.lock();
         if !stops.values().any(|stop| stop.host == host) {
             return;

@@ -273,7 +273,7 @@ fn transfer_respects_the_switch_and_reservations() {
     case.check(409);
     case.swaps.get_mut(FROM).unwrap().lanes.get_mut(&1).unwrap().phase = SwapPhase::Starting {
         to: LLAMA.into(),
-        from: None,
+        from: Vec::new(),
         since: 900.,
         tries: 0,
         waiting_vram: false,

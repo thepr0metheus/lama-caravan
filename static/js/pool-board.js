@@ -1516,7 +1516,7 @@ export class PoolBoard {
     const state = cells.state(out);
     const led = PoolBoard.LEDS[state] ?? "off";
     const said = escapeHtml(t(PoolBoard.cellStateWord(state)));
-    const word = state !== "running" && state !== "stopped" ? `<span class="pb-cell-state">${said}</span>` : "";
+    const word = state !== "running" && state !== "stopped" ? `<span class="pb-cell-state${led === "wait" ? " wait" : ""}">${said}</span>` : "";
     const name = escapeHtml(cells.name(out));
     // No port names a model of a machine's entry or a cell (enginePort); an engine's model keeps its engine's.
     const enginePort = PoolBoard.enginePort(out);

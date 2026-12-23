@@ -788,6 +788,18 @@ PINS = [
      "модель входа машины на карточке машины — первой, по имени, без порта (порт входа у всех моделей машины один), с числом "
      "копий — работающих и стоящих, со знаком работы (из того, что она сама говорит на выходе) и словом скаута о ней; в строке пула, в её цели и в списке "
      "мест — имя модели и машина; negative: порта нет нигде — ни входа машины, ни работающей копии"),
+    # ── a model that loads (issue #751): it has a process and answers nobody yet ──
+    ("lamp_of_a_model_that_loads",
+     '',
+     '(() => { const said = (loading) => { const T = TOPO(); if (loading) Object.assign(T.nodes[0].entryModels[0], { loading }); st.setTopology(T); const [b] = board();'
+     ' const card = part(b.modelsHtml(), \'data-pb-machine="box"\'); const row = item(card, \'<div class="pb-model\', \'data-pb-key="out:mm:coder"\'); const strip = b.modelDetailsHtml("out:mm:coder");'
+     ' const lamp = (h) => /class="(pb-led[^"]*)"/.exec(h)[1]; const state = (h) => /data-t-state="(\\w+)"/.exec(h)[1];'
+     ' return [state(row), lamp(row), (/class="(pb-cell-state[^"]*">[^<]*)</.exec(row) || [])[1] || "", state(strip), lamp(strip), /pb-machine-cells">([^<]*)</.exec(card)[1]]; };'
+     ' return [said(true), said(false)]; })()',
+     '[["starting","pb-led wait","pb-cell-state wait\\">starting","starting","pb-led wait","2 stopped · 1 starting · 1 failed"],'
+     '["running","pb-led","","running","pb-led","1 running · 2 stopped · 1 failed"]]',
+     "#751: пока модель загружается, лампочка жёлтая и рядом слово «стартует» того же цвета — в строке машины и в полосе под ней, и сводка машины считает её "
+     "стартующей; negative: ответила — лампочка горит, слова нет, как и у модели старого скаута, который о загрузке не говорит"),
     # ── a machine stands by its models (1.3.655): since 2026-11-07 a cell is a copy of one, no output of its own ──
     ("machine_stands_by_its_models",
      'const T = TOPO(); T.routers[0].outputs.push({ id: "eng:lone", upstreamType: "engine", upstreamHost: "10.0.0.9", upstreamPort: 11434, upstreamModel: "qwen3:8b",'
@@ -2173,10 +2185,12 @@ PINS = [
     ("swap_strip_in_the_panel_of_the_waiting_model",
      '',
      r"""(() => { const RUN = { state: "measured", at: 700, healthSeconds: 23.7, vramMiB: [{ card: 1, mib: 20480 }], ramMiB: 4096 };
-       const said = (slice, since, waits = { reason: "no-room", card: 1 }, run = RUN) => ({ ok: true, groups: [{ id: "g1", hostId: "hotel", cards: [1],
+       // Hermes answers: it may leave once its slice is over, and no sooner than its pause from now on. That is the controller's word (#751).
+       const gives = (at) => ({ card: 1, leaves: [{ cellId: "c1", at }], at, why: null, alone: false }), nobody = (why) => ({ card: 1, leaves: [], at: null, why, alone: false });
+       const said = (slice, since, waits = { reason: "no-room", card: 1 }, place = gives(Math.max(since + slice * 60, 1010))) => ({ ok: true, groups: [{ id: "g1", hostId: "hotel", cards: [1],
            sliceMinutes: slice, waitSeconds: 10, createdAt: 900, on: true,
-           cells: [{ cellId: "c1", output: "mm:coder", name: "Hermes", lastRun: run, mark: "open", queue: { waiting: 0, waitingSince: null, running: 1, lastDoneAt: 990 }, waits: null },
-                   { cellId: "c2", output: "mm:gemma", name: "Gemma", lastRun: RUN, mark: "held", queue: { waiting: 2, waitingSince: 990, running: 0, lastDoneAt: null }, waits }],
+           cells: [{ cellId: "c1", output: "mm:coder", name: "Hermes", lastRun: RUN, mark: "open", queue: { waiting: 0, waitingSince: null, running: 1, lastDoneAt: 990 }, waits: null },
+                   { cellId: "c2", output: "mm:gemma", name: "Gemma", lastRun: RUN, mark: "held", queue: { waiting: 2, waitingSince: 990, running: 0, lastDoneAt: null }, waits, place }],
            switch: { state: "steady", holders: [{ cellId: "c1", since }], next: null, since: null, history: [] } }] });
        // What a reader sees of the strip and what a screen reader names it by, read off the markup the panel draws — not a hook of the code.
        const seen = (answer, key = "out:mm:gemma") => { const [b] = board({ onDemand: () => ({ answer, at: 1000000 }) }); const html = b.modelDetailsHtml(key);
@@ -2186,12 +2200,9 @@ PINS = [
            role: /^<div class="pb-swap"[^>]*\brole="([^"]*)"/.exec(part)?.[1] ?? null, bar: /class="pb-swap-bar" role="img" aria-label="([^"]*)"/.exec(part)?.[1] ?? null,
            frame: [(part.match(/class="pb-swap-head"/g) || []).length, (part.match(/class="pb-swap-bar"/g) || []).length], why: html.includes('data-t="pb-queue-why"') }; };
        const starting = { reason: "starting", card: 1, since: 993, expectSeconds: 23.7 };
-       // Hermes is quiet since 900 and its slice is over: the rule could move it for 90 s and has not, its memory is not enough. Gemma waits for
-       // 40 s of them: the rule has weighed it (a message that has just come is weighed at the group's next pass, #746).
-       const kept = said(2, 600); kept.groups[0].cells[0].queue = { waiting: 0, waitingSince: null, running: 0, lastDoneAt: 900 };
-       kept.groups[0].cells[1].queue.waitingSince = 960;
+       const wait = { reason: "no-room", card: 1 };
        return { five: seen(said(5, 892)), two: seen(said(2, 892)), after: seen(said(2, 600)), load: seen(said(5, 892, starting)),
-         unmeasured: seen(said(5, 892, undefined, { state: "unmeasured" })), kept: seen(kept), holder: seen(said(5, 892), "out:mm:coder") }; })()""",
+         unmeasured: seen(said(5, 892, wait, { ...nobody("unmeasured"), cells: ["c1"] })), kept: seen(said(2, 600, wait, nobody("no-room"))), unsaid: seen(said(5, 892, wait, null)), holder: seen(said(5, 892), "out:mm:coder") }; })()""",
      '''{"five": {"text": "Swap on GPU 1 · not sooner than in 3:12 Hermes on the card 1:48 of 5:00 Hermes answers loading ≈24 s",
                 "name": "Swap on GPU 1 · not sooner than in 3:12", "role": "group",
                 "bar": "Hermes on the card 1:48 of 5:00 · Hermes answers · loading ≈24 s", "frame": [1, 1], "why": false},
@@ -2203,18 +2214,19 @@ PINS = [
                   "bar": "slice of 2:00 over · Hermes answers · loading ≈24 s", "frame": [1, 1], "why": false},
         "load": {"text": "Loading on GPU 1 · 0:07 of ≈24 s loading ≈24 s", "name": "Loading on GPU 1 · 0:07 of ≈24 s", "role": "group",
                  "bar": "loading ≈24 s", "frame": [1, 1], "why": false},
-        "unmeasured": {"strip": null, "why": true}, "kept": {"strip": null, "why": true}, "holder": {"strip": null, "why": false}}''',
+        "unmeasured": {"strip": null, "why": true}, "kept": {"strip": null, "why": true}, "unsaid": {"strip": null, "why": true}, "holder": {"strip": null, "why": false}}''',
      "#743, вариант «В»: в панели ждущей модели внизу «Маршрутизации» полоса стоит на месте строки «ждёт: на GPU 1 не осталось места». Видимый "
      "текст и имя для экранного чтеца: отрезок 5 и 2 мин дают «через 3:12» и «через 0:12», отрезок прошёл — «после ответа Hermes и 10 с тишины» без отсчёта (#744), "
      "загрузка — одна часть по прошлому старту. В каждом виде одна строка и одна полоса: место и высота те же. negative: модель на карте без "
-     "замера памяти карту не уступает — полосы нет, строка причины осталась; так же, когда срок Hermes прошёл 90 с назад, а перестановки всё нет "
-     "(ревью !1221, F2); в панели самой Hermes полосы нет"),
+     "замера памяти карту не уступает — полосы нет, строка причины осталась; так же, когда места не хватит и без Hermes (ревью !1221, F2) и когда контроллер "
+     "ещё не сказал, кто уйдёт (#751: `place` пуст); в панели самой Hermes полосы нет"),
     ("swap_strip_counts_on_between_readings",
      '',
      r"""(() => { const RUN = { state: "measured", at: 700, healthSeconds: 23.7, vramMiB: [{ card: 1, mib: 20480 }], ramMiB: 4096 };
        const said = () => ({ ok: true, groups: [{ id: "g1", hostId: "hotel", cards: [1], sliceMinutes: 5, waitSeconds: 10, createdAt: 900, on: true,
            cells: [{ cellId: "c1", output: "mm:coder", name: "Hermes", lastRun: RUN, mark: "open", queue: { waiting: 0, waitingSince: null, running: 1, lastDoneAt: 990 }, waits: null },
-                   { cellId: "c2", output: "mm:gemma", name: "Gemma", lastRun: RUN, mark: "held", queue: { waiting: 1, waitingSince: 990, running: 0, lastDoneAt: null }, waits: { reason: "no-room", card: 1 } }],
+                   { cellId: "c2", output: "mm:gemma", name: "Gemma", lastRun: RUN, mark: "held", queue: { waiting: 1, waitingSince: 990, running: 0, lastDoneAt: null }, waits: { reason: "no-room", card: 1 },
+                     place: { card: 1, leaves: [{ cellId: "c1", at: 1192 }], at: 1192, why: null, alone: false } }],
            switch: { state: "steady", holders: [{ cellId: "c1", since: 892 }], next: null, since: null, history: [] } }] });
        let now = 1000000, reading = { answer: said(), at: 1000000 };
        const [b] = board({ onDemand: () => reading, now: () => now });
@@ -2235,7 +2247,8 @@ PINS = [
      r"""(() => { const RUN = { state: "measured", at: 700, healthSeconds: 23.7, vramMiB: [{ card: 1, mib: 20480 }], ramMiB: 4096 };
        const answer = { ok: true, groups: [{ id: "g1", hostId: "hotel", cards: [1], sliceMinutes: 5, waitSeconds: 10, createdAt: 900, on: true,
            cells: [{ cellId: "c1", output: "mm:coder", name: "Hermes", lastRun: RUN, mark: "open", queue: { waiting: 0, waitingSince: null, running: 1, lastDoneAt: 990 }, waits: null },
-                   { cellId: "c2", output: "mm:gemma", name: "Gemma", lastRun: RUN, mark: "held", queue: { waiting: 1, waitingSince: 990, running: 0, lastDoneAt: null }, waits: { reason: "no-room", card: 1 } }],
+                   { cellId: "c2", output: "mm:gemma", name: "Gemma", lastRun: RUN, mark: "held", queue: { waiting: 1, waitingSince: 990, running: 0, lastDoneAt: null }, waits: { reason: "no-room", card: 1 },
+                     place: { card: 1, leaves: [{ cellId: "c1", at: 1192 }], at: 1192, why: null, alone: false } }],
            switch: { state: "steady", holders: [{ cellId: "c1", since: 892 }], next: null, since: null, history: [] } }] };
        // The controller's moment is 1000 s in each row; the page's own clock is off by `off` seconds, and the board has heard the controller's.
        const head = (off, heard = true) => { BOARD_CLOCK.offset = heard ? -off : 0;
@@ -2256,7 +2269,7 @@ PINS = [
        const answers = (running) => ({ ...none, running, page: { waiting: 0, waitingSince: null, running } });
        const said = (queue, why = null) => ({ ok: true, groups: [{ id: "g1", hostId: "hotel", cards: [1], sliceMinutes: 2, waitSeconds: 10, createdAt: 900, on: true,
            cells: [{ cellId: "c1", output: "mm:gemma", name: "Gemma", lastRun: RUN, mark: "open", queue: { ...none, running: 1, lastDoneAt: 990 }, waits: null },
-                   { cellId: "c2", output: "mm:coder", name: "Coder", lastRun: RUN, mark: why ? "held" : "open", queue, waits: why }],
+                   { cellId: "c2", output: "mm:coder", name: "Coder", lastRun: RUN, mark: why ? "held" : "open", queue, waits: why, place: { card: 1, leaves: [{ cellId: "c1", at: 1010 }], at: 1010, why: null, alone: false } }],
            switch: { state: "steady", holders: [{ cellId: why ? "c1" : "c2", since: 700 }], next: null, since: null, history: [] } }] });
        // What a person reads of the queue, line by line: the heads, the strip's words, the rows of what the model answers; and the state the panel says.
        const read = (answer, over = {}) => { const [b] = board({ onDemand: () => ({ answer, at: 1000000 }), slots: () => ({ "10.0.0.5:8092/Coder": 1 }), ...over });

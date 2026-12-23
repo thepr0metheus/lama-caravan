@@ -81,6 +81,11 @@ impl RunMeasure {
         Self::print(fields, &HostIds::canonical(&Coerce::stripped(slot.get("hostId"))), &Self::config(slot))
     }
 
+    /// The settings a start of `slot` goes by, in one word: that print, and the engine ID (#751).
+    pub fn settings_of(fields: &AssemblyFields, slot: &Value) -> String {
+        format!("{} {}", Self::print_now(fields, slot), PeakKeep::engine_of(slot))
+    }
+
     /// Whether what is `kept` (a record that carries the print of its run, `of`, and the engine ID it was measured under) is of a run of
     /// `config` with `values` on engine ID `engine_id` ("" for none) on machine `host`: `measured`, or `stale`. The one comparison every
     /// record of a run goes by, a measurement and a peak alike.

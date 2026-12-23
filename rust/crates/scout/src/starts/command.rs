@@ -88,10 +88,10 @@ impl CommandStart {
         }
         start.cells.asks(&cell, &files, &keeper);
         let shown = files.first().cloned().unwrap_or_else(|| Coerce::first_letters(&command, 80).to_string());
-        let now = start.cells.clock.epoch() as i64;
-        start.cells.table.say(&id, &json!({"phase": "resolving", "modelPath": shown, "downloadedBytes": 0, "totalBytes": 0, "error": "", "startedAt": now}));
+        start.begins(&cell, &shown);
         let said = StartRequest::word_of(&start.payload, "healthPath");
-        let health_path = if said.is_empty() { "/health".to_string() } else { Coerce::text(start.payload.get("healthPath")) };
+        let health_unsaid = said.is_empty();
+        let health_path = if health_unsaid { "/health".to_string() } else { Coerce::text(start.payload.get("healthPath")) };
         let launch = CommandLaunch {
             cells: Arc::clone(&start.cells),
             models,
@@ -107,6 +107,7 @@ impl CommandStart {
             environment,
             name,
             health_path,
+            health_unsaid,
             ram_mib,
             sizing,
             adapter_assets,
@@ -151,6 +152,8 @@ struct CommandLaunch {
     environment: Map<String, Value>,
     name: String,
     health_path: String,
+    /// The start named no address of its health: `/health` stands in.
+    health_unsaid: bool,
     ram_mib: i64,
     /// What the scope above this launch is sized by, as the request said it: the need and the operator's ceiling (issue #192).
     sizing: ScopeSizing,
@@ -339,6 +342,7 @@ impl CommandLaunch {
             log: log_path.display().to_string(),
             cache_models: self.cache_models,
             health_path: self.health_path.clone(),
+            health_unsaid: self.health_unsaid,
             launch: self.cell.process.launch_spec(),
             name: self.name.clone(),
             ram_mib: self.ram_mib,

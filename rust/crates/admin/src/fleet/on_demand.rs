@@ -34,6 +34,7 @@ use view::GroupView;
 
 mod admission;
 mod beside;
+mod by_hand;
 mod cards;
 mod clearing;
 mod course;
@@ -48,9 +49,11 @@ mod marks;
 mod page_messages;
 mod page_talk;
 mod pairs;
+mod place;
 mod placement;
 mod plan;
 mod shelf;
+mod starting;
 mod stopped;
 mod swap;
 mod switch;
@@ -61,6 +64,8 @@ mod transfer;
 mod trials;
 mod verdicts;
 mod view;
+mod waits;
+mod word;
 
 /// The desk.
 pub struct OnDemandGroups<'app> {

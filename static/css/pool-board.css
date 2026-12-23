@@ -288,6 +288,8 @@
 .pb-src.wide-marks .pb-model-mark { min-width: 28px; text-align: left; }
 .pb-cell-port { flex: none; color: var(--muted); font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .pb-cell-state { color: var(--muted); font-size: 10.5px; }
+/* On its way up or down the word has its lamp's colour (#751). */
+.pb-cell-state.wait { color: var(--warn, #f59e0b); }
 /* How many cells serve a machine's model (1.3.506): its copies. */
 .pb-copies { flex: none; color: var(--muted); font-size: 10.5px; }
 .pb-chips { display: flex; align-items: center; flex: none; gap: 6px; min-width: 0; margin-left: auto; }

@@ -49,6 +49,21 @@ fn transfer_late_pid_is_not_ready_even_after_an_empty_report() {
     }
 }
 
+/// Such a report says the memory of before the stop too (#751): no start is weighed by it.
+#[test]
+fn transfer_late_pid_weighs_no_card() {
+    let m = Move::stopped("late-weighs", true);
+    let weighs = |nodes: Vec<Value>| {
+        let mut said = cards::payload(nodes, 10.);
+        said["gpusReadAt"] = json!(5_000);
+        FleetReads::of(&m.stand.app).record(&said, false).unwrap();
+        let view = GroupView::all(&m.stand.app).into_iter().find(|view| view.group.id == B).unwrap();
+        m.stand.app.on_demand.swap_of(B).weighs(&view, 0)
+    };
+    assert!(!weighs(vec![json!({"id": SMALL, "running": true, "phase": "running", "pid": 71})]), "the process just stopped");
+    assert!(weighs(vec![]), "negative: a report without it");
+}
+
 #[test]
 fn transfer_late_pid_does_not_recreate_leaving() {
     for (name, on) in [("late-leaving-off", false), ("late-leaving-on", true)] {

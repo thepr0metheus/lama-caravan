@@ -8,6 +8,7 @@ use crate::domain::build_fields::Field;
 use crate::domain::engine_ids::{EngineIds, OwnLine};
 use crate::fleet::adapter_assets::AdapterAssets;
 use crate::fleet::on_demand::OnDemandGroups;
+use crate::fleet::reports::FleetReads;
 use crate::fleet::server_cells::KeptCells;
 use crate::fleet::start::ScoutStart;
 use crate::paths::HostIds;
@@ -32,7 +33,46 @@ impl From<NoStart> for AppError {
     }
 }
 
+/// How the asking for a start of a cell ended.
+pub(super) enum Launch {
+    /// The machine's answer to the start.
+    Asked(Value),
+    /// A restart whose stop failed: the run is what it was, and nothing was started.
+    StillRuns(Value),
+}
+
 impl CellOps<'_> {
+    /// Asks the machine for the start `start_body` of its cell; with `again` its run is stopped first. Said to the on-demand groups before
+    /// that stop: until the machine names the new run, its card is not free (#751).
+    pub(super) fn launch(
+        &self,
+        (host_id, id): (&str, &str),
+        start_body: &Value,
+        slot: &Value,
+        again: bool,
+    ) -> Result<Launch, AppError> {
+        let start = ScoutStart::of(self.app);
+        let machine = HostIds::canonical(host_id);
+        let record = self.app.admin.read(|doc| Topology::hosts_and_aliases(doc).0.get(&machine).cloned());
+        // absent-ok: a machine of no record named no run.
+        let asked = self.app.on_demand.starts_by_hand(&machine, id, &record.unwrap_or_default());
+        if again {
+            let stopped = start.stop(&json!({"hostId": host_id, "cellId": id}))?;
+            if !Coerce::truthy(stopped.get("ok")) {
+                let words = stopped.get("error").filter(|said| Coerce::truthy(Some(*said))).unwrap_or(&stopped);
+                let error = format!("the stop before the start failed: {}", Coerce::str_of(Some(words)));
+                return Ok(Launch::StillRuns(json!({"ok": false, "error": error, "stop": stopped})));
+            }
+        }
+        let started = start.start(start_body, slot)?;
+        if Coerce::truthy(started.get("ok")) {
+            asked.taken(self.app.now());
+            // Its next beat may be a minute away, and the card it goes on looks free until then.
+            FleetReads::of(self.app).pull_after(&machine, "the start");
+        }
+        Ok(Launch::Asked(started))
+    }
+
     /// What a machine asks before it starts a cell by itself, its watchdog or its boot: the request of the cell's settings as they are saved now, for the settings are this controller's (the owner, 2026-11-02).
     /// `request` null: no such cell here. Not ok: the cell cannot be started as it stands, and the machine goes by what it has — unless
     /// the answer says `refused`: the on-demand groups refuse its start (issue #344), or no version of its package is in use there (#424),

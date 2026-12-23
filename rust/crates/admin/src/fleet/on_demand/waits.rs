@@ -1,0 +1,145 @@
+//! Why the requests of an assembly of a group wait, and what its card does for it (issues #302 and #751): `waits` and `place` of the group's
+//! list, by the same weighing as the pass (`plan.rs`, `place.rs`).
+
+use super::beside::MachineStarts;
+use super::course::Course;
+use super::demand::Demand;
+use super::place::{Place, SharedCard};
+use super::placement::Choice;
+use super::switch::{GroupSwap, SwapPhase};
+use super::view::{CellView, GroupView};
+use rules::on_demand::NoPlace;
+use rules::{Coerce, YieldWhy};
+use serde_json::{Value, json};
+
+/// What one assembly's wait is read against: its group, the swaps of its cards, and the requests of its assemblies.
+pub(super) struct Line<'a> {
+    pub(super) view: &'a GroupView,
+    pub(super) swap: &'a GroupSwap,
+    /// None where the proxy does not say.
+    pub(super) demand: Option<&'a Demand>,
+    pub(super) beside: &'a MachineStarts,
+    /// Whether the machine's last report is its word still.
+    pub(super) heard: bool,
+    pub(super) now: f64,
+}
+
+impl Line<'_> {
+    /// Why the assembly failed to start, or why its requests wait, as a reason and its figures:
+    /// `failed` (its words), `starting` (on `card`, since when, and
+    /// the seconds its last start took), `draining` (a resident gives up its place: `why`), `leaving` (it gives its place to `next`),
+    /// `held` (an assembly of no group holds the card, issue #333), `free` (the card has a place), `behind` (another is ahead of it),
+    /// or `no-room` (too little memory on the card or the machine).
+    pub(super) fn wait_reason(&self, cell: &CellView, serving: bool) -> Value {
+        let (view, swap) = (self.view, self.swap);
+        if view.group.on
+            && !serving
+            && !swap.reported_ready(view, cell)
+            && let Some(words) = swap.failure_words(cell)
+        {
+            return json!({"reason": "failed", "error": words});
+        }
+        let measured = cell.last_run.get("state").and_then(Value::as_str) == Some("measured");
+        let took = cell.last_run.get("healthSeconds").cloned().filter(|_| measured);
+        for (card, lane) in &swap.lanes {
+            match &lane.phase {
+                SwapPhase::Starting { to, since, .. } if to == &cell.cell => {
+                    return json!({"reason": "starting", "card": card, "since": since, "expectSeconds": took});
+                }
+                SwapPhase::Draining { from, to, why, since } if to == &cell.cell => {
+                    let mut said = json!({"reason": "draining", "card": card, "holder": from.first(), "since": since, "why": why.code(), "expectSeconds": took});
+                    if from.len() > 1 {
+                        Coerce::put(&mut said, "holders", json!(from));
+                    }
+                    return said;
+                }
+                SwapPhase::Draining { from, to, since, .. } if from.contains(&cell.cell) => {
+                    return json!({"reason": "leaving", "card": card, "next": to, "since": since});
+                }
+                _ => {}
+            }
+        }
+        if !view.group.on || serving || self.waiting_since(cell).is_none() || swap.lane_of(&cell.cell).is_some() {
+            return Value::Null;
+        }
+        self.card_reason(cell, took)
+    }
+
+    /// Why an assembly off the card waits for its place. On a card with residents the oldest waiting request goes first of those that can
+    /// have the card, by the same weighing as the pass (`place.rs`).
+    fn card_reason(&self, cell: &CellView, took: Option<Value>) -> Value {
+        let (view, swap) = (self.view, self.swap);
+        let card = match Course::of(view, swap, cell) {
+            Course::Refused(words) => return json!({"reason": "failed", "error": words}),
+            Course::Free(card) => return json!({"reason": "free", "card": card, "expectSeconds": took}),
+            Course::Held => {
+                let held: Vec<Value> = view.held_by.iter().map(super::holders::CardHolder::json).collect();
+                return json!({"reason": "held", "heldBy": held});
+            }
+            Course::Behind { card, first } => return json!({"reason": "behind", "card": card, "first": first}),
+            Course::Sharing(card) => card,
+        };
+        // absent-ok: a request waits by the word of a proxy, which says what the residents do; the course found one of the cards shared.
+        let (card, place) = self.soonest(cell).unwrap_or((card, Place::Never(NoPlace::NoRoom)));
+        let ahead = |other: &&CellView| {
+            swap.lane_of(&other.cell).is_none()
+                && !swap.stands(view, other)
+                && !swap.blocks_retry(view, other, self.now)
+                && self.shared(other).iter().any(|shared| shared.card == card && shared.place(other).keeps())
+        };
+        let queue = view.cells.iter().filter(ahead).filter_map(|other| Some((other.cell.clone(), self.waiting_since(other)?)));
+        let first = queue.min_by(|left, right| left.1.total_cmp(&right.1)).map(|(first, _)| first);
+        if place.keeps() && first.as_deref().is_some_and(|first| first != cell.cell) {
+            return json!({"reason": "behind", "card": card, "first": first});
+        }
+        if place == Place::After(Vec::new()) {
+            return json!({"reason": "free", "card": card, "expectSeconds": took});
+        }
+        json!({"reason": YieldWhy::NoRoom.code(), "card": card})
+    }
+
+    /// The occupied cards of the group `cell` may go on; none where it needs none of them.
+    fn occupied(&self, cell: &CellView) -> Vec<u32> {
+        let (view, swap) = (self.view, self.swap);
+        match cell.mover.choose(&view.rooms, view.group.cards(), &swap.free_for(view, Some(&cell.cell))) {
+            Choice::Busy(cards) => cards,
+            Choice::On(_) | Choice::Refused(_) => Vec::new(),
+        }
+    }
+
+    /// Those of them it may share, as the pass weighs them; none while the proxy does not say.
+    fn shared(&self, cell: &CellView) -> Vec<SharedCard> {
+        let (view, swap) = (self.view, self.swap);
+        let Some(demand) = self.demand else {
+            return Vec::new();
+        };
+        let held = view.held_cards();
+        let cards = self.occupied(cell).into_iter().filter(|card| cell.mover.pair.is_none() && !held.contains(card));
+        cards.filter_map(|card| SharedCard::of(view, demand, swap, card, self.beside, self.now)).collect()
+    }
+
+    /// The one of them `cell` gets first, and what that one does for it.
+    fn soonest(&self, cell: &CellView) -> Option<(u32, Place)> {
+        let places = self.shared(cell).into_iter().map(|shared| (shared.card, shared.place(cell)));
+        places.min_by(|left, right| left.1.sooner(&right.1))
+    }
+
+    /// That, as the list says it: null while the word of its machine or of the proxy is not of now, for nothing is promised by an older
+    /// one, and while the card is in a swap already.
+    pub(super) fn place_said(&self, cell: &CellView) -> Value {
+        let alone = cell.start_need().card.is_none();
+        if self.swap.barred(self.view, cell) {
+            return self.occupied(cell).first().map_or(Value::Null, |card| Place::Failed.json(*card, alone));
+        }
+        match self.soonest(cell) {
+            Some((card, place)) if self.heard && self.swap.tells(self.view, card) => place.json(card, alone),
+            _ => Value::Null,
+        }
+    }
+
+    /// Since when the oldest request of `cell` waits; none while none does, or the proxy does not say.
+    fn waiting_since(&self, cell: &CellView) -> Option<f64> {
+        let queue = self.demand?.of_cell(cell);
+        queue.waiting_since.filter(|_| queue.waiting > 0)
+    }
+}

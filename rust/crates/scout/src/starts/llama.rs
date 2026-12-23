@@ -95,8 +95,7 @@ impl LlamaStart {
         start.cells.asks(&cell, &[model.clone(), mmproj.clone(), spec.clone()], keeper);
         let cache_models = start.cache_models();
         cell.facts().cache_models = cache_models;
-        let now = start.cells.clock.epoch() as i64;
-        start.cells.table.say(&id, &json!({"phase": "resolving", "modelPath": model, "downloadedBytes": 0, "totalBytes": 0, "error": "", "startedAt": now}));
+        start.begins(&cell, &model);
         let launch = LlamaLaunch {
             cells: Arc::clone(&start.cells),
             id: id.clone(),
@@ -368,6 +367,7 @@ impl LlamaLaunch {
             log: log_path.display().to_string(),
             cache_models: self.cache_models,
             health_path: String::new(),
+            health_unsaid: false,
             launch: self.cell.process.launch_spec(),
             name: self.name.clone(),
             ram_mib,

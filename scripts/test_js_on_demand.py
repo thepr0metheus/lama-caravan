@@ -11,11 +11,7 @@ Run: python3 scripts/test_js_on_demand.py
 import json
 import sys
 
-from _contract import Contract
 from _js_pins import run as js_run
-
-# When a resident of a card may give it up: ONE table for the controller's rule (`rules::on_demand::Stay`) and the strip's copy of it.
-STAY = Contract.table("on_demand_stay")["stay"]
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";   // the browser globals every other snapshot imports first: the graph below reaches canvas.js, which binds window on import
@@ -64,7 +60,7 @@ const group = (over = {}) => ({
 });
 const answer = (groups) => ({ ok: true, groups: groups || [] });
 // The swap strip of #743 (Routing, the panel of a model): qwen4 holds GPU 1 since `since`, qwen3.8 waits for it, as on the live caravan of
-// 2026-12-22. A run measured with its figures: the rule lets only such a resident give its place up (`Stay::free_at`).
+// 2026-12-22.
 const RUN = { state: "measured", at: 700, healthSeconds: 23.7, vramMiB: [{ card: 1, mib: 20480 }], ramMiB: 4096 };
 const swapGroup = ({ slice = 5, since = 892, holder = {}, waiting = {}, other = {}, more = [], holders = null, lanes = null, ...over } = {}) => new OnDemandGroup(group({
   sliceMinutes: slice,
@@ -73,16 +69,16 @@ const swapGroup = ({ slice = 5, since = 892, holder = {}, waiting = {}, other = 
           cell("c4", "gemma", { mark: "open", lastRun: RUN, queue: { waiting: 0, waitingSince: null, running: 1, lastDoneAt: 900 }, ...other }), ...more],
   switch: { state: "steady", holders: holders || [{ cellId: "c1", since }], next: null, since: null, history: [], ...(lanes ? { lanes } : {}) },
   ...over }), NOW);
+// Who leaves the card for the waiting qwen3.8 and the first moment each may, in the controller's words (`place` of its row, issue #751:
+// `Place::json`, rust/crates/admin/src/fleet/on_demand/place.rs); `nobody` — why none does.
+const leaves = (ats, { card = 1, alone = false } = {}) => ({ place: { card, leaves: Object.entries(ats).map(([cellId, at]) => ({ cellId, at })),
+  at: Object.keys(ats).length ? Math.max(...Object.values(ats)) : null, why: null, alone } });
+const nobody = (why, cells) => ({ place: { card: 1, leaves: [], at: null, why, alone: false, ...(cells ? { cells } : {}) } });
 // What the strip says of the waiting qwen3.8: its phase, its head (the words a reader sees and its name for the screen reader) and its
 // parts — each its look, its words and how much of it is filled (null: no fill, its length is not known). null — no strip.
 const idle = (lastDoneAt) => ({ queue: { waiting: 0, waitingSince: null, running: 0, lastDoneAt } });
 const swapSaid = (g, id = "c2") => { const s = OnDemandSwap.of(g, g.member(id)); return s && [s.phase, s.head, s.parts.map((p) => [p.look, p.words, p.fill])]; };
-// A group of two cards (review of !1221): qwen4 came onto GPU 0 at `c1` and answers, gemma came onto GPU 1 at `c4` and is quiet since 900.
-// The controller names the lowest busy card in `waits` whichever card frees first (`Course::of`), and says in `cardFit.takes` the cards that
-// take the waiting qwen3.8.
 const laneOf = (card, cellId, since, over = {}) => ({ card, state: "steady", holders: [{ cellId, since }], next: null, since: null, ...over });
-const twoCards = ({ c1 = 990, c4 = 730, fit = { takes: [1, 0] }, lane1 = {}, waiting = {}, ...over } = {}) => swapGroup({ cards: [0, 1], other: idle(900),
-  lanes: [laneOf(0, "c1", c1), laneOf(1, "c4", c4, lane1)], waiting: { waits: { reason: "no-room", card: 0 }, ...(fit ? { cardFit: fit } : {}), ...waiting }, ...over });
 const reading = (shown, now = NOW) => OnDemand.of(answer(shown), now);
 const groupsOf = (shown, now = NOW) => reading(shown, now).forHost("hotel");
 // The machine as the controller's topology answer gives it, with the last refused start of some assemblies (issue #360, the controller's #346):
@@ -147,7 +143,7 @@ PINS = [
      '''(() => { const names = (id) => ({ c1: "Flash-Basalt", c2: "Mini-Q4" })[id] || "?";
         const w = (reason, over = {}) => OnDemandWaits.words({ reason, ...over }, names);
         return { failed: w("failed", { error: "no room on the card" }), starting: w("starting", { expectSeconds: 29.5 }),
-          startingNo: w("starting", { expectSeconds: null }), draining: w("draining", { holder: "c1" }), leaving: w("leaving", { next: "c2" }),
+          startingNo: w("starting", { expectSeconds: null }), draining: w("draining", { holder: "c1" }), drainingMany: w("draining", { holder: "c1", holders: ["c1", "c2"] }), leaving: w("leaving", { next: "c2" }),
           behind: w("behind", { first: "c1" }), free: w("free", { expectSeconds: 47 }), freeNo: w("free", {}),
           noRoom: w("no-room", { card: 0 }), noCard: w("no-room", { card: null }),
           unknown: w("teleport"), none: w(null), noReason: w(undefined), noNames: w("draining", { holder: "cX" }) }; })()''',
@@ -155,6 +151,7 @@ PINS = [
         "starting": {"key": "onDemandWhyStarting", "vars": {"time": "≈30 s"}},
         "startingNo": {"key": "onDemandWhyStartingNoTime", "vars": {}},
         "draining": {"key": "onDemandWhyDraining", "vars": {"name": "Flash-Basalt"}},
+        "drainingMany": {"key": "onDemandWhyDrainingMany", "vars": {"names": "Flash-Basalt, Mini-Q4"}},
         "leaving": {"key": "onDemandWhyLeaving", "vars": {"name": "Mini-Q4"}},
         "behind": {"key": "onDemandWhyBehind", "vars": {"name": "Flash-Basalt"}},
         "free": {"key": "onDemandWhyFree", "vars": {"time": "≈47 s"}},
@@ -166,16 +163,25 @@ PINS = [
      "известные причины названы. Без номера карты или оценки старта фраза обходится без них. Неизвестная причина показана как пришла. "
      "При отсутствии причины возвращается null"),
 
-    ("wait_names_no_room_nobody_weighed", '',
-     '''await (async () => { const free = (waiting, over = {}) => { const g = swapGroup({ waiting: { goes: { card: 1, reason: "busy" }, waits: { reason: "free", card: 1, expectSeconds: null }, ...waiting }, ...over }); return g.whyWords(g.member("c2")); };
-        const says = () => [free({ lastRun: UNMEASURED }), free({ lastRun: { ...RUN, state: "stale" } }, { holders: [{ cellId: "c1", since: 892 }, { cellId: "c4", since: 892 }] }),
-          free({ lastRun: UNMEASURED, goes: { card: 1, reason: "free" } }, { holders: [] }), free({ waits: { reason: "free", card: 1, expectSeconds: 23.7 } })];
-        await I.setLang("ru"); try { return says(); } finally { await I.setLang("en"); } })()''',
-     '''["запустится рядом с qwen4: сколько памяти ей нужно — не измеряли", "запустится рядом с qwen4, gemma: сколько памяти ей нужно — не измеряли",
-        "на карте есть место: сколько займёт старт — не измеряли", "на карте есть место: старт займёт ≈24 с"]''',
-     "#746, Important 1: на карте другая модель, а сколько нужно ждущей, не знает никто. Правило запускает её рядом, контроллер говорит `free`, и "
-     "«Маршрутизация» с подсказкой в списке группы писали «на карте есть место» — этого никто не измерял. negative: карта пуста, или модель помещается "
-     "рядом по замеру, — слова прежние"),
+    ("wait_names_who_leaves_for_an_unknown_size", '',
+     """await (async () => { const says = (waiting) => { const g = swapGroup({ waiting: { lastRun: UNMEASURED, goes: { card: 1, reason: "busy" }, ...waiting } }); return g.whyWords(g.member("c2")); };
+        const all = () => [says(leaves({ c1: 1010 }, { alone: true })), says(leaves({ c1: 1010, c4: 1192 }, { alone: true })), says(leaves({ c1: 1010 })),
+          says({ place: null }), says({ ...leaves({}), waits: { reason: "free", card: 1, expectSeconds: null } }), says({ ...leaves({ c1: 1010 }, { alone: true }), waits: { reason: "behind", card: 1, first: "c4" } })];
+        await I.setLang("ru"); try { return all(); } finally { await I.setLang("en"); } })()""",
+     """["сначала Караван снимет qwen4, потом запустит эту: сколько памяти ей нужно — не измеряли",
+        "сначала Караван снимет qwen4, gemma, потом запустит эту: сколько памяти ей нужно — не измеряли",
+        "ждёт: на GPU 1 не осталось места", "ждёт: на GPU 1 не осталось места", "на карте есть место: сколько займёт старт — не измеряли", "уступает очередь: gemma ждёт дольше"]""",
+     "#751, уточнение 16: сколько памяти нужно ждущей, никто не измерил — Караван сначала снимает всех, кто на карте, и «Маршрутизация» с подсказкой в списке группы называет их "
+     "по слову контроллера (`place.alone`). До правки стояло «запустится рядом с qwen4». negative: размер известен, контроллер ещё ничего не обещает (`place: null`), "
+     "место есть, очередь за другой — слова прежние"),
+
+    ("wait_says_nobody_leaves_for_it_again", '',
+     """await (async () => { const says = (waiting) => { const g = swapGroup({ waiting: { mark: "failed", waits: { reason: "failed", error: "CUDA error: out of memory" }, goes: { card: null, reason: "failed" }, ...waiting } }); return g.whyWords(g.member("c2")); };
+        await I.setLang("ru"); try { return [says(nobody("failed")), says({ place: undefined })]; } finally { await I.setLang("en"); } })()""",
+     """["не стартует: CUDA error: out of memory · Караван больше не снимает ради неё другие модели: поменяйте её настройки или выключите и включите группу",
+        "не стартует: CUDA error: out of memory"]""",
+     "#751, уточнение 15: модель неизвестного размера не поместилась и на свободной карте — ради неё больше никого не снимают (`place.why: failed`). Строка говорит и причину, и "
+     "что делать. negative: обычный отказ на 30 с — только причина"),
 
     ("waits_how_an_estimate_reads", '',
      '[OnDemandWaits.approx(29.5), OnDemandWaits.approx(0), OnDemandWaits.approx(null), OnDemandWaits.approx(-5)]',
@@ -198,8 +204,8 @@ PINS = [
      "дописывал второй, и строка писала «стартует: ≈≈30 с» (#592). Пин обходит все словари каталога, поэтому и новый язык попадётся"),
 
     ("swap_strip_counts_down_the_group_slice", '',
-     '''({ five: swapSaid(swapGroup({ slice: 5, since: 892 })), two: swapSaid(swapGroup({ slice: 2, since: 892 })),
-         twoLater: swapSaid(swapGroup({ slice: 2, since: 950 })), clockLater: swapSaid(new OnDemandGroup(swapGroup({ slice: 2, since: 950 }).raw, NOW + 1)) })''',
+     '''(() => { const at = (slice, since, over = {}) => swapGroup({ slice, since, waiting: leaves({ c1: since + slice * 60 }), ...over });
+        return { five: swapSaid(at(5, 892)), two: swapSaid(at(2, 892)), twoLater: swapSaid(at(2, 950)), clockLater: swapSaid(new OnDemandGroup(at(2, 950).raw, NOW + 1)) }; })()''',
      '''{"five": ["slice", "Swap on GPU 1 · not sooner than in 3:12",
                   [["slice", "qwen4 on the card 1:48 of 5:00", 36], ["answer", "qwen4 answers", null], ["load", "loading ≈24 s", null]]],
         "two": ["slice", "Swap on GPU 1 · not sooner than in 0:12",
@@ -208,14 +214,33 @@ PINS = [
                      [["slice", "qwen4 on the card 0:50 of 2:00", 41.7], ["answer", "qwen4 answers", null], ["load", "loading ≈24 s", null]]],
         "clockLater": ["slice", "Swap on GPU 1 · not sooner than in 1:09",
                        [["slice", "qwen4 on the card 0:51 of 2:00", 42.5], ["answer", "qwen4 answers", null], ["load", "loading ≈24 s", null]]]}''',
-     "#743: пока идёт отрезок, полоса пишет «не раньше чем через M:SS»: конец отрезка — приход qwen4 на карту (`holders[].since`) плюс поле "
-     "группы «Отрезок, мин» (`sliceMinutes`), как в `CardShare::step`. Отрезок 5 и 2 мин при одном приходе дают 3:12 и 0:12; секунда часов страницы "
-     "убавляет отсчёт на секунду. negative: постоянные 5 мин вместо поля дают 3:12 и при отрезке 2 мин"),
+     "#743: пока идёт отрезок, полоса пишет «не раньше чем через M:SS» и показывает, сколько qwen4 уже на карте (`holders[].since`) из поля группы "
+     "«Отрезок, мин» (`sliceMinutes`). Срок говорит контроллер (`place`, #751); секунда часов страницы убавляет отсчёт на секунду. negative: постоянные "
+     "5 мин вместо поля дают «1:48 из 5:00» и при отрезке 2 мин"),
+
+    ("swap_strip_names_everybody_who_leaves", '',
+     '''(() => { const two = (c1, c4, ats, over = {}) => swapSaid(swapGroup({ holders: [{ cellId: "c1", since: c1 }, { cellId: "c4", since: c4 }], other: idle(900), waiting: leaves(ats), ...over }));
+        const drain = { reason: "draining", card: 1, holder: "c4", holders: ["c4", "c1"], since: 990, why: "no-room", expectSeconds: 23.7 };
+        return { lastSlice: two(892, 800, { c4: 1100, c1: 1192 }), otherSlice: two(600, 900, { c1: 1010, c4: 1200 }), over: two(600, 700, { c4: 1000, c1: 1010 }),
+          noPause: two(600, 700, { c4: 1000, c1: 1000 }, { waitSeconds: 0 })[1], alike: two(700, 850, { c1: 1150, c4: 1150 })[2][0][1],
+          draining: two(600, 700, {}, { waiting: { waits: drain } }) }; })()''',
+     '''{"lastSlice": ["slice", "Swap on GPU 1 · not sooner than in 3:12",
+                       [["slice", "qwen4 on the card 1:48 of 5:00", 36], ["answer", "gemma, qwen4 answer", null], ["load", "loading ≈24 s", null]]],
+        "otherSlice": ["slice", "Swap on GPU 1 · not sooner than in 3:20",
+                       [["slice", "gemma on the card 1:40 of 5:00", 33.3], ["answer", "qwen4, gemma answer", null], ["load", "loading ≈24 s", null]]],
+        "over": ["answer", "Swap on GPU 1 · after gemma, qwen4 answer and 10 s of quiet",
+                 [["slice", "slice of 5:00 over", 100], ["answer", "gemma, qwen4 answer", null], ["load", "loading ≈24 s", null]]],
+        "noPause": "Swap on GPU 1 · after gemma, qwen4 answer", "alike": "gemma on the card 2:30 of 5:00",
+        "draining": ["answer", "Swap on GPU 1 · after gemma, qwen4 answer",
+                     [["slice", "slice of 5:00 over", 100], ["answer", "gemma, qwen4 answer", null], ["load", "loading ≈24 s", null]]]}''',
+     "#751, уточнение 6: карту отдают две модели. Полоса называет обеих, как их назвал контроллер, а срок берёт самый поздний: отрезок идёт у той, что уходит последней. "
+     "Оба отрезка прошли — «после ответов» обеих, без отсчёта; контроллер уже решил (`holders`) — то же без паузы. Сроки поровну — отрезок той, что пришла позже. "
+     "До правки полоса называла одну и её срок"),
 
     ("swap_strip_after_the_slice_names_the_holder_without_time", '',
      '''(() => { const draining = { reason: "draining", card: 1, holder: "c1", since: 990, why: "no-room", expectSeconds: 23.7 };
         const lanes = [{ card: 1, state: "draining", holders: [{ cellId: "c1", since: 600 }], next: "c2", since: 990 }];
-        const passed = swapSaid(swapGroup({ since: 600 })), quiet = swapSaid(swapGroup({ since: 600, holder: idle(995) }));
+        const passed = swapSaid(swapGroup({ since: 600, waiting: leaves({ c1: 1010 }) })), quiet = swapSaid(swapGroup({ since: 600, holder: idle(995), waiting: leaves({ c1: 1005 }) }));
         const drain = swapSaid(swapGroup({ waiting: { waits: draining }, lanes }));
         return { passed, quiet, drain, clock: [passed, quiet, drain].map((said) => /\\d:\\d\\d/.test(said[1])) }; })()''',
      '''{"passed": ["answer", "Swap on GPU 1 · after qwen4 answers and 10 s of quiet",
@@ -230,31 +255,21 @@ PINS = [
      "перестановку (`draining`: qwen4 доводит ответы) — паузы он больше не ждёт, и полоса пишет «после ответа qwen4»"),
 
     ("swap_strip_says_the_pause_the_group_asks_for", '',
-     '''[0, 45, 90].map((waitSeconds) => swapSaid(swapGroup({ since: 600, waitSeconds }))[1])''',
+     '''[0, 45, 90].map((waitSeconds) => swapSaid(swapGroup({ since: 600, waitSeconds, waiting: leaves({ c1: 1000 + waitSeconds }) }))[1])''',
      '''["Swap on GPU 1 · after qwen4 answers", "Swap on GPU 1 · after qwen4 answers and 45 s of quiet",
         "Swap on GPU 1 · after qwen4 answers and 1:30 of quiet"]''',
      "#744: пауза в словах полосы — поле группы «Ждать своего агента, с» (`waitSeconds`), а не постоянные 10 с: 0 — о паузе ни слова, "
      "45 — «45 с тишины», 90 — «1:30 тишины»"),
 
-    ("swap_strip_counts_by_the_table_of_the_controller_s_rule",
-     "const cellOf = ({ running, waitingSince, lastDone, cardMiB, ramMiB }) => cell(\"c1\", \"qwen4\", {"
-     " lastRun: { ...RUN, vramMiB: cardMiB === null ? [] : [{ card: 1, mib: cardMiB }], ramMiB },"
-     " queue: { waiting: waitingSince === null ? 0 : 1, waitingSince, running, lastDoneAt: lastDone } });"
-     f"const rows = {json.dumps(STAY, ensure_ascii=False)};",
-     "rows.map((row) => [row.case, OnDemandSwap.freeAt(cellOf(row.resident), row.since, row, row.now)])",
-     json.dumps([[row["case"], row["freeAt"]] for row in STAY], ensure_ascii=False),
-     "#743, #744: первый миг, когда сборка может отдать карту, полоса считает так же, как контроллер: одна таблица `contract/on_demand_stay.json` "
-     f"держит `rules::on_demand::Stay::free_at` и `OnDemandSwap.freeAt`, случаев {len(STAY)}. Разойдутся — краснеет тот, кто отошёл от таблицы"),
-
-    ("swap_strip_never_counts_to_a_moment_before_the_rule_s", '',
-     '''(() => { const at = (over) => swapSaid(swapGroup({ slice: 2, since: 885, ...over }))[1];
-        return { pauseEndsLater: at({ holder: idle(998) }), sliceEndsLater: at({ holder: idle(990) }), answers: at({}), noPause: at({ waitSeconds: 0 }),
-          longPause: at({ holder: idle(998), waitSeconds: 60 }) }; })()''',
+    ("swap_strip_counts_to_the_moment_the_controller_says", '',
+     '''(() => { const at = (c1, over) => swapSaid(swapGroup({ slice: 2, since: 885, waiting: leaves({ c1 }), ...over }))[1];
+        return { pauseEndsLater: at(1008, { holder: idle(998) }), sliceEndsLater: at(1005, { holder: idle(990) }), aStopThatFailed: at(1027, { holder: idle(990) }),
+          answers: at(1010), queued: at(1010, { holder: { queue: { waiting: 1, waitingSince: 999, running: 0, lastDoneAt: 990 } } }) }; })()''',
      '''{"pauseEndsLater": "Swap on GPU 1 · not sooner than in 0:08", "sliceEndsLater": "Swap on GPU 1 · not sooner than in 0:05",
-        "answers": "Swap on GPU 1 · not sooner than in 0:10", "noPause": "Swap on GPU 1 · not sooner than in 0:05",
-        "longPause": "Swap on GPU 1 · not sooner than in 0:58"}''',
-     "#744: до конца отрезка 5 с, но «не раньше чем» не обещает раньше правила. Ответ кончился 2 с назад — карта уйдёт не раньше чем через 8 с; "
-     "qwen4 ещё отвечает — не раньше чем через 10 с, если ответ кончится сейчас; пауза кончилась раньше отрезка или поле 0 — 5 с, конец отрезка"),
+        "aStopThatFailed": "Swap on GPU 1 · not sooner than in 0:27", "answers": "Swap on GPU 1 · not sooner than in 0:05", "queued": "Swap on GPU 1 · not sooner than in 0:05"}''',
+     "#744, #751: до конца отрезка 5 с, но «не раньше чем» берёт миг из слова контроллера: пауза агента кончится через 8 с, или после неудачной остановки правило ждёт ещё 27 с. "
+     "qwen4 отвечает или ждёт её запрос — её миг едет вместе с часами (контроллер каждый раз говорит «сейчас + 10 с»), и полоса считает до конца отрезка: он стоит на месте, "
+     "и карта раньше него не уйдёт. negative: отсчёт до мига отвечающей прыгал бы с 0:05 обратно на 0:10 при каждом чтении"),
 
     ("swap_strip_loading_by_the_last_start", '',
      '''(() => { const starting = (since, expectSeconds) => swapGroup({ waiting: { waits: { reason: "starting", card: 1, since, expectSeconds } },
@@ -269,104 +284,35 @@ PINS = [
      "`lastRun.healthSeconds` 23,7 с). Ответ не говорит, уходила ли перед стартом другая модель, поэтому отрезка и ответа нет. "
      "Без замера старта загрузка без заливки и сказана словами, а не нулём"),
 
-    ("swap_strip_promises_no_swap_the_rule_does_not_make", '',
-     '''(() => { const bare = { state: "measured", at: 700, healthSeconds: 23.7 };
-        const two = (c1, c4, over) => swapSaid(swapGroup({ holders: [{ cellId: "c1", since: c1 }, { cellId: "c4", since: c4 }], ...over }));
-        const several = two(892, 800), pauseDecides = two(885, 887, { slice: 2, other: idle(900) })[1], over = two(600, 700, { other: idle(995) })[1];
-        const alike = [two(600, 700), two(700, 600), two(600, 600)].map((said) => said[1]);
-        return { several, pauseDecides, over, alike,
-          unmeasured: swapSaid(swapGroup({ holder: { lastRun: UNMEASURED } })), stale: swapSaid(swapGroup({ holder: { lastRun: { ...RUN, state: "stale" } } })),
-          noFigures: swapSaid(swapGroup({ holder: { lastRun: bare } })), ramOnly: swapSaid(swapGroup({ holder: { lastRun: { ...bare, vramMiB: [], ramMiB: 4096 } } }))?.[0] ?? null,
-          behind: swapSaid(swapGroup({ waiting: { waits: { reason: "behind", card: 1, first: "c4" } } })),
-          free: swapSaid(swapGroup({ waiting: { waits: { reason: "free", card: 1, expectSeconds: 23.7 } } })),
-          failed: swapSaid(swapGroup({ waiting: { mark: "failed", waits: { reason: "failed", error: "no room" } } })),
-          markFailed: swapSaid(swapGroup({ waiting: { mark: "failed" } })),
-          holderRow: swapSaid(swapGroup(), "c1"), noCard: swapSaid(swapGroup({ waiting: { waits: { reason: "no-room", card: null } } })),
-          off: swapSaid(swapGroup({ on: false })), noClock: swapSaid(new OnDemandGroup(swapGroup().raw)),
-          noSlice: swapSaid(swapGroup({ slice: null })), noSince: swapSaid(swapGroup({ since: null })),
-          noWait: swapSaid(swapGroup({ waitSeconds: null })), noQueue: swapSaid(swapGroup({ holder: { queue: null } })),
-          otherCard: swapSaid(swapGroup({ waiting: { waits: { reason: "no-room", card: 0 } } })) }; })()''',
-     '''{"several": ["slice", "Swap on GPU 1 · not sooner than in 1:40",
-                     [["slice", "gemma on the card 3:20 of 5:00", 66.7], ["answer", "gemma answers", null], ["load", "loading ≈24 s", null]]],
-        "pauseDecides": "Swap on GPU 1 · not sooner than in 0:07", "over": "Swap on GPU 1 · after gemma answers and 10 s of quiet",
-        "alike": ["Swap on GPU 1 · after qwen4 answers and 10 s of quiet", "Swap on GPU 1 · after gemma answers and 10 s of quiet",
-                  "Swap on GPU 1 · after qwen4 answers and 10 s of quiet"],
-        "unmeasured": null, "stale": null, "noFigures": null, "ramOnly": "slice", "behind": null, "free": null, "failed": null, "markFailed": null,
-        "holderRow": null, "noCard": null, "off": null, "noClock": null, "noSlice": null, "noSince": null, "noWait": null, "noQueue": null, "otherCard": null}''',
-     "#743: полоса не обещает перестановку, которой правило не сделает. Сборку на карте без замера памяти (не measured, или measured без "
-     "цифр VRAM и RAM) правило не сдвигает — полосы нет, остаётся строка причины; замер одной RAM правилу хватает. "
-     "Несколько сборок на карте — полоса называет ту, которую правило отпустит раньше (gemma), и «не раньше» верно для всех: решает не один "
-     "отрезок, но и пауза (#744); поровну — ту, что пришла на карту раньше, и имя не скачет. negative: "
-     "уступает очередь, место есть, старт не удался, строка самой qwen4, нет карты, группа выключена, нет часов, нет поля отрезка или паузы, "
-     "нет прихода на карту, прокси молчит об ответах qwen4, на названной карте никого — полосы нет"),
+    ("swap_strip_promises_no_swap_the_controller_does_not", '',
+     '''(() => { const go = leaves({ c1: 1192 }), passed = { since: 600, holder: idle(995) };
+        const said = (waiting, over = {}) => swapSaid(swapGroup({ waiting: { ...go, ...waiting }, ...over }));
+        const line = (waiting) => { const g = swapGroup({ ...passed, waiting }); return [swapSaid(g), g.whyWords(g.member("c2"))]; };
+        return { control: said({})[0], noRoom: line(nobody("no-room")), unmeasured: line(nobody("unmeasured", ["c1"])), notSaidYet: line({ place: null }), before751: line({}), besideThem: line(leaves({})),
+          behind: said({ waits: { reason: "behind", card: 1, first: "c4" } }), free: said({ waits: { reason: "free", card: 1, expectSeconds: 23.7 } }),
+          failed: said({ mark: "failed", waits: { reason: "failed", error: "no room" } }), markFailed: said({ mark: "failed" }),
+          holderRow: swapSaid(swapGroup({ waiting: go }), "c1"), noCard: said({ waits: { reason: "no-room", card: null } }), noWait: said({ waits: null }),
+          off: said({}, { on: false }), noClock: swapSaid(new OnDemandGroup(swapGroup({ waiting: go }).raw)), noSlice: said({}, { slice: null }), noSince: said({}, { since: null }) }; })()''',
+     '''{"control": "slice", "noRoom": [null, "waits: no room left on GPU 1"], "unmeasured": [null, "waits: no room left on GPU 1"], "notSaidYet": [null, "waits: no room left on GPU 1"],
+        "before751": [null, "waits: no room left on GPU 1"], "besideThem": [null, "waits: no room left on GPU 1"],
+        "behind": null, "free": null, "failed": null, "markFailed": null,
+        "holderRow": null, "noCard": null, "noWait": null, "off": null, "noClock": null, "noSlice": null, "noSince": null}''',
+     "#743, #751: полоса не обещает перестановку, о которой контроллер не сказал. Места мало и без всех (`no-room`), модель на карте не измерена (`unmeasured`), слова ещё нет "
+     "(`place: null`) или его нет вовсе — стоит строка причины. До правки страница считала сама, и полоса стояла ещё 15 с. negative: уступает очередь, место есть, старт не удался, "
+     "строка самой qwen4, нет карты, никто не ждёт, группа выключена, нет часов, отрезка или прихода на карту — полосы нет"),
 
-    ("swap_strip_names_the_card_that_frees_first", '',
-     '''(() => { const head = (over) => swapSaid(twoCards(over))?.[1] ?? null;
-        return { gpu1First: swapSaid(twoCards()), gpu0First: head({ c1: 730, c4: 990 }), onlyGpu0TakesIt: head({ fit: { takes: [0] } }), noCardFit: head({ fit: null }),
-          gpu0Stands: head({ c1: 100, holder: idle(300) }), bothStand: head({ c1: 100, c4: 100, holder: idle(300), other: idle(300) }) }; })()''',
-     '''{"gpu1First": ["slice", "Swap on GPU 1 · not sooner than in 0:30",
+    ("swap_strip_names_the_card_the_controller_names", '',
+     '''(() => { const two = (over, waiting) => swapSaid(swapGroup({ cards: [0, 1], other: idle(900), lanes: [laneOf(0, "c1", 990), laneOf(1, "c4", 730)], waiting: { waits: { reason: "no-room", card: over.card }, ...leaves(over.ats, { card: over.card }), ...waiting } }));
+        return { gpu1: two({ card: 1, ats: { c4: 1030 } }), gpu0: two({ card: 0, ats: { c1: 1290 } })[1] }; })()''',
+     '''{"gpu1": ["slice", "Swap on GPU 1 · not sooner than in 0:30",
                        [["slice", "gemma on the card 4:30 of 5:00", 90], ["answer", "gemma answers", null], ["load", "loading ≈24 s", null]]],
-        "gpu0First": "Swap on GPU 0 · not sooner than in 0:30", "onlyGpu0TakesIt": "Swap on GPU 0 · not sooner than in 4:50",
-        "noCardFit": "Swap on GPU 0 · not sooner than in 4:50", "gpu0Stands": "Swap on GPU 1 · not sooner than in 0:30", "bothStand": null}''',
-     "#743, ревью !1221 (F1): группа на двух картах. Причина ожидания называет первую занятую карту, GPU 0, а правило обходит все карты, которые "
-     "берут ждущую сборку (`cardFit.takes`). На GPU 0 отрезок кончится через 4:50, на GPU 1 через 0:30 — полоса называет GPU 1, 0:30 и модель на "
-     "ней. negative: сборку берёт одна GPU 0, или контроллер старый и `cardFit` не говорит, — GPU 0, 4:50; GPU 0 стоит без перестановки давно — "
-     "GPU 1; стоят обе — полосы нет"),
-
-    ("swap_strip_leaves_a_card_the_rule_keeps", '',
-     '''(() => { // qwen4 came at 600, its slice is over at 900: its last answer decides when the rule may move it.
-        const said = (g) => [swapSaid(g)?.[1] ?? null, g.whyWords(g.member("c2"))];
-        const quiet = (lastDoneAt) => said(swapGroup({ since: 600, holder: idle(lastDoneAt) }));
-        const hour = said(new OnDemandGroup(swapGroup({ since: 600, holder: idle(990) }).raw, 990 + 3600));
-        const both = { holders: [{ cellId: "c1", since: 100 }, { cellId: "c4", since: 100 }], holder: idle(300) };
-        return { s7: quiet(983), s15: quiet(975), s16: quiet(974), hour, neighbourAnswers: said(swapGroup(both)), neighbourInSlice: said(swapGroup({ ...both, holders: [both.holders[0], { cellId: "c4", since: 900 }] })),
-          quieterInSlice: said(swapGroup({ ...both, other: idle(200), holders: [both.holders[0], { cellId: "c4", since: 900 }] })),
-          draining: swapSaid(swapGroup({ since: 600, holder: idle(300), waiting: { waits: { reason: "draining", card: 1, holder: "c1", since: 995 } } }))[1] }; })()''',
-     '''{"s7": ["Swap on GPU 1 · after qwen4 answers and 10 s of quiet", "waits: no room left on GPU 1"],
-        "s15": ["Swap on GPU 1 · after qwen4 answers and 10 s of quiet", "waits: no room left on GPU 1"],
-        "s16": [null, "waits: no room left on GPU 1"], "hour": [null, "waits: no room left on GPU 1"],
-        "neighbourAnswers": [null, "waits: no room left on GPU 1"], "neighbourInSlice": [null, "waits: no room left on GPU 1"],
-        "quieterInSlice": ["Swap on GPU 1 · not sooner than in 3:20", "waits: no room left on GPU 1"],
-        "draining": "Swap on GPU 1 · after qwen4 answers"}''',
-     "#743, ревью !1221 (F2): срок qwen4 прошёл, а контроллер всё говорит «нет места» — её памяти ждущей модели мало, и перестановки не будет. "
-     "Через 15 с (3 чтения групп) полоса уходит, стоит строка «ждёт: на GPU 1 не осталось места»; 7 и 15 с назад — полоса ещё стоит. "
-     "Соседка по карте ничего не меняет: правило взвешивает ту, что молчит дольше всех, и пока она стоит, соседку не трогает — отвечает ли gemma "
-     "или идёт её отрезок. negative: контроллер уже решил перестановку (`draining`) — полоса есть; соседка молчит дольше, а её отрезок ещё идёт — "
-     "правило взвесит её, когда он кончится, и полоса считает до этой минуты (#746, Important 5)"),
-
-    ("the_rule_keeps_everybody", '',
-     """(() => { const keeps = (g, id = "c2") => OnDemandSwap.keeps(g, g.member(id)), late = { since: 100, holder: idle(300) };
-        const stand = (over) => keeps(twoCards({ c1: 100, c4: 100, holder: idle(300), other: idle(300), ...over }));
-        const mistral = (reason, card) => [cell("c5", "mistral", { lastRun: RUN, queue: { waiting: 1, waitingSince: 950, running: 0, lastDoneAt: null }, waits: { reason, card, first: "c2" }, cardFit: { takes: [card] } })];
-        return { late: keeps(swapGroup(late)), stillComing: keeps(swapGroup()), noTakes: keeps(swapGroup({ ...late, waiting: { cardFit: null } })),
-          off: keeps(swapGroup({ ...late, on: false })), markFailed: keeps(swapGroup({ ...late, waiting: { mark: "failed" } })), holderRow: keeps(swapGroup(late), "c1"), nobody: keeps(swapGroup(late), "c9"),
-          noCard: keeps(swapGroup({ ...late, waiting: { waits: { reason: "no-room", card: null } } })), otherCard: keeps(swapGroup({ ...late, waiting: { waits: { reason: "no-room", card: 0 } } })),
-          draining: keeps(swapGroup({ ...late, waiting: { waits: { reason: "draining", card: 1, holder: "c1", since: 995 } } })),
-          both: stand(), oneMoves: stand({ c4: 730, other: idle(900) }), outsider: stand({ other: { ...idle(300), lastRun: UNMEASURED }, heldBy: [{ cellId: "cX", name: "outsider", cards: [1] }] }),
-          onlyOutsiders: stand({ heldBy: [{ cellId: "cX", name: "outsider", cards: [0, 1] }] }), anothersCard: stand({ more: mistral("no-room", 1) }), behindThis: stand({ more: mistral("behind", 1) }) }; })()""",
-     """{"late": true, "stillComing": false, "noTakes": true, "off": false, "markFailed": false, "holderRow": false, "nobody": false, "noCard": false, "otherCard": false, "draining": false,
-        "both": true, "oneMoves": false, "outsider": true, "onlyOutsiders": false, "anothersCard": false, "behindThis": true}""",
-     "#746, Important 5: «никого не снимет» верно, только когда правило взвесило всех, кого может снять, на каждой карте, что берёт ждущую. Карту сборки вне группы оно обходит — "
-     "она не в счёт. negative: на второй карте есть кого снять, или вторую карту раньше ждёт mistral — после неё очередь дойдёт и сюда; ждёт не места, нет карты, группа выключена"),
-
-    ("swap_strip_passes_over_a_card_the_rule_gives_another", '',
-     '''(() => { const head = (over) => swapSaid(twoCards(over))?.[1] ?? null;
-        const mistral = (waits) => [cell("c5", "mistral", { lastRun: RUN, queue: { waiting: 1, waitingSince: 950, running: 0, lastDoneAt: null }, waits, cardFit: { takes: [1] } })];
-        const swap = (state) => ({ lane1: { state, next: "c5", since: 995 }, more: mistral({ reason: state, card: 1, holder: "c4", since: 995 }) });
-        return { firstForIt: head({ more: mistral({ reason: "no-room", card: 1 }) }), givenToIt: head(swap("draining")),
-          outsider: head({ heldBy: [{ cellId: "cX", name: "outsider", cards: [1] }] }), outsiderElsewhere: head({ heldBy: [{ cellId: "cX", name: "outsider", cards: [2] }] }),
-          behindThis: head({ more: mistral({ reason: "behind", card: 1, first: "c2" }) }), besideAlready: head(swap("starting")) }; })()''',
-     '''{"firstForIt": "Swap on GPU 0 · not sooner than in 4:50", "givenToIt": "Swap on GPU 0 · not sooner than in 4:50",
-        "outsider": "Swap on GPU 0 · not sooner than in 4:50", "outsiderElsewhere": "Swap on GPU 1 · not sooner than in 0:30",
-        "behindThis": "Swap on GPU 1 · not sooner than in 0:30", "besideAlready": "Swap on GPU 1 · not sooner than in 0:30"}''',
-     "#743, ревью !1221: GPU 1 освободится раньше, но не для этой сборки — полоса её не называет. Дольше всех GPU 1 ждёт mistral (её причина — "
-     "«нет места» на GPU 1), GPU 1 уже отдают ей, или GPU 1 держит сборка вне группы. negative: mistral стоит в очереди за этой сборкой или уже "
-     "грузится рядом с gemma, чужая сборка держит другую карту — следующая на GPU 1 эта сборка"),
+        "gpu0": "Swap on GPU 0 · not sooner than in 4:50"}''',
+     "#743, ревью !1221 (F1), #751: группа на двух картах. Какая освободится раньше, решает контроллер (`place.card`); полоса называет её, модель на ней и её отрезок"),
 
     ("swap_strip_says_the_number_of_its_card", '',
-     '''[0, 3].map((card) => { const head = (waits, since = 892) =>
-          swapSaid(swapGroup({ cards: [card], lanes: [laneOf(card, "c1", since)], waiting: { waits: { card, ...waits } } }))[1];
-        return [head({ reason: "no-room" }), head({ reason: "no-room" }, 600), head({ reason: "draining", holder: "c1", since: 995 }),
+     '''[0, 3].map((card) => { const head = (waits, since = 892, at = 1192) =>
+          swapSaid(swapGroup({ cards: [card], lanes: [laneOf(card, "c1", since)], waiting: { waits: { card, ...waits }, ...leaves({ c1: at }, { card }) } }))[1];
+        return [head({ reason: "no-room" }), head({ reason: "no-room" }, 600, 1010), head({ reason: "draining", holder: "c1", since: 995 }),
           head({ reason: "starting", since: 993, expectSeconds: 23.7 }), head({ reason: "starting", since: 993, expectSeconds: null })]; })''',
      '''[["Swap on GPU 0 · not sooner than in 3:12", "Swap on GPU 0 · after qwen4 answers and 10 s of quiet", "Swap on GPU 0 · after qwen4 answers",
          "Loading on GPU 0 · 0:07 of ≈24 s", "Loading on GPU 0 · 0:07, the last start was not measured"],
@@ -376,7 +322,7 @@ PINS = [
 
     ("swap_strip_says_a_name_as_text", '',
      r"""(() => { const holder = { name: '<img src=x onerror="alert(1)">' }, draining = { reason: "draining", card: 1, holder: "c1", since: 995 };
-        return [swapGroup({ holder }), swapGroup({ since: 600, holder }), swapGroup({ holder, waiting: { waits: draining } })]
+        return [swapGroup({ holder, waiting: leaves({ c1: 1192 }) }), swapGroup({ since: 600, holder, waiting: leaves({ c1: 1010 }) }), swapGroup({ holder, waiting: { waits: draining } })]
           .map((g) => OnDemandSwap.of(g, g.member("c2")).html())
           .map((html) => [html.includes("<img"), html.split("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;").length - 1]); })()""",
      '[[false, 6], [false, 6], [false, 6]]',
@@ -385,22 +331,25 @@ PINS = [
 
     ("swap_strip_words_in_russian", '',
      '''await (async () => { await I.setLang("ru");
-        try { return [swapGroup({ slice: 2, since: 892 }), swapGroup({ since: 600 }),
+        try { return [swapGroup({ slice: 2, since: 892, waiting: leaves({ c1: 1012 }) }), swapGroup({ since: 600, waiting: leaves({ c1: 1010 }) }),
+          swapGroup({ holders: [{ cellId: "c1", since: 600 }, { cellId: "c4", since: 600 }], waiting: leaves({ c1: 1000, c4: 1010 }) }),
           swapGroup({ waiting: { waits: { reason: "starting", card: 1, since: 993, expectSeconds: 23.7 } }, holders: [] })]
           .map((g) => swapSaid(g)); } finally { await I.setLang("en"); } })()''',
      '''[["slice", "Перестановка на GPU 1 · не раньше чем через 0:12",
          [["slice", "qwen4 на карте 1:48 из 2:00", 90], ["answer", "ответ qwen4", null], ["load", "загрузка ≈24 с", null]]],
         ["answer", "Перестановка на GPU 1 · после ответа qwen4 и 10 с тишины",
          [["slice", "отрезок 5:00 прошёл", 100], ["answer", "ответ qwen4", null], ["load", "загрузка ≈24 с", null]]],
+        ["answer", "Перестановка на GPU 1 · после ответов qwen4, gemma и 10 с тишины",
+         [["slice", "отрезок 5:00 прошёл", 100], ["answer", "ответы qwen4, gemma", null], ["load", "загрузка ≈24 с", null]]],
         ["load", "Загрузка на GPU 1 · 0:07 из ≈24 с", [["load", "загрузка ≈24 с", 29.5]]]]''',
      "#743, #744: слова полосы по-русски — как в решениях владельца 22.12.2026: «не раньше чем через M:SS», «после ответа qwen4 и 10 с "
-     "тишины», без отсчёта"),
+     "тишины», без отсчёта. Уходят две — «после ответов», обе по именам (#751)"),
 
     ("swap_strip_cut_words_are_whole_in_the_hover", '',
      r"""(() => { // Each line the style may cut, as drawn: its hover and the words it shows.
         const lines = (g) => [...OnDemandSwap.of(g, g.member("c2")).html().matchAll(/<(?:div class="pb-swap-head"|span class="pb-swap-part )([^>]*)>(.*?)<\/(?:div|span)>/g)]
           .map(([, attrs, inner]) => [/ title="([^"]*)"/.exec(attrs)?.[1] ?? null, strip(inner)]);
-        const drawn = [swapGroup({ since: 892 }), swapGroup({ since: 600 }),
+        const drawn = [swapGroup({ since: 892, waiting: leaves({ c1: 1192 }) }), swapGroup({ since: 600, waiting: leaves({ c1: 1010 }) }),
           swapGroup({ waiting: { waits: { reason: "starting", card: 1, since: 993, expectSeconds: 23.7 } }, holders: [] })].map(lines);
         return [drawn.map((rows) => rows.length), drawn.flat().filter(([hover, words]) => hover !== words), drawn[1][0]]; })()""",
      '[[4, 4, 2], [], ["Swap on GPU 1 · after qwen4 answers and 10 s of quiet", "Swap on GPU 1 · after qwen4 answers and 10 s of quiet"]]',
@@ -667,7 +616,7 @@ PINS = [
           noRoom: [said("ru", "onDemandWhyNoRoom", { card: 0 }), said("zh", "onDemandWhyNoRoom", { card: 0 })],
           holders: langs.map((code) => said(code, "machineHolders", { count: 2 })),
           page: t("onDemandReading") }; })()''',
-     '''{"count": 166, "missing": [], "mismatched": [],
+     '''{"count": 169, "missing": [], "mismatched": [],
         "requests": [["0 requests", "1 request", "3 requests"], ["0 запросов", "1 запрос", "3 запроса"],
           ["0 solicitudes", "1 solicitud", "3 solicitudes"], ["0 Anfragen", "1 Anfrage", "3 Anfragen"],
           ["0 个请求", "1 个请求", "3 个请求"], ["لا طلب", "طلب واحد", "3 طلبات"]],

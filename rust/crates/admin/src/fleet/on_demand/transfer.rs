@@ -285,7 +285,7 @@ impl GroupRules<'_, '_> {
         if mover.pair.is_none() && slot.get(OnDemandGroups::PLACED).is_some_and(|v| TransferRequest::index(v).is_none()) {
             return Err(busy());
         }
-        let card = CellView::current_card(slot, &mover).ok_or_else(busy)?;
+        let card = CellView::current_card(slot, &mover, None).ok_or_else(busy)?;
         let cards = mover.pair.as_ref().map_or(std::slice::from_ref(&card), |pair| pair.as_slice());
         if cards.iter().any(|gpu| !source.cards().contains(gpu))
             || found.is_some_and(|seen| seen.len() != cards.len() || seen.iter().any(|gpu| !cards.contains(gpu)))

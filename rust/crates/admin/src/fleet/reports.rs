@@ -29,9 +29,11 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
+mod cards_read;
 mod expert_cells;
 mod mapped_files;
 mod record;
+pub use cards_read::CardsRead;
 use expert_cells::ExpertCells;
 use mapped_files::MappedFiles;
 pub use record::HostReport;
@@ -140,7 +142,7 @@ impl<'app> FleetReads<'app> {
                 Coerce::put(&mut report, "firstSeen", first.clone());
             }
             HostReport::steady(&previous, &mut report);
-            self.app.on_demand.transfer_report(&id, &report, now);
+            self.app.on_demand.heard(&id, &report, now);
             hosts.insert(id.clone(), report.clone());
             MachineSettings::remember(&mut topology, &id, &report);
             AssemblyRuns::follow(&mut topology, &id, &previous, &report, now, ttl);
@@ -544,6 +546,39 @@ mod tests {
         assert_eq!(kept["lastError"], json!(words), "what to do comes after why, and stays");
         let long = HostReport::node(&json!({"port": 5, "lastError": "x".repeat(2000)}));
         assert_eq!(long["lastError"].as_str().map(|said| said.chars().count()), Some(500), "a log's tail is no refusal: bounded");
+    }
+
+    /// Issue #751: what holds a card is known only once it is loaded, so the group's rule asks which run still loads.
+    #[test]
+    fn a_run_that_loads_is_kept_as_one() {
+        let run = |loading: Value| {
+            HostReport::node(&json!({"id": "c3f9a02b1", "running": true, "phase": "running", "pid": 77, "loading": loading}))
+        };
+        assert_eq!(run(json!(true))["loading"], json!(true));
+        for other in [json!(false), json!("yes"), Value::Null] {
+            assert_eq!(
+                run(other.clone()).get("loading"),
+                None,
+                "negative: {other} is no load, and the record keeps the shape it had"
+            );
+        }
+    }
+
+    /// Issue #751: when the machine read its cards, by its own clock, whichever way it said it — its beat, or its state asked by us.
+    #[test]
+    fn the_moment_the_cards_were_read_survives_both_reports() {
+        let said = json!({"host": {"id": "box"}, "gpusReadAt": 1_790_000_007_i64});
+        for payload in [&said, &HostReport::of_state(&said, "http://a:1", 100)] {
+            assert_eq!(HostReport::of(payload, 100).unwrap()["gpusReadAt"], 1_790_000_007_i64);
+        }
+        let old = json!({"host": {"id": "box"}});
+        for payload in [&old, &HostReport::of_state(&old, "http://a:1", 100)] {
+            assert_eq!(
+                HostReport::of(payload, 100).unwrap().get("gpusReadAt"),
+                None,
+                "negative: an old scout's word names no moment"
+            );
+        }
     }
 
     #[test]

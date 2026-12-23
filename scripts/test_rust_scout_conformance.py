@@ -49,6 +49,8 @@ VOLATILE = {
     # scope, its counters. Here in Docker a cell runs with no scope and these are null; on a machine with a user systemd they
     # are that machine's numbers, and comparing them would compare the stand with the machine it runs on.
     "chargeBytes", "highBytes", "maxBytes", "highEvents", "stallMicros",
+    # When the machine's cards were read (#751): a moment of its clock, as `time` is.
+    "gpusReadAt",
 }
 #: Whole answers that are the machine's own and change by the moment: only their shape is compared.
 SAID_BY_THE_SYSTEM = {"/api/host/processes", "/api/monitor/btop", "/api/monitor/nvidia-smi", "/api/host/listeners", "/api/telemetry", "/api/host/driver"}
@@ -552,7 +554,8 @@ class Scenario:
         self.wait_cell(ran, "ran", seconds)
         # What the server said while it was coming up is kept for two seconds: both scouts read it fresh from here on.
         time.sleep(2.1)
-        return self.wait_cell(bool, "stayed")
+        # A run says it still loads until its health first answers (#751): from here on it does not, so its silence is compared too.
+        return self.wait_cell(lambda node: bool(node) and not node.get("loading"), "got ready")
 
     def beaten(self, seconds=30):
         """Waits for the mark of the scout's first heartbeat. The scout answers its health at once and marks the beat once its whole

@@ -1,13 +1,17 @@
 //! The latest start refusal per assembly. Its words and its retry delay share one record.
 
+use super::placement::Choice;
 use super::switch::{GroupSwap, OnDemandMemory};
 use super::view::{CellView, GroupView};
+use rules::on_demand::ShareFacts;
 
 /// A failed start or placement. The words stay visible after requests can queue again.
 #[derive(Debug, Clone)]
 pub struct StartFailure {
     pub(super) words: String,
     retry_at: f64,
+    /// The settings, whose need of a card is unknown, that did not start on one given to them alone (#751).
+    unfit: Option<String>,
 }
 
 impl GroupSwap {
@@ -15,16 +19,54 @@ impl GroupSwap {
     const RETRY_DELAY: f64 = 30.0;
 
     pub(super) fn record_failure(&mut self, cell: &str, words: String, now: f64) {
-        self.failed.insert(cell.to_string(), StartFailure { words, retry_at: now + Self::RETRY_DELAY });
+        let unfit = self.failed.remove(cell).and_then(|before| before.unfit);
+        self.failed.insert(cell.to_string(), StartFailure { words, retry_at: now + Self::RETRY_DELAY, unfit });
     }
 
-    /// While waiting requests still hear the refusal, the scheduler leaves the assembly alone.
-    pub(super) fn blocks_retry(&self, cell: &str, now: f64) -> bool {
-        self.blocking_failure(cell, now).is_some()
+    /// The start of `cell` just failed. Where what it takes of the card is unknown, and `own` says the failure befell the assembly itself, its
+    /// settings are remembered: everybody left the card for them, and would leave it for nothing again (#751, point 15).
+    pub(super) fn bar(&mut self, view: &GroupView, cell: &str, own: impl FnOnce() -> bool) {
+        let unknown = view.cell(cell).filter(|cell| cell.mover.pair.is_none() && cell.start_need().card.is_none());
+        if let (Some(cell), Some(failure)) = (unknown, self.failed.get_mut(cell))
+            && own()
+        {
+            failure.unfit = Some(cell.settings.clone());
+        }
     }
 
-    pub(super) fn blocking_failure(&self, cell: &str, now: f64) -> Option<&StartFailure> {
-        self.failed.get(cell).filter(|failure| now < failure.retry_at)
+    /// Whether nobody leaves a card for `cell`: with these very settings it did not start on one given to it alone, and on each card that
+    /// takes it somebody would have to leave. On a free one it is tried as any.
+    pub(super) fn barred(&self, view: &GroupView, cell: &CellView) -> bool {
+        let unfit = self.failed.get(&cell.cell).and_then(|failure| failure.unfit.as_ref());
+        unfit == Some(&cell.settings)
+            && match cell.mover.choose(&view.rooms, view.group.cards(), &self.free_for(view, Some(&cell.cell))) {
+                Choice::Busy(cards) => !cards.into_iter().any(|card| self.held_by_nobody(view, card)),
+                Choice::On(_) | Choice::Refused(_) => false,
+            }
+    }
+
+    /// Whether those on the occupied card `card` hold nothing of it: one of unknown size goes there beside them.
+    fn held_by_nobody(&self, view: &GroupView, card: u32) -> bool {
+        let holds = |(cell, _): &(String, f64)| view.cell(cell).is_none_or(|on| ShareFacts::in_the_way(on.holds(card).card));
+        self.sharing(view, card).is_some_and(|lane| !lane.holders.iter().any(holds))
+    }
+
+    /// What its requests hear of its last start; none once they wait in its queue again. One nobody leaves a card for says what a person can
+    /// do too, for nothing else brings it there.
+    pub(super) fn refusal(&self, view: &GroupView, cell: &CellView, now: f64) -> Option<String> {
+        let failure = self.failed.get(&cell.cell)?;
+        if self.barred(view, cell) {
+            let words = &failure.words;
+            return Some(format!(
+                "{words} — no other assembly leaves the card for it again with these settings: change them, or switch the group off and on"
+            ));
+        }
+        (now < failure.retry_at).then(|| failure.words.clone())
+    }
+
+    /// While waiting requests hear the refusal, the scheduler leaves the assembly alone.
+    pub(super) fn blocks_retry(&self, view: &GroupView, cell: &CellView, now: f64) -> bool {
+        self.refusal(view, cell, now).is_some()
     }
 
     pub(super) fn reported_up(&self, view: &GroupView, cell: &CellView) -> bool {

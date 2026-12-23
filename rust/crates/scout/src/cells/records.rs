@@ -30,6 +30,8 @@ pub struct NewRecord {
     pub cache_models: bool,
     /// Where it answers. Kept because re-adoption happens at the scout's start, long after the controller told where this cell answers: a vLLM cell replies on `/v1/models`, and probing `/health` would bury it.
     pub health_path: String,
+    /// Whether the start named no address of its health: `/health` stands in for it then, and may answer nobody (`health_unsaid`).
+    pub health_unsaid: bool,
     /// How it was launched, so that a crash after a scout's restart can be followed by the same launch.
     pub launch: Option<Value>,
     /// What its model is called at the machine's entry: kept, as a restart no longer has the request.
@@ -64,6 +66,12 @@ impl CellRecords {
     }
 
     const REVOKED: &'static str = "restartRevoked";
+    const HEALTH_UNSAID: &'static str = "healthUnsaid";
+
+    /// Whether the run of cell `id` was started with no address of its health: whether it is ready, nobody can say.
+    pub(super) fn health_unsaid(&self, id: &str) -> bool {
+        self.get(id).get(Self::HEALTH_UNSAID) == Some(&Value::Bool(true))
+    }
 
     /// After adoption the record still belongs to the original run, even though the scout's memory is new.
     pub(super) fn restart_revoked(&self, id: &str) -> bool {
@@ -97,6 +105,9 @@ impl CellRecords {
             "healthPath".to_string(),
             json!(if new.health_path.is_empty() { "/health" } else { new.health_path.as_str() }),
         );
+        if new.health_unsaid {
+            record.insert(Self::HEALTH_UNSAID.to_string(), json!(true));
+        }
         record.insert("startedAt".to_string(), json!(self.clock.epoch() as i64));
         if let Some(launch) = new.launch.filter(|launch| Coerce::truthy(Some(launch))) {
             record.insert("launch".to_string(), launch);

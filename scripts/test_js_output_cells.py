@@ -72,6 +72,17 @@ PINS = [
      '["running","stopped","starting","failed","unknown","unknown"]',
      "состояние строки — слово скаута о модели (entryModels её машины): работает / остановлена / стартует / отказ; "
      "negative: незнакомое слово и модель, которой скаут не называет, — «unknown», а не stopped и не idle"),
+    ("a_model_that_loads_starts",
+     '',
+     '(() => { const one = (id, loading) => ({ ...COPY(id, 22001), ...(loading ? { loading } : {}) });'
+     ' const c = cells([BOX([], { entryModels: [{ id: "loads", state: "running", loading: true, copies: [one("c1", true)] },'
+     ' { id: "two", state: "running", copies: [one("c2", true), one("c3")] }, { id: "ready", state: "running", copies: [one("c4")] },'
+     ' { id: "ear", state: "stopped", loading: true, copies: [] }, { id: "bad", state: "failed", loading: true, copies: [] }] })]);'
+     ' return ["loads", "two", "ready", "ear", "bad"].map((x) => c.state(MM(x))); })()',
+     '["starting","running","running","stopped","failed"]',
+     "#751: модель, которая ещё загружается, «стартует»: скаут говорит о ней running и рядом loading; negative: одна из двух копий "
+     "уже отвечает — о модели скаут loading не говорит, и она работает; без слова loading (готова или старый скаут) — работает; "
+     "остановленную и упавшую слово loading не оживляет"),
     ("no_row_is_found_by_a_port",
      '',
      '(() => { const c = cells([CTL([{ cellId: "c22001", port: 22001, phase: "running", cellLabel: "moonshine en", model: "en",'

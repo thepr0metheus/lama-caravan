@@ -5,11 +5,13 @@
 //! up, and a new request waits in its queue instead of being refused; `failed` — its start failed, and the requests that wait for it
 //! hear why; `off` — its group is switched off (issue #333): a request hears why at once, for nothing comes onto the cards until an
 //! operator switches the group on. `CardShare` weighs one more assembly against the room left on the card and the machine (issue
-//! #468). If there is too little room, a resident can give up its place after its minimum stay, with no answers or requests waiting,
-//! once its agent has been quiet the group's wait since its last answer (`Stay`, issue #744).
+//! #468). If there is too little room, residents can give up their places after their minimum stay, with no answers or requests waiting,
+//! once their agents have been quiet the group's wait since their last answers (`Stay`, issue #744): as few as free enough, all of them
+//! together (issue #751).
 
 use crate::coerce::Coerce;
 use serde_json::{Value, json};
+use std::cmp::Ordering;
 
 /// What an output of an assembly of a group may be, for the requests that come to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,11 +150,6 @@ pub struct ShareFacts {
 }
 
 impl ShareFacts {
-    /// Rank the residents that may give their place up by their last answer, or arrival when the proxy has no recent answer for them.
-    fn idle_since(&self, since: f64, stay: Stay, now: f64) -> Option<f64> {
-        stay.over(self, since, now).then_some(self.last_done.unwrap_or(since))
-    }
-
     /// It answers, or a request of it waits: its agent is not quiet.
     fn busy(&self) -> bool {
         self.running > 0 || self.waiting_since.is_some()
@@ -161,6 +158,11 @@ impl ShareFacts {
     /// What its last run held is known: only then can a stop of it be weighed as room for another.
     fn measured(&self) -> bool {
         self.card_mib.is_some() || self.ram_mib.is_some()
+    }
+
+    /// Whether one that holds `held` of a card is in the way of another whose need of the card is unknown: all but one known to hold nothing.
+    pub fn in_the_way(held: Option<f64>) -> bool {
+        held != Some(0.0)
     }
 }
 
@@ -179,8 +181,8 @@ pub struct Stay {
 impl Stay {
     /// The first moment `resident`, on the card since `since`, may give its place up by what is known at `now`: its slice run, and its
     /// agent quiet `wait` seconds since its last answer — or since its arrival, where it gave none since. While it answers or a request
-    /// of it waits its pause has not begun, and ends `wait` after `now` at the soonest. None where the rule never moves it: what its last
-    /// run held is not measured. Routing counts down to this moment (`contract/on_demand_stay.json`).
+    /// of it waits its pause has not begun, and ends `wait` after `now` at the soonest. None where the rule never moves it: what its run
+    /// holds is not measured. The list of groups says this moment to the pages (`place`), worked out in `contract/on_demand_stay.json`.
     pub fn free_at(self, resident: &ShareFacts, since: f64, now: f64) -> Option<f64> {
         let quiet = if resident.busy() { now } else { Self::quiet_since(resident.last_done, since) };
         resident.measured().then(|| (since + self.slice).max(quiet + self.wait))
@@ -208,10 +210,10 @@ impl Stay {
 pub enum ShareStep {
     /// There is room to start it beside the other assemblies.
     Join(String),
-    /// An idle assembly gives up its place so the next one can start.
+    /// Idle assemblies give up their places so the next one can start.
     MakeRoom {
-        /// The resident that stops.
-        from: String,
+        /// The residents that stop, all of them before it starts: the longest silent first.
+        from: Vec<String>,
         /// The waiting assembly that starts.
         to: String,
     },
@@ -219,30 +221,146 @@ pub enum ShareStep {
     Keep,
 }
 
+/// A resident that leaves for another, by what is known now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Leaver {
+    /// Its cell ID.
+    pub cell: String,
+    /// The first moment it may leave (`Stay::free_at`), no sooner than now. While it answers this moves with the clock.
+    pub at: f64,
+}
+
+/// Why nobody leaves for an assembly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoPlace {
+    /// The memory is too little with every resident gone.
+    NoRoom,
+    /// It is in the way of these, by cell ID, whose memory is not measured: the rule moves none of them.
+    Unmeasured(Vec<String>),
+}
+
+/// A resident the rule may move, as one card weighs it.
+struct Movable<'a> {
+    on: &'a ShareFacts,
+    since: f64,
+    /// `Stay::free_at`, no sooner than now.
+    at: f64,
+}
+
+impl Movable<'_> {
+    /// Who may leave first: one that answers does later than one that may at the same moment.
+    fn sooner(&self, other: &Self) -> Ordering {
+        self.at.total_cmp(&other.at).then_with(|| self.on.busy().cmp(&other.on.busy()))
+    }
+
+    /// Who is silent longer: by the last answer, or the arrival when the proxy has no recent answer.
+    fn quieter(&self, other: &Self) -> Ordering {
+        let silent = |one: &Self| one.on.last_done.unwrap_or(one.since);
+        silent(self)
+            .total_cmp(&silent(other))
+            .then_with(|| self.since.total_cmp(&other.since))
+            .then_with(|| self.on.cell.cmp(&other.on.cell))
+    }
+
+    /// So many of `able`, the longest silent first, that leave room for `need`: of such sets the one whose last to answer is silent the
+    /// longest, then the one before it. None where no so many do.
+    fn enough<'b>(able: &[&'b Self], count: usize, room: Room, need: Room) -> Option<Vec<&'b Self>> {
+        let most = |figure: fn(&ShareFacts) -> Option<f64>| {
+            let mut held: Vec<f64> = able.iter().filter_map(|one| figure(one.on)).collect();
+            held.sort_by(|a, b| b.total_cmp(a));
+            Some(held.into_iter().take(count).sum())
+        };
+        if room.freed(most(|on| on.card_mib), most(|on| on.ram_mib)).shortage(need).is_some() {
+            return None;
+        }
+        if count == 0 {
+            return Some(Vec::new());
+        }
+        able.iter().enumerate().skip(count - 1).find_map(|(last, one)| {
+            let mut set = Self::enough(able.get(..last)?, count - 1, room.freed(one.on.card_mib, one.on.ram_mib), need)?;
+            set.push(one);
+            Some(set)
+        })
+    }
+}
+
 /// The rule for sharing a group's card among its assemblies.
 pub struct CardShare;
 
 impl CardShare {
     /// Each standing assembly comes with its time of arrival. The waiting assemblies are ordered by oldest request first.
-    /// `stay` is how long a resident keeps its place before displacement, on the same clock as `now` and the request times.
+    /// `stay` is how long a resident keeps its place before displacement, on the same clock as `now` and the request times. While one of
+    /// those that must leave stays, nobody leaves.
     pub fn step(standing: &[(&ShareFacts, f64)], waiting: &[&ShareFacts], room: Room, stay: Stay, now: f64) -> ShareStep {
         let Some(next) = waiting.first() else {
             return ShareStep::Keep;
         };
-        if room.takes(next.card_mib, next.ram_mib) != Some(false) {
-            return ShareStep::Join(next.cell.clone());
-        }
-        let victim = standing.iter().filter_map(|(on, since)| Some((*on, *since, on.idle_since(*since, stay, now)?))).min_by(
-            |(a, a_since, a_done), (b, b_since, b_done)| {
-                a_done.total_cmp(b_done).then_with(|| a_since.total_cmp(b_since)).then_with(|| a.cell.cmp(&b.cell))
-            },
-        );
-        match victim {
-            Some((on, _, _)) if room.freed(on.card_mib, on.ram_mib).takes(next.card_mib, next.ram_mib) == Some(true) => {
-                ShareStep::MakeRoom { from: on.cell.clone(), to: next.cell.clone() }
+        match Self::leaving(standing, next, room, stay, now) {
+            Ok(leaving) if leaving.is_empty() => ShareStep::Join(next.cell.clone()),
+            Ok(leaving) if leaving.iter().all(|one| stay.over(one.on, one.since, now)) => {
+                ShareStep::MakeRoom { from: leaving.iter().map(|one| one.on.cell.clone()).collect(), to: next.cell.clone() }
             }
-            _ => ShareStep::Keep,
+            Ok(_) | Err(_) => ShareStep::Keep,
         }
+    }
+
+    /// Who of `standing` leaves for `next`, and when each may at the soonest, the longest silent first: nobody where there is room beside
+    /// them. The answer `step` goes by, for the page to say and count down to (issue #751).
+    pub fn place(
+        standing: &[(&ShareFacts, f64)],
+        next: &ShareFacts,
+        room: Room,
+        stay: Stay,
+        now: f64,
+    ) -> Result<Vec<Leaver>, NoPlace> {
+        let leaving = Self::leaving(standing, next, room, stay, now)?;
+        Ok(leaving.into_iter().map(|one| Leaver { cell: one.on.cell.clone(), at: one.at }).collect())
+    }
+
+    /// Of the sets of residents that free enough of the card and of the machine: the one that may leave first, the smallest of those, the
+    /// longest silent of those. A start whose memory of the card is unknown needs the card to itself: all that hold something of it leave,
+    /// or nobody.
+    fn leaving<'a>(
+        standing: &[(&'a ShareFacts, f64)],
+        next: &ShareFacts,
+        room: Room,
+        stay: Stay,
+        now: f64,
+    ) -> Result<Vec<Movable<'a>>, NoPlace> {
+        let need = Room { card: next.card_mib, ram: next.ram_mib };
+        let must = |on: &ShareFacts| need.card.is_none() && ShareFacts::in_the_way(on.card_mib);
+        let all = standing.iter().filter(|(on, _)| must(on)).count();
+        if all == 0 && room.shortage(need).is_none() {
+            return Ok(Vec::new());
+        }
+        let movable = |(on, since): &(&'a ShareFacts, f64)| {
+            stay.free_at(on, *since, now).map(|at| Movable { on, since: *since, at: at.max(now) })
+        };
+        let mut able: Vec<Movable> = standing.iter().filter_map(movable).collect();
+        able.sort_by(Movable::quieter);
+        let mut moments: Vec<&Movable> = able.iter().collect();
+        moments.sort_by(|a, b| a.sooner(b));
+        let set = moments.into_iter().find_map(|last| {
+            let ready = able.iter().filter(|one| one.sooner(last).is_le());
+            let (mut set, others): (Vec<&Movable>, Vec<&Movable>) = ready.partition(|one| must(one.on));
+            let left = set.iter().fold(room, |room, one| room.freed(one.on.card_mib, one.on.ram_mib));
+            let more = (0..=others.len()).find_map(|count| Movable::enough(&others, count, left, need));
+            set.extend(more.filter(|_| set.len() == all)?);
+            set.sort_by(|a, b| a.quieter(b));
+            Some(set)
+        });
+        if let Some(set) = set {
+            return Ok(set.into_iter().map(|one| Movable { ..*one }).collect());
+        }
+        let short = able.iter().fold(room, |room, one| room.freed(one.on.card_mib, one.on.ram_mib)).shortage(need);
+        let unsaid = |on: &ShareFacts| match short {
+            Some(RoomShortage::Card { .. }) => on.card_mib.is_none(),
+            Some(RoomShortage::Ram { .. }) => on.ram_mib.is_none(),
+            None => !on.measured(),
+        };
+        let mut unmeasured: Vec<String> = standing.iter().filter(|(on, _)| unsaid(on)).map(|(on, _)| on.cell.clone()).collect();
+        unmeasured.sort();
+        Err(if unmeasured.is_empty() { NoPlace::NoRoom } else { NoPlace::Unmeasured(unmeasured) })
     }
 }
 
@@ -276,7 +394,23 @@ mod tests {
     }
 
     fn makes_room(cell: &str) -> ShareStep {
-        ShareStep::MakeRoom { from: cell.to_string(), to: "next".to_string() }
+        all_make_room(&[cell])
+    }
+
+    fn all_make_room(cells: &[&str]) -> ShareStep {
+        ShareStep::MakeRoom { from: cells.iter().map(ToString::to_string).collect(), to: "next".to_string() }
+    }
+
+    /// `next` waits and needs so much of the card.
+    fn needs(card_mib: f64) -> ShareFacts {
+        share("next", 0, Some(980.0), None, Some(card_mib))
+    }
+
+    /// A card of 32 GiB, the owner's own figures (#751): a big model of 20.8 GiB and a small one of 5, 6 GiB free.
+    const BESIDE: Room = Room { card: Some(6.0), ram: None };
+
+    fn big_and_small(big_done: f64, small_done: f64) -> [ShareFacts; 2] {
+        [share("big", 0, None, Some(big_done), Some(20.8)), share("small", 0, None, Some(small_done), Some(5.0))]
     }
 
     #[test]
@@ -292,10 +426,278 @@ mod tests {
         );
     }
 
+    /// Issue #751: nothing says it fits beside anybody, so it needs the card to itself. An empty card is that already (#333).
     #[test]
-    fn an_unmeasured_start_is_not_refused_a_place() {
+    fn a_start_of_unknown_size_takes_the_card_once_all_of_it_is_free() {
         let next = share("next", 0, Some(980.0), None, None);
-        assert_eq!(CardShare::step(&[], &[&next], TIGHT, STAY, NOW), ShareStep::Join(next.cell));
+        let roomy = Room { card: Some(30_000.0), ram: None };
+        assert_eq!(CardShare::step(&[], &[&next], TIGHT, STAY, NOW), ShareStep::Join("next".to_string()));
+        let (quiet, small) = (resident("a", 700.0), share("b", 0, None, Some(800.0), Some(512.0)));
+        let standing = [(&small, OLD), (&quiet, OLD)];
+        assert_eq!(
+            CardShare::step(&standing, &[&next], roomy, STAY, NOW),
+            all_make_room(&["a", "b"]),
+            "all of them, whatever is free"
+        );
+        for stays in [
+            ShareFacts { running: 1, ..small.clone() },
+            ShareFacts { waiting_since: Some(999.0), ..small.clone() },
+            ShareFacts { last_done: Some(NOW - 2.0), ..small.clone() },
+            ShareFacts { card_mib: None, ..small.clone() },
+        ] {
+            assert_eq!(
+                CardShare::step(&[(&stays, OLD), (&quiet, OLD)], &[&next], roomy, STAY, NOW),
+                ShareStep::Keep,
+                "{stays:?}"
+            );
+        }
+        let unknown_ram = ShareFacts { ram_mib: None, ..needs(1_024.0) };
+        assert_eq!(
+            CardShare::step(&standing, &[&unknown_ram], Room { ram: Some(1.0), ..roomy }, STAY, NOW),
+            ShareStep::Join("next".to_string()),
+            "negative: only the card's figure asks for an empty card"
+        );
+    }
+
+    /// The machine read its cards and found nobody of `cpu` there: its stop gives nothing of the card, and nobody waits for it. It leaves for
+    /// the machine's memory as any.
+    #[test]
+    fn a_start_of_unknown_size_waits_for_nobody_that_holds_nothing_of_the_card() {
+        let next = share("next", 0, Some(980.0), None, None);
+        let cpu = ShareFacts { ram_mib: Some(20_480.0), running: 1, ..share("cpu", 0, None, Some(700.0), Some(0.0)) };
+        let on = ShareFacts { ram_mib: Some(1_024.0), ..resident("on", 800.0) };
+        let room = Room { card: Some(23_552.0), ram: Some(8_192.0) };
+        let step = |standing: &[(&ShareFacts, f64)], next: &ShareFacts| CardShare::step(standing, &[next], room, STAY, NOW);
+        assert_eq!(step(&[(&cpu, NOW)], &next), ShareStep::Join("next".to_string()), "it came just now, and answers");
+        assert_eq!(step(&[(&cpu, NOW), (&on, OLD)], &next), makes_room("on"), "negative: `on` holds 8 GiB there");
+        let (quiet, big) = (ShareFacts { running: 0, ..cpu.clone() }, ShareFacts { ram_mib: Some(24_576.0), ..next.clone() });
+        assert_eq!(step(&[(&on, OLD), (&quiet, OLD)], &big), all_make_room(&["cpu", "on"]), "9 GiB are not 24, 29 are");
+        assert_eq!(step(&[(&on, OLD), (&cpu, OLD)], &big), ShareStep::Keep, "it answers");
+    }
+
+    #[test]
+    fn a_start_of_unknown_size_the_machine_has_no_memory_for_moves_nobody() {
+        let next = ShareFacts { card_mib: None, ram_mib: Some(20_480.0), ..waiting() };
+        let on = ShareFacts { ram_mib: Some(4_096.0), ..resident("on", 800.0) };
+        let step = |free: f64| CardShare::step(&[(&on, OLD)], &[&next], Room { card: Some(1_024.0), ram: Some(free) }, STAY, NOW);
+        assert_eq!(step(12_288.0), ShareStep::Keep, "16 GiB with the resident gone");
+        assert_eq!(step(16_384.0), makes_room("on"));
+    }
+
+    #[test]
+    fn as_many_leave_as_are_needed_and_no_more() {
+        let [big, small] = big_and_small(900.0, 800.0);
+        for (need, leave) in [(30.9, &["small", "big"][..]), (25.0, &["big"]), (10.0, &["small"])] {
+            for standing in [[(&big, OLD), (&small, OLD)], [(&small, OLD), (&big, OLD)]] {
+                assert_eq!(CardShare::step(&standing, &[&needs(need)], BESIDE, STAY, NOW), all_make_room(leave), "{need} GiB");
+            }
+        }
+        let [big, small] = big_and_small(800.0, 900.0);
+        assert_eq!(
+            CardShare::step(&[(&big, OLD), (&small, OLD)], &[&needs(10.0)], BESIDE, STAY, NOW),
+            makes_room("big"),
+            "either is enough"
+        );
+        assert_eq!(
+            CardShare::step(&[(&big, OLD), (&small, OLD)], &[&needs(32.0)], BESIDE, STAY, NOW),
+            ShareStep::Keep,
+            "nor both"
+        );
+    }
+
+    #[test]
+    fn nobody_leaves_while_one_of_the_needed_stays() {
+        let [big, small] = big_and_small(900.0, 800.0);
+        let next = needs(30.9);
+        for stays in [
+            ShareFacts { running: 1, ..small.clone() },
+            ShareFacts { waiting_since: Some(999.0), ..small.clone() },
+            ShareFacts { last_done: Some(NOW - 2.0), ..small.clone() },
+            ShareFacts { card_mib: None, ..small.clone() },
+        ] {
+            assert_eq!(CardShare::step(&[(&big, OLD), (&stays, OLD)], &[&next], BESIDE, STAY, NOW), ShareStep::Keep, "{stays:?}");
+        }
+        assert_eq!(
+            CardShare::step(&[(&big, OLD), (&small, NOW - 5.0)], &[&next], BESIDE, STAY, NOW),
+            ShareStep::Keep,
+            "its slice runs"
+        );
+        assert_eq!(CardShare::step(&[(&big, OLD), (&small, OLD)], &[&next], BESIDE, STAY, NOW), all_make_room(&["small", "big"]));
+    }
+
+    /// The machine's memory is weighed as the card's is: the smaller of the two on the card may be the one that holds it.
+    #[test]
+    fn the_machine_s_memory_chooses_who_leaves_too() {
+        let with = |cell: &str, done: f64, ram: f64| ShareFacts { ram_mib: Some(ram), ..resident(cell, done) };
+        let (lean, fat, third) = (with("lean", 700.0, 1_024.0), with("fat", 800.0, 20_480.0), with("third", 900.0, 9_000.0));
+        let next = ShareFacts { ram_mib: Some(24_576.0), ..waiting() };
+        let standing = [(&lean, OLD), (&fat, OLD), (&third, OLD)];
+        let step = |ram: f64| CardShare::step(&standing, &[&next], Room { card: Some(1_024.0), ram: Some(ram) }, STAY, NOW);
+        assert_eq!(step(6_000.0), makes_room("fat"), "lean is silent longer, and frees 1 GiB of the 18 missing");
+        assert_eq!(step(4_000.0), all_make_room(&["lean", "fat"]));
+        assert_eq!(step(1_024.0), all_make_room(&["fat", "third"]), "with lean instead of third 22 GiB of the 24");
+    }
+
+    /// Who may leave now goes first, though one alone would do later: two silent ones before one that answers for an hour.
+    #[test]
+    fn those_who_may_leave_now_go_before_one_who_may_later() {
+        let (a, b) = (share("a", 0, None, Some(700.0), Some(10.0)), share("b", 0, None, Some(800.0), Some(10.0)));
+        let busy = share("busy", 1, None, Some(500.0), Some(20.0));
+        let full = Room { card: Some(0.0), ram: None };
+        for stay in [STAY, Stay { wait: 0.0, ..STAY }] {
+            let standing = [(&busy, OLD), (&a, OLD), (&b, OLD)];
+            assert_eq!(CardShare::step(&standing, &[&needs(20.0)], full, stay, NOW), all_make_room(&["a", "b"]), "{stay:?}");
+            assert_eq!(CardShare::step(&standing, &[&needs(10.0)], full, stay, NOW), makes_room("a"), "{stay:?}");
+        }
+    }
+
+    fn leaves(said: &[(&str, f64)]) -> Result<Vec<Leaver>, NoPlace> {
+        Ok(said.iter().map(|(cell, at)| Leaver { cell: cell.to_string(), at: *at }).collect())
+    }
+
+    /// Who and when, for the page (#751): the soonest moment a set that is enough may leave, and it is the same answer the pass goes by.
+    #[test]
+    fn the_place_says_who_leaves_and_when_at_the_soonest() {
+        let [big, small] = big_and_small(NOW - 4.0, 800.0);
+        let place = |standing: &[(&ShareFacts, f64)], need: f64| CardShare::place(standing, &needs(need), BESIDE, STAY, NOW);
+        assert_eq!(place(&[(&big, OLD), (&small, OLD)], 6.0), leaves(&[]), "beside them");
+        assert_eq!(
+            place(&[(&big, OLD), (&small, 800.0)], 30.9),
+            leaves(&[("small", 1_100.0), ("big", 1_006.0)]),
+            "each at its own moment"
+        );
+        assert_eq!(
+            place(&[(&big, OLD), (&small, 800.0)], 10.0),
+            leaves(&[("big", 1_006.0)]),
+            "sooner than the one silent longer"
+        );
+        assert_eq!(place(&[(&big, OLD), (&small, OLD)], 10.0), leaves(&[("small", NOW)]), "long due: now");
+        let answers = ShareFacts { running: 1, ..big.clone() };
+        assert_eq!(place(&[(&answers, OLD), (&small, OLD)], 25.0), leaves(&[("big", NOW + 10.0)]), "its answer, then its pause");
+        assert_eq!(place(&[(&big, OLD), (&small, OLD)], 32.0), Err(NoPlace::NoRoom));
+        let unmeasured = ShareFacts { card_mib: None, ..small.clone() };
+        assert_eq!(place(&[(&big, OLD), (&unmeasured, OLD)], 30.9), Err(NoPlace::Unmeasured(vec!["small".to_string()])));
+        assert_eq!(
+            place(&[(&big, OLD), (&unmeasured, OLD)], 25.0),
+            leaves(&[("big", 1_006.0)]),
+            "negative: it is not in the way"
+        );
+        let unknown = share("next", 0, Some(980.0), None, None);
+        let alone = |other: &ShareFacts| CardShare::place(&[(&big, OLD), (other, OLD)], &unknown, BESIDE, STAY, NOW);
+        assert_eq!(alone(&small), leaves(&[("small", NOW), ("big", 1_006.0)]));
+        assert_eq!(alone(&unmeasured), Err(NoPlace::Unmeasured(vec!["small".to_string()])));
+    }
+
+    /// Nobody leaves, and with all who may gone some memory is still too little: named are those whose part of that very memory is not
+    /// measured (#751), for the others give all they hold. The words of the page are made of these names.
+    #[test]
+    fn those_in_the_way_are_named_by_the_memory_that_stays_short() {
+        let on = |cell: &str, card_mib, ram_mib| ShareFacts { ram_mib, ..share(cell, 0, None, Some(OLD), card_mib) };
+        let place = |standing: [&ShareFacts; 2], card_mib: f64, ram_mib: f64| {
+            let next = ShareFacts { ram_mib: Some(ram_mib), ..needs(card_mib) };
+            let room = Room { card: Some(1_024.0), ram: Some(1_000.0) };
+            CardShare::place(&standing.map(|one| (one, OLD)), &next, room, STAY, NOW)
+        };
+        let named = |cells: &[&str]| Err(NoPlace::Unmeasured(cells.iter().map(ToString::to_string).collect()));
+        let whole = on("whole", Some(8_192.0), Some(5_000.0));
+        let (no_card, no_ram) = (on("no-card", None, Some(100.0)), on("no-ram", Some(8_192.0), None));
+        assert_eq!(place([&whole, &no_card], 20_000.0, 4_000.0), named(&["no-card"]), "they leave RAM enough, not the card");
+        assert_eq!(place([&whole, &no_ram], 16_000.0, 30_000.0), named(&["no-ram"]), "they leave the card enough, not the RAM");
+        assert_eq!(place([&no_ram, &no_card], 20_000.0, 1_100.0), named(&["no-card"]), "one of the other memory is not blamed");
+        let (first, second) = (on("a", None, None), on("b", None, None));
+        assert_eq!(place([&second, &first], 20_000.0, 500.0), named(&["a", "b"]), "in one order, whatever the list's");
+        let other = ShareFacts { cell: "other".to_string(), ..whole.clone() };
+        assert_eq!(place([&whole, &other], 20_000.0, 4_000.0), Err(NoPlace::NoRoom), "negative: all is measured");
+    }
+
+    /// Every card of 2, 3 and 4 residents over a grid of sizes, silences and arrivals, against the rule said the other way round: all the
+    /// sets are laid out, and the one that leaves is the first by its moment, its size and its silence. Their order in the list changes nothing.
+    #[test]
+    fn the_set_that_leaves_is_the_smallest_of_the_soonest_and_the_longest_silent_of_those() {
+        let mut seed = 7_u64;
+        let mut pick = |of: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % of
+        };
+        let (mut left, mut kept) = ([0; 5], 0);
+        for round in 0..6_000 {
+            let count = 2 + round % 3;
+            let residents: Vec<(ShareFacts, f64)> = (0..count)
+                .map(|at| {
+                    let facts = ShareFacts {
+                        cell: format!("r{at}"),
+                        running: usize::from(pick(6) == 0),
+                        waiting_since: None,
+                        last_done: (pick(5) > 0).then(|| 600.0 + 50.0 * pick(9) as f64),
+                        card_mib: (pick(8) > 0).then(|| 1.0 + pick(9) as f64),
+                        ram_mib: (pick(8) > 0).then(|| pick(5) as f64),
+                    };
+                    (facts, 600.0 + 50.0 * pick(4) as f64)
+                })
+                .collect();
+            let next = ShareFacts { ram_mib: Some(pick(9) as f64), ..needs(1.0 + pick(16) as f64) };
+            let room = Room { card: Some(pick(4) as f64), ram: Some(pick(6) as f64) };
+            let silent = |(facts, since): &(ShareFacts, f64)| facts.last_done.unwrap_or(*since);
+            let expected = (0_u32..1 << count)
+                .filter_map(|mask| {
+                    let set: Vec<&(ShareFacts, f64)> =
+                        (0..count).filter(|at| mask & (1 << at) != 0).map(|at| &residents[at]).collect();
+                    let held =
+                        |figure: fn(&ShareFacts) -> Option<f64>| set.iter().filter_map(|(facts, _)| figure(facts)).sum::<f64>();
+                    let enough = room.card? + held(|facts| facts.card_mib) >= next.card_mib?
+                        && room.ram? + held(|facts| facts.ram_mib) >= next.ram_mib?;
+                    let mut moment = (NOW, false);
+                    for (facts, since) in &set {
+                        let at = STAY.free_at(facts, *since, NOW)?.max(NOW);
+                        moment = if (at, facts.running > 0) > moment { (at, facts.running > 0) } else { moment };
+                    }
+                    let mut silence: Vec<(f64, f64, String)> =
+                        set.iter().map(|one| (silent(one), one.1, one.0.cell.clone())).collect();
+                    silence.sort_by(|a, b| b.partial_cmp(a).unwrap());
+                    enough.then_some((moment, set.len(), silence))
+                })
+                .min_by(|a, b| a.partial_cmp(b).unwrap());
+            let mut standing: Vec<(&ShareFacts, f64)> = residents.iter().map(|(facts, since)| (facts, *since)).collect();
+            for turn in 0..count {
+                standing.rotate_left(turn);
+                let said = CardShare::place(&standing, &next, room, STAY, NOW).ok().map(|leavers| {
+                    let mut cells: Vec<String> = leavers.into_iter().map(|leaver| leaver.cell).collect();
+                    cells.reverse();
+                    cells
+                });
+                let cells =
+                    expected.as_ref().map(|(_, _, silence)| silence.iter().map(|(_, _, cell)| cell.clone()).collect::<Vec<_>>());
+                assert_eq!(said, cells, "round {round}: {standing:?} for {next:?} in {room:?}");
+            }
+            match &expected {
+                Some((_, size, _)) => left[*size] += 1,
+                None => kept += 1,
+            }
+        }
+        assert!(left.iter().all(|count| *count > 20) && kept > 100, "negative: the grid holds every case: {left:?}, {kept}");
+    }
+
+    /// A card of forty small ones is weighed at once: the pass has a second.
+    #[test]
+    fn a_crowded_card_is_weighed_at_once() {
+        let crowd: Vec<ShareFacts> = (0..40)
+            .map(|at| ShareFacts {
+                ram_mib: Some(300.0 + f64::from(at % 7)),
+                ..share(&format!("r{at:02}"), 0, None, Some(500.0 + f64::from(at)), Some(500.0 + f64::from(at % 5)))
+            })
+            .collect();
+        let standing: Vec<(&ShareFacts, f64)> = crowd.iter().map(|facts| (facts, OLD)).collect();
+        for (card, ram) in [(9_000.0, 5_000.0), (9_040.0, 5_000.0), (8_000.0, 5_440.0), (9_020.0, 5_430.0), (30_000.0, 5_000.0)] {
+            let next = ShareFacts { ram_mib: Some(ram), ..needs(card) };
+            let began = std::time::Instant::now();
+            let place = CardShare::place(&standing, &next, Room { card: Some(0.0), ram: Some(0.0) }, STAY, NOW);
+            assert_eq!(
+                place.map(|leavers| leavers.len()),
+                if card > 21_000.0 { Err(NoPlace::NoRoom) } else { Ok(18) },
+                "{card}, {ram}"
+            );
+            assert!(began.elapsed().as_millis() < 500, "{card}, {ram}: {:?}", began.elapsed());
+        }
     }
 
     #[test]

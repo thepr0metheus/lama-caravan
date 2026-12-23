@@ -43,7 +43,7 @@ impl GroupSwap {
                 .filter(|cell| {
                     (cell.card == Some(card) || cell.mover.pair.is_some_and(|p| p.contains(&card))) && self.stands(view, cell)
                 })
-                .min_by_key(|cell| !cell.coming)
+                .min_by_key(|cell| !cell.arriving())
                 .map(|cell| cell.cell.clone())
         };
         swapped.or_else(stood)
@@ -55,8 +55,8 @@ impl GroupSwap {
             return None;
         }
         let lane = self.lanes.get(&card)?;
-        let coming = view.cells.iter().any(|cell| cell.card == Some(card) && cell.coming);
-        (lane.phase == SwapPhase::Steady && !lane.holders.is_empty() && !coming).then_some(lane)
+        let arriving = view.cells.iter().any(|cell| cell.card == Some(card) && cell.arriving());
+        (lane.phase == SwapPhase::Steady && !lane.holders.is_empty() && !arriving).then_some(lane)
     }
 }
 
@@ -130,7 +130,7 @@ impl Goes {
         if !view.group.on {
             return Self::Off;
         }
-        if !swap.reported_ready(view, cell) && swap.blocks_retry(&cell.cell, now) {
+        if !swap.reported_ready(view, cell) && swap.blocks_retry(view, cell, now) {
             let refused = cell.mover.fit(&view.rooms, view.group.cards()).refusal().is_some();
             return if refused { Self::Nowhere } else { Self::Failed };
         }

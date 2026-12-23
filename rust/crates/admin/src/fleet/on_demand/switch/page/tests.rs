@@ -140,6 +140,9 @@ impl CardHands for MachineHands<'_> {
         self.0.stand.hands.readiness(host, cell)
     }
     fn publish(&self) {}
+    fn report(&self, _host: &str) {
+        self.0.heard();
+    }
 }
 
 /// The switch's stand with the machine's scout behind it, and the pages' desk.
@@ -771,6 +774,30 @@ fn a_message_that_gets_no_answer_says_why() {
     assert!(ServerCells::of(&page.stand.app).delete_slot(NEXT));
     page.second();
     assert!(refused(&page, &id, "deleted").contains(NEXT));
+}
+
+/// Trap 19 of #751: a message to a model of unknown size takes the card as a program's request does, the one on it first. It did not start
+/// even so: the next message hears why at once, and what a person can do, and nobody is taken off the card for it.
+#[test]
+fn a_message_to_a_model_of_unknown_size_empties_the_card_once() {
+    let page = Page::new("unknown-size");
+    page.stand.app.admin.saving(|doc| doc["topology"]["serverSlots"][NEXT].as_object_mut().unwrap().remove("lastRun"));
+    let id = page.ask(NEXT, "Hello");
+    page.until("the next one is asked to start", |page| page.hands().len() == 2);
+    assert_eq!(page.hands(), [format!("stop {ON}"), format!("start {NEXT}")]);
+    *page.stand.hands.0.ready.lock().unwrap() = Some(Readiness::Failed("CUDA error: out of memory".to_string()));
+    page.second();
+    assert_eq!((&page.said(&id)["state"], &page.said(&id)["error"]), (&json!("refused"), &json!("CUDA error: out of memory")));
+    page.machine.runs(&[ON]);
+    page.later(100);
+    page.seconds(2);
+    let again = page.ask(NEXT, "Hello");
+    let said = page.said(&again);
+    assert_eq!((&said["state"], &said["reason"]), (&json!("refused"), &json!("failed")), "{said}");
+    let words = said["error"].as_str().unwrap();
+    assert!(words.starts_with("CUDA error: out of memory") && words.contains("switch the group off and on"), "{words}");
+    page.seconds(5);
+    assert_eq!(page.hands().iter().filter(|done| **done == format!("stop {ON}")).count(), 1, "{:?}", page.hands());
 }
 
 /// The wait's limit is the programs' own, `queueLimitSec`; nought is no limit.

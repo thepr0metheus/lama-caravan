@@ -1,8 +1,7 @@
-//! The steps of a swap on one card of a group (issues #302, #317): the drain of the assembly on the card, its stop, the start of the next
-//! one on that card — tried again while its machine still sees the card taken (#300: a start a second after a stop was refused, «only 0.3
-//! GiB VRAM is free on GPU 1», and went 10 s later) —, its health waited for, and the card opened to it. A start that cannot be made is a
-//! failure its requests hear in words, and each swap is said in the journal: which card, which assembly gave it, which came, how long
-//! each part of it took.
+//! The steps of a swap on one card of a group (issues #302, #317): the drain of the assembly on the card, its stop, and the start of the
+//! next one on that card (`starting.rs`) — tried again while its machine still sees the card taken (#300: a start a second after a stop
+//! was refused, «only 0.3 GiB VRAM is free on GPU 1», and went 10 s later). Each swap is said in the journal: which card, which assembly
+//! gave it, which came, how long each part of it took.
 //!
 //! The machine's memory is one for every card (the owner, 2026-11-30, issue #317): a start is refused in words where what the assembly's
 //! last run held of it does not fit what the machine has free less the reserve of issue #316 (`rules::ScopeBound::RESERVE_MIB`) — an
@@ -13,91 +12,100 @@
 //! its work on the group's card at once (issue #454, `OnDemandSwitch::move_on`).
 
 use super::beside::MachineStarts;
-use super::hands::Readiness;
 use super::switch::{GroupSwap, OnDemandSwitch, SwapPhase};
 use super::view::{CellView, GroupView};
-use crate::fleet::reports::FleetReads;
 use plumbing::log::Log;
-use rules::on_demand::{Room, RoomShortage};
+use rules::on_demand::Room;
 use rules::{Coerce, ScopeBound, YieldWhy};
 use serde_json::{Value, json};
-
-/// Only a shortage on the card just vacated can be the driver's delay in returning its memory.
-enum StartBlock {
-    Card(String),
-    Refused(String),
-}
 
 impl OnDemandSwitch<'_> {
     /// The first start after a stop waits this long: the card's memory is the driver's to give back.
     pub(super) const AFTER_STOP: f64 = 3.0;
     /// A start refused for the card's memory is asked again this often…
-    const RETRY_EVERY: f64 = 3.0;
+    pub(super) const RETRY_EVERY: f64 = 3.0;
     /// …this many times: a minute.
-    const TRIES: u32 = 20;
+    pub(super) const TRIES: u32 = 20;
     /// A start that has not answered its health in this long has failed: a first start may copy its model to the shelf first.
-    const START_LIMIT: f64 = 45.0 * 60.0;
+    pub(super) const START_LIMIT: f64 = 45.0 * 60.0;
     /// After a stop that failed no swap is decided for this long.
     pub(super) const PAUSE: f64 = 30.0;
     /// The swaps the journal of a group keeps in memory for the board.
     const HISTORY: usize = 20;
 
-    /// The assembly on card `card` is held: once the proxy has said its answers after the hold, and none runs, it is stopped.
-    pub(super) fn draining(
+    /// Those that leave card `card` are held: once the proxy has said their answers after the hold, and none of them runs, they stop, and
+    /// the next one starts. All of them or nobody: while one still answers none is stopped (issue #751).
+    pub(super) fn draining(&self, view: &GroupView, demand: &super::demand::Demand, swap: &mut GroupSwap, card: u32, now: f64) {
+        let Some(SwapPhase::Draining { mut from, to, why, since }) = swap.lanes.get(&card).map(|lane| lane.phase.clone()) else {
+            return;
+        };
+        let leaving: Vec<&CellView> = from.iter().filter_map(|cell| view.cell(cell)).collect();
+        // A person started one of them again meanwhile, and it leaves by the rule once it is loaded; or nobody waits for the card any more.
+        let again = leaving.iter().any(|cell| cell.arriving());
+        if again || view.cell(&to).is_none_or(|next| demand.of_cell(next).waiting == 0) {
+            swap.lanes.entry(card).or_default().settle();
+            return;
+        }
+        if demand.at < since + Self::HOLD_SEEN || leaving.iter().any(|cell| demand.of_cell(cell).running > 0) {
+            return;
+        }
+        // One that did not stop before is asked first: while it stays, the others need not go.
+        from.sort_by_key(|cell| !swap.unstopped.contains_key(cell));
+        let mut gone: Vec<String> = Vec::new();
+        for cell in &from {
+            if let Err(words) = self.hands.stop(cell) {
+                return self.unstopped(view, swap, card, (&gone, cell, &to), &words, now);
+            }
+            let stopped_at = self.app.now();
+            swap.note(card, json!({"stopAskedAt": now, "stoppedAt": stopped_at}));
+            swap.settled_at = stopped_at;
+            if why == YieldWhy::NoRoom {
+                swap.yielded.insert(cell.clone(), (card, stopped_at));
+            }
+            swap.lanes.entry(card).or_default().leave(cell, stopped_at);
+            gone.push(cell.clone());
+        }
+        Log::line(&format!("[on-demand] {}: {} stopped on GPU {card} for {to} ({why:?})", view.group.id, from.join(", ")));
+        let pair = from.iter().chain([&to]).any(|name| view.cell(name).is_some_and(|cell| cell.mover.pair.is_some()));
+        let stopped_at = swap.settled_at;
+        let lane = swap.lanes.entry(card).or_default();
+        if pair {
+            return lane.settle();
+        }
+        let next_try = stopped_at + Self::AFTER_STOP;
+        lane.phase = SwapPhase::Starting { to, from, since: stopped_at, tries: 0, waiting_vram: false, next_try, asked: false };
+    }
+
+    /// `cell` did not stop for `to`: nobody else is stopped, and the card stays with those on it. Those of `gone` stopped before it: they come
+    /// back by the ordinary rules, and the journal says what they left for.
+    fn unstopped(
         &self,
         view: &GroupView,
-        demand: &super::demand::Demand,
         swap: &mut GroupSwap,
         card: u32,
-        (from, to, why, since): (&str, &str, YieldWhy, f64),
+        (gone, cell, to): (&[String], &str, &str),
+        words: &str,
         now: f64,
     ) {
-        let pair = [from, to].iter().any(|name| view.cell(name).is_some_and(|c| c.mover.pair.is_some()));
-        if pair && view.cell(to).is_none_or(|c| demand.of_cell(c).waiting == 0) {
-            let lane = swap.lanes.entry(card).or_default();
-            (lane.phase, lane.began) = (SwapPhase::Steady, None);
-            return;
+        Log::line(&format!("[on-demand] {}: {cell} did not stop for {to}: {words} — GPU {card} stays its", view.group.id));
+        swap.unstopped.insert(cell.to_string(), view.cell(cell).and_then(|cell| cell.pid));
+        if !gone.is_empty() {
+            let error = format!("{cell} did not stop: {words}");
+            swap.note(card, Self::from_words(gone));
+            swap.note(card, json!({"to": to, "failedAt": self.app.now(), "error": error}));
+            swap.close(card);
         }
-        let running = view.cell(from).map(|cell| demand.of_cell(cell).running);
-        if demand.at < since + Self::HOLD_SEEN || running.is_some_and(|running| running > 0) {
-            return;
+        swap.lanes.entry(card).or_default().settle();
+        swap.pause_until = now + Self::PAUSE;
+    }
+
+    /// Who left, as the journal says it: `from` the first of them, as ever, and `fromAll` where they were several (issue #751).
+    pub(super) fn from_words(left: &[String]) -> Value {
+        let mut said = json!({"from": left.first()});
+        if left.len() > 1 {
+            Coerce::put(&mut said, "fromAll", json!(left));
         }
-        match self.hands.stop(from) {
-            Ok(()) => {
-                let stopped_at = self.app.now();
-                swap.note(card, json!({"stopAskedAt": now, "stoppedAt": stopped_at}));
-                swap.settled_at = stopped_at;
-                if why == YieldWhy::NoRoom {
-                    swap.yielded.insert(from.to_string(), (card, stopped_at));
-                }
-                let lane = swap.lanes.entry(card).or_default();
-                lane.drop(from);
-                if pair {
-                    (lane.phase, lane.began, lane.idle) = (SwapPhase::Steady, None, None);
-                    return;
-                }
-                lane.phase = SwapPhase::Starting {
-                    to: to.to_string(),
-                    from: Some(from.to_string()),
-                    since: stopped_at,
-                    tries: 0,
-                    waiting_vram: false,
-                    next_try: stopped_at + Self::AFTER_STOP,
-                    asked: false,
-                };
-                Log::line(&format!("[on-demand] {}: {from} stopped on GPU {card} for {to} ({why:?})", view.group.id));
-            }
-            Err(words) => {
-                Log::line(&format!(
-                    "[on-demand] {}: {from} did not stop for {to}: {words} — GPU {card} stays its",
-                    view.group.id
-                ));
-                let lane = swap.lanes.entry(card).or_default();
-                lane.phase = SwapPhase::Steady;
-                lane.began = None;
-                swap.pause_until = now + Self::PAUSE;
-            }
-        }
+        said
     }
 
     /// Card `card` is outside the group, or the group is switched off (issue #333): once the proxy has said the answers of the assembly on it
@@ -150,9 +158,10 @@ impl OnDemandSwitch<'_> {
         }
         swap.close(card);
         swap.settled_at = self.app.now();
+        let settled_at = swap.settled_at;
         let lane = swap.lanes.entry(card).or_default();
-        lane.drop(from);
-        (lane.phase, lane.began, lane.idle) = (SwapPhase::Steady, None, None);
+        lane.leave(from, settled_at);
+        lane.settle();
         Log::line(&format!("[on-demand] {}: {from} stopped on GPU {card}", view.group.id));
         if view.group.on && !view.group.cards().contains(&card) {
             self.move_on(view, swap, from, card, now);
@@ -171,148 +180,6 @@ impl OnDemandSwitch<'_> {
             || (GroupView::current_report(self.app, view.reported_at, now)
                 && view.reported_at.is_some_and(|at| at > asked.unwrap_or(since) && at <= now))
     }
-
-    /// The next assembly's start on card `card`: its card kept on it, asked, again while the card is still taken, then its health
-    /// waited for; `beside` the starts under way on the machine's other groups, which its memory is weighed with.
-    pub(super) fn starting(&self, view: &GroupView, swap: &mut GroupSwap, card: u32, beside: &MachineStarts, now: f64) {
-        let Some(SwapPhase::Starting { to, from, since, tries, waiting_vram, next_try, asked }) =
-            swap.lanes.get(&card).map(|lane| lane.phase.clone())
-        else {
-            return;
-        };
-        if asked {
-            match self.hands.readiness(&view.group.host, &to) {
-                Readiness::Ready => self.opened(view, swap, card, &to, from.as_deref(), now),
-                Readiness::Failed(words) => self.failed(view, swap, card, &to, words, now),
-                Readiness::NotYet if now - since > Self::START_LIMIT => {
-                    let words = format!("{to} did not answer its health in {} min", (Self::START_LIMIT / 60.0) as i64);
-                    self.failed(view, swap, card, &to, words, now);
-                }
-                Readiness::NotYet => {}
-            }
-            return;
-        }
-        if now < next_try {
-            return;
-        }
-        // The report may have expired after selection, including while waiting to retry VRAM.
-        // After a transfer, place would erase the only evidence of the old GPU when computeApps is missing.
-        let before_place = tries == 0 || waiting_vram;
-        let old_run = before_place && view.cell(&to).is_some_and(|c| c.transfer_running == Some(true));
-        if old_run
-            || (view.cell(&to).is_some_and(|c| c.mover.pair.is_some())
-                && !GroupView::current_report(self.app, view.reported_at, self.app.now()))
-        {
-            let lane = swap.lanes.entry(card).or_default();
-            (lane.phase, lane.began, lane.idle) = (SwapPhase::Steady, None, None);
-            return;
-        }
-        if before_place || view.cell(&to).is_some_and(|c| c.mover.pair.is_some()) {
-            if let Some(block) = self.short_of_ram(view, swap, card, beside) {
-                match block {
-                    StartBlock::Card(_) if from.is_some() && Self::retry_vram(swap, card, now, true) => return,
-                    StartBlock::Card(words) | StartBlock::Refused(words) => {
-                        return self.failed(view, swap, card, &to, words, now);
-                    }
-                }
-            }
-            if let Err(words) = super::OnDemandGroups::of(self.app).place(&to, card) {
-                return self.failed(view, swap, card, &to, words, now);
-            }
-        }
-        let phase = match self.hands.start(&to) {
-            Ok(()) => SwapPhase::Starting { to, from, since, tries, waiting_vram: false, next_try, asked: true },
-            Err(words) if words.contains("VRAM") && Self::retry_vram(swap, card, now, false) => return,
-            Err(words) => return self.failed(view, swap, card, &to, words, now),
-        };
-        swap.lanes.entry(card).or_default().phase = phase;
-    }
-
-    /// One budget for the controller before placement and the scout after placement.
-    fn retry_vram(swap: &mut GroupSwap, card: u32, now: f64, before_place: bool) -> bool {
-        let Some(SwapPhase::Starting { tries, waiting_vram, next_try, .. }) =
-            swap.lanes.get_mut(&card).map(|lane| &mut lane.phase)
-        else {
-            return false;
-        };
-        if *tries + 1 >= Self::TRIES {
-            return false;
-        }
-        *tries += 1;
-        *waiting_vram = before_place;
-        *next_try = now + Self::RETRY_EVERY;
-        true
-    }
-
-    /// The refusal when the last run's VRAM or RAM does not fit. The RAM available excludes the machine's reserve.
-    /// The scout applies its normal start checks, including for assemblies without a measurement.
-    fn short_of_ram(&self, view: &GroupView, swap: &GroupSwap, card: u32, beside: &MachineStarts) -> Option<StartBlock> {
-        let SwapPhase::Starting { to, from, waiting_vram, since, .. } = &swap.lanes.get(&card)?.phase else { return None };
-        let next = view.cell(to)?;
-        if let Some(words) = next.short_pair(view) {
-            return Some(StartBlock::Refused(words));
-        }
-        let moved = next.up.then_some(to.as_str());
-        let back: Vec<&str> = from.as_deref().into_iter().chain(moved).collect();
-        // Once the controller has seen a shortage, count only measured free space. Never credit the stop twice.
-        let room = swap.room_of(view, card, if *waiting_vram { &[] } else { &back }, beside);
-        let need = next.start_need();
-        if *waiting_vram
-            && (room.card.is_none()
-                || need.card.is_none()
-                || view.reported_at.is_none_or(|at| at <= *since)
-                || !GroupView::current_report(self.app, view.reported_at, self.app.now()))
-        {
-            return Some(StartBlock::Card(format!("{to} needs a fresh reading of free VRAM on GPU {card} after the stop")));
-        }
-        match room.shortage(need)? {
-            RoomShortage::Ram { need, left } => Some(StartBlock::Refused(format!(
-                "{to} needs {:.1} GiB of RAM as its last start took, and {} has {:.1} GiB free once {:.1} GiB is kept for the machine",
-                need / 1024.0,
-                view.group.host,
-                left.max(0.0) / 1024.0,
-                ScopeBound::RESERVE_MIB / 1024.0
-            ))),
-            RoomShortage::Card { need, left } => Some(StartBlock::Card(format!(
-                "{to} needs {:.1} GiB of VRAM as its last start took, and GPU {card} has {:.1} GiB free",
-                need / 1024.0,
-                left.max(0.0) / 1024.0
-            ))),
-        }
-    }
-
-    /// Card `card` opened to `to`: its turn begins, and the swap is said.
-    fn opened(&self, view: &GroupView, swap: &mut GroupSwap, card: u32, to: &str, from: Option<&str>, now: f64) {
-        let lane = swap.lanes.entry(card).or_default();
-        let began = lane.began.unwrap_or(now); // absent-ok: a swap of no beginning took no time that was counted.
-        lane.keep(to, now);
-        (lane.phase, lane.began, lane.idle) = (SwapPhase::Steady, None, None);
-        swap.note(card, json!({"from": from, "to": to, "readyAt": now, "seconds": Coerce::rounded(now - began, 1)}));
-        swap.close(card);
-        swap.started(to, self.app.now_whole());
-        let gave = from.map_or_else(|| "the free".to_string(), |from| format!("{from}'s"));
-        Log::line(&format!("[on-demand] {}: {to} took {gave} GPU {card} in {:.1} s", view.group.id, now - began));
-        // Its machine's last report is of before the start, and a message of a page goes to a cell its machine reports running (issue #746).
-        FleetReads::of(self.app).pull_after(&view.group.host, "the start");
-        // That report may still say the card as it stood before the load, for the scout reads the cards every 10 s at most: no card is given by
-        // it, but by one made after it.
-        swap.settled_at = self.app.now();
-    }
-
-    /// The start of `to` on card `card` failed: the requests that wait for it hear why, and the card is the group's to give again.
-    fn failed(&self, view: &GroupView, swap: &mut GroupSwap, card: u32, to: &str, words: String, now: f64) {
-        Log::line(&format!("[on-demand] {}: {to} did not start on GPU {card}: {words}", view.group.id));
-        swap.note(card, json!({"to": to, "failedAt": now, "error": words}));
-        swap.close(card);
-        swap.record_failure(to, words, now);
-        swap.settled_at = now;
-        let lane = swap.lanes.entry(card).or_default();
-        (lane.phase, lane.began) = (SwapPhase::Steady, None);
-        lane.drop(to);
-        if lane.idle.take().is_some_and(|idle| idle == to) {
-            swap.idle_refused.insert(to.to_string());
-        }
-    }
 }
 
 impl CellView {
@@ -326,23 +193,24 @@ impl CellView {
 
 impl GroupSwap {
     /// What one more start can take of the card and the machine, by the last report. A report older than the last stop still counts
-    /// `back` as running. A stop returns RAM to the machine and VRAM only to the card it ran on. Starts on the machine's other cards
-    /// may not be in the report yet, so their RAM counts already (issues #316 and #454).
+    /// `back` as running, and so does one made before it and heard after: it names them up (#751). A stop returns RAM to the machine and
+    /// VRAM only to the card it ran on, as much as its run held (`CellView::holds`). Starts on the group's other cards, whoever asked
+    /// them, may not be in the report yet, so their RAM counts already (issues #316 and #454).
     pub(super) fn room_of(&self, view: &GroupView, card: u32, back: &[&str], beside: &MachineStarts) -> Room {
         let older = view.reported_at.is_none_or(|at| at < self.settled_at);
-        let stopped = back.iter().filter(|_| older).filter_map(|cell| view.cell(cell));
+        let stopped = back.iter().filter_map(|cell| view.cell(cell)).filter(|cell| older || cell.up);
         let card_back: f64 =
-            stopped.clone().filter(|cell| cell.card == Some(card)).filter_map(|cell| cell.start_need().card).sum();
-        let ram_back: f64 = stopped.filter_map(CellView::ram_mib).sum();
-        let own: f64 = self
-            .lanes
-            .iter()
-            .filter(|(other, _)| **other != card)
-            .filter_map(|(_, lane)| match &lane.phase {
-                SwapPhase::Starting { to, .. } => view.cell(to)?.ram_mib(),
+            stopped.clone().filter(|cell| cell.card == Some(card)).filter_map(|cell| cell.holds(card).card).sum();
+        let ram_back: f64 = stopped.filter_map(|cell| cell.holds(card).ram).sum();
+        let started_on = |cell: &CellView| {
+            self.lanes.iter().find_map(|(on, lane)| match &lane.phase {
+                SwapPhase::Starting { to, .. } if *to == cell.cell => Some(*on),
                 _ => None,
             })
-            .sum();
+        };
+        let coming_onto = |cell: &CellView| started_on(cell).or(cell.card.filter(|_| cell.arriving()));
+        let own: f64 =
+            view.cells.iter().filter(|cell| coming_onto(cell).is_some_and(|on| on != card)).filter_map(CellView::ram_mib).sum();
         let free = view.rooms.iter().find(|room| room.card == card).and_then(|room| room.free_mib);
         Room {
             card: free.map(|free| free + card_back),

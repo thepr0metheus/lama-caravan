@@ -16,6 +16,7 @@ use rules::{CellId, Coerce, ScopeSizing};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// How fast a cell's run reads: the window of its bytes read, kept for one process. A new run of the cell starts the window again, and a count that went back (a child that left) does too.
@@ -180,11 +181,19 @@ impl Cell {
     fn is_running(&self) -> bool {
         self.process.status().get("running") == Some(&Value::Bool(true))
     }
+
+    /// Whether this scout launched the run it has now, and the run has not answered its health (`ReadyNote`). False for no run, and for
+    /// one adopted after a restart: it was up before this scout came.
+    pub(super) fn unanswered(&self) -> bool {
+        self.process.own_run().is_some_and(|(pid, _)| !self.facts().ready.as_ref().is_some_and(|note| note.pid == pid))
+    }
 }
 
 /// The table.
 pub struct CellTable {
     by_id: Mutex<Vec<(String, Arc<Cell>)>>,
+    /// How many cells left it (`RunsNow::stopped`).
+    pub(super) left: AtomicU64,
     parts: ProcessParts,
     splits: Arc<SplitGguf>,
     clock: Arc<dyn Clock>,
@@ -198,7 +207,7 @@ impl CellTable {
 
     /// An empty table.
     pub fn new(parts: ProcessParts, splits: Arc<SplitGguf>, clock: Arc<dyn Clock>) -> Self {
-        Self { by_id: Mutex::new(Vec::new()), parts, splits, clock }
+        Self { by_id: Mutex::new(Vec::new()), left: AtomicU64::new(0), parts, splits, clock }
     }
 
     /// The cell a request names in `cellId`: its name, or the refusal of a request that names none, or names it in no cell's words.
@@ -235,6 +244,7 @@ impl CellTable {
     /// The cell leaves the table, and with it the port it held.
     pub fn drop_cell(&self, id: &str) {
         self.rows().retain(|(other, _)| other != id);
+        self.left.fetch_add(1, Ordering::SeqCst);
     }
 
     /// True while `cell` is still THE cell of this name. A stop replaces or removes the cell object, so identity is the cheapest cancellation token for a start's worker: no flags, no epochs.
@@ -320,13 +330,7 @@ impl CellTable {
         let Some(cell) = self.find(id) else {
             return false;
         };
-        if Self::LOADING.contains(&cell.phase().as_str()) {
-            return true;
-        }
-        let Some((pid, _)) = cell.process.own_run() else {
-            return false;
-        };
-        !cell.facts().ready.as_ref().is_some_and(|note| note.pid == pid)
+        Self::LOADING.contains(&cell.phase().as_str()) || cell.unanswered()
     }
 
     /// The clock its cells read.

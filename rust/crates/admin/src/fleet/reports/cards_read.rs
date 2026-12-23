@@ -1,0 +1,26 @@
+//! When a machine read its cards for a report (issue #751), by its own clock: after its runs, so what a run it calls ready holds is in the
+//! figures. No word at all from a scout of before, which said figures of up to 10 s ago as those of now.
+
+use rules::Coerce;
+use serde_json::{Value, json};
+
+/// The moment, as a report, a machine's state and its record say it.
+pub struct CardsRead;
+
+impl CardsRead {
+    /// The field.
+    pub const FIELD: &'static str = "gpusReadAt";
+
+    /// When the cards of `said` were read; none where it says no moment.
+    pub fn of(said: &Value) -> Option<i64> {
+        said.get(Self::FIELD).and_then(Value::as_i64)
+    }
+
+    /// The `record` of a report with the moment its `payload` says.
+    pub(super) fn with(mut record: Value, payload: &Value) -> Value {
+        if let Some(at) = Self::of(payload) {
+            Coerce::put(&mut record, Self::FIELD, json!(at));
+        }
+        record
+    }
+}

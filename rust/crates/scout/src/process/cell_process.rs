@@ -307,6 +307,13 @@ impl CellProcess {
         result
     }
 
+    /// How its last run ended, forgotten: another start is under way. A start refused before it began leaves the words of that end.
+    pub fn forget_end(&self) {
+        let mut inner = self.inner();
+        inner.last_error = String::new();
+        inner.exit_info = None;
+    }
+
     /// The run this scout launched and that runs now: its process's pid and the moment of its launch (`Inner::launched_at`); none for a
     /// process it adopted, one being stopped, and none at all.
     pub fn own_run(&self) -> Option<(i64, f64)> {

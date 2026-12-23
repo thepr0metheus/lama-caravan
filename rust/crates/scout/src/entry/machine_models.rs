@@ -27,6 +27,8 @@ pub struct Copy {
     pub runner: String,
     /// `running`, `starting`, `failed` or `stopped`.
     pub state: &'static str,
+    /// Whether it runs and has not answered its health yet (`Cells::loading`): said beside `state`, by which a request finds its copy.
+    pub loading: bool,
     /// When its record says it started.
     pub since: Option<Value>,
     /// How many requests it takes at once, when it says.
@@ -121,8 +123,9 @@ impl MachineModels {
             };
             let port = cell.port();
             let (slots, busy) = self.places(port, state);
-            found
-                .insert(id.clone(), Copy { id, port, name, runner, state, since: record.get("startedAt").cloned(), slots, busy });
+            let loading = state == "running" && self.cells.loading(&cell);
+            let since = record.get("startedAt").cloned();
+            found.insert(id.clone(), Copy { id, port, name, runner, state, loading, since, slots, busy });
         }
         self.add_stopped(&mut found, &kept, &known);
         found.into_values().collect()
@@ -140,6 +143,7 @@ impl MachineModels {
             name,
             runner,
             state: "stopped",
+            loading: false,
             since: None,
             slots: None,
             busy: None,
@@ -202,7 +206,16 @@ impl MachineModels {
         out
     }
 
+    /// `row` of a copy or a model that loads says so; the others say no word of it.
+    fn with_loading(mut row: Value, loading: bool) -> Value {
+        if loading {
+            Coerce::put(&mut row, "loading", json!(true));
+        }
+        row
+    }
+
     /// The models in OpenAI's shape, each with `caravan`: its state, the best of its copies', its places, and each copy's cell, port (none while it holds none), state and places. `created` is when its first copy started; 0 for one never started.
+    /// `loading` beside a state `running` (issue #751): a copy that has not answered yet, and a model none of whose running copies has.
     pub fn listing(&self) -> Vec<Value> {
         let owner = self.config.text("hostId");
         self.groups()
@@ -211,14 +224,17 @@ impl MachineModels {
                 // absent-ok: a group has a copy; a state outside the list is the last of it.
                 let best = STATES.iter().find(|state| copies.iter().any(|copy| copy.state == **state)).copied().unwrap_or("stopped");
                 let started = copies.iter().filter_map(|copy| copy.since.as_ref().and_then(Value::as_f64)).filter(|since| *since > 0.0).map(|since| since.trunc() as i64).min();
-                let rows: Vec<Value> = copies.iter().map(|copy| json!({"id": copy.id, "port": copy.port, "state": copy.state, "slots": copy.slots, "busy": copy.busy})).collect();
+                let row = |copy: &Copy| json!({"id": copy.id, "port": copy.port, "state": copy.state, "slots": copy.slots, "busy": copy.busy});
+                let rows: Vec<Value> = copies.iter().map(|copy| Self::with_loading(row(copy), copy.loading)).collect();
+                let loading = best == "running" && copies.iter().filter(|copy| copy.state == "running").all(|copy| copy.loading);
+                let said = json!({"state": best, "slots": Self::summed(&copies, |copy| copy.slots), "busy": Self::summed(&copies, |copy| copy.busy), "copies": rows});
                 json!({
                     "id": name,
                     "object": "model",
                     // absent-ok: 0 is what OpenAI's shape says of a model never started.
                     "created": started.unwrap_or(0),
                     "owned_by": owner,
-                    "caravan": {"state": best, "slots": Self::summed(&copies, |copy| copy.slots), "busy": Self::summed(&copies, |copy| copy.busy), "copies": rows},
+                    "caravan": Self::with_loading(said, loading),
                 })
             })
             .collect()
@@ -229,3 +245,6 @@ impl MachineModels {
         self.groups().into_iter().find(|(id, _)| id == name).map_or_else(Vec::new, |(_, copies)| copies)
     }
 }
+
+#[cfg(test)]
+mod tests;

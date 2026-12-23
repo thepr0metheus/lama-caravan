@@ -16,6 +16,9 @@ class ReportFields:
         "heartbeat": "Shows the outcome of the preceding heartbeat to local callers. Echoing the previous controller response would repeat old data.",
     }
 
+    #: The methods of the report that put fields into it, by the call `public` makes of each.
+    PARTS = {"self.put_temperatures(&mut out);": "put_temperatures", "Self::put_runs(&self.cells, &mut out);": "put_runs"}
+
     @staticmethod
     def method(path, name):
         code = (RustSource.CRATES / path).read_text(encoding="utf-8")
@@ -28,18 +31,17 @@ class ReportFields:
     @classmethod
     def public(cls):
         public = cls.method(cls.REPORT, "public")
-        temperatures = cls.method(cls.REPORT, "put_temperatures")
+        parts = [cls.method(cls.REPORT, name) for name in cls.PARTS.values()]
         autostart = cls.method(cls.AUTOSTART, "facts")
-        delegates = ("self.put_temperatures(&mut out);", "out.extend(self.autostart.facts());")
-        for delegate in delegates:
+        for delegate in (*cls.PARTS, "out.extend(self.autostart.facts());"):
             if delegate not in public:
                 raise SystemExit(f"public report: cannot find {delegate}; update the heartbeat field guard")
             public = public.replace(delegate, "")
         inserts = r'\bout\.insert\(\s*"([^"]+)"\.to_string\(\),'
-        fields = set(re.findall(inserts, public + "\n" + temperatures))
+        fields = set(re.findall(inserts, "\n".join((public, *parts))))
         for code, known in (
             (public, r"let mut out = Map::new\(\);|^        out$"),
-            (temperatures, r"\bout: &mut Map<String, Value>"),
+            *((part, r"\bout: &mut Map<String, Value>") for part in parts),
         ):
             other = re.sub(known, "", re.sub(inserts, "", code), flags=re.M)
             unknown = re.search(r"^.*\bout\b.*$", other, re.M)

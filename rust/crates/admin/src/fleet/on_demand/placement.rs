@@ -104,7 +104,7 @@ pub struct Mover {
     pub set_card: Option<u32>,
     /// Why it is not moved off `set_card`; none for one that is.
     pub fixed: Option<Fixed>,
-    /// What its last run held of its card, MiB.
+    /// What its last run held of its card, MiB: 0 for a run found on no card, where the cards were read.
     pub card_mib: Option<f64>,
     /// The card of its last run.
     pub last_card: Option<u32>,
@@ -338,19 +338,14 @@ impl GroupRules<'_, '_> {
         };
         let set_card = cards.first().copied().filter(|_| cards.len() <= 2);
         let measured = last_run.get("state").and_then(Value::as_str) == Some("measured");
-        let held: Vec<(Option<u32>, Option<f64>)> = last_run
-            .get("vramMiB")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .map(|row| {
-                let card = row.get("card").and_then(Value::as_u64).and_then(|card| u32::try_from(card).ok());
-                (card, row.get("mib").and_then(Value::as_f64))
-            })
-            .collect();
-        let (last_card, card_mib) = match held.as_slice() {
-            [(card, mib)] => (*card, *mib),
-            _ => (None, None),
+        let row = |row: &Value| {
+            let card = row.get("card").and_then(Value::as_u64).and_then(|card| u32::try_from(card).ok());
+            (card, row.get("mib").and_then(Value::as_f64))
+        };
+        let (last_card, card_mib) = match last_run.get("vramMiB").and_then(Value::as_array).map(Vec::as_slice) {
+            Some([only]) => row(only),
+            Some([]) => (None, Some(0.0)),
+            Some(_) | None => (None, None),
         };
         let fixed = match set_card {
             _ if pair.is_some() => Some(Fixed::Cards),
@@ -409,6 +404,20 @@ mod tests {
 
     fn free(cards: &[u32]) -> BTreeSet<u32> {
         cards.iter().copied().collect()
+    }
+
+    /// The card a run stands on: where the group put it last, for its machine's word may be of before that; else the one card its process
+    /// is found on (#751); else the card of its settings. Found on two, it names no one card.
+    #[test]
+    fn a_run_stands_where_it_was_put_else_where_it_is_found_else_by_its_settings() {
+        let card = |placed: Option<u32>, found: Option<&[u32]>| {
+            let slot = json!({(crate::fleet::on_demand::OnDemandGroups::PLACED): placed});
+            super::super::view::CellView::current_card(&slot, &mover(9_000.0, 1), found)
+        };
+        assert_eq!(card(Some(0), Some(&[1])), Some(0));
+        assert_eq!(card(None, Some(&[0])), Some(0));
+        assert_eq!(card(None, Some(&[0, 1])), Some(1));
+        assert_eq!(card(None, None), Some(1));
     }
 
     #[test]

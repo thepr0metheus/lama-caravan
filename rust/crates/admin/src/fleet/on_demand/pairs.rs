@@ -36,7 +36,8 @@ impl GroupSwap {
             lane.holders.iter().any(|(id, _)| paired(id))
                 || match &lane.phase {
                     SwapPhase::Starting { to, .. } => paired(to),
-                    SwapPhase::Draining { from, .. } | SwapPhase::Leaving { from, .. } => paired(from),
+                    SwapPhase::Draining { from, .. } => from.iter().any(|one| paired(one)),
+                    SwapPhase::Leaving { from, .. } => paired(from),
                     SwapPhase::Steady => false,
                 }
         })
@@ -91,7 +92,7 @@ impl OnDemandSwitch<'_> {
         for lane in swap.lanes.values_mut() {
             for (holder, since) in &lane.holders {
                 let Some(resident) = view.cell(holder) else { continue };
-                if !pair && resident.mover.pair.is_none() {
+                if resident.loading || (!pair && resident.mover.pair.is_none()) {
                     continue;
                 }
                 let said = demand.of_cell(resident);
@@ -100,8 +101,12 @@ impl OnDemandSwitch<'_> {
                 if said.running > 0 || keeps {
                     continue;
                 }
-                lane.phase =
-                    SwapPhase::Draining { from: holder.clone(), to: waiting.cell.clone(), why: YieldWhy::NoRoom, since: now };
+                lane.phase = SwapPhase::Draining {
+                    from: vec![holder.clone()],
+                    to: waiting.cell.clone(),
+                    why: YieldWhy::NoRoom,
+                    since: now,
+                };
                 lane.began = Some(now);
                 return true;
             }

@@ -230,6 +230,13 @@ impl StartRequest {
         None
     }
 
+    /// The start of `cell` is under way, `shown` the model its card names: how the run before it ended says nothing of this one (#751).
+    pub(crate) fn begins(&self, cell: &Cell, shown: &str) {
+        cell.process.forget_end();
+        let now = self.cells.clock.epoch() as i64;
+        self.cells.table.say(&cell.id, &json!({"phase": "resolving", "modelPath": shown, "downloadedBytes": 0, "totalBytes": 0, "error": "", "startedAt": now}));
+    }
+
     /// A launch thread. A system that gives no thread says it on the cell's card.
     pub(crate) fn in_background(&self, id: &str, launch: impl FnOnce() + Send + 'static) {
         let started = std::thread::Builder::new().name(format!("start-{id}")).spawn(launch);

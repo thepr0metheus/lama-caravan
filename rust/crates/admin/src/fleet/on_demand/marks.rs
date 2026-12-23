@@ -1,21 +1,21 @@
 //! What the switch says outward (issues #302, #317): the mark on each output of an assembly of a group, which the proxy reads
 //! (`rules::OnDemandMark`), and the swaps of the group's cards as `GET /api/on-demand/groups` says them — the state of each card and,
-//! for each assembly, the card it is on, where a request would take it now (`goes`, issue #375) and why its requests wait — for the
+//! for each assembly, the card it is on, where a request would take it now (`goes`, issue #375) and why its requests wait (`waits.rs`) — for the
 //! group's window (#304, #329). The waits are said as reasons and figures, not sentences: the page says them in its six languages.
 
 use super::OnDemandGroups;
 use super::admission::GroupRules;
 use super::beside::MachineStarts;
-use super::course::{Course, Goes};
-use super::demand::{Demand, ProxyDemand};
-use super::placement::Choice;
+use super::course::Goes;
+use super::demand::ProxyDemand;
 use super::switch::{GroupSwap, Lane, OnDemandSwitch, SwapPhase};
 use super::transfer::TransferPlan;
 use super::view::{CellView, GroupView, ReportedRun};
+use super::waits::Line;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::server_cells::RunMeasure;
-use rules::{Coerce, OnDemandMark, OnDemandState, YieldWhy};
+use rules::{Coerce, OnDemandMark, OnDemandState};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -47,7 +47,7 @@ impl OnDemandSwitch<'_> {
                         .and_then(Value::as_str);
                     return say("leaving", card, error);
                 }
-                SwapPhase::Draining { from, .. } if from == &cell.cell => return say("leaving", card, None),
+                SwapPhase::Draining { from, .. } if from.contains(&cell.cell) => return say("leaving", card, None),
                 _ => {}
             }
         }
@@ -125,9 +125,7 @@ impl OnDemandSwitch<'_> {
         let reported_up = swap.reported_up(view, cell);
         let failed = swap.failed.contains_key(&cell.cell) && !swap.reported_ready(view, cell);
         if failed {
-            return swap
-                .blocking_failure(&cell.cell, now)
-                .map_or(OnDemandState::Held, |failure| OnDemandState::Failed(failure.words.clone()));
+            return swap.refusal(view, cell, now).map_or(OnDemandState::Held, OnDemandState::Failed);
         }
         if !swap.moves(&cell.cell) && (swap.holds(&cell.cell).is_some() || reported_up) {
             return OnDemandState::Open;
@@ -155,7 +153,9 @@ impl OnDemandSwitch<'_> {
         rules::Coerce::take(&mut switch, "card");
         rules::Coerce::put(&mut switch, "lanes", Value::Array(lanes));
         rules::Coerce::put(&mut switch, "history", json!(swap.history));
-        let line = Line { view, swap, demand: demand.as_ref(), beside, now: self.app.now() };
+        let now = self.app.now();
+        let heard = GroupView::current_report(self.app, view.reported_at, now);
+        let line = Line { view, swap, demand: demand.as_ref(), beside, heard, now };
         let cells = view.cells.iter().map(|cell| (cell.cell.clone(), Self::cell_said(cell, &line))).collect();
         (switch, cells)
     }
@@ -185,7 +185,8 @@ impl OnDemandSwitch<'_> {
     /// model on Routing by that id: joining it by the name would keep the rule of the id (`MachineOutputs::output_id`) in two programs
     /// (issue #304). The queue is what the rule of turns reads: the programs' requests and the messages of the machines' pages together.
     /// The pages' share is said apart in it (`page`, issue #746), for Routing reads the programs' own from the proxy; no `page` where no
-    /// page's message waits or is answered.
+    /// page's message waits or is answered. Who leaves an occupied card for it, and when, is said apart (`place`, issue #751), only for one
+    /// that needs such a card.
     fn cell_said(cell: &CellView, line: &Line<'_>) -> Value {
         let state = Self::state_of(line.view, Some(line.swap), cell, line.now);
         let serving = state == OnDemandState::Open;
@@ -201,106 +202,17 @@ impl OnDemandSwitch<'_> {
         });
         let mark = OnDemandMark { group: line.view.group.id.clone(), state }.json();
         let card = line.swap.lane_of(&cell.cell).map(|(card, _)| card);
-        let goes = Goes::of(line.view, line.swap, cell, line.now).json();
+        let goes = Goes::of(line.view, line.swap, cell, line.now);
         let mut fit = cell.mover.fit(&line.view.rooms, line.view.group.cards()).json();
         if let Some(pair) = cell.mover.pair {
             Coerce::put(&mut fit, "pair", json!(pair));
         }
-        json!({"output": cell.output, "mark": mark.get("state"), "card": card, "goes": goes, "queue": queue,
-            "waits": Self::wait_reason(cell, line, serving), "cardFit": fit})
-    }
-
-    /// Why the assembly failed to start, or why its requests wait, as a reason and its figures:
-    /// `failed` (its words), `starting` (on `card`, since when, and
-    /// the seconds its last start took), `draining` (a resident gives up its place: `why`), `leaving` (it gives its place to `next`),
-    /// `held` (an assembly of no group holds the card, issue #333), `free` (the card has a place), `behind` (another is ahead of it),
-    /// or `no-room` (too little memory on the card or the machine).
-    fn wait_reason(cell: &CellView, line: &Line<'_>, serving: bool) -> Value {
-        let swap = line.swap;
-        if line.view.group.on
-            && !serving
-            && !swap.reported_ready(line.view, cell)
-            && let Some(words) = swap.failure_words(cell)
-        {
-            return json!({"reason": "failed", "error": words});
+        let mut said = json!({"output": cell.output, "mark": mark.get("state"), "card": card, "goes": goes.json(), "queue": queue,
+            "waits": line.wait_reason(cell, serving), "cardFit": fit});
+        if matches!(goes, Goes::Busy(_)) || line.swap.barred(line.view, cell) {
+            Coerce::put(&mut said, "place", line.place_said(cell));
         }
-        let measured = cell.last_run.get("state").and_then(Value::as_str) == Some("measured");
-        let took = cell.last_run.get("healthSeconds").cloned().filter(|_| measured);
-        for (card, lane) in &swap.lanes {
-            match &lane.phase {
-                SwapPhase::Starting { to, since, .. } if to == &cell.cell => {
-                    return json!({"reason": "starting", "card": card, "since": since, "expectSeconds": took});
-                }
-                SwapPhase::Draining { from, to, why, since } if to == &cell.cell => {
-                    return json!({"reason": "draining", "card": card, "holder": from, "since": since, "why": why.code(), "expectSeconds": took});
-                }
-                SwapPhase::Draining { from, to, since, .. } if from == &cell.cell => {
-                    return json!({"reason": "leaving", "card": card, "next": to, "since": since});
-                }
-                _ => {}
-            }
-        }
-        if !line.view.group.on || serving || line.waiting_since(cell).is_none() || swap.lane_of(&cell.cell).is_some() {
-            return Value::Null;
-        }
-        Self::card_reason(cell, line, took)
-    }
-
-    /// Why an assembly off the card waits for its place. On a card with residents, the oldest waiting request goes first,
-    /// and the same room calculation as the scheduler determines whether it fits.
-    fn card_reason(cell: &CellView, line: &Line<'_>, took: Option<Value>) -> Value {
-        let (view, swap) = (line.view, line.swap);
-        let card = match Course::of(view, swap, cell) {
-            Course::Refused(words) => return json!({"reason": "failed", "error": words}),
-            Course::Free(card) => return json!({"reason": "free", "card": card, "expectSeconds": took}),
-            Course::Held => {
-                let held: Vec<Value> = view.held_by.iter().map(super::holders::CardHolder::json).collect();
-                return json!({"reason": "held", "heldBy": held});
-            }
-            Course::Behind { card, first } => return json!({"reason": "behind", "card": card, "first": first}),
-            Course::Sharing(card) => card,
-        };
-        let free = swap.free_for(view, Some(&cell.cell));
-        let takes = |other: &&CellView| {
-            swap.lane_of(&other.cell).is_none()
-                && !swap.stands(view, other)
-                && !swap.blocks_retry(&other.cell, line.now)
-                && matches!(other.mover.choose(&view.rooms, view.group.cards(), &free), Choice::Busy(cards) if cards.contains(&card))
-        };
-        let first = view
-            .cells
-            .iter()
-            .filter(takes)
-            .filter_map(|other| Some((other.cell.clone(), line.waiting_since(other)?)))
-            .min_by(|left, right| left.1.total_cmp(&right.1))
-            .map(|(first, _)| first);
-        if first.as_deref().is_some_and(|first| first != cell.cell) {
-            return json!({"reason": "behind", "card": card, "first": first});
-        }
-        let room = swap.room_of(view, card, &[], line.beside);
-        let need = cell.start_need();
-        if room.takes(need.card, need.ram) == Some(false) {
-            return json!({"reason": YieldWhy::NoRoom.code(), "card": card});
-        }
-        json!({"reason": "free", "card": card, "expectSeconds": took})
-    }
-}
-
-/// What one assembly's wait is read against: its group, the swaps of its cards, and the requests of its assemblies.
-struct Line<'a> {
-    view: &'a GroupView,
-    swap: &'a GroupSwap,
-    /// None where the proxy does not say.
-    demand: Option<&'a Demand>,
-    beside: &'a MachineStarts,
-    now: f64,
-}
-
-impl Line<'_> {
-    /// Since when the oldest request of `cell` waits; none while none does, or the proxy does not say.
-    fn waiting_since(&self, cell: &CellView) -> Option<f64> {
-        let queue = self.demand?.of_cell(cell);
-        queue.waiting_since.filter(|_| queue.waiting > 0)
+        said
     }
 }
 

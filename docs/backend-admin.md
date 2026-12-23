@@ -1152,6 +1152,9 @@ list, `entryModels` (scout 2.28), with each model's places (scout 2.29).
 failed, stopped; another word is `unknown`), places (`slots`, `busy`) and copies
 (`{port, state, slots, busy}`) on the machine's record — None when the scout
 does not say (older than 2.28), [] when it says the machine has none.
+`loading: true` beside the state `running` is kept too, of a model and of a copy: its process is up and has not answered its health
+yet (issue #751). It stands beside the state and does not change it, for `running` decides where a request goes; the pages draw such a
+model as `starting`. An older scout sends no such word, and its models are drawn as before.
 OpenAI's wrapper of each model (`object`, `created`, `owned_by`) is not kept.
 
 `MachineOutputs.outputs` makes each listed model an output, `mm:<hash>` of
@@ -2192,6 +2195,65 @@ voice need `consent: true`, the operator's word that the voice is theirs or its 
 `POST /api/cell-talk/voice`.
 Key classes: `TalkMode` and its five modes, `TalkAsk`, `TalkRequest`, `CellTalk`, `VoiceList`, `FormBody`, `Consent`.
 
+## `fleet/on_demand/` — who has a card of a group, and who leaves it
+
+An on-demand group shares its cards between its assemblies by what is asked of them (epic #299). `switch.rs` goes over every group once a
+second: `lanes.rs` keeps each card's lane to what the machine says, `swap.rs` and `starting.rs` carry on the swap under way, and `plan.rs`
+decides the next one. The rule itself is `rules::on_demand` and knows no machine: `CardShare` is given who is on the card, since when,
+what each holds, and the room beside them.
+
+**Who leaves** (issue #751). `CardShare::place` names who leaves an occupied card for the next assembly in line and the first moment each
+may; `CardShare::step` is the same choice at this moment. One of them alone had to be enough before, so an assembly larger than any single
+resident never got the card. Now:
+
+- a resident may leave once its slice on the card is over, nothing of it runs or waits, its agent has been quiet its pause, and what it
+  holds is known (`Stay`, contract/on_demand_stay.json);
+- of the sets that free enough — of the card and of the machine's RAM — the one that can leave soonest goes, of those the smallest, of
+  those the one silent the longest;
+- all of them leave together. They are held at once, the answers of all end, all stop, and then the next one starts. While one of them may
+  not leave, nobody does;
+- the request that went away before the first stop stops nobody;
+- where one does not stop (`GroupSwap::unstopped`), the next one does not start, the swap rests for 30 s (`PAUSE`), those that stopped come
+  back by the ordinary rules, and the one that stayed is asked first the next time.
+
+An occupied card is kept for the first in line that can have it, and no assembly starts there without a request meanwhile. It is kept for
+none of these: one that somebody did not stop for (`Place::Stuck`), one the card is too small for whoever leaves (`no-room`), one whose way
+is barred by a resident of unknown size (`unmeasured`), and one that failed on a card given to it alone (`failed`, below).
+
+**What a running assembly holds** is `CellView::holds`, not what its next start needs (`CellView::start_need`). Settings saved over a
+running process change the next start alone. So a resident is weighed by what its machine finds it to hold now, and by the measurement of
+this very run (`lastRun.at` is the report's `ready`) even where that is `stale` for the next start. One that loads still, up to
+`START_LIMIT`, and one nobody measured keep their place. A run measured with `vramMiB: []` holds nothing of any card: its machine read the
+cards and found no process of it there, and `null` would say it did not read them. A model on the processor is in nobody's way, and where it
+waits itself it needs nothing of the card.
+
+**An assembly of unknown size** — never measured, or changed since — takes the card alone: everybody who holds something of it leaves first,
+under the same conditions, and it starts on the free card. Its run is measured there, and from then on it is weighed like any other. Where
+it fails on a card of its own (`GroupSwap::bar`), nobody leaves for it again with the same settings: its requests hear why at once, and it
+starts only where nobody has to leave. The memory of it is this process's; other settings, the group switched off and on, or a good start
+end it. A person's stop, a silent machine and «already running» are no failures of its own.
+
+**The machine's word** (`word.rs`, `reports/cards_read.rs`). A start is weighed by a report whose cards were read after the last run on
+them got ready or left: `gpusReadAt` and `ready` are times of the machine's own clock and are compared with each other alone
+(`GroupSwap::weighs`). While a request waits for such a word, the controller asks the machine for it (`needs_word`), one question at a time and no more
+often than once in 3 s; a machine's own report comes once a minute. A scout older than #751 sends no `gpusReadAt`: its group works by the
+time its reports come, as before. A swap of one for another waits for no new word — what the one that left held counts at once
+(`room_of`); only a start that finds too little memory waits, and one that finds it beside residents goes back to the queue.
+
+**A start or a restart past the group** (`by_hand.rs`): the board's button, a schedule, an agent. `cell_ops/starts.rs` tells the group
+before the stop, and until a report names the new run the assembly is on its way onto its card (`CellView::coming`). So a restarted
+assembly keeps its card, and the one that waits waits for it by the ordinary rule. It ends too where the machine refuses the start, or where a
+report of 10 s after it names neither a run nor a start.
+
+**What the list says** (`waits.rs`, `place.rs`, `marks.rs`). `GET /api/on-demand/groups` answers `place` for each assembly whose card is
+occupied: which card, who `leaves` it and the first moment each may, `at` — the moment of the last of them —, and `why` nobody does. It is the
+pass's own weighing, so the page repeats no rule (static/js/on-demand.js). It is null while nothing can be promised: the machine's or the
+proxy's word is not of now, the card is in a swap already, or the assembly takes a pair of cards. In the journal and in `waits` one that
+leaves is said as ever (`from`, `holder`); several are said beside it (`fromAll`, `holders`).
+
+A pair of cards (`pairs.rs`) is given as before: its cards are cleared one resident at a time, by the pauses alone.
+Tests: `switch/several/`, `switch/reading/`, rules' own in `rules/src/on_demand.rs`.
+
 ## `fleet/on_demand/page_talk.rs`, `fleet/on_demand/page_messages.rs`
 
 A person writes on a machine's page to an assembly of an on-demand group switched on, and the assembly may be stopped (#746).
@@ -2222,8 +2284,8 @@ the oldest go first, so a long talk with a working model meets no refusal. A mes
 hidden tab asks about once a minute. A restart of the controller, by a release too, loses the list: the number is `unknown`, and the page
 gives the words back to whoever wrote them.
 
-A message taken back before the rule decided changes no card. A decided swap of one card goes on, but for a start that still waits for the
-card's memory (`GroupSwap::revoked`); a pair of cards goes back to the assembly on it. After each start of its own the switch asks the
+A message taken back before the first assembly stopped for it changes no card (`OnDemandSwitch::draining`, issue #751). After that the swap goes on, but
+for a start that still waits for the card's memory (`GroupSwap::revoked`); a pair of cards goes back to the assembly on it. After each start of its own the switch asks the
 machine for its report (`FleetReads::pull_after`): a cell is asked only once a report says it runs, and the last one may be a minute old.
 Owns: the list of messages, in memory.
 Key names: `PageMessages`, `Talking`, `MessageEnd`, `RefusedWhy`, `PageTalk`, `Demand` (`of_cell`, `of_page`).

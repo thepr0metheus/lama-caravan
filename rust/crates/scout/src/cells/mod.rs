@@ -11,6 +11,7 @@ pub mod probe;
 pub mod ready;
 pub mod reconcile;
 pub mod records;
+mod runs;
 pub mod saved_start;
 mod stopping;
 mod survivors;
@@ -24,7 +25,7 @@ use crate::config::ScoutConfig;
 use crate::entry::known::KnownCells;
 use crate::errors::{AppError, PyRepr};
 use crate::http_client::HttpClient;
-use crate::machine::Machine;
+use crate::machine::{Machine, RunsHere};
 use crate::models::files::SplitGguf;
 use crate::models::keeper::CacheKeeper;
 use crate::models::{EngineData, ModelFetcher, Shelf, ShelfParts, SpaceUnder};
@@ -128,6 +129,7 @@ impl Cells {
             home: state.folder().display().to_string(),
         };
         let table = Arc::new(CellTable::new(process_parts, Arc::clone(&splits), Arc::clone(&clock)));
+        machine.with_runs(Arc::clone(&table) as Arc<dyn RunsHere>);
         let report = table.progress();
         let parts = ShelfParts::new(
             Arc::clone(&config),

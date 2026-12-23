@@ -16,6 +16,8 @@ impl MachineModels {
     const STATES: [&'static str; 4] = ["running", "starting", "failed", "stopped"];
     const MODELS: usize = 200;
     const COPIES: usize = 32;
+    /// The word of a run that has not answered its health yet, on a machine's model, on its copy and on its cell alike.
+    pub const LOADING: &'static str = "loading";
 
     /// A count the scout said; `None` for what is no whole number at or above zero.
     pub fn count(raw: Option<&Value>) -> Option<i64> {
@@ -48,12 +50,23 @@ impl MachineModels {
                     // while it runs, and none while it stands — said as none, never as 0.
                     let id = ServerCells::node_cell(copy)?;
                     let port = Self::count(copy.get("port")).filter(|port| *port != 0);
-                    Some(json!({"id": id, "port": port, "state": Self::state(copy.get("state")), "slots": Self::count(copy.get("slots")), "busy": Self::count(copy.get("busy"))}))
+                    let row = json!({"id": id, "port": port, "state": Self::state(copy.get("state")), "slots": Self::count(copy.get("slots")), "busy": Self::count(copy.get("busy"))});
+                    Some(Self::with_loading(row, copy.get(Self::LOADING)))
                 })
                 .collect();
-            models.push(json!({"id": name, "state": Self::state(at("state")), "slots": Self::count(at("slots")), "busy": Self::count(at("busy")), "copies": copies}));
+            let row = json!({"id": name, "state": Self::state(at("state")), "slots": Self::count(at("slots")), "busy": Self::count(at("busy")), "copies": copies});
+            models.push(Self::with_loading(row, at(Self::LOADING)));
         }
         Some(Value::Array(models))
+    }
+
+    /// `row` of what a scout says runs, with its word that it has not answered its health yet, `said` (issue #751): kept beside its state,
+    /// by which a request finds it. No word of a row that loads nothing, nor from a scout of before, which says none.
+    pub fn with_loading(mut row: Value, said: Option<&Value>) -> Value {
+        if said == Some(&Value::Bool(true)) {
+            Coerce::put(&mut row, Self::LOADING, json!(true));
+        }
+        row
     }
 }
 
@@ -173,6 +186,34 @@ mod tests {
             json!([])
         );
         assert_eq!(MachineModels::clean(None), None);
+    }
+
+    /// Issue #751: a model that loads runs and answers nobody yet, and its lamp was as green as a ready one's. The scout says it beside
+    /// `running`: the ports a request is handed to stay the ones of today.
+    #[test]
+    fn a_model_that_loads_is_kept_with_that_word_and_with_its_ports() {
+        let cleaned = MachineModels::clean(Some(&json!([
+            {"id": "m", "caravan": {"state": "running", "loading": true, "slots": null, "busy": null, "copies": [{"id": "c7a", "port": 5, "state": "running", "loading": true, "slots": null, "busy": null}]}},
+            {"id": "n", "caravan": {"state": "running", "loading": "yes", "slots": null, "busy": null, "copies": [{"id": "c7b", "port": 6, "state": "running", "loading": false, "slots": null, "busy": null}]}},
+        ])))
+        .unwrap();
+        assert_eq!(
+            cleaned,
+            json!([
+                {"id": "m", "state": "running", "slots": null, "busy": null, "loading": true, "copies": [
+                    {"id": "c7a", "port": 5, "state": "running", "slots": null, "busy": null, "loading": true},
+                ]},
+                {"id": "n", "state": "running", "slots": null, "busy": null, "copies": [
+                    {"id": "c7b", "port": 6, "state": "running", "slots": null, "busy": null},
+                ]},
+            ]),
+            "negative: a word that is no `true` is no load, and a model that does not load says nothing of one, as a scout of before"
+        );
+        let registry =
+            RunnerRegistry::new(&crate::domain::runner::RunnerDefaults { models_dir: "/m".into(), home: "/h".into() }).unwrap();
+        let hosts = [json!({"id": "h", "agentUrl": "http://a:1", "entryModels": cleaned})];
+        let outs = MachineOutputs::outputs(&hosts, &json!({}), &registry);
+        assert_eq!(outs.iter().map(|out| out["copyPorts"].clone()).collect::<Vec<_>>(), [json!([5]), json!([6])]);
     }
 
     #[test]

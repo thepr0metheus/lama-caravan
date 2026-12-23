@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 mod starts;
+use starts::Launch;
 
 /// A cell's autostart follows its record (1.3.504).
 pub struct CellAutostart<'app> {
@@ -338,17 +339,10 @@ impl<'app> CellOps<'app> {
         if matches!(action.as_str(), "enable" | "disable") {
             return Ok(answered(start.autostart(&start_body, action == "enable")?));
         }
-        if action == "restart" {
-            let stopped = start.stop(&stop_body)?;
-            if !Coerce::truthy(stopped.get("ok")) {
-                let words = stopped.get("error").filter(|said| Coerce::truthy(Some(*said))).unwrap_or(&stopped);
-                let error = format!("the stop before the start failed: {}", Coerce::str_of(Some(words)));
-                return Ok(
-                    json!({"ok": false, "hostId": host_id, "cellId": id, "action": action, "result": {"ok": false, "error": error, "stop": stopped}}),
-                );
-            }
+        match self.launch((&host_id, &id), &start_body, &slot, action == "restart")? {
+            Launch::Asked(started) => Ok(PeakWarning::beside(answered(started), peak)),
+            Launch::StillRuns(refusal) => Ok(answered(refusal)),
         }
-        Ok(PeakWarning::beside(answered(start.start(&start_body, &slot)?), peak))
     }
 
     /// `os.path.realpath`: a path that is not there resolves as far as it goes.

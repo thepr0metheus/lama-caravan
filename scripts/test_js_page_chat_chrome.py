@@ -10,7 +10,7 @@ builder, real keys, presses and touches. The controller is made up (`Caravan`): 
 Pinned, in four windows — 1440×900, 1432×900, 1440×300 (lower than the page's stack: the page's body scrolls) and 393×852 by touch — and in the
 page's six languages:
   * the message sent: what it waits for, the strip of its card and «Cancel» stand on the screen, whole, over everything, with nothing scrolled by
-    hand — with a short talk and with a long one, with the longest reason (the model on the card stays there, or this one is started beside it), and
+    hand — with a short talk and with a long one, with the longest reason (the model on the card stays there, or everybody leaves it for this one), and
     while the model loads —, and a press lands on «Cancel»;
   * the page grows over it — the machine's head does when its model starts to load, by a drawing of the page or by itself —, and all of it stands
     on the screen still; a person who scrolled the page to another part of it stays there;
@@ -228,15 +228,22 @@ class Caravan:
         lane = {"card": 1, "state": "steady", "holders": [{"cellId": "c1", "since": now - 700}], "next": None, "since": None}
         group = {"id": "g1", "hostId": "box", "cards": [1], "sliceMinutes": 2, "waitSeconds": 10, "createdAt": now - 9000, "on": True, "heldBy": [], "cells": [other, mine, third]}
         since = self.message["asked"] if self.message else now
+
+        def leaves(at, **more):
+            """Who leaves the card for the one written to and when, in the controller's words (`place`, issue #751)."""
+            return {"card": 1, "leaves": [{"cellId": "c1", "at": at}], "at": at, "why": None, "alone": False, **more}
+
+        mine["place"] = leaves(now + 10)
         scenes = {
             # The card is another one's: its slice runs, or is over.
-            "early": lambda: (mine.update(waits={"reason": "no-room", "card": 1} if waiting else None), lane.update(holders=[{"cellId": "c1", "since": now - 30}])),
+            "early": lambda: (mine.update(waits={"reason": "no-room", "card": 1} if waiting else None, place=leaves(now + 90)), lane.update(holders=[{"cellId": "c1", "since": now - 30}])),
             "busy": lambda: mine.update(waits={"reason": "no-room", "card": 1} if waiting else None),
             "behind": lambda: mine.update(waits={"reason": "behind", "card": 1, "first": "c3"} if waiting else None),
-            # The settings of the one on the card were saved while it runs, and the rule never takes it off; the one written to has no figures of
-            # its own, and is started beside it: the longest words of all.
-            "stays": lambda: (mine.update(waits={"reason": "no-room", "card": 1} if waiting else None), other.update(lastRun={**self.RUN, "state": "stale"})),
-            "beside": lambda: mine.update(lastRun={**self.RUN, "state": "stale"}, waits={"reason": "free", "card": 1, "expectSeconds": None} if waiting else None),
+            # Nobody measured the one on the card, and the rule never takes it off. The one written to has no figures of its own, waits behind another and
+            # gets the card once everybody has left it: the longest words of all.
+            "stays": lambda: (mine.update(waits={"reason": "no-room", "card": 1} if waiting else None, place={**leaves(None, why="unmeasured", cells=["c1"]), "leaves": []}),
+                              other.update(lastRun={"state": "unmeasured"})),
+            "unsized": lambda: mine.update(lastRun={**self.RUN, "state": "stale"}, place=leaves(now + 10, alone=True), waits={"reason": "behind", "card": 1, "first": "c3"} if waiting else None),
             "held": lambda: (mine.update(goes={"card": 1, "reason": "held"}, waits={"reason": "held", "heldBy": [{"cellId": "cx", "name": OUTSIDER, "cards": [1]}]} if waiting else None),
                              group.update(heldBy=[{"cellId": "cx", "name": OUTSIDER, "cards": [1]}])),
             "starting": lambda: (mine.update(goes={"card": 1, "reason": "on"}, card=1, waits={"reason": "starting", "card": 1, "since": since + 1, "expectSeconds": 24.6}),
@@ -246,6 +253,8 @@ class Caravan:
             "alone": lambda: None,
         }
         scenes[self.scene]()
+        if mine["goes"]["reason"] != "busy":
+            del mine["place"]
         group["switch"] = {**lane, "lanes": [lane], "history": []}
         return {"ok": True, "time": now, "phase": self.phase, "groups": [] if self.scene == "alone" else [group]}
 
@@ -428,13 +437,13 @@ class ChatTest:
     def sight(self):
         """The same in every window and language."""
         page, caravan = self.page, self.caravan
-        for scene in ("stays", "beside", "busy"):
+        for scene in ("stays", "unsized", "busy"):
             self.now(scene)
             over = page.ask("over()")
             self.expect(f"{scene}: the words over the field stand, no wider than their place", bool(over) and over["wide"] <= 0 and RESIDENT in over["text"], over)
         self.send()
         self.waits("sent", strip=True)
-        for scene, strip in (("early", True), ("behind", False), ("held", False), ("stays", False), ("beside", False), ("starting", True)):
+        for scene, strip in (("early", True), ("behind", False), ("held", False), ("stays", False), ("unsized", False), ("starting", True)):
             self.now(scene)
             self.waits(scene, strip=strip)
         self.grown()

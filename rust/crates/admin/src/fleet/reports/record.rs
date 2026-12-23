@@ -163,6 +163,7 @@ impl HostReport {
             "startingTail": tail,
             "launchDiskNewer": raw.get("launchDiskNewer").and_then(Value::as_array).map(|said| LaunchFiles::disk_newer(said)),
         });
+        let node = MachineModels::with_loading(node, raw.get(MachineModels::LOADING));
         PeakKeep::said_in(Self::with_ready(node, raw), raw)
     }
 
@@ -214,7 +215,7 @@ impl HostReport {
 
     /// How far apart two reports of one run may put its start and still mean the same moment: the start is a report's moment less its
     /// uptime, two whole seconds of two clocks, and came out a second either side from one report to the next.
-    const STEADY_SECONDS: i64 = 2;
+    pub const STEADY_SECONDS: i64 = 2;
 
     /// Each run's start kept as the record before said it (the same cell, the same process), while the two agree within
     /// `STEADY_SECONDS`: a start that wobbled by a second made a new picture of the board with every report.
@@ -312,7 +313,7 @@ impl HostReport {
             "firstSeen": now, "lastSeen": now,
         });
         let record = Self::with_temperatures(Self::with_trial(Self::with_release(record, payload), payload), payload);
-        Ok(ReportedHomes::with(record, payload))
+        Ok(CardsRead::with(ReportedHomes::with(record, payload), payload))
     }
 
     /// How hot each part of the machine is (scout 2.68.0, #340), the rows `rules::Temperatures` reads: no word at all from a scout that says
@@ -346,10 +347,8 @@ impl HostReport {
     fn with_release(mut record: Value, payload: &Value) -> Value {
         for key in ["scoutCommit", "scoutPlatform"] {
             let word = Self::cut(payload.get(key), 40);
-            if !word.is_empty()
-                && let Some(fields) = record.as_object_mut()
-            {
-                fields.insert(key.to_string(), json!(word));
+            if !word.is_empty() {
+                Coerce::put(&mut record, key, json!(word));
             }
         }
         record
@@ -364,6 +363,7 @@ impl HostReport {
         json!({
             "host": or_empty("host", json!({})),
             "gpus": or_empty("gpus", json!([])),
+            CardsRead::FIELD: state.get(CardsRead::FIELD),
             "computeApps": or_empty("computeApps", json!([])),
             "engines": state.get("engines"),
             "cpu": or_empty("cpu", json!({})),

@@ -20,17 +20,19 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 /// The cell the tests start.
-pub(in crate::cells) const CELL: &str = "c0a1b2c3d";
+pub(crate) const CELL: &str = "c0a1b2c3d";
 
 /// The machine's tools: two cards, and the run's process where the test has named it — nothing at all while `mute`.
 #[derive(Default)]
-pub(in crate::cells) struct Tools {
-    pub(in crate::cells) run: Mutex<Option<i64>>,
-    pub(in crate::cells) mute: AtomicBool,
+pub(crate) struct Tools {
+    pub(crate) run: Mutex<Option<i64>>,
+    pub(crate) mute: AtomicBool,
     /// Only `nvidia-smi` mute: the cards are not read, the machine's memory is.
-    pub(in crate::cells) no_cards: AtomicBool,
+    pub(crate) no_cards: AtomicBool,
     /// What the run holds on its card, MiB: the test moves it.
-    pub(in crate::cells) used_mib: AtomicI64,
+    pub(crate) used_mib: AtomicI64,
+    /// What happens on the machine while the cards are asked.
+    pub(crate) at_cards: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 impl Commands for Tools {
@@ -41,33 +43,41 @@ impl Commands for Tools {
             return Err(NoAnswer::NotFound);
         }
         match argv {
-            ["ps", "-A", "-o", "pid=,ppid=,rss=,comm="] => ran(run.map_or_else(String::new, |pid| format!("{pid} 1 20480 sleep\n"))),
+            ["ps", "-A", "-o", "pid=,ppid=,rss=,comm="] => {
+                ran(run.map_or_else(String::new, |pid| format!("{pid} 1 20480 sleep\n")))
+            }
             ["nvidia-smi", ..] if self.no_cards.load(Ordering::SeqCst) => Err(NoAnswer::NotFound),
             ["nvidia-smi", query, ..] if query.starts_with("--query-compute-apps") => {
                 let used = self.used_mib.load(Ordering::SeqCst);
                 ran(run.map_or_else(String::new, |pid| format!("GPU-b, {pid}, sleep, {used}\nGPU-a, 99999, Xorg, 300\n")))
             }
-            ["nvidia-smi", query, ..] if query.starts_with("--query-gpu=index,name") => ran(
-                "0, NVIDIA GeForce RTX 3090, 24576, 300, 24276, 0, 41, 31.50, GPU-a\n1, NVIDIA GeForce RTX 5090, 32607, 31000, 1607, 0, 38, 20.10, GPU-b\n"
-                    .to_string(),
-            ),
+            ["nvidia-smi", query, ..] if query.starts_with("--query-gpu=index,name") => {
+                if let Some(happens) = self.at_cards.lock().unwrap().as_ref() {
+                    happens();
+                }
+                let used = self.used_mib.load(Ordering::SeqCst);
+                let free = 32_607 - used;
+                ran(format!(
+                    "0, NVIDIA GeForce RTX 3090, 24576, 300, 24276, 0, 41, 31.50, GPU-a\n1, NVIDIA GeForce RTX 5090, 32607, {used}, {free}, 0, 38, 20.10, GPU-b\n"
+                ))
+            }
             _ => Err(NoAnswer::NotFound),
         }
     }
 }
 
 /// One machine of the test's own, its cell's server standing in on the one port the start may lease.
-pub(in crate::cells) struct ReadyRig {
-    pub(in crate::cells) folder: TestFolder,
-    pub(in crate::cells) cells: Arc<Cells>,
-    pub(in crate::cells) clock: Arc<HandClock>,
-    pub(in crate::cells) tools: Arc<Tools>,
+pub(crate) struct ReadyRig {
+    pub(crate) folder: TestFolder,
+    pub(crate) cells: Arc<Cells>,
+    pub(crate) clock: Arc<HandClock>,
+    pub(crate) tools: Arc<Tools>,
     ready: Arc<AtomicBool>,
     server: StandIn,
 }
 
 impl ReadyRig {
-    pub(in crate::cells) fn new(name: &str) -> Self {
+    pub(crate) fn new(name: &str) -> Self {
         let folder = TestFolder::new(&format!("ready-{name}"));
         let ready = Arc::new(AtomicBool::new(false));
         let says = Arc::clone(&ready);
@@ -117,10 +127,15 @@ impl ReadyRig {
     }
 
     /// Starts the cell, a process that only sleeps, waits until its start went all the way to the process, and names its pid to the tools.
-    pub(in crate::cells) fn started(&self) -> i64 {
+    pub(crate) fn started(&self) -> i64 {
+        self.started_asked_at("/health")
+    }
+
+    /// The same, its server asked its health at `health`; "" as the controller sends the start of a command it knows no address of.
+    fn started_asked_at(&self, health: &str) -> i64 {
         let port = self.port();
         let payload = json!({"cellId": CELL, "ports": {"base": port, "upper": port}, "cellKind": "command", "command": "exec sleep 30",
-            "shellLine": "exec sleep 30", "healthPath": "/health", "modelFiles": [], "config": {"MODEL_NAME": "voice"}, "cacheModels": false});
+            "shellLine": "exec sleep 30", "healthPath": health, "modelFiles": [], "config": {"MODEL_NAME": "voice"}, "cacheModels": false});
         let taken = Cells::start(&self.cells, payload.as_object().unwrap().clone()).unwrap();
         assert_eq!(taken["ok"], true, "the start is taken: {taken}");
         for _ in 0..1000 {
@@ -134,11 +149,11 @@ impl ReadyRig {
         panic!("the start never came to its process: {:?}", self.cells.table.startup(CELL));
     }
 
-    pub(in crate::cells) fn view(&self) -> Value {
+    pub(crate) fn view(&self) -> Value {
         Value::Object(self.cells.view(&self.cells.table.at(CELL)))
     }
 
-    pub(in crate::cells) fn stop(&self) {
+    pub(crate) fn stop(&self) {
         self.cells.table.at(CELL).process.stop();
     }
 }
@@ -205,8 +220,127 @@ fn a_run_this_scout_did_not_launch_is_not_measured() {
     rig.ready.store(true, Ordering::SeqCst);
     watch.tick();
     assert_eq!(cell.facts().ready, None, "negative: its seconds to ready are nobody's here");
+    let view = rig.view();
+    assert_eq!(
+        (&view["running"], view.get("loading")),
+        (&json!(true), None),
+        "#751: it may answer for hours, so it says no load"
+    );
     // Reaped by the test that made it first: a child of the test's that is no more is gone, not a zombie the stop would wait out.
     drop(survivor.kill());
     drop(survivor.wait());
     cell.process.stop();
+}
+
+/// Issue #751: the board drew a model green from the moment it had a process, minutes before it could answer. The word stands beside
+/// `running`, which decides who a request goes to and stays as it was.
+#[test]
+fn a_run_says_it_loads_until_its_first_healthy_answer() {
+    let rig = ReadyRig::new("loads");
+    let watch = ReadyWatch::new(Arc::clone(&rig.cells));
+    rig.started();
+    let said = || {
+        let view = rig.view();
+        (view["running"].clone(), view["phase"].clone(), view.get("loading").cloned())
+    };
+    assert_eq!(said(), (json!(true), json!("running"), Some(json!(true))), "a process, and no answer yet");
+    rig.clock.pass(10);
+    watch.tick();
+    assert_eq!(said().2, Some(json!(true)), "its server answers that it is loading");
+    rig.ready.store(true, Ordering::SeqCst);
+    watch.tick();
+    assert_eq!(said(), (json!(true), json!("running"), None), "it answers: no word of a load");
+    rig.stop();
+    assert_eq!(rig.view().get("loading"), None, "negative: a stopped cell loads nothing");
+}
+
+/// Issue #751: a run nobody asks its health would load for ever by the rule above.
+#[test]
+fn a_run_nobody_asks_its_health_says_no_load() {
+    let rig = ReadyRig::new("loads-unasked");
+    rig.started_asked_at("");
+    assert_eq!(rig.view()["running"], true);
+    assert_eq!(rig.view().get("loading"), None, "a command whose start named no address of its health");
+    rig.stop();
+}
+
+/// Issue #751: a look at the cards was kept 10 s whoever came or went meanwhile. A start right after a stop was refused by the memory of
+/// the cell just stopped, and one beside a cell that had just loaded was let through by the memory that cell had taken since.
+#[test]
+fn a_look_at_the_cards_is_over_once_a_run_comes_gets_ready_or_goes() {
+    let rig = ReadyRig::new("look");
+    let watch = ReadyWatch::new(Arc::clone(&rig.cells));
+    let holds = |mib: i64| rig.tools.used_mib.store(mib, Ordering::SeqCst);
+    let said = || {
+        let machine = &rig.cells.machine;
+        let apps = machine.compute_apps_read().unwrap();
+        let mine = apps.iter().find(|app| app["gpuUuid"] == "GPU-b").map(|app| app["usedMiB"].clone());
+        (machine.gpus()[1]["memoryFreeMiB"].clone(), mine)
+    };
+    holds(0);
+    assert_eq!(said(), (json!("32607"), None));
+    holds(100);
+    assert_eq!(said(), (json!("32607"), None), "negative: nobody came or went, and the look is kept as it was");
+    // The clock stands all the while.
+    rig.started();
+    assert_eq!(said(), (json!("32507"), Some(json!(100))), "a run came");
+    holds(31_000);
+    assert_eq!(said(), (json!("32507"), Some(json!(100))), "negative: it loads, as it did at the last look");
+    rig.ready.store(true, Ordering::SeqCst);
+    watch.tick();
+    assert_eq!(said(), (json!("1607"), Some(json!(31_000))), "it got ready");
+    rig.stop();
+    holds(0);
+    *rig.tools.run.lock().unwrap() = None;
+    assert_eq!(said(), (json!("32607"), None), "it went");
+    holds(700);
+    rig.cells.stop(Some("c0a1b2c3e"));
+    assert_eq!(said(), (json!("31907"), None), "a stop may end a process this scout held no more: the cards are asked after any");
+}
+
+/// Issue #751: the driver may give a card's memory back a moment after the process is gone, so the first look after a change is not kept
+/// for long.
+#[test]
+fn the_first_look_after_a_run_went_is_soon_taken_again() {
+    let rig = ReadyRig::new("look-settles");
+    rig.started();
+    let holds = |mib: i64| rig.tools.used_mib.store(mib, Ordering::SeqCst);
+    let free = || rig.cells.machine.gpus()[1]["memoryFreeMiB"].clone();
+    rig.stop();
+    holds(9_000);
+    assert_eq!(free(), "23607", "its memory is not all back yet");
+    holds(0);
+    rig.clock.pass(1);
+    assert_eq!(free(), "23607");
+    rig.clock.pass(1);
+    assert_eq!(free(), "32607", "two seconds later the cards are asked again");
+    holds(500);
+    rig.clock.pass(9);
+    assert_eq!(free(), "32607", "negative: and then every 10 s, as while nobody comes or goes");
+    rig.clock.pass(1);
+    assert_eq!(free(), "32107");
+}
+
+/// Issue #751, case 25: an assembly stopped, another started at once — «only 1.6 GiB VRAM is free», said by a look of before the stop.
+#[test]
+fn a_start_right_after_a_stop_is_weighed_by_the_card_as_it_stands() {
+    let rig = ReadyRig::new("look-start");
+    rig.started();
+    assert_eq!(rig.cells.machine.gpus()[1]["memoryFreeMiB"], "1607", "the board looked while the first one held the card");
+    let next = json!({"cellId": "c0a1b2c3e", "ports": {"base": 23_990, "upper": 23_999}, "cellKind": "command", "command": "exec sleep 30",
+        "shellLine": "exec sleep 30", "healthPath": "/health", "modelFiles": [], "config": {"MODEL_NAME": "next"}, "cacheModels": false,
+        "vram": {"device": "1", "reserveMiB": 20_000, "who": "vLLM", "why": "", "lower": "GPU memory"}});
+    let start = || Cells::start(&rig.cells, next.as_object().unwrap().clone()).unwrap();
+    let refused = start();
+    assert_eq!(
+        (&refused["ok"], refused["error"].as_str().unwrap().contains("only 1.6 GiB VRAM is free")),
+        (&json!(false), true),
+        "{refused}"
+    );
+    rig.cells.stop(Some(CELL));
+    rig.tools.used_mib.store(0, Ordering::SeqCst);
+    *rig.tools.run.lock().unwrap() = None;
+    let taken = start();
+    assert_eq!(taken["ok"], true, "the card is free: {taken}");
+    rig.cells.stop(Some("c0a1b2c3e"));
 }

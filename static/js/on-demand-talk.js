@@ -3,9 +3,9 @@
 //
 // The assembly may stand: the caravan puts it on its card when a message comes, by the rule it has for the programs' requests. So the field is
 // open whatever the assembly does now, and the words over it answer what a person asks before writing: does it work, who is on the card, how
-// long will it take. The controller says all of it in the group's answer — where a request of the assembly would go now (`goes`), what waits and
-// why (`waits`), who is on the card (`switch.lanes`), what its last start took (`lastRun`), why no card takes it (`cardFit`) — and the page only
-// puts it in words: one table of states (`SAYS`), and the strip of the swap is the one Routing draws (OnDemandSwap, issue #743).
+// long will it take. The controller says all of it in the group's answer — where a request of the assembly would go now (`goes`), who leaves the card
+// for it and when, or why nobody does (`place`, issue #751), what waits and why (`waits`), who is on the card (`switch.lanes`), what its last start took
+// (`lastRun`), why no card takes it (`cardFit`) — and the page only puts it in words: one table of states (`SAYS`), and the strip of the swap is the one Routing draws (OnDemandSwap, issue #743).
 //
 // The table is the plan's, accepted on 2026-12-22 (#746, section 4); scripts/test_js_on_demand_talk.py holds every row of it by the words seen.
 import { t } from "./i18n.js";
@@ -32,10 +32,11 @@ export class OnDemandTalk {
   static now(group, cell) {
     const lane = cell.waits?.reason === "failed" ? group.lanes.find((one) => one.next === cell.cellId) : null;
     if (!["starting", "draining"].includes(lane?.state)) return cell;
-    const { state: reason, card, since, holders } = lane;
-    const holder = (group.cells.find((one) => one.waits?.reason === "leaving" && one.waits.next === cell.cellId) || holders[0])?.cellId;
+    const { state: reason, card, since } = lane;
+    const leaving = group.cells.filter((one) => one.waits?.reason === "leaving" && one.waits.next === cell.cellId);
+    const holders = (leaving.length ? leaving : lane.holders.slice(0, 1)).map((one) => one.cellId);
     const start = OnDemandGroup.start(cell);
-    return { ...cell, waits: { reason, card, since, holder, expectSeconds: start?.stale ? null : start?.seconds } };
+    return { ...cell, waits: { reason, card, since, holder: holders[0], holders, expectSeconds: start?.stale ? null : start?.seconds } };
   }
 
   /** Each state's words: the first of them are read first, over the others. A state with none is one the page has nothing to add to. `sent` — they
@@ -52,7 +53,7 @@ export class OnDemandTalk {
     stuck: (talk, sent) => [t("onDemandTalkStuck"), ...talk.residents, t(sent ? "onDemandTalkCancelOrStop" : "onDemandTalkStopAnother"), talk.start],
     held: (talk) => talk.held,
     none: (talk) => [talk.unfit],
-    failed: (talk) => [talk.lastFailure || t("onDemandTalkFailed", { why: t("onDemandTalkWhyUnsaid") })],
+    failed: (talk) => [talk.lastFailure || t("onDemandTalkFailed", { why: t("onDemandTalkWhyUnsaid") }), talk.barred],
     unsaid: (talk) => [talk.lastFailure],
   };
 
@@ -105,16 +106,19 @@ export class OnDemandTalk {
   /** The strip of the swap; null — none is to be said, or nobody decides one now. */
   get swap() { return this.silent || this.group.quiet ? null : OnDemandSwap.of(this.group, this.cell); }
 
-  /** The rule takes nobody off the card for it: the room is not enough even so. One there that nobody weighed is named by itself (`stays`). */
-  get keeps() { return !this.place.kept.length && OnDemandSwap.keeps(this.group, this.cell); }
+  /** The rule takes nobody off the card for it: the room is not enough even so. */
+  get keeps() { return this.place.said?.why === "no-room"; }
+
+  /** Nobody leaves the card for it again: with these settings it did not start on a card given to it alone. */
+  get barred() { return this.place.said?.why === "failed" ? t("onDemandTalkBarred") : ""; }
 
   get why() {
-    const { state, place } = this;
+    const { state, place: { said } } = this;
     const words = this.words(true).slice(OnDemandTalk.LINE_SAYS.includes(state) ? 1 : 0).join(" ");
     // A last failure still kept is no reason of this wait: the start is tried again (`Goes::of`), and the words name both.
     const queued = ["free", "busy"].includes(state) && !this.lastFailure ? this.group.whyWords(this.cell) : "";
-    if (!place.blind && !place.kept.length) return queued || words;
-    // The queue's words say that there is no room, and not who will not make any: a person has something to do about it.
+    if (!said?.alone && said?.why !== "unmeasured") return queued || words;
+    // The queue's words say that there is no room, and not why all of them leave, nor who will not: a person has something to do about it.
     return this.cell.waits?.reason === "behind" ? `${queued}. ${words}` : words;
   }
 
@@ -134,25 +138,18 @@ export class OnDemandTalk {
   /** Why the rule does not know what an assembly needs, by the state of its last run. Any other one that says no figure says no reason either. */
   static UNWEIGHED = { stale: "onDemandTalkWhyChanged", unmeasured: "onDemandTalkWhyNew" };
 
-  /** Who is on its card, by name, and what becomes of them when a message comes. «Gives the card up» is said for certain only where the controller has
-   *  decided it or the rule asks for no figure (`cleared`): the answer does not say whether there is room beside them, nor whether theirs is enough. */
+  /** Who is on its card, by name, and what becomes of them when a message comes: as the controller says it, and no word where it says none yet. */
   get residents() {
-    const { place } = this;
-    const { others, names, kept } = place;
+    const { group, cell, place } = this, { others, names, said, leaving } = place, many = others.length > 1;
     if (!others.length) return [t("onDemandTalkBusyUnsaid")];
-    if (place.blind) return [t("onDemandTalkBeside", { why: t(OnDemandTalk.UNWEIGHED[this.cell.lastRun?.state] || "onDemandTalkWhyUnsaid"), names })];
-    const many = others.length > 1;
     const here = many ? t("onDemandTalkOnMany", { card: place.cards.join(", "), names }) : t("onDemandTalkOn", { name: names });
-    if (kept.length) return [many ? here : "", ...kept.flatMap((one) => this.stays(one))];
     if (this.keeps) return [here, t(many ? "onDemandTalkKeepsAll" : "onDemandTalkKeeps")];
-    if (many) return [here, t(place.pairs ? "onDemandTalkGiveAll" : "onDemandTalkGivesOne")];
-    return [here, t(place.cleared || this.swap ? "onDemandTalkGives" : "onDemandTalkGivesIf"), place.cleared ? "" : t("onDemandTalkIfEnough")];
-  }
-
-  /** One the rule never takes off its card, and what a person does about it: at once where the controller says there is no room and moves nobody. */
-  stays({ name, cell }) {
-    const stuck = this.cell.waits?.reason === "no-room" && !this.swap;
-    return [t(cell?.lastRun?.state === "stale" ? "onDemandTalkStaysChanged" : "onDemandTalkStaysUnweighed", { name }), t(stuck ? "onDemandTalkStopIt" : "onDemandTalkStopItIf")];
+    // One the rule never takes off its card, and what a person does about it.
+    if (said?.why === "unmeasured") return [many ? here : "", ...said.cells.flatMap((id) => [t("onDemandTalkStaysUnweighed", { name: group.name(id) }), t("onDemandTalkStopIt")])];
+    if (said?.alone && leaving?.length) return [t("onDemandTalkAlone", { why: t(OnDemandTalk.UNWEIGHED[cell.lastRun?.state] || "onDemandTalkWhyUnsaid"), names: group.names(leaving) })];
+    if (leaving && !leaving.length) return [here, t("onDemandTalkFits")];
+    if (leaving && leaving.length < others.length) return [here, t("onDemandTalkTakesOff", { names: group.names(leaving) })];
+    return [here, leaving || place.pairs ? t(many ? "onDemandTalkGiveAll" : "onDemandTalkGives") : ""];
   }
 
   /** Who the card goes to after this one; "" where the controller names nobody. */

@@ -37,23 +37,23 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 pub enum SwapPhase {
     /// No swap under way.
     Steady,
-    /// The assembly on the card is held, and its answers end before it stops.
+    /// Those that make room are held, and the answers of all of them end before any stops (issue #751).
     Draining {
-        /// The assembly on the card.
-        from: String,
+        /// The assemblies that leave, the longest silent first.
+        from: Vec<String>,
         /// The next one.
         to: String,
-        /// Why it gives the card up.
+        /// Why they give the card up.
         why: YieldWhy,
-        /// When it was held.
+        /// When they were held.
         since: f64,
     },
     /// The next assembly's start.
     Starting {
         /// The assembly started.
         to: String,
-        /// The one that had the card; none where the card was free.
-        from: Option<String>,
+        /// Those that left the card for it; none where it was free.
+        from: Vec<String>,
         /// When the start was first asked for, or is to be.
         since: f64,
         /// The controller's and scout's refusals while the card was still taken.
@@ -88,20 +88,22 @@ pub struct Lane {
     pub idle: Option<String>,
     /// The journal's entry of its swap under way, said whole when it closes.
     pub note: Option<Value>,
+    /// When a run was last seen to leave the card, whoever stopped it: its driver gives the memory back a moment after.
+    pub left_at: Option<f64>,
 }
 
 impl Default for Lane {
     fn default() -> Self {
-        Self { phase: SwapPhase::Steady, holders: Vec::new(), began: None, idle: None, note: None }
+        Self { phase: SwapPhase::Steady, holders: Vec::new(), began: None, idle: None, note: None, left_at: None }
     }
 }
 
 impl Lane {
-    /// The assembly the lane's swap moves — the one it holds, the one it starts, the one it lets go; none while it is steady.
+    /// The assemblies the lane's swap moves — those it holds, the one it starts, last, the one it lets go; none while it is steady.
     pub fn moving(&self) -> Vec<&str> {
         match &self.phase {
             SwapPhase::Steady => Vec::new(),
-            SwapPhase::Draining { from, to, .. } => vec![from, to],
+            SwapPhase::Draining { from, to, .. } => from.iter().chain([to]).map(String::as_str).collect(),
             SwapPhase::Starting { to, .. } => vec![to],
             SwapPhase::Leaving { from, .. } => vec![from],
         }
@@ -123,11 +125,6 @@ impl Lane {
             self.holders.insert(at, (cell.to_string(), now));
         }
     }
-
-    /// Remove just the resident that left.
-    pub fn drop(&mut self, cell: &str) {
-        self.holders.retain(|(on, _)| on != cell);
-    }
 }
 
 /// A group's cards and their swaps, kept by this controller between two passes. Lost with its process: the next one reads the cards off
@@ -140,6 +137,8 @@ pub struct GroupSwap {
     pub settled_at: f64,
     /// The card and time an idle resident yielded for lack of room. A new report or a waiting request lets go of the record.
     pub(super) yielded: BTreeMap<String, (u32, f64)>,
+    /// The residents that did not stop for another when last asked, with the process each had then (issue #751).
+    pub(super) unstopped: BTreeMap<String, Option<i64>>,
     /// The last refusal for each assembly that has yet to start.
     pub failed: BTreeMap<String, StartFailure>,
     /// Reports may repeat the same failed run after the group's switch or card changes.
@@ -187,11 +186,14 @@ pub struct OnDemandMemory {
     /// The proxy's state, as last read.
     pub(crate) demand: DemandMemory,
     pub(super) stops: super::stopped::TransferStops,
+    pub(super) by_hand: super::by_hand::StartsByHand,
     /// What people write on the machines' pages to the groups' assemblies, and the answers under way to them (issue #746).
     pub(super) pages: std::sync::Arc<super::page_messages::PageMessages>,
     swaps: Mutex<BTreeMap<String, GroupSwap>>,
     /// The marks the outputs were last written with: written again only when they change.
     pub(crate) published: Mutex<BTreeMap<String, Value>>,
+    /// When each machine was last asked for its word (`word.rs`).
+    pub(super) asked: Mutex<BTreeMap<String, f64>>,
     membership: Mutex<()>,
 }
 
@@ -248,8 +250,13 @@ impl<'app> OnDemandSwitch<'app> {
         });
     }
 
-    /// One pass over every group, and the marks written where they changed.
+    /// One pass over every group, the marks written where they changed, and the machines asked for the word a request waits for.
     pub fn tick(&self) {
+        self.ask(self.pass());
+    }
+
+    /// The pass itself: the machines whose word a request waits for.
+    fn pass(&self) -> BTreeSet<String> {
         // A pass must not put a refusal back after a switch, a card change, or a removal cleared it.
         let _membership = self.app.on_demand.membership();
         super::OnDemandGroups::of(self.app).settle_unswitched();
@@ -259,6 +266,7 @@ impl<'app> OnDemandSwitch<'app> {
                 swap.keep_failures(view);
             }
         }
+        let mut awaited = BTreeSet::new();
         // No group, no reading: the proxy's state file is the board's whole picture of the requests, and is read only for a group.
         if !views.is_empty()
             && let Some(demand) = ProxyDemand::of(self.app).read()
@@ -267,12 +275,16 @@ impl<'app> OnDemandSwitch<'app> {
                 let mut swap = self.app.on_demand.swap_of(&view.group.id);
                 let beside = MachineStarts::of(&views, view, &self.app.on_demand.swaps());
                 self.step(view, &demand, &mut swap, &beside);
+                if self.needs_word(view, &demand, &swap, &beside) {
+                    awaited.insert(view.group.host.clone());
+                }
                 self.app.on_demand.swaps().insert(view.group.id.clone(), swap);
             }
         }
         let kept: Vec<String> = views.iter().map(|view| view.group.id.clone()).collect();
         self.app.on_demand.swaps().retain(|id, _| kept.contains(id));
         self.publish();
+        awaited
     }
 
     /// The marks written to the proxy when they changed since the last write.
@@ -299,14 +311,16 @@ impl<'app> OnDemandSwitch<'app> {
                 SwapPhase::Steady if on => {}
                 SwapPhase::Steady => self.off(view, swap, card, now),
                 SwapPhase::Draining { from, since, .. } if !on => {
-                    Log::line(&format!("[on-demand] {}: switched off — {from} gives GPU {card} to none", view.group.id));
-                    swap.lanes.entry(card).or_default().phase = SwapPhase::Leaving { from, since };
+                    let names = from.join(", ");
+                    Log::line(&format!("[on-demand] {}: switched off — {names} gives GPU {card} to none", view.group.id));
+                    // The others leave after the first, one by one (`off`).
+                    let first = from.into_iter().next();
+                    let leaving = first.map_or(SwapPhase::Steady, |from| SwapPhase::Leaving { from, since });
+                    swap.lanes.entry(card).or_default().phase = leaving;
                 }
                 // Another group may have planned a start while this lane was draining.
                 SwapPhase::Draining { .. } if beside.any() => {}
-                SwapPhase::Draining { from, to, why, since } => {
-                    self.draining(view, demand, swap, card, (&from, &to, why, since), now);
-                }
+                SwapPhase::Draining { .. } => self.draining(view, demand, swap, card, now),
                 SwapPhase::Starting { to, asked: true, .. } if !on => {
                     Log::line(&format!("[on-demand] {}: switched off while {to} starts on GPU {card} — it stops", view.group.id));
                     let lane = swap.lanes.entry(card).or_default();
@@ -317,17 +331,14 @@ impl<'app> OnDemandSwitch<'app> {
                     Log::line(&format!("[on-demand] {}: switched off — {to} is not started", view.group.id));
                     swap.note(card, json!({"to": to, "failedAt": now, "error": "the group was switched off"}));
                     swap.close(card);
-                    let lane = swap.lanes.entry(card).or_default();
-                    lane.phase = SwapPhase::Steady;
-                    (lane.began, lane.idle) = (None, None);
+                    swap.lanes.entry(card).or_default().settle();
                 }
                 SwapPhase::Starting { ref to, asked: true, .. } if swap.revoked(view, card, to, demand) => {
                     swap.idle_refused.insert(to.clone());
                     swap.lanes.entry(card).or_default().phase = SwapPhase::Leaving { from: to.clone(), since: now };
                 }
                 SwapPhase::Starting { ref to, asked: false, .. } if swap.revoked(view, card, to, demand) => {
-                    let lane = swap.lanes.entry(card).or_default();
-                    (lane.phase, lane.began, lane.idle) = (SwapPhase::Steady, None, None);
+                    swap.lanes.entry(card).or_default().settle();
                     swap.idle_refused.insert(to.clone());
                 }
                 SwapPhase::Starting { .. } => self.starting(view, swap, card, beside, now),

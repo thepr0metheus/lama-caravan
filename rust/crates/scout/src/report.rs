@@ -81,6 +81,24 @@ impl Report {
         }
     }
 
+    /// The cells' runs, and after them what the cards and the machine's memory have left: in this order, so that a run the report calls ready
+    /// holds what the report says is taken (issue #751). One the report says loads may have got ready meanwhile, and is read by the next.
+    fn put_runs(cells: &Cells, out: &mut Map<String, Value>) {
+        let views = cells.views();
+        let look = cells.machine.look();
+        out.insert("gpus".to_string(), json!(look.cards));
+        // Why `nvidia-smi` named no card, in its words: "" when it named them or is not installed.
+        out.insert("gpuError".to_string(), json!(look.error));
+        // When the cards were asked, by this machine's clock, as `ready.at` of a run is: the two say whether the run is in the cards' figures.
+        out.insert("gpusReadAt".to_string(), json!(look.at as i64));
+        out.insert("computeApps".to_string(), json!(cells.machine.compute_apps()));
+        out.insert("cpu".to_string(), cells.machine.cpu_ram());
+        // The single-cell view older controllers read: the first cell's.
+        let first = views.first().cloned();
+        out.insert("llamaNode".to_string(), first.unwrap_or_else(|| json!({"running": false, "phase": "idle"})));
+        out.insert("llamaNodes".to_string(), Value::Array(views));
+    }
+
     fn cache(&self) -> Value {
         let mut cache = Value::Object(self.cells.cache_facts());
         self.machine.shelf_drives(&mut cache);
@@ -124,20 +142,14 @@ impl Report {
             json!({"id": self.config.get("hostId"), "name": self.identity.name(), "hostname": Host::name(), "ip": self.machine.address()}),
         );
         out.insert("controllerUrl".to_string(), self.config.get("controllerUrl").unwrap_or(Value::Null));
-        out.insert("gpus".to_string(), json!(self.machine.gpus()));
-        // Why `nvidia-smi` named no card, in its words: "" when it named them or is not installed.
-        out.insert("gpuError".to_string(), json!(self.machine.gpu_error()));
-        out.insert("computeApps".to_string(), json!(self.machine.compute_apps()));
+        Self::put_runs(&self.cells, &mut out);
         // Model engines on this machine that are not its cells: `null` before the first scan, `[]` when none were found.
         out.insert("engines".to_string(), self.engines.views());
-        out.insert("cpu".to_string(), self.machine.cpu_ram());
         self.put_temperatures(&mut out);
         out.insert("platform".to_string(), json!(Self::platform()));
         // The NVIDIA driver as the next boot will meet it: `null` where there is no NVIDIA driver, or not Linux.
         out.insert("driver".to_string(), self.driver.facts());
         out.insert("heartbeat".to_string(), self.state.get("heartbeat").unwrap_or_else(|| json!({})));
-        out.insert("llamaNode".to_string(), self.cells.first_view());
-        out.insert("llamaNodes".to_string(), Value::Array(self.cells.views()));
         // The cells that start with the machine: which, with what, and which this boot did not start (`Autostart::facts`).
         out.extend(self.autostart.facts());
         // The machine's models as `GET /v1/models` lists them: a controller names a model of this machine by its name, as a client of the entry does.
@@ -196,10 +208,11 @@ impl Report {
 
     /// The wire body from a snapshot, so the projection can be pinned without reading a machine.
     pub(crate) fn heartbeat_body(state: &Map<String, Value>, port: &str) -> Value {
-        const KEPT: [&str; 31] = [
+        const KEPT: [&str; 32] = [
             "host",
             "gpus",
             "gpuError",
+            "gpusReadAt",
             "computeApps",
             "engines",
             "cpu",
@@ -244,6 +257,8 @@ impl Report {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cells::ready::ReadyNote;
+    use crate::cells::ready::tests::{CELL, ReadyRig};
 
     #[test]
     fn the_heartbeat_carries_the_reason_beside_empty_temperatures() {
@@ -254,6 +269,44 @@ mod tests {
             (Some(&json!([])), Some(&json!("root-only"))),
             "the heartbeat body must carry the empty list and its reason together"
         );
+    }
+
+    /// Issue #751: a run that got ready while the report was made was called ready beside the memory of a moment before.
+    #[test]
+    fn a_run_the_report_calls_ready_was_ready_before_the_cards_were_asked() {
+        let rig = ReadyRig::new("report");
+        let pid = rig.started();
+        let cell = rig.cells.table.at(CELL);
+        let figures = rules::RunReady { at: 1_005, health_seconds: 5.0, vram_mib: None, ram_mib: None };
+        let gets_ready = Arc::clone(&cell);
+        *rig.tools.at_cards.lock().unwrap() = Some(Box::new(move || {
+            gets_ready.facts().ready = Some(ReadyNote { pid, figures: figures.clone() });
+        }));
+        let said = || {
+            let mut out = Map::new();
+            Report::put_runs(&rig.cells, &mut out);
+            let run = out["llamaNodes"][0].clone();
+            assert_eq!(out["llamaNode"], run, "the one view an older controller reads is the first of the same list");
+            let body = Report::heartbeat_body(&out, "8092");
+            (run.get("loading").cloned(), run["ready"]["at"].clone(), body["gpusReadAt"].clone())
+        };
+        rig.clock.pass(5);
+        assert_eq!(said(), (Some(json!(true)), Value::Null, json!(1_005)), "it got ready while the cards were asked");
+        rig.clock.pass(1);
+        assert_eq!(
+            said(),
+            (None, json!(1_005), json!(1_006)),
+            "the next report asks the cards again: they were asked while it loaded"
+        );
+        rig.clock.pass(3);
+        assert_eq!(said(), (None, json!(1_005), json!(1_009)), "the first look after it got ready is kept two seconds");
+        rig.clock.pass(9);
+        assert_eq!(
+            said(),
+            (None, json!(1_005), json!(1_009)),
+            "negative: a look kept says when it was taken, not when it was read"
+        );
+        rig.stop();
     }
 
     /// #715: a scout of 2.80.0 runs no install, so its report says the versions it found (`installedEngines`) and its trial

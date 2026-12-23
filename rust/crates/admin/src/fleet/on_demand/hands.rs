@@ -4,7 +4,9 @@
 
 use crate::app::App;
 use crate::fleet::cell_ops::CellOps;
+use crate::fleet::reports::FleetReads;
 use crate::fleet::scout::ScoutCall;
+use crate::fleet::server_cells::AssemblyRuns;
 use crate::topology::RouterOutputs;
 use rules::Coerce;
 use serde_json::{Value, json};
@@ -16,8 +18,12 @@ pub enum Readiness {
     Ready,
     /// It failed, in the machine's words.
     Failed(String),
-    /// Not yet, or the machine did not answer: asked again at the next pass.
+    /// Its run is there or on its way, and did not answer its health yet: asked again at the next pass.
     NotYet,
+    /// The machine names no run of it, nor a start on its way.
+    Absent,
+    /// The machine did not answer: asked again at the next pass.
+    Silent,
 }
 
 /// The switch's hands.
@@ -30,6 +36,8 @@ pub trait CardHands: Send + Sync {
     fn readiness(&self, host: &str, cell: &str) -> Readiness;
     /// The marks written to the proxy: the routers' outputs rewritten.
     fn publish(&self);
+    /// Hears machine `host` now, not at its next beat.
+    fn report(&self, host: &str);
 }
 
 /// The hands of a running controller: the board's own buttons on a cell, and its scout's word.
@@ -66,12 +74,14 @@ impl CardHands for ScoutHands<'_> {
 
     fn readiness(&self, host: &str, cell: &str) -> Readiness {
         let Ok(scout) = ScoutCall::of_host(self.app, host) else {
-            return Readiness::NotYet;
+            return Readiness::Silent;
         };
         let said = scout.read("/api/llama-node/status", 5);
-        let nodes = said.get("nodes").and_then(Value::as_array).into_iter().flatten();
-        let Some(node) = nodes.into_iter().find(|node| node.get("id").and_then(Value::as_str) == Some(cell)) else {
-            return Readiness::NotYet;
+        let Some(nodes) = said.get("nodes").and_then(Value::as_array) else {
+            return Readiness::Silent;
+        };
+        let Some(node) = nodes.iter().find(|node| node.get("id").and_then(Value::as_str) == Some(cell)) else {
+            return Readiness::Absent;
         };
         let running = Coerce::truthy(node.get("running"));
         if running && node.get("ready").is_some_and(Value::is_object) {
@@ -81,10 +91,58 @@ impl CardHands for ScoutHands<'_> {
         if Coerce::text(node.get("phase")) == "error" || (!running && !words.is_empty()) {
             return Readiness::Failed(if words.is_empty() { format!("{cell} failed to start") } else { words });
         }
-        Readiness::NotYet
+        if AssemblyRuns::up(node) { Readiness::NotYet } else { Readiness::Absent }
     }
 
     fn publish(&self) {
         RouterOutputs::follow(self.app);
+    }
+
+    fn report(&self, host: &str) {
+        // One that does not answer is heard at its next beat; the group waits as before.
+        drop(FleetReads::of(self.app).pull(host));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{HandClock, StandIn, TestApp, TestFolder};
+
+    /// Each word of a scout on a start, as its `/api/llama-node/status` says it. A machine that is silent, and one that names no run, are two
+    /// words: only the second says a refused start befell the assembly itself (#751).
+    #[test]
+    fn a_start_is_what_its_machine_says_of_it() {
+        let folder = TestFolder::new("hands-readiness");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000));
+        let asked = |status: &str, answer: &Value| {
+            let row = ("/api/llama-node/status".to_string(), status.to_string(), String::new(), answer.to_string().into_bytes());
+            let scout = StandIn::table(vec![row]);
+            app.admin.change(|doc| doc["topology"]["hosts"]["hotel"] = json!({"agentUrl": scout.address()}));
+            ScoutHands { app: &app }.readiness("hotel", "c1")
+        };
+        let other = json!({"id": "c0", "running": true, "phase": "running", "ready": {"at": 1}});
+        let failed = |words: &str| Readiness::Failed(words.to_string());
+        for (fields, word) in [
+            (json!({"running": true, "phase": "running", "lastError": "", "ready": {"at": 990}}), Readiness::Ready),
+            (json!({"running": true, "phase": "running", "lastError": "", "loading": true}), Readiness::NotYet),
+            (json!({"running": false, "phase": "downloading", "lastError": ""}), Readiness::NotYet),
+            (
+                json!({"running": false, "phase": "error", "lastError": "CUDA error: out of memory"}),
+                failed("CUDA error: out of memory"),
+            ),
+            (json!({"running": false, "phase": "error", "lastError": ""}), failed("c1 failed to start")),
+            (json!({"running": false, "phase": "", "lastError": "ended with 1"}), failed("ended with 1")),
+            (json!({"running": false, "phase": "", "lastError": ""}), Readiness::Absent),
+        ] {
+            let mut node = json!({"id": "c1"});
+            Coerce::extend(&mut node, &fields);
+            assert_eq!(asked("200 OK", &json!({"ok": true, "nodes": [other, node]})), word, "{fields}");
+        }
+        assert_eq!(asked("200 OK", &json!({"ok": true, "nodes": [other]})), Readiness::Absent);
+        assert_eq!(asked("500 Internal Server Error", &json!({"error": "no"})), Readiness::Silent);
+        app.admin.change(|doc| doc["topology"]["hosts"]["hotel"] = json!({"agentUrl": "http://127.0.0.1:1"}));
+        assert_eq!(ScoutHands { app: &app }.readiness("hotel", "c1"), Readiness::Silent, "nobody listens there");
+        assert_eq!(ScoutHands { app: &app }.readiness("india", "c1"), Readiness::Silent, "never heard");
     }
 }

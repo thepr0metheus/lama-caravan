@@ -30,7 +30,7 @@ export class OnDemandWaits {
     failed: (w) => w.error ? { key: "onDemandWhyFailed", vars: { why: String(w.error) } } : { key: "onDemandFailedTitlePlain" },
     starting: (w) => OnDemandWaits.said(w.expectSeconds, "onDemandWhyStarting", "onDemandWhyStartingNoTime"),
     draining: (w, names) => ({
-      key: "onDemandWhyDraining", vars: { name: names(w.holder) },
+      ...(w.holders?.length > 1 ? { key: "onDemandWhyDrainingMany", vars: { names: w.holders.map(names).join(", ") } } : { key: "onDemandWhyDraining", vars: { name: names(w.holder) } }),
       ...(w.why === "no-room" ? { detail: OnDemandWaits.noRoom(w) } : {}),
     }),
     leaving: (w, names) => ({ key: "onDemandWhyLeaving", vars: { name: names(w.next) } }),
@@ -76,8 +76,6 @@ export class OnDemandGroup {
     this.raw = shown || {};
     this.now = Number(now) > 0 ? Number(now) : null;
     this.cells = (Array.isArray(this.raw.cells) ? this.raw.cells : []).filter((cell) => cell && cell.cellId);
-    // The groups of its machine, itself among them (OnDemand): a machine makes one start at a time, whichever group asks for it.
-    this.onMachine = [this];
   }
 
   /** The two figures of a group as the controller holds them (rust/crates/admin/src/domain/on_demand.rs: `SLICES` and `SLICE_MINUTES`, `WAITS`
@@ -101,18 +99,8 @@ export class OnDemandGroup {
   /** The assemblies outside the group that hold its cards, as the controller names them: `[{cellId, name, cards}]`. */
   get heldBy() { return Array.isArray(this.raw.heldBy) ? this.raw.heldBy : []; }
 
-  /** Whether an assembly outside the group holds `card`: the rule's pass does not touch it (`shares`, rust/crates/admin/src/fleet/on_demand/plan.rs). */
+  /** Whether an assembly outside the group holds `card`: the rule's pass does not touch it (rust/crates/admin/src/fleet/on_demand/plan.rs). */
   heldOutside(card) { return this.heldBy.some((holder) => holder.cards?.includes(card)); }
-
-  /** Since when the rule is free to decide who leaves the group's cards, seconds; Infinity — it decides nothing now (`quiet`,
-   *  rust/crates/admin/src/fleet/on_demand/plan.rs): a start is under way on the machine, or an assembly is on its way onto the group's card from one
-   *  outside it. It is free anew when a start or a stop is over, and the controller keeps the last of them (`history`). */
-  get openSince() {
-    const busy = this.onMachine.some((group) => group.lanes.some((lane) => lane.state === "starting"))
-      || this.lanes.some((lane) => lane.state === "leaving" && !this.cards.includes(lane.card));
-    const over = this.onMachine.flatMap((group) => group.switch.history || []).flatMap((swap) => [swap.readyAt, swap.failedAt, swap.stoppedAt]);
-    return busy ? Infinity : Math.max(0, ...over.map((at) => Number(at) || 0));
-  }
 
   /** A holder the operator can name in a single recovery command. With several holders the controller would still refuse the switch. */
   get onlyHolder() {
@@ -195,6 +183,9 @@ export class OnDemandGroup {
     return cellId ? t("onDemandOutside") : "";
   }
 
+  /** The names of `cellIds`, in their order. */
+  names(cellIds) { return cellIds.map((cellId) => this.name(cellId)).join(", "); }
+
   /** How the first card's swap reads in one word. */
   get state() { return String(this.switch.state || ""); }
 
@@ -227,12 +218,16 @@ export class OnDemandGroup {
 
   /** Why an assembly failed to start or its requests wait, as the page's key for the words and their holes. */
   why(cell) {
-    if (this.failed(cell)) return OnDemandWaits.words({ reason: "failed", error: cell.waits?.error });
-    if (cell?.waits?.reason === "failed") return null;
-    // `free` of a card somebody is on: there is room by the figures, or nobody weighed it, and then the room is no fact to say.
-    const place = cell?.waits?.reason === "free" ? new OnDemandPlace(this, cell) : null;
-    if (place?.blind) return { key: "onDemandWhyBeside", vars: { names: place.names } };
-    return OnDemandWaits.words(cell?.waits, (cellId) => this.name(cellId));
+    if (this.failed(cell)) {
+      // Nobody leaves a card for it again with these settings (issue #751), and a person has something to do about it.
+      const barred = cell.place?.why === "failed" ? { detail: { key: "onDemandWhyBarred" } } : {};
+      return { ...OnDemandWaits.words({ reason: "failed", error: cell.waits?.error }), ...barred };
+    }
+    const { waits, place } = cell || {};
+    if (waits?.reason === "failed") return null;
+    // Nobody knows what it needs: that is why everybody leaves before it, and «no room» would be a figure nobody has.
+    if (waits?.reason === "no-room" && place?.alone && place.leaves.length) return { key: "onDemandWhyAlone", vars: { names: this.names(place.leaves.map((one) => one.cellId)) } };
+    return OnDemandWaits.words(waits, (cellId) => this.name(cellId));
   }
 
   /** The group's list and the Routing queue use the same words for the wait. */
@@ -254,26 +249,27 @@ export class OnDemandGroup {
   }
 }
 
-/** Where a request takes an assembly of a group, who is on that card now, and what the controller's rule does with them (issue #746): `CardShare::step`,
- *  rust/crates/rules/src/on_demand.rs, and `release_for_pair`, rust/crates/admin/src/fleet/on_demand/pairs.rs. The page makes no rule of its own: it
- *  reads the figures of the last runs as the rule does (`OnDemandSwap.weighed`), in the rule's order, so that no word of it promises more. */
+/** Where a request takes an assembly of a group, who is on that card now, and who leaves it for the assembly (issue #746). Who, when, and why nobody
+ *  does is the controller's word (`said`: the `place` of its row, issue #751, rust/crates/admin/src/fleet/on_demand/place.rs); the page works out nothing
+ *  of its own. null — nothing is promised: the figures are not of now, or a model of two cards is there or comes. */
 export class OnDemandPlace {
   constructor(group, cell) {
-    this.cell = cell;
+    Object.assign(this, { group, cell, said: cell.place || null });
     this.cards = OnDemandPlace.cards(group, cell);
     const lanes = group.lanes.filter((lane) => this.cards.includes(lane.card));
     const holders = lanes.flatMap((lane) => lane.holders.map((holder) => holder.cellId));
     const ids = new Set(holders.length ? holders : lanes.map((lane) => lane.next).filter(Boolean));
     ids.delete(cell.cellId);
     // Who is there; else who comes there.
-    this.others = [...ids].map((id) => ({ name: group.name(id), cell: group.member(id), on: holders.includes(id) })).filter(({ name }) => name);
+    this.others = [...ids].map((id) => ({ name: group.name(id), cell: group.member(id) })).filter(({ name }) => name);
   }
 
-  /** The two cards of its model, in the model's order; every card that takes it, where all of them are taken: the rule goes over each and clears
-   *  the first it can; else the one the controller names: the assembly is there, comes there, or finds it free. */
+  /** The two cards of its model, in the model's order; the card the controller names; every card that takes it, where all of them are taken and none is
+   *  named yet; else the one the assembly is on, comes onto, or finds free. */
   static cards(group, cell) {
-    const { cardFit, goes, waits } = cell;
+    const { cardFit, goes, waits, place } = cell;
     if (OnDemandPlace.paired(cell)) return cardFit.pair;
+    if (place) return [place.card];
     const taken = goes?.reason === "busy" ? group.cards.filter((card) => cardFit?.takes?.includes(card) && !group.heldOutside(card)) : [];
     const card = goes?.card ?? waits?.card;
     return taken.length ? taken : Number.isInteger(card) ? [card] : group.cards;
@@ -282,128 +278,72 @@ export class OnDemandPlace {
   /** Whether the model of `cell` takes two cards. */
   static paired(cell) { return Array.isArray(cell?.cardFit?.pair); }
 
+  /** Those that give the card up for the assembly, by id, once the controller has decided the swap (`waits` says `draining`). */
+  static givers(waits) { return waits.holders || [waits.holder]; }
+
   get names() { return this.others.map(({ name }) => name).join(", "); }
 
-  /** A model of two cards is among them: its cards are cleared for it, and of it, by the pauses alone, with no figure weighed. */
+  /** A model of two cards is among them: its cards are cleared for it, and of it, by the pauses alone, with no figure weighed (`release_for_pair`,
+   *  rust/crates/admin/src/fleet/on_demand/pairs.rs). */
   get pairs() { return [this.cell, ...this.others.map((one) => one.cell)].some(OnDemandPlace.paired); }
 
-  /** The card is given up whatever the figures are: the controller has decided it, or a model of two cards is there or comes. */
-  get cleared() { return this.cell.waits?.reason === "draining" || this.pairs; }
-
-  /** What the assembly needs is not known, and the rule starts it beside whoever is there: no measured room is no refusal (`Room::takes`). */
-  get blind() { return this.others.length > 0 && !this.cleared && !OnDemandSwap.weighed(this.cell); }
-
-  /** Those the rule never takes off: what they hold is not known (`ShareFacts::measured`). One still coming is measured once it is there, and one
-   *  that gives its card up already goes, whatever was saved meanwhile. */
-  get kept() {
-    return this.cleared ? [] : this.others.filter(({ cell, on }) => on && !OnDemandSwap.weighed(cell) && cell?.waits?.reason !== "leaving");
+  /** Who leaves the card for it, by id: decided already, or once each may. null — nobody says. */
+  get leaving() {
+    const { cell: { waits }, said } = this;
+    if (waits?.reason === "draining") return OnDemandPlace.givers(waits);
+    return said && !said.why ? said.leaves.map((one) => one.cellId) : null;
   }
 }
 
 /** When the card comes to an assembly whose requests wait for a card of its group (issue #743, variant «В» of its mock-ups): the strip in
- *  the panel of its model on Routing. The page makes no rule of its own. It reads the controller's rule (`CardShare::step`,
- *  rust/crates/rules/src/on_demand.rs, through `Stay::free_at`): a resident gives its place up only with no answer and no queue, not before
- *  its slice (`sliceMinutes`) has run since it came onto the card (`switch.lanes[].holders[].since`), and not before its agent has been
- *  quiet `waitSeconds` since its last answer (issue #744). So while the slice runs the strip counts down to that moment, «not sooner than»;
- *  after it, the end of an answer is not known before it comes, and the strip names the resident and the pause with no countdown. A group of
- *  two cards is weighed card by card, as the rule's pass goes over them, and the strip names the card that frees first.
+ *  the panel of its model on Routing. The controller says who leaves the card for it and the first moment each may (`place`, issue #751): a resident gives
+ *  its place up only with no answer and no queue, not before its slice (`sliceMinutes`) has run since it came onto the card
+ *  (`switch.lanes[].holders[].since`), and not before its agent has been quiet `waitSeconds` since its last answer (issue #744). They leave together, so
+ *  the card is free no sooner than the last of them may: while the slice of that one runs the strip counts down to its moment, «not sooner than»;
+ *  after it, the end of an answer is not known before it comes, and the strip names everybody who leaves and the pause with no countdown.
  *  Once the start is under way the strip is its load alone: the answer does not say whether another assembly left the card for it
  *  (the coordinator's choice of 2026-12-22, recorded in the merge request). */
 export class OnDemandSwap {
   // The parts' widths while the assembly waits: not times — the answer's end is not known — so the figures are said in words.
   static GROW = { slice: 5, answer: 3, load: 2 };
-  // How long after the rule can weigh a resident its swap may still be on its way to the page, seconds: three readings of the groups (`ON_DEMAND_BEAT_MS`).
-  static LATE = 15;
 
   constructor(fields) { Object.assign(this, fields); }
 
   /** The strip of `cell`, an assembly of `group`; null — no swap to say: the group is off or its start failed, its wait is none of the
-   *  three, a figure is missing (the page's clock, the card, the slice, the pause, a resident's arrival or its answers), or no card that
-   *  takes it has a resident the rule moves for it. Then the line of why it waits stays as it was. */
+   *  three, the controller promises none, or a figure is missing (the page's clock, the card, the slice, a resident's arrival). Then the line of why it
+   *  waits stays as it was. */
   static of(group, cell) {
     const waits = OnDemandSwap.waits(group, cell);
     if (waits?.reason === "starting") return OnDemandSwap.loading(group, waits.card, waits);
     const slice = group.sliceMinutes * 60;
-    // The controller holds the card for it already: the pause is over, the resident finishes its answers, and then the start comes.
-    if (waits?.reason === "draining" && slice > 0) return new OnDemandSwap({ card: waits.card, phase: "answer", slice, wait: 0,
-      holder: group.name(waits.holder), expect: OnDemandSwap.seconds(waits.expectSeconds) });
-    const terms = OnDemandSwap.terms(group, cell);
-    if (!terms) return null;
-    // The resident the rule can move first, of all the cards it may clear for the assembly: none of them gives its place up sooner.
-    const first = OnDemandSwap.cards(group, cell).flatMap((card) => OnDemandSwap.movable(group, card, terms) || [])
-      .sort((a, b) => a.freeAt - b.freeAt || a.since - b.since || String(a.cellId).localeCompare(String(b.cellId)))[0];
-    if (!first) return null;
-    const held = Math.max(0, group.now - first.since);
+    if (!waits || !(slice > 0)) return null;
+    // The controller holds the card for it already: the pause is over, the residents finish their answers, and then the start comes.
+    if (waits.reason === "draining") return new OnDemandSwap({ card: waits.card, phase: "answer", slice, wait: 0,
+      leavers: OnDemandPlace.givers(waits).map((id) => group.name(id)), expect: OnDemandSwap.seconds(waits.expectSeconds) });
+    const last = waits.reason === "no-room" ? OnDemandSwap.last(group, cell.place) : null;
+    if (!last) return null;
+    const { card, leaves } = cell.place;
+    const held = Math.max(0, group.now - last.since);
     const start = OnDemandGroup.start(cell);
-    return new OnDemandSwap({ card: first.card, phase: held < slice ? "slice" : "answer", slice, held, left: first.freeAt - group.now, wait: terms.wait,
-      holder: group.name(first.cellId), expect: start && !start.stale ? start.seconds : null });
+    return new OnDemandSwap({ card, phase: held < slice ? "slice" : "answer", slice, held, left: (last.busy ? last.since + slice : last.at) - group.now, wait: group.waitSeconds,
+      last: group.name(last.cellId), leavers: leaves.map((one) => group.name(one.cellId)), expect: start && !start.stale ? start.seconds : null });
   }
 
-  /** Whether the rule moves nobody for `cell`, which has no room: it has weighed whom it would move on every card that takes `cell`, and the room is
-   *  not enough (issue #746). The strip is gone then, in the same drawing: `movable` decides for both. False wherever it has not weighed them. */
-  static keeps(group, cell) {
-    const terms = OnDemandSwap.terms(group, cell);
-    const cards = terms ? OnDemandSwap.cards(group, cell) : [];
-    // A card another assembly waits for longer: its turn comes, and then the one of `cell`.
-    return cards.length > 0 && cards.length === OnDemandSwap.takes(group, cell).length && cards.every((card) => OnDemandSwap.movable(group, card, terms) === null);
+  /** The last of those that leave: its moment (`at`), its arrival (`since`), and whether it answers or has a queue (`busy`) — then its moment moves with
+   *  the clock, and only the end of its slice stands still. null — nobody leaves, or nobody says. */
+  static last(group, place) {
+    const holders = group.lanes.find((lane) => lane.card === place?.card)?.holders || [];
+    const leaves = (place?.leaves || []).map((one) => {
+      const queue = group.member(one.cellId)?.queue;
+      return { ...one, since: holders.find((holder) => holder.cellId === one.cellId)?.since, busy: queue?.running > 0 || queue?.waiting > 0 };
+    });
+    return leaves.filter((one) => one.since > 0).sort((a, b) => a.at - b.at || a.since - b.since).at(-1) || null;
   }
 
   /** What `cell` waits for; null — nothing to draw: the group is off, the start of `cell` failed, or the page has no clock or no card. */
   static waits(group, cell) {
     const waits = cell?.waits;
     return waits && group.now !== null && group.on !== false && !group.failed(cell) && Number.isInteger(waits.card) && waits.card >= 0 ? waits : null;
-  }
-
-  /** What the rule goes by while `cell` waits for room: how long a resident keeps its place (`slice`, `wait`), and since when it has been asked for one
-   *  (`asked`: Infinity where nobody says). null — `cell` waits for something else, or the answer has no such figure. */
-  static terms(group, cell) {
-    const { sliceMinutes, raw: { waitSeconds: wait } } = group;
-    const known = OnDemandSwap.waits(group, cell)?.reason === "no-room" && sliceMinutes > 0 && Number.isFinite(wait);
-    return known ? { slice: sliceMinutes * 60, wait, asked: cell.queue?.waitingSince ?? Infinity } : null;
-  }
-
-  /** The cards the rule may clear for `cell`, which has no room. `waits` names the first busy card, whichever frees first. The rule's pass (`shares`,
-   *  rust/crates/admin/src/fleet/on_demand/plan.rs) gives a card to the assembly that waits for it longest: the one whose own `waits` says `no-room`
-   *  or `draining` of that card. */
-  static cards(group, cell) {
-    const anothers = (card) => group.cells.some((other) => other !== cell && other.waits?.card === card && ["no-room", "draining"].includes(other.waits.reason));
-    return OnDemandSwap.takes(group, cell).filter((card) => !anothers(card));
-  }
-
-  /** The cards that take it (`cardFit.takes`; the one `waits` names where a controller of before #356 does not say), but for those an assembly outside
-   *  the group holds: the pass skips them. */
-  static takes(group, cell) {
-    return (cell.cardFit?.takes ?? [cell.waits.card]).filter((card) => !group.heldOutside(card));
-  }
-
-  /** The residents of `card` the rule can still move, each with the first moment it may (`freeAt`); null — it keeps them all. The rule weighs only the
-   *  resident quiet the longest. One whose moment is `LATE` past it has weighed, if it was asked and free to decide (`openSince`) as long; the controller
-   *  still says no room, so the memory of that one is not enough, and none of its neighbours is weighed — but for one quiet longer, whose slice runs. */
-  static movable(group, card, terms) {
-    const holders = group.lanes.find((lane) => lane.card === card)?.holders || [];
-    const residents = holders.filter((one) => Number(one.since) > 0)
-      .map(({ cellId, since }) => ({ card, cellId, since, freeAt: OnDemandSwap.freeAt(group.member(cellId), since, terms, group.now) }))
-      .filter((one) => one.freeAt !== null);
-    const weighed = residents.filter((one) => group.now - Math.max(one.freeAt, group.openSince, terms.asked) > OnDemandSwap.LATE);
-    const quiet = ({ cellId, since }) => OnDemandSwap.quietSince(group.member(cellId).queue, since, group.now);
-    const left = residents.filter((one) => weighed.every((other) => quiet(one) < quiet(other)));
-    return weighed.length && !left.length ? null : left;
-  }
-
-  /** The first moment the rule lets `cell`, on the card since `since`, give its place up, by what is known at `now`: the controller's
-   *  `Stay::free_at`, and one table holds both to it (contract/on_demand_stay.json). While it answers or a request of it waits its pause
-   *  has not begun; where it answered nothing since it came, the pause counts from its arrival. null — the rule never moves it, or the
-   *  proxy says nothing of its answers. */
-  static freeAt(cell, since, { slice, wait }, now) {
-    const queue = cell?.queue;
-    if (!queue || !OnDemandSwap.weighed(cell)) return null;
-    return Math.max(since + slice, Math.max(since, OnDemandSwap.quietSince(queue, since, now)) + wait);
-  }
-
-  /** Since when an assembly is quiet, by which the rule takes the first of several (`ShareFacts::idle_since`): its last answer, wherever it stood then,
-   *  or its arrival where the proxy has none; not yet while it answers or a request of it waits. */
-  static quietSince(queue, since, now) {
-    return queue.running > 0 || queue.waiting > 0 ? now : queue.lastDoneAt ?? since;
   }
 
   /** The start under way: since when, and what its last measured start took (null — not measured; never a zero). */
@@ -417,23 +357,21 @@ export class OnDemandSwap {
     return Number(said) > 0 ? Number(said) : null;
   }
 
-  /** Whether the rule moves `cell` off its card at all: its last run measured as it stands, with what it held of the machine or of one
-   *  card (`ShareFacts::measured` asks for `ram_mib` or `card_mib`: `CellView::start_need`, and `Mover` reads `vramMiB` of one row). */
-  static weighed(cell) {
-    const run = cell?.lastRun || {};
-    const rows = Array.isArray(run.vramMiB) ? run.vramMiB : [];
-    return run.state === "measured" && (Number.isFinite(run.ramMiB) || (rows.length === 1 && Number.isFinite(rows[0]?.mib)));
-  }
-
   /** The words a reader sees over the parts, and the strip's name for a screen reader. */
   get head() {
     const card = this.card;
     if (this.phase === "slice") return t("onDemandSwapNotBefore", { card, time: QueueTime.clock(Math.ceil(this.left)) });
-    if (this.phase === "answer") return this.wait > 0 ? t("onDemandSwapAfterPause", { card, name: this.holder, pause: QueueTime.left(this.wait) })
-      : t("onDemandSwapAfterAnswer", { card, name: this.holder });
+    if (this.phase === "answer") return this.after;
     const time = QueueTime.clock(this.loaded);
     return this.expect ? t("onDemandSwapLoading", { card, time, expect: OnDemandWaits.approx(this.expect) })
       : t("onDemandSwapLoadingNoTime", { card, time });
+  }
+
+  /** The head once no slice runs: after whose answers the card is free, and how long a pause comes then. */
+  get after() {
+    const { card, leavers, wait } = this, pause = QueueTime.left(wait);
+    if (leavers.length > 1) return t(wait > 0 ? "onDemandSwapAfterPauses" : "onDemandSwapAfterAnswers", { card, names: leavers.join(", "), pause });
+    return t(wait > 0 ? "onDemandSwapAfterPause" : "onDemandSwapAfterAnswer", { card, name: leavers[0], pause });
   }
 
   /** `[{look, grow, fill, words}]`: `fill` the share done, in per cent, null where its length is not known. */
@@ -443,12 +381,11 @@ export class OnDemandSwap {
     if (this.phase === "load") return [{ look: "load", grow: 1, fill: this.expect ? share(this.loaded, this.expect) : null, words }];
     const slice = QueueTime.clock(this.slice);
     const first = this.phase === "slice"
-      ? { fill: share(this.held, this.slice), words: t("onDemandSwapSlicePart", { name: this.holder, time: QueueTime.clock(this.held), slice }) }
+      ? { fill: share(this.held, this.slice), words: t("onDemandSwapSlicePart", { name: this.last, time: QueueTime.clock(this.held), slice }) }
       : { fill: 100, words: t("onDemandSwapSliceOver", { slice }) };
-    const { GROW } = OnDemandSwap;
-    return [{ look: "slice", grow: GROW.slice, ...first },
-      { look: "answer", grow: GROW.answer, fill: null, words: t("onDemandSwapAnswerPart", { name: this.holder }) },
-      { look: "load", grow: GROW.load, fill: null, words }];
+    const { GROW } = OnDemandSwap, { leavers } = this;
+    const answer = leavers.length > 1 ? t("onDemandSwapAnswersPart", { names: leavers.join(", ") }) : t("onDemandSwapAnswerPart", { name: leavers[0] });
+    return [{ look: "slice", grow: GROW.slice, ...first }, { look: "answer", grow: GROW.answer, fill: null, words: answer }, { look: "load", grow: GROW.load, fill: null, words }];
   }
 
   /** One line of words over one bar in every phase: the strip keeps its place and height when the load takes the parts' place. The style
@@ -473,7 +410,6 @@ export class OnDemand {
 
   constructor(groups, now = null) {
     this.groups = groups || [];
-    for (const group of this.groups) group.onMachine = this.forHost(group.hostId);
     this.now = Number(now) > 0 ? Number(now) : null;
   }
 

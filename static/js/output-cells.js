@@ -63,7 +63,12 @@ export class OutputCells {
       const engine = (this.nodeAt(out)?.engines || []).find((e) => String(e?.kind || "") === String(out.engine || ""));
       return OutputCells.ENGINE[String(engine?.state || "")] || "unknown";
     }
-    if (type === "machine") return OutputCells.MACHINE[String(this.modelOf(out)?.state || "")] || "unknown";
+    if (type === "machine") {
+      const model = this.modelOf(out);
+      const state = OutputCells.MACHINE[String(model?.state || "")] || "unknown";
+      // A model that loads has a process and answers nobody yet: its scout says `loading` beside `running` (issue #751).
+      return state === "running" && model.loading ? "starting" : state;
+    }
     // An output of no kind the board draws — a cell's own of before 2026-11-07, or one a hand wrote: nothing says what stands
     // behind it. (The controller made one up for a router with none, «llama :8080», until issue #114; it keeps none now.)
     return "unknown";

@@ -9,6 +9,7 @@
 //! `nvidia-smi` or `ps` did not answer measures no card, which is not an empty card, and `ps` alone no memory, which is not 0.
 
 use crate::cells::Cells;
+use crate::cells::table::Cell;
 use crate::log::Log;
 use crate::machine::{GpuProbe, Machine};
 use crate::process::HostProcesses;
@@ -19,7 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[cfg(test)]
-pub(super) mod tests;
+pub(crate) mod tests;
 
 /// What a run took to get ready, as this scout measured it, and the run it was measured on.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +29,15 @@ pub struct ReadyNote {
     pub pid: i64,
     /// What it took.
     pub figures: RunReady,
+}
+
+impl Cells {
+    /// Whether the run of `cell` still loads: this scout launched it, and its server has not answered its health yet (issue #751). A run
+    /// nobody asks says no load — one adopted after a restart, a command whose start named no address of its health —: it may answer for
+    /// hours, and would load for ever.
+    pub fn loading(&self, cell: &Cell) -> bool {
+        cell.unanswered() && !self.records.health_unsaid(&cell.id)
+    }
 }
 
 /// The watch over the runs on their way.

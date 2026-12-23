@@ -2020,7 +2020,8 @@ until `routing-queue-settings-toggle` is clicked, so a test types into them afte
 A SERVERS row whose cell is not serving says so: `routing-out-state` stands at the row's end
 with the state in `data-t-state` — `stopped`, `starting`, `stopping`, `failed` or `unknown`
 (no record of the cell, or a phase the board does not know); a running row has none, and the
-row itself carries `data-cell-state`. A machine's stopped cells that nothing leads to are
+row itself carries `data-cell-state`. A model that loads is `starting` until it answers its health (issue #751), here and on the pools'
+board (`data-t-state` of `pb-model` and `pb-dock-cell`). A machine's stopped cells that nothing leads to are
 under one row, `routing-quiet-cells` (`data-t-id` = the machine's key), folded until clicked —
 their rows are not in the DOM while it is folded. `routing-unassigned` is the head's badge of
 ports that could feed this router and do not (a `<details>`: its list opens on a click, and a
@@ -2275,7 +2276,7 @@ named when the cell said it reads them, asked as «pictures?» when it said
 nothing, refused in human words when it said it does not — and a model that may
 take pictures gets `cell-chat-attach-pick`, a file picker beside the box.
 An assembly of a switched-on on-demand group is written to stopped or not (issue #746). `cell-chat-over` holds the words over the box
-(`data-t-state` = `free`, `busy`, `stuck` — no room, and the caravan takes nobody off the card —, `starting`, `loading`, `leaving`, `held`, `none`,
+(`data-t-state` = `free`, `busy`, `stuck` — too little memory even with everybody off the card, and the caravan takes nobody off —, `starting`, `loading`, `leaving`, `held`, `none`,
 `failed`, `quiet` — the entry does not answer —, `silent` — the machine does not); a running one has none. A message that waits is `cell-chat-wait` (`data-t-id` = the assembly, `data-t-state` = `queue` while
 it waits its turn, `loading` while its model comes onto the card), with `cell-chat-cancel` in it and either the strip `pb-swap`, the same as
 Routing's, or the reason in words, `cell-chat-why`; both, where the model's last start failed: `cell-chat-why` says why under the strip. How a message without an answer ended is `cell-chat-refused`, over the box that holds its

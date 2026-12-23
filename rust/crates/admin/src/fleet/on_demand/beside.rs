@@ -23,17 +23,22 @@ pub struct MachineStarts {
 
 impl MachineStarts {
     /// The starts of the groups of `views` on the machine of `view`, but for its own, by `swaps` as this controller keeps them. A group no
-    /// pass went over yet has no swap kept, and starts nothing.
+    /// pass went over yet has no swap kept, and starts nothing itself.
     pub fn of(views: &[GroupView], view: &GroupView, swaps: &BTreeMap<String, GroupSwap>) -> Self {
         let neighbours = views.iter().filter(|other| other.group.host == view.group.host && other.group.id != view.group.id);
         let mut starts = Self::default();
-        for (other, swap) in neighbours.filter_map(|other| Some((other, swaps.get(&other.group.id)?))) {
-            for lane in swap.lanes.values() {
-                if let SwapPhase::Starting { to, .. } = &lane.phase {
-                    starts.count += 1;
-                    starts.ram_mib += other.cell(to).and_then(CellView::ram_mib).into_iter().sum::<f64>();
-                }
-            }
+        for other in neighbours {
+            let lanes = swaps.get(&other.group.id).into_iter().flat_map(|swap| swap.lanes.values());
+            let started: Vec<&str> = lanes
+                .filter_map(|lane| match &lane.phase {
+                    SwapPhase::Starting { to, .. } => Some(to.as_str()),
+                    _ => None,
+                })
+                .collect();
+            starts.count += started.len();
+            // One started past the switch takes the same memory (#751), and holds up nobody's start: it may hang as it loads.
+            let coming = other.cells.iter().filter(|cell| cell.arriving() || started.contains(&cell.cell.as_str()));
+            starts.ram_mib += coming.filter_map(CellView::ram_mib).sum::<f64>();
         }
         starts
     }

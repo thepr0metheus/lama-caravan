@@ -24,6 +24,7 @@ struct Asked {
     starts: Mutex<VecDeque<Result<(), String>>>,
     stops: Mutex<VecDeque<Result<(), String>>>,
     ready: Mutex<Option<Readiness>>,
+    reports: Mutex<usize>,
 }
 
 #[derive(Clone, Default)]
@@ -47,11 +48,21 @@ impl CardHands for TestHands {
     fn publish(&self) {
         self.0.done.lock().unwrap().push("publish".to_string());
     }
+
+    fn report(&self, host: &str) {
+        assert_eq!(host, "hotel");
+        *self.0.reports.lock().unwrap() += 1;
+    }
 }
 
 impl TestHands {
     fn done(&self) -> Vec<String> {
         self.0.done.lock().unwrap().iter().filter(|said| *said != "publish").cloned().collect()
+    }
+
+    /// How many times the machine was asked for its report.
+    fn asked(&self) -> usize {
+        *self.0.reports.lock().unwrap()
     }
 }
 
@@ -390,7 +401,7 @@ fn a_group_started_on_its_card_takes_the_next_of_its_assemblies() {
     let said = cards::said(&stand, &stand.group(), NEXT);
     assert_eq!(said["waits"], json!({"reason": "free", "card": 0, "expectSeconds": 30.0}));
     stand.tick();
-    assert!(matches!(stand.lane().phase, SwapPhase::Starting { ref to, from: None, .. } if to == NEXT));
+    assert!(matches!(stand.lane().phase, SwapPhase::Starting { ref to, ref from, .. } if to == NEXT && from.is_empty()));
     assert_eq!(holder_ids(&stand.lane()), [ON]);
     assert_eq!((stand.mark(ON), stand.mark(NEXT)), (rules::OnDemandState::Open, rules::OnDemandState::Held));
     stand.tick();
@@ -405,6 +416,8 @@ fn a_group_started_on_its_card_takes_the_next_of_its_assemblies() {
 fn the_second_start_is_one_at_a_pass() {
     let stand = Stand::measured_pair("one-join", 20_000.0);
     OnDemandGroups::of(&stand.app).add(&json!({"groupId": stand.group(), "cellId": LONE})).unwrap();
+    stand.measure(LONE, 8_192, 4_096);
+    stand.report_with_card(&[ON], 40.0, Some(20_000.0));
     stand.proxy(&[(NEXT, Some(996.0), 0, None), (LONE, Some(995.0), 0, None)]);
     stand.tick();
     assert!(matches!(stand.lane().phase, SwapPhase::Starting { ref to, .. } if to == LONE));
@@ -440,7 +453,7 @@ fn an_idle_assembly_starts_beside_a_resident_only_when_it_fits() {
 
     stand.report_with_card(&[ON], 40.0, Some(8_192.0));
     stand.tick();
-    assert!(matches!(stand.lane().phase, SwapPhase::Starting { ref to, from: None, .. } if to == NEXT));
+    assert!(matches!(stand.lane().phase, SwapPhase::Starting { ref to, ref from, .. } if to == NEXT && from.is_empty()));
     assert_eq!(stand.lane().idle.as_deref(), Some(NEXT), "there is room without a waiting request");
     stand.tick();
     assert_eq!(stand.hands.done(), [format!("start {NEXT}")]);
@@ -458,7 +471,7 @@ fn the_rule_of_turns_no_longer_moves_a_steady_card() {
     stand.report_with_card(&[ON], 40.0, Some(20_000.0));
     stand.proxy(&[(NEXT, Some(1_050.0), 0, None), (ON, None, 1, Some(1_055.0))]);
     stand.tick();
-    assert!(matches!(stand.lane().phase, SwapPhase::Starting { ref to, from: None, .. } if to == NEXT));
+    assert!(matches!(stand.lane().phase, SwapPhase::Starting { ref to, ref from, .. } if to == NEXT && from.is_empty()));
     assert_eq!(holder_ids(&stand.lane()), [ON]);
     assert_eq!(stand.mark(ON), rules::OnDemandState::Open);
 }
@@ -471,7 +484,7 @@ fn the_card_silences_its_oldest_silent_assembly() {
     stand.tick();
     assert!(matches!(
         stand.lane().phase,
-        SwapPhase::Draining { ref from, ref to, why: YieldWhy::NoRoom, .. } if from == ON && to == NEXT
+        SwapPhase::Draining { ref from, ref to, why: YieldWhy::NoRoom, .. } if *from == [ON] && to == NEXT
     ));
     let (group, open) = (stand.group(), rules::OnDemandState::Open);
     assert_eq!(stand.mark(LONE), open);
@@ -483,7 +496,7 @@ fn the_card_silences_its_oldest_silent_assembly() {
     stand.tick();
     assert!(matches!(
         stand.lane().phase,
-        SwapPhase::Starting { ref to, from: Some(ref from), asked: false, .. } if to == NEXT && from == ON
+        SwapPhase::Starting { ref to, ref from, asked: false, .. } if to == NEXT && *from == [ON]
     ));
     assert_eq!(stand.hands.done(), [format!("stop {ON}")]);
     assert_eq!(holder_ids(&stand.lane()), [LONE]);
@@ -649,7 +662,7 @@ fn two_passes_decide_the_same_victim() {
     stand.proxy(&[(LONE, None, 0, Some(460.0)), (ON, None, 0, Some(460.0)), (NEXT, Some(1_059.0), 0, None)]);
     stand.tick();
     let phase = stand.lane().phase;
-    assert!(matches!(phase, SwapPhase::Draining { ref from, .. } if from == ON));
+    assert!(matches!(phase, SwapPhase::Draining { ref from, .. } if *from == [ON]));
     stand.tick();
     assert_eq!(stand.lane().phase, phase);
     assert!(stand.hands.done().is_empty());
@@ -665,7 +678,7 @@ fn an_idle_start_absent_from_proxy_history_makes_room_for_a_waiting_request() {
     stand.pass(60);
     stand.proxy(&waiting);
     stand.tick();
-    assert!(matches!(stand.lane().phase, SwapPhase::Draining { from, to, .. } if from == ON && to == NEXT));
+    assert!(matches!(stand.lane().phase, SwapPhase::Draining { from, to, .. } if from == [ON] && to == NEXT));
     assert!(stand.hands.done().is_empty());
     stand.pass(1);
     stand.proxy(&waiting);
@@ -687,7 +700,7 @@ fn a_resident_gives_up_its_place_when_the_next_needs_it() {
     stand.proxy(&[(NEXT, Some(995.0), 0, None), (ON, None, 0, Some(980.0))]);
     stand.tick();
     assert!(
-        matches!(stand.lane().phase, SwapPhase::Draining { ref from, ref to, why: YieldWhy::NoRoom, .. } if from == ON && to == NEXT)
+        matches!(stand.lane().phase, SwapPhase::Draining { ref from, ref to, why: YieldWhy::NoRoom, .. } if *from == [ON] && to == NEXT)
     );
     assert_eq!(stand.mark(ON), rules::OnDemandState::Held, "held: its new requests wait in its queue");
     stand.tick();
@@ -739,7 +752,7 @@ fn a_resident_gives_up_its_place_when_the_next_needs_it() {
     stand.pass(1);
     stand.report_with_card(&[NEXT], 40.0, Some(9_000.0));
     stand.tick();
-    assert!(matches!(stand.lane().phase, SwapPhase::Starting { ref to, from: None, .. } if to == ON));
+    assert!(matches!(stand.lane().phase, SwapPhase::Starting { ref to, ref from, .. } if to == ON && from.is_empty()));
     assert_eq!(stand.lane().idle.as_deref(), Some(ON), "the new report confirms room for the stopped assembly");
     assert!(!stand.hands.done().iter().any(|done| done.contains(LONE)), "an assembly of no group is never stopped nor started");
 }
@@ -766,7 +779,7 @@ fn a_resident_keeps_its_place_while_it_answers_and_drains_only_after() {
     stand.pass(9);
     stand.proxy(&[(NEXT, Some(990.0), 0, None), (ON, None, 0, Some(1_085.0))]);
     stand.tick();
-    assert!(matches!(stand.lane().phase, SwapPhase::Draining { ref from, .. } if from == ON));
+    assert!(matches!(stand.lane().phase, SwapPhase::Draining { ref from, .. } if *from == [ON]));
     stand.pass(1);
     stand.proxy(&[(NEXT, Some(990.0), 0, None), (ON, None, 1, Some(1_085.0))]);
     stand.tick();
@@ -793,7 +806,7 @@ fn a_resident_with_a_queue_keeps_its_place_even_after_its_slice() {
     stand.pass(3);
     stand.proxy(&[(NEXT, Some(990.0), 0, None), (ON, None, 0, Some(1_058.0))]);
     stand.tick();
-    assert!(matches!(stand.lane().phase, SwapPhase::Draining { ref from, .. } if from == ON));
+    assert!(matches!(stand.lane().phase, SwapPhase::Draining { ref from, .. } if *from == [ON]));
 }
 
 #[test]
@@ -816,7 +829,7 @@ fn a_resident_gives_its_place_up_only_after_its_agent_s_pause() {
     stand.proxy(&[(NEXT, Some(995.0), 0, None), (ON, None, 0, Some(answered))]);
     stand.tick();
     assert!(
-        matches!(stand.lane().phase, SwapPhase::Draining { ref from, ref to, .. } if from == ON && to == NEXT),
+        matches!(stand.lane().phase, SwapPhase::Draining { ref from, ref to, .. } if *from == [ON] && to == NEXT),
         "10 s of quiet"
     );
 }
@@ -832,7 +845,7 @@ fn a_group_that_waits_for_nobody_gives_the_card_up_as_the_answer_ends() {
     stand.proxy(&[(NEXT, Some(995.0), 0, None), (ON, None, 0, Some(stand.app.now()))]);
     stand.tick();
     assert!(
-        matches!(stand.lane().phase, SwapPhase::Draining { ref from, .. } if from == ON),
+        matches!(stand.lane().phase, SwapPhase::Draining { ref from, .. } if *from == [ON]),
         "negative of the pause: 0 waits for nothing"
     );
 }
@@ -1218,6 +1231,29 @@ fn an_assembly_of_no_group_on_the_cards_holds_the_group_until_the_operator_stops
     stand.tick();
     stand.tick();
     assert_eq!(stand.hands.done(), [format!("start {NEXT}")], "the cards free, the one that waited goes on them");
+}
+
+/// A card an assembly of no group holds beside a resident of the group is shared with nobody meanwhile (issue #333): no other joins them,
+/// though there is room for it, and the resident leaves for nobody. Once the operator stopped it the card goes by the ordinary rule.
+#[test]
+fn a_card_an_assembly_of_no_group_holds_beside_a_resident_is_shared_with_nobody() {
+    for (free, then) in [(20_000.0, format!("start {NEXT}")), (1_000.0, format!("stop {ON}"))] {
+        let stand = Stand::measured_pair("held-beside-a-resident", free);
+        let said = |up: &[&str]| {
+            stand.report_with_card(up, 40.0, Some(free));
+            for _ in 0..3 {
+                stand.proxy(&[(NEXT, Some(995.0), 0, None)]);
+                stand.tick();
+                stand.pass(1);
+            }
+        };
+        said(&[ON, LONE]);
+        stand.pass(60);
+        said(&[ON, LONE]);
+        assert_eq!(stand.hands.done(), Vec::<String>::new(), "{free} MiB are free, and LONE holds the card");
+        said(&[ON]);
+        assert_eq!(stand.hands.done(), [then], "negative: {free} MiB are free, and LONE is gone");
+    }
 }
 
 /// The words of `LONE` on the one card of the stand's group switched on (issue #355).
@@ -1677,10 +1713,10 @@ fn a_start_counts_the_memory_of_the_other_groups_starts() {
         let swap = swaps.get_mut(&small).unwrap();
         swap.settled_at = now;
         let lane = swap.lanes.get_mut(&0).unwrap();
-        lane.drop(cards::SMALL);
+        lane.leave(cards::SMALL, now);
         lane.phase = SwapPhase::Starting {
             to: cards::WIDE.to_string(),
-            from: Some(cards::SMALL.to_string()),
+            from: vec![cards::SMALL.to_string()],
             since: now,
             tries: 0,
             waiting_vram: false,
@@ -1982,7 +2018,7 @@ fn train_place_pair_takes_an_idle_resident_s_card_only_after_its_agent_s_pause()
     let draining =
         |stand: &Stand| {
             stand.swap().lanes.values().any(
-                |lane| matches!(lane.phase, SwapPhase::Draining { ref from, ref to, .. } if from == cards::SMALL && to == ON),
+                |lane| matches!(lane.phase, SwapPhase::Draining { ref from, ref to, .. } if *from == [cards::SMALL] && to == ON),
             )
         };
     cards::report(&stand, &[cards::SMALL], 10.);
@@ -2023,6 +2059,29 @@ fn train_place_failure_releases_both_and_start_does_not_rewrite_settings() {
     stand.tick();
     stand.tick();
     assert_eq!(stand.hands.done(), [format!("start {ON}"), format!("start {}", cards::SMALL)]);
+}
+
+/// Issue #751, point 5: a pair is tried as before. What it takes of one card is not said, and yet it is no assembly of unknown size: one that
+/// failed on its two cards has them given up for it again.
+#[test]
+fn train_place_failure_of_a_pair_takes_its_cards_again() {
+    let stand = train_queue("pair-failed-again");
+    let waits = (ON, Some(901.), 0, None);
+    stand.proxy(&[waits]);
+    stand.hands.0.starts.lock().unwrap().push_back(Err("startup failure".into()));
+    *stand.hands.0.ready.lock().unwrap() = Some(Readiness::Absent);
+    stand.tick();
+    stand.tick();
+    assert_eq!(stand.mark(ON), rules::OnDemandState::Failed("startup failure".to_string()));
+    for _ in 0..2 {
+        stand.pass(60);
+        cards::report(&stand, &[cards::SMALL], 10.);
+        stand.proxy(&[waits]);
+        stand.tick();
+    }
+    let leaves =
+        |lane: &Lane| matches!(lane.phase, SwapPhase::Draining { ref from, ref to, .. } if *from == [cards::SMALL] && to == ON);
+    assert!(stand.swap().lanes.values().any(leaves), "{:?}", stand.swap().lanes);
 }
 
 #[test]
@@ -2156,6 +2215,12 @@ mod transfers;
 #[path = "page/tests.rs"]
 mod page;
 
+#[path = "reading/tests.rs"]
+mod reading;
+
+#[path = "several/tests.rs"]
+mod several;
+
 #[test]
 fn losing_a_draining_proxys_report_is_not_permission_to_stop_a_resident() {
     let stand = Stand::measured_pair("missing-drain", 1_000.0);
@@ -2171,7 +2236,7 @@ fn losing_a_draining_proxys_report_is_not_permission_to_stop_a_resident() {
     stand.pass(1);
     stand.proxy(&[(NEXT, Some(990.0), 0, None)]);
     stand.tick();
-    assert!(matches!(stand.lane().phase, SwapPhase::Draining { ref from, .. } if from == ON));
+    assert!(matches!(stand.lane().phase, SwapPhase::Draining { ref from, .. } if *from == [ON]));
 }
 
 impl Stand {
@@ -2206,7 +2271,7 @@ fn a_resident_that_grew_can_release_its_current_card_memory() {
     assert_eq!(stand.lane().phase, SwapPhase::Steady);
     stand.proxy(&waiting);
     stand.tick();
-    assert!(matches!(stand.lane().phase, SwapPhase::Draining { from, to, .. } if from == ON && to == NEXT));
+    assert!(matches!(stand.lane().phase, SwapPhase::Draining { from, to, .. } if from == [ON] && to == NEXT));
     stand.pass(1);
     stand.proxy(&waiting);
     stand.tick();

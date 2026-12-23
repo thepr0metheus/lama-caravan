@@ -7,14 +7,18 @@ use super::OnDemandGroups;
 use super::admission::GroupRules;
 use super::holders::CardHolder;
 use super::placement::{CardRoom, Mover};
+use super::stopped::TransferStops;
+use super::switch::OnDemandSwitch;
 use super::transfer::TransferPlan;
 use crate::app::App;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::gpu_release::GpuRelease;
-use crate::fleet::machine_models::MachineOutputs;
+use crate::fleet::machine_models::{MachineModels, MachineOutputs};
+use crate::fleet::reports::CardsRead;
 use crate::fleet::server_cells::{AssemblyRuns, RunMeasure};
 use rules::Coerce;
+use rules::on_demand::Room;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,18 +33,34 @@ pub struct CellView {
     pub up: bool,
     /// Whether the running assembly answered its health check on the scout.
     pub ready: bool,
-    /// Whether its machine's last report names its start on its way, not running yet (`AssemblyRuns::up`).
+    /// Whether its machine's last report names its start on its way, not running yet (`AssemblyRuns::up`), or it was asked past the switch
+    /// and no report names it yet (`StartsByHand`).
     pub coming: bool,
+    /// Whether that report says its run still loads its model (#751): its memory is not all taken yet, whatever the card says is free. No
+    /// longer than a start may take (`OnDemandSwitch::START_LIMIT`), and never of a scout that does not say it.
+    pub loading: bool,
+    /// Whether its run is known to have taken all it takes (#751): it got ready, or its scout says which runs load and names it as none.
+    loaded: bool,
+    /// When its run got ready, the machine's clock; none for a run its scout did not see get ready.
+    pub(super) ready_at: Option<i64>,
+    /// When its run began, this controller's clock (`HostReport::started`).
+    pub(super) started_at: Option<i64>,
     /// What its machine's last report said of a start that failed, and when the controller first heard the run end, if known.
     pub error: Option<(String, Option<i64>)>,
     /// What its last run took (`RunMeasure::of`).
     pub last_run: Value,
     /// What this running copy holds now, by card. Its startup measurement remains the cost of a future start.
     pub(super) resident_mib: Option<BTreeMap<u32, f64>>,
+    /// Whether its machine's last report lists a process of it on a card, however much that one holds.
+    listed: bool,
+    /// What its processes hold of the machine's memory now, MiB (`ramBytes`).
+    resident_ram_mib: Option<f64>,
+    /// The settings its next start goes by, in one word (`RunMeasure::settings_of`).
+    pub(super) settings: String,
     /// What its card is chosen by (issue #317).
     pub mover: Mover,
-    /// The card it runs on: where its group last started it (`OnDemandGroups::PLACED`), else the one card of its settings. Where it goes
-    /// next is `mover`'s to choose.
+    /// The card it runs on: where its group last started it (`OnDemandGroups::PLACED`), else where its machine finds its process, else the
+    /// one card of its settings. Where it goes next is `mover`'s to choose.
     pub card: Option<u32>,
     /// Whether the old process is still reported up. None outside a transfer from another group's card (#734).
     pub(super) transfer_running: Option<bool>,
@@ -50,17 +70,107 @@ pub struct CellView {
     pub(super) unconfirmed: bool,
 }
 
+/// What a group's machine said last, as its assemblies are read from it.
+struct MachineSaid<'a> {
+    record: &'a Value,
+    /// Its cells by their id.
+    nodes: Vec<(String, &'a Value)>,
+    /// Its cards.
+    machine: &'a [u32],
+}
+
 impl CellView {
-    /// The primary of a pair stays fixed. For a single board the last placement takes precedence over the settings.
-    pub(super) fn current_card(slot: &Value, mover: &Mover) -> Option<u32> {
+    /// The assembly `cell` of `group` by the word of its machine; none where its slot is gone or stands elsewhere.
+    fn of(
+        rules: &GroupRules<'_, '_>,
+        fields: &AssemblyFields,
+        group: &OnDemandGroup,
+        cell: &str,
+        said: &MachineSaid<'_>,
+    ) -> Option<Self> {
+        let slot = rules.kept.standing(group, cell).ok()?.slot;
+        let mut named = said.nodes.iter().filter(|(id, _)| id == cell).map(|(_, node)| *node);
+        let node = named.next();
+        let alone = named.next().is_none();
+        let whole = |word: Option<&Value>| word.and_then(Value::as_i64);
+        let unconfirmed = rules.app.on_demand.stops.unconfirmed(&group.host, cell);
+        let running = node.is_some_and(|node| Coerce::truthy(node.get("running")));
+        let up = running && !unconfirmed;
+        let asked = rules.app.on_demand.by_hand.under_way(&group.host, cell);
+        let started_at = node.and_then(|node| whole(node.get("startedAt")));
+        let loads = node.and_then(|node| node.get(MachineModels::LOADING)) == Some(&Value::Bool(true));
+        let loading = up && loads && started_at.is_none_or(|at| rules.now() - at as f64 <= OnDemandSwitch::START_LIMIT);
+        let ready = up && node.and_then(|node| node.get("ready")).is_some_and(Value::is_object);
+        let last_run = RunMeasure::of(fields, slot);
+        let mover = rules.mover(cell, slot, said.machine, &last_run);
+        let found = node.filter(|_| running).and_then(|node| GroupRules::found_on(said.record, node));
+        let card = Self::current_card(slot, &mover, found.as_deref());
+        let transfer_running = card
+            .filter(|card| {
+                slot.get(TransferPlan::REVISION).is_some_and(Value::is_string)
+                    && rules.other_groups(group).any(|other| other.cards().contains(card))
+            })
+            .map(|_| node.is_some_and(AssemblyRuns::up));
+        Some(Self {
+            cell: cell.to_owned(),
+            output: MachineOutputs::output_id(&group.host, &rules.name(cell, slot)),
+            up,
+            ready,
+            coming: asked || (!running && node.is_some_and(AssemblyRuns::up)),
+            loading,
+            loaded: up && !loading && (ready || CardsRead::of(said.record).is_some()),
+            ready_at: node.and_then(|node| whole(node.get("ready")?.get("at"))),
+            started_at,
+            error: node
+                .filter(|node| AssemblyRuns::failed(node))
+                .map(|node| (Coerce::stripped(node.get("lastError")), whole(AssemblyRuns::last_stop(slot).get("at")))),
+            last_run,
+            resident_mib: node
+                .filter(|_| up && alone)
+                .and_then(|node| GpuRelease::measured(said.record, said.record.get("gpus")?.as_array()?, node)),
+            listed: found.is_some(),
+            resident_ram_mib: node.and_then(|node| node.get("ramBytes")?.as_f64()).map(|bytes| bytes / f64::from(1 << 20)),
+            settings: RunMeasure::settings_of(fields, slot),
+            mover,
+            card,
+            transfer_running,
+            pid: node.and_then(TransferStops::pid),
+            unconfirmed,
+        })
+    }
+
+    /// Whether its machine's word has it on its way onto its card: its start, or its run that still loads.
+    pub(super) fn arriving(&self) -> bool {
+        self.coming || self.loading
+    }
+
+    /// The primary of a pair stays fixed. For a single board the last placement takes precedence over the settings, and where there is none
+    /// the one board its process was `found` on: the settings may have changed since its start (#751).
+    pub(super) fn current_card(slot: &Value, mover: &Mover, found: Option<&[u32]>) -> Option<u32> {
         let placed = slot.get(OnDemandGroups::PLACED).and_then(Value::as_u64).and_then(|card| u32::try_from(card).ok());
-        mover.pair.map(|[primary, _]| primary).or(placed).or(mover.set_card)
+        let seen = found.and_then(|cards| if let [one] = cards { Some(*one) } else { None });
+        mover.pair.map(|[primary, _]| primary).or(placed).or(seen).or(mover.set_card)
     }
 
     /// What its last run held of the machine's memory, MiB; none where that run was not measured as the assembly stands.
     pub fn ram_mib(&self) -> Option<f64> {
         let measured = self.last_run.get("state").and_then(Value::as_str) == Some("measured");
         self.last_run.get("ramMiB").and_then(Value::as_f64).filter(|_| measured)
+    }
+
+    /// What its run holds of card `card` and of its machine, and gives back when it stops (#751). Settings changed since its start are those
+    /// of the next one, and change nothing here: the machine says what it holds now, else the measurement of that very run does. None of the
+    /// card where neither says it, nor while it may load still; and none of the machine then, for a run of no measure is moved by nobody.
+    /// One measured on no card is not believed to hold nothing while the report lists it on one without a figure.
+    pub(super) fn holds(&self, card: u32) -> Room {
+        let need = self.start_need();
+        let own = self.ready_at.is_some_and(|ready| self.last_run.get("at").and_then(Value::as_i64) == Some(ready));
+        let now = self.resident_mib.as_ref().and_then(|cards| cards.get(&card)).copied();
+        let measured = need.card.or_else(|| self.mover.card_mib.filter(|_| own)).filter(|mib| *mib > 0.0 || !self.listed);
+        let on_card = now.filter(|_| self.loaded || need.card.is_some()).or(measured);
+        let of_run = || self.last_run.get("ramMiB").and_then(Value::as_f64).filter(|_| own);
+        let ram = need.ram.or_else(of_run).or_else(|| self.resident_ram_mib.filter(|_| on_card.is_some()));
+        Room { card: on_card, ram }
     }
 }
 
@@ -73,6 +183,8 @@ pub struct GroupView {
     pub cells: Vec<CellView>,
     /// When its machine last reported, this controller's clock; none for a machine not heard since this controller started.
     pub reported_at: Option<f64>,
+    /// When the machine read its cards for that report, its own clock (#751, `CardsRead`); none for a scout that does not say.
+    pub(super) cards_read_at: Option<i64>,
     /// The machine's memory free at its last report, MiB; none where it said none.
     pub free_ram_mib: Option<f64>,
     /// The assemblies apart from the group's own that hold its cards, by that report (issue #333).
@@ -114,60 +226,17 @@ impl GroupView {
     pub(super) fn of(rules: &GroupRules<'_, '_>, fields: &AssemblyFields, group: OnDemandGroup) -> Self {
         // absent-ok: a machine of no record reports nothing: no cell of it runs, and none was heard.
         let record = rules.kept.section("hosts").and_then(|hosts| hosts.get(&group.host)).cloned().unwrap_or(Value::Null);
-        let nodes = AssemblyRuns::nodes(&record);
         // absent-ok: a machine of no record has no card an assembly's settings could name.
         let machine = rules.kept.machine(&group.host).unwrap_or_default();
-        let cells = group
-            .cells
-            .iter()
-            .filter_map(|cell| {
-                let slot = rules.kept.standing(&group, cell).ok()?.slot;
-                let node = nodes.iter().find(|(id, _)| id == cell).map(|(_, node)| *node);
-                let pid = node.and_then(super::stopped::TransferStops::pid);
-                let unconfirmed = rules.app.on_demand.stops.unconfirmed(&group.host, cell);
-                let running = node.is_some_and(|node| Coerce::truthy(node.get("running")));
-                let up = running && !unconfirmed;
-                let ready = up && node.and_then(|node| node.get("ready")).is_some_and(Value::is_object);
-                let coming = !running && node.is_some_and(AssemblyRuns::up);
-                let error = node.filter(|node| AssemblyRuns::failed(node)).map(|node| {
-                    (Coerce::stripped(node.get("lastError")), AssemblyRuns::last_stop(slot).get("at").and_then(Value::as_i64))
-                });
-                let output = MachineOutputs::output_id(&group.host, &rules.name(cell, slot));
-                let last_run = RunMeasure::of(fields, slot);
-                let resident_mib = node
-                    .filter(|_| up && nodes.iter().filter(|(id, _)| id == cell).count() == 1)
-                    .and_then(|node| GpuRelease::measured(&record, record.get("gpus")?.as_array()?, node));
-                let mover = rules.mover(cell, slot, &machine, &last_run);
-                let card = CellView::current_card(slot, &mover);
-                let transfer_running = card
-                    .filter(|card| {
-                        slot.get(TransferPlan::REVISION).is_some_and(Value::is_string)
-                            && rules.other_groups(&group).any(|other| other.cards().contains(card))
-                    })
-                    .map(|_| node.is_some_and(AssemblyRuns::up));
-                Some(CellView {
-                    cell: cell.clone(),
-                    output,
-                    up,
-                    ready,
-                    coming,
-                    error,
-                    last_run,
-                    resident_mib,
-                    mover,
-                    card,
-                    transfer_running,
-                    pid,
-                    unconfirmed,
-                })
-            })
-            .collect();
+        let said = MachineSaid { record: &record, nodes: AssemblyRuns::nodes(&record), machine: &machine };
+        let cells = group.cells.iter().filter_map(|cell| CellView::of(rules, fields, &group, cell, &said)).collect();
         let reported_at = record.get("lastSeen").and_then(Value::as_f64);
+        let cards_read_at = CardsRead::of(&record);
         let ram = record.get("cpu").and_then(|cpu| cpu.get("ram"));
         let gb = |key: &str| ram.and_then(|ram| ram.get(key)).and_then(Coerce::float);
         let free_ram_mib = gb("totalGb").zip(gb("usedGb")).map(|(total, used)| (total - used).max(0.0) * 1024.0);
         let held_by = rules.holders(&group);
-        Self { group, cells, reported_at, free_ram_mib, held_by, rooms: CardRoom::of_record(&record) }
+        Self { group, cells, reported_at, cards_read_at, free_ram_mib, held_by, rooms: CardRoom::of_record(&record) }
     }
 }
 
