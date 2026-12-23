@@ -4082,11 +4082,16 @@ group» there (`on-demand-cell-enable`), with a line that the group is off unles
 
 ## on-demand-list.js
 
-The switch in the group's heading turns it on and off. Its status and any refusal appear next to the switch.
+The switch in the group's heading turns it on and off. The word next to it says where it stands. A refused press leaves the switch there and puts
+an «!» before the word, with no words of its own (#737): the reason is the mark's name and hint and the first line of the switch's hint, which the
+keyboard on the switch sees under the heading. `OnDemandView.switchRefusal` is the one place that says whether a refusal stands: until the next
+press, and only while the group is not where that press asked it to be. `OnDemandView.say` writes the reason into the drawer's live region once, as
+it comes: the region is drawn empty, or every drawing of the page would say an old refusal again. The place of the mark is kept while there is
+none, so nothing of the heading moves. Under a group's rows there are no words but those of an empty group.
 The device lane shows the same «On demand» badge in both states. The lane caption takes the group's series colour when the
 group is on. The lane's caption key lets the live patch update it when the group changes (#457, #458).
 
-`OnDemandList` gives `MachineRack` the group sections and membership. Folding a section leaves its switch, menu and warnings
+`OnDemandList` gives `MachineRack` the group sections and membership. Folding a section leaves its switch and menu
 available. The administrator can edit the slice and wait, delete a group after confirmation or create an empty group on a free
 card. A member missing from the machine's list has no pick action. A keyed update keeps the open editor and menu.
 
@@ -4100,7 +4105,7 @@ so the slice counts down and the wait counts up between two readings.
 While the groups are not read the list says so where they stand (`onDemandReading`, or the controller's words where it does not answer) on a
 machine with cards: a machine with no group would be a guess. A viewer reads the sections with no press in them. The presses
 (`OnDemandView.LIST_PRESSES`: `figures`, `cancel`, `delete`, `add`, by `data-od-list-press`; the panel's form by its submit) go to the
-controller one at a time (`listWrite`), their refusals stand under the head or the press in the controller's words — the page's own where it
+controller one at a time (`listWrite`), their refusals — the switch's apart — stand under the head or the press in the controller's words — the page's own where it
 keyed them (`onDemandCardTaken`) —, and the reading is taken again and the page drawn again after each write. Words: `onDemandList*` and
 `onDemandCardTaken`, six languages (scripts/test_js_on_demand_list.py). Hooks: `on-demand-list-*` (docs/testability.md).
 

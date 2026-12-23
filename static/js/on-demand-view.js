@@ -34,6 +34,7 @@ export class OnDemandView {
     this.typed = new Map();     // a group's id → the figures typed in its panel and not saved yet
     this.listBusy = new Set();  // the keys of the list's presses on the wire (OnDemandList.groupKey, addKey): one is not sent twice
     this.listWords = new Map(); // such a key → the words of its last refusal, until the next press of it
+    this.listAsked = new Map(); // a group's id → where the last refused press asked its switch to stand (`switchRefusal`)
     this.listBlocked = new Set(); // a refused switch that offers an action for the holder named by the current reading
     this.listChoice = null;    // {groupId, way} while the group's menu shows transfer choices
   }
@@ -73,7 +74,7 @@ export class OnDemandView {
     const openMenu = this.doc.querySelector?.('[data-t="on-demand-list-menu"] > .ui-menu-list:not([hidden])')?.parentElement?.dataset?.tId;
     return new OnDemandList({ groups: node ? this.groups().forHost(node.id) : [], said: this.read(), node, admin: this.admin(),
                               panels: this.panels, typed: this.typed, busy: this.listBusy, words: this.listWords, carry: this.drop.carry, refusal: this.drop.refusal,
-                              blocked: this.listBlocked, openMenu, choice: this.listChoice, name: this.name, ceilings: this.ceilings });
+                              switchRefusal: (groupId) => this.switchRefusal(groupId), blocked: this.listBlocked, openMenu, choice: this.listChoice, name: this.name, ceilings: this.ceilings });
   }
 
   /** The line of each assembly of a group in the list, written in place on the monitor's beat (OnDemandList.paint): its slice counts down and its
@@ -161,8 +162,24 @@ export class OnDemandView {
     }
   }
 
+  /** Why the last press of the switch of group `groupId` was refused, "" for no refusal. It stands until the next press, and only while the group is
+   *  not where that press asked it to be: one that came there since — another person's press, or this one's whose answer was lost — has nothing
+   *  refused, and the refusal does not come back when the group leaves again (#737). */
   switchRefusal(groupId) {
-    return this.listWords.get(OnDemandList.switchKey(groupId)) || "";
+    const key = OnDemandList.switchKey(groupId);
+    if (!this.listWords.has(key)) return "";
+    if (this.groups().groups.find((group) => group.id === groupId)?.on === this.listAsked.get(groupId)) {
+      this.listWords.delete(key);
+      this.say("");
+    }
+    return this.listWords.get(key) || "";
+  }
+
+  /** The refusal of a group's switch said aloud, once, as it comes, and "" when it is over. The list is drawn anew with the page, and a live region drawn
+   *  with its words would say an old refusal at every drawing: the drawer draws its region empty (machine-builds-panel.js `foot`), and only this writes in it. */
+  say(words) {
+    const voice = this.doc.querySelector?.('[data-t="on-demand-list-voice"]');
+    if (voice) voice.textContent = words;
   }
 
   listGroup(groupId) {
@@ -219,10 +236,13 @@ export class OnDemandView {
     if (on === group.on) return false;
     const body = take ? { groupId, cellId, switchOn: true }
       : recovery ? { groupId, on: true, stopCellId: cellId } : { groupId, on };
+    let refused = false;
     return this.listWrite(OnDemandList.groupKey(groupId), take ? "/api/on-demand/group/add" : "/api/on-demand/group/switch", body, {
       feedback: OnDemandList.switchKey(groupId),
       confirm: on ? null : () => this.ask(t("onDemandSwitchOffAsk")),
       refused: (err) => {
+        refused = true;
+        this.listAsked.set(groupId, on);
         if (err?.data?.key === "onDemandCardsHeld") this.listBlocked.add(groupId);
         else if (!recovery) this.listBlocked.delete(groupId);
         return errorWords(err);
@@ -230,7 +250,10 @@ export class OnDemandView {
       taken: () => this.listBlocked.delete(groupId),
       reread: true,
       rereadOnRefusal: action === "stop-and-switch",
-      focus: () => this.focusList(groupId, "on-demand-list-switch"),
+      focus: () => {
+        this.focusList(groupId, "on-demand-list-switch");
+        if (refused) this.say(this.switchRefusal(groupId));
+      },
     });
   }
 }

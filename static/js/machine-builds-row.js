@@ -73,11 +73,11 @@ export class MachineBuildsRow {
     row.processNote = [saved, run.error].filter(Boolean).join(" · ");
   }
 
+  /** At the right of a row stands its size and nothing else (#737): the dot of its mark shows its state, and its hint and its accessible name
+   *  say it in words. */
   static html(row) {
     const { name, full, quant, author, extra, stop, number } = row.build;
     const state = row.status;
-    // An assembly of an on-demand group says no state at the right and nothing under its name (#737): its state is the dot of its mark.
-    const caption = row.phase === "running" || row.member ? "" : `<span class="ui-legend-when">${escapeHtml(state)}</span>`;
     const meta = [author, extra].filter(Boolean).join(" · ");
     const label = [full, full.includes(name) ? "" : name, full.includes(quant) ? "" : quant, row.tId, state,
       meta, row.figure, stop, row.call?.words, row.processNote].filter(Boolean).join(" · ");
@@ -94,8 +94,7 @@ export class MachineBuildsRow {
       + `<span class="build-icon">${RackLegend.mark(row)}<i></i></span>`
       + `<span class="build-text"><span class="build-first"><bdi class="build-name">${escapeHtml(name)}</bdi>${badge}${copy}</span>`
       + `<span class="build-meta"${attrs}>${escapeHtml(meta)}</span></span>`
-      + `<span class="build-data"><span class="ui-legend-figure">${escapeHtml(row.figure)}</span>`
-      + `${caption}</span></button>`
+      + `<span class="build-data"><span class="ui-legend-figure">${escapeHtml(row.figure)}</span></span></button>`
       + detail + (row.under || "") + (row.call && !row.callInName ? RackLegend.call(row) : "") + "</div>";
   }
 }

@@ -3,13 +3,13 @@ import { OnDemandMove } from "./on-demand-move.js";
 import { CaravanIcon } from "./caravan-icons.js";
 // #455, #467, #659. MachineRack lists each group member once, including a member holding two cards.
 // The host's spare cards can form a group singly or in pairs. The controller decides admission.
-// The list shares the rack's rowOf and reads the switch, holders and refusals from OnDemandGroup.
+// The list shares the rack's rowOf and reads the switch and the holders from OnDemandGroup.
 // Absences are said, never drawn as a normal value: groups not read yet, or a controller that does not answer, are a line of their own where
 // the groups stand — not a machine with no group and no press to make one; a start nobody measured is said as not measured, never ≈0; a proxy
 // that says nothing is a queue not counted, not a queue of nobody; an assembly the group names and the fleet does not have is said gone.
 //
 // #733. A drag annotates the existing sections. A target never displaces a row or owns a list key.
-import { OnDemandGroup, OnDemandMembership, OnDemandWaits } from "./on-demand.js";
+import { OnDemandGroup, OnDemandMembership } from "./on-demand.js";
 import { Button, Menu, Meter, RackLegend, Switch } from "./ui-parts.js";
 import { errorWords, t } from "./i18n.js";
 import { OnDemandMember } from "./on-demand-member.js";
@@ -34,7 +34,8 @@ export class OnDemandList {
    * @param typed a group's id → the figures typed in its panel and not saved yet, `{sliceMinutes, waitSeconds}` as the fields hold them
    * @param busy the keys of the presses on the wire (`groupKey`, `addKey`)
    * @param words a press's key → the words of its last refusal, until the next press
-   * @param blocked the groups whose last switch was refused because an outside assembly held the card
+   * @param switchRefusal a group's id → why the last press of its switch was refused, "" for no refusal (on-demand-view.js `switchRefusal`)
+   * @param blocked the groups whose last switch was refused because an outside assembly held the card: who draws the ways out of it (`recover`) asks
    * @param openMenu the id of the menu the operator opened; `choice` is its choice of transfers, or null
    * @param name names an assembly as the machine page names it
    * @param refusal the last refused drop, kept across redraws until dismissal or another transfer
@@ -43,9 +44,9 @@ export class OnDemandList {
    *   only a limit written in the build's settings is said
    */
   constructor({ groups = [], said = null, node = null, admin = false, panels = new Set(), typed = new Map(), busy = new Set(), words = new Map(),
-                blocked = new Set(), openMenu = "", choice = null, name = null, carry = null, refusal = null, ceilings = null } = {}) {
+                switchRefusal = () => "", blocked = new Set(), openMenu = "", choice = null, name = null, carry = null, refusal = null, ceilings = null } = {}) {
     Object.assign(this, { groups: Array.isArray(groups) ? groups : [], said, node: node || {}, admin: !!admin, panels, typed, busy, words,
-                          blocked, openMenu, choice, name, carry, refusal, ceilings });
+                          switchRefusal, blocked, openMenu, choice, name, carry, refusal, ceilings });
     this.membership = new OnDemandMembership(this.groups, said?.answer);
     this.reports = new Map();
     for (const group of this.groups) {
@@ -146,7 +147,7 @@ export class OnDemandList {
     const verdict = this.carriable && !group.unreadable ? drag?.verdict(group) : null;
     const target = verdict && verdict !== "same" ? this.dropItem(group, members.length, verdict, drag) : null;
     const head = this.headItem(group, cardOf, target);
-    return [head, ...members.map(member => this.memberItem(member, rowOf)), this.endItem(group, head.warning)];
+    return [head, ...members.map(member => this.memberItem(member, rowOf)), this.endItem(group)];
   }
 
   /** An item of the group's section: its look a class of the list's own (`top`, `in`, `end`: machine.css draws the section's frame by them), and
@@ -161,7 +162,9 @@ export class OnDemandList {
     const id = escapeHtml(group.id);
     const card = group.cards.map((index) => cardOf(index)).join(", ");
     const color = Meter.classes("ui-lane-c", { series: this.series(group) }, "On-demand group");
-    const cap = `<span class="on-demand-list-cap" title="${escapeHtml(card)}">`
+    // A state nobody said has no switch to stand by: the heading says so in its hint.
+    const unsaid = group.on === null && !group.unreadable ? t("onDemandListSwitchUnknown") : "";
+    const cap = `<span class="on-demand-list-cap" title="${escapeHtml([card, unsaid].filter(Boolean).join("\n"))}">`
       + `${card ? `<b class="${color}">${escapeHtml(card)}</b>` : ""}</span>`;
     const broken = group.unreadable ? `<p class="on-demand-list-words">${escapeHtml(t("onDemandBroken", { why: group.unreadable }))}</p>` : "";
     const refused = this.words.get(OnDemandList.groupKey(group.id));
@@ -169,46 +172,36 @@ export class OnDemandList {
     const press = this.admin && !group.unreadable;
     const state = group.on === null ? "unknown" : group.on ? "on" : "off";
     const busy = this.busy.has(OnDemandList.groupKey(group.id));
-    const status = group.unreadable ? null : this.status(group, card, state, press, busy);
     const menu = press ? this.menu(group, card, busy) : null;
     const notice = press && !this.carry && this.refusal ? this.refusal.html(group, card) : "";
-    const fold = `<button type="button" class="build-fold" data-build-fold="${id}" aria-expanded="true">`
+    const fold = `<button type="button" class="build-fold" data-build-fold="${id}" aria-expanded="true"${unsaid ? ` title="${escapeHtml(unsaid)}"` : ""}>`
       + CaravanIcon.html("down") + CaravanIcon.html("gpu") + cap + `<span data-build-count>${group.cells.length}</span></button>`;
-    const top = fold + (status?.switch || "");
-    const line = status?.line || "";
+    const top = fold + this.switchHtml(group, card, state, press, busy);
     const heading = `<div class="on-demand-list-line">${top}${menu?.html() || ""}</div>`;
-    const html = `<div class="on-demand-list-top" data-t="on-demand-list-group" data-t-id="${id}">`
+    const html = `<div class="on-demand-list-top" data-t="on-demand-list-group" data-t-id="${id}" data-t-state="${state}">`
       + `${heading}${press && this.panels.has(group.id) ? this.panel(group) : ""}${broken}${words}${notice}${target?.html || ""}</div>`;
-    const key = `od:${group.id}:${group.sliceMinutes}:${group.waitSeconds}:${RackLegend.sum(top + line + (menu?.contentHtml() || "") + broken + words + notice)}`;
-    return OnDemandList.itemOf(group, "top", { key, html, target, warning: line });
+    const key = `od:${group.id}:${group.sliceMinutes}:${group.waitSeconds}:${RackLegend.sum(top + (menu?.contentHtml() || "") + broken + words + notice)}`;
+    return OnDemandList.itemOf(group, "top", { key, html, target });
   }
 
-  /** The state and what a switch would do, with the refusal and recovery choices beside the switch. */
-  status(group, card, state, press, busy) {
+  /** The group's state in a word and, for an administrator, its switch; nothing for a state nobody said. A refused press leaves the switch where it
+   *  stood with an «!» beside it and no words (#737): the reason is the mark's name and hint, and the switch's own hint begins with it. */
+  switchHtml(group, card, state, press, busy) {
+    if (state === "unknown") return "";
     const id = escapeHtml(group.id);
-    const name = t("onDemandListGroup", { card });
-    const stateWord = state === "unknown" ? "" : t(group.on ? "onDemandListOn" : "onDemandListOff");
-    const summary = state === "unknown" ? t("onDemandListSwitchUnknown")
-      : t(group.on ? "onDemandListOnState" : "onDemandListOffState", { card: group.cardWords });
-    const toggle = press && state !== "unknown" ? new Switch({
-      on: group.on, busy, disabled: busy, label: name, title: summary,
+    const summary = t(group.on ? "onDemandListOnState" : "onDemandListOffState", { card: group.cardWords });
+    const refused = press ? this.switchRefusal(group.id) : "";
+    const toggle = press ? new Switch({
+      on: group.on, busy, disabled: busy, label: t("onDemandListGroup", { card }), title: [refused, summary].filter(Boolean).join("\n"),
       attrs: `data-od-list-press="switch" data-od-list-group="${id}" data-od-list-on="${!group.on}" data-t="on-demand-list-switch" data-t-id="${id}"`,
     }).html() : "";
-    const mark = stateWord ? `<span class="on-demand-list-switch" data-od-list-state="${state}">${toggle}<span>${escapeHtml(stateWord)}</span></span>` : "";
-    const holders = group.heldBy.filter(holder => {
-      const cell = this.reports.get(holder.cellId);
-      return cell?.run?.state !== "unknown" || Number(cell.queue?.running) > 0;
-    });
-    const held = holders.length ? t("onDemandListHeld", { held: OnDemandWaits.heldWords(holders) }) : "";
-    const refused = this.words.get(OnDemandList.switchKey(group.id));
-    const line = refused || held || (state === "unknown" ? summary : "");
-    const holder = press && group.on === false && this.blocked.has(group.id) ? group.onlyHolder : null;
-    return { switch: mark,
-      line: (line ? `<p class="${refused || held ? "on-demand-list-words" : "on-demand-list-empty"}" data-t="on-demand-list-status"`
-        + ` data-t-id="${id}" data-t-state="${state}"${refused ? ' role="alert"' : ""}>${escapeHtml(line)}</p>` : "")
-        + (holder ? this.recover(group, holder, busy) : "") };
+    const why = escapeHtml(refused);
+    const mark = refused ? `<b class="on-demand-list-refusal" role="img" aria-label="${why}" title="${why}" data-t="on-demand-list-switch-refused" data-t-id="${id}">!</b>` : "";
+    return `<span class="on-demand-list-switch" data-od-list-state="${state}">${toggle}<span>${escapeHtml(t(group.on ? "onDemandListOn" : "onDemandListOff"))}</span>${mark}</span>`;
   }
 
+  /** The two ways out of a switch refused for `holder`, the one assembly outside the group that holds its card. The list draws neither since #737;
+   *  the card's tile on Routing does (#754). */
   recover(group, holder, busy) {
     const id = escapeHtml(group.id);
     const cell = escapeHtml(holder.cellId);
@@ -422,11 +415,11 @@ export class OnDemandList {
   }
 
   /** The empty-state words leave room for a drop hint even when there are no assembly rows. */
-  endItem(group, warning) {
+  endItem(group) {
     const id = escapeHtml(group.id);
     const empty = group.completeMembers && !group.cells.length;
     const words = empty ? `<p class="on-demand-list-empty">${escapeHtml(t("onDemandListEmpty"))}</p>` : "";
-    const html = `<div class="on-demand-list-foot" data-t="on-demand-list-end" data-t-id="${id}" data-t-state="${empty ? "empty" : "kept"}">${words}${warning}</div>`;
+    const html = `<div class="on-demand-list-foot" data-t="on-demand-list-end" data-t-id="${id}" data-t-state="${empty ? "empty" : "kept"}">${words}</div>`;
     return OnDemandList.itemOf(group, "end", { key: `od-end:${group.id}:${empty ? "empty" : "kept"}`, html });
   }
 

@@ -47,8 +47,8 @@ const groups=[["speech","voice"],["ca1be0001"]].map((ids,i)=>({id:"g"+i,hostId:"
 groups[0].cells.forEach(cell=>cell.run={state:"running",card:0});
 ui.latestOnDemand={answer:{groups}};
 const calls=[];
-DRAWER_GROUPS.bind(document,{admin:()=>true,node:()=>node,write:async(...args)=>{calls.push(args);return {}},
- redraw:()=>draw(),facts:id=>MACHINE_PICK.cells.get(id)});
+DRAWER_GROUPS.bind(document,{admin:()=>true,node:()=>node,write:async(...args)=>{calls.push(args);await window.gate;if(window.refuse)throw window.refuse;return {}},
+ refresh:async()=>patch(),redraw:()=>draw(),facts:id=>MACHINE_PICK.cells.get(id)});
 setState({models:[],artifacts:[],runners:[{id:"llama-server",icon:"🦙",formats:["gguf"]},
   {id:"speech",icon:"〽"},{id:"transcribe",icon:"🎧"},{id:"basalt",icon:"⛰"}]});
 const panel=()=>document.querySelector(".machine-builds"), field=()=>panel().querySelector("input[type=search]");
@@ -57,7 +57,7 @@ const row=id=>list().querySelector('[data-machine-pick="'+id+'"]');
 const ids=()=>[...list().querySelectorAll("[data-machine-pick]")].filter(e=>e.getClientRects().length).map(e=>e.dataset.machinePick);
 const type=q=>{field().value=q;field().dispatchEvent(new Event("input",{bubbles:true}))};
 const next=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))));
-Object.assign(window,{panel,field,list,ids,row,type,next,calls,pick:MACHINE_PICK,groups});
+Object.assign(window,{panel,field,list,ids,row,type,next,calls,pick:MACHINE_PICK,groups,view:DRAWER_GROUPS});
 """
 
 
@@ -77,13 +77,17 @@ class PanelTest(RackTest):
         assert controls == [True, 2, 0, False, 6], controls
         # #737 review I-2: with the words of a state gone, the dot is what tells a failure from a stop. Computed colours, as the page paints them.
         dots = c.eval("""(()=>{const line=panel().querySelector('.build-line'),was=line.dataset.buildPhase,out={};
-          for(const phase of ['failed','error','stopped','starting','leaving','running']){line.dataset.buildPhase=phase;
-            out[phase]=getComputedStyle(line.querySelector('.build-icon i')).backgroundColor}
+          for(const phase of ['failed','error','broken','stopped','unknown','starting','downloading','loading','warming','resolving','stopping','leaving','running']){
+            line.dataset.buildPhase=phase;
+            const dot=line.querySelector('.build-icon i'),look=getComputedStyle(dot);
+            out[phase]=[look.backgroundColor,look.borderStyle,dot.offsetWidth,dot.offsetHeight]}
           line.dataset.buildPhase=was;return out})()""")
-        print("Chrome dot colours by phase", dots)
-        assert dots["failed"] == dots["error"] != dots["stopped"], dots
-        assert dots["leaving"] == dots["starting"] != dots["stopped"], dots
-        assert len({dots[k] for k in ("failed", "stopped", "starting", "running")}) == 4, dots
+        print("Chrome dots by phase", dots)
+        # #737 remark 9: with no words at all a state nobody knows may not look as «Stopped». Its ring is dotted, of the size of the others.
+        assert dots["unknown"][1] == "dotted" != dots["stopped"][1] and dots["unknown"][2:] == dots["stopped"][2:] == [10, 10], dots
+        assert dots["failed"] == dots["error"] == dots["broken"] != dots["stopped"], dots
+        assert all(dots[k] == dots["starting"] != dots["stopped"] for k in ("downloading", "loading", "warming", "resolving", "stopping", "leaving")), dots
+        assert len({str(dots[k]) for k in ("failed", "stopped", "unknown", "starting", "running")}) == 5, dots
         for cell in ("speech","voice","c16061d59"):
             assert c.eval(f"""(el=>{{
               const detail=el.querySelector('.build-data'), figure=detail.querySelector('.ui-legend-figure');
@@ -115,7 +119,9 @@ class PanelTest(RackTest):
         c.click('[data-build-fold="g1"]')
         c.eval("field().focus();type('QweN');field().setSelectionRange(1,3)")
         assert c.eval("""document.querySelector('[data-build-fold="g1"] [data-build-count]').innerText""") == "1/1"
-        assert c.eval("""!!panel().querySelector('[data-t="on-demand-list-status"]').getClientRects().length""")
+        # #737: another assembly holds the card of g1. Nobody refused its switch, so neither its foot nor its head says a word of it.
+        assert c.eval("""[panel().querySelector('[data-t="on-demand-list-end"][data-t-id="g1"]').innerText,
+          panel().querySelectorAll('[data-t="on-demand-list-switch-refused"]').length]""") == ["", 0]
         for action in ("patch()", "draw()"):
             c.eval(action)
             state = c.eval("[document.activeElement===field(),field().value,field().selectionStart,field().selectionEnd,pick.cellId,ids()]")
@@ -128,6 +134,8 @@ class PanelTest(RackTest):
         assert c.eval("type('other');ids()") == ["cb168c6cc"]
         self.long_labels()
         self.phase_changes()
+        self.refusal()
+        self.refusal_fits()
         self.many()
         print("Chrome builds panel OK")
 
@@ -173,6 +181,166 @@ class PanelTest(RackTest):
                 assert (phase,lamp,word,message,spare) == ("running",True,"Работает",None,0)
             else:
                 assert phase == ("starting" if state=="loading" else state) and message
+
+    #: The heading of group g1 as a person sees it: the boxes of its parts and of every row, what the «!» and the switch say, who has the keyboard.
+    HEAD = r"""(()=>{
+      const top=panel().querySelector('[data-t="on-demand-list-group"][data-t-id="g1"]'), q=s=>top.querySelector(s);
+      const at=el=>{if(!el)return null;const r=el.getBoundingClientRect();return [r.left,r.top,r.right,r.bottom].map(v=>Math.round(v*10)/10)};
+      const toggle=q('.ui-switch'), mark=q('.on-demand-list-refusal'), hint=getComputedStyle(toggle,'::before');
+      return {line:at(q('.on-demand-list-line')),name:at(q('.on-demand-list-cap')),word:at(q('.on-demand-list-switch > span')),toggle:at(toggle),menu:at(q('.ui-menu > button')),
+        mark:at(mark),says:mark&&[mark.innerText,mark.title,mark.ariaLabel],on:toggle.ariaChecked,title:toggle.title,hint:hint.content==="none"?null:hint.content,
+        rows:[...list().children].filter(el=>!el.hidden).map(at),foot:panel().querySelector('[data-t="on-demand-list-end"][data-t-id="g1"]').innerText,scroll:list().scrollTop,
+        held:document.activeElement?.dataset?.t||document.activeElement?.tagName,voice:panel().querySelector('[data-t="on-demand-list-voice"]').textContent}})()"""
+    TOGGLE = '[data-t="on-demand-list-switch"][data-t-id="g1"]'
+    HELD = "Группа g1 не может занять карту. Карту держит сборка вне группы (GPU 1: Qwen3.8 · Q4_K_XL)."
+    SHARED = "Карта GPU 1 общая. При включении группа займёт её."
+    REFUSE = """window.refuse=Object.assign(new Error("raw"),{data:{key:"onDemandCardsHeld",params:{group:"g1",held:"GPU 1: Qwen3.8 · Q4_K_XL"}}})"""
+
+    #: The hint of the switch of g1 as it is seen, null for none: how far under the heading's line it begins, how much of it is in sight, how tall it is.
+    HINT = r"""(()=>{
+      const toggle=panel().querySelector('[data-t="on-demand-list-switch"][data-t-id="g1"]'), look=getComputedStyle(toggle,'::before');
+      if(look.content==='none')return null;
+      const hit=document.createElement('style');hit.textContent='.ui-switch::before{pointer-events:auto!important}';document.head.append(hit);
+      const line=toggle.closest('.on-demand-list-line').getBoundingClientRect(), seen=[];
+      for(let y=Math.ceil(line.bottom);y<innerHeight;y++)if(document.elementFromPoint(line.left+line.width/2,y)===toggle)seen.push(y);
+      hit.remove();
+      const tall=['height','paddingTop','paddingBottom','borderTopWidth','borderBottomWidth'].reduce((sum,side)=>sum+parseFloat(look[side]),0);
+      return [Math.round(seen[0]-line.bottom),seen.length,Math.round(tall)]})()"""
+
+    @staticmethod
+    def stood(head):
+        return {key: head[key] for key in ("line", "name", "word", "toggle", "menu", "rows", "scroll", "on", "foot")}
+
+    def refusal(self):
+        """#737 remark 9: a refused switch wears an «!» and no words. Nothing moves; the reason is for the pointer, the keyboard and a screen reader."""
+        c = self.c
+        c.eval("setLang('ru').then(()=>{document.documentElement.dir='ltr';document.activeElement.blur();type('');list().scrollTop=0;draw();return next()})")
+        c.eval(self.REFUSE)
+        self.settle()
+        before = c.eval(self.HEAD)
+        assert before["mark"] is None and before["title"] == self.SHARED and before["hint"] is None and not before["voice"], before
+        # The mouse: the switch goes back, the mark comes, no word of the reason is on the screen, the keyboard stands on the switch.
+        c.click(self.TOGGLE)
+        c.eval("next()")
+        self.settle()
+        after = c.eval(self.HEAD)
+        print("Chrome refused switch", after["mark"], after["says"], after["toggle"], after["held"])
+        assert self.stood(after) == self.stood(before), (before, after)
+        assert after["says"] == ["!", self.HELD, self.HELD] and after["title"] == self.HELD + "\n" + self.SHARED, after
+        assert after["name"][2] <= after["mark"][0] and after["mark"][2] <= after["word"][0], after
+        assert after["line"][1] <= after["mark"][1] and after["mark"][3] <= after["line"][3], after
+        assert after["held"] == "on-demand-list-switch" and after["hint"] is None, after
+        assert "не может занять карту" not in c.eval("list().innerText"), "the reason is no text of the list"
+        # A screen reader: the mark and the switch have the reason, and the one region that speaks says it once — a drawing of the page leaves it empty.
+        tree = c.call("Accessibility.getFullAXTree")["nodes"]
+        said = {role: [((n.get("name") or {}).get("value"), (n.get("description") or {}).get("value")) for n in tree if (n.get("role") or {}).get("value") == role and not n["ignored"]]
+                for role in ("image", "switch", "alert")}
+        assert any(name == self.HELD for name, _ in said["image"]) and any((why or "").startswith(self.HELD) for _, why in said["switch"]), said
+        assert after["voice"] == self.HELD and len(said["alert"]) == 1, (after["voice"], said["alert"])
+        if self.output:
+            self.shot(self.output, "refused")
+        c.eval("patch();draw();next()")
+        self.settle()
+        again = c.eval(self.HEAD)
+        assert again["mark"] == after["mark"] and again["voice"] == "", again
+        # The keyboard: a second refusal says its own reason, and the hint a pointer reads stands under the heading while the keyboard is on the switch.
+        c.eval("window.refuse=new Error('<сеть> недоступна')")
+        c.key(" ", 32)
+        c.eval("next()")
+        self.settle()
+        keyed = c.eval(self.HEAD)
+        assert self.stood(keyed) == self.stood(before) and keyed["says"][1:] == ["<сеть> недоступна"] * 2, keyed
+        assert keyed["held"] == "on-demand-list-switch" and "<сеть> недоступна" in (keyed["hint"] or ""), keyed
+        if self.output:
+            self.shot(self.output, "refused-keyboard")
+        c.key("Tab", 9)
+        assert c.eval(self.HEAD)["hint"] is None
+        # A heading at the lower edge of a low list: the keyboard brings the whole hint into sight, and the mouse moves nothing.
+        c.call("Emulation.setDeviceMetricsOverride", dict(width=1440, height=300, deviceScaleFactor=1, mobile=False))
+        self.settle()
+        edge = f"""(()=>{{const top=panel().querySelector('{self.TOGGLE}').closest('.on-demand-list-top'),l=list();
+          document.activeElement.blur();l.scrollTop=0;l.scrollTop=top.getBoundingClientRect().bottom-l.getBoundingClientRect().bottom;return next().then(()=>l.scrollTop)}})()"""
+        stands = c.eval(edge)
+        c.click(self.TOGGLE)
+        c.eval("next()")
+        self.settle()
+        moused = [c.eval(self.HINT), c.eval("list().scrollTop")]
+        keyed = []
+        for start, press in (('[data-build-fold="g1"]', ("Tab", 9)), (self.TOGGLE, (" ", 32))):
+            c.eval(edge)
+            c.eval(f"panel().querySelector('{start}').focus({{preventScroll:true}})")
+            c.key(*press)
+            c.eval("next()")
+            self.settle()
+            keyed.append(c.eval(self.HINT))
+        print("Chrome hint at the lower edge", stands, moused, keyed)
+        assert moused == [None, stands] and all(hint and hint[0] <= 1 and hint[1] >= hint[2] - 1 for hint in keyed), (stands, moused, keyed)
+        c.call("Emulation.setDeviceMetricsOverride", dict(width=1432, height=952, deviceScaleFactor=1, mobile=False))
+        # The figures of the group open under its heading: the hint stays by the switch, over them.
+        c.eval("view.figures('g1',true);next()")
+        self.settle()
+        c.eval(f"panel().querySelector('[data-build-fold=\"g1\"]').focus()")
+        c.key("Tab", 9)
+        c.eval("next()")
+        self.settle()
+        over = c.eval(self.HINT)
+        assert over and over[0] <= 1 and over[1] >= over[2] - 1, over
+        c.eval("view.figures('g1',false);next()")
+        # The answer comes while the menu of the group stands open and its figures are typed: both stay, and so does the keyboard.
+        menu = '[data-t="on-demand-list-menu"][data-t-id="g1"]'
+        c.eval("view.figures('g1',true);next()")
+        c.eval("window.gate=new Promise(done=>window.release=done);void 0")
+        c.click(self.TOGGLE)
+        c.eval("""(()=>{const field=panel().querySelector('[data-od-list-figure="g1"]');field.focus();field.value='7';field.dispatchEvent(new Event("input",{bubbles:true}))})()""")
+        waits = c.eval("[!!panel().querySelector('.on-demand-list-refusal'),panel().querySelector('" + self.TOGGLE + "').disabled]")
+        c.eval("window.gate=null;release();next()")
+        kept = c.eval("[document.activeElement.dataset.odListFigure,document.activeElement.value,!!panel().querySelector('.on-demand-list-refusal')]")
+        assert waits == [False, True] and kept == ["g1", "7", True], (waits, kept)
+        c.eval("view.figures('g1',false);next()")
+        c.eval("window.gate=new Promise(done=>window.release=done);void 0")
+        c.click(self.TOGGLE)
+        c.click(menu + " [data-ui-menu-toggle]")
+        c.eval("window.gate=null;release();next()")
+        assert c.eval(f"[document.querySelector('{menu} .ui-menu-list').hidden,!!panel().querySelector('.on-demand-list-refusal')]") == [False, True]
+        c.key("Escape", 27)
+        # Another person switches the group on: the mark goes with the next reading, no page loaded, and stays away when the group is off again.
+        for on in (True, False):
+            c.eval(f"groups[1].on={str(on).lower()};patch();next()")
+            self.settle()
+            other = c.eval(self.HEAD)
+            assert other["mark"] is None and other["line"] == before["line"] and other["on"] == str(on).lower() and not other["voice"], other
+        # The next press takes the mark away before its answer, and an accepted one leaves none.
+        c.eval("view.switchGroup('g1').then(next)")
+        assert c.eval(self.HEAD)["mark"]
+        c.eval("window.refuse=null;view.switchGroup('g1').then(next)")
+        assert c.eval(self.HEAD)["mark"] is None
+
+    def refusal_fits(self):
+        """#737 remark 9: in a narrow or a low drawer, with a long name of the card, in any language and either direction the mark pushes nothing."""
+        c = self.c
+        c.eval(self.REFUSE)
+        c.eval("window.shortName=node.gpus[1].name;document.activeElement.blur()")
+        for width, height in ((1432, 900), (1120, 713), (390, 740), (1440, 300)):
+            c.call("Emulation.setDeviceMetricsOverride", dict(width=width, height=height, deviceScaleFactor=1, mobile=False))
+            for lang, way in (("ru", "ltr"), ("ar", "ltr"), ("ar", "rtl"), ("de", "ltr")):
+                for name in ("shortName", "'RTX PRO 6000 Blackwell Max-Q Workstation Edition'"):
+                    c.eval(f"node.gpus[1].name={name};setLang('{lang}').then(()=>{{document.documentElement.dir='{way}';view.listWords.clear();draw();list().scrollTop=0;return next()}})")
+                    self.settle()
+                    before = c.eval(self.HEAD)
+                    c.eval("view.switchGroup('g1').then(next)")
+                    c.eval("list().scrollTop=0")
+                    self.settle()
+                    after = c.eval(self.HEAD)
+                    where = (width, height, lang, way, name)
+                    assert self.stood(after) == self.stood(before), (where, before, after)
+                    order = [after[part] for part in ("name", "mark", "word", "toggle", "menu")]
+                    order = order if way == "ltr" else [[-box[2], box[1], -box[0], box[3]] for box in order]
+                    assert all(a[2] <= b[0] + .1 for a, b in zip(order, order[1:])), (where, "one after another, none over another", order)
+                    middle = [(box[1] + box[3]) / 2 for box in order[1:]]
+                    assert max(middle) - min(middle) <= 1, (where, "on one line", order)
+        c.call("Emulation.setDeviceMetricsOverride", dict(width=1432, height=952, deviceScaleFactor=1, mobile=False))
+        c.eval("node.gpus[1].name=shortName;window.refuse=null;view.listWords.clear();setLang('ru').then(()=>{document.documentElement.dir='ltr';draw();return next()})")
+        self.settle()
 
     def many(self):
         c = self.c

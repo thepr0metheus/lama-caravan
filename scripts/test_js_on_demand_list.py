@@ -28,6 +28,7 @@ words of en.js and ru.js, each claim with its negative:
 
 Run: python3 scripts/test_js_on_demand_list.py
 """
+import json
 import sys
 
 from _js_pins import run as js_run
@@ -135,6 +136,24 @@ const headOf = (list) => itemsOf(list).find((item) => item.itemCls?.endsWith("--
 const heldError = () => Object.assign(new Error("controller's refusal"), {
   data: { key: "onDemandCardsHeld", params: { group: ID, held: "GPU 1: c7 «Outside»" } }
 });
+// What the list says of a group's switch: the «!» beside it as [what is seen, its name, its hint], null for none; the switch's own state and hint;
+// whether a reader of the section sees `words`; and whether it draws a way out of the refusal, which only Routing does (#754).
+const switchOf = (list, words = "") => {
+  const html = groupHtml(list);
+  const tag = (name) => html.match(new RegExp('<[a-z]+ [^>]*data-t="' + name + '"[^>]*>[^<]*'))?.[0];
+  const attr = (el, name) => strip(el?.match(new RegExp(" " + name + '="([^"]*)"'))?.[1] ?? "");
+  const mark = tag("on-demand-list-switch-refused"), toggle = tag("on-demand-list-switch");
+  return { mark: mark ? [strip(mark), attr(mark, "aria-label"), attr(mark, "title")] : null, on: attr(toggle, "aria-checked"), hint: attr(toggle, "title"),
+           seen: !!words && strip(html).includes(words), ways: /(take|stop)-and-switch/.test(html) };
+};
+// One group and what the controller answers to each press of its switch, in turn: an error refuses, anything else is where the group stands then.
+const switchStand = (over, ...answers) => {
+  const shown = [group(over)];
+  const { view, log } = viewOf({ shown });
+  view.write = async (path, body) => { log.writes.push([path, body]); const said = answers.shift(); if (said instanceof Error) throw said; shown[0].on = said; return { ok: true }; };
+  return { shown, view, log, look: (words) => switchOf(view.list(NODE), words), press: () => view.switchGroup(ID) };
+};
+const HELD = () => I.t("onDemandCardsHeld", { group: ID, held: "GPU 1: c7 «Outside»" });
 const outQuestion = async (v) => {
   v.view.drop.take("c1", {group:"holds"});
   const pending = v.view.drop.drop({groupId:"g1a2b3c4d",way:"out"});
@@ -145,6 +164,11 @@ const outQuestion = async (v) => {
 const settle = () => new Promise((done) => setImmediate(done));
 const reset = () => { st.ui.latestOnDemand = undefined; st.ui.accountRole = "admin"; };
 """
+
+# The English words of the switch (static/js/i18n/en.js): what it does, off and on, and why the controller refuses a card another assembly holds.
+SHARED = "GPU 1 is shared. Switching the group on reserves it for the group."
+RESERVED = "GPU 1 is reserved for this group's assemblies. Switching off lets them finish their replies and stops them."
+HELD = "Group g1a2b3c4d cannot take the card. An assembly outside the group holds it (GPU 1: c7 «Outside»)."
 
 PINS = [
     ("lost_ordinary_response", '',
@@ -849,33 +873,121 @@ PINS = [
         try {
           const on = headOf(listOf([group()]));
           const off = headOf(listOf([group({ on: false })]));
-          const unknown = {html: groupHtml(listOf([group({ on: undefined })]))};
-          const viewer = headOf(listOf([group()], { admin: false }));
           const empty = headOf(listOf([group({ on: false, cells: [] })]));
           const shown = [group({ cards: [2], on: false }), group({ id: "g2", cards: [1] }), group({ id: "g3", cards: [0] })];
           const list = listOf(shown);
-          const describe = ({ html }) => [
-            html.match(/role="switch" aria-checked="(true|false)"/)?.[1] ?? null,
-            strip(html.match(/data-od-list-state="[^"]*">.*?<span>[^<]*<\/span>/)?.[0]?.split(">").slice(1).join(">") || ""),
-            strip(html.match(/data-t="on-demand-list-status"[^>]*>([^<]+)/)?.[1] || ""),
-          ];
+          // The switch, the word beside it, what the card's name and the rest of the heading say in their hints, the state a test reads.
+          const describe = (over, admin = true) => {
+            const { html } = headOf(listOf([group(over)], { admin }));
+            const hint = (cls) => strip(html.match(new RegExp('class="' + cls + '"[^>]*? title="([^"]*)"'))?.[1] || "");
+            return [html.match(/role="switch" aria-checked="(true|false)"/)?.[1] ?? null,
+              strip(html.match(/data-od-list-state="[^"]*">.*?<span>[^<]*<\/span>/)?.[0]?.split(">").slice(1).join(">") || ""),
+              hint("on-demand-list-cap"), hint("build-fold"), html.match(/data-t="on-demand-list-group"[^>]* data-t-state="([a-z]+)"/)?.[1]];
+          };
           const drop = (on) => itemsOf(listOf([group({ on })], { carry: new OnDemandCarry({ cellId: "c7" }) }))[0].target.html;
-          return { on: describe(on), off: describe(off), unknown: describe(unknown), viewer: describe(viewer),
+          return { on: describe({}), off: describe({ on: false }), unknown: describe({ on: undefined }), viewer: describe({}, false),
+            unknownViewer: describe({ on: undefined }, false),
             emptyCanSwitch: empty.html.includes('role="switch"'),
             rekeyed: on.key !== off.key,
             stableOpen: on.key === headOf(listOf([group()], { openMenu: ID })).key,
             colors: [2, 1, 0, 3].map((index) => list.cardGroup(index)),
             dropStable: drop(true) === drop(false) };
         } finally { await I.setLang("en"); } })()''',
-     '''{"on": ["true", "Включена", ""],
-        "off": ["false", "Выключена", ""],
-        "unknown": [null, "", "Контроллер не сообщил состояние группы."],
-        "viewer": [null, "Включена", ""],
+     '''{"on": ["true", "Включена", "GPU 1 · RTX 5090", "", "on"],
+        "off": ["false", "Выключена", "GPU 1 · RTX 5090", "", "off"],
+        "unknown": [null, "", "GPU 1 · RTX 5090 Контроллер не сообщил состояние группы.", "Контроллер не сообщил состояние группы.", "unknown"],
+        "viewer": [null, "Включена", "GPU 1 · RTX 5090", "", "on"],
+        "unknownViewer": [null, "", "GPU 1 · RTX 5090 Контроллер не сообщил состояние группы.", "Контроллер не сообщил состояние группы.", "unknown"],
         "emptyCanSwitch": true, "rekeyed": true, "stableOpen": true,
         "colors": [{"labelSeries": null}, {"labelSeries": 2, "caption": "Сборок: 1 · Flash-Basalt"}, {"labelSeries": 4}, null], "dropStable": true}''',
-     "переключатель говорит состояние группы. Строка появляется при неизвестном состоянии. У зрителя нет переключателя. "
+     "переключатель говорит состояние группы. Неизвестное состояние говорит подсказка заголовка группы, и у зрителя тоже (#737, замечание 9). У зрителя нет переключателя. "
      "при смене состояния ключ головы меняется; открытие обычного меню сохраняет голову и фокус; рамка переноса с составом на месте; "
      "вторая группа синяя даже при выключенной первой, третья повторяет первую"),
+
+    ("refused_switch_wears_a_mark", '',
+     r'''await (async () => {
+        const held = switchStand({ on: false, heldBy });
+        const on = switchStand({ on: false, heldBy }, heldError());
+        const net = switchStand({ on: false }, new TypeError("Failed to fetch"));
+        const off = switchStand({}, new Error("the card is being cleared"));
+        await on.press(); await net.press(); await off.press();
+        const foot = (stand) => itemsOf(stand.view.list(NODE)).find((item) => item.itemCls?.endsWith("--end")).html;
+        return { held: held.look("holds the card"), on: on.look(HELD()), net: net.look("Failed to fetch"), off: off.look("being cleared"),
+          reason: HELD(), feet: [held, on, net, off].map((stand) => strip(foot(stand))) };
+     })()''',
+     json.dumps({
+         "held": {"mark": None, "on": "false", "hint": SHARED, "seen": False, "ways": False},
+         "on": {"mark": ["!", HELD, HELD], "on": "false", "hint": HELD + " " + SHARED, "seen": False, "ways": False},
+         "net": {"mark": ["!", "Failed to fetch", "Failed to fetch"], "on": "false", "hint": "Failed to fetch " + SHARED, "seen": False, "ways": False},
+         "off": {"mark": ["!", "the card is being cleared", "the card is being cleared"], "on": "true", "hint": "the card is being cleared " + RESERVED, "seen": False, "ways": False},
+         "reason": HELD, "feet": ["", "", "", ""]}, ensure_ascii=False),
+     "#737, замечание 9: отказ переключателю — знак «!» без слов. Причину говорят подсказка и имя знака и подсказка переключателя, переключатель стоит, где стоял. "
+     "Так при занятой карте, при сбое сети и при отказе выключить. Рамки и двух кнопок нет. negative: карту держит чужая сборка, а отказа не было — знака нет"),
+
+    ("refusal_mark_lasts_until_the_next_press", '',
+     r'''await (async () => {
+        const again = switchStand({ on: false, heldBy }, heldError(), true);
+        await again.press();
+        let release;
+        const gate = new Promise((done) => { release = done; });
+        const write = again.view.write;
+        again.view.write = async (...args) => { await gate; return write(...args); };
+        const sent = again.press(); await settle();
+        const retried = [again.look().mark]; release(); await sent; retried.push(again.look().mark, again.look().hint);
+        const other = switchStand({ on: false, heldBy }, heldError());
+        await other.press();
+        const switched = [];
+        for (const on of [true, false]) { other.shown[0].on = on; switched.push(other.look().mark, other.view.switchRefusal(ID)); }
+        const twice = switchStand({ on: false }, heldError(), new TypeError("Failed to fetch"));
+        await twice.press(); await twice.press();
+        const silent = switchStand({ on: false }, heldError());
+        await silent.press();
+        const quiet = [];
+        for (const on of [undefined, false]) { silent.shown[0].on = on; quiet.push(silent.look().mark?.[1] ?? null); }
+        const cancelled = switchStand({}, new Error("the card is being cleared"));
+        await cancelled.press();
+        cancelled.view.ask = async () => false;
+        await cancelled.press();
+        const lost = switchStand({ on: false });
+        lost.view.write = async () => { lost.shown[0].on = true; throw new TypeError("Failed to fetch"); };
+        await lost.press();
+        const viewer = switchStand({ on: false }, heldError());
+        await viewer.press();
+        viewer.view.admin = () => false;
+        return { retried, switched, twice: twice.look(HELD()), quiet, cancelled: cancelled.look().mark[1], lost: [lost.look().mark, lost.look().on],
+          viewer: [viewer.look().mark, viewer.look().on, groupHtml(viewer.view.list(NODE)).includes("cannot take the card")] };
+     })()''',
+     json.dumps({
+         "retried": [None, None, RESERVED],
+         "switched": [None, "", None, ""],
+         "twice": {"mark": ["!", "Failed to fetch", "Failed to fetch"], "on": "false", "hint": "Failed to fetch " + SHARED, "seen": False, "ways": False},
+         "quiet": [None, HELD], "cancelled": "the card is being cleared", "lost": [None, "true"], "viewer": [None, "", False]}, ensure_ascii=False),
+     "#737, замечание 9: знак стоит до следующего нажатия и уходит с ним; второй отказ подряд говорит свою причину; группу тем временем включил другой — знака нет, "
+     "и он не возвращается, когда её снова выключат; пока состояние группы неизвестно, знака нет; отменённый вопрос его не снимает; ответ потерян, а группа "
+     "переключилась — отказа не было; зритель не видит ни переключателя, ни знака, ни причины"),
+
+    ("refusal_is_said_aloud_once", '',
+     r'''await (async () => {
+        const run = async (stand, presses = 1, then = () => {}) => {
+          const heard = [];
+          stand.view.doc.querySelector = (sel) => sel === '[data-t="on-demand-list-voice"]' ? { set textContent(words) { heard.push(words); } } : null;
+          for (let i = 0; i < presses; i += 1) await stand.press();
+          then(stand.shown[0]);
+          stand.view.redraw(); stand.look(); stand.look();
+          return heard;
+        };
+        const cancelled = switchStand({}, new Error("the card is being cleared"));
+        await cancelled.press();
+        cancelled.view.ask = async () => false;
+        const lost = switchStand({ on: false });
+        lost.view.write = async () => { lost.shown[0].on = true; throw new TypeError("Failed to fetch"); };
+        return { refused: await run(switchStand({ on: false, heldBy }, heldError())), twice: await run(switchStand({ on: false }, heldError(), new TypeError("Failed to fetch")), 2),
+          taken: await run(switchStand({ on: false }, true)), cancelled: await run(cancelled), lost: (await run(lost)).filter(Boolean),
+          other: await run(switchStand({ on: false }, heldError()), 1, (group) => { group.on = true; }) };
+     })()''',
+     json.dumps({"refused": [HELD], "twice": [HELD, "Failed to fetch"], "taken": [], "cancelled": [], "lost": [], "other": [HELD, ""]}, ensure_ascii=False),
+     "#737, замечание 9: отказ звучит один раз, когда появился: причина пишется в область списка, которую рисуют пустой. Перерисовка, отмена вопроса и потерянный "
+     "ответ на принятое нажатие ничего не говорят. Группу включил другой — область снова пуста: старой причины в ней нет"),
 
     ("switch_writes_and_refreshes", '',
      '''await (async () => {
@@ -911,12 +1023,13 @@ PINS = [
      r'''await (async () => {
         const run = async (action, admit = ADMITS[0], blockers = heldBy) => {
           const v = viewOf({ shown: [group({ on: false, heldBy: blockers, admits: [admit] })] });
-          const read = () => groupHtml(v.view.list(NODE));
-          const before = read();
+          // Who draws the two ways out asks these of the list (#754): the group's last switch was refused for its holder, and there is one holder.
+          const ways = () => { const list = v.view.list(NODE), [one] = list.groups; return list.blocked.has(ID) && one.onlyHolder ? list.recover(one, one.onlyHolder, false) : ""; };
+          const before = ways();
           v.view.write = async (path, body) => { v.log.writes.push([path, body]); if (v.log.writes.length === 1) throw heldError(); return { ok: true }; };
           const early = await v.view.switchGroup(ID, action, "c7");
           await v.view.switchGroup(ID);
-          const refused = read();
+          const refused = ways(), drawer = switchOf(v.view.list(NODE), "cannot take the card");
           const buttons = ["take-and-switch", "stop-and-switch"].map((key) => {
             const button = refused.match(new RegExp('<button[^>]*data-od-list-press="' + key + '"[^>]*>'))?.[0];
             return button ? (button.includes(" disabled") ? "disabled" : "on") : null;
@@ -924,21 +1037,21 @@ PINS = [
           const wrong = await v.view.switchGroup(ID, action, "c8");
           await v.view.switchGroup(ID, action, "c7");
           return { early, wrong, before: before.includes('data-od-list-press="stop-and-switch"'), buttons,
-            words: refused.includes('role="alert">Group g1a2b3c4d cannot take the card. An assembly outside the group holds it'),
-            off: refused.includes('aria-checked="false"'), writes: v.log.writes, reread: v.log.rereads };
+            mark: drawer.mark?.[1].startsWith("Group g1a2b3c4d cannot take the card. An assembly outside the group holds it"),
+            drawer: [drawer.on, drawer.seen, drawer.ways], writes: v.log.writes, reread: v.log.rereads };
         };
         const conflict = await run("stop-and-switch", ADMITS[0], [...heldBy, {cellId:"c8",name:"Other",cards:[1]}]);
         return { take: await run("take-and-switch"), stop: await run("stop-and-switch"),
           denied: await run("take-and-switch", {...ADMITS[1], cellId: "c7"}), conflict: [conflict.buttons, conflict.writes.length] };
      })()''',
-     '''{"take":{"early":false,"wrong":false,"before":false,"buttons":["on","on"],"words":true,"off":true,
+     '''{"take":{"early":false,"wrong":false,"before":false,"buttons":["on","on"],"mark":true,"drawer":["false",false,false],
           "writes":[["/api/on-demand/group/switch",{"groupId":"g1a2b3c4d","on":true}],["/api/on-demand/group/add",{"groupId":"g1a2b3c4d","cellId":"c7","switchOn":true}]],"reread":1},
-        "stop":{"early":false,"wrong":false,"before":false,"buttons":["on","on"],"words":true,"off":true,
+        "stop":{"early":false,"wrong":false,"before":false,"buttons":["on","on"],"mark":true,"drawer":["false",false,false],
           "writes":[["/api/on-demand/group/switch",{"groupId":"g1a2b3c4d","on":true}],["/api/on-demand/group/switch",{"groupId":"g1a2b3c4d","on":true,"stopCellId":"c7"}]],"reread":1},
-        "denied":{"early":false,"wrong":false,"before":false,"buttons":["disabled","on"],"words":true,"off":true,
+        "denied":{"early":false,"wrong":false,"before":false,"buttons":["disabled","on"],"mark":true,"drawer":["false",false,false],
           "writes":[["/api/on-demand/group/switch",{"groupId":"g1a2b3c4d","on":true}]],"reread":0},
         "conflict":[[null,null],1]}''',
-     "после onDemandCardsHeld переключатель остаётся выключенным, отказ остаётся в строке и появляются два выхода; "
+     "после onDemandCardsHeld переключатель остаётся выключенным, отказ говорит знак «!», а два выхода рисует не ящик, а тот, кто их спросит у списка (#737, #754); "
      "каждый выход пишет один запрос с нужным полем; другой держатель, запрет admits и несколько держателей блокируют неверное действие"),
 
     ("stop_refusal_uses_key_and_rereads_fleet", '',
@@ -951,11 +1064,10 @@ PINS = [
         };
         await v.view.switchGroup(ID);
         await v.view.switchGroup(ID, "stop-and-switch", "c7");
-        const html = groupHtml(v.view.list(NODE));
-        return [html.includes('role="alert">c7 did not stop (offline). The state of group g1a2b3c4d did not change.'),
-          html.includes("raw 502"), html.includes('aria-checked="false"'), v.log.rereads];
+        const { mark, on } = switchOf(v.view.list(NODE));
+        return [mark, v.view.switchRefusal(ID) === mark[1], on, v.log.rereads];
      })()''',
-     '''[true,false,true,1]''',
+     json.dumps([["!"] + ["c7 did not stop (offline). The state of group g1a2b3c4d did not change."] * 2, True, "false", 1]),
      "ошибка остановки локализована тремя полями ответа; отказ оставляет переключатель в прежнем состоянии, полосы перечитываются"),
 
     ("transfer_menu_copy_numbers", '',

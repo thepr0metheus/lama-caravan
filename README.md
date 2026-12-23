@@ -317,7 +317,7 @@ same talk. While it waits you see for how long, what the card waits for, and Can
 and pictures back into the field. Leave the page, and the message leaves the queue. An assembly that answers you keeps its card until the answer
 ends.
 
-In **Assemblies**, select a row to inspect the assembly. Drag the six dots to a group to add it. With the keyboard, open the group’s menu and choose the assembly by number. If the controller refuses the move, the reason stays visible after you release the pointer. If two assemblies share a request name, change `MODEL_NAME` for one of the two IDs shown.
+In **Assemblies**, select a row to inspect the assembly. Drag the six dots to a group to add it. With the keyboard, open the group’s menu and choose the assembly by number. If the controller refuses the move, the reason stays visible after you release the pointer. If it refuses to switch a group on or off, the switch stays where it was with an «!» beside it: point at either to read why. If two assemblies share a request name, change `MODEL_NAME` for one of the two IDs shown.
 
 An assembly that joins an on-demand group starts copying its model files to the machine's SSD cache before its first start. The machine page shows the copy's parts as they arrive. Later starts read the same files from that disk, even when the model cache is off. Stopping the assembly keeps the copy. Removing it from the group lets the shelf evict the copy when it needs the space.
 

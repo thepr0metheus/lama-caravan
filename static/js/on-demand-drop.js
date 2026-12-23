@@ -12,7 +12,7 @@ import { errorWords, t } from "./i18n.js";
 import { Button } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
 
-/** A refused add survives redraws without displacing the target or replacing the card holder's warning. */
+/** A refused add survives redraws without displacing the target. */
 class DropRefusal {
   constructor(groupId, cellId, error, direct = false) {
     Object.assign(this, { groupId, cellId, error, direct });

@@ -8,6 +8,10 @@ FACTS = PREAMBLE.replace('id:"box",servers,gpus:', 'id:"box",servers,role:"host"
 const facts = {model:"River-Two",repo:"Anna/River-Two-Full",quant:"Q4_K",fullName:"Anna/River-Two-Full · Q4_K"};
 const copies = [cell("abc17","stopped",{facts}),cell("abc19","stopped",{facts:{...facts,quant:"IQ3",repo:"Max/River",fullName:"Max/River · IQ3"}})];
 const builds = p => p.rows.filter(r=>r.pick);
+// What a person sees of a row, what stands at its right, and what its hint and its accessible name say.
+const seen = html => html.replace(/<[^>]*>/g,"|").split("|").map(x=>x.trim()).filter(Boolean).join(" ");
+const right = row => seen(row.html.split('<span class="build-data">')[1].split("</button>")[0]);
+const said = row => ["aria-label","title"].map(key => row.html.split("<button ").find(tag=>tag.includes("build-pick")).split(key+'="')[1].split('"')[0]);
 """
 PINS = [
     ("running_labels", r"""const g=group("one",["a","b"]);
@@ -48,8 +52,8 @@ PINS = [
         return [p.html.includes("HolderName"), builds(p)[0].member.state];
       };""",
      """[check("a"),check("other"),check("a",{waiting:2}),check("a",{running:1})]""",
-     '''[[false,"stand"],[true,"stand"],[false,"waiting"],[true,"stand"]]''',
-     "a stale machine report is not proof of occupation, preserve independent requests and holders"),
+     '''[[false,"stand"],[false,"stand"],[false,"waiting"],[false,"stand"]]''',
+     "#737 remark 9: the drawer names no assembly that holds a group's card, whoever it is; a build of the group keeps what its own requests say"),
     ("server_run", r"""const observe=(state,card,error=null)=>{
         const g=group("target",["a"],[1]);
         Object.assign(g.cells[0],{mark:"open",run:{state,card,error,revision:"rev"}});
@@ -64,18 +68,41 @@ PINS = [
     ("member_quiet", r"""const visible=(state,error)=>{
         const g=group("target",["a"],[1]);
         Object.assign(g.cells[0],{mark:"open",run:{state,card:1,error,revision:"rev"}});
-        const [row]=builds(page([cell("a","running")],{answer:{transferVersion:1,groups:[g]}}));
-        return row.html.replace(/<[^>]*>/g,"|").split("|").map(x=>x.trim()).filter(Boolean).join(" ");
+        return seen(builds(page([cell("a","running")],{answer:{transferVersion:1,groups:[g]}}))[0].html);
       };
       const idle=()=>{ // #737 remark 5: a stopped build of a group, no report of its process at all
         const g=group("target",["a"],[1]);
-        const [row]=builds(page([cell("a","stopped")],{answer:{transferVersion:1,groups:[g]}}));
-        return row.html.replace(/<[^>]*>/g,"|").split("|").map(x=>x.trim()).filter(Boolean).join(" ");
+        return seen(builds(page([cell("a","stopped")],{answer:{transferVersion:1,groups:[g]}}))[0].html);
       };
-      const outside=builds(page([cell("o","stopped")],read([])))[0].html.replace(/<[^>]*>/g,"|");""",
-     """[visible("starting",null),visible("failed","<failure>"),visible("ready",null),visible("stopped",null),idle(),outside.includes("Stopped")]""",
-     '''["⟦grip⟧ ◌ Copy ≈1.0 GiB","⟦grip⟧ ◌ Copy ≈1.0 GiB","⟦grip⟧ ◌ Copy ≈1.0 GiB","⟦grip⟧ ◌ Copy ≈1.0 GiB","⟦grip⟧ ◌ Copy",true]''',
-     "#737 remarks 3 and 5: a build of an on-demand group, in any state (also Stopped), says no state at the right and nothing under its name; a build outside the groups still says Stopped"),
+      const outside=builds(page([cell("o","stopped")],read([])))[0];""",
+     """[visible("starting",null),visible("failed","<failure>"),visible("ready",null),visible("stopped",null),idle(),
+         seen(outside.html),said(outside).map(a=>a.includes("Stopped"))]""",
+     '''["⟦grip⟧ ◌ Copy ≈1.0 GiB","⟦grip⟧ ◌ Copy ≈1.0 GiB","⟦grip⟧ ◌ Copy ≈1.0 GiB","⟦grip⟧ ◌ Copy ≈1.0 GiB","⟦grip⟧ ◌ Copy",
+         "◌ Copy ≈1.0 GiB",[true,true]]''',
+     "#737 remarks 3, 5 and 9: a build, in any state (also Stopped), of an on-demand group or of none, says no state at the right and nothing under its name; its hint and its accessible name do"),
+    ("quiet_everywhere", r"""const states=["stopped","downloading","starting","resolving","warming","loading","stopping","running","error","broken","never-heard-of"];
+      const copy={downloadedBytes:3*2**30,totalBytes:4*2**30};
+      const check=(row)=>[row.phase,row.status,right(row)===row.figure,seen(row.html).includes(row.status.split(" ")[0]),said(row).every(a=>a.includes(row.status))];
+      const outside=states.map(s=>check(builds(page([cell("a",s,s==="downloading"?copy:{})],read([])))[0]));
+      const waiting=[[],[group("one",["a"])]].map(groups=>check(builds(page([cell("a","running")],{...read(groups),waiting:true}))[0]));""",
+     """[...outside,...waiting]""",
+     '''[["stopped","Stopped",true,false,true],["downloading","Downloading the model 75%",true,false,true],["starting","Starting",true,false,true],
+         ["resolving","Starting",true,false,true],["warming","Loading the model",true,false,true],["loading","loading",true,false,true],
+         ["stopping","Stopping",true,false,true],["running","Running",true,false,true],["error","Failed",true,false,true],
+         ["broken","Not answering",true,false,true],["unknown","Unknown",true,false,true],
+         ["unknown","Waiting for a report: none since the controller started",true,false,true],["unknown","Waiting for a report: none since the controller started",true,false,true]]''',
+     "#737 remark 9: at the right of a row stands its size and nothing else, whatever its state; the state stays in the hint and in the accessible name, a download with its percent"),
+    ("quiet_members", r"""const check=(state)=>{
+        const g=group("one",["a"]);
+        g.cells[0].run={state,card:state==="unknown"?null:0,error:state==="failed"?"no memory":null};
+        const [row]=builds(page([cell("a","running")],read([g])));
+        return [row.phase,row.status,right(row)===row.figure,seen(row.html).includes(row.status.split(" ")[0]),said(row).every(a=>a.includes(row.status))];
+      };""",
+     """["stopped","starting","running","ready","failed","leaving","unknown"].map(check)""",
+     '''[["stopped","Stopped · GPU 0",true,false,true],["starting","Starting · GPU 0",true,false,true],
+         ["running","Running, readiness unconfirmed · GPU 0",true,false,true],["running","Ready · GPU 0",true,false,true],
+         ["failed","Failed · GPU 0",true,false,true],["leaving","giving the card up · GPU 0",true,false,true],["unknown","Unknown",true,false,true]]''',
+     "#737 remark 9: the same of a build of a group, by each word its group has for its process"),
     ("member_no_room", r"""const g=group("target",["a"],[1]);
        Object.assign(g.cells[0],{mark:"held",waits:{reason:"no-room",card:1}});
        const [row]=builds(page([cell("a","stopped")],{answer:{transferVersion:1,groups:[g]}}));

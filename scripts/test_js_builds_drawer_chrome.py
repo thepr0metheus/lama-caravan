@@ -53,8 +53,11 @@ class BuildsTest(RackTest):
         assert c.eval(rows) == expected
         assert c.eval("[pick.cellId,b.inspected,choice.picked]") == got
         c.eval("node.servers[4].phase='loading';patch()")
-        words = c.eval("""document.querySelector('#machine-edge-builds [data-machine-pick="c4"] .ui-legend-when').textContent""")
-        assert words == c.eval("import('/static/js/i18n.js').then(i=>i.t('loading'))"), words
+        # #737: a state that comes on a report goes to the row's hint and accessible name; at its right stands its size alone.
+        word = c.eval("import('/static/js/i18n.js').then(i=>i.t('loading'))")
+        said = c.eval("""(el=>[el.querySelector('.build-data').innerText===el.querySelector('.ui-legend-figure').innerText,el.title,el.ariaLabel])(
+          document.querySelector('#machine-edge-builds [data-machine-pick="c4"]'))""")
+        assert said[0] and word in said[1] and word in said[2], (word, said)
         c.eval("node.servers[4].phase='error';draw()")
         c.eval('document.querySelector(\'#machine-edge-builds [data-machine-pick="c4"]\').scrollIntoView({block:"nearest"})')
         c.click('#machine-edge-builds [data-machine-pick="c4"]')

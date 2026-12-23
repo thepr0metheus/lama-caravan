@@ -36,8 +36,10 @@ export class MachineBuildsPanel {
       + `<label class="build-search">${CaravanIcon.html("search")}<input type="search" data-t="builds-search" autocomplete="off" placeholder="${search}" aria-label="${search}"></label>`;
   }
 
+  /** The hint under the list and the region a refusal of a group's switch is said aloud in (on-demand-view.js `say`): drawn empty. */
   static foot() {
-    return `<div class="build-foot">${CaravanIcon.html("grip")}${escapeHtml(t("buildsHint"))}</div>`;
+    return `<div class="build-foot">${CaravanIcon.html("grip")}${escapeHtml(t("buildsHint"))}</div>`
+      + '<p class="sr-only" role="alert" data-t="on-demand-list-voice"></p>';
   }
 
   static bind(doc) {

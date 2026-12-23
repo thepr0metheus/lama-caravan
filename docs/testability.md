@@ -1531,8 +1531,9 @@ themselves.
 - `on-demand-list-refused`
 - `on-demand-list-row`
 - `on-demand-list-save`
-- `on-demand-list-status`
 - `on-demand-list-switch`
+- `on-demand-list-switch-refused`
+- `on-demand-list-voice`
 - `on-demand-list-why`
 
 **param**
@@ -2470,9 +2471,9 @@ the corresponding row in the Assemblies panel selects the cell by `data-machine-
 Since #733 the drawer (`[data-machine-legend]`) starts with the machine's on-demand groups in controller order.
 The `builds-search` field filters by name, author, quant and cell ID without fetching data.
 Since #738 the drawer has one detailed list. A `data-build-fold` button keeps its group
-header, actions and warnings visible. Its count changes to matches/total while filtering.
+header and its actions visible. Its count changes to matches/total while filtering.
 `data-build-id` identifies the row across updates. Its `.build-line` carries `data-build-phase`. The pick button’s `aria-label` and `title` give the status and number.
-Running rows retain the dot and memory without a visible status caption. `[data-build-summary]` counts the whole machine even during search. `data-build-mixed` marks a mix of known
+No row says its state in visible words (#737): the dot says it, dotted for `unknown`, and only the memory stands at the right (`.build-data`). `[data-build-summary]` counts the whole machine even during search. `data-build-mixed` marks a mix of known
 and uncertain states. Group menu actions `data-od-list-press` = `move-in` or `move-out` carry `data-od-list-cell` and `data-od-list-group`.
 The `machine-map-group` caption with `data-t-id="outside"` follows them. It lists every other assembly of the machine once by cell ID,
 independent of the model picked in Models. Running assemblies come first, then those starting or stopping, then the rest in machine order.
@@ -2488,18 +2489,21 @@ cards draw — and `neutral` where it wears the neutral ◌: an engine whose row
 keeps saying the row's state; another process's row (`machine-map-legend-other`) wears no mark. After its figure a configuration's row says
 when it last stopped (issue #158): `machine-map-stopped` (`data-t-id` = the cell's id; `data-t-state` = `known` — its last run ended at
 `data-at`, epoch seconds, as the controller heard it (the topology row's `lastStop`), said short in the page's language and whole in its
-`title` —, `never` — the controller made it and heard no run of it —, or `unknown` — anything else. In both undated cases the row shows the stopped phase and the title explains the missing date). The path of the
+`title` —, `never` — the controller made it and heard no run of it —, or `unknown` — anything else. In both undated cases the row shows no date and the title explains why). The path of the
 assembly chosen says the same after its «Stopped», in `machine-build-phase`. A configuration's row opens only when its own cell is chosen (issue #69),
 with no hash — the cell's id is its one number, and its removal is the ⋯ of its block (issue #104: the × beside the number is
 gone); a cell's start and stop are the launch block's power `launch-safety-toggle` (issue #87). The draft launch and placement previews do not add rows.
 An empty on-demand group keeps its header and its empty state. The header `on-demand-list-group`
-(`data-t-id` = the group's id) names its card as the card's lane does, «On demand · GPU 1 · RTX 5090», and for an administrator carries the group's
+(`data-t-id` = the group's id, `data-t-state` = `on`, `off` or `unknown` — the controller did not say, and the card name's hint says so) names its card as the card's lane does, «On demand · GPU 1 · RTX 5090», and for an administrator carries the group's
 `on-demand-list-menu` with `on-demand-list-figures` — which opens `on-demand-list-panel` under the head, its two fields `sliceMinutes` and
 `waitSeconds`, `on-demand-list-cancel` and `on-demand-list-save` — and `on-demand-list-delete`, which asks first; a press the controller refused
 stands under the head in `on-demand-list-refused`, in its words. Since #457 the head contains `on-demand-list-switch` (a native button with
-`role="switch"` and `aria-checked`). `on-demand-list-status` appears for an unknown state, an outside holder or a refused switch.
-A refusal is an alert. The group switch is the regular way to turn a group on or off (#458).
-The two recovery buttons use `data-od-list-press="take-and-switch"` and `"stop-and-switch"`. The same group's menu offers `choose-in` and
+`role="switch"` and `aria-checked`). The group switch is the regular way to turn a group on or off (#458). A refused press leaves it where it stood
+and puts `on-demand-list-switch-refused` beside it (#737): an «!» with no words, whose `aria-label` and `title` are the reason; the switch's `title`
+begins with the same reason. It stands until the next press, and goes when the group comes to stand where the refused press asked. The reason is said
+aloud once, in `on-demand-list-voice` under the list (`role="alert"`, drawn empty). Nothing under the rows says a word of it: the two ways out of a
+card held by an assembly outside the group, `data-od-list-press="take-and-switch"` and `"stop-and-switch"`, are built by
+`OnDemandList.recover` for the card's tile on Routing (#754), and the drawer draws neither. The same group's menu offers `choose-in` and
 `choose-out`, which show options `move-in` or `move-out` with `data-od-list-cell`. The card caption takes the group colour while the group is on.
 Under the head each assembly of the group has a row: a running one or one on its
 way has the same row as outside the group (`machine-map-legend`, its figure, colour and call line), one that stands

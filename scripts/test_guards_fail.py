@@ -2219,6 +2219,18 @@ BREAKAGES = {
          "if (!(menu && !move.out && move.runs) && !await move.question(view)) return false;"),
         ([], "static/js/on-demand-list.js", "open, error, ...this.choices(group, way, label, busy)", "open, ...this.choices(group, way, label, busy)"),
         ([], "static/js/on-demand-list.js", '(menu?.contentHtml() || "")', '(menu?.html() || "")'),
+        # #737: the «!» of a refused switch — its name and hint, the hint of the switch, how long it stands and when it is said aloud.
+        ([], "static/js/on-demand-list.js", 'aria-label="${why}" title="${why}" data-t="on-demand-list-switch-refused"',
+         'title="${why}" data-t="on-demand-list-switch-refused"'),
+        ([], "static/js/on-demand-list.js", "title: [refused, summary].filter(Boolean)", "title: [summary].filter(Boolean)"),
+        ([], "static/js/on-demand-view.js", "?.on === this.listAsked.get(groupId)) {", "?.on === null) {"),
+        ([], "static/js/on-demand-view.js", '      this.say("");\n', ""),
+        ([], "static/js/on-demand-view.js", "        if (refused) this.say(", "        this.say("),
+    ],
+    # #737: a build's row says its state with its dot, its hint and its name, and with no word at the right.
+    "test_js_builds_rows": [
+        ([], "static/js/machine-builds-row.js", '<span class="build-data">', '<span class="build-data">${escapeHtml(state)} '),
+        ([], "static/js/machine-builds-row.js", "quant, row.tId, state,", "quant, row.tId,"),
     ],
     # Issue #458: the machine's GPU lanes and group list after removing the old controls.
     "test_js_on_demand": [
@@ -2935,6 +2947,8 @@ def main():
     guards.extend(["test_js_machine_edge_tabs", "test_machine_page_fit_css"])
     # The group list, parts and menus carry the visible contract of switching and transfer (#457).
     guards.extend(["test_js_on_demand_list", "test_js_on_demand", "test_js_ui_parts", "test_js_ui_menus", "test_js_polling"])
+    # The rows of the same drawer say their state without a word at the right (#737).
+    guards.append("test_js_builds_rows")
     # A message to a stopped model of a group, from its field to its end (#746).
     guards.extend(["test_js_on_demand_talk", "test_js_cell_message", "test_js_page_chat"])
     # The Power step of a saved build in each of its states, and the log on its second tab (#676).

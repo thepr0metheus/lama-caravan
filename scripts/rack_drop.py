@@ -61,7 +61,7 @@ class RackDrop:
           const visible=note && r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight &&
             note.scrollWidth<=note.clientWidth && note.scrollHeight<=note.clientHeight &&
             (!tag || getComputedStyle(tag).visibility==='hidden');
-          return {errors,visible,role:note?.role,notice:note?.innerText,held:!!panel.querySelector('[data-t="on-demand-list-status"]'),
+          return {errors,visible,role:note?.role,notice:note?.innerText,foot:panel.querySelector('[data-t="on-demand-list-end"][data-t-id="lower"]').innerText,
             bounds:[panel.getBoundingClientRect().top,top.top,end.bottom],writes,
             open:panel.parentNode.dataset.open,drag:view.drop.carry?.over};
         })()""")
@@ -78,6 +78,9 @@ class RackDrop:
         c.click(self.label)
         self.settle()
         self.reveal(self.source)
+        # A redraw leaves at least 3 px of the first row in sight (MachineBuildsPanel.scroll). Every later step is read after one, so is this.
+        c.eval("draw()")
+        self.settle()
         before = self.measure("before")
         self.take(self.source)
         taken = self.measure("taken")
@@ -89,8 +92,10 @@ class RackDrop:
         self.settle()
         updated = self.measure("updated")
         assert all(d["bounds"] == before["bounds"] for d in (taken, hover, after, updated))
+        # #737: another assembly holds the group's card all the while, and the foot of the group says no word of it.
+        assert not any(d["foot"] for d in (before, taken, hover, after, updated)), before
         for data, role in ((hover, "status"), (after, "alert"), (updated, "alert")):
-            assert data["visible"] and data["held"] and data["role"] == role and data["open"], data
+            assert data["visible"] and data["role"] == role and data["open"], data
             assert not data["writes"] and all(word in data["notice"] for word in
                 ("c16061d59", "cb168c6cc", "qwen3.8-fn-ud-q4_k_xl.basalt", "MODEL_NAME")), data
         assert c.eval("node.servers[0].phase==='running' && lower.cells.length===1 && !events.length")

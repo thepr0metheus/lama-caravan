@@ -793,8 +793,6 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
 .on-demand-list-switch { display: inline-flex; flex: none; align-items: center; gap: var(--ui-s1); color: var(--ui-muted);
   font: 650 var(--ui-fs-fact)/1.2 var(--ui-font); }
 .on-demand-list-switch[data-od-list-state="on"] { color: var(--ui-good); }
-.on-demand-list-recovery { display: flex; flex-wrap: wrap; gap: var(--ui-s1); margin: var(--ui-s1) 0 var(--ui-s2); padding-inline: var(--ui-s1); }
-.on-demand-list-recovery .ui-btn { height: auto; min-height: var(--ui-h-quiet); white-space: normal; }
 /* The rack's list scrolls. Keep the group's choices in its flow so an open menu at the end can be scrolled into view. */
 .on-demand-list-line .ui-menu { display: contents; }
 .on-demand-list-line .ui-menu .ui-btn--icon { grid-column: 3; width: 28px; height: 28px; }
@@ -1164,9 +1162,18 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
 .machine-builds .on-demand-list-cap { text-overflow: clip; white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .machine-builds .on-demand-list-cap b { font-size: var(--ui-fs-body); }
 .machine-builds .on-demand-list-switch { flex-direction: row-reverse; font-size: var(--ui-fs-fact); }
-.machine-builds .on-demand-list-foot [data-t="on-demand-list-status"] { white-space: normal; margin-block: 0; color: var(--warn); font-weight: 500;
-  background: color-mix(in srgb, var(--ui-busy) 11%, transparent); padding: var(--ui-s2); border-radius: var(--ui-r1); }
-.machine-builds .on-demand-list-foot [role="alert"] { color: var(--ui-bad); }
+/* #737. A refused switch wears an «!» and no words. Its place before the word is kept while there is no refusal: nothing of the row moves when it comes.
+   The keyboard on that switch reads the hint a pointer reads, under the heading's line: the list scrolls it into sight as it scrolls the switch. */
+.machine-builds .on-demand-list-switch:has(.ui-switch) { padding-inline-start: calc(16px + var(--ui-s1)); }
+.machine-builds .on-demand-list-switch:has(.on-demand-list-refusal) { padding-inline-start: 0; }
+.machine-builds .on-demand-list-refusal { display: grid; place-items: center; flex: none; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--ui-bad); color: var(--ui-well); font: 800 var(--ui-fs-label)/1 var(--ui-font); }
+.machine-builds .on-demand-list-line:has(.on-demand-list-refusal) { position: relative; }
+.machine-builds .on-demand-list-switch:has(.on-demand-list-refusal) .ui-switch:focus-visible { scroll-margin-block-end: 120px; }
+.machine-builds .on-demand-list-switch:has(.on-demand-list-refusal) .ui-switch:focus-visible::before {
+  content: attr(title); position: absolute; z-index: 2; top: 100%; inset-inline: 0; padding: var(--ui-s2); pointer-events: none;
+  white-space: pre-line; overflow-wrap: anywhere; text-align: start; font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); color: var(--ui-text);
+  border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r2); background: var(--ui-surface); }
 .machine-builds .on-demand-list-item--in, .machine-builds .build-outside { padding-inline: var(--ui-s1); background: var(--ui-surface); }
 .machine-builds .build-outside { border-inline: 1px solid var(--ui-line); }
 .machine-builds .build-outside.first { border-top: 1px solid var(--ui-line); border-radius: var(--ui-r3) var(--ui-r3) 0 0; padding-top: var(--ui-s1); }
@@ -1185,6 +1192,8 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
   box-shadow: 0 0 0 2px var(--ui-surface); border-radius: 50%; border: 1px solid var(--ui-muted); background: var(--ui-well); }
 .machine-builds [data-build-phase="running"] i { background: var(--ui-good); border-color: var(--ui-good); }
 .machine-builds [data-build-phase]:is([data-build-phase="error"],[data-build-phase="failed"],[data-build-phase="broken"]) i { background: var(--ui-bad); }
+/* #737. A row says its state with the dot alone: one nobody knows may not look stopped. */
+.machine-builds [data-build-phase="unknown"] i { border: 2px dotted var(--ui-muted); }
 .machine-builds .build-text { min-width: 0; }
 .machine-builds .build-first { gap: var(--ui-s1); }
 .machine-builds .build-name, .machine-builds .build-meta, .machine-builds .build-data { overflow: hidden; text-overflow: ellipsis; }
@@ -1193,8 +1202,7 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
   font: 650 var(--ui-fs-caption)/1.4 var(--ui-mono); color: var(--ui-build-quant-ink); background: color-mix(in srgb, var(--ui-busy) 10%, transparent);
   padding-inline: var(--ui-s1); border-radius: var(--ui-r1); }
 .machine-builds .build-number { color: var(--ui-text); background: var(--ui-well); }
-.machine-builds .build-meta, .machine-builds .ui-legend-when { display: block;
-  color: var(--ui-muted); font: 450 var(--ui-fs-label)/1.6 var(--ui-font); }
+.machine-builds .build-meta { display: block; color: var(--ui-muted); font: 450 var(--ui-fs-label)/1.6 var(--ui-font); }
 .machine-builds .build-data { text-align: end; max-width: 98px; }
 .machine-builds .build-data .ui-legend-figure { font: 600 var(--ui-fs-body)/1.4 var(--ui-font); color: var(--ui-text); }
 .machine-builds .build-line .on-demand-list-model { display: none; }
@@ -1236,7 +1244,6 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
   background: color-mix(in srgb, var(--ui-line) 44%, var(--ui-surface)); padding-inline: var(--ui-s2); }
 .machine-builds .on-demand-list-top .on-demand-list-line { padding: 0; }
 .machine-builds .ui-legend-item:has(.build-line) + .ui-legend-item:has(.build-line) .build-line:not(:has(.is-on)) { border-top-color: var(--ui-line); }
-.machine-builds .build-data .ui-legend-when { white-space: normal; overflow-wrap: anywhere; }
 .machine-builds .build-line .ui-legend-mark { width: auto; font-size: var(--ui-fs-section); }
 .machine-builds .build-line:not([data-build-phase="running"]) .ui-legend-figure { color: var(--ui-muted); font-weight: 500; }
 .machine-builds [data-build-phase]:is([data-build-phase="loading"],[data-build-phase="warming"],[data-build-phase="starting"],

@@ -169,7 +169,7 @@ class RackTargets(RackDrop):
             c.eval("report();draw();next()")
             self.settle()
             data = self.measure(key)
-            assert data["visible"] and data["held"] and data["role"] == "alert"
+            assert data["visible"] and not data["foot"] and data["role"] == "alert"
             assert c.eval("""notice().innerText.includes(t(conflict.key,conflict.params)) &&
               ['c16061d59','cb168c6cc','qwen3.8-fn-ud-q4_k_xl.basalt','MODEL_NAME','5090'].every(s=>notice().innerText.includes(s))
               && !writes.length && !events.length && fold().ariaExpanded==='false'"""), data

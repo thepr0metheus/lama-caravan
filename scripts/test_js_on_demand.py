@@ -576,7 +576,7 @@ PINS = [
             series: cards.map((card) => caption(card).getAttribute("class")),
             badges: cards.map((card) => card.querySelectorAll("span").filter((el) => el.getAttribute("class") === "ui-badge").map(seen)),
             switch: sw.getAttribute("aria-checked"), listSwitches: root.hit("[data-machine-legend]").querySelectorAll('[data-od-list-press="switch"]').length,
-            status: root.querySelectorAll('[data-t="on-demand-list-status"]').length,
+            marks: root.querySelectorAll('[data-t="on-demand-list-switch-refused"]').length, foot: seen(root.hit('[data-t="on-demand-list-end"]')),
             side: side.querySelectorAll("section").map((part) => part.dataset.t) };
         };
         st.ui.latestOnDemand = { answer: answer([off]), at: nowMs };
@@ -589,12 +589,12 @@ PINS = [
         return { before, after: visible(render()), writes: stand.log.writes, refreshes: stand.log.refreshed };
       })()''',
      '''{"before": {"checks": [0, 0], "series": ["ui-lane-head", "ui-lane-head"], "badges": [[], []],
-        "switch": "false", "listSwitches": 1, "status": 0, "side": ["machine-side-disk", "machine-side-activity"]},
+        "switch": "false", "listSwitches": 1, "marks": 0, "foot": "", "side": ["machine-side-disk", "machine-side-activity"]},
         "after": {"checks": [0, 0], "series": ["ui-lane-head ui-lane-c ui-lane-c--s4", "ui-lane-head"], "badges": [[], []],
-        "switch": "true", "listSwitches": 1, "status": 0, "side": ["machine-side-disk", "machine-side-activity"]},
+        "switch": "true", "listSwitches": 1, "marks": 0, "foot": "", "side": ["machine-side-disk", "machine-side-activity"]},
         "writes": [["/api/on-demand/group/switch", {"groupId": "<group 1>", "on": true}]], "refreshes": 1}''',
      "На странице с записанным ответом переключатель находится в списке групп. При включении цвет меняется только у подписи карты группы. "
-     "В обоих состояниях скрыты значок под картой и пояснение под заголовком группы. В боковой колонке два раздела."),
+     "В обоих состояниях скрыт значок под картой, у переключателя нет знака «!», а внизу группы нет слов. В боковой колонке два раздела."),
 
     ("words_six_languages", '',
      '''await (async () => { const M = await D.allMessages();
