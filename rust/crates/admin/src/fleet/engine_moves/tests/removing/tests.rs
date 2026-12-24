@@ -300,6 +300,25 @@ fn a_removal_the_program_did_not_end_is_ended_by_asking_again() {
     assert_eq!((numbers(&yard), scout.has()), (vec!["E2".to_string()], vec!["0.10.0".to_string()]));
 }
 
+/// What a folder weighs is a figure the file does not keep over a restart (`HostFigures`): a removal taken up again before the machine said it says what the
+/// one before did.
+#[test]
+fn a_removal_taken_up_before_the_folders_are_weighed_says_what_they_held() {
+    let yard = Yard::new("removal-unweighed");
+    let _scout = Scout::at(&yard, "Box", &["0.6.0", "0.10.0"]);
+    yard.app.admin.saving(|doc| {
+        let mut topology = Topology::of(doc);
+        topology.slots().clear();
+        for row in topology.hosts()["box"]["installedEngines"].as_array_mut().unwrap() {
+            Coerce::take(row, "sizeBytes");
+        }
+        let left = [json!({"version": "0.6.0", "bytes": 700, "why": null})];
+        doc.insert("engineMoves".to_string(), json!({"sierra": {"removal": {"at": 4_000, "done": [], "left": left}}}));
+    });
+    assert_eq!(yard.version("0.6.0")["folders"][0]["bytes"], 0, "the condition: nobody has said it yet");
+    assert_eq!(removed(&yard, &["0.6.0"])["done"], json!([{"version": "0.6.0", "bytes": 700}]));
+}
+
 /// Decision 7: while folders go the document is free and the strip answers, says which version goes now and which waits, and nothing else of the engine
 /// begins. A build put on the version meanwhile keeps its engine ID, and the words say that the folder is gone.
 #[test]

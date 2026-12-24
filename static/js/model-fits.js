@@ -5,8 +5,9 @@
 // reads, draws and sets them here, and keeps no rule of its own. A mark is a hint the build window sorts by, never a refusal: every engine
 // ID with an engine can be picked. A model with no marks draws none: no mark is no opinion.
 //
-// The page hands in what it reads: the engine IDs (`rows`, `engineIds` of /api/engine-ids or /api/aliases), the registry's rows the
-// engines' icons and names come from (`runners`), its words (/hf keeps a dictionary of its own) and how it writes a day.
+// The page hands in what it reads: the engine IDs (`rows`, `engineIds` of /api/engine-ids or /api/aliases), the rows the engines' icons, names
+// and notes come from (`runners`: the registry's, and the engines' catalogue's of an engine the registry has no row of, EngineNote.rows), its
+// words (/hf keeps a dictionary of its own) and how it writes a day.
 import { CaravanIcon } from "./caravan-icons.js";
 import { EngineIdLabel } from "./engine-id-label.js";
 import { EngineMark } from "./engine-mark.js";
@@ -91,12 +92,12 @@ export class ModelFits {
     return rows.map((row, at) => ({ row, at, place: place(row) })).sort((a, b) => a.place - b.place || a.at - b.at).map((one) => one.row);
   }
 
-  /** Engine ID `row` as a page names it: its engine's mark and name by the registry's rows `runners` — the engine's id where no row names
-   *  it —, its label («E2 · probe», EngineIdLabel) and what is said of the engine, null for nothing (EngineNote). */
+  /** Engine ID `row` as a page names it: its engine's mark and name by the rows `runners` (EngineNote.rows) — the name the owner gave it before its own words, the
+   *  engine's id where no row names it —, its label («E2 · probe», EngineIdLabel) and what is said of the engine, null for nothing (EngineNote). */
   static named(row, runners, words, language) {
-    const runner = (Array.isArray(runners) ? runners : []).find((one) => one?.id === row.engine) || null;
+    const runner = EngineNote.rowOf(runners, row.engine);
     const mark = EngineMark.from(runner);
-    return { mark: mark.known ? mark.html() : "", engine: runner ? EngineWords.label(runner, language, words) : String(row.engine),
+    return { mark: mark.known ? mark.html() : "", engine: runner?.name || EngineWords.label(runner, language, words) || String(row.engine),
              label: new EngineIdLabel(row).text, note: EngineNote.of(runner, words, language) };
   }
 
@@ -277,6 +278,26 @@ export class FitHands {
     this.redraw = redraw;
     this.refused = refused;
     this.picker = new FitPicker();
+    // The engines' catalogue as this page read it last, null for none, and the reading of it on its way.
+    this.catalog = null;
+    this.naming = null;
+  }
+
+  /** The marks read anew, and beside them the engines' catalogue, which names the engines the registry has no row of (`rows`). The marks are what the page waits
+   *  for: it is drawn again when the catalogue says something new. One that does not come leaves what was read before, and nothing is said of it: such an engine
+   *  stands by its id, with no note. */
+  read() {
+    this.naming ||= Promise.resolve().then(() => this.reading.get("/api/engine-catalog")).then((answer) => {
+      if (!Array.isArray(answer?.engines) || JSON.stringify(answer.engines) === JSON.stringify(this.catalog)) return;
+      this.catalog = answer.engines;
+      this.redraw();
+    }, () => {}).finally(() => { this.naming = null; });
+    return this.reading.read(true);
+  }
+
+  /** The rows the marks' engines are named by, of the registry's `runners` the page read: with the catalogue's (EngineNote.rows). */
+  rows(runners) {
+    return EngineNote.rows(runners, this.catalog);
   }
 
   /** A click on the page: whether it was the marks' — the page does nothing else with it then. */

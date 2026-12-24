@@ -3,8 +3,8 @@
 //!
 //! - A move is one write of the document: every build asked for, or none. It stops nothing and starts nothing: a build that runs goes on from the version
 //!   its process began on (`RunEngine`), and takes the new one at its next start.
-//! - What the asker saw goes with the request — each build's engine ID, what it loses, the build it repeats —, and a build that is another by then
-//!   refuses the whole request.
+//! - What the asker saw goes with the request — each build's engine ID, what it loses, what begins to act, the build it repeats —, and a build that is
+//!   another by then refuses the whole request.
 //! - The last move of each engine is kept with what it took off each build (`record`), and takes them back.
 //! - Which version is newer the controller does not know (`static/js/version-order.js` alone does): the page says which it meant.
 //! - A version goes with its folders and its engine IDs in a thread of its own (`removal`).
@@ -24,11 +24,11 @@ pub(crate) use need::VersionNeed;
 pub use removal::RemovalsMemory;
 
 use crate::app::App;
-use crate::domain::aliases::{BuildValue, BuildValues};
-use crate::domain::engine_ids::{EngineIds, OwnLine};
+use crate::domain::aliases::{AliasRecord, Aliases, BuildValue, BuildValues};
+use crate::domain::engine_ids::EngineIds;
 use crate::fleet::cell_ops::CellAutostart;
 use crate::fleet::reports::FleetReads;
-use crate::fleet::server_cells::{BuildSave, ServerCells};
+use crate::fleet::server_cells::ServerCells;
 use crate::store::base::{CommitError, Document};
 use crate::store::topology::Topology;
 use plan::{AskedMove, MovePlan};
@@ -86,8 +86,9 @@ impl<'app> EngineMoves<'app> {
         Ok(MovePlan::of(self.app, &mut doc, &engine, &to)?.json(&engine))
     }
 
-    /// `{engine, to, newest, builds: [{cellId, rowId, lost, same}]}`: the builds put on engine ID `to` in one write, and that kept as the engine's last
-    /// move, together with those the move before it put on the same one: one build tried first and the rest after it go back as one. Answers as `state`.
+    /// `{engine, to, newest, builds: [{cellId, rowId, lost, woken, same}]}`: the builds put on engine ID `to` in one write, and that kept as the engine's
+    /// last move, together with those the move before it put on the same one: one build tried first and the rest after it go back as one. Answers as
+    /// `state`.
     pub fn go(&self, body: &Value) -> Result<Value, AppError> {
         let (engine, to, newest) = (Self::engine(body)?, Self::target(body)?, Self::version(body, "newest")?);
         let asked = AskedMove::all(body)?;
@@ -132,13 +133,14 @@ impl<'app> EngineMoves<'app> {
                     )
                     .said("engineMoveOver", [("engine", &engine)])
                 })?;
+                let aliases = Aliases::rows(doc, &self.app.runners)?.0;
                 let (mut returned, mut skipped, mut stay) = (Vec::new(), Vec::new(), Vec::new());
                 for build in &last.builds {
                     if cells.as_ref().is_some_and(|cells| !cells.contains(&build.cell)) {
                         stay.push(build.clone());
                         continue;
                     }
-                    match self.returned(doc, &engine, &last, build) {
+                    match self.returned(doc, &aliases, &engine, &last, build) {
                         Ok(slot) => {
                             Topology::of(doc).put_slot(&build.cell, slot);
                             returned.push(build.cell.clone());
@@ -162,25 +164,26 @@ impl<'app> EngineMoves<'app> {
 
     /// Build `moved` of `last` as it goes back: on the engine ID it stood on, by its row and not by its number, and with each value the move took off it
     /// that nobody gave it since. Whatever else was changed after the move stays. Where nothing was, it is the build it was, to the byte.
-    fn returned(&self, doc: &mut Document, engine: &str, last: &LastMove, moved: &MovedBuild) -> Result<Value, AppError> {
+    fn returned(
+        &self,
+        doc: &mut Document,
+        aliases: &[AliasRecord],
+        engine: &str,
+        last: &LastMove,
+        moved: &MovedBuild,
+    ) -> Result<Value, AppError> {
         let slot = self.where_it_went(doc, engine, last, moved)?;
-        let row = self.way_back(doc, engine, &slot, moved)?;
-        let mut values = None;
-        if OwnLine::values_kept(Some(&row), self.app.runners.get(engine)) {
-            let mut kept = BuildValues::for_start(&slot)?;
-            for (alias, value) in &moved.dropped {
-                if kept.get(alias).is_none()
-                    && let Some(value) = BuildValue::read(value)?
-                {
-                    kept.put(alias, value);
-                }
+        let (row, version) = self.way_back(doc, engine, &slot, moved)?;
+        let mut values = MovePlan::values(self.app, &row, &slot)?;
+        for (alias, value) in &moved.dropped {
+            if values.get(alias).is_none()
+                && let Some(value) = BuildValue::read(value)?
+            {
+                values.put(alias, value);
             }
-            values = Some(kept.json());
         }
-        let number = json!(row.number);
-        let save = BuildSave { engine_id: Some(&number), values: values.as_ref(), kept: true, ..BuildSave::default() };
-        let host = Coerce::stripped(slot.get("hostId"));
-        let mut back = ServerCells::of(self.app).saved_slot(doc, &host, &moved.cell, &save, None)?;
+        Self::taken_back(aliases, &row.number, &version, &values)?;
+        let mut back = MovePlan::put_on(self.app, doc, &moved.cell, &slot, &row, &values)?;
         if slot.get("updatedAt").and_then(Value::as_i64) == Some(moved.at) {
             if moved.updated_at.is_null() {
                 Coerce::take(&mut back, "updatedAt");
@@ -189,6 +192,20 @@ impl<'app> EngineMoves<'app> {
             }
         }
         Ok(back)
+    }
+
+    /// Refuses `values` of a build that engine ID `number` of `version`, which it stood on, takes no more: the setting was deleted since, or its command
+    /// changed.
+    fn taken_back(aliases: &[AliasRecord], number: &str, version: &str, values: &BuildValues) -> Result<(), AppError> {
+        let Some(lost) = values.taken_from(aliases, Some(number), Some(number)).1.into_iter().next() else { return Ok(()) };
+        let value = lost.text();
+        if !aliases.iter().any(|alias| alias.id == lost.alias) {
+            let words = format!("the setting {} is deleted, its value was {value:?}", lost.alias);
+            return Err(AppError::with_status(words, 409).said("engineMoveValueGone", [("value", value)]));
+        }
+        let words = format!("the setting {:?} of {version} does not take {value:?}", lost.name);
+        Err(AppError::with_status(words, 409)
+            .said("engineMoveNotTaken", [("version", version.to_string()), ("name", lost.name), ("value", value)]))
     }
 
     /// The slot of build `moved`, while it stands where move `last` put it.
@@ -204,27 +221,27 @@ impl<'app> EngineMoves<'app> {
         Ok(slot.clone())
     }
 
-    /// Whether build `slot` stands where move `last` put it: on that number, while the number is the same row's and names that version still.
+    /// Whether build `slot` stands where move `last` put it: on that number, while the number is the same row's (`IdSeen::among`).
     fn stands_there(&self, doc: &Document, engine: &str, last: &LastMove, slot: &Value) -> Result<bool, AppError> {
         let there = slot.get("engineId").and_then(Value::as_str) == Some(last.to.number.as_str());
         Ok(there && MovePlan::row(self.app, doc, engine, &last.to)?.is_some())
     }
 
-    /// The engine ID build `moved` goes back to: its row stands and names the version it named, and the machine of `slot` has that version.
+    /// The engine ID build `moved` goes back to and the version it names: its row stands (`IdSeen::among`), and the machine of `slot` has that version.
     fn way_back(
         &self,
         doc: &Document,
         engine: &str,
         slot: &Value,
         moved: &MovedBuild,
-    ) -> Result<crate::domain::engine_ids::EngineIdRow, AppError> {
-        let version = moved.from.version.as_str();
-        let row = MovePlan::row(self.app, doc, engine, &moved.from)?.ok_or_else(|| {
+    ) -> Result<(crate::domain::engine_ids::EngineIdRow, String), AppError> {
+        let (row, version) = MovePlan::row(self.app, doc, engine, &moved.from)?.ok_or_else(|| {
+            let version = moved.from.version.as_str();
             AppError::with_status(format!("the engine ID of {engine} {version} is gone"), 409)
                 .said("engineMoveIdGone", [("engine", engine), ("version", version)])
         })?;
-        MovePlan::stands(doc, &Coerce::stripped(slot.get("hostId")), engine, version)?;
-        Ok(row)
+        MovePlan::stands(doc, &Coerce::stripped(slot.get("hostId")), engine, &version)?;
+        Ok((row, version))
     }
 
     /// `{engine, hide}`: the offer for the engine is hidden until a version newer than `hide` comes. `{hide: null}`: every hidden offer is shown again.

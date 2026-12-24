@@ -66,9 +66,20 @@ PINS = [
         await v.press("open", "basalt"); const out = [v.rows, v.all, v.deed]; await v.tick("c331a"); await v.go(); out.push(v.calls.at(-1)[1].builds); await v.press("open", "ik-llama-cpp"); return [...out, v.rows, v.deed]; })()""",
      said([[["-", "north-7b", "работает · 0.8.0", "у 0.10.0 настройка «Ступень» не принимает значение «17»", "у 0.10.0 нет команды для настройки «Слои»"],
             ["-", "harbor-12b c331a", "работает · 0.8.0", "на 0.10.0 уже есть такая же сборка: ember-30b"], ["-", "harbor-12b c332a", "работает · 0.8.0", "на 0.10.0 уже есть такая же сборка: ember-30b"]], None, "Отметьте сборки (выкл)",
-           [{"cellId": "c331a", "rowId": "r-E33", "lost": [], "same": "c210a"}],
+           [{"cellId": "c331a", "rowId": "r-E33", "lost": [], "woken": [], "same": "c210a"}],
            [["×", "quartz-9b", "t0002", "У айдишника E35 ждут команды от агента. Сначала примите или отклоните их."], ["-", "quartz-20b", "22.12", "после перевода станет такой же, как c300a"]], "Отметьте сборки (выкл)"]),
      "Причины, по которым сборку смотрит человек: значение не берут, команды нет, такая же уже есть, станет такой же, перевести нельзя. Что человек видел, уходит в запись"),
+
+    ("move_says_what_begins_to_act", "", moving("basalt", """(c) => { c.woken["north-7b"] = [{ alias: "a", name: "Ступень", value: "17" }, { alias: "b", name: "Быстрый путь", value: false }]; }""")
+     + """const out = [v.rows[0], v.win.querySelectorAll(".engine-ticks-why.is-soft").length, v.all, v.notes[0], v.deed]; await v.go(); return [...out, v.calls.at(-1)[1].builds[0]]; })()""",
+     said([["+", "north-7b", "работает · 0.8.0", "на 0.10.0 начнёт действовать настройка «Ступень» со значением «17»", "на 0.10.0 начнёт действовать настройка «Быстрый путь» со значением «выкл»"], 2,
+           ["+", "Все сборки со старых версий", "3 из 3"], "Настройки переедут все.", "Перевести 3 сборки", {"cellId": "c330a", "rowId": "r-E33", "lost": [], "woken": ["a", "b"], "same": None}]),
+     "Настройка молчала на старой версии и заработает на новой: окно называет её и значение. Терять нечего, поэтому галочка стоит и строка не жёлтая"),
+
+    ("move_says_a_value_that_is_a_place", "", moving("basalt", """(c) => { const lost = (name, value) => ({ alias: name, name, value, known: true });
+        c.lost["north-7b"] = [lost("Черновик", { place: "card", card: 1, value: "aux.gguf" }), lost("Эксперты", { place: "ram" }), lost("Слои экспертов", { place: "card", followLayers: true, value: "0" })]; }""") + """return v.rows[0].slice(3); })()""",
+     said(["у 0.10.0 настройка «Черновик» не принимает значение «aux.gguf · GPU 1»", "у 0.10.0 настройка «Эксперты» не принимает значение «ОЗУ»", "у 0.10.0 настройка «Слои экспертов» не принимает значение «0»"]),
+     "Значение части модели — файл и место: окно говорит их словами"),
 
     ("move_one_build", "", """await (async () => { const v = await Visit.open({ before: (c) => { c.engines.basalt.builds.splice(1, 2); } }); await v.press("open", "basalt"); return [v.all, v.rows, v.deed]; })()""",
      said([None, [["+", "north-7b", "работает · 0.8.0"]], "Перевести 1 сборку"]), "Одна сборка — строки «Все» нет"),
@@ -109,19 +120,61 @@ PINS = [
 
     ("move_rest_goes_where_the_others_went", "", """await (async () => { const v = await Visit.open(); await v.press("open", "basalt"); await v.choose("r-E22"); await v.tick("c330a"); await v.go(); const words = v.words("basalt");
         v.caravan.engines.basalt.versions.push({ version: "0.5.0", state: "installed", bytes: 9, ids: [{ number: "E50", rowId: "r-E50", commands: 6, name: null, offers: 0, refusal: null }] }); v.caravan.engines.basalt.builds.at(-1).on = "E50"; await v.again();
-        await v.press("rest", "basalt"); return [words, v.words("basalt"), v.choices, v.rows]; })()""",
-     said(["Basalt: 1 сборка переведена на 0.6.0. Запустились: 0 из 1", "Basalt: 1 сборка переведена на 0.6.0. Запустились: 0 из 1. На 0.5.0 ещё 1", ["0.10.0 · E21 · новая", "0.8.0 · E33", "> 0.6.0 · E22", "0.5.0 · E50"], [["+", "delta-4b", "0.5.0"]]]),
-     "Остальных ведут туда же, куда увели первых, а не на новую версию"),
+        await v.press("rest", "basalt"); const out = [words, v.words("basalt"), v.choices, v.rows]; await v.shut(); const { ids } = v.caravan.engines.basalt.versions.find((one) => one.version === "0.6.0"); ids[0].offers = 1; ids.push({ ...ids[0], number: "E23", rowId: "r-E23", offers: 0 }); await v.again();
+        await v.press("rest", "basalt"); return [...out, v.choices.slice(2, 4)]; })()""",
+     said(["Basalt: 1 сборка переведена на 0.6.0. Запустились: 0 из 1", "Basalt: 1 сборка переведена на 0.6.0. Запустились: 0 из 1. На 0.5.0 ещё 1", ["0.10.0 · E21 · новая", "0.8.0 · E33", "> 0.6.0 · E22", "0.5.0 · E50"], [["+", "delta-4b", "0.5.0"]], ["× 0.6.0 · E22 · ждут команды агента", "> 0.6.0 · E23"]]),
+     "Остальных ведут туда же, куда увели первых, а не на новую версию. Тот айдишник сборок не берёт — ведут на другой той же версии"),
+
+    ("move_rest_on_the_same_id", "", """await (async () => { const v = await Visit.open({ before: (c) => { c.engines.basalt.versions[0].ids.push({ number: "E9", rowId: "r-E9", commands: 6, name: null, offers: 0, refusal: null }); } }), to = () => v.calls.at(-1)[1].to.number, out = [];
+        await v.press("open", "basalt"); await v.choose("r-E9"); await v.tick("all", false); await v.tick("c330a"); await v.go(); await v.press("rest", "basalt"); out.push(v.choices.slice(0, 2)); await v.tick("c332a", false); await v.go(); out.push(to(), v.words("basalt"));
+        const { ids } = v.caravan.engines.basalt.versions[0]; ids[1].offers = 1; await v.again(); await v.press("rest", "basalt"); return [...out, v.choices.slice(0, 2)]; })()""",
+     said([["0.10.0 · E21 · новая", "> 0.10.0 · E9 · новая"], "E9", "Basalt: 2 сборки переведены на 0.10.0. Запустились: 0 из 2. На 0.8.0 ещё 1", ["> 0.10.0 · E21 · новая", "× 0.10.0 · E9 · новая · ждут команды агента"]]),
+     "«Перевести остальные…» открыто на том же айдишнике, на который переводили: итог остаётся одним. Этот айдишник сборок не берёт — предложен другой той же версии"),
+
+    ("move_rest_with_commands_waiting", "", """await (async () => { const v = await Visit.open(); await v.moved("basalt", null, ["north-7b"]); v.caravan.engines.basalt.versions[0].ids[0].offers = 2; await v.again(); const before = v.calls.length; await v.press("rest", "basalt");
+        return [v.gone, v.refusal, v.choices, v.win.querySelectorAll("li").length, v.deed, v.calls.length - before]; })()""",
+     said(["Перевести на 0.10.0 · E21 уже нельзя: ждут команды агента.", None, ["> 0.10.0 · E21 · новая · ждут команды агента", "0.8.0 · E33", "0.6.0 · E22"], 0, "Отметьте сборки (выкл)", 0]),
+     "У новой версии ждут команды агента: окно «Перевести остальные…» говорит это само и Каравана не спрашивает"),
+
+    ("move_ticks_of_the_hand_stay", "", moving("basalt", """(c) => { c.arrives("basalt", "0.9.0", ["E43"], 9); c.lost["harbor-12b"] = [{ alias: "a", name: "Ступень", value: "17", known: true }]; const all = c.preview.bind(c);
+        c.preview = (body) => { const answer = all(body); if (body.to.version !== "0.10.0") for (const build of answer.builds) build.lost = []; return answer; }; }""") + """const out = [], look = () => out.push(v.rows.map(([box, name]) => box + name.split(" ").at(-1))), at = async (id) => { await v.choose(`r-${id}`); look(); };
+        look(); await v.tick("c330a", false); await v.tick("c331a"); look(); await at("E43"); await at("E22"); await at("E21"); await v.choose("r-E43"); await v.tick("all", false); await v.tick("c330a"); await at("E21"); await at("E22"); await v.shut(); await v.press("open", "basalt"); look(); return out; })()""",
+     said([["-c331a", "-c332a", "+north-7b"], ["+c331a", "-c332a", "-north-7b"], ["-north-7b", "+c331a", "+c332a"], ["-north-7b", "-c331a", "-c332a", "-ember-30b", "-delta-4b"], ["+c331a", "-c332a", "-north-7b"],
+           ["-c331a", "-c332a", "+north-7b"], ["+north-7b", "-c331a", "-c332a", "-ember-30b", "-delta-4b"], ["-c331a", "-c332a", "+north-7b"]]),
+     "Человек снял и поставил галочки, посмотрел другую версию и вернулся: галочки его. Снятая сборка не отмечена нигде. Поставленная — там, где он видел о сборке то же самое. Окно открыли заново — галочки снова ставит оно"),
+
+    ("move_ticks_after_a_refusal_stay", "", moving() + """v.caravan.refuse["/api/engine-moves/move"] = { error: "x", key: "engineMoveChanged", params: { build: "north-7b" }, status: 409 }; v.caravan.woken["north-7b"] = [{ alias: "a", name: "Слои", value: "4" }]; await v.go(); const boxes = () => v.rows.map((row) => row[0]), out = [boxes()];
+        await v.choose("r-E22"); out.push(boxes()); await v.choose("r-E21"); return [...out, boxes()]; })()""",
+     said([["-", "+", "+"], ["-", "+", "+", "-", "-"], ["-", "+", "+"]]),
+     "После отказа у изменившейся сборки галочки нет. Посмотрели другую версию и вернулись — нет и теперь: человек её ещё не отметил. Остальные, с которыми нажимали, отмечены на обеих"),
+
+    # ── the version it goes to is gone while the window is open
+    ("move_version_is_gone", "", moving() + """const { basalt } = v.caravan.engines, [newest] = basalt.versions, out = [], look = () => out.push([v.gone, v.choices, v.rows.length, v.deed]);
+        newest.bytes = 0; await v.again(); look(); newest.bytes = 9; newest.state = "failed"; await v.again(); look(); newest.state = "installed"; const [id] = newest.ids; newest.ids = []; await v.again(); look();
+        basalt.versions.push({ version: "0.11.0", state: "installed", bytes: 9, ids: [id] }); await v.again(); look(); basalt.versions.pop(); newest.ids = [id]; await v.again(); look(); newest.bytes = 0; await v.again(); await v.choose("r-E22"); await v.choose("r-E33"); look(); return out; })()""",
+     said([["Перевести на 0.10.0 · E21 уже нельзя: нет на машине.", ["> 0.10.0 · E21 · нет на машине", "0.8.0 · E33 · новая", "0.6.0 · E22"], 3, "Перевести 3 сборки (выкл)"],
+           ["Перевести на 0.10.0 · E21 уже нельзя: папка не целая.", ["> 0.10.0 · E21 · папка не целая", "0.8.0 · E33 · новая", "0.6.0 · E22"], 3, "Перевести 3 сборки (выкл)"],
+           ["Перевести на 0.10.0 · E21 уже нельзя: айдишник изменился или удалён.", ["> 0.10.0 · E21 · айдишник изменился или удалён", "0.8.0 · E33 · новая", "0.6.0 · E22"], 3, "Перевести 3 сборки (выкл)"],
+           ["Перевести на 0.10.0 · E21 уже нельзя: айдишник изменился или удалён.", ["> 0.10.0 · E21 · айдишник изменился или удалён", "0.11.0 · E21 · новая", "0.8.0 · E33", "0.6.0 · E22"], 3, "Перевести 3 сборки (выкл)"],
+           [None, ["> 0.10.0 · E21 · новая", "0.8.0 · E33", "0.6.0 · E22"], 3, "Перевести 3 сборки"], [None, ["× 0.10.0 · E21 · нет на машине", "> 0.8.0 · E33 · новая", "0.6.0 · E22"], 2, "Отметьте сборки (выкл)"]]),
+     "Пока окно открыто, новая версия пропала с машины, её папка сломалась, айдишник удалили или переназначили: окно говорит что, выбранной стоит она же, кнопка выключена. Вернулась — кнопка снова работает. Можно выбрать другую"),
+
+    ("move_no_version_is_left", "", moving() + """const { versions } = v.caravan.engines.basalt; for (const one of versions) one.bytes = 0; await v.again(); const out = [v.title, v.gone, v.choices, v.deed]; await v.shut();
+        const other = await Visit.open(); await other.press("open", "basalt"); for (const one of other.caravan.engines.basalt.versions) one.bytes = 0; other.caravan.refuse["/api/engine-moves/move"] = { error: "gone", key: "engineMoveTargetGone", params: { number: "E21", engine: "basalt", version: "0.10.0" }, status: 409 };
+        await other.go(); return [...out, other.title, other.refusal, other.gone, other.deed, other.calls.filter(([path]) => path.endsWith("preview")).length]; })()""",
+     said(["Перевести сборки Basalt", "Перевести на 0.10.0 · E21 уже нельзя: нет на машине.", ["> 0.10.0 · E21 · нет на машине", "× 0.8.0 · E33 · нет на машине", "× 0.6.0 · E22 · нет на машине"], "Перевести 3 сборки (выкл)",
+           "Перевести сборки Basalt", "Айдишник E21 для Basalt 0.10.0 изменился или удалён. Караван ничего не записал.", "Перевести на 0.10.0 · E21 уже нельзя: нет на машине.", "Перевести 3 сборки (выкл)", 1]),
+     "Ни одной версии, на которую можно перевести, не осталось: окно не закрывается, а говорит об этом, и после отказа на нажатие тоже. Лишнего вопроса Каравану нет"),
 
     # ── the write
     ("move_writes", "", moving() + "await v.tick('c330a', false); const out = [v.all, v.deed]; await v.go(); return [...out, v.title, v.calls, v.words('basalt'), v.at]; })()",
      said([["-", "Все сборки со старых версий", "2 из 3"], "Перевести 2 сборки", None, [["engine-moves/preview", {"engine": "basalt", "to": TO_NEW}],
-           ["engine-moves/move", {"engine": "basalt", "to": TO_NEW, "newest": "0.10.0", "builds": [{"cellId": "c331a", "rowId": "r-E33", "lost": [], "same": None}, {"cellId": "c332a", "rowId": "r-E33", "lost": [], "same": None}]}]],
+           ["engine-moves/move", {"engine": "basalt", "to": TO_NEW, "newest": "0.10.0", "builds": [{"cellId": "c331a", "rowId": "r-E33", "lost": [], "woken": [], "same": None}, {"cellId": "c332a", "rowId": "r-E33", "lost": [], "woken": [], "same": None}]}]],
            "Basalt: 2 сборки переведены на 0.10.0. Запустились: 0 из 2. На 0.8.0 ещё 1", "engine-moves-line:basalt"]),
      "Одна запись на все отмеченные сборки, со строкой, на которой каждая стояла; окно закрыто, строка говорит итог, клавиатура на ней"),
 
     ("move_names_what_is_lost", "", moving("llama-server", FRESH) + "await v.tick('all', false); await v.tick('c036a'); await v.go(); return v.calls.at(-1)[1].builds; })()",
-     said([{"cellId": "c036a", "rowId": "r-E3", "lost": ["cache-type"], "same": None}]), "Что сборка теряет, уходит в запись: Караван сверит, что человек видел то же"),
+     said([{"cellId": "c036a", "rowId": "r-E3", "lost": ["cache-type"], "woken": [], "same": None}]), "Что сборка теряет, уходит в запись: Караван сверит, что человек видел то же"),
 
     ("move_all_box", "", moving() + "await v.tick('all', false); const out = [v.all, v.deed]; await v.tick('all'); return [...out, v.all, v.deed]; })()",
      said([["-", "Все сборки со старых версий", "0 из 3"], "Отметьте сборки (выкл)", ["+", "Все сборки со старых версий", "3 из 3"], "Перевести 3 сборки"]), "Галочка «Все» снимает и ставит все"),
@@ -148,6 +201,9 @@ PINS = [
            "Перевести 1 сборку", "do", None, ["c331a"]]),
      "Кто-то переставил сборку, пока окно открыто: отказ в окне, список прочитан заново, галочки остались у тех, кто не изменился"),
 
+    ("move_refused_on_an_older_one", "", moving() + """await v.choose("r-E22"); await v.tick("c330a"); v.caravan.refuse["/api/engine-moves/move"] = { error: "x", key: "engineMoveChanged", params: { build: "north-7b" }, status: 409 }; await v.go(); return [v.refusal !== null, v.choices, v.rows[0], v.deed]; })()""",
+     said([True, ["0.10.0 · E21 · новая", "0.8.0 · E33", "> 0.6.0 · E22"], ["+", "north-7b", "работает · 0.8.0"], "Перевести 1 сборку"]), "Отказ о сборке: версия, которую выбрал человек, на месте"),
+
     ("move_a_build_is_gone", "", moving() + """v.caravan.refuse["/api/engine-moves/move"] = { error: "c332a is not what it was", key: "engineMoveChanged", params: { build: "c332a" }, status: 409 }; const { basalt } = v.caravan.engines; basalt.builds = basalt.builds.filter((build) => build.cellId !== "c332a");
         await v.go(); return [v.refusal, v.rows.map((row) => row[1])]; })()""",
      said(["Сборка harbor-12b (c332a) изменилась, пока окно было открыто. Караван ничего не записал. Проверьте список и отметьте снова.", ["north-7b", "harbor-12b"]]),
@@ -167,17 +223,49 @@ PINS = [
     ("move_refused_and_another_by_now", "", """await (async () => { const at = async (change) => { const v = await Visit.open({ before: (c) => { c.grouped = ["quartz-20b"]; c.engines["ik-llama-cpp"].builds.push({ cellId: "c291a", name: "quartz-4b", on: "E29", run: false, began: null }); } });
             await v.press("open", "ik-llama-cpp"); const before = v.deed; v.caravan.refuse["/api/engine-moves/move"] = { error: "x", key: "engineMoveChanged", params: { build: "quartz-9b" }, status: 409 }; change(v.caravan); await v.go(); return [before, v.rows.map(([box, name]) => [box, name]), v.deed]; };
         return [await at((c) => { c.lost["quartz-9b"] = [{ alias: "a", name: "Слои", value: "4", known: false }]; c.same["quartz-20b"] = { cellId: "c300a", name: "", stands: true }; }),
+                await at((c) => { c.woken["quartz-9b"] = [{ alias: "a", name: "Слои", value: "4" }]; }),
                 await at((c) => { c.refused["quartz-9b"] = { error: "no", key: "engineMoveOffersWait", params: { number: "E35" } }; Object.assign(c, { grouped: [], nowhere: ["quartz-20b"] }); })]; })()""",
-     said([["Перевести 3 сборки", [["-", "quartz-9b"], ["-", "quartz-20b"], ["+", "quartz-4b"]], "Перевести 1 сборку"], ["Перевести 3 сборки", [["×", "quartz-9b"], ["-", "quartz-20b"], ["+", "quartz-4b"]], "Перевести 1 сборку"]]),
-     "Пока окно было открыто, сборка стала терять настройку, стала такой же, как другая, её нельзя переводить или ей не нашлось карты в группе: после отказа каждая такая без галочки, человек этого не видел"),
+     said([["Перевести 3 сборки", [["-", "quartz-9b"], ["-", "quartz-20b"], ["+", "quartz-4b"]], "Перевести 1 сборку"], ["Перевести 3 сборки", [["-", "quartz-9b"], ["+", "quartz-20b"], ["+", "quartz-4b"]], "Перевести 2 сборки"],
+           ["Перевести 3 сборки", [["×", "quartz-9b"], ["-", "quartz-20b"], ["+", "quartz-4b"]], "Перевести 1 сборку"]]),
+     "Пока окно было открыто, сборка стала терять настройку, стала такой же, как другая, у неё заработает ещё одна настройка, её нельзя переводить или ей не нашлось карты в группе: после отказа каждая такая без галочки, человек этого не видел"),
 
     ("move_opened_anew", "", moving() + """v.caravan.refuse["/api/engine-moves/move"] = { error: "x", key: "engineRemovalRuns", params: { engine: "basalt" }, status: 409 }; await v.go(); const out = [v.refusal]; await v.shut(); await v.press("open", "basalt"); return [...out, v.refusal]; })()""",
      said(["Basalt: старые версии сейчас удаляются. Дождитесь конца.", None]), "Окно закрыли и открыли снова: прошлого отказа в нём нет"),
 
     ("move_target_is_gone", "", moving() + """v.caravan.refuse["/api/engine-moves/move"] = { error: "gone", key: "engineMoveTargetGone", params: { number: "E21", engine: "basalt", version: "0.10.0" }, status: 409 };
-        v.caravan.engines.basalt.builds = v.caravan.engines.basalt.builds.filter((b) => b.on !== "E21"); v.caravan.engines.basalt.versions.find((one) => one.version === "0.10.0").ids = []; await v.go(); return [v.refusal, v.choices, v.rows, v.deed]; })()""",
-     said(["Айдишник E21 для Basalt 0.10.0 изменился или удалён. Караван ничего не записал.", ["> 0.8.0 · E33 · новая", "0.6.0 · E22"], [], "Отметьте сборки (выкл)"]),
-     "Айдишник, на который переводили, удалили: отказ, окно выбирает другую версию"),
+        v.caravan.engines.basalt.builds = v.caravan.engines.basalt.builds.filter((b) => b.on !== "E21"); v.caravan.engines.basalt.versions.find((one) => one.version === "0.10.0").ids = []; await v.go(); return [v.refusal, v.gone, v.choices, v.rows, v.deed]; })()""",
+     said(["Айдишник E21 для Basalt 0.10.0 изменился или удалён. Караван ничего не записал.", "Перевести на 0.10.0 · E21 уже нельзя: айдишник изменился или удалён.",
+           ["> 0.10.0 · E21 · айдишник изменился или удалён", "0.8.0 · E33 · новая", "0.6.0 · E22"], BASALT_ROWS, "Перевести 3 сборки (выкл)"]),
+     "Айдишник, на который переводили, удалили: отказ, выбранной стоит та же версия, и кнопка выключена. Другую версию выбирает человек, а не окно"),
+
+    ("move_to_an_older_one_that_is_gone", "", moving() + """const { basalt } = v.caravan.engines, out = [], look = () => out.push(v.choices, v.rows.map(([box, name]) => box + name.split(" ").at(-1)), v.deed);
+        await v.choose("r-E22"); for (const cell of ["c330a", "c331a", "c210a", "c211a"]) await v.tick(cell); const old = basalt.versions.find((one) => one.version === "0.6.0"); basalt.versions.push({ version: "0.7.0", state: "installed", bytes: 9, ids: old.ids }); old.ids = [];
+        v.caravan.build("basalt", "ember-30b").on = "E33"; v.caravan.refuse["/api/engine-moves/move"] = { error: "gone", key: "engineMoveTargetGone", params: { number: "E22", engine: "basalt", version: "0.6.0" }, status: 409 };
+        await v.go(); out.push(v.refusal, v.gone); look(); const sent = v.calls.length; out.push(await v.go().then(() => "written", (shut) => shut.message), v.calls.length - sent); v.caravan.refuse = {}; await v.choose("r-E21"); look(); await v.choose("r-E22"); look(); await v.go(); const { to, builds = [] } = v.calls.at(-1)[1];
+        return [...out, to, builds.map((one) => one.cellId), v.words("basalt")]; })()""",
+     said(["Айдишник E22 для Basalt 0.6.0 изменился или удалён. Караван ничего не записал.", "Перевести на 0.6.0 · E22 уже нельзя: айдишник изменился или удалён.",
+           ["> 0.6.0 · E22 · айдишник изменился или удалён", "0.10.0 · E21 · новая", "0.8.0 · E33", "0.7.0 · E22"], ["+north-7b", "+c331a", "-c332a", "+ember-30b", "+delta-4b"], "Перевести 4 сборки (выкл)", "the main button is shut", 0,
+           ["> 0.10.0 · E21 · новая", "0.8.0 · E33", "0.7.0 · E22"], ["+north-7b", "+c331a", "-c332a", "+ember-30b"], "Перевести 3 сборки",
+           ["0.10.0 · E21 · новая", "0.8.0 · E33", "> 0.7.0 · E22"], ["+north-7b", "+c331a", "-c332a", "-ember-30b", "+delta-4b"], "Перевести 3 сборки", {"number": "E22", "rowId": "r-E22", "version": "0.7.0"}, ["c330a", "c331a", "c211a"],
+           "Basalt: 3 сборки переведены на 0.7.0. Запустились: 0 из 3"]),
+     "Человек выбрал старую версию, её айдишник тем временем переставили: после отказа в списке та же версия, кнопка выключена, второе нажатие ничего не шлёт. Выбрал другую — кнопка включена, галочки его: сама после отказа не отмечается ни одна, и на новой версии тоже"),
+
+    ("move_none_joins_after_a_refusal", "", moving("basalt", """(c) => { c.build("basalt", "north-7b").on = "E22"; }""") + """const { basalt } = v.caravan.engines, boxes = () => v.rows.map(([box, name]) => box + name.split(" ").at(-1)), out = [];
+        await v.choose("r-E33"); out.push(boxes()); const mid = basalt.versions.find((one) => one.version === "0.8.0"); basalt.versions.push({ version: "0.7.0", state: "installed", bytes: 9, ids: mid.ids }); mid.ids = [];
+        v.caravan.refuse["/api/engine-moves/move"] = { error: "gone", key: "engineMoveTargetGone", params: { number: "E33", engine: "basalt", version: "0.8.0" }, status: 409 }; await v.go(); await v.choose("r-E21"); out.push(boxes(), v.deed);
+        await v.shut(); await v.press("open", "basalt"); return [...out, boxes()]; })()""",
+     said([["+north-7b"], ["+north-7b", "-c331a", "-c332a"], "Перевести 1 сборку", ["+north-7b", "+c331a", "+c332a"]]),
+     "Нажали с одной сборкой и получили отказ. На другой версии в списке есть и те, которых при нажатии не было: окно их не отмечает. Открыли заново — отмечает снова само"),
+
+    ("move_rest_refused_where_commands_wait", "", """await (async () => { const v = await Visit.open({ before: (c) => { c.engines.basalt.versions[0].ids.push({ number: "E9", rowId: "r-E9", commands: 6, name: null, offers: 0, refusal: null }); } });
+        await v.press("open", "basalt"); await v.choose("r-E9"); await v.tick("all", false); await v.tick("c330a"); await v.go(); await v.press("rest", "basalt"); v.caravan.engines.basalt.versions[0].ids[1].offers = 1;
+        v.caravan.refuse["/api/engine-moves/move"] = { error: "x", key: "engineMoveOffersWait", params: { number: "E9" }, status: 409 }; await v.go(); return [v.refusal, v.gone, v.choices.slice(0, 2), v.deed]; })()""",
+     said([OFFERS_WAIT.replace("E21", "E9"), "Перевести на 0.10.0 · E9 уже нельзя: ждут команды агента.", ["0.10.0 · E21 · новая", "> 0.10.0 · E9 · новая · ждут команды агента"], "Перевести 2 сборки (выкл)"]),
+     "«Перевести остальные…»: пока окно открыто, агент предложил команды. После отказа выбранным стоит тот же айдишник, хотя у версии есть другой, и кнопка выключена"),
+
+    ("move_refused_and_the_engine_is_gone", "", moving() + """delete v.caravan.engines.basalt; v.caravan.refuse["/api/engine-moves/move"] = { error: "gone", key: "engineMoveTargetGone", params: { number: "E21", engine: "basalt", version: "0.10.0" }, status: 409 };
+        await v.go(); return [v.title, v.lines.length, v.calls.filter(([path]) => path.endsWith("preview")).length]; })()""",
+     said([None, 2, 1]), "Движка больше нет, и нажатие получило отказ: окно закрывается и ни о чём больше не спрашивает"),
 
     ("move_nothing_left", "", moving() + """for (const b of v.caravan.engines.basalt.builds) b.on = "E21"; await v.choose("r-E21"); return [seen(v.win.hit('[data-t="engine-move-says"]')), v.win.querySelectorAll("li").length, v.deed]; })()""",
      said(["Переводить нечего: все сборки движка уже на 0.10.0.", 0, "Отметьте сборки (выкл)"]), "Все сборки уже там: окно так и говорит"),
@@ -224,21 +312,24 @@ PINS = [
     # ── «Удалить старые версии …»: every state of the table
     ("remove_opens", "", removing() + "return [v.title, v.win.className.includes('is-danger'), v.rows, v.notes, v.deed]; })()",
      said(["Удалить старые версии Basalt", True, [["×", "0.8.0 E33", "347 МиБ", "на ней 3 сборки, сначала переведите их"], ["+", "0.6.0 E22", "291 МиБ"]],
-           ["С alpha-pc уйдёт папка этой версии.", "Из Каравана уйдёт айдишник E22 с его командами.", NO_RETURN], "Удалить 1 версию · 291 МиБ"]),
+           ["С alpha-pc уйдёт папка версии 0.6.0.", "Из Каравана уйдёт айдишник E22 с его командами.", NO_RETURN], "Удалить 1 версию · 291 МиБ"]),
      "До перевода: версию со сборками отметить нельзя, свободная отмечена; окно называет, что уйдёт и чего не вернуть"),
 
     ("remove_still_runs", "", removing(more="""await v.moved("basalt");""") + "return [v.rows, v.deed]; })()",
      said([[["×", "0.8.0 E33", "347 МиБ", "на ней ещё работают north-7b, harbor-12b (c331a) и harbor-12b (c332a)"], ["+", "0.6.0 E22", "291 МиБ"]], "Удалить 1 версию · 291 МиБ"]), "Процессы ещё работают из папки версии: отметить нельзя, названы все"),
 
     ("remove_after_all_started", "", removing(more="""await v.moved("basalt"); v.caravan.start("basalt"); await v.again();""") + "const out = [v.rows, v.notes, v.deed]; await v.tick('0.6.0', false); out.push(v.notes, v.deed); await v.go(); return [...out, v.title, v.calls.at(-1), v.words('basalt'), v.at]; })()",
-     said([[["+", "0.8.0 E33", "347 МиБ"], ["+", "0.6.0 E22", "291 МиБ"]], ["С alpha-pc уйдут папки этих версий.", "Из Каравана уйдут айдишники E33 и E22 с их командами.", NO_RETURNS], "Удалить 2 версии · 638 МиБ",
-           ["С alpha-pc уйдёт папка этой версии.", "Из Каравана уйдёт айдишник E33 с его командами.", NO_RETURN], "Удалить 1 версию · 347 МиБ", None,
+     said([[["+", "0.8.0 E33", "347 МиБ"], ["+", "0.6.0 E22", "291 МиБ"]], ["С alpha-pc уйдут папки версий 0.8.0 и 0.6.0.", "Из Каравана уйдут айдишники E33 и E22 с их командами.", NO_RETURNS], "Удалить 2 версии · 638 МиБ",
+           ["С alpha-pc уйдёт папка версии 0.8.0.", "Из Каравана уйдёт айдишник E33 с его командами.", NO_RETURN], "Удалить 1 версию · 347 МиБ", None,
            ["engine-moves/remove", {"engine": "basalt", "versions": [{"version": "0.8.0", "rowIds": ["r-E33"]}]}], "Basalt: удаляю 0.8.0…", "engine-moves-line:basalt"]),
      "Все запустились на новой: отмечены обе. Удаляют без второго вопроса; окно закрыто, строка говорит, что идёт"),
 
+    ("remove_dated_versions", "", removing("ik-llama-cpp", more="""await v.moved("ik-llama-cpp"); v.caravan.start("ik-llama-cpp"); await v.again();""") + "return [v.rows.map(([box, name]) => [box, name]), v.notes[0]]; })()",
+     said([[["+", "2026-12-22-1a2b3c4 E29"], ["+", "t0002 E30"]], "С alpha-pc уйдут папки версий 22.12 и t0002."]), "Версию, названную днём, фраза под списком зовёт днём, как и полоса"),
+
     ("remove_not_proved_yet", "", removing(more="""for (const b of v.caravan.engines.basalt.builds) Object.assign(b, { run: false, began: null }); await v.moved("basalt");""") + "const out = [v.rows, v.deed]; await v.tick('0.8.0'); return [...out, v.rows[0][0], v.notes, v.deed]; })()",
      said([[["-", "0.8.0 E33", "347 МиБ", "3 сборки ушли с неё и ещё не запустились на 0.10.0"], ["+", "0.6.0 E22", "291 МиБ"]], "Удалить 1 версию · 291 МиБ", "+",
-           ["С alpha-pc уйдут папки этих версий.", "Из Каравана уйдут айдишники E33 и E22 с их командами.", "! Если сборка не запустится на 0.10.0, вернуть её будет некуда."], "Удалить 2 версии · 638 МиБ"]),
+           ["С alpha-pc уйдут папки версий 0.8.0 и 0.6.0.", "Из Каравана уйдут айдишники E33 и E22 с их командами.", "! Если сборка не запустится на 0.10.0, вернуть её будет некуда."], "Удалить 2 версии · 638 МиБ"]),
      "Сборки ушли, но на новой ещё не запускались: галочки нет, поставить можно, и окно предупреждает"),
 
     ("remove_not_proved_and_a_newer_came", "", removing(more="""for (const b of v.caravan.engines.basalt.builds) Object.assign(b, { run: false, began: null }); await v.moved("basalt"); v.caravan.arrives("basalt", "0.11.0", ["E40"], 5); await v.again();""") + "return v.rows.map(([, name, , why]) => [name, why ?? null]); })()",
@@ -267,14 +358,37 @@ PINS = [
 
     ("remove_strata", "", removing("strata") + "return [v.rows, v.notes, v.deed]; })()",
      said([[["+", "v0.2.28 E7", "1,8 ГиБ"], ["+", "v0.2.24 без айдишника", "840 МиБ"], ["+", "v0.2.19 E6", "—", "папки на alpha-pc нет, уйдёт только айдишник"]],
-           ["С alpha-pc уйдут папки этих версий.", "Из Каравана уйдут айдишники E7 и E6 с их командами.", NO_RETURNS], "Удалить 3 версии · 2,6 ГиБ"]),
+           ["С alpha-pc уйдут папки версий v0.2.28 и v0.2.24.", "Из Каравана уйдут айдишники E7 и E6 с их командами.", NO_RETURNS], "Удалить 3 версии · 2,6 ГиБ"]),
      "Папка без айдишника и айдишник без папки: обе отмечены, строка говорит, чего нет"),
 
-    ("remove_named_and_not_whole", "", removing("strata", """(c) => { const at = (name) => c.engines.strata.versions.find((one) => one.version === name); at("v0.2.28").named = [{ number: null, builds: [{ cellId: "c310a", name: "dune-8b", hostId: "alpha", running: false }] }, { number: "E31", builds: [] }];
+    ("remove_takes_their_own_launch", "", removing("strata", """(c) => { const own = (name, adapter) => { c.engines.strata.versions.find((one) => one.version === name).ids[0].launch = { command: "{home}/run.sh", health: "/ready", adapter }; };
+        own("v0.2.28", { current: 1, ready: true, files: [], revisions: [] }); own("v0.2.19", null); }""") + """const said = () => v.notes.slice(2, -1), out = [said()]; await v.tick("v0.2.28", false); out.push(said()); await v.tick("v0.2.28");
+        v.caravan.engines.strata.versions.find((one) => one.version === "v0.2.19").ids[0].launch.adapter = { current: 1, ready: false, files: [], revisions: [] }; await v.again(); return [...out, said()]; })()""",
+     said([["Вместе с айдишником E7 уйдут его строка запуска и переходник.", "Вместе с айдишником E6 уйдёт его строка запуска."], ["Вместе с айдишником E6 уйдёт его строка запуска."],
+           ["Вместе с айдишниками E7 и E6 уйдут их строки запуска и переходники."]]),
+     "Удаляют несколько версий: окно называет айдишники, с которыми уйдут строка запуска и переходник, — только отмеченные"),
+
+    ("remove_named_and_not_whole", "", removing("strata", """(c) => { const at = (name) => c.engines.strata.versions.find((one) => one.version === name); at("v0.2.28").named = [{ number: null, builds: [{ cellId: "c310a", name: "dune-8b", hostId: "alpha", running: false }], places: [{ kind: "field", name: "COMMAND" }, { kind: "field", name: "WORKDIR" }] },
+                                                                       { number: "E31", builds: [], places: [{ kind: "line", name: null }] }];
         at("v0.2.24").state = "interrupted"; at("v0.2.19").ids.push({ number: "E60", rowId: "r-E60", commands: 0, name: null, offers: 0, refusal: null }); }""") + "const out = [v.rows, v.deed]; await v.tick('v0.2.24'); return [...out, v.rows[1][0], v.deed]; })()",
-     said([[["×", "v0.2.28 E7", "1,8 ГиБ", "её папку называют dune-8b и E31: сначала уберите путь"], ["-", "v0.2.24 без айдишника", "840 МиБ", "папка не целая: её ещё ставят или установка прервалась"],
+     said([[["×", "v0.2.28 E7", "1,8 ГиБ", "её папку называют dune-8b (поле COMMAND и поле WORKDIR) и E31 (строка запуска): сначала уберите путь"], ["-", "v0.2.24 без айдишника", "840 МиБ", "папка не целая: установка прервана"],
             ["+", "v0.2.19 E6, E60", "—", "папки на alpha-pc нет, уйдут только айдишники"]], "Удалить 1 версию", "+", "Удалить 2 версии · 840 МиБ"]),
-     "Папку называют путём — отметить нельзя, названы сборка и айдишник; папка не целая — без галочки, но можно; у версии два айдишника — уйдут оба"),
+     "Папку называют путём — отметить нельзя, названы сборка и айдишник, и у каждого место пути; папка не целая — без галочки, но можно; у версии два айдишника — уйдут оба"),
+
+    ("remove_named_place_by_place", "", """await (async () => { const { EngineAges } = await j("engine-ages.js"), { EngineVersionNeed } = await j("engine-version-need.js"), place = (kind, name = null) => ({ kind, name }), said = [];
+        const build = { cellId: "c310a", name: "<b>dune</b>", hostId: "alpha", running: false }, one = { version: "0.2.28", ids: [], folders: [{ hostId: "alpha", name: "alpha-pc", bytes: 1 }], builds: [], runs: [], left: [],
+          named: [{ number: null, builds: [build], places: [place("value", "Шаблон чата"), place("field", "ENV")] }, { number: "E31", builds: [build], places: [place("line"), place("command", "Плагин")] }] };
+        for (const code of ["ru", "ar"]) { await I.setLang(code); said.push(new EngineVersionNeed(new EngineAges({ engine: "strata", versions: [one], last: null })).state(one).why[0]); } await I.setLang("ru"); return said; })()""",
+     said(["её папку называют <bdi>&lt;b&gt;dune&lt;/b&gt;</bdi> (настройка «<bdi>Шаблон чата</bdi>» и поле <bdi>ENV</bdi>) и <bdi>E31</bdi> (строка запуска и команда настройки «<bdi>Плагин</bdi>»): сначала уберите путь",
+           "يذكر <bdi>&lt;b&gt;dune&lt;/b&gt;</bdi> (الإعداد «<bdi>Шаблон чата</bdi>» والحقل <bdi>ENV</bdi>) و<bdi>E31</bdi> (أمر التشغيل وأمر الإعداد «<bdi>Плагин</bdi>») مجلده: أزل المسار أولًا"]),
+     "Путь стоит в значении настройки, в поле, в строке запуска и в команде настройки: каждое место названо своими словами, имена стоят отдельно и разметкой не становятся"),
+
+    ("the_release_before", "", """await (async () => { const build = (cellId, name) => ({ cellId, name, hostId: "alpha", running: false }), v = await Visit.open({ before: (c) => {
+          const preview = c.preview.bind(c); c.preview = (asked) => { const said = preview(asked); for (const one of said.builds) delete one.woken; return said; };
+          c.engines.strata.versions.find((one) => one.version === "v0.2.28").named = [{ number: null, builds: [build("c310a", "dune-8b"), build("c311a", "gale-9b")] }, { number: "E31", builds: [] }]; } }), out = [v.lines.length];
+        await v.press("open", "basalt"); out.push(v.rows, v.deed); await v.go(); out.push(v.calls.at(-1)[0]); await v.press("remove", "strata"); return [...out, v.rows[0]]; })()""",
+     said([3, BASALT_ROWS, "Перевести 3 сборки", "engine-moves/move", ["×", "v0.2.28 E7", "1,8 ГиБ", "её папку называют dune-8b, gale-9b и E31: сначала уберите путь"]]),
+     "Караван вернули на прежний выпуск, а страница открыта: он не говорит ни о настройках, которые начнут действовать, ни о месте пути. Полоса и окна работают, как на нём"),
 
     ("remove_opened_anew", "", removing("strata") + "await v.tick('v0.2.24', false); const out = [v.deed]; await v.shut(); await v.press('remove', 'strata'); return [...out, v.rows.map((row) => row[0]), v.deed]; })()",
      said(["Удалить 2 версии · 1,8 ГиБ", ["+", "+", "+"], "Удалить 3 версии · 2,6 ГиБ"]), "Галочку сняли, окно закрыли и открыли снова: оно решает само, как в первый раз"),
@@ -292,7 +406,7 @@ PINS = [
      said(["Отметьте сборки (выкл)", ["+", "+", "+"], "Перевести 3 сборки"]), "Отказ перечитывался, окно закрыли и открыли снова: конец старого чтения не ставит в новое окно прежние галочки"),
 
     ("remove_from_two_machines", "", removing("basalt", """(c) => { c.engines.basalt.versions.find((one) => one.version === "0.6.0").beside = [{ hostId: "beta", name: "beta-pc", online: false, state: "installed", bytes: 304998969 }]; }""") + "return [v.rows[1], v.notes[0], v.deed]; })()",
-     said([["+", "0.6.0 E22", "582 МиБ"], "С alpha-pc и beta-pc уйдёт папка этой версии.", "Удалить 1 версию · 582 МиБ"]), "Папка на двух машинах: окно называет обе и считает обе"),
+     said([["+", "0.6.0 E22", "582 МиБ"], "С alpha-pc и beta-pc уйдёт папка версии 0.6.0.", "Удалить 1 версию · 582 МиБ"]), "Папка на двух машинах: окно называет обе и считает обе"),
 
     ("remove_none_ticked", "", removing() + "await v.tick('0.6.0', false); return [v.notes, v.deed]; })()", said([[], "Отметьте версии (выкл)"]), "Ничего не отмечено — удалять нечего"),
 
@@ -327,7 +441,7 @@ PINS = [
      "Сборка вернулась на версию и ушла снова: галочка, поставленная до этого, уходит. Поставленная рукой под предупреждением стоит и после запуска"),
 
     ("remove_no_longer_whole", "", removing("strata") + """const at = (state) => { v.caravan.engines.strata.versions.find((one) => one.version === "v0.2.24").state = state; return v.again(); }, out = [v.rows[1]]; await at("installing"); out.push(v.rows[1], v.deed); await at("installed"); return [...out, v.rows[1]]; })()""",
-     said([["+", "v0.2.24 без айдишника", "840 МиБ"], ["-", "v0.2.24 без айдишника", "840 МиБ", "папка не целая: её ещё ставят или установка прервалась"], "Удалить 2 версии · 1,8 ГиБ", ["-", "v0.2.24 без айдишника", "840 МиБ"]]),
+     said([["+", "v0.2.24 без айдишника", "840 МиБ"], ["-", "v0.2.24 без айдишника", "840 МиБ", "папка не целая: ставится"], "Удалить 2 версии · 1,8 ГиБ", ["-", "v0.2.24 без айдишника", "840 МиБ"]]),
      "Агент ставит версию заново, папка больше не целая: галочка уходит и сама не возвращается"),
 
     ("remove_left_again_under_a_tick", "", removing(more="""for (const b of v.caravan.engines.basalt.builds) Object.assign(b, { run: false, began: null }); await v.moved("basalt");""") + """await v.tick("0.8.0"); const out = [v.rows[0][0]]; v.caravan.start("basalt"); await v.again(); out.push(v.rows[0]);

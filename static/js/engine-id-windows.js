@@ -11,6 +11,7 @@ import { EngineAdding } from "./engine-adding.js";
 import { EngineGroups } from "./engine-groups.js";
 import { EngineIdForm } from "./engine-id-form.js";
 import { EngineIdLabel } from "./engine-id-label.js";
+import { EngineIdLaunchView } from "./engine-id-launch-view.js";
 import { EngineIdLaunchWindow } from "./engine-id-launch-window.js";
 import { EngineInstallWindow } from "./engine-install-window.js";
 import { EngineOffersWindow } from "./engine-offers-window.js";
@@ -19,12 +20,24 @@ import { IsolatedWords } from "./isolated-words.js";
 import { Button } from "./ui-parts.js";
 import { escapeHtml, toast } from "./utils.js";
 
+/** Why a write of an engine ID was not done. No answer of the caravan's own — the way there broke, a gateway answered instead —: it may have been done, and the table,
+ *  read again, tells. */
+class EngineIdRefusal extends AliasRefusal {
+  get unanswered() { return !this.error.data; }
+
+  get words() { return this.unanswered ? t("engineIdsNoAnswer") : super.words; }
+}
+
 export class EngineIdWindows {
   /** An assembly as the windows name it: its number and its name, «c8101 (Qwen3 chat)»; one of them when the other is missing or the same. */
   static cell(one) {
     const id = String(one.cellId || ""), name = String(one.name || "");
     return id && name && id !== name ? `${id} (${name})` : name || id;
   }
+
+  static cellsHtml(cells) { return `<ul>${cells.map((one) => `<li><bdi>${escapeHtml(EngineIdWindows.cell(one))}</bdi></li>`).join("")}</ul>`; }
+
+  static cancelHtml() { return new Button({ kind: "quiet", text: t("cancel"), attrs: 'dir="auto" data-win-close' }).html(); }
 
   /** `doc`: the page's document; `ids`: EngineIds; `choices`: EngineIdChoices; `machines`: the machines with a scout, which «Поставить
    *  движок» offers (EngineInstalled.machines); `add`: adds an engine to the caravan (EngineAdding) and gives the words of a refusal, "" for none. */
@@ -34,7 +47,7 @@ export class EngineIdWindows {
     this.launchWin = new EngineIdLaunchWindow({ doc, ids });
     this.installWin = new EngineInstallWindow({ doc, call: ids.call, machines });
     this.offersWin = new EngineOffersWindow({ doc, ids });
-    this.form = null; this.moves = null; this.error = null; this.token = 0; this.seen = false;
+    this.form = null; this.moves = null; this.refusal = null; this.token = 0; this.seen = false;
   }
 
   get isOpen() { return this.win.isOpen || this.launchWin.isOpen || this.installWin.isOpen || this.offersWin.isOpen; }
@@ -49,6 +62,35 @@ export class EngineIdWindows {
 
   /** «Принять команды» of engine ID `number` (#714): the commands its agent offered. */
   openOffers(number) { return this.offersWin.open(number); }
+
+  /** The page was drawn anew, so a write may have begun or ended: the button that asks for one is shut or open by it, and stands where it stood. */
+  follow() {
+    const button = this.win.find("[data-engine-id-write]");
+    if (button) button.disabled = !this.canWrite();
+  }
+
+  /** Whether `dialog`, which asked for a write, is still the window open here. One the person shut is not opened by a late answer, and the window opened since is left
+   *  alone: the page says the refusal then. */
+  stands(dialog, refusal) {
+    const stands = this.win.dialog === dialog;
+    if (!stands && refusal) toast(refusal.words);
+    return stands;
+  }
+
+  /** A write asked for: `{done, answer, refusal}`, `refusal` — why it was not done; none while another write is on its way. */
+  async send(path, body) {
+    const { done, error, answer } = await this.ids.write(path, body);
+    return { done, answer, refusal: error && new EngineIdRefusal(error) };
+  }
+
+  /** The write a window of one question asks for: done, it goes; refused, it says why. `body`: what it draws. */
+  async ask(path, asked, body) {
+    const { dialog } = this.win, { done, refusal } = await this.send(path, asked);
+    if (!this.stands(dialog, refusal)) return;
+    if (done) this.win.close(); else { this.refusal = refusal; this.win.paint({ body: body() }); }
+  }
+
+  refusedHtml() { return this.refusal ? this.refusal.html('data-t="engine-id-error"') : ""; }
 
   // ── «＋ Engine ID» and «Reassign…» ───────────────────────────────────────────────────────────────────
 
@@ -68,7 +110,7 @@ export class EngineIdWindows {
   }
 
   begin(hook, closeHook, title) {
-    this.moves = null; this.error = null; this.seen = false; this.writing = false;
+    this.moves = null; this.refusal = null; this.seen = false; this.writing = false;
     // The ID a write has made already, and why its engine was not added after it.
     this.made = ""; this.unadded = "";
     this.win.open({ title, hook, closeHook, cls: "engine-id-window", body: this.formHtml(), foot: this.formFoot(),
@@ -87,13 +129,14 @@ export class EngineIdWindows {
   /** What the window asks of the controller for «What moves»: the same body a write sends. */
   async read() {
     const mine = ++this.token;
-    if (!this.form.ready) return this.repaint();
-    this.moves = null; this.error = null; this.repaint();
+    // A write nobody answered may have been done: this window asks for no other, or there would be two IDs.
+    if (!this.form.ready || this.refusal?.unanswered) return this.repaint();
+    this.moves = null; this.refusal = null; this.repaint();
     try {
       const moves = await this.ids.preview(this.form.body());
       if (mine === this.token) { this.moves = moves; this.seen = true; }
     } catch (error) {
-      if (mine === this.token) this.error = error;
+      if (mine === this.token) this.refusal = new AliasRefusal(error);
     }
     if (mine === this.token) this.repaint();
   }
@@ -114,89 +157,87 @@ export class EngineIdWindows {
     const list = this.choices.list({ all: this.isNew });
     // An ID whose engine is not offered (a command-only ID, an engine taken out of the caravan) keeps its own option: the select never
     // shows an engine the form does not hold.
-    const customOpt = this.isNew
-      ? `<option value="${EngineIdForm.CUSTOM}"${this.form.custom ? " selected" : ""}>${escapeHtml(t("engineIdsNewCustomEngine"))}</option>` : "";
-    const own = this.form.custom || list.some((one) => one.id === this.form.engine) ? ""
-      : `<option value="${escapeHtml(this.form.engine)}" selected>${escapeHtml(this.form.engine ? this.choices.label(this.form.engine) : t("paramsEngineNone"))}</option>`;
-    return own + list.map((one) => `<option value="${escapeHtml(one.id)}"${!this.form.custom && one.id === this.form.engine ? " selected" : ""}>${escapeHtml(one.label)}</option>`).join("") + customOpt;
+    const { custom, engine } = this.form, option = (id, label, on) => `<option dir="auto" value="${escapeHtml(id)}"${on ? " selected" : ""}>${escapeHtml(label)}</option>`;
+    const own = custom || list.some((one) => one.id === engine) ? "" : option(engine, engine ? this.choices.label(engine) : t("paramsEngineNone"), true);
+    return own + list.map((one) => option(one.id, one.label, !custom && one.id === engine)).join("") + (this.isNew ? option(EngineIdForm.CUSTOM, t("engineIdsNewCustomEngine"), custom) : "");
   }
 
   customLaunchHtml() {
     const f = this.form;
     return `<div class="engine-id-two">`
-      + `<label><span>${escapeHtml(t("engineIdsCustomEngineFolder"))}</span><input data-engine-id-field="customEngine" data-t="engine-id-custom-engine" value="${escapeHtml(f.customEngine)}" placeholder="polystrata"></label>`
-      + `<label><span>${escapeHtml(t("engineIdsCustomVersionFolder"))}</span><input data-engine-id-field="customExact" data-t="engine-id-custom-exact" value="${escapeHtml(f.exact)}" placeholder="v0.2.20"></label></div>`
-      + `<div class="eid-field"><label>${escapeHtml(t("engineIdsLaunchCommand"))}</label><textarea class="eid-textarea" data-engine-id-field="launchCommand" data-t="engine-id-custom-command" placeholder="{home}/run.sh --model {model} --host {host} --port {port} {commands}">${escapeHtml(f.launchCommand)}</textarea></div>`
-      + `<div class="eid-field"><label>${escapeHtml(t("engineIdsLaunchHealth"))}</label><input class="eid-input" data-engine-id-field="launchHealth" data-t="engine-id-custom-health" value="${escapeHtml(f.launchHealth)}"></div>`;
+      + `<label><span dir="auto">${escapeHtml(t("engineIdsCustomEngineFolder"))}</span><input data-engine-id-field="customEngine" data-t="engine-id-custom-engine" value="${escapeHtml(f.customEngine)}" placeholder="polystrata"></label>`
+      + `<label><span dir="auto">${escapeHtml(t("engineIdsCustomVersionFolder"))}</span><input data-engine-id-field="customExact" data-t="engine-id-custom-exact" value="${escapeHtml(f.exact)}" placeholder="v0.2.20"></label></div>`
+      + `<div class="eid-field"><label dir="auto">${escapeHtml(t("engineIdsLaunchCommand"))}</label><textarea class="eid-textarea" data-engine-id-field="launchCommand" data-t="engine-id-custom-command" placeholder="{home}/run.sh --model {model} --host {host} --port {port} {commands}">${escapeHtml(f.launchCommand)}</textarea></div>`
+      + `<div class="eid-field"><label dir="auto">${escapeHtml(t("engineIdsLaunchHealth"))}</label><input class="eid-input" data-engine-id-field="launchHealth" data-t="engine-id-custom-health" value="${escapeHtml(f.launchHealth)}"></div>`;
   }
 
   /** The rule of the version: «by package — now …» and «exact» with its versions; an engine with no package versions says it has none. */
   versionHtml() {
     if (this.form.custom) return this.customLaunchHtml();
     const form = this.form, pin = this.choices.pin(this.choices.row(form.engine));
-    if (form.kind === "none") return `<p class="engine-id-note" data-t="engine-id-version-none">${escapeHtml(t("engineIdsVerNone"))}</p>`;
+    if (form.kind === "none") return `<p class="engine-id-note" dir="auto" data-t="engine-id-version-none">${escapeHtml(t("engineIdsVerNone"))}</p>`;
     // The version the ID stands on stays in the select even when no machine reports it now: it is what the form holds.
     const known = this.choices.versions(form.engine);
     const versions = form.exact && !known.includes(form.exact) ? [...known, form.exact] : known;
     const exact = versions.length
       ? `<select data-engine-id-field="exact" data-t="engine-id-exact"${form.kind === "exact" ? "" : " disabled"}>${versions.map((one) => `<option value="${escapeHtml(one)}"${one === form.exact ? " selected" : ""}>${escapeHtml(one)}</option>`).join("")}</select>`
-      : `<small>${escapeHtml(t("engineIdsVerNoExact"))}</small>`;
+      : `<small dir="auto">${escapeHtml(t("engineIdsVerNoExact"))}</small>`;
     const option = (kind, words, note, extra = "") => `<label class="engine-id-opt${form.kind === kind ? " is-on" : ""}"><input type="radio" name="engine-id-kind" value="${kind}"`
       + ` data-engine-id-field="kind" data-t="engine-id-kind" data-t-id="${kind}"${form.kind === kind ? " checked" : ""}${kind === "exact" && !versions.length ? " disabled" : ""}>`
-      + `<span><b>${escapeHtml(words)}</b><small>${escapeHtml(note)}</small></span>${extra}</label>`;
-    return `<fieldset class="engine-id-versions"><legend>${escapeHtml(t("engineIdsFieldVersion"))}</legend>`
-      + option("package", t("engineIdsVerPackage", { version: pin }), t("engineIdsVerPackageNote"))
-      + option("exact", t("engineIdsVerExact"), t("engineIdsVerExactNote"), exact) + `</fieldset>`;
+      + `<span><b dir="auto">${words}</b><small dir="auto">${escapeHtml(t(note))}</small></span>${extra}</label>`;
+    return `<fieldset class="engine-id-versions"><legend dir="auto">${escapeHtml(t("engineIdsFieldVersion"))}</legend>`
+      + option("package", IsolatedWords.html("engineIdsVerPackage", { version: pin }), "engineIdsVerPackageNote")
+      + option("exact", escapeHtml(t("engineIdsVerExact")), "engineIdsVerExactNote", exact) + `</fieldset>`;
   }
 
-  /** The commands a new ID can start from: one per ID that has commands, and an empty one. */
+  /** The commands a new ID can start from: one per ID that has commands, and an empty one. The ID chosen stays in the select when it is gone by now, or has none left:
+   *  the select never shows a choice the form does not hold. */
   fromHtml() {
-    const options = this.ids.rows.filter((row) => row.commands > 0).map((row) => {
-      const words = t("engineIdsFromOption", { id: new EngineIdLabel(row).text, engine: this.choices.label(row.engine), version: row.resolvedVersion || "—", n: row.commands });
-      return `<option value="${escapeHtml(row.number)}"${row.number === this.form.from ? " selected" : ""}>${escapeHtml(words)}</option>`;
-    }).join("");
-    const source = this.ids.row(this.form.from);
-    const hint = source ? `<p class="engine-id-note" data-t="engine-id-from-hint">${escapeHtml(t("engineIdsFromHint", { id: source.number, n: source.commands }))}</p>` : "";
-    return `<label><span>${escapeHtml(t("engineIdsFrom"))}</span><select data-engine-id-field="from" data-t="engine-id-from">`
-      + `<option value=""${this.form.from ? "" : " selected"}>${escapeHtml(t("engineIdsFromEmpty"))}</option>${options}</select></label>${hint}`
-      + `<p class="engine-id-note">${escapeHtml(t("engineIdsNumberNote"))}</p>`;
+    const { from } = this.form, source = this.ids.row(from);
+    const options = this.ids.rows.filter((row) => row.commands > 0 || row === source).map((row) => {
+      const words = IsolatedWords.text("engineIdsFromOption", { id: new EngineIdLabel(row).text, engine: this.choices.label(row.engine), version: row.resolvedVersion || "—" }, { n: row.commands });
+      return `<option dir="auto" value="${escapeHtml(row.number)}"${row === source ? " selected" : ""}>${escapeHtml(words)}</option>`;
+    }).join("") + (from && !source ? `<option value="${escapeHtml(from)}" selected>${escapeHtml(from)}</option>` : "");
+    const hint = source ? `<p class="engine-id-note" dir="auto" data-t="engine-id-from-hint">${IsolatedWords.html("engineIdsFromHint", { id: source.number }, { n: source.commands })}</p>` : "";
+    return `<label><span dir="auto">${escapeHtml(t("engineIdsFrom"))}</span><select data-engine-id-field="from" data-t="engine-id-from">`
+      + `<option dir="auto" value=""${from ? "" : " selected"}>${escapeHtml(t("engineIdsFromEmpty"))}</option>${options}</select></label>${hint}`
+      + `<p class="engine-id-note" dir="auto">${escapeHtml(t("engineIdsNumberNote"))}</p>`;
   }
 
   /** «What moves»: the reading of the controller, drawn as the rows the owner asked for; a reading on its way or refused says so. */
   movesHtml() {
-    const row = (head, words, state = "") => `<div class="engine-id-move${state ? ` is-${state}` : ""}"><b>${escapeHtml(head)}</b><span>${words}</span></div>`;
-    if (this.error) return new AliasRefusal(this.error).html('data-t="engine-id-error"');
-    if (!this.moves) return `<p class="engine-id-note" data-t="engine-id-moves" data-t-state="reading">${escapeHtml(t("engineIdsMoveReading"))}</p>`;
+    const row = (head, words, state = "") => `<div class="engine-id-move${state ? ` is-${state}` : ""}"><b dir="auto">${escapeHtml(head)}</b><span dir="auto">${words}</span></div>`, say = (key) => escapeHtml(t(key));
+    if (this.refusal) return this.refusal.html('data-t="engine-id-error"');
+    if (!this.moves) return `<p class="engine-id-note" dir="auto" data-t="engine-id-moves" data-t-state="reading">${say("engineIdsMoveReading")}</p>`;
     const moves = this.moves, was = this.ids.row(this.form.number), id = was ? new EngineIdLabel(was).text : "";
     const rows = [];
-    if (was) rows.push(row(t("engineIdsMoveWas"), `${escapeHtml(this.rule(was.engine, was.version, was.resolvedVersion))} <span class="engine-id-arrow">${CaravanIcon.html("next")}</span> ${escapeHtml(this.rule(moves.engine, moves.version, moves.resolvedVersion))}`));
+    if (was) rows.push(row(t("engineIdsMoveWas"), `${this.ruleHtml(was)} <span class="engine-id-arrow">${CaravanIcon.html("next")}</span> ${this.ruleHtml(moves)}`));
     if (was) {
       const cells = moves.assemblies.length;
-      rows.push(row(t("engineIdsMoveAssemblies", { n: cells }), cells ? `${escapeHtml(t("engineIdsMoveAssembliesNote"))}<ul>${moves.assemblies.map((one) => `<li>${escapeHtml(EngineIdWindows.cell(one))}</li>`).join("")}</ul>`
-        : escapeHtml(t("engineIdsMoveNoAssemblies"))));
+      rows.push(row(t("engineIdsMoveAssemblies", { n: cells }), cells ? say("engineIdsMoveAssembliesNote") + EngineIdWindows.cellsHtml(moves.assemblies) : say("engineIdsMoveNoAssemblies")));
       const commands = moves.commands.length;
-      rows.push(row(t("engineIdsMoveCommands", { n: commands }), commands ? escapeHtml(t("engineIdsMoveCommandsNote", { n: commands, id: was.number })) : escapeHtml(t("engineIdsMoveNoCommands"))));
+      rows.push(row(t("engineIdsMoveCommands", { n: commands }), commands ? IsolatedWords.html("engineIdsMoveCommandsNote", { id: was.number }, { n: commands }) : say("engineIdsMoveNoCommands")));
       if (moves.engineChanged && commands) {
-        rows.push(row(t("engineIdsMoveWarn"), escapeHtml(t("engineIdsMoveWarning", { id: was.number, old: this.choices.label(was.engine), engine: this.choices.label(moves.engine) })), "bad"));
+        rows.push(row(t("engineIdsMoveWarn"), IsolatedWords.html("engineIdsMoveWarning", { id: was.number, old: this.choices.label(was.engine), engine: this.choices.label(moves.engine) }), "bad"));
       }
     }
-    const missing = moves.missingMachines.map((one) => one.name || one.hostId).join(", ");
+    const machines = moves.missingMachines.map((one) => one.name || one.hostId), missing = machines.length > 0;
     // An ID with no version has nothing to be missing: «on every machine» would claim what nobody checked.
-    if (moves.resolvedVersion) rows.push(row(t("engineIdsMoveMissing"), missing ? escapeHtml(t("engineIdsMoveMissingOn", { machines: missing, id: id || t("engineIdsNewTitle") })) : escapeHtml(t("engineIdsMoveMissingNone")), missing ? "bad" : ""));
-    return `<div class="engine-id-moves" data-t="engine-id-moves" data-t-state="read"><h3>${escapeHtml(t("engineIdsMoves"))}</h3>${rows.join("")}</div>`;
+    if (moves.resolvedVersion) rows.push(row(t("engineIdsMoveMissing"), missing ? IsolatedWords.html("engineIdsMoveMissingOn", { machines, id: id || t("engineIdsNewTitle") }) : say("engineIdsMoveMissingNone"), missing ? "bad" : ""));
+    return `<div class="engine-id-moves" data-t="engine-id-moves" data-t-state="read"><h3 dir="auto">${say("engineIdsMoves")}</h3>${rows.join("")}</div>`;
   }
 
-  /** «Basalt 0.5.5 by package», as a person reads a rule. */
-  rule(engine, version, resolved) {
-    const rule = version?.kind === "package" ? ` ${t("engineIdsRulePackage")}` : version?.kind === "exact" ? ` ${t("engineIdsRuleExact")}` : "";
-    return `${this.choices.label(engine)} ${resolved || t("engineIdsNoVersion")}${rule}`;
+  /** «Basalt 0.5.5 by package», as a person reads a rule: of an engine ID, or of what it becomes. */
+  ruleHtml({ engine, version, resolvedVersion }) {
+    const rule = { package: "engineIdsRulePackage", exact: "engineIdsRuleExact" }[version?.kind];
+    return `<bdi>${escapeHtml(`${this.choices.label(engine)} ${resolvedVersion || t("engineIdsNoVersion")}${rule ? ` ${t(rule)}` : ""}`)}</bdi>`;
   }
 
   formHtml() {
     const { form, adding } = this, question = adding ? `<p class="engine-id-adding" dir="auto" data-t="engine-id-adding">${escapeHtml(adding.question)}</p>` : "";
     if (this.made) return this.unaddedHtml() + question;
-    const name = this.isNew ? `<label><span>${escapeHtml(t("engineIdsFieldName"))}</span><input data-engine-id-field="name" data-t="engine-id-name-field" maxlength="40" value="${escapeHtml(form.name)}" placeholder="${escapeHtml(t("engineIdsNamePlaceholder"))}"></label>` : "";
-    return `<div class="engine-id-two"><label><span>${escapeHtml(t("engineIdsFieldEngine"))}</span><select data-engine-id-field="engine" data-t="engine-id-engine">${this.engineOptions()}</select></label>${name}</div>`
+    const name = this.isNew ? `<label><span dir="auto">${escapeHtml(t("engineIdsFieldName"))}</span><input data-engine-id-field="name" data-t="engine-id-name-field" maxlength="40" value="${escapeHtml(form.name)}" placeholder="${escapeHtml(t("engineIdsNamePlaceholder"))}"></label>` : "";
+    return `<div class="engine-id-two"><label><span dir="auto">${escapeHtml(t("engineIdsFieldEngine"))}</span><select data-engine-id-field="engine" data-t="engine-id-engine">${this.engineOptions()}</select></label>${name}</div>`
       + this.versionHtml() + (this.isNew ? this.fromHtml() : "") + this.movesHtml() + question;
   }
 
@@ -207,12 +248,11 @@ export class EngineIdWindows {
 
   formFoot() {
     const label = this.adding?.agree || (this.isNew ? t("engineIdsCreate") : t("engineIdsReassignDo", { id: this.form.number }));
-    const ok = new Button({ kind: "main", text: label, disabled: !this.canWrite(), attrs: 'data-engine-id-write="" data-t="engine-id-write"' }).html();
-    return `${new Button({ kind: "quiet", text: t("cancel"), attrs: "data-win-close" }).html()}${ok}`;
+    return EngineIdWindows.cancelHtml() + new Button({ kind: "main", text: label, disabled: !this.canWrite(), attrs: 'dir="auto" data-engine-id-write="" data-t="engine-id-write"' }).html();
   }
 
   /** Whether the write can be asked now: the form is whole, what it moves was read, and no write is on its way. */
-  canWrite() { return this.form.ready && this.seen && !this.error && !this.ids.busy && !this.writing; }
+  canWrite() { return this.form.ready && this.seen && !this.refusal && !this.ids.busy && !this.writing; }
 
   formClicked(target) {
     if (target.closest("[data-engine-id-write]")) this.write();
@@ -266,9 +306,9 @@ export class EngineIdWindows {
 
   /** The ID written: its number, "" where the caravan refused — then the window says why, or the page does once the window is shut. */
   async put(dialog) {
-    const { done, error, answer } = await this.ids.write("put", this.form.body({ withName: this.isNew }));
+    const { done, answer, refusal } = await this.send("put", this.form.body({ withName: this.isNew }));
     if (done) return answer.engineId.number;
-    if (this.win.dialog === dialog) { this.error = error; this.repaint(); } else toast(new AliasRefusal(error).words);
+    if (this.stands(dialog, refusal)) { this.refusal = refusal; this.repaint(); }
     return "";
   }
 
@@ -277,23 +317,22 @@ export class EngineIdWindows {
   openName(number) {
     const row = this.ids.row(number);
     if (!row) return;
-    this.form = new EngineIdForm({ number, name: row.name || "" }); this.error = null;
+    this.form = new EngineIdForm({ number, name: row.name || "" }); this.refusal = null;
     this.win.open({ title: t("engineIdsNameTitle", { id: number }), hook: "engine-id-name", closeHook: "engine-id-name-close", cls: "engine-id-window is-small",
       body: this.nameHtml(), foot: this.nameFoot(),
       click: (target) => this.nameClicked(target), input: (target) => this.formTyped(target) });
-    this.win.find("[data-engine-id-field=name]")?.focus?.();
+    this.win.find('[data-engine-id-field="name"]')?.focus?.();
   }
 
   nameHtml() {
     const number = this.form.number;
-    return `<label><span>${escapeHtml(t("engineIdsNameField"))}</span><input data-engine-id-field="name" data-t="engine-id-name-field" maxlength="40" value="${escapeHtml(this.form.name)}" placeholder="${escapeHtml(t("engineIdsNameNone"))}"></label>`
-      + `<p class="engine-id-note">${escapeHtml(t("engineIdsNameHint", { id: number }))}</p>${this.error ? new AliasRefusal(this.error).html('data-t="engine-id-error"') : ""}`;
+    return `<label><span dir="auto">${escapeHtml(t("engineIdsNameField"))}</span><input data-engine-id-field="name" data-t="engine-id-name-field" maxlength="40" value="${escapeHtml(this.form.name)}" placeholder="${escapeHtml(t("engineIdsNameNone"))}"></label>`
+      + `<p class="engine-id-note" dir="auto">${IsolatedWords.html("engineIdsNameHint", { id: number })}</p>${this.refusedHtml()}`;
   }
 
   nameFoot() {
-    return new Button({ kind: "quiet", text: t("engineIdsNameClear"), attrs: 'data-engine-id-name-clear="" data-t="engine-id-name-clear"' }).html()
-      + new Button({ kind: "quiet", text: t("cancel"), attrs: "data-win-close" }).html()
-      + new Button({ kind: "main", text: t("save"), attrs: 'data-engine-id-name-save="" data-t="engine-id-name-save"' }).html();
+    return new Button({ kind: "quiet", text: t("engineIdsNameClear"), attrs: 'dir="auto" data-engine-id-name-clear="" data-t="engine-id-name-clear"' }).html()
+      + EngineIdWindows.cancelHtml() + new Button({ kind: "main", text: t("save"), attrs: 'dir="auto" data-engine-id-name-save="" data-t="engine-id-name-save"' }).html();
   }
 
   nameClicked(target) {
@@ -301,57 +340,58 @@ export class EngineIdWindows {
     else if (target.closest("[data-engine-id-name-save]")) this.saveName();
   }
 
-  async saveName() {
-    const { done, error } = await this.ids.write("put", { number: this.form.number, name: this.form.name.trim() || null });
-    if (done) { this.win.close(); return; }
-    this.error = error; this.win.paint({ body: this.nameHtml() });
-  }
+  saveName() { return this.ask("put", { number: this.form.number, name: this.form.name.trim() || null }, () => this.nameHtml()); }
 
   // ── «Delete» ─────────────────────────────────────────────────────────────────────────────────────────
 
   /** The question, or the refusal that names the assemblies the ID has (the controller names them in the preview of the ID as it stands). */
   async openDelete(number) {
-    const row = this.ids.row(number);
+    const row = this.ids.row(number), mine = ++this.token;
     if (!row) return;
     const label = new EngineIdLabel(row);
     let cells = [];
     try { cells = (await this.ids.preview({ number })).assemblies || []; } catch { cells = []; }
+    // Meanwhile the person asked it of another ID, or opened another window: this question does not stand over it.
+    if (mine !== this.token || [...this.doc.querySelectorAll("dialog")].some((one) => one.open)) return;
     // A reading that failed does not say the ID is free: the count the list gave stands (an absence is not drawn as «no assemblies»).
     const held = cells.length || row.assemblies;
     if (held) {
       this.win.open({ title: t("engineIdsHeldTitle", { id: label.text }), hook: "engine-id-delete-held", closeHook: "engine-id-delete-held-close", cls: "engine-id-window is-small",
-        body: this.heldHtml(row, cells, held), foot: new Button({ kind: "main", text: t("engineIdsHeldOk"), attrs: "data-win-close" }).html() });
+        body: this.heldHtml(row, cells, held), foot: new Button({ kind: "main", text: t("engineIdsHeldOk"), attrs: 'dir="auto" data-win-close' }).html() });
       return;
     }
-    this.error = null;
+    this.refusal = null;
     this.win.open({ title: t("engineIdsDeleteTitle", { id: label.text }), hook: "engine-id-delete", closeHook: "engine-id-delete-close", cls: "engine-id-window is-small",
       body: this.deleteHtml(row), foot: this.deleteFoot(row), click: (target) => this.deleteClicked(target, row) });
   }
 
   heldHtml(row, cells, held) {
-    const names = cells.length ? `<ul>${cells.map((one) => `<li>${escapeHtml(EngineIdWindows.cell(one))}</li>`).join("")}</ul>` : "";
-    return `<div class="engine-id-refuse" data-t="engine-id-held"><b>${escapeHtml(t("engineIdsHeldHead", { n: held }))}</b>${names}</div>`
-      + `<p>${escapeHtml(t("engineIdsHeldSteps", { id: row.number }))}</p><ol><li>${escapeHtml(t("engineIdsHeldStep1"))}</li><li>${escapeHtml(t("engineIdsHeldStep2"))}</li></ol>`
-      + (row.commands ? `<p class="engine-id-note">${escapeHtml(t("engineIdsHeldCommands", { n: row.commands }))}</p>` : "");
+    return `<div class="engine-id-refuse" dir="auto" data-t="engine-id-held"><b>${escapeHtml(t("engineIdsHeldHead", { n: held }))}</b>${cells.length ? EngineIdWindows.cellsHtml(cells) : ""}</div>`
+      + `<p dir="auto">${IsolatedWords.html("engineIdsHeldSteps", { id: row.number })}</p><ol dir="auto"><li>${escapeHtml(t("engineIdsHeldStep1"))}</li><li>${escapeHtml(t("engineIdsHeldStep2"))}</li></ol>`
+      + (row.commands ? `<p class="engine-id-note" dir="auto">${escapeHtml(t("engineIdsHeldCommands", { n: row.commands }))}</p>` : "");
   }
 
   deleteHtml(row) {
-    return `<p>${escapeHtml(t("engineIdsDeleteBody"))}${row.commands ? ` ${escapeHtml(t("engineIdsDeleteCommands", { n: row.commands }))}` : ""}</p>`
-      + `<p class="engine-id-note">${escapeHtml(t("engineIdsDeleteNumber", { id: row.number }))}</p>${this.error ? new AliasRefusal(this.error).html('data-t="engine-id-error"') : ""}`;
+    return `<p dir="auto">${escapeHtml(t("engineIdsDeleteBody"))}${row.commands ? ` ${escapeHtml(t("engineIdsDeleteCommands", { n: row.commands }))}` : ""}</p>`
+      + EngineIdLaunchView.goes([row]).map((words) => `<p dir="auto">${words}</p>`).join("") + this.staysHtml(row)
+      + `<p class="engine-id-note" dir="auto">${IsolatedWords.html("engineIdsDeleteNumber", { id: row.number })}</p>${this.refusedHtml()}`;
+  }
+
+  /** What the machines keep of the engine once its last ID is deleted, and how the engine comes back to the table, which has no row of it then; "" where it has
+   *  another ID, or no machine is known to keep a folder of it. */
+  staysHtml(row) {
+    const folders = this.ids.rows.some((one) => one.engine === row.engine && one.rowId !== row.rowId) ? [] : this.choices.folders(row.engine);
+    const machines = [...new Set(folders.map((one) => one.machine))];
+    return folders.length ? `<p dir="auto">${IsolatedWords.html("engineIdsDeleteLast", { machines, button: t("engineIdsNew") }, { n: folders.length })}</p>` : "";
   }
 
   deleteFoot(row) {
-    return new Button({ kind: "quiet", text: t("cancel"), attrs: "data-win-close" }).html()
-      + new Button({ kind: "danger", text: t("engineIdsDeleteDo", { id: row.number }), attrs: 'data-engine-id-delete-do="" data-t="engine-id-delete-do"' }).html();
+    return EngineIdWindows.cancelHtml() + new Button({ kind: "danger", text: t("engineIdsDeleteDo", { id: row.number }), attrs: 'dir="auto" data-engine-id-delete-do="" data-t="engine-id-delete-do"' }).html();
   }
 
   deleteClicked(target, row) {
     if (target.closest("[data-engine-id-delete-do]")) this.remove(row);
   }
 
-  async remove(row) {
-    const { done, error } = await this.ids.write("remove", { number: row.number });
-    if (done) { this.win.close(); return; }
-    this.error = error; this.win.paint({ body: this.deleteHtml(row) });
-  }
+  remove(row) { return this.ask("remove", { number: row.number }, () => this.deleteHtml(row)); }
 }

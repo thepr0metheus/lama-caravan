@@ -49,8 +49,8 @@ pub use role_values::{AliasRoles, BuildRoles, RoleRefusal, RoleWriter};
 pub use service_fields::ServiceFields;
 pub use template::AliasTemplate;
 pub use value_notes::{ValueNote, ValueNotes};
-pub(crate) use values::LostValue;
 pub use values::{BuildValue, BuildValues};
+pub(crate) use values::{TurnedValue, ValueTurn};
 
 #[cfg(test)]
 mod ids_tests;

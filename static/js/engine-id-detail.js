@@ -25,9 +25,9 @@ export class EngineIdDetail {
 
   /** The owner's note, else what the engine says of itself: there the button writes the first one. */
   noteHtml(row, engine) {
-    const lines = EngineNote.lines(EngineNote.of(engine, t, lang)), number = escapeHtml(row.number);
-    const edit = this.ids.admin() ? new Button({ text: t(EngineNote.isNote(engine.note) ? "engineRowEdit" : "engineRowWrite"),
-      attrs: `data-engine-ids-act="edit" data-engine-ids-id="${number}" data-engines-focus="engine-ids-edit:${number}" data-t="engine-row-edit" data-t-id="${number}"` }).html() : "";
+    const lines = EngineNote.lines(EngineNote.of(engine, t, lang)), number = escapeHtml(row.number), words = t(EngineNote.isNote(engine.note) ? "engineRowEdit" : "engineRowWrite");
+    const edit = this.ids.admin() ? new Button({ text: words, label: `${words} ${EngineGroups.label(engine)}`,
+      attrs: `dir="auto" data-engine-ids-act="edit" data-engine-ids-id="${number}" data-engines-focus="engine-ids-edit:${number}" data-t="engine-row-edit" data-t-id="${number}"` }).html() : "";
     return EngineRowPart.html({ id: "note", title: escapeHtml(t("engineNoteTitle")), act: edit,
       body: lines.length ? `<div class="engine-row-note">${lines.map((line) => `<p dir="auto">${escapeHtml(line)}</p>`).join("")}</div>` : `<p class="engine-ids-none" dir="auto">${escapeHtml(t("engineRowNoNote"))}</p>` });
   }
@@ -41,7 +41,7 @@ export class EngineIdDetail {
     if (bytes) said.push(IsolatedWords.html("engineRowTakes", { size: EngineMovesWords.size(bytes) }));
     if (source) said.push(`<a href="${escapeHtml(source.url)}" rel="noreferrer" dir="ltr" data-t="engine-row-source" data-t-id="${number}">${escapeHtml(source.words)}</a>`);
     if (row.resolvedVersion || row.commands) said.push(`<a href="${escapeHtml(EngineGroups.href("params", row.engine))}" data-t="engine-row-commands" data-t-id="${number}">${escapeHtml(t("engineRowCommands", { n: Number(row.commands) || 0 }))}</a>`);
-    const add = out && this.ids.admin() ? new Button({ text: t("enginesAddToCaravan"), attrs: `data-engine-ids-act="add" data-engine-ids-id="${number}" data-engines-focus="engine-ids-add:${number}" data-t="engine-row-add" data-t-id="${number}"` }).html() : "";
+    const add = out && this.ids.admin() ? new Button({ text: t("enginesAddToCaravan"), label: `${t("enginesAddToCaravan")} ${EngineGroups.label(engine)}`, attrs: `dir="auto" data-engine-ids-act="add" data-engine-ids-id="${number}" data-engines-focus="engine-ids-add:${number}" data-t="engine-row-add" data-t-id="${number}"` }).html() : "";
     return said.length || add ? `<p class="engine-row-foot" data-t="engine-row-foot">${said.map((one) => `<span dir="auto">${one}</span>`).join("")}${add}</p>` : "";
   }
 

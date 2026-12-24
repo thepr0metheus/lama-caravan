@@ -5,6 +5,7 @@
 // nothing here. For an administrator only: the others have nothing to press. It is drawn with the block of the engine IDs, on every drawing of it.
 import { EngineAges } from "./engine-ages.js";
 import { EngineMoveWindow } from "./engine-move-window.js";
+import { EngineMovesRoom } from "./engine-moves-room.js";
 import { EngineMovesWords } from "./engine-moves-words.js";
 import { EngineRemoveWindow } from "./engine-remove-window.js";
 import { lang, t } from "./i18n.js";
@@ -22,13 +23,19 @@ export class EngineMovesView {
     const needs = { doc, moves, ids, words: this.words, closed: (engine) => this.land(engine) };
     this.moving = new EngineMoveWindow(needs);
     this.removing = new EngineRemoveWindow(needs);
-    this.drawn = "";
+    this.drawn = ""; this.room = new EngineMovesRoom();
   }
 
-  /** The strip, as a part of the block. Its place stands there empty too: a line that comes later is written into it. */
+  /** How many lines were put away. */
+  get hidden() { return this.moves.engines.filter((one) => one.covered).length; }
+
+  /** The strip, as a part of the block. Its place stands there empty too: a line that comes later is written into it. Till it is known what the strip says, the place is
+   *  as high as this browser drew it last, and there is none where it said nothing then. */
   html() {
+    const { known, coming } = this.moves, { height } = this.room.last, kept = known || height === 0 ? "" : ` is-kept" style="--kept:${height ?? 0}px`;
     this.drawn = this.linesHtml();
-    return `<div class="engine-moves" data-engine-moves data-t="engine-moves" role="group" aria-label="${escapeHtml(t("engineMovesStrip"))}">${this.drawn}</div>`;
+    return `<div class="engine-moves${kept}" data-engine-moves data-t="engine-moves" role="group" aria-label="${escapeHtml(t("engineMovesStrip"))}">`
+      + `${coming && kept ? `<p class="engine-moves-reading" dir="auto" data-t="engine-moves-reading">${escapeHtml(t("engineMovesReading"))}</p>` : this.drawn}</div>`;
   }
 
   linesHtml() {
@@ -38,16 +45,18 @@ export class EngineMovesView {
     return `${failed ? `<p class="engine-moves-unread" role="alert" dir="auto" data-t="engine-moves-unread">${escapeHtml(failed)}</p>` : ""}${lines}`;
   }
 
-  /** What was put away, in the head of the block: a press shows it again. */
+  /** What was put away, in the head of the block: a press shows it again. Where that is not known yet the room of the button is kept. */
   hiddenHtml() {
-    const n = this.moves.engines.filter((one) => one.covered).length;
-    return n ? new Button({ kind: "quiet", text: t("engineMovesHidden", { n: Counting.of(lang).figure(n) }), disabled: this.moves.busy,
-      attrs: 'data-engine-moves-act="hidden" data-engine-moves-engine="" data-engines-focus="engine-moves-hidden:" data-t="engine-moves-hidden"' }).html() : "";
+    const { hidden } = this, n = hidden || (!this.moves.known && this.room.last.hidden);
+    return n ? new Button({ kind: "quiet", text: t("engineMovesHidden", { n: Counting.of(lang).figure(n) }), disabled: !hidden || this.moves.busy,
+      attrs: hidden ? 'data-engine-moves-act="hidden" data-engine-moves-engine="" data-engines-focus="engine-moves-hidden:" data-t="engine-moves-hidden"' : 'style="visibility:hidden"' }).html() : "";
   }
 
   /** After a drawing: the open window stands on the answer the strip is drawn by, and where the drawing took the pressed button away the keyboard comes to the line that
-   *  says what came of the press. */
+   *  says what came of the press. The room the strip takes is remembered. */
   settle(key) {
+    const strip = this.moves.known && this.doc.querySelector?.("[data-engine-moves]");
+    if (strip) this.room.take(strip, this.hidden);
     this.moving.follow(); this.removing.follow();
     const [, engine] = /^engine-moves-\w+:(.*)$/.exec(key) || [];
     if (engine !== undefined) this.land(engine);
@@ -64,8 +73,9 @@ export class EngineMovesView {
   lineHtml(ages) {
     if (!ages.kind) return "";
     const { tone, says, acts } = this.said(ages), engine = escapeHtml(ages.engine), shut = this.moves.busy || !!ages.going;
-    const button = ([act, kind, text]) => new Button({ kind, text, disabled: shut, attrs: this.actAttrs(act, engine) }).html();
-    const away = t(tone === "warn" ? "engineMovesHide" : "engineMovesClose");
+    // The same buttons stand in every line: a reader of the screen is told whose this one is.
+    const whose = (words) => `${words} ${this.engineName(ages.engine)}`, away = whose(t(tone === "warn" ? "engineMovesHide" : "engineMovesClose"));
+    const button = ([act, kind, text]) => new Button({ kind, text, label: whose(text), disabled: shut, attrs: `dir="auto" ${this.actAttrs(act, engine)}` }).html();
     return `<div class="engine-moves-line is-${tone}" tabindex="-1" data-engine-moves-line="${engine}" data-engines-focus="engine-moves-line:${engine}" data-t="engine-moves-line"`
       + ` data-t-id="${engine}" data-t-state="${ages.going ? "removing" : ages.kind}" data-t-tone="${tone}">`
       + `<div class="engine-moves-say"><p class="engine-moves-words" dir="auto"${this.reasons(ages)}>${tone === "good" && !ages.going ? `${Icon.svg("done", 14)} ` : ""}${says.join(escapeHtml(t("engineMovesStop")))}</p>`
@@ -77,12 +87,17 @@ export class EngineMovesView {
     return `data-engine-moves-act="${act}" data-engine-moves-engine="${engine}" data-engines-focus="engine-moves-${act}:${engine}" data-t="engine-moves-act" data-t-id="${engine}:${act}"`;
   }
 
-  /** What the last press was answered with, as markup: the line stands as it was, and says why. "" where that is no news by now. */
+  /** What the last press was answered with, as markup: the line stands as it was, and says why. "" where that is no news by now. A build that did not go back is
+   *  named here where the line itself does not name it with the reason; a refusal that names it by its cell says the name the person knows instead. */
   answer(ages) {
     const answer = this.moves.answers.get(ages.engine);
     if (!answer?.stands(ages)) return "";
-    return answer.error ? escapeHtml(this.words.why(answer.error))
-      : answer.skipped.map((one) => IsolatedWords.html("engineMovesNamed", { names: EngineMovesWords.build(ages, one), why: this.words.why(one.why) })).join("<br>");
+    if (answer.error) return escapeHtml(this.words.why(answer.error));
+    const said = ["failed", "moved"].includes(ages.kind) ? [...ages.moved.held, ...ages.moved.elsewhere].map((build) => build.cellId) : [];
+    return answer.skipped.filter((one) => !said.includes(one.cellId)).map(({ why, ...build }) => {
+      const names = EngineMovesWords.build(ages, build);
+      return why.params?.cell ? escapeHtml(this.words.why({ ...why, params: { cell: names } })) : IsolatedWords.html("engineMovesNamed", { names, why: this.words.why(why) });
+    }).join("<br>");
   }
 
   answerHtml(ages) {
@@ -118,7 +133,7 @@ export class EngineMovesView {
     const { to, builds, started, failed, back } = ages.moved, figure = (list) => Counting.of(lang).figure(list.length);
     const ends = failed.filter((build) => build.back), one = failed.length === 1;
     return { tone: "bad",
-      says: [say("engineMovesStarted", { engine, to: ages.short(to), started: figure(started), all: figure(builds) }),
+      says: [say("engineMovesStarted", { engine, to: ages.short(to), started: figure(started), all: figure(builds) }, { n: started.length }),
              say(one ? "engineMovesFailedOne" : "engineMovesFailedMany", { names: EngineMovesWords.builds(ages, failed) }), ...this.others(ages, say)],
       acts: [ends.length && ["failed", "main", one ? IsolatedWords.text("engineMovesBackOne", { version: ages.short(ends[0].from.version) }) : t("engineMovesBackThem")],
              back.length > ends.length && ["back", "plain", back.length < builds.length ? t("engineMovesBackSome", { n: back.length }) : t("engineMovesBackAll")]] };
@@ -185,7 +200,7 @@ export class EngineMovesView {
     const { moves } = this, ages = moves.of(engine), cells = (builds) => builds.map((build) => build.cellId);
     if (act === "hidden") void moves.showHidden();
     else if (act === "open") void this.moving.open(engine);
-    else if (act === "rest") void this.moving.open(engine, ages.moved.to);
+    else if (act === "rest") void this.moving.open(engine, ages.last.to);
     else if (act === "offers") void this.openOffers(EngineAges.target(ages.newest).number);
     else if (act === "back") void moves.back(engine, cells(ages.moved.back));
     else if (act === "failed") void moves.back(engine, cells(ages.moved.failed.filter((build) => build.back)));

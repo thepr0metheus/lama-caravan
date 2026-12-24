@@ -584,6 +584,26 @@ eq([fitButtons(row(html, "Zeta-GGUF")), row(html, "Cosmos").includes('<span clas
      "«+» opens the picker of its row: the engine IDs a build can run by, in the table's order; negative: E6, an ID of no engine, is not offered");
   admin.fits.picker.close();
 }
+{
+  // An engine the registry has no row of (issue #760): the engines' catalogue, which the page's launch builder reads, knows its name, its icon and its note. The catalogue not read, or read as nothing: the
+  // list stands as it did, the engine by its id.
+  const hovers = (text) => [...text.matchAll(/data-t="model-fit" [^>]*? title="([^"]*)"/g)].map((m) => m[1].split("\n"));
+  const held = MACHINE_BUILD.engineCatalog, noted = ENGINE_ROWS.map((one) => (one.id === "vllm" ? { ...one, note: "Takes the card whole." } : one));
+  AliasCatalogReader.PAGE.data = { engineIds: [...ENGINE_IDS, { number: "E7", engine: "lineengine", name: "" }] };
+  ModelFitsReading.PAGE.fits = { "Alpha-GGUF": { E2: { source: "manual", at: null }, E7: { source: "manual", at: null } } };
+  const drawn = (engineCatalog, over = {}) => { MACHINE_BUILD.engineCatalog = engineCatalog; return row(list({ engineRows: noted, ...over }).html(), "Alpha-GGUF"); };
+  const known = [{ id: "vllm", name: null, icon: "⚡", labelKey: "runnerVllm", registered: true }, { id: "lineengine", name: "Threadworks", icon: "🧵", registered: false, note: "Set up by hand." }];
+  const VLLM = [`${en.runnerVllm} · E2 — ${en.fitManual}`, "Takes the card whole."], text = drawn(known);
+  eq([hovers(text), text.includes(">🧵 E7 "), [undefined, null, []].map((none) => hovers(drawn(none)))],
+     [[VLLM, [`Threadworks · E7 — ${en.fitManual}`, "Set up by hand."]], true, Array(3).fill([VLLM, [`lineengine · E7 — ${en.fitManual}`]])],
+     "#760: under the mouse the engine the catalogue alone knows says its name and its note, and the chip wears its icon; an engine of the registry says its note as before; negative: with no catalogue the list is what it was");
+  const admin = choice(); admin.admin = () => true; admin.fits.picker.toggle("Alpha-GGUF"); admin.fits.picker.query = "thread";
+  const picks = (text) => [...text.matchAll(/data-t="model-fit-pick" data-t-id="Alpha-GGUF:([^"]+)" aria-pressed="[a-z]+" title="[^"]*">/g)].map((m) => m[1]);
+  eq([picks(drawn(known, { choice: admin })), picks(drawn(null, { choice: admin }))], [["E7"], []], "the picker finds it by that name; negative: with no catalogue no engine is called so");
+  MACHINE_BUILD.engineCatalog = held;
+  AliasCatalogReader.PAGE.data = { engineIds: ENGINE_IDS };
+  ModelFitsReading.PAGE.fits = FITS;
+}
 pin(!row(html, "loose.gguf").includes("data-t=\"model-fit") && row(html, "loose.gguf").includes('<span class="machine-model-fits"></span>'),
     "negative: a file straight in the library has no folder to keep a mark by: no chips, its place kept");
 AliasCatalogReader.PAGE.data = null;

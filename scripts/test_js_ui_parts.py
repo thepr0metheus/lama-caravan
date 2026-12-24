@@ -192,7 +192,7 @@ out.meter = {
   badKind: err(() => meter({ total: 1, parts: [{ value: 1, kind: "ghost" }] }).segments()),
   noLabel: err(() => new P.Meter({}))
 };
-out.tabs = [new P.Tabs({ label: "Machine", cls: "ui-win-tabs", tabs: [{ text: "Cells", count: 28, on: true, attrs: 'data-tab="cells"' }, { text: "Disk", count: "" }] }).html(),
+out.tabs = [new P.Tabs({ label: "Machine", cls: "alias-tabs", tabs: [{ text: "Cells", count: 28, on: true, attrs: 'data-tab="cells"' }, { text: "Disk", count: "" }] }).html(),
             err(() => new P.Tabs({ tabs: [] }))];
 out.strip = {
   full: new P.Strip({ key: "machine-models", cls: "machine-models-strip", attrs: 'data-t="machine-models-strip"', body: "<pills>" }).html(),
@@ -643,7 +643,7 @@ def main():
     check(got["cut"] == [[40, 60], None, None], "одно правило долей для шкалы и полосы (Meter.cut): обрезка по целому; negative: итог 0 или не число — долей нет")
 
     print("вкладки, адрес, рамка, значки:")
-    check(got["tabs"][0] == '<div class="ui-tabs ui-win-tabs" role="tablist" aria-label="Machine">'
+    check(got["tabs"][0] == '<div class="ui-tabs alias-tabs" role="tablist" aria-label="Machine">'
           '<button type="button" role="tab" class="ui-tab" aria-selected="true" data-tab="cells">Cells<span class="ui-tab-count">28</span></button>'
           '<button type="button" role="tab" class="ui-tab" aria-selected="false">Disk</button></div>' and got["tabs"][1] == "Tabs: needs a label",
           "вкладки — список с подписью, выбранная говорит aria-selected, счёт — рядом; negative: без подписи — отказ")

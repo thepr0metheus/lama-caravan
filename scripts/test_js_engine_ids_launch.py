@@ -172,7 +172,10 @@ calls.length = 0;
 await win.save();
 assert.equal(win.isOpen, true, 'window stays open when save returns weightFormats warnings');
 assert.ok(calls.some(([p, m]) => p === '/api/engine-ids' && m === 'GET'), 'table under window is reloaded after save with warnings');
-const warnHtml = win.bodyHtml();
+// The words as a person reads them: an ending is kept apart from an Arabic sentence by <bdi>.
+assert.ok(win.bodyHtml().includes(say('engineIdsWeightFormatsHint', { ending: '<bdi>.wts</bdi>' })), 'the hint names a neutral .wts, kept apart: an Arabic sentence would carry its dot to the other side');
+assert.ok(win.bodyHtml().includes(say('weightEndingsWarnBeside', { ending: '<bdi>.json</bdi>' })), 'and so does a warning');
+const warnHtml = win.bodyHtml().replace(/<\/?bdi>/g, '');
 assert.ok(warnHtml.includes('data-t="engine-id-launch-weight-warns"'), 'warning box rendered under weightFormats field');
 assert.ok(warnHtml.includes('data-t="engine-id-launch-weight-warn" data-t-state="beside"') && warnHtml.includes(say('weightEndingsWarnBeside', { ending: '.json' })), 'beside warning uses weightEndingsWarnBeside');
 assert.ok(warnHtml.includes('data-t="engine-id-launch-weight-warn" data-t-state="own"') && warnHtml.includes(say('weightEndingsWarnOwn', { ending: '.gguf' })), 'own warning uses weightEndingsWarnOwn');
@@ -252,13 +255,13 @@ const expectedHintFragments = {
 };
 assert.equal(
   ru.engineIdsWeightFormatsHint,
-  'Расширения файлов весов, которые читает этот движок, через пробел или запятую, например .wts. Караван считает такие файлы моделями во всех библиотеках всех машин. Пусто — только форматы Каравана.',
+  'Расширения файлов весов, которые читает этот движок, через пробел или запятую, например {ending}. Караван считает такие файлы моделями во всех библиотеках всех машин. Пусто — только форматы Каравана.',
   'exact Russian hint text for engineIdsWeightFormatsHint',
 );
 for (const code of ['ru', 'en', 'de', 'es', 'zh', 'ar']) {
   const dict = (await import(`../static/js/i18n/${code}.js`)).default;
   for (const key of requiredKeys) assert.ok(dict[key], `${code}.js missing ${key}`);
-  assert.ok(dict.engineIdsWeightFormatsHint.includes('.wts'), `${code}.js engineIdsWeightFormatsHint keeps neutral .wts example`);
+  assert.ok(dict.engineIdsWeightFormatsHint.includes('{ending}'), `${code}.js engineIdsWeightFormatsHint names an ending for an example`);
   assert.ok(dict.engineIdsWeightFormatsHint.includes(expectedHintFragments[code]), `${code}.js engineIdsWeightFormatsHint states fleet-wide library scope`);
   assert.ok(!/айдишника|engine ID|Engine-ID|ID de motor|للمعرّف|لهذا المعرّف|引擎 ID/i.test(dict.engineIdsWeightFormatsHint), `${code}.js engineIdsWeightFormatsHint does not scope to engine ID`);
 }

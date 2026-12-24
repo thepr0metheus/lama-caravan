@@ -248,9 +248,20 @@ assert.deepEqual(calls[0], ['/api/engine-ids/commands/take', 'POST', { number: '
 assert.equal(offers.isOpen, true, 'a 409 keeps the window');
 assert.ok(calls.some(([path]) => path === '/api/engine-ids/commands/preview'), 'a 409 reads the rows again');
 assert.ok(offers.bodyHtml().includes('data-t="engine-offers-changed"'), 'and says the data changed');
+assert.ok(!/type="checkbox"[^>]*checked/.test(((body = offers.bodyHtml()), line('u-2'))), 'a box the person emptied stays empty after a refusal');
+
+// The rows moved: another command is offered for one alias, a new alias is offered. Neither is what the person ticked, so both wait for a tick of theirs. A command
+// somebody wrote meanwhile is not taken over it: its row has no box, and the next press does not send it.
+const ready = (alias, words) => ({ alias, name: alias, source: { words }, none: null, target: null, status: 'ready', refusal: null, checked: true });
+replies['/api/engine-ids/commands/preview'] = { ...preview, digest: 'd-2', rows: [...preview.rows.map((row) => ({ ...row, ...(row.alias === 'u-6' && { source: { on: ['--quick'], off: [] } }), ...(row.alias === 'u-10' && { status: 'exists', target: row.source, checked: false }) })), ready('u-11', ['--later', '{v}'])] };
+await offers.take();
+body = offers.bodyHtml();
+assert.deepEqual(['u-1', 'u-2', 'u-6', 'u-9', 'u-10', 'u-11'].filter((alias) => /type="checkbox"[^>]*checked/.test(line(alias))), ['u-1', 'u-9'], 'after a refusal the ticks are the ones a person left, at the commands they were left at');
 
 replies['/api/engine-ids/commands/take'] = { ok: true, engineIds: LIST };
+calls.length = 0;
 await offers.take();
+assert.deepEqual(calls[0][2], { number: 'E34', rowId: 'r-34', from: 'offers', aliases: ['u-1', 'u-9'], digest: 'd-2' }, 'the next press takes what stands ticked, and nothing the person had emptied');
 assert.equal(offers.isOpen, false, 'a take done closes the window');
 
 await offers.open('E34');

@@ -20,7 +20,7 @@ import { renderTopology } from "./topology-render.js";
 import { $ } from "./utils.js";
 // The record rule lives beside the vocabulary (model-jobs.js); the card's modules import it from here.
 export { cellJobs, cellRunnerId };
-export { CellName, CellWay, LaidRow, LaunchFacts } from "./cell-name.js";
+export { CellWay, LaidRow, LaunchFacts } from "./cell-name.js";
 
 export const topologyNodesViewOn = NodeFold.viewOn;
 export const _collapsedNodes = NodeFold.collapsed;

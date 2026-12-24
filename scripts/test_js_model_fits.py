@@ -26,7 +26,8 @@ PROBE = r'''
 globalThis.__stubReturns = { "utils.escapeHtml": (x) => String(x ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;") };
 const { IconSnapshot } = await import("./_icon_snapshot.mjs");
 IconSnapshot.useNames();
-const { ModelFits, FitPicker, ModelFitsReading } = await import("../static/js/model-fits.js");
+const { ModelFits, FitHands, FitPicker, ModelFitsReading } = await import("../static/js/model-fits.js");
+const { EngineNote } = await import("../static/js/engine-note.js");
 const failed = [];
 let pins = 0;
 const pin = (what, got, want) => {
@@ -102,6 +103,31 @@ pin("то же у раскрытой модели, у зрителя и в сп�
   [{}, { editable: true }, { editable: true, compact: true }].map((how) => hovers(ModelFits.editHtml("Qwen", marks, IDS, NOTED, words, { language: "de", hook: "h", ...how }))), [SAID, SAID, SAID]);
 pin("negative: пустая заметка и движок, которого нет в реестре, — одно имя, как раньше",
   hovers(ModelFits.chipsHtml("Qwen", marks, IDS, [{ ...RUNNERS[1], note: "" }], words)), ["&lt;runnerBasalt> · E3 — &lt;fitAuto>", "polystrata · E5 — &lt;fitManual>"]);
+// An engine the registry has no row of is known to the engines' catalogue alone (#748, #760): an owner's agent put it on a machine by its engine ID's own line. Its name, its icon
+// and its note are there, and the pages that show a mark read them there, as the machine's grid of engine IDs does.
+const CATALOG = [
+  { id: "basalt", name: "My Basalt", icon: "🌋", labelKey: "runnerBasalt", registered: true, note: "of the catalogue" },
+  { id: "polystrata", name: null, icon: "", words: { name: { en: "PolyStrata" } }, registered: true },
+  { id: "lineengine", name: "Line <Engine>", icon: "🧵", registered: false, arguments: false, note: "Set up by hand.\n8 GiB more." },
+  { id: "bare", name: null, icon: "", registered: false, arguments: false },
+];
+const LINE_IDS = [...IDS, { number: "E8", name: null, engine: "lineengine", resolvedVersion: "v2", missingMachines: [] }, { number: "E9", name: null, engine: "bare", resolvedVersion: null, missingMachines: [] }];
+const LINE_MARKS = { E8: { source: "manual", at: null }, E9: { source: "manual", at: null } };
+pin("движок, которого нет в реестре (#760): имя, значок и заметка — из каталога; у движка без имени в каталоге — его id, без пустой строки",
+  ModelFits.chipsHtml("Qwen", LINE_MARKS, LINE_IDS, EngineNote.rows(RUNNERS, CATALOG), words, { language: "en" }),
+  '<span class="model-fits" data-t="model-fits" data-t-id="Qwen">'
+  + '<span class="fit-chip is-manual" data-t="model-fit" data-t-id="Qwen:E8" data-t-state="manual" title="Line &lt;Engine> · E8 — &lt;fitManual>\nSet up by hand.\n8 GiB more.">🧵 E8 ⟦favorite⟧</span>'
+  + '<span class="fit-chip is-manual" data-t="model-fit" data-t-id="Qwen:E9" data-t-state="manual" title="bare · E9 — &lt;fitManual>">E9 ⟦favorite⟧</span></span>');
+pin("движок реестра: имя, которое дал хозяин в каталоге, — прежде слов реестра; заметка — та, что пришла со строкой реестра; остальные строки реестра — как были",
+  hovers(ModelFits.chipsHtml("Qwen", marks, IDS, EngineNote.rows(NOTED, CATALOG), words, { language: "de" })), ["My Basalt" + SAID[0].slice("&lt;runnerBasalt>".length), SAID[1]]);
+pin("подборщик находит движок без строки реестра по его имени, по id и по номеру",
+  ["line <eng", "lineengine", "e8", "my basalt"].map((query) => { const p = new FitPicker(); p.toggle("M"); p.query = query;
+    const html = ModelFits.editHtml("M", {}, LINE_IDS, EngineNote.rows(RUNNERS, CATALOG), words, { picker: p, hook: "h", editable: true });
+    return [...html.matchAll(/data-t="model-fit-pick" data-t-id="M:(E\d+)" aria-pressed="false" title="[^"]*">/g)].map((found) => found[1]); }),
+  [["E8"], ["E8"], ["E8"], ["E3"]]);
+pin("negative: каталог не прочитан — имя такого движка его id, заметки и значка нет, движки реестра как были",
+  [null, undefined, []].map((none) => hovers(ModelFits.chipsHtml("Qwen", { ...marks, ...LINE_MARKS }, LINE_IDS, EngineNote.rows(RUNNERS, none), words))),
+  Array(3).fill(["&lt;runnerBasalt> · E3 — &lt;fitAuto>", "PolyStrata · E5 — &lt;fitManual>", "lineengine · E8 — &lt;fitManual>", "bare · E9 — &lt;fitManual>"]));
 pin("экранирование имени модели", ModelFits.chipsHtml('a"b', { E3: { source: "manual", at: null } }, IDS, RUNNERS, words).includes('data-t-id="a&quot;b:E3"'), true);
 
 const picker = new FitPicker();
@@ -214,6 +240,44 @@ pin("negative: ответ без fits — не чтение", await new ModelFit
      reading.press(node({ fitSet: "", fitFor: "Qwen", fitTo: "on" }), hands),
      reading.press(null, hands), log.length - before],
     [false, false, false, false, false, 0]);
+}
+{
+  // The engines' catalogue, read beside the marks (#760): the page waits for the marks alone, and is drawn again when the catalogue says something new. One that does not come is not
+  // said: the page stands as it stood.
+  const asked = [], drawn = [], turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+  let answer = async () => ({ ok: true, engines: CATALOG });
+  const hands = new FitHands({ redraw: () => drawn.push(hands.rows(RUNNERS).length),
+    reading: new ModelFitsReading({ get: (path) => { asked.push(path); return path === "/api/engine-catalog" ? answer() : Promise.resolve({ ok: true, fits: FITS }); } }) });
+  const names = () => hovers(ModelFits.chipsHtml("Qwen", LINE_MARKS, LINE_IDS, hands.rows(RUNNERS), words)).map((said) => said.split(" · ")[0]);
+  const before = names();
+  const fits = await hands.read();
+  await turn();
+  pin("отметки и каталог читаются вместе: ответ чтения — отметки; каталог пришёл — страница нарисована ещё раз, движок назван по нему",
+    [before, Object.keys(fits), asked.splice(0).sort(), names(), drawn.splice(0)], [["lineengine", "bare"], ["Qwen", "Odd", "Text"], ["/api/engine-catalog", "/api/model-fits"], ["Line &lt;Engine>", "bare"], [5]]);
+  await hands.read();
+  await turn();
+  const same = [asked.splice(0).sort(), drawn.splice(0)];
+  answer = async () => ({ ok: true, engines: [...CATALOG, { id: "newer", name: "Newer", registered: false }] });
+  await hands.read();
+  await turn();
+  pin("второе чтение спрашивает снова и отметки, и каталог; тот же каталог — ничего не нарисовано, подсказка под мышью цела; каталог с новым движком — нарисовано один раз",
+    [same, drawn.splice(0)], [[["/api/engine-catalog", "/api/model-fits"], []], [6]]);
+  const kept = [];
+  for (const bad of [async () => { throw new Error("down"); }, async () => { throw new TypeError("Failed to fetch"); }, async () => ({ ok: false, error: "no" }), async () => ({ ok: true, engines: "many" }), async () => null]) {
+    answer = bad;
+    kept.push([await hands.read().then((read) => Object.keys(read).length, () => "thrown"), (await turn(), names()[0]), drawn.splice(0)]);
+  }
+  pin("negative: отказ, обрыв связи и ответ без списка — отметки прочитаны, имена прежние, ничего не нарисовано и не брошено", kept, Array(5).fill([3, "Line &lt;Engine>", []]));
+  let come = null;
+  asked.length = 0;
+  answer = () => new Promise((resolve) => { come = () => resolve({ ok: true, engines: CATALOG }); });
+  const waited = [Object.keys(await hands.read()).length, Object.keys(await hands.read()).length, asked.filter((path) => path === "/api/engine-catalog").length, drawn.length];
+  come();
+  await turn();
+  pin("каталог молчит — отметки не ждут его, второго вопроса о нём нет, пока нет ответа на первый; ответил — страница нарисована", [waited, drawn.splice(0)], [[3, 3, 1, 0], [5]]);
+  const lone = new FitHands({ reading: new ModelFitsReading({ get: async (path) => { if (path === "/api/model-fits") throw new Error("down"); return { ok: true, engines: CATALOG }; } }) });
+  pin("отметки не прочитаны — чтение брошено, как раньше, а каталог взят", [await lone.read().then(() => "read", (error) => error.message), (await turn(), lone.rows(RUNNERS).length)], ["down", 5]);
+  pin("negative: строк реестра нет — их нет и вместе с каталогом", [hands.rows(null), hands.rows(undefined)], [null, null]);
 }
 // The caret of a search a page draws again (machine-head.js MachinePanes, machine-models.js patchBuild): which search has the keyboard,
 // and the same search given it back in the new drawing.

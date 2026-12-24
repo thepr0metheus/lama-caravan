@@ -62,7 +62,7 @@ const blocks = [1, 2, 3, 4, 5, 6].map((series) => ({ value: 10, series, name: "n
 add(new P.Lane({ label: "l", side: "s", free: "f", total: 100, blocks, foot: "f" }));
 add(new P.Lane({ label: "l" }));
 for (const tone of P.Band.TONES) add(new P.Band({ tone, title: "t", sub: "s", inline: true }));
-add(new P.Tabs({ label: "t", tabs: [{ text: "a", count: 3, on: true }, { text: "b" }], cls: "ui-win-tabs" }));
+add(new P.Tabs({ label: "t", tabs: [{ text: "a", count: 3, on: true }, { text: "b" }] }));
 add(new P.Strip({ key: "s", body: "b" }));
 add(new P.Addr({ text: "10.0.0.1:1", label: "copy" }));
 for (const tag of P.Frame.TAGS) add(new P.Frame({ tag, title: "w", facts: "f", body: "b", foot: "" }));

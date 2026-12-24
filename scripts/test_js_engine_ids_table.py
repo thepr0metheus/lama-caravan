@@ -138,6 +138,9 @@ PINS = [
     ("table_offers_in_the_row", "", visit("""v.caravan.engines.poly.versions[0].ids[0].offers = 2; v.caravan.engines.poly.versions[0].ids[0].launch.adapter.ready = false; await v.again(); return [v.acts("E28"), v.table[6][2]]; """),
      said([["Принять команды", "Имя…", "Переназначить…", "Удалить"], "v0.2.20 точная переходник не готов Агент предложил 2 команды"]), "«Переходник не готов» и «Принять команды» видны, не раскрывая строку"),
 
+    ("table_whose_button", "", visit("""v.caravan.engines.poly.versions[0].ids[0].offers = 2; await v.again(); return v.row("E28").hit(".engine-ids-acts").querySelectorAll("button").map((b) => [b.getAttribute("aria-label"), b.getAttribute("dir")]); """),
+     said([[f"{words} E28", "auto"] for words in ("Принять команды", "Имя…", "Переназначить…", "Удалить")]), "Кнопки разных строк одинаковы на вид: программа чтения с экрана называет их вместе с номером айдишника"),
+
     ("table_for_a_viewer", "", visit("""await v.unfold("E7"); return [v.opened, v.table.length, v.doc.hit(".engine-ids-table").querySelectorAll("button").length, v.doc.querySelectorAll('[data-engine-ids-act="new"], .engine-ids-grip, [draggable="true"]').length]; """,
                                     'engines: ROWS(), role: "viewer"'), said([["E7"], 9, 9, 0]), "Не администратор: строки раскрываются, и ни одной кнопки, кроме стрелок"),
 

@@ -85,10 +85,10 @@ What that gives you in practice:
   start/stop/schedule machinery and memory math:
   - 🦙 **llama.cpp** — GGUF; a model split across several cards and RAM, each card's share set by a handle on a map
     that places the model as llama.cpp's own fitting will; MTP speculative decoding, KV-cache control
-  - 🌱 **PrismML** — the PrismML llama.cpp fork for Bonsai GGUF (PQ2_0/PTQ1_0), run from a version of its
-    package installed on /engines ([docs/prismml.md](docs/prismml.md))
-  - ⚡ **vLLM** — safetensors (AWQ/GPTQ everywhere, NVFP4/FP8 on new GPUs), continuous batching; run from a
-    version of its package installed on /engines, whose pins keep every dependency fixed
+  - 🌱 **PrismML** — the PrismML llama.cpp fork for Bonsai GGUF (PQ2_0/PTQ1_0), run from an installed version of
+    its package ([docs/prismml.md](docs/prismml.md))
+  - ⚡ **vLLM** — safetensors (AWQ/GPTQ everywhere, NVFP4/FP8 on new GPUs), continuous batching; run from an
+    installed version of its package, whose pins keep every dependency fixed
   - 🪨 **Strata** — Qwen3.8-Flash-Next (177B, GSQ-RCO 2- to 3.5-bit GGUF, and
     Unsloth's ~4-bit packs) on one card, its experts streamed to the card; the
     engine is installed from its package (`engines/strata`, and `engines/strata-ds`
@@ -106,8 +106,8 @@ What that gives you in practice:
   - 🦾 **GR00T** — a robot policy (NVIDIA GR00T N1.7): camera frames, the
     robot's state and an instruction in, a chunk of actions out, at
     `POST /v1/robot/predict` — through the entry like any model
-    ([docs/robot-policy-api.md](docs/robot-policy-api.md)). NVIDIA's own
-    Isaac-GR00T runtime is installed once, as its package on `/engines`; the
+    ([docs/robot-policy-api.md](docs/robot-policy-api.md)). An agent
+    installs NVIDIA's own Isaac-GR00T runtime once, by its package; the
     checkpoint and its Cosmos-Reason2 backbone come from the library
   - 🎙️ **whisper** — speech-to-text (faster-whisper). Download the CTranslate2
     model in `/hf` and pick its size in the assembly editor. Whisper opens the
@@ -188,8 +188,8 @@ the machine and runs no assemblies.
 Adding such a box takes two steps. **Machines → ＋ Add scout** on the board shows
 one command; run it on the box (Linux on x86_64, or a Mac with Apple Silicon): `curl -fsSL
 <controller>/scout/install.sh | bash`. It takes the scout of the box's kind from the controller,
-installs python3 where Linux has none (no engine: llama.cpp and the others are installed on
-the box from `/engines`; on a Mac nothing more), starts the scout — a systemd user
+installs python3 where Linux has none (no engine: an agent installs llama.cpp and the others on
+the box, by the words of **Install an engine** on `/engines`; on a Mac nothing more), starts the scout — a systemd user
 service on Linux, a launchd agent of the user on a Mac, which needs that user logged in at the
 screen, automatic login on a Mac that runs unattended — and prints its address and
 port. Back on the board: that address, Connect — the controller pairs the scout
@@ -784,9 +784,9 @@ what it showed; "not checked since" names the day of the last one.
 > The build number `llama-server --version` prints counts commits in the *local
 > clone* — a shallow clone undercounts vs upstream `bNNNN` tags, so the commit
 > hash is what identifies the build (the topology UI compares commits for the
-> same reason). vLLM comes from its package (`engines/vllm`), installed,
-> chosen and deleted per machine on /engines; a start no longer provisions a
-> venv. A start on a machine with no version of the package installed is
+> same reason). vLLM comes from its package (`engines/vllm`): an agent installs its
+> versions on a machine, and they are chosen and deleted on /engines; a start no
+> longer provisions a venv. A start on a machine with no version of the package installed is
 > refused in words that name the version to install and /engines.
 >
 > Field note (2026-07-10): during the `b9947` rollout, `llama_decode` crashed
@@ -1366,10 +1366,10 @@ the assemblies the controller configures.
 
 ## Install llama.cpp
 
-A machine with a scout gets llama.cpp as the package `engines/llama-server`, installed from
-`/engines` like every other engine; the scout's installer builds nothing (#420), and the
-controller keeps no llama.cpp of its own (#428: its build, its five `/api/llamacpp*` routes
-and `scripts/install-llama.sh` are gone). An assembly of llama.cpp starts only on a version of
+A machine with a scout gets llama.cpp as the package `engines/llama-server`, installed by an
+agent like every other engine (**Install an engine** on `/engines`, #714); the scout's installer
+builds nothing (#420), and the controller keeps no llama.cpp of its own (#428: its build, its five
+`/api/llamacpp*` routes and `scripts/install-llama.sh` are gone). An assembly of llama.cpp starts only on a version of
 this package the machine has installed whole — the one chosen for it, else the one this package
 pins; with none the start is refused in words that point to `/engines` (#424).
 The build of before (`~/llama.cpp`) is never a start's place. While the machine holds no version
@@ -1414,19 +1414,19 @@ Full incident write-up and the retirement verification:
 
 ## Install the speech engines (STT & TTS)
 
-Whisper, Moonshine, transcribe.cpp, Seamless, NLLB and the voice clone are packages: the
-controller installs them on a machine from `/engines` (`engines/<id>/engine.toml`,
-#229), and an assembly's launcher installs nothing (#420). A scout puts the cell server and
+Whisper, Moonshine, transcribe.cpp, Seamless, NLLB and the voice clone are packages
+(`engines/<id>/engine.toml`, #229): an agent installs them on a machine, by the words of
+**Install an engine** on `/engines` (#714), and an assembly's launcher installs nothing (#420). A scout puts the cell server and
 the launcher into `$HOME` (`~/<runner>_server.py`, `~/run_<runner>.sh`) before a start.
 
 | runner | install | assembly `COMMAND` | model comes from |
 |---|---|---|---|
-| 🎙️ whisper (STT) | its package, from `/engines`: pip, faster-whisper 1.2.1 and every package under it at an exact version, into `~/engines/whisper/1.2.1` | `bash ~/run_whisper.sh "$PORT" large-v3` | `/hf` stages the selected CTranslate2 model under `<model>/<repository owner>/default/`. The scout can also open a complete legacy Hub snapshot offline. |
-| 🌙 moonshine (STT+TTS) | its package, from `/engines` | `bash ~/run_moonshine.sh $PORT en` | Language models live in `<model>/moonshine-ai/<build>`, stock voices in `moonshine-tts/moonshine-ai/default`. An agent with `models.download` [imports a recognizer or a voice](docs/agent-access.md#moonshine-weights) by the package's table (`engine_weights_download`, `engine: moonshine`), each file checked against its source's size and checksum. A trial chooses a complete folder from the library and reads it in place. An assembly can also read an existing local cache. |
-| 📝 transcribe.cpp (STT) | its package, from `/engines`: the archive of commit `b6a6aca` by its SHA-256, built in `~/engines/transcribe/b6a6aca` (CUDA where nvcc is found) with its Python binding | `bash ~/run_transcribe.sh $PORT <model>.gguf` | the ordinary **MODEL_FILE picker** — ASR GGUFs download through the same `/hf` browser as LLMs |
-| 🌐 seamless (speech→translated text) | its package, from `/engines`: pip, transformers 5.15.0 with torch 2.13.0 and every package under them at an exact version, into `~/engines/seamless/5.15.0` | `bash ~/run_seamless.sh $PORT <model dir> rus` | the **MODEL_FILE picker** — download `facebook/seamless-m4t-v2-large` (FP32 safetensors artifact) from `/hf`. Weights are **CC-BY-NC-4.0**: non-commercial. Outputs the target language only, with no source transcript |
-| 🔄 NLLB (text translation) | its package, from `/engines`: the same pins as Seamless's, in a venv of its own, `~/engines/translate/5.15.0` (before the packages it shared the seamless venv) | `bash ~/run_translate.sh "$PORT" <repo id> eng_Latn rus_Cyrl <its library folder>` | `/hf` stages the selected NLLB-200 checkpoint under `<model>/<repository owner>/default/` (2.5 GB for the distilled 600M); the cell opens it offline and never downloads. Until that folder is there, an assembly reads the HF cache it downloaded into before (`translate/` of its machine's library), offline. Weights are **CC-BY-NC-4.0**. Serves `POST /v1/translate`. |
-| 🦜 voice clone (TTS) | its package, from `/engines`: CosyVoice's commit `074ca6d` and a venv an engine (XTTS-v2, CosyVoice2, F5-TTS) by exact pins, into `~/engines/voice-clone/074ca6d` (about 27 GB; system ffmpeg) | `bash ~/run_tts.sh $PORT xtts\|cosyvoice\|f5`, built from the tab's engine | each engine's weights from the library, `<name>/<author>/default` of its Hugging Face repository (F5-TTS with its vocoder's folder), held to the package's table `tts_weights.json`; nothing is fetched at a start. An agent with `models.download` [imports a set](docs/agent-access.md#voice-clone-weights) by that table (`engine_weights_download`, `engine: voice-clone`, `model: xtts\|cosyvoice\|f5`), each file checked against the size and checksum Hugging Face gives at the commit the table pins. CosyVoice2 also reads the folder an install of before filled, `~/CosyVoice/pretrained_models/CosyVoice2-0.5B` |
+| 🎙️ whisper (STT) | its package, by an agent: pip, faster-whisper 1.2.1 and every package under it at an exact version, into `~/engines/whisper/1.2.1` | `bash ~/run_whisper.sh "$PORT" large-v3` | `/hf` stages the selected CTranslate2 model under `<model>/<repository owner>/default/`. The scout can also open a complete legacy Hub snapshot offline. |
+| 🌙 moonshine (STT+TTS) | its package, by an agent | `bash ~/run_moonshine.sh $PORT en` | Language models live in `<model>/moonshine-ai/<build>`, stock voices in `moonshine-tts/moonshine-ai/default`. An agent with `models.download` [imports a recognizer or a voice](docs/agent-access.md#moonshine-weights) by the package's table (`engine_weights_download`, `engine: moonshine`), each file checked against its source's size and checksum. A trial chooses a complete folder from the library and reads it in place. An assembly can also read an existing local cache. |
+| 📝 transcribe.cpp (STT) | its package, by an agent: the archive of commit `b6a6aca` by its SHA-256, built in `~/engines/transcribe/b6a6aca` (CUDA where nvcc is found) with its Python binding | `bash ~/run_transcribe.sh $PORT <model>.gguf` | the ordinary **MODEL_FILE picker** — ASR GGUFs download through the same `/hf` browser as LLMs |
+| 🌐 seamless (speech→translated text) | its package, by an agent: pip, transformers 5.15.0 with torch 2.13.0 and every package under them at an exact version, into `~/engines/seamless/5.15.0` | `bash ~/run_seamless.sh $PORT <model dir> rus` | the **MODEL_FILE picker** — download `facebook/seamless-m4t-v2-large` (FP32 safetensors artifact) from `/hf`. Weights are **CC-BY-NC-4.0**: non-commercial. Outputs the target language only, with no source transcript |
+| 🔄 NLLB (text translation) | its package, by an agent: the same pins as Seamless's, in a venv of its own, `~/engines/translate/5.15.0` (before the packages it shared the seamless venv) | `bash ~/run_translate.sh "$PORT" <repo id> eng_Latn rus_Cyrl <its library folder>` | `/hf` stages the selected NLLB-200 checkpoint under `<model>/<repository owner>/default/` (2.5 GB for the distilled 600M); the cell opens it offline and never downloads. Until that folder is there, an assembly reads the HF cache it downloaded into before (`translate/` of its machine's library), offline. Weights are **CC-BY-NC-4.0**. Serves `POST /v1/translate`. |
+| 🦜 voice clone (TTS) | its package, by an agent: CosyVoice's commit `074ca6d` and a venv an engine (XTTS-v2, CosyVoice2, F5-TTS) by exact pins, into `~/engines/voice-clone/074ca6d` (about 27 GB; system ffmpeg) | `bash ~/run_tts.sh $PORT xtts\|cosyvoice\|f5`, built from the tab's engine | each engine's weights from the library, `<name>/<author>/default` of its Hugging Face repository (F5-TTS with its vocoder's folder), held to the package's table `tts_weights.json`; nothing is fetched at a start. An agent with `models.download` [imports a set](docs/agent-access.md#voice-clone-weights) by that table (`engine_weights_download`, `engine: voice-clone`, `model: xtts\|cosyvoice\|f5`), each file checked against the size and checksum Hugging Face gives at the commit the table pins. CosyVoice2 also reads the folder an install of before filled, `~/CosyVoice/pretrained_models/CosyVoice2-0.5B` |
 
 Every assembly sets `HEALTH_PATH: /health`. What each `/health` answers is a small
 contract: `engine`, `model` and a `source` hash while ready, or a
@@ -1446,7 +1446,7 @@ Worth knowing before the first start:
   at install time; the launcher sets up none and, with neither the package's version
   nor a legacy environment on the machine, refuses in words that name the package.
   The voice clone's engines are its
-  package's: installed from `/engines`, tens of gigabytes before any start.
+  package's: an agent installs them, tens of gigabytes, before any start.
 - **ffmpeg for TTS.** XTTS synthesis needs the system ffmpeg libraries
   (torchcodec dlopens them): the machine's owner installs them (on Debian and
   Ubuntu, `sudo apt-get install ffmpeg`), as the voice clone's package says.
@@ -1468,9 +1468,9 @@ Worth knowing before the first start:
 The llama.cpp and vLLM assemblies of the caravan answer in text. The models below have a speech decoder behind the
 language model and answer a question — written or spoken — in a **voice**. Each is a **runner** on the Runner row of
 the new-assembly form, as llama.cpp and vLLM are: pick its tab, pick the model's folder, Start. Each engine is its package
-(issue #229): the caravan installs it on a machine from the `/engines` page into `~/engines/<runner>/<version>` — a venv
-or a build of its own in the user's home, nothing system-wide, no `sudo`, several minutes — and its launcher installs
-nothing. The weights are the models library's files, so download the model on `/hf` first.
+(issue #229): an agent installs it on a machine, by the words of **Install an engine** on `/engines`, into
+`~/engines/<runner>/<version>` — a venv or a build of its own in the user's home, nothing system-wide, no `sudo`, several
+minutes — and its launcher installs nothing. The weights are the models library's files, so download the model on `/hf` first.
 `nvidia/personaplex-7b-v1` is gated: accept its terms once on its page (a download the hub refuses opens that page
 by itself). Picking a model's folder lands on its tab, and the tab of a server that cannot read the folder is grey and
 says why; the `voice-chat` chip on a card and on the model's row says it talks.

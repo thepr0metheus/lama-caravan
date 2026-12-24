@@ -536,7 +536,7 @@ export class MachineModels {
   /** `build` is the launch builder under the map (machine-build.js), taken as a param for the reason `choice` is: a snapshot draws one without
    *  writing to the one the page holds. `runners` is what the board's builder told of the engines (the registry's rows and what each takes),
    *  for the builder; null draws no builder. `engineRows` are the registry rows the engines are drawn with, read with the texts from
-   *  /api/model-notes — not the builder's registry, so the list and every other page read one answer; the marks of the engine IDs are the
+   *  /api/model-notes — not the builder's registry, so the list and every other page read one answer — and the catalog's the builder read; the marks are the
    *  choice's (`choice.fits`), the table of engine IDs the builder's reading of the aliases (issue #720). */
   constructor({ map, rows = [], artifacts = [], ratings = {}, engineRows = [], reserving = false, choice = MACHINE_MODELS, build = MACHINE_BUILD, runners = null } = {}) {
     this.map = map;
@@ -545,7 +545,7 @@ export class MachineModels {
     this.libraryRead = Array.isArray(rows);
     this.artifacts = artifacts || [];
     this.ratings = ratings || {};
-    this.engineRows = engineRows || [];
+    this.engineRows = EngineNote.rows(engineRows || [], build?.engineCatalog);
     // The same rows as a folder's job reads them (ModelFacts.of): rows not read stay null there, and a folder's job is not known —
     // an empty list would read as "no runner claims it" and draw every folder a chat.
     this.markRows = Array.isArray(engineRows) ? engineRows : null;

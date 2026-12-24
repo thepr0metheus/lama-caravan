@@ -117,9 +117,10 @@ const fakeDialog=()=>{const d={open:false,_html:'',listeners:{},_parts:{'[data-w
     this._parts['[data-win-body]'].innerHTML=m[1];this._parts['[data-win-foot]'].innerHTML=m[2];},
   setAttribute(k,v){this.attrs[k]=v;},addEventListener(n,f){this.listeners[n]=f;},showModal(){this.open=true;},close(){this.open=false;},remove(){this.removed=true;},
   querySelector(s){return this._parts[s]||null;},className:''};dialogs.push(d);return d;};
-const doc={createElement:()=>fakeDialog(),body:{appendChild(){}}};
+const doc={createElement:()=>fakeDialog(),body:{appendChild(){}},querySelectorAll:()=>dialogs.filter((d)=>!d.removed)};
 const windows=new EngineIdWindows({doc,ids,choices});
-const body=()=>dialogs.at(-1)._parts['[data-win-body]'].innerHTML, foot=()=>dialogs.at(-1)._parts['[data-win-foot]'].innerHTML;
+// The words as a person reads them: how a name is kept apart in an Arabic sentence is test_js_engine_row.py's.
+const body=()=>dialogs.at(-1)._parts['[data-win-body]'].innerHTML.replace(/<\/?bdi>/g,''), foot=()=>dialogs.at(-1)._parts['[data-win-foot]'].innerHTML;
 const press=(attr)=>({closest:(s)=>s.includes(attr)?{}:null});
 const field=(name,value)=>({dataset:{engineIdField:name},value});
 const asked=[];
@@ -154,7 +155,7 @@ assert.ok(!dialogs.at(-1).removed&&body().includes(say('paramsRefuseEngineIdName
 refuse=null;
 // a preview the controller refuses stops the write
 previewError=Object.assign(new Error('unknown engine ghost'),{status:404,data:{error:'unknown engine ghost'}});
-windows.formChanged(field('engine','ollama'));await settle(()=>windows.error);
+windows.formChanged(field('engine','ollama'));await settle(()=>windows.refusal);
 assert.ok(body().includes(say('paramsRefuseEngineIdEngine'))&&/data-engine-id-write[^>]* disabled/.test(foot()),'negative: a refused preview says why and the write is off');
 previewError=null;
 // an engine with no package versions: no rule to choose
@@ -168,13 +169,13 @@ assert.ok(body().includes(say('engineIdsMoveWas'))&&body().includes('Basalt 0.5.
 assert.ok(body().includes(say('engineIdsMoveAssemblies',{n:1}))&&body().includes('c8103 (Qwen3 235B)')&&body().includes(say('engineIdsMoveAssembliesNote')),'the assemblies it reaches, and that running ones keep their version');
 assert.ok(body().includes(say('engineIdsMoveCommands',{n:5})),'the commands');
 assert.ok(!body().includes('data-engine-id-field="name"')&&!body().includes('data-engine-id-field="from"'),'negative: no name and no command to copy for an ID that exists');
-assert.ok(!body().includes('is-bad"><b>'+say('engineIdsMoveWarn'))||true);
+assert.ok(!body().includes(say('engineIdsMoveWarn')),'negative: nothing to mind where the engine stays');
 assert.ok(!body().includes(say('engineIdsMoveWarning',{id:'E3',old:'Basalt',engine:'Basalt'})),'negative: no warning where the engine stays');
 windows.formChanged(field('engine','llama'));await settle(()=>windows.seen);
-assert.ok(body().includes(say('engineIdsMoveWarning',{id:'E3',old:'Basalt',engine:'llama.cpp'})),'the engine changed: the commands of E3 were written for the old engine, said');
+assert.ok(body().includes(say('engineIdsMoveWarn'))&&body().includes(say('engineIdsMoveWarning',{id:'E3',old:'Basalt',engine:'llama.cpp'})),'the engine changed: the commands of E3 were written for the old engine, said');
 calls.length=0;await windows.write();
 assert.deepEqual(calls[0],['/api/engine-ids/put',{engine:'llama',version:{kind:'package'},number:'E3'},'POST'],'written by its number, with no name');
-windows.openReassign('E9');assert.ok(!body().includes('E9')||true);
+const shown=dialogs.length;windows.openReassign('E9');assert.equal(dialogs.length,shown,'negative: a row that is gone meanwhile opens no window');
 
 // the findings of the review: «exact» chosen on an ID by package holds a version; the select never shows what the form does not hold
 windows.openReassign('E3');await settle(()=>windows.seen);
@@ -201,25 +202,28 @@ windows.openName('E2');calls.length=0;windows.nameClicked(press('data-engine-id-
 assert.deepEqual(calls[0],['/api/engine-ids/put',{number:'E2',name:null},'POST'],'«Remove the name» sends null: the ID shows as its number');
 await settle(()=>dialogs.at(-1).removed&&!ids.busy);
 windows.openName('E2');refuse=['/api/engine-ids/put','engine id name "x" already belongs to E1'];windows.nameClicked(press('data-engine-id-name-save'));
-await settle(()=>windows.error);assert.ok(body().includes(say('paramsRefuseEngineIdName',{number:'E1'}))&&!dialogs.at(-1).removed,'a name another ID has: said, the window stays');refuse=null;
+await settle(()=>windows.refusal);assert.ok(body().includes(say('paramsRefuseEngineIdName',{number:'E1'}))&&!dialogs.at(-1).removed,'a name another ID has: said, the window stays');refuse=null;
 
-// «Delete»
+// «Delete». Its question does not stand over another window, so the one before it is shut
+const askDelete=(number)=>{windows.close();return windows.openDelete(number);};
 previewAnswer=(b)=>({ok:true,assemblies:b.number==='E1'?[{cellId:'c8101',hostId:'sky',name:'Qwen3 chat'},{cellId:'c8102',hostId:'sky',name:'Qwen3-Coder'}]:[],commands:[],missingMachines:[],engine:null,version:{kind:'none'}});
-await windows.openDelete('E1');
+await askDelete('E1');
 assert.equal(dialogs.at(-1).attrs['data-t'],'engine-id-delete-held');
 assert.ok(body().includes('<li>c8101 (Qwen3 chat)</li>')&&body().includes('<li>c8102 (Qwen3-Coder)</li>')&&body().includes(say('engineIdsHeldHead',{n:2})),'an ID assemblies take is not deleted: they are named');
+assert.ok(dialogs.at(-1)._parts['[data-win-body]'].innerHTML.includes('<li><bdi>c8101 (Qwen3 chat)</bdi></li>'),'each kept apart: an Arabic sentence would carry the bracket to the other side');
 assert.ok(!foot().includes('data-engine-id-delete-do'),'negative: and no «Delete» is offered');
 const unreadPreview=previewAnswer;previewError=new Error('down');
-await windows.openDelete('E1');
+await askDelete('E1');
 assert.equal(dialogs.at(-1).attrs['data-t'],'engine-id-delete-held','negative: a preview that failed does not make an ID with 6 assemblies free — the count of the list stands');
 assert.ok(body().includes(say('engineIdsHeldHead',{n:6})));previewError=null;previewAnswer=unreadPreview;
-await windows.openDelete('E4');
+await askDelete('E4');
 assert.equal(dialogs.at(-1).attrs['data-t'],'engine-id-delete');assert.ok(body().includes(say('engineIdsDeleteBody'))&&body().includes(say('engineIdsDeleteNumber',{id:'E4'})));
 assert.ok(foot().includes('data-engine-id-delete-do'),'a free ID: one question');
+const drawn=dialogs.length;await askDelete('E99');assert.equal(dialogs.length,drawn,'negative: no question of an ID the list has no more');await askDelete('E4');
 calls.length=0;windows.deleteClicked(press('data-engine-id-delete-do'),LIST[3]);await settle(()=>calls.some(([p])=>p==='/api/engine-ids/remove'));
 await settle(()=>dialogs.at(-1).removed&&!ids.busy);
 assert.deepEqual(calls[0],['/api/engine-ids/remove',{number:'E4'},'POST'],'deleted by its number');
-await windows.openDelete('E2');
+await askDelete('E2');
 assert.equal(EngineIdWindows.cell({cellId:'c1',name:''}),'c1');assert.equal(EngineIdWindows.cell({cellId:'c1',name:'c1'}),'c1','negative: the same twice is said once');assert.equal(EngineIdWindows.cell({cellId:'',name:'Chat'}),'Chat');
 refuse=['/api/engine-ids/remove','engine id E2 is used by assemblies: c1 (a), c2'];await windows.remove(LIST[1]);
 assert.ok(body().includes(say('paramsRefuseEngineIdUsed',{where:'c1 (a), c2'}))&&!dialogs.at(-1).removed,'a refusal at the write itself (a start in between): the assemblies named, the window stays');refuse=null;

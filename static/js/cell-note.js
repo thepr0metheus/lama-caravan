@@ -65,11 +65,10 @@ export class CellNote {
   }
 
   /** Wires every note and ✎ under `root` (the page binds again after each redraw): a click asks for the note — the asking's promise is the handler's answer,
-   *  for whoever waits on it. A button that names no cell asks nothing. */
+   *  for whoever waits on it — and goes on up the page, where the «⋯» it was chosen in is put away. A button that names no cell asks nothing. */
   static bind(root, refresh) {
     root?.querySelectorAll("[data-cell-note]").forEach((btn) => {
-      btn.addEventListener("click", (event) => {
-        event.stopPropagation();
+      btn.addEventListener("click", () => {
         const cellId = String(btn.dataset.cellNote || "");
         return cellId ? CellNote.edit(cellId, refresh, { name: btn.dataset.cellNoteName || "" }) : null;
       });

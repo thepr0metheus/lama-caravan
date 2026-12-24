@@ -96,7 +96,7 @@ STUBS = ("dialogs,dialog-llamas,polling,canvas,topology-dnd,topology-render,char
          "model-stores,model-moves")
 
 PAGE_READS = ["/api/models/unused", "/api/models/freshness", "/api/hf/download/jobs", "/api/model-stores/files", "/api/model-notes",
-              "/api/models/rows", "/api/engine-ids", "/api/model-fits"]
+              "/api/models/rows", "/api/engine-ids", "/api/engine-catalog", "/api/model-fits"]
 
 #: The engine IDs and the marks of issue #720 the two pins of the marks read: qwen is marked for E1 (seen working) and E2 (said), listed
 #: in the other order, and for E6, an ID of no engine; the row of the files straight in the models folder and a model the page does not
@@ -168,7 +168,7 @@ const boot = async (files = FILES(), disk = { ok: true, freeGb: 120 }, fresh = u
   for (const fn of docListeners.DOMContentLoaded) await fn(); await settle(); globalThis.__fetchCalls.length = 0;
 };
 const reset = () => { globalThis.__fields = Object.fromEntries(IDS.map((id) => [id, mkEl(id === "mdlTree" ? _wipeScroll : null)])); globalThis.__boxes = []; globalThis.__openBranches = []; st.ui.pendingConfirm = null;
-  ModelFitsReading.PAGE.fits = null; globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = { "/api/auth/me": { enabled: false } }; globalThis.__stubReturns = { "dialogs.appConfirm": async () => true,
+  ModelFitsReading.PAGE.fits = null; globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = { "/api/auth/me": { enabled: false }, "/api/engine-catalog": { ok: true, engines: [] } }; globalThis.__stubReturns = { "dialogs.appConfirm": async () => true,
   // The stores band is a module of its own; a pin that does not care about it
   // still needs the shape the page talks to.
   "model-stores.mountStores": () => ({ stores: [], render() {}, refresh() {}, holds() {} }) }; };
@@ -999,6 +999,24 @@ PINS = [
      "фишки с ×, «+ Айдишник движка» открывает выбор, строка выбора ставит пометку, × снимает, ответ контроллера ложится в прочитанное без второго "
      "похода, набранное в поиске выбора переживает перерисовку, Escape закрывает; negative: у строки россыпью, у модели не из списка, у айдишника "
      "без движка и у пометки #23 из /api/model-notes фишек нет, а отказ оставляет пометки прежними и говорит почему"),
+    ("a_mark_names_an_engine_the_catalogue_alone_knows",
+     FIT_FIXTURE + ' globalThis.__fetchReply["/api/engine-ids"].engineIds.push({ number: "E7", engine: "lineengine", name: "" }); globalThis.__fetchReply["/api/model-fits"].fits.qwen = { E1: { source: "manual", at: null }, E7: { source: "manual", at: null } };'
+     ' globalThis.__stubReturns["model-moves.mountMoves"] = (opts) => { globalThis.__movesOpts = opts; return tracker(); };',
+     r"""await (async () => { const real = globalThis.fetch, KNOWN = { ok: true, engines: [{ id: "llama-server", name: null, icon: "🦙", labelKey: "runnerLlama", registered: true }, { id: "lineengine", name: "Threadworks", icon: "🧵", registered: false, note: "Set up by hand." }] };
+       const hovers = () => [...branchOf(tree(), "qwen").matchAll(/data-t="model-fit" [^>]*? title="([^"]*)"/g)].map((m) => m[1].split("\n"));
+       const look = () => [hovers(), document.body.dataset.tState, F().toast.textContent];
+       const again = async (reply) => { globalThis.__fetchReply["/api/engine-catalog"] = reply; globalThis.__movesOpts.onChange(); await settle(); return look(); };
+       try { await boot(); const unnamed = look(), refused = await again({ __status: 500, error: "down" }), cut = await again(() => { throw new TypeError("Failed to fetch"); });
+         let come = null; globalThis.fetch = (path, opts) => (path === "/api/engine-catalog" ? new Promise((answer) => { come = () => answer(real(path, opts)); }) : real(path, opts));
+         const silent = await again(KNOWN); come(); await settle(); const late = look(); globalThis.fetch = real;
+         await fitClick(fitAdd("llama")); fitType("llama", "thread"); await again(KNOWN); const found = fitFoot("llama").picks, kept = await again({ __status: 500, error: "down" });
+         await fitClick(fitAdd("llama")); return { unnamed, refused, cut, silent, late, found, kept, foot: tree().includes(">🧵 Threadworks · E7 ") }; } finally { globalThis.fetch = real; } })()""",
+     json.dumps({**{when: [[["llama.cpp · E1 — marked"], ["lineengine · E7 — marked"]], "ready", ""] for when in ("unnamed", "refused", "cut", "silent")},
+                 **{when: [[["llama.cpp · E1 — marked"], ["Threadworks · E7 — marked", "Set up by hand."]], "ready", ""] for when in ("late", "kept")},
+                 "found": [["llama:E1", False, True], ["llama:E2", False, True], ["llama:E7", False, False]], "foot": True}, ensure_ascii=False),
+     "движок, которого нет в реестре (#760): его имя, значок и заметку говорит каталог — в подсказке фишки, в открытой модели и в поиске выбора; движок реестра назван как раньше; "
+     "negative: каталог отказал, связь оборвалась, ответа нет — список на месте, страница готова и молчит, движок стоит под своим id без заметки; ответ пришёл позже — подсказка его сказала, "
+     "а новый отказ его не отнял"),
     ("a_models_engine_id_marks_for_a_viewer",
      FIT_FIXTURE + ' globalThis.__fetchReply["/api/auth/me"] = { enabled: true, authenticated: true, role: "viewer", user: "v" };',
      r"""await (async () => { await boot();

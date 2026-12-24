@@ -148,7 +148,7 @@ export class EngineIdsView {
 
   actsHtml(row, number) {
     if (!this.ids.admin()) return "";
-    const act = (kind, key, act) => new Button({ kind, text: t(key), attrs: `data-engine-ids-act="${act}" data-engine-ids-id="${number}" data-engines-focus="engine-ids-${act}:${number}" data-t="${EngineIdsView.HOOKS[act]}" data-t-id="${number}"`, disabled: !!this.ids.busy }).html();
+    const act = (kind, key, act) => new Button({ kind, text: t(key), label: `${t(key)} ${row.number}`, attrs: `dir="auto" data-engine-ids-act="${act}" data-engine-ids-id="${number}" data-engines-focus="engine-ids-${act}:${number}" data-t="${EngineIdsView.HOOKS[act]}" data-t-id="${number}"`, disabled: !!this.ids.busy }).html();
     return `${EngineIds.offered(row) ? act("main", "engineIdsOffersTake", "offers") : ""}${act("plain", "engineIdsName", "name")}${act("plain", "engineIdsReassign", "reassign")}${act("danger", "engineIdsDelete", "delete")}`;
   }
 }

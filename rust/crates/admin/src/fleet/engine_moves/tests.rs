@@ -133,8 +133,8 @@ impl Yard {
             .iter()
             .map(|cell| {
                 let row = plan["builds"].as_array().unwrap().iter().find(|row| row["cellId"] == *cell).unwrap();
-                let lost: Vec<Value> = row["lost"].as_array().unwrap().iter().map(|one| one["alias"].clone()).collect();
-                json!({"cellId": cell, "rowId": row["from"]["rowId"], "lost": lost, "same": row["same"]["cellId"]})
+                let aliases = |key: &str| row[key].as_array().unwrap().iter().map(|one| one["alias"].clone()).collect::<Vec<_>>();
+                json!({"cellId": cell, "rowId": row["from"]["rowId"], "lost": aliases("lost"), "woken": aliases("woken"), "same": row["same"]["cellId"]})
             })
             .collect();
         json!({"engine": "sierra", "to": plan["to"], "newest": to["version"], "builds": builds})

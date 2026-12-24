@@ -30,10 +30,13 @@ export class EngineNote {
     return (Array.isArray(rows) ? rows : []).find((one) => one && one.id === id) || null;
   }
 
-  /** The rows a machine's page reads the notes from: the registry's `rows`, joined with the notes (null while nobody read them), and after them the
-   *  catalog's of an engine the registry has no row of — its note is with its catalog entry alone (issue #748: an engine only its ID names). */
+  /** The rows a page names the engines by and reads their notes from: the registry's `rows`, joined with the notes (null while nobody read them), each called as
+   *  the owner named it in the catalog, and after them the catalog's of an engine the registry has no row of — its name, its icon and its note are with its
+   *  catalog entry alone (issue #748: an engine only its ID names). */
   static rows(rows, catalog) {
-    return Array.isArray(rows) ? [...rows, ...(Array.isArray(catalog) ? catalog : []).filter((one) => !EngineNote.rowOf(rows, one?.id))] : rows;
+    if (!Array.isArray(rows)) return null;
+    const listed = Array.isArray(catalog) ? catalog : [];
+    return [...rows.map((row) => ({ ...row, name: EngineNote.rowOf(listed, row?.id)?.name })), ...listed.filter((one) => !EngineNote.rowOf(rows, one?.id))];
   }
 
   /** The owner's note of engine `id` from the registry rows (the one store, issue #52), or null when there is none. The rows are the

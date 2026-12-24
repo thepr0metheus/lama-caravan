@@ -14,6 +14,9 @@ import { escapeHtml } from "./utils.js";
 export class EngineVersionWindow extends EngineTicksWindow {
   version = "";
 
+  /** `noted`: whether a person left a note on an engine, which outlives its row. */
+  constructor({ noted, ...more }) { super(more); this.noted = noted; }
+
   /** The window of `version` of `engine`, by what was read last, and read again at once. */
   open(engine, version) {
     Object.assign(this, { engine, version });
@@ -30,11 +33,11 @@ export class EngineVersionWindow extends EngineTicksWindow {
   bodyHtml() { return this.refusalHtml() + this.notesHtml(this.notes()); }
 
   notes() {
-    const { ages, one, state: { state, off, why } } = this, html = IsolatedWords.html, ids = one.ids.map((id) => id.number), said = [];
+    const { ages, one, state: { state, off, why } } = this, html = IsolatedWords.html, said = [];
     if (ages.going) return [[html("engineMovesRemoving", { engine: this.engineName, version: ages.short(ages.going.version) }), true]];
     if (off) return [[why[0], true]];
-    said.push([html("engineRemoveWinFolders", { machines: EngineVersionNeed.machines([one]) }, { n: 1 })]);
-    if (ids.length) said.push([html("engineRemoveWinIds", { ids }, { n: ids.length })]);
+    said.push([html("engineRemoveWinFolders", { machines: EngineVersionNeed.machines([one]), versions: ages.short(one.version) }, { n: 1 })]);
+    said.push(...this.idsNotes([one]));
     if (why.length) said.push([why[0], true]);
     if (state === "left") said.push([html("engineRemoveWinNowhere", { version: new EngineVersionNeed(ages).startsOn([one]) }), true]);
     said.push(...this.stays(one));
@@ -47,7 +50,7 @@ export class EngineVersionWindow extends EngineTicksWindow {
     const rest = this.ages.versions.filter((each) => each !== one && each.folders.length), gone = one.ids.map((id) => id.rowId);
     const listed = this.ids.rows.some((row) => row.engine === this.engine && !gone.includes(row.rowId)), said = [];
     if (rest.length) said.push([IsolatedWords.html("engineVersionStays", { machines: EngineVersionNeed.machines(rest), versions: rest.map((each) => this.ages.short(each.version)) })]);
-    if (gone.length && !listed) said.push([escapeHtml(t(rest.length ? "engineVersionLast" : "engineVersionOnly"))]);
+    if (gone.length && !listed) said.push([escapeHtml(t(rest.length ? "engineVersionLast" : "engineVersionOnly") + (this.noted(this.engine) ? ` ${t("engineVersionStaysNote")}` : ""))]);
     return said;
   }
 

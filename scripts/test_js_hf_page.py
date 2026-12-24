@@ -62,7 +62,9 @@ call), and waits when it answers that the box has no place in the new markup.
 
 The engine IDs a model is marked for (issue #720, model-fits.js, pinned in test_js_model_fits.py):
 read with the notes (/api/engine-ids, /api/model-fits), drawn with the registry rows the notes
-carry; a repository's row shows its model's chips; the head shows them with their × and
+carry, and with the engines' catalogue (/api/engine-catalog) for an engine the registry has no row of
+(#760), which the page neither waits for nor speaks of when it does not come; a repository's row
+shows its model's chips; the head shows them with their × and
 «+ Engine ID», whose picker sets a mark (POST /api/model-fits), the answer is written into what
 was read, a refusal is said in the page's own toast and changes nothing; a viewer sees the
 chips and has nothing to press. The marks of #23 by engine name are no longer drawn.
@@ -311,7 +313,7 @@ PINS = [
           dock: [e.dock.hidden, e.dock.innerHTML], frontier: [e.frontier.hidden, e.frontier.innerHTML] }; })()""",
      J({"paths": sorted(["GET /api/auth/me", f"GET {BENCH_G}", "GET /api/hf/download/jobs", "GET /api/hf/favorites", f"GET {FILES_G}", f"GET {LOCAL_G}",
                          "GET /api/hf/reference-models", "GET /api/hf/token", "GET /api/model-notes", "GET /api/model-stores", "GET /health",
-                         "GET /api/engine-ids", "GET /api/model-fits"]),
+                         "GET /api/engine-ids", "GET /api/model-fits", "GET /api/engine-catalog"]),
         "text": ["author or model", "Search Hugging Face", "Number of results", "Number of results", "Search", "Model size", "Capabilities", "name contains…",
                  "Filter by file name", "Sort order", "Hugging Face access token", "Save", "Change", "Clear", "Pages"],
         "bar": [["headerMachinesBtn", "Machines — The machines connected to the caravan", True, "Machines"],
@@ -1084,6 +1086,25 @@ PINS = [
      "пометку — ответ контроллера ложится в прочитанное, строка списка следует за ним, набранное в поиске выбора переживает перерисовку, последняя снятая "
      "убирает модель из прочитанного, Escape закрывает выбор; negative: отказ говорит почему своим тостом страницы и не меняет прочитанное"),
 
+    ("a_mark_names_an_engine_the_catalogue_alone_knows", "",
+     r"""await (async () => { const hovers = (html) => [...html.matchAll(/data-t="model-fit" [^>]*? title="([^"]*)"/g)].map((m) => m[1]);
+        const READS = () => ({ [FILES_URL(G)]: FILES(), "/api/model-notes": { ok: true, ratings: {}, runners: RUNNERS() }, "/api/model-fits": { ok: true, fits: { [GM]: { E1: { source: "manual", at: null }, E7: { source: "manual", at: null } } } },
+          "/api/engine-ids": { ok: true, engineIds: [{ number: "E1", engine: "llama-server", name: "" }, { number: "E7", engine: "lineengine", name: "" }] },
+          "/api/engine-catalog": { ok: true, engines: [{ id: "llama-server", name: null, icon: "🦙", labelKey: "runnerLlama", registered: true }, { id: "lineengine", name: "Threadworks", icon: "🧵", registered: false, note: "Set up by hand." }] } });
+        const look = () => { const b = globalThis.document.body; return [hovers(page.el.list.innerHTML), hovers(page.el.repo.innerHTML).length, b.dataset.tState, "tStateDetail" in b.dataset, doc.els.hfToast?.textContent ?? ""]; };
+        const open = async (over = {}) => { await boot({ ...READS(), ...over }); page.catalog.setResults(REPOS()); await page.select(G); await settle(); return look(); };
+        const known = await open(), chips = page.el.repo.innerHTML.includes(">🧵 Threadworks · E7 "); await fire(node(page.el.repo, { fitAdd: GM }), "click");
+        const box = node(page.el.repo, { fitSearch: GM }); box.value = "thread"; await fire(box, "input"); page.renderRepo(); const found = headFits(page.el.repo.innerHTML).picks;
+        reset(); const refused = await open({ "/api/engine-catalog": { ok: false, error: "restarting" } });
+        reset(); throws["/api/engine-catalog"] = "Failed to fetch"; const cut = await open();
+        reset(); const come = gate("/api/engine-catalog"), silent = await open(); come(); await settle(); const late = look();
+        return { known, chips, found, refused, cut, silent, late }; })()""",
+     J({"known": [["llama.cpp · E1 — marked", "Threadworks · E7 — marked\nSet up by hand."], 2, "ready", False, ""], "chips": True, "found": [["E1", True, True], ["E7", True, False]],
+        "refused": [["llama.cpp · E1 — marked", "lineengine · E7 — marked"], 2, "ready", False, ""], "cut": [["llama.cpp · E1 — marked", "lineengine · E7 — marked"], 2, "ready", False, ""],
+        "silent": [["llama.cpp · E1 — marked", "lineengine · E7 — marked"], 2, "ready", False, ""], "late": [["llama.cpp · E1 — marked", "Threadworks · E7 — marked\nSet up by hand."], 2, "ready", False, ""]}),
+     "движок, которого нет в реестре (#760): его имя, значок и заметку говорит каталог — в строке списка, в шапке репозитория и в поиске выбора; движок реестра назван как раньше; "
+     "negative: каталог отказал, связь оборвалась, ответа нет — страница готова и молчит, движок стоит под своим id без заметки; ответ пришёл позже — подсказка его сказала"),
+
     ("a_viewer_sees_the_engine_id_marks_in_the_head_and_cannot_change_them", "",
      r"""await (async () => { await boot({ [FILES_URL(G)]: FILES(), "/api/model-notes": { ok: true, runners: RUNNERS() }, ...FIT_READS(),
           "/api/auth/me": { enabled: true, authenticated: true, user: "operator", role: "viewer" } });
@@ -1151,7 +1172,7 @@ PINS = [
         for (const fn of seen) fn({}); await settle(); const back = [calls().map(([m, p]) => `${m} ${p}`), page.comments.kept("gemma-4-12B-it-GGUF"), page.ratings];
         replies["/api/model-notes"] = { ok: false, error: "restarting" }; for (const fn of seen) fn({}); await settle();
         return [seen.length, hidden, back, [page.comments.read, page.comments.kept("gemma-4-12B-it-GGUF"), page.ratings]]; })()""",
-     J([1, 0, [["GET /api/engine-ids", "GET /api/model-notes", "GET /api/model-fits"], "written at /models", {"gemma-4-12B-it-GGUF": "like"}],
+     J([1, 0, [["GET /api/engine-ids", "GET /api/model-notes", "GET /api/engine-catalog", "GET /api/model-fits"], "written at /models", {"gemma-4-12B-it-GGUF": "like"}],
         ["ok", "written at /models", {"gemma-4-12B-it-GGUF": "like"}]]),
      "страница вернулась на экран — комментарии, оценки и пометки айдишников движков (issue #720) читаются снова: написанное на /models в другой вкладке видно здесь; "
      "negative: скрытая страница не спрашивает, позднее неудачное чтение не отнимает прочитанное"),

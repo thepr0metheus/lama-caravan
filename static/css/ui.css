@@ -806,7 +806,6 @@ button.ui-legend-cap:focus-visible { outline: 2px solid var(--ui-act-strong); ou
 .ui-win-title { font: 700 var(--ui-fs-window)/1.2 var(--ui-font); letter-spacing: -.01em; color: var(--ui-text); overflow-wrap: anywhere; }
 .ui-win-facts { font: 500 var(--ui-fs-body)/1.35 var(--ui-font); color: var(--ui-muted); }
 .ui-win-band { padding: 12px 20px 0; }
-.ui-win-tabs { margin-top: 8px; }
 .ui-win-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 14px; }
 .ui-win-foot {
   display: flex;

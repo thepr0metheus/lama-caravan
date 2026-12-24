@@ -856,6 +856,7 @@ themselves.
 - `engine-move`
 - `engine-move-close`
 - `engine-move-find`
+- `engine-move-gone`
 - `engine-move-says`
 - `engine-move-to`
 - `engine-moves`
@@ -863,6 +864,7 @@ themselves.
 - `engine-moves-answer`
 - `engine-moves-hidden`
 - `engine-moves-line`
+- `engine-moves-reading`
 - `engine-moves-unread`
 - `engine-offers`
 - `engine-offers-changed`
@@ -2759,21 +2761,23 @@ to show —, `launch` — an ID with its own launch line —, `versions`):
   `engine-row-add` where the engine is not added to the caravan.
 
 A viewer has the same rows and parts with none of the buttons that write. Which rows are opened is the page's own: neither the address nor the
-controller keeps it, and a drawing does not shut them. `/engines?engine=<id>` opens the first row of that engine and brings it on the screen.
+controller keeps it, and a drawing does not shut them. `/engines?engine=<id>` opens the first row of that engine and brings it on the screen; where the engine
+has no row, `engine-ids-find` holds its name.
 
 The windows of a row: `engine-edit` (`engine-edit-name`, `engine-edit-note`, `engine-edit-save`, `engine-edit-refusal`) and
 `engine-version-window`, which asks before one version is deleted, with the notes, the refusal and the buttons of the strip's windows (below).
 In `engine-id-new` an engine that is not added is offered too, the last of them: `engine-id-adding` then asks for the consent to its licence, and
 `engine-id-unadded` says that the ID was made and the engine was not added, with why.
 
-Over the table of the block «Engine IDs» stands the strip `engine-moves` (issue #760; for an administrator, once both are read). A line of it is
+Over the table of the block «Engine IDs» stands the strip `engine-moves` (issue #760; for an administrator, once the table is read; `engine-moves-reading`
+stands in it while its own answer is on the way). A line of it is
 `engine-moves-line` (`data-t-id` = the engine's id; `data-t-state` = what it says: `move` — builds on old versions, `offers` — the same while an
 agent's commands wait, `moved` and `failed` — what came of a move, `old` — old versions with no builds, `removing`, `removed`; `data-t-tone` = `warn`,
 `good` or `bad`, its colour), its buttons and its ✕ are `engine-moves-act` (`data-t-id` = `<engine>:<act>`: `open`, `rest`, `offers`, `back`, `failed`,
 `remove`, `retry`, `hide`, `close`; all off while a write is on its way or a version of the engine is being deleted), and what the last press was answered
 with is `engine-moves-answer`. `engine-moves-hidden`, in the block's head, shows what was put away; `engine-moves-unread` says why the strip was not
-read. Its two windows are `engine-move` (the version `engine-move-to`, the search `engine-move-find` from ten builds on, `engine-move-says` where there is
-no list) and `engine-remove`. In both a row is `engine-ticks-row` (`data-t-id` = the cell, or the version; `data-t-state` = `sure`, `doubt` or `refused` of a
+read. Its two windows are `engine-move` (the version `engine-move-to`, why no build can be moved to it by now `engine-move-gone`, the search
+`engine-move-find` from ten builds on, `engine-move-says` where there is no list) and `engine-remove`. In both a row is `engine-ticks-row` (`data-t-id` = the cell, or the version; `data-t-state` = `sure`, `doubt` or `refused` of a
 build, `free`, `absent`, `left`, `partial`, `builds`, `runs` or `named` of a version), the row that ticks all is `engine-ticks-all` (`all`, `some`, `none`),
 a note is `engine-ticks-note`, a refusal `engine-ticks-refusal`, and the buttons are `engine-ticks-cancel` and `engine-ticks-do`.
 

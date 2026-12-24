@@ -12,8 +12,6 @@ import { Button } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
 
 export class EngineIdVersions {
-  /** How a folder that is not whole stands, by the scout's word. */
-  static STATES = { installing: "enginesInstallInstalling", failed: "enginesInstallFailed", interrupted: "enginesInstallInterrupted", unreadable: "enginesInstallUnreadable" };
   /** What is said of a version that the figures of its line do not say. */
   static SAID = ["runs", "named", "left"];
 
@@ -44,7 +42,7 @@ export class EngineIdVersions {
 
   /** What is not known of the versions, and a refusal no line of the strip is there to say. */
   said(ages) {
-    const { moves, installed } = this, said = [];
+    const { moves, installed } = this, said = moves.coming ? [escapeHtml(t("engineMovesReading"))] : [];
     if (moves.error) said.push(IsolatedWords.html("engineMovesUnread", { why: this.strip.words.why(moves.error) }));
     if (installed.state === "failed") said.push(escapeHtml(`${t("enginesMachinesUnread")} ${installed.error}`));
     const silent = installed.machines.filter((machine) => machine.cells !== false && !Array.isArray(machine.installed)).map((machine) => machine.name || machine.hostId);
@@ -60,7 +58,7 @@ export class EngineIdVersions {
       : escapeHtml(left.state === "stopped" ? t("engineMovesStopped") : this.strip.words.why(left.why)));
     const several = EngineVersionNeed.machines(ages.versions).length > 1, folders = this.installed.folders(ages.engine);
     for (const folder of one.folders) {
-      const state = EngineIdVersions.STATES[folder.state];
+      const state = EngineVersionNeed.FOLDERS[folder.state];
       if (!several && !state && folder.online) continue;
       const error = folders.find((each) => each.hostId === folder.hostId && each.version === one.version)?.error;
       const words = [(state || several) && t(state || "enginesInstallInstalled"), several && folder.bytes && EngineMovesWords.size(folder.bytes), !folder.online && t("vllmOffline"), error].filter(Boolean);
@@ -72,8 +70,8 @@ export class EngineIdVersions {
   versionHtml(row, ages, { one, state, off, why, notes }) {
     const version = escapeHtml(one.version), n = one.builds.length, bytes = EngineAges.bytes([one]), under = [...(EngineIdVersions.SAID.includes(state) ? why : []), ...notes];
     const goes = this.moves.admin() && one.folders.length && !off && !one.folders.some((folder) => folder.state === "installing");
-    const button = goes ? new Button({ kind: "danger", text: t("engineRowRemove"), label: `${t("engineRowRemove")} ${one.version}`, disabled: this.moves.busy || !!ages.going,
-      attrs: `data-engine-ids-act="version" data-engine-ids-id="${escapeHtml(row.number)}" data-engine-ids-version="${version}" data-engines-focus="engine-ids-version:${escapeHtml(row.number)}:${version}" data-t="engine-version-remove" data-t-id="${version}"` }).html() : "";
+    const button = goes ? new Button({ kind: "danger", text: t("engineRowRemove"), label: `${t("engineRowRemove")} ${this.strip.engineName(ages.engine)} ${one.version}`, disabled: this.moves.busy || !!ages.going,
+      attrs: `dir="auto" data-engine-ids-act="version" data-engine-ids-id="${escapeHtml(row.number)}" data-engine-ids-version="${version}" data-engines-focus="engine-ids-version:${escapeHtml(row.number)}:${version}" data-t="engine-version-remove" data-t-id="${version}"` }).html() : "";
     return `<li class="engine-version${one.version === row.resolvedVersion ? " is-me" : ""}" data-in-place="${version}" data-t="engine-version" data-t-id="${version}" data-t-state="${state}"><code>${version}</code>`
       + `<span class="engine-version-ids">${escapeHtml(one.ids.map((id) => id.number).join(", ") || t("engineRemoveWinNoId"))}</span><span class="engine-version-builds">${escapeHtml(n ? t("engineRowBuilds", { n }) : t("engineRowNoBuilds"))}</span>`
       + `<span class="engine-version-size" dir="auto">${one.folders.length ? (bytes ? escapeHtml(EngineMovesWords.size(bytes)) : "—") : escapeHtml(t("engineRowNoFolder"))}</span>${button}`

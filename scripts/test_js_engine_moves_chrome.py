@@ -8,7 +8,7 @@ itself over the made-up caravan of those tests (_js_engine_moves.mjs), one name 
   * a line stands inside its block, its words, its buttons and its ✕ inside the line, and nothing of them on another;
   * a window stands inside the screen with its head and its buttons in sight, however long its list is, and a row's words stay in the row;
   * each sentence is read the way its language is; in both themes words stand out from their ground by 4.5 to 1;
-  * the strip comes with the table: the table stands where it was drawn first.
+  * the strip comes with the table: the table stands where it was drawn first, also where the caravan answers the strip a second later than the table.
 `--only hand`: one person's way, by the keys and by the mouse:
   * Tab comes to the buttons of a line in their order, Enter opens the window, Space ticks, Esc gives the keyboard back to the button that opened it;
   * the main button of a window leaves the keyboard on the line, and the next Tab is on that line's first button;
@@ -33,7 +33,8 @@ from _page_in_chrome import LANGUAGES, PageController, PageInChrome  # noqa: E40
 from test_js_build_focus import Chrome  # noqa: E402
 
 #: The made-up caravan answers inside the page: `fetch` asks it instead of a controller, and `__caravan` is there to be changed by the test. `__stood` — where
-#: the table stood under the head of its block at every painting.
+#: the table stood under the head of its block at every painting, `__reading` — what the strip's place said while its answer was on the way. The browser remembers
+#: `__late`: how many ms later than the rest the strip is answered on the next opening.
 WORLD = """(() => {
   %s
   const caravan = window.__caravan = new MadeUpCaravan();
@@ -42,6 +43,7 @@ WORLD = """(() => {
   %s
   window.fetch = async (path, { method = "GET", body } = {}) => {
     const answer = (said, status) => new Response(JSON.stringify(said), { status, headers: { "content-type": "application/json" } });
+    if (method === "GET" && path.endsWith("/engine-moves")) await new Promise((done) => setTimeout(done, Number(localStorage.getItem("__late"))));
     try { return answer(await caravan.call(new URL(path, location.href).pathname, { method, body: body && JSON.parse(body) }), 200); }
     catch (error) { return answer(error.data || { ok: false, error: error.message }, error.status || 404); }
   };
@@ -49,6 +51,7 @@ WORLD = """(() => {
   const look = () => {
     const table = document.querySelector(".engine-ids-table"), top = table && Math.round(table.getBoundingClientRect().top - document.getElementById("engine-ids").getBoundingClientRect().top);
     if (table && __stood.at(-1) !== top) __stood.push(top);
+    window.__reading ||= document.querySelector('[data-t="engine-moves-reading"]')?.innerText;
     requestAnimationFrame(look);
   };
   requestAnimationFrame(look);
@@ -103,6 +106,8 @@ window.eye = {
     for (const part of eye.all("h2, header button, footer button, .engine-ticks-list, .engine-ticks-notes p, .engine-move-to > *, .engine-ticks-find", win)) eye.out(win, part, bad);
     const [head, body, foot] = ["header", "[data-win-body]", "footer"].map((what) => win.querySelector(what)); eye.apart([head, body, foot], bad); eye.apart(eye.all("button", foot), bad);
     if (body.scrollHeight > body.clientHeight + 1 && innerHeight > 600) bad.push("the window scrolls and not its list alone");
+    const all = list.querySelector(".is-all"), room = parseFloat(getComputedStyle(list.firstElementChild).scrollPaddingTop) || 0;
+    if (all && eye.box(all).height > room) bad.push(`the row that ticks all is ${Math.round(eye.box(all).height)} px high and hides a box the keyboard comes back to: ${room} px are kept for it`);
     for (const row of eye.all(".engine-ticks-row", list)) { const parts = [...row.firstElementChild.children]; parts.forEach((part) => eye.out(row, part, bad)); eye.apart(parts, bad); }
     return bad;
   },
@@ -120,7 +125,9 @@ window.eye = {
     return eye.all(`${home} :is(p, bdi, button, h2, h3, h4, label, legend, small, code, pre, mark, b, a, span, select)`).filter((el) => [...el.childNodes].some((one) => one.nodeType === 3 && one.data.trim()) && el.checkVisibility())
       .map((el) => [eye.said(el), eye.contrast(el)]).filter(([, got]) => got < 4.5).map(([what, got]) => `«${what}» ${got.toFixed(1)}`);
   },
-  turned: (home) => eye.all(`${home} :is(p, h2, bdi, .engine-ticks-side, .engine-ticks-why, .engine-move-stands)`).filter((el) => /[\u0600-\u06ff\u200f]/.test(el.innerText) !== (getComputedStyle(el).direction === "rtl")).map(eye.said),
+  turned: (home) => eye.all(`${home} :is(p, h2, bdi, .ui-btn, .engine-ticks-side, .engine-ticks-why, .engine-move-stands)`).filter((el) => /[\u0600-\u06ff\u200f]/.test(el.innerText) !== (getComputedStyle(el).direction === "rtl")).map(eye.said),
+  // What the page wrote last is painted, and `__stood` has it.
+  drawn: () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   at() { const el = document.activeElement, data = el.dataset; return data.engineTicks || data.enginesFocus || (el.hasAttribute("data-win-close") ? "close" : data.t || el.tagName); },
 };
 """
@@ -215,8 +222,7 @@ class Eye(Walk):
         for language in LANGUAGES:
             person.window(*self.WINDOWS[0])
             person.open(language)
-            person.wait("__stood.length")
-            self.expect(f"{language}: the table stands where it was drawn first", len(person.read("__stood")), 1)
+            self.expect(f"{language}: the table stands where it was drawn first", person.read("eye.drawn().then(() => __stood.length)"), 1)
             for theme in ("dark", "llm"):
                 person.read(f"document.documentElement.dataset.theme = {json.dumps(theme)}")
                 self.expect(f"{language}, theme «{theme}», the strip: what reads too weakly", person.read("eye.faint('.engine-moves')"), [])
@@ -227,8 +233,20 @@ class Eye(Walk):
                     person.key("Escape", 27)
             for width, height in self.WINDOWS:
                 self.look(person, language, width, height)
+        self.late(person)
         person.leave()
         return self.problems
+
+    def late(self, person):
+        """The strip is answered a second later than the table: its place is as high as it was the last time, the table under it stands."""
+        for width, height in (self.WINDOWS[0], self.WINDOWS[-1]):
+            person.window(width, height)
+            person.read("localStorage.removeItem('__late')")
+            person.open("ru")
+            person.read("localStorage.setItem('__late', '1000')")
+            person.open("ru")
+            self.expect(f"{width} px, a late strip: what its place said, the table stands where it was drawn first", person.read("eye.drawn().then(() => [window.__reading, __stood.length])"), ["Читаю, на каких версиях стоят сборки…", 1])
+        person.read("localStorage.removeItem('__late')")
 
     def look(self, person, language, width, height):
         person.window(width, height)
@@ -307,6 +325,9 @@ class Hand(Walk):
         self.expect("the list scrolls to its end by itself: the row that ticks all and the buttons stand", person.read(stands), first)
         self.expect("the last build is in sight", person.read("(() => { const row = [...document.querySelectorAll('li.engine-ticks-row')].at(-1); return [row.innerText.split('\\n')[0], row.getBoundingClientRect().bottom <= "
                                                               "document.querySelector('.engine-ticks-list').getBoundingClientRect().bottom]; })()"), ["gale-44", True])
+        person.read("[...document.querySelectorAll('.engine-ticks-row input')].at(-1).focus()")
+        seen = "(() => { const el = document.activeElement, r = el.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el; })()"
+        self.expect("Shift and Tab go back up the list: no box the keyboard is on stands under another row", [at for at in (person.tab(shift=True) for _ in range(40)) if not person.read(seen)], [])
         person.press(".engine-ticks-find")
         person.type("gale-3")
         rows = "[...document.querySelectorAll('li.engine-ticks-row')].filter((row) => row.checkVisibility()).length"

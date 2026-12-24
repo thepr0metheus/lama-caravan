@@ -119,6 +119,7 @@ history filters in history, the account window's busy flag in cloud.
 The fingerprint covers graph identity only: which cards/handles/cables exist and how they connect
 (clients and their agents, hosts and whether their scouts answer, servers with their **phase**,
 GPUs, proxies, the pools with their steps and ports, the stamp of the models list the page holds,
+on a machine's page what the engines' catalogue calls the engines its models are marked for (issue #760),
 view mode, open modals), and one thing more: what each cell of the machine whose page is open says of its
 failure (`falls`, `CellError.fingerprint` of cell-error.js, issue #764). A scout starts a fallen cell again by
 itself, and a start that dies between two readings leaves the phase as it was, `error`, with another reason:
@@ -222,7 +223,9 @@ fall back to English via `t()`.
   count, issue #135: a string says `{n, plural, one {# token} few {# токена} many {# токенов} other {# tokens}}`,
   and `translate` writes it from the number `n` in the figures of the string's language and the form the
   language gives that number — CLDR through `Intl`, Latin digits in every language; a var that is no
-  number leaves the block as written. `check_messages_i18n.py` holds every block to the forms of its language).
+  number leaves the block as written. A word that stands beside names and not beside the figure — «старая версия 0.8.0», «старые версии …» — asks
+  «one or several» and takes `{n, plural, =1 {…} other {…}}`: a language's `one` is 21 and 31 too, as in Russian (#760).
+  `check_messages_i18n.py` holds every block to the forms of its language or to these two).
   A number a person reads in a sentence goes in such a block, never through `toLocaleString()` before the
   string sees it: that gives the browser's figures, and the word stays in one form.
   The context row's hover (`cellRowCtxSet`/`cellRowCtxServed`, card-rows.js) counts this way since 2026-11-25
@@ -2307,22 +2310,29 @@ by `test_js_machine_models.py`.
 marks of #23 by engine name, which no page draws or sends any more). A mark is the owner's word «this model runs on such an engine ID»
 (`manual`, ★) or the caravan's own «it got ready there» (`auto`, ✓, with its day), kept by the controller by the model's folder and the
 engine ID's number (`rust/crates/admin/src/models/fits/mod.rs`, `GET`/`POST /api/model-fits`). A mark is a hint the build window sorts by,
-never a refusal. A page hands in what it reads — the engine IDs (`engineIds` of `/api/engine-ids` or `/api/aliases`), the registry's rows
-the engines' icons and names come from, its words (/hf keeps its own dictionary) and how it writes a day — and keeps no rule of its own:
+never a refusal. A page hands in what it reads — the engine IDs (`engineIds` of `/api/engine-ids` or `/api/aliases`), the rows the engines'
+names, icons and notes come from, its words (/hf keeps its own dictionary) and how it writes a day — and keeps no rule of its own:
 `chipsHtml` is the folded row (/models' row, /hf's list row), `editHtml` the box that changes them (/models' foot, /hf's head, the
 machine's Models list with `compact`: no engine's name and no ×, the owner's mockup «#final-machine-models»), `popHtml` the picker under
 «＋ Engine ID», whose row draws its mark's sign only where its lit star does not say it already (`rowSignHtml`: a said mark's sign is
 that star, and the mockup's row «E34 · PolyStrata ★» has one). A chip's hover says the engine, the ID and how the mark came, and under them the
 note on the engine (`EngineNote`, #52): on /models and /hf an engine is shown by its chips alone. A mark of an ID with no engine, or of a number
-the table does not name, draws nothing. A build of no model file
+the table does not name, draws nothing. The rows are the registry's, and after them the engines' catalogue's of an engine the registry has no row of
+(`EngineNote.rows`, issue #760): an engine an agent put on a machine by its ID's own line has its name, its icon and its note there alone, and until
+then these chips called it by its id with nothing under it. The name the owner gave an engine in the catalogue stands before its own words, here as
+in the grid below. A build of no model file
 (`LibraryPath.model()` of an empty `MODEL_FILE` is "") has no marks, and that is no fault.
 
 `FitPicker` keeps which model's picker is open and the words typed into its search, so a drawing does not shut it. `FitHands` is a page's
 hands on the box — «＋» opens or shuts the picker, a × or a row sends one word, a word typed filters the rows in place with the caret kept,
 Escape shuts the picker; a refusal is said by `refused(words)`, the shared toast of `utils.js`, which /hf has not: it hands in a toast of
-its own. `ModelFitsReading` is a page's reading of the marks (`fits` null until an answer came: not known is not «no marks») and its words on
-them; the controller's answer replaces the model's marks, so no second trip. `ModelFitsReading.PAGE` is the machine page's one reading — its
-Models list, its build window and a saved build's settings read it, so a star pressed in one is the mark the others draw. Pinned by
+its own. On /models and /hf it reads the engines' catalogue too (`read`, `GET /api/engine-catalog`, beside the marks) and lays it on the page's
+registry rows (`rows`). The page waits for the marks alone and is drawn again only by a catalogue that says something new, so a reading that changes
+nothing leaves the hover under the mouse. A catalogue that does not come leaves what was read before, and the page says nothing of it. A machine's
+page has the catalogue from its launch builder: what it says of the engines is in the board's structure fingerprint (`models`), since with an assembly
+shown its answer writes the launch block alone. `ModelFitsReading` is a page's reading of the marks (`fits` null until an answer came: not known is
+not «no marks») and its words on them; the controller's answer replaces the model's marks, so no second trip. `ModelFitsReading.PAGE` is the machine
+page's one reading — its Models list, its build window and a saved build's settings read it, so a star pressed in one is the mark the others draw. Pinned by
 `test_js_model_fits.py` and, on the pages, by `test_js_models_page.py`, `test_js_hf_page.py`, `test_js_hf_repo_view.py` and
 `test_js_machine_models.py`.
 
@@ -2374,17 +2384,21 @@ engine is in the row of its engine ID, opened.
   machines have installed. It has one painter, `paint()`: whatever moved, the block is written over itself where it stands (`InPlace`,
   in-place.js), so an opened row, the keyboard, the words in the search and a press under the mouse outlive it. A control drawn shut or anew gets
   the keyboard back (`PageFocus`); one that is gone leaves it to the arrow of its row. The address `?engine=<id>` opens the first row of that
-  engine, once.
+  engine, once; the name of an engine with no row goes to the search, which says that it found nothing. Another language of the page draws it anew.
 - `EngineIdDetail` — what a row holds opened: the note on the engine whole, its server, the row's own launch, the versions, and one line of the
   rest — the jobs, the licence, the source, the way to `/params?engine=<id>`. Each is an `EngineRowPart` (engine-row-part.js); one with nothing to
   say is not there. A person who may not write sees the same with no button that writes.
 - `EngineIdVersions` — the versions of the engine: its IDs, the builds on each, the size of its folder, and «Delete version…» where a machine
   keeps the folder and nobody needs it (`EngineVersionNeed`, engine-version-need.js, which the strip's window asks too). A folder an install left
-  half done stands there, and one no engine ID names; a machine whose scout is silent is named.
+  half done stands there and in the windows with how it stands — installing, failed, interrupted, its mark does not read (`EngineVersionNeed.FOLDERS`) —,
+  and one no engine ID names; a machine whose scout is silent is named.
 - `EngineVersionWindow` — the question before one version goes: what goes and what stays. It is an `EngineTicksWindow` like the strip's two and
   sends the same write, `POST /api/engine-moves/remove`. The strip offers old versions alone; this window deletes any, the only one of an engine too.
+  That the note stays is said only of an engine a person left a note on.
 - `EngineIdLaunchView` — how an ID with its own launch line starts (#719): the command, the address that says it is ready, the endings of its
-  weights, the files of its adapter. «Edit launch…» opens `EngineIdLaunchWindow` (engine-id-launch-window.js).
+  weights, the files of its adapter. «Edit launch…» opens `EngineIdLaunchWindow` (engine-id-launch-window.js). `goes(rows)` says what is lost for
+  good with such IDs — the command, and the adapter of those that have one —, in the same words in every window that deletes them: «Delete version…»,
+  the strip's «Delete old versions of…» and «Delete» of an ID.
 - `MachineEngines` — the servers of Ollama and LM Studio, a part for each machine: the board's own drawing (`nodeEngineGroupsHtml`, given that
   engine alone) with the board's handlers. It reads the board's picture on the board's beat and has the page drawn only while such a row is open.
 - `EngineSource` (engine-source.js) — where a version came from, as a link: the repository, an archive's repository on GitHub, a package's page
@@ -2399,7 +2413,8 @@ engine is in the row of its engine ID, opened.
 - `EngineAdding` — the consent to a licence (`POST /api/engines/add`), asked in the same words by the opened row of an engine that is not added
   and by the window «＋ Engine ID», which offers such engines last.
 - `EngineInstalled` — what every machine says it has installed from the engines' packages (`GET /api/engines/installed`): `machines`, and
-  `folders(id)` — the versions of an engine, each with its machine, state, error and source.
+  `folders(id)` — the versions of an engine, each with its machine, state, error and source. A reading that failed keeps its reason in the words of the page
+  (`errorWords`); an answer with no list of machines has no reason to say.
 - `EngineStanding` — `runsAs(node, id)`: what a start of an engine runs as on a machine, for the words of a load that failed (library-lack.js).
 - `TrialGate` (engine-trial-gate.js, issue #223) — what a machine offers a new assembly of an engine, read off the controller's `engineGate`
   of the board's host (rust `TrialGate`, the one rule): a version whose trial failed is held back, an engine an engine ID names is offered as
@@ -3020,7 +3035,7 @@ Pinned by `scripts/test_js_settings_step.py` (the table by itself), `scripts/tes
 
 - Owns: `SETTINGS_HANDS` — the hosts joined, the row lit, whether the mouse is down, the fingers on the sliders; `SETTINGS_FIT` — the settings whose variants stood as a list, and whether the step scrolled whole. A `SettingsView` belongs to its host.
 - Key exports: `SettingsTable`, `SettingsRow`, `SettingField`, `SettingNote`, `SettingRow`, `SettingsMain`, `SettingsMeaning`, `SettingNumber`, `WindowScale`, `ShareScale`, `SettingScale`, `SettingsView`,
-  `SettingsHands`, `SETTINGS_HANDS` (`join`, `bind`, `drawn`), `SettingsPaint` (`write`, `over`, `drawn`, `scroller`, `seek`), `SETTINGS_FIT`, `SettingsHead`, `SettingsCommand`; isolated-words.js `IsolatedWords`.
+  `SettingsHands`, `SETTINGS_HANDS` (`join`, `bind`, `drawn`), `SettingsPaint` (`write`, `over`, `drawn`, `scroller`, `seek`), `SETTINGS_FIT`, `SettingsHead`, `SettingsCommand`; isolated-words.js `IsolatedWords`, `IsolatedPhrase`.
 
 ## cell-settings.js / cell-settings-step.js / cell-lines.js / settings-id-grid.js
 
@@ -3131,7 +3146,8 @@ unfolded (`details[open]`) and the press the keyboard is on — a figure of the 
 used to shut and drop them, and one comes with every fall of a cell. Each is known by its name in the markup (`PoolLive.addressOf`, pool-live.js): its
 `data-` attributes, and the `data-t-id` of the block it stands in. So nothing opens in the place of one that is gone, and one that has no name is not
 guessed at. `MachinePanes.replace` and `MachineModels.patchBuild` ask for it before they write, and give it back (`back`) last: what knows more of itself —
-a field with its caret, a node of the path — has the keyboard already, and keeps it.
+a field with its caret, a node of the path — has the keyboard already, and keeps it. A list is shut by the press on what was chosen in it, and no drawing does that for it:
+the note's button (`CellNote.bind`) used to keep its press to itself, and the «⋯» it was chosen in stayed open.
 
 Known limits: a field typed for an engine somebody else has replaced meanwhile goes with that engine's fields. A backup loaded into the fields tells
 the tab nothing: the bar under the settings comes with the next change, and «Apply» then writes the backup's words too.
@@ -4238,7 +4254,7 @@ goes through `POST /api/aliases/{put,move,remove,role,role/preview,ready}` and `
 - `AliasEditor` (alias-editor.js) — the right pane: name, the ID frame (one button that copies the ID), group, comment, role, the type tiles (`AliasTypeTiles`; a role chosen fixes the type and whole numbers at once; the bounds stay the alias's own inside the bounds of the role, the editor refuses a bound outside them and names them before «Save»), the tabs of engine IDs in the order of the engine IDs block and a panel each.
 - `AliasWindow` (alias-window.js) with `AliasRoleDialog` («Pass the role on») and `AliasEngineWindow` (behind «＋» of the tabs).
 - `AliasRefusal` (alias-refusal.js) — the controller's English refusals (they carry no `key`) said in the screen's language; an unknown one is
-  said by one general sentence and its English words stay in the hover (bug #494).
+  said by one general sentence and its English words stay in the hover (bug #494). `html()` says the side the sentence is read from (`dir="auto"`).
 - `EngineIdLabel` (engine-id-label.js) — «E2 · probe», and «E1» when it has no name; the engines page draws the same.
 
 Words: `params*` and `aliasRoles.*` (six languages). Hooks: `alias-*`, `params-strip`, `params-eid*` (docs/testability.md). Tests:
@@ -5838,7 +5854,7 @@ archive, the check and the update window — with #433, after #428 took the buil
 shown; empty asks for the controller's own) and shows, updates and rolls back the vLLM in that
 machine's venv of before through its scout (`/api/fleet/vllm*`). A machine that holds a version of
 vLLM's package whole gets one line instead — the version its assemblies start on — and a link to
-/engines, where its versions are installed, chosen and deleted (#229); a machine still on its venv of
+/engines, where its versions are chosen and deleted (#229; an agent installs them, #714); a machine still on its venv of
 before gets the line that vLLM comes from its package now under the old block.
 
 - Owns: nothing mutable.
@@ -6370,20 +6386,31 @@ writes of #648 (`preview`, `put`, `remove`, `order`); the page makes no other ro
 
 - `EngineIds` — the list as read, `state` (`asking` / `read` / `failed`: a list not read is never an empty list), the rows
   a person opened and the words of the search, the order a drop gives (a whole permutation, written at once), and `write(path, body)` that returns `{done, error}`: the refusal is the
-  caller's to say — a window says its own, the block keeps only the order's.
+  caller's to say — a window says its own, the block keeps only the order's. The list is read again after a write whatever came of it: it
+  may have changed meanwhile, and a write that got no answer may have been done.
 - `EngineIdsView` — the table: grip, the arrow that opens the row (`EngineIdDetail`, above), number and name (`EngineIdLabel`), engine, version with its rule, assemblies, commands, machines without
   the version, and for an administrator «Name…», «Reassign…», «Delete»; folds; reading, failed and empty say so.
 - `EngineIdWindows` — the windows, each one native dialog (`AliasWindow`): «＋ Engine ID», «Reassign…» (both ask `preview` before they write and
   draw «What moves»: was → becomes, assemblies, commands, the warning when the engine changes, machines without the version), «Name…» and
-  «Delete» (a refusal that names the assemblies the ID holds, else one question). A refusal of the controller is said inside the window by
-  `AliasRefusal` and the window stays.
+  «Delete» (a refusal that names the assemblies the ID holds, else one question; of an engine's last ID it says how many version folders stay, on which
+  machines, and that «＋ Engine ID» brings the engine back to the table). A refusal of the controller is said inside the window by
+  `AliasRefusal` and the window stays. An answer that comes late leaves alone the window opened since: the page says the refusal then (`toast`), and the
+  question of «Delete», which asks the controller first, stands over no other window. While another write is on its way the main button of the first two is
+  off (`follow`, called by every drawing of the page). A write with no answer of the caravan's own — the way there broke, a gateway
+  answered instead — is said so: there was none, and the table tells whether the change was saved.
+  «＋ Engine ID» and «Reassign…» then ask for no other write till they are opened anew, or a repeat would make a second ID.
+- The windows of the page share one layout, `.engine-id-window` (engines.css): what stands between the head and the buttons scrolls by itself, so in a low window
+  the buttons are in sight. A sentence in them says the side it is read from (`dir="auto"`), and a name, a number or a flag in it stands in a `<bdi>`.
+- After a refusal a window changes nothing a person chose in it, or their next press would write what they never asked for. A select stands on the choice that is gone by now
+  (`EngineMoveWindow.toHtml`, `EngineIdWindows.fromHtml`). A box they emptied stays empty, and a ticked one stands only while its row says what it was ticked by
+  (`EngineMoveWindow`, `EngineRemoveWindow`, `EngineOffersWindow`).
 - `EngineIdChoices` / `EngineIdForm` — which engines (the ones added to the caravan; for a new ID, after them, those it can still add) and versions (the pin, what a machine holds whole, what the
   package names) can be chosen, and the body a preview or a write takes; an engine with no package versions has the version «none».
 - `EngineIdsDrag` — a row is dropped before the row it lands on (upper half), after it (lower half) or last.
 
 Pinned by `scripts/test_js_engine_ids.py` (the list, the form, the windows) and `scripts/test_js_engine_ids_table.py` (the table).
 
-## engine-moves.js / engine-ages.js / press-answer.js / engine-moves-view.js / engine-ticks-window.js / engine-move-window.js / engine-remove-window.js — the strip over the engine IDs (#760)
+## engine-moves.js / engine-ages.js / press-answer.js / engine-moves-view.js / engine-moves-room.js / engine-ticks-window.js / engine-move-window.js / engine-remove-window.js — the strip over the engine IDs (#760)
 
 A strip over the table of the block «Engine IDs»: a line for each engine that has something to say, by the engine's name. It moves the builds of an
 engine to its new version all at once, puts them back, and deletes the versions nobody needs. For an administrator only: a viewer has no strip, and the
@@ -6395,27 +6422,44 @@ the names of machines come from `GET /api/engine-ids`. The page starts, stops an
   `free` (nobody needs them), `moved` (what came of the last move), `kind` — the one thing the line says now: `failed`, `moved`, `offers`, `move`, `old`,
   `removed` or nothing. Versions are compared, never engine IDs: two IDs of one version are not old to each other.
 - `EngineMoves` — the answer read and the writes. `EngineIds` reads it with every reading of its list (`beside`), so the strip and the table are drawn
-  together and the table never moves under the pointer. While a version is being deleted the strip is read again every 2 s, while a moved build waits for its
+  together. The table does not stand empty for an answer that is slow: 0.3 s after the list it is drawn without the strip (`EngineIds.TOGETHER`), and the strip
+  when it comes. While a version is being deleted the strip is read again every 2 s, while a moved build waits for its
   start every 15 s, otherwise never, and not at all while nobody looks at the page. One write at a time (`busy`): the buttons of every line are off meanwhile.
   A reading asked for before a write and answered after it is thrown away. `renew` reads the strip alone — on a beat, when the window of a deletion opens, after a
   409 — and, where the builds of an engine ID, the ID itself or a version on a machine is another by now, the table and the installed versions too: the line,
   the table and the window under a person's eyes say one thing, whoever changed it.
 - `PressAnswer` — what a press was answered with: a refusal, the builds that did not go back. The line says it, or the window that is open, while what is said of
   the engine stays the same (`EngineAges.fingerprint`): «wait for the end» goes when the end has come. The reading the page makes after a 409 takes nothing away.
+  A build the line itself names with the reason why it cannot go back (`held`, `elsewhere`) is not named once more under it.
 - `EngineMovesView` — the lines and their buttons; the presses. A press on a line that would say another thing by now draws the new line and writes nothing.
   When a press takes its own button away the keyboard goes to the line, and from a line that is gone to the next one or to the head of the block.
+  The same buttons stand in every line and in every row of the table: a reader of the screen is told whose each one is (`aria-label`, the words of the button and
+  the engine or the number of the engine ID).
+  A table drawn before the strip keeps a place for it, which says that the versions are being read. It is as high as the strip was when this browser drew it last
+  (`EngineMovesRoom`, `localStorage` `engineMovesRoom`), so a strip that takes what it took then moves nothing. A browser that has drawn none yet keeps one line; where
+  the strip said nothing the last time there is no place. Once it is known what the strip says, it is as high as its lines: one with nothing to say leaves no hole over
+  the table. The room of «Show the hidden» in the head of the block, which comes with the same answer, is kept the same way.
 - `EngineTicksWindow` — what the two windows share: a list to tick that scrolls by itself, the notes under it, a refusal said over the list, a drawing in
   place that keeps the ticks, the keyboard, the caret and the place of the list. While the list is read again the main button is off. A press on it when the
-  window would say another thing by now draws the window anew and writes nothing, as on a line of the strip.
+  window would say another thing by now draws the window anew and writes nothing, as on a line of the strip. The row that ticks all sticks to the top of the
+  list, and the list keeps room for it (`scroll-padding-top`): a box the keyboard goes back to is not hidden under it.
 - `EngineMoveWindow` — «Move the assemblies of …»: the version (one a build cannot start on stands there with the reason), the builds of older versions, ticked
   but for those a person looks at first — one that loses a setting, one that would be the same as another, one its on-demand group would find no card for
-  (`cardFit` of the preview, said by `OnDemandTalk.missed` as everywhere else), one that cannot go. What was seen goes with the write; a 409 reads the list again and keeps the ticks of the builds that are what they were. From ten builds on there is a search.
+  (`cardFit` of the preview, said by `OnDemandTalk.missed` as everywhere else), one that cannot go. A setting that begins to act on the new version (`woken`:
+  the old one wrote nothing for it) is said at its build by its name and its value, in a line that warns of nothing: the build loses nothing, and stays ticked.
+  What was seen goes with the write; a 409 reads the list again and keeps the ticks of the builds that are what they were. From ten builds on there is a search.
+  A box a person set is theirs on whatever version they look at next (`hand`): an emptied one stays empty, a ticked one stands where the same is said of its
+  build. So are the builds a move was asked for: after a refusal the window ticks no other by itself (`tried`). «Move the rest…» opens on the engine ID the last move went to: a move to another one would begin its list anew, and the builds moved first could not be
+  put back. An engine ID that is gone while the window is open stays chosen in it, after a refusal too: `engine-move-gone` says why, and the main button is off (`bar`).
 - `EngineRemoveWindow` — «Delete old versions of …»: the window ticks what nobody needs by itself once, by the reading made at its opening; from then on a hand
   alone ticks. A version that was freed or grew old while the window is open stands without a tick, and a tick goes for good when its row asks more of the person
   (`STATES`): the version is needed, its folder is not whole, builds left it. One with builds, with a running process or named by its folder cannot be ticked,
-  and the row says by whom; one that builds left and have not started past is left to the person, with a warning. The button is the only question.
+  and the row says by whom — of a folder named by its path, also where the path is typed (`EngineVersionNeed.PLACES`): a field or a setting of the build, the
+  launch command of the engine ID or the command of a setting. One that builds left and have not started past is left to the person, with a warning. The
+  button is the only question.
 - `EngineMovesWords` — a build's name (with its cell where two are called alike), a list of builds, a size, a refusal. A list of words is joined by
-  `Listing` (`i18n-data.js`, CLDR) and each word stands in a `<bdi>` (`IsolatedWords`).
+  `Listing` (`i18n-data.js`, CLDR) and each word stands in a `<bdi>` (`IsolatedWords`); a word that is a phrase of the page, «dune-8b (the COMMAND field)»,
+  is an `IsolatedPhrase`: its names stand apart, its own words run on with the sentence.
 
 Pinned by `scripts/test_js_engine_moves.py` (every line, the beats, the keyboard, six languages) and `scripts/test_js_engine_move_windows.py`, both over a
 made-up caravan of a real one's shape (`scripts/_js_engine_moves.mjs`); what an eye and a hand meet is `scripts/test_js_engine_moves_chrome.py`, run by hand.

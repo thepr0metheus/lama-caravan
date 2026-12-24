@@ -1,8 +1,7 @@
 // What the strip over the engine IDs of /engines stands on (issue #760): what GET /api/engine-moves said last of each engine (EngineAges), and the writes of
 // /api/engine-moves/* — the builds of an engine moved to another engine ID and put back, a line put away, old versions deleted. The opened rows of the table say
-// by it what stands on each version, to a viewer too. It is read together with the list of IDs (EngineIds `beside`), so the strip comes with the table and moves
-// nothing that stands already; and while something goes on by itself — a version is deleted, a moved build has not started yet — it is read again on a beat of its
-// own.
+// by it what stands on each version, to a viewer too. It is read together with the list of IDs (EngineIds `beside`), so the strip comes with the table; and while
+// something goes on by itself — a version is deleted, a moved build has not started yet — it is read again on a beat of its own.
 import { EngineAges } from "./engine-ages.js";
 import { PressAnswer } from "./press-answer.js";
 
@@ -16,10 +15,13 @@ export class EngineMoves {
   constructor({ call, admin = () => false, paint = () => {}, changed = () => {}, away = () => false, clock = globalThis }) {
     Object.assign(this, { call, admin, paint, changed, away, clock });
     this.reads = 0; this.timer = 0; this.busy = false;
-    this.engines = []; this.error = null;
+    this.engines = []; this.error = null; this.known = false;
     // What the last press on an engine's line was answered with (PressAnswer), till the next one.
     this.answers = new Map();
   }
+
+  /** Whether nothing is known yet: neither the first answer nor a refusal of it has come. */
+  get coming() { return !this.known && !this.error; }
 
   of(engine) { return this.engines.find((one) => one.engine === engine) || null; }
 
@@ -37,7 +39,7 @@ export class EngineMoves {
 
   take(answer) {
     if (!Array.isArray(answer?.engines)) throw new Error("engine moves: the answer names no engines");
-    this.engines = answer.engines.map((said) => new EngineAges(said)); this.error = null;
+    this.engines = answer.engines.map((said) => new EngineAges(said)); this.error = null; this.known = true;
   }
 
   /** The next look, where something goes on by itself. */

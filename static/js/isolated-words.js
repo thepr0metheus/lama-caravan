@@ -9,10 +9,10 @@ export class IsolatedWords {
   static FIRST = "\u2068";
   static LAST = "\u2069";
 
-  /** The sentence `key` as markup, each of `words` in a `<bdi>`; one that is a list is written as the language joins it, each word of it apart. `vars` are
-   *  what a plural is chosen by. */
+  /** The sentence `key` as markup, each of `words` in a `<bdi>`; one that is a list is written as the language joins it, each word of it apart; one that is
+   *  a phrase of the page (IsolatedPhrase) runs on with the sentence. `vars` are what a plural is chosen by. */
   static html(key, words, vars = {}) {
-    const names = Object.keys(words), apart = (word) => `<bdi>${escapeHtml(String(word))}</bdi>`;
+    const names = Object.keys(words), apart = (word) => (word instanceof IsolatedPhrase ? word.html() : `<bdi>${escapeHtml(String(word))}</bdi>`);
     const marked = Object.fromEntries(names.map((name, at) => [name, `\ue000${at}\ue001`]));
     return escapeHtml(t(key, { ...vars, ...marked })).replace(/\ue000(\d+)\ue001/g, (_, at) => IsolatedWords.written(words[names[at]], apart));
   }
@@ -28,4 +28,14 @@ export class IsolatedWords {
   static written(word, apart) {
     return Array.isArray(word) ? Listing.of(lang).written(word, apart) : apart(word);
   }
+}
+
+/** A phrase of the page that stands in a sentence of it — «dune-8b (the COMMAND field)» —: its names are kept apart, its own words are the sentence's. */
+export class IsolatedPhrase {
+  constructor(key, words) { Object.assign(this, { key, words }); }
+
+  html() { return IsolatedWords.html(this.key, this.words); }
+
+  /** The phrase as a list reads it to choose what stands before it. */
+  toString() { return IsolatedWords.text(this.key, this.words); }
 }

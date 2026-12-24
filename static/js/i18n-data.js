@@ -47,9 +47,10 @@ export function storedLanguage() {
  *  Until this rule (2026-11-16) no page had one: the trained window read «131,072 токенов» on a Russian page — the browser's own locale
  *  for the figure, and the form of no number (issue #135). check_messages_i18n.py holds every block to the forms of its language. */
 export class Counting {
-  /** A block, `{name, plural, …}`, and a branch of it, `category {words}`. */
-  static BLOCK = /\{(\w+), plural,((?:\s*(?:zero|one|two|few|many|other)\s*\{[^{}]*\})+)\s*\}/g;
-  static BRANCH = /(zero|one|two|few|many|other)\s*\{([^{}]*)\}/g;
+  /** A block, `{name, plural, …}`, and a branch of it, `category {words}`. `=1` is one thing exactly, where a language's «one» is 21 and 31 too: a word that stands
+   *  beside names and not beside the figure asks «one or several», `=1 {…} other {…}`. */
+  static BLOCK = /\{(\w+), plural,((?:\s*(?:=1|zero|one|two|few|many|other)\s*\{[^{}]*\})+)\s*\}/g;
+  static BRANCH = /(=1|zero|one|two|few|many|other)\s*\{([^{}]*)\}/g;
   /** The rules of a language, made once: a language's rules do not change while a page lives. */
   static #made = new Map();
 
@@ -105,7 +106,7 @@ export class Counting {
       const n = vars[name];
       if (typeof n !== "number" || !Number.isFinite(n)) return block;
       const said = Object.fromEntries([...branches.matchAll(Counting.BRANCH)].map(([, form, words]) => [form, words]));
-      const words = said[this.form(n)] ?? said.other;
+      const words = said[`=${n}`] ?? said[this.form(n)] ?? said.other;
       return words === undefined ? block : words.replaceAll("#", this.figure(n));
     });
   }
@@ -126,7 +127,8 @@ export class Listing {
 
   /** `words` as one text: each as `mark` writes it — a page sets it apart (IsolatedWords) —, and between them what the language puts there. */
   written(words, mark = String) {
-    return this.lists.formatToParts(words.map(String)).map(({ type, value }) => (type === "element" ? mark(value) : value)).join("");
+    const left = [...words];
+    return this.lists.formatToParts(words.map(String)).map(({ type, value }) => (type === "element" ? mark(left.shift()) : value)).join("");
   }
 }
 

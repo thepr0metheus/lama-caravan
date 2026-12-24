@@ -4,13 +4,19 @@
 import { EngineAges } from "./engine-ages.js";
 import { EngineMovesWords } from "./engine-moves-words.js";
 import { t } from "./i18n.js";
-import { IsolatedWords } from "./isolated-words.js";
+import { IsolatedPhrase, IsolatedWords } from "./isolated-words.js";
 import { escapeHtml } from "./utils.js";
 
 export class EngineVersionNeed {
   /** What is said of a version that can go, each asking more of the person than the one before it: only the ID goes, nobody needs it, its folder is not whole,
    *  builds left it and have nowhere else to start yet. */
   static STATES = ["absent", "free", "partial", "left"];
+
+  /** Where the path of a folder is typed, by the kind of the place the controller says. */
+  static PLACES = { field: "engineNamedField", value: "engineNamedValue", line: "engineNamedLine", command: "engineNamedCommand" };
+
+  /** How a folder that is not whole stands, by the scout's word. */
+  static FOLDERS = { installing: "enginesInstallInstalling", failed: "enginesInstallFailed", interrupted: "enginesInstallInterrupted", unreadable: "enginesInstallUnreadable" };
 
   /** `ages`: EngineAges of the engine. */
   constructor(ages) { this.ages = ages; }
@@ -25,7 +31,7 @@ export class EngineVersionNeed {
     if (one.left.length) return row("left", html("engineRemoveWinLeft", { version: this.startsOn([one]) }, n(one.left)));
     if (!one.folders.length) return row("absent", html("engineRemoveWinNoFolder", { machines: EngineVersionNeed.machines(this.ages.versions) }, n(one.ids)), { soft: true });
     // Its folder may be on its way to the machine right now: an agent installs it.
-    if (!EngineAges.whole(one)) return row("partial", escapeHtml(t("engineRemoveWinNotWhole")));
+    if (!EngineAges.whole(one)) return row("partial", html("engineRemoveWinNotWhole", { how: EngineVersionNeed.broken(one) }));
     return { state: "free", why: [] };
   }
 
@@ -37,8 +43,16 @@ export class EngineVersionNeed {
     return (on.length ? on : [last?.to.version || newest.version]).map((version) => this.ages.short(version));
   }
 
-  /** Who names the folder: the builds that do it in their settings, and the engine IDs that do it in their line or commands. */
-  namers(one) { return one.named.flatMap(({ number, builds }) => (number ? [number] : builds.map((build) => EngineMovesWords.build(this.ages, build)))); }
+  /** Who names the folder, each with where the path is typed: a build in a field or a setting of its own, an engine ID in its launch command or in the
+   *  command of a setting. A caravan put back to the release before, under a page that is open still, says no places, and all such builds at once. */
+  namers(one) {
+    const place = ({ kind, name }) => new IsolatedPhrase(EngineVersionNeed.PLACES[kind], { name });
+    return one.named.flatMap(({ number, builds, places }) => (number ? [number] : builds.map((build) => EngineMovesWords.build(this.ages, build)))
+      .map((who) => (places ? new IsolatedPhrase("engineNamedWho", { who, places: places.map(place) }) : who)));
+  }
+
+  /** How the folders of version `one` that are not whole stand, each way said once. */
+  static broken(one) { return [...new Set(one.folders.map((folder) => EngineVersionNeed.FOLDERS[folder.state]))].map((key) => new IsolatedPhrase(key, {})); }
 
   /** The machines that hold one of `versions`, by name. */
   static machines(versions) { return [...new Set(versions.flatMap((one) => one.folders.map((folder) => folder.name)))]; }

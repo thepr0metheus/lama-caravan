@@ -158,7 +158,7 @@ async function refresh({ force = false } = {}) {
       // The engine IDs a model can be marked for, and the marks themselves (issue #720): not having them is not "no marks" — the rows then
       // draw none, and «+ Engine ID» is not offered.
       api("/api/engine-ids").catch(() => null),
-      FITS.reading.read(true).catch(() => null),
+      FITS.read().catch(() => null),
     ]);
   } catch (err) {
     if (mine !== refreshes) return;
@@ -572,7 +572,7 @@ function draw() {
   const noteChip = (model) => (noteOf(model)
     ? `<span class="mdl-note-chip" data-t="models-note-chip" data-t-id="${escapeHtml(model)}" title="${escapeHtml(noteOf(model))}">${CaravanIcon.html("note")}</span>` : "")
     + (noted && model !== noted.root ? ModelRating.markHtml(ModelRating.of(noted.ratings, model), t) : "")
-    + (noted && model !== noted.root ? ModelFits.chipsHtml(model, ModelFits.of(FITS.reading.fits, model), last?.engineIds, noted.runners, t, { language: lang, day: ModelFits.day(lang) }) : "");
+    + (noted && model !== noted.root ? ModelFits.chipsHtml(model, ModelFits.of(FITS.reading.fits, model), last?.engineIds, FITS.rows(noted.runners), t, { language: lang, day: ModelFits.day(lang) }) : "");
   const fieldHtml = (model, f) => {
     const text = textOf(model, f), id = escapeHtml(model), flag = f.field === "note" ? "" : ` data-note-field="${f.field}"`;
     if (noteEdit.model === model && noteEdit.field === f.field) {
@@ -596,7 +596,7 @@ function draw() {
       .map((f) => `<button class="mdl-mini" type="button" data-note-edit="${id}"${f.field === "note" ? "" : ` data-note-field="${f.field}"`} ${f.hooks.add} data-t-id="${id}">${CaravanIcon.html("add")} ${escapeHtml(t(f.add))}</button>`).join("");
     return NOTE_FIELDS.map((f) => fieldHtml(model, f)).join("")
       + `<div class="mdl-note mdl-note-foot">${adds}${ModelRating.buttonsHtml(model, ModelRating.of(noted.ratings, model), t, { cls: "mdl-rate", hook: 'data-t="models-rate"' })}`
-      + `${ModelFits.editHtml(model, ModelFits.of(FITS.reading.fits, model), last?.engineIds, noted.runners, t,
+      + `${ModelFits.editHtml(model, ModelFits.of(FITS.reading.fits, model), last?.engineIds, FITS.rows(noted.runners), t,
                              { language: lang, day: ModelFits.day(lang), picker: FITS.picker, hook: "models-fits", editable: FITS.editable() })}</div>`;
   };
   // Open branches survive a redraw (captured above). The whole tree is rebuilt

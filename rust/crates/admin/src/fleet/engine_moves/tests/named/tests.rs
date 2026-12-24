@@ -38,42 +38,67 @@ fn refused(yard: &Yard) -> (String, String) {
     (key.to_string(), params["builds"].clone())
 }
 
-/// Who names the folder of `version`, as the window reads it: the engine ID that does, or none, and the builds.
+/// Who names the folder of `version`, as the window reads it: the engine ID that does, or none, the builds, and each place the path is typed in, its
+/// kind and its name in one word.
 fn named(yard: &Yard, version: &str) -> Value {
     let said = yard.version(version)["named"].clone();
+    let place = |place: &Value| {
+        let words = ["kind", "name"].into_iter().filter_map(|key| place[key].as_str());
+        words.collect::<Vec<_>>().join(" ")
+    };
     let one = |one: &Value| {
         let builds: Vec<Value> = one["builds"].as_array().unwrap().iter().map(|build| build["name"].clone()).collect();
-        json!([one["number"], builds])
+        let places: Vec<String> = one["places"].as_array().unwrap().iter().map(place).collect();
+        json!([one["number"], builds, places])
     };
     said.as_array().unwrap().iter().map(one).collect()
 }
 
-/// Each place a build itself says a path in. Its start takes files of the folder, whatever engine it is of. A command that is said from its working folder
-/// names nothing by itself: the folder does.
+/// Each place a build itself says a path in. Its start takes files of the folder, whatever engine it is of, and the person who takes the path out has to
+/// know where it is typed: the field, or the setting by the name it is known by. A command that is said from its working folder names nothing by itself: the
+/// folder does.
 #[test]
 fn a_build_that_names_the_folder_itself_needs_the_version() {
     let settings = |runner: &str, field: &str, words: &str| json!({"config": {"RUNNER": runner, field: words}});
     let rooted = |field: &str, file: &str| settings("llama-server", field, &format!("{FOLDER}/{file}"));
+    let valued = |alias: &str| json!({"engineId": "E2", "config": {"RUNNER": "sierra"}, "values": {alias: format!("{FOLDER}/chat.jinja")}});
+    let served = |command: &str| json!({"config": {"RUNNER": "custom", "COMMAND": command, "WORKDIR": "~/engines/sierra/0.6.0"}});
     let places = [
-        ("command", typed(&format!("bash {FOLDER}/serve.sh $PORT"))),
-        ("own-words", settings("llama-server", "EXTRA_ARGS", &format!("--grammar-file '{FOLDER}/g.gbnf'"))),
-        ("env", settings("vllm", "ENV", "A=1\nLD_LIBRARY_PATH=/x:~/engines/sierra/0.6.0:/y")),
+        ("command", typed(&format!("bash {FOLDER}/serve.sh $PORT")), &["field COMMAND"][..]),
         (
-            "workdir",
-            json!({"config": {"RUNNER": "custom", "COMMAND": "./bin/server --port $PORT", "WORKDIR": "~/engines/sierra/0.6.0"}}),
+            "own-words",
+            settings("llama-server", "EXTRA_ARGS", &format!("--grammar-file '{FOLDER}/g.gbnf'")),
+            &["field EXTRA_ARGS"],
         ),
-        ("value", json!({"engineId": "E2", "config": {"RUNNER": "sierra"}, "values": {"u-tpl": format!("{FOLDER}/chat.jinja")}})),
-        ("model", rooted("MODEL_FILE", "m.gguf")),
-        ("pictures", rooted("MMPROJ_FILE", "mmproj.gguf")),
-        ("template", rooted("CHAT_TEMPLATE_FILE", "chat.jinja")),
+        ("env", settings("vllm", "ENV", "A=1\nLD_LIBRARY_PATH=/x:~/engines/sierra/0.6.0:/y"), &["field ENV"]),
+        ("workdir", served("./bin/server --port $PORT"), &["field WORKDIR"]),
+        ("both", served(&format!("{FOLDER}/bin/server --port $PORT")), &["field COMMAND", "field WORKDIR"]),
+        ("value", valued("u-kv"), &["value KV kind"]),
+        // An alias somebody deleted has no name any more: the value stays in the build by the key of the record.
+        ("value-of-none", valued("u-tpl"), &["value u-tpl"]),
+        ("model", rooted("MODEL_FILE", "m.gguf"), &["field MODEL_FILE"]),
+        ("pictures", rooted("MMPROJ_FILE", "mmproj.gguf"), &["field MMPROJ_FILE"]),
+        ("template", rooted("CHAT_TEMPLATE_FILE", "chat.jinja"), &["field CHAT_TEMPLATE_FILE"]),
     ];
-    for (place, slot) in places {
+    for (place, slot, at) in places {
         let yard = with_guest(&format!("named-{place}"), &slot);
-        assert_eq!(refused(&yard), ("engineVersionNamed".to_string(), format!("Guest ({GUEST})")), "{place}");
-        assert_eq!(named(&yard, "0.6.0"), json!([[null, ["Guest"]]]), "{place}");
+        let names: Vec<&str> = at.iter().map(|place| place.split_once(' ').unwrap().1).collect();
+        let who = format!("Guest ({GUEST}): {}", names.join(", "));
+        assert_eq!(refused(&yard), ("engineVersionNamed".to_string(), who), "{place}");
+        assert_eq!(named(&yard, "0.6.0"), json!([[null, ["Guest"], at]]), "{place}");
         assert_eq!(yard.version("0.6.0")["named"][0]["builds"][0]["cellId"], GUEST);
         assert_eq!(named(&yard, "0.8.0"), json!([]), "{place}: another version is not named");
     }
+    // Each build with the places of its own.
+    let yard = with_guest("named-two", &served("./bin/server --port $PORT"));
+    yard.change(NEW, |slot| slot["config"]["EXTRA_ARGS"] = json!(format!("--grammar-file {FOLDER}/g.gbnf")));
+    let mut said = named(&yard, "0.6.0");
+    said.as_array_mut().unwrap().sort_by_key(ToString::to_string);
+    assert_eq!(said, json!([[null, ["Guest"], ["field WORKDIR"]], [null, ["New shift"], ["field EXTRA_ARGS"]]]));
+    let (_, who) = refused(&yard);
+    let mut who: Vec<&str> = who.split("; ").collect();
+    who.sort_unstable();
+    assert_eq!(who, [format!("Guest ({GUEST}): WORKDIR"), format!("New shift ({NEW}): EXTRA_ARGS")]);
     // Negative: a build that stands on the version needs it as it is, and is said once, whatever it names.
     let own = json!({"engineId": "E3", "config": {"RUNNER": "sierra"}, "values": {"u-tpl": format!("{FOLDER}/chat.jinja")}});
     let yard = with_guest("named-stands", &own);
@@ -99,8 +124,8 @@ fn a_start_line_of_another_engine_id_that_names_the_folder_needs_the_version() {
         }
         doc["engineIds"]["next"] = json!(5);
     });
-    assert_eq!(refused(&yard), ("engineVersionNamedById".to_string(), format!("E2: New shift ({NEW}), E4")));
-    assert_eq!(named(&yard, "0.6.0"), json!([["E2", ["New shift"]], ["E4", []]]));
+    assert_eq!(refused(&yard), ("engineVersionNamedByLine".to_string(), format!("E2: New shift ({NEW}); E4")));
+    assert_eq!(named(&yard, "0.6.0"), json!([["E2", ["New shift"], ["line"]], ["E4", [], ["line"]]]));
 }
 
 /// The words of an alias's command on the engine ID a build starts on are said by its start, once it has a value for the alias. The words of the same
@@ -117,7 +142,13 @@ fn a_command_of_an_alias_that_names_the_folder_needs_the_version() {
     command("E3", &format!("{FOLDER}/x.so"));
     assert_eq!(named(&yard, "0.6.0"), json!([]));
     command("E2", &format!("{FOLDER}/x.so"));
-    assert_eq!(refused(&yard), ("engineVersionNamedById".to_string(), format!("E2: Dawn shift ({DAWN}), New shift ({NEW})")));
+    let who = format!("E2 (Window): Dawn shift ({DAWN}), New shift ({NEW})");
+    assert_eq!(refused(&yard), ("engineVersionNamedByCommand".to_string(), who));
+    assert_eq!(
+        named(&yard, "0.6.0"),
+        json!([["E2", ["Dawn shift", "New shift"], ["command Window"]]]),
+        "said once, by however many builds"
+    );
     for cell in [DAWN, NEW] {
         yard.change(cell, |slot| slot["values"] = json!({}));
     }
@@ -144,7 +175,7 @@ fn another_folder_with_a_like_name_needs_nothing() {
         "cd ~/engines/sierra && ./0.6.0/x",
     ] {
         let yard = with_guest("named-yes", &typed(words));
-        assert_eq!(named(&yard, "0.6.0"), json!([[null, ["Guest"]]]), "{words}");
+        assert_eq!(named(&yard, "0.6.0"), json!([[null, ["Guest"], ["field COMMAND"]]]), "{words}");
     }
 }
 

@@ -110,8 +110,10 @@ def count_problems(entry, en_counts):
 
     `entry` is the language as the node snippet reads it; `en_counts` the English
     counts. A block must name every plural form its language has and none it
-    lacks; a ", plural," the page's rule does not read is shown as written; and
-    a var the English string counts, this one counts too."""
+    lacks — or ask «one or several», `=1` and `other`, where the word stands
+    beside names and not beside the figure (issue #760); a ", plural," the
+    page's rule does not read is shown as written; and a var the English string
+    counts, this one counts too."""
     forms = set(entry["forms"])
     problems = []
     for key, counted in sorted(entry["counts"].items()):
@@ -119,6 +121,10 @@ def count_problems(entry, en_counts):
             problems.append((key, "plural-unread: блок не читается правилом Counting и встанет на страницу как написан"))
         for block in counted["blocks"]:
             named = set(block["forms"])
+            if "=1" in named:
+                if named != {"=1", "other"}:
+                    problems.append((key, f"plural-exact {{{block['name']}}}: «=1» спрашивает «один или несколько», рядом с ним стоит other и ничего больше"))
+                continue
             if forms - named:
                 problems.append((key, f"plural-missing {{{block['name']}}}: нет форм {' '.join(sorted(forms - named))} — число в них возьмёт other"))
             if named - forms:

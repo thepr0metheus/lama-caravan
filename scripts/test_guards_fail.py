@@ -1203,6 +1203,9 @@ BREAKAGES = {
         # does not count, so no other rule of the count sees it.
         ([], "static/js/i18n/zh.js",
          '  machineBuildEmptyIt: "\u53d6\u6d88\u9009\u62e9",', '  machineBuildEmptyIt: "\u53d6\u6d88\u9009\u62e9 {n, plural, other {# \u4e2a{unit}}}",'),
+        # \u2026and a block that asks \u00abone or several\u00bb (\u00ab=1\u00bb, issue #760) with one of the two answers: of two versions the page would show the block as written.
+        ([], "static/js/i18n/ru.js",
+         "{v, plural, =1 {\u0443\u0434\u0430\u043b\u0435\u043d\u0430} other {\u0443\u0434\u0430\u043b\u0435\u043d\u044b}}", "{v, plural, =1 {\u0443\u0434\u0430\u043b\u0435\u043d\u0430}}"),
     ],
     "check_i18n_calls": [
         ([], "static/js/system-page.js",

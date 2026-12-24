@@ -52,7 +52,7 @@ export class MadeUpCaravan {
 
   /** `role`: who looks; `engines`: a caravan of one's own. */
   constructor({ role = "admin", engines = ENGINES() } = {}) {
-    Object.assign(this, { role, engines, calls: [], refuse: {}, lost: {}, same: {}, refused: {}, grouped: [], nowhere: [], silent: [], others: [], cells: [], beside: [], order: [], next: 60, now: 1766484240 });
+    Object.assign(this, { role, engines, calls: [], refuse: {}, lost: {}, woken: {}, same: {}, refused: {}, stuck: {}, grouped: [], nowhere: [], silent: [], others: [], cells: [], beside: [], order: [], offered: [], warned: [], cut: [], next: 60, now: 1766484240 });
     for (const one of Object.values(this.engines)) {
       Object.assign(one, { last: null, removal: null, hidden: null, stamp: 0, going: "" });
       // `began`: the version its last run began on, `proved`: the one its last run that got ready began on; null where none was heard.
@@ -115,19 +115,34 @@ export class MadeUpCaravan {
   }
   lastOf(engine, one, moved) {
     const build = one.builds.find((each) => each.cellId === moved.cellId), state = !build ? "gone" : build.on !== one.last.to.number ? "elsewhere" : moved.state;
-    const stays = state === "gone" || state === "elsewhere", gone = !this.id(one, moved.from.number);
-    const held = !stays && gone ? { error: `the engine ID of ${moved.from.version} is gone`, key: "engineMoveIdGone", params: { engine, version: moved.from.version } } : null;
-    return { cellId: moved.cellId, name: build?.name ?? moved.name, from: moved.from, state, why: state === "failed" ? moved.why : null, back: !stays && !held, held };
+    const stays = this.stays(engine, one, moved, state), away = state === "gone" || state === "elsewhere";
+    return { cellId: moved.cellId, name: build?.name ?? moved.name, from: moved.from, state, why: state === "failed" ? moved.why : null, back: !stays, held: away ? null : stays };
+  }
+  /** Why a build of the last move cannot go back, null for one that can: one rule for what the strip promises and for what a press on it is answered with.
+   *  `stuck[cellId]`: a setting of it that its old engine ID takes no more. */
+  stays(engine, one, { cellId, from }, state) {
+    if (state === "gone") return { error: `${cellId} is deleted`, key: "engineMoveBuildGone", params: { cell: cellId } };
+    if (state === "elsewhere") return { error: `${cellId} was put on another engine ID since`, key: "engineMoveBuildElsewhere", params: { cell: cellId } };
+    if (!this.id(one, from.number)) return { error: `the engine ID of ${from.version} is gone`, key: "engineMoveIdGone", params: { engine, version: from.version } };
+    return this.stuck[cellId] || null;
   }
 
   /** An engine of no version, folder or record is not named. */
   state() { return { ok: true, engines: Object.entries(this.engines).filter(([, one]) => one.versions.length || one.last || one.removal || one.hidden).map(([engine, one]) => this.movesOf(engine, one)) }; }
 
+  /** The machines that run assemblies and have no folder of `engine`'s `version`: none for no version. */
+  lacking(engine, version) {
+    if (!version) return [];
+    const here = this.engines[engine].versions.some((each) => each.version === version && each.bytes);
+    return [...(here ? [] : [MadeUpCaravan.HOST]), ...(this.others || []).filter(({ cells, installed }) => cells && !(installed || []).some((each) => each.engine === engine && each.version === version))
+      .map(({ hostId, name }) => ({ hostId, name }))];
+  }
+
   ids() {
     const row = (engine, one, id, each) => ({ number: id.number, rowId: id.rowId ?? `r-${id.number}`, name: id.name ?? null, engine: engine || null, launch: id.launch, weightFormats: id.weightFormats,
       version: !each ? { kind: "none" } : id.byPackage ? { kind: "package" } : { kind: "exact", value: each.version }, resolvedVersion: each?.version ?? null, commands: id.commands,
       assemblies: one.builds.filter((build) => build.on === id.number).length,
-      commandOffers: Array.from({ length: id.offers || 0 }, (_, at) => ({ state: "waiting", command: { words: [`--${at}`] } })), missingMachines: !each || each.bytes ? [] : [MadeUpCaravan.HOST] });
+      commandOffers: Array.from({ length: id.offers || 0 }, (_, at) => ({ state: "waiting", command: { words: [`--${at}`] } })), missingMachines: this.lacking(engine, each?.version) });
     const rows = Object.entries(this.engines).flatMap(([engine, one]) => [...one.versions.flatMap((each) => each.ids.map((id) => row(engine, one, id, each))),
       ...(one.bare || []).map(([number, commands, said]) => row(engine, one, { number, commands, ...said }))]);
     const place = (one) => { const at = this.order.indexOf(one.number); return at < 0 ? rows.length : at; };
@@ -166,10 +181,21 @@ export class MadeUpCaravan {
     return this.catalog();
   }
   add({ engine }) { const one = this.engines[engine]; one.facts = { ...one.facts, added: { from: "catalog" } }; return { ok: true, engine, added: one.facts.added }; }
-  /** A new engine ID: on the version the engine's package pins, or on none. */
-  put({ engine, name = null }) {
+  /** What engine ID `number` has, and which machines lack the version it would stand on. `offered`: the rows of what its agent offers; `warned`: what the caravan warns of in
+   *  the endings of its weights. */
+  asked({ number = null, engine, version }) {
+    const was = this.ids().engineIds.find((row) => row.number === number), id = engine ?? was?.engine ?? null, one = this.engines[id], rule = version ?? was?.version ?? { kind: "none" };
+    const resolved = { exact: rule.value, package: one?.versions[0]?.version }[rule.kind] ?? null;
+    return { ok: true, number: was ? number : null, name: was?.name ?? null, engine: id, version: rule, resolvedVersion: resolved, engineChanged: !!was && was.engine !== id, warning: null,
+      assemblies: (was ? this.engines[was.engine].builds : []).filter((build) => build.on === number).map(({ cellId, name }) => ({ cellId, hostId: MadeUpCaravan.HOST.hostId, name })),
+      commands: Array.from({ length: was?.commands || 0 }, (_, at) => ({ id: `u-${at}`, name: `alias-${at}` })), missingMachines: this.lacking(id, resolved) };
+  }
+  /** A new engine ID — on the version the engine's package pins, or on none —, or the name and the launch of one that is there. */
+  put({ number: known, engine, name, launch, weightFormats }) {
+    const id = known && Object.values(this.engines).map((one) => this.id(one, known)).find(Boolean);
+    if (id) { Object.assign(id, { ...(name !== undefined && { name }), ...(launch && { launch: { ...id.launch, ...launch } }), ...(weightFormats && { weightFormats }) }); return { ...this.ids(), engineId: id, warnings: this.warned }; }
     const one = this.engines[engine], number = `E${++this.next}`, rowId = `r-new-${number}`;
-    if (one.versions.length) one.versions[0].ids.push({ number, rowId, commands: 0, name, offers: 0, refusal: null }); else (one.bare ??= []).push([number, 0, { rowId, name }]);
+    if (one.versions.length) one.versions[0].ids.push({ number, rowId, commands: 0, name: name ?? null, offers: 0, refusal: null }); else (one.bare ??= []).push([number, 0, { rowId, name: name ?? null }]);
     return { ...this.ids(), engineId: { number, rowId } };
   }
   gone({ number }) {
@@ -190,7 +216,7 @@ export class MadeUpCaravan {
   preview({ engine, to }) {
     const one = this.engines[engine], builds = one.builds.filter((build) => this.on(one, build.on).version !== to.version).map((build) => ({
       cellId: build.cellId, hostId: MadeUpCaravan.HOST.hostId, name: build.name, from: { number: build.on, rowId: `r-${build.on}`, version: this.on(one, build.on).version }, running: build.run,
-      cardFit: this.cardOf(build.name), lost: this.lost[build.name] || [], same: this.same[build.name] || null, refused: this.refused[build.name] || null }));
+      cardFit: this.cardOf(build.name), lost: this.lost[build.name] || [], woken: this.woken[build.name] || [], same: this.same[build.name] || null, refused: this.refused[build.name] || null }));
     return { ok: true, engine, to, builds };
   }
 
@@ -208,7 +234,8 @@ export class MadeUpCaravan {
     const one = this.engines[engine], returned = [], skipped = [];
     for (const moved of [...one.last.builds]) {
       if (cells && !cells.includes(moved.cellId)) continue;
-      if (this.skips?.[moved.cellId]) { skipped.push({ cellId: moved.cellId, name: moved.name, why: this.skips[moved.cellId] }); continue; }
+      const why = this.stays(engine, one, moved, this.lastOf(engine, one, moved).state);
+      if (why) { skipped.push({ cellId: moved.cellId, name: moved.name, why }); continue; }
       one.builds.find((build) => build.cellId === moved.cellId).on = moved.from.number;
       one.last.builds = one.last.builds.filter((each) => each !== moved);
       returned.push(moved.cellId);
@@ -230,13 +257,17 @@ export class MadeUpCaravan {
     return this.state();
   }
 
-  /** The page's `api`: what is asked is kept, and `refuse[path]` is thrown as the page's own `api` throws a refusal; `status: 0` — no answer came at all. */
+  /** The page's `api`: what is asked is kept, and `refuse[path]` is thrown as the page's own `api` throws a refusal. `status: 0` — the caravan is not reached at all, as
+   *  the browser says it; 502 — a gateway answers instead of the caravan; a path of `cut` — what was asked is done, and its answer is lost on the way back. */
   get call() {
     return async (path, { method = "GET", body } = {}) => {
       this.calls.push([method, path, body && JSON.parse(JSON.stringify(body))]);
       const refusal = this.refuse[path];
-      if (refusal) throw Object.assign(new Error(refusal.error), { status: refusal.status ?? 409, data: refusal });
-      return JSON.parse(JSON.stringify(this.answer(path, body)));
+      if (refusal?.status === 0) throw new TypeError(refusal.error);
+      if (refusal) throw Object.assign(new Error(refusal.error), { status: refusal.status ?? 409, data: refusal.status === 502 ? null : refusal });
+      const said = JSON.parse(JSON.stringify(this.answer(path.split("?")[0], body)));
+      if (this.cut.includes(path)) throw new TypeError("Failed to fetch");
+      return said;
     };
   }
   answer(path, body) {
@@ -244,7 +275,8 @@ export class MadeUpCaravan {
       "/api/auth/me": () => ({ enabled: true, authenticated: true, role: this.role, user: "keeper" }),
       "/api/engine-catalog": () => this.catalog(), "/api/engine-catalog/put": () => this.describe(body), "/api/engines/add": () => this.add(body),
       "/api/engine-ids/put": () => this.put(body), "/api/engine-ids/remove": () => this.gone(body), "/api/engine-ids/order": () => { this.order = body.order; return this.ids(); },
-      "/api/engine-ids/preview": () => ({ ok: true, engine: body.engine, version: body.version, resolvedVersion: null, assemblies: [], commands: [], missingMachines: [] }),
+      "/api/engine-ids/preview": () => this.asked(body), "/api/engine-ids/install-brief": () => { const linkFits = body.link.startsWith("https://github.com/"); return { ok: true, linkFits, text: linkFits ? "Install it." : "" }; },
+      "/api/engine-ids/adapter/file": () => ({ ok: true, content: "#!/bin/sh", executable: true }),
       "/api/state": () => ({ runners: Object.entries(this.engines).map(([id, one]) => ({ id, engineCell: !!one.cell })), config: {}, artifacts: [], models: [], paths: {} }),
       "/api/engines/installed": () => ({ ok: true, machines: this.others && [{ ...MadeUpCaravan.HOST, online: true, cells: true, scoutVersion: "2.86.0", uses: {}, trials: {},
         installed: Object.entries(this.engines).flatMap(([engine, one]) => one.versions.filter((each) => each.bytes).map((each) => ({ engine, version: each.version, state: each.state, sizeBytes: each.bytes,
@@ -252,7 +284,7 @@ export class MadeUpCaravan {
       "/api/engine-ids": () => this.ids(), "/api/engine-moves": () => this.state(), "/api/weight-endings": () => ({ ok: true, endings: [], warnings: [], formats: [], changed: null }),
       "/api/engine-moves/preview": () => this.preview(body), "/api/engine-moves/move": () => this.move(body), "/api/engine-moves/back": () => this.back(body),
       "/api/engine-moves/strip": () => this.strip(body), "/api/engine-moves/remove": () => this.remove(body),
-      "/api/engine-ids/commands/preview": () => ({ ok: true, digest: "d", rows: [] }), "/api/engine-ids/adapter/revert": () => this.ids(),
+      "/api/engine-ids/commands/preview": () => ({ ok: true, digest: "d", rows: this.offered }), "/api/engine-ids/adapter/revert": () => this.ids(),
       "/api/topology": () => this.picture(), "/api/engines/stop": () => this.serve(body, "stopped"), "/api/engines/start": () => this.serve(body, "ok"),
       "/api/engines/unload": () => this.let_go(body), "/api/engines/delete": () => this.let_go(body, true),
       "/api/engine-outputs/expose": () => ({ ok: true, topology: this.picture() }),

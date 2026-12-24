@@ -100,6 +100,7 @@ st.setTopology({ proxies: [], clients: [], routers: [], assignments: {}, llamas:
 Date.now = () => 1_700_000_100_000;
 const rc = await import(pathToFileURL(process.env.JS_ROOT + "/remote-cells.js").href);
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/topology-nodes.js").href);
+const { CellName } = await import(pathToFileURL(process.env.JS_ROOT + "/cell-name.js").href);
 const cf = await import(pathToFileURL(process.env.JS_ROOT + "/card-fold.js").href);
 const { currentComputeMode } = await import(pathToFileURL(process.env.JS_ROOT + "/memory.js").href);
 const mh = await import(pathToFileURL(process.env.JS_ROOT + "/machine-head.js").href);
@@ -5563,7 +5564,7 @@ PINS += [
      " { model: \"\", slotConfig: { RUNNER: \"moonshine\", MOONSHINE_MODEL: \"ES\" } },"
      " { model: \"\", slotConfig: { CELL_KIND: \"command\", COMMAND: \"exec python srv.py --port $PORT\" } },"
      " { model: \"\", slotConfig: {} }]"
-     ".map((x, i) => { const n = new m.CellName({ cellId: \"c\" + i, port: 22011, ...x }); return [n.shown, n.title]; })",
+     ".map((x, i) => { const n = new CellName({ cellId: \"c\" + i, port: 22011, ...x }); return [n.shown, n.title]; })",
      json.dumps([["Qwen3.6-35B-A3B", "Qwen3.6-35B-A3B"], ["google/gemma-4-e4b", "google/gemma-4-e4b"], ["Qwen3-8B", "Qwen3-8B"],
                  ["Other", "Other"], ["medium", "medium"], ["es", "es"], ["python srv.py --port $PORT", "python srv.py --port $PORT"], ["", "c7"]]),
      "positive: одно правило имени ячейки (CellName) для её блоков, строки, окна, вопросов старта и строк GPU/CPU машины: модель движка дословно, "

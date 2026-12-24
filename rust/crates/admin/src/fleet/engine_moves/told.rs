@@ -4,6 +4,7 @@
 use super::named::FolderNames;
 use super::record::{IdSeen, Kept, LastMove, MovedBuild, Removal};
 use super::{BuildOn, EngineMoves};
+use crate::domain::aliases::{AliasRecord, Aliases};
 use crate::domain::engine_choices::EnginePins;
 use crate::domain::engine_ids::{EngineIdRow, EngineIds, LineRefusal};
 use crate::domain::host::HostRecord;
@@ -50,6 +51,7 @@ struct Told<'a> {
     pins: EnginePins<'a>,
     rows: &'a [EngineIdRow],
     builds: &'a [BuildOn<'a>],
+    aliases: Vec<AliasRecord>,
     /// What the starts of all of them say, for whoever names a folder.
     names: FolderNames<'a, 'a>,
     /// The version of each engine that is being removed (`RemovalsMemory::now`).
@@ -62,21 +64,21 @@ impl EngineMoves<'_> {
     /// `GET /api/engine-moves`: `{engines: [{engine, versions, last, removal, hidden, stamp}]}` of every engine with a version.
     pub fn state(&self) -> Result<Value, AppError> {
         let (removing, failures) = (self.app.engine_moves.now(), self.app.on_demand.failures());
-        let engines = self.app.admin.read(|doc| {
-            let runners = &self.app.runners;
-            let (rows, builds) = (EngineIds::rows(doc, runners)?, BuildOn::all(doc, runners)?);
-            let told = Told {
-                moves: self,
-                doc,
-                pins: EnginePins::of(doc, runners)?,
-                names: FolderNames::of(self.app, doc, &builds, &rows),
-                rows: &rows,
-                builds: &builds,
-                removing: &removing,
-                failures: &failures,
-            };
-            told.engines().into_iter().map(|engine| told.engine(&engine)).collect::<Result<Vec<_>, AppError>>()
-        })?;
+        // Counted on a copy: the way back of each moved build is tried, and the document's lock does not wait for that.
+        let (doc, runners) = (&self.app.admin.read(Document::clone), &self.app.runners);
+        let (rows, builds) = (EngineIds::rows(doc, runners)?, BuildOn::all(doc, runners)?);
+        let told = Told {
+            moves: self,
+            doc,
+            pins: EnginePins::of(doc, runners)?,
+            names: FolderNames::of(self.app, doc, &builds, &rows),
+            rows: &rows,
+            builds: &builds,
+            aliases: Aliases::rows(doc, runners)?.0,
+            removing: &removing,
+            failures: &failures,
+        };
+        let engines = told.engines().into_iter().map(|engine| told.engine(&engine)).collect::<Result<Vec<_>, AppError>>()?;
         Ok(json!({"ok": true, "engines": engines}))
     }
 }
@@ -114,9 +116,9 @@ impl Told<'_> {
     }
 
     /// One version: `ids` and `folders`, `builds` that start on it, `runs` of another version's builds that go on from it, `named`: who names its folder in
-    /// the words of a start (`FolderNames`), and `left`: the builds that went from it and did not get ready elsewhere yet — without it, one that does not
-    /// start there has no way back. Three things say so, each kept by itself: its last run began here, the last move took it from here, and its last run that
-    /// got ready was here. The third outlives a fall on the new version, a move forgotten («✕») and the next move.
+    /// the words of a start and where (`FolderNames`), and `left`: the builds that went from it and did not get ready elsewhere yet — without it, one that
+    /// does not start there has no way back. Three things say so, each kept by itself: its last run began here, the last move took it from here, and its
+    /// last run that got ready was here. The third outlives a fall on the new version, a move forgotten («✕») and the next move.
     fn version(&self, engine: &str, version: &str, unproven: &BTreeSet<(&str, &str)>) -> Value {
         let ids = self.rows.iter().filter(|row| row.stands_for(&self.pins, engine, version));
         let ids: Vec<Value> = ids
@@ -153,7 +155,8 @@ impl Told<'_> {
         let named = self.names.of_version(&self.pins, engine, version);
         let named = named.iter().map(|one| {
             let builds: Vec<Value> = one.builds.iter().map(|one| build(one)).collect();
-            json!({"number": one.row.map(|row| &row.number), "builds": builds})
+            let places: Vec<Value> = one.places.iter().map(|place| place.json()).collect();
+            json!({"number": one.row.map(|row| &row.number), "builds": builds, "places": places})
         });
         json!({
             "version": version, "ids": ids, "folders": folders, "builds": builds,
@@ -166,7 +169,12 @@ impl Told<'_> {
     fn last(&self, engine: &str, last: &LastMove) -> Result<(Value, Vec<(String, String)>), AppError> {
         let mut unproven = Vec::new();
         let mut builds = Vec::new();
+        // A way back is what takes a build back, tried on a copy: what the strip promises by a rule of its own, the caravan could refuse.
+        let mut copy = self.doc.clone();
         for moved in &last.builds {
+            // Where it goes back to, by the version that row names now: one that goes by its package may name another by then.
+            let now = moved.from.among(self.rows, &self.pins, engine).map(|(_, version)| version.to_string());
+            let from = IdSeen { version: now.unwrap_or_else(|| moved.from.version.clone()), ..moved.from.clone() };
             let slot = Topology::slots_in(self.doc).and_then(|slots| slots.get(&moved.cell)).filter(|slot| slot.is_object());
             let state = match slot {
                 None => MovedState::Gone,
@@ -174,17 +182,16 @@ impl Told<'_> {
                 Some(_) => MovedState::Elsewhere,
             };
             if matches!(state, MovedState::Failed(_) | MovedState::Waits) {
-                unproven.push((moved.from.version.clone(), moved.cell.clone()));
+                unproven.push((from.version.clone(), moved.cell.clone()));
             }
             let why = if let MovedState::Failed(why) = &state { why.clone() } else { Value::Null };
             let stays = matches!(state, MovedState::Gone | MovedState::Elsewhere);
             // Why it cannot go back, where it cannot: null for one that can.
-            let held =
-                slot.filter(|_| !stays).map(|slot| self.moves.way_back(self.doc, engine, slot, moved)).and_then(Result::err);
+            let held = if stays { None } else { self.moves.returned(&mut copy, &self.aliases, engine, last, moved).err() };
             builds.push(json!({
                 "cellId": moved.cell,
                 "name": slot.map_or_else(|| moved.name.clone(), EngineIds::assembly_name),
-                "from": moved.from.json(),
+                "from": from.json(),
                 "state": state.word(),
                 "why": why,
                 "back": !stays && held.is_none(),

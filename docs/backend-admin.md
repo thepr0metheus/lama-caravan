@@ -2661,7 +2661,7 @@ stopping `llamacpp-current.service` and its start-server.sh backups went with th
 cells in step 6.9.) A llama.cpp build on the controller's machine left with #428: `status/llama_build.rs`
 (its reading, `llamaCpp` in the payload, and the background job that rebuilt or restored it with
 `scripts/install-llama.sh`) and the five `/api/llamacpp*` routes. The container on the NAS had no such
-build, and llama.cpp is the package `engines/llama-server` a machine installs from /engines.
+build, and llama.cpp is the package `engines/llama-server`, which an agent installs on a machine (#714).
 `project_git_info` of an image build (no
 checkout) has no branch: `branch` is empty, `baked` true, `head` the baked commit — it named the
 branch "docker", and the board's chip read "git: docker".

@@ -189,6 +189,29 @@ fire("pointerup", { clientX: 50, clientY: 110 });
 assert.deepEqual([carry.phase, saved.length], ["idle", n], "negative: a carry whose list is gone lands nothing");
 assert.equal(doc.body.classes.has("step-carrying"), false, "and leaves the page without the closed hand it was carried with");
 
+// a second finger takes no step: not the one the first finger carries, and none while the first rests elsewhere on the page
+{
+  build(["a", "b", "c"]);
+  const before = saved.length, touch = new StepCarry(page.root, { onSort: (poolId, ids) => { saved.push([poolId, ids]); return Promise.resolve(); }, win, doc });
+  const down = (id, y, more) => page.root.listeners.pointerdown[0]({ target: page.grips[id], button: 0, isPrimary: true, pointerId: 1, clientX: 50, clientY: y, preventDefault() {}, ...more });
+  const second = { isPrimary: false, pointerId: 2 };
+  down("c", 200, second);
+  assert.equal(touch.phase, "idle", "negative: the second finger alone on a grip, the first one elsewhere, carries nothing");
+  down("a", 120);
+  fire("pointermove", { clientX: 50, clientY: 130 });
+  down("a", 130, second);
+  fire("pointermove", { clientX: 50, clientY: 300, pointerId: 2 });
+  fire("pointerup", { clientX: 50, clientY: 300, pointerId: 2 });
+  run();
+  assert.deepEqual([touch.phase, order()], ["carrying", ["a", "b", "c"]], "the second finger on the carried step, moved and lifted: the first one carries it still, where it was");
+  fire("pointermove", { clientX: 50, clientY: 170 });
+  run();
+  fire("pointerup", { clientX: 50, clientY: 170 });
+  tick();
+  await Promise.resolve(); await Promise.resolve();
+  assert.deepEqual([saved.slice(before), touch.busy], [[["work", ["b", "a", "c"]]], false], "one order goes, by where the first finger let go");
+}
+
 // the keyboard: Alt+↑/↓ on a grip moves the step; one save a moment after the last press
 build(["a", "b", "c"]);
 const keys = new StepCarry(page.root, { onSort: (poolId, ids) => { saved.push([poolId, ids]); return Promise.resolve(); }, win, doc });

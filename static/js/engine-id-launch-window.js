@@ -3,9 +3,9 @@ import { AliasRefusal } from "./alias-refusal.js";
 import { AliasWindow } from "./alias-window.js";
 import { CaravanIcon } from "./caravan-icons.js";
 import { EngineIdLabel } from "./engine-id-label.js";
-import { EngineIdsView } from "./engine-ids-view.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
+import { IsolatedWords } from "./isolated-words.js";
 import { Badge, Button } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
 import { WeightEndingsView } from "./weight-endings-view.js";
@@ -91,18 +91,19 @@ export class EngineIdLaunchWindow {
     const err = this.error ? new AliasRefusal(this.error).html('data-t="engine-id-launch-error"') : "";
     const slots = ["{home}", "{adapter}", "{model}", "{host}", "{port}", "{name}", "{extra}", "{commands}"]
       .map((s) => `<code>${s}</code>`).join(", ");
+    const label = (key) => `<label dir="auto">${escapeHtml(t(key))}</label>`;
     const radio = (val, key) => `<label class="eid-radio${this.mode === val ? " is-on" : ""}"><input type="radio" name="eid-adapter-mode" value="${val}"`
-      + ` data-eid-launch-field="mode" data-t="engine-id-launch-mode" data-t-id="${val}"${this.mode === val ? " checked" : ""}><span>${escapeHtml(t(key))}</span></label>`;
+      + ` data-eid-launch-field="mode" data-t="engine-id-launch-mode" data-t-id="${val}"${this.mode === val ? " checked" : ""}><span dir="auto">${escapeHtml(t(key))}</span></label>`;
     return `${err}`
-      + `<div class="eid-field"><label>${escapeHtml(t("engineIdsLaunchCommand"))}</label>`
+      + `<div class="eid-field">${label("engineIdsLaunchCommand")}`
       + `<textarea class="eid-textarea" data-eid-launch-field="command" data-t="engine-id-launch-command">${escapeHtml(this.command)}</textarea>`
-      + `<p class="eid-hint">${escapeHtml(t("engineIdsLaunchSlotsHint"))} ${slots}</p></div>`
-      + `<div class="eid-field"><label>${escapeHtml(t("engineIdsLaunchHealth"))}</label>`
+      + `<p class="eid-hint" dir="auto">${escapeHtml(t("engineIdsLaunchSlotsHint"))} ${slots}</p></div>`
+      + `<div class="eid-field">${label("engineIdsLaunchHealth")}`
       + `<input class="eid-input" type="text" data-eid-launch-field="health" data-t="engine-id-launch-health" value="${escapeHtml(this.health)}"></div>`
-      + `<div class="eid-field"><label>${escapeHtml(t("engineIdsWeightFormats"))}</label>`
+      + `<div class="eid-field">${label("engineIdsWeightFormats")}`
       + `<input class="eid-input" type="text" data-eid-launch-field="weightFormats" data-t="engine-id-launch-weight-formats" value="${escapeHtml(this.weightFormatsText)}" placeholder=".wts">`
-      + `<p class="eid-hint">${escapeHtml(t("engineIdsWeightFormatsHint"))}</p>${this.weightWarningsHtml()}</div>`
-      + `<div class="eid-field"><label>${escapeHtml(t("engineIdsAdapterSection"))}</label>`
+      + `<p class="eid-hint" dir="auto">${IsolatedWords.html("engineIdsWeightFormatsHint", { ending: ".wts" })}</p>${this.weightWarningsHtml()}</div>`
+      + `<div class="eid-field">${label("engineIdsAdapterSection")}`
       + `<div class="eid-radio-row">${radio("none", "engineIdsAdapterModeNone")}${radio("files", "engineIdsAdapterModeFiles")}</div>`
       + (this.mode === "files" ? this.filesSectionHtml(adapter) : "") + `</div>`
       + (adapter ? this.revisionsHtml(adapter) : "");
@@ -115,14 +116,12 @@ export class EngineIdLaunchWindow {
       const word = String(warn?.word || "");
       const code = String(warn?.code || "");
       const key = WeightEndingsView.WARN[code];
-      const text = key
-        ? t(key, { ending: `.${word}` })
-        : (warn?.says ? String(warn.says) : t("weightEndingsWarnOther", { ending: `.${word}` }));
-      return `<li data-t="engine-id-launch-weight-warn" data-t-state="${escapeHtml(code || "other")}">${escapeHtml(text)}</li>`;
+      const text = !key && warn?.says ? escapeHtml(String(warn.says)) : IsolatedWords.html(key || "weightEndingsWarnOther", { ending: `.${word}` });
+      return `<li data-t="engine-id-launch-weight-warn" data-t-state="${escapeHtml(code || "other")}">${text}</li>`;
     };
     return `<div class="weight-ends-warn" data-t="engine-id-launch-weight-warns">`
-      + `<ul>${this.weightWarnings.map(line).join("")}</ul>`
-      + `<p class="weight-ends-warn-undo">${escapeHtml(t("weightEndingsWarnUndo"))}</p></div>`;
+      + `<ul dir="auto">${this.weightWarnings.map(line).join("")}</ul>`
+      + `<p class="weight-ends-warn-undo" dir="auto">${escapeHtml(t("weightEndingsWarnUndo"))}</p></div>`;
   }
 
   filesSectionHtml(adapter) {
@@ -131,10 +130,10 @@ export class EngineIdLaunchWindow {
       + `<button type="button" class="eid-file-pick" data-eid-launch-act="pick-file" data-eid-file-idx="${idx}" data-t="engine-id-launch-file-pick">${escapeHtml(f.name || t("engineIdsAdapterNewFile"))}</button>`
       + `<button type="button" class="eid-file-del" data-eid-launch-act="del-file" data-eid-file-idx="${idx}" aria-label="${escapeHtml(t("engineIdsDelete"))}">${CaravanIcon.html("close")}</button></span>`
     ).join("");
-    const addBtn = new Button({ kind: "plain", text: t("engineIdsAdapterAddFile"), attrs: 'data-eid-launch-act="add-file" data-t="engine-id-launch-file-add"' }).html();
+    const addBtn = new Button({ kind: "plain", text: t("engineIdsAdapterAddFile"), attrs: 'dir="auto" data-eid-launch-act="add-file" data-t="engine-id-launch-file-add"' }).html();
     const revObj = this.adapterRev ? (adapter?.revisions || []).find((r) => r.rev === this.adapterRev) : null;
     const reviewBtn = adapter && this.adapterRev && (revObj ? !revObj.reviewed : !adapter.ready) && !this.filesDirty
-      ? new Button({ kind: "main", text: t("engineIdsAdapterMarkReviewed"), attrs: `data-eid-launch-act="review" data-eid-rev="${this.adapterRev}" data-t="engine-id-launch-review"`, disabled: !!this.ids.busy }).html()
+      ? new Button({ kind: "main", text: t("engineIdsAdapterMarkReviewed"), attrs: `dir="auto" data-eid-launch-act="review" data-eid-rev="${this.adapterRev}" data-t="engine-id-launch-review"`, disabled: !!this.ids.busy }).html()
       : "";
     return `<div class="eid-files">${chips}${addBtn}${reviewBtn}</div>${this.fileEditorHtml()}`;
   }
@@ -142,31 +141,31 @@ export class EngineIdLaunchWindow {
   fileEditorHtml() {
     const file = this.files[this.selected];
     if (!file) return "";
-    if (this.loadingFile) return `<p class="eid-hint">${escapeHtml(t("loading"))}</p>`;
+    if (this.loadingFile) return `<p class="eid-hint" dir="auto">${escapeHtml(t("loading"))}</p>`;
     return `<div class="eid-file-editor" data-t="engine-id-launch-file-editor">`
       + `<div class="eid-file-editor-row"><input class="eid-input" type="text" data-eid-launch-field="file-name" data-t="engine-id-launch-file-name" value="${escapeHtml(file.name)}" placeholder="run_engine.sh">`
-      + `<label class="eid-check"><input type="checkbox" data-eid-launch-field="file-exec" data-t="engine-id-launch-file-exec"${file.executable ? " checked" : ""}><span>${escapeHtml(t("engineIdsAdapterExec"))}</span></label></div>`
+      + `<label class="eid-check"><input type="checkbox" data-eid-launch-field="file-exec" data-t="engine-id-launch-file-exec"${file.executable ? " checked" : ""}><span dir="auto">${escapeHtml(t("engineIdsAdapterExec"))}</span></label></div>`
       + `<textarea class="eid-textarea eid-file-body" data-eid-launch-field="file-content" data-t="engine-id-launch-file-content">${escapeHtml(file.content ?? "")}</textarea></div>`;
   }
 
   revisionsHtml(adapter) {
     const rows = [...(adapter.revisions || [])].sort((a, b) => b.rev - a.rev).map((rev) => {
       const current = rev.rev === adapter.current;
-      const status = rev.reviewed ? t("engineIdsAdapterRevReviewed") : t("engineIdsAdapterAwaiting");
-      const meta = `<b>v${rev.rev}</b> · ${escapeHtml(this.whenText(rev.createdAt))} · ${escapeHtml(status)} · ${escapeHtml(t("engineIdsFileCount", { n: (rev.files || []).length }))}`;
+      const said = [this.whenText(rev.createdAt), t(rev.reviewed ? "engineIdsAdapterRevReviewed" : "engineIdsAdapterAwaiting"), t("modelDiskEngineDataFiles", { n: (rev.files || []).length })];
+      const meta = [`<b>v${rev.rev}</b>`, ...said.map((words) => `<bdi>${escapeHtml(words)}</bdi>`)].join(" · ");
       const right = current
         ? new Badge({ tone: rev.reviewed ? "good" : "busy", text: t("engineIdsAdapterCurrent") }).html()
-        : new Button({ kind: "plain", text: t("engineIdsAdapterRevertThis"), attrs: `data-eid-launch-act="revert" data-eid-rev="${rev.rev}" data-t="engine-id-launch-revert"`, disabled: !!this.ids.busy }).html();
+        : new Button({ kind: "plain", text: t("engineIdsAdapterRevertThis"), attrs: `dir="auto" data-eid-launch-act="revert" data-eid-rev="${rev.rev}" data-t="engine-id-launch-revert"`, disabled: !!this.ids.busy }).html();
       return `<div class="eid-rev-item"><span>${meta}</span>${right}</div>`;
     }).join("");
-    return `<div class="eid-field"><label>${escapeHtml(t("engineIdsAdapterPrevRevs"))}</label><div class="eid-rev-list">${rows}</div></div>`;
+    return `<div class="eid-field"><label dir="auto">${escapeHtml(t("engineIdsAdapterPrevRevs"))}</label><div class="eid-rev-list">${rows}</div></div>`;
   }
 
   footHtml() {
     const canSave = this.hasLaunch ? !!this.command.trim() : true;
     const save = new Button({ kind: "main", text: t("engineIdsSaveLaunch"), disabled: !canSave || !!this.ids.busy,
-      attrs: 'data-eid-launch-act="save" data-t="engine-id-launch-save"' }).html();
-    return `${new Button({ kind: "quiet", text: t("cancel"), attrs: "data-win-close" }).html()}${save}`;
+      attrs: 'dir="auto" data-eid-launch-act="save" data-t="engine-id-launch-save"' }).html();
+    return new Button({ kind: "quiet", text: t("cancel"), attrs: 'dir="auto" data-win-close' }).html() + save;
   }
 
   clicked(target) {

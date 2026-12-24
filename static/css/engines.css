@@ -135,7 +135,10 @@
 
 /* ── the strip over that table: builds on old versions, what came of a move, old versions no build stands on (#760; the accepted mockup «Полоса над таблицей») ── */
 .engine-moves { display: grid; gap: var(--ui-s2); }
-.engine-moves:empty { display: none; }
+.engine-moves:empty:not(.is-kept) { display: none; }
+/* Its answer is later than the table: till it comes the place is as high as the strip was the last time, and one line at the least (EngineMovesRoom). */
+.engine-moves.is-kept { align-content: start; min-height: max(calc(30px + 2 * var(--ui-s2)), var(--kept)); }
+.engine-moves-reading { margin: 0; padding-block: var(--ui-s2); color: var(--ui-muted); }
 .engine-moves-line { --ui-tone: var(--ui-busy); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--ui-s2); padding-block: var(--ui-s2);
   padding-inline: var(--ui-s3) var(--ui-s2); border: 1px solid color-mix(in srgb, var(--ui-tone) 45%, var(--ui-line)); border-radius: var(--ui-r2);
   background: color-mix(in srgb, var(--ui-tone) 9%, var(--ui-surface)); }
@@ -181,8 +184,16 @@
 .weight-ends-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ui-s2) var(--ui-s4); color: var(--ui-muted); font-size: var(--ui-fs-fact); }
 .weight-ends.is-folded .weight-ends-head { border-bottom: 0; }
 
-/* ── the windows of the engine IDs ── */
+/* ── the windows of the page: what stands between the head and the buttons scrolls by itself, so these are always in sight ── */
 .engine-id-window { width: min(640px, calc(100vw - 32px)); }
+.engine-id-window[open], .engine-id-window > form { display: flex; flex-direction: column; min-height: 0; }
+.engine-id-window[open] { overflow: hidden; }
+.engine-id-window header { flex-wrap: nowrap; align-items: flex-start; }
+.engine-id-window h2 { min-width: 0; padding-block: var(--ui-s1); overflow-wrap: anywhere; }
+/* The ring round a field in the keyboard's hands has its room inside what scrolls. */
+.engine-id-window .alias-window-body { min-height: 0; margin-inline: calc(-1 * var(--ui-s1)); padding: 0 var(--ui-s1) var(--ui-s1); overflow: auto; }
+/* What a field asks for is a sentence too, and has no `dir` of its own. */
+.engine-id-window ::placeholder { unicode-bidi: plaintext; }
 .engine-id-window footer { margin-top: var(--ui-s3); justify-content: flex-end; }
 .engine-id-window.is-small { width: min(480px, calc(100vw - 32px)); }
 .engine-id-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--ui-s3); }
@@ -190,7 +201,7 @@
 .engine-id-versions legend { padding: 0; margin-bottom: var(--ui-s1); color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); }
 .launch-editor .engine-id-opt { display: flex; align-items: flex-start; gap: var(--ui-s2); margin: 0; padding: var(--ui-s2) var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); }
 .engine-id-opt.is-on { border-color: var(--ui-act); }
-.engine-id-opt > span { display: grid; gap: 2px; flex: 1 1 auto; }
+.engine-id-opt > span { display: grid; justify-items: start; gap: 2px; flex: 1 1 auto; }
 .engine-id-opt small, .engine-id-note { color: var(--ui-muted); font-size: var(--ui-fs-fact); }
 .launch-editor .engine-id-opt input[type=radio] { width: auto; margin: 3px 0 0; flex: none; }
 .launch-editor .engine-id-opt select { width: auto; flex: none; }
@@ -200,6 +211,7 @@
 .engine-id-moves h3 { margin: 0; }
 .engine-id-move { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: var(--ui-s3); }
 .engine-id-move ul { margin: var(--ui-s1) 0 0; padding-inline-start: var(--ui-s4); }
+@media (max-width: 480px) { .engine-id-move { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 
 /* ── the engine's name, its icon and the note on it (engine-edit-window.js, engine-icon-field.js) ── */
 .engine-edit-window fieldset { display: grid; gap: var(--ui-s3); min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -211,15 +223,9 @@
 .launch-editor.engine-edit-window textarea { min-height: 7rem; resize: vertical; }
 .engine-edit-window small { font-weight: 400; }
 
-/* ── the two windows of the strip (#760): a list to tick. The list scrolls by itself, so the head and the buttons are always in sight ── */
+/* ── the two windows of the strip (#760): a list to tick, which scrolls by itself ── */
 .engine-ticks-window { width: min(600px, calc(100vw - 32px)); }
-.engine-ticks-window[open], .engine-ticks-window > form { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.engine-ticks-window > form { flex: 1 1 auto; }
-.engine-ticks-window header, .engine-ticks-window footer { flex: none; }
-.engine-ticks-window header { flex-wrap: nowrap; align-items: flex-start; }
-.engine-ticks-window header > button { flex: none; }
-.engine-ticks-window h2 { min-width: 0; padding-block: var(--ui-s1); overflow-wrap: anywhere; }
-.engine-ticks-window .alias-window-body { display: flex; flex-direction: column; gap: var(--ui-s2); min-height: 0; overflow: auto; }
+.engine-ticks-window .alias-window-body { display: flex; flex-direction: column; gap: var(--ui-s2); }
 .engine-ticks-window .alias-window-body > * { flex: none; }
 /* The windows' buttons keep the look of the page's (launch-settings.css paints every button of an editor alike). */
 :is(.engine-ticks-window, .engine-edit-window) .ui-btn { min-height: 36px; padding-inline: var(--ui-s4); }
@@ -231,6 +237,8 @@
 /* A low window keeps some of a long list in sight, and its body scrolls. */
 .engine-ticks-window .alias-window-body > .engine-ticks-list:has(li:nth-of-type(3)) { min-height: 7.5rem; }
 .engine-ticks-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* A box the keyboard comes back to is brought out from under the row that ticks all: at most three lines of words. */
+.engine-ticks-scroll:has(.is-all) { scroll-padding-top: 4.5rem; }
 .engine-ticks-scroll ul { margin: 0; padding: 0; list-style: none; }
 .engine-ticks-row { border-bottom: 1px solid var(--ui-line); }
 .engine-ticks-scroll > :last-child > .engine-ticks-row:last-child { border-bottom: 0; }

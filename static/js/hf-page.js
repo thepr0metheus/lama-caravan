@@ -77,7 +77,7 @@ export class HfPage {
       refused: (words) => this.toast(words),
     });
     this.view = new HfRepoView({ bench: this.bench, catalog: this.catalog, comments: this.comments,
-      fits: () => ({ fits: this.fits.reading.fits, ids: this.engineIds, runners: this.engineRows, picker: this.fits.picker, editable: this.fits.editable() }) });
+      fits: () => ({ fits: this.fits.reading.fits, ids: this.engineIds, runners: this.fits.rows(this.engineRows), picker: this.fits.picker, editable: this.fits.editable() }) });
     this.downloads = new HfDownloads({
       commentHtml: (repoId, id) => this.comments.html(repoId, "job", id),
       // The 🤗 by a downloading model opens its repository right here, the download strip staying (issue #46).
@@ -218,7 +218,7 @@ export class HfPage {
   // The engine IDs a model can be marked for and the marks (issue #720): a table that did not come keeps the one read before, and marks
   // that did not come draw none — not «no marks».
   readFits() {
-    return Promise.all([this.getJson("/api/engine-ids").catch(() => null), this.fits.reading.read(true).catch(() => null)]).then(([ids]) => {
+    return Promise.all([this.getJson("/api/engine-ids").catch(() => null), this.fits.read().catch(() => null)]).then(([ids]) => {
       if (ids?.ok && Array.isArray(ids.engineIds)) this.engineIds = ids.engineIds;
       this.renderList();
       this.renderRepo();
@@ -1073,7 +1073,7 @@ export class HfPage {
     // The owner's 👍/👎 and the engine IDs of the model: they stand on a line of their own, so they never take the room of the facts (issue #727).
     const model = HfDownloads.modelOf(facts.id);
     const marks = ModelRating.markHtml(ModelRating.of(this.ratings, model), hfT)
-      + ModelFits.chipsHtml(model, ModelFits.of(this.fits.reading.fits, model), this.engineIds, this.engineRows, hfT, { language: hfText.lang, day: ModelFits.day(hfText.lang) });
+      + ModelFits.chipsHtml(model, ModelFits.of(this.fits.reading.fits, model), this.engineIds, this.fits.rows(this.engineRows), hfT, { language: hfText.lang, day: ModelFits.day(hfText.lang) });
     const name = facts.id.includes("/") ? `<span class="hfp-author">${escapeHtml(facts.author)}/</span><b>${escapeHtml(facts.model)}</b>` : `<b>${escapeHtml(facts.id)}</b>`;
     return `<div class="hfp-row${on ? " is-active" : ""}" data-repo="${escapeHtml(facts.id)}" data-t="hf-result" data-t-id="${escapeHtml(facts.id)}" role="button" tabindex="0" aria-current="${on}">`
       + `<div class="hfp-row-top"><span class="hfp-name" title="${escapeHtml(facts.id)}">${name}</span>`

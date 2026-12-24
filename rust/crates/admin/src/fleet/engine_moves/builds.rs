@@ -2,8 +2,8 @@
 //! rule whether a version is needed (`VersionNeed`), for the plan of a move and for what the strip says.
 
 use crate::domain::engine_choices::EnginePins;
-use crate::domain::engine_ids::EngineIds;
-use crate::domain::runner::RunnerRegistry;
+use crate::domain::engine_ids::{EngineIdRow, EngineIds};
+use crate::domain::runner::{Runner, RunnerRegistry};
 use crate::fleet::server_cells::{AssemblyRuns, KeptCells, RunEngine, RunMeasure};
 use crate::paths::HostIds;
 use crate::store::base::Document;
@@ -26,6 +26,8 @@ pub(crate) struct BuildOn<'doc> {
     pub(crate) version: Option<String>,
     /// The engine ID it is kept on, its number and the key of its row; none for a build that names none.
     pub(crate) id: Option<(String, String)>,
+    /// Whether its next start writes its values (`line_writes`).
+    pub(crate) writes: bool,
     /// What its last run began on; none where no run of it was heard.
     pub(crate) ran: Option<RunEngine>,
     /// Whether its machine says that it runs, or that its start is on its way.
@@ -49,12 +51,19 @@ impl<'doc> BuildOn<'doc> {
                 let (engine, version, row) = EngineIds::slot_target(doc, runners, slot).ok()?;
                 let version = version.resolved(pins.pin(&engine)).map(str::to_string);
                 let named = EngineIds::kept_number(slot);
+                let writes = Self::line_writes(row.as_ref(), runners.get(&engine));
                 let id = row.filter(|row| named == row.number.as_str()).map(|row| (row.number.clone(), row.row_id()));
                 let host = HostIds::canonical(&Coerce::stripped(slot.get("hostId")));
                 let up = nodes.get(&(host.clone(), cell.clone())).is_some_and(|node| AssemblyRuns::up(node));
-                Some(Self { cell, slot, host, engine, version, id, ran: RunEngine::kept(slot), up })
+                Some(Self { cell, slot, host, engine, version, id, writes, ran: RunEngine::kept(slot), up })
             })
             .collect())
+    }
+
+    /// Whether a start on engine ID `row`, of `runner`, writes the values of its build: the ID's own line names their place (`{commands}`), and an ID with no
+    /// line of its own starts by its runner. Where it writes none they lie in the build, silent.
+    pub(super) fn line_writes(row: Option<&EngineIdRow>, runner: &dyn Runner) -> bool {
+        row.and_then(|row| row.launch.as_ref()).map_or_else(|| runner.starts_from_commands(), |launch| launch.uses_commands())
     }
 
     /// Whether its next start takes `version` of `engine`.

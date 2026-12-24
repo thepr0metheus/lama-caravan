@@ -28,36 +28,84 @@ pub(crate) struct BuildTexts {
     formats: WeightFormats,
 }
 
+/// Where a text of a start is typed: what a person opens to take a path out of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TextPlace<'doc> {
+    /// A field of the build, by the name its form writes.
+    Field(&'doc str),
+    /// The value the build gives an alias, by the alias's name.
+    Value(&'doc str),
+    /// The command of an alias on the engine ID, by the alias's name.
+    Command(&'doc str),
+    /// The start line of the engine ID: it has one.
+    Line,
+}
+
+impl<'doc> TextPlace<'doc> {
+    /// The place as a page says it in its own words: `{kind, name}`, no name for the start line.
+    pub(crate) fn json(self) -> Value {
+        let kind = match self {
+            Self::Field(_) => "field",
+            Self::Value(_) => "value",
+            Self::Command(_) => "command",
+            Self::Line => "line",
+        };
+        json!({"kind": kind, "name": self.name()})
+    }
+
+    /// What it is called.
+    pub(crate) fn name(self) -> Option<&'doc str> {
+        match self {
+            Self::Field(name) | Self::Value(name) | Self::Command(name) => Some(name),
+            Self::Line => None,
+        }
+    }
+}
+
 /// The texts a start of one build takes words from, by where they are said (`ModelGc::said`).
 pub(crate) struct StartTexts<'doc> {
     /// In the build itself: what an operator types in it, the values of its aliases, and a field its engine reads a file or a model by where it says the
     /// path from the root of the machine or from a home folder, as a scout takes one (`ModelFetcher::without_copy`).
-    own: Vec<&'doc str>,
+    own: Vec<(TextPlace<'doc>, &'doc str)>,
     /// Every other field of the build that says such a path: a chat template, a certificate. Its engine reads no model by them, so the clean-up asks
     /// none.
-    beside: Vec<&'doc str>,
+    beside: Vec<(TextPlace<'doc>, &'doc str)>,
     /// On the engine ID it starts on: the words of its aliases' commands there, and the ID's own line.
-    on_id: Vec<Cow<'doc, str>>,
+    on_id: Vec<(TextPlace<'doc>, Cow<'doc, str>)>,
     /// The words of those commands on every other engine ID: this start says none of them, and the next one may, once the build is put there.
     elsewhere: Vec<&'doc str>,
     formats: WeightFormats,
 }
 
-impl StartTexts<'_> {
+impl<'doc> StartTexts<'doc> {
     /// What the build itself says; none where none of it can name a file.
     pub(crate) fn own(&self) -> Option<BuildTexts> {
-        BuildTexts::of(self.own.iter().chain(&self.beside).copied(), self.formats.clone())
+        BuildTexts::of(self.own.iter().chain(&self.beside).map(|(_, text)| *text), self.formats.clone())
+    }
+
+    /// The same text by text, each with the place it is typed in; without those that can name no file.
+    pub(crate) fn own_by_place(&self) -> Vec<(TextPlace<'doc>, BuildTexts)> {
+        self.by_place(self.own.iter().chain(&self.beside).copied())
     }
 
     /// What is said on the engine ID it starts on; none where none of it can name a file.
     pub(crate) fn on_id(&self) -> Option<BuildTexts> {
-        BuildTexts::of(self.on_id.iter().map(|text| &**text), self.formats.clone())
+        BuildTexts::of(self.on_id.iter().map(|(_, text)| &**text), self.formats.clone())
+    }
+
+    /// The same text by text, each with the place it is typed in; without those that can name no file.
+    pub(crate) fn on_id_by_place(&self) -> Vec<(TextPlace<'doc>, BuildTexts)> {
+        self.by_place(self.on_id.iter().map(|(place, text)| (*place, &**text)))
+    }
+
+    fn by_place<'said>(&self, texts: impl Iterator<Item = (TextPlace<'doc>, &'said str)>) -> Vec<(TextPlace<'doc>, BuildTexts)> {
+        texts.filter_map(|(place, text)| Some((place, BuildTexts::of([text], self.formats.clone())?))).collect()
     }
 
     /// Those that may name a model's file; none where none can.
     fn of_models(self) -> Option<BuildTexts> {
-        let said = self.own.iter().copied().chain(self.on_id.iter().map(|text| &**text)).chain(self.elsewhere.iter().copied());
-        BuildTexts::of(said, self.formats)
+        let (own, on_id) = (self.own.iter().map(|(_, text)| *text), self.on_id.iter().map(|(_, text)| &**text));
+        BuildTexts::of(own.chain(on_id).chain(self.elsewhere.iter().copied()), self.formats)
     }
 }
 
@@ -190,40 +238,46 @@ impl ModelGc<'_> {
         let config = slot.get("config").unwrap_or(&Value::Null);
         // absent-ok: a build whose engine ID is gone has no line of its engine's to read; it does not start.
         let row = EngineIds::slot_target(doc, &self.app.runners, slot).ok().and_then(|(_, _, row)| row);
-        let (mut own, mut on_id, mut elsewhere): (Vec<&str>, Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut own, mut on_id, mut elsewhere) = (Vec::new(), Vec::new(), Vec::new());
         for field in BuildTexts::FIELDS {
-            Self::strings(field.in_value(config), &mut own);
+            own.extend(Self::strings(field.in_value(config)).into_iter().map(|text| (TextPlace::Field(field.name()), text)));
         }
         for (id, value) in slot.get("values").and_then(Value::as_object).into_iter().flatten() {
-            Self::strings(Some(value), &mut own);
             let alias = doc.get("paramEntries").and_then(|aliases| aliases.get(id));
+            // An alias somebody deleted has no name any more: its value stays by the key of the record.
+            let name = alias.and_then(|alias| alias.get("name")).and_then(Value::as_str).unwrap_or(id);
+            own.extend(Self::strings(Some(value)).into_iter().map(|text| (TextPlace::Value(name), text)));
             let commands = alias.and_then(|alias| alias.get("commands")).and_then(Value::as_object);
             for (number, command) in commands.into_iter().flatten() {
-                let here = row.as_ref().is_some_and(|row| row.number == *number);
-                Self::strings(Some(command), if here { &mut on_id } else { &mut elsewhere });
+                let said = Self::strings(Some(command));
+                if row.as_ref().is_some_and(|row| row.number == *number) {
+                    on_id.extend(said.into_iter().map(|text| (TextPlace::Command(name), Cow::Borrowed(text))));
+                } else {
+                    elsewhere.extend(said);
+                }
             }
         }
         let settings = BuildFields::of_value(config);
         let files = self.app.runners.for_gc(&settings).row().model_files;
         let model = self.app.runners.for_config(&settings).row().model_field;
-        let mut beside: Vec<&str> = Vec::new();
+        let mut beside = Vec::new();
         for (field, said) in config.as_object().into_iter().flatten() {
             let from_a_root = |text: &&str| text.trim_start().starts_with(['/', '~']);
             let of_a_model = files.contains(&field.as_str()) || model == Some(field.as_str());
-            if of_a_model { &mut own } else { &mut beside }.extend(said.as_str().filter(from_a_root));
+            let text = said.as_str().filter(from_a_root).map(|text| (TextPlace::Field(field), text));
+            if of_a_model { &mut own } else { &mut beside }.extend(text);
         }
-        let line = row.and_then(|row| row.launch).map(|launch| Cow::Owned(launch.command));
-        let on_id = on_id.into_iter().map(Cow::Borrowed).chain(line).collect();
+        on_id.extend(row.and_then(|row| row.launch).map(|launch| (TextPlace::Line, Cow::Owned(launch.command))));
         StartTexts { own, beside, on_id, elsewhere, formats: self.app.runners.weight_formats() }
     }
 
     /// The strings in `value`, wherever they stand in it.
-    fn strings<'doc>(value: Option<&'doc Value>, out: &mut Vec<&'doc str>) {
+    fn strings(value: Option<&Value>) -> Vec<&str> {
         match value {
-            Some(Value::String(text)) => out.push(text),
-            Some(Value::Array(items)) => items.iter().for_each(|item| Self::strings(Some(item), out)),
-            Some(Value::Object(fields)) => fields.values().for_each(|item| Self::strings(Some(item), out)),
-            _ => {}
+            Some(Value::String(text)) => vec![text],
+            Some(Value::Array(items)) => items.iter().flat_map(|item| Self::strings(Some(item))).collect(),
+            Some(Value::Object(fields)) => fields.values().flat_map(|item| Self::strings(Some(item))).collect(),
+            _ => Vec::new(),
         }
     }
 }

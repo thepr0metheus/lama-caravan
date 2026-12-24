@@ -39,7 +39,8 @@ class Visit {
     before?.(visit.caravan);
     if (lang) await I.setLang(lang);
     await visit.page.load();
-    if (lang) await I.setLang("ru");
+    // The page stays as it was drawn in `lang`, and the rest of the pin speaks Russian.
+    if (lang) { I.onLangChange(() => {}); await I.setLang("ru"); }
     await settle();
     return visit;
   }
@@ -51,10 +52,12 @@ class Visit {
     // The board's handlers, which the page uses, ask by the page's one `api`: it is the same caravan that answers.
     globalThis.fetch = async (path, { method, body } = {}) => {
       const answer = (said, status) => new Response(JSON.stringify(said), { status, headers: { "content-type": "application/json" } });
-      try { return answer(await caravan.call(path, { method, body: body && JSON.parse(body) }), 200); } catch (error) { return answer(error.data, error.status); }
+      try { return answer(await caravan.call(path, { method, body: body && JSON.parse(body) }), 200); } catch (error) { if (!error.data) throw error; return answer(error.data, error.status); }
     };
     this.page = new EnginesPage(this.doc, caravan.call);
     this.page.moves.clock = this.clock = new Clock();
+    // How long the table waits for the strip: it runs out when a pin says so (`late`).
+    this.page.ids.clock = this.patience = new Clock();
     this.page.bind();
   }
   get calls() { return this.caravan.calls.filter(([method]) => method !== "GET").map(([, path, body]) => [path.replace("/api/", ""), body]); }
@@ -73,11 +76,15 @@ class Visit {
   async moved(engine, to = null, only = null) {
     const { caravan } = this, one = caravan.engines[engine], ages = this.page.moves.of(engine), into = ages.versions.find((v) => v.version === (to || ages.newest.version));
     const [{ number, rowId }] = into.ids, target = { number, rowId, version: into.version };
-    const builds = caravan.preview({ engine, to: target }).builds.filter((b) => !b.lost.length && !b.same && !b.refused && (!only || only.includes(b.name))).map((b) => ({ cellId: b.cellId, rowId: b.from.rowId, lost: [], same: null }));
+    const builds = caravan.preview({ engine, to: target }).builds.filter((b) => !b.lost.length && !b.same && !b.refused && (!only || only.includes(b.name))).map((b) => ({ cellId: b.cellId, rowId: b.from.rowId, lost: [], woken: b.woken.map((one) => one.alias), same: null }));
     caravan.move({ engine, to: target, newest: ages.newest.version, builds });
     return this.again();
   }
   async again() { await this.page.ids.load(); await settle(); return this; }
+  // The strip's answer has been waited for long enough: the table is drawn without it.
+  late() { return this.patience.tick(); }
+  // What stands in the strip's place while nothing is known of it, and the height kept for it there; null where none is.
+  get place() { const el = this.doc.querySelector("[data-engine-moves]"); return el && [el.querySelectorAll('[data-t="engine-moves-reading"]').map((p) => seen(p)), el.getAttribute("style")]; }
   // The strip has read the caravan again, and the list of IDs behind it is still on its way: nothing is drawn by the new answer yet. The rest comes when what is given back is called.
   async half() { const rest = this.hold("engine-ids", this.page.ids); void this.page.moves.renew(); await settle(); return rest; }
   // How many builds the table under the strip counts on an engine ID.
@@ -152,6 +159,8 @@ class Visit {
   get choices() { return this.win.querySelectorAll("option").map((el) => (el.hasAttribute("selected") ? "> " : el.disabled ? "× " : "") + seen(el)); }
   // The notes under the list; a warning begins with «!».
   get notes() { return this.win.querySelectorAll('[data-t="engine-ticks-note"]').map((el) => (el.classes.includes("is-warn") ? "! " : "") + seen(el)); }
+  // Why the version the window moves to takes no build by now.
+  get gone() { const el = this.win.querySelector('[data-t="engine-move-gone"]'); return el && seen(el); }
   get refusal() { const el = this.win.querySelector('[data-t="engine-ticks-refusal"]'); return el && seen(el); }
   get deed() { const el = this.win.hit('[data-engine-ticks="do"]'); return seen(el) + (el.disabled ? " (выкл)" : ""); }
   get at() { const el = this.doc.activeElement; return el.dataset.engineTicks || el.dataset.enginesFocus || (el.hasAttribute("data-win-close") ? "close" : el.tag); }
@@ -170,6 +179,11 @@ class Visit {
     el.focus(); this.doc.fire("click", { target: el }); await settle(); return this;
   }
   async shut() { this.doc.fire("cancel", { target: this.win }); await settle(); return this; }
+  // ── the windows of an engine ID: its number and name, its launch, the engine and the version it stands on, its agent's commands
+  // The paragraphs of the window, and `value` chosen or typed in the control `hook` names.
+  get paragraphs() { return this.win.hit("[data-win-body]").querySelectorAll("p").map((p) => seen(p)); }
+  async pick(hook, value) { const field = this.win.hit(`[data-t="${hook}"]`); field.value = value; this.doc.fire("change", { target: field }); await settle(); return this; }
+  async write(hook, words) { this.doc.type(`[data-t="${hook}"]`, words); await settle(); return this; }
   // The next answer of the caravan to `path`, asked by `by`, waits until what is given back is called.
   hold(path, by = this.page.moves) {
     const call = by.call; let let_go; const gate = new Promise((done) => { let_go = done; });

@@ -3,7 +3,8 @@
 // of /engines; the window «Launch…» (EngineIdLaunchWindow) changes it all. No agent is named here: only that another one checked the files, and when.
 import { EngineRowPart } from "./engine-row-part.js";
 import { lang, t } from "./i18n.js";
-import { Dating } from "./i18n-data.js";
+import { Counting, Dating } from "./i18n-data.js";
+import { IsolatedWords } from "./isolated-words.js";
 import { Badge, Button } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
 
@@ -26,11 +27,18 @@ export class EngineIdLaunchView {
   /** A file's size, e.g. «1,1 KiB» or «820 B». */
   static sizeText(bytes) {
     const n = Number(bytes) || 0;
-    return n < 1024 ? t("engineIdsSizeBytes", { n }) : t("engineIdsSizeKib", { n: (n / 1024).toFixed(1) });
+    return n < 1024 ? t("engineIdsSizeBytes", { n }) : t("engineIdsSizeKib", { n: Counting.of(lang).tenth(n / 1024) });
   }
 
   /** A day without its year, e.g. «18.12». */
   static shortDate(epoch) { return Dating.of(lang).dayFigures(epoch) || "—"; }
+
+  /** What goes for good with the engine IDs of `rows` when they are deleted: the command each starts by, and its adapter. A sentence of those with an adapter and one
+   *  of those with the command alone, as markup; none of an ID that starts by its package. */
+  static goes(rows) {
+    const own = rows.filter((row) => row.launch), said = (key, some) => (some.length ? [IsolatedWords.html(key, { ids: some.map((row) => row.number) }, { n: some.length })] : []);
+    return [...said("engineIdsGoesAdapter", own.filter((row) => row.launch.adapter)), ...said("engineIdsGoesLaunch", own.filter((row) => !row.launch.adapter))];
+  }
 
   /** The part of row `row`; "" where it starts by its package. */
   html(row) {
@@ -45,7 +53,7 @@ export class EngineIdLaunchView {
 
   /** An administrator's button that opens the window «Launch…». */
   windowButton({ number }, key, hook) {
-    return this.ids.admin() ? new Button({ text: t(key), attrs: `data-engine-ids-act="launch" data-engine-ids-id="${escapeHtml(number)}" ${hook}` }).html() : "";
+    return this.ids.admin() ? new Button({ text: t(key), label: `${t(key)} ${number}`, attrs: `dir="auto" data-engine-ids-act="launch" data-engine-ids-id="${escapeHtml(number)}" ${hook}` }).html() : "";
   }
 
   /** The adapter nobody has checked: no assembly starts by it. */
@@ -58,13 +66,13 @@ export class EngineIdLaunchView {
   /** The files of the adapter, whether they were checked, and what was before them. */
   adapterHtml(row, label) {
     const { adapter } = row.launch, { shortDate, sizeText } = EngineIdLaunchView, number = escapeHtml(row.number);
-    const files = (adapter.files || []).map((file) => `<span class="eid-file-chip">${escapeHtml(file.name)} · ${escapeHtml(sizeText(file.size))}</span>`).join("");
+    const files = (adapter.files || []).map((file) => `<span class="eid-file-chip">${escapeHtml(file.name)} · <bdi>${escapeHtml(sizeText(file.size))}</bdi></span>`).join("");
     const checked = adapter.ready ? new Badge({ tone: "good", text: t("engineIdsAdapterReviewedDate", { date: shortDate(adapter.reviewedAt) }), attrs: 'data-t="engine-ids-adapter-status" data-t-state="ready"' })
       : new Badge({ tone: "busy", text: t("engineIdsAdapterAwaiting"), attrs: 'data-t="engine-ids-adapter-status" data-t-state="pending"' });
     const before = (adapter.revisions || []).filter((one) => one.rev !== adapter.current).sort((a, b) => b.rev - a.rev);
     const said = before.map((one) => `<code>v${one.rev}</code> (<bdi>${escapeHtml(shortDate(one.createdAt))}</bdi>)`).join(", ");
-    const back = this.ids.admin() ? before.map((one) => new Button({ text: t("engineIdsAdapterRevertTo", { n: one.rev }), disabled: !!this.ids.busy,
-      attrs: `data-engine-ids-act="revert-adapter" data-engine-ids-id="${number}" data-engine-ids-rev="${one.rev}" data-engines-focus="engine-ids-revert:${number}:${one.rev}" data-t="engine-ids-adapter-revert" data-t-id="${number}:v${one.rev}"` }).html()).join("") : "";
+    const back = this.ids.admin() ? before.map((one) => new Button({ text: t("engineIdsAdapterRevertTo", { n: one.rev }), label: `${t("engineIdsAdapterRevertTo", { n: one.rev })} ${row.number}`, disabled: !!this.ids.busy,
+      attrs: `dir="auto" data-engine-ids-act="revert-adapter" data-engine-ids-id="${number}" data-engine-ids-rev="${one.rev}" data-engines-focus="engine-ids-revert:${number}:${one.rev}" data-t="engine-ids-adapter-revert" data-t-id="${number}:v${one.rev}"` }).html()).join("") : "";
     return `${label(t("engineIdsAdapterRevTitle", { n: adapter.current }))}<div class="eid-files">${files}${checked.html()}</div>`
       + (before.length ? `<div class="eid-revs"><span>${escapeHtml(t("engineIdsAdapterPrevRevs"))} ${said}</span>${back}</div>` : "");
   }

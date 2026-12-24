@@ -233,38 +233,75 @@ impl BuildValues {
         super::Aliases::check_value_flag_conflicts(&active, engine_id, &valued)
     }
 
-    /// The values of a build of engine ID `from` that engine ID `to` takes, and the ones it leaves behind (#760): a value that writes its command on
-    /// `from` and has none on `to`, and one `to` does not take. A value that writes nothing on `from` is no setting of the build's line, and goes
-    /// along where `to` has no command for it either.
-    pub(crate) fn taken_from(&self, aliases: &[AliasRecord], from: &str, to: &str) -> (Self, Vec<LostValue>) {
-        let (mut taken, mut lost) = (Self::default(), Vec::new());
+    /// The values of a build of engine ID `from` that engine ID `to` takes, and the ones that turn there (`ValueTurn`, #760). A value that writes nothing
+    /// on either is no setting of the build's line, and goes along unsaid. None stands for an engine ID whose line writes no value at all.
+    pub(crate) fn taken_from(&self, aliases: &[AliasRecord], from: Option<&str>, to: Option<&str>) -> (Self, Vec<TurnedValue>) {
+        let (mut taken, mut turned) = (Self::default(), Vec::new());
         for (id, value) in &self.by_alias {
             let alias = aliases.iter().find(|alias| alias.id == *id);
-            let command = |engine_id: &str| alias.and_then(|alias| alias.commands.get(engine_id));
-            let writes = command(from).is_some_and(|command| match value {
-                BuildValue::Placed(_) => true,
-                BuildValue::Word(_) | BuildValue::Switch(_) => {
-                    command.render_words(&value.json()).map_or(true, |words| !words.is_empty())
-                }
-            });
-            if (writes && command(to).is_none()) || Self::check_one(id, value, aliases, to).is_err() {
-                let name = alias.map_or_else(|| id.clone(), |alias| alias.name.clone());
-                lost.push(LostValue { alias: id.clone(), name, value: value.json(), known: command(to).is_some() });
-            } else {
+            let command = |engine_id: Option<&str>| alias.and_then(|alias| alias.commands.get(engine_id?));
+            let writes = |engine_id: Option<&str>| {
+                command(engine_id).is_some_and(|command| match value {
+                    BuildValue::Placed(_) => true,
+                    BuildValue::Word(_) | BuildValue::Switch(_) => {
+                        command.render_words(&value.json()).map_or(true, |words| !words.is_empty())
+                    }
+                })
+            };
+            let taken_there = to.is_none_or(|to| Self::check_one(id, value, aliases, to).is_ok());
+            let turn = match (taken_there, command(to)) {
+                (false, Some(_)) => Some(ValueTurn::NotTaken),
+                (false, None) => Some(ValueTurn::NoCommand),
+                (true, None) => writes(from).then_some(ValueTurn::NoCommand),
+                (true, Some(_)) => (writes(to) && !writes(from)).then_some(ValueTurn::Begins),
+            };
+            if !turn.is_some_and(ValueTurn::leaves) {
                 taken.put(id, value.clone());
             }
+            if let Some(turn) = turn {
+                let name = alias.map_or_else(|| id.clone(), |alias| alias.name.clone());
+                turned.push(TurnedValue { alias: id.clone(), name, value: value.json(), turn });
+            }
         }
-        (taken, lost)
+        (taken, turned)
     }
 }
 
-/// A value of a build that another engine ID does not take over.
+/// What becomes of a value as its build goes to another engine ID, where that is not what it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ValueTurn {
+    /// It is left behind: that engine ID has no command for its alias.
+    NoCommand,
+    /// It is left behind: that engine ID has a command for the alias, and does not take this value of it.
+    NotTaken,
+    /// It goes along and begins to act: it writes words there, and wrote none where its build stood.
+    Begins,
+}
+
+impl ValueTurn {
+    /// Whether the build loses the value.
+    pub(crate) fn leaves(self) -> bool {
+        match self {
+            Self::NoCommand | Self::NotTaken => true,
+            Self::Begins => false,
+        }
+    }
+}
+
+/// A value of a build that turns on another engine ID.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct LostValue {
+pub(crate) struct TurnedValue {
     /// Its alias, by ID and by name.
     pub(crate) alias: String,
     pub(crate) name: String,
     pub(crate) value: Value,
-    /// Whether that engine ID has a command for the alias, and does not take this value of it.
-    pub(crate) known: bool,
+    pub(crate) turn: ValueTurn,
+}
+
+impl TurnedValue {
+    /// The value in the words of a refusal: a word as it is, a part of the model by its file or its number, else by its place.
+    pub(crate) fn text(&self) -> String {
+        let said = self.value.get("value").or_else(|| self.value.get("place")).unwrap_or(&self.value);
+        said.as_str().map_or_else(|| said.to_string(), str::to_string)
+    }
 }

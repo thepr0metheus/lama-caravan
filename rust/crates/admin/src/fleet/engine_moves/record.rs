@@ -2,6 +2,8 @@
 //! to, the removal of its versions, and the new version whose offer somebody hid. The key stands beside `engineIds` and not in it: a release before
 //! this one does not know it and leaves it in the document as it is.
 
+use crate::domain::engine_choices::EnginePins;
+use crate::domain::engine_ids::EngineIdRow;
 use crate::store::base::Document;
 use rules::AppError;
 use serde_json::{Map, Value, json};
@@ -22,6 +24,19 @@ impl IdSeen {
 
     pub(super) fn json(&self) -> Value {
         json!({"number": self.number, "rowId": self.row_id, "version": self.version})
+    }
+
+    /// The row of `engine` among `rows` that this one is, and the version it names now. A row of one version is another place once it names another. One that
+    /// goes by its package is the same row whatever the package pins: another release of the caravan may pin another version, and nobody moved a build.
+    pub(super) fn among<'row>(
+        &self,
+        rows: &'row [EngineIdRow],
+        pins: &'row EnginePins<'_>,
+        engine: &str,
+    ) -> Option<(&'row EngineIdRow, &'row str)> {
+        let row = rows.iter().find(|row| row.row_id() == self.row_id && row.engine.as_deref() == Some(engine))?;
+        let version = row.version.resolved(pins.pin(engine))?;
+        (row.version.exact().is_none() || version == self.version).then_some((row, version))
     }
 }
 

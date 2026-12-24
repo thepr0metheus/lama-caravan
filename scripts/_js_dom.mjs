@@ -260,11 +260,16 @@ export class Page {
   getElementById(id) { return this.body.querySelectorAll("[id]").find((one) => one.id === String(id)) || null; }
   hit(selector) { return this.body.hit(selector); }
   addEventListener(type, heard) { this.listeners.set(type, [...(this.listeners.get(type) || []), heard]); }
-  /** An event as the page hears it, after the elements it stands in: what each listener of its kind answered. */
+  /** An event as the page hears it, after the elements it stands in: what each listener of its kind answered. One an element keeps to itself (`stopPropagation`) goes
+   *  no higher. */
   fire(type, event = {}) {
-    const heard = [];
-    for (let one = event.target; one instanceof El; one = one.parent) heard.push(...(one.heard?.get(type) || []));
-    return [...heard, ...(this.listeners.get(type) || [])].map((one) => one({ preventDefault() {}, ...event }));
+    const way = [], answers = [];
+    for (let one = event.target; one instanceof El; one = one.parent) way.push(one.heard?.get(type) || []);
+    let kept = false;
+    for (const heard of [...way, this.listeners.get(type) || []]) {
+      if (!kept) answers.push(...heard.map((one) => one({ preventDefault() {}, stopPropagation() { kept = true; }, ...event })));
+    }
+    return answers;
   }
   press(selector) { return this.fire("click", { target: this.hit(selector) }); }
   /** The person's own typing: what the box holds, the caret after it, and the event. */

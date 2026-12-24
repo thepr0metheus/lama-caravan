@@ -8,12 +8,14 @@ import { errorWords } from "./i18n.js";
 
 export class EngineIds {
   static PATH = "/api/engine-ids";
+  /** How long the list, once it is read, waits for what stands beside it, in ms. An answer that comes as fast as the list's own is drawn with it; the table does not
+   *  stand empty for a slower one. */
+  static TOGETHER = 300;
 
   /** `call`: the page's api (path, {method, body}); `admin`: whether the person may write; `paint`: the block drawn anew; `beside`: read with
-   *  every read of the list, what stands in the block beside it (the strip over the table, #760): the two are drawn together. It says its own
-   *  failures. */
-  constructor({ call, admin = () => false, paint = () => {}, beside = () => {} } = {}) {
-    Object.assign(this, { call, admin, paint, beside });
+   *  every read of the list, what stands in the block beside it (the strip over the table, #760). It says its own failures. `clock`: whose timers. */
+  constructor({ call, admin = () => false, paint = () => {}, beside = () => {}, clock = globalThis } = {}) {
+    Object.assign(this, { call, admin, paint, beside, clock });
     this.reads = 0;
     this.state = "asking"; this.rows = []; this.error = ""; this.refused = null; this.busy = ""; this.folded = false;
     // The rows opened, by the row and not by its number: a number freed is given to another row (#708).
@@ -27,17 +29,20 @@ export class EngineIds {
   /** The list read. Two readings may be on their way at once (a write's, the page's): only the last one asked is kept, so an older answer
    *  never overwrites a newer. */
   async load() {
-    const mine = ++this.reads;
+    const mine = ++this.reads, beside = Promise.resolve(this.beside());
+    let drawn = false;
+    void beside.then(() => { if (drawn) this.paint(); });
     try {
-      const [answer] = await Promise.all([this.call(EngineIds.PATH), this.beside()]);
+      const answer = await this.call(EngineIds.PATH);
       if (!Array.isArray(answer?.engineIds)) throw new Error("engine ids: the answer has no list");
+      await Promise.race([beside, new Promise((done) => { this.clock.setTimeout(done, EngineIds.TOGETHER); })]);
       if (mine !== this.reads) return;
       this.rows = answer.engineIds; this.state = "read"; this.error = "";
     } catch (error) {
       if (mine !== this.reads) return;
       this.fail(errorWords(error));
     }
-    this.paint();
+    drawn = true; this.paint();
   }
 
   /** The list, or what its rows are called by, was not read, and `words` say why. */
@@ -78,7 +83,7 @@ export class EngineIds {
   /** What a write would move, written nowhere (POST /api/engine-ids/preview); the answer, or a refusal thrown. */
   preview(body) { return this.call(`${EngineIds.PATH}/preview`, { method: "POST", body }); }
 
-  /** A write: the list read again after it. Returns `{done, error, answer}`: the refusal as it came (AliasRefusal says it), never thrown. With
+  /** A write: the list read again after it, done or not. Returns `{done, error, answer}`: the refusal as it came (AliasRefusal says it), never thrown. With
    *  `show` the block keeps it (`refused`) and says it itself, for a write no window asked (the order); a window says its own. */
   async write(path, body, { show = false } = {}) {
     if (this.busy) return { done: false, error: null, answer: null };
@@ -90,8 +95,9 @@ export class EngineIds {
       return { done: true, error: null, answer };
     } catch (error) {
       this.busy = ""; this.refused = show ? error : null; this.paint();
-      // An order refused because the list changed meanwhile: the list as it is now stands under the refusal.
-      if (show) await this.load();
+      // The list as it is now stands under the refusal: it may have changed meanwhile, and a write nobody answered may have been done.
+      const read = this.load();
+      if (show) await read;
       return { done: false, error, answer: null };
     }
   }

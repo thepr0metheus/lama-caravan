@@ -107,7 +107,7 @@ export class EngineInstallWindow {
 
   machineHtml() {
     const choices = this.choices();
-    if (!choices.length) return `<p class="engine-install-note" data-t="engine-install-no-machine">${escapeHtml(t("engineInstallMachineNone"))}</p>`;
+    if (!choices.length) return `<p class="engine-install-note" dir="auto" data-t="engine-install-no-machine">${escapeHtml(t("engineInstallMachineNone"))}</p>`;
     const options = choices.map((machine) => `<option value="${escapeHtml(machine.hostId)}"${machine.hostId === this.hostId ? " selected" : ""}>`
       + `${escapeHtml(machine.name || machine.hostId)}</option>`).join("");
     return `<select data-engine-install-field="machine" data-t="engine-install-machine">${options}</select>`;
@@ -115,14 +115,14 @@ export class EngineInstallWindow {
 
   bodyHtml() {
     const state = this.text ? "words" : this.asking ? "reading" : "waiting";
-    const hint = this.fits ? "" : `<p class="engine-install-hint" role="alert" data-t="engine-install-link-hint">${escapeHtml(t("engineInstallLinkHint"))}</p>`;
+    const hint = this.fits ? "" : `<p class="engine-install-hint" role="alert" dir="auto" data-t="engine-install-link-hint">${escapeHtml(t("engineInstallLinkHint"))}</p>`;
     const refused = this.error ? new AliasRefusal(this.error).html('data-t="engine-install-refusal"') : "";
-    const failed = this.copied === "failed" ? `<p class="engine-install-hint" role="alert" data-t="engine-install-copy-failed">${escapeHtml(t("engineInstallCopyFailed"))}</p>` : "";
-    return `<label class="engine-install-field"><span>${escapeHtml(t("engineInstallMachine"))}</span>${this.machineHtml()}</label>`
-      + `<label class="engine-install-field"><span>${escapeHtml(t("engineInstallLink"))}</span><input type="url" data-engine-install-field="link"`
+    const failed = this.copied === "failed" ? `<p class="engine-install-hint" role="alert" dir="auto" data-t="engine-install-copy-failed">${escapeHtml(t("engineInstallCopyFailed"))}</p>` : "";
+    return `<label class="engine-install-field"><span dir="auto">${escapeHtml(t("engineInstallMachine"))}</span>${this.machineHtml()}</label>`
+      + `<label class="engine-install-field"><span dir="auto">${escapeHtml(t("engineInstallLink"))}</span><input type="url" data-engine-install-field="link"`
       + ` data-t="engine-install-link" value="${escapeHtml(this.link)}" placeholder="https://github.com/…/…" spellcheck="false" autocomplete="off"></label>`
       + hint + refused
-      + `<label class="engine-install-field"><span>${escapeHtml(t("engineInstallText"))}</span><textarea class="engine-install-text" readonly rows="14"`
+      + `<label class="engine-install-field"><span dir="auto">${escapeHtml(t("engineInstallText"))}</span><textarea class="engine-install-text" readonly rows="14"`
       + ` data-t="engine-install-text" data-t-state="${state}" placeholder="${escapeHtml(t(state === "reading" ? "engineInstallTextReading" : "engineInstallTextWaiting"))}">${escapeHtml(this.text)}</textarea></label>`
       + failed;
   }
@@ -130,6 +130,6 @@ export class EngineInstallWindow {
   footHtml() {
     const done = this.copied === "done";
     return new Button({ kind: "main", icon: "copy", text: t(done ? "engineInstallCopied" : "engineInstallCopy"),
-      attrs: `data-engine-install-act="copy" data-t="engine-install-copy" data-t-state="${done ? "copied" : "ready"}"`, disabled: !this.text }).html();
+      attrs: `dir="auto" data-engine-install-act="copy" data-t="engine-install-copy" data-t-state="${done ? "copied" : "ready"}"`, disabled: !this.text }).html();
   }
 }

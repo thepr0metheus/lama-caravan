@@ -744,9 +744,9 @@ export function topologyStructureParts() {
   // something else to rebuild it.
   const notes = JSON.stringify(topology.cellNotes || {}) + JSON.stringify(topology.cellModelNotes || {})
     + JSON.stringify(topology.modelRatings || {});
-  // The models the page holds (model-list.js): the caravan's shelf on each
-  // card lists them, so a new list rebuilds the cards.
-  const models = state?.modelsStamp || "";
+  // The models the page holds (model-list.js): the caravan's shelf on each card lists them, so a new list rebuilds the cards. And what the catalog says of the engines
+  // a machine's list of models names (issue #760): its answer writes the launch block alone while an assembly is shown (machine-build.js `catalogChanged`).
+  const models = `${state?.modelsStamp || ""}${JSON.stringify(BOARD_VIEW.isMachine && (MACHINE_BUILD.engineCatalog || []).map(({ id, name, icon, iconImage, note }) => [id, name, icon, iconImage, note]))}`;
   // The loads that failed on each machine (issue #155): one remembered or lifted dims a quant card and a cell's Quant node, or lets them go,
   // and a lift by a run that loaded changes no phase of the board — the cards are rebuilt for it.
   const loads = (topology.nodes || [])

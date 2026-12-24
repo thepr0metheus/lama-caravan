@@ -1,10 +1,11 @@
-//! What putting the builds of an engine on one of its engine IDs does to each (#760): the build as the move leaves it, the settings it loses there, the
-//! build it would repeat, and why one cannot go. The preview and the write read this one plan; the write takes from it only what the asker saw.
+//! What putting the builds of an engine on one of its engine IDs does to each (#760): the build as the move leaves it, the settings it loses there and
+//! those that begin to act, the build it would repeat, and why one cannot go. The preview and the write read this one plan; the write takes from it only
+//! what the asker saw.
 
 use super::BuildOn;
 use super::record::{IdSeen, MovedBuild};
 use crate::app::App;
-use crate::domain::aliases::{AliasRecord, AliasRoles, Aliases, BuildValues, LostValue};
+use crate::domain::aliases::{AliasRecord, AliasRoles, Aliases, BuildValues, TurnedValue, ValueTurn};
 use crate::domain::assembly::{Assembly, AssemblyFields};
 use crate::domain::engine_choices::EnginePins;
 use crate::domain::engine_ids::{EngineIdRow, EngineIds, OwnLine};
@@ -14,7 +15,7 @@ use crate::fleet::on_demand::OnDemandGroups;
 use crate::fleet::server_cells::{BuildSave, ServerCells};
 use crate::store::base::Document;
 use crate::store::topology::Topology;
-use rules::AppError;
+use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 
@@ -26,6 +27,8 @@ pub(super) struct AskedMove {
     row_id: String,
     /// The aliases whose values it loses.
     lost: BTreeSet<String>,
+    /// The aliases whose values begin to act there.
+    woken: BTreeSet<String>,
     /// The cell whose build it repeats there.
     same: Option<String>,
 }
@@ -51,8 +54,10 @@ impl AskedMove {
 
     fn read(raw: &Value) -> Option<Self> {
         let word = |key: &str| raw.get(key).and_then(Value::as_str).map(str::to_string);
-        let lost = raw.get("lost")?.as_array()?.iter().map(|id| id.as_str().map(str::to_string)).collect::<Option<_>>()?;
-        Some(Self { cell: word("cellId")?, row_id: word("rowId")?, lost, same: word("same") })
+        let aliases = |said: &Value| said.as_array()?.iter().map(|id| id.as_str().map(str::to_string)).collect::<Option<_>>();
+        // absent-ok: its asker saw none begin to act, and one that does refuses the move.
+        let woken = raw.get("woken").map_or_else(|| Some(BTreeSet::new()), aliases)?;
+        Some(Self { cell: word("cellId")?, row_id: word("rowId")?, lost: aliases(raw.get("lost")?)?, woken, same: word("same") })
     }
 }
 
@@ -72,6 +77,7 @@ struct Before {
     host: String,
     name: Option<String>,
     from: IdSeen,
+    writes: bool,
     up: bool,
     ready: Value,
     updated_at: Value,
@@ -86,6 +92,7 @@ impl Before {
             cell: build.cell.to_string(),
             name: EngineIds::assembly_name(build.slot),
             from: IdSeen { number, row_id, version: build.version? },
+            writes: build.writes,
             up: build.up,
             ready: said(build.slot.get("lastRun").and_then(|run| run.get("at"))),
             updated_at: said(build.slot.get("updatedAt")),
@@ -98,7 +105,7 @@ impl Before {
 #[derive(Debug, Clone)]
 pub(super) struct PlannedMove {
     before: Before,
-    lost: Vec<LostValue>,
+    turned: Vec<TurnedValue>,
     same: Option<Twin>,
     /// Where its on-demand group puts it at its next start, by the group's own rule (`OnDemandGroups::card_fit`); null for one of no group. What it takes
     /// of a card is unknown on a new version: the card that takes it has it alone at that start (`CellView::start_need`), and there may be none that does.
@@ -109,32 +116,44 @@ pub(super) struct PlannedMove {
 
 impl PlannedMove {
     fn json(&self) -> Value {
-        let lost: Vec<Value> = self
-            .lost
-            .iter()
-            .map(|one| json!({"alias": one.alias, "name": one.name, "value": one.value, "known": one.known}))
-            .collect();
+        let said = |one: &TurnedValue| json!({"alias": one.alias, "name": one.name, "value": one.value});
+        let lost = self.lost().map(|one| {
+            let mut lost = said(one);
+            Coerce::put(&mut lost, "known", json!(one.turn == ValueTurn::NotTaken));
+            lost
+        });
+        let (lost, woken) = (lost.collect::<Vec<_>>(), self.woken().map(said).collect::<Vec<_>>());
         let Before { cell, host, name, from, up, .. } = &self.before;
         json!({
-            "cellId": cell, "hostId": host, "name": name, "from": from.json(), "running": up, "cardFit": self.fit, "lost": lost,
+            "cellId": cell, "hostId": host, "name": name, "from": from.json(), "running": up, "cardFit": self.fit, "lost": lost, "woken": woken,
             "same": self.same.as_ref().map(|twin| json!({"cellId": twin.cell, "name": twin.name, "stands": twin.stands})),
             "refused": self.slot.as_ref().err().map(AppError::answer),
         })
     }
 
+    /// The values it loses there.
+    fn lost(&self) -> impl Iterator<Item = &TurnedValue> {
+        self.turned.iter().filter(|one| one.turn.leaves())
+    }
+
+    /// The values that begin to act there.
+    fn woken(&self) -> impl Iterator<Item = &TurnedValue> {
+        self.turned.iter().filter(|one| !one.turn.leaves())
+    }
+
     /// Whether it is what its asker saw.
     fn seen_as(&self, asked: &AskedMove) -> bool {
-        let lost: BTreeSet<&String> = self.lost.iter().map(|one| &one.alias).collect();
         self.before.from.row_id == asked.row_id
-            && lost == asked.lost.iter().collect()
+            && self.lost().map(|one| &one.alias).eq(&asked.lost)
+            && self.woken().map(|one| &one.alias).eq(&asked.woken)
             && self.same.as_ref().map(|twin| &twin.cell) == asked.same.as_ref()
     }
 
     /// The build as the move made `at` leaves it, and what is kept of it for its way back.
     pub(super) fn go(self, at: i64) -> Result<(Value, MovedBuild), AppError> {
+        let dropped: Map<String, Value> = self.lost().map(|one| (one.alias.clone(), one.value.clone())).collect();
         let Before { cell, name, from, ready, updated_at, .. } = self.before;
         let slot = self.slot.map_err(|why| Self::changed(&cell, name.as_deref(), &why.message))?;
-        let dropped: Map<String, Value> = self.lost.into_iter().map(|one| (one.alias, one.value)).collect();
         Ok((slot, MovedBuild { cell, name, from, at, dropped, ready, updated_at }))
     }
 
@@ -177,25 +196,26 @@ impl MovePlan {
         let mut moves = Vec::new();
         for before in others {
             moves.push(match Self::moved(app, doc, &aliases, &target, to, &before) {
-                Ok((slot, lost)) => {
+                Ok((slot, turned)) => {
                     let mine = assembly(&slot);
                     let twin = there.iter().find(|(_, host, other)| *host == before.host && mine.same_as(other));
                     let same = twin.map(|(twin, ..)| twin.clone());
                     let goes = Twin { cell: before.cell.clone(), name: before.name.clone(), stands: false };
                     there.push((goes, before.host.clone(), mine));
                     let fit = OnDemandGroups::card_fit(app, doc, &fields, &before.cell, &slot);
-                    PlannedMove { before, lost, same, fit, slot: Ok(slot) }
+                    PlannedMove { before, turned, same, fit, slot: Ok(slot) }
                 }
-                Err(why) => PlannedMove { before, lost: Vec::new(), same: None, fit: Value::Null, slot: Err(why) },
+                Err(why) => PlannedMove { before, turned: Vec::new(), same: None, fit: Value::Null, slot: Err(why) },
             });
         }
         Ok(Self { to: to.clone(), moves })
     }
 
-    /// The row builds go to: the one the asker saw, ready to start them.
+    /// The row builds go to: the one the asker saw, of the version they saw, ready to start them.
     fn target(app: &App, doc: &Document, engine: &str, to: &IdSeen) -> Result<EngineIdRow, AppError> {
         let said = || [("engine", engine.to_string()), ("version", to.version.clone()), ("number", to.number.clone())];
-        let row = Self::row(app, doc, engine, to)?.ok_or_else(|| {
+        let row = Self::row(app, doc, engine, to)?.filter(|(_, version)| *version == to.version);
+        let (row, _) = row.ok_or_else(|| {
             AppError::with_status(
                 format!("engine ID {} is no more {} {}: open the window again", to.number, engine, to.version),
                 409,
@@ -212,14 +232,13 @@ impl MovePlan {
         }
     }
 
-    /// The row of `engine` that `seen` names, while it names that version still.
-    pub(super) fn row(app: &App, doc: &Document, engine: &str, seen: &IdSeen) -> Result<Option<EngineIdRow>, AppError> {
-        let pins = EnginePins::of(doc, &app.runners)?;
-        let rows = EngineIds::rows(doc, &app.runners)?;
-        Ok(rows.into_iter().find(|row| row.row_id() == seen.row_id && row.stands_for(&pins, engine, &seen.version)))
+    /// The row of `engine` that `seen` is, and the version it names now (`IdSeen::among`).
+    pub(super) fn row(app: &App, doc: &Document, engine: &str, seen: &IdSeen) -> Result<Option<(EngineIdRow, String)>, AppError> {
+        let (rows, pins) = (EngineIds::rows(doc, &app.runners)?, EnginePins::of(doc, &app.runners)?);
+        Ok(seen.among(&rows, &pins, engine).map(|(row, version)| (row.clone(), version.to_string())))
     }
 
-    /// The build of `before` on engine ID `target`, and the values it loses there.
+    /// The build of `before` on engine ID `target`, and its values that turn there.
     fn moved(
         app: &App,
         doc: &mut Document,
@@ -227,19 +246,47 @@ impl MovePlan {
         target: &EngineIdRow,
         to: &IdSeen,
         before: &Before,
-    ) -> Result<(Value, Vec<LostValue>), AppError> {
+    ) -> Result<(Value, Vec<TurnedValue>), AppError> {
         // absent-ok: the engine of a row that `target` found.
         let engine = target.engine.as_deref().unwrap_or_default();
-        let slot = Topology::slots_in(doc).and_then(|slots| slots.get(&before.cell)).unwrap_or(&Value::Null);
-        let (mut values, mut lost) = (None, Vec::new());
-        if OwnLine::values_kept(Some(target), app.runners.get(engine)) {
-            let (taken, left) = BuildValues::for_start(slot)?.taken_from(aliases, &before.from.number, &target.number);
-            (values, lost) = (Some(taken.json()), left);
-        }
+        let slot = Topology::slots_in(doc).and_then(|slots| slots.get(&before.cell)).cloned().unwrap_or(Value::Null);
+        let from = before.writes.then_some(before.from.number.as_str());
+        let there = BuildOn::line_writes(Some(target), app.runners.get(engine)).then_some(target.number.as_str());
+        let (taken, turned) = Self::values(app, target, &slot)?.taken_from(aliases, from, there);
         Self::stands(doc, &before.host, engine, &to.version)?;
-        let number = json!(target.number);
-        let save = BuildSave { engine_id: Some(&number), values: values.as_ref(), kept: true, ..BuildSave::default() };
-        Ok((ServerCells::of(app).saved_slot(doc, &before.host, &before.cell, &save, None)?, lost))
+        Ok((Self::put_on(app, doc, &before.cell, &slot, target, &taken)?, turned))
+    }
+
+    /// Whether a build on engine ID `row` keeps its values, by the rule of every save (`OwnLine::values_kept`).
+    fn kept_on(app: &App, row: &EngineIdRow) -> bool {
+        // absent-ok: a row that names no engine starts by no runner's line.
+        OwnLine::values_kept(Some(row), app.runners.get(row.engine.as_deref().unwrap_or_default()))
+    }
+
+    /// The values build `slot` brings to engine ID `row`. One that has none yet starts on no engine ID that keeps them.
+    pub(super) fn values(app: &App, row: &EngineIdRow, slot: &Value) -> Result<BuildValues, AppError> {
+        if Self::kept_on(app, row) { BuildValues::for_start(slot) } else { BuildValues::of_slot(slot) }
+    }
+
+    /// Build `slot` of cell `cell` put on engine ID `row` with `values`. Where the engine ID keeps none they lie in the build, silent, as the record of a start
+    /// leaves them (`BuildSave::started`): any other save would let them go unnamed.
+    pub(super) fn put_on(
+        app: &App,
+        doc: &mut Document,
+        cell: &str,
+        slot: &Value,
+        row: &EngineIdRow,
+        values: &BuildValues,
+    ) -> Result<Value, AppError> {
+        let (kept, number, said) = (Self::kept_on(app, row), json!(row.number), values.json());
+        let (sent, lying) = if kept { (Some(&said), None) } else { (None, Some(slot)) };
+        let save = BuildSave { engine_id: Some(&number), values: sent, started: lying, kept: true, ..BuildSave::default() };
+        let host = Coerce::stripped(slot.get("hostId"));
+        let mut put = ServerCells::of(app).saved_slot(doc, &host, cell, &save, None)?;
+        if !kept && (put.get(BuildValues::KEY).is_some() || !values.is_empty()) {
+            Coerce::put(&mut put, BuildValues::KEY, said);
+        }
+        Ok(put)
     }
 
     /// Refuses a version machine `host` does not have whole: a build put on it would not start.
@@ -291,17 +338,21 @@ mod tests {
     #![allow(clippy::unwrap_used, reason = "a test stops where it found something wrong")]
 
     use super::*;
-    use rules::Coerce;
 
     #[test]
     fn a_request_names_each_build_once_with_what_its_asker_saw() {
         let build = |cell: &str| json!({"cellId": cell, "rowId": "r-1", "lost": ["a"], "same": null});
         assert_eq!(AskedMove::all(&json!({"builds": [build("c1"), build("c2")]})).unwrap().len(), 2);
-        let mut unsaid = build("c1");
+        let (mut unsaid, mut unread) = (build("c1"), build("c1"));
         Coerce::take(&mut unsaid, "lost");
-        for refused in
-            [json!({}), json!({"builds": []}), json!({"builds": [build("c1"), build("c1")]}), json!({"builds": [unsaid]})]
-        {
+        Coerce::put(&mut unread, "woken", json!("a"));
+        for refused in [
+            json!({}),
+            json!({"builds": []}),
+            json!({"builds": [build("c1"), build("c1")]}),
+            json!({"builds": [unsaid]}),
+            json!({"builds": [unread]}),
+        ] {
             assert_eq!(AskedMove::all(&refused).unwrap_err().status, 400, "{refused}");
         }
     }

@@ -189,7 +189,8 @@ const { SETTINGS_HANDS } = await j("settings-hands.js");
 const { ValueCombo } = await j("value-combo.js");
 const { LastStop } = await j("last-stop.js");
 const { CELL_DETAILS } = await j("cell-details-control.js");
-const { NOTE_DRAFTS } = await j("cell-note.js");
+const { CellNote, NOTE_DRAFTS } = await j("cell-note.js");
+const { CellDetails } = await j("cell-details.js");
 const { ServerDetail } = await j("server-detail.js");
 const { LaunchKeys } = await j("launch-path.js");
 const { NewCellDefaults } = await j("cell-defaults.js");
@@ -1088,6 +1089,10 @@ PINS += [
         "контроллер отказал: сказано отчего — и сборка названа, как её зовёт блок, а без имени — своим ID —, набранное на месте, кнопку можно нажать снова"),
     pin("note_from_a_blank_line", flow('''const d = await NoteDesk.at({}); d.writes("\\n<b>two</b>"); return /<textarea[^>]*>\\n\\n&lt;b&gt;two&lt;\\/b&gt;<\\/textarea>/.test(d.tab.html("c1"));'''), True,
         "boundary: текст с пустой первой строкой и с разметкой остаётся как набран — первый перевод строки после тега поля браузер съедает, поэтому пишется ещё один"),
+    pin("note_from_the_list", flow('''const page = new Page(`<section data-cell-details-live data-cell-id="c1">${new CellDetails({ key: "c1", name: "gemma" }).moreHtml()}</section>`), asked = [], { edit } = CellNote;
+        const list = () => [page.hit(".cwh-menu").hidden, page.hit("[data-cell-window-more]").getAttribute("aria-expanded")]; CELL_DETAILS.bound = false; CELL_DETAILS.bind(page); CellNote.bind(page.body, () => {});
+        CellNote.edit = (id, refresh, { name }) => { asked.push([id, name]); }; try { page.press("[data-cell-window-more]"); const open = list(); page.press("[data-cell-note]"); return [open, list(), asked]; } finally { CellNote.edit = edit; }'''),
+        [[False, "true"], [True, "false"], [["c1", "gemma"]]], "пункт «⋯» «Заметка о сборке…»: вопрос задан один раз, а список закрыт, как после остальных его пунктов"),
     pin("details_by_the_menu", flow('''const d = await Desk.at("c1"); d.tell("c1", { details: [{ id: "state", word: "State", html: "stopped" }] }); await d.line({ ok: true, tokens: ["llama-server"], sources: ["service"], aliases: [""] }); d.room.scrollHeight = 300; const list = d.room.querySelector("[data-setting-list]"); d.doc.placed = (el) => ({ top: el.dataset?.inPlace === "details" ? 700 : 100, bottom: 400, height: 40 });
         d.doc.body.insertAdjacentHTML("beforeend", '<div data-cell-details-live data-cell-id="c1"><button id="more" data-cell-details-command></button></div>'); d.press("#more"); return [d.room.querySelector('[data-t="cell-settings-details"]').dataset.tState, d.room.querySelector("[data-setting-command]").getAttribute("aria-expanded"), d.room.querySelector("[data-setting-list]").scrollTop, d.tab.viewOf("c1").sought];'''),
         ["open", "true", 600, ""], "пункт «⋯» «Команда запуска и подробности» раскрывает команду и подробности и ставит подробности на виду, один раз"),

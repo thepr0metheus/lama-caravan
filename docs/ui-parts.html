@@ -96,7 +96,7 @@
       addr: new Addr({ text: "10.0.0.5:22020", label: "Copy the address" }).html(),
       tools: new Button({ kind: "icon", icon: "more", label: "More actions" }).html() + new Button({ kind: "icon", icon: "close", label: "Close" }).html(),
       band: new Band({ tone: "good", title: "Running", sub: "waiting for requests · ≈ 39,6 GB on the cards", action: new Button({ kind: "halt", text: "Stop" }).html() }).html(),
-      tabs: new Tabs({ label: "Cell", cls: "ui-win-tabs", tabs: [{ text: "Overview", on: true }, { text: "Memory" }, { text: "Settings" }, { text: "Log" }, { text: "Talk" }] }).html(),
+      tabs: new Tabs({ label: "Cell", tabs: [{ text: "Overview", on: true }, { text: "Memory" }, { text: "Settings" }, { text: "Log" }, { text: "Talk" }] }).html(),
       body: '<p class="note" style="margin: 0">The tab\'s own content.</p>',
       foot: '<span style="flex: 1">Not applied: CTX_SIZE.</span>' + new Button({ text: "Discard" }).html() + new Button({ kind: "main", text: "Apply" }).html()
     })]);

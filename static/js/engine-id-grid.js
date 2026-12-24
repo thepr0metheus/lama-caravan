@@ -56,13 +56,12 @@ export class EngineIdGrid {
     return changed;
   }
 
-  /** How a page names engine ID `row` (ModelFits.named): its engine by the registry's rows `runners`, by the engines' catalog `catalog` where the
-   *  registry has no row of it, and by the name the owner gave it there before either. An engine that neither knows is called as its ID's own name
-   *  calls it (issue #748). A name that says the engine and the version is not said a second time beside them: the ID is its number alone. */
-  static named(row, { runners, catalog, words, language }) {
-    const [registered, listed] = [runners, catalog].map((rows) => EngineNote.rowOf(rows, row.engine));
-    const named = ModelFits.named(row, registered ? runners : catalog, words, language), told = EngineIdLabel.engineOf(row);
-    const engine = registered || listed ? String(listed?.name || named.engine) : told;
+  /** How a page names engine ID `row` (ModelFits.named) by the rows `known` of the registry and the engines' catalog (EngineNote.rows). An engine that
+   *  neither knows is called as its ID's own name calls it (issue #748). A name that says the engine and the version is not said a second time beside
+   *  them: the ID is its number alone. */
+  static named(row, known, words, language) {
+    const named = ModelFits.named(row, known, words, language), told = EngineIdLabel.engineOf(row);
+    const engine = EngineNote.rowOf(known, row.engine) ? named.engine : told;
     return { ...named, engine, label: told === engine ? String(row.number) : named.label };
   }
 
@@ -77,8 +76,9 @@ export class EngineIdGrid {
    *  put them: its number (`key`), its row, its engine (`runner`), how a page names it (`named`), its mark (`fit`, null for none), whether
    *  its version is on the machine (`onHost`), its version ("" where none resolves) and the words a search finds it by. */
   static cards(rows, { marks = {}, host = "", runners = [], catalog = [], words, language = "en" } = {}) {
+    const known = EngineNote.rows(runners, catalog);
     return ModelFits.ordered(ModelFits.runnable(rows), marks, host).map((row) => {
-      const named = EngineIdGrid.named(row, { runners, catalog, words, language });
+      const named = EngineIdGrid.named(row, known, words, language);
       return { key: row.number, row, runner: row.engine, named, fit: marks?.[row.number] || null, onHost: ModelFits.onHost(row, host),
                version: String(row.resolvedVersion || ""), words: ModelFits.words(row, named) };
     });

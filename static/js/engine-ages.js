@@ -17,8 +17,6 @@ export class EngineAges {
     const { engine, versions, last, removal, hidden, stamp } = said;
     Object.assign(this, { engine, last, removal, hidden, stamp });
     this.versions = [...versions].sort((a, b) => EngineAges.order(a, b) || 0);
-    const names = versions.flatMap((one) => one.builds).map((build) => build.name);
-    this.twice = new Set(names.filter((name, at) => names.indexOf(name) !== at));
   }
 
   /** What is said of the engine, as one string: whether a reading brought news of it. A folder weighed anew, a build that came up and a machine that went
@@ -114,6 +112,9 @@ export class EngineAges {
     return Dating.of(lang).dayFigures(new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])));
   }
 
-  /** What `build` is called: its name, with its cell where another build of the engine has the same one. */
-  called({ cellId, name }) { return { name: name || cellId, cell: this.twice.has(name) ? cellId : "" }; }
+  /** What `build` is called, one that is deleted by now too: its name, with its cell where another build of the engine has the same one. */
+  called({ cellId, name }) {
+    const twice = this.versions.some((one) => one.builds.some((build) => build.name === name && build.cellId !== cellId));
+    return { name: name || cellId, cell: twice ? cellId : "" };
+  }
 }

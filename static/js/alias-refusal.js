@@ -72,6 +72,6 @@ export class AliasRefusal {
 
   /** The words as a paragraph: the reason, and the controller's own sentence in its hover. */
   html(attrs = "") {
-    return `<p class="alias-refusal" role="alert" title="${escapeHtml(this.raw)}"${attrs ? ` ${attrs}` : ""}>${escapeHtml(this.words)}</p>`;
+    return `<p class="alias-refusal" role="alert" dir="auto" title="${escapeHtml(this.raw)}"${attrs ? ` ${attrs}` : ""}>${escapeHtml(this.words)}</p>`;
   }
 }

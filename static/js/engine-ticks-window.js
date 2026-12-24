@@ -4,7 +4,9 @@
 // the place the list is scrolled to and what is typed. The list scrolls by itself, so the
 // buttons under it are always in sight. The window writes when its main button is pressed, and only then: there is no second question, so it writes what it shows.
 import { AliasWindow } from "./alias-window.js";
+import { EngineIdLaunchView } from "./engine-id-launch-view.js";
 import { t } from "./i18n.js";
+import { IsolatedWords } from "./isolated-words.js";
 import { PressAnswer } from "./press-answer.js";
 import { Button } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
@@ -96,11 +98,12 @@ export class EngineTicksWindow {
   }
 
   // ── what the two draw alike
-  /** A row: `key` tells its box from the others and is its id for a test, `name`, `side` and each of `why` are markup. */
-  rowHtml({ key, ticked, off = false, name, side, lit = false, why = [], soft = false, state = "", hidden = false }) {
+  /** A row: `key` tells its box from the others and is its id for a test, `name`, `side`, each of `why` and each of `news` — which warns of nothing — are markup. */
+  rowHtml({ key, ticked, off = false, name, side, lit = false, why = [], news = [], soft = false, state = "", hidden = false }) {
+    const line = (words, quiet) => `<span class="engine-ticks-why${quiet ? " is-soft" : ""}" dir="auto">${words}</span>`;
     return `<li class="engine-ticks-row${off ? " is-off" : ""}" data-t="engine-ticks-row" data-t-id="${escapeHtml(key)}"${state ? ` data-t-state="${state}"` : ""}${hidden ? " hidden" : ""}><label>`
       + `<input type="checkbox" data-engine-ticks="${escapeHtml(key)}"${ticked ? " checked" : ""}${off ? " disabled" : ""}><span class="engine-ticks-name">${name}</span>`
-      + `<span class="engine-ticks-side${lit ? " is-lit" : ""}" dir="auto">${side}</span>${why.map((one) => `<span class="engine-ticks-why${soft ? " is-soft" : ""}" dir="auto">${one}</span>`).join("")}</label></li>`;
+      + `<span class="engine-ticks-side${lit ? " is-lit" : ""}" dir="auto">${side}</span>${why.map((one) => line(one, soft)).join("")}${news.map((one) => line(one, true)).join("")}</label></li>`;
   }
 
   /** The row over a list that ticks all of it, whatever a search shows of it. */
@@ -116,13 +119,20 @@ export class EngineTicksWindow {
     return `<div class="engine-ticks-notes">${notes.map(([words, warns]) => `<p${warns ? ' class="is-warn"' : ""} dir="auto" data-t="engine-ticks-note">${words}</p>`).join("")}</div>`;
   }
 
+  /** The notes on what the caravan loses with the versions `ones`: their engine IDs with the commands, and what those start by. */
+  idsNotes(ones) {
+    const ids = ones.flatMap((one) => one.ids), rows = ids.map((id) => this.ids.rows.find((row) => row.rowId === id.rowId)).filter(Boolean);
+    if (!ids.length) return [];
+    return [IsolatedWords.html("engineRemoveWinIds", { ids: ids.map((id) => id.number) }, { n: ids.length }), ...EngineIdLaunchView.goes(rows)].map((words) => [words]);
+  }
+
   refusalHtml() {
     return this.answer?.stands(this.ages) ? `<p class="alias-refusal" role="alert" dir="auto" data-t="engine-ticks-refusal">${escapeHtml(this.words.why(this.answer.error))}</p>` : "";
   }
 
   footHtml() {
     const { kind, text, ready } = this.deed();
-    return new Button({ text: t("cancel"), attrs: 'data-win-close data-engine-ticks="cancel" data-t="engine-ticks-cancel"' }).html()
-      + new Button({ kind, text, disabled: !ready || this.reading || this.moves.busy, attrs: 'data-engine-ticks="do" data-t="engine-ticks-do"' }).html();
+    return new Button({ text: t("cancel"), attrs: 'dir="auto" data-win-close data-engine-ticks="cancel" data-t="engine-ticks-cancel"' }).html()
+      + new Button({ kind, text, disabled: !ready || this.reading || this.moves.busy, attrs: 'dir="auto" data-engine-ticks="do" data-t="engine-ticks-do"' }).html();
   }
 }

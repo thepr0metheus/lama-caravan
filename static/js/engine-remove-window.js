@@ -82,9 +82,9 @@ export class EngineRemoveWindow extends EngineTicksWindow {
   notes(rows) {
     const { going } = this.ages, go = rows.filter((row) => row.ticked), html = IsolatedWords.html;
     if (going) return [[html("engineMovesRemoving", { engine: this.engineName, version: this.ages.short(going.version) }), true]];
-    const held = go.filter((row) => row.one.folders.length), ids = go.flatMap((row) => row.one.ids.map((id) => id.number)), notes = [];
-    if (held.length) notes.push([html("engineRemoveWinFolders", { machines: EngineVersionNeed.machines(held.map((row) => row.one)) }, { n: held.length })]);
-    if (ids.length) notes.push([html("engineRemoveWinIds", { ids }, { n: ids.length })]);
+    const held = go.filter((row) => row.one.folders.length), notes = [];
+    if (held.length) notes.push([html("engineRemoveWinFolders", { machines: EngineVersionNeed.machines(held.map((row) => row.one)), versions: held.map((row) => this.ages.short(row.one.version)) }, { n: held.length })]);
+    notes.push(...this.idsNotes(go.map((row) => row.one)));
     const left = go.filter((row) => row.state === "left").map((row) => row.one);
     if (left.length) notes.push([html("engineRemoveWinNowhere", { version: this.need.startsOn(left) }), true]);
     else if (go.length) notes.push([escapeHtml(t("engineRemoveWinNoReturn", { n: go.length }))]);

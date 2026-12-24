@@ -200,6 +200,10 @@ const held = (id) => [NOTE_DRAFTS.shown(id), !!NOTE_DRAFTS.of(id), NOTE_DRAFTS.m
   await NOTE_DRAFTS.save("c22007");
   await NOTE_DRAFTS.save("c3f9a02b1");
   eq([sent(), spoken], [[], ["Note saved", "Currently saved: no note"]], "nothing typed: nothing is sent — a field older than somebody's note does not write it over —, and the press is answered by what stands");
+  reset();
+  NOTE_DRAFTS.type("c22007", "for the coder ");
+  await NOTE_DRAFTS.save("c22007");
+  eq([sent(), spoken, NOTE_DRAFTS.shown("c22007")], [[], ["Note saved"], "for the coder "], "a space typed after the note and nothing else: the note is what it was, so nothing is sent, and the space stays in the field");
 }
 {
   reset();
@@ -274,14 +278,14 @@ const held = (id) => [NOTE_DRAFTS.shown(id), !!NOTE_DRAFTS.of(id), NOTE_DRAFTS.m
   reset();
   typed = "y";
   // Waited on as the asking itself: the harness keeps timers, and a wait on one never ends under it.
-  await btns[0].handlers.click({ stopPropagation() {} });
+  await btns[0].handlers.click({});
   eq(sent()[0]?.body, { cellId: "c22007", note: "y" }, "a click asks for that cell's note");
   reset();
   typed = null;
-  await btns[1].handlers.click({ stopPropagation() {} });
+  await btns[1].handlers.click({});
   pin(prompted[0]?.message.startsWith("A note on the assembly gemma — "), "a click asks with the row's name for the cell, as the button carries it");
   reset();
-  pin(btns[2].handlers.click({ stopPropagation() {} }) === null && prompted.length === 0, "negative: a button that names no cell asks nothing");
+  pin(btns[2].handlers.click({}) === null && prompted.length === 0, "negative: a button that names no cell asks nothing");
   CellNote.bind(null, refresh);
   pass.push("negative: no root, no binding, no throw");
 }

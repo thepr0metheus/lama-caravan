@@ -127,8 +127,10 @@ impl EngineMoves<'_> {
                 if ids.iter().map(EngineIdRow::row_id).collect::<BTreeSet<_>>() != one.row_ids {
                     return Err(Self::changed(&engine, &one.version, "its engine IDs are others"));
                 }
-                let began = before.left.iter().find(|left| left.version == one.version).filter(|_| folders.is_empty());
-                let bytes = began.map_or_else(|| folders.iter().map(|(_, bytes)| bytes).sum(), |began| began.bytes);
+                // What the removal before this one said it held: a folder of it may be gone since, or not weighed yet in this run of the program (`HostFigures`).
+                // absent-ok: that removal said nothing of a version it was not asked for.
+                let said = before.left.iter().find(|left| left.version == one.version).map_or(0, |left| left.bytes);
+                let bytes = folders.iter().map(|(_, bytes)| bytes).sum::<i64>().max(said);
                 left.push(LeftVersion { version: one.version.clone(), bytes, why: Value::Null });
             }
             kept.removal = Some(Removal { at, done: before.done, left });

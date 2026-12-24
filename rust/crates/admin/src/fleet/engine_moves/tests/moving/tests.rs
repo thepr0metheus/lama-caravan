@@ -20,7 +20,7 @@ fn a_preview_says_what_each_build_loses_and_repeats_and_writes_nothing() {
     });
     let (before, writes) = (yard.text(), yard.writes());
     let said = plan(&yard);
-    let build = |cell: &str, name: &str, from: Value| json!({"cellId": cell, "hostId": "box", "name": name, "from": from, "running": false, "cardFit": null, "lost": [], "same": null, "refused": null});
+    let build = |cell: &str, name: &str, from: Value| json!({"cellId": cell, "hostId": "box", "name": name, "from": from, "running": false, "cardFit": null, "lost": [], "woken": [], "same": null, "refused": null});
     let mut night = build(NIGHT, "Night shift", Yard::seen("E1", "0.8.0"));
     night["lost"] = json!([{"alias": "u-kv", "name": "KV kind", "value": "q8_0", "known": false}]);
     let mut day = build(DAY, "Day shift", Yard::seen("E1", "0.8.0"));
@@ -266,6 +266,160 @@ fn a_value_is_lost_where_the_new_version_does_not_take_it_and_kept_where_no_vers
     yard.moved(&[NIGHT, DAY]);
     assert_eq!(yard.slot(NIGHT)["values"], json!({"u-ctx": "4096", "u-idle": "word"}));
     assert_eq!(yard.slot(DAY)["values"], json!({"u-ctx": "8192", "u-kv": "f16"}));
+}
+
+/// An engine ID's own line that names no `{commands}` writes none of its builds' settings, whatever words the dictionary has for the ID: on a version whose line
+/// writes them they all begin to act.
+#[test]
+fn what_the_old_line_never_wrote_begins_to_act_on_a_version_whose_line_writes_it() {
+    let yard = Yard::new("moves-bare-line");
+    let woken = |cell: &str| {
+        let said = plan(&yard);
+        said["builds"].as_array().unwrap().iter().find(|row| row["cellId"] == cell).unwrap()["woken"].clone()
+    };
+    let window = |value: &str| json!([{"alias": "u-ctx", "name": "Window", "value": value}]);
+    assert_eq!((woken(NIGHT), woken(DAY), woken(DAWN)), (json!([]), json!([]), json!([])), "negative: both lines write it");
+    let seen_silent = yard.request(&[DAY]);
+    let line = json!("{home}/serve --host {host} --port {port} --model {model}");
+    yard.app.admin.saving(|doc| doc["engineIds"]["ids"][0]["launch"]["command"] = line);
+    assert_eq!((woken(NIGHT), woken(DAY), woken(DAWN)), (window("4096"), window("8192"), json!([])), "E3 writes it as before");
+    let (status, key, _) = Yard::refusal(yard.moves().go(&seen_silent));
+    assert_eq!((status, key), (409, "engineMoveChanged"), "its asker saw no setting begin");
+    let before = yard.slot(DAY);
+    yard.moved(&[DAY]);
+    assert_eq!(yard.slot(DAY)["values"], json!({"u-ctx": "8192"}));
+    yard.moves().back(&json!({"engine": "sierra", "at": yard.told()["last"]["at"]})).unwrap();
+    assert_eq!(yard.slot(DAY), before, "and it goes back as it was");
+}
+
+/// On a version whose line names no `{commands}` a build loses every setting that acts now. The window names each, and the move remembers them for the way back
+/// as it does any other. A build without settings goes there as it is.
+#[test]
+fn a_version_whose_line_writes_no_setting_takes_none_of_them() {
+    let yard = Yard::new("moves-to-a-bare-line");
+    yard.app
+        .admin
+        .saving(|doc| doc["engineIds"]["ids"][1]["launch"]["command"] = json!("{home}/serve --port {port} --model {model}"));
+    yard.change(DAWN, |slot| slot["values"] = json!({}));
+    let lost = |alias: &str, name: &str, value: &str| json!({"alias": alias, "name": name, "value": value, "known": false});
+    let said = plan(&yard);
+    let of = |cell: &str| {
+        let row = said["builds"].as_array().unwrap().iter().find(|row| row["cellId"] == cell).unwrap();
+        (row["lost"].clone(), row["refused"].clone())
+    };
+    assert_eq!(of(NIGHT), (json!([lost("u-ctx", "Window", "4096"), lost("u-kv", "KV kind", "q8_0")]), Value::Null));
+    assert_eq!(of(DAY), (json!([lost("u-ctx", "Window", "8192")]), Value::Null));
+    assert_eq!(of(DAWN), (json!([]), Value::Null));
+    let cells = [NIGHT, DAY, DAWN];
+    let before = cells.map(|cell| yard.slot(cell));
+    yard.moved(&cells);
+    assert_eq!(cells.map(|cell| yard.slot(cell)["values"].clone()), [json!({}), json!({}), json!({})]);
+    yard.moves().back(&json!({"engine": "sierra", "at": yard.told()["last"]["at"]})).unwrap();
+    assert_eq!(cells.map(|cell| yard.slot(cell)), before);
+}
+
+/// An engine an agent installed may take no settings on any version. Its builds keep none, and a move writes none into them.
+#[test]
+fn a_build_that_keeps_no_settings_goes_and_comes_back_without_them() {
+    let yard = Yard::new("moves-no-settings");
+    for at in [0, 1] {
+        let line = json!("{home}/serve --port {port} --model {model}");
+        yard.app.admin.saving(|doc| doc["engineIds"]["ids"][at]["launch"]["command"] = line);
+    }
+    yard.change(DAY, |slot| drop(slot.as_object_mut().unwrap().remove("values")));
+    let before = yard.slot(DAY);
+    yard.moved(&[DAY]);
+    assert_eq!((yard.slot(DAY)["engineId"].clone(), yard.slot(DAY).get("values")), (json!("E2"), None));
+    yard.moves().back(&json!({"engine": "sierra", "at": yard.told()["last"]["at"]})).unwrap();
+    assert_eq!(yard.slot(DAY), before);
+}
+
+/// A line that writes none is seen on an engine of the registry too, whose builds keep their settings on whatever line. Where neither line writes them a build goes with them as it is.
+#[test]
+fn a_line_that_writes_no_setting_is_seen_on_an_engine_of_the_registry_too() {
+    const GUEST: &str = "c4a1b2c3d";
+    let yard = Yard::new("moves-to-a-bare-line-basalt");
+    yard.app.admin.saving(|doc| {
+        for (number, version, place) in [("E4", "0.8.0", 4), ("E5", "0.9.0", 5)] {
+            let mut row = Yard::id(number, version, place);
+            row["engine"] = json!("basalt");
+            doc["engineIds"]["ids"].as_array_mut().unwrap().push(row);
+            doc["paramEntries"]["u-ctx"]["commands"][number] = json!({"words": ["--ctx", "{v}"]});
+        }
+        doc["engineIds"]["next"] = json!(6);
+        let mut topology = Topology::of(doc);
+        let list = topology.hosts()["box"]["installedEngines"].as_array_mut().unwrap();
+        for version in ["0.8.0", "0.9.0"] {
+            list.push(json!({"engine": "basalt", "version": version, "state": "installed", "path": format!("/x/{version}"), "sizeBytes": 1}));
+        }
+        let config = json!({"RUNNER": "basalt", "MODEL_FILE": "Org/M-GGUF/Q4/m.gguf"});
+        let guest = json!({"id": GUEST, "hostId": "box", "engineId": "E4", "label": "Guest", "config": config, "values": {"u-ctx": "8192"}});
+        topology.put_slot(GUEST, guest);
+    });
+    let turns = || {
+        let said = yard.moves().preview(&json!({"engine": "basalt", "to": Yard::seen("E5", "0.9.0")})).unwrap();
+        let row = said["builds"].as_array().unwrap().iter().find(|row| row["cellId"] == GUEST).unwrap().clone();
+        assert_eq!(row["refused"], Value::Null);
+        (row["lost"].clone(), row["woken"].clone())
+    };
+    let bare = |at: usize| {
+        let line = json!("{home}/serve --port {port} --model {model}");
+        yard.app.admin.saving(|doc| doc["engineIds"]["ids"][at]["launch"]["command"] = line);
+    };
+    assert_eq!(turns(), (json!([]), json!([])), "negative: both lines write it");
+    bare(4);
+    assert_eq!(turns(), (json!([{"alias": "u-ctx", "name": "Window", "value": "8192", "known": false}]), json!([])));
+    bare(3);
+    assert_eq!(turns(), (json!([]), json!([])), "neither line writes it: nothing is lost and nothing begins");
+    let builds = json!([{"cellId": GUEST, "rowId": Yard::key("E4"), "lost": [], "woken": [], "same": null}]);
+    yard.moves().go(&json!({"engine": "basalt", "to": Yard::seen("E5", "0.9.0"), "newest": "0.9.0", "builds": builds})).unwrap();
+    let slot = yard.slot(GUEST);
+    assert_eq!((slot["engineId"].clone(), slot["values"].clone()), (json!("E5"), json!({"u-ctx": "8192"})));
+}
+
+/// A value the build holds for nothing on the old version begins to act on the new one, which has a command for it: nothing is lost, and the model starts with a
+/// word it never had. The window says it before the move, so it is a part of what its asker saw. One that writes on both, or on neither, is no news.
+#[test]
+fn a_value_that_begins_to_act_on_the_new_version_is_said_and_goes_along() {
+    let yard = Yard::new("moves-woken");
+    yard.app.admin.saving(|doc| {
+        let alias = |id: &str, name: &str, kind: Value, commands: Value| {
+            json!({"id": id, "name": name, "comment": "Only one of the versions has it.", "group": ParamGroups::SEED[0], "place": 9, "role": null,
+                   "template": kind, "commands": commands})
+        };
+        let switch = |on: Value, off: Value| json!({"on": on, "off": off});
+        doc["paramEntries"]["u-fast"] = alias("u-fast", "Fast path", json!({"type": "number", "integer": true}), json!({"E2": {"words": ["--fast", "{v}"]}}));
+        // «off» is said by nothing on the old version, and by a word on the new one.
+        let kinds = json!({"E1": switch(json!(["--mmap"]), json!([])), "E2": switch(json!(["--mmap"]), json!(["--no-mmap"]))});
+        doc["paramEntries"]["u-map"] = alias("u-map", "Mapped file", json!({"type": "boolean"}), kinds);
+        let aux = json!({"E2": {"words": ["--aux", "{v}"], "places": {"card": [], "ram": ["--aux", "{v}"], "ssd": []}}});
+        doc["paramEntries"]["u-aux"] = alias("u-aux", "Second file", json!({"type": "file", "extensions": [".gguf"]}), aux);
+    });
+    let woken = |cell: &str| {
+        let said = plan(&yard);
+        let row = said["builds"].as_array().unwrap().iter().find(|row| row["cellId"] == cell).unwrap().clone();
+        (row["woken"].clone(), row["lost"].clone())
+    };
+    yard.change(DAY, |slot| slot["values"] = json!({"u-ctx": "4096", "u-map": true}));
+    assert_eq!(woken(DAY), (json!([]), json!([])), "negative: it writes on both");
+    let seen_silent = yard.request(&[DAY]);
+    yard.change(DAY, |slot| slot["values"] = json!({"u-ctx": "4096", "u-fast": "3", "u-map": false}));
+    let begins = json!([{"alias": "u-fast", "name": "Fast path", "value": "3"}, {"alias": "u-map", "name": "Mapped file", "value": false}]);
+    assert_eq!(woken(DAY), (begins, json!([])));
+    let placed = json!({"place": "ram", "value": "/models/aux.gguf"});
+    yard.change(NIGHT, |slot| slot["values"] = json!({"u-ctx": "4096", "u-aux": placed}));
+    let begins = json!([{"alias": "u-aux", "name": "Second file", "value": placed}]);
+    assert_eq!(woken(NIGHT), (begins, json!([])), "a file with a place of its own");
+    let before = yard.text();
+    let (status, key, _) = Yard::refusal(yard.moves().go(&seen_silent));
+    assert_eq!((status, key, yard.text() == before), (409, "engineMoveChanged", true), "its asker saw no setting begin");
+    yard.moved(&[DAY]);
+    assert_eq!(yard.slot(DAY)["values"], json!({"u-ctx": "4096", "u-fast": "3", "u-map": false}));
+    assert_eq!(yard.told()["last"]["builds"][0]["back"], json!(true));
+    // The move took nothing off the build. What a person takes off it on the new version stays off on the way back.
+    yard.change(DAY, |slot| slot["values"] = json!({"u-ctx": "4096"}));
+    yard.moves().back(&json!({"engine": "sierra", "at": yard.told()["last"]["at"]})).unwrap();
+    assert_eq!((yard.slot(DAY)["engineId"].clone(), yard.slot(DAY)["values"].clone()), (json!("E1"), json!({"u-ctx": "4096"})));
 }
 
 /// A build of before the engine IDs names none. It starts on the first one of its engine, and so needs that version; a move takes a build from an

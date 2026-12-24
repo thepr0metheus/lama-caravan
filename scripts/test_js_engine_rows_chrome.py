@@ -9,7 +9,8 @@ itself over the made-up caravan of those tests (_js_engine_moves.mjs), with note
   * the head's parts, a row's buttons and each part of an opened row stand inside their place, and nothing of them on another;
   * the search field and the buttons beside it stand where they stood while a person types in it, whatever is found;
   * the note of an engine under the mouse is whole in the window at any edge of it, stands off its name where there is room, and moves nothing;
-  * the windows a row opens stand inside the screen with their buttons; each sentence is read the way its language is; in both themes words stand out by 4.5 to 1.
+  * the windows a row and the head open stand inside the screen; their buttons are in sight whatever the words above them take, and the ring round a field in the keyboard's
+    hands is not cut; each sentence is read the way its language is; in both themes words stand out by 4.5 to 1.
 `--only hand`: one person's way, by the keys, by the mouse and with a finger:
   * Tab comes to a row's arrow, and the note stands beside it; Esc puts the note away, Enter opens the row, and the rows over it stand;
   * a window gives the keyboard back to the button that opened it; a button drawn shut gets it back once it is open again; the button of a version that went
@@ -47,6 +48,11 @@ EVERY_ROW = """
   Object.assign(caravan.engines["strata-ds"].versions[0].ids[0], { launch: { command: "{adapter}/run.sh --model {model} --host {host} --port {port}", health: "/health", adapter: { current: 2, ready: false, files: [{ name: "run.sh", size: 134 }],
     revisions: [{ rev: 2, createdAt: 1766050000, files: [{}] }, { rev: 1, createdAt: 1765900000, files: [{}] }] } } });
   Object.assign(caravan.engines.basalt.versions[1], { state: "failed", error: "the archive of the release is 12 bytes shorter than its page says" });
+  caravan.engines.whisper.versions[0].ids[0].offers = 9;
+  const words = ["--a-setting-with-a-long-name", "a-value-as-long-as-people-give-them", "8080"], places = { gpu: words, cpu: words };
+  caravan.offered = [...Array.from({ length: 6 }, (_, at) => ({ alias: `u-${at}`, name: `Setting ${at}`, status: "ready", checked: true, source: { words, places } })),
+    { alias: "u-6", name: "Context", status: "none", none: "the server of this engine takes the length from the model and has no word for it" },
+    { alias: "u-7", name: "Slots", status: "exists", source: { words }, target: { words, choices: ["1", "2"] } }, { alias: "u-8", name: "Cache", status: "refused", source: { words }, refusal: "add {commands} to the launch line first" }];
 """ % (json.dumps(LONG, ensure_ascii=False), json.dumps(ARABIC, ensure_ascii=False))
 
 #: What the test reads off the page, beside what the strip's test does.
@@ -88,7 +94,7 @@ Object.assign(window.eye, {
     return bad;
   },
   // Sentences read against their language. A line of a name and a mark beside it — how a row's server answers, the foot of the row — is none.
-  turned: (home, said = "p:not(:has(> :is(span, code))), h2, h3, .engine-row-foot > span, .engine-version-size, .engine-version-why") => eye.all(`${home} :is(${said})`).filter((el) => /[\u0600-\u06ff\u200f]/.test(el.innerText) !== (getComputedStyle(el).direction === "rtl")).map(eye.said),
+  turned: (home, said = "p:not(:has(> :is(span, code))), h2, h3, .ui-btn, .engine-row-foot > span, .engine-version-size, .engine-version-why") => eye.all(`${home} :is(${said})`).filter((el) => /[\u0600-\u06ff\u200f]/.test(el.innerText) !== (getComputedStyle(el).direction === "rtl")).map(eye.said),
   // The answer to a write held back: `hold()`, and the next one waits for `eye.go()`.
   hold: () => { const { fetch } = window; window.fetch = async (path, asked) => { if (asked?.method === "POST") await new Promise((go) => { Object.assign(eye, { go }); }); return fetch(path, asked); }; },
   beside: () => eye.all(".engine-ids-head :is(input, .ui-btn--main, .ui-btn--plain)").map((el) => { const r = eye.box(el); return [r.left, r.top, r.width].map(Math.round).join("."); }).join(" "),
@@ -106,6 +112,11 @@ Object.assign(window.eye, {
     const bad = [], win = document.querySelector("dialog"), r = eye.box(win), held = "h2, header button, footer button, [data-win-body] :is(p, label, input, select, textarea)";
     if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.push("the window goes out of the screen");
     if (win.scrollWidth > win.clientWidth + 1) bad.push("the words of the window go out of it");
+    if (win.scrollHeight > win.clientHeight + 1) bad.push("the window scrolls as a whole, and its buttons go out of sight");
+    for (const button of eye.all("header button, footer button", win)) { const b = eye.box(button); if (!button.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) bad.push(`«${eye.said(button)}» is out of sight`); }
+    const words = win.querySelector("[data-win-body]"), room = eye.box(words);
+    if (words.scrollWidth > words.clientWidth + 1) bad.push(`what the window says is ${words.scrollWidth - words.clientWidth} px wider than it`);
+    for (const field of eye.all("[data-win-body] :is(input, select, textarea, button)", win).filter((one) => one.checkVisibility())) if (eye.box(field).left - 3 < room.left || eye.box(field).right + 3 > room.right) bad.push(`the ring round «${eye.said(field) || field.dataset.t}» is cut`);
     for (const part of eye.all(held, win).filter((one) => one.checkVisibility())) if (eye.box(part).left < r.left || eye.box(part).right > r.right) bad.push(`«${eye.said(part)}» goes out of the window`);
     eye.apart(eye.all("footer button", win), bad); eye.apart(eye.all("h2, header button", win), bad);
     return bad;
@@ -146,9 +157,13 @@ class Eye(Rows):
     """The table, its opened rows, the notes and the windows at the five widths in the six languages, and the look of each in both themes."""
 
     WINDOWS = ((1877, 1000), (1440, 900), (930, 900), (640, 800), (340, 700))
-    SAYS = f"the table, its opened rows, the notes under the mouse and three windows at {len(WINDOWS)} widths in {len(LANGUAGES)} languages and in both themes"
+    SAYS = f"the table, its opened rows, the notes under the mouse and ten windows at {len(WINDOWS)} widths in {len(LANGUAGES)} languages and in both themes"
     #: The windows a row and the head open, by what is pressed.
-    OPEN = {"edit": '[data-t="engine-row-edit"][data-t-id="E29"]', "version": '[data-t="engine-version-remove"][data-t-id="v0.2.28"]', "new": '[data-t="engine-ids-new"]'}
+    OPEN = {"edit": '[data-t="engine-row-edit"][data-t-id="E29"]', "version": '[data-t="engine-version-remove"][data-t-id="v0.2.28"]', "new": '[data-t="engine-ids-new"]',
+            "name": '[data-t="engine-ids-name"][data-t-id="E21"]', "reassign": '[data-t="engine-ids-reassign"][data-t-id="E21"]', "held": '[data-t="engine-ids-delete"][data-t-id="E21"]',
+            "delete": '[data-t="engine-ids-delete"][data-t-id="E28"]', "launch": '[data-t="engine-ids-launch-edit"]', "install": '[data-t="engine-ids-install"]', "offers": '[data-t="engine-ids-offers"]'}
+    #: What stands in the window once its answer has come.
+    READ = {"new": '[data-t="engine-id-moves"][data-t-state="read"]', "reassign": '[data-t="engine-id-moves"][data-t-state="read"]', "offers": '[data-t="engine-offers-list"]'}
 
     def run(self):
         for language in LANGUAGES:
@@ -175,6 +190,8 @@ class Eye(Rows):
         person.wait("document.querySelector('dialog')")
         if name == "new":
             person.read("(() => { const engine = document.querySelector('[data-t=\"engine-id-engine\"]'); engine.value = 'newcomer'; engine.dispatchEvent(new Event('change', { bubbles: true })); })()")
+        if name in self.READ:
+            person.wait(f"document.querySelector({json.dumps(self.READ[name])})")
 
     def point(self, person, number, block="center"):
         """The mouse on the name of row `number`, brought to an edge of the window first: at its top the row stands under the header of the page."""
@@ -192,14 +209,13 @@ class Eye(Rows):
         person.read("scrollTo(0, 0); new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
         self.expect(f"{where}, the table", person.read("eye.table()"), [])
         self.expect(f"{where}, the rows opened", person.read("eye.opened()"), [])
-        self.expect(f"{where}: sentences read against their language", person.read("eye.turned('.engine-ids-detail')"), [])
+        self.expect(f"{where}: sentences read against their language", person.read("eye.turned('.engine-ids-table')"), [])
         self.shoot(person, "table", language, width)
         self.notes(person, where, language, width)
         for name in self.OPEN:
             self.open(person, name)
             self.expect(f"{where}, the window «{name}»", person.read("eye.frame()"), [])
-            # Of the window «＋ Engine ID» (#649) the question of a licence alone came with the rows.
-            self.expect(f"{where}, the window «{name}»: sentences read against their language", person.read("eye.turned('dialog', '.engine-id-adding')" if name == "new" else "eye.turned('dialog')"), [])
+            self.expect(f"{where}, the window «{name}»: sentences read against their language", person.read("eye.turned('dialog')"), [])
             self.shoot(person, name, language, width)
             person.key("Escape", 27)
             person.wait("!document.querySelector('dialog')")

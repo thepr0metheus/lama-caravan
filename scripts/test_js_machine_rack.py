@@ -27,6 +27,7 @@ PAGE = r"""
 <section class="lane-servers board-col"><div class="board-col-body">
 <div class="machine-cards"><div id="topologyLlamaServers" class="topology-stack nodes-mode"></div></div>
 </div></section></div></div></section></main>
+<div id="topologyProxies" hidden></div><!-- a drawing put off to the end of a press is the whole page's (#764), and it writes this lane too -->
 <script type="module">
 try {
 const {BOARD_VIEW} = await import("/static/js/board-view.js");

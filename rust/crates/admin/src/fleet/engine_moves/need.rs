@@ -13,6 +13,7 @@ use crate::domain::runner::RunnerRegistry;
 use crate::fleet::cell_ops::CellAutostart;
 use crate::fleet::reports::FleetReads;
 use crate::fleet::scout::ScoutCall;
+use crate::models::gc::TextPlace;
 use crate::paths::HostIds;
 use crate::store::base::Document;
 use crate::store::topology::Topology;
@@ -26,10 +27,12 @@ pub(crate) struct VersionNeed {
     held: Vec<String>,
     /// The builds of another version whose process began on it and goes on.
     runs: Vec<String>,
-    /// The builds of other versions that name its folder themselves.
+    /// The builds of other versions that name its folder themselves, each with the fields and the settings it does so in.
     named: Vec<String>,
-    /// The engine IDs of other versions that name its folder, each with the builds on it that start so.
-    ids: Vec<String>,
+    /// The engine IDs of other versions whose start line names its folder, each with the builds on it.
+    lines: Vec<String>,
+    /// Those that name it in the command of a setting, each with the setting and the builds that start so.
+    commands: Vec<String>,
 }
 
 impl VersionNeed {
@@ -46,11 +49,13 @@ impl VersionNeed {
         }
         let (rows, pins) = (EngineIds::rows(doc, &app.runners)?, EnginePins::of(doc, &app.runners)?);
         for namer in FolderNames::of(app, doc, &builds, &rows).of_version(&pins, engine, version) {
-            let builds: Vec<String> = namer.builds.iter().map(|build| build.said()).collect();
+            let builds = namer.builds.iter().map(|build| build.said()).collect::<Vec<_>>().join(", ");
+            let at = namer.places.iter().filter_map(|place| place.name()).collect::<Vec<_>>().join(", ");
+            let with_builds = |id: String| if builds.is_empty() { id } else { format!("{id}: {builds}") };
             match namer.row {
-                None => need.named = builds,
-                Some(row) if builds.is_empty() => need.ids.push(row.number.clone()),
-                Some(row) => need.ids.push(format!("{}: {}", row.number, builds.join(", "))),
+                None => need.named.push(format!("{builds}: {at}")),
+                Some(row) if namer.places.contains(&TextPlace::Line) => need.lines.push(with_builds(row.number.clone())),
+                Some(row) => need.commands.push(with_builds(format!("{} ({at})", row.number))),
             }
         }
         Ok(need)
@@ -101,24 +106,38 @@ impl VersionNeed {
     /// Refuses while somebody needs it.
     pub(super) fn none_needs(&self, engine: &str, version: &str) -> Result<(), AppError> {
         self.held_by_none(engine, version)?;
-        Self::none("engineVersionRuns", &self.runs, "still run from it: restart or stop them first", engine, version)?;
-        Self::none("engineVersionNamed", &self.named, "name its folder: take the path out of them first", engine, version)?;
-        let words = "name its folder in their start line or commands: take the path out of there first";
-        Self::none("engineVersionNamedById", &self.ids, words, engine, version)
+        Self::none("engineVersionRuns", &self.runs.join(", "), "still run from it: restart or stop them first", engine, version)?;
+        // One of these says a list of its own, so another mark parts them.
+        let (named, lines, commands) = (self.named.join("; "), self.lines.join("; "), self.commands.join("; "));
+        Self::none("engineVersionNamed", &named, "— its folder is named there: take the path out first", engine, version)?;
+        Self::none(
+            "engineVersionNamedByLine",
+            &lines,
+            "— its folder is named in the start line: take the path out first",
+            engine,
+            version,
+        )?;
+        let words = "— its folder is named in the command of the setting: take the path out first";
+        Self::none("engineVersionNamedByCommand", &commands, words, engine, version)
     }
 
     /// Refuses while a build's next start takes it.
     pub(super) fn held_by_none(&self, engine: &str, version: &str) -> Result<(), AppError> {
-        Self::none("engineVersionHeld", &self.held, "stand on it: put them on another engine ID first", engine, version)
+        Self::none(
+            "engineVersionHeld",
+            &self.held.join(", "),
+            "stand on it: put them on another engine ID first",
+            engine,
+            version,
+        )
     }
 
     /// The refusal that names `builds` — or engine IDs with theirs —, where there are any.
-    fn none(key: &'static str, builds: &[String], words: &str, engine: &str, version: &str) -> Result<(), AppError> {
+    fn none(key: &'static str, builds: &str, words: &str, engine: &str, version: &str) -> Result<(), AppError> {
         if builds.is_empty() {
             return Ok(());
         }
-        let (names, count) = (builds.join(", "), builds.len().to_string());
-        let said = [("engine", engine), ("version", version), ("builds", &names), ("count", &count)];
-        Err(AppError::with_status(format!("{engine} {version} stays: {names} {words}"), 409).said(key, said))
+        let said = [("engine", engine), ("version", version), ("builds", builds)];
+        Err(AppError::with_status(format!("{engine} {version} stays: {builds} {words}"), 409).said(key, said))
     }
 }

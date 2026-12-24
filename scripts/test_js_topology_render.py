@@ -714,6 +714,17 @@ PINS += [
      "issue #764: первый сбой, второй с другой причиной, та же причина позже, ещё одно падение, отказ поднимать дальше, удачный запуск, снова сбой, машина замолчала, две сборки поменялись причинами — каждый раз страница рисуется "
      "сама; negative: тот же отчёт ещё раз ничего не двигает; страница другой машины, главная доска и «Маршрутизация» из-за чужой причины заново не рисуются: первым её негде показать, "
      "третья пишет её на месте"),
+    # Issue #760: with an assembly shown, the catalogue's answer writes the launch block alone (#694), and the list of models went on naming an engine by its id until something else moved.
+    ("fingerprint_sees_what_the_catalogue_says_of_the_engines",
+     'const { BOARD_VIEW } = await import(pathToFileURL(process.env.JS_ROOT + "/board-view.js").href); const { MACHINE_BUILD } = await import(pathToFileURL(process.env.JS_ROOT + "/machine-build.js").href);'
+     ' const LINE = (over) => [{ id: "lineengine", name: "Threadworks", icon: "🧵", note: "Set up by hand.", ...over }], held = MACHINE_BUILD.engineCatalog;'
+     ' const moved = (was, now) => { const [a, b] = [was, now].map((engines) => { MACHINE_BUILD.engineCatalog = engines; return m.topologyStructureFingerprint(); }); return a !== b; };'
+     ' const each = () => [moved(null, LINE()), moved(LINE(), LINE({ name: "Other" })), moved(LINE(), LINE({ note: "New." })), moved(LINE(), LINE({ icon: "🪡" })), moved(LINE(), LINE({ iconImage: "data:image/png;base64,AA==" })), moved(LINE(), [...LINE(), { id: "next" }]), moved(LINE(), LINE()), moved(null, null), moved(undefined, null)];'
+     ' globalThis.__engines = ["h1", null].map((machine) => { BOARD_VIEW.machine = machine; return each(); }); MACHINE_BUILD.engineCatalog = held; BOARD_VIEW.machine = null;',
+     '__engines',
+     '[[true, true, true, true, true, true, false, false, false], [false, false, false, false, false, false, false, false, false]]',
+     "issue #760: каталог движков пришёл или сказал новое — имя, заметку, значок, ещё один движок, — и страница машины рисуется с ним на следующем опросе; "
+     "negative: тот же каталог и непрочитанный каталог ничего не двигают, а главная доска списка моделей не рисует и от каталога не зависит"),
     ("fingerprint_ignores_what_moves_under_a_failure",
      'const { BOARD_VIEW } = await import(pathToFileURL(process.env.JS_ROOT + "/board-view.js").href); BOARD_VIEW.machine = "h1";'
      ' const row = (now) => ({ cellId: "c1", port: 22001, model: "m", phase: "warming", crash: { count: 2, at: "T2", reason: "r", tail: "l", retryTry: 3 }, genTps: now, promptTps: now, ramBytes: now, readBytes: now, readBytesPerSec: now, downloadedBytes: now,'

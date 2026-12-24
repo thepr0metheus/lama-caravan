@@ -20,6 +20,10 @@ IK = ["ik_llama.cpp: 2 сборки на версиях 22.12 и t0002, а уж�
 STRATA = ["Strata: старые версии v0.2.28, v0.2.24 и v0.2.19 без сборок, занимают 2,6 ГиБ", [OLD], "warn"]
 MOVED = "Basalt: 3 сборки переведены на 0.10.0. Запустились: "
 OFF = " (выкл)"
+READING = "Читаю, на каких версиях стоят сборки…"
+# Why a build whose setting its old engine ID takes no more cannot go back: the setting is deleted, or takes another value by now.
+VALUE_GONE = "настройки, которую снял перевод, больше нет, её значение было «q8_0»"
+NOT_TAKEN = "у 0.8.0 настройка «KV type» не принимает значение «q8_0»"
 
 
 def said(value):
@@ -66,7 +70,7 @@ PINS = [
     ("several_did_not_start", "", """await (async () => { const v = await Visit.open(); await v.moved("basalt");
         for (const at of [1, 2]) Object.assign(v.caravan.engines.basalt.last.builds[at], { state: "failed", why: { error: "exit 1" } }); await v.again();
         const seen = [v.says("basalt")]; await v.press("back", "basalt"); return [...seen, v.calls.at(-1), v.says("basalt")]; })()""",
-     said([["Basalt: на 0.10.0 запустились 0 из 3. Не запустились: harbor-12b (c331a) и harbor-12b (c332a)", ["Вернуть их", "Вернуть все"], "bad"],
+     said([["Basalt: на 0.10.0 запустилось 0 из 3. Не запустились: harbor-12b (c331a) и harbor-12b (c332a)", ["Вернуть их", "Вернуть все"], "bad"],
            ["engine-moves/back", {"engine": "basalt", "at": 1766484241, "cells": ["c330a", "c331a", "c332a"]}], BASALT]),
      "Не запустились две: обе названы, «Вернуть все» возвращает все три, и строка снова предлагает перевод"),
 
@@ -74,8 +78,8 @@ PINS = [
         for (const moved of v.caravan.engines["llama-server"].last.builds.slice(0, 7)) Object.assign(moved, { state: "failed", why: { error: "exit 1" } }); await v.again();
         const seen = [v.words("llama-server")]; v.caravan.engines["llama-server"].last.builds.slice(4, 7).forEach((moved) => { moved.state = "waits"; }); await v.again();
         return [...seen, v.words("llama-server")]; })()""",
-     said(["llama.cpp: на v1.1.2 запустились 0 из 44. Не запустились: gale-01, gale-02, gale-03 и ещё 4",
-           "llama.cpp: на v1.1.2 запустились 0 из 44. Не запустились: gale-01, gale-02, gale-03 и gale-04"]),
+     said(["llama.cpp: на v1.1.2 запустилось 0 из 44. Не запустились: gale-01, gale-02, gale-03 и ещё 4",
+           "llama.cpp: на v1.1.2 запустилось 0 из 44. Не запустились: gale-01, gale-02, gale-03 и gale-04"]),
      "Много имён: три первых и сколько ещё; одно лишнее имя не прячут за «ещё 1»"),
 
     ("moved_since_by_hand", "", """await (async () => { const v = await Visit.open(); await v.moved("basalt"); v.caravan.build("basalt", "north-7b").on = "E22";
@@ -85,12 +89,39 @@ PINS = [
             [REST, OLD], "good"], ["engine-moves/strip", {"engine": "basalt", "close": 1}], "Basalt: 1 сборка на 0.6.0, а уже стоит 0.10.0"]),
      "Кого переставили руками, того строка не считает и называет; чью прежнюю строку удалили, говорит, что вернуть некуда. «✕» убирает итог"),
 
-    ("some_were_skipped", "", """await (async () => { const v = await Visit.open(); await v.moved("basalt");
-        v.caravan.skips = { c331a: { error: "c331a was put on another engine ID since", key: "engineMoveBuildElsewhere", params: { cell: "c331a" } } };
-        const answers = () => v.line("basalt").querySelectorAll(".engine-moves-answer").map((p) => seen(p)), out = [], later = v.hold("engine-moves"); await v.press("back", "basalt"); out.push(v.words("basalt"), answers()); await later(); await v.again(); out.push(answers().length); v.caravan.start("basalt"); await v.clock.tick();
-        return [...out, v.words("basalt"), answers()]; })()""",
-     said(["Basalt: 1 сборка переведена на 0.10.0. Запустились: 0 из 1. На 0.8.0 ещё 2", ["harbor-12b (c331a): Сборку c331a уже перевели на другой айдишник."], 1, "Basalt: 1 сборка переведена на 0.10.0. Запустились: 1 из 1. На 0.8.0 ещё 2", []]),
-     "Возврат пропустил сборку: строка сразу называет её и причину, пока говорит то же; сборка запустилась — причины больше нет"),
+    ("a_setting_that_cannot_come_back", "", """await (async () => { const v = await Visit.open(), stuck = (key, params) => ({ error: "x", key, params }), out = []; await v.moved("basalt"); v.caravan.stuck.c331a = stuck("engineMoveValueGone", { value: "q8_0" });
+        await v.again(); out.push(v.says("basalt")); v.caravan.stuck.c332a = stuck("engineMoveNotTaken", { version: "0.8.0", name: "KV type", value: "q8_0" }); await v.again(); out.push(v.says("basalt")); v.caravan.stuck.c330a = v.caravan.stuck.c331a; await v.again();
+        out.push(v.says("basalt")); v.caravan.stuck = { c330a: v.caravan.stuck.c330a }; await v.again(); await v.press("back", "basalt"); return [...out, v.calls.at(-1)[1].cells, v.says("basalt")]; })()""",
+     said([[MOVED + "0 из 3. harbor-12b (c331a): " + VALUE_GONE, ["Вернуть 2 сборки", OLD], "good"], [MOVED + "0 из 3. harbor-12b (c331a): " + VALUE_GONE + ". harbor-12b (c332a): " + NOT_TAKEN, ["Вернуть 1 сборку", OLD], "good"],
+           [MOVED + "0 из 3. north-7b и harbor-12b (c331a): " + VALUE_GONE + ". harbor-12b (c332a): " + NOT_TAKEN, [OLD], "good"], ["c331a", "c332a"],
+           ["Basalt: 1 сборка переведена на 0.10.0. Запустились: 0 из 1. На 0.8.0 ещё 2. north-7b: " + VALUE_GONE, [REST, OLD], "good"]]),
+     "Прежний айдишник больше не примет настройку сборки: «Вернуть» её не считает, вернуть некого — кнопки нет, и строка говорит почему"),
+
+    ("some_were_skipped", "", """await (async () => { const v = await Visit.open(), { basalt } = v.caravan.engines; await v.moved("basalt"); basalt.builds = basalt.builds.filter((build) => build.cellId !== "c331a"); v.caravan.stuck.c330a = { error: "x", key: "engineMoveValueGone", params: { value: "q8_0" } };
+        const answers = () => v.line("basalt").querySelectorAll(".engine-moves-answer").map((p) => seen(p)), out = [], later = v.hold("engine-moves"); await v.press("back", "basalt"); out.push(v.calls[0][1].cells, v.words("basalt"), answers()); await later(); await v.again(); out.push(answers().length);
+        v.caravan.start("basalt"); await v.clock.tick(); return [...out, v.words("basalt"), answers()]; })()""",
+     said([["c330a", "c331a", "c332a"], "Basalt: 1 сборка переведена на 0.10.0. Запустились: 0 из 1. На 0.8.0 ещё 1. north-7b: " + VALUE_GONE, ["Сборка harbor-12b (c331a) удалена."], 1,
+           "Basalt: 1 сборка переведена на 0.10.0. Запустились: 1 из 1. На 0.8.0 ещё 1. north-7b: " + VALUE_GONE, []]),
+     "Пока строка стояла, одну сборку удалили, у другой удалили настройку. Возврат пропустил обе: каждая названа один раз. Сборка запустилась — ответ на нажатие ушёл"),
+
+    ("skipped_and_no_move_left", "", """await (async () => { const v = await Visit.open(); await v.moved("ik-llama-cpp"); v.caravan.build("ik-llama-cpp", "quartz-9b").on = "E30"; v.caravan.build("ik-llama-cpp", "quartz-20b").on = "E30"; await v.press("back", "ik-llama-cpp");
+        return [v.words("ik-llama-cpp"), v.line("ik-llama-cpp").querySelectorAll(".engine-moves-answer").map((p) => seen(p))]; })()""",
+     said(["ik_llama.cpp: 2 сборки на t0002, а уже стоит 23.12", ["Сборку quartz-9b уже перевели на другой айдишник. Сборку quartz-20b уже перевели на другой айдишник."]]),
+     "Сборки переставили руками, пока стояла прежняя строка: возврат никого не вернул. Новая строка о переводе уже не говорит, и ответ на нажатие называет каждую один раз"),
+
+    ("skipped_and_named_by_the_line", "", """await (async () => { const v = await Visit.open(); await v.moved("basalt"); v.caravan.build("basalt", "c330a").on = "E22"; v.caravan.stuck.c331a = { error: "x", key: "engineMoveValueGone", params: { value: "q8_0" } };
+        await v.press("back", "basalt"); return [v.words("basalt"), v.line("basalt").querySelectorAll(".engine-moves-answer").map((p) => seen(p))]; })()""",
+     said(["Basalt: 1 сборка переведена на 0.10.0. Запустились: 0 из 1. На 0.8.0 и 0.6.0 ещё 2. После перевода сменили айдишник: north-7b. harbor-12b (c331a): " + VALUE_GONE, []]),
+     "Одну сборку переставили руками, у другой удалили настройку: возврат пропустил обе, и строка называет их сама. Под строкой их имена не повторены"),
+
+    ("skipped_under_another_line", "", """await (async () => { const v = await Visit.open(); await v.moved("basalt"); v.caravan.build("basalt", "c330a").on = "E22"; v.caravan.remove({ engine: "basalt", versions: [{ version: "0.8.0" }] }); v.caravan.removed("basalt");
+        await v.press("back", "basalt"); return [v.words("basalt"), v.line("basalt").querySelectorAll(".engine-moves-answer").map((p) => seen(p))]; })()""",
+     said(["Basalt: 1 сборка на 0.6.0, а уже стоит 0.10.0. Версия 0.8.0 удалена", ["Сборку north-7b уже перевели на другой айдишник. harbor-12b (c331a): айдишника Basalt 0.8.0 больше нет, возвращать некуда"
+           " harbor-12b (c332a): айдишника Basalt 0.8.0 больше нет, возвращать некуда"]]),
+     "Пока строка стояла, версию удалили, а одну сборку переставили руками: строка говорит уже о другом, и ответ на нажатие называет всех, кто не вернулся"),
+
+    ("a_build_of_no_name", "", """await (async () => { const v = await Visit.open({ before: (c) => { c.build("basalt", "north-7b").name = null; } }); await v.moved("basalt"); v.caravan.start("basalt", { fell: [null] }); await v.again();
+        return v.words("basalt"); })()""", said("Basalt: на 0.10.0 запустились 2 из 3. Не запустилась: c330a"), "У сборки нет ни имени, ни модели: строка называет её ячейкой"),
 
     ("all_put_elsewhere", "", """await (async () => { const v = await Visit.open(); await v.moved("ik-llama-cpp"); v.caravan.build("ik-llama-cpp", "quartz-9b").on = "E30"; v.caravan.build("ik-llama-cpp", "quartz-20b").on = "E29";
         await v.again(); return v.says("ik-llama-cpp"); })()""", said(IK), "Все переведённые сборки вернули руками: строка не считает «0 сборок», а снова предлагает перевод"),
@@ -99,14 +130,14 @@ PINS = [
             for (const at of fell) Object.assign(v.caravan.engines[engine].last.builds[at], { state: "failed", why: { error: "exit 1" } }); await v.again(); return v.says(engine); },
           none = (one, version) => { one.versions.find((each) => each.version === version).ids = []; };
         return [await visit("basalt", (one) => none(one, "0.8.0"), [0]), await visit("ik-llama-cpp", () => {}, [0, 1]), await visit("basalt", (one) => none(one, "0.6.0"), [0], (c) => { c.build("basalt", "delta-4b").on = "E22"; })]; })()""",
-     said([["Basalt: на 0.10.0 запустились 0 из 3. Не запустилась: north-7b. north-7b, harbor-12b (c331a) и harbor-12b (c332a): айдишника Basalt 0.8.0 больше нет, возвращать некуда", [], "bad"],
-           ["ik_llama.cpp: на 23.12 запустились 0 из 2. Не запустились: quartz-9b и quartz-20b", ["Вернуть их"], "bad"],
-           ["Basalt: на 0.10.0 запустились 0 из 4. Не запустилась: north-7b. delta-4b: айдишника Basalt 0.6.0 больше нет, возвращать некуда", ["Вернуть её на 0.8.0", "Вернуть 3 сборки"], "bad"]]),
+     said([["Basalt: на 0.10.0 запустилось 0 из 3. Не запустилась: north-7b. north-7b, harbor-12b (c331a) и harbor-12b (c332a): айдишника Basalt 0.8.0 больше нет, возвращать некуда", [], "bad"],
+           ["ik_llama.cpp: на 23.12 запустилось 0 из 2. Не запустились: quartz-9b и quartz-20b", ["Вернуть их"], "bad"],
+           ["Basalt: на 0.10.0 запустилось 0 из 4. Не запустилась: north-7b. delta-4b: айдишника Basalt 0.6.0 больше нет, возвращать некуда", ["Вернуть её на 0.8.0", "Вернуть 3 сборки"], "bad"]]),
      "Кнопки возврата после падения: возвращать некуда — их нет, упали все — второй кнопки нет, одной вернуться некуда — на кнопке число остальных"),
 
     ("back_asks_for_those_who_can", "", """await (async () => { const v = await Visit.open(), one = v.caravan.engines["ik-llama-cpp"]; await v.moved("ik-llama-cpp"); one.versions.find((each) => each.version === "2026-12-22-1a2b3c4").ids = [];
         for (const moved of one.last.builds) Object.assign(moved, { state: "failed", why: { error: "exit 1" } }); await v.again(); await v.press("failed", "ik-llama-cpp"); return [v.calls.at(-1)[1].cells, v.says("ik-llama-cpp")]; })()""",
-     said([["c300a"], ["ik_llama.cpp: на 23.12 запустились 0 из 1. Не запустилась: quartz-20b. quartz-20b: айдишника ik_llama.cpp 2026-12-22-1a2b3c4 больше нет, возвращать некуда", [], "bad"]]),
+     said([["c300a"], ["ik_llama.cpp: на 23.12 запустилось 0 из 1. Не запустилась: quartz-20b. quartz-20b: айдишника ik_llama.cpp 2026-12-22-1a2b3c4 больше нет, возвращать некуда", [], "bad"]]),
      "Упали две, а вернуться может одна: нажатие просит вернуть только её"),
 
     ("rest_has_nowhere_to_go", "", """await (async () => { const v = await Visit.open(); await v.moved("basalt", null, ["north-7b"]); for (const one of v.caravan.engines.basalt.versions) one.bytes = 0; await v.again(); return v.says("basalt"); })()""",
@@ -177,7 +208,7 @@ PINS = [
      "Новая — самая новая из тех, на которых сборка запустится: переходник проверен, папка целая и на машине, айдишник есть. Два айдишника одной версии друг для друга не старые"),
 
     ("who_holds_an_old_one", "", """await (async () => { const at = async (change) => (await Visit.open({ before: (c) => change(c.engines) })).says("strata"), old = (e, version) => e.strata.versions.find((v) => v.version === version);
-        return [await at((e) => { old(e, "v0.2.28").named = [{ number: "E2", builds: [] }]; }), await at((e) => { old(e, "v0.2.28").named = old(e, "v0.2.24").named = [{ number: null, builds: [{ cellId: "c1", name: "dune-8b", hostId: "alpha", running: false }] }]; })]; })()""",
+        return [await at((e) => { old(e, "v0.2.28").named = [{ number: "E2", builds: [], places: [{ kind: "line", name: null }] }]; }), await at((e) => { old(e, "v0.2.28").named = old(e, "v0.2.24").named = [{ number: null, builds: [{ cellId: "c1", name: "dune-8b", hostId: "alpha", running: false }], places: [{ kind: "field", name: "ENV" }] }]; })]; })()""",
      said([["Strata: старые версии v0.2.24 и v0.2.19 без сборок, занимают 840 МиБ", [OLD], "warn"], None]),
      "Версию, чью папку кто-то называет путём, строка свободной не считает; удалять нечего — строки нет"),
 
@@ -217,11 +248,42 @@ PINS = [
         const said = () => v.doc.querySelectorAll(".engine-moves-unread").map((p) => seen(p)), out = [said(), v.says("basalt")]; delete v.caravan.refuse["/api/engine-moves/strip"]; await v.press("hide", "strata"); return [...out, said()]; })()""",
      said([["Караван не смог записать свой файл. Ничего не изменилось."], None, []]), "«Показать скрытое» не записалось: своей строки у этой кнопки нет, отказ стоит над строками. Следующее нажатие удалось — отказ ушёл"),
 
-    ("the_cross", "", """await (async () => { const v = await Visit.open(), cross = () => { const b = v.line("basalt").querySelectorAll("button").at(-1); return [b.getAttribute("title"), b.getAttribute("aria-label")]; }, out = [cross()]; await v.moved("basalt"); return [...out, cross()]; })()""",
-     said([["Скрыть до следующей версии"] * 2, ["Скрыть"] * 2]), "«✕» говорит, на сколько он прячет: предложение — до следующей версии, итог — насовсем"),
+    ("whose_button", "", """await (async () => { const v = await Visit.open(), of = () => v.line("basalt").querySelectorAll("button").map((b) => [b.getAttribute("aria-label"), b.getAttribute("title") ?? b.getAttribute("dir")]), out = [of()]; await v.moved("basalt"); return [...out, of()]; })()""",
+     said([[[f"{MOVE} Basalt", "auto"], [f"{OLD} Basalt", "auto"], ["Скрыть до следующей версии Basalt"] * 2], [[f"{BACK} Basalt", "auto"], [f"{OLD} Basalt", "auto"], ["Скрыть Basalt"] * 2]]),
+     "Одинаковые кнопки разных строк программа чтения с экрана называет вместе с движком. «✕» говорит, на сколько он прячет: предложение — до следующей версии, итог — насовсем. Слова на кнопке читаются со своей стороны"),
 
     ("a_newer_version_after_a_move", "", """await (async () => { const v = await Visit.open(); await v.moved("basalt"); v.caravan.arrives("basalt", "0.11.0", ["E40"], 371872202); await v.again(); return v.says("basalt"); })()""",
      said(["Basalt: 5 сборок на 0.10.0, а уже стоит 0.11.0", [MOVE, OLD], "warn"]), "После перевода поставили версию ещё новее: строка говорит о ней, а не о прошлом переводе"),
+
+    # ── a Russian word beside names, not beside a figure: of 21 and of 31 it says what it says of two, though the language counts both like one
+    ("words_of_one_and_of_several", "", """(() => { const NAMES = { engine: "E", versions: "V", newest: "N", size: "S", names: "N", who: "W", why: "Y", ids: "I", machines: "M", version: "V", n: 3 };
+        const KEYS = { v: ["engineMovesOlder", "engineMovesFree", "engineMovesFreeUnsized", "engineMovesRemoved", "engineMovesRemovedUnsized", "engineMovesGone", "engineMovesUnremoved"],
+                       n: ["engineRemoveWinRuns", "engineRemoveWinNamed", "engineRemoveWinNoFolder", "engineRemoveWinFolders", "engineRemoveWinIds", "engineRemoveWinNoReturn", "engineIdsGoesLaunch", "engineIdsGoesAdapter"] };
+        return Object.entries(KEYS).flatMap(([by, keys]) => keys.map((key) => { const at = (count) => I.t(key, { ...NAMES, [by]: count }), several = [2, 5, 11, 21, 31].map(at); return [at(1), ...new Set(several)]; })); })()""",
+     said([["E: 3 сборки на V, а уже стоит N", "E: 3 сборки на версиях V, а уже стоит N"],
+           ["E: старая версия V без сборок, занимает S", "E: старые версии V без сборок, занимают S"],
+           ["E: старая версия V без сборок", "E: старые версии V без сборок"],
+           ["E: версия V удалена, занимала S", "E: версии V удалены, занимали S"],
+           ["E: версия V удалена", "E: версии V удалены"],
+           ["Версия V удалена", "Версии V удалены"],
+           ["V не удалена: Y", "V не удалены: Y"],
+           ["на ней ещё работает N", "на ней ещё работают N"],
+           ["её папку называет W: сначала уберите путь", "её папку называют W: сначала уберите путь"],
+           ["папки на M нет, уйдёт только айдишник", "папки на M нет, уйдут только айдишники"],
+           ["С M уйдёт папка версии V.", "С M уйдут папки версий V."],
+           ["Из Каравана уйдёт айдишник I с его командами.", "Из Каравана уйдут айдишники I с их командами."],
+           ["Вернуть сборки на эту версию будет нельзя. Поставить её снова может только агент.", "Вернуть сборки на эти версии будет нельзя. Поставить их снова может только агент."],
+           ["Вместе с айдишником I уйдёт его строка запуска.", "Вместе с айдишниками I уйдут их строки запуска."],
+           ["Вместе с айдишником I уйдут его строка запуска и переходник.", "Вместе с айдишниками I уйдут их строки запуска и переходники."]]),
+     "Слово рядом с именами, а не с числом: о двух, пяти, одиннадцати, двадцати одной и тридцати одной версии сказано одинаково, и только об одной — в единственном числе"),
+
+    ("words_beside_their_figure", "", """["engineMovesStarted", "engineRemoveWinBuilds", "engineIdsDeleteLast"].map((key) => [1, 2, 5, 11, 21, 31].map((n) => I.t(key, { engine: "E", to: "T", started: n, all: 40, machines: "M", button: "B", n })))""",
+     said([["E: на T запустилась 1 из 40", "E: на T запустились 2 из 40", "E: на T запустилось 5 из 40", "E: на T запустилось 11 из 40", "E: на T запустилась 21 из 40", "E: на T запустилась 31 из 40"],
+           ["на ней 1 сборка, сначала переведите её", "на ней 2 сборки, сначала переведите их", "на ней 5 сборок, сначала переведите их", "на ней 11 сборок, сначала переведите их", "на ней 21 сборка, сначала переведите их",
+            "на ней 31 сборка, сначала переведите их"],
+           [f"Это последний айдишник движка: {folders} на M, а вернуть движок в таблицу можно кнопкой «+ B»." for folders in
+            ("1 папка версии останется", "2 папки версий останутся", "5 папок версий останутся", "11 папок версий останутся", "21 папка версий останется", "31 папка версий останется")]]),
+     "Слово рядом с числом берёт форму числа: «21 сборка», «21 папка». Местоимение после него — о многих: «сначала переведите их»"),
 
     # ── who sees it, and when
     ("viewer_and_fold", "", """await (async () => { const viewer = await Visit.open({ role: "viewer" }), v = await Visit.open(), hidden = () => v.doc.querySelectorAll('[data-t="engine-moves-hidden"]').length; await v.press("hide", "basalt"); const shown = hidden(); v.doc.press('[data-engine-ids-act="fold"]');
@@ -229,11 +291,43 @@ PINS = [
                 v.lines, v.doc.querySelectorAll("[data-engine-moves]").length]; })()""",
      said([1, 0, [], 0, True, True, [], 0]), "Полосу видит только администратор. Остальным ответ о версиях читают ради раскрытых строк. Свёрнутый блок прячет и полосу, и «Показать скрытое»"),
 
-    ("comes_with_the_table", "", """await (async () => { const visit = new Visit(new MadeUpCaravan()), drawn = [], paint = visit.page.paint.bind(visit.page), call = visit.page.moves.call; let let_go;
-        visit.page.moves.call = async (path, o) => { await new Promise((done) => { let_go = done; }); return call(path, o); };
-        visit.page.paint = () => { paint(); drawn.push([visit.doc.querySelectorAll('[data-t="engine-ids-table"]').length, visit.lines.length]); };
-        const loaded = visit.page.load(); await settle(); const before = drawn.filter(([table]) => table).length; let_go(); await loaded; await settle(); return [before, drawn.every(([table, lines]) => table === 0 || lines === 3), drawn.at(-1)]; })()""",
-     said([0, True, [1, 3]]), "Полоса появляется вместе с таблицей: таблица ждёт её и потом никуда не сдвигается"),
+    ("comes_with_the_table", "", """await (async () => { const v = new Visit(new MadeUpCaravan()), drawn = [], paint = v.page.ids.paint, rest = v.hold("engine-moves");
+        v.page.ids.paint = () => { paint(); drawn.push([v.doc.querySelectorAll('[data-t="engine-ids-table"]').length, v.lines.length]); };
+        const loaded = v.page.load(); await settle(); const before = drawn.length; await rest(); await loaded; return [before, drawn, v.place]; })()""",
+     said([0, [[1, 3]], [[], None]]), "Полоса появляется вместе с таблицей: таблица ждёт её недолго и потом никуда не сдвигается"),
+
+    ("later_than_the_table", "", """await (async () => { const out = []; for (const took of ['{"height":132,"hidden":0}', null, "soon", '{"height":0,"hidden":0}']) { if (took === null) localStorage.removeItem("engineMovesRoom"); else localStorage.setItem("engineMovesRoom", took);
+          const v = new Visit(new MadeUpCaravan()), rest = v.hold("engine-moves"); void v.page.load(); await settle(); await v.late(); await v.unfold("E32"); const table = v.doc.hit('[data-t="engine-ids-table"]'); out.push([v.numbers.length > 0, v.lines.length, v.place, v.under("E32")]);
+          await rest(); out.push([v.lines.length, v.place, v.under("E32"), v.versions("E32").length, v.doc.hit('[data-t="engine-ids-table"]') === table]); await v.press("hide", "basalt"); out.push(v.place); }
+        localStorage.removeItem("engineMovesRoom"); return out; })()""",
+     said([one for place in ([[READING], "--kept:132px"], *[[[READING], "--kept:0px"]] * 2, [[], None]) for one in ([True, 0, place, [READING]], [3, [[], None], [], 4, True], [[], None])]),
+     "Полоса ответила позже: таблица уже стоит, место полосы держит её прошлую высоту и говорит, что читается, раскрытая строка — тоже. Полосе в прошлый раз было нечего сказать — места нет. Ответ пришёл — таблица та же, место полосы — по её строкам"),
+
+    ("later_with_nothing_to_say", "", """await (async () => { const caravan = new MadeUpCaravan(), was = new Visit(caravan); await was.page.load(); for (const engine of ["basalt", "strata", "ik-llama-cpp"]) await was.press("hide", engine); localStorage.setItem("engineMovesRoom", '{"height":132,"hidden":0}');
+        const v = new Visit(caravan), rest = v.hold("engine-moves"); void v.page.load(); await settle(); await v.late(); const out = [v.place]; await rest(); localStorage.removeItem("engineMovesRoom"); return [...out, v.place, v.lines.length, v.numbers.length > 0]; })()""",
+     said([[[READING], "--kept:132px"], [[], None], 0, True]), "Ответ пришёл поздно, и сказать полосе нечего: пустого места над таблицей не остаётся"),
+
+    ("later_with_a_line_put_away", "", """await (async () => { localStorage.setItem("engineMovesRoom", '{"height":132,"hidden":2}'); const v = new Visit(new MadeUpCaravan()), rest = v.hold("engine-moves"), out = [];
+        const head = () => v.doc.hit(".engine-ids-head").querySelectorAll("button").filter((b) => seen(b).startsWith("Показать скрытое")).map((b) => [seen(b), b.disabled, b.getAttribute("style"), b.getAttribute("data-t")]);
+        void v.page.load(); await settle(); await v.late(); out.push(head()); await rest(); out.push(head()); await v.press("hide", "basalt"); out.push(head()); localStorage.removeItem("engineMovesRoom"); return out; })()""",
+     said([[["Показать скрытое: 2", True, "visibility:hidden", None]], [], [["Показать скрытое: 1", False, None, "engine-moves-hidden"]]]),
+     "В прошлый раз в шапке блока стояла «Показать скрытое»: пока полоса читается, её место держится, и таблица не сдвигается. Саму кнопку не видно и не нажать, пока ответа нет"),
+
+    ("later_and_not_read", "", """await (async () => { const v = new Visit(new MadeUpCaravan()), rest = v.hold("engine-moves"); v.caravan.refuse["/api/engine-moves"] = { error: "the caravan is silent", status: 500 }; void v.page.load(); await settle(); await v.late(); await rest();
+        const out = [v.place, v.doc.querySelectorAll(".engine-moves-unread").map((p) => seen(p)), v.numbers.length > 0]; v.caravan.refuse = {}; await v.again(); return [...out, v.lines.length, v.place]; })()""",
+     said([[[], "--kept:0px"], ["Какие сборки стоят на старых версиях, не прочитано: the caravan is silent"], True, 3, [[], None]]), "Поздний ответ — отказ: полоса называет причину на своём месте, следующее чтение её рисует"),
+
+    ("the_room_it_took", "", """await (async () => { const took = () => localStorage.getItem("engineMovesRoom"), out = [], v = new Visit(new MadeUpCaravan()); localStorage.removeItem("engineMovesRoom");
+        // Lines of 44.4 px, 8 px between them.
+        v.doc.placed = (el) => (el === v.doc.querySelector("[data-engine-moves]") ? { height: Math.max(0, 52.4 * v.lines.length - 8) } : {});
+        const rest = v.hold("engine-moves"); void v.page.load(); await settle(); await v.late(); out.push(took()); await rest(); out.push(took()); for (const engine of ["basalt", "strata"]) await v.press("hide", engine); out.push(took());
+        v.doc.press('[data-engine-ids-act="fold"]'); out.push(took()); v.doc.press('[data-engine-ids-act="fold"]'); await v.press("hide", "ik-llama-cpp"); out.push(took()); localStorage.removeItem("engineMovesRoom"); return out; })()""",
+     said([None, *(json.dumps({"height": high, "hidden": away}, separators=(",", ":")) for high, away in ((150, 0), (45, 2), (45, 2), (0, 3)))]),
+     "Браузер помнит, сколько места заняли строки полосы и сколько их скрыто: не пустое место, пока она читается, и не свёрнутый блок"),
+
+    ("a_browser_that_remembers_nothing", "", """await (async () => { const store = globalThis.localStorage, no = () => { throw new Error("refused"); }; globalThis.localStorage = { getItem: no, setItem: no, removeItem: no };
+        try { const v = new Visit(new MadeUpCaravan()), rest = v.hold("engine-moves"); void v.page.load(); await settle(); await v.late(); const out = [v.place]; await rest(); return [...out, v.lines.length]; } finally { globalThis.localStorage = store; } })()""",
+     said([[[READING], "--kept:0px"], 3]), "Браузер не даёт ничего запомнить: страница работает так же, место полосы — на одну строку"),
 
     ("not_read", "", """await (async () => { const v = await Visit.open({ before: (c) => { c.refuse["/api/engine-moves"] = { error: "the caravan is silent", status: 500 }; } }), note = () => v.doc.querySelectorAll(".engine-moves-unread").map((p) => seen(p));
         const out = [note(), v.lines.length, v.doc.querySelectorAll('[data-t="engine-ids-table"]').length]; delete v.caravan.refuse["/api/engine-moves"]; await v.again(); out.push(note(), v.lines.length);
@@ -320,7 +414,7 @@ PINS = [
      "Имя, каждая версия списка и размер стоят в своём <bdi>: арабская строка не переставляет их"),
 
     ("arabic_refusals", "", """await (async () => { const words = (await j("i18n/ar.js")).default, refusals = Object.entries(words).filter(([key]) => /^engine(Version(?!Title|Stays|Last|Only)|Machine|Removal|Move(?!s|Win))[A-Z]/.test(key));
-        return [refusals.length, refusals.filter(([, said]) => !/^[^{]*?[\u0600-\u06ff]/.test(said)).map(([key]) => key)]; })()""", said([19, []]),
+        return [refusals.length, refusals.filter(([, said]) => !/^[^{]*?[\u0600-\u06ff]/.test(said)).map(([key]) => key)]; })()""", said([22, []]),
      "Отказ страница вставляет целым предложением, и направление ему даёт первая буква: арабский начинается с арабского слова, а не с имени движка или машины"),
 
     ("arabic_words_of_a_machine", "", """await (async () => { const why = "/srv/engines/basalt/0.6.0: Permission denied", said = async (lang) => { const v = await Visit.open({ lang, before: (c) => { c.remove({ engine: "basalt", versions: [{ version: "0.6.0" }] });

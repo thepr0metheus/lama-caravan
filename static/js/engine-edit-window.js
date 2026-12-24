@@ -27,7 +27,7 @@ export class EngineEditWindow {
         // Until the owner writes a note, the pages say what the engine says of itself: the empty field shows it.
         + `${field("engineNoteTitle", `<textarea name="note" rows="9" maxlength="1000" dir="auto" placeholder="${escapeHtml(EngineNote.ownWords(engine, t, lang) || "")}" data-t="engine-edit-note">${escapeHtml(engine.note || "")}</textarea>`)}</fieldset>`
         + `<p class="engine-id-note" dir="auto">${escapeHtml(t("engineNoteHint"))}</p>`,
-      foot: new Button({ kind: "quiet", text: t("cancel"), attrs: "data-win-close" }).html() + new Button({ kind: "main", text: t("save"), attrs: 'data-engine-edit-save data-t="engine-edit-save"' }).html(),
+      foot: new Button({ kind: "quiet", text: t("cancel"), attrs: 'dir="auto" data-win-close' }).html() + new Button({ kind: "main", text: t("save"), attrs: 'dir="auto" data-engine-edit-save data-t="engine-edit-save"' }).html(),
       click: (target) => { if (target.closest("[data-engine-edit-save]")) void this.write(); }, change: (target) => this.typed(target), input: (target) => this.typed(target) });
   }
 

@@ -154,6 +154,77 @@ fn a_build_goes_back_to_the_row_it_stood_on_and_not_to_its_number() {
     assert_eq!(answer["engines"], yard.moves().state().unwrap()["engines"]);
 }
 
+/// An engine ID that goes by its package names the version the package pins, and another release of the caravan may pin another one. The row is the same:
+/// nobody put the build on another engine ID, and it goes back from such a row and back to it — to the version the package pins by then, which the strip
+/// says. A row of one version is another place once it names another.
+#[test]
+fn a_row_that_goes_by_its_package_is_the_same_row_when_the_package_pins_another_version() {
+    const GUEST: &str = "c4a1b2c3d";
+    let yard = Yard::new("moves-back-package");
+    let pin = yard.app.runners.plan("moonshine").unwrap().version().to_string();
+    let (by_package, by_version) = (json!({"kind": "package"}), json!({"kind": "exact", "value": "9.9.9"}));
+    yard.app.admin.saving(|doc| {
+        for (number, version, place) in [("E4", &by_package, 4), ("E5", &by_version, 5)] {
+            let row = json!({"number": number, "rowId": Yard::key(number), "name": null, "engine": "moonshine", "version": version, "place": place});
+            doc["engineIds"]["ids"].as_array_mut().unwrap().push(row);
+        }
+        doc["engineIds"]["next"] = json!(6);
+        let mut topology = Topology::of(doc);
+        let list = topology.hosts()["box"]["installedEngines"].as_array_mut().unwrap();
+        for version in [pin.as_str(), "9.9.9"] {
+            list.push(json!({"engine": "moonshine", "version": version, "state": "installed", "path": format!("/x/{version}"), "sizeBytes": 1}));
+        }
+        let config = json!({"RUNNER": "moonshine", "MOONSHINE_MODEL": "en"});
+        topology.put_slot(GUEST, json!({"id": GUEST, "hostId": "box", "engineId": "E4", "label": "Guest", "config": config}));
+    });
+    let told = || {
+        let said = yard.moves().state().unwrap();
+        said["engines"].as_array().unwrap().iter().find(|engine| engine["engine"] == "moonshine").cloned().unwrap()
+    };
+    let last = || told()["last"].clone();
+    let go = |from: &str, to: &str, version: &str| {
+        let builds = json!([{"cellId": GUEST, "rowId": Yard::key(from), "lost": [], "woken": [], "same": null}]);
+        let to = json!({"number": to, "rowId": Yard::key(to), "version": version});
+        yard.moves().go(&json!({"engine": "moonshine", "to": to, "newest": "9.9.9", "builds": builds})).unwrap();
+    };
+    // The move was made while the package pinned another version: that one is written of it.
+    let pinned_then = |at: &str| {
+        yard.app.admin.saving(|doc| *doc["engineMoves"]["moonshine"]["last"].pointer_mut(at).unwrap() = json!("0.0.9"));
+    };
+    let back = || yard.moves().back(&json!({"engine": "moonshine", "at": last()["at"]})).unwrap()["returned"].clone();
+
+    go("E4", "E5", "9.9.9");
+    pinned_then("/builds/0/from/version");
+    let build = last()["builds"][0].clone();
+    assert_eq!(
+        (build["state"].clone(), build["back"].clone(), build["held"].clone()),
+        (json!("waits"), json!(true), Value::Null)
+    );
+    assert_eq!(build["from"], json!({"number": "E4", "rowId": Yard::key("E4"), "version": pin}), "the version it goes back to");
+    let versions = told()["versions"].clone();
+    let pinned = versions.as_array().unwrap().iter().find(|one| one["version"] == pin.as_str()).unwrap();
+    assert_eq!(pinned["left"][0]["cellId"], GUEST, "without this version it has no way back");
+    assert_eq!((back(), yard.slot(GUEST)["engineId"].clone()), (json!([GUEST]), json!("E4")));
+
+    yard.put_on(GUEST, "E5");
+    go("E5", "E4", &pin);
+    pinned_then("/to/version");
+    let build = last()["builds"][0].clone();
+    assert_eq!((build["state"].clone(), build["back"].clone()), (json!("waits"), json!(true)), "nobody put it elsewhere");
+    assert_eq!((back(), yard.slot(GUEST)["engineId"].clone()), (json!([GUEST]), json!("E5")));
+
+    // A window that saw another version of the row moves nothing: the person has not seen this one.
+    let old = json!({"number": "E4", "rowId": Yard::key("E4"), "version": "0.0.9"});
+    let refused = Yard::refusal(yard.moves().preview(&json!({"engine": "moonshine", "to": old})));
+    assert_eq!((refused.0, refused.1), (409, "engineMoveTargetGone"));
+
+    // Negative: E5 names another version by a hand.
+    yard.put_on(GUEST, "E4");
+    go("E4", "E5", "9.9.9");
+    yard.app.admin.saving(|doc| doc["engineIds"]["ids"][4]["version"]["value"] = json!(pin));
+    assert_eq!(last()["builds"][0]["state"], "elsewhere");
+}
+
 /// A version the machine no more has takes no build back: it would not start there.
 #[test]
 fn a_build_does_not_go_back_to_a_version_its_machine_lost() {
@@ -164,6 +235,65 @@ fn a_build_does_not_go_back_to_a_version_its_machine_lost() {
     });
     assert_eq!(why(&back(&yard, None), NIGHT), "engineVersionNotThere");
     assert_eq!(yard.slot(NIGHT)["engineId"], "E2");
+}
+
+/// The strip promises a way back by the very rule that takes a build back. A setting the move took off is deleted since, or takes its value no more: the
+/// build has no way back while it is so, and the strip and the answer say why in the same words. One given a value anew goes back with that.
+#[test]
+fn a_build_whose_setting_cannot_come_back_is_promised_no_way_back() {
+    use crate::domain::aliases::Aliases;
+    let yard = Yard::new("moves-back-values");
+    yard.moved(&[NIGHT, DAY]);
+    let promised = |at: usize| {
+        let build = yard.told()["last"]["builds"][at].clone();
+        (build["back"].clone(), build["held"].clone())
+    };
+    let takes = |kinds: Value| yard.app.admin.saving(|doc| doc["paramEntries"]["u-kv"]["commands"]["E1"]["choices"] = kinds);
+    let free = (json!(true), Value::Null);
+    assert_eq!((promised(0), promised(1)), (free.clone(), free.clone()));
+    takes(json!(["f16"]));
+    let (goes, held) = promised(0);
+    let said = json!({"version": "0.8.0", "name": "KV kind", "value": "q8_0"});
+    assert_eq!((goes, held["key"].clone(), held["params"].clone()), (json!(false), json!("engineMoveNotTaken"), said));
+    assert_eq!(promised(1), free, "negative: the other one lost nothing");
+    yard.change(NIGHT, |slot| slot["values"]["u-kv"] = json!("f16"));
+    assert_eq!(promised(0), free, "a value given since, which it takes");
+    yard.change(NIGHT, |slot| drop(slot["values"].as_object_mut().unwrap().remove("u-kv")));
+    let answer = back(&yard, None);
+    assert_eq!((answer["returned"].clone(), answer["skipped"][0]["why"].clone()), (json!([DAY]), held));
+    takes(json!(["f16", "q8_0"]));
+    assert_eq!(promised(0), free);
+    yard.app.admin.saving(|doc| Aliases::remove(doc, &yard.app.runners, &json!({"id": "u-kv"})).unwrap());
+    let (goes, held) = promised(0);
+    let why = (held["key"].clone(), held["params"].clone());
+    assert_eq!((goes, why), (json!(false), (json!("engineMoveValueGone"), json!({"value": "q8_0"}))));
+    assert_eq!(back(&yard, None)["skipped"][0]["why"], held);
+}
+
+/// The launch line of the engine ID it stood on lost its `{commands}` since: the build goes back there with everything it had, and its settings lie in it until
+/// the line writes them again.
+#[test]
+fn a_build_goes_back_with_its_settings_on_a_line_that_writes_none() {
+    let yard = Yard::new("moves-back-bare-line");
+    let (night, day) = (yard.slot(NIGHT), yard.slot(DAY));
+    yard.moved(&[NIGHT, DAY]);
+    yard.app
+        .admin
+        .saving(|doc| doc["engineIds"]["ids"][0]["launch"]["command"] = json!("{home}/serve --port {port} --model {model}"));
+    let last = yard.told()["last"]["builds"].clone();
+    assert_eq!((last[0]["back"].clone(), last[1]["back"].clone()), (json!(true), json!(true)));
+    assert_eq!(back(&yard, None)["returned"], json!([NIGHT, DAY]));
+    assert_eq!((yard.slot(NIGHT), yard.slot(DAY)), (night, day), "the one the move took off too");
+
+    // Its settings were let go on the new version: the one the move took off is still its own.
+    yard.app.admin.saving(|doc| doc["engineIds"]["ids"][0] = Yard::id("E1", "0.8.0", 2));
+    yard.moved(&[NIGHT]);
+    yard.change(NIGHT, |slot| drop(slot.as_object_mut().unwrap().remove("values")));
+    yard.app
+        .admin
+        .saving(|doc| doc["engineIds"]["ids"][0]["launch"]["command"] = json!("{home}/serve --port {port} --model {model}"));
+    assert_eq!(back(&yard, None)["returned"], json!([NIGHT]));
+    assert_eq!(yard.slot(NIGHT)["values"], json!({"u-kv": "q8_0"}));
 }
 
 /// Somebody else moved the builds again, or put the result away: what this page would take back is not what it shows.

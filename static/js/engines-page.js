@@ -22,6 +22,7 @@ import { EngineIdsView } from "./engine-ids-view.js";
 import { EngineInstalled } from "./engine-installed.js";
 import { EngineMoves } from "./engine-moves.js";
 import { EngineMovesView } from "./engine-moves-view.js";
+import { EngineNote } from "./engine-note.js";
 import { EngineTip } from "./engine-tip.js";
 import { EngineVersionWindow } from "./engine-version-window.js";
 import { HeaderMachines } from "./header-machines.js";
@@ -54,7 +55,8 @@ export class EnginesPage {
     this.idWindows = new EngineIdWindows({ doc, ids: this.ids, choices: new EngineIdChoices({ engines: () => this.engines, folders: (id) => this.installed.folders(id) }),
                                          machines: () => this.installed.machines, add: (adding) => this.add(adding) });
     this.movesView = new EngineMovesView(this.moves, { doc, focus: this.focus, ids: this.ids, engineName, paint, openOffers: (number) => this.idWindows.openOffers(number) });
-    this.versionWindow = new EngineVersionWindow({ doc, moves: this.moves, ids: this.ids, words: this.movesView.words, closed: (id) => this.landOn(id) });
+    this.versionWindow = new EngineVersionWindow({ doc, moves: this.moves, ids: this.ids, words: this.movesView.words, closed: (id) => this.landOn(id),
+                                                    noted: (id) => EngineNote.isNote(engine(id).note) });
     this.editWindow = new EngineEditWindow({ doc, save: (entry) => this.saveEntry(entry) });
     const detail = new EngineIdDetail({ ids: this.ids, engine, servers: this.machines, launch: new EngineIdLaunchView(this.ids), installed: this.installed,
                                         versions: new EngineIdVersions({ moves: this.moves, installed: this.installed, strip: this.movesView }) });
@@ -90,8 +92,8 @@ export class EnginesPage {
     }
   }
 
-  /** The list of IDs, with the strip over it, and what the machines have installed: the table is drawn when the first is there, and again with the second. Each says its
-   *  own failure in the table. */
+  /** The list of IDs, with the strip over it, and what the machines have installed: the table is drawn when the first is there, and again with the second and with a
+   *  strip that came later. Each says its own failure in the table. */
   async reread() {
     await Promise.all([this.ids.load(), this.installed.load()]);
     this.paint();
@@ -112,16 +114,17 @@ export class EnginesPage {
     // What the search field holds is its value and not its markup: a field that stands anew is given what a person typed in the last one.
     const field = home.querySelector("[data-engine-ids-find]");
     if (field && field.value !== this.ids.query) field.value = this.ids.query;
-    this.focus.give(key); this.settle(key); this.movesView.settle(key); this.versionWindow.follow(); this.tip.follow();
+    this.focus.give(key); this.settle(key); this.movesView.settle(key); this.versionWindow.follow(); this.idWindows.follow(); this.tip.follow();
     if (asked) this.arrow(asked.number).closest("[data-engine-id-drop]").scrollIntoView({ block: "start" });
   }
 
-  /** The first row of the engine the address names, opened with the first drawing of the table; null where there is none to open. */
+  /** The first row of the engine the address names, opened with the first drawing of the table; null where there is none to open. An engine with no row is looked for
+   *  by its name, and the search says that it found nothing. */
   openAsked() {
     if (!this.ids.known || this.asked === null) return null;
-    const row = this.ids.rows.find((one) => one.engine === this.asked) || null;
+    const { asked } = this, row = this.ids.rows.find((one) => one.engine === asked) || null;
     this.asked = null;
-    if (row) this.ids.expanded.add(row.rowId);
+    if (row) this.ids.expanded.add(row.rowId); else this.ids.query = EngineGroups.label(this.engine(asked));
     return row;
   }
 
@@ -195,6 +198,7 @@ export class EnginesPage {
 
   bind() {
     this.incidents?.bind(); this.idsDrag.bind(); this.tip.bind();
+    onLangChange(() => { this.paint(); this.endingsView.paint(); this.incidents?.paint(); });
     this.doc.addEventListener("click", ({ target }) => {
       const menu = this.doc.getElementById("userMenu");
       if (target.closest("#userChipBtn") && menu) menu.hidden = !menu.hidden;
@@ -212,7 +216,7 @@ export class EnginesPage {
 // Entry point only; all page state belongs to EnginesPage, so a second page/test has its own.
 document.addEventListener("DOMContentLoaded", async () => {
   await initLanguage(); applyTheme(); applyLanguage(); setupLangSelect(); fillVersionChipFromHealth();
-  const page = new EnginesPage(document); page.bind(); onLangChange(() => { page.paint(); page.endingsView.paint(); page.incidents?.paint(); });
+  const page = new EnginesPage(document); page.bind();
   bindIncidentsModal(document);
   new HeaderMachines({ get: api, words: t }).bind();
   new HeaderFit().start();
