@@ -134,7 +134,7 @@ impl ModelFetcher {
     }
 
     /// What a model took, in the size an operator reads with his eyes: `47.3 GiB`, `512.0 MiB`, `3.0 KiB`; under a KiB, the bytes themselves. A journal line of twelve-digit counts is what #320 is about.
-    fn size_words(bytes: u64) -> String {
+    pub(super) fn size_words(bytes: u64) -> String {
         for (name, least) in [("GiB", 1u64 << 30), ("MiB", 1u64 << 20), ("KiB", 1u64 << 10)] {
             if bytes >= least {
                 return format!("{:.1} {name}", bytes as f64 / least as f64);

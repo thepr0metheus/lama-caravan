@@ -158,17 +158,11 @@ impl CommandLaunch {
         self.cells.table.holds(&self.id, &self.cell)
     }
 
-    /// A start that failed says why, and gives its port back: no run of it holds the port.
-    fn say_failed(&self, words: &str) {
-        self.cells.table.say(&self.id, &json!({"phase": "error", "error": words}));
-        self.cells.table.release(&self.cell);
-    }
-
     /// Each model file where this machine reads it: in place, in the cache, or downloaded now. Without the download the failure was quiet: the cell came up on its port and said "model file not found" only in its own log.
     /// The progress is the WHOLE volume the start brings, as a llama cell's is (issue #262): a Strata cell is a command cell, and its bar used to
     /// say each file's own size, falling back at every part's turn.
     fn fetch(&self) -> Result<Vec<String>, AppError> {
-        self.models.fetch_all(&self.files, self.cache_models, &self.id, self.hints.as_ref())
+        self.models.fetch_all(&self.files, self.cache_models, &self.cells.table.caller(&self.cell), self.hints.as_ref())
     }
 
     /// The controller owns the cell servers: its current copy is picked up before the launcher this command names runs. Never fatal.
@@ -253,19 +247,7 @@ impl CommandLaunch {
             Log::line(&format!("[llama-node] {id} start cancelled — the cell was stopped before it began"));
             return;
         }
-        let held = match self.fetch() {
-            Ok(held) => held,
-            Err(error) => {
-                if self.holds() {
-                    self.say_failed(&error.message);
-                }
-                return;
-            }
-        };
-        if !self.holds() {
-            Log::line(&format!("[llama-node] {id} start cancelled — the cell was stopped mid-download"));
-            return;
-        }
+        let Some(held) = self.cells.goes_on(&self.cell, self.fetch()) else { return };
         let model_abs = held.first().cloned().unwrap_or_default(); // absent-ok: a command of no model files reads none.
         let mut runtime = Map::new();
         runtime.insert("modelPath".to_string(), json!(model_abs));
@@ -284,14 +266,14 @@ impl CommandLaunch {
         let adapter_dir = match self.sync_adapter() {
             Ok(dir) => dir,
             Err(error) => {
-                self.say_failed(&error.message);
+                self.cells.start_ended(&self.cell, &error.message);
                 return;
             }
         };
         let scratch = match self.scratch() {
             Ok(scratch) => scratch,
             Err(error) => {
-                self.say_failed(&error.to_string());
+                self.cells.start_ended(&self.cell, &error.to_string());
                 return;
             }
         };
@@ -318,7 +300,7 @@ impl CommandLaunch {
         if !ok {
             let said =
                 if Coerce::truthy(result.get("error")) { Coerce::text(result.get("error")) } else { "start failed".to_string() };
-            self.say_failed(&said);
+            self.cells.start_ended(&self.cell, &said);
             return;
         }
         self.cells.table.say(id, &json!({"phase": "running", "error": ""}));

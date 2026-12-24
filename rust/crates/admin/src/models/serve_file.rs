@@ -1,11 +1,13 @@
 //! A model's file given to a scout, whole or a part of it: the copy of a cache and the reads of a machine that keeps none come here. The
-//! bytes go as `web::FileStream` sends a file; what is decided here is which file a path may name.
+//! bytes go as `web::FileStream` sends a file; what is decided here is which file a path may name. A scout that holds a copy and looks for
+//! room asks the same door what the copy may do (`copyBytes`, issue #763): `MachineCopy` says it, beside the file or in place of it.
 
 use super::checkpoints::ModelCheckpoints;
 use super::model_list::ModelList;
+use super::unpaired::MachineCopy;
 use super::walk::{RelPath, Resolved};
 use crate::web::{Exchange, FileStream};
-use rules::{AppError, Coerce};
+use rules::{AppError, Coerce, Unpaired};
 use std::path::PathBuf;
 
 impl ModelCheckpoints<'_> {
@@ -31,11 +33,16 @@ impl ModelCheckpoints<'_> {
             empty_answer(h, 403);
             return Ok(());
         }
+        let copy = MachineCopy::asked(self.app, &h.parsed, &rel)?;
         let Some(target) = Some(target).filter(|target| target.is_file()).or_else(|| self.in_a_library(&rel)) else {
-            empty_answer(h, 404);
+            match copy {
+                Some(copy) => h.send_json(&copy.alone(), 404),
+                None => empty_answer(h, 404),
+            }
             return Ok(());
         };
         let name = RelPath::name(&target.to_string_lossy()).to_string();
-        FileStream::send(h, &target, &name)
+        let word = copy.map(|copy| (Unpaired::HEAD, copy.beside(&target).word().to_string()));
+        FileStream::send(h, &target, &name, word)
     }
 }

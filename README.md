@@ -447,6 +447,10 @@ what it runs through the controller, over HTTPS, in one of two ways. The machine
   Copies in different folders keep separate histories. A failed attempt does not advance the date.
   Assemblies waiting for the same file share its copy progress, including after an earlier assembly was
   stopped: the waiting assembly shows the current file, bytes, speed and time remaining instead of a silent start.
+  Stopping an assembly also stops the check and the copy of its files, unless another assembly or an on-demand
+  group needs them. Within five seconds the unfinished file is gone and its room is free. Whole parts of a split
+  model and whole files of a model folder stay on the disk, and the next start goes on from them. An assembly started
+  again in those seconds goes on with the same copy.
 - **With no cache** (*Turn off*). Nothing lands on the disk, and what the cache held goes. The scout shows the
   controller's files as a read-only folder, a FUSE mount, and the assembly reads its model from there as it would from a
   disk: only the parts it asks for cross the network, into the system's page cache and then the card. A second start of
@@ -472,19 +476,20 @@ the listed groups, including files at the root. Support files and engine data ar
 maintenance** keeps the existing manual operations and confirmations. Older scouts keep their own controls.
 
 To check a download, select a model, engine and file in the builder. Then open **Disk** and select **Check space**
-as an administrator. The scout estimates the remaining space and lists recoverable copies in removal order.
+as an administrator. The scout estimates the remaining space and lists the copies it would remove, in order and with the reason.
 If they would not suffice, the drawer shows the shortfall and nothing is removed. If file sizes, copies or the
 destination are uncertain, wait for a complete report or check again. Opening the drawer and checking space
 never start a download or reserve or remove files. The scout checks the actual start again.
 
 The scout counts all missing files of a start or group request, including split weights, projectors and drafts.
-When necessary it frees space automatically, starting with copies least recently run. It checks that the local file
-is still the download it recorded and that the controller still serves the same source version. For a recorded
-copy from before the update or a completed resume without a saved version, it compares the local and remote
-files byte for byte. This can read the entire file over the network. It only does so for a download or an
-explicit estimate that needs space. A folder qualifies only with a matching completion record, no links or
-extra entries and a verified source for every file. The scout keeps active, promised, unfinished and unverified
-files and engine data. If the safe copies cannot cover the deficit, it reports the missing bytes before deleting
+When necessary it frees space automatically. First go copies that never came whole. Then go copies that no longer match the library: the library
+has another file under that name, or none, and no assembly needs the copy. Then go the copies least recently run. For now Caravan only lists the
+copies that do not match the library, and takes none of them. **Check space** says what the library has in their place and the assemblies they
+stay for. The scout checks that the local file is still the download it recorded. Another mark on the library's file does not make it another
+file: the scout compares the local and remote files byte for byte. This can read the entire file over the network. It only does so for a download
+or an explicit estimate that needs space. A folder qualifies only with a matching completion record and no links or extra entries. The scout
+keeps active and promised files, files it cannot tell of, and engine data. If the library does not answer, or cannot be read to its end, no copy
+goes for want of a pair there. If the safe copies cannot cover the deficit, it reports the missing bytes before deleting
 anything. With 183 GiB free, a 200 GiB request
 needs 37 GiB more including the reserve. A cached model can still start without free space.
 

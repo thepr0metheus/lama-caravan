@@ -2,7 +2,7 @@
 
 use super::{A, Rig};
 use crate::models::shared::SharedCopy;
-use crate::models::{Fetch, Progress};
+use crate::models::{Fetch, Progress, Wanted};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -78,6 +78,7 @@ fn a_cell_restarted_during_a_shared_copy_gets_its_current_progress_before_it_can
         hint: None,
         plan: None,
         whole: None,
+        wanted: Wanted::default(),
     };
     let (old, joined, first, second) = thread::scope(|scope| {
         let first = scope.spawn(|| rig.models.ensure(A, &request("stopped")));
@@ -107,12 +108,12 @@ fn a_quiet_writer_still_reports_to_a_late_follower_and_finished_turns_leave_no_s
     let copy = SharedCopy::new(Arc::new(move |cell, fields| {
         tx.send((cell.to_string(), fields)).unwrap();
     }));
-    let writer = copy.join(&Fetch::default());
+    let writer = copy.join(&Fetch::default()).unwrap();
     copy.progress(json!({"phase": "downloading", "downloadingFile": "one", "totalBytes": 100}));
     copy.progress(json!({"downloadedBytes": 40, "downloadBytesPerSec": 10}));
     let (replayed, fresh) = thread::scope(|scope| {
         let next = scope.spawn(|| {
-            let _turn = copy.join(&Fetch { report: true, cell: "next".to_string(), ..Fetch::default() });
+            let _turn = copy.join(&Fetch { report: true, cell: "next".to_string(), ..Fetch::default() }).unwrap();
         });
         let replayed = rx.recv_timeout(PausedController::WAIT).unwrap();
         copy.progress(json!({"downloadingFile": "one (retry)", "downloadBytesPerSec": null}));
@@ -132,7 +133,7 @@ fn a_quiet_writer_still_reports_to_a_late_follower_and_finished_turns_leave_no_s
     );
     assert_eq!(fresh.1["downloadingFile"], "one (retry)");
     assert_eq!(fresh.1["downloadBytesPerSec"], Value::Null);
-    let _next_turn = copy.join(&Fetch { report: true, cell: "later".to_string(), ..Fetch::default() });
+    let _next_turn = copy.join(&Fetch { report: true, cell: "later".to_string(), ..Fetch::default() }).unwrap();
     assert!(rx.try_recv().is_err(), "a finished or refused turn must not replay old progress");
     copy.progress(json!({"phase": "downloading", "downloadingFile": "two", "downloadedBytes": 0}));
     let later = rx.recv_timeout(PausedController::WAIT).unwrap();

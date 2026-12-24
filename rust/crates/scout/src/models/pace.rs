@@ -86,6 +86,5 @@ pub struct RetryDelays;
 
 impl RetryDelays {
     /// Between attempts: 4 attempts in all, for a controller restarting during a deploy.
-    pub const ALL: [Duration; 3] =
-        if cfg!(test) { [Duration::ZERO; 3] } else { [Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(30)] };
+    pub const ALL: [Duration; 3] = [Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(30)];
 }

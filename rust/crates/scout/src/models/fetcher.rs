@@ -8,10 +8,12 @@ use crate::models::cache_off::CacheOff;
 use crate::models::files::{DownloadedFiles, Resolved, SplitGguf};
 use crate::models::folders::Folders;
 use crate::models::relocate::Relocation;
+use crate::models::reservations::RoomAsked;
 use crate::models::shared::SharedCopy;
 use crate::models::shelf::{Shelf, ShelfParts};
 use crate::models::space::SpaceUnder;
 use crate::models::view::LibraryView;
+use crate::models::wanted::Wanted;
 use os::clock::Clock;
 use rules::Coerce;
 use serde_json::{Map, Value};
@@ -25,9 +27,8 @@ use std::time::Duration;
 /// Where the progress of a download goes: the startup state of the cell being started, by its name.
 pub type Progress = Arc<dyn Fn(&str, Map<String, Value>) + Send + Sync>;
 
-/// Makes room for a copy of this many bytes, called by this name; the third argument reads what the disk has free. Room now, or the words of why there is none.
-pub type RoomMaker =
-    Arc<dyn Fn(u64, &str, &dyn Fn() -> Option<u64>, &BTreeSet<PathBuf>, f64) -> Result<(), String> + Send + Sync>;
+/// Makes room for whoever asks; the second argument reads what the disk has free. Room now, or the words of why there is none.
+pub type RoomMaker = Arc<dyn Fn(&RoomAsked<'_>, &dyn Fn() -> Option<u64>) -> Result<(), String> + Send + Sync>;
 
 /// Where one file sits in the whole copy of a start: the bytes of the plan's files before it, and the whole plan's bytes. The cell's bar counts
 /// the whole volume it must bring (every part, the projector, the draft), not the file it is on (issue #262).
@@ -50,6 +51,8 @@ pub struct Fetch {
     pub plan: Option<std::sync::Arc<BTreeMap<String, Whole>>>,
     /// This file's own place in the whole copy, resolved from `plan` by the file's path.
     pub whole: Option<Whole>,
+    /// Whether whoever asked still wants it.
+    pub wanted: Wanted,
 }
 
 /// A shelf of copies: the model cache, or the SSD cache (shelf.rs).
@@ -81,7 +84,7 @@ pub struct ModelFetcher {
     /// One fetch per folder or file at a time: two cells of one model starting together would write the same `<folder>.part`.
     copying: Mutex<BTreeMap<String, Arc<SharedCopy>>>,
     /// What is being written right now: a purge leaves these alone.
-    in_flight: Mutex<BTreeSet<PathBuf>>,
+    pub(super) in_flight: Mutex<BTreeSet<PathBuf>>,
 }
 
 impl ModelFetcher {
@@ -322,7 +325,7 @@ impl ModelFetcher {
             return self.off.read_from_library(raw, fetch.hint.as_ref());
         }
         if fetch.hint.as_ref().is_some_and(|hint| Coerce::truthy(hint.get("dir"))) {
-            return self.view.folder_of(raw, &self.folder_listing(raw)?);
+            return self.view.folder_of(raw, &self.folder_listing(raw, &fetch.wanted)?);
         }
         self.view.file(raw, fetch.hint.as_ref())
     }
@@ -335,11 +338,13 @@ impl ModelFetcher {
             return self.ensure_folder(raw, fetch);
         }
         let local = self.cache_dir().join(raw);
-        // One copy of a file at a time: a stop does not end the copy it interrupts, and a start that follows at once waits for it and finds the file whole.
+        // One copy of a file at a time: whoever else needs the file waits for it and takes it whole. A stop ends a copy nobody else needs, seconds later:
+        // the cell saved and started again goes on with it (issue #763).
         let lock = self.copy_lock(raw);
         let whole = fetch.plan.as_ref().and_then(|plan| plan.get(raw)).copied();
-        let _held = lock.join(&Fetch { whole, ..fetch.clone() });
-        if fetch.use_cache && local.exists() {
+        let turn = lock.join(&Fetch { whole, ..fetch.clone() })?;
+        fetch.wanted.check()?;
+        if (fetch.use_cache || turn.one_came()) && local.exists() {
             let Some((here, there)) = self.copy_differs(&local, fetch.hint.as_ref()) else {
                 return Ok(local);
             };
@@ -360,15 +365,17 @@ impl ModelFetcher {
         if let Some(parent) = local.parent() {
             fs::create_dir_all(parent).map_err(|error| AppError::with_status(error.to_string(), 500))?;
         }
-        let mut temporary = local.with_extension("tmp");
+        let [mut temporary, hidden, _] = Self::halfway_names(&local);
         if temporary.symlink_metadata().is_ok() {
             // A stale name alone says nothing about ownership. Keep it and use a fresh sibling.
-            temporary = local.with_file_name(format!(".{}.caravan.tmp", Self::name_of(&local)));
+            temporary = hidden;
             if temporary.symlink_metadata().is_ok() {
                 return Err(Self::not_ours(&temporary));
             }
         }
-        self.download(raw, &local, &temporary, &label, &lock, true)
+        let done = self.download(raw, &local, &temporary, &label, &turn.writer(self, &local, &fetch.wanted), true)?;
+        turn.came_whole();
+        Ok(done)
     }
 
     /// The controller's address, or the refusal that names what could not be fetched without it.

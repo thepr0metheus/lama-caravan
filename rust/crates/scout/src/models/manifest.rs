@@ -1,18 +1,15 @@
 //! A folder ledger entry covers only the exact members of a completed, reproducible
 //! manifest. No recursive deletion: even a new file between checks must survive.
-use super::{ModelFetcher, Resolved, Space, recovery::Member};
+use super::{ModelFetcher, Resolved, Space, member::Member};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
-use wire::Percent;
 
 #[derive(PartialEq)]
 pub(super) struct Manifest {
     root: PathBuf,
     marker: Member,
-    listing: Value,
     dirs: BTreeSet<PathBuf>,
 }
 
@@ -65,18 +62,7 @@ impl Manifest {
         if !expected.is_empty() || members.is_empty() {
             return None;
         }
-        Some((Self { root: root.into(), marker, listing, dirs }, members))
-    }
-
-    pub(super) fn available(&self, models: &ModelFetcher) -> bool {
-        let base = models.cache_dir();
-        let Some(raw) = self.root.strip_prefix(base).ok().and_then(Path::to_str) else { return false };
-        let Ok(controller) = models.controller(raw) else { return false };
-        let url = format!("{controller}/api/models/folder?path={}", Percent::encode_path(raw));
-        models
-            .http
-            .json("GET", &url, &models.token_fields(), &[], Duration::from_secs(5))
-            .is_ok_and(|current| current == self.listing)
+        Some((Self { root: root.into(), marker, dirs }, members))
     }
 
     pub(super) fn unchanged(&self) -> bool {

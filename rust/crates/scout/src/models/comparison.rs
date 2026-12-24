@@ -1,12 +1,16 @@
-//! A legacy download has no source validator. Compare the two streams exactly once per
-//! unchanged pair, without staging a second copy or writing a receipt on a preview.
-use super::ModelFetcher;
+//! A copy with no mark, or with another than the library's file has now: whether the two are the same file only their bytes say. The first of
+//! them tell most other files apart, so those are compared at once; the rest is read exactly once per unchanged pair, when its turn comes,
+//! without staging a second copy.
+use super::pair::LibraryFile;
+use super::wanted::{Grace, Wanted};
+use super::{ModelFetcher, Patience};
+use crate::http_client::{HttpAnswer, InTurns};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 #[derive(Default)]
@@ -17,99 +21,190 @@ pub(super) struct Comparisons {
 
 #[derive(Default)]
 struct State {
-    running: bool,
-    checked: BTreeMap<PathBuf, (Version, bool)>,
+    /// One reader for both shelves, at one copy at a time.
+    running: Option<Running>,
+    /// What each start and each request here waits for: a comparison nobody waits for ends (issue #763).
+    waiting: Vec<Version>,
+    /// What was found out of each pair, for as long as this scout runs: whoever asks again goes on from there.
+    found: BTreeMap<PathBuf, (Version, Likeness)>,
 }
 
+impl State {
+    fn known(&self, of: &Version) -> Option<Likeness> {
+        self.found.get(&of.path).filter(|(version, _)| version == of).map(|(_, likeness)| *likeness)
+    }
+
+    fn remember(&mut self, of: &Version, likeness: Likeness) {
+        if self.found.len() >= 4096 {
+            self.found.pop_first();
+        }
+        self.found.insert(of.path.clone(), (of.clone(), likeness));
+    }
+}
+
+/// How far a copy and the library's file are the same.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Likeness {
+    /// Every byte.
+    Same,
+    /// The first bytes; nobody read the rest.
+    BeginsTheSame,
+    Different,
+}
+
+struct Running {
+    of: Version,
+    /// A request left at its deadline, to ask again: the comparison goes to its end for it.
+    kept: bool,
+}
+
+/// A copy here and the library's file of its name and size, each as it is now.
 #[derive(PartialEq, Eq, Clone)]
 struct Version {
+    path: PathBuf,
     local: Value,
-    url: String,
-    source: String,
+    file: LibraryFile,
+}
+
+impl Comparisons {
+    fn inner(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn needs(&self, version: &Version) -> bool {
+        let state = self.inner();
+        state.waiting.contains(version) || state.running.as_ref().is_some_and(|running| running.kept && running.of == *version)
+    }
+}
+
+/// Whoever waits for a comparison, for as long as they do.
+struct Waits<'a> {
+    at: &'a Comparisons,
+    of: Version,
+}
+
+impl<'a> Waits<'a> {
+    fn new(at: &'a Comparisons, of: Version) -> Self {
+        at.inner().waiting.push(of.clone());
+        Self { at, of }
+    }
+}
+
+impl Drop for Waits<'_> {
+    fn drop(&mut self) {
+        let mut state = self.at.inner();
+        if let Some(at) = state.waiting.iter().position(|version| *version == self.of) {
+            state.waiting.swap_remove(at);
+        }
+    }
 }
 
 pub(super) struct Comparison {
     models: Arc<ModelFetcher>,
-    path: PathBuf,
-    version: Version,
+    of: Version,
 }
 
 impl Comparison {
-    /// A controller RPC lasts 120 seconds. Leave time for planning and final probes.
-    pub(super) const RPC: f64 = 60.0;
+    /// How long a person who asked waits for the answer. The entry of the home network ends any answer after 60 seconds, and they would read
+    /// an error of the network: the words come before that, and the comparison goes on without them.
+    pub(super) const RPC: f64 = 45.0;
     pub(super) const START: f64 = 10800.0;
+    /// How much of a copy is compared before its turn comes. A GGUF begins with its tokens, up to 16 MiB that every quant of the model shares.
+    const FIRST: u64 = if cfg!(test) { 2 } else { 32 << 20 };
 
-    pub(super) fn new(models: Arc<ModelFetcher>, path: PathBuf, local: Value, url: String, source: String) -> Self {
-        Self { models, path, version: Version { local, url, source } }
+    pub(super) fn new(models: Arc<ModelFetcher>, path: PathBuf, local: Value, file: LibraryFile) -> Self {
+        Self { models, of: Version { path, local, file } }
     }
 
-    /// A single reader for both shelves. On a slow link the HTTP caller may leave first.
-    /// The reader can finish only the comparison, never an abandoned admission or deletion.
-    pub(super) fn verified(self, until: f64) -> Result<bool, String> {
+    /// What is known of the pair, or what its first bytes say; `None` when that was not found out.
+    pub(super) fn begun(&self, go_on: &dyn Fn() -> bool) -> Option<Likeness> {
+        let known = self.models.comparisons.inner().known(&self.of);
+        if known.is_some() {
+            return known;
+        }
+        let first = self.of.file.bytes.min(Self::FIRST);
+        let likeness = match self.equal(first, go_on)? {
+            true if first == self.of.file.bytes => Likeness::Same,
+            true => Likeness::BeginsTheSame,
+            false => Likeness::Different,
+        };
+        self.models.comparisons.inner().remember(&self.of, likeness);
+        Some(likeness)
+    }
+
+    /// Whether the two are the same to their last byte; `None` when that was not found out. A single reader for both shelves. On a slow link the
+    /// HTTP caller may leave first: the reader can finish only the comparison, never an abandoned admission or deletion.
+    pub(super) fn verified(self, patience: &Patience<'_>) -> Result<Option<bool>, String> {
         let shared = Arc::clone(&self.models.comparisons);
-        let mut state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
-        let path = self.path.clone();
-        let key = self.version.clone();
         let clock = Arc::clone(&self.models.clock);
+        let waits = Waits::new(&shared, self.of.clone());
         let mut job = Some(self);
         loop {
-            if let Some((version, same)) = state.checked.get(&path)
-                && *version == key
-            {
-                return Ok(*same);
+            // Asked with nothing locked: whoever answers may lock what they keep.
+            let lasts = patience.lasts(clock.as_ref());
+            let mut state = shared.inner();
+            if let Some(whole) = state.known(&waits.of).filter(|found| *found != Likeness::BeginsTheSame) {
+                return Ok(Some(whole == Likeness::Same));
             }
-            let remaining = until - clock.monotonic();
-            if remaining <= 0.0 {
-                return Err("model comparison in progress, check again".into());
-            };
-            if !state.running {
-                let Some(check) = job.take() else { return Ok(false) };
-                state.running = true;
+            if let Err(words) = lasts {
+                if let Some(running) = state.running.as_mut().filter(|running| running.of == waits.of) {
+                    running.kept |= patience.is_over(clock.as_ref());
+                }
+                return Err(words);
+            }
+            if state.running.is_none() {
+                let Some(check) = job.take() else { return Ok(None) };
+                state.running = Some(Running { of: waits.of.clone(), kept: false });
                 if std::thread::Builder::new().name("model-comparison".into()).spawn(move || check.run()).is_err() {
-                    state.running = false;
-                    return Ok(false);
+                    state.running = None;
+                    return Ok(None);
                 }
             }
-            let wait = Duration::from_secs_f64(remaining.min(Self::START));
-            let (next, timeout) = shared.ready.wait_timeout(state, wait).unwrap_or_else(PoisonError::into_inner);
-            if timeout.timed_out() {
-                return Err("model comparison in progress, check again".into());
-            }
-            state = next;
+            drop(shared.ready.wait_timeout(state, Wanted::LOOK));
         }
     }
 
     fn run(self) {
-        let same = self.equal();
+        let grace = Grace::default();
+        let needed = || grace.goes_on(self.models.clock.as_ref(), || self.models.comparisons.needs(&self.of));
+        let same = self.equal(self.of.file.bytes, &needed);
         let shared = &self.models.comparisons;
-        let mut state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = shared.inner();
         if let Some(same) = same {
-            if state.checked.len() >= 4096 {
-                state.checked.pop_first();
-            }
-            state.checked.insert(self.path, (self.version, same));
+            state.remember(&self.of, if same { Likeness::Same } else { Likeness::Different });
         }
-        state.running = false;
+        state.running = None;
         shared.ready.notify_all();
     }
 
-    fn equal(&self) -> Option<bool> {
-        let mut file = fs::File::open(&self.path).ok()?;
-        let meta = file.metadata().ok()?;
-        if ModelFetcher::stamp(&meta)? != self.version.local {
+    /// The library's file, its first `bytes`: the whole of it, or the part that was asked for and no other.
+    fn served<'a>(&self, bytes: u64, go_on: &'a dyn Fn() -> bool) -> Option<HttpAnswer<InTurns<'a>>> {
+        const SILENCE: Duration = Duration::from_secs(30);
+        let file = &self.of.file;
+        let mut fields = self.models.token_fields();
+        if bytes < file.bytes {
+            fields.push(("Range", format!("bytes=0-{}", bytes - 1)));
+        }
+        let answer = self.models.http.get_in_turns(&file.url, &fields, Wanted::turns(SILENCE, go_on)).ok()?;
+        let said = |field: &str| answer.head.headers.get(field);
+        let from_its_first_byte = match answer.head.status {
+            200 => said("Content-Length")? == file.bytes.to_string(),
+            206 => said("Content-Range")? == format!("bytes 0-{}/{}", bytes - 1, file.bytes),
+            _ => false,
+        };
+        (from_its_first_byte && said("X-Caravan-Source")? == file.mark).then_some(answer)
+    }
+
+    /// Whether the first `bytes` of the two are the same; `None` when that was not found out: one of them changed, or nobody waits any more.
+    fn equal(&self, bytes: u64, go_on: &dyn Fn() -> bool) -> Option<bool> {
+        let mut file = fs::File::open(&self.of.path).ok()?;
+        if ModelFetcher::stamp(&file.metadata().ok()?)? != self.of.local {
             return None;
         }
-        let mut answer =
-            self.models.http.ask("GET", &self.version.url, &self.models.token_fields(), &[], Duration::from_secs(30)).ok()?;
-        if answer.head.status != 200
-            || answer.head.headers.get("X-Caravan-Source")? != self.version.source
-            || answer.head.headers.get("Content-Length")?.parse::<u64>().ok()? != meta.len()
-        {
-            return None;
-        }
+        let mut answer = self.served(bytes, go_on)?;
         let mut source = vec![0; 1 << 20];
         let mut local = vec![0; source.len()];
-        let mut left = meta.len();
+        let mut left = bytes;
         let until = self.models.clock.monotonic() + Self::START;
         while left != 0 {
             if self.models.clock.monotonic() >= until {
@@ -123,8 +218,7 @@ impl Comparison {
             }
             left -= n as u64;
         }
-        (ModelFetcher::stamp(&file.metadata().ok()?)? == self.version.local
-            && ModelFetcher::identity(&self.path)? == self.version.local)
+        (ModelFetcher::stamp(&file.metadata().ok()?)? == self.of.local && ModelFetcher::identity(&self.of.path)? == self.of.local)
             .then_some(true)
     }
 }

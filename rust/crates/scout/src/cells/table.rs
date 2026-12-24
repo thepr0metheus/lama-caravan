@@ -10,6 +10,7 @@ use crate::cells::watchdog::CrashNote;
 use crate::errors::{AppError, PyRepr};
 use crate::models::files::SplitGguf;
 use crate::models::keeper::CellsInUse;
+use crate::models::{Caller, Wanted};
 use crate::process::{CellProcess, MemoryScope, ProcessParts};
 use os::clock::Clock;
 use rules::{CellId, Coerce, ScopeSizing};
@@ -226,6 +227,12 @@ impl CellTable {
         self.find(id).is_some_and(|current| Arc::ptr_eq(&current, cell))
     }
 
+    /// A start of `cell`, as the shelves know whoever they bring files for: it wants them while the cell is still THE cell of its name.
+    pub(crate) fn caller(self: &Arc<Self>, cell: &Arc<Cell>) -> Caller {
+        let (table, held) = (Arc::clone(self), Arc::clone(cell));
+        Caller { cell: cell.id.clone(), wanted: Wanted::while_it(move || table.holds(&held.id, &held)) }
+    }
+
     /// A port for `cell`'s run, from `lease`'s range: the lowest no other cell of the table holds, no other cell's record names (`recorded`) and nothing listens on, one the system keeps connections on
     /// (`connected`) after every other. Chosen and taken under the table's lock, so that two starts at once never take one port; a port the cell held before is no other cell's, and may be its again. The
     /// refusal's words when every port is taken.
@@ -260,8 +267,8 @@ impl CellTable {
         self.rows().iter().filter_map(|(_, cell)| cell.port()).collect()
     }
 
-    /// A start says how it is going: fields merged into the record of the cell that is there. True when they were kept. A report never makes a cell: a start that was stopped goes on copying its model to the
-    /// end of the file, and each report of that copy used to make the stopped cell again: a start under way for good with nothing behind it (2026-10-19). What reports is the start that holds the
+    /// A start says how it is going: fields merged into the record of the cell that is there. True when they were kept. A report never makes a cell: a stopped start may finish a file somebody else
+    /// needs, and each report of such a copy used to make the stopped cell again: a start under way for good with nothing behind it (2026-10-19). What reports is the start that holds the
     /// cell; the one that does not is late, and its words are dropped.
     pub fn report(&self, id: &str, fields: Map<String, Value>) -> bool {
         let Some(cell) = self.find(id) else {

@@ -1,10 +1,12 @@
 //! A model that is a folder: a checkpoint, a whisper cache, a robot policy, rebuilt in the cache through the controller. `ensure_folder` and its parts of `ModelFetcher`.
 
 use crate::errors::AppError;
+use crate::http_client::HttpAnswer;
 use crate::log::Log;
 use crate::models::fetcher::{Fetch, ModelFetcher};
 use crate::models::files::{OneSpaceJson, Resolved};
-use crate::models::shared::SharedCopy;
+use crate::models::shared::CopyTurn;
+use crate::models::wanted::Wanted;
 use rules::Coerce;
 use serde_json::Value;
 use std::fs;
@@ -21,9 +23,10 @@ impl ModelFetcher {
     /// cut short is resumed, and never read as a model. A folder this scout did not download is never replaced.
     pub fn ensure_folder(&self, raw: &str, fetch: &Fetch) -> Result<PathBuf, AppError> {
         let lock = self.copy_lock(raw);
-        let _held = lock.join(fetch);
+        let turn = lock.join(fetch)?;
         let local = self.cache_dir().join(raw);
-        if fetch.use_cache && local.join(Self::FOLDER_MARK).is_file() && self.folder_is_current(raw, &local) {
+        let one_here = fetch.use_cache || turn.one_came();
+        if one_here && local.join(Self::FOLDER_MARK).is_file() && self.folder_is_current(raw, &local, &fetch.wanted) {
             return Ok(local);
         }
         // Whose the folder there is, is asked before a byte is fetched. A folder of files this scout fetched one by one, another cell's start of the same model, is completed where it is.
@@ -33,21 +36,22 @@ impl ModelFetcher {
         if (local.exists() || is_link) && !(whole || completed_here) {
             return Err(Self::not_ours(&local));
         }
-        let listing = self.folder_listing(raw)?;
+        let listing = self.folder_listing(raw, &fetch.wanted)?;
         let part = if completed_here { local.clone() } else { local.with_file_name(format!("{}.part", Self::name_of(&local))) };
-        let _plan = self.reserve(&[raw.to_string()], &self.folder_writes(&part, &listing)?, raw, false)?;
+        let _plan = self.reserve(&[raw.to_string()], &self.folder_writes(&part, &listing)?, raw, &fetch.wanted)?;
         fs::create_dir_all(&part).map_err(|error| AppError::with_status(error.to_string(), 500))?;
-        self.downloaded.add(&part);
+        // Marked before it is on the record: an unfinished folder there that nobody writes goes when room is needed (`Goes::Halfway`).
         self.flying(&part, true);
-        let filled = self.fill_folder(raw, &local, &part, &listing, &lock);
+        self.downloaded.add(&part);
+        let filled = self.fill_folder(raw, &local, &part, &listing, &turn, &fetch.wanted);
         self.flying(&part, false);
         filled
     }
 
     /// Whether the folder here is what the controller lists now: its listing was written into it when it was built. A controller that does not answer has nothing to say against a whole copy: a machine
     /// that starts its cells at boot may come up first.
-    fn folder_is_current(&self, raw: &str, local: &Path) -> bool {
-        let Ok(now) = self.folder_listing(raw) else {
+    fn folder_is_current(&self, raw: &str, local: &Path, wanted: &Wanted) -> bool {
+        let Ok(now) = self.folder_listing(raw, wanted) else {
             return true;
         };
         let built =
@@ -68,7 +72,17 @@ impl ModelFetcher {
         AppError::with_status(format!("{} is there and was not downloaded by this scout: not replaced", local.display()), 409)
     }
 
-    fn fill_folder(&self, raw: &str, local: &Path, part: &Path, listing: &Value, copy: &SharedCopy) -> Result<PathBuf, AppError> {
+    /// Each file it does not hold yet, then the links and the mark. One that nobody needs any more ends at the file it is at (`Writer`), and what came
+    /// whole stays: whoever needs the folder goes on from there.
+    fn fill_folder(
+        &self,
+        raw: &str,
+        local: &Path,
+        part: &Path,
+        listing: &Value,
+        turn: &CopyTurn<'_>,
+        wanted: &Wanted,
+    ) -> Result<PathBuf, AppError> {
         let empty = Vec::new();
         let files = listing.get("files").and_then(Value::as_array).unwrap_or(&empty);
         let links = listing.get("links").and_then(Value::as_array).unwrap_or(&empty);
@@ -83,7 +97,7 @@ impl ModelFetcher {
             Self::made_parent(&target)?;
             let label = format!("{raw_name}/{rel} ({}/{})", at + 1, files.len());
             let temporary = target.with_file_name(format!("{}.tmp", Self::name_of(&target)));
-            self.download(&format!("{raw}/{rel}"), &target, &temporary, &label, copy, false)?;
+            self.download(&format!("{raw}/{rel}"), &target, &temporary, &label, &turn.writer(self, local, wanted), false)?;
         }
         for item in links {
             Self::made_link(raw, part, item)?;
@@ -104,6 +118,8 @@ impl ModelFetcher {
             self.downloaded.forget(part);
         }
         self.downloaded.forget_under(local);
+        self.remember_source(local, None);
+        turn.came_whole();
         let bytes = Coerce::text(listing.get("size"));
         Log::line(&format!("[llama-node] folder complete: {raw} — {} files, {} links, {bytes} bytes", files.len(), links.len()));
         Ok(local.to_path_buf())
@@ -136,10 +152,11 @@ impl ModelFetcher {
     }
 
     /// The controller's listing of a model folder: `{files, links, size}`.
-    pub(super) fn folder_listing(&self, raw: &str) -> Result<Value, AppError> {
+    pub(super) fn folder_listing(&self, raw: &str, wanted: &Wanted) -> Result<Value, AppError> {
         const TIMEOUT: Duration = Duration::from_secs(60);
         let url = format!("{}/api/models/folder?path={}", self.controller(raw)?, Percent::encode_path(raw));
-        let listing = self.http.json("GET", &url, &self.token_fields(), &[], TIMEOUT).map_err(|error| {
+        let answer = self.http.get_in_turns(&url, &self.token_fields(), Wanted::turns(TIMEOUT, wanted.go_on()));
+        let listing = answer.and_then(HttpAnswer::json).map_err(|error| {
             let words = match &error {
                 crate::http_client::HttpError::Status(status, _) => format!("HTTP {status}"),
                 other => other.to_string(),
@@ -187,9 +204,14 @@ impl ModelFetcher {
         Ok(writes)
     }
 
-    pub(super) fn plan_folder(&self, raw: &str, use_cache: bool) -> Result<std::collections::BTreeMap<String, u64>, AppError> {
+    pub(super) fn plan_folder(
+        &self,
+        raw: &str,
+        use_cache: bool,
+        wanted: &Wanted,
+    ) -> Result<std::collections::BTreeMap<String, u64>, AppError> {
         let local = self.cache_dir().join(raw);
-        if use_cache && local.join(Self::FOLDER_MARK).is_file() && self.folder_is_current(raw, &local) {
+        if use_cache && local.join(Self::FOLDER_MARK).is_file() && self.folder_is_current(raw, &local, wanted) {
             return Ok(Default::default());
         }
         let here = !self.downloaded.has(&local)
@@ -200,6 +222,6 @@ impl ModelFetcher {
             return Err(Self::not_ours(&local));
         }
         let part = if here { local } else { local.with_file_name(format!("{}.part", Self::name_of(&local))) };
-        self.folder_writes(&part, &self.folder_listing(raw)?)
+        self.folder_writes(&part, &self.folder_listing(raw, wanted)?)
     }
 }

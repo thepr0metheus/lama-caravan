@@ -1325,28 +1325,74 @@ measurements do not add to reported usage. Disk selection reads the machine’s 
 Each shelf reports `modelsBytes`, `madeBytes`, `inventory` and `disk`. The cache's `managedBytes` and
 the work shelf's `bytes` already include made files. Engine data rows have independent optional `disk` readings.
 Use the free bytes once per confirmed mount, never infer identity from size. An absent measurement means unknown.
-A full and a ranged model response carry the same `X-Caravan-Source` validator for one file version.
-On pressure the scout checks that validator, range, size, local file identity and protection before eviction.
-A controller without a validator leaves the copy ineligible. Concurrent starts and group requests reserve
-outstanding bytes in memory. A refusal includes `missing N bytes` after eligible copies.
+A full and a ranged model response carry the same `X-Caravan-Source` validator for one file version. It is made of the disk, the
+inode, the size and the times of the file where the controller reads it: another file has another validator, and the same file gets another
+when its disk is given another number or its rights change. Concurrent starts and group requests reserve outstanding bytes in memory. A refusal
+includes `missing N bytes` after eligible copies.
 
-A file must have a direct entry in the corresponding download ledger. A saved `modelDownloadSources`
-entry must match both the local instance and source version. Without that entry (older scouts or a completed
-resume), the scout compares the whole file with a versioned GET in 1 MiB chunks. It validates the source
-before and after that read and again before removal. It checks the open file and its path using device, inode,
-length, link count and nanosecond change and modification times. The range probe alone never establishes
-equality. Either a changed receipt or a failed comparison keeps the file. An old folder entry also requires the
-exact completion marker and controller listing. Every regular member must pass separately. Extra files,
-unexpected directories, incomplete paths and links exclude the folder. Only verified members and the marker
-can be unlinked. The scout removes directories only when empty.
+**Which copies go when room is needed (#763).** The scout sees its own disk alone. It asks the controller about every copy it recorded once
+(`models/pair.rs`): one byte of `GET /api/models/download`, with `copyBytes`, the bytes of the copy.
 
-Both shelves share one comparison worker. The scout reads candidates in eviction order and stops when
-enough bytes qualify. Launch, report and upgrade alone need no comparison. The scout caches up to 4096
-results in memory for unchanged local instances, URLs and source versions. Preview writes no receipts.
-A preview or group admission waits up to 60 seconds for comparisons. On timeout it returns 409.
-The current comparison can finish in memory for a retry, with no deferred reservation or deletion.
-Starts and background comparisons have a three-hour budget with a 30-second stream read timeout.
-An actual admission checks reservations, protection, source versions and disk space again.
+| What it hears | What the copy is (`models/member.rs`) |
+|---|---|
+| A file of the same size, with the validator written down as the copy came | An ordinary copy: the library can give it again |
+| A file of the same size, with another validator or none written down | The bytes decide. The first 32 MiB are compared at once, the rest when the copy's turn comes. The same bytes: an ordinary copy, and a start writes the new validator down. Others: the library replaced it |
+| A file of another size | The library replaced it. The head `X-Caravan-Unpaired` says the word on it |
+| 404 with a JSON body | No library has the file. `unpaired` says the word on the copy, `neededBy` the assemblies it stays for |
+| An empty 404, a refusal, no word or an unknown one, silence | Nobody can tell: the copy stays |
+
+The word is the controller's (`models/unpaired.rs`), which sees every library and every saved assembly:
+
+- `goes-first`: the copy goes before the ordinary ones.
+- `waits`: it would, but this controller lets no such copy go yet. The machines show it and leave it. One line says which of the two words is
+  given, `MachineCopy::FREE`: `waits` until a person has read the list of the live machine, then `goes-first`.
+- `needed`: a saved assembly of any machine reads the file, and no library has it by its path. The rule of `models/gc/owners.rs` says who reads
+  what, the same one by which files are deleted on /models.
+- `moved`: a file of the same name and size lies in another folder of a library, or of the models folder.
+- `unknown`: the models folder or a library did not answer, is empty, is not the library it was, or could not be read to its end just now; the
+  file is on its way into it; the library's file of that name changed in the last 10 minutes, or does not prove that it is whole. Two kinds of
+  file prove it: a GGUF whose tensors all lie within it, and a safetensors file as long as its header says. A file damaged in the library is no
+  other model, and the copy may be the last whole one. Any other file (a Basalt pack, a JSON, a text) proves nothing, so a copy that differs from
+  it stays.
+
+The copies go in this order: what never came whole and nobody brings or waits for (`models/halfway.rs`), what the library replaced, what it lost,
+and then the longest not run. While there is room, nothing goes. Before a copy goes everything is asked again: no cell, start or group
+names it, it is the file it was, and the controller says the same of it. The journal names the copy, its size and why it went. The first silence
+of the controller ends the questions, and what it said before that holds no more.
+
+A file must have a direct entry in the corresponding download ledger. A copy somebody wrote into since it came (its inode, size or time of
+writing is not that of `modelDownloadSources`) stays. An old folder entry also requires the exact completion marker. Extra files, unexpected
+directories, incomplete paths and links exclude the folder. A folder is one copy, and is as the file that says the most of it: one that is needed,
+or that nobody can tell of, keeps it; otherwise one lost file makes it lost. A small file of it that lies elsewhere does not: the models of a
+family share those. Only the files of the marker and the marker can be unlinked. The scout removes directories only when empty.
+
+An unfinished file or folder of a scout that ended in the middle of a copy goes first, with no question to the library. The next copy of the same
+model clears its unfinished files before it counts the room. The part of a split model whose other parts never came is an ordinary copy once
+nobody brings it or waits for it.
+
+Both shelves share one comparison worker. The scout reads whole files in the order they go and stops when enough bytes qualify. Launch, report and
+upgrade alone need no comparison. The scout caches up to 4096 results in memory for unchanged local instances, URLs and source versions. It checks
+the open file and its path by device, inode, length, link count and nanosecond change and modification times, before and after the read.
+
+A preview asks about every copy on the disk, also when there is room, and writes nothing down. It names those that would go, each with `why`,
+and the copies found not to match the library, each with its word (`unpaired`). Two counts say what that list leaves out: `alike`, the copies
+compared by their first 32 MiB only, which may still differ further on, and `unknown`, those nobody can tell of. A copy is read whole once its
+turn to go comes, so a preview for more room than the disk has reads every copy that may go. A preview or a group admission lasts 45 seconds at
+most, whatever the library does: the entry of the home network ends any answer after 60. On timeout it returns 409. The current comparison can finish in memory
+for a retry, with no deferred reservation or deletion. Starts and background comparisons have a three-hour budget with a 30-second stream
+read timeout. An actual admission checks reservations, protection, source versions and disk space again.
+
+Work on files ends with whoever needs it (#763). A start asks whether its cell still stands wherever it waits: for a
+comparison, for room, for another start's copy of the same file, between two tries, and twice a second while an answer
+is silent. A file is needed while a start that stands, or a group's copies on their way, name it, whoever began its
+copy. The word a group left on the shelf is no need: a copy its assembly's own start began ends with that start. A copy
+or a comparison nobody needs stands still for 3 seconds, so that an assembly saved and started again goes on with it.
+Then it ends: the unfinished file goes and the promised room is free, within 5 seconds of the stop. Whole parts of a
+split model and whole files of a folder stay. A start at its last step may make the engine's process while the stop looks
+for one, so the stop looks again once the cell has left the table: no start of it begins after that. A stopped start
+promises no room and pins no file, and whoever needs room
+waits up to 5 seconds for its unfinished file to go before any whole copy does. Room is read again at each step, first
+come first served: a start is never refused for the files of one that came after it.
 
 `ModelCacheFacts.clean` keeps it on the machine's record: the setting `keep`, what the scout holds
 (`managedBytes`), the files of the cache folder that it did not download (`foreign`: `files`, `bytes` and

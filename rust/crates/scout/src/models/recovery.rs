@@ -1,123 +1,19 @@
-//! Automatic eviction needs two witnesses. The local inode must still be the finished download,
-//! and the controller must still serve the very same source. A legacy path alone proves neither.
-use super::{CacheKeeper, ModelFetcher, Resolved, Space};
-use serde_json::{Value, json};
+//! A copy that may go to make room. The local inode must still be the finished download, and the library's word on it is asked twice (`pair.rs`): as
+//! the copies are put in their order, and once more at the last moment. A copy whose pair lies in the library can be brought again; one the library
+//! replaced or lost goes before those, by the controller's word alone (issue #763). Whatever nobody can tell keeps the copy.
+use super::member::{Alone, Goes, Member};
+use super::{CacheKeeper, ModelFetcher, Patience, Resolved, Space, Walk};
+use crate::log::Log;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
-use wire::Percent;
-
-impl ModelFetcher {
-    const RECEIPTS: &'static str = "modelDownloadSources";
-
-    pub(super) fn identity(path: &Path) -> Option<Value> {
-        Self::stamp(&path.symlink_metadata().ok()?)
-    }
-
-    pub(super) fn stamp(m: &fs::Metadata) -> Option<Value> {
-        (m.is_file() && m.nlink() == 1 && m.len() > 0)
-            .then(|| json!([m.dev(), m.ino(), m.len(), m.ctime(), m.ctime_nsec(), m.mtime(), m.mtime_nsec()]))
-    }
-
-    pub(super) fn remember_source(&self, path: &Path, source: Option<String>) {
-        let Some(key) = path.to_str() else { return };
-        let proof = source.zip(Self::identity(path));
-        if proof.is_none() && !self.state.read(|doc| doc.get(Self::RECEIPTS).and_then(|map| map.get(key)).is_some()) {
-            return;
-        }
-        self.state.change(|doc| {
-            if let Some(map) = doc.entry(Self::RECEIPTS).or_insert_with(|| json!({})).as_object_mut() {
-                match proof {
-                    Some((version, local)) => {
-                        map.insert(key.to_string(), json!({"source":version,"local":local}));
-                    }
-                    None => {
-                        map.remove(key);
-                    }
-                }
-            }
-        });
-    }
-
-    pub(super) fn finished_name(rel: &Path) -> bool {
-        rel.components().all(|part| {
-            let std::path::Component::Normal(name) = part else { return false };
-            let name = name.to_string_lossy();
-            !name.starts_with('.') && !name.ends_with(".tmp") && !name.ends_with(".part")
-        })
-    }
-
-    fn probe(&self, path: &Path) -> Option<(String, String)> {
-        let local = Self::identity(path)?;
-        let raw = path.strip_prefix(self.cache_dir()).ok()?.to_str()?;
-        let url = format!("{}/api/models/download?path={}", self.controller(raw).ok()?, Percent::encode_path(raw));
-        let mut fields = self.token_fields();
-        fields.push(("Range", "bytes=0-0".to_string()));
-        let mut answer = self.http.ask("GET", &url, &fields, &[], Duration::from_secs(5)).ok()?;
-        let version = answer.head.headers.get("X-Caravan-Source")?;
-        let size = path.metadata().ok()?.len();
-        if answer.head.status != 206
-            || version.is_empty()
-            || answer.head.headers.get("Content-Range")? != format!("bytes 0-0/{size}")
-        {
-            return None;
-        }
-        std::io::Read::read_exact(&mut answer.body, &mut [0]).ok()?;
-        (Self::identity(path)? == local).then_some((url, version))
-    }
-}
-
-#[derive(PartialEq)]
-pub(super) struct Member {
-    pub(super) path: PathBuf,
-    pub(super) local: Value,
-    source: Option<(String, String)>,
-}
-
-impl Member {
-    pub(super) fn new(path: PathBuf) -> Option<Self> {
-        Some(Self { local: ModelFetcher::identity(&path)?, path, source: None })
-    }
-
-    fn prove(&mut self, models: &std::sync::Arc<ModelFetcher>, until: f64) -> Result<bool, String> {
-        let Some(key) = self.path.to_str() else { return Ok(false) };
-        let receipt = models.state.read(|doc| doc.get(ModelFetcher::RECEIPTS)?.get(key).cloned());
-        if receipt.as_ref().is_some_and(|r| r.get("local") != Some(&self.local)) {
-            return Ok(false);
-        }
-        let Some((url, version)) = models.probe(&self.path) else { return Ok(false) };
-        if let Some(record) = receipt {
-            if record.get("source").and_then(Value::as_str) != Some(version.as_str()) {
-                return Ok(false);
-            }
-        } else {
-            let check = super::comparison::Comparison::new(
-                models.clone(),
-                self.path.clone(),
-                self.local.clone(),
-                url.clone(),
-                version.clone(),
-            );
-            if !check.verified(until)? || models.probe(&self.path) != Some((url.clone(), version.clone())) {
-                return Ok(false);
-            }
-        }
-        self.source = Some((url, version));
-        Ok(true)
-    }
-
-    pub(super) fn unchanged(&self) -> bool {
-        ModelFetcher::identity(&self.path).as_ref() == Some(&self.local)
-    }
-}
+use std::path::PathBuf;
 
 pub(super) struct Candidate<'a> {
     pub(super) shelf: &'a CacheKeeper,
     pub(super) path: PathBuf,
     pub(super) bytes: u64,
     pub(super) last: Option<i64>,
+    /// Its files. None of something unfinished: the library has nothing to say of it.
     members: Vec<Member>,
     folder: Option<super::manifest::Manifest>,
 }
@@ -133,7 +29,8 @@ impl<'a> Candidate<'a> {
         let models = &shelf.models;
         let root = models.cache_dir();
         let rel = path.strip_prefix(&root).ok()?;
-        if !ModelFetcher::finished_name(rel)
+        let halfway = ModelFetcher::is_halfway(rel);
+        if !(halfway || ModelFetcher::finished_name(rel))
             || Resolved::of(&root).join(rel) != fs::canonicalize(&path).ok()?
             || !models.downloaded.has(&path)
             || models.is_flying(&path)
@@ -147,16 +44,23 @@ impl<'a> Candidate<'a> {
         if protected.iter().any(|other| resolved.starts_with(other) || other.starts_with(&resolved)) {
             return None;
         }
-        let meta = path.symlink_metadata().ok()?;
-        let (members, folder) = if meta.is_dir() {
+        let is_folder = path.symlink_metadata().ok()?.is_dir();
+        let (members, folder) = if halfway {
+            (Vec::new(), None)
+        } else if is_folder {
             let (folder, members) = super::manifest::Manifest::read(&path, models, disk)?;
             (members, Some(folder))
         } else {
             (vec![Member::new(path.clone())?], None)
         };
-        let bytes = members.iter().try_fold(0u64, |sum, member| {
-            sum.checked_add(models.disks.allocation_bytes(&member.path, &member.path.symlink_metadata().ok()?))
-        })?;
+        let files: Vec<PathBuf> = match members.is_empty() {
+            true if is_folder => Walk::entries(&path).into_iter().filter(|file| file.is_file()).collect(),
+            true => vec![path.clone()],
+            false => members.iter().map(|member| member.path.clone()).collect(),
+        };
+        let bytes = files
+            .iter()
+            .try_fold(0u64, |sum, file| sum.checked_add(models.disks.allocation_bytes(file, &file.symlink_metadata().ok()?)))?;
         if bytes == 0 {
             return None;
         }
@@ -164,25 +68,67 @@ impl<'a> Candidate<'a> {
         Some(Self { shelf, path, bytes, last, members, folder })
     }
 
-    pub(super) fn prove(&mut self, until: f64) -> Result<bool, String> {
-        if self.folder.as_ref().is_some_and(|folder| !folder.available(&self.shelf.models)) {
-            return Ok(false);
+    /// Why it goes, by what is known of it now; `None`: it stays.
+    pub(super) fn goes(&self) -> Option<Goes> {
+        if self.members.is_empty() {
+            return Some(Goes::Halfway);
         }
+        if self.members.iter().any(Member::keeps) {
+            return None;
+        }
+        self.alone().map_or(Some(Goes::Again), Alone::goes)
+    }
+
+    /// What is said of its file without a pair in the library: of the one that keeps the copy, or of the one that says the most of it.
+    pub(super) fn alone(&self) -> Option<&Alone> {
+        match self.members.iter().find(|member| member.keeps()) {
+            Some(member) => member.alone(),
+            None => self.members.iter().filter_map(Member::alone).max_by_key(|alone| alone.weight()),
+        }
+    }
+
+    /// Whether it passes for a copy of what the library has, and a file of it was read by its beginning only: it may still turn out another.
+    pub(super) fn only_begun(&self) -> bool {
+        self.goes() == Some(Goes::Again) && self.members.iter().any(Member::only_begun)
+    }
+
+    /// Asks what the library has for each file of it, up to the first that keeps it; false when nobody answers.
+    pub(super) fn look(&mut self, patience: &Patience<'_>) -> Result<bool, String> {
+        let models = &self.shelf.models;
         for member in &mut self.members {
-            if self.shelf.models.clock.monotonic() >= until {
-                return Err("model comparison in progress, check again".into());
-            }
-            if !member.prove(&self.shelf.models, until)? {
+            patience.lasts(models.clock.as_ref())?;
+            if !member.look(models, &|| patience.lasts(models.clock.as_ref()).is_ok()) {
                 return Ok(false);
+            }
+            if member.keeps() {
+                break;
             }
         }
         Ok(true)
+    }
+
+    /// What the library said of it holds no more.
+    pub(super) fn unsay(&mut self) {
+        self.members.iter_mut().for_each(Member::unsay);
+    }
+
+    /// Reads to its end what only begins as the library's file does: it goes as the same file, or as another.
+    pub(super) fn prove(&mut self, patience: &Patience<'_>) -> Result<(), String> {
+        self.members.iter_mut().try_for_each(|member| member.prove(&self.shelf.models, patience))
+    }
+
+    /// Writes down what was found of its files: a start does, and an estimate does not.
+    pub(super) fn write_down(&self) {
+        for member in &self.members {
+            member.write_down(&self.shelf.models);
+        }
     }
 
     pub(super) fn still_safe(&self, disk: &Space, protected: &BTreeSet<PathBuf>) -> bool {
         let models = &self.shelf.models;
         let resolved = Resolved::of(&self.path);
         !protected.iter().any(|other| resolved.starts_with(other) || other.starts_with(&resolved))
+            && !models.is_flying(&self.path)
             && !models.is_flying(&self.path.with_extension("tmp"))
             && models.downloaded.has(&self.path)
             && Space::same(Some(disk), models.disks.under(&self.path).as_ref()) == Some(true)
@@ -191,20 +137,30 @@ impl<'a> Candidate<'a> {
             && self.members.iter().all(|member| member.unchanged())
     }
 
-    pub(super) fn available(&self, until: f64) -> Result<bool, String> {
+    /// Whether the library says the same of every file of it as before; `None` when nobody answers. The last question before it goes.
+    pub(super) fn stands(&self, patience: &Patience<'_>) -> Result<Option<bool>, String> {
         let models = &self.shelf.models;
-        if self.folder.as_ref().is_some_and(|folder| !folder.available(models)) {
-            return Ok(false);
-        }
+        patience.lasts(models.clock.as_ref())?;
         for member in &self.members {
-            if models.clock.monotonic() >= until {
-                return Err("model comparison timed out, check again".into());
-            }
-            if member.source.is_none() || models.probe(&member.path) != member.source {
-                return Ok(false);
+            let stands = member.stands(models, &|| patience.lasts(models.clock.as_ref()).is_ok());
+            // A stop may have come with the answer, or the time run out before it: that is no word of the library's.
+            patience.lasts(models.clock.as_ref())?;
+            if stands != Some(true) {
+                return Ok(stands);
             }
         }
-        Ok(true)
+        Ok(Some(true))
+    }
+
+    /// Its path on its shelf.
+    pub(super) fn file(&self) -> String {
+        self.path.strip_prefix(self.shelf.models.cache_dir()).unwrap_or(&self.path).display().to_string()
+    }
+
+    /// The journal's line once it went.
+    pub(super) fn went(&self, why: Goes) -> String {
+        let (shelf, size) = (self.shelf.models.shelf.named, ModelFetcher::size_words(self.bytes));
+        format!("[llama-node] {shelf}: {} ({size}) went to make room: {}", self.file(), why.words())
     }
 
     pub(super) fn remove(
@@ -221,6 +177,7 @@ impl<'a> Candidate<'a> {
             return Ok(false);
         }
         let models = &self.shelf.models;
+        let Some(why) = self.goes() else { return Ok(false) };
         if !self.still_safe(disk, &protected()) || !still_needed()? || !self.still_safe(disk, &protected()) {
             return Ok(false);
         }
@@ -233,12 +190,17 @@ impl<'a> Candidate<'a> {
                 }
                 return Ok(false);
             }
+        } else if why == Goes::Halfway {
+            if !models.clears(&self.path) {
+                return Ok(false);
+            }
         } else if fs::remove_file(&self.path).is_err() {
             return Ok(false);
         }
         models.downloaded.forget(&self.path);
         models.remember_source(&self.path, None);
         self.shelf.forget_figures();
+        Log::line(&self.went(why));
         Ok(true)
     }
 }

@@ -39,7 +39,8 @@ KEYS = ["modelDiskOnWord", "modelDiskDisk", "modelDiskOthers", "modelDiskCacheSh
         "modelDiskWorkShort", "modelDiskWorkModels", "modelDiskWorkNoModels", "modelDiskWorkLimit", "modelDiskWorkLimitHelp", "modelDiskWorkLimitBad",
         "modelDiskWorkLimitSet", "modelDiskWorkApart", "modelDiskWorkUsed", "modelDiskWorkDiskFree", "modelDiskWorkOutside", "modelCacheLimitMax",
         "modelDiskEngineDataLabel", "modelDiskEngineDataHelp", "modelDiskEngineDataUnset", "modelDiskEngineDataName", "modelDiskEngineDataPrompt",
-        "modelDiskEngineDataSet", "modelDiskEngineDataGone", "modelDiskEngineDataFiles"]
+        "modelDiskEngineDataSet", "modelDiskEngineDataGone", "modelDiskEngineDataFiles", "diskPolicy", "diskOtherFile", "diskNoFile", "diskUnpaired",
+        "diskGoesFirst", "diskWaits", "diskNeeded", "diskMoved", "diskUnsure", "diskAlike", "diskUntold"]
 
 PROBE = r'''
 import "./_js_globals.mjs";
@@ -581,10 +582,10 @@ eq(sent()[0], {path: "/api/topology/client-llama/cache-work-delete", body: {host
   const facts = {...FACTS, dir:"/data/cache", reserveBytes:20*GB, disk, modelsBytes:13*GB, madeBytes:2*GB,
     copies:{files:cache.files}, inventory:[cache], work:{chosen:true,dir:"/data/work",disk,modelsBytes:17*GB,madeBytes:GB,inventory:[promised, active]}};
   const html = draw(facts);
-  pin(html.includes("⟦info⟧ " + en.diskPolicy), "the shared drawer labels the policy with one decorative icon");
+  pin(html.includes(`⟦info⟧ <bdi>${en.diskPolicy}</bdi>`), "the shared drawer labels the policy with one decorative icon");
   pin(!draw({...facts,off:true}).includes("data-cache-fold"), "shared storage never gets the old off switch fold");
-  pin(draw({...facts,disk:null}).includes("⟦warn⟧ " + en.diskNoReading), "missing measurement keeps the warning and explanation");
-  pin(draw({...facts,modelsBytes:GB}).includes("⟦warn⟧ " + en.modelCacheHead + " · " + en.diskPartial), "a contradictory total is a warning");
+  pin(draw({...facts,disk:null}).includes(`⟦warn⟧ <bdi>${en.diskNoReading}</bdi>`), "missing measurement keeps the warning and explanation");
+  pin(draw({...facts,modelsBytes:GB}).includes(`⟦warn⟧ <bdi>${en.modelCacheHead} · ${en.diskPartial}</bdi>`), "a contradictory total is a warning");
   pin(!/data-cache-(work-)?budget|data-cache-keep/.test(html + ModelCacheLine.of(node(facts)).html()), "new scout has no folder limit, including the card");
   pin(html.includes("163 GiB") && html.match(/data-disk-space=/g)?.length === 1, "183 free less one 20 GiB reserve");
   pin(html.includes("3 GiB") && html.includes(en.diskUnlisted), "models without a group stay separate from service files");
@@ -700,8 +701,39 @@ eq(sent()[0], {path: "/api/topology/client-llama/cache-work-delete", body: {host
   const actions = new DiskActions({}, {refresh});
   const outcome = actions.outcome(yes,shelf);
   pin(outcome.startsWith("⟦done⟧ ") && actions.outcome(no,shelf).startsWith("⟦warn⟧ "), "distinct symbols for a fit and a shortfall");
-  pin(outcome.includes("22.1 GiB") && outcome.indexOf("Old/q/first") < outcome.indexOf("Old/r/next"),"use scout order, show remaining bytes");
+  pin(/^⟦done⟧ <bdi>[^<]*22\.1 GiB[^<]*<\/bdi>/.test(outcome) && outcome.indexOf("Old/q/first") < outcome.indexOf("Old/r/next"),"use scout order, show remaining bytes");
   pin(actions.outcome(no,shelf).includes("37.9 GiB") && !actions.outcome(no,shelf).includes(en.diskRemoval),"negative estimate promises no removals");
+  // #763. Why a copy goes out of its turn, and every copy that does not match the library: what lies there, and what becomes of it.
+  {
+    const lone = (file,library,word,more={}) => ({shelf:"work",file,bytes:GB,library,word,neededBy:[],inUse:false,...more});
+    const told = {...yes,candidates:[{...candidates[0],why:"other"},{...candidates[1],why:null}],alike:2,unknown:3,unpaired:[
+      lone("Old/q/first","other","goes-first",{bytes:2*GB}), lone("Lost/q/waits","none","waits",{shelf:"cache"}),
+      lone("Lost/q/needed","none","needed",{neededBy:["box:c1","bay:c2"]}), lone("Lost/q/moved","none","moved"),
+      lone("Lost/q/doubt","none","unknown"), lone("Lost/q/later","none","a word of a later scout"),
+      lone("Lost/q/busy","none","goes-first",{inUse:true}), lone("Lost/<q>/odd","none","waits")]};
+    const html = actions.outcome(told,shelf);
+    const rowOf = (file) => html.split("<li>").filter((row) => row.includes(`>${file}<`)).at(-1);
+    // Each part keeps its own direction: beside Arabic words a number went to the far end of the line, away from its GiB.
+    pin(html.includes(`Old/q/first</bdi> · <bdi>${en.diskWork}</bdi> · <bdi>17.5 GiB</bdi> · <bdi>${en.diskOtherFile}</bdi></li>`),"the reason stands in the row of the copy that goes");
+    pin(html.includes(`Old/r/next</bdi> · <bdi>${en.modelCacheHead}</bdi> · <bdi>21.6 GiB</bdi></li>`),"an ordinary copy goes by its turn, with no reason beside it");
+    for (const [why,word] of [["partial",en.cacheQuantIncomplete],["gone",en.diskNoFile]])
+      pin(actions.outcome({...yes,candidates:[{...candidates[0],why},candidates[1]]},shelf).includes(`<bdi>17.5 GiB</bdi> · <bdi>${word}</bdi></li>`),`${why}, in words`);
+    pin(html.includes(`<bdi>${en.diskUnpaired}</bdi> · <bdi>8</bdi> · <bdi>9 GiB</bdi></summary>`),"how many copies do not match the library, and what they take");
+    pin(rowOf("Old/q/first").includes(en.diskOtherFile) && rowOf("Old/q/first").includes(en.diskGoesFirst),"another file in its place");
+    pin(rowOf("Lost/q/waits").includes(en.modelCacheHead) && rowOf("Lost/q/waits").includes(en.diskNoFile) && rowOf("Lost/q/waits").includes(en.diskWaits),"no file, and it stays for now");
+    pin(rowOf("Lost/q/needed").includes(`${en.diskNeeded}: <bdi dir="ltr">box:c1, bay:c2</bdi>`),"the assemblies it stays for");
+    pin(rowOf("Lost/q/moved").includes(en.diskMoved) && !rowOf("Lost/q/moved").includes(en.diskWaits),"it stays by its namesake");
+    pin(["doubt","later"].every((name) => rowOf("Lost/q/"+name).includes(en.diskUnsure)),"a doubt, and a word this page does not know, promise nothing");
+    pin(rowOf("Lost/q/busy").includes(en.diskProtected) && !rowOf("Lost/q/busy").includes(en.diskGoesFirst),"a copy in use does not go");
+    pin(html.includes("Lost/&lt;q&gt;/odd") && !html.includes("<q>"),"names are text");
+    pin(html.includes(`<bdi>${en.diskUntold.replace("{n}","3")}</bdi>`),"the copies nobody could tell of are counted, not left out");
+    const begun = html.indexOf(`<bdi>${en.diskAlike.replace("{n}","2")}</bdi>`);
+    pin(begun > html.indexOf("Lost/q/busy"),"and under the list, those it may lack: only their beginning was read");
+    const saysNothing = (said) => [en.diskUnpaired,en.diskAlike,en.diskUntold].every((words) => !said.includes(words.split("{n}")[0]));
+    pin(saysNothing(actions.outcome({...told,alike:0,unknown:0,unpaired:[]},shelf)),"nothing to say, nothing said");
+    pin(saysNothing(outcome),"a scout of before says nothing of them");
+    pin(actions.outcome({...told,unknown:0,unpaired:[]},shelf).includes(en.diskAlike.split("{n}")[0]),"an empty list may lack them too");
+  }
   const input = {value:"/target",isConnected:true};
   actions.shelf = () => shelf;
   actions.sync = () => {};

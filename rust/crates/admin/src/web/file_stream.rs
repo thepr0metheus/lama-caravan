@@ -12,19 +12,18 @@ pub struct FileStream;
 impl FileStream {
     /// The head of an answer with a file of `whole` bytes in it: what a `Range` field asks, or all of it. (where it starts, how much) to
     /// send; `None` when nothing is. A part is how a machine with no copy reads a model (the scout's `LibraryView`), as a program asks for
-    /// it.
-    fn started(h: &mut Exchange<'_>, whole: u64, name: &str, version: String) -> Option<(u64, u64)> {
-        let source = ("X-Caravan-Source", version);
-        let kind = ("Content-Type", "application/octet-stream".to_string());
-        let named = ("Content-Disposition", format!("attachment; filename=\"{name}\""));
+    /// it. `said`: the fields that say what the file is.
+    fn started(h: &mut Exchange<'_>, whole: u64, mut said: Vec<(&'static str, String)>) -> Option<(u64, u64)> {
         match ByteRange::of(h.field("Range").as_deref(), whole) {
             ByteRange::Whole => {
-                h.start(200, &[source, kind, ("Content-Length", whole.to_string()), named]);
+                said.push(("Content-Length", whole.to_string()));
+                h.start(200, &said);
                 Some((0, whole))
             }
             ByteRange::Part { from, to } => {
-                let told = ("Content-Range", format!("bytes {from}-{to}/{whole}"));
-                h.start(206, &[source, kind, ("Content-Length", (to - from + 1).to_string()), told, named]);
+                said.push(("Content-Length", (to - from + 1).to_string()));
+                said.push(("Content-Range", format!("bytes {from}-{to}/{whole}")));
+                h.start(206, &said);
                 Some((from, to - from + 1))
             }
             ByteRange::PastEnd => {
@@ -34,9 +33,9 @@ impl FileStream {
         }
     }
 
-    /// The file at `target`, named `name` for the asker, into the answer: 200 whole, 206 for a part, 416 past its end. A client gone ends
-    /// the answer; a file that comes short of what its head said ends the connection, and the log says so.
-    pub fn send(h: &mut Exchange<'_>, target: &Path, name: &str) -> Result<(), AppError> {
+    /// The file at `target`, named `name` for the asker, into the answer: 200 whole, 206 for a part, 416 past its end, with the field `more`
+    /// beside its own. A client gone ends the answer; a file that comes short of what its head said ends the connection, and the log says so.
+    pub fn send(h: &mut Exchange<'_>, target: &Path, name: &str, more: Option<(&'static str, String)>) -> Result<(), AppError> {
         use std::os::unix::fs::MetadataExt;
         let mut file = std::fs::File::open(target).map_err(|error| AppError::with_status(error.to_string(), 500))?;
         let meta = file.metadata().map_err(|error| AppError::with_status(error.to_string(), 500))?;
@@ -47,7 +46,13 @@ impl FileStream {
             format!("{}:{}:{}:{}:{}:{}", meta.dev(), meta.ino(), whole, meta.ctime(), meta.ctime_nsec(), meta.mtime_nsec())
                 .as_bytes(),
         );
-        let Some((from, size)) = Self::started(h, whole, name, digest.hex()) else {
+        let mut said = vec![
+            ("X-Caravan-Source", digest.hex()),
+            ("Content-Type", "application/octet-stream".to_string()),
+            ("Content-Disposition", format!("attachment; filename=\"{name}\"")),
+        ];
+        said.extend(more);
+        let Some((from, size)) = Self::started(h, whole, said) else {
             return Ok(());
         };
         file.seek(std::io::SeekFrom::Start(from)).map_err(|error| AppError::with_status(error.to_string(), 500))?;

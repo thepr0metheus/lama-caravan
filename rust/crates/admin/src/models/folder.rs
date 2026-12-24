@@ -12,7 +12,8 @@ pub struct ModelFolder {
 
 impl ModelFolder {
     const MAX_FILES: usize = if cfg!(test) { 50 } else { 5000 };
-    const PARTIAL: [&'static str; 3] = [".part", ".part.json", ".tmp"];
+    /// The endings of a file still on its way into a store.
+    pub(super) const PARTIAL: [&'static str; 3] = [".part", ".part.json", ".tmp"];
 
     /// The folder `rel` under `models_dir`.
     pub fn new(models_dir: &Path, rel: &str) -> Self {

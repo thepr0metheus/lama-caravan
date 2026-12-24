@@ -1,10 +1,21 @@
 //! A read-only estimate for an actual request. Never reserve, touch settings, or pass a
 //! preview back to admission: the latter always takes a fresh reading and finds its own copies.
+use super::member::Goes;
 use super::recovery::Candidate;
-use super::{CacheKeeper, ModelFetcher, Space};
+use super::{CacheKeeper, ModelFetcher, Patience, Space};
 use crate::errors::AppError;
 use serde_json::{Map, Value, json};
-use std::path::{Component, Path};
+use std::collections::BTreeSet;
+use std::path::{Component, Path, PathBuf};
+
+/// The copies that do not match the library, and how many the list of them cannot tell of: a list without those would read as whole.
+struct Mismatched {
+    rows: Vec<Value>,
+    /// Read by their beginning only, which is the library's: each may still differ further on.
+    alike: usize,
+    /// Nobody can tell anything of them.
+    unknown: usize,
+}
 
 impl CacheKeeper {
     fn preview_disk(&self, mount: &str) -> Result<Space, AppError> {
@@ -46,39 +57,51 @@ impl CacheKeeper {
             }
         }
         let shelves = &[self, work];
-        let skipped = bytes == 0 || ModelFetcher::missing(bytes, disk.free) == 0;
-        let copies = if skipped {
-            Vec::new()
-        } else {
-            Self::candidates(
-                shelves,
-                &disk,
-                &pins,
-                ModelFetcher::missing(bytes, disk.free),
-                target.models.clock.monotonic() + super::comparison::Comparison::RPC,
-            )
-            .map_err(|e| AppError::with_status(e, 409))?
-        };
+        let patience = Patience { until: target.models.clock.monotonic() + super::comparison::Comparison::RPC, go_on: &|| true };
+        let refused = |words: String| AppError::with_status(words, 409);
+        let copies = self.looked_at(shelves, &disk, &BTreeSet::new(), &patience).map_err(refused)?;
+        let required = Self::required(bytes, &disk);
+        let (going, staying) = Self::going(copies, shelves, &disk, &pins, required, &patience).map_err(refused)?;
         let now = target.preview_disk(mount)?;
-        if Space::same(Some(&disk), Some(&now)) != Some(true)
-            || (skipped && bytes != 0 && ModelFetcher::missing(bytes, now.free) > 0)
-        {
+        if Space::same(Some(&disk), Some(&now)) != Some(true) || (required == 0 && Self::required(bytes, &now) > 0) {
             return Err(AppError::with_status("disk space changed, check again", 409));
         }
-        Self::estimate(bytes, &now, copies)
+        let all = going.iter().chain(&staying).collect();
+        Self::estimate(bytes, &now, &going, Self::unpaired(all, &disk, &Self::pins(shelves, &pins)))
     }
 
-    fn estimate(bytes: u64, disk: &Space, copies: Vec<Candidate<'_>>) -> Result<Value, AppError> {
-        let required = if bytes == 0 { 0 } else { ModelFetcher::missing(bytes, disk.free) };
+    /// The room that lacks for `bytes`: none for a model that is here already.
+    fn required(bytes: u64, disk: &Space) -> u128 {
+        if bytes == 0 { 0 } else { ModelFetcher::missing(bytes, disk.free) }
+    }
+
+    /// Every copy found without a pair in the library, whatever may become of it (issue #763): what lies there in its place, the controller's word on
+    /// it, and the assemblies it stays for.
+    fn unpaired(mut copies: Vec<&Candidate<'_>>, disk: &Space, pins: &BTreeSet<PathBuf>) -> Mismatched {
+        copies.sort_by_key(|copy| &copy.path);
+        let row = |copy: &&Candidate<'_>| {
+            let alone = copy.alone()?;
+            Some(json!({"shelf": copy.shelf.models.shelf.word, "file": copy.file(), "bytes": copy.bytes,
+                "library": if alone.instead.is_some() { "other" } else { "none" }, "word": alone.word.word(),
+                "neededBy": alone.needed_by, "inUse": !copy.still_safe(disk, pins)}))
+        };
+        Mismatched {
+            rows: copies.iter().filter_map(row).collect(),
+            alike: copies.iter().filter(|copy| copy.only_begun()).count(),
+            unknown: copies.iter().filter(|copy| copy.goes().is_none() && copy.alone().is_none()).count(),
+        }
+    }
+
+    fn estimate(bytes: u64, disk: &Space, copies: &[Candidate<'_>], others: Mismatched) -> Result<Value, AppError> {
+        let required = Self::required(bytes, disk);
         let mut rows = Vec::new();
         let mut freed = 0_u128;
         for copy in copies {
             if freed >= required {
                 break;
             }
-            let root = copy.shelf.models.cache_dir();
-            let file = copy.path.strip_prefix(root).map_err(|_| AppError::with_status("model folder changed", 409))?;
-            rows.push(json!({"shelf":copy.shelf.models.shelf.word,"file":file,"bytes":copy.bytes,"lastRun":copy.last}));
+            rows.push(json!({"shelf":copy.shelf.models.shelf.word,"file":copy.file(),"bytes":copy.bytes,"lastRun":copy.last,
+                "why":copy.goes().and_then(Goes::word)}));
             freed += u128::from(copy.bytes);
         }
         let missing = required.saturating_sub(freed);
@@ -89,6 +112,7 @@ impl CacheKeeper {
         }
         Ok(json!({"ok":true,"possible":possible,"disk":disk.reported(),"reserveBytes":ModelFetcher::LEFT_FREE,
             "needBytes":bytes,"requiredBytes":required,"candidates":rows,"removeCount":if possible {rows.len()}else{0},
-            "candidateBytes":freed,"missingBytes":missing,"remainingBytes":left}))
+            "candidateBytes":freed,"missingBytes":missing,"remainingBytes":left,
+            "unpaired":others.rows,"alike":others.alike,"unknown":others.unknown}))
     }
 }

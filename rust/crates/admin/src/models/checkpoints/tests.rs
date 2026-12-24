@@ -13,19 +13,19 @@ use wire::{Headers, Percent, RequestHead};
 const MIB: usize = 1_048_576;
 
 /// What a download answered: its status, its head as it was sent, and its bytes.
-struct Answer {
-    status: u16,
-    head: String,
-    body: Vec<u8>,
+pub struct Answer {
+    pub status: u16,
+    pub head: String,
+    pub body: Vec<u8>,
 }
 
 /// `GET /api/models/download` with this query.
-fn asked(app: &App, query: &str) -> Answer {
+pub fn asked(app: &App, query: &str) -> Answer {
     asked_with(app, query, Headers::new())
 }
 
 /// The same with these fields.
-fn asked_with(app: &App, query: &str, headers: Headers) -> Answer {
+pub fn asked_with(app: &App, query: &str, headers: Headers) -> Answer {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (server, _) = listener.accept().unwrap();
@@ -51,7 +51,7 @@ fn served(app: &App, rel: &str) -> Answer {
     asked(app, &format!("?path={}", Percent::encode_path(rel)))
 }
 
-fn put(root: &Path, rel: &str, size: usize, fill: u8) -> PathBuf {
+pub fn put(root: &Path, rel: &str, size: usize, fill: u8) -> PathBuf {
     let path = root.join(rel);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, vec![fill; size]).unwrap();

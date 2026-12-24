@@ -14,6 +14,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+#[path = "stopped/tests.rs"]
+mod stopped;
+
 /// The cell the tests start, and the one port its range offers.
 pub(crate) const CELL: &str = "c22107";
 const PORT: i64 = 22107;

@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 mod headers;
+mod trace;
 use std::time::Duration;
+pub use trace::FileTrace;
 
 /// The name of a store's mark.
 pub const MARKER_NAME: &str = rules::LibraryMark::NAME;
@@ -67,6 +69,11 @@ impl StoreProbe {
     /// Marks the folder as a library, or finds it marked.
     pub fn claim(&self, root: &str, store_id: &str, name: &str, force: bool) -> Value {
         self.run("claim", root, json!({"id": store_id, "name": name, "force": force}))
+    }
+
+    /// What became of the file `rel` of `bytes`, by one look over the whole folder now (`models/unpaired.rs`).
+    pub fn trace(&self, root: &str, rel: &str, bytes: u64) -> Value {
+        self.run(FileTrace::COMMAND, root, json!({"rel": rel, "bytes": bytes}))
     }
 
     /// The file a folder of a test says what a look at it comes to in.
@@ -234,6 +241,9 @@ impl StoreProbeChild {
         }
         if command == "headers" {
             return Ok(self.headers());
+        }
+        if command == FileTrace::COMMAND {
+            return Ok(self.trace(found));
         }
         let (total, free) = Disk::usage(root).ok_or_else(|| format!("OSError: no figures for {}", self.root))?;
         let mut doc = json!({"ok": true, "exists": true, "mounted": mounted, "marker": found, "free": free, "total": total, "writable": Disk::writable(root)});

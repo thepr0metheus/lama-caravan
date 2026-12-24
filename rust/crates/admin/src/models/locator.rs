@@ -196,6 +196,11 @@ pub struct Locations {
 impl Locations {
     const USABLE: [&'static str; 3] = ["ok", "low-space", "read-only"];
 
+    /// Whether a library in this `state` can be read.
+    pub fn usable(state: &str) -> bool {
+        Self::USABLE.contains(&state)
+    }
+
     /// The snapshot of these libraries, each `{id, name, path, state, files}`.
     pub fn new(libraries: &[Value], home: &str) -> Self {
         let mut this = Self { home: home.to_string(), ..Self::default() };
@@ -206,7 +211,7 @@ impl Locations {
             let id = Coerce::text(library.get("id"));
             let name = if Coerce::truthy(library.get("name")) { Coerce::text(library.get("name")) } else { id.clone() };
             let store = LibraryStore { id, name, root: Coerce::text(library.get("path")) };
-            let usable = library.get("state").and_then(Value::as_str).is_some_and(|state| Self::USABLE.contains(&state));
+            let usable = library.get("state").and_then(Value::as_str).is_some_and(Self::usable);
             this.roots.push((format!("{}/", store.root.trim_end_matches('/')), usable.then(|| store.clone())));
             if !usable {
                 continue;

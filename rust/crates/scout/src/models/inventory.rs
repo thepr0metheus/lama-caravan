@@ -96,20 +96,6 @@ impl CacheKeeper {
         groups
     }
 
-    /// A paused transfer is still a transfer. A missing shard or a temporary member protects the
-    /// other members even after the last process left.
-    pub(super) fn unfinished(&self) -> BTreeSet<PathBuf> {
-        self.quant_files()
-            .into_values()
-            .filter(|group| {
-                !group.expected.is_subset(&group.files)
-                    || group.files.iter().any(|file| matches!(file.extension().and_then(|s| s.to_str()), Some("tmp" | "part")))
-            })
-            .flat_map(|group| group.files)
-            .map(|path| Resolved::of(&path))
-            .collect()
-    }
-
     /// The latest confirmed start of each exact path, including shared parts. Only older
     /// successful entries lack lastRun. An explicit null never falls back to a later attempt.
     pub(super) fn last_runs(&self, uses: &[Value]) -> BTreeMap<PathBuf, i64> {

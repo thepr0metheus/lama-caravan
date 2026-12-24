@@ -19,7 +19,7 @@ export class DiskShelf {
   }
 
   static message(icon, words) {
-    return CaravanIcon.html(icon) + " " + esc(words);
+    return `${CaravanIcon.html(icon)} <bdi>${esc(words)}</bdi>`;
   }
 
   static label(shelf) {

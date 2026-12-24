@@ -19,6 +19,7 @@ use crate::log::Log;
 use crate::models::fetcher::ModelFetcher;
 use crate::models::keeper::CacheKeeper;
 use crate::models::shelf::Shelf;
+use crate::models::wanted::{Caller, Wanted};
 use crate::state::ScoutState;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -118,18 +119,14 @@ impl CacheKeeper {
 
     /// The files no cell runs and no group holds are what a trim may take; these are what it may not, beside what the cells use.
     pub(super) fn held_of_groups(&self) -> BTreeSet<PathBuf> {
-        self.held_paths()
-            .into_iter()
-            .flat_map(|(_, files)| files)
-            .flat_map(|path| {
-                let folder_part = path.file_name().map(|name| {
-                    let mut part = name.to_os_string();
-                    part.push(".part");
-                    path.with_file_name(part)
-                });
-                [Some(path.clone()), Some(path.with_extension("tmp")), folder_part].into_iter().flatten()
-            })
-            .collect()
+        Self::with_halfway(self.held_paths().into_iter().flat_map(|(_, files)| files).collect())
+    }
+
+    /// These files, and what is still coming of each.
+    pub(super) fn with_halfway(mut files: BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+        let coming: Vec<PathBuf> = files.iter().flat_map(|path| ModelFetcher::halfway_names(path)).collect();
+        files.extend(coming);
+        files
     }
 
     /// The shelf's report of the groups' copies: how many assemblies it holds files for, and each of them with its files. This is the whole
@@ -185,7 +182,8 @@ impl CacheKeeper {
     /// reservation until success or failure. An existing copy needs no admission or transfer.
     pub fn hold_and_bring(self: &Arc<Self>, cell: &str, files: &[String], hints: Option<&Value>) -> Result<Value, AppError> {
         let held = self.group_destination(cell, files)?;
-        let _pins = self.models.reserve(files, &BTreeMap::new(), "group", true)?;
+        let wanted = Wanted::default();
+        let _pins = self.models.reserve(files, &BTreeMap::new(), "group", &wanted)?;
         let left = self.models.left_to_bring(files, hints)?;
         let label = format!("the copies of {cell}");
         let mut arrivals = self.arrivals.lock().unwrap_or_else(PoisonError::into_inner);
@@ -213,7 +211,7 @@ impl CacheKeeper {
         let until = self.models.clock.monotonic() + super::comparison::Comparison::RPC;
         arrivals.insert(cell.to_string(), Arrival::Checking);
         drop(arrivals);
-        let result = self.models.reserve_until(&protected, &left, &label, true, until);
+        let result = self.models.reserve_until(&protected, &left, &label, &wanted, until);
         let mut arrivals = self.arrivals.lock().unwrap_or_else(PoisonError::into_inner);
         let reservation = result.inspect_err(|_| {
             arrivals.remove(cell);
@@ -243,7 +241,7 @@ impl CacheKeeper {
         std::thread::Builder::new().name(format!("shelf-{id}")).spawn(move || {
             let _reservation = reservation;
             let models = &keeper.models;
-            match models.fetch_all(&named, true, &id, hints.as_ref()) {
+            match models.fetch_all(&named, true, &Caller::always(&id), hints.as_ref()) {
                 Ok(places) => {
                     Log::line(&format!("[llama-node] {id}: {} file(s) brought to {}", places.len(), models.shelf.named))
                 }
@@ -299,7 +297,8 @@ impl ModelFetcher {
     pub(super) fn left_to_bring(&self, files: &[String], hints: Option<&Value>) -> Result<BTreeMap<String, u64>, AppError> {
         let hint_of = |raw: &str| hints.filter(|hints| hints.is_object()).and_then(|hints| hints.get(raw)).cloned();
         let written = self.written_here(files, hints, true)?;
-        self.write_sizes(&written, hints, true, |name| Some(self.plan_size(name, hint_of(name).as_ref())))
+        let wanted = Wanted::default();
+        self.write_sizes(&written, hints, true, &wanted, |name| Some(self.plan_size(name, hint_of(name).as_ref(), &wanted)))
     }
 
     /// What a copy of `raw` under way has written so far: its temporary file while that is being written; nothing when no copy of it is.

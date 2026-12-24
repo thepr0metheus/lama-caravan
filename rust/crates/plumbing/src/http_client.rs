@@ -42,15 +42,64 @@ impl From<io::Error> for HttpError {
     }
 }
 
+/// How whoever may change their mind waits for an answer: in short waits, looking around after each that came back empty (issue #763).
+pub struct Turns<'a> {
+    /// How long one wait takes.
+    pub turn: Duration,
+    /// How long the other side may stay silent: while the connection is made, its handshake with it, and before each piece of its answer.
+    pub limit: Duration,
+    /// Whether to go on.
+    pub go_on: &'a dyn Fn() -> bool,
+}
+
+impl Turns<'_> {
+    /// A connection asked for anew says its first word anew: one given less than this would never hear a slow network's answer.
+    const CONNECT: Duration = Duration::from_secs(1);
+
+    /// One more wait for a piece came back empty. No clock here: the waits count the time.
+    fn went_by(&self, spent: &mut Duration) -> io::Result<()> {
+        *spent += self.turn;
+        if *spent >= self.limit { Err(io::Error::new(io::ErrorKind::TimedOut, "the answer timed out")) } else { self.look() }
+    }
+
+    fn look(&self) -> io::Result<()> {
+        if (self.go_on)() {
+            return Ok(());
+        }
+        Err(io::Error::new(io::ErrorKind::ConnectionAborted, "nobody waits for the answer any more"))
+    }
+}
+
+/// A connection whose reader looks around before each piece, and each time a wait for one came back empty.
+pub struct InTurns<'a, S = Stream> {
+    stream: S,
+    turns: Turns<'a>,
+}
+
+impl<S: Read> Read for InTurns<'_, S> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        self.turns.look()?;
+        let mut spent = Duration::ZERO;
+        loop {
+            match self.stream.read(out) {
+                Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+                    self.turns.went_by(&mut spent)?;
+                }
+                read => return read,
+            }
+        }
+    }
+}
+
 /// A request sent whole, its answer still to come.
-pub struct HttpAsked {
-    stream: Stream,
+pub struct HttpAsked<S = Stream> {
+    stream: S,
     method: String,
 }
 
-impl HttpAsked {
+impl<S: Read> HttpAsked<S> {
     /// The answer, once its head came.
-    pub fn answer(self) -> Result<HttpAnswer, HttpError> {
+    pub fn answer(self) -> Result<HttpAnswer<S>, HttpError> {
         let mut source = BufReader::new(self.stream);
         let head = AnswerHeadReader::new().read(&mut source)?;
         let body = AnswerBody::new(source, &head, &self.method);
@@ -59,19 +108,26 @@ impl HttpAsked {
 }
 
 /// An answer on its way: the head read, the body still to come.
-pub struct HttpAnswer {
+pub struct HttpAnswer<S = Stream> {
     /// Its head.
     pub head: AnswerHead,
     /// Its body.
-    pub body: AnswerBody<Stream>,
+    pub body: AnswerBody<S>,
 }
 
-impl HttpAnswer {
+impl<S: Read> HttpAnswer<S> {
     /// The whole body, up to `most` bytes.
     pub fn text(mut self, most: u64) -> io::Result<Vec<u8>> {
         let mut out = Vec::new();
         (&mut self.body).take(most).read_to_end(&mut out)?;
         Ok(out)
+    }
+
+    /// The body as the JSON it is; one that is no JSON is an error of its own words.
+    pub fn json(self) -> Result<Value, HttpError> {
+        const MOST: u64 = 64 << 20;
+        serde_json::from_slice(&self.text(MOST)?)
+            .map_err(|error| HttpError::Io(io::Error::new(io::ErrorKind::InvalidData, error)))
     }
 }
 
@@ -108,7 +164,7 @@ impl HttpClient {
     }
 
     /// An answer of `from` or more as the error it is, its body's head for words.
-    fn refused_from(answer: HttpAnswer, from: u16) -> Result<HttpAnswer, HttpError> {
+    fn refused_from<S: Read>(answer: HttpAnswer<S>, from: u16) -> Result<HttpAnswer<S>, HttpError> {
         if answer.head.status >= from {
             let status = answer.head.status;
             // absent-ok: an error's body that did not come says nothing; the status is the error.
@@ -140,20 +196,44 @@ impl HttpClient {
         body: &[u8],
         timeout: Duration,
     ) -> Result<HttpAsked, HttpError> {
+        let turns = Turns { turn: timeout, limit: timeout, go_on: &|| true };
+        Ok(HttpAsked { stream: self.sent(method, url, fields, body, &turns)?, method: method.to_string() })
+    }
+
+    /// A GET whose asker may change their mind while it waits: it ends at the first look that says not to go on, with the answer half way or
+    /// not begun, and as `ask` does otherwise. A name's look-up is the one wait it cannot break off.
+    pub fn get_in_turns<'a>(
+        &self,
+        url: &str,
+        fields: &[(&str, String)],
+        turns: Turns<'a>,
+    ) -> Result<HttpAnswer<InTurns<'a>>, HttpError> {
+        let stream = InTurns { stream: self.sent("GET", url, fields, &[], &turns)?, turns };
+        Self::refused_from(HttpAsked { stream, method: "GET".to_string() }.answer()?, 400)
+    }
+
+    /// A connection with the whole request sent on it.
+    fn sent(
+        &self,
+        method: &str,
+        url: &str,
+        fields: &[(&str, String)],
+        body: &[u8],
+        turns: &Turns<'_>,
+    ) -> Result<Stream, HttpError> {
         let stood_in = self.outside.as_ref().zip(url.strip_prefix("https://")).map(|(at, rest)| format!("{at}/{rest}"));
         let url = stood_in.as_deref().unwrap_or(url);
         let place = BaseUrl::read(url).ok_or_else(|| HttpError::BadAddress(url.to_string()))?;
-        let socket = Dial { turn: timeout, limit: timeout }.open::<io::Error>(&place.host, place.port, &mut || Ok(()))?;
-        socket.set_read_timeout(Some(timeout))?;
-        socket.set_write_timeout(Some(timeout))?;
+        let dial = Dial { turn: turns.turn.max(Turns::CONNECT).min(turns.limit), limit: turns.limit };
+        let mut look_around = || turns.look();
         let mut stream = if place.tls {
             let roots = self.roots.as_ref().map_err(|words| io::Error::new(io::ErrorKind::NotFound, words.clone()))?;
-            roots.wrap::<io::Error>(socket, &place.host, &mut || {
-                Err(io::Error::new(io::ErrorKind::TimedOut, "the handshake timed out"))
-            })?
+            dial.secured::<io::Error>(roots, &place.host, place.port, &mut look_around)?
         } else {
-            Stream::Plain(socket)
+            Stream::Plain(dial.open::<io::Error>(&place.host, place.port, &mut look_around)?)
         };
+        stream.set_read_timeout(Some(turns.turn))?;
+        stream.set_write_timeout(Some(turns.limit))?;
         let query = url.split_once('?').map_or(String::new(), |(_, query)| format!("?{query}"));
         let path = if place.path.is_empty() { "/" } else { place.path.as_str() };
         let mut head = format!(
@@ -170,7 +250,7 @@ impl HttpClient {
         stream.write_all(head.as_bytes())?;
         stream.write_all(body)?;
         stream.flush()?;
-        Ok(HttpAsked { stream, method: method.to_string() })
+        Ok(stream)
     }
 
     /// A GET that follows redirects, as `urlopen` does: a release's file is served from another host.
@@ -197,13 +277,7 @@ impl HttpClient {
 
     /// A JSON answer to a GET that follows redirects: a renamed repository answers at its new name.
     pub fn json_following(&self, url: &str, fields: &[(&str, String)], timeout: Duration) -> Result<Value, HttpError> {
-        Self::parsed(self.following_with(url, fields, timeout)?)
-    }
-
-    fn parsed(answer: HttpAnswer) -> Result<Value, HttpError> {
-        const MOST: u64 = 64 << 20;
-        serde_json::from_slice(&answer.text(MOST)?)
-            .map_err(|error| HttpError::Io(io::Error::new(io::ErrorKind::InvalidData, error)))
+        self.following_with(url, fields, timeout)?.json()
     }
 
     /// A JSON answer; a body that is no JSON is an error of its own words.
@@ -215,7 +289,7 @@ impl HttpClient {
         body: &[u8],
         timeout: Duration,
     ) -> Result<Value, HttpError> {
-        Self::parsed(self.ask(method, url, fields, body, timeout)?)
+        self.ask(method, url, fields, body, timeout)?.json()
     }
 }
 
@@ -228,6 +302,7 @@ impl Default for HttpClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::VecDeque;
     use std::net::TcpListener;
     use std::sync::mpsc::{Receiver, channel};
 
@@ -359,6 +434,133 @@ mod tests {
         let outside = client.json_following("https://registry.example.org/@a/b/latest?x=1", &[], TIMEOUT).unwrap();
         assert_eq!(outside, "outside", "a redirect of the outside stays with the stand-in");
         assert_eq!(client.json("GET", &format!("{address}/health"), &[], b"", TIMEOUT).unwrap(), "fleet");
+    }
+
+    /// A server of one request that says `said` and then nothing, until the asker hangs up: whether it did comes out of the receiver.
+    fn quiet_after(said: &'static str) -> (String, Receiver<bool>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file", listener.local_addr().unwrap());
+        let (told, left) = channel();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            assert!(stream.read(&mut [0u8; 8192]).unwrap() > 0, "a request");
+            stream.write_all(said.as_bytes()).unwrap();
+            stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+            told.send(stream.read(&mut [0u8; 1]).is_ok_and(|came| came == 0)).unwrap();
+        });
+        (url, left)
+    }
+
+    const TURN: Duration = Duration::from_millis(5);
+
+    /// What a connection has for each wait: a piece, or nothing.
+    struct Waits(VecDeque<Option<&'static str>>);
+
+    impl Read for Waits {
+        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+            match self.0.pop_front() {
+                Some(Some(piece)) => piece.as_bytes().read(out),
+                Some(None) => Err(io::ErrorKind::WouldBlock.into()),
+                None => Ok(0),
+            }
+        }
+    }
+
+    #[test]
+    fn the_limit_is_of_one_silence_and_not_of_the_whole_answer() {
+        let silent = |waits: usize| std::iter::repeat_n(None, waits);
+        let read = |waits: VecDeque<Option<&'static str>>| {
+            let turns = Turns { turn: TURN, limit: TURN * 4, go_on: &|| true };
+            let mut said = String::new();
+            InTurns { stream: Waits(waits), turns }.read_to_string(&mut said).map(|_| said).map_err(|error| error.kind())
+        };
+        assert_eq!(read(silent(3).chain([Some("a")]).chain(silent(3)).chain([Some("b")]).collect()).unwrap(), "ab");
+        assert_eq!(
+            read([Some("a")].into_iter().chain(silent(4)).chain([Some("b")]).collect()).unwrap_err(),
+            io::ErrorKind::TimedOut
+        );
+    }
+
+    /// A copy at the disk's full speed never waits for its next piece.
+    #[test]
+    fn an_answer_that_never_pauses_is_left_too() {
+        let looks = std::cell::Cell::new(0);
+        let go_on = || {
+            looks.set(looks.get() + 1);
+            looks.get() < 3
+        };
+        let turns = Turns { turn: TURN, limit: TURN, go_on: &go_on };
+        let mut answer = InTurns { stream: Waits(["a", "b", "c", "d"].map(Some).into()), turns };
+        let mut said = Vec::new();
+        assert_eq!(answer.read_to_end(&mut said).unwrap_err().kind(), io::ErrorKind::ConnectionAborted);
+        assert_eq!(said, b"ab");
+        assert_eq!(answer.stream.0.len(), 2, "the next piece is not taken");
+    }
+
+    /// Whoever asked may stop wanting the answer before its first word and in the middle of it (issue #763).
+    #[test]
+    fn a_silent_answer_is_left_at_the_first_look_that_says_so() {
+        for said in ["", "HTTP/1.1 200 OK\r\nContent-Le", "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhalf"] {
+            let (url, left) = quiet_after(said);
+            let looks = std::cell::Cell::new(0);
+            let go_on = || {
+                looks.set(looks.get() + 1);
+                looks.get() < 20
+            };
+            let turns = Turns { turn: TURN, limit: Duration::from_secs(3600), go_on: &go_on };
+            let failed = match HttpClient::new().get_in_turns(&url, &[], turns) {
+                Ok(answer) => answer.text(100).unwrap_err(),
+                Err(HttpError::Io(error)) => error,
+                Err(other) => panic!("{said:?}: {other}"),
+            };
+            assert_eq!(failed.kind(), io::ErrorKind::ConnectionAborted, "{said:?}: {failed}");
+            assert_eq!(looks.get(), 20, "{said:?}: not asked again after the word to stop");
+            assert!(left.recv().unwrap(), "{said:?}: the connection is let go of");
+        }
+    }
+
+    #[test]
+    fn an_answer_slower_than_its_turns_comes_whole_and_one_silent_past_the_limit_does_not() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            assert!(stream.read(&mut [0u8; 8192]).unwrap() > 0, "a request");
+            for piece in ["HTTP/1.1 200 OK\r\nCont", "ent-Length: 8\r\n\r\nsl", "ow", "ly", "!!"] {
+                std::thread::sleep(TURN * 6);
+                stream.write_all(piece.as_bytes()).unwrap();
+            }
+        });
+        let turns = |limit| Turns { turn: TURN, limit, go_on: &|| true };
+        let answer = HttpClient::new().get_in_turns(&url, &[], turns(TIMEOUT)).unwrap();
+        assert_eq!(answer.text(100).unwrap(), b"slowly!!");
+        let (url, _left) = quiet_after("");
+        let Err(HttpError::Io(late)) = HttpClient::new().get_in_turns(&url, &[], turns(TURN * 10)) else { panic!("an answer") };
+        assert_eq!((late.kind(), late.to_string().as_str()), (io::ErrorKind::TimedOut, "the answer timed out"));
+    }
+
+    /// Whoever takes the connection and says nothing of the handshake keeps nobody who has changed their mind.
+    #[test]
+    fn a_get_in_turns_is_left_in_the_middle_of_a_handshake() {
+        let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("https://{}/file", silent.local_addr().unwrap());
+        let turns = Turns { turn: Duration::from_millis(5), limit: Duration::from_secs(3), go_on: &|| false };
+        let left = HttpClient::new().get_in_turns(&url, &[], turns).err().unwrap().to_string();
+        assert!(left.contains("nobody waits for the answer any more"), "{left}");
+    }
+
+    #[test]
+    fn a_get_in_turns_hears_a_refusal_and_its_words_as_an_ask_does() {
+        const TABLE: &[Row] = &[("/a", "404 Not Found", "", "{\"gone\": true}"), ("/b", "200 OK", "", "{\"files\": []}")];
+        let (address, asked) = stand_in(TABLE);
+        let turns = || Turns { turn: TURN, limit: TIMEOUT, go_on: &|| true };
+        let fields = [("Range", "bytes=0-0".to_string())];
+        let refused = HttpClient::new().get_in_turns(&format!("{address}/a"), &fields, turns());
+        let Err(HttpError::Status(404, words)) = refused else { panic!("no refusal") };
+        assert_eq!(words, "{\"gone\": true}");
+        assert!(asked.recv().unwrap().contains("Range: bytes=0-0\r\n"));
+        let listed = HttpClient::new().get_in_turns(&format!("{address}/b"), &fields, turns()).unwrap().json().unwrap();
+        assert_eq!(listed, serde_json::json!({"files": []}));
     }
 
     #[test]

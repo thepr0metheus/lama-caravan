@@ -13,10 +13,10 @@ use crate::models::{Space, SpaceUnder};
 use os::clock::Clock;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 /// A folder of a test's own, gone when the test ends, whichever way it ends.
@@ -73,6 +73,11 @@ impl Clock for HandClock {
     fn thread_cpu(&self) -> Option<f64> {
         None
     }
+
+    /// A rest passes on this clock, and on no other.
+    fn sleep(&self, duration: Duration) {
+        self.millis.fetch_add(u64::try_from(duration.as_millis()).unwrap(), Ordering::SeqCst);
+    }
 }
 
 /// A clock at whose next look something happens on the machine: between two questions, the second of which looks at the clock first.
@@ -113,6 +118,8 @@ impl Clock for AtNextLook {
 pub struct HandDisks {
     blocks: Mutex<BTreeMap<PathBuf, u64>>,
     said: Mutex<BTreeMap<PathBuf, Option<Space>>>,
+    /// The files whose room comes back once they are gone.
+    given_back: Mutex<BTreeMap<PathBuf, u64>>,
 }
 
 impl HandDisks {
@@ -134,6 +141,11 @@ impl HandDisks {
     pub fn allocation(&self, path: &Path, bytes: u64) {
         self.blocks.lock().unwrap().insert(path.to_path_buf(), bytes);
     }
+
+    /// The disk of `path` has as many bytes more once the file is gone.
+    pub fn gives_back(&self, path: &Path, bytes: u64) {
+        self.given_back.lock().unwrap().insert(path.to_path_buf(), bytes);
+    }
 }
 
 impl SpaceUnder for HandDisks {
@@ -145,7 +157,12 @@ impl SpaceUnder for HandDisks {
         let said = self.said.lock().unwrap();
         // The word on the deepest folder that holds this one.
         let word = said.iter().filter(|(root, _)| folder.starts_with(root)).max_by_key(|(root, _)| root.components().count());
-        word.map_or_else(|| Some(Space::of(Self::ROOMY, Self::ROOMY)), |(_, space)| space.clone())
+        let (root, space) =
+            word.map_or_else(|| (None, Some(Space::of(Self::ROOMY, Self::ROOMY))), |(root, space)| (Some(root), space.clone()));
+        let given_back = self.given_back.lock().unwrap();
+        let back = given_back.iter().filter(|(path, _)| root.is_some_and(|root| path.starts_with(root)) && !path.exists());
+        let back: u64 = back.map(|(_, bytes)| bytes).sum();
+        space.map(|space| Space { free: space.free + back, ..space })
     }
 }
 
@@ -238,6 +255,241 @@ impl StandIn {
     /// The target of each request so far.
     pub fn targets(&self) -> Vec<String> {
         self.asked().iter().map(|head| head.split_whitespace().nth(1).unwrap_or_default().to_string()).collect()
+    }
+}
+
+/// What a test waits for on another thread. It looks every few milliseconds; how long it is ready to wait only says when a test that will not
+/// pass gives up.
+pub struct Soon;
+
+impl Soon {
+    const LOOKS: usize = 4_000;
+
+    /// Until `came` says yes; the test stops here, with `what` never having come.
+    pub fn until(what: &str, came: impl FnMut() -> bool) {
+        assert!(Self::comes(came), "this never came: {what}");
+    }
+
+    /// Whether `came` says yes in time.
+    pub fn comes(mut came: impl FnMut() -> bool) -> bool {
+        (0..Self::LOOKS).any(|_| {
+            let here = came();
+            if !here {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            here
+        })
+    }
+}
+
+/// A controller whose files come only as far as the test lets them, each request on a thread of its own: a copy, or a comparison, stays under
+/// way for as long as the test needs it there. A file the test does not hold comes whole at once, and a question for a few bytes of one is always
+/// answered.
+pub struct HeldController {
+    address: String,
+    gate: Arc<(Mutex<HeldFiles>, Condvar)>,
+}
+
+#[derive(Default)]
+struct HeldFiles {
+    files: BTreeMap<String, Vec<u8>>,
+    /// The model folders, by their listings.
+    listings: BTreeMap<String, String>,
+    /// How far each held file may come: `None` is not even its head.
+    upto: BTreeMap<String, Option<usize>>,
+    /// Whether it says nothing at all, whatever it is asked.
+    mute: bool,
+    closed: bool,
+    /// The head of each request, in their order.
+    heads: Vec<String>,
+    /// The files whose asker hung up before their end.
+    abandoned: Vec<String>,
+}
+
+impl HeldFiles {
+    /// Whether the file `path`, sent up to `at`, waits for the test's word; `begun`: its head went.
+    fn waits(&self, path: &str, at: usize, begun: bool) -> bool {
+        !self.closed && (self.mute || self.upto.get(path).is_some_and(|upto| upto.is_none_or(|upto| begun && upto <= at)))
+    }
+}
+
+impl HeldController {
+    /// Serving these files.
+    pub fn of(files: &[(&str, &[u8])]) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let files = files.iter().map(|(path, bytes)| ((*path).to_string(), bytes.to_vec())).collect();
+        let gate = Arc::new((Mutex::new(HeldFiles { files, ..HeldFiles::default() }), Condvar::new()));
+        let shared = Arc::clone(&gate);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let gate = Arc::clone(&shared);
+                std::thread::spawn(move || Self::answer(stream, &gate));
+            }
+        });
+        Self { address, gate }
+    }
+
+    /// The same, with the model folder `path` of this listing.
+    pub fn with_listing(self, path: &str, listing: &serde_json::Value) -> Self {
+        self.gate.0.lock().unwrap().listings.insert(path.to_string(), listing.to_string());
+        self
+    }
+
+    /// The file `path` comes up to `bytes` bytes, and there its copy stands.
+    pub fn holds(&self, path: &str, bytes: usize) {
+        self.moves(|held| held.upto.insert(path.to_string(), Some(bytes)));
+    }
+
+    /// Whoever asks for the file `path` hears nothing: not even the head of an answer.
+    pub fn is_silent(&self, path: &str) {
+        self.moves(|held| held.upto.insert(path.to_string(), None));
+    }
+
+    /// Whoever asks for anything hears nothing.
+    pub fn is_mute(&self) {
+        self.moves(|held| held.mute = true);
+    }
+
+    /// The file `path` comes to its end.
+    pub fn lets_go(&self, path: &str) {
+        self.moves(|held| held.upto.remove(path));
+    }
+
+    /// Everything comes to its end.
+    pub fn lets_all_go(&self) {
+        self.moves(|held| (held.mute, held.upto) = (false, BTreeMap::new()));
+    }
+
+    /// Everything comes to its end when this goes, so that a test that fails half way is red and does not wait for its own threads for ever.
+    pub fn held(&self) -> HeldForTest<'_> {
+        HeldForTest(self)
+    }
+
+    fn moves<T>(&self, change: impl FnOnce(&mut HeldFiles) -> T) {
+        drop(change(&mut self.gate.0.lock().unwrap()));
+        self.gate.1.notify_all();
+    }
+
+    /// The address it listens at, with no slash at its end.
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+
+    /// How many questions it heard, of any kind.
+    pub fn heard(&self) -> usize {
+        self.gate.0.lock().unwrap().heads.len()
+    }
+
+    /// The files it was asked to send, in their order: a question for a few bytes asks for none.
+    pub fn sent(&self) -> Vec<String> {
+        self.asked_for(|last| last.is_none())
+    }
+
+    /// The files it was asked one byte of, in their order.
+    pub fn probed(&self) -> Vec<String> {
+        self.asked_for(|last| last == Some(0))
+    }
+
+    /// The files whose asker hung up before their end, in their order.
+    pub fn abandoned(&self) -> Vec<String> {
+        self.gate.0.lock().unwrap().abandoned.clone()
+    }
+
+    fn asked_for(&self, which: fn(Option<usize>) -> bool) -> Vec<String> {
+        let held = self.gate.0.lock().unwrap();
+        held.heads.iter().filter(|head| which(Self::range_of(head).1)).filter_map(|head| Self::path_of(head)).collect()
+    }
+
+    /// The first byte asked for, and the last when it says one.
+    fn range_of(head: &str) -> (Option<usize>, Option<usize>) {
+        let said = head.split("Range: bytes=").nth(1).and_then(|said| said.split("\r\n").next()?.split_once('-'));
+        said.map_or((None, None), |(from, last)| (from.parse().ok(), last.parse().ok()))
+    }
+
+    fn path_of(head: &str) -> Option<String> {
+        let query = head.split_whitespace().nth(1)?.strip_prefix("/api/models/download?path=")?;
+        query.split('&').next().map(str::to_string)
+    }
+
+    fn answer(mut stream: TcpStream, gate: &(Mutex<HeldFiles>, Condvar)) {
+        let mut said = vec![0u8; 16 * 1024];
+        let read = stream.read(&mut said).unwrap_or(0);
+        let head = String::from_utf8_lossy(&said[..read]).into_owned();
+        gate.0.lock().unwrap().heads.push(head.clone());
+        let listing = head.split_whitespace().nth(1).and_then(|target| target.strip_prefix("/api/models/folder?path="));
+        if let Some(path) = listing {
+            Self::waited(&stream, gate, path, 0, false);
+            let known = gate.0.lock().unwrap().listings.get(path).cloned();
+            let answer =
+                known.map_or_else(|| StandIn::answer("404 Not Found", b""), |text| StandIn::answer("200 OK", text.as_bytes()));
+            return drop(stream.write_all(&answer));
+        }
+        let path = Self::path_of(&head).unwrap_or_default();
+        let Some(file) = gate.0.lock().unwrap().files.get(&path).cloned() else {
+            return drop(stream.write_all(&StandIn::answer("404 Not Found", b"")));
+        };
+        let (from, last) = Self::range_of(&head);
+        let end = last.map_or(file.len(), |last| file.len().min(last + 1));
+        let mut at = from.unwrap_or(0);
+        let words = match from {
+            Some(from) => format!("206 Partial Content\r\nContent-Range: bytes {from}-{}/{}", end - 1, file.len()),
+            None => "200 OK".to_string(),
+        };
+        let mut next = format!(
+            "HTTP/1.1 {words}\r\nContent-Length: {}\r\nX-Caravan-Source: revision\r\nConnection: close\r\n\r\n",
+            end - at
+        )
+        .into_bytes();
+        while !next.is_empty() || at < end {
+            // Whoever asks for a few bytes hears them whatever is held: only a controller that says nothing at all says nothing to them.
+            let held_as = if last.is_some() { "" } else { path.as_str() };
+            let Some(upto) = Self::waited(&stream, gate, held_as, at, next.is_empty()) else { return };
+            let upto = upto.clamp(at, end);
+            next.extend_from_slice(&file[at..upto]);
+            if stream.write_all(&next).is_err() {
+                return;
+            }
+            (at, next) = (upto, Vec::new());
+        }
+    }
+
+    /// Whether the asker hung up: with something unread it is a break of the connection, not its end.
+    fn is_gone(stream: &TcpStream) -> bool {
+        match stream.peek(&mut [0]) {
+            Ok(came) => came == 0,
+            Err(error) => !matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut),
+        }
+    }
+
+    /// How far the file `path` may come, once the test's word lets it past `at`; `None` when its asker hung up first, or the test ended.
+    fn waited(stream: &TcpStream, gate: &(Mutex<HeldFiles>, Condvar), path: &str, at: usize, begun: bool) -> Option<usize> {
+        const TURN: Duration = Duration::from_millis(5);
+        stream.set_read_timeout(Some(Duration::from_millis(1))).unwrap();
+        let mut held = gate.0.lock().unwrap();
+        while held.waits(path, at, begun) {
+            held = gate.1.wait_timeout(held, TURN).unwrap().0;
+            if held.waits(path, at, begun) && Self::is_gone(stream) {
+                held.abandoned.push(path.to_string());
+                return None;
+            }
+        }
+        (!held.closed).then(|| held.upto.get(path).copied().flatten().unwrap_or(usize::MAX))
+    }
+}
+
+/// What a held controller holds, for as long as the test looks at it.
+pub struct HeldForTest<'a>(&'a HeldController);
+
+impl Drop for HeldForTest<'_> {
+    fn drop(&mut self) {
+        self.0.lets_all_go();
+    }
+}
+
+impl Drop for HeldController {
+    fn drop(&mut self) {
+        self.moves(|held| held.closed = true);
     }
 }
 

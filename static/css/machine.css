@@ -615,7 +615,7 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
 .ds-outcome [data-disk-result] { flex: 1 1 280px; min-width: 0; }
 .ds-outcome strong { display: block; margin-block-end: var(--ui-s1); text-align: start; }
 .ds-outcome details { margin-block-start: var(--ui-s2); }
-.ds-outcome ol { padding-inline-start: var(--ui-s4); margin-block-end: 0; }
+.ds-outcome ol, .ds-outcome ul { padding-inline-start: var(--ui-s4); margin-block-end: 0; }
 .disk-shelf summary { cursor: pointer; padding-block: var(--ui-s2); }
 .disk-shelf summary:hover { color: var(--ui-act-strong); }
 .ds-row, .ds-extra { border-block-start: 1px solid var(--ui-line); }

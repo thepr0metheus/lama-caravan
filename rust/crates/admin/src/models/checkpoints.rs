@@ -353,4 +353,4 @@ impl<'app> ModelCheckpoints<'app> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

@@ -28,22 +28,20 @@ impl Cells {
             let cell = self.table.at(id);
             // The port its run holds, or, for a cell this scout holds no run of, the one its record says: what a process it lost track of may still serve.
             let port = cell.port().or_else(|| CellRecords::port_of(&self.records.get(id)));
-            // Asked before the stop: with its process gone there is nothing to ask the way to its scope of.
-            let scope = cell.process.status().get("pid").and_then(Value::as_i64).and_then(|pid| self.processes.scope_of(pid));
-            let mut result = cell.process.stop();
-            let not_running = result.get("detail").and_then(Value::as_str) == Some("not running");
-            if not_running {
-                result = self.reclaim(id, port, result);
-            } else if result.get("ok") == Some(&Value::Bool(true)) {
-                self.sweep(id, scope.as_ref());
+            let mut result = self.end_run(id, &cell, port);
+            if Self::went(&result) {
+                self.table.say(id, &json!({"phase": "idle", "error": "", "downloadedBytes": 0, "totalBytes": 0}));
+                self.gone(id, &cell);
+                // A start at its last step made its process after that look for one. None begins once the cell left the table, so this look is the last.
+                if cell.process.running_pid().is_some() {
+                    result = self.end_run(id, &cell, port);
+                }
             }
-            let stopped_nothing = result.get("detail").and_then(Value::as_str) == Some("not running");
-            let stopped = result.get("ok") == Some(&Value::Bool(true));
+            let (stopped, stopped_nothing) = (Self::went(&result), Self::ran_nothing(&result));
             results.push(result);
             if !stopped {
                 continue;
             }
-            self.table.say(id, &json!({"phase": "idle", "error": "", "downloadedBytes": 0, "totalBytes": 0}));
             // A cell that keeps no cache lets go of its own models when a stop stopped it, the files its present start asked for, and of nothing else: the rest of the cache is the keeper's. A stop of nothing lets
             // go of nothing: the board removes a stopped cell with one more stop, and the purge that followed deleted every cached model no running cell held: 116 GB at one "Remove cell"; a stop of an Ollama
             // cell, whose model lives in the engine, deleted 92 GB more, and 101.5 GB again once its port's past starts counted as its own (2026-10-26).
@@ -54,7 +52,6 @@ impl Cells {
             if !keeps_cache && !stopped_nothing {
                 own.extend(self.keeper.files_of(&asked));
             }
-            self.gone(id, &cell);
             self.records.forget(id);
             // What its server said of itself is that run's: a cell that takes the port next starts with none of it. (The names it served
             // need no forgetting: the entry keeps them for one run, by when it started.)
@@ -75,6 +72,28 @@ impl Cells {
             1 => results.pop().unwrap_or(Value::Null),
             _ => json!({"ok": true, "results": results}),
         }
+    }
+
+    fn went(result: &Value) -> bool {
+        result.get("ok") == Some(&Value::Bool(true))
+    }
+
+    fn ran_nothing(result: &Value) -> bool {
+        result.get("detail").and_then(Value::as_str) == Some("not running")
+    }
+
+    /// Ends the run of `cell`: its process and what that left behind, or, where this scout holds none, whatever still serves its port.
+    fn end_run(&self, id: &str, cell: &Cell, port: Option<i64>) -> Value {
+        // Asked before the stop: with its process gone there is nothing to ask the way to its scope of.
+        let scope = cell.process.status().get("pid").and_then(Value::as_i64).and_then(|pid| self.processes.scope_of(pid));
+        let result = cell.process.stop();
+        if Self::ran_nothing(&result) {
+            return self.reclaim(id, port, result);
+        }
+        if Self::went(&result) {
+            self.sweep(id, scope.as_ref());
+        }
+        result
     }
 
     /// The stopped cell leaves the table, and is said stopped until its next start (`StoppedCells`). A start in its turn goes first, and is ended

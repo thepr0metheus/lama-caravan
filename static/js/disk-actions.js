@@ -3,6 +3,7 @@
 import { appConfirm } from "./dialogs.js";
 import { t } from "./i18n.js";
 import { api, escapeHtml as esc, toast } from "./utils.js";
+import { DiskOutcome } from "./disk-outcome.js";
 import { DiskPlan } from "./disk-plan.js";
 import { DiskShelf } from "./disk-shelf.js";
 
@@ -136,11 +137,7 @@ export class DiskActions {
   }
 
   outcome(answer, shelf) {
-    const size = DiskShelf.size;
-    const words = t(answer.possible ? "diskFits" : "diskShort", {size:size(answer.needBytes), required:size(answer.requiredBytes),
-      left:size(answer.possible ? answer.remainingBytes : answer.missingBytes)});
-    const rows = answer.candidates.map((row) => `<li><bdi dir="ltr">${esc(row.file)}</bdi> · ${esc(DiskShelf.label(row.shelf))} · ${esc(size(row.bytes))}</li>`).join("");
-    return DiskShelf.message(answer.possible ? "done" : "warn", words) + (rows ? shelf.details("order", esc(t(answer.possible ? "diskRemoval" : "diskCounted")), `<ol>${rows}</ol>`) : "");
+    return new DiskOutcome(answer, shelf).html();
   }
 
   async check() {

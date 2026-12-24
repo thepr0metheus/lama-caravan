@@ -7,6 +7,7 @@
 use crate::errors::AppError;
 use crate::log::Log;
 use crate::models::fetcher::{Fetch, ModelFetcher};
+use crate::models::wanted::Wanted;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -94,18 +95,18 @@ impl ModelFetcher {
     /// Refuses a start whose copy does not fit this shelf, before its first byte: the room for all the start writes here (`written_here`),
     /// each file at its weight in the start's plan (`plan`), asked of the shelf once, by the rule and in the words of a copy of one file
     /// (`room_for`). A file another start is copying now weighs only what that copy has still to write: this start waits for it and writes
-    /// none of it again — but a start that keeps no copies writes it again after it. Each copy still asks for its own room as it begins
-    /// (`copied`): the disk may have been taken meanwhile.
+    /// none of it again. Each copy still asks for its own room as it begins (`copied`): the disk may have been taken meanwhile.
     pub(super) fn room_for_start(
         &self,
         files: &[String],
         hints: Option<&Value>,
         use_cache: bool,
         plan: &BTreeMap<String, u64>,
+        wanted: &Wanted,
     ) -> Result<std::sync::Arc<super::reservations::Plan>, AppError> {
         let written = self.written_here(files, hints, use_cache)?;
-        let weights = self.write_sizes(&written, hints, use_cache, |name| plan.get(name).copied())?;
-        self.reserve(files, &weights, &Self::copy_called(&written), use_cache)
+        let weights = self.write_sizes(&written, hints, use_cache, wanted, |name| plan.get(name).copied())?;
+        self.reserve(files, &weights, &Self::copy_called(&written), wanted)
             .map_err(|error| AppError::with_status(format!("model download failed: {error}"), 500))
     }
 
@@ -114,12 +115,13 @@ impl ModelFetcher {
         written: &[String],
         hints: Option<&Value>,
         use_cache: bool,
+        wanted: &Wanted,
         size: impl Fn(&str) -> Option<u64>,
     ) -> Result<BTreeMap<String, u64>, AppError> {
         let mut weights = BTreeMap::new();
         for name in written {
             if hints.and_then(|map| map.get(name)).and_then(|hint| hint.get("dir")).and_then(Value::as_bool) == Some(true) {
-                weights.extend(self.plan_folder(name, use_cache)?);
+                weights.extend(self.plan_folder(name, use_cache, wanted)?);
             } else {
                 let path = self.cache_dir().join(name);
                 if path.symlink_metadata().is_ok() && !self.downloaded.has(&path) {

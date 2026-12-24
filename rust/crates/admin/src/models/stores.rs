@@ -1,8 +1,9 @@
 //! Model stores: the controller's own models folder and the libraries beside it. A store's look is a child process: a share that hangs must not hang a page.
 
 use super::library_headers::LibraryHeaders;
+use super::locator::Locations;
 use super::model_tables::ModelTables;
-use super::store_probe::{StoreListing, StoreProbe};
+use super::store_probe::{FileTrace, StoreListing, StoreProbe};
 use crate::app::App;
 use net::Randomness;
 use rules::{AppError, Coerce};
@@ -276,6 +277,13 @@ impl<'app> StoreRegistry<'app> {
             Some(said) if said.get("fits").is_some_and(|fits| !fits.is_null()) => None,
             Some(_) => Some("noheader"),
         }
+    }
+
+    /// What became of the file `rel` of `bytes` in `store`, looked at now. A folder that does not answer, or is not the library it was, says
+    /// nothing of it.
+    pub fn trace(&self, store: &ModelStore, rel: &str, bytes: u64) -> FileTrace {
+        let look = self.memory().probe.trace(&store.path, rel, bytes);
+        if Locations::usable(StoreStatus::judge(store, &look, 0).state) { FileTrace::of(&look) } else { FileTrace::Unknown }
     }
 
     /// Measures what is stale on a thread of its own: one at a time.

@@ -413,6 +413,9 @@ for a file size in the detail table. Match `fileFacts` to `files` inside each in
 Active files show their status. Only confirmed `lastRun` seconds yield a date. Each shelf falls back independently
 when the scout omits its inventory. Both views read the display rows from `ModelCacheLine.shelves`. A partial inventory
 carries a warning. `DiskPlan` checks every raw row before estimating space. The drawer sorts groups by actual use.
+`DiskOutcome` (disk-outcome.js, #763) says what a check of the space found: whether the model fits, which copies go for it and in which
+order, and which copies do not match the library. The scout orders the copies, the controller says the word on each: the page decides nothing.
+A copy that goes by its turn has no reason beside it. A word the page does not know reads as «no certain answer».
 `ShelfGroup` indexes file facts within one group. A process using any of its files marks that copy as active.
 The group's `inUse` protects a requested copy from deletion even when a different shelf serves the process.
 Only older reports without per-file facts use the group flag for both roles. Keep the focused copy by shelf and name on reorder.

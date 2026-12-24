@@ -3,41 +3,33 @@
 use crate::models::fetcher::ModelFetcher;
 use crate::models::files::Resolved;
 use crate::models::keeper::CacheKeeper;
+use crate::models::recovery::Candidate;
+use crate::models::reservations::RoomAsked;
+use crate::models::wanted::Patience;
 
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::PoisonError;
 
+/// Where room is being made: the folder and the disk it was planned for.
 struct RecoveryPlan<'a> {
     root: PathBuf,
-    until: f64,
     disk: super::Space,
-    copies: Vec<super::recovery::Candidate<'a>>,
+    copies: Vec<Candidate<'a>>,
 }
 
 impl RecoveryPlan<'_> {
-    fn check(
-        &self,
-        models: &ModelFetcher,
-        book: &mut super::reservations::Reservations,
-        pins: &BTreeSet<PathBuf>,
-        bytes: u64,
-    ) -> Result<(), String> {
+    fn check(&self, models: &ModelFetcher, patience: &Patience<'_>) -> Result<(), String> {
         if models.cache_dir() != self.root {
             return Err("model folder changed".into());
         }
-        let (due, active) = book.snapshot(models, None)?;
-        if !active.is_subset(pins) || (book.busy() && due != bytes) {
-            return Err("model reservations changed, check again".into());
-        }
-        if models.clock.monotonic() >= self.until {
+        if patience.is_over(models.clock.as_ref()) {
             return Err("model comparison timed out, check again".into());
         }
         if super::Space::same(Some(&self.disk), models.disks.under(&self.root).as_ref()) != Some(true) {
             return Err("model disk changed".into());
         }
-
         Ok(())
     }
 }
@@ -91,35 +83,34 @@ impl CacheKeeper {
         use std::sync::Arc;
         for target in [cache, work] {
             let (cache, work, owner) = (Arc::downgrade(cache), Arc::downgrade(work), Arc::downgrade(target));
-            target.models.room_comes_from(Arc::new(move |bytes, label, free, protected, until| {
+            target.models.room_comes_from(Arc::new(move |asked, free| {
                 let cache = cache.upgrade().ok_or("cache unavailable")?;
                 let work = work.upgrade().ok_or("work shelf unavailable")?;
                 let owner = owner.upgrade().ok_or("model disk unavailable")?;
-                owner.admit(bytes, label, free, protected, &[&cache, &work], until)
+                owner.admit(asked, free, &[&cache, &work])
             }));
         }
     }
 
     #[cfg(test)]
     pub(super) fn make_room(&self, bytes: u64, label: &str, free: &dyn Fn() -> Option<u64>) -> Result<(), String> {
+        let patience = Patience { until: self.models.clock.monotonic() + super::comparison::Comparison::RPC, go_on: &|| true };
+        let file = self.models.cache_dir().join(label);
         self.admit(
-            bytes,
-            label,
+            &RoomAsked { label, what: super::reservations::RoomFor::File(&file, bytes), patience: &patience },
             free,
-            &BTreeSet::new(),
             &[self],
-            self.models.clock.monotonic() + super::comparison::Comparison::RPC,
         )
     }
 
-    pub(super) fn candidates<'a>(
+    /// The copies of these shelves on one disk, but for the `spared`, each asked about once: what the library has for it now.
+    pub(super) fn looked_at<'a>(
+        &self,
         shelves: &[&'a Self],
         disk: &super::Space,
-        pins: &BTreeSet<PathBuf>,
-        required: u128,
-        until: f64,
-    ) -> Result<Vec<super::recovery::Candidate<'a>>, String> {
-        let safe = Self::guarded(shelves, pins);
+        spared: &BTreeSet<PathBuf>,
+        patience: &Patience<'_>,
+    ) -> Result<Vec<Candidate<'a>>, String> {
         let mut seen = BTreeSet::new();
         let mut copies = Vec::new();
         for shelf in shelves {
@@ -134,127 +125,141 @@ impl CacheKeeper {
             for path in &paths {
                 if !path.ancestors().skip(1).any(|parent| paths.contains(parent))
                     && seen.insert(Resolved::of(path))
-                    && let Some(copy) = super::recovery::Candidate::inspect(shelf, path.clone(), disk, &safe, &runs)
+                    && let Some(copy) = Candidate::inspect(shelf, path.clone(), disk, spared, &runs)
                 {
                     copies.push(copy);
                 }
             }
         }
-        copies.sort_by_key(|copy| (copy.last, copy.path.clone()));
-        let mut proven = Vec::new();
-        let mut bytes = 0u128;
-        for mut copy in copies {
-            if bytes >= required {
+        let mut answers = true;
+        for copy in &mut copies {
+            answers = copy.look(patience)?;
+            if !answers {
                 break;
             }
-            if copy.shelf.models.clock.monotonic() >= until {
-                return Err("model comparison in progress, check again".into());
-            }
-            if copy.still_safe(disk, &Self::pins(shelves, pins)) && copy.prove(until)? {
-                bytes += u128::from(copy.bytes);
-                proven.push(copy);
-            }
         }
-        let current = Self::guarded(shelves, pins);
-        proven.retain(|copy| copy.still_safe(disk, &current));
-        Ok(proven)
+        if !answers {
+            // Nobody waits for the answer any more, or the library fell silent: what it said before that cannot be asked again, and holds no more.
+            patience.lasts(self.models.clock.as_ref())?;
+            copies.iter_mut().for_each(Candidate::unsay);
+        }
+        Ok(copies)
     }
 
-    fn pins(shelves: &[&Self], pins: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    /// Those of `copies` that go for `required` bytes, in the order they go, and those that stay: first goes what never came whole, then what the
+    /// library replaced or lost, and then the longest not run. Each is read to its end before it counts.
+    pub(super) fn going<'a>(
+        mut copies: Vec<Candidate<'a>>,
+        shelves: &[&Self],
+        disk: &super::Space,
+        pins: &BTreeSet<PathBuf>,
+        required: u128,
+        patience: &Patience<'_>,
+    ) -> Result<(Vec<Candidate<'a>>, Vec<Candidate<'a>>), String> {
+        let order = |copy: &Candidate<'_>| (copy.goes(), copy.last, copy.path.clone());
+        copies.sort_by_key(order);
+        let (mut going, mut staying) = (Vec::new(), Vec::new());
+        let mut bytes = 0u128;
+        for mut copy in copies {
+            if bytes < required && copy.goes().is_some() && copy.still_safe(disk, &Self::pins(shelves, pins)) {
+                copy.prove(patience)?;
+                if copy.goes().is_some() {
+                    bytes += u128::from(copy.bytes);
+                    going.push(copy);
+                    continue;
+                }
+            }
+            staying.push(copy);
+        }
+        let current = Self::pins(shelves, pins);
+        let (mut going, taken_up): (Vec<_>, Vec<_>) = going.into_iter().partition(|copy| copy.still_safe(disk, &current));
+        staying.extend(taken_up);
+        // One that turned out another file goes with those the library replaced.
+        going.sort_by_key(order);
+        Ok((going, staying))
+    }
+
+    /// The files no copy may go of: these, those of the cells and of the groups, and what is still coming of each.
+    pub(super) fn pins(shelves: &[&Self], pins: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
         let mut safe = pins.clone();
         for shelf in shelves {
             safe.extend(shelf.in_use(&shelf.uses.entries()));
-            safe.extend(shelf.held_of_groups());
+            safe.extend(shelf.held_paths().into_iter().flat_map(|(_, files)| files));
         }
-        safe
+        Self::with_halfway(safe)
     }
 
-    fn guarded(shelves: &[&Self], pins: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
-        let mut safe = Self::pins(shelves, pins);
-        for shelf in shelves {
-            safe.extend(shelf.unfinished());
-        }
-        safe
-    }
-
-    pub(super) fn admit(
-        &self,
-        bytes: u64,
-        label: &str,
-        free: &dyn Fn() -> Option<u64>,
-        pins: &BTreeSet<PathBuf>,
-        shelves: &[&Self],
-        until: f64,
-    ) -> Result<(), String> {
-        let measure = || free().ok_or_else(|| "model disk free space unknown".to_string());
-        let available = measure()?;
-        let missing = ModelFetcher::missing(bytes, available);
-        if missing == 0 {
+    pub(super) fn admit(&self, asked: &RoomAsked<'_>, free: &dyn Fn() -> Option<u64>, shelves: &[&Self]) -> Result<(), String> {
+        if self.models.shortage(asked, free)?.is_none() {
             return Ok(());
         }
+        self.models.after_the_stopped(asked.patience)?;
+        let Some(short) = self.models.shortage(asked, free)? else { return Ok(()) };
         let root = self.models.cache_dir();
         let disk = self.models.disks.under(&root).ok_or("model disk unknown")?;
-        let copies = Self::candidates(shelves, &disk, pins, missing, until)?;
-        self.reclaim(bytes, label, free, pins, shelves, RecoveryPlan { root, until, disk, copies })
+        let copies = self.looked_at(shelves, &disk, &Self::pins(shelves, &short.pins), asked.patience)?;
+        let (copies, staying) = Self::going(copies, shelves, &disk, &short.pins, short.missing, asked.patience)?;
+        copies.iter().chain(&staying).for_each(Candidate::write_down);
+        self.reclaim(asked, free, shelves, RecoveryPlan { root, disk, copies })
     }
 
     fn reclaim(
         &self,
-        bytes: u64,
-        label: &str,
+        asked: &RoomAsked<'_>,
         free: &dyn Fn() -> Option<u64>,
-        pins: &BTreeSet<PathBuf>,
         shelves: &[&Self],
         mut plan: RecoveryPlan<'_>,
     ) -> Result<(), String> {
-        let disk = &plan.disk;
         let copies = std::mem::take(&mut plan.copies);
-        let protected = || Self::pins(shelves, pins);
-        let measure = || free().ok_or_else(|| "model disk free space unknown".to_string());
         let mut possible: u128 = copies.iter().map(|copy| u128::from(copy.bytes)).sum();
         let mut left = copies.into_iter();
         while let Some(copy) = left.next() {
-            let available = measure()?;
-            let missing = ModelFetcher::missing(bytes, available);
-            if missing == 0 {
-                return Ok(());
-            }
-            if possible < missing {
+            let Some(short) = self.models.shortage(asked, free)? else { return Ok(()) };
+            if possible < short.missing {
                 break;
             }
             // No network I/O with a reservation or a shelf locked. A concurrent request
             // can claim a file while the controller is answering, so recheck under lock.
             possible -= u128::from(copy.bytes);
-            if !copy.available(plan.until)? {
-                continue;
+            match copy.stands(asked.patience)? {
+                Some(true) => {}
+                Some(false) => continue,
+                None => {
+                    // The library fell silent: nothing more goes by its word.
+                    possible = 0;
+                    break;
+                }
             }
             let mut book = self.models.book.lock().unwrap_or_else(PoisonError::into_inner);
             let _guards: Vec<_> = shelves.iter().map(|s| s.busy.lock().unwrap_or_else(PoisonError::into_inner)).collect();
-            plan.check(&self.models, &mut book, pins, bytes)?;
-            if copy.remove(disk, &protected, || {
+            plan.check(&self.models, asked.patience)?;
+            let (bytes, pins) = book.need(&self.models, asked)?;
+            let protected = || Self::pins(shelves, &pins);
+            if copy.remove(&plan.disk, &protected, || {
                 let safe = protected();
                 let rest: u128 = left
                     .as_slice()
                     .iter()
-                    .filter(|other| other.still_safe(disk, &safe))
+                    .filter(|other| other.still_safe(&plan.disk, &safe))
                     .map(|other| u128::from(other.bytes))
                     .sum();
-                let now = measure()?;
+                let now = free().ok_or("model disk free space unknown")?;
                 let need = ModelFetcher::missing(bytes, now);
                 let capacity = rest + u128::from(copy.bytes);
                 if capacity < need {
-                    return Err(self.models.no_room_words(label, bytes, now, need - capacity));
+                    return Err(self.models.no_room_words(asked.label, bytes, now, need - capacity));
                 }
                 Ok(need > 0)
             })? {
                 self.forget_figures();
             }
         }
-        let available = measure()?;
-        let missing = ModelFetcher::missing(bytes, available);
-        if missing == 0 {
-            return Ok(());
+        match self.models.shortage(asked, free)? {
+            None => Ok(()),
+            Some(short) => {
+                let missing = short.missing.saturating_sub(possible);
+                Err(self.models.no_room_words(asked.label, short.bytes, short.free, missing))
+            }
         }
-        Err(self.models.no_room_words(label, bytes, available, missing.saturating_sub(possible)))
     }
 }

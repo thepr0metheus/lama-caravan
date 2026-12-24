@@ -147,20 +147,11 @@ impl LlamaLaunch {
         self.cells.table.holds(&self.id, &self.cell)
     }
 
-    /// A start that failed says why, and gives its port back: no run of it holds the port.
-    fn fail(&self, words: &str) {
-        self.cells.table.say(&self.id, &json!({"phase": "error", "error": words}));
-        self.cells.table.release(&self.cell);
-    }
-
-    fn cancelled(&self) {
-        Log::line(&format!("[llama-node] {} start cancelled — the cell was stopped mid-download", self.id));
-    }
-
     fn fetch(&self, use_cache: bool) -> Result<Fetched, AppError> {
         let (models, _) = self.cells.shelf(self.work);
+        let caller = self.cells.table.caller(&self.cell);
         let (model, mmproj, spec) =
-            models.download_all(&self.model, &self.mmproj, &self.spec, use_cache, &self.id, self.hints.as_ref())?;
+            models.download_all(&self.model, &self.mmproj, &self.spec, use_cache, &caller, self.hints.as_ref())?;
         Ok(Fetched { model, mmproj, spec })
     }
 
@@ -241,8 +232,7 @@ impl LlamaLaunch {
         // A Stop that arrived while the files came has already dropped the cell and unregistered it. Starting now would resurrect a process nobody owns: exactly how a llama-server once survived with 10.7 GB of VRAM while the board showed
         // its port as stopped.
         if !self.holds() {
-            self.cancelled();
-            return Err(AppError::new(""));
+            return Err(AppError::new("the cell was stopped"));
         }
         let sizing = self.cell.facts().ram_sizing;
         // What the machine's other cells promise right now, beside the machine and its residents the scope is bounded by (issue #203).
@@ -261,20 +251,7 @@ impl LlamaLaunch {
 
     fn run(mut self) {
         let fetched = self.ensure_runtime().and_then(|()| self.fetch(self.cache_models));
-        let files = match fetched {
-            Ok(files) => files,
-            Err(error) => {
-                if self.holds() {
-                    self.fail(&error.message);
-                }
-                return;
-            }
-        };
-        // Stopped while the files came: nothing more is said or written for a start that no longer holds the port.
-        if !self.holds() {
-            self.cancelled();
-            return;
-        }
+        let Some(files) = self.cells.goes_on(&self.cell, fetched) else { return };
         // What its files weigh here: what the board counts its reading against while it loads.
         let weight = self.cells.table.splits().bytes_of(&[files.model.clone(), files.mmproj.clone(), files.spec.clone()]);
         self.cells.table.say(&self.id, &json!({"phase": "loading", "modelBytes": weight}));
@@ -283,12 +260,7 @@ impl LlamaLaunch {
         let log_path = self.cells.logs.path(crate::cells::logs::CellLogs::LLAMA, &self.id);
         let (mut runtime, mut result) = match self.launched(&files, &log_path) {
             Ok(done) => done,
-            Err(error) => {
-                if self.holds() {
-                    self.fail(&error.message);
-                }
-                return;
-            }
+            Err(error) => return self.cells.start_ended(&self.cell, &error.message),
         };
         if let Some(again) = self.after_corruption(&files, &result, &log_path) {
             match again {
@@ -305,14 +277,14 @@ impl LlamaLaunch {
     fn after_corruption(&self, files: &Fetched, result: &Value, log_path: &Path) -> Option<Option<(Map<String, Value>, Value)>> {
         let ok = result.get("ok") == Some(&Value::Bool(true));
         let error = Coerce::text(result.get("error"));
-        if ok || !self.cache_models || !ModelFetcher::is_corruption_error(&error) {
+        if ok || !self.cache_models || !ModelFetcher::is_corruption_error(&error) || !self.holds() {
             return None;
         }
         let (_, keeper) = self.cells.shelf(self.work);
         let paths: Vec<PathBuf> =
             [&files.model, &files.mmproj, &files.spec].into_iter().filter(|path| !path.is_empty()).map(PathBuf::from).collect();
         if let Err(why) = keeper.remove_damaged_copies(&self.id, &paths) {
-            self.fail(&why.message);
+            self.cells.start_ended(&self.cell, &why.message);
             return Some(None);
         }
         self.cells.table.say(
@@ -326,9 +298,7 @@ impl LlamaLaunch {
         match done {
             Ok(done) => Some(Some(done)),
             Err(error) => {
-                if self.holds() {
-                    self.fail(&error.message);
-                }
+                self.cells.start_ended(&self.cell, &error.message);
                 Some(None)
             }
         }
@@ -338,7 +308,7 @@ impl LlamaLaunch {
         if result.get("ok") != Some(&Value::Bool(true)) {
             let said =
                 if Coerce::truthy(result.get("error")) { Coerce::text(result.get("error")) } else { "start failed".to_string() };
-            self.fail(&said);
+            self.cells.start_ended(&self.cell, &said);
             return;
         }
         if !self.holds() {

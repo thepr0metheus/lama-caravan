@@ -6,6 +6,7 @@
 use super::StartRequest;
 use crate::cells::Cells;
 use crate::cells::table::{Cell, CellTable};
+use crate::errors::AppError;
 use crate::log::Log;
 use serde_json::{Value, json};
 use std::sync::{Arc, MutexGuard};
@@ -37,6 +38,29 @@ impl Cells {
             Some(busy) => Err(busy),
             None => Ok(StartTurn { cells: self, cell, _one: one }),
         }
+    }
+
+    /// What a start of `cell` goes on with once its files came; `None` when it ends there. One way for every kind of start (issue #763).
+    pub(crate) fn goes_on<T>(&self, cell: &Arc<Cell>, came: Result<T, AppError>) -> Option<T> {
+        match came {
+            Ok(came) if self.table.holds(&cell.id, cell) => return Some(came),
+            Ok(_) => Self::start_cancelled(cell),
+            Err(error) => self.start_ended(cell, &error.message),
+        }
+        None
+    }
+
+    /// A start ended with no process: it says why, and gives its port back. A cell stopped meanwhile is another one now, and hears nothing of it.
+    pub(crate) fn start_ended(&self, cell: &Arc<Cell>, words: &str) {
+        if !self.table.holds(&cell.id, cell) {
+            return Self::start_cancelled(cell);
+        }
+        self.table.say(&cell.id, &json!({"phase": "error", "error": words}));
+        self.table.release(cell);
+    }
+
+    fn start_cancelled(cell: &Cell) {
+        Log::line(&format!("[llama-node] {} start cancelled — the cell was stopped before its process began", cell.id));
     }
 
     /// The refusal when `cell` already runs or its start is under way: `underWay`, for whoever wanted the cell up, and how far it came
