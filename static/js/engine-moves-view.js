@@ -1,8 +1,7 @@
 // The strip over the table of engine IDs on /engines (issue #760, the owner's choice of 2026-12-23): a line for each engine that has something to say — builds on an
 // old version while a newer one is installed, commands an agent offered for the new version, what came of the last move, old versions no build stands on, what was
-// deleted — with its buttons beside it. A line says one thing at a time (EngineAges `kind`), stands by the engine's name and stays in its place when a press changes
-// its words. What it moves and deletes is asked in the two windows it opens; a press on «Put back» or «✕» is written at once. The page starts, stops and installs
-// nothing here. For an administrator only: the others have nothing to press. It is drawn with the block of the engine IDs, on every drawing of it.
+// deleted — with its buttons beside it. A line keeps every unresolved refusal beside the current restart, stands by the engine's name and stays in its place when a press changes
+// its words. What it moves and deletes is asked in the two windows it opens; a press on «Put back» or «✕» is written at once. The controller restarts running builds after a move. For an administrator only: the others have nothing to press. It is drawn with the block of the engine IDs, on every drawing of it.
 import { EngineAges } from "./engine-ages.js";
 import { EngineMoveWindow } from "./engine-move-window.js";
 import { EngineMovesRoom } from "./engine-moves-room.js";
@@ -80,7 +79,7 @@ export class EngineMovesView {
       + ` data-t-id="${engine}" data-t-state="${ages.going ? "removing" : ages.kind}" data-t-tone="${tone}">`
       + `<div class="engine-moves-say"><p class="engine-moves-words" dir="auto"${this.reasons(ages)}>${tone === "good" && !ages.going ? `${Icon.svg("done", 14)} ` : ""}${says.join(escapeHtml(t("engineMovesStop")))}</p>`
       + `<div class="engine-moves-acts">${acts.filter(Boolean).map(button).join("")}</div>${this.answerHtml(ages)}</div>`
-      + `${new Button({ kind: "icon", icon: "close", label: away, title: away, disabled: shut, attrs: this.actAttrs(tone === "warn" ? "hide" : "close", engine) }).html()}</div>`;
+      + `${new Button({ kind: "icon", icon: "close", label: away, title: away, disabled: shut || !!ages.restarting, attrs: this.actAttrs(tone === "warn" ? "hide" : "close", engine) }).html()}</div>`;
   }
 
   actAttrs(act, engine) {
@@ -107,14 +106,15 @@ export class EngineMovesView {
 
   /** Why the builds that did not start did not, for the one who holds the mouse over their names: the machine's page says it whole. */
   reasons(ages) {
-    const failed = ages.kind === "failed" ? ages.moved.failed : [];
-    const said = failed.map((build) => IsolatedWords.text("engineMovesNamed", { names: EngineMovesWords.build(ages, build), why: this.words.why(build.why) }));
+    const failed = ages.kind === "restart" ? [...ages.restartFailures, ...ages.stayed] : ages.kind === "failed" ? ages.moved.failed : [];
+    const said = failed.map((build) => IsolatedWords.text("engineMovesNamed", { names: EngineMovesWords.build(ages, build), why: build.why ? this.words.why(build.why) : build.error }));
     return said.length ? ` title="${escapeHtml(said.join("\n"))}"` : "";
   }
 
   /** What the line of an engine says and offers: `says` — its sentences as markup, `acts` — `[act, look, words]` of its buttons. */
   said(ages) {
     const say = (key, words, vars) => IsolatedWords.html(key, words, vars), { kind, going, stuck, done } = ages;
+    if (kind === "restart") return this.restart(ages, this.engineName(ages.engine), say);
     const line = this[{ failed: "failed", moved: "moved", offers: "older", move: "older", old: "free", removed: "removed" }[kind]](ages, this.engineName(ages.engine), say);
     // While a version goes the line says that and nothing else: what is said next depends on how it ends.
     if (going) return { ...line, says: [say("engineMovesRemoving", { engine: this.engineName(ages.engine), version: ages.short(going.version) })] };
@@ -128,7 +128,39 @@ export class EngineMovesView {
     return { tone: "bad", says, acts: [["retry", "main", t("trainRetry")], ...line.acts.map((act) => act && [act[0], act[1] === "main" ? "plain" : act[1], act[2]])] };
   }
 
-  /** Builds of the last move did not start on the version: they go back, and the old version is not offered to be deleted. */
+  /** Never let a long drain hide a refusal. The two return buttons have disjoint targets. */
+  restart(ages, engine, say) {
+    const { restarting: job, restartFailures: failed, stayed } = ages, says = [], acts = [];
+    const names = (jobs) => jobs.map((one) => EngineMovesWords.build(ages, one));
+    const refused = failed.length + stayed.length;
+    if (job) {
+      const key = job.silent ? "engineRestartSilent" : job.phase === "draining" ? "engineRestartDrain" : "engineRestartNow";
+      const name = EngineMovesWords.build(ages, job);
+      says.push(say(key, { engine, name, version: ages.short(job.to.version) }));
+      const [back] = ages.restartBack([job]);
+      if (back && ["queued", "draining"].includes(job.phase)) {
+        const version = ages.short(back.from.version);
+        acts.push(["undoRestart", refused ? "plain" : "main", IsolatedWords.text(refused ? "engineRestartBackNamed" : "engineMovesBackOne", { name, version })]);
+      }
+    }
+    if (!job && refused === 1) {
+      const [one] = failed.length ? failed : stayed;
+      says.push(say(failed.length ? "engineRestartFailed" : "engineRestartStayed", { engine, name: EngineMovesWords.build(ages, one),
+        version: ages.short(one.to.version), why: one.why ? this.words.why(one.why) : one.error }));
+    } else if (refused) {
+      if (failed.length) says.push(say(failed.length === 1 ? "engineMovesFailedOne" : "engineMovesFailedMany", { names: names(failed) }));
+      if (stayed.length) says.push(say(stayed.length === 1 ? "engineRestartStayedOne" : "engineRestartStayedMany", { names: names(stayed) }));
+      if (!job) says[0] = `<bdi>${escapeHtml(engine)}</bdi> · ${says[0]}`;
+    }
+    const back = ages.restartBack(failed.length ? failed : stayed);
+    if (back.length && (failed.length || !job)) {
+      const text = back.length > 1 ? t("engineMovesBackThem") : IsolatedWords.text("engineMovesBackOne", { version: ages.short(back[0].from.version) });
+      acts.push([failed.length ? "undoFailed" : "undoStayed", "main", text]);
+    }
+    if (job?.silent || stayed.length) acts.push(this.removal(ages));
+    return { tone: refused ? "bad" : "plain", says, acts };
+  }
+
   failed(ages, engine, say) {
     const { to, builds, started, failed, back } = ages.moved, figure = (list) => Counting.of(lang).figure(list.length);
     const ends = failed.filter((build) => build.back), one = failed.length === 1;
@@ -202,6 +234,9 @@ export class EngineMovesView {
     else if (act === "open") void this.moving.open(engine);
     else if (act === "rest") void this.moving.open(engine, ages.last.to);
     else if (act === "offers") void this.openOffers(EngineAges.target(ages.newest).number);
+    else if (act === "undoRestart") void moves.back(engine, [ages.restarting.cellId]);
+    else if (act === "undoFailed") void moves.back(engine, cells(ages.restartBack(ages.restartFailures)));
+    else if (act === "undoStayed") void moves.back(engine, cells(ages.restartBack(ages.stayed)));
     else if (act === "back") void moves.back(engine, cells(ages.moved.back));
     else if (act === "failed") void moves.back(engine, cells(ages.moved.failed.filter((build) => build.back)));
     else if (act === "remove") this.removing.open(engine);

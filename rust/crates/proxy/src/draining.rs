@@ -51,8 +51,10 @@ impl Draining {
         let mut pids = BTreeSet::new();
         if let Some(ids) = &config.drains {
             pids.extend(ids);
-        } else if let Some(state) = &previous {
-            // Older controllers hand over the socket but not the list.
+        }
+        if let Some(state) = &previous {
+            // Even a controller that passes a list cannot name a proxy orphaned by a cold restart.
+            // The previous writer releases the lock only after publishing its own active requests.
             pids.extend(state.get("pid").and_then(Value::as_u64).and_then(|pid| u32::try_from(pid).ok()));
             if let Some(drains) = state.get("drains").and_then(Value::as_array) {
                 pids.extend(drains.iter().filter_map(Value::as_u64).filter_map(|pid| u32::try_from(pid).ok()));
@@ -198,6 +200,24 @@ impl Draining {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cold_controller_cannot_name_the_proxies_still_answering() {
+        let root = std::env::temp_dir().join(format!("caravan-drain-reboot-{}", std::process::id()));
+        let config = ProxyConfig::from_lookup(|name| match name {
+            "CARAVAN_RUST_ENTRY_PORT" => Some("23998".to_string()),
+            "CARAVAN_DATA_DIR" => Some(root.display().to_string()),
+            EntrySocket::DRAINS => Some("[]".to_string()),
+            _ => None,
+        })
+        .unwrap();
+        fs::create_dir_all(config.state_file.parent().unwrap()).unwrap();
+        fs::write(&config.state_file, json!({"time":99, "pid":31, "drains":[29]}).to_string()).unwrap();
+        let before = Draining::before(&config, || 100.0);
+        assert_eq!(before.pids, BTreeSet::from([29, 31]));
+        assert!(Draining::before(&config, || 200.0).empty());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn a_drain_may_cross_the_second_but_never_advance_the_aggregate_clock() {

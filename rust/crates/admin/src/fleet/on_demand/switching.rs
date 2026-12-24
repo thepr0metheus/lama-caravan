@@ -50,6 +50,7 @@ impl OnDemandGroups<'_> {
             return self.stop_and_switch_on(&id, &cell);
         }
         let _membership = self.app.on_demand.membership();
+        crate::fleet::engine_moves::EngineMoves::of(self.app).reserved(&id)?;
         let (group, switched) = self.app.admin.saving(|doc| {
             let rules = GroupRules::of(self.app, &*doc);
             let mut group = rules.kept.group(&id)?;

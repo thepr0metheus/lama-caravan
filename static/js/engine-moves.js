@@ -45,7 +45,7 @@ export class EngineMoves {
   /** The next look, where something goes on by itself. */
   wait() {
     this.clock.clearTimeout(this.timer);
-    const pace = this.engines.some((one) => one.going) ? "goes" : this.engines.some((one) => one.moved?.builds.some((build) => build.state === "waits")) ? "waits" : "";
+    const pace = this.engines.some((one) => one.going || one.restarting) ? "goes" : this.engines.some((one) => one.restarts.length || one.moved?.builds.some((build) => build.state === "waits")) ? "waits" : "";
     this.timer = pace ? this.clock.setTimeout(() => this.look(), EngineMoves.BEAT[pace]) : 0;
   }
 

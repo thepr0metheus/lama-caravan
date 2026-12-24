@@ -307,6 +307,11 @@ impl<'app> CellOps<'app> {
 
     /// What the board's buttons ask: start, stop, restart, enable, disable — of the cell `cellId` names.
     pub fn action(&self, body: &Value) -> Result<Value, AppError> {
+        self.act(body, true)
+    }
+
+    /// Stops made as part of a swap or restart do not cancel the restart itself.
+    pub(crate) fn act(&self, body: &Value, by_hand: bool) -> Result<Value, AppError> {
         let action = Coerce::stripped(body.get("action")).to_lowercase();
         if !matches!(action.as_str(), "start" | "stop" | "restart" | "enable" | "disable") {
             return Err(AppError::new("action must be start, stop, restart, enable, or disable"));
@@ -317,7 +322,9 @@ impl<'app> CellOps<'app> {
         let answered = |result: Value| json!({"ok": Coerce::truthy(result.get("ok")), "hostId": host_id, "cellId": id, "action": action, "result": result});
         let stop_body = json!({"hostId": host_id, "cellId": id});
         if action == "stop" {
-            return Ok(answered(start.stop(&stop_body)?));
+            let stop = || start.stop(&stop_body);
+            let result = if by_hand { super::engine_moves::EngineMoves::of(self.app).stop_by_hand(&id, stop)? } else { stop()? };
+            return Ok(answered(result));
         }
         let starts = matches!(action.as_str(), "start" | "restart");
         // The start is let through, and made, before the memory is weighed and before a restart stops anything: the cards of an

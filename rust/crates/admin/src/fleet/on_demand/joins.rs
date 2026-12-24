@@ -91,8 +91,20 @@ impl OnDemandGroups<'_> {
         }
     }
 
+    /// A pending join names its group. A transferred member already belongs to one.
+    fn pending_membership(&self, cell: &str) -> Result<MutexGuard<'_, ()>, AppError> {
+        let group = self.app.admin.read(|doc| {
+            let row = Pending::of(doc, cell)?;
+            row.group().map(str::to_string).or_else(|| Kept::of(doc).group_of(cell).map(|group| group.id))
+        });
+        self.accept_restarts(group.as_deref(), [cell])
+    }
+
     /// The assembly `cell` one step on: its machine asked, and what it said done.
     fn settle(&self, turn: &Turn<'_>, cell: &str) {
+        if self.pending_membership(cell).is_err() {
+            return;
+        }
         let asked = match self.app.admin.read(|doc| self.next(doc, cell)) {
             Ok(Next::Asks(group)) => group,
             Ok(Next::Rests) => return,
@@ -104,6 +116,10 @@ impl OnDemandGroups<'_> {
         let mut held = self.hold_copies(turn, &asked, &[cell.to_string()], &Ask::AGAIN);
         // A wait that goes on is no change of the document: whatever else came of the ask is decided in the write that does it.
         if self.app.admin.read(|doc| held.waits(self.app, doc)).is_ok_and(|waits| !waits.is_empty()) {
+            // Even without a write, an answer for outdated settings would let the machine release the files.
+            if self.pending_membership(cell).is_err() {
+                return;
+            }
             drop(self.waiting(turn, &held));
         } else if asked.cells.iter().any(|one| one == cell) {
             self.told(turn, &asked, cell, held);
@@ -113,6 +129,8 @@ impl OnDemandGroups<'_> {
                     Log::line(&format!("[on-demand] {cell} joined the group {}: its machine keeps its files", asked.id));
                 }
                 Ok(_) => {}
+                // A restart won during the ask. The pending row still owns its files and retries next pass.
+                Err(why) if why.said.as_ref().is_some_and(|said| said.key == "engineRestartBusy") => {}
                 Err(_) => drop(self.take_back(turn, &asked.host, cell)),
             }
         }
@@ -167,6 +185,7 @@ impl OnDemandGroups<'_> {
     /// The row of `cell` ends as `decides` by the document of this very write: somebody may have changed it since any look before. It is over, and the
     /// row goes; or a refusal stands in the group's list until somebody has read it. The machine keeps the files only where a group holds the assembly.
     fn ends(&self, turn: &Turn<'_>, cell: &str, decides: impl FnOnce(&Document) -> Result<Next, AppError>) {
+        let Ok(membership) = self.pending_membership(cell) else { return };
         let mut turned_down = None;
         let host = self.app.admin.saving(|doc| match (decides(doc), Pending::of(doc, cell)?.stands) {
             (Ok(Next::Over), _) => {
@@ -179,6 +198,7 @@ impl OnDemandGroups<'_> {
             }
             _ => None,
         });
+        drop(membership);
         if let Some(line) = turned_down {
             Log::line(&line);
         }

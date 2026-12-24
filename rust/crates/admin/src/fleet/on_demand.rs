@@ -41,10 +41,10 @@ mod by_hand;
 mod cards;
 mod clearing;
 mod course;
-mod demand;
+pub(crate) mod demand;
 mod evict;
 mod failures;
-mod hands;
+pub(crate) mod hands;
 mod holders;
 mod joining;
 mod joins;
@@ -94,7 +94,7 @@ impl<'app> OnDemandGroups<'app> {
     /// How many times a new id is drawn before the draw is given up: four random bytes meet a taken name about never.
     const DRAWS: usize = 8;
 
-    /// The desk of `app`.
+    /// The group desk of this controller.
     pub fn of(app: &'app App) -> Self {
         Self { app }
     }
@@ -126,13 +126,14 @@ impl<'app> OnDemandGroups<'app> {
             (OnDemandGroup::slice_of(body.get("sliceMinutes"))?, OnDemandGroup::wait_of(body.get("waitSeconds"))?);
         let asked = Self::cells_of(body.get("cellIds"))?;
         let turn = self.app.on_demand.turns.take(&asked);
+        drop(self.accept_restarts(None, asked.iter().map(String::as_str))?);
         let (id, created_at) = (self.fresh_id()?, self.app.now_whole());
         let group = OnDemandGroup { id, host, cards, cells: Vec::new(), slice_minutes, wait_seconds, created_at, on: false };
         self.app.admin.read(|doc| GroupRules::of(self.app, doc).form(group.clone(), &asked))?;
         // The copies of the assemblies the group is made with are asked of its machine's shelf as they are for one added later (issue #303):
         // a shelf that cannot hold them is no machine to make this group on, and the words of that are heard before a group is made.
         let mut held = self.hold_copies(&turn, &group, &asked, &Ask::PRESS);
-        let made = self.write_group(|doc| {
+        let made = self.write_group(&group.id, asked.iter().map(String::as_str), |doc| {
             let rules = GroupRules::of(self.app, &*doc);
             let mut made = rules.form(group.clone(), &asked)?;
             if !asked.is_empty() {
@@ -168,6 +169,7 @@ impl<'app> OnDemandGroups<'app> {
     pub fn change(&self, body: &Value) -> Result<Value, AppError> {
         let id = Self::group_id(body)?;
         let _membership = self.app.on_demand.membership();
+        crate::fleet::engine_moves::EngineMoves::of(self.app).reserved(&id)?;
         let said = |key: &str| body.get(key).filter(|said| !said.is_null());
         let cards = said("cards").map(|cards| OnDemandGroup::cards_of(Some(cards))).transpose()?;
         let slice = said("sliceMinutes").map(|slice| OnDemandGroup::slice_of(Some(slice))).transpose()?;
@@ -228,11 +230,13 @@ impl<'app> OnDemandGroups<'app> {
     }
 
     /// A group written as `change` makes it of the document, the switch's passes held out of the change.
-    fn write_group(
+    fn write_group<'c>(
         &self,
+        id: &str,
+        cells: impl IntoIterator<Item = &'c str>,
         change: impl FnOnce(&mut Document) -> Result<OnDemandGroup, AppError>,
     ) -> Result<OnDemandGroup, AppError> {
-        let _membership = self.app.on_demand.membership();
+        let _membership = self.accept_restarts(Some(id), cells)?;
         self.app.admin.saving(|doc| {
             let group = change(doc)?;
             Self::put(doc, &group);
@@ -242,11 +246,6 @@ impl<'app> OnDemandGroups<'app> {
 
     fn put(doc: &mut Document, group: &OnDemandGroup) {
         Topology::of(doc).named(Self::SECTION).insert(group.id.clone(), group.json());
-    }
-
-    fn group_id(body: &Value) -> Result<String, AppError> {
-        let id = Coerce::stripped(body.get("groupId"));
-        if id.is_empty() { Err(AppError::new("groupId is required")) } else { Ok(id) }
     }
 
     /// The assemblies a new group starts with: none where the request names none, else every one by its id.

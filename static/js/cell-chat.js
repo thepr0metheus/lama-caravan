@@ -327,7 +327,7 @@ export class CellChat {
     const queue = async () => ({ ...await this.messages.send(cellId, body), queued: true });
     const straight = async () => ({ state: "done", answer: await this.call("/api/cell-talk", { method: "POST", body: JSON.stringify(body) }), queued: member });
     const [first, second, elsewhere] = member ? [queue, straight, (err) => err?.status === 409 && !err.data?.key]
-      : [straight, queue, (err) => err?.data?.key === "cellTalkNotOnCard"];
+      : [straight, queue, (err) => ["cellTalkNotOnCard", "cellTalkRestarting"].includes(err?.data?.key)];
     try {
       return await first().catch((err) => {
         if (!elsewhere(err)) throw err;

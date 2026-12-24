@@ -45,8 +45,8 @@ PINS = [
     # ── «Перевести сборки …»: what it opens with
     ("move_opens", "", moving() + "return [v.title, v.choices, seen(v.win.hit('.engine-move-to')), v.all, v.rows, v.notes, v.deed, v.win.querySelectorAll('[data-engine-ticks=\"find\"]').length]; })()",
      said(["Перевести сборки Basalt", ["> 0.10.0 · E21 · новая", "0.8.0 · E33", "0.6.0 · E22"], "На версию 0.10.0 · E21 · новая 0.8.0 · E33 0.6.0 · E22 стоит на alpha-pc", ["+", "Все сборки со старых версий", "3 из 3"], BASALT_ROWS,
-           ["Настройки переедут все.", "Ничего не остановится: 3 сборки работают и возьмут 0.10.0 после перезапуска."], "Перевести 3 сборки", 0]),
-     "Окно открыто на новой версии, все сборки старых версий отмечены; одно имя у двух сборок — рядом стоит, какая это; окно говорит, что ничего не остановится"),
+           ["Настройки переедут все.", "Перезапустятся на 0.10.0 по очереди (3). Начатые ответы завершатся. Новые запросы подождут."], "Перевести 3 сборки", 0]),
+     "Окно открыто на новой версии, все сборки старых версий отмечены; одно имя у двух сборок — рядом стоит, какая это; окно называет число перезапусков и объясняет ожидание"),
 
     ("move_from_two_versions", "", moving("ik-llama-cpp") + "return [v.choices, v.rows, v.notes, v.deed]; })()",
      said([["> 23.12 · E35 · новая", "22.12 · E29", "t0002 · E30"], [["+", "quartz-9b", "t0002"], ["+", "quartz-20b", "22.12"]],
@@ -71,9 +71,9 @@ PINS = [
      "Причины, по которым сборку смотрит человек: значение не берут, команды нет, такая же уже есть, станет такой же, перевести нельзя. Что человек видел, уходит в запись"),
 
     ("move_says_what_begins_to_act", "", moving("basalt", """(c) => { c.woken["north-7b"] = [{ alias: "a", name: "Ступень", value: "17" }, { alias: "b", name: "Быстрый путь", value: false }]; }""")
-     + """const out = [v.rows[0], v.win.querySelectorAll(".engine-ticks-why.is-soft").length, v.all, v.notes[0], v.deed]; await v.go(); return [...out, v.calls.at(-1)[1].builds[0]]; })()""",
+     + """const out = [v.rows[0], v.win.querySelectorAll(".engine-ticks-why.is-soft").length, v.all, v.notes[1], v.deed]; await v.go(); return [...out, v.calls.at(-1)[1].builds[0]]; })()""",
      said([["+", "north-7b", "работает · 0.8.0", "на 0.10.0 начнёт действовать настройка «Ступень» со значением «17»", "на 0.10.0 начнёт действовать настройка «Быстрый путь» со значением «выкл»"], 2,
-           ["+", "Все сборки со старых версий", "3 из 3"], "Настройки переедут все.", "Перевести 3 сборки", {"cellId": "c330a", "rowId": "r-E33", "lost": [], "woken": ["a", "b"], "same": None}]),
+           ["+", "Все сборки со старых версий", "3 из 3"], "Сборки, в которых начнут действовать настройки (1).", "Перевести 3 сборки", {"cellId": "c330a", "rowId": "r-E33", "lost": [], "woken": ["a", "b"], "same": None}]),
      "Настройка молчала на старой версии и заработает на новой: окно называет её и значение. Терять нечего, поэтому галочка стоит и строка не жёлтая"),
 
     ("move_says_a_value_that_is_a_place", "", moving("basalt", """(c) => { const lost = (name, value) => ({ alias: name, name, value, known: true });
@@ -314,6 +314,87 @@ PINS = [
      said(["Удалить старые версии Basalt", True, [["×", "0.8.0 E33", "347 МиБ", "на ней 3 сборки, сначала переведите их"], ["+", "0.6.0 E22", "291 МиБ"]],
            ["С alpha-pc уйдёт папка версии 0.6.0.", "Из Каравана уйдёт айдишник E22 с его командами.", NO_RETURN], "Удалить 1 версию · 291 МиБ"]),
      "До перевода: версию со сборками отметить нельзя, свободная отмечена; окно называет, что уйдёт и чего не вернуть"),
+
+    ("restart_a_run_left_behind", "", removing(more="""await v.moved("basalt");""") + """
+        const buttons = v.win.querySelectorAll('[data-t="engine-restart"]'), first = buttons[0];
+        v.caravan.move = () => {};
+        v.doc.fire("click", { target: first }); await settle();
+        return [buttons.length, seen(first), v.calls.at(-1)]; })()""",
+     said([3, "Перезапустить на 0.10.0", ["engine-moves/move", {"engine": "basalt", "restart": "c330a", "to": TO_NEW}]]),
+     "У прежнего процесса кнопка называет сохранённую версию и просит перезапустить одну сборку"),
+
+    ("silent_restart_button", "", removing(more="""await v.moved("basalt");""") + """
+        const ages=v.page.moves.of("basalt");
+        ages.restarts=[{cellId:"c330a",phase:"queued",silent:true,to:ages.last.to}]; v.page.moves.paint();
+        return [...v.win.querySelectorAll('[data-t="engine-restart"]')].map(b=>!!b.disabled); })()""",
+     said([True,False,False]), "Молчащая машина не выключает кнопки перезапуска других сборок"),
+
+    ("live_restart_first", "", """await (async () => {
+        const v=await Visit.open(); await v.moved("basalt"); const a=v.page.moves.of("basalt");
+        const sleeping={cellId:"c330a",name:"quiet",phase:"queued",silent:true,to:a.last.to};
+        const waiting={cellId:"c331a",name:"waiting",phase:"queued",to:a.last.to};
+        const running={cellId:"c332a",name:"working",phase:"draining",to:a.last.to};
+        a.restarts=[sleeping,waiting,running]; v.page.moves.paint();
+        const first=v.words("basalt").includes("working");
+        a.restarts=[sleeping,waiting]; const second=a.restarting.name;
+        a.restarts=[sleeping]; return [first,second,a.restarting.name]; })()""",
+     said([True,"waiting","quiet"]), "Полоса показывает текущую сборку и только потом молчащую машину"),
+
+    ("restart_time", "", moving(before="""(c) => { const preview = c.preview.bind(c); c.preview = (args) => {
+        const plan = preview(args); plan.builds[0].healthSeconds = 16.7; return plan; }; }""")
+     + """return v.rows.flat().filter((line) => line.includes("загружалась")); })()""",
+     said(["north-7b загружалась около 17 с."]), "Срок загрузки есть только у сборки с замером"),
+
+    ("restart_and_two_failures", "", """await (async () => {
+        const results = [];
+        for (const act of ["undoRestart", "undoFailed"]) {
+          const v = await Visit.open(); await v.moved("basalt"); const a = v.page.moves.of("basalt");
+          a.restarts = a.last.builds.slice(0,3).map((b,i) => ({...b, to:a.last.to, phase:i ? "failed" : "draining", why:i ? {error:"exit "+i} : null}));
+          v.page.moves.paint();
+          const text=v.words("basalt"), tip=v.line("basalt").hit(".engine-moves-words").getAttribute("title") || "";
+          results.push([text.includes("north-7b дописывает"),text.includes("Не запустились"),text.includes("c331a"),text.includes("c332a"),tip.includes("exit 1"),tip.includes("exit 2")]);
+          if (v.line("basalt").querySelector('[data-engine-moves-act="'+act+'"]')) await v.press(act,"basalt");
+          results.push(v.calls.at(-1)?.[1].cells || []);
+        }
+        return results; })()""", said([[True]*6, ["c330a"], [True]*6, ["c331a","c332a"]]),
+     "У идущей работы и двух отказов свои кнопки возврата и причины"),
+
+    ("restart_stayed_together", "", """await (async () => {
+        const v = await Visit.open(); await v.moved("basalt"); const a = v.page.moves.of("basalt");
+        a.restarts = a.last.builds.slice(0,3).map((b,i) => ({...b, to:a.last.to, phase:i ? "stayed" : "failed",
+          why:i ? {error:"x",key:"engineRestartSpared",params:{name:"north-7b",version:"0.10.0"}} : {error:"exit 1"}}));
+        for (const b of a.last.builds) b.state="failed";
+        for (const engine of v.page.moves.engines) if (engine!==a) engine.last=null;
+        v.page.moves.paint(); v.page.moves.wait();
+        const text=v.words("basalt"), tip=v.line("basalt").hit(".engine-moves-words").getAttribute("title") || "";
+        const result=[text.includes("Не запустилась"),text.includes("Остались на прежней версии"),text.includes("c331a"),text.includes("c332a"),tip.includes("не запустилась на"),v.clock.next?.ms];
+        if (v.line("basalt").querySelector('[data-engine-moves-act="undoFailed"]')) await v.press("undoFailed","basalt");
+        return [...result,v.calls.at(-1)?.[1].cells || []]; })()""", said([True,True,True,True,True,15000,["c330a"]]),
+     "Отказ и оставшиеся сборки названы, возврат только упавшей и опрос до ручного исправления"),
+
+    ("restart_newer_version", "", """await (async () => {
+        const result=[];
+        for (const phase of ["failed","draining"]) {
+          const v=await Visit.open(); await v.moved("basalt"); v.caravan.arrives("basalt","0.12.0",["E40"],371872202); await v.again();
+          const a=v.page.moves.of("basalt");
+          a.restarts=[{...a.last.builds[0],to:a.last.to,phase,why:phase==="failed"?{error:"exit 1"}:null}];
+          v.page.moves.paint();
+          const act=phase==="failed"?"undoFailed":"undoRestart";
+          result.push([a.newest.version,!!a.moved,v.says("basalt")[1].includes("Вернуть её на 0.8.0")]);
+          if (v.line("basalt").querySelector('[data-engine-moves-act="'+act+'"]')) await v.press(act,"basalt");
+          result.push(v.calls.at(-1)?.[1].cells || []);
+        }
+        return result; })()""", said([["0.12.0",False,True],["c330a"]]*2),
+     "После появления 0.12.0 прежний перевод на 0.10.0 можно вернуть и после отказа, и во время ожидания ответа"),
+
+    ("restart_progress", "", """await (async () => {
+        const v = await Visit.open(); await v.moved("basalt");
+        const ages = v.page.moves.of("basalt"), job = { cellId:"c330a",name:"north-7b",to:ages.last.to,phase:"draining" };
+        ages.restarts = [job]; v.page.moves.paint();
+        const draining = v.words("basalt"); job.phase="failed";job.why={error:"missing", key:"engineRestartFile", params:{file:"a.gguf"}}; v.page.moves.paint();
+        return [draining,v.words("basalt")]; })()""",
+     said(["Basalt · north-7b дописывает ответы перед перезапуском на 0.10.0", "Basalt · north-7b не запустилась на 0.10.0. Причина — Файл a.gguf не найден."]),
+     "Полоса называет сборку и причину неудачи"),
 
     ("remove_still_runs", "", removing(more="""await v.moved("basalt");""") + "return [v.rows, v.deed]; })()",
      said([[["×", "0.8.0 E33", "347 МиБ", "на ней ещё работают north-7b, harbor-12b (c331a) и harbor-12b (c332a)"], ["+", "0.6.0 E22", "291 МиБ"]], "Удалить 1 версию · 291 МиБ"]), "Процессы ещё работают из папки версии: отметить нельзя, названы все"),

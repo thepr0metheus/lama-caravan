@@ -55,6 +55,7 @@ impl OnDemandGroups<'_> {
         let pressed = presses.of(&id);
         let switch_on = || switch_on && presses.of(&id) == pressed;
         let turn = self.app.on_demand.turns.take(std::slice::from_ref(&cell));
+        drop(self.accept_restarts(Some(&id), [cell.as_str()])?);
         let asked = self.app.admin.read(|doc| {
             let rules = GroupRules::of(self.app, doc);
             rules.join(rules.kept.group(&id)?, &cell, switch_on())
@@ -83,7 +84,7 @@ impl OnDemandGroups<'_> {
     ) -> Result<OnDemandGroup, AppError> {
         let id = &asked.id;
         let (mut waits, mut switched, mut turned_down) = (false, false, None);
-        let written = self.write_group(|doc| {
+        let written = self.write_group(id, [cell], |doc| {
             let rules = GroupRules::of(self.app, &*doc);
             let before = rules.kept.still_there(asked)?;
             let wishes = by.switches_on(doc, cell, id)?;

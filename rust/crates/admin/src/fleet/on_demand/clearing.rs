@@ -42,6 +42,7 @@ impl OnDemandGroups<'_> {
     pub(super) fn stop_and_switch_on(&self, id: &str, cell: &str) -> Result<Value, AppError> {
         // A request that would take the same assembly into a group waits: it is not taken in while its stop is under way.
         let _membership = self.app.on_demand.membership();
+        crate::fleet::engine_moves::EngineMoves::of(self.app).reserved(id)?;
         let (host, holds) = self.app.admin.read(|doc| {
             let rules = GroupRules::of(self.app, doc);
             let group = rules.kept.group(id)?;

@@ -11,11 +11,39 @@ use super::OnDemandGroups;
 use super::admission::{GroupRules, Kept};
 use crate::fleet::server_cells::ServerCells;
 use crate::paths::HostIds;
+use crate::store::base::Document;
 use crate::store::topology::Topology;
 use rules::{AppError, Coerce};
 use serde_json::{Value, json};
 
 impl OnDemandGroups<'_> {
+    /// Group membership and cards when the move was saved.
+    pub(crate) fn restart_place(doc: &Document, cell: &str) -> Value {
+        Kept::of(doc).group_of(cell).map_or(Value::Null, |g| json!({"id":g.id,"cards":g.cards(),"on":g.on}))
+    }
+
+    /// Take the assembly's turn first. Keep membership only for this check or the write it protects, never across the scout call.
+    pub(super) fn accept_restarts<'c>(
+        &self,
+        group: Option<&str>,
+        cells: impl IntoIterator<Item = &'c str>,
+    ) -> Result<std::sync::MutexGuard<'_, ()>, AppError> {
+        let membership = self.app.on_demand.membership();
+        let moves = crate::fleet::engine_moves::EngineMoves::of(self.app);
+        if let Some(id) = group {
+            moves.reserved(id)?;
+        }
+        for cell in cells {
+            moves.accept_cell(cell)?;
+        }
+        Ok(membership)
+    }
+
+    pub(super) fn group_id(body: &Value) -> Result<String, AppError> {
+        let id = Coerce::stripped(body.get("groupId"));
+        if id.is_empty() { Err(AppError::new("groupId is required")) } else { Ok(id) }
+    }
+
     /// The one card its group last put the assembly of `slot` on; none for one never put, or put on a pair.
     pub(super) fn put_card(slot: &Value) -> Option<u32> {
         slot.get(Self::PLACED).and_then(Value::as_u64).and_then(|card| u32::try_from(card).ok())

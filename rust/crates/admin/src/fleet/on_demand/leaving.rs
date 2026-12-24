@@ -30,7 +30,7 @@ impl OnDemandGroups<'_> {
     /// (`remove`), which stops: the owner's decision of 2026-11-30 names that one, and the delete is not decided yet.
     pub fn delete(&self, body: &Value) -> Result<Value, AppError> {
         let id = Self::group_id(body)?;
-        let gone = self.drop_group(&id).ok_or_else(|| AppError::with_status(format!("no on-demand group {id}"), 404))?;
+        let gone = self.drop_group(&id)?.ok_or_else(|| AppError::with_status(format!("no on-demand group {id}"), 404))?;
         let (record, waited) = gone;
         // The machine's shelf is told to stop holding the copies of a group that is no more, and it deletes nothing: the files its
         // assemblies left there stay, and are ordinary copies of the shelf from this moment (issue #303). A record that does not read as a
@@ -52,8 +52,12 @@ impl OnDemandGroups<'_> {
 
     /// The record of the group `id` out of the document, and its swap out of the switch's memory, between two of its passes. Those that waited to
     /// join it wait for nobody any more: they come with the record. Whoever would read of a refusal reads that there is no group.
-    fn drop_group(&self, id: &str) -> Option<(Value, Vec<String>)> {
-        let _membership = self.app.on_demand.membership();
+    fn drop_group(&self, id: &str) -> Result<Option<(Value, Vec<String>)>, AppError> {
+        let _membership = self.accept_restarts(Some(id), [])?;
+        // Pending members are not in the group yet. Deleting it would release their files too.
+        for row in self.app.admin.read(Pending::all).into_iter().filter(|row| row.joins(id)) {
+            crate::fleet::engine_moves::EngineMoves::of(self.app).accept_cell(&row.cell)?;
+        }
         let gone = self.app.admin.saving(|doc| {
             let groups = doc.get_mut("topology").and_then(|topology| topology.get_mut(Self::SECTION));
             let record = groups.and_then(Value::as_object_mut).and_then(|groups| groups.shift_remove(id))?;
@@ -62,7 +66,7 @@ impl OnDemandGroups<'_> {
         if gone.is_some() {
             self.app.on_demand.swaps().remove(id);
         }
-        gone
+        Ok(gone)
     }
 
     /// The assembly `cellId` taken out of the group `groupId`: one on the group's machine stops (issue #333, the owner: «и её
@@ -91,7 +95,7 @@ impl OnDemandGroups<'_> {
     /// The assembly `cell` out of the record of the group `id`, or out of those that wait to join it, between two passes of the switch: the group
     /// without it, and what that does to its machine. Only one that waits, or was refused, where `waiting` says so.
     fn leave(&self, id: &str, cell: &str, waiting: bool) -> Result<(OnDemandGroup, Leaving), AppError> {
-        let _membership = self.app.on_demand.membership();
+        let _membership = self.accept_restarts(Some(id), [cell])?;
         let left = self.app.admin.saving(|doc| {
             let kept = Kept::of(&*doc);
             let mut group = kept.group(id)?;

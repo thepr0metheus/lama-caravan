@@ -4,7 +4,7 @@
 //! asked to go, and asking again takes away what of it stands.
 
 use super::record::{LeftVersion, Removal};
-use super::{EngineMoves, VersionNeed};
+use super::{EngineMoves, MovesMemory, VersionNeed};
 use crate::app::App;
 use crate::domain::author::Author;
 use crate::domain::engine_choices::EnginePins;
@@ -18,15 +18,9 @@ use plumbing::log::Log;
 use rules::{AppError, Coerce};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, MutexGuard, PoisonError};
 
-/// The removals under way: the version each engine loses now, "" before its first.
-#[derive(Debug, Default)]
-pub struct RemovalsMemory {
-    running: Mutex<BTreeMap<String, String>>,
-}
-
-impl RemovalsMemory {
+impl MovesMemory {
     fn running(&self) -> MutexGuard<'_, BTreeMap<String, String>> {
         self.running.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -59,7 +53,7 @@ impl RemovalTurn {
     fn take(app: &Arc<App>, engine: &str, user: &str) -> Result<Self, AppError> {
         let mut running = app.engine_moves.running();
         if running.contains_key(engine) {
-            return Err(RemovalsMemory::runs(engine));
+            return Err(MovesMemory::runs(engine));
         }
         running.insert(engine.to_string(), String::new());
         Ok(Self { app: Arc::clone(app), engine: engine.to_string(), user: user.to_string() })

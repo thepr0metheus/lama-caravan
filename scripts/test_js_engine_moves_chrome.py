@@ -63,6 +63,21 @@ LONG = "gale-07-a-name-as-long-as-people-give-them_with_no_place_to_break_it_any
 EVERY_KIND = """
   go("basalt", "0.10.0", "E21"); caravan.start("basalt", { only: ["north-7b"] });
   for (const at of [1, 2]) Object.assign(caravan.engines.basalt.last.builds[at], { state: "failed", why: { error: "exit 1" } });
+  const readMoves = caravan.movesOf.bind(caravan), preview = caravan.preview.bind(caravan);
+  caravan.movesOf = (engine, one) => {
+    const state = readMoves(engine, one);
+    if (engine === "basalt") state.restarts = [
+      { ...state.last.builds[0], to: state.last.to, phase: "draining" },
+      { ...state.last.builds[1], to: state.last.to, phase: "failed", why: { error: "exit 1" } },
+      { ...state.last.builds[2], to: state.last.to, phase: "stayed", why: { error: "missing file", key: "engineRestartFile", params: { file: "a.gguf" } } }
+    ];
+    return state;
+  };
+  caravan.preview = (args) => {
+    const plan = preview(args);
+    for (const build of plan.builds) Object.assign(build, { running: true, healthSeconds: 17 });
+    return plan;
+  };
   go("ik-llama-cpp", "2026-12-23-5d6e7f8", "E35", ["quartz-20b"]); caravan.start("ik-llama-cpp");
   caravan.arrives("llama-server", "v1.1.2", ["E37", 78], 671088640); caravan.build("llama-server", "gale-07").name = "%s"; caravan.grouped = ["gale-01"]; caravan.nowhere = ["gale-02"];
   for (const name of ["%s", "gale-31"]) caravan.lost[name] = [{ alias: "cache-type", name: "KV cache type", value: "q8_0", known: false }];
@@ -109,6 +124,7 @@ window.eye = {
     const all = list.querySelector(".is-all"), room = parseFloat(getComputedStyle(list.firstElementChild).scrollPaddingTop) || 0;
     if (all && eye.box(all).height > room) bad.push(`the row that ticks all is ${Math.round(eye.box(all).height)} px high and hides a box the keyboard comes back to: ${room} px are kept for it`);
     for (const row of eye.all(".engine-ticks-row", list)) { const parts = [...row.firstElementChild.children]; parts.forEach((part) => eye.out(row, part, bad)); eye.apart(parts, bad); }
+    for (const button of eye.all('[data-t="engine-restart"]', list)) eye.out(button.parentElement, button, bad);
     return bad;
   },
   paint: Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true }),
@@ -215,7 +231,7 @@ class Eye(Walk):
     WINDOWS = ((1440, 900), (930, 900), (640, 800), (340, 700))
     SAYS = f"the strip and its two windows at {len(WINDOWS)} widths in {len(LANGUAGES)} languages and in both themes"
     #: Both windows: the engine whose line opens each, and the button there.
-    OPEN = {"move": ("llama-server", "open"), "remove": ("strata", "remove")}
+    OPEN = {"move": ("llama-server", "open"), "remove": ("strata", "remove"), "restart": ("basalt", "remove")}
 
     def run(self):
         person = self.person(EVERY_KIND, 6)
@@ -253,11 +269,18 @@ class Eye(Walk):
         where = f"{language}, {width} px"
         self.expect(f"{where}, the strip", person.read("eye.strip()"), [])
         self.expect(f"{where}, the strip: sentences read against their language", person.read("eye.turned('.engine-moves')"), [])
+        self.expect(f"{where}, separate returns and both refusals", person.read("""(() => {
+            const line=document.querySelector('[data-engine-moves-line="basalt"]'), words=line.querySelector(".engine-moves-words");
+            return [!!line.querySelector('[data-engine-moves-act="undoRestart"]'), !!line.querySelector('[data-engine-moves-act="undoFailed"]'),
+              words.title.includes("exit 1"), words.title.includes("a.gguf"), words.innerText.includes("c331a"), words.innerText.includes("c332a")];
+        })()"""), [True] * 6)
         self.shoot(person, "strip", language, width)
         for name, (engine, act) in self.OPEN.items():
             person.read(f"document.querySelector('[data-t-id=\"{engine}:{act}\"]').scrollIntoView({{ block: 'center' }})")
             person.act(engine, act)
             person.wait("document.querySelectorAll('.engine-ticks-notes p').length")
+            if name == "restart":
+                self.expect(f"{where}, one restart button per old process", person.read("eye.all('[data-t=engine-restart]').length"), 2)
             self.expect(f"{where}, the window «{name}»", person.read("eye.win()"), [])
             self.expect(f"{where}, the window «{name}»: sentences read against their language", person.read("eye.turned('dialog')"), [])
             self.shoot(person, name, language, width)
@@ -317,8 +340,9 @@ class Hand(Walk):
         person.act("llama-server", "open")
         person.deed("Перевести 41 сборку")
         stands = "['.is-all', 'footer'].map((what) => Math.round(document.querySelector(`dialog ${what}`).getBoundingClientRect().top))"
-        person.wheel(".engine-ticks-scroll", 240)
-        person.wait("document.querySelector('.engine-ticks-scroll').scrollTop > 200")
+        # The rows before the sticky selector also show each measured loading time.
+        person.wheel(".engine-ticks-scroll", 480)
+        person.wait("document.querySelector('.engine-ticks-scroll').scrollTop > 440")
         first = person.read(stands)
         person.wheel(".engine-ticks-scroll", 5000)
         person.wait("(() => { const list = document.querySelector('.engine-ticks-scroll'); return list.scrollTop + list.clientHeight >= list.scrollHeight - 2; })()")

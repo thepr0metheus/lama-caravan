@@ -383,6 +383,7 @@ impl Startup {
         Self::said_if_refused("gpu-driver-watch", GpuDriver::start_thread(&self.app));
         Self::said_if_refused("cell-schedule", CellSchedule::start_thread(&self.app));
         OnDemandSwitch::watch(&self.app);
+        crate::fleet::engine_moves::EngineMoves::watch(&self.app);
         OnDemandGroups::watch_joins(&self.app);
     }
 

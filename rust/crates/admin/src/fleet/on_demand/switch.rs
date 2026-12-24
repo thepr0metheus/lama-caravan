@@ -114,6 +114,12 @@ pub struct OnDemandMemory {
 }
 
 impl OnDemandMemory {
+    #[cfg(test)]
+    pub(crate) fn fixture_leaving(&self, group: &str, card: u32, cell: &str, since: f64) {
+        self.swaps().entry(group.into()).or_default().lanes.entry(card).or_default().phase =
+            SwapPhase::Leaving { from: cell.into(), since };
+    }
+
     /// Serializes the switch's passes with changes to the groups and their membership.
     pub(crate) fn membership(&self) -> MutexGuard<'_, ()> {
         self.membership.lock().unwrap_or_else(PoisonError::into_inner)
@@ -149,7 +155,7 @@ pub struct OnDemandSwitch<'app> {
 impl<'app> OnDemandSwitch<'app> {
     /// How long a proxy has, after the hold is written, to say the requests that came before it: a request let in just before the
     /// proxy read the hold is an answer the drain waits for.
-    pub(super) const HOLD_SEEN: f64 = 1.0;
+    pub(crate) const HOLD_SEEN: f64 = 1.0;
 
     /// The switch of `app`, with the scout's hands.
     pub fn of(app: &'app App) -> Self {
@@ -209,8 +215,10 @@ impl<'app> OnDemandSwitch<'app> {
             && let Some(demand) = ProxyDemand::of(self.app).read()
         {
             for id in &kept {
-                // One that left it stops now (`OnDemandGroups::remove`): its card is given to nobody before that.
-                if self.app.on_demand.turns.busy(id) {
+                // A removal still owns its turn until its stop ends. A restart reserves its group across several passes.
+                if self.app.on_demand.turns.busy(id)
+                    || crate::fleet::engine_moves::EngineMoves::of(self.app).reserved(id).is_err()
+                {
                     continue;
                 }
                 let mut swap = self.app.on_demand.swap_of(id);

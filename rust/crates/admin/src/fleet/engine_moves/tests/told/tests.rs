@@ -8,7 +8,7 @@ fn states(yard: &Yard) -> Vec<String> {
 }
 
 /// A report of machine `box` that names build `cell` as `said`.
-fn heard(yard: &Yard, cell: &str, said: Value) {
+pub(super) fn heard(yard: &Yard, cell: &str, said: Value) {
     let mut node = said;
     Coerce::put(&mut node, "id", json!(cell));
     let list = yard.app.admin.change(|doc| Topology::of(doc).hosts()["box"]["installedEngines"].clone());
@@ -17,7 +17,7 @@ fn heard(yard: &Yard, cell: &str, said: Value) {
     FleetReads::of(&yard.app).record(&report, false).unwrap();
 }
 
-fn ready(pid: i64, at: i64) -> Value {
+pub(super) fn ready(pid: i64, at: i64) -> Value {
     json!({"running": true, "phase": "running", "pid": pid, "ready": {"at": at, "healthSeconds": 2.0, "vramMiB": [], "ramMiB": 10}})
 }
 

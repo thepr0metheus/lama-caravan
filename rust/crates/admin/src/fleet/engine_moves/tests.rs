@@ -11,6 +11,8 @@ mod moving;
 mod named;
 #[path = "tests/removing/tests.rs"]
 mod removing;
+#[path = "tests/restart/tests.rs"]
+mod restart_cases;
 #[path = "tests/told/tests.rs"]
 mod told;
 

@@ -522,6 +522,13 @@ PINS = [
      "ловушка 4: язык сменили — ожидание, полоса и причина отказа сразу на нём, и причина контроллера тоже: страница хранит код, а не слова"),
 
     # ─────────────────────────────── ловушка 8 и Т10: which door
+    ("restart_message", "", """await (async () => {
+        const busy = refusal(409, "restarting", {key:"cellTalkRestarting", params:{cell:"Night shift"}});
+        const s = stand({step:"",running:true,script:{straight:[busy],ask:[{state:"done",waitedSeconds:75,answer:ANSWER}]}});
+        await s.write(); await s.beat();
+        return [s.sent().map(([kind])=>kind),seen(s.of(".cw-chat-turns")).includes("Hello!"),s.box().value];
+     })()""", """[["straight","send"],true,""]""", "Во время перезапуска вне группы прямой запрос переходит в очередь, ответ возвращается через 75 секунд"),
+
     ("two_doors", "",
      '''await (async () => { const gone = refusal(409, "c2 is not on its card", { key: "cellTalkNotOnCard", params: { cell: "c2", group: "g1" } }); const noQueue = refusal(409, "c2 is in no on-demand group");
         const kinds = async (more) => { const s = stand(more); await s.write(); await s.beat(); return [s.sent().map(([kind]) => kind), s.words("cell-chat-refused"), seen(s.of(".cw-chat-turns") ?? s.hook("cell-chat-draft")), s.box().value]; }; const done = [{ state: "done", waitedSeconds: 9, answer: ANSWER }];

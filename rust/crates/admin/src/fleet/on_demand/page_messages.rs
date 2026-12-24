@@ -1,4 +1,4 @@
-//! The messages people write on the machines' pages to the assemblies of the groups switched on (issue #746), as this controller keeps
+//! The messages people write on the machines' pages during group swaps (#746) and engine restarts (#767), as this controller keeps
 //! them: in its memory alone, each by its number. A message waits for its assembly's card beside the programs' requests: the rule of turns
 //! reads it in the demand (`Demand::of_cell`), and no second rule moves a card for it. It holds no thread and no connection while it waits
 //! (the lesson of issue #735): its page asks by the number what became of it, and one whose page asks no more is let go by the desk
@@ -62,7 +62,7 @@ pub enum MessageEnd {
     /// Its assembly answered: what `CellTalk` says of the answer.
     Answered(Value),
     /// It got no answer: why, and the words of it.
-    Refused(RefusedWhy, AppError),
+    Refused(RefusedWhy, Value),
     /// Whoever wrote it took it back.
     Cancelled,
 }
@@ -79,6 +79,8 @@ enum MessageState {
 
 /// One message.
 struct PageMessage {
+    /// A message admitted without a group must not be mistaken for a former member.
+    outside: bool,
     cell: String,
     /// When it came.
     since: f64,
@@ -108,6 +110,7 @@ impl PageMessage {
 
 /// A message that waits, as the desk weighs it.
 pub struct WaitingMessage {
+    pub(super) outside: bool,
     /// Its number.
     pub id: String,
     /// Its assembly.
@@ -187,7 +190,12 @@ impl PageMessages {
     }
 
     /// A message to `cell` waits from `now` on: its number. Refused, 503, past the bound of those under way.
+    #[cfg(test)]
     pub fn keep(&self, cell: &str, body: Value, now: f64) -> Result<String, AppError> {
+        self.queue(cell, body, now, false)
+    }
+
+    pub(super) fn queue(&self, cell: &str, body: Value, now: f64, outside: bool) -> Result<String, AppError> {
         let drawn =
             Randomness::token_urlsafe(12).ok_or_else(|| AppError::with_status("the system gives no random bytes", 503))?;
         let (id, bytes) = (format!("m{drawn}"), Self::weight(&body));
@@ -200,8 +208,10 @@ impl PageMessages {
             return Err(AppError::with_status(words, 503).said("pageTalkFull", [("count", count.to_string())]));
         }
         let state = MessageState::Waiting(body);
-        kept.messages
-            .insert(id.clone(), PageMessage { cell: cell.to_string(), since: now, waited: None, seen: now, bytes, state });
+        kept.messages.insert(
+            id.clone(),
+            PageMessage { outside, cell: cell.to_string(), since: now, waited: None, seen: now, bytes, state },
+        );
         Ok(id)
     }
 
@@ -210,6 +220,7 @@ impl PageMessages {
         let kept = self.kept();
         let waiting = kept.messages.iter().filter(|(_, message)| message.waits()).map(|(id, message)| WaitingMessage {
             id: id.clone(),
+            outside: message.outside,
             cell: message.cell.clone(),
             since: message.since,
             seen: message.seen,
@@ -257,7 +268,7 @@ impl PageMessages {
                 if let RefusedWhy::Limit(seconds) = why {
                     Coerce::put(&mut said, "limitSeconds", json!(seconds));
                 }
-                Coerce::extend(&mut said, &error.answer());
+                Coerce::extend(&mut said, error);
             }
             _ => {}
         }
@@ -300,9 +311,11 @@ impl PageMessages {
 
     fn talking(self: &Arc<Self>, kept: &mut Kept, clock: &Arc<dyn Clock>, cell: &str, message: Option<&str>) -> Talking {
         kept.talks.entry(cell.to_string()).or_default().running += 1;
-        let broken =
-            || MessageEnd::Refused(RefusedWhy::Cell, AppError::with_status("the answer broke off in the controller", 500));
+        let broken = || {
+            MessageEnd::Refused(RefusedWhy::Cell, AppError::with_status("the answer broke off in the controller", 500).answer())
+        };
         Talking {
+            direct: false,
             list: Arc::clone(self),
             clock: Arc::clone(clock),
             cell: cell.to_string(),
@@ -319,6 +332,7 @@ impl PageMessages {
 /// An answer of an assembly to a page under way. Dropped, however its thread ended, it says the answer over: its message has its end, the
 /// card is the rule's again, and the pause of the assembly's agent counts from that moment.
 pub struct Talking {
+    direct: bool,
     list: Arc<PageMessages>,
     clock: Arc<dyn Clock>,
     cell: String,
@@ -328,6 +342,12 @@ pub struct Talking {
 }
 
 impl Talking {
+    /// No group needs a cooldown after this answer.
+    pub(super) fn direct(mut self) -> Self {
+        self.direct = true;
+        self
+    }
+
     /// The answer is over, and this is the end of its message.
     pub fn end(mut self, end: MessageEnd) {
         if let Some((_, said)) = &mut self.message {
@@ -342,7 +362,11 @@ impl Drop for Talking {
         let mut kept = self.list.kept();
         if let Some(talks) = kept.talks.get_mut(&self.cell) {
             talks.running -= 1;
-            talks.last_done = Some(now);
+            if !self.direct {
+                talks.last_done = Some(now)
+            } else if talks.running == 0 && talks.last_done.is_none() {
+                kept.talks.remove(&self.cell);
+            }
         }
         if let Some((id, end)) = self.message.take() {
             kept.end(&id, end, now);

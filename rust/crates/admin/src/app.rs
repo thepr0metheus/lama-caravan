@@ -147,8 +147,8 @@ pub struct App {
     pub remote: RemoteMemory,
     /// The on-demand groups' swaps and the proxy's word on their requests (issue #302).
     pub on_demand: crate::fleet::on_demand::OnDemandMemory,
-    /// The removals of engine versions under way (issue #760).
-    pub engine_moves: crate::fleet::engine_moves::RemovalsMemory,
+    /// Engine removals and restart actions under way (#760, #767).
+    pub engine_moves: crate::fleet::engine_moves::MovesMemory,
     /// The version of the board's picture: its ETag (issue #85).
     pub board_version: BoardVersion,
     /// The names of the cells' pages, told every change of the document, for the requests that ask before their turn (issue #735).
@@ -242,7 +242,7 @@ impl App {
             machine_scout: MachineScoutMemory::default(),
             remote: RemoteMemory::default(),
             on_demand: crate::fleet::on_demand::OnDemandMemory::default(),
-            engine_moves: crate::fleet::engine_moves::RemovalsMemory::default(),
+            engine_moves: crate::fleet::engine_moves::MovesMemory::default(),
             board_version: BoardVersion::starting(clock.epoch()),
             cell_pages: crate::fleet::cell_page::PageIndex::following(admin.store(), Arc::clone(&runners)),
             telemetry: TelemetryMemory::default(),

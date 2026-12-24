@@ -16,6 +16,7 @@ export class EngineAges {
   constructor(said) {
     const { engine, versions, last, removal, hidden, stamp } = said;
     Object.assign(this, { engine, last, removal, hidden, stamp });
+    this.restarts = said.restarts || [];
     this.versions = [...versions].sort((a, b) => EngineAges.order(a, b) || 0);
   }
 
@@ -86,9 +87,34 @@ export class EngineAges {
   get going() { return this.left.find((one) => one.state === "now") || this.left.find((one) => one.state === "waits") || null; }
   get stuck() { return this.left.filter((one) => one.state === "refused" || one.state === "stopped"); }
 
-  /** What the strip has to say of the engine, one thing at a time: "" — nothing. What came of a move goes before what else could be moved; a move none of whose
-   *  builds can go back any more, its versions deleted, says no more than the deletion does. */
+  get pendingRestarts() { return this.restarts.filter((job) => !job.why && !job.error); }
+
+  get restartFailures() { return this.restarts.filter((job) => job.phase === "failed"); }
+  get stayed() { return this.restarts.filter((job) => job.phase === "stayed"); }
+
+  /** A return has to belong to the same saved move, even if a newer version arrived meanwhile. */
+  restartBack(jobs) {
+    return (this.last?.builds || []).filter((build) => build.back && jobs.some((job) => job.cellId === build.cellId));
+  }
+
+  /** A running restart comes first. A silent machine speaks only when no live job is left. */
+  get restarting() {
+    const pending = this.pendingRestarts;
+    return pending.find((job) => !job.silent && job.phase !== "queued") || pending.find((job) => !job.silent) || pending[0];
+  }
+
+  /** A run left behind by a move on an earlier release. Match its saved ID, including the row key. */
+  destination(cell) {
+    for (const { builds, ids, version } of this.versions) {
+      const build = builds.find((one) => one.cellId === cell);
+      const id = build && ids.find((one) => one.number === build.number);
+      if (id) return { number: id.number, rowId: id.rowId, version };
+    }
+    return null;
+  }
+
   get kind() {
+    if (this.restarts.length) return "restart";
     const moved = this.moved;
     if (moved?.failed.length) return "failed";
     if (moved && (moved.back.length || !this.done.length)) return "moved";

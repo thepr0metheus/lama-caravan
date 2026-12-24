@@ -274,6 +274,11 @@ const headOf = (w) => { const h = w.html(); heads.push(h.slice(0, h.indexOf('<di
   await w.toggleRecord(); await w.toggleRecord();
   out.offCard = (w.html().match(/<div class="talk-error">([^<]*)</) || [])[1] ?? null;
   w.close();
+  const restarting = Object.assign(new Error("restart"), { status:409, data: { error:"restart", key:"cellTalkRestarting", params:{cell:"Night shift"} } });
+  const moving = TalkWindow.open(away, { call: async () => { throw restarting; }, recorder: new FakeRecorder(), clock: ticks(0,0), play: async () => {}, doc: doc() });
+  await moving.toggleRecord(); await moving.toggleRecord();
+  out.restart = [moving.turns[1].error, moving.turns[0].audio, moving.html().includes("data:audio/wav;base64,UklGRg==")];
+  moving.close();
 }
 {
   const mic = new TalkCell({ cellId: "c22022", name: "LFM", runner: "lfm-audio" });
@@ -646,6 +651,8 @@ def main():
     check(o["wTexts"] == [en["talkCellRefused"].replace("{status}", "500").replace("{error}", "model is loading"), "",
                           en["talkFailed"].replace("{error}", "socket hang up")],
           f"the cell's refusal and the controller's failure are messages of the talk: {o['wTexts']}")
+    check(o["restart"] == [en["talkFailed"].replace("{error}", "Night shift is restarting on a new engine version."), "UklGRg==", True],
+          f"the restart refusal leaves the recording and its player in the window: {o['restart']}")
     words = en["cellTalkNotOnCard"].replace("{cell}", "whisper").replace("{group}", "Voices")
     check(html.unescape(o["offCard"]) == en["talkFailed"].replace("{error}", words),
           f"#746: an assembly of a group that is not on its card: the refusal is said in the page's words by its key, not in the controller's English: {o['offCard']}")

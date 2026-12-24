@@ -2,6 +2,9 @@
 //! requests, the rule of turns brings the assembly, and the answer comes back by the message's number. The stand is the switch's own; behind
 //! it stands the machine's scout, so a message goes the whole way: the desk, the scout's door, the cell.
 
+#[path = "restart/tests.rs"]
+mod restart;
+
 use super::*;
 use crate::domain::engine_ids::EngineIds;
 use crate::fleet::cell_talk::CellTalk;
@@ -1054,6 +1057,8 @@ fn models_outside_a_group_switched_on_talk_as_before() {
     let said = page.desk().at_once(Page::body(LONE, "Hello")).unwrap();
     assert_eq!(said["text"], format!("Hello from {LONE}"));
     assert!(page.stand.app.on_demand.pages.demand().is_empty(), "negative: nothing is counted of a model of no group");
+    page.machine.runs(&[]);
+    page.heard();
     assert_eq!(page.desk().ask(Page::body(LONE, "Hello")).unwrap_err().status, 409);
     let stopped = page.desk().at_once(Page::body("c0a1b2c99", "Hello")).unwrap_err();
     assert!(stopped.message.contains("the board has no config of cell"), "the words of before: {}", stopped.message);

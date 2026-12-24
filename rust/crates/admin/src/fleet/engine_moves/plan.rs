@@ -79,6 +79,7 @@ struct Before {
     from: IdSeen,
     writes: bool,
     up: bool,
+    health: Option<f64>,
     ready: Value,
     updated_at: Value,
 }
@@ -94,6 +95,7 @@ impl Before {
             from: IdSeen { number, row_id, version: build.version? },
             writes: build.writes,
             up: build.up,
+            health: build.slot.get("lastRun").and_then(|run| run.get("healthSeconds")).and_then(Value::as_f64),
             ready: said(build.slot.get("lastRun").and_then(|run| run.get("at"))),
             updated_at: said(build.slot.get("updatedAt")),
             host: build.host,
@@ -124,11 +126,15 @@ impl PlannedMove {
         });
         let (lost, woken) = (lost.collect::<Vec<_>>(), self.woken().map(said).collect::<Vec<_>>());
         let Before { cell, host, name, from, up, .. } = &self.before;
-        json!({
+        let mut plan = json!({
             "cellId": cell, "hostId": host, "name": name, "from": from.json(), "running": up, "cardFit": self.fit, "lost": lost, "woken": woken,
             "same": self.same.as_ref().map(|twin| json!({"cellId": twin.cell, "name": twin.name, "stands": twin.stands})),
             "refused": self.slot.as_ref().err().map(AppError::answer),
-        })
+        });
+        if let Some(seconds) = self.before.health.filter(|_| *up) {
+            Coerce::put(&mut plan, "healthSeconds", json!(seconds));
+        }
+        plan
     }
 
     /// The values it loses there.

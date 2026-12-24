@@ -3,6 +3,9 @@
 
 use super::*;
 
+#[path = "restart/tests.rs"]
+mod restart;
+
 /// A copy as its machine says how far it compared it.
 fn how_far(done: i64) -> Value {
     json!({"file": "sierra/old/Old-Q8.gguf", "shelf": "model cache", "doneBytes": done, "bytes": 400})

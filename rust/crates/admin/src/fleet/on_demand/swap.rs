@@ -21,13 +21,13 @@ use serde_json::{Value, json};
 
 impl OnDemandSwitch<'_> {
     /// The first start after a stop waits this long: the card's memory is the driver's to give back.
-    pub(super) const AFTER_STOP: f64 = 3.0;
+    pub(crate) const AFTER_STOP: f64 = 3.0;
     /// A start refused for the card's memory is asked again this often…
-    pub(super) const RETRY_EVERY: f64 = 3.0;
+    pub(crate) const RETRY_EVERY: f64 = 3.0;
     /// …this many times: a minute.
-    pub(super) const TRIES: u32 = 20;
+    pub(crate) const TRIES: u32 = 20;
     /// A start that has not answered its health in this long has failed: a first start may copy its model to the shelf first.
-    pub(super) const START_LIMIT: f64 = 45.0 * 60.0;
+    pub(crate) const START_LIMIT: f64 = 45.0 * 60.0;
     /// After a stop that failed no swap is decided for this long.
     pub(super) const PAUSE: f64 = 30.0;
     /// The swaps the journal of a group keeps in memory for the board.

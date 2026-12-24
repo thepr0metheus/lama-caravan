@@ -2471,6 +2471,7 @@ system prompt and the voice; the answer's words and voice become the next messag
 until the cell's answer began, in all, and until its voice was heard. A refusal of the cell and a
 failure of the controller are messages too; one the controller gave a key — the assembly of an on-demand
 group is not on its card, `cellTalkNotOnCard` (issue #746) — is said in the page's language (`errorWords`).
+During an engine restart, `cellTalkRestarting` is displayed the same way. The voice window keeps the recording and its player with the question.
 An answer for a window closed meanwhile lands nowhere.
 A cell that keeps voices (`talk.asksVoices`, `talk.clone`: Qwen3-TTS, 1.3.608; Voice clone, 1.3.611) is asked its voices
 when the window opens (`GET /api/cell-talk/voices`; the list is said while asked, failed or empty,
@@ -2718,7 +2719,9 @@ word on the section (`data-cell-chat-typing`) for the writings in place that fol
 
 `ask` picks the door by what the page knows: an assembly of a switched-on group goes through the queue even while it runs — it may leave its
 card this very second —, any other is asked straight (`POST /api/cell-talk`), its refusal a red bubble in the history as before. The page knows
-a membership some seconds late, so a door that says the assembly is the other one's leads there, once: `cellTalkNotOnCard` from the straight
+a membership some seconds late. During an engine restart, `cellTalkRestarting` takes the same message from the direct request to the queue
+without a group. Waiting holds no HTTP request open. Cancellation and the limit of the queue apply. For group changes,
+a door that says the assembly is the other one's leads there once, with `cellTalkNotOnCard` from the straight
 door to the queue, a 409 with no key from the queue's to the straight one. Turned away by both, the message has nobody to take it: the model
 stands, and its group was switched off or lost it those seconds ago. The page says this itself (`nobody`), for neither refusal has a key: one names
 the cause, the other only what comes of it, both in English.
@@ -6433,11 +6436,16 @@ Pinned by `scripts/test_js_engine_ids.py` (the list, the form, the windows) and 
 A strip over the table of the block «Engine IDs»: a line for each engine that has something to say, by the engine's name. It moves the builds of an
 engine to its new version all at once, puts them back, and deletes the versions nobody needs. For an administrator only: a viewer has no strip, and the
 page does not ask for it. The data is `GET /api/engine-moves` and its five writes (`preview`, `move`, `back`, `strip`, `remove`); the numbers of commands and
-the names of machines come from `GET /api/engine-ids`. The page starts, stops and installs nothing.
+the names of machines come from `GET /api/engine-ids`. The controller queues running builds for restart at commit time (#767). The window shows measured load times only
+where available and counts checked builds with newly active settings. The strip polls while a restart is pending. It names the active build first, then a queued build on a live machine,
+then a silent machine. Every unresolved failed or spared build stays visible beside that work. The tooltip gives each reason.
+A return of failed builds is independent of cancelling the current drain. The strip also checks for manual recovery every 15 seconds while only refusals remain.
+A silent job alone leaves the restart buttons for other builds available in the removal window. It translates the controller’s key and parameters in `why` and preserves the machine’s own words. A return uses the same queue. The removal window can restart a process left on an older version by sending
+`restart` with the cell ID and the saved target row through `move`.
 
 - `EngineAges` — one engine as the answer gives it, its versions put in order by `VersionOrder` (#748), the only place that knows which version is newer.
   `newest`: the newest version a build can start on — an engine ID, a whole folder, an adapter that needs no review; `olds`, `older` (the builds on them),
-  `free` (nobody needs them), `moved` (what came of the last move), `kind` — the one thing the line says now: `failed`, `moved`, `offers`, `move`, `old`,
+  `free` (nobody needs them), `moved` (what came of the last move), `kind` — the one thing the line says now: `restart`, `failed`, `moved`, `offers`, `move`, `old`,
   `removed` or nothing. Versions are compared, never engine IDs: two IDs of one version are not old to each other.
 - `EngineMoves` — the answer read and the writes. `EngineIds` reads it with every reading of its list (`beside`), so the strip and the table are drawn
   together. The table does not stand empty for an answer that is slow: 0.3 s after the list it is drawn without the strip (`EngineIds.TOGETHER`), and the strip

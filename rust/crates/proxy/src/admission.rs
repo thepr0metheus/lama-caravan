@@ -6,7 +6,7 @@ use crate::proxy::Proxy;
 use crate::queue::Slot;
 use crate::record::RequestRecord;
 use crate::stop::Ending;
-use rules::{AfterFailure, LeaveTo, MachineOutput, OnDemandMark, OnDemandState, Policy, QueueLeave};
+use rules::{LeaveTo, MachineOutput, OnDemandMark, OnDemandState, Policy, QueueLeave};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -70,15 +70,14 @@ impl<'a> Admission<'a> {
         output.on_demand.as_ref().map_or(output.no_copy, |mark| mark.refusal().is_some())
     }
 
-    /// What the group's controller says of `output` now (issue #302), read anew at each turn: a request's own reading is of the
-    /// moment it came, and the card changes hands while it waits. None for an output of no group.
-    fn on_demand_now(proxy: &Proxy, output: &MachineOutput) -> Option<OnDemandMark> {
-        let mark = output.on_demand.as_ref()?;
+    /// A vanished output cannot admit a request to its previous port. It also cannot renew an engine move's
+    /// unlimited hold: the ordinary queue limit and the next pool row apply, as for a missing group member.
+    fn on_demand_now(proxy: &Proxy, output: &MachineOutput) -> (Option<OnDemandMark>, bool) {
         let settings = proxy.settings.current();
         let found = settings.models.output(&output.id).and_then(|output| output.machine.as_ref());
-        // An output gone from the settings is held: its group's controller says what becomes of it, not a guess here.
-        let gone = || OnDemandMark { state: OnDemandState::Held, after: AfterFailure::default(), group: mark.group.clone() };
-        Some(found.and_then(|machine| machine.on_demand.clone()).unwrap_or_else(gone))
+        let Some(machine) = found else { return (None, true) };
+        let held = machine.on_demand.as_ref().is_some_and(|mark| mark.state == OnDemandState::Held);
+        (machine.on_demand.clone(), held)
     }
 
     /// The request's line in the journal and on the board.
@@ -137,7 +136,7 @@ impl<'a> Admission<'a> {
                 self.keep_alive(client, elapsed)?;
             }
             self.tell_board(&leave, seat.position(), started, elapsed_ms);
-            let turn = Self::on_demand_now(self.proxy, self.output);
+            let (turn, held) = Self::on_demand_now(self.proxy, self.output);
             if let Some((why, kind)) = turn.as_ref().and_then(OnDemandMark::refusal) {
                 self.note(kind, Some(entry), json!({"queuedMs": elapsed_ms, "error": why}));
                 let left = turn.as_ref().and_then(|mark| mark.after.retry_at).map(|at| (at as f64 - now).ceil());
@@ -145,14 +144,14 @@ impl<'a> Admission<'a> {
                 return Err(Ending::Blocked { status: 503, words: why.to_string(), kind, wait });
             }
             // A held request asks for no place at all: a place taken and given back would wake every other waiter, and they the next.
-            let held = turn.is_some_and(|mark| mark.state == OnDemandState::Held);
+            let moving = turn.as_ref().is_some_and(|mark| mark.group == OnDemandMark::MOVE);
             let slot = if held { None } else { seat.try_take(self.places) };
             if let Some(slot) = slot {
                 self.proxy.board.update_active(&self.record.route.id, &self.record.id, json!({"slotAt": Self::thousandths(now)}));
                 self.note("admitted", Some(entry), json!({"queuedMs": elapsed_ms}));
                 return Ok((slot, elapsed_ms));
             }
-            if leave.due(elapsed) {
+            if !moving && leave.due(elapsed) {
                 if leave.to == LeaveTo::Next && way_on() {
                     self.note("queue_yield", Some(entry), json!({"queuedMs": elapsed_ms}));
                     return Err(Ending::Yielded(elapsed_ms));
@@ -248,8 +247,11 @@ mod tests {
     fn a_held_assembly_has_no_place_and_a_turn_reads_its_mark_anew() {
         let (proxy, file) = proxy("held", &json!({"group": "g1", "state": "held"}));
         let held = output(&proxy);
+        let mut queued = held.clone();
+        queued.on_demand = None;
+        assert_eq!(Admission::on_demand_now(&proxy, &queued).0.map(|mark| mark.state), Some(OnDemandState::Held));
         assert!(!Admission::has_room(&proxy, &held, &Policy::read(None)), "negative: no place while another has the card");
-        let now = |proxy: &Proxy| Admission::on_demand_now(proxy, &held).map(|mark| mark.state);
+        let now = |proxy: &Proxy| Admission::on_demand_now(proxy, &held).0.map(|mark| mark.state);
         assert_eq!(now(&proxy), Some(OnDemandState::Held));
         std::thread::sleep(Duration::from_millis(20));
         write(&file, &json!({"group": "g1", "state": "open"}));
@@ -259,6 +261,36 @@ mod tests {
         write(&file, &json!({"group": "g1", "state": "failed", "why": "no room on GPU 0"}));
         assert_eq!(now(&proxy), Some(OnDemandState::Failed("no room on GPU 0".to_string())));
         drop(std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()));
+    }
+
+    /// The old output can vanish when the new process takes its saved name. Reopen it after the deadline so a broken wait
+    /// fails the assertion instead of hanging the test binary.
+    #[test]
+    fn a_vanished_move_output_obeys_the_pool_and_queue_deadlines() {
+        for (phase, stopped, next) in [("draining", false, true), ("starting", true, false)] {
+            let held = json!({"group": OnDemandMark::MOVE, "state":"held"});
+            let (proxy, file) = proxy(phase, &held);
+            let mut machine = output(&proxy);
+            machine.no_copy = stopped;
+            let (record, mut client, _near) = waiting(&proxy);
+            let leave = QueueLeave { after: Some(0.45), to: LeaveTo::Next, limit: Some(0.65) };
+            let admission = Admission::new(&proxy, &record, &machine, &Policy::read(None), leave);
+            let result = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    std::thread::sleep(Duration::from_millis(250));
+                    std::fs::write(&file, r#"{"routes":[],"routers":[]}"#).unwrap();
+                    std::thread::sleep(Duration::from_millis(1000));
+                    write(&file, &Value::Null);
+                });
+                admission.wait(&mut client, &|| next)
+            });
+            drop(std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()));
+            if next {
+                assert!(matches!(result, Err(Ending::Yielded(_))), "{phase}");
+            } else {
+                assert!(matches!(result, Err(Ending::Blocked { kind: "queue_timeout", .. })), "{phase}");
+            }
+        }
     }
 
     /// A request of the test's own, and its client's end of the socket.
@@ -383,7 +415,7 @@ mod tests {
     #[test]
     fn an_output_of_no_group_is_none_of_this() {
         let (proxy, file) = proxy("plain", &Value::Null);
-        assert_eq!(Admission::on_demand_now(&proxy, &output(&proxy)), None, "negative: no mark, no hold");
+        assert_eq!(Admission::on_demand_now(&proxy, &output(&proxy)), (None, false), "negative: no mark, no hold");
         drop(std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()));
     }
 }

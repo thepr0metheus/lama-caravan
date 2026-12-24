@@ -10,7 +10,7 @@ use crate::fleet::reports::FleetReads;
 use crate::fleet::scout::{ScoutCall, UnderWay};
 use crate::fleet::server_cells::AssemblyRuns;
 use crate::topology::RouterOutputs;
-use rules::Coerce;
+use rules::{AppError, Coerce};
 use serde_json::{Value, json};
 
 /// What a machine says of a start it took.
@@ -109,24 +109,25 @@ impl ScoutHands<'_> {
         error.or(short).map_or_else(|| said.to_string(), |words| Coerce::str_of(Some(words)))
     }
 
-    fn act(&self, cell: &str, action: &str) -> Result<(), String> {
-        match CellOps::of(self.app).action(&json!({"cellId": cell, "action": action})) {
+    /// The full refusal for a caller that can display a translated reason.
+    pub(crate) fn act(&self, cell: &str, action: &str) -> Result<(), AppError> {
+        match CellOps::of(self.app).act(&json!({"cellId": cell, "action": action}), false) {
             Ok(said) if Coerce::truthy(said.get("ok")) => Ok(()),
-            Ok(said) => Err(Self::refusal(&said)),
+            Ok(said) => Err(AppError::new(Self::refusal(&said))),
             // Somebody else's start of the same moment, and the machine makes one of the two (#755): the group waits for that one.
             Err(refusal) if UnderWay::is(&refusal) => Ok(()),
-            Err(error) => Err(error.message),
+            Err(error) => Err(error),
         }
     }
 }
 
 impl CardHands for ScoutHands<'_> {
     fn stop(&self, cell: &str) -> Result<(), String> {
-        self.act(cell, "stop")
+        self.act(cell, "stop").map_err(|why| why.message)
     }
 
     fn start(&self, cell: &str) -> Result<(), String> {
-        self.act(cell, "start")
+        self.act(cell, "start").map_err(|why| why.message)
     }
 
     fn readiness(&self, host: &str, cell: &str) -> Readiness {

@@ -327,6 +327,8 @@ impl OnDemandGroups<'_> {
         let request = TransferRequest::read(body)?;
         let fields = AssemblyFields::read(&self.app.runners)?;
         let _membership = self.app.on_demand.membership();
+        crate::fleet::engine_moves::EngineMoves::of(self.app).reserved(&request.from)?;
+        crate::fleet::engine_moves::EngineMoves::of(self.app).reserved(&request.to)?;
         let result = self.app.admin.commit(
             |doc| {
                 let swaps = self.app.on_demand.swaps().clone();

@@ -54,7 +54,7 @@ struct Told<'a> {
     aliases: Vec<AliasRecord>,
     /// What the starts of all of them say, for whoever names a folder.
     names: FolderNames<'a, 'a>,
-    /// The version of each engine that is being removed (`RemovalsMemory::now`).
+    /// The version of each engine that is being removed (`MovesMemory::now`).
     removing: &'a BTreeMap<String, String>,
     /// What the on-demand groups keep of the starts that failed (`OnDemandMemory::failures`).
     failures: &'a BTreeMap<String, (i64, String)>,
@@ -96,7 +96,8 @@ impl Told<'_> {
     }
 
     fn engine(&self, engine: &str) -> Result<Value, AppError> {
-        let kept = Kept::of(self.doc, engine)?;
+        let mut kept = Kept::of(self.doc, engine)?;
+        kept.forget_resolved(self.doc, self.builds);
         let ids = self.rows.iter().filter_map(|row| self.version_of(row));
         let there = EngineMoves::folders(self.doc).map(|(engine, version, ..)| (engine, version));
         let versions: BTreeSet<&str> = ids.chain(there).filter(|(of, _)| *of == engine).map(|(_, version)| version).collect();
@@ -105,14 +106,18 @@ impl Told<'_> {
         let unproven: BTreeSet<(&str, &str)> =
             last.iter().flat_map(|(_, waiting)| waiting).map(|(v, cell)| (v.as_str(), cell.as_str())).collect();
         let versions: Vec<Value> = versions.into_iter().map(|version| self.version(engine, version, &unproven)).collect();
-        Ok(json!({
+        let mut result = json!({
             "engine": engine,
             "versions": versions,
             "last": last.as_ref().map(|(said, _)| said),
             "removal": kept.removal.as_ref().map(|removal| self.removal(engine, removal)),
             "hidden": kept.hidden,
             "stamp": kept.stamp(),
-        }))
+        });
+        if !kept.restarts.is_empty() {
+            Coerce::put(&mut result, "restarts", kept.restarts_json());
+        }
+        Ok(result)
     }
 
     /// One version: `ids` and `folders`, `builds` that start on it, `runs` of another version's builds that go on from it, `named`: who names its folder in
@@ -206,9 +211,8 @@ impl Told<'_> {
     /// clock, and is only told from the one before; what this controller stamped is held to the moment it was moved. A group says a start that failed once it
     /// waited for it, so one it said in that very second is of before.
     fn moved(&self, slot: &Value, last: &LastMove, moved: &MovedBuild) -> MovedState {
-        let IdSeen { number, row_id, .. } = &last.to;
-        let run = |key: &str| slot.get("lastRun").and_then(|run| run.get(key)).cloned().unwrap_or(Value::Null);
-        if run("engine") == json!(number) && run("at") != moved.ready {
+        let row_id = &last.to.row_id;
+        if last.to.ready_since(slot, &moved.ready) {
             return MovedState::Started;
         }
         if let Some((_, words)) = self.failures.get(&moved.cell).filter(|(at, _)| *at > moved.at) {

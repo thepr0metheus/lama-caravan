@@ -2586,6 +2586,11 @@ before the groups' lock and never under it; the lock is held for the writing alo
 the document in the assembly's turn, and says nothing to a machine one of whose groups holds the assembly or waits for it. A removal takes the turn of
 the group as well: until the assembly has stopped, its card is not free, and the switch passes that group over.
 
+The switch also skips a group reserved for an engine restart (#767). Creation and addition check for a restart under the membership lock
+before asking for copies and again before writing the group. A press gets 409 `engineRestartBusy`. A pending join keeps its row and
+its copies for the next pass. Removal and deletion check before changing the document or asking the machine to stop or release anything.
+A restart takes no assembly turn. Once it owns its place it never waits for the membership lock while ordering a start against a manual stop.
+
 **Who leaves** (`leaving.rs`). `Leaving` says what it does to the machine: `Stops` the assembly there, `Kept` — it is gone from that machine, and no stop is sent —,
 `Waited` — it was no assembly of the group yet —, or `Read`, a refusal somebody closed. An assembly that is deleted leaves its group too, and the machine of
 that group is told, not the one the assembly stood on last.
@@ -2616,9 +2621,16 @@ message that waits holds no thread and no connection (the lesson of #735).
 An answer to a page keeps its assembly on the card until it ends, and its agent's pause counts from that end: the answer to a message, and
 the answer of `/api/cell-talk` too (`PageTalk::at_once`), which is refused, 409 `cellTalkNotOnCard`, while the assembly is not on its card, and 503 with
 the machine's name while that machine is silent.
+During an engine restart the direct door immediately answers 409 `cellTalkRestarting`. It checks the hold before and after registering the
+answer. If the hold appeared in between, the registration is dropped. The machine page submits to the same message queue even outside a group.
+A running cell outside a group is also accepted if the hold ended between those requests. A stopped cell without a hold still has no queue.
+The queue remembers whether the message came from outside a group, so removal from a group still ends a group message. Outside a group the
+message waits for readiness, with the same cancellation, expiry and queue limit. A failed start ends it with the engine restart's refusal,
+a manual stop or deletion ends it immediately, and an old process still serving after a preflight refusal can answer it.
 That the assembly is on its card and that its answer began are one action under the list's lock (`begin`, `take`). A pass writes its
 decision to take an assembly off after it read the requests, and stops the assembly no sooner than the next pass, which reads them again:
 an answer that began in between is waited for, and none begins after. A live talk (`/api/cell-live`) is not counted.
+An engine restart on a version move counts neither live voice calls nor connections to the model's own page and interrupts both.
 
 At most 32 messages wait or are being answered, 64 MiB together. The ends have a bound of their own, 64 of them, 64 MiB and an hour, and
 the oldest go first, so a long talk with a working model meets no refusal. A message whose page asks nothing of it for 300 s is let go; a

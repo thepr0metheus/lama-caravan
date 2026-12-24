@@ -71,6 +71,7 @@ impl SlowScout {
             turned.notify_all();
             let mut heard = turned.wait_while(heard, |heard| heard.slow == Some(word)).unwrap();
             heard.done.push(said);
+            turned.notify_all();
             let answer = match word {
                 "hold" => {
                     let answer = heard.shelf.answer(&body["cellId"]);

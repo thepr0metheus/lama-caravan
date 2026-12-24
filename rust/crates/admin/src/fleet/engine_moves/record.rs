@@ -26,6 +26,13 @@ impl IdSeen {
         json!({"number": self.number, "rowId": self.row_id, "version": self.version})
     }
 
+    /// A scout's ready timestamp belongs to its own clock. Compare it to the last observation, never to controller time.
+    pub(super) fn ready_since(&self, slot: &Value, before: &Value) -> bool {
+        let Some(run) = slot.get("lastRun") else { return false };
+        run.get("engine").and_then(Value::as_str) == Some(&self.number)
+            && run.get("at").is_some_and(|at| !at.is_null() && at != before)
+    }
+
     /// The row of `engine` among `rows` that this one is, and the version it names now. A row of one version is another place once it names another. One that
     /// goes by its package is the same row whatever the package pins: another release of the caravan may pin another version, and nobody moved a build.
     pub(super) fn among<'row>(
@@ -149,6 +156,7 @@ impl Removal {
 /// What is kept of one engine.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct Kept {
+    pub(super) restarts: Vec<super::restart::Restart>,
     pub(super) last: Option<LastMove>,
     pub(super) removal: Option<Removal>,
     /// The newest version whose offer was hidden.
@@ -166,6 +174,10 @@ impl Kept {
     fn read(raw: &Value) -> Option<Self> {
         let said = |key: &str| raw.get(key).filter(|said| !said.is_null());
         Some(Self {
+            restarts: match said("restarts") {
+                None => Vec::new(),
+                Some(rows) => rows.as_array()?.iter().map(super::restart::Restart::read).collect::<Option<_>>()?,
+            },
             last: said("last").map(|said| LastMove::read(said).ok_or(())).transpose().ok()?,
             removal: said("removal").map(|said| Removal::read(said).ok_or(())).transpose().ok()?,
             hidden: said("hidden").map(|_| Self::word(raw, "hidden").ok_or(())).transpose().ok()?,
@@ -198,6 +210,11 @@ impl Kept {
     pub(super) fn put(&self, doc: &mut Document, engine: &str) {
         let mut fields = json!({});
         for (key, said) in [
+            (
+                "restarts",
+                (!self.restarts.is_empty())
+                    .then(|| Value::Array(self.restarts.iter().map(super::restart::Restart::kept).collect())),
+            ),
             ("last", self.last.as_ref().map(LastMove::json)),
             ("removal", self.removal.as_ref().map(Removal::json)),
             ("hidden", self.hidden.as_ref().map(|version| json!(version))),

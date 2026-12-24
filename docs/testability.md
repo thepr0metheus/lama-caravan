@@ -879,6 +879,7 @@ themselves.
 - `engine-offers-take`
 - `engine-remove`
 - `engine-remove-close`
+- `engine-restart`
 - `engine-row-add`
 - `engine-row-broken`
 - `engine-row-commands`

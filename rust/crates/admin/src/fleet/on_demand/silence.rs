@@ -26,7 +26,12 @@ impl Silence {
     /// What a request to any model of its groups hears. No time is said: words that move with the clock would write the proxy's settings every
     /// second.
     pub(super) fn words(&self) -> String {
-        format!("the machine {} does not report: its models take no requests until it does", self.machine)
+        Self::words_for(&self.machine)
+    }
+
+    /// Also used by requests already queued for a restarting build without a group.
+    pub(crate) fn words_for(machine: &str) -> String {
+        format!("the machine {machine} does not report: its models take no requests until it does")
     }
 
     /// The same in the group's list (`waits`): the page says it in its own language, and counts how long.

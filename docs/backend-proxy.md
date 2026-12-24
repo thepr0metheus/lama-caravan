@@ -134,6 +134,9 @@ What happens to one `POST /v1/chat/completions` arriving on the entry:
      already ends the same way; `on_demand_failed` — the model did not start; `on_demand_stopped` — a person stopped it while it was loading, and a new
      request starts it again (issue #755). Where the refusal stands for minutes — the model fell twice in a row — the mark has `retryAt`, and the client hears `Retry-After` in
      seconds and «Try again in 10 min.» for «Try again later.». The ordinary refusal of 30 s has no such field.
+   - During an engine move (#767), `@engine-move` holds a live output through a restart, even past the ordinary queue deadline.
+     If a new model name replaces that output, the request cannot take its former port. The pool can use its next row and the
+     ordinary queue limit applies again, counted from the original arrival.
    - On admission an `admitted` event is written, and the place is held until the answer has gone out.
 
 7. **Upstream connect.**

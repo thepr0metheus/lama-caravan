@@ -240,6 +240,8 @@
 /* A box the keyboard comes back to is brought out from under the row that ticks all: at most three lines of words. */
 .engine-ticks-scroll:has(.is-all) { scroll-padding-top: 4.5rem; }
 .engine-ticks-scroll ul { margin: 0; padding: 0; list-style: none; }
+.engine-restart-action { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ui-s2); padding: 0 var(--ui-s3) var(--ui-s2); overflow-wrap: anywhere; }
+.engine-restart-action > button { max-width: 100%; white-space: normal; }
 .engine-ticks-row { border-bottom: 1px solid var(--ui-line); }
 .engine-ticks-scroll > :last-child > .engine-ticks-row:last-child { border-bottom: 0; }
 .launch-editor .engine-ticks-row > label { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 2px var(--ui-s3); margin: 0; padding: var(--ui-s2) var(--ui-s3); font-weight: 400; cursor: pointer; }

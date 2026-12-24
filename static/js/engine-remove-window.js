@@ -11,6 +11,7 @@ import { EngineTicksWindow } from "./engine-ticks-window.js";
 import { EngineVersionNeed } from "./engine-version-need.js";
 import { t } from "./i18n.js";
 import { IsolatedWords } from "./isolated-words.js";
+import { Button } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
 
 export class EngineRemoveWindow extends EngineTicksWindow {
@@ -76,7 +77,25 @@ export class EngineRemoveWindow extends EngineTicksWindow {
 
   versionHtml({ one, ...row }) {
     const bytes = EngineAges.bytes([one]), ids = one.ids.map((id) => id.number).join(", ") || t("engineRemoveWinNoId");
-    return this.rowHtml({ ...row, key: one.version, name: `<code>${escapeHtml(one.version)}</code> <small>${escapeHtml(ids)}</small>`, side: bytes ? escapeHtml(EngineMovesWords.size(bytes)) : "—" });
+    const action = one.runs.map((run) => this.restartHtml(run, one.runs.length > 1)).join("");
+    return this.rowHtml({ ...row, action, key: one.version, name: `<code>${escapeHtml(one.version)}</code> <small>${escapeHtml(ids)}</small>`, side: bytes ? escapeHtml(EngineMovesWords.size(bytes)) : "—" });
+  }
+
+  restartHtml(run, many) {
+    const { cellId } = run, name = EngineMovesWords.build(this.ages, run);
+    const to = this.ages.destination(cellId);
+    if (!to) return "";
+    const text = IsolatedWords.text("engineRestartDo", { version: this.ages.short(to.version) });
+    const button = new Button({ text, label: `${name} · ${text}`, disabled: this.moves.busy || this.ages.pendingRestarts.some((job) => !job.silent || job.cellId === cellId),
+      attrs: `dir="auto" data-engine-restart="${escapeHtml(cellId)}" data-engine-ticks="restart-${escapeHtml(cellId)}" data-t="engine-restart"` }).html();
+    return `<div class="engine-restart-action">${many ? `<bdi>${escapeHtml(name)}</bdi>` : ""}${button}</div>`;
+  }
+
+  async rowPress(target) {
+    const restart = target.closest?.("[data-engine-restart]")?.dataset.engineRestart, { engine } = this;
+    if (!restart) return;
+    const to = this.ages.destination(restart);
+    if (to) await this.after(engine, await this.moves.write(engine, "move", { engine, restart, to }));
   }
 
   notes(rows) {

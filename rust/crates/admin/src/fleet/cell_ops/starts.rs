@@ -42,6 +42,34 @@ pub(super) enum Launch {
 }
 
 impl CellOps<'_> {
+    /// Prepare the actual start before a move stops the running process.
+    pub(crate) fn check_restart(&self, id: &str) -> Result<(), AppError> {
+        let (cell, host, slot) = self.slot_by_id(id.to_string())?;
+        let body = self.start_body(&host, &cell, &slot)?;
+        let payload = ScoutStart::of(self.app).payload(&body)?;
+        let root = self.app.models_dir();
+        let locations = crate::models::model_list::ModelList::locations(self.app, true);
+        for file in payload.get("modelFiles").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            if std::path::Path::new(file).is_relative()
+                && !root.join(file).is_dir()
+                && locations
+                    .locate(file, &root.to_string_lossy())
+                    .is_some_and(|at| at.place == crate::models::locator::Place::Missing)
+            {
+                return Err(
+                    AppError::with_status(format!("{file}: model file missing"), 409).said("engineRestartFile", [("file", file)])
+                );
+            }
+        }
+        let record = self.app.admin.read(|doc| Topology::hosts_in(doc).and_then(|hosts| hosts.get(&host)).cloned());
+        if let Some(short) = super::EngineCellFit::short(self.app, record.as_ref(), slot.get("config")) {
+            return Err(
+                AppError::with_status(short.to_string(), 409).said("engineRestartMemory", std::iter::empty::<(&str, &str)>())
+            );
+        }
+        Ok(())
+    }
+
     /// Asks the machine for the start `start_body` of its cell; with `again` its run is stopped first. Said to the on-demand groups before
     /// that stop: until the machine names the new run, its card is not free (#751).
     pub(super) fn launch(

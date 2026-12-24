@@ -97,6 +97,7 @@ impl OnDemandSwitch<'_> {
                 }
             }
         }
+        crate::fleet::engine_moves::EngineMoves::of(self.app).marks(&mut marks);
         marks
     }
 

@@ -73,6 +73,9 @@ pub struct OnDemandMark {
 }
 
 impl OnDemandMark {
+    /// A temporary hold on a machine output, independent of membership (#767).
+    pub const MOVE: &'static str = "@engine-move";
+
     /// The field of an output that carries it.
     pub const FIELD: &'static str = "onDemand";
     /// The kind of the refusal of an assembly a person stopped as it loaded (#755).

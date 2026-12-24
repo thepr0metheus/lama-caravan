@@ -1,19 +1,19 @@
-//! The desk of the messages people write on the machines' pages to the assemblies of the groups switched on (issue #746): it takes a message
+//! The desk of the messages people write on the machines' pages during a group swap (#746) or an engine restart (#767): it takes a message
 //! and says its number, says by the number what became of it, and takes it back. Once a second, right after the rule's own pass, it looks at
 //! every message that waits (`pass`): one whose assembly is on its card and answers goes to it, the way a page's talk with a cell always went
 //! (`CellTalk`: the machine's scout, then the cell); one that can get no answer ends with why. It moves no card: the messages are in the
 //! demand the rule reads (`Demand::of_cell`), and the rule brings their assemblies as it does for programs.
 //!
 //! What is counted while it runs is every answer of such an assembly to a page, the message's and that of the door of before
-//! (`/api/cell-talk`, `at_once`): the rule stops no assembly that answers one. An assembly of no group, and one of a group switched off, are
-//! no concern of this desk: their pages talk with them as before.
+//! (`/api/cell-talk`, `at_once`): the rule stops no assembly that answers one. Outside a group an answer counts only while it is in flight.
 
 use super::failures::StartFailure;
 use super::page_messages::{MessageEnd, PageMessages, RefusedWhy, Talking, WaitingMessage};
 use super::switch::OnDemandSwitch;
 use super::view::{CellView, GroupView};
 use crate::app::App;
-use crate::fleet::cell_talk::CellTalk;
+use crate::fleet::cell_talk::{CellTalk, RunningCell};
+use crate::fleet::engine_moves::EngineMoves;
 use crate::proxies::config::ProxiesConfig;
 use crate::store::topology::Topology;
 use plumbing::log::Log;
@@ -34,6 +34,14 @@ struct Desk {
 }
 
 impl Desk {
+    fn wait(&self, message: &WaitingMessage) -> Result<bool, (RefusedWhy, Value)> {
+        if let Some(limit) = self.limit.filter(|limit| self.now - message.since >= *limit as f64) {
+            let why = AppError::with_status(format!("the model's queue waited its limit of {limit} s"), 503);
+            return Err((RefusedWhy::Limit(limit), why.answer()));
+        }
+        Ok(false)
+    }
+
     /// The assembly `cell` in its group.
     fn member<'desk>(views: &'desk [GroupView], cell: &str) -> Option<(&'desk GroupView, &'desk CellView)> {
         views.iter().find_map(|view| Some((view, view.cell(cell)?)))
@@ -59,20 +67,20 @@ impl<'app> PageTalk<'app> {
         &self.app.on_demand.pages
     }
 
-    /// A message to an assembly of a group switched on, its body as `/api/cell-talk` takes it: kept, and sent at once where its assembly is on
-    /// the card. What `said` says of it. Refused at once where it could never be sent, and where the assembly has no queue to wait in.
+    /// A running build can receive a message even when its restart ended between the direct request and this one.
     pub fn ask(&self, body: Value) -> Result<Value, AppError> {
         let cell = CellTalk::of(self.app).check(&body)?;
         let mut desk = self.desk();
-        match Desk::member(&desk.views, &cell) {
-            Some((view, _)) if view.group.on => {}
+        let outside = match Desk::member(&desk.views, &cell) {
+            Some((view, _)) if view.group.on => false,
             Some((view, _)) => return Err(AppError::with_status(view.group.off_words(), 409)),
+            None if EngineMoves::of(self.app).held(&cell) || self.running(&cell).is_some() => true,
             None => {
                 return Err(AppError::with_status(format!("{cell} is in no on-demand group: write to it while it runs"), 409));
             }
-        }
-        let id = self.messages().keep(&cell, body, desk.now)?;
-        let message = WaitingMessage { id, cell, since: desk.now, seen: desk.now };
+        };
+        let id = self.messages().queue(&cell, body, desk.now, outside)?;
+        let message = WaitingMessage { id, cell, outside, since: desk.now, seen: desk.now };
         // Its answer comes on a thread of its own; the page asks for it by the number.
         drop(self.deal(&message, &mut desk));
         Ok(self.said(&message.id))
@@ -103,24 +111,34 @@ impl<'app> PageTalk<'app> {
         CellTalk::of(self.app).talk(body)
     }
 
-    /// An answer of `cell` to a page begins, and keeps the assembly on its card until it is dropped. None for one no group switched on has:
-    /// nothing takes it off a card. Refused, 409, while the assembly is not on its card, or the rule takes it off; 503, while its machine is silent.
+    /// Check the hold on both sides of registration. A drain sees the answer or the caller receives a queue referral.
     pub fn hold(&self, cell: &str) -> Result<Option<Talking>, AppError> {
+        let moves = EngineMoves::of(self.app);
+        moves.check_talk(cell)?;
         let views = GroupView::all(self.app);
-        let Some((view, member)) = Desk::member(&views, cell).filter(|(view, _)| view.group.on) else {
-            return Ok(None);
-        };
-        match self.messages().begin(&self.app.clock, cell, || self.on_card(view, member)) {
-            Some(talking) => Ok(Some(talking)),
-            None => {
-                if let OnDemandState::Silent(words) = self.state(view, member) {
-                    return Err(AppError::with_status(words, 503));
-                }
-                let group = &view.group.id;
-                let words = format!("{cell} is not on its card now: the on-demand group {group} gives the card by turns");
-                Err(AppError::with_status(words, 409).said("cellTalkNotOnCard", [("cell", cell), ("group", group)]))
-            }
+        let member = Desk::member(&views, cell).filter(|(view, _)| view.group.on);
+        let open = || member.is_none_or(|(view, member)| self.state(view, member) == OnDemandState::Open);
+        let answer = self.register(cell, open)?;
+        let Some((view, member)) = member else { return Ok(answer.map(Talking::direct)) };
+        if answer.is_some() {
+            return Ok(answer);
         }
+        if let OnDemandState::Silent(words) = self.state(view, member) {
+            return Err(AppError::with_status(words, 503));
+        }
+        let group = &view.group.id;
+        let words = format!("{cell} is not on its card now: the on-demand group {group} gives the card by turns");
+        Err(AppError::with_status(words, 409).said("cellTalkNotOnCard", [("cell", cell), ("group", group)]))
+    }
+
+    /// If the restart won the race, undo the registration without starting the group's cooldown.
+    pub(super) fn register(&self, cell: &str, open: impl FnOnce() -> bool) -> Result<Option<Talking>, AppError> {
+        let answer = self.messages().begin(&self.app.clock, cell, open);
+        if let Err(why) = EngineMoves::of(self.app).check_talk(cell) {
+            drop(answer.map(Talking::direct));
+            return Err(why);
+        }
+        Ok(answer)
     }
 
     /// One look at every message that waits, after the rule's pass. The threads of the answers it started, which nobody need wait for.
@@ -151,7 +169,10 @@ impl<'app> PageTalk<'app> {
             Ok(false) => None,
             Err((why, error)) => {
                 let (cell, code, waited) = (&message.cell, why.code(), desk.now - message.since);
-                Log::line(&format!("[on-demand] a page's message to {cell} ends after {waited:.0} s, {code}: {}", error.message));
+                Log::line(&format!(
+                    "[on-demand] a page's message to {cell} ends after {waited:.0} s, {code}: {}",
+                    Coerce::text(error.get("error"))
+                ));
                 self.messages().end_waiting(&message.id, MessageEnd::Refused(why, error), desk.now);
                 None
             }
@@ -160,18 +181,36 @@ impl<'app> PageTalk<'app> {
 
     /// Whether the message goes now, or why it never will. The order is the proxy's own for a program's request (`proxy/src/admission.rs`):
     /// a failed start, a group switched off and a silent machine are heard first, then the card is looked at, then the wait's limit.
-    fn weigh(&self, message: &WaitingMessage, desk: &mut Desk) -> Result<bool, (RefusedWhy, AppError)> {
-        let refused = |why: RefusedWhy, words: String| Err((why, AppError::with_status(words, 503)));
+    fn weigh(&self, message: &WaitingMessage, desk: &mut Desk) -> Result<bool, (RefusedWhy, Value)> {
+        let refused = |why: RefusedWhy, words: String| Err((why, AppError::with_status(words, 503).answer()));
         if desk.now - message.seen >= Self::LEFT_AFTER {
             return refused(RefusedWhy::Left, format!("its page asked nothing of it for {} s: it is closed", Self::LEFT_AFTER));
         }
+        let present = self
+            .app
+            .admin
+            .read(|doc| Topology::slots_in(doc).and_then(|slots| slots.get(&message.cell)).is_some_and(Value::is_object));
+        if !present {
+            return refused(RefusedWhy::Deleted, format!("{} is deleted", message.cell));
+        }
+        let moves = EngineMoves::of(self.app);
+        if moves.held(&message.cell) {
+            return desk.wait(message);
+        }
         let Some((view, cell)) = Desk::member(&desk.views, &message.cell) else {
-            let kept = self.app.admin.read(|doc| Topology::slots_in(doc).is_some_and(|slots| slots.contains_key(&message.cell)));
-            return if kept {
-                refused(RefusedWhy::Removed, format!("{} is in no on-demand group any more", message.cell))
-            } else {
-                refused(RefusedWhy::Deleted, format!("{} is deleted", message.cell))
+            if !message.outside {
+                return refused(RefusedWhy::Removed, format!("{} is in no on-demand group any more", message.cell));
+            }
+            if let Some(failure) = moves.failed_talk(&message.cell) {
+                return Err((RefusedWhy::Failed, failure));
+            }
+            let Some(run) = self.running(&message.cell) else {
+                let stopped = AppError::with_status("The build was stopped", 503)
+                    .said("cellTalkStopped", std::iter::empty::<(&str, &str)>());
+                return Err((RefusedWhy::Failed, stopped.answer()));
             };
+            let ready = run.node.get("ready").is_some_and(Value::is_object);
+            return if self.answers(&message.cell, ready, &mut desk.healthy) { Ok(true) } else { desk.wait(message) };
         };
         match self.state(view, cell) {
             OnDemandState::Off(words) => return refused(RefusedWhy::Off, words),
@@ -182,17 +221,16 @@ impl<'app> PageTalk<'app> {
                 // A person stopped it (#755): the page has words of its own for that, and none for what an engine says.
                 let stopped = swap.failed.get(&cell.cell).is_some_and(StartFailure::stopped);
                 let said = if stopped { error.said("onDemandWhyStopped", std::iter::empty::<(&str, &str)>()) } else { error };
-                return Err((RefusedWhy::Failed, said));
+                return Err((RefusedWhy::Failed, said.answer()));
             }
-            OnDemandState::Open if self.answers(cell, &mut desk.healthy) => return Ok(true),
+            OnDemandState::Open if self.answers(&cell.cell, cell.ready, &mut desk.healthy) => return Ok(true),
             OnDemandState::Open | OnDemandState::Held => {}
         }
-        match desk.limit {
-            Some(limit) if desk.now - message.since >= limit as f64 => {
-                refused(RefusedWhy::Limit(limit), format!("the model's queue waited its limit of {limit} s"))
-            }
-            _ => Ok(false),
-        }
+        desk.wait(message)
+    }
+
+    fn running(&self, cell: &str) -> Option<RunningCell> {
+        self.app.admin.read(|doc| RunningCell::in_doc(doc, cell).ok())
     }
 
     /// What a program's request of the assembly would find now.
@@ -200,28 +238,35 @@ impl<'app> PageTalk<'app> {
         OnDemandSwitch::state_of(view, self.app.on_demand.swaps().get(&view.group.id), cell, self.app.now())
     }
 
-    fn on_card(&self, view: &GroupView, cell: &CellView) -> bool {
-        self.state(view, cell) == OnDemandState::Open
+    fn on_card(&self, message: &WaitingMessage, member: Option<(&GroupView, &CellView)>) -> bool {
+        if EngineMoves::of(self.app).held(&message.cell) {
+            return false;
+        }
+        match member {
+            Some((view, cell)) => self.state(view, cell) == OnDemandState::Open,
+            None => message.outside && self.running(&message.cell).is_some(),
+        }
     }
 
     /// Whether an assembly on its card answers yet. The rule gives one started by hand its card from its first second, and it loads there for
     /// minutes. Its machine says when it got ready, but for a run its scout did not start itself (`ready`): that one's health is asked. One
     /// its machine does not report up yet cannot be asked, and answers no.
-    fn answers(&self, cell: &CellView, healthy: &mut BTreeMap<String, bool>) -> bool {
-        cell.ready || *healthy.entry(cell.cell.clone()).or_insert_with(|| CellTalk::of(self.app).answers(&cell.cell))
+    fn answers(&self, cell: &str, ready: bool, healthy: &mut BTreeMap<String, bool>) -> bool {
+        ready || *healthy.entry(cell.to_string()).or_insert_with(|| CellTalk::of(self.app).answers(cell))
     }
 
     /// The message goes, if its assembly is still on its card: the answer comes on a thread of its own.
     fn go(&self, message: &WaitingMessage, desk: &Desk) -> Option<JoinHandle<()>> {
-        let (view, cell) = Desk::member(&desk.views, &message.cell)?;
+        let member = Desk::member(&desk.views, &message.cell);
         let app = self.app.shared()?;
-        let (body, talking) = self.messages().take(&self.app.clock, &message.id, || self.on_card(view, cell))?;
+        let (body, talking) = self.messages().take(&self.app.clock, &message.id, || self.on_card(message, member))?;
+        let talking = if member.is_none() { talking.direct() } else { talking };
         let waited = desk.now - message.since;
-        Log::line(&format!("[on-demand] {}: a page's message goes to {} after {waited:.0} s", view.group.id, message.cell));
+        Log::line(&format!("[on-demand] a page's message goes to {} after {waited:.0} s", message.cell));
         let answer = std::thread::Builder::new().name("page-answer".to_string()).spawn(move || {
             talking.end(match CellTalk::of(&app).talk(body) {
                 Ok(answer) => MessageEnd::Answered(answer),
-                Err(why) => MessageEnd::Refused(RefusedWhy::Cell, why),
+                Err(why) => MessageEnd::Refused(RefusedWhy::Cell, why.answer()),
             });
         });
         answer.map_err(|error| Log::line(&format!("[on-demand] no thread for the answer to a page: {error}"))).ok()

@@ -1,8 +1,7 @@
 //! The builds of an engine moved from its old versions to a new one, all at once (#760), taken back, and those versions taken away: the desk behind the
 //! strip over the engine IDs of /engines.
 //!
-//! - A move is one write of the document: every build asked for, or none. It stops nothing and starts nothing: a build that runs goes on from the version
-//!   its process began on (`RunEngine`), and takes the new one at its next start.
+//! - A move is one write of the document: every build asked for, or none. A running build gets a durable restart in the same write (#767).
 //! - What the asker saw goes with the request — each build's engine ID, what it loses, what begins to act, the build it repeats —, and a build that is
 //!   another by then refuses the whole request.
 //! - The last move of each engine is kept with what it took off each build (`record`), and takes them back.
@@ -13,15 +12,17 @@ mod builds;
 mod named;
 mod need;
 mod plan;
+mod priority;
 mod record;
 mod removal;
+mod restart;
 #[cfg(test)]
 mod tests;
 mod told;
+mod turn;
 
 pub(crate) use builds::BuildOn;
 pub(crate) use need::VersionNeed;
-pub use removal::RemovalsMemory;
 
 use crate::app::App;
 use crate::domain::aliases::{AliasRecord, Aliases, BuildValue, BuildValues};
@@ -37,6 +38,14 @@ use record::{IdSeen, Kept, LastMove, MovedBuild};
 use rules::{AppError, Coerce, EngineFolder};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::sync::{Mutex, Weak};
+
+/// Operations in flight. Durable jobs are kept separately in the document.
+#[derive(Debug, Default)]
+pub struct MovesMemory {
+    running: Mutex<BTreeMap<String, String>>,
+    cells: Mutex<BTreeMap<String, Weak<Mutex<()>>>>,
+}
 
 /// The moves of the engines' builds.
 pub struct EngineMoves<'app> {
@@ -90,6 +99,9 @@ impl<'app> EngineMoves<'app> {
     /// last move, together with those the move before it put on the same one: one build tried first and the rest after it go back as one. Answers as
     /// `state`.
     pub fn go(&self, body: &Value) -> Result<Value, AppError> {
+        if let Some(cell) = body.get("restart").and_then(Value::as_str) {
+            return self.restart(body, cell);
+        }
         let (engine, to, newest) = (Self::engine(body)?, Self::target(body)?, Self::version(body, "newest")?);
         let asked = AskedMove::all(body)?;
         let at = self.app.now_whole();
@@ -107,6 +119,7 @@ impl<'app> EngineMoves<'app> {
                     builds.retain(|before| before.cell != build.cell);
                     builds.push(build);
                 }
+                self.enqueue(doc, kept, &engine, &cells, false)?;
                 kept.last = Some(LastMove { at, to: to.clone(), newest: newest.clone(), builds });
                 kept.removal = None;
                 Ok(cells)
@@ -126,6 +139,7 @@ impl<'app> EngineMoves<'app> {
         let (returned, skipped) = {
             let _membership = self.app.on_demand.membership();
             self.write(&engine, |doc, kept| {
+                kept.forget_resolved(doc, &BuildOn::all(doc, &self.app.runners)?);
                 let last = kept.last.take().filter(|last| last.at == at).ok_or_else(|| {
                     AppError::with_status(
                         format!("another move of {engine} was made, or this one is closed: read the strip again"),
@@ -151,6 +165,7 @@ impl<'app> EngineMoves<'app> {
                         }
                     }
                 }
+                self.enqueue(doc, kept, &engine, &returned, true)?;
                 kept.last = (!stay.is_empty()).then(|| LastMove { builds: stay, ..last });
                 Ok((returned, skipped))
             })?
@@ -266,6 +281,7 @@ impl<'app> EngineMoves<'app> {
                     let words = format!("the strip of {engine} says another thing now: read it again");
                     return Err(AppError::with_status(words, 409).said("engineMoveOver", [("engine", &engine)]));
                 }
+                kept.restarts.retain(restart::Restart::pending);
                 (kept.last, kept.removal) = (None, None);
                 Ok(())
             })?;

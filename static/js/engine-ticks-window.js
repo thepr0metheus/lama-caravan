@@ -35,7 +35,7 @@ export class EngineTicksWindow {
   show(engine, look) {
     this.engine = engine; this.answer = null; this.owed = "";
     this.win.open({ ...look, cls: `engine-id-window engine-ticks-window ${look.cls || ""}`, body: this.bodyHtml(), foot: this.footHtml(),
-      click: (target) => { if (target.closest?.('[data-engine-ticks="do"]')) this.pressed(); }, change: (target) => this.changed(target), input: (target) => this.typed(target),
+      click: (target) => { if (target.closest?.('[data-engine-ticks="do"]')) this.pressed(); else this.rowPress?.(target); }, change: (target) => this.changed(target), input: (target) => this.typed(target),
       closed: () => this.closed(engine) });
     this.drawn = this.markup();
   }
@@ -99,11 +99,11 @@ export class EngineTicksWindow {
 
   // ── what the two draw alike
   /** A row: `key` tells its box from the others and is its id for a test, `name`, `side`, each of `why` and each of `news` — which warns of nothing — are markup. */
-  rowHtml({ key, ticked, off = false, name, side, lit = false, why = [], news = [], soft = false, state = "", hidden = false }) {
+  rowHtml({ key, ticked, off = false, name, side, lit = false, why = [], news = [], soft = false, state = "", hidden = false, action = "" }) {
     const line = (words, quiet) => `<span class="engine-ticks-why${quiet ? " is-soft" : ""}" dir="auto">${words}</span>`;
     return `<li class="engine-ticks-row${off ? " is-off" : ""}" data-t="engine-ticks-row" data-t-id="${escapeHtml(key)}"${state ? ` data-t-state="${state}"` : ""}${hidden ? " hidden" : ""}><label>`
       + `<input type="checkbox" data-engine-ticks="${escapeHtml(key)}"${ticked ? " checked" : ""}${off ? " disabled" : ""}><span class="engine-ticks-name">${name}</span>`
-      + `<span class="engine-ticks-side${lit ? " is-lit" : ""}" dir="auto">${side}</span>${why.map((one) => line(one, soft)).join("")}${news.map((one) => line(one, true)).join("")}</label></li>`;
+      + `<span class="engine-ticks-side${lit ? " is-lit" : ""}" dir="auto">${side}</span>${why.map((one) => line(one, soft)).join("")}${news.map((one) => line(one, true)).join("")}</label>${action}</li>`;
   }
 
   /** The row over a list that ticks all of it, whatever a search shows of it. */

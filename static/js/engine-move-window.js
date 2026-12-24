@@ -2,8 +2,7 @@
 // chosen when it opens and the builds of the old ones are ticked; the versions a build cannot start on stand in the list with the reason. What would be lost is
 // the controller's answer (…/preview, the same code that writes the move): a build that loses a setting, that would be the same as another, that its on-demand
 // group would put on no card, or that cannot go stands apart under «Check these yourself», not ticked, with the reason. A setting the old version made nothing of
-// and the new one begins to act by is said at its build, which loses nothing and stays ticked. Nothing is stopped or started: a build
-// takes the version when it starts next. What the person saw goes with the write, so a build somebody changed meanwhile refuses it all (409): the window reads
+// and the new one begins to act by is said at its build, which loses nothing and stays ticked. Running builds restart one at a time (#767). What the person saw goes with the write, so a build somebody changed meanwhile refuses it all (409): the window reads
 // the list again, keeps the ticks that still say what they said and adds none by itself. A version that is gone while the window stands open stays chosen in it, and
 // the window says why nothing can be moved there.
 import { CellSettings } from "./cell-settings.js";
@@ -185,7 +184,11 @@ export class EngineMoveWindow extends EngineTicksWindow {
   }
 
   /** What begins to act on the new version: each setting the old one made nothing of. */
-  news({ woken }) { return woken.map((one) => this.settingHtml("engineMoveWinBegins", one)); }
+  news({ woken, running, healthSeconds, name, cellId }) {
+    const news = woken.map((one) => this.settingHtml("engineMoveWinBegins", one));
+    if (running && Number.isFinite(healthSeconds)) news.push(IsolatedWords.html("engineRestartTime", { name: name || cellId, seconds: Math.ceil(healthSeconds) }));
+    return news;
+  }
 
   /** `key` said of a setting on the new version, with its name and its value: a switch's on or off, a part of the model with the place it is laid in. */
   settingHtml(key, { name, value }) {
@@ -204,13 +207,15 @@ export class EngineMoveWindow extends EngineTicksWindow {
 
   notes() {
     const { ticked } = this, version = this.short(this.to.version), count = (test) => ticked.filter(test).length, notes = [];
-    const losing = count((build) => build.lost.length), runs = count((build) => build.running), grouped = count((build) => build.cardFit && !EngineMoveWindow.nowhere(build));
+    const losing = count((build) => build.lost.length), runs = ticked.filter((build) => build.running), grouped = count((build) => !build.running && build.cardFit && !EngineMoveWindow.nowhere(build));
     const commands = (number) => Number(this.ids.row(number)?.commands) || 0, to = commands(this.to.number);
     const was = [...new Set(ticked.map((build) => commands(build.from.number)))].filter((n) => n < to).sort((a, b) => b - a);
     if (losing) notes.push([escapeHtml(t("engineMoveWinLose", { n: losing })), true]);
     else if (this.rows.some((build) => build.doubt)) notes.push([escapeHtml(t("engineMoveWinKeepTicked"))]);
     else notes.push([escapeHtml(t("engineMoveWinKeep")) + (was.length ? ` ${IsolatedWords.html("engineMoveWinMore", { to, was })}` : "")]);
-    notes.push([runs ? IsolatedWords.html("engineMoveWinRunsOn", { version }, { n: runs }) : IsolatedWords.html("engineMoveWinNext", { version })]);
+    const waking = count((build) => build.woken.length);
+    if (waking) notes.push([IsolatedWords.html("engineRestartWakes", { n: waking })]);
+    notes.push([runs.length ? IsolatedWords.html("engineMoveWinRunsOn", { version, n: runs.length }) : IsolatedWords.html("engineMoveWinNext", { version })]);
     if (grouped) notes.push([IsolatedWords.html("engineMoveWinGrouped", { version }, { n: grouped })]);
     return notes;
   }

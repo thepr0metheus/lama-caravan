@@ -53,3 +53,28 @@ fn nobody_starts_on_the_card_of_an_assembly_that_leaves_before_it_stopped() {
     assert_eq!(during, [format!("start {ON}")], "the card is not free while the one that leaves it stops");
     assert_eq!(after, [format!("start {ON}"), format!("start {NEXT}")], "and once it stopped, the one that waits comes");
 }
+
+#[test]
+fn nobody_starts_on_the_reserved_card_until_the_engine_restart_finishes() {
+    let stand = Stand::new("leaving-restart");
+    stand.report(&[], 10.0);
+    stand.proxy(&[(NEXT, Some(995.0), 0, None)]);
+    let group = stand.group();
+    stand.app.admin.saving(|doc| {
+        doc.insert(
+            "engineMoves".into(),
+            json!({"sample":{"restarts":[{
+                "cellId":ON,"hostId":"hotel","output":"old","name":"Reading","place":{"group":{"id":group}},
+                "to":{"number":"E1","rowId":"r-0000000000000001","version":"v1"},"tries":0,
+                "after":null,"phase":"starting","silent":false
+            }]}}),
+        );
+    });
+    stand.two_ticks();
+    assert!(stand.hands.done().is_empty());
+    stand.app.admin.saving(|doc| {
+        doc.remove("engineMoves");
+    });
+    stand.two_ticks();
+    assert_eq!(stand.hands.done(), [format!("start {NEXT}")]);
+}
