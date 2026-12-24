@@ -219,6 +219,8 @@ def check_locks(source, locks, problems):
     for line, chunk in statements("\n".join(source.lines[: source.end])):
         asked = Counter()
         for name in locks:
+            if name not in chunk:
+                continue  # asked first: a search for every name in every statement took 17 s of this check, this way 0.6 s (#759)
             for match in re.finditer(rf"(?:(\w+)\s*\.\s*)?{re.escape(name)}\s*\(\s*\)", chunk):
                 asked[(match.group(1) or "it", name)] += 1
         for (said, name), times in sorted(asked.items()):

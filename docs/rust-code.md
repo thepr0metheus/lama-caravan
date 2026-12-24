@@ -44,14 +44,28 @@ substitutes for the MR. The optional manual scout recording is separate from the
    reviewed head, in that order. Compare `git rev-parse "$merge^{tree}" "$sha^{tree}"`. Require
    identical IDs and no push pipeline for the merge SHA on main. Stop further merges on a mismatch.
 
-Only the job's `cargo test --locked --workspace` sets `CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
-It retains source lines for backtraces, default debug assertions and the full test selection.
-Local builds, Clippy and the release profile (including fat LTO) keep their settings. Cache keys
-use `rust-line-tables-scout-apart` with the same lock and toolchain files. The first build under a
-new key is cold so the archive does not carry both sets of test artifacts, nor the scout's old
-build folder. The existing `rust-` cleanup still covers old keys. Compare warm runs separately.
-Cargo's test-profile time covers all compiling targets, not just admin. The container peak at its
-limit cannot measure memory demand.
+The job's `cargo test --locked --workspace` carries three settings that no other build has, to stay
+inside the 4096 MiB of its place. Local builds, Clippy and the release profile (including fat LTO)
+keep theirs. The full test selection and the default debug assertions stay. `check_ci_merge.py` pins
+the whole line. The most memory held, the file cache left out, measured on 2026-12-24 in a trial job
+of MR !1249, each row with the other two settings on:
+
+| Setting | Why | Without it | With it |
+|---|---|---|---|
+| `CARGO_PROFILE_TEST_DEBUG=line-tables-only` | Of the debug information, source lines for backtraces are enough (#691) | the build: 3847 MiB | 3161 MiB |
+| `--config profile.test.package.admin.codegen-units=64` | The compiler has several parts of a crate in memory at once. The controller's are smaller in 64 than in the usual 16 (#759) | the build: 3872 MiB | 3161 MiB |
+| `MALLOC_ARENA_MAX=8` | The C library gives threads heaps of their own, up to 8 for each core, and keeps in each what a test freed (#759) | the controller's tests: 549 MiB | 392 MiB |
+
+The build of the test programs is the job's highest point, and it grows with the controller's code:
+3168 MiB for the code of 2026-12-17 and 3827 MiB for that of 2026-12-24, both in 16 parts. 256 parts,
+`--jobs 2`, `--jobs 4` and a compiler that gives memory back at once each held more than the 64 parts.
+
+Cache keys use `rust-line-tables-scout-apart-64-parts` with the same lock and toolchain files. The
+first build under a new key is cold so the archive does not carry both sets of test artifacts, those of
+before #691 and those of the controller in 16 parts, some 680 MiB, nor the scout's old build folder. The
+existing `rust-` cleanup still covers old keys. Compare warm runs separately. Cargo's test-profile time
+covers all compiling targets, not just admin. The container peak at its limit cannot measure memory
+demand: it counts the file cache.
 
 The job makes its two release builds at the same time, the controller and the proxy in `rust/target`,
 the scout in `rust/target/scout` (#759). Two cargo commands on one build folder wait for each other,
@@ -71,7 +85,7 @@ A job asks for a place by its tag in `.gitlab-ci.yml`, and a place lends it a fi
 
 | Tag | Jobs | Places | Memory of a place | What such a job holds, the file cache left out |
 |---|---|---|---|---|
-| `docker` | `rust` | 1 | 4 GiB | 3.5 GiB |
+| `docker` | `rust` | 1 | 4 GiB | 3.1 GiB |
 | `docker-checks` | `checks` | 2 | 2 GiB | 1.2 GiB |
 | `docker-light`, the default | `rust-conformance`, `rust-*-conformance`, `rust-scout-rerecord`, `mr-report` | 4 | 512 MiB | under 0.3 GiB |
 
@@ -87,8 +101,8 @@ time, about 25 minutes, and the build of every other branch waits behind them: m
 For rollback, first restore the default-branch workflow rule alongside the MR rule in a reviewed
 MR. Update the guard and its negative tests in that MR. Keep every MR check. Verify a successful
 push pipeline on main after merge. Only then may an authorized maintainer restore the old merge
-method. To revert only the test profile, remove the inline setting and restore the previous cache
-prefix and matching tests without weakening merge protection.
+method. To revert one of the three settings of the tests, take it off the line, give the cache a new
+prefix and change the guard and its tests to match, without weakening merge protection.
 
 ## Layers: a dependency goes only downwards
 

@@ -6,10 +6,15 @@
 /// rows as `const`, and some ninety readers in the crate hold a row's words past the row (`context_field`, `display_name`, ids collected
 /// into lists). Owned strings or `Cow` would turn every one of those consts into a function and every one of those readers into a
 /// lifetime, for text that lives as long as the program anyway: the registry is made once, at the controller's start, and kept until it
-/// ends. The price is named: each `RunnerRegistry::new` leaks its copy of the catalog, a few kilobytes, and a test that makes a registry
-/// leaks it again until its process ends. A package's table of models (`models.table`, #437) goes the same way, read once with the row
-/// it belongs to (`PackageShelf::with_files`). Packages read while the controller runs (#224, added by link) do not come through here: what
-/// they say beside a row is read into owned data (`PackageFacts`), and a package by link has no row of the registry yet.
+/// ends.
+///
+/// The price is named: a reading of the catalog keeps 1.2 MiB for good (measured on 2026-12-24). The words of the rows are 9 KiB of it;
+/// the rest are the packages' tables of models (`models.table`, #437), 1 MiB in moonshine's alone, which go the same way with the row
+/// they belong to (`PackageShelf::with_files`). The program pays it once. The tests of this crate make registries by the thousand, so
+/// they share one reading (`ReadOnce` in tests.rs, #759): with a reading each they held 3.8 GiB.
+///
+/// Of a package added by link (#224) the row alone comes through here (`LinkRules::row`, #322), once for each change of the engines a
+/// person added. What it says beside the row is read into owned data (`PackageFacts`).
 pub(super) struct Forever;
 
 impl Forever {

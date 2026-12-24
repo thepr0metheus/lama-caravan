@@ -149,8 +149,8 @@ rust:
     key:
       # A new lock or a new compiler starts a new cache: the old build is not restored into one it does not fit.
       # So does a new prefix, for a build that keeps its files elsewhere: every archive would carry the old ones for good, the test
-      # artifacts of before #691 and the scout's folder of before #759.
-      prefix: rust-line-tables-scout-apart
+      # artifacts of before #691, the scout's folder of before #759 and the controller's test programs in the compiler's own 16 parts (#759).
+      prefix: rust-line-tables-scout-apart-64-parts
       files:
         - rust/Cargo.lock
         - rust/rust-toolchain.toml
@@ -163,8 +163,10 @@ rust:
     - cd rust
     - cargo fmt --all -- --check
     - cargo clippy --locked --workspace --all-targets -- -D warnings
-    # Only this command changes profile settings. Keep assertions, test selection and release intact.
-    - CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace
+    # Only this command changes profile settings. Keep assertions, test selection and release intact. The three settings are for the 4 GiB of
+    # this job's place: no debug information but the source lines (#691), the controller compiled for its tests in 64 parts, not 16, and 8
+    # heaps for all the threads of its tests (#759). What each of them saves: docs/rust-code.md.
+    - MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace --config profile.test.package.admin.codegen-units=64
     # The two release builds at the same time (#759): one after the other they took about 160 s and 45 s. Two cargo commands on one build
     # folder wait for each other, so the scout's has a folder of its own, inside the one the cache keeps. What it says stands whole after
     # the words of the other. Either one that failed fails the job, once both have ended.

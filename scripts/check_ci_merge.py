@@ -50,7 +50,7 @@ class MergeChecks:
             "cd rust",
             "cargo fmt --all -- --check",
             "cargo clippy --locked --workspace --all-targets -- -D warnings",
-            "CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace",
+            "MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace --config profile.test.package.admin.codegen-units=64",
             "71a335d1e2d46afafd54ac522baa6fd813fb7ac9d2e4d99a0b2e680d50fb951c",
             "cargo fetch --locked",
             "python3 ../scripts/third_party_notices.py --check",
@@ -114,8 +114,8 @@ class MergeChecks:
 
     def cargo_problems(self):
         rust = self.ci.outline("rust")
-        if rust.scalars.get(("cache", "key", "prefix")) != "rust-line-tables-scout-apart":
-            yield "rust: профилю test и отдельной папке сборки скаута нужен свой ключ кэша rust-line-tables-scout-apart"
+        if rust.scalars.get(("cache", "key", "prefix")) != "rust-line-tables-scout-apart-64-parts":
+            yield "rust: настройкам сборки тестов и отдельной папке сборки скаута нужен свой ключ кэша rust-line-tables-scout-apart-64-parts"
         # Read the raw keys too: quoted names, aliases and duplicate keys can hide a Cargo override.
         block = self.ci.jobs["rust"].text
         variables = []
@@ -179,7 +179,7 @@ if __name__ == "__main__":
         summary = f"все шесть заданий прошли в пайплайне {pipeline} для {sha}"
     else:
         errors = list(MergeChecks(Path(__file__).resolve().parent.parent).problems())
-        summary = "только MR, все шесть проверок обязательны, полный cargo test с line-tables-only"
+        summary = "только MR, все шесть проверок обязательны, полный cargo test с его тремя настройками"
     if errors:
         print("ci merge: FAILED", *errors, sep="\n  - ", file=sys.stderr)
         sys.exit(1)

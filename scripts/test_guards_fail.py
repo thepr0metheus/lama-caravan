@@ -749,7 +749,7 @@ BREAKAGES = {
     "check_ci_merge": [
         ([], ".gitlab-ci.yml", "    - python3 --version\n", "    - exit 0\n    - python3 --version\n"),
         ([], ".gitlab-ci.yml", "    CARGO_TERM_COLOR: never\n", '    CARGO_TERM_COLOR: never\n    "RUSTFLAGS": "-C debug-assertions=no"\n'),
-        ([], ".gitlab-ci.yml", "      prefix: rust-line-tables-scout-apart\n", "      prefix: rust-line-tables\n"),
+        ([], ".gitlab-ci.yml", "      prefix: rust-line-tables-scout-apart-64-parts\n", "      prefix: rust-line-tables-scout-apart\n"),
         ([], ".gitlab-ci.yml", "workflow:\n  rules:\n", "workflow:\n  rules:\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n"),
         ([], ".gitlab-ci.yml", "workflow:\n  rules:\n", "workflow:\n  rules:\n    - when: never\n"),
         ([], ".gitlab-ci.yml", "checks:\n", "checks:\n  rules: [{changes: ['*.py']}]\n"),
@@ -774,9 +774,15 @@ BREAKAGES = {
         ([], "scripts/ci_checks.py", '        """Every script told; whether all of them passed."""\n',
          '        """Every script told; whether all of them passed."""\n        return True\n'),
         ([], ".gitlab-ci.yml", "    - python3 scripts/ci_checks.py\n", "    - python3 scripts/ci_checks.py || true\n"),
-        ([], ".gitlab-ci.yml", "    - CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace\n", ""),
-        ([], ".gitlab-ci.yml", "cargo test --locked --workspace", "cargo test --locked --workspace -- --skip admin"),
+        ([], ".gitlab-ci.yml", "    - MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace "
+         "--config profile.test.package.admin.codegen-units=64\n", ""),
+        ([], ".gitlab-ci.yml", ".codegen-units=64\n", ".codegen-units=64 -- --skip admin\n"),
         ([], ".gitlab-ci.yml", "CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo", "CARGO_PROFILE_TEST_DEBUG=0 cargo"),
+        # The three settings the tests fit their place's memory by (#759): each of them gone, and the parts back to the compiler's own number.
+        ([], ".gitlab-ci.yml", "MALLOC_ARENA_MAX=8 ", ""),
+        ([], ".gitlab-ci.yml", "CARGO_PROFILE_TEST_DEBUG=line-tables-only ", ""),
+        ([], ".gitlab-ci.yml", " --config profile.test.package.admin.codegen-units=64", ""),
+        ([], ".gitlab-ci.yml", ".codegen-units=64", ".codegen-units=16"),
         ([], ".gitlab-ci.yml", "    CARGO_TERM_COLOR: never\n", "    CARGO_TERM_COLOR: never\n    CARGO_PROFILE_RELEASE_LTO: off\n"),
         ([], ".gitlab-ci.yml", "    - cd rust\n", "    - cd rust\n    - export CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=false\n"),
         # The two release builds at the same time (#759): one is not built, one that failed passes, one is left running.

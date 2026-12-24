@@ -2,12 +2,13 @@
 //! contract/engine_package.json, run by `rust/crates/admin/tests/contract.rs`.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing, reason = "a test may stop where it found something wrong")]
 
-use super::{LinkRules, PackageAssets, PackageShelf, Why};
+use super::{LinkRules, PackageAssets, PackageRefusal, PackageShelf, TableAsset, Why};
 use crate::domain::build_fields::BuildFields;
-use crate::domain::runner::{FolderRule, LINKED_FORK, OwnTextRefusal, RunnerDefaults, RunnerRegistry, RunnerRow};
+use crate::domain::runner::{FolderRule, LINKED_FORK, OwnTextRefusal, Runner, RunnerDefaults, RunnerRegistry, RunnerRow};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// The catalog's rows as they were in the program's code when they left it, every field: `CARAVAN_PACKAGE_ROWS_WRITE=1` writes the
 /// catalog's words over them, a change on purpose, and the file's diff in the merge request says what changed.
@@ -43,6 +44,31 @@ fn a_catalog_package_can_bundle_its_icon_outside_launch_assets() {
     assert_eq!(error.at, "engine.icon");
 }
 
+/// What the tests of this crate read of the engines' packages once in a process and share (#759). A reading keeps what it read until the
+/// process ends (forever.rs): 1.2 MiB of the whole catalog, nearly all of it the packages' tables of models. Each test that made a
+/// registry read it again, and some 2600 of them held 3.8 GiB of the 4 the CI job has. The reading alone is shared: a registry takes its
+/// rows off a shelf of its own, and what a test tells its registry (engines added by link, endings of weights) is that registry's alone.
+///
+/// Here, and not in the program: the program makes one registry, so a second reading is the tests' alone, and a static that is filled as
+/// the program runs is what `check_rust_contract.py` keeps out of it (rule 3). `PackageShelf::built_in` and `TableAsset::of` ask here
+/// themselves, so a test has no way past it that it could take by mistake.
+pub(super) struct ReadOnce;
+
+impl ReadOnce {
+    /// The catalog's shelf, as `read` gives it to the test that asks first; the tests that ask meanwhile wait for it. Each has a whole
+    /// shelf to take rows off, or the same refusal.
+    pub(super) fn shelf(read: impl FnOnce() -> Result<PackageShelf, PackageRefusal>) -> Result<PackageShelf, PackageRefusal> {
+        static SHELF: OnceLock<Result<PackageShelf, PackageRefusal>> = OnceLock::new();
+        SHELF.get_or_init(read).clone()
+    }
+
+    /// The table of models `text` says, as its first `read` has it, or the words of why it does not read.
+    pub(super) fn table(text: &'static str, read: impl FnOnce() -> Result<TableAsset, String>) -> Result<TableAsset, String> {
+        static TABLES: Mutex<BTreeMap<&str, Result<TableAsset, String>>> = Mutex::new(BTreeMap::new());
+        TABLES.lock().unwrap_or_else(PoisonError::into_inner).entry(text).or_insert_with(read).clone()
+    }
+}
+
 const SAMPLE: &str = "format = 1\n\n[engine]\nid = \"sample\"\n";
 
 /// Issue #529: a table of models a runner of the program reads beside its package's row — Strata's of the Qwen4 builds, whose model
@@ -69,6 +95,46 @@ fn a_table_a_runner_reads_beside_its_package_is_a_file_of_the_package_s_folder()
     assert!(refused.detail.starts_with("sets.json: "), "negative: a table that does not read: {}", refused.detail);
     let test_shelf = PackageShelf::of(&packages).unwrap();
     assert!(test_shelf.held_table("sample", "sets.json").unwrap().is_none(), "a test's shelf holds no files");
+}
+
+/// Issue #759: what a package reads into stays until the process ends (forever.rs), and most tests of this crate make a registry of their
+/// own. The second one keeps no copy: each of its rows is the first one's — a reading gives every word of a row a place of its own in
+/// memory, the id among them —, and so is each table of models, the one Strata's runner reads beside its row too, and each name of a cell's
+/// file. Two threads make the two at once, as two tests do.
+#[test]
+fn a_second_registry_keeps_no_copy_of_the_words_and_tables_of_its_packages() {
+    let registry = || RunnerRegistry::new(&defaults()).unwrap();
+    let (first, second) = std::thread::scope(|threads| {
+        let beside = threads.spawn(registry);
+        (registry(), beside.join().unwrap())
+    });
+    let table = |runner: &dyn Runner| runner.library_table().map(std::ptr::from_ref);
+    let copied: Vec<&str> = first
+        .all()
+        .zip(second.all())
+        .filter(|(one, other)| !std::ptr::eq(one.row().id, other.row().id) || table(*one) != table(*other))
+        .map(|(one, _)| one.row().id)
+        .collect();
+    assert_eq!(copied, Vec::<&str>::new(), "these packages were read again, and their words stand in memory twice");
+    let files = |registry: &RunnerRegistry| -> Vec<*const str> {
+        registry.assets().groups().flat_map(|(_, names)| names).map(|name| std::ptr::from_ref(*name)).collect()
+    };
+    assert_eq!(files(&first), files(&second), "the names of the cells' files were read again");
+    let tables = first.all().filter(|runner| table(*runner).is_some()).count();
+    assert!(tables > 1 && table(first.get("strata")).is_some(), "the rule holds something: {tables} tables, Strata's among them");
+    let made_up = || PackageShelf::of(&[("sample", SAMPLE)]).unwrap().take("sample").unwrap().id;
+    assert!(
+        !std::ptr::eq(made_up(), made_up()),
+        "negative: a package a test makes up is read each time, its words at new places"
+    );
+}
+
+/// Issue #759: a text that does not read is refused each time it is asked about, in the same words: a reading that is shared shares its
+/// refusal too.
+#[test]
+fn a_table_that_does_not_read_is_refused_each_time() {
+    let refusal = || TableAsset::of("[]").map(|table| table.text).unwrap_err();
+    assert_eq!([refusal(), refusal()], ["a table of models is a JSON object"; 2]);
 }
 
 /// The row, the start and the browser must agree on the same reservation.

@@ -9,6 +9,7 @@ use rules::model_table::ModelTable;
 use std::collections::BTreeMap;
 
 /// One package of the shelf, what it says beside its row, the files its cells fetch, and whether a runner of the program took it.
+#[cfg_attr(test, derive(Clone))]
 struct Shelved {
     id: String,
     row: RunnerRow,
@@ -44,15 +45,20 @@ impl TableAsset {
         Self::of(text).map_err(|error| refuse(format!("{name}: {error}")))
     }
 
-    /// A table's text, read for good with the table it says; the words of why it does not read.
+    /// A table's text, read for good with the table it says; the words of why it does not read. The tests of this crate read each text
+    /// once (`ReadOnce`, #759).
     pub(crate) fn of(text: &'static str) -> Result<Self, String> {
-        Ok(Self { text, models: Forever::one(ModelTable::read(text)?) })
+        let read = || Ok(Self { text, models: Forever::one(ModelTable::read(text)?) });
+        #[cfg(test)]
+        let read = || super::tests::ReadOnce::table(text, read);
+        read()
     }
 }
 
 /// The catalog's packages, read, as the registry takes them: a runner of the program that serves a package takes its row by the
 /// engine's id, a package no class took goes to the runner of its kind (`serve_left`: the reader of its start line, a fork of
 /// llama.cpp, #398), and a package nothing starts is refused when the registry is done: it would be a tab drawn as an engine that starts.
+#[cfg_attr(test, derive(Clone))]
 pub struct PackageShelf {
     packages: Vec<Shelved>,
     /// The files of the packages' folders: the catalog's, compiled in; none for the packages of a test.
@@ -67,9 +73,13 @@ impl PackageShelf {
     pub(super) const BUILT_IN_FILES: &'static [HeldFile] = include!(concat!(env!("OUT_DIR"), "/engine_files.rs"));
 
     /// Every package of the catalog, read, with the files of its folder: the first that does not read refuses the shelf, by its file and
-    /// its place.
+    /// its place. The program reads it once, at its start; the tests of this crate, whose registries are thousands, once for all of them
+    /// (`ReadOnce`, #759).
     pub fn built_in() -> Result<Self, PackageRefusal> {
-        Self::with_files(Self::BUILT_IN, Self::BUILT_IN_FILES)
+        let read = || Self::with_files(Self::BUILT_IN, Self::BUILT_IN_FILES);
+        #[cfg(test)]
+        let read = || super::tests::ReadOnce::shelf(read);
+        read()
     }
 
     /// Each icon comes from the regular file bundled with its own manifest.
