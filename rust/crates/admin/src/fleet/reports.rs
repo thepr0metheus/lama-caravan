@@ -9,7 +9,7 @@ use super::model_cache::ModelCacheFacts;
 use super::remote_cells::RemoteCells;
 use super::scout::ScoutAuth;
 use super::scout_follow::ScoutFollow;
-use super::server_cells::{AssemblyRuns, KeptCells, PeakKeep, RunMeasure, ServerCells};
+use super::server_cells::{AssemblyRuns, KeptCells, PeakKeep, RunEngine, RunMeasure, ServerCells};
 use crate::app::App;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::client::FleetClient;
@@ -146,6 +146,9 @@ impl<'app> FleetReads<'app> {
             hosts.insert(id.clone(), report.clone());
             MachineSettings::remember(&mut topology, &id, &report);
             AssemblyRuns::follow(&mut topology, &id, &previous, &report, now, ttl);
+            // What each run goes on (#760), kept before whatever is kept of a run reads it.
+            RunEngine::follow(doc, &self.app.runners, &id, (&previous, &report), now);
+            let mut topology = Topology::of(doc);
             // The runs that got ready first in this report, read before their measurement keeps them: the marks of their models (#720).
             let fresh = RunMeasure::fresh(&mut topology, &id, &report);
             if let Some(fields) = &fields {
@@ -191,9 +194,14 @@ impl<'app> FleetReads<'app> {
     /// change its scout confirmed, the controller goes by the machine's word at once, not at its next beat a minute away (issue #459, a
     /// stop: `ScoutStart::stop`). Why it was not, in words: the record stays as it was, and the machine's next report says the rest.
     pub fn pull(&self, host_id: &str) -> Result<(), String> {
+        self.said(host_id).map(drop)
+    }
+
+    /// The same, and what its scout said, as its heartbeat says it: the start requests it keeps for its boot are in no record (#760).
+    pub(crate) fn said(&self, host_id: &str) -> Result<Value, String> {
         let record = self.app.admin.change(|doc| Topology::of(doc).hosts().get(host_id).cloned());
         let record = record.ok_or_else(|| format!("no machine {host_id} reported"))?;
-        self.pulled(&record).map(drop)
+        self.pulled(&record)
     }
 
     /// The same where nothing hangs on it (`after`: «the stop», «the start»): that the machine did not answer is said in the journal.
@@ -215,8 +223,9 @@ impl<'app> FleetReads<'app> {
         if !state.is_object() || Coerce::stripped(state.get("controllerUrl")).is_empty() {
             return Err("its scout's state names no controller".to_string());
         }
-        match self.record(&HostReport::of_state(&state, &agent_url, self.app.now_whole()), true) {
-            Ok(Some(report)) => Ok(report),
+        let said = HostReport::of_state(&state, &agent_url, self.app.now_whole());
+        match self.record(&said, true) {
+            Ok(Some(_)) => Ok(said),
             Ok(None) => Err("its scout says a machine this controller does not hold".to_string()),
             Err(error) => Err(error.message),
         }

@@ -16,6 +16,11 @@ use rules::{AppError, Coerce};
 use serde_json::{Value, json};
 
 impl OnDemandGroups<'_> {
+    /// The one card its group last put the assembly of `slot` on; none for one never put, or put on a pair.
+    pub(super) fn put_card(slot: &Value) -> Option<u32> {
+        slot.get(Self::PLACED).and_then(Value::as_u64).and_then(|card| u32::try_from(card).ok())
+    }
+
     /// Card `card` of machine `hostId` marked for on-demand models or not: `{hostId, card, on}`. Marked, a card of no group makes the group
     /// of that card, as `create` makes it, whatever other groups the machine has; a card of a group is marked already. Unmarked, a card of
     /// a group is refused in words — the group is deleted whole —, and a card of no group is unmarked already. Answers

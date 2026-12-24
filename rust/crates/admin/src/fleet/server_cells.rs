@@ -31,6 +31,9 @@ mod runs;
 mod same;
 pub use runs::AssemblyRuns;
 
+mod run_engine;
+pub(crate) use run_engine::RunEngine;
+
 mod measure;
 pub use measure::{RunMeasure, peak::PeakKeep};
 
@@ -153,8 +156,8 @@ impl<'app> ServerCells<'app> {
         })
     }
 
-    /// Prepare a slot under the document lock. Adoption adds its marks before publishing the slot.
-    fn saved_slot(
+    /// Prepare a slot under the document lock. Adoption adds its marks before publishing the slot, and a move of many builds writes them all at once.
+    pub(crate) fn saved_slot(
         &self,
         doc: &mut crate::store::base::Document,
         host_id: &str,

@@ -165,9 +165,8 @@ impl CellView {
     /// The primary of a pair stays fixed. For a single board the last placement takes precedence over the settings, and where there is none
     /// the one board its process was `found` on: the settings may have changed since its start (#751).
     pub(super) fn current_card(slot: &Value, mover: &Mover, found: Option<&[u32]>) -> Option<u32> {
-        let placed = slot.get(OnDemandGroups::PLACED).and_then(Value::as_u64).and_then(|card| u32::try_from(card).ok());
         let seen = found.and_then(|cards| if let [one] = cards { Some(*one) } else { None });
-        mover.pair.map(|[primary, _]| primary).or(placed).or(seen).or(mover.set_card)
+        mover.pair.map(|[primary, _]| primary).or(OnDemandGroups::put_card(slot)).or(seen).or(mover.set_card)
     }
 
     /// What its last run held of the machine's memory, MiB; none where that run was not measured as the assembly stands.

@@ -15,7 +15,7 @@ use crate::store::journal::{Journal, Said};
 use rules::{BaseUrl, Coerce};
 use serde_json::{Value, json};
 
-/// The POST routes the journal keeps: the two of a model's download and the ones of engines. Nothing else is journalled — a
+/// The POST routes the journal keeps: the two of a model's download, the ones of engines and of the moves of their builds. Nothing else is journalled — a
 /// request the guard refuses changed nothing, and its refusal is the answer, not an action — and the list is held to the server's own
 /// routes by `the_journal_table_holds_the_two_downloads_and_the_engine_routes` in `routes::journal`.
 pub struct Journalled;
@@ -37,6 +37,13 @@ impl Journalled {
         "/api/engines/unload",
     ];
 
+    /// The builds of an engine put on another version, put back, its versions taken away, a line of the strip put away with the way back it held
+    /// (#760).
+    const MOVES: [&'static str; 4] =
+        ["/api/engine-moves/back", "/api/engine-moves/move", Self::REMOVAL, "/api/engine-moves/strip"];
+    /// The removal of versions: its request leaves a record, and the end of each version another (`EngineMoves::remove`).
+    pub(crate) const REMOVAL: &'static str = "/api/engine-moves/remove";
+
     /// The words a body names the thing an action was aimed at by. Only these: a body's token, its licence text, its command, a whole
     /// package are no target, and none of them reaches the journal.
     const AIMED: [&'static str; 9] = ["engine", "hostId", "id", "jobId", "name", "repo", "tag", "version", "destDir"];
@@ -46,12 +53,12 @@ impl Journalled {
 
     /// Every path the journal keeps, for the guard of them (`routes::journal`).
     pub fn paths() -> Vec<&'static str> {
-        Self::MODELS.into_iter().chain(Self::ENGINES).collect()
+        Self::MODELS.into_iter().chain(Self::ENGINES).chain(Self::MOVES).collect()
     }
 
     /// Whether the journal keeps this route.
     pub fn keeps(path: &str) -> bool {
-        Self::MODELS.contains(&path) || Self::ENGINES.contains(&path)
+        Self::paths().contains(&path)
     }
 
     /// A successful start or resume. The worker is still parked or has not started. Consume this request only once.
@@ -125,6 +132,18 @@ impl Journalled {
             if let Some(said) = asked.get(key).filter(|v| v.is_string() || v.is_number()) {
                 Coerce::put(&mut target, key, said.clone());
             }
+        }
+        if let Some(version) = asked.pointer("/to/version").filter(|version| version.is_string()) {
+            Coerce::put(&mut target, "version", version.clone());
+        }
+        for (list, field, kept) in [("builds", "cellId", "cells"), ("versions", "version", "versions")] {
+            if let Some(list) = asked.get(list).and_then(Value::as_array) {
+                let names: Vec<&str> = list.iter().filter_map(|one| one.get(field).and_then(Value::as_str)).collect();
+                Coerce::put(&mut target, kept, json!(names));
+            }
+        }
+        if let Some(cells) = asked.get("cells").and_then(Value::as_array) {
+            Coerce::put(&mut target, "cells", json!(cells.iter().filter_map(Value::as_str).collect::<Vec<_>>()));
         }
         if let Some(files) = asked.get("files").and_then(Value::as_array) {
             // A download names its files in its body: their names and their bytes are what it was aimed at, and a list of them is what
@@ -230,7 +249,7 @@ impl Journalled {
 
     /// Never copy a route diagnostic: a refusal is recorded in one word, `requestRefused`, or as the cleared address where the target's
     /// address did not read (`INVALID`). The words of a refused package by link went with its add (#715).
-    pub(super) fn refusal(target: &Value) -> Value {
+    pub(crate) fn refusal(target: &Value) -> Value {
         let addresses = [target.get("url"), target.pointer("/link/url")];
         if addresses.into_iter().flatten().any(|url| url == Self::INVALID) {
             return json!(Self::INVALID);
@@ -322,6 +341,28 @@ mod tests {
         });
         let bytes = std::fs::read_to_string(&app.paths.action_journal_file).unwrap();
         assert!(bytes.contains("requestRefused") && !bytes.contains("[example") && !bytes.contains("no field of an add"));
+    }
+
+    /// #760: a record of the strip over the engine IDs says the engine, the version builds went to, which builds, and which versions were taken away —
+    /// not what each build lost, nor the keys of the rows.
+    #[test]
+    fn a_move_of_builds_is_recorded_by_its_version_and_its_builds() {
+        let to = json!({"number": "E2", "rowId": "r-1", "version": "0.10.0"});
+        let builds = json!([{"cellId": "c1", "rowId": "r-2", "lost": ["a"], "same": null}, {"cellId": "c2", "rowId": "r-2", "lost": [], "same": null}]);
+        for (asked, wanted) in [
+            (
+                json!({"engine": "sierra", "to": to, "newest": "0.10.0", "builds": builds}),
+                json!({"engine": "sierra", "version": "0.10.0", "cells": ["c1", "c2"]}),
+            ),
+            (json!({"engine": "sierra", "at": 5, "cells": ["c1"]}), json!({"engine": "sierra", "cells": ["c1"]})),
+            (json!({"engine": "sierra", "at": 5}), json!({"engine": "sierra"})),
+            (
+                json!({"engine": "sierra", "versions": [{"version": "0.8.0", "rowIds": ["r-2"]}, {"version": "0.6.0", "rowIds": []}]}),
+                json!({"engine": "sierra", "versions": ["0.8.0", "0.6.0"]}),
+            ),
+        ] {
+            assert_eq!(Journalled::target(&asked), wanted);
+        }
     }
 
     /// The words a record keeps: an address keeps its scheme, its host and its path; the `user:password` in front of the host goes, and

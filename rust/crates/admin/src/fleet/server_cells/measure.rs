@@ -5,7 +5,7 @@
 //! request wait (#302, #304) —, and so the core knows no engine: the figures are a run's, never a formula's.
 //!
 //! A run's measurement is kept with a print of what that run weighed by (`AssemblyFields::weighed`, and its machine) and with the engine
-//! ID its build was kept on (#724): settings changed since, a move to another machine or to another engine ID make it the measurement of
+//! ID it began on (#724, `RunEngine`): settings changed since, a move to another machine or to another engine ID make it the measurement of
 //! the assembly as it was — `stale` —, never the figure of the one that stands now. A report that says a run's measurement again leaves
 //! the one kept as it is, print and all: a run of the settings before a change does not make itself the measurement of the settings
 //! after it. Ugly as it is said: a run that got ready AFTER its settings were changed under it is kept with the print of the new ones —
@@ -25,12 +25,15 @@ pub struct RunMeasure;
 
 impl RunMeasure {
     /// The slot's field.
-    const FIELD: &'static str = "lastRun";
+    pub(super) const FIELD: &'static str = "lastRun";
     /// The print's field in it.
     const PRINT: &'static str = "of";
     /// The engine ID the run was measured under, in a record of a run — its measurement and its peak (#712) alike: a build moved to
     /// another engine ID is another assembly (#724), whatever its settings. Absent for a build on no engine ID.
-    const ENGINE: &'static str = "engine";
+    pub(super) const ENGINE: &'static str = "engine";
+    /// The engine and the version the run began on, by their names (`RunEngine::named`, #760): the number of its engine ID says neither
+    /// once that ID is reassigned. Null where nobody knows.
+    const BEGAN: &'static str = "began";
     /// The document's one-off move that names the engine ID in the measurements kept before (#724), by its name in `migrations`.
     pub const ENGINE_MOVE: &'static str = "last-run-engine-2026-12";
     /// How long a print is: the first hex digits of a SHA-256 of what the run weighed by.
@@ -56,6 +59,14 @@ impl RunMeasure {
     /// The last run of the assembly of `slot` measured ready, its settings those of now or not; none where no run of it is kept.
     pub fn kept(slot: &Value) -> Option<RunReady> {
         slot.get(Self::FIELD).and_then(RunReady::read)
+    }
+
+    /// The engine and the version the last run of the assembly of `slot` that got ready began on: what it is known to start on (#760). None
+    /// where no such run is kept, nobody knows what it began on, or its engine has no versions.
+    pub(crate) fn proved(slot: &Value) -> Option<(&str, &str)> {
+        let began = slot.get(Self::FIELD)?.get(Self::BEGAN)?;
+        let word = |key: &str| began.get(key).and_then(Value::as_str);
+        word("engine").zip(word("version"))
     }
 
     /// The runs a `report` of machine `host` says got ready that their slots do not keep yet, by cell: each said by the first report of
@@ -105,9 +116,8 @@ impl RunMeasure {
         if alike && measured_under == engine_id.trim() { "measured" } else { "stale" }
     }
 
-    /// `record`, a record of a run of the build `slot` keeps, with the engine ID the build is kept on, where it is kept on one.
-    fn under_engine(mut record: Value, slot: &Value) -> Value {
-        let engine = PeakKeep::engine_of(slot);
+    /// `record`, a record of a run, with the engine ID `engine` it was made on, "" for none.
+    fn under_engine(mut record: Value, engine: &str) -> Value {
         if !engine.is_empty() {
             Coerce::put(&mut record, Self::ENGINE, json!(engine));
         }
@@ -132,7 +142,8 @@ impl RunMeasure {
             };
             let mut record = ready.json();
             Coerce::put(&mut record, Self::PRINT, json!(Self::print_now(fields, slot)));
-            let record = Self::under_engine(record, slot);
+            Coerce::put(&mut record, Self::BEGAN, RunEngine::kept(slot).map_or(Value::Null, |run| run.named()));
+            let record = Self::under_engine(record, &RunEngine::number_of(slot));
             Coerce::put(slot, Self::FIELD, record);
         }
     }
@@ -195,7 +206,7 @@ impl RunMeasure {
         for slot in slots.into_iter().flat_map(|slots| slots.values_mut()) {
             let unnamed = slot.get(Self::FIELD).is_some_and(|record| record.is_object() && record.get(Self::ENGINE).is_none());
             if unnamed && let Some(record) = slot.get(Self::FIELD).cloned() {
-                let record = Self::under_engine(record, slot);
+                let record = Self::under_engine(record, &PeakKeep::engine_of(slot));
                 named += usize::from(record.get(Self::ENGINE).is_some());
                 Coerce::put(slot, Self::FIELD, record);
             }
@@ -204,14 +215,42 @@ impl RunMeasure {
         Some(named)
     }
 
-    /// `name_engines` over `store`'s document, at its opening: after the move of the engine IDs, which gives a slot of before its ID, and
-    /// said in the log where it named any. Whether it changed the document.
-    pub fn name_engines_on(store: &Store) -> bool {
-        let named = store.change(Self::name_engines);
+    /// A run a release before kept says what it began on by the number of its engine ID alone: it is taken as begun on the version that ID
+    /// names at this opening of the document. Read by the number any later, it would be the version the ID was reassigned to since. Under no
+    /// name in `migrations`: a release put back keeps such runs again. How many runs it told of; of one on an ID that is gone nobody knows, and
+    /// the record says so.
+    fn name_versions(doc: &mut Document, runners: &RunnerRegistry) -> usize {
+        let unsaid = |record: &&Value| record.is_object() && record.get(Self::BEGAN).is_none();
+        let slots = Topology::slots_in(doc).into_iter().flatten();
+        let said: Vec<(String, Value)> = slots
+            .filter_map(|(cell, slot)| {
+                let number = slot.get(Self::FIELD).filter(unsaid)?.get(Self::ENGINE).cloned().unwrap_or(Value::Null);
+                let mut ran = slot.clone();
+                Coerce::put(&mut ran, "engineId", number);
+                let began = RunEngine::of_start(doc, runners, &ran, 0);
+                Some((cell.clone(), began.map_or(Value::Null, |run| run.named())))
+            })
+            .collect();
+        let mut topology = Topology::of(doc);
+        for (cell, began) in &said {
+            if let Some(record) = topology.find_slot(cell).and_then(|slot| slot.get_mut(Self::FIELD)) {
+                Coerce::put(record, Self::BEGAN, began.clone());
+            }
+        }
+        said.len()
+    }
+
+    /// `name_engines` and `name_versions` over `store`'s document, at its opening: after the move of the engine IDs, which gives a slot of
+    /// before its ID, and said in the log where they named any. Whether they changed the document.
+    pub fn name_engines_on(store: &Store, runners: &RunnerRegistry) -> bool {
+        let (named, begun) = store.change(|doc| (Self::name_engines(doc), Self::name_versions(doc, runners)));
         if let Some(count) = named.filter(|count| *count > 0) {
             Log::line(&format!("store: the last runs kept are measured under the engine IDs their builds are kept on: {count}"));
         }
-        named.is_some()
+        if begun > 0 {
+            Log::line(&format!("store: the last runs kept say the version their engine IDs name now: {begun}"));
+        }
+        named.is_some() || begun > 0
     }
 }
 
@@ -443,6 +482,7 @@ mod tests {
             |store: &crate::store::admin::AdminStore, id: &str| store.read(|doc| doc["topology"]["serverSlots"][id].clone());
         let named = kept(&store, "c0000000a");
         assert_eq!(named["lastRun"]["engine"], json!("E2"), "the measurement of before is of the ID its build is kept on");
+        assert_eq!(RunMeasure::proved(&named), Some(("llama-server", "b12854")), "and of the version that ID names (#760)");
         assert_eq!(RunMeasure::of(&fields, &named)["state"], "measured", "and stands measured, as it stood");
         let unnamed = kept(&store, "c0000000b");
         assert_eq!(unnamed["lastRun"].get("engine"), None, "negative: a build on no ID keeps a measurement that names none");
@@ -459,5 +499,62 @@ mod tests {
         let moved = kept(&again, "c0000000a");
         assert_eq!(moved["lastRun"]["engine"], json!("E2"), "negative: reopened, the move does not run again");
         assert_eq!(RunMeasure::of(&fields, &moved)["state"], "stale", "and the build moved to E1 since has a stale measurement");
+    }
+
+    /// Issue #760: a run a release before kept names its engine ID by its number alone. At the opening of the document it is taken as begun on the
+    /// version that ID names then, and says it by name from there on, whatever the ID is reassigned to. Nobody knows what a run on an ID that is gone
+    /// began on. A release put back keeps such runs again: every opening looks for them, and what it named is on the disk.
+    #[test]
+    fn a_run_of_before_says_the_version_its_engine_id_names_at_the_opening() {
+        let folder = TestFolder::new("measure-version-named");
+        let runners = crate::domain::runner::RunnerRegistry::new(&crate::domain::runner::RunnerDefaults {
+            models_dir: "/m".into(),
+            home: "/h".into(),
+        })
+        .unwrap();
+        let slot = |id: &str, on: Value, ran: Value| {
+            let run = json!({"at": 900, "healthSeconds": 20.5, "ramMiB": 4_096, "engine": ran});
+            json!({"id": id, "hostId": "box", "engineId": on, "config": {"MODEL_FILE": "m.gguf"}, "lastRun": run})
+        };
+        let mut said = slot("c0000000d", json!("E1"), json!("E1"));
+        said["lastRun"]["began"] = json!({"engine": "llama-server", "version": "b1"});
+        let ids = json!({"next": 4, "ids": [
+            {"number": "E1", "name": null, "engine": "llama-server", "version": {"kind": "exact", "value": "b10"}, "place": 1},
+            {"number": "E2", "name": null, "engine": "llama-server", "version": {"kind": "exact", "value": "b12"}, "place": 2}]});
+        let before = json!({"engineIds": ids, "migrations": [RunMeasure::ENGINE_MOVE], "topology": {"serverSlots": {
+            "c0000000a": slot("c0000000a", json!("E1"), json!("E2")), "c0000000b": slot("c0000000b", json!("E1"), json!("gone")),
+            "c0000000c": slot("c0000000c", Value::Null, Value::Null), "c0000000d": said,
+            "c0000000e": {"id": "c0000000e", "hostId": "box", "engineId": "E1", "config": {}}}}});
+        let path = folder.path.join("admin.json");
+        let disk = || serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).unwrap();
+        let open = |doc: &Value| {
+            std::fs::write(&path, doc.to_string()).unwrap();
+            drop(crate::store::admin::AdminStore::open(path.clone(), 600, &runners, "20261224-080000"));
+            disk()
+        };
+        let began = |doc: &Value| {
+            let slot = |cell: &str| doc["topology"]["serverSlots"][cell]["lastRun"].get("began").cloned();
+            ["c0000000a", "c0000000b", "c0000000c", "c0000000d", "c0000000e"].map(slot)
+        };
+        let on = |version: &str| Some(json!({"engine": "llama-server", "version": version}));
+        let mut doc = open(&before);
+        let first = [on("b12"), Some(Value::Null), on("b10"), on("b1"), None];
+        assert_eq!(
+            began(&doc),
+            first,
+            "by its number, an ID that is gone, on no ID (its engine's first), said already, never ready"
+        );
+        assert_eq!(RunMeasure::proved(&doc["topology"]["serverSlots"]["c0000000a"]), Some(("llama-server", "b12")));
+        assert_eq!(RunMeasure::proved(&doc["topology"]["serverSlots"]["c0000000b"]), None);
+        doc["engineIds"]["ids"][1]["version"]["value"] = json!("b14");
+        doc = open(&doc);
+        assert_eq!(began(&doc), first, "E2 is reassigned: the runs of before it are what they were");
+        doc["topology"]["serverSlots"]["c0000000d"]["lastRun"] =
+            json!({"at": 1_900, "healthSeconds": 9.5, "ramMiB": 4_096, "engine": "E2"});
+        assert_eq!(
+            began(&open(&doc)),
+            [on("b12"), Some(Value::Null), on("b10"), on("b14"), None],
+            "a run a release put back kept"
+        );
     }
 }

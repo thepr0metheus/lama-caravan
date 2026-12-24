@@ -218,7 +218,7 @@ impl AdminStore {
         let engine_ids = EngineIdsMove::apply_on_store(&self.store, runners, stamp, existed);
         // The marks of the models (#720) read the engine IDs the move above gave the slots, and go into the copy the aliases' move keeps.
         let fits = ModelFitsMove::apply_on_store(&self.store, runners);
-        let runs_named = RunMeasure::name_engines_on(&self.store);
+        let runs_named = RunMeasure::name_engines_on(&self.store, runners);
         let aliases_moved = AliasesMove::apply_on_store(&self.store, runners, stamp, existed, aliases_lang, alias_ids);
         let dirty = [seeded, engine_ids, aliases_moved, rekeyed, !by_cell.is_empty(), !dropped.is_empty(), !split.is_empty()]
             .into_iter()

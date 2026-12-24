@@ -90,7 +90,7 @@ fn a_start_with_no_version_in_use_runs_on_nothing_and_is_refused_in_words() {
         assert_eq!(
             refused.message,
             format!(
-                "{only}: none is in use on Box — 0.1.6, its package's version, is not installed there whole and no other is chosen: install it on /engines, «Machines and versions»"
+                "{only}: none is in use on Box — 0.1.6, its package's version, is not installed there whole and no other is chosen: install it on /engines, «Install an engine»"
             ),
             "{why}"
         );

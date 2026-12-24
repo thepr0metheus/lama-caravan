@@ -2379,8 +2379,8 @@ control the keyboard was on is found again by its `data-engines-focus` key (`Pag
   failed trial under its row (`boxHtml`: where it stopped, the scout's words, the engine's last lines in `.engines-trial-log`). The line
   the two install windows drew (`windowHtml`) and their follower `TrialFollow` went with the windows in #715.
 - `TrialGate` (engine-trial-gate.js, issue #223) — what a machine offers a new assembly of an engine, read off the controller's `engineGate`
-  of the board's host (rust `TrialGate`, the one rule): a version whose trial failed is held back, an engine added by link waits for a pass,
-  an engine an engine ID starts by its own line is offered as one of the program's (#721), a version never tried is offered — the form's
+  of the board's host (rust `TrialGate`, the one rule): a version whose trial failed is held back, an engine an engine ID names is offered as
+  one of the program's (#721, #760), a package added by link that no ID names waits for a pass, a version never tried is offered — the form's
   tab says it has no trial run yet, the builder's card says nothing of the trial, as of no engine. The form's runner tabs
   (`renderRunnerTabs`) and the machine's launch builder (`topology-nodes.js` → `MachineBuild`) ask it, the tab the form is on kept its own;
   a machine whose gates do not read says so and offers as before.
@@ -6288,6 +6288,43 @@ writes of #648 (`preview`, `put`, `remove`, `order`); the page makes no other ro
 
 The card's versions read who takes a version from `EngineIds` (`EngineCard.takesHtml`); the update window that read it too went in #715.
 Pinned by `scripts/test_js_engine_ids.py` and `scripts/test_js_engine_versions.py`.
+
+## engine-moves.js / engine-ages.js / press-answer.js / engine-moves-view.js / engine-ticks-window.js / engine-move-window.js / engine-remove-window.js — the strip over the engine IDs (#760)
+
+A strip over the table of the block «Engine IDs»: a line for each engine that has something to say, by the engine's name. It moves the builds of an
+engine to its new version all at once, puts them back, and deletes the versions nobody needs. For an administrator only: a viewer has no strip, and the
+page does not ask for it. The data is `GET /api/engine-moves` and its five writes (`preview`, `move`, `back`, `strip`, `remove`); the numbers of commands and
+the names of machines come from `GET /api/engine-ids`. The page starts, stops and installs nothing.
+
+- `EngineAges` — one engine as the answer gives it, its versions put in order by `VersionOrder` (#748), the only place that knows which version is newer.
+  `newest`: the newest version a build can start on — an engine ID, a whole folder, an adapter that needs no review; `olds`, `older` (the builds on them),
+  `free` (nobody needs them), `moved` (what came of the last move), `kind` — the one thing the line says now: `failed`, `moved`, `offers`, `move`, `old`,
+  `removed` or nothing. Versions are compared, never engine IDs: two IDs of one version are not old to each other.
+- `EngineMoves` — the answer read and the writes. `EngineIds` reads it with every reading of its list (`beside`), so the strip and the table are drawn
+  together and the table never moves under the pointer. While a version is being deleted the strip is read again every 2 s, while a moved build waits for its
+  start every 15 s, otherwise never, and not at all while nobody looks at the page. One write at a time (`busy`): the buttons of every line are off meanwhile.
+  A reading asked for before a write and answered after it is thrown away. `renew` reads the strip alone — on a beat, when the window of a deletion opens, after a
+  409 — and, where the builds of an engine ID, the ID itself or a version on a machine is another by now, the table and the installed versions too: the line,
+  the table and the window under a person's eyes say one thing, whoever changed it.
+- `PressAnswer` — what a press was answered with: a refusal, the builds that did not go back. The line says it, or the window that is open, while what is said of
+  the engine stays the same (`EngineAges.fingerprint`): «wait for the end» goes when the end has come. The reading the page makes after a 409 takes nothing away.
+- `EngineMovesView` — the lines and their buttons; the presses. A press on a line that would say another thing by now draws the new line and writes nothing.
+  When a press takes its own button away the keyboard goes to the line, and from a line that is gone to the next one or to the head of the block.
+- `EngineTicksWindow` — what the two windows share: a list to tick that scrolls by itself, the notes under it, a refusal said over the list, a drawing in
+  place that keeps the ticks, the keyboard, the caret and the place of the list. While the list is read again the main button is off. A press on it when the
+  window would say another thing by now draws the window anew and writes nothing, as on a line of the strip.
+- `EngineMoveWindow` — «Move the assemblies of …»: the version (one a build cannot start on stands there with the reason), the builds of older versions, ticked
+  but for those a person looks at first — one that loses a setting, one that would be the same as another, one its on-demand group would find no card for
+  (`cardFit` of the preview, said by `OnDemandTalk.missed` as everywhere else), one that cannot go. What was seen goes with the write; a 409 reads the list again and keeps the ticks of the builds that are what they were. From ten builds on there is a search.
+- `EngineRemoveWindow` — «Delete old versions of …»: the window ticks what nobody needs by itself once, by the reading made at its opening; from then on a hand
+  alone ticks. A version that was freed or grew old while the window is open stands without a tick, and a tick goes for good when its row asks more of the person
+  (`STATES`): the version is needed, its folder is not whole, builds left it. One with builds, with a running process or named by its folder cannot be ticked,
+  and the row says by whom; one that builds left and have not started past is left to the person, with a warning. The button is the only question.
+- `EngineMovesWords` — a build's name (with its cell where two are called alike), a list of builds, a size, a refusal. A list of words is joined by
+  `Listing` (`i18n-data.js`, CLDR) and each word stands in a `<bdi>` (`IsolatedWords`).
+
+Pinned by `scripts/test_js_engine_moves.py` (every line, the beats, the keyboard, six languages) and `scripts/test_js_engine_move_windows.py`, both over a
+made-up caravan of a real one's shape (`scripts/_js_engine_moves.mjs`); what an eye and a hand meet is `scripts/test_js_engine_moves_chrome.py`, run by hand.
 
 ## weight-endings.js / weight-endings-view.js — the block «Weight endings» on /engines (#722, step 3)
 

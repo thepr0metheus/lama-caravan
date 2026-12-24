@@ -2266,7 +2266,9 @@ cards and found no process of it there, and `null` would say it did not read the
 waits itself it needs nothing of the card.
 
 **An assembly of unknown size** — never measured, or changed since — takes the card alone: everybody who holds something of it leaves first,
-under the same conditions, and it starts on the free card. Its run is measured there, and from then on it is weighed like any other. Where
+under the same conditions, and it starts on the free card. Which card: the one its settings name; where the group does not hold that one, the one
+the group put it on last (`Mover::fit`, issue #760) — a new engine version makes every measurement another's, and a model that answered on the group's
+card goes on answering there. Neither — it is refused in words. Its run is measured there, and from then on it is weighed like any other. Where
 it fails on a card of its own (`GroupSwap::bar`), nobody leaves for it again with the same settings: its requests hear why at once, and it
 starts only where nobody has to leave, for the card's memory or for the machine's (`goes_beside`). The memory of it is this process's; other settings,
 the group switched off and on, or a good start end it. A person's stop, a silent machine and «already running» are no failures of its own. One whose

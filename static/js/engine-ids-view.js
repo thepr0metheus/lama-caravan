@@ -12,6 +12,9 @@ import { Badge, Button } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
 
 export class EngineIdsView {
+  /** A block with no strip over its table (#760): a bare one in a snapshot. */
+  static NO_STRIP = { html: () => "", hiddenHtml: () => "" };
+
   /** The hook of each act on a row, written whole so the registry of hooks finds it. */
   static HOOKS = { offers: "engine-ids-offers", launch: "engine-ids-launch", name: "engine-ids-name", reassign: "engine-ids-reassign", delete: "engine-ids-delete" };
   static SLOTS = /\{(home|adapter|model|host|port|name|extra|commands)\}/g;
@@ -40,8 +43,8 @@ export class EngineIdsView {
     return Dating.of(lang).dayFigures(epoch) || "—";
   }
 
-  /** `ids`: EngineIds; `engineName`: an engine's id → its name as the page says it ("" for none). */
-  constructor(ids, { engineName = (id) => id } = {}) { Object.assign(this, { ids, engineName }); }
+  /** `ids`: EngineIds; `engineName`: an engine's id → its name as the page says it ("" for none); `strip`: EngineMovesView, what stands over the table. */
+  constructor(ids, { engineName = (id) => id, strip = EngineIdsView.NO_STRIP } = {}) { Object.assign(this, { ids, engineName, strip }); }
 
   html() {
     const ids = this.ids, folded = ids.folded;
@@ -52,9 +55,12 @@ export class EngineIdsView {
     const install = ids.admin() ? new Button({ kind: "plain", icon: "plus", text: t("engineIdsInstall"), attrs: 'data-engine-ids-act="install" data-engines-focus="engine-ids-install" data-t="engine-ids-install"' }).html() : "";
     const sub = ids.known ? `<small>${escapeHtml(t("engineIdsSub", { n: ids.rows.length }))}</small>` : "";
     return `<section class="engine-ids${folded ? " is-folded" : ""}" id="engine-ids" data-t="engine-ids" data-t-state="${ids.state}" data-t-fold="${folded ? "folded" : "open"}"`
-      + ` aria-label="${escapeHtml(t("engineIdsTitle"))}"><div class="engine-ids-head">${fold}<h2>${escapeHtml(t("engineIdsTitle"))}</h2>${sub}<span class="engine-ids-grow"></span>${install}${add}</div>`
+      + ` aria-label="${escapeHtml(t("engineIdsTitle"))}"><div class="engine-ids-head">${fold}<h2>${escapeHtml(t("engineIdsTitle"))}</h2>${sub}<span class="engine-ids-grow"></span>${this.stripped && !folded ? this.strip.hiddenHtml() : ""}${install}${add}</div>`
       + (folded ? "" : `<div class="engine-ids-body">${this.bodyHtml()}</div>`) + `</section>`;
   }
+
+  /** Whether the table stands there, and the strip over it: for an administrator, once both are read. */
+  get stripped() { return this.ids.known && this.ids.rows.length > 0 && this.ids.admin(); }
 
   bodyHtml() {
     const ids = this.ids;
@@ -66,7 +72,7 @@ export class EngineIdsView {
     const refused = ids.refused ? new AliasRefusal(ids.refused).html('data-t="engine-ids-refusal"') : "";
     const head = ["", t("engineIdsColId"), t("engineIdsColEngine"), t("engineIdsColVersion"), t("engineIdsColAssemblies"), t("engineIdsColCommands"), t("engineIdsColMissing"), ""]
       .map((word, at) => `<th scope="col"${at === 4 || at === 5 ? ' class="engine-ids-num"' : ""}>${escapeHtml(word)}</th>`).join("");
-    return `${refused}<table class="engine-ids-table" data-t="engine-ids-table"><thead><tr>${head}</tr></thead><tbody>${ids.rows.map((row) => this.rowHtml(row, admin)).join("")}</tbody></table>`
+    return `${refused}${this.stripped ? this.strip.html() : ""}<table class="engine-ids-table" data-t="engine-ids-table"><thead><tr>${head}</tr></thead><tbody>${ids.rows.map((row) => this.rowHtml(row, admin)).join("")}</tbody></table>`
       + `<div class="engine-ids-foot"><span>${t("engineIdsFoot1", {}, true)}</span><span>${escapeHtml(t("engineIdsFoot2"))}</span></div>`
       + `<div class="engine-ids-foot" data-t="engine-ids-number-note"><span>${escapeHtml(t("engineIdsFoot3"))}</span></div>`;
   }

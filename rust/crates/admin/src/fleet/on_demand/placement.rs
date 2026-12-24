@@ -3,6 +3,8 @@
 //! card of its last run where that card is free and it fits there, else on the smallest free card of the group it fits — by what its last
 //! run held of its card. Not moved, and so only on the card its settings name: an assembly whose last run was not measured as it stands,
 //! one whose settings land on several cards or on none, one whose runner a pin does not move (vLLM, Strata · DeepSeek: `Runner::on_card`).
+//! The first of them, where the group does not hold that card, goes back on the one the group put it on last (#760): a new engine version makes
+//! every measurement another's, and a model that answered on the group's card goes on answering there.
 //! A model of NVFP4 goes only on a card of the RTX 50 series, which alone computes it. What the machine's memory allows is the start's own
 //! check (`swap.rs`, the reserve of issue #316): it is one memory for every card.
 //!
@@ -11,9 +13,14 @@
 //! is `Fixed`, a code the page says in its six languages and the words a refusal carries (issue #375): an assembly never measured says
 //! «not measured», never «fits».
 
+use super::OnDemandGroups;
 use super::admission::GroupRules;
+use crate::app::App;
+use crate::domain::assembly::AssemblyFields;
 use crate::domain::build_fields::BuildFields;
 use crate::domain::on_demand::OnDemandGroup;
+use crate::fleet::server_cells::RunMeasure;
+use crate::store::base::Document;
 use rules::Coerce;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -102,6 +109,8 @@ pub struct Mover {
     pub cell: String,
     /// The one card its settings land on; none where they land on several, on none, or do not say.
     pub set_card: Option<u32>,
+    /// The one card its group put it on last (`OnDemandGroups::put_card`).
+    pub put_card: Option<u32>,
     /// Why it is not moved off `set_card`; none for one that is.
     pub fixed: Option<Fixed>,
     /// What its last run held of its card, MiB: 0 for a run found on no card, where the cards were read.
@@ -239,7 +248,15 @@ impl CardFit {
 }
 
 impl Mover {
-    /// Each card of the group, of `rooms`, taken or not: the card of its settings alone for one that is not moved; else every card of the
+    /// The card of the group one that is not moved goes on: the card of its settings; where the group does not hold that one and the assembly is only not
+    /// measured as it stands, the card the group put it on last (#760).
+    fn unmoved_on(&self, fixed: &Fixed, group_cards: &[u32]) -> Option<u32> {
+        let held = |card: &u32| group_cards.contains(card);
+        let put = self.put_card.filter(|_| *fixed == Fixed::Unmeasured);
+        self.set_card.filter(held).or(put.filter(held))
+    }
+
+    /// Each card of the group, of `rooms`, taken or not: one card alone for one that is not moved (`unmoved_on`); else every card of the
     /// group its machine names, of a said size its last run's card memory fits, of the RTX 50 series for NVFP4.
     pub fn fit(&self, rooms: &[CardRoom], group_cards: &[u32]) -> CardFit {
         let mut fit = CardFit {
@@ -268,14 +285,11 @@ impl Mover {
             }
             return fit;
         }
-        if self.fixed.is_some() {
-            for card in group_cards {
-                if self.set_card == Some(*card) {
-                    fit.takes.push(*card);
-                } else {
-                    fit.misses.push((*card, CardMiss::Settings(self.set_card)));
-                }
-            }
+        if let Some(fixed) = &self.fixed {
+            let goes = self.unmoved_on(fixed, group_cards);
+            let others = group_cards.iter().filter(|card| goes != Some(**card));
+            fit.misses = others.map(|card| (*card, CardMiss::Settings(self.set_card))).collect();
+            fit.takes = goes.into_iter().collect();
             return fit;
         }
         // absent-ok: `fixed` is none only where the last run said what it held (`GroupRules::mover`).
@@ -363,7 +377,24 @@ impl GroupRules<'_, '_> {
                 crate::fleet::ram_plan::train::Train::pack_pair_supported(self.app, self.kept.doc(), slot, &config, host)
             })
         });
-        Mover { pair, cell: cell.to_string(), set_card, fixed, card_mib, last_card, fp4, pack_supported }
+        let put_card = OnDemandGroups::put_card(slot);
+        Mover { pair, cell: cell.to_string(), set_card, put_card, fixed, card_mib, last_card, fp4, pack_supported }
+    }
+}
+
+impl OnDemandGroups<'_> {
+    /// Which cards of its group take the assembly `cell` once it is as `slot` says it, and why the others do not (`CardFit::json`): the rule its start will
+    /// go by, asked before the change is written (#760). Null for one of no group.
+    pub(crate) fn card_fit(app: &App, doc: &Document, fields: &AssemblyFields, cell: &str, slot: &Value) -> Value {
+        let rules = GroupRules::of(app, doc);
+        let Some(group) = rules.kept.group_of(cell) else {
+            return Value::Null;
+        };
+        // absent-ok: a machine of no record names no card, and no card then takes it.
+        let machine = rules.kept.machine(&group.host).unwrap_or_default();
+        let record = rules.kept.section("hosts").and_then(|hosts| hosts.get(&group.host));
+        let rooms = record.map_or_else(Vec::new, CardRoom::of_record);
+        rules.mover(cell, slot, &machine, &RunMeasure::of(fields, slot)).fit(&rooms, group.cards()).json()
     }
 }
 
@@ -394,6 +425,7 @@ mod tests {
             pair: None,
             cell: "c0a1b2c3d".to_string(),
             set_card: Some(1),
+            put_card: None,
             fixed: None,
             card_mib: Some(card_mib),
             last_card: Some(last_card),
@@ -411,7 +443,7 @@ mod tests {
     #[test]
     fn a_run_stands_where_it_was_put_else_where_it_is_found_else_by_its_settings() {
         let card = |placed: Option<u32>, found: Option<&[u32]>| {
-            let slot = json!({(crate::fleet::on_demand::OnDemandGroups::PLACED): placed});
+            let slot = json!({(OnDemandGroups::PLACED): placed});
             super::super::view::CellView::current_card(&slot, &mover(9_000.0, 1), found)
         };
         assert_eq!(card(Some(0), Some(&[1])), Some(0));
@@ -513,6 +545,25 @@ mod tests {
                 "needMiB": null, "takes": [1], "refused": [{"card": 0, "reason": "settings", "setCard": 1}], "words": null}),
             "not moved: its settings' card, whatever its size; no figure decides — «not measured», never «fits»"
         );
+    }
+
+    /// One not measured as it stands is weighed by nothing (#760: its engine ID was changed, and its measurement is another version's): the card of its
+    /// settings, else the one its group put it on last. One fixed for another reason has its settings alone.
+    #[test]
+    fn an_assembly_not_measured_goes_back_where_its_group_put_it_when_its_settings_name_no_card_of_the_group() {
+        let takes = |set: u32, put: Option<u32>, fixed: Fixed, group: &[u32]| {
+            let said = Mover { set_card: Some(set), put_card: put, fixed: Some(fixed), ..mover(9_000.0, 1) };
+            said.fit(&rooms(), group)
+        };
+        let fit = takes(0, Some(1), Fixed::Unmeasured, &[1, 2]);
+        assert_eq!((fit.takes.as_slice(), fit.refusal()), ([1].as_slice(), None));
+        assert_eq!(fit.misses, [(2, CardMiss::Settings(Some(0)))]);
+        assert_eq!(takes(1, Some(0), Fixed::Unmeasured, &[0, 1]).takes, [1], "the card of its settings goes first");
+        assert!(takes(0, Some(0), Fixed::Unmeasured, &[1]).takes.is_empty(), "negative: the group holds that card no more");
+        assert!(takes(0, None, Fixed::Unmeasured, &[1]).takes.is_empty(), "negative: its group never put it anywhere");
+        for fixed in [Fixed::Cards, Fixed::Runner("vllm".to_string()), Fixed::Unsaid] {
+            assert!(takes(0, Some(1), fixed.clone(), &[1]).takes.is_empty(), "negative: {fixed:?}");
+        }
     }
 
     #[test]

@@ -10,9 +10,10 @@ export class EngineIds {
   static PATH = "/api/engine-ids";
 
   /** `call`: the page's api (path, {method, body}); `admin`: whether the person may write; `paint`: the block drawn anew; `changed`: called
-   *  after every read, so what depends on the list (the card's versions, the update window) is drawn anew. */
-  constructor({ call, admin = () => false, paint = () => {}, changed = () => {} } = {}) {
-    Object.assign(this, { call, admin, paint, changed });
+   *  after every read, so what depends on the list (the card's versions, the update window) is drawn anew; `beside`: read with every read of the
+   *  list, what stands in the block beside it (the strip over the table, #760): the two are drawn together. It says its own failures. */
+  constructor({ call, admin = () => false, paint = () => {}, changed = () => {}, beside = () => {} } = {}) {
+    Object.assign(this, { call, admin, paint, changed, beside });
     this.reads = 0;
     this.state = "asking"; this.rows = []; this.error = ""; this.refused = null; this.busy = ""; this.folded = false;
     this.expanded = new Set();
@@ -26,7 +27,7 @@ export class EngineIds {
   async load() {
     const mine = ++this.reads;
     try {
-      const answer = await this.call(EngineIds.PATH);
+      const [answer] = await Promise.all([this.call(EngineIds.PATH), this.beside()]);
       if (!Array.isArray(answer?.engineIds)) throw new Error("engine ids: the answer has no list");
       if (mine !== this.reads) return;
       this.rows = answer.engineIds; this.state = "read"; this.error = "";

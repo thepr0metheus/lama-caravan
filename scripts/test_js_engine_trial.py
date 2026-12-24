@@ -64,7 +64,7 @@ const host={id:'box',engineGate:{
   pin(TrialGate.takes(host,{id:'moonshine'},{ok:true}).ok===true&&TrialGate.words(host,{id:'moonshine'}).includes('no trial model for moonshine-lang'),
     'a refused trial offers the engine and says why it was refused');
   pin(TrialGate.takes(host,LINKED,{ok:true}).ok===false&&TrialGate.words(host,LINKED)===say('trialGateLinked',{engine:'linked',version:'v1',why:'—'}),
-    'an engine added by link waits for a pass');
+    'a package added by link that no engine ID names waits for a pass');
   pin(TrialGate.takes(host,{id:'whisper'},{ok:true}).ok===true&&TrialGate.words(host,{id:'whisper'})==='','a version that passed: offered, nothing to say');
   const own={ok:false,reasonKey:'runnerNeedsGguf'};
   pin(TrialGate.takes(host,BASALT,own)===own,'negative: a runner its own rule holds back keeps its own reason');

@@ -6,6 +6,7 @@ use super::placement::Choice;
 use super::switch::{GroupSwap, OnDemandMemory};
 use super::view::{CellView, GroupView};
 use rules::AfterFailure;
+use std::collections::BTreeMap;
 
 /// How a start came to nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +25,8 @@ pub(super) enum Ended {
 #[derive(Debug, Clone)]
 pub struct StartFailure {
     pub(super) words: String,
+    /// The second it came to nothing: what was before a build was put on another version says nothing of that one (#760).
+    at: i64,
     ended: Ended,
     /// The second its requests are refused till: whole, for a page and a program count to it.
     retry_at: i64,
@@ -57,7 +60,7 @@ impl GroupSwap {
     /// machine counts the falls of a run (the scout's `Watchdog::WINDOW_SEC`). No longer: what felled it may pass — somebody took the memory.
     const FELL_DELAY: f64 = 600.0;
 
-    pub(super) fn record_failure(&mut self, cell: &str, words: String, now: f64) {
+    pub(crate) fn record_failure(&mut self, cell: &str, words: String, now: f64) {
         self.keep_failure(cell, (Ended::Failed, words), None, now);
     }
 
@@ -70,7 +73,10 @@ impl GroupSwap {
     fn keep_failure(&mut self, cell: &str, (ended, words): (Ended, String), fell_with: Option<String>, now: f64) {
         let unfit = self.failed.remove(cell).and_then(|before| before.unfit);
         let delay = if fell_with.is_some() { Self::FELL_DELAY } else { Self::RETRY_DELAY };
-        self.failed.insert(cell.to_string(), StartFailure { words, ended, retry_at: (now + delay) as i64, fell_with, unfit });
+        self.failed.insert(
+            cell.to_string(),
+            StartFailure { words, at: now as i64, ended, retry_at: (now + delay) as i64, fell_with, unfit },
+        );
     }
 
     /// The start of `cell` just failed. Where what it takes of the card is unknown, and `own` says the failure befell the assembly itself, its
@@ -173,6 +179,13 @@ impl GroupSwap {
 }
 
 impl OnDemandMemory {
+    /// The failures the groups keep, by assembly: the second each came to nothing, and its words. A stop a person asked for as it loaded is none.
+    pub(crate) fn failures(&self) -> BTreeMap<String, (i64, String)> {
+        let kept = self.swaps();
+        let failed = kept.values().flat_map(|swap| &swap.failed).filter(|(_, failure)| !failure.stopped());
+        failed.map(|(cell, failure)| (cell.clone(), (failure.at, failure.words.clone()))).collect()
+    }
+
     /// Changing the switch or the card gives all assemblies a fresh start.
     pub(super) fn reset_failures(&self, id: &str, now: i64) {
         let mut swaps = self.swaps();

@@ -538,8 +538,9 @@ mod cases {
         }
     }
 
-    /// The journal's table, held to the server's own: its two downloads of a model and its POSTs of `/api/engines/` are the
-    /// routes that leave a record, and no other route does. A route added to the server without its record being thought of reddens here.
+    /// The journal's table, held to the server's own: its two downloads of a model, its POSTs of `/api/engines/` and those of
+    /// `/api/engine-moves/` that write (#760) are the routes that leave a record, and no other route does. A route added to the server
+    /// without its record being thought of reddens here.
     #[test]
     fn the_journal_table_holds_the_two_downloads_and_the_engine_routes() {
         let changes: Vec<&str> = AllRoutes::table()
@@ -548,13 +549,17 @@ mod cases {
             .into_iter()
             .filter(|(method, _)| *method == "POST")
             .map(|(_, path)| path)
-            .filter(|path| path.starts_with("/api/engines/") || matches!(*path, "/api/hf/download" | "/api/hf/download/resume"))
+            .filter(|path| {
+                path.starts_with("/api/engines/")
+                    || (path.starts_with("/api/engine-moves/") && *path != "/api/engine-moves/preview")
+                    || matches!(*path, "/api/hf/download" | "/api/hf/download/resume")
+            })
             .collect();
         let mut kept = Journalled::paths();
         kept.sort_unstable();
         let mut changes = changes;
         changes.sort_unstable();
         assert_eq!(changes, kept, "the routes that change something, and the routes the journal keeps, are one list");
-        assert_eq!(kept.len(), 10, "two downloads of a model, eight of engines");
+        assert_eq!(kept.len(), 14, "two downloads of a model, eight of engines, four of moves of their builds");
     }
 }

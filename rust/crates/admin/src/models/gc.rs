@@ -40,7 +40,7 @@ use named_path::NamedPath;
 /// The files a saved slot names in a text, and not in a field that holds a path of the library (#758).
 mod texts;
 
-use texts::BuildTexts;
+pub(crate) use texts::BuildTexts;
 
 #[cfg(test)]
 mod tests;

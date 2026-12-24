@@ -34,6 +34,8 @@ import { EngineIdsDrag } from "./engine-ids-drag.js";
 import { EngineIdsView } from "./engine-ids-view.js";
 import { EngineInstalled } from "./engine-installed.js";
 import { EngineList } from "./engine-list.js";
+import { EngineMoves } from "./engine-moves.js";
+import { EngineMovesView } from "./engine-moves-view.js";
 import { EngineStanding } from "./engine-standing.js";
 import { EngineVersionActs } from "./engine-version-acts.js";
 import { HeaderMachines } from "./header-machines.js";
@@ -70,7 +72,7 @@ export class EnginesPage {
     this.installed = new EngineInstalled({ get });
     // The engine IDs (#649): which version of an engine its assemblies take is the ID's choice. The block above the page draws them; the
     // card's versions read who takes what.
-    this.ids = new EngineIds({ call: get, admin: () => this.role === "admin", paint: () => this.paintIds(), changed: () => this.idsRead() });
+    this.ids = new EngineIds({ call: get, admin: () => this.role === "admin", paint: () => this.paintIds(), changed: () => this.idsRead(), beside: () => this.moves.read() });
     this.idChoices = new EngineIdChoices({ engines: () => this.engines, fleet: (id) => this.installed.fleet(id) });
     this.idWindows = new EngineIdWindows({ doc, ids: this.ids, choices: this.idChoices, machines: () => this.installed.machines() });
     this.idsDrag = new EngineIdsDrag({ doc, ids: this.ids });
@@ -83,7 +85,12 @@ export class EnginesPage {
     const name = (id) => { const row = this.engines.find((one) => one.id === id); return row ? EngineGroups.label(row) : id; };
     const machine = (id, hostId) => this.installed.machine(id, hostId);
     this.versionActs = new EngineVersionActs({ call: get, changed: () => this.reloadInstalled(), paint: () => this.paintCard(), name, machine });
-    this.idsView = new EngineIdsView(this.ids, { engineName: name });
+    this.focus = new PageFocus(doc);
+    // The strip over the table of IDs (#760): the builds of an engine moved to its new version, its old versions deleted.
+    this.moves = new EngineMoves({ call: get, admin: () => this.role === "admin", paint: () => this.movesView.paint(), away: () => doc.hidden,
+                                   changed: () => Promise.all([this.ids.load(), this.reloadInstalled()]) });
+    this.movesView = new EngineMovesView(this.moves, { doc, focus: this.focus, ids: this.ids, engineName: name, openOffers: (number) => this.idWindows.openOffers(number) });
+    this.idsView = new EngineIdsView(this.ids, { engineName: name, strip: this.movesView });
     // What stands on a version of a machine (#481): the engine's assemblies there, by the picture and the names the board calls them.
     this.held = (id, hostId) => {
       const on = EngineStanding.standingOn(id, hostId, { nodes: topology?.nodes || [], read: this.machines.state, runnerOf: cellRunnerId });
@@ -98,7 +105,6 @@ export class EnginesPage {
     // The caravan's incidents, above the list and the card; none on a page whose shell has no place for them (a test's bare page).
     const incidentsRoot = doc.getElementById?.("enginesIncidents");
     this.incidents = incidentsRoot ? new EnginesIncidents({ doc, root: incidentsRoot }) : null;
-    this.focus = new PageFocus(doc);
     // The endings of one weight file the operator adds (#722): over the list and the card, under the engine IDs. The block reads and writes
     // its own list, its view draws it in its hook and lends it the page's keyboard.
     this.endings = new WeightEndings({ get, admin: () => this.role === "admin", paint: () => this.endingsView.paint() });
@@ -120,11 +126,13 @@ export class EnginesPage {
       if (!Array.isArray(controller?.runners)) throw new Error(t("enginesRunnersUnread"));
       // What the machines installed from the packages: a reading that fails is said where it is read (no figure, no machine to choose),
       // and the catalog stands without it.
+      // Who looks and what the engines are called go first: the block of the IDs is drawn as soon as they are read, whole.
+      this.engines = catalog.engines;
+      this.role = !me.enabled ? "admin" : me.authenticated ? me.role : "";
       await Promise.all([this.installed.load(), this.ids.load()]);
       this.endings.load();
       setState(controller);
-      this.engines = catalog.engines;
-      this.role = !me.enabled ? "admin" : me.authenticated ? me.role : ""; this.state = "read";
+      this.state = "read";
       const chip = this.doc.getElementById?.("userChip");
       const name = this.doc.getElementById?.("userChipName");
       if (chip && name) { chip.hidden = !me.authenticated; name.textContent = `${me.user || ""}${this.role === "viewer" ? t("userViewerSuffix") : ""}`; }
@@ -166,7 +174,7 @@ export class EnginesPage {
     if (!root) return;
     const key = this.focus.take();
     root.innerHTML = this.idsView.html();
-    this.focus.give(key);
+    this.focus.give(key); this.movesView.settle(key);
   }
 
   /** The list of IDs was read (or failed): what says who takes a version — the card's table — follows it. */
@@ -351,6 +359,7 @@ export class EnginesPage {
       if (target.closest("#userChipBtn") && menu) menu.hidden = !menu.hidden;
       else if (!target.closest("#userChip") && menu) menu.hidden = true;
       if (target.closest("#userMenuLogout")) this.get("/api/auth/logout", { method: "POST", body: {} }).then(() => { this.doc.defaultView.location.href = "/login"; });
+      if (this.movesView.clicked(target)) return;
       if (this.idsClicked(target)) return;
       if (this.endingsView.clicked(target)) return;
       if (this.versionClicked(target)) return;

@@ -151,6 +151,12 @@ impl CommandOffers {
         Self { offers }
     }
 
+    /// How many commands wait for a person's choice: an offer of no command is none, and stays as it is when a person took the rest.
+    pub fn commands_waiting(&self) -> usize {
+        let waits = |offer: &&CommandOffer| offer.state == OfferState::Waiting && matches!(offer.words, OfferWords::Command(_));
+        self.offers.iter().filter(waits).count()
+    }
+
     /// The aliases whose offers wait.
     pub(super) fn waiting(&self) -> Vec<String> {
         self.offers.iter().filter(|offer| offer.state == OfferState::Waiting).map(|offer| offer.alias.clone()).collect()

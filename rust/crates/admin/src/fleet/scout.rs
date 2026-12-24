@@ -1,6 +1,7 @@
 //! Talking to caravan-scout on a client machine. A failure is said in words a person reads on the board, naming the machine.
 
 use crate::app::App;
+use crate::domain::host::HostRecord;
 use crate::store::topology::Topology;
 use plumbing::http_client::HttpError;
 use rules::{AppError, Coerce, PythonJson};
@@ -133,6 +134,28 @@ impl<'app> ScoutCall<'app> {
             };
             AppError::with_status(self.words_of(&failure), status)
         })
+    }
+
+    /// Calls the scout as `post_as_said` does, and a refusal carries the key the pages have words for (#760): the machine is silent, or it refuses and why, in
+    /// its own words. It is called what the board calls it.
+    pub fn post_keyed(&self, path: &str, payload: &Value, timeout: u64) -> Result<Value, AppError> {
+        self.sent(path, payload, timeout).map_err(|failure| {
+            let (why, status) = match &failure {
+                HttpError::Status(status, _) => (Self::reason(&failure), *status),
+                HttpError::Io(error) if !failure.is_silence() => (format!("an unusable reply: {error}"), 502),
+                HttpError::Io(_) | HttpError::BadAddress(_) => {
+                    return Self::silent(self.app, &self.host_id, &failure.to_string());
+                }
+            };
+            let name = self.app.admin.read(|doc| HostRecord::shown_name(doc, &self.host_id));
+            AppError::with_status(format!("{name}: {why}"), status).said("engineMachineRefused", [("host", name), ("why", why)])
+        })
+    }
+
+    /// The refusal of a machine that does not answer, `why` in the words of the connection.
+    pub fn silent(app: &App, host_id: &str, why: &str) -> AppError {
+        let name = app.admin.read(|doc| HostRecord::shown_name(doc, host_id));
+        AppError::with_status(format!("{name} does not answer: {why}"), 502).said("engineMachineSilent", [("host", name)])
     }
 
     fn got(&self, path: &str, timeout: u64) -> Result<Value, HttpError> {

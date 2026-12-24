@@ -686,6 +686,9 @@ project on GitHub and writes the words a person copies to an agent. An admin add
 «Add to the caravan…»: the window shows its licence, and the caravan records who agreed to it and when. An added engine has a column on
 `/params`; one leaves the caravan once no machine has a version of it. An engine added by a link before #715 stays added and is read as it
 was; «＋ Add by link», «Install on a machine…», «Update…» of an engine and the copy of its version on the NAS went with #715.
+Once a newer version of an engine stands on the machines, a line over the engine IDs offers an admin to move its assemblies there all at
+once: the window names every setting the new version has no command for, nothing that runs is stopped, and the move can be taken back.
+The same line deletes the old versions no assembly needs, their folders together with their engine IDs (#760).
 A ✓ marks a registered Caravan integration, protected from deletion; adding a group documents it and
 adds it to the machine's engine row without installing or connecting a launcher. The two machine groups follow the shared order internally.
 An assembled launch and its separate draft survive the trip to the catalog and back.

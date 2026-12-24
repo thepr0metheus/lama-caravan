@@ -60,6 +60,15 @@ impl AssemblyRuns {
         phase == "error" || (phase.is_empty() && !Coerce::stripped(node.get("lastError")).is_empty())
     }
 
+    /// Whether a report names a failure of this node the report before it did not: a cell failed now and not before, or failed again —
+    /// its words or its crash note are other ones.
+    pub fn newly_failed(before: Option<&Value>, node: &Value) -> bool {
+        Self::failed(node)
+            && before.is_none_or(|old| {
+                !Self::failed(old) || old.get("lastError") != node.get("lastError") || old.get("crash") != node.get("crash")
+            })
+    }
+
     /// Whether a report names this node with a run that holds its machine: running, or its start on its way, and not failed. What holds
     /// the cards of an on-demand group is read by this rule too (issue #333).
     pub fn up(node: &Value) -> bool {

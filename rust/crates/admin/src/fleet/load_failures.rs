@@ -14,7 +14,7 @@
 //! another engine, or on another machine — has no record: not checked, never "it loads".
 
 use super::load_errors::LoadErrors;
-use super::server_cells::AssemblyRuns;
+use super::server_cells::{AssemblyRuns, PeakKeep, RunEngine};
 use super::start::{ScoutStart, ScoutVersion};
 use crate::domain::build_fields::BuildFields;
 use crate::domain::engine_choices::{EnginePins, EngineUse};
@@ -45,7 +45,8 @@ struct RunsAs<'a> {
     pins: Result<EnginePins<'a>, String>,
     /// Stored engine IDs, or why they do not read.
     ids: Result<Vec<EngineIdRow>, String>,
-    /// Per-slot `(engine, exact_version)` on this host, plus fallback per engine when no slot of that engine sits on this host.
+    /// Per-slot exact version of its engine ID on this host — of the one its last run began on, where the build was put on another since
+    /// (`RunEngine`, #760) —, plus fallback per engine when no slot of that engine sits on this host.
     slot_exact: BTreeMap<String, Option<String>>,
     /// Per-engine exact version list across `host`'s slots (empty when the host has no slots of that engine).
     host_exact: BTreeMap<String, Vec<Option<String>>>,
@@ -84,7 +85,9 @@ impl<'a> RunsAs<'a> {
                         (eng, exact)
                     }
                 };
-                slot_exact.insert(cell.clone(), exact.clone());
+                let moved = RunEngine::number_of(slot) != PeakKeep::engine_of(slot);
+                let began = RunEngine::kept(slot).filter(|_| moved).and_then(|run| run.version);
+                slot_exact.insert(cell.clone(), began.or_else(|| exact.clone()));
                 let list = host_exact.entry(eng).or_default();
                 if !list.contains(&exact) {
                     list.push(exact);
@@ -207,7 +210,8 @@ impl<'a> LoadFailures<'a> {
     }
 
     /// The run of cell `cell` of machine `host`, read off its slot: the file of its engine's model field, when the engine is covered and the
-    /// file is the library's (a path of its own, not one of a machine).
+    /// file is the library's (a path of its own, not one of a machine). None of a build put on another engine while its process runs
+    /// (`RunEngine`, #760): the run says nothing of that engine.
     fn run_of(&self, doc: &Document, host: &str, cell: &str) -> Option<Run> {
         let slot = doc.get("topology")?.get("serverSlots")?.get(cell)?;
         if HostIds::canonical(&Coerce::stripped(slot.get("hostId"))) != host {
@@ -218,6 +222,9 @@ impl<'a> LoadFailures<'a> {
             return None;
         }
         let row = self.covered(&RunnerRegistry::runner_id(&config))?;
+        if RunEngine::kept(slot).is_some_and(|run| run.engine != row.id) {
+            return None;
+        }
         let file = config.word_named(row.model_field?);
         let run = Run { host: host.to_string(), cell: cell.to_string(), file, runner: row.id.to_string() };
         (!run.file.is_empty() && !run.file.starts_with('/')).then_some(run)
@@ -228,17 +235,6 @@ impl<'a> LoadFailures<'a> {
         Coerce::truthy(node.get("running"))
             && Coerce::text(node.get("phase")) == "running"
             && Coerce::positive(node.get("ctxMax")).is_some()
-    }
-
-    /// Whether a report names a failure of this node the report before it did not: a cell failed now and not before, or failed again —
-    /// its words or its crash note are other ones.
-    fn newly_failed(before: Option<&Value>, node: &Value) -> bool {
-        AssemblyRuns::failed(node)
-            && before.is_none_or(|old| {
-                !AssemblyRuns::failed(old)
-                    || old.get("lastError") != node.get("lastError")
-                    || old.get("crash") != node.get("crash")
-            })
     }
 
     /// What a report of machine `host` changes in the memory of the controller's document `doc`: `previous` the record before it, `report`
@@ -257,7 +253,7 @@ impl<'a> LoadFailures<'a> {
         for (run, node) in node_runs {
             if Self::loaded(node) {
                 Self::lift(&mut topology, &run.host, &run.file, &run.runner, "it loaded");
-            } else if Self::newly_failed(before.get(&run.cell).copied(), node) {
+            } else if AssemblyRuns::newly_failed(before.get(&run.cell).copied(), node) {
                 self.remember(&mut topology, &run, node, &runs);
             }
         }
@@ -571,6 +567,55 @@ mod tests {
         clock.pass(5);
         heard(&app, &report("box", &and(holding("llama-server", &[]), "llamaBinaryVersion", BUILD), &[]));
         assert_eq!((said(&app), kept(&app)), (None, json!({})), "the version taken off: the build of before runs, another one");
+    }
+
+    /// #760: a build is put on another engine ID while it loads, and the load fails: it is the version that loaded it that did not, and nothing
+    /// is said of the one its next start takes.
+    #[test]
+    fn a_load_that_failed_on_the_version_before_says_nothing_of_the_one_its_build_was_put_on() {
+        let (_folder, clock, app) = stand("moved", "llama-server");
+        let says = holding("llama-server", &[OTHER, "b12900"]);
+        let row = |number: &str, version: &str, place: i64| json!({"number": number, "name": null, "engine": "llama-server", "version": {"kind": "exact", "value": version}, "place": place});
+        let on = |number: &str| {
+            app.admin.saving(|doc| Coerce::put(Topology::of(doc).find_slot(CELL).unwrap(), "engineId", json!(number)));
+        };
+        app.admin.saving(|doc| {
+            doc.insert("engineIds".to_string(), json!({"next": 3, "ids": [row("E1", OTHER, 1), row("E2", "b12900", 2)]}));
+        });
+        on("E1");
+        heard(&app, &report("box", &says, &[running(None)]));
+        on("E2");
+        clock.pass(5);
+        heard(&app, &report("box", &says, &[failed(&format!("{LINE}\n{QUIT}"))]));
+        assert_eq!((said(&app), kept_by(&app, "llama-server")), (None, None), "b12900 was never asked to load it");
+        heard(&app, &report("box", &says, &[running(None)]));
+        heard(&app, &report("box", &says, &[failed(&format!("{LINE}\n{QUIT}"))]));
+        assert_eq!(kept_by(&app, "llama-server"), Some(json!("b12900")), "its own start that failed is its own");
+    }
+
+    /// #760: a build put on another engine while its process runs says nothing of that engine, neither by a load that failed nor by one that went well.
+    #[test]
+    fn a_run_says_nothing_of_the_engine_its_build_was_put_on_since() {
+        let (_folder, clock, app) = stand("other-engine", "llama-server");
+        let (mine, theirs) = (pin(&app, "llama-server"), pin(&app, "prism"));
+        let mut says = holding("llama-server", &[&mine]);
+        let prism = holding("prism", &[&theirs])["installedEngines"][0].clone();
+        says["installedEngines"].as_array_mut().unwrap().push(prism);
+        let on = |engine: &str| app.admin.saving(|doc| doc["topology"]["serverSlots"][CELL]["config"]["RUNNER"] = json!(engine));
+        let quit = || failed(&format!("{LINE}\n{QUIT}"));
+        heard(&app, &report("box", &says, &[running(None)]));
+        on("prism");
+        clock.pass(5);
+        heard(&app, &report("box", &says, &[quit()]));
+        assert_eq!((kept_by(&app, "prism"), kept_by(&app, "llama-server")), (None, None), "prism was never asked to load it");
+        heard(&app, &report("box", &says, &[running(None)]));
+        heard(&app, &report("box", &says, &[quit()]));
+        assert_eq!(kept_by(&app, "prism"), Some(json!(theirs)), "negative: its own start that failed");
+        on("llama-server");
+        heard(&app, &report("box", &says, &[running(None)]));
+        on("prism");
+        heard(&app, &report("box", &says, &[running(Some(8192))]));
+        assert_eq!(kept_by(&app, "prism"), Some(json!(theirs)), "llama.cpp loaded the file, and prism did not");
     }
 
     /// A machine of no version keys the failure by the line of llama.cpp's build of before, until #383's B7: another line lifts it, and a

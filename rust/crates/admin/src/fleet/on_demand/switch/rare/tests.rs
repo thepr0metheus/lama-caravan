@@ -549,6 +549,11 @@ fn one_stopped_as_it_loads_is_noticed_in_seconds() {
     let mark = OnDemandSwitch::of(&stand.app).marks()[&stand.output(NEXT)].clone();
     let said = (&mark["state"], &mark["stopped"], &mark["retryAt"]);
     assert_eq!(said, (&json!("failed"), &json!(true), &Value::Null), "a program hears it by the proxy: {mark}");
+    assert_eq!(
+        stand.app.on_demand.failures(),
+        BTreeMap::new(),
+        "a person's stop is no failure of the version it was put on (#760)"
+    );
     stand.answers_of_a_start(Readiness::NotYet);
     stand.pass(1);
     stand.says(&[], 10_000, 0);

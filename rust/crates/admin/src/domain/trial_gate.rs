@@ -3,10 +3,12 @@
 //! else the one its package pins); its trial is the last one the controller keeps (`EngineTrials`).
 //!
 //! - A version whose trial failed is not offered: the form's runner tab and the machine's launch builder hold the engine back, in words.
-//! - An engine added by link is offered only once its version passed: nothing of it was ever started by the caravan before.
-//! - An engine an engine ID starts by its own line (#719) is offered as an engine of the program's, until its version's trial fails: the
-//!   caravan starts it by that line, and a trial does not start it at all — a pass would never come (#721; the owner's decisions of
-//!   2026-12-17, #717).
+//! - An engine an engine ID names is offered as an engine of the program's, until its version's trial fails (#760). A trial never starts an
+//!   engine of an ID's own line (#719), so a pass would never come (#721; the owner's decisions of 2026-12-17, #717). And the strip of
+//!   /engines moves the last assembly of a tried version to a new one: waiting for a pass, new assemblies would lose an engine its saved
+//!   ones run on.
+//! - A package added by link that no engine ID names is offered only once its version passed: nobody set it up for assemblies, and the
+//!   first one made from the form would give it an ID by itself (`EngineIds::resolve_for_slot`).
 //! - A version never tried — installed before the trial existed, or by a scout that runs none — stays offered and says it has no trial
 //!   run yet: absence said, never hidden and never drawn as passed. A trial refused (no trial model, no room) says why, and offers.
 //!
@@ -39,19 +41,19 @@ impl TrialGate {
         record: &Value,
     ) -> Result<Value, AppError> {
         let uses = EngineChoices::uses(doc, pins, host_id, record)?;
-        let lined = EngineIds::own_line_engines(doc, registry)?;
+        let named = EngineIds::named_engines(doc, registry)?;
         let mut gates = Map::new();
         for (engine, used) in Coerce::fields(&uses) {
             let Some(version) = used.get("version").and_then(Value::as_str) else { continue };
             let kept = EngineTrials::of(doc, host_id, &engine, version)?;
-            let known = registry.knows(&engine) || lined.contains(&engine);
+            let known = registry.knows(&engine) || named.contains(&engine);
             gates.insert(engine.clone(), Self::gate(kept.as_ref(), known, version));
         }
         Ok(Value::Object(gates))
     }
 
     /// The gate of one version by its kept trial (`kept`, none for none): an engine the caravan starts (`known`) — one of the program's,
-    /// or one an engine ID starts by its own line — is held back by a failed trial alone; one added by link by anything but a pass.
+    /// or one an engine ID names — is held back by a failed trial alone; any other by anything but a pass.
     fn gate(kept: Option<&Value>, known: bool, version: &str) -> Value {
         let verdict = kept.and_then(|kept| kept.get("verdict"));
         let said = |key: &str| verdict.and_then(|verdict| verdict.get(key)).and_then(Value::as_str).map(str::to_string);

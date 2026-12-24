@@ -430,7 +430,10 @@ fn a_trial_goes_to_the_machine_and_its_verdict_is_kept_once_from_its_status_or_i
 fn a_scout_of_2_79_0_lists_tries_and_removes_versions_as_before() {
     let removed = json!({"ok": true, "engine": "moonshine", "version": "0.1.6", "removed": "/home/u/engines/moonshine/0.1.6",
                          "installed": [installed("basalt", "0.5.5")]});
-    let scout = StandInScout::routed(&[("/api/engines/trial", json!({"running": true})), ("/api/engines/uninstall", removed)]);
+    let state = json!({"controllerUrl": "http://controller", "host": {"id": "box", "name": "Box"}, "scoutVersion": "2.79.0",
+                       "installedEngines": [installed("basalt", "0.5.5"), installed("moonshine", "0.1.6")]});
+    let trial = ("/api/engines/trial", json!({"running": true}));
+    let scout = StandInScout::routed(&[trial, ("/api/engines/uninstall", removed), ("/api/state", state)]);
     let (_folder, app) = controller("trial-scout-2-79", &scout.address, "2.79.0");
     app.admin.change(|doc| {
         let mut topology = Topology::of(doc);

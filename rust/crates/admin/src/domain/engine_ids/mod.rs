@@ -36,6 +36,7 @@ mod tests;
 use super::engine_catalog::EngineCatalog;
 use super::engine_choices::EnginePins;
 use super::runner::RunnerRegistry;
+use crate::fleet::server_cells::RunEngine;
 use crate::models::fits::ModelFits;
 use crate::store::base::Document;
 use rules::{AppError, Coerce, EngineFolder};
@@ -87,6 +88,11 @@ impl EngineIdRow {
         self.key.word(&self.number)
     }
 
+    /// Whether the record stands for `version` of `engine`: the one it names itself, or the one the package pins now (`pins`).
+    pub(crate) fn stands_for(&self, pins: &EnginePins<'_>, engine: &str, version: &str) -> bool {
+        self.engine.as_deref() == Some(engine) && self.version.resolved(pins.pin(engine)) == Some(version)
+    }
+
     /// Whether `other` runs the same engine: what the window «Команды алиасов» checks by default, since the flags of one engine are
     /// not another's (#714). Two IDs with no engine run none in common.
     pub fn same_engine(&self, other: &Self) -> bool {
@@ -125,7 +131,8 @@ impl EngineIdsState {
     /// The number of the next new row: the smallest `E<n>` that no row holds and no saved assembly names (#708). A freed number goes
     /// to the next new row, so the list keeps no hole. `next` is not a counter of numbers any more but a bound kept above every
     /// number ever issued: a caravan of 2.2.5 refuses a table whose row is not below `next`, and a rollback must still read it.
-    /// The number given starts with no mark of a model (#720): every mark of it left in `doc` goes in the same write.
+    /// The number given starts with no mark of a model (#720) and no run of a build (#760): every mark of it left in `doc` goes in the same
+    /// write, and what a build keeps of its runs on the row before is no more kept under it.
     pub(super) fn issue(&mut self, doc: &mut Document) -> String {
         let mut taken: std::collections::HashSet<u64> =
             self.ids.iter().filter_map(|row| EngineIds::number_index(&row.number)).collect();
@@ -137,6 +144,7 @@ impl EngineIdsState {
         self.next = self.next.max(free + 1);
         let number = format!("E{free}");
         ModelFits::forget_number(doc, &number);
+        RunEngine::forget_number(doc, &number);
         number
     }
 
@@ -288,10 +296,10 @@ impl EngineIds {
         Ok(Self::rows(doc, registry)?.into_iter().find(|row| row.number == number))
     }
 
-    /// The engines an engine ID starts by its own line (#719): the controller starts a build on such an ID by the line, whether or not
-    /// its code describes the engine as a runner (`OwnLine`). The trial gate offers them as engines of the program's (#721).
-    pub fn own_line_engines(doc: &Document, registry: &RunnerRegistry) -> Result<BTreeSet<String>, AppError> {
-        Ok(Self::rows(doc, registry)?.into_iter().filter(|row| row.launch.is_some()).filter_map(|row| row.engine).collect())
+    /// The engines an engine ID names: somebody set them up for assemblies, whether or not the program's code describes them. The trial
+    /// gate offers them as engines of the program's (#721, #760).
+    pub fn named_engines(doc: &Document, registry: &RunnerRegistry) -> Result<BTreeSet<String>, AppError> {
+        Ok(Self::rows(doc, registry)?.into_iter().filter_map(|row| row.engine).collect())
     }
 
     /// First engine ID of `engine` in place order.

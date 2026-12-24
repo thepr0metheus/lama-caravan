@@ -173,6 +173,9 @@ jobs:
           python3 scripts/test_js_peak_mark.py
           # The block «Engine IDs» on /engines (issue #649, step 2): the list, the form, the windows, the drag, the words.
           python3 scripts/test_js_engine_ids.py
+          # The strip over that block and its two windows (issue #760): the assemblies moved to a new version and back, the old versions deleted, 6 languages.
+          python3 scripts/test_js_engine_moves.py
+          python3 scripts/test_js_engine_move_windows.py
           # Custom launch & adapters on engine IDs (issue #719, Variant A): expandable rows, launch window, custom engine creation, 6 languages.
           python3 scripts/test_js_engine_ids_launch.py
           # «Install an engine» and «Take commands» on engine IDs (issue #714, step 4): the button, the windows, the row caption, 6 languages.

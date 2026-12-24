@@ -1,0 +1,120 @@
+// A window of /engines with a list to tick (issue #760): the builds of an engine that go to another version (EngineMoveWindow), the old versions that are deleted
+// (EngineRemoveWindow). What the two share is here: the window itself, a row with its box, the row that ticks them all, the notes under the list, a refusal said
+// over it, and a drawing in place that keeps the keyboard, the place the list is scrolled to and what is typed. The list scrolls by itself, so the
+// buttons under it are always in sight. The window writes when its main button is pressed, and only then: there is no second question, so it writes what it shows.
+import { AliasWindow } from "./alias-window.js";
+import { t } from "./i18n.js";
+import { PressAnswer } from "./press-answer.js";
+import { Button } from "./ui-parts.js";
+import { escapeHtml } from "./utils.js";
+
+export class EngineTicksWindow {
+  /** `ids`: EngineIds; `words`: EngineMovesWords; `closed`: called with the engine when the window goes, by any way. */
+  constructor({ doc, moves, ids, words, closed }) {
+    Object.assign(this, { doc, moves, ids, words, closed });
+    this.win = new AliasWindow(doc);
+    this.engine = ""; this.answer = null; this.drawn = ""; this.owed = "";
+    // Whether the list of the window is on its way from the caravan.
+    this.reading = false;
+  }
+
+  get isOpen() { return this.win.isOpen; }
+
+  /** The engine as it was read last; null once the caravan has no such engine. */
+  get ages() { return this.moves.of(this.engine); }
+
+  get engineName() { return this.words.engineName(this.engine); }
+
+  /** The window of `engine`. `look`: its title and the hooks of the window and its ✕, each written whole by the caller. */
+  show(engine, look) {
+    this.engine = engine; this.answer = null; this.owed = "";
+    this.win.open({ ...look, cls: `engine-id-window engine-ticks-window ${look.cls || ""}`, body: this.bodyHtml(), foot: this.footHtml(),
+      click: (target) => { if (target.closest?.('[data-engine-ticks="do"]')) this.pressed(); }, change: (target) => this.changed(target), input: (target) => this.typed(target),
+      closed: () => this.closed(engine) });
+    this.drawn = this.markup();
+  }
+
+  markup() { return this.bodyHtml() + this.footHtml(); }
+
+  /** The window drawn anew where it says another thing by now: the list stays where it was scrolled, the keyboard on the control it was on. */
+  repaint() {
+    if (!this.isOpen || (this.markup() === this.drawn && !this.owed)) return;
+    const at = this.doc.activeElement?.closest?.("[data-engine-ticks], [data-win-close]"), key = at ? at.dataset.engineTicks : this.owed, caret = at?.selectionStart;
+    const scrolled = this.win.find("[data-engine-ticks-scroll]")?.scrollTop || 0;
+    this.win.paint({ body: this.bodyHtml(), foot: this.footHtml() });
+    this.drawn = this.markup();
+    const list = this.win.find("[data-engine-ticks-scroll]");
+    if (list) list.scrollTop = scrolled;
+    // The button pressed is shut while an answer is on its way: the keyboard comes back to it if the window stays. One that is gone leaves it on the ✕.
+    const waits = this.moves.busy || this.reading;
+    this.owed = waits ? key : "";
+    const control = key && this.win.find(`[data-engine-ticks="${CSS.escape(key)}"]`);
+    if (control && !control.disabled) {
+      control.focus({ preventScroll: true });
+      if (key === "find") control.setSelectionRange(caret, caret);
+    }
+    else if (key && !waits) this.win.find("[data-win-close]").focus();
+  }
+
+  /** The main button. Where the answer that came since the window was drawn says another thing, the person sees it before anything is written by it. */
+  pressed() {
+    if (this.ages && this.markup() === this.drawn) void this.go(); else this.follow();
+  }
+
+  /** The answer the window stands on was read again while it is open. */
+  follow() {
+    if (!this.isOpen) return;
+    if (this.ages) this.repaint(); else this.win.close();
+  }
+
+  typed() {}
+
+  /** What a write came to: done, the window goes and the line says it; refused, the window stays and says why — or the line does, if the person has shut it. */
+  async after(engine, { done, error }) {
+    const open = this.isOpen && this.engine === engine;
+    if (done && open) this.win.close();
+    if (!error) return;
+    if (!open) { await this.moves.refuse(engine, error); return; }
+    const answer = this.answer = new PressAnswer({ error });
+    if (error.status === 409) await this.again(); else this.repaint();
+    answer.settle(this.ages);
+  }
+
+  /** What the window stands on read again: when it opens, after a refusal. Nothing is written meanwhile by what it still shows. */
+  async again() {
+    this.reading = true; this.repaint();
+    await this.moves.renew();
+    this.reading = false; this.repaint();
+  }
+
+  // ── what the two draw alike
+  /** A row: `key` tells its box from the others and is its id for a test, `name`, `side` and each of `why` are markup. */
+  rowHtml({ key, ticked, off = false, name, side, lit = false, why = [], soft = false, state = "", hidden = false }) {
+    return `<li class="engine-ticks-row${off ? " is-off" : ""}" data-t="engine-ticks-row" data-t-id="${escapeHtml(key)}"${state ? ` data-t-state="${state}"` : ""}${hidden ? " hidden" : ""}><label>`
+      + `<input type="checkbox" data-engine-ticks="${escapeHtml(key)}"${ticked ? " checked" : ""}${off ? " disabled" : ""}><span class="engine-ticks-name">${name}</span>`
+      + `<span class="engine-ticks-side${lit ? " is-lit" : ""}" dir="auto">${side}</span>${why.map((one) => `<span class="engine-ticks-why${soft ? " is-soft" : ""}" dir="auto">${one}</span>`).join("")}</label></li>`;
+  }
+
+  /** The row over a list that ticks all of it, whatever a search shows of it. */
+  allHtml({ words, on, all }) {
+    return `<div class="engine-ticks-row is-all" data-t="engine-ticks-all" data-t-state="${on === all ? "all" : on ? "some" : "none"}"><label><input type="checkbox" data-engine-ticks="all"${on === all ? " checked" : ""}>`
+      + `<span class="engine-ticks-name">${escapeHtml(words)}</span><span class="engine-ticks-side" dir="auto">${escapeHtml(t("engineMoveWinOf", { n: on, all }))}</span></label></div>`;
+  }
+
+  listHtml(rows) { return `<div class="engine-ticks-list"><div class="engine-ticks-scroll" data-engine-ticks-scroll>${rows}</div></div>`; }
+
+  /** `[words, warns]` of each note, the words as markup. */
+  notesHtml(notes) {
+    return `<div class="engine-ticks-notes">${notes.map(([words, warns]) => `<p${warns ? ' class="is-warn"' : ""} dir="auto" data-t="engine-ticks-note">${words}</p>`).join("")}</div>`;
+  }
+
+  refusalHtml() {
+    return this.answer?.stands(this.ages) ? `<p class="alias-refusal" role="alert" dir="auto" data-t="engine-ticks-refusal">${escapeHtml(this.words.why(this.answer.error))}</p>` : "";
+  }
+
+  footHtml() {
+    const { kind, text, ready } = this.deed();
+    return new Button({ text: t("cancel"), attrs: 'data-win-close data-engine-ticks="cancel" data-t="engine-ticks-cancel"' }).html()
+      + new Button({ kind, text, disabled: !ready || this.reading || this.moves.busy, attrs: 'data-engine-ticks="do" data-t="engine-ticks-do"' }).html();
+  }
+}

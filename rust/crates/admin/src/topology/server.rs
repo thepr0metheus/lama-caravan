@@ -19,7 +19,7 @@ use crate::fleet::controller_machine::ControllerMachine;
 use crate::fleet::launch_files::LaunchFiles;
 use crate::fleet::machine_cells::SlotModel;
 use crate::fleet::remote_cells::RemoteCells;
-use crate::fleet::server_cells::{AssemblyRuns, ServerCells};
+use crate::fleet::server_cells::{AssemblyRuns, RunEngine, ServerCells};
 use crate::fleet::set_provenance::SetProvenance;
 use crate::fleet::start_refusal::StartRefusal;
 use crate::models::checkpoints::ModelCheckpoints;

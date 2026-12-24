@@ -1,5 +1,5 @@
 {
- "why": "One table of cases for the gate of new assemblies by the trial of the version they would start on (#223): rust/crates/admin/src/domain/trial_gate.rs builds it (TrialGate::annotate, `engineGate` of a machine of GET /api/topology), and the build window reads it as the board wires it (static/js/engine-trial-gate.js TrialGate.takes over the machine's record, static/js/machine-lane.js; scripts/test_js_machine_build.py). `record` is a machine as the live caravan said it on 2026-12-20: PolyStrata's version installed whole, with no trial of it, and a version of an engine nothing of the caravan starts (`linked`: no package a runner takes, no line of its own — what the gate calls added by link). `engineIds` is the stored table of engine IDs: PolyStrata's ID starts by its own line (#719), with a reviewed adapter; the ID of `linked` has no line. `idRow` is that ID's row of GET /api/aliases, which the window offers the ID by (`ownLine`, #721). Each case keeps its trials (`trials`, verdicts a scout says) and the gate the controller builds of them (`gate`): an engine an engine ID starts by its own line is offered until its version's trial fails, as an engine of the program's (#721); one nothing starts waits for a pass, which its trial never gives.",
+ "why": "One table of cases for the gate of new assemblies by the trial of the version they would start on (#223): rust/crates/admin/src/domain/trial_gate.rs builds it (TrialGate::annotate, `engineGate` of a machine of GET /api/topology), and the build window reads it as the board wires it (static/js/engine-trial-gate.js TrialGate.takes over the machine's record, static/js/machine-lane.js; scripts/test_js_machine_build.py). `record` is a machine as the live caravan said it on 2026-12-20: PolyStrata's version installed whole, with no trial of it, and a version of an engine the program's code does not describe (`linked`: no package a runner takes, no line of its own), named by an engine ID alone. `engineIds` is the stored table of engine IDs: PolyStrata's ID starts by its own line (#719), with a reviewed adapter; the ID of `linked` has no line. `idRow` is that ID's row of GET /api/aliases, which the window offers the ID by (`ownLine`, #721). Each case keeps its trials (`trials`, verdicts a scout says) and the gate the controller builds of them (`gate`): an engine an engine ID names is offered until its version's trial fails, as an engine of the program's (#721, #760). The one kind that waits for a pass, a package added by link that no engine ID names, is pinned beside the rule (rust/crates/admin/src/domain/trial_gate/tests.rs).",
  "record": {
   "id": "box",
   "installedEngines": [
@@ -225,11 +225,11 @@
  },
  "cases": [
   {
-   "say": "no trial of either version yet: PolyStrata's own line is offered and says it has no trial run yet, the engine added by link waits",
+   "say": "no trial of either version yet: both engines are offered, PolyStrata by its own line and the other by its engine ID alone, and both say they have no trial run yet",
    "trials": [],
    "gate": {
     "linked": {
-     "offered": false,
+     "offered": true,
      "trial": "untried",
      "version": "v1"
     },
@@ -256,7 +256,7 @@
    ],
    "gate": {
     "linked": {
-     "offered": false,
+     "offered": true,
      "trial": "untried",
      "version": "v1"
     },
@@ -284,7 +284,7 @@
    ],
    "gate": {
     "linked": {
-     "offered": false,
+     "offered": true,
      "trial": "untried",
      "version": "v1"
     },

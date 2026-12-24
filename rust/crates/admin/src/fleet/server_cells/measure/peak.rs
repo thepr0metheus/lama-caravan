@@ -24,7 +24,7 @@ pub struct PeakKeep;
 
 impl PeakKeep {
     /// The slot's field.
-    const FIELD: &'static str = "peak";
+    pub(in crate::fleet::server_cells) const FIELD: &'static str = "peak";
     /// The print's field in it: the one `RunMeasure` keeps its measurement by.
     const PRINT: &'static str = "of";
     /// The pid of the run it heard last in it.
@@ -74,7 +74,7 @@ impl PeakKeep {
         let held = kept.and_then(RunPeak::read);
         let of = kept.and_then(|kept| kept.get(Self::PRINT)).and_then(Value::as_str);
         let now = RunMeasure::print_now(fields, slot);
-        let engine = Self::engine_of(slot);
+        let engine = RunEngine::number_of(slot);
         // absent-ok: a peak kept before there was a build with an engine ID, or of a build with none, names no engine.
         let measured_under = kept.and_then(|kept| kept.get(RunMeasure::ENGINE)).and_then(Value::as_str).unwrap_or_default();
         let same_run = run.is_some() && kept.and_then(|kept| kept.get(Self::RUN)).and_then(Value::as_i64) == run;

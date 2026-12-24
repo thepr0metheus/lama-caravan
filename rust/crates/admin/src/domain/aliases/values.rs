@@ -187,33 +187,37 @@ impl BuildValues {
         Value::Object(self.by_alias.iter().map(|(alias, value)| (alias.clone(), value.json())).collect::<Map<_, _>>())
     }
 
-    /// Each value against its alias on the build's engine ID `engine_id`: an alias that exists, a value its template takes, a List word
-    /// among the choices of that engine ID. Two aliases that write one flag on it are refused together (`Aliases::check_value_flag_conflicts`).
+    /// One value against its alias on engine ID `engine_id`: an alias that exists, a value its template takes, a List word among the choices of
+    /// that engine ID.
+    fn check_one(id: &str, value: &BuildValue, aliases: &[AliasRecord], engine_id: &str) -> Result<(), AppError> {
+        let alias =
+            aliases.iter().find(|alias| alias.id == id).ok_or_else(|| AppError::with_status(format!("no alias {id}"), 404))?;
+        let choices = alias.commands.get(engine_id).and_then(super::AliasCommand::choices);
+        let scalar = if let BuildValue::Placed(place) = value {
+            place.check(alias, engine_id)?;
+            let Some(word) = &place.word else { return Ok(()) };
+            json!(word)
+        } else {
+            value.json()
+        };
+        alias.template.check_input(&scalar, choices).map_err(|mut error| {
+            error.message = format!("{} ({id}): {error}", alias.name);
+            if matches!(value, BuildValue::Placed(_)) {
+                if let Some(said) = &mut error.said {
+                    said.params.insert("inputAlias".to_string(), alias.name.clone());
+                }
+            } else {
+                error.said = None;
+            }
+            error
+        })
+    }
+
+    /// Each value against its alias on the build's engine ID `engine_id` (`check_one`). Two aliases that write one flag on it are refused together
+    /// (`Aliases::check_value_flag_conflicts`).
     pub fn check(&self, aliases: &[AliasRecord], engine_id: &str) -> Result<(), AppError> {
         for (id, value) in &self.by_alias {
-            let alias = aliases
-                .iter()
-                .find(|alias| &alias.id == id)
-                .ok_or_else(|| AppError::with_status(format!("no alias {id}"), 404))?;
-            let choices = alias.commands.get(engine_id).and_then(super::AliasCommand::choices);
-            let scalar = if let BuildValue::Placed(place) = value {
-                place.check(alias, engine_id)?;
-                let Some(word) = &place.word else { continue };
-                json!(word)
-            } else {
-                value.json()
-            };
-            alias.template.check_input(&scalar, choices).map_err(|mut error| {
-                error.message = format!("{} ({id}): {error}", alias.name);
-                if matches!(value, BuildValue::Placed(_)) {
-                    if let Some(said) = &mut error.said {
-                        said.params.insert("inputAlias".to_string(), alias.name.clone());
-                    }
-                } else {
-                    error.said = None;
-                }
-                error
-            })?;
+            Self::check_one(id, value, aliases, engine_id)?;
         }
         let valued: Vec<&str> = self.aliases().collect();
         if !self.placed() {
@@ -228,4 +232,39 @@ impl BuildValues {
         }
         super::Aliases::check_value_flag_conflicts(&active, engine_id, &valued)
     }
+
+    /// The values of a build of engine ID `from` that engine ID `to` takes, and the ones it leaves behind (#760): a value that writes its command on
+    /// `from` and has none on `to`, and one `to` does not take. A value that writes nothing on `from` is no setting of the build's line, and goes
+    /// along where `to` has no command for it either.
+    pub(crate) fn taken_from(&self, aliases: &[AliasRecord], from: &str, to: &str) -> (Self, Vec<LostValue>) {
+        let (mut taken, mut lost) = (Self::default(), Vec::new());
+        for (id, value) in &self.by_alias {
+            let alias = aliases.iter().find(|alias| alias.id == *id);
+            let command = |engine_id: &str| alias.and_then(|alias| alias.commands.get(engine_id));
+            let writes = command(from).is_some_and(|command| match value {
+                BuildValue::Placed(_) => true,
+                BuildValue::Word(_) | BuildValue::Switch(_) => {
+                    command.render_words(&value.json()).map_or(true, |words| !words.is_empty())
+                }
+            });
+            if (writes && command(to).is_none()) || Self::check_one(id, value, aliases, to).is_err() {
+                let name = alias.map_or_else(|| id.clone(), |alias| alias.name.clone());
+                lost.push(LostValue { alias: id.clone(), name, value: value.json(), known: command(to).is_some() });
+            } else {
+                taken.put(id, value.clone());
+            }
+        }
+        (taken, lost)
+    }
+}
+
+/// A value of a build that another engine ID does not take over.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LostValue {
+    /// Its alias, by ID and by name.
+    pub(crate) alias: String,
+    pub(crate) name: String,
+    pub(crate) value: Value,
+    /// Whether that engine ID has a command for the alias, and does not take this value of it.
+    pub(crate) known: bool,
 }

@@ -1449,8 +1449,8 @@ fn train_placement_contract() {
 
 /// The gate of new assemblies on a machine by the trial of the version they would start on (#223), as the board reads it (`engineGate`
 /// of GET /api/topology), held to the build window's test (scripts/test_js_machine_build.py) by contract/trial_gate.json: an engine an
-/// engine ID starts by its own line (#719) is offered until its version's trial fails, as an engine of the program's (#721); one added
-/// by link with no line of its own waits for a pass. The table keeps that ID's row of GET /api/aliases as well (`idRow`), which the
+/// engine ID names is offered until its version's trial fails, as an engine of the program's — one the ID starts by its own line (#721),
+/// and one with no line of its own (#760). The table keeps the first one's row of GET /api/aliases as well (`idRow`), which the
 /// window offers the ID by: the window's test reads the machine, its gate and the ID as the controller says them.
 #[test]
 fn the_gate_of_new_assemblies_by_the_trial_of_the_version_they_start_on() {

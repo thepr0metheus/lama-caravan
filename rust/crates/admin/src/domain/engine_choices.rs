@@ -108,7 +108,7 @@ impl EngineUse {
                 "{engine} {only}, and the scout of {machine} says nothing of the versions it installed: update the scout, then install one on /engines"
             ),
             Self::None { pin: Some(pin), listed: true } => format!(
-                "{engine} {only}: none is in use on {machine} — {pin}, its package's version, is not installed there whole and no other is chosen: install it on /engines, «Machines and versions»"
+                "{engine} {only}: none is in use on {machine} — {pin}, its package's version, is not installed there whole and no other is chosen: install it on /engines, «Install an engine»"
             ),
         };
         Some(AppError::with_status(words, 409))

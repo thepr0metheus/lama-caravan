@@ -346,8 +346,7 @@ impl<'app, 'doc> GroupRules<'app, 'doc> {
         if matches!(self.placed(slot),RunCards::Named(cards) if cards.len()>1) {
             return slot.clone();
         }
-        let card = slot.get(OnDemandGroups::PLACED).and_then(Value::as_u64).and_then(|card| u32::try_from(card).ok());
-        let Some(card) = card.filter(|_| self.kept.group_of(cell).is_some()) else {
+        let Some(card) = OnDemandGroups::put_card(slot).filter(|_| self.kept.group_of(cell).is_some()) else {
             return slot.clone();
         };
         let config = slot.get("config").map_or_else(BuildFields::new, BuildFields::of_value);

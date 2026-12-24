@@ -1,0 +1,209 @@
+//! What the caravan keeps of the moves of each engine's builds (`engineMoves` of `admin.json`, #760): where the last move put them and what each goes back
+//! to, the removal of its versions, and the new version whose offer somebody hid. The key stands beside `engineIds` and not in it: a release before
+//! this one does not know it and leaves it in the document as it is.
+
+use crate::store::base::Document;
+use rules::AppError;
+use serde_json::{Map, Value, json};
+
+/// An engine ID as somebody saw it: its number, the key of its row — a number is given again to another row (#708) —, and the version it named.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct IdSeen {
+    pub(super) number: String,
+    pub(super) row_id: String,
+    pub(super) version: String,
+}
+
+impl IdSeen {
+    pub(super) fn read(raw: Option<&Value>) -> Option<Self> {
+        let raw = raw?;
+        Some(Self { number: Kept::word(raw, "number")?, row_id: Kept::word(raw, "rowId")?, version: Kept::word(raw, "version")? })
+    }
+
+    pub(super) fn json(&self) -> Value {
+        json!({"number": self.number, "rowId": self.row_id, "version": self.version})
+    }
+}
+
+/// One build the last move put on another engine ID.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct MovedBuild {
+    pub(super) cell: String,
+    /// What it was called then: a refusal still names it once it is deleted.
+    pub(super) name: Option<String>,
+    pub(super) from: IdSeen,
+    /// This controller's second it was moved at: a move is made in steps, and this one's may be before the last.
+    pub(super) at: i64,
+    /// The values the move took off it, by alias ID.
+    pub(super) dropped: Map<String, Value>,
+    /// The moment its last run got ready, as its slot kept it then (`lastRun.at`, its machine's clock); null for none.
+    pub(super) ready: Value,
+    /// When its settings were last saved before the move (`updatedAt`); null for a slot that does not say.
+    pub(super) updated_at: Value,
+}
+
+impl MovedBuild {
+    fn read(raw: &Value) -> Option<Self> {
+        Some(Self {
+            cell: Kept::word(raw, "cellId")?,
+            name: Kept::word(raw, "name"),
+            from: IdSeen::read(raw.get("from"))?,
+            at: raw.get("at")?.as_i64()?,
+            dropped: raw.get("dropped")?.as_object()?.clone(),
+            ready: raw.get("ready")?.clone(),
+            updated_at: raw.get("updatedAt")?.clone(),
+        })
+    }
+
+    fn json(&self) -> Value {
+        json!({"cellId": self.cell, "name": self.name, "from": self.from.json(), "at": self.at, "dropped": self.dropped,
+               "ready": self.ready, "updatedAt": self.updated_at})
+    }
+}
+
+/// The last move of an engine's builds: all that were put on one engine ID, in one step or in several, until builds are put on another one.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct LastMove {
+    /// This controller's second of its last step.
+    pub(super) at: i64,
+    pub(super) to: IdSeen,
+    /// The newest version whoever moved them knew: a newer one brings the strip's offer back. The page compares versions, the controller does not.
+    pub(super) newest: String,
+    /// Those that did not go back.
+    pub(super) builds: Vec<MovedBuild>,
+}
+
+impl LastMove {
+    fn read(raw: &Value) -> Option<Self> {
+        Some(Self {
+            at: raw.get("at")?.as_i64()?,
+            to: IdSeen::read(raw.get("to"))?,
+            newest: Kept::word(raw, "newest")?,
+            builds: raw.get("builds")?.as_array()?.iter().map(MovedBuild::read).collect::<Option<_>>()?,
+        })
+    }
+
+    fn json(&self) -> Value {
+        let builds: Vec<Value> = self.builds.iter().map(MovedBuild::json).collect();
+        json!({"at": self.at, "to": self.to.json(), "newest": self.newest, "builds": builds})
+    }
+}
+
+/// A version asked to go that has not gone.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct LeftVersion {
+    pub(super) version: String,
+    /// The bytes its folders held when it was asked to go: a removal taken up again after its folder went still says them.
+    pub(super) bytes: i64,
+    /// Why it did not, as an answer says it; null while its turn has not come, or while the program ended before it did.
+    pub(super) why: Value,
+}
+
+/// The removal of an engine's versions: written as it begins, after each version and at its end, so that a restart of the program loses no word of it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Removal {
+    /// This controller's second it was asked at.
+    pub(super) at: i64,
+    /// The versions gone, each with the bytes its folders held.
+    pub(super) done: Vec<(String, i64)>,
+    pub(super) left: Vec<LeftVersion>,
+}
+
+impl Removal {
+    fn read(raw: &Value) -> Option<Self> {
+        let list = |key: &str| raw.get(key).and_then(Value::as_array);
+        let done = list("done")?.iter().map(|one| Some((Kept::word(one, "version")?, one.get("bytes")?.as_i64()?)));
+        let left = list("left")?.iter().map(|one| {
+            Some(LeftVersion {
+                version: Kept::word(one, "version")?,
+                bytes: one.get("bytes")?.as_i64()?,
+                why: one.get("why")?.clone(),
+            })
+        });
+        Some(Self { at: raw.get("at")?.as_i64()?, done: done.collect::<Option<_>>()?, left: left.collect::<Option<_>>()? })
+    }
+
+    fn json(&self) -> Value {
+        let done: Vec<Value> = self.done.iter().map(|(version, bytes)| json!({"version": version, "bytes": bytes})).collect();
+        let left: Vec<Value> =
+            self.left.iter().map(|one| json!({"version": one.version, "bytes": one.bytes, "why": one.why})).collect();
+        json!({"at": self.at, "done": done, "left": left})
+    }
+}
+
+/// What is kept of one engine.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Kept {
+    pub(super) last: Option<LastMove>,
+    pub(super) removal: Option<Removal>,
+    /// The newest version whose offer was hidden.
+    pub(super) hidden: Option<String>,
+}
+
+impl Kept {
+    /// The document's key.
+    pub(super) const KEY: &'static str = "engineMoves";
+
+    fn word(raw: &Value, key: &str) -> Option<String> {
+        raw.get(key).and_then(Value::as_str).filter(|word| !word.is_empty()).map(str::to_string)
+    }
+
+    fn read(raw: &Value) -> Option<Self> {
+        let said = |key: &str| raw.get(key).filter(|said| !said.is_null());
+        Some(Self {
+            last: said("last").map(|said| LastMove::read(said).ok_or(())).transpose().ok()?,
+            removal: said("removal").map(|said| Removal::read(said).ok_or(())).transpose().ok()?,
+            hidden: said("hidden").map(|_| Self::word(raw, "hidden").ok_or(())).transpose().ok()?,
+        })
+    }
+
+    /// What `doc` keeps of `engine`: nothing where it says nothing. What does not read is refused in words, not taken for nothing: a move could no
+    /// more be taken back.
+    pub(super) fn of(doc: &Document, engine: &str) -> Result<Self, AppError> {
+        let Some(raw) = doc.get(Self::KEY).and_then(|moves| moves.get(engine)) else {
+            return Ok(Self::default());
+        };
+        Self::read(raw).ok_or_else(|| {
+            AppError::with_status(format!("what is kept of the moves of {engine} does not read ({})", Self::KEY), 500)
+        })
+    }
+
+    /// What the strip says now, as whoever closes it names it back: another move, or another removal, is another stamp.
+    pub(super) fn stamp(&self) -> String {
+        let at = |at: Option<i64>| at.map_or_else(|| "-".to_string(), |at| at.to_string());
+        format!("{}/{}", at(self.last.as_ref().map(|last| last.at)), at(self.removal.as_ref().map(|removal| removal.at)))
+    }
+
+    /// The engines `doc` keeps something of.
+    pub(super) fn engines(doc: &Document) -> impl Iterator<Item = &String> {
+        doc.get(Self::KEY).and_then(Value::as_object).into_iter().flat_map(Map::keys)
+    }
+
+    /// Writes it as what is kept of `engine`. An engine of which nothing is kept is not in the document.
+    pub(super) fn put(&self, doc: &mut Document, engine: &str) {
+        let mut fields = json!({});
+        for (key, said) in [
+            ("last", self.last.as_ref().map(LastMove::json)),
+            ("removal", self.removal.as_ref().map(Removal::json)),
+            ("hidden", self.hidden.as_ref().map(|version| json!(version))),
+        ] {
+            if let Some(said) = said {
+                rules::Coerce::put(&mut fields, key, said);
+            }
+        }
+        let empty = fields.as_object().is_none_or(Map::is_empty);
+        let Some(moves) = doc.entry(Self::KEY).or_insert_with(|| json!({})).as_object_mut() else {
+            // What stood there is no object, and no engine was read from it.
+            doc.insert(Self::KEY.to_string(), json!({engine: fields}));
+            return;
+        };
+        if empty {
+            moves.shift_remove(engine);
+        } else {
+            moves.insert(engine.to_string(), fields);
+        }
+        if moves.is_empty() {
+            doc.shift_remove(Self::KEY);
+        }
+    }
+}

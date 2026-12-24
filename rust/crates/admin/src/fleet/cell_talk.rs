@@ -5,7 +5,7 @@ use crate::domain::build_fields::BuildFields;
 use crate::domain::engine_ids::EngineIds;
 use crate::domain::runner::{Runner, TalkSpec};
 use crate::fleet::cell_doorway::CellDoorway;
-use crate::fleet::server_cells::ServerCells;
+use crate::fleet::server_cells::{RunEngine, ServerCells};
 use crate::monitoring::token_counters::TokenCounters;
 use crate::store::base::Document;
 use crate::store::topology::Topology;
@@ -95,7 +95,7 @@ impl<'app> CellTalk<'app> {
         let id = Self::named(id)?;
         let (cell, trial) = self.app.admin.read(|doc| {
             let mut cell = RunningCell::in_doc(doc, &id)?;
-            let (config, trial) = self.build(doc, RunningCell::slot(doc, &id)?);
+            let (config, trial) = self.build(doc, &RunEngine::slot_of_run(doc, &self.app.runners, RunningCell::slot(doc, &id)?));
             cell.config = config;
             Ok::<_, AppError>((cell, trial))
         })?;

@@ -19,6 +19,7 @@ use crate::domain::author::Author;
 use crate::domain::engine_ids::EngineIds;
 use crate::domain::runner::RunnerRegistry;
 use crate::fleet::machine_cells::SlotModel;
+use crate::fleet::server_cells::{PeakKeep, RunEngine};
 use crate::models::notes::ModelNotes;
 use crate::store::admin::AdminStore;
 use crate::store::base::{Document, Store};
@@ -152,15 +153,17 @@ impl ModelFits {
     }
 
     /// The marks the runs that got ready first in a machine's report put (`RunMeasure::fresh`, by cell): each run's model on the engine
-    /// ID its build runs by (`pair_of`, `ran`). A report that says a run again says no new one, so a mark taken off while its build runs
+    /// ID it began on (`RunEngine`, `pair_of`, `ran`), whatever its build was put on since; none once that engine ID is gone. A report that says a run again says no new one, so a mark taken off while its build runs
     /// stays off. The count of the marks it put.
     pub fn followed(doc: &mut Document, runners: &RunnerRegistry, runs: &[(String, RunReady)]) -> usize {
         let slots = doc.get("topology").and_then(|topology| topology.get("serverSlots"));
         let pairs: Vec<(String, String, i64)> = runs
             .iter()
             .filter_map(|(cell, ready)| {
-                let (model, number) = Self::pair_of(doc, runners, slots?.get(cell)?)?;
-                Some((model, number, ready.at))
+                let slot = slots?.get(cell)?;
+                let run = RunEngine::slot_of_run(doc, runners, slot);
+                let (model, number) = Self::pair_of(doc, runners, &run)?;
+                (PeakKeep::engine_of(&run) == RunEngine::number_of(slot)).then_some((model, number, ready.at))
             })
             .collect();
         pairs.into_iter().filter(|(model, number, at)| Self::ran(doc, model, number, *at)).count()

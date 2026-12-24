@@ -1,0 +1,308 @@
+//! What putting the builds of an engine on one of its engine IDs does to each (#760): the build as the move leaves it, the settings it loses there, the
+//! build it would repeat, and why one cannot go. The preview and the write read this one plan; the write takes from it only what the asker saw.
+
+use super::BuildOn;
+use super::record::{IdSeen, MovedBuild};
+use crate::app::App;
+use crate::domain::aliases::{AliasRecord, AliasRoles, Aliases, BuildValues, LostValue};
+use crate::domain::assembly::{Assembly, AssemblyFields};
+use crate::domain::engine_choices::EnginePins;
+use crate::domain::engine_ids::{EngineIdRow, EngineIds, OwnLine};
+use crate::domain::host::HostRecord;
+use crate::domain::installed_engines::{InstalledEngines, Standing};
+use crate::fleet::on_demand::OnDemandGroups;
+use crate::fleet::server_cells::{BuildSave, ServerCells};
+use crate::store::base::Document;
+use crate::store::topology::Topology;
+use rules::AppError;
+use serde_json::{Map, Value, json};
+use std::collections::BTreeSet;
+
+/// A build as its asker saw it before the move.
+#[derive(Debug, Clone)]
+pub(super) struct AskedMove {
+    cell: String,
+    /// The key of the row of the engine ID it was on.
+    row_id: String,
+    /// The aliases whose values it loses.
+    lost: BTreeSet<String>,
+    /// The cell whose build it repeats there.
+    same: Option<String>,
+}
+
+impl AskedMove {
+    /// The builds of `body`: some, and each once.
+    pub(super) fn all(body: &Value) -> Result<Vec<Self>, AppError> {
+        let asked = body.get("builds").and_then(Value::as_array).filter(|list| !list.is_empty());
+        let asked = asked.ok_or_else(|| AppError::new("builds must name the builds to move"))?;
+        let mut seen = BTreeSet::new();
+        asked
+            .iter()
+            .map(|one| {
+                let read =
+                    Self::read(one).ok_or_else(|| AppError::new("a build to move says its cellId, rowId, lost and same"))?;
+                if !seen.insert(read.cell.clone()) {
+                    return Err(AppError::new(format!("{} is asked twice", read.cell)));
+                }
+                Ok(read)
+            })
+            .collect()
+    }
+
+    fn read(raw: &Value) -> Option<Self> {
+        let word = |key: &str| raw.get(key).and_then(Value::as_str).map(str::to_string);
+        let lost = raw.get("lost")?.as_array()?.iter().map(|id| id.as_str().map(str::to_string)).collect::<Option<_>>()?;
+        Some(Self { cell: word("cellId")?, row_id: word("rowId")?, lost, same: word("same") })
+    }
+}
+
+/// The build another one repeats on the engine ID they go to.
+#[derive(Debug, Clone)]
+struct Twin {
+    cell: String,
+    name: Option<String>,
+    /// Whether it stands there already, and not only goes there by this same plan.
+    stands: bool,
+}
+
+/// A build where it stands before the move.
+#[derive(Debug, Clone)]
+struct Before {
+    cell: String,
+    host: String,
+    name: Option<String>,
+    from: IdSeen,
+    up: bool,
+    ready: Value,
+    updated_at: Value,
+}
+
+impl Before {
+    /// `None` for a build that names no engine ID, or whose engine ID names no version: it is moved from none.
+    fn of(build: BuildOn<'_>) -> Option<Self> {
+        let (number, row_id) = build.id?;
+        let said = |field: Option<&Value>| field.cloned().unwrap_or(Value::Null);
+        Some(Self {
+            cell: build.cell.to_string(),
+            name: EngineIds::assembly_name(build.slot),
+            from: IdSeen { number, row_id, version: build.version? },
+            up: build.up,
+            ready: said(build.slot.get("lastRun").and_then(|run| run.get("at"))),
+            updated_at: said(build.slot.get("updatedAt")),
+            host: build.host,
+        })
+    }
+}
+
+/// One build of the engine and what the move does to it.
+#[derive(Debug, Clone)]
+pub(super) struct PlannedMove {
+    before: Before,
+    lost: Vec<LostValue>,
+    same: Option<Twin>,
+    /// Where its on-demand group puts it at its next start, by the group's own rule (`OnDemandGroups::card_fit`); null for one of no group. What it takes
+    /// of a card is unknown on a new version: the card that takes it has it alone at that start (`CellView::start_need`), and there may be none that does.
+    fit: Value,
+    /// The build as the move leaves it, or why it cannot go.
+    slot: Result<Value, AppError>,
+}
+
+impl PlannedMove {
+    fn json(&self) -> Value {
+        let lost: Vec<Value> = self
+            .lost
+            .iter()
+            .map(|one| json!({"alias": one.alias, "name": one.name, "value": one.value, "known": one.known}))
+            .collect();
+        let Before { cell, host, name, from, up, .. } = &self.before;
+        json!({
+            "cellId": cell, "hostId": host, "name": name, "from": from.json(), "running": up, "cardFit": self.fit, "lost": lost,
+            "same": self.same.as_ref().map(|twin| json!({"cellId": twin.cell, "name": twin.name, "stands": twin.stands})),
+            "refused": self.slot.as_ref().err().map(AppError::answer),
+        })
+    }
+
+    /// Whether it is what its asker saw.
+    fn seen_as(&self, asked: &AskedMove) -> bool {
+        let lost: BTreeSet<&String> = self.lost.iter().map(|one| &one.alias).collect();
+        self.before.from.row_id == asked.row_id
+            && lost == asked.lost.iter().collect()
+            && self.same.as_ref().map(|twin| &twin.cell) == asked.same.as_ref()
+    }
+
+    /// The build as the move made `at` leaves it, and what is kept of it for its way back.
+    pub(super) fn go(self, at: i64) -> Result<(Value, MovedBuild), AppError> {
+        let Before { cell, name, from, ready, updated_at, .. } = self.before;
+        let slot = self.slot.map_err(|why| Self::changed(&cell, name.as_deref(), &why.message))?;
+        let dropped: Map<String, Value> = self.lost.into_iter().map(|one| (one.alias, one.value)).collect();
+        Ok((slot, MovedBuild { cell, name, from, at, dropped, ready, updated_at }))
+    }
+
+    fn changed(cell: &str, name: Option<&str>, why: &str) -> AppError {
+        let build = name.map_or_else(|| cell.to_string(), |name| format!("{name} ({cell})"));
+        AppError::with_status(
+            format!("{build} is not what it was as the window opened: {why}. Nothing was moved: open it again"),
+            409,
+        )
+        .said("engineMoveChanged", [("build", build)])
+    }
+}
+
+/// What a move of an engine's builds to one of its engine IDs does.
+pub(super) struct MovePlan {
+    to: IdSeen,
+    moves: Vec<PlannedMove>,
+}
+
+impl MovePlan {
+    /// The plan of each build of `engine` that stands on another version than `to`, by `doc`, of which nothing is written. A build that names no engine
+    /// ID is on none, and is not moved.
+    pub(super) fn of(app: &App, doc: &mut Document, engine: &str, to: &IdSeen) -> Result<Self, AppError> {
+        let target = Self::target(app, doc, engine, to)?;
+        let aliases = Aliases::rows(doc, &app.runners)?.0;
+        let fields = AssemblyFields::read(&app.runners)?.placed_by(&AliasRoles::of(doc, &app.runners)?);
+        let assembly = |slot: &Value| fields.assembly(&AssemblyFields::of_slot(slot)).on(Some(&target.number));
+        let builds = BuildOn::all(doc, &app.runners)?.into_iter().filter(|build| build.engine == engine);
+        let (stand, others): (Vec<_>, Vec<_>) =
+            builds.partition(|build| build.id.as_ref().is_some_and(|(number, _)| *number == target.number));
+        let mut there: Vec<(Twin, String, Assembly)> = stand
+            .iter()
+            .map(|build| {
+                let twin = Twin { cell: build.cell.to_string(), name: EngineIds::assembly_name(build.slot), stands: true };
+                (twin, build.host.clone(), assembly(build.slot))
+            })
+            .collect();
+        let others = others.into_iter().filter(|build| build.version.as_deref() != Some(to.version.as_str()));
+        let others: Vec<Before> = others.filter_map(Before::of).collect();
+        let mut moves = Vec::new();
+        for before in others {
+            moves.push(match Self::moved(app, doc, &aliases, &target, to, &before) {
+                Ok((slot, lost)) => {
+                    let mine = assembly(&slot);
+                    let twin = there.iter().find(|(_, host, other)| *host == before.host && mine.same_as(other));
+                    let same = twin.map(|(twin, ..)| twin.clone());
+                    let goes = Twin { cell: before.cell.clone(), name: before.name.clone(), stands: false };
+                    there.push((goes, before.host.clone(), mine));
+                    let fit = OnDemandGroups::card_fit(app, doc, &fields, &before.cell, &slot);
+                    PlannedMove { before, lost, same, fit, slot: Ok(slot) }
+                }
+                Err(why) => PlannedMove { before, lost: Vec::new(), same: None, fit: Value::Null, slot: Err(why) },
+            });
+        }
+        Ok(Self { to: to.clone(), moves })
+    }
+
+    /// The row builds go to: the one the asker saw, ready to start them.
+    fn target(app: &App, doc: &Document, engine: &str, to: &IdSeen) -> Result<EngineIdRow, AppError> {
+        let said = || [("engine", engine.to_string()), ("version", to.version.clone()), ("number", to.number.clone())];
+        let row = Self::row(app, doc, engine, to)?.ok_or_else(|| {
+            AppError::with_status(
+                format!("engine ID {} is no more {} {}: open the window again", to.number, engine, to.version),
+                409,
+            )
+            .said("engineMoveTargetGone", said())
+        })?;
+        if row.offers.commands_waiting() > 0 {
+            let words = format!("{} has commands an agent offered: take or decline them first", row.number);
+            return Err(AppError::with_status(words, 409).said("engineMoveOffersWait", said()));
+        }
+        match row.launch.as_ref().and_then(|launch| launch.refusal()) {
+            Some(refusal) => Err(refusal.error(&row.number)),
+            None => Ok(row),
+        }
+    }
+
+    /// The row of `engine` that `seen` names, while it names that version still.
+    pub(super) fn row(app: &App, doc: &Document, engine: &str, seen: &IdSeen) -> Result<Option<EngineIdRow>, AppError> {
+        let pins = EnginePins::of(doc, &app.runners)?;
+        let rows = EngineIds::rows(doc, &app.runners)?;
+        Ok(rows.into_iter().find(|row| row.row_id() == seen.row_id && row.stands_for(&pins, engine, &seen.version)))
+    }
+
+    /// The build of `before` on engine ID `target`, and the values it loses there.
+    fn moved(
+        app: &App,
+        doc: &mut Document,
+        aliases: &[AliasRecord],
+        target: &EngineIdRow,
+        to: &IdSeen,
+        before: &Before,
+    ) -> Result<(Value, Vec<LostValue>), AppError> {
+        // absent-ok: the engine of a row that `target` found.
+        let engine = target.engine.as_deref().unwrap_or_default();
+        let slot = Topology::slots_in(doc).and_then(|slots| slots.get(&before.cell)).unwrap_or(&Value::Null);
+        let (mut values, mut lost) = (None, Vec::new());
+        if OwnLine::values_kept(Some(target), app.runners.get(engine)) {
+            let (taken, left) = BuildValues::for_start(slot)?.taken_from(aliases, &before.from.number, &target.number);
+            (values, lost) = (Some(taken.json()), left);
+        }
+        Self::stands(doc, &before.host, engine, &to.version)?;
+        let number = json!(target.number);
+        let save = BuildSave { engine_id: Some(&number), values: values.as_ref(), kept: true, ..BuildSave::default() };
+        Ok((ServerCells::of(app).saved_slot(doc, &before.host, &before.cell, &save, None)?, lost))
+    }
+
+    /// Refuses a version machine `host` does not have whole: a build put on it would not start.
+    pub(super) fn stands(doc: &Document, host: &str, engine: &str, version: &str) -> Result<(), AppError> {
+        let record = Topology::hosts_in(doc).and_then(|hosts| hosts.get(host));
+        match InstalledEngines::standing(record.and_then(|record| record.get("installedEngines")), engine, version) {
+            Standing::Installed(_) => Ok(()),
+            Standing::Said(_) | Standing::Absent | Standing::Unknown => {
+                let name = HostRecord::shown_name(doc, host);
+                Err(AppError::with_status(format!("{name} has no whole {version} of {engine}"), 409)
+                    .said("engineVersionNotThere", [("version", version), ("host", &name)]))
+            }
+        }
+    }
+
+    /// `{engine, to, builds}`: what the window shows.
+    pub(super) fn json(&self, engine: &str) -> Value {
+        let builds: Vec<Value> = self.moves.iter().map(PlannedMove::json).collect();
+        json!({"ok": true, "engine": engine, "to": self.to.json(), "builds": builds})
+    }
+
+    /// The moves of `asked`, each as its asker saw it: one that is not refuses them all.
+    pub(super) fn chosen(mut self, doc: &Document, asked: &[AskedMove]) -> Result<Vec<PlannedMove>, AppError> {
+        asked
+            .iter()
+            .map(|one| {
+                let at = self.moves.iter().position(|planned| planned.before.cell == one.cell);
+                match at.map(|at| self.moves.swap_remove(at)) {
+                    Some(planned) if planned.seen_as(one) => Ok(planned),
+                    Some(planned) => Err(PlannedMove::changed(
+                        &one.cell,
+                        planned.before.name.as_deref(),
+                        "its engine ID or its settings changed",
+                    )),
+                    None => {
+                        let slot = Topology::slots_in(doc).and_then(|slots| slots.get(&one.cell));
+                        let name = slot.and_then(EngineIds::assembly_name);
+                        let why = if slot.is_some() { "it is on another version now" } else { "it is deleted" };
+                        Err(PlannedMove::changed(&one.cell, name.as_deref(), why))
+                    }
+                }
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "a test stops where it found something wrong")]
+
+    use super::*;
+    use rules::Coerce;
+
+    #[test]
+    fn a_request_names_each_build_once_with_what_its_asker_saw() {
+        let build = |cell: &str| json!({"cellId": cell, "rowId": "r-1", "lost": ["a"], "same": null});
+        assert_eq!(AskedMove::all(&json!({"builds": [build("c1"), build("c2")]})).unwrap().len(), 2);
+        let mut unsaid = build("c1");
+        Coerce::take(&mut unsaid, "lost");
+        for refused in
+            [json!({}), json!({"builds": []}), json!({"builds": [build("c1"), build("c1")]}), json!({"builds": [unsaid]})]
+        {
+            assert_eq!(AskedMove::all(&refused).unwrap_err().status, 400, "{refused}");
+        }
+    }
+}

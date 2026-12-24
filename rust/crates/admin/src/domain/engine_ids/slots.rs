@@ -284,20 +284,22 @@ impl EngineIds {
             if slot.get("engineId").and_then(Value::as_str) != Some(number) {
                 continue;
             }
-            let cfg = slot.get("config");
-            let label = [
-                slot.get("label"),
-                cfg.and_then(|c| Field::MODEL_NAME.in_value(c)),
-                cfg.and_then(|c| Field::ALIAS.in_value(c)),
-                slot.get("model"),
-            ]
-            .into_iter()
-            .flatten()
-            .map(|v| Coerce::stripped(Some(v)))
-            .find(|s| !s.is_empty());
-            out.push(json!({"cellId": cell_id, "hostId": Coerce::text(slot.get("hostId")), "name": label}));
+            let name = Self::assembly_name(slot);
+            out.push(json!({"cellId": cell_id, "hostId": Coerce::text(slot.get("hostId")), "name": name}));
         }
         out
+    }
+
+    /// What the page of the engine IDs calls the assembly `slot`: the name it was given, else its model's; none where it says neither.
+    pub(crate) fn assembly_name(slot: &Value) -> Option<String> {
+        let cfg = slot.get("config");
+        let said = [
+            slot.get("label"),
+            cfg.and_then(|c| Field::MODEL_NAME.in_value(c)),
+            cfg.and_then(|c| Field::ALIAS.in_value(c)),
+            slot.get("model"),
+        ];
+        said.into_iter().flatten().map(|v| Coerce::stripped(Some(v))).find(|s| !s.is_empty())
     }
 
     /// The numbers the saved assemblies name, whether or not a row still holds them: such a number is not issued again.

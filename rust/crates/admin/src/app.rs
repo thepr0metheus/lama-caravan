@@ -53,8 +53,7 @@ pub struct Outside {
     pub commands: Arc<dyn Commands>,
     /// The environment.
     pub env: Environment,
-    /// What the program before this one handed it, when a new release started in its place (crate::hand_over): the entry's socket and
-    /// the proxies that run. Nothing, when the container started it.
+    /// What the program before this one handed it, when a new release started in its place (crate::hand_over): the entry's socket and the proxies that run. Nothing, when the container started it.
     pub handed: HandOver,
 }
 
@@ -148,6 +147,8 @@ pub struct App {
     pub remote: RemoteMemory,
     /// The on-demand groups' swaps and the proxy's word on their requests (issue #302).
     pub on_demand: crate::fleet::on_demand::OnDemandMemory,
+    /// The removals of engine versions under way (issue #760).
+    pub engine_moves: crate::fleet::engine_moves::RemovalsMemory,
     /// The version of the board's picture: its ETag (issue #85).
     pub board_version: BoardVersion,
     /// The names of the cells' pages, told every change of the document, for the requests that ask before their turn (issue #735).
@@ -241,6 +242,7 @@ impl App {
             machine_scout: MachineScoutMemory::default(),
             remote: RemoteMemory::default(),
             on_demand: crate::fleet::on_demand::OnDemandMemory::default(),
+            engine_moves: crate::fleet::engine_moves::RemovalsMemory::default(),
             board_version: BoardVersion::starting(clock.epoch()),
             cell_pages: crate::fleet::cell_page::PageIndex::following(admin.store(), Arc::clone(&runners)),
             telemetry: TelemetryMemory::default(),
@@ -337,8 +339,7 @@ impl App {
             .clone()
     }
 
-    /// The release's own version (issue #44): the SEMVER file the delivery writes beside the code, bumped each release.
-    /// Read once; a checkout with no SEMVER (a dev build) keeps the compiled base version, never a guessed number.
+    /// The release's own version (issue #44): the SEMVER file the delivery writes beside the code, bumped each release. Read once; a checkout with no SEMVER (a dev build) keeps the compiled base version, never a guessed number.
     pub fn running_version(&self) -> String {
         self.version
             .get_or_init(|| {
@@ -368,9 +369,8 @@ impl App {
         crate::fleet::cell_ops::CellOps::of(self).action(&asked).map(drop)
     }
 
-    /// The admin document on disk now, unless its file holds it already: what a process does on its way out (crate::leaving). Every other
-    /// change goes there with the writer's next pass (`AdminStore::WRITE_EVERY`). A save that fails is said: the change holds in memory,
-    /// and the next pass takes it.
+    /// The admin document on disk now, unless its file holds it already: what a process does on its way out (crate::leaving). Every other change goes there with the
+    /// writer's next pass (`AdminStore::WRITE_EVERY`). A save that fails is said: the change holds in memory, and the next pass takes it.
     pub fn save_admin(&self) {
         if let Err(error) = self.admin.save() {
             plumbing::Log::line(&format!("admin state not saved: {error}"));

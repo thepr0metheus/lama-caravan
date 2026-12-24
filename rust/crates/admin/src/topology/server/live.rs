@@ -55,7 +55,8 @@ impl<'app> TopologyServer<'app> {
         let listening = row.node.get("listening").and_then(Value::as_bool);
         // A cell no build keeps is asked as one with no settings: at `/health`, llama.cpp's.
         let slot = row.slot.unwrap_or(&Value::Null);
-        let path = self.app.admin.read(|doc| EngineIds::health_path(doc, &self.app.runners, slot));
+        let runners = &self.app.runners;
+        let path = self.app.admin.read(|doc| EngineIds::health_path(doc, runners, &RunEngine::slot_of_run(doc, runners, slot)));
         let body = way.filter(|_| is_command && row.running).map(|way| remote.command_cell_health(way, &path, listening));
         let phase = Coerce::text(body.as_ref().and_then(|health| health.get("status")));
         let word = if is_command {

@@ -189,9 +189,13 @@ export class OnDemandTalk {
 
   /** Why no card of the group takes it: card by card, with the figures the controller weighed. Only a want of memory is «does not fit». */
   get unfit() {
-    const { refused = [], needMiB, words } = this.cell.cardFit || {};
-    const why = refused.map((miss) => OnDemandTalk.MISSES[miss.reason]?.(miss, needMiB)).filter(Boolean).join("; ") || OnDemandTalk.bare(words) || t("onDemandTalkWhyUnsaid");
-    return t(refused.length && refused.every((miss) => miss.reason === "small") ? "onDemandTalkNoRoom" : "onDemandTalkNoCard", { why });
+    const fit = this.cell.cardFit || {}, { refused = [] } = fit;
+    return t(refused.length && refused.every((miss) => miss.reason === "small") ? "onDemandTalkNoRoom" : "onDemandTalkNoCard", { why: OnDemandTalk.missed(fit) });
+  }
+
+  /** The reasons of a `cardFit` no card takes, card by card, as words inside a sentence. The window that moves builds to another version asks too (#760). */
+  static missed({ refused = [], needMiB, words }) {
+    return refused.map((miss) => OnDemandTalk.MISSES[miss.reason]?.(miss, needMiB)).filter(Boolean).join("; ") || OnDemandTalk.bare(words) || t("onDemandTalkWhyUnsaid");
   }
 
   /** The controller's reasons of one card (`CardMiss`, rust/crates/admin/src/fleet/on_demand/placement.rs). */

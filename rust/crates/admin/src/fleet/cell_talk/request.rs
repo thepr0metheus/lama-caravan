@@ -92,8 +92,10 @@ impl<'app> CellTalk<'app> {
     /// listen.
     fn health_door(&self, id: &str) -> Option<(CellDoorway, String, Option<bool>)> {
         let (way, cell, _) = self.cell_node(id).ok()?;
-        let ready_at =
-            |doc: &Document| RunningCell::slot(doc, &cell.id).map(|slot| EngineIds::health_path(doc, &self.app.runners, slot));
+        let ready_at = |doc: &Document| {
+            let slot = RunEngine::slot_of_run(doc, &self.app.runners, RunningCell::slot(doc, &cell.id)?);
+            Ok::<_, AppError>(EngineIds::health_path(doc, &self.app.runners, &slot))
+        };
         let path = self.app.admin.read(ready_at).ok()?;
         Some((way, path, cell.node.get("listening").and_then(Value::as_bool)))
     }

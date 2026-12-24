@@ -111,6 +111,25 @@ export class Counting {
   }
 }
 
+/** A list of words in a sentence, joined as the language joins them (CLDR, through Intl): «22.12 и t0002», "22.12 and t0002", «22.12和t0002». */
+export class Listing {
+  static #made = new Map();
+
+  static of(code) {
+    if (!Listing.#made.has(code)) Listing.#made.set(code, new Listing(code));
+    return Listing.#made.get(code);
+  }
+
+  constructor(code) {
+    this.lists = new Intl.ListFormat(code, { style: "long", type: "conjunction" });
+  }
+
+  /** `words` as one text: each as `mark` writes it — a page sets it apart (IsolatedWords) —, and between them what the language puts there. */
+  written(words, mark = String) {
+    return this.lists.formatToParts(words.map(String)).map(({ type, value }) => (type === "element" ? mark(value) : value)).join("");
+  }
+}
+
 /** A moment in a language: the page's own way of writing a date and a time (CLDR, through Intl), its digits Latin in every language as the
  *  page's figures are (Counting). Until this rule (issue #159) every page asked the BROWSER's locale — `new Date(…).toLocaleString()` — or
  *  hard-coded "en-US", so a Russian page in an English browser wrote its dates English, and an English page in a Russian browser Russian.

@@ -21,6 +21,7 @@ pub mod draft_memory;
 pub mod engine_actions;
 pub mod engine_cells;
 pub mod engine_installs;
+pub mod engine_moves;
 pub mod engine_outputs;
 pub mod engine_trials;
 pub mod gpu_driver;

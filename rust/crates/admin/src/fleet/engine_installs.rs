@@ -4,6 +4,7 @@
 //! refused before the machine is asked: no such machine, a scout that does not remove versions. What the machine itself refuses — no such
 //! version, a cell on it — comes back in its words, with its status.
 
+use super::engine_moves::VersionNeed;
 use super::engine_trials::EngineTrialRuns;
 use super::reports::FleetReads;
 use super::scout::ScoutCall;
@@ -60,8 +61,9 @@ impl<'app> EngineInstalls<'app> {
         format!("{major}.{minor}.{patch}")
     }
 
-    /// `{hostId, engine, version}`: one installed version removed from the machine, its folder and nothing else. The machine's list of
-    /// installs goes into its record at once, so a page reads it before the next report.
+    /// `{hostId, engine, version}`: one installed version removed from the machine, its folder and nothing else. Refused while a build needs
+    /// the version (`VersionNeed`, #760). The machine's list of installs goes into its record at once, so a page reads it before the next
+    /// report.
     pub fn uninstall(&self, body: &Value) -> Result<Value, AppError> {
         let said = |key: &str| Coerce::stripped(body.get(key));
         let (host_id, engine, version) = (said("hostId"), said("engine"), said("version"));
@@ -69,8 +71,9 @@ impl<'app> EngineInstalls<'app> {
             return Err(AppError::new("engine and version are required"));
         }
         let scout = Self::scout_of(self.app, &host_id, Self::REMOVES, "remove engine versions")?;
+        VersionNeed::let_go(self.app, scout.host_id(), &engine, &version)?;
         let asked = json!({"engine": engine, "version": version});
-        let answer = scout.post_as_said("/api/engines/uninstall", &asked, Self::REMOVE)?;
+        let answer = scout.post_keyed("/api/engines/uninstall", &asked, Self::REMOVE)?;
         let installed = InstalledEngines::clean(answer.get("installed"));
         if !installed.is_null() {
             self.app.admin.saving(|doc| {

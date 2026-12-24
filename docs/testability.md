@@ -868,6 +868,17 @@ themselves.
 - `engine-menu-params`
 - `engine-model`
 - `engine-model-reserve`
+- `engine-move`
+- `engine-move-close`
+- `engine-move-find`
+- `engine-move-says`
+- `engine-move-to`
+- `engine-moves`
+- `engine-moves-act`
+- `engine-moves-answer`
+- `engine-moves-hidden`
+- `engine-moves-line`
+- `engine-moves-unread`
 - `engine-offers-changed`
 - `engine-offers-check`
 - `engine-offers-decline`
@@ -878,7 +889,15 @@ themselves.
 - `engine-offers-row`
 - `engine-offers-take`
 - `engine-package`
+- `engine-remove`
+- `engine-remove-close`
 - `engine-shelf`
+- `engine-ticks-all`
+- `engine-ticks-cancel`
+- `engine-ticks-do`
+- `engine-ticks-note`
+- `engine-ticks-refusal`
+- `engine-ticks-row`
 - `engine-tile`
 - `engine-tile-menu`
 - `engine-tile-name`
@@ -2865,6 +2884,17 @@ machine or the machine is away). The form's runner tabs (`cell-remote-runner-tab
 their tip, an engine whose version's trial failed there and an engine added by link not passed yet — the tab the form is on stays its own. `engines-card-offer` (`data-t-state` =
 `frozen` — its reason in its words —, `tags`, `newer` — the versions the package names past its pin, with their days —, `catalog` — none
 named) says what the package offers. The window «Update…» (`engine-update-*`) and its guide went with #715.
+
+Over the table of the block «Engine IDs» stands the strip `engine-moves` (issue #760; for an administrator, once both are read). A line of it is
+`engine-moves-line` (`data-t-id` = the engine's id; `data-t-state` = what it says: `move` — builds on old versions, `offers` — the same while an
+agent's commands wait, `moved` and `failed` — what came of a move, `old` — old versions with no builds, `removing`, `removed`; `data-t-tone` = `warn`,
+`good` or `bad`, its colour), its buttons and its ✕ are `engine-moves-act` (`data-t-id` = `<engine>:<act>`: `open`, `rest`, `offers`, `back`, `failed`,
+`remove`, `retry`, `hide`, `close`; all off while a write is on its way or a version of the engine is being deleted), and what the last press was answered
+with is `engine-moves-answer`. `engine-moves-hidden`, in the block's head, shows what was put away; `engine-moves-unread` says why the strip was not
+read. Its two windows are `engine-move` (the version `engine-move-to`, the search `engine-move-find` from ten builds on, `engine-move-says` where there is
+no list) and `engine-remove`. In both a row is `engine-ticks-row` (`data-t-id` = the cell, or the version; `data-t-state` = `sure`, `doubt` or `refused` of a
+build, `free`, `absent`, `left`, `partial`, `builds`, `runs` or `named` of a version), the row that ticks all is `engine-ticks-all` (`all`, `some`, `none`),
+a note is `engine-ticks-note`, a refusal `engine-ticks-refusal`, and the buttons are `engine-ticks-cancel` and `engine-ticks-do`.
 
 The comment feed (comment-feed-view.js CommentFeedView, issue #226 — one view for every subject a feed is kept on, an engine's now) is
 `comment-feed` (`data-t-id` = `<kind>:<subject>`, e.g. `engine:llama-server`; `data-t-state` = `reading`, `failed` — its words in it —, `empty`,

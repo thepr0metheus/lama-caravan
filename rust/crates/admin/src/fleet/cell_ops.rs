@@ -37,7 +37,7 @@ impl<'app> CellAutostart<'app> {
     }
 
     /// Whether the scout of `host_id` keeps cell `id` on autostart, as its report said: by ids, or by the ports of a scout of before.
-    fn kept(&self, host_id: &str, id: &str) -> bool {
+    pub(crate) fn kept(&self, host_id: &str, id: &str) -> bool {
         let host = HostIds::canonical(host_id);
         self.app.admin.change(|doc| {
             let mut topology = Topology::of(doc);

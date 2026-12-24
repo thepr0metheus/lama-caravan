@@ -1,3 +1,4 @@
+import { Listing } from "./i18n-data.js";
 import { lang, t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
 
@@ -8,17 +9,23 @@ export class IsolatedWords {
   static FIRST = "\u2068";
   static LAST = "\u2069";
 
-  /** The sentence `key` as markup, each of `words` in a `<bdi>`; `vars` are what a plural is chosen by. */
+  /** The sentence `key` as markup, each of `words` in a `<bdi>`; one that is a list is written as the language joins it, each word of it apart. `vars` are
+   *  what a plural is chosen by. */
   static html(key, words, vars = {}) {
-    const names = Object.keys(words);
+    const names = Object.keys(words), apart = (word) => `<bdi>${escapeHtml(String(word))}</bdi>`;
     const marked = Object.fromEntries(names.map((name, at) => [name, `\ue000${at}\ue001`]));
-    return escapeHtml(t(key, { ...vars, ...marked })).replace(/\ue000(\d+)\ue001/g, (_, at) => `<bdi>${escapeHtml(String(words[names[at]]))}</bdi>`);
+    return escapeHtml(t(key, { ...vars, ...marked })).replace(/\ue000(\d+)\ue001/g, (_, at) => IsolatedWords.written(words[names[at]], apart));
   }
 
-  /** The same for a tip or a name a screen reader says, which hold no markup. Only where the page reads both ways: elsewhere the marks would come along
-   *  with a copied text. */
+  /** The same for a tip or a name a screen reader says, which hold no markup. */
   static text(key, words, vars = {}) {
-    const apart = (word) => (lang === "ar" ? `${IsolatedWords.FIRST}${word}${IsolatedWords.LAST}` : word);
-    return t(key, { ...vars, ...Object.fromEntries(Object.entries(words).map(([name, word]) => [name, apart(word)])) });
+    return t(key, { ...vars, ...Object.fromEntries(Object.entries(words).map(([name, word]) => [name, IsolatedWords.written(word, IsolatedWords.mark)])) });
+  }
+
+  /** A word kept apart in a text without markup. Only where the page reads both ways: elsewhere the marks would come along with a copied text. */
+  static mark(word) { return lang === "ar" ? `${IsolatedWords.FIRST}${word}${IsolatedWords.LAST}` : word; }
+
+  static written(word, apart) {
+    return Array.isArray(word) ? Listing.of(lang).written(word, apart) : apart(word);
   }
 }

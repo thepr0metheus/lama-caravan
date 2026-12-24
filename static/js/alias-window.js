@@ -21,7 +21,7 @@ export class AliasWindow {
     const dialog = this.doc.createElement("dialog"); this.dialog = dialog; this.closedFn = closed;
     dialog.className = `launch-editor alias-window ${cls}`.trim();
     dialog.setAttribute("data-t", hook);
-    dialog.innerHTML = `<form method="dialog" data-alias-window-form=""><header><h2>${escapeHtml(title)}</h2>`
+    dialog.innerHTML = `<form method="dialog" data-alias-window-form=""><header><h2 dir="auto">${escapeHtml(title)}</h2>`
       + `<button type="button" data-win-close aria-label="${escapeHtml(t("close"))}" data-t="${closeHook}">${CaravanIcon.html("close")}</button></header>`
       + `<div class="alias-window-body" data-win-body>${body}</div><footer data-win-foot>${foot}</footer></form>`;
     this.doc.body.appendChild(dialog);

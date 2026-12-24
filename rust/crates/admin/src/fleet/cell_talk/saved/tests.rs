@@ -1,6 +1,7 @@
 //! The window reaches only the saved text build, through its own scout.
 use super::super::*;
 use crate::domain::engine_ids::EngineIds;
+use crate::fleet::reports::FleetReads;
 use crate::models::model_list::ModelList;
 use crate::tests::{TestApp, TestFolder};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -82,4 +83,39 @@ fn own_line_text_chat_uses_the_running_cell_and_requires_its_model_job() {
     assert!(headers.starts_with("POST /api/cell/c3f9a02b1/v1/chat/completions HTTP/1.1\r\n"), "{headers}");
     assert_eq!(request["messages"], json!([{"role":"user","content":"test"}]));
     assert_eq!(answer["text"], "answer");
+}
+
+/// #760: a build put on an engine ID of no line of its own while it runs on one: its process still takes the text its page tries, until it is
+/// started again.
+#[test]
+fn a_run_is_talked_to_as_the_line_it_began_on_says() {
+    let folder = TestFolder::new("own-line-chat-moved");
+    let app = TestApp::over(&folder.path, &[]);
+    let (cell, model) = ("c3f9a02b1", "Example/vendor/Q4/model.gguf");
+    let path = app.models_dir().join(model);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, b"GGUF").unwrap();
+    ModelList::of(&app).rows();
+    let row = |number: &str, version: &str, place: i64| json!({"number": number, "name": null, "engine": "example-server", "version": {"kind": "exact", "value": version}, "place": place});
+    app.admin.saving(|doc| {
+        let mut lined = row("E1", "v1", 1);
+        lined["launch"] = json!({"command": "{home}/run --port {port} --model {model}", "health": "/health"});
+        doc.insert("engineIds".to_string(), json!({"next": 3, "ids": [lined, row("E2", "v2", 2)]}));
+        let config = json!({"RUNNER": "example-server", "MODEL_FILE": model});
+        Topology::of(doc).put_slot(cell, json!({"hostId": "box", "engineId": "E1", "config": config}));
+    });
+    let heard = |pid: i64| {
+        let host = json!({"id": "box", "name": "Box", "agentUrl": "http://127.0.0.1:9"});
+        let run = json!({"id": cell, "running": true, "phase": "running", "pid": pid});
+        FleetReads::of(&app)
+            .record(&json!({"host": host, "agentUrl": "http://127.0.0.1:9", "llamaNodes": [run]}), false)
+            .unwrap();
+    };
+    let tried = || CellTalk::of(&app).cell_node(cell).unwrap().2;
+    heard(41);
+    assert!(tried(), "its line starts an engine the program does not know, on a model of text");
+    app.admin.saving(|doc| Coerce::put(Topology::of(doc).find_slot(cell).unwrap(), "engineId", json!("E2")));
+    assert!(tried(), "the process is the line's still");
+    heard(42);
+    assert!(!tried(), "negative: started again, on an engine ID that says no line to try");
 }

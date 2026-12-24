@@ -17,6 +17,7 @@ pub mod cloud;
 pub mod comments;
 pub mod engine_ids;
 pub mod engine_installs;
+pub mod engine_moves;
 pub mod fleet;
 pub mod health;
 pub mod hf;
@@ -67,6 +68,7 @@ impl AllRoutes {
             hf::HfRoutes::ROUTES,
             fleet::FleetRoutes::ROUTES,
             engine_ids::EngineIdRoutes::ROUTES,
+            engine_moves::EngineMoveRoutes::ROUTES,
             weight_endings::WeightEndingRoutes::ROUTES,
             weight_endings::WeightEndingRoutes::AGENT_ROUTES,
             engine_installs::EngineInstallRoutes::ROUTES,

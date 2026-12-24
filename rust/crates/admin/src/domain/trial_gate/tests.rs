@@ -1,6 +1,6 @@
-//! The gate of new assemblies by the trial of the version they would start on (#223): a failed trial holds a catalog engine back, an
-//! engine added by link stays back until its version passed, a version never tried is offered and says so, an engine that starts on no
-//! version of its package has no gate. An engine an engine ID starts by its own line (#721) is held to contract/trial_gate.json
+//! The gate of new assemblies by the trial of the version they would start on (#223): a failed trial holds an engine back, a package added
+//! by link that no engine ID names stays back until its version passed, a version never tried is offered and says so, an engine that starts
+//! on no version of its package has no gate. An engine an engine ID names (#721, #760) is held to contract/trial_gate.json
 //! (tests/contract.rs), the table the build window's test reads the gate from as well.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a test may stop where it found something wrong")]
 
@@ -77,14 +77,47 @@ fn a_failed_trial_holds_a_catalog_engine_back_and_a_version_never_tried_is_offer
     );
 }
 
+/// Issue #760: the strip of /engines takes the last assembly off a tried version to one never tried. By that alone the engine is not taken
+/// away from new assemblies; the new version's own failed trial still does it.
 #[test]
-fn an_engine_added_by_link_is_offered_only_once_its_version_passed() {
+fn an_engine_outside_the_program_stays_offered_when_its_last_assembly_moves_to_a_version_never_tried() {
     let mut doc = doc();
-    assert_eq!(gates(&doc)["linked"], json!({"offered": false, "trial": "untried", "version": "v1"}));
-    tried(&mut doc, "linked", "v1", "refused", 100);
-    assert_eq!(gates(&doc)["linked"]["offered"], json!(false), "a refused trial is no pass");
-    tried(&mut doc, "linked", "v1", "passed", 200);
-    assert_eq!(gates(&doc)["linked"]["offered"], json!(true));
+    let on = |id: &str| json!({"c1": {"hostId": "box", "engineId": id, "config": {}}});
+    doc["topology"]["hosts"]["box"]["installedEngines"].as_array_mut().unwrap().push(installed("linked", "v2"));
+    let newer =
+        json!({"number": "E3", "name": null, "engine": "linked", "version": {"kind": "exact", "value": "v2"}, "place": 3});
+    doc["engineIds"]["ids"].as_array_mut().unwrap().push(newer);
+    doc["engineIds"]["next"] = json!(4);
+    doc["topology"]["serverSlots"] = on("E2");
+    tried(&mut doc, "linked", "v1", "passed", 100);
+    assert_eq!(gates(&doc)["linked"], json!({"offered": true, "trial": "passed", "version": "v1"}), "before the move");
+    doc["topology"]["serverSlots"] = on("E3");
+    assert_eq!(gates(&doc)["linked"], json!({"offered": true, "trial": "untried", "version": "v2"}), "after the move");
+    tried(&mut doc, "linked", "v2", "failed", 200);
+    assert_eq!(gates(&doc)["linked"]["offered"], json!(false), "negative: a failed trial holds the engine back as before");
+}
+
+/// The one engine that still waits for a pass: its package was added by link and every engine ID of it is gone. The first assembly made
+/// from the form would give it an ID again (`EngineIds::resolve_for_slot`), of a version nobody chose.
+#[test]
+fn a_package_by_link_no_engine_id_names_is_offered_only_once_its_version_passed() {
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    let url = "https://example.org/forge/fast-engine";
+    let package = format!(
+        "format = 1\n\n[engine]\nid = \"fast-engine\"\njobs = [\"llm\"]\n\n[words.name]\nen = \"Fast engine\"\n\n[words.about]\nen = \"A fork.\"\n\n\
+         [source.git]\nurl = \"{url}.git\"\ntag = \"v1\"\ncommit = \"{commit}\"\n\n[license]\nspdx = \"MIT\"\n\n[[install]]\nrun = \"make\"\n"
+    );
+    let entry = json!({"from": "link", "by": "owner", "at": 50, "agreed": [], "package": package,
+                       "link": {"url": url, "tag": "v1", "commit": commit}});
+    let mut doc = doc();
+    doc.insert("addedEngines".into(), json!({"fast-engine": entry}));
+    doc["topology"]["hosts"]["box"]["installedEngines"].as_array_mut().unwrap().push(installed("fast-engine", "v1"));
+    let waits = json!({"offered": false, "trial": "untried", "version": "v1"});
+    assert_eq!(gates(&doc)["fast-engine"], waits);
+    tried(&mut doc, "fast-engine", "v1", "refused", 100);
+    assert_eq!(gates(&doc)["fast-engine"]["offered"], json!(false), "a refused trial is no pass");
+    tried(&mut doc, "fast-engine", "v1", "passed", 200);
+    assert_eq!(gates(&doc)["fast-engine"]["offered"], json!(true));
 }
 
 #[test]
