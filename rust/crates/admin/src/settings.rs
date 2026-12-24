@@ -283,6 +283,7 @@ impl<'app> SettingsBundle<'app> {
 mod tests {
     use super::*;
     use crate::domain::runner_presets::RunnerPresets;
+    use crate::fleet::on_demand::OnDemandGroups;
     use crate::tests::{TestApp, TestFolder};
     use std::os::unix::fs::PermissionsExt;
 
@@ -331,6 +332,26 @@ mod tests {
             (json!("Box"), None, json!({"ncpu": 8})),
             "one that carries it replaces the record: what the machine is, and no figure until its next report"
         );
+    }
+
+    /// An assembly waits for its machine's answer now (issue #763): a file brings no wait of its own day, and takes none of today's.
+    #[test]
+    fn an_import_brings_no_wait_of_its_day_and_leaves_those_of_now() {
+        let folder = TestFolder::new("settings-import-waits");
+        let app = TestApp::over(&folder.path, &[]);
+        let puts = |rows: Option<Value>| {
+            app.admin.saving(|doc| match rows {
+                Some(rows) => doc["topology"][OnDemandGroups::JOINS] = rows,
+                None => drop(doc["topology"].as_object_mut().unwrap().shift_remove(OnDemandGroups::JOINS)),
+            });
+        };
+        puts(Some(json!({"c22001": {"groupId": "g-old", "switchOn": true}})));
+        let bundle = SettingsBundle::of(&app).export(false).unwrap();
+        for now in [None, Some(json!({"c22002": {"groupId": "g-new", "switchOn": false}}))] {
+            puts(now.clone());
+            SettingsBundle::of(&app).apply(&bundle, "").unwrap();
+            assert_eq!(app.admin.read(|doc| doc["topology"].get(OnDemandGroups::JOINS).cloned()), now);
+        }
     }
 
     #[test]

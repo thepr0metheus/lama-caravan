@@ -297,7 +297,7 @@ impl Client {
     fn result(&mut self, result: Result<(Value, u16), AppError>) {
         match result {
             Ok((payload, status)) => self.json(&payload, status),
-            Err(error) => self.json(&json!({"error": error.message}), error.status),
+            Err(error) => self.json(&error.answer(), error.status),
         }
     }
 }
@@ -371,6 +371,26 @@ mod tests {
             assert!(rows.iter().any(|row| row.method() == method && row.path() == path), "negative: {method} {path} stays");
             assert!(handled.contains(path), "negative: {method} {path} keeps its handler");
         }
+    }
+
+    /// Issue #763: the controller hands a machine's refusal on to a page, which says it in its own language.
+    #[test]
+    fn a_refusal_goes_out_with_the_key_a_page_says_it_by() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let answered = |refusal: AppError| {
+            let mut reader = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let mut client = Client { writer: listener.accept().unwrap().0, now: 0 };
+            client.result(Err(refusal));
+            drop(client);
+            let mut said = String::new();
+            reader.read_to_string(&mut said).unwrap();
+            let (head, body) = said.split_once("\r\n\r\n").unwrap();
+            (head.split_whitespace().nth(1).unwrap().to_string(), serde_json::from_str::<Value>(body).unwrap())
+        };
+        let refusal = || AppError::with_status("no room", 409);
+        assert_eq!(answered(refusal()), ("409".to_string(), json!({"error": "no room"})));
+        let keyed = json!({"error": "no room", "key": "modelDiskNoRoom", "params": {"free": "1.0"}});
+        assert_eq!(answered(refusal().said("modelDiskNoRoom", [("free", "1.0")])), ("409".to_string(), keyed));
     }
 
     #[test]

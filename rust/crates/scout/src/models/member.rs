@@ -62,7 +62,9 @@ enum Standing {
     Alike(LibraryFile, Unpaired),
     /// The copy has no pair there.
     Unpaired(Alone),
-    /// Nobody can tell.
+    /// The library has yet to say: it was not asked, or its answer did not come.
+    Open,
+    /// Nobody can tell: what the library says of it is no help.
     Unknown,
 }
 
@@ -147,7 +149,7 @@ impl PartialEq for Member {
 impl Member {
     pub(super) fn new(path: PathBuf) -> Option<Self> {
         let local = ModelFetcher::identity(&path)?;
-        Some(Self { bytes: path.symlink_metadata().ok()?.len(), local, path, standing: Standing::Unknown })
+        Some(Self { bytes: path.symlink_metadata().ok()?.len(), local, path, standing: Standing::Open })
     }
 
     /// What there is to say of it when it has no pair.
@@ -162,9 +164,14 @@ impl Member {
     pub(super) fn keeps(&self) -> bool {
         match &self.standing {
             Standing::Unpaired(alone) => matches!(alone.word, Unpaired::Needed | Unpaired::Unknown),
-            Standing::Unknown => true,
+            Standing::Open | Standing::Unknown => true,
             Standing::Same(_) | Standing::Alike(..) => false,
         }
+    }
+
+    /// Whether the library has yet to say what may become of it.
+    pub(super) fn is_open(&self) -> bool {
+        matches!(self.standing, Standing::Open)
     }
 
     /// Whether it passes for the library's file by its beginning alone: nobody read the rest.
@@ -172,22 +179,34 @@ impl Member {
         matches!(self.standing, Standing::Alike(..))
     }
 
+    /// The mark it came with, and its stamp then.
+    fn receipt(&self, models: &ModelFetcher) -> Option<Value> {
+        let key = self.path.to_str()?;
+        models.state.read(|doc| doc.get(ModelFetcher::RECEIPTS)?.get(key).cloned())
+    }
+
+    /// Whether somebody wrote into it since it came with this receipt: what it is now is theirs to say, whatever the library has.
+    fn is_theirs(&self, receipt: Option<&Value>) -> bool {
+        receipt.is_some_and(|came| came.get("local").is_none_or(|local| ModelFetcher::rewritten(local, &self.local)))
+    }
+
     /// What the library said of it holds no more.
-    pub(super) fn unsay(&mut self) {
-        self.standing = Standing::Unknown;
+    pub(super) fn unsay(&mut self, models: &ModelFetcher) {
+        self.standing = if self.is_theirs(self.receipt(models).as_ref()) { Standing::Unknown } else { Standing::Open };
     }
 
     /// Asks what the library has for it; false when nobody answers. The mark tells the same file at once; without it the first bytes tell most
     /// others.
     pub(super) fn look(&mut self, models: &Arc<ModelFetcher>, go_on: &dyn Fn() -> bool) -> bool {
-        let receipt = self.path.to_str().and_then(|key| models.state.get(ModelFetcher::RECEIPTS)?.get(key).cloned());
-        let came_as = receipt.as_ref().map(|receipt| (receipt.get("source"), receipt.get("local")));
-        // Somebody wrote into it since it came: what it is now is theirs to say.
-        if came_as.is_some_and(|(_, local)| local.is_none_or(|local| ModelFetcher::rewritten(local, &self.local))) {
+        let receipt = self.receipt(models);
+        if self.is_theirs(receipt.as_ref()) {
+            self.standing = Standing::Unknown;
             return true;
         }
+        let came_as = receipt.as_ref().map(|receipt| (receipt.get("source"), receipt.get("local")));
         self.standing = match models.pair_of(&self.path, self.bytes, go_on) {
             Said::Silence => return false,
+            Said::Failed => Standing::Open,
             Said::NoWord => Standing::Unknown,
             Said::Nowhere(word, needed_by) => Standing::Unpaired(Alone { instead: None, word, needed_by }),
             Said::There(file, word) if file.bytes != self.bytes => Self::replaced(file, word),
@@ -196,7 +215,7 @@ impl Member {
                 Some(Likeness::Same) => Standing::Same(file),
                 Some(Likeness::BeginsTheSame) => Standing::Alike(file, word),
                 Some(Likeness::Different) => Self::replaced(file, word),
-                None => Standing::Unknown,
+                None => Standing::Open,
             },
         };
         true
@@ -216,21 +235,29 @@ impl Member {
             self.standing = match self.against(models, file).verified(patience)? {
                 Some(true) => Standing::Same(file.clone()),
                 Some(false) => Self::replaced(file.clone(), *word),
-                None => Standing::Unknown,
+                None => Standing::Open,
             };
         }
         Ok(())
     }
 
-    /// Whether the library says the same of it as before; `None` when nobody answers.
-    pub(super) fn stands(&self, models: &ModelFetcher, go_on: &dyn Fn() -> bool) -> Option<bool> {
-        Some(match (models.pair_of(&self.path, self.bytes, go_on), &self.standing) {
-            (Said::Silence, _) => return None,
-            (Said::There(now, _), Standing::Same(file)) => now == *file,
-            (Said::There(now, word), Standing::Unpaired(before)) => before.instead == Some(now) && word == before.word,
-            (Said::Nowhere(word, _), Standing::Unpaired(before)) => before.instead.is_none() && word == before.word,
+    /// Asks the library once more, as the copy is about to go; false when nobody answers. Whatever it says now that it did not say before keeps the
+    /// copy.
+    pub(super) fn ask_again(&mut self, models: &ModelFetcher, go_on: &dyn Fn() -> bool) -> bool {
+        let said = models.pair_of(&self.path, self.bytes, go_on);
+        let the_same = match (&said, &self.standing) {
+            (Said::There(now, _), Standing::Same(file)) => now == file,
+            (Said::There(now, word), Standing::Unpaired(before)) => before.instead.as_ref() == Some(now) && *word == before.word,
+            (Said::Nowhere(word, _), Standing::Unpaired(before)) => before.instead.is_none() && *word == before.word,
             _ => false,
-        })
+        };
+        match said {
+            _ if the_same => {}
+            Said::Silence => return false,
+            Said::Failed => self.standing = Standing::Open,
+            _ => self.standing = Standing::Unknown,
+        }
+        true
     }
 
     /// Writes down the mark a comparison found it by: the next look reads nothing of it.

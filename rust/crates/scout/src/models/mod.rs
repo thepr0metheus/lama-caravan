@@ -28,6 +28,7 @@ pub mod relocate;
 mod rename;
 mod reservations;
 mod room;
+mod search;
 mod shared;
 pub mod shelf;
 pub mod space;

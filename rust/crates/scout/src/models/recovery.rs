@@ -2,6 +2,7 @@
 //! the copies are put in their order, and once more at the last moment. A copy whose pair lies in the library can be brought again; one the library
 //! replaced or lost goes before those, by the controller's word alone (issue #763). Whatever nobody can tell keeps the copy.
 use super::member::{Alone, Goes, Member};
+use super::reservations::NoRoom;
 use super::{CacheKeeper, ModelFetcher, Patience, Resolved, Space, Walk};
 use crate::log::Log;
 use std::collections::{BTreeMap, BTreeSet};
@@ -87,6 +88,11 @@ impl<'a> Candidate<'a> {
         }
     }
 
+    /// Whether it stays only until the library answers: it has yet to say what may become of a file of it, and no other file keeps it.
+    pub(super) fn is_open(&self) -> bool {
+        self.members.iter().any(Member::is_open) && self.members.iter().all(|member| member.is_open() || !member.keeps())
+    }
+
     /// Whether it passes for a copy of what the library has, and a file of it was read by its beginning only: it may still turn out another.
     pub(super) fn only_begun(&self) -> bool {
         self.goes() == Some(Goes::Again) && self.members.iter().any(Member::only_begun)
@@ -109,7 +115,8 @@ impl<'a> Candidate<'a> {
 
     /// What the library said of it holds no more.
     pub(super) fn unsay(&mut self) {
-        self.members.iter_mut().for_each(Member::unsay);
+        let models = &self.shelf.models;
+        self.members.iter_mut().for_each(|member| member.unsay(models));
     }
 
     /// Reads to its end what only begins as the library's file does: it goes as the same file, or as another.
@@ -137,19 +144,23 @@ impl<'a> Candidate<'a> {
             && self.members.iter().all(|member| member.unchanged())
     }
 
-    /// Whether the library says the same of every file of it as before; `None` when nobody answers. The last question before it goes.
-    pub(super) fn stands(&self, patience: &Patience<'_>) -> Result<Option<bool>, String> {
+    /// Asks the library about each file of it once more, up to the first that keeps it now: the last question before it goes. False when nobody
+    /// answers.
+    pub(super) fn ask_again(&mut self, patience: &Patience<'_>) -> Result<bool, String> {
         let models = &self.shelf.models;
         patience.lasts(models.clock.as_ref())?;
-        for member in &self.members {
-            let stands = member.stands(models, &|| patience.lasts(models.clock.as_ref()).is_ok());
+        for member in &mut self.members {
+            let answered = member.ask_again(models, &|| patience.lasts(models.clock.as_ref()).is_ok());
             // A stop may have come with the answer, or the time run out before it: that is no word of the library's.
             patience.lasts(models.clock.as_ref())?;
-            if stands != Some(true) {
-                return Ok(stands);
+            if !answered {
+                return Ok(false);
+            }
+            if member.keeps() {
+                break;
             }
         }
-        Ok(Some(true))
+        Ok(true)
     }
 
     /// Its path on its shelf.
@@ -167,8 +178,8 @@ impl<'a> Candidate<'a> {
         &self,
         disk: &Space,
         protected: &impl Fn() -> BTreeSet<PathBuf>,
-        still_needed: impl Fn() -> Result<bool, String>,
-    ) -> Result<bool, String> {
+        still_needed: impl Fn() -> Result<bool, NoRoom>,
+    ) -> Result<bool, NoRoom> {
         let runs = self.shelf.last_runs(&self.shelf.uses.entries());
         let Some(now) = Self::inspect(self.shelf, self.path.clone(), disk, &protected(), &runs) else {
             return Ok(false);

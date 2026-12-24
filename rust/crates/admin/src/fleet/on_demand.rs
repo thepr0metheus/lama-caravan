@@ -22,12 +22,13 @@ use crate::store::base::Document;
 use crate::store::topology::Topology;
 use admission::{GroupRules, Kept};
 pub use hands::{CardHands, Readiness};
-use leaving::Leaving;
 use net::Randomness;
 pub use page_talk::PageTalk;
+use pending::Pending;
 use plumbing::log::Log;
 use rules::{AppError, CellId, Coerce};
 use serde_json::{Value, json};
+use shelf::Ask;
 pub use switch::{OnDemandMemory, OnDemandSwitch};
 use view::GroupView;
 
@@ -45,14 +46,18 @@ mod evict;
 mod failures;
 mod hands;
 mod holders;
+mod joining;
+mod joins;
 mod lane;
 mod lanes;
 mod leaving;
 mod marks;
+mod names;
 mod nowhere;
 mod page_messages;
 mod page_talk;
 mod pairs;
+mod pending;
 mod place;
 mod placement;
 mod plan;
@@ -67,6 +72,7 @@ mod switching;
 mod tests;
 mod transfer;
 mod trials;
+mod turns;
 mod verdicts;
 mod view;
 mod waits;
@@ -80,6 +86,8 @@ pub struct OnDemandGroups<'app> {
 impl<'app> OnDemandGroups<'app> {
     /// Where the document keeps them, in its topology.
     pub const SECTION: &'static str = "onDemandGroups";
+    /// Beside them: the assemblies whose group's machine has yet to say it keeps their files (issue #763, `pending.rs`), by the assembly's id.
+    pub const JOINS: &'static str = "onDemandJoins";
     /// The field of an assembly's slot that keeps the card its group last put it on (issue #317): a start of it — the switch's, its
     /// machine's watchdog's, its boot's — goes on that card while it is one of a group's and is moved (`placed_slot`).
     pub const PLACED: &'static str = "onDemandCard";
@@ -105,7 +113,8 @@ impl<'app> OnDemandGroups<'app> {
 
     /// A new group: `{hostId, cards, cellIds?, sliceMinutes?, waitSeconds?}` — the machine, the card or the two the group shares, the
     /// assemblies it starts with, and the two figures, their defaults where the request names none. Beside the machine's other groups, on
-    /// cards none of them holds; switched off, as every group is made (issue #460).
+    /// cards none of them holds; switched off, as every group is made (issue #460). An assembly whose machine still looks for room for its files
+    /// is no assembly of the group yet: the answer names it among those that wait (`joining`, issue #763).
     pub fn create(&self, body: &Value) -> Result<Value, AppError> {
         let host = HostIds::canonical(&Coerce::stripped(body.get("hostId")));
         if host.is_empty() {
@@ -116,36 +125,40 @@ impl<'app> OnDemandGroups<'app> {
         let (slice_minutes, wait_seconds) =
             (OnDemandGroup::slice_of(body.get("sliceMinutes"))?, OnDemandGroup::wait_of(body.get("waitSeconds"))?);
         let asked = Self::cells_of(body.get("cellIds"))?;
-        let _membership = self.app.on_demand.membership();
+        let turn = self.app.on_demand.turns.take(&asked);
         let (id, created_at) = (self.fresh_id()?, self.app.now_whole());
         let group = OnDemandGroup { id, host, cards, cells: Vec::new(), slice_minutes, wait_seconds, created_at, on: false };
         self.app.admin.read(|doc| GroupRules::of(self.app, doc).form(group.clone(), &asked))?;
         // The copies of the assemblies the group is made with are asked of its machine's shelf as they are for one added later (issue #303):
         // a shelf that cannot hold them is no machine to make this group on, and the words of that are heard before a group is made.
-        let (machine, asked_cells) = (group.host.clone(), asked.clone());
-        let copies = self.hold_copies(&group, &asked)?;
-        let made = match self.app.admin.saving(|doc| {
-            let group = GroupRules::of(self.app, &*doc).form(group, &asked)?;
-            Self::put(doc, &group);
-            Ok(group)
-        }) {
-            Ok(made) => made,
-            Err(why) => {
-                // A rule of the group refused what the shelf had already been told to hold: the word is taken back, and what the copies
-                // brought, if they brought anything, is an ordinary copy of the shelf at once.
-                for cell in &asked_cells {
-                    drop(self.release_copies(&machine, cell));
-                }
-                return Err(why);
+        let mut held = self.hold_copies(&turn, &group, &asked, &Ask::PRESS);
+        let made = self.write_group(|doc| {
+            let rules = GroupRules::of(self.app, &*doc);
+            let mut made = rules.form(group.clone(), &asked)?;
+            if !asked.is_empty() {
+                rules.folder(&made)?;
             }
-        };
+            // Those whose files the machine has yet to say it keeps join the group as it answers (issue #763). One it refuses makes no group.
+            let waits = held.waits(self.app, doc)?;
+            made.cells.retain(|cell| !waits.contains(cell));
+            // One that another group refused is no longer said there: it is this one's.
+            for cell in &made.cells {
+                Pending::take(doc, cell);
+            }
+            for cell in &waits {
+                Pending::waits(cell, &made.id, false).put(doc);
+            }
+            Ok(made)
+        });
+        let made = made.inspect_err(|_| self.forgo(&turn, &held))?;
         let cards = OnDemandGroup::words_of(made.cards());
+        let waiting = self.waiting(&turn, &held);
         Log::line(&format!(
-            "[on-demand] group {} made on {}: {cards}, its assemblies {:?}, off until the operator switches it on",
+            "[on-demand] group {} made on {}: {cards}, its assemblies {:?}{waiting}, off until the operator switches it on",
             made.id, made.host, made.cells
         ));
         let mut answer = self.answer(&made)?;
-        Coerce::put(&mut answer, "copies", copies);
+        Coerce::put(&mut answer, "copies", held.json());
         Ok(answer)
     }
 
@@ -191,157 +204,10 @@ impl<'app> OnDemandGroups<'app> {
         self.answer(&changed)
     }
 
-    /// The group named `groupId` deleted: its assemblies are no group's any more, and stay what they are — running ones keep running,
-    /// as the group's window promises before the delete («сборки останутся там, где работают»). Unlike an assembly taken out of a group
-    /// (`remove`), which stops: the owner's decision of 2026-11-30 names that one, and the delete is not decided yet.
-    pub fn delete(&self, body: &Value) -> Result<Value, AppError> {
-        let id = Self::group_id(body)?;
-        let _membership = self.app.on_demand.membership();
-        let removed = self.app.admin.saving(|doc| {
-            let groups = doc.get_mut("topology").and_then(|topology| topology.get_mut(Self::SECTION));
-            groups.and_then(Value::as_object_mut).and_then(|groups| groups.shift_remove(&id))
-        });
-        let Some(record) = removed else {
-            return Err(AppError::with_status(format!("no on-demand group {id}"), 404));
-        };
-        self.app.on_demand.swaps().remove(&id);
-        // The machine's shelf is told to stop holding the copies of a group that is no more, and it deletes nothing: the files its
-        // assemblies left there stay, and are ordinary copies of the shelf from this moment (issue #303). A record that does not read as a
-        // group — one of three cards — names its machine and its assemblies all the same (`named`).
-        let copies = match OnDemandGroup::named(&record) {
-            Ok((host, cells)) => {
-                for cell in &cells {
-                    self.app.on_demand.stops.forget(cell);
-                }
-                self.released(&host, &cells)
-            }
-            // A record that names neither machine nor assembly has no word to take back, and that is said here, not left out.
-            Err(why) => json!({"asked": false, "why": format!("the record of the group {id} did not read: {why}")}),
-        };
-        Log::line(&format!("[on-demand] group {id} deleted"));
-        Ok(json!({"ok": true, "groupId": id, "copies": copies}))
-    }
-
-    /// The assembly `cellId` added to the group `groupId`, held to every rule of an assembly of a group (`GroupRules::admit_for`): `{groupId,
-    /// cellId, switchOn?}`. With `switchOn` true the group is switched on in the same change (issue #454, «взять в группу и включить»,
-    /// `GroupRules::join`): the assembly that held the group's card, taken in, keeps running there as the group's own — two requests would
-    /// let the group, still off, stop it between them. Its copies are asked of the group's machine's shelf before the group is written
-    /// (issue #303): the copy of an assembly of a group begins when it joins it, so that the first change of assemblies does not wait on
-    /// it, and a shelf that has no place for them answers in its own words with the group left exactly as it stood.
-    pub fn add(&self, body: &Value) -> Result<Value, AppError> {
-        let id = Self::group_id(body)?;
-        let cell = ServerCells::asked_id(body)?;
-        let switch_on = Self::switch_on(body)?;
-        let _membership = self.app.on_demand.membership();
-        let group = self.app.admin.read(|doc| {
-            let rules = GroupRules::of(self.app, doc);
-            rules.join(rules.kept.group(&id)?, &cell, switch_on)
-        })?;
-        let copies = self.hold_copies(&group, std::slice::from_ref(&cell))?;
-        let joined = self.app.admin.saving(|doc| {
-            let rules = GroupRules::of(self.app, &*doc);
-            let before = rules.kept.group(&id)?;
-            let was_on = before.on;
-            let joined = rules.join(before, &cell, switch_on)?;
-            Self::put(doc, &joined);
-            Ok::<_, AppError>((joined, !was_on && switch_on))
-        });
-        let (group, switched) = match joined {
-            Ok(joined) => joined,
-            Err(why) => {
-                // A rule of the group refused what the shelf had already been told to hold: the word is taken back, and the files the copy
-                // brought, if it brought any, become an ordinary copy of the shelf at once.
-                drop(self.release_copies(&group.host, &cell));
-                return Err(why);
-            }
-        };
-        let now = self.app.now_whole();
-        self.app.on_demand.joined(&id, &cell, now);
-        if switched {
-            self.app.on_demand.reset_failures(&id, now);
-            Log::line(&format!("[on-demand] {cell} taken into the group {id}, and the group switched on"));
-        }
-        let mut answer = self.answer(&group)?;
-        Coerce::put(&mut answer, "copies", copies);
-        Ok(answer)
-    }
-
-    /// The assembly `cellId` taken out of the group `groupId`: one on the group's machine stops (issue #333, the owner: «и её
-    /// остановка»), whether it was on the cards or not, and keeps what its last run took. One gone from that machine — deleted, or moved
-    /// to another — only leaves the list: no stop is sent anywhere (issue #354, `Leaving`). What was done is `stopped`; the group is no
-    /// less without it where the stop failed.
-    pub fn remove(&self, body: &Value) -> Result<Value, AppError> {
-        let id = Self::group_id(body)?;
-        let cell = ServerCells::asked_id(body)?;
-        let _membership = self.app.on_demand.membership();
-        let (group, leaving) = self.app.admin.saving(|doc| {
-            let kept = Kept::of(&*doc);
-            let mut group = kept.group(&id)?;
-            let leaving = Leaving::of(kept.standing(&group, &cell));
-            let before = group.cells.len();
-            group.cells.retain(|other| *other != cell);
-            if group.cells.len() == before {
-                return Err(AppError::with_status(format!("{cell} is no assembly of the group {id}"), 404));
-            }
-            Self::put(doc, &group);
-            // The card its group put it on is the group's word: out of the group, it starts as its settings say (issue #317).
-            if let Some(slot) = Topology::of(doc).find_slot(&cell) {
-                Coerce::take(slot, Self::PLACED);
-            }
-            Ok((group, leaving))
-        })?;
-        self.app.on_demand.left(&id, &cell);
-        Log::line(&leaving.line(&cell, &id));
-        let stopped = leaving.act(self.app, &cell);
-        let mut answer = self.answer(&group)?;
-        Coerce::put(&mut answer, "stopped", stopped);
-        // The shelf of the group's machine stops holding the copies of an assembly that left the group, and deletes nothing: its files stay
-        // where they lie, and a trim that needs the place may give them up from now on (issue #303, the owner: «этот наряд их не удаляет»).
-        Coerce::put(&mut answer, "copies", self.released(&group.host, std::slice::from_ref(&cell)));
-        Ok(answer)
-    }
-
     /// Whether the assembly `cell` may take `config` as its settings (`CellOps::save_config`): while it is one of a group's, the group's
     /// rules hold for it (`GroupRules::keeps`).
     pub(super) fn keeps(&self, doc: &Document, cell: &str, config: &BuildFields) -> Result<(), AppError> {
         GroupRules::of(self.app, doc).keeps(cell, config)
-    }
-
-    /// The assembly `cell` taken out of every group: its slot is deleted (`ServerCells::delete_slot`), and a group would say it gone for
-    /// ever. The groups it left, by their ids.
-    pub fn let_go(doc: &mut Document, cell: &str) -> Vec<String> {
-        Self::each(doc, |group| {
-            let before = group.cells.len();
-            group.cells.retain(|other| other != cell);
-            group.cells.len() != before
-        })
-    }
-
-    /// The groups of machine `from` go to machine `to` with its assemblies (`ServerCells::move_host_cells`): a group lives where its
-    /// assemblies are. The groups that went, by their ids.
-    pub fn follow_move(doc: &mut Document, from: &str, to: &str) -> Vec<String> {
-        Self::each(doc, |group| {
-            let moves = group.host == from;
-            if moves {
-                group.host = to.to_string();
-            }
-            moves
-        })
-    }
-
-    /// `change` over each group that reads, kept where it says it changed the group; the ids of those.
-    fn each(doc: &mut Document, mut change: impl FnMut(&mut OnDemandGroup) -> bool) -> Vec<String> {
-        let groups = Kept::of(&*doc).groups();
-        let mut changed = Vec::new();
-        for (id, read) in groups {
-            if let Ok(mut group) = read
-                && change(&mut group)
-            {
-                Self::put(doc, &group);
-                changed.push(id);
-            }
-        }
-        changed
     }
 
     fn answer(&self, group: &OnDemandGroup) -> Result<Value, AppError> {
@@ -359,6 +225,19 @@ impl<'app> OnDemandGroups<'app> {
             self.shown(&rules, &fields, &view, &views, &swaps, false)
         });
         Ok(json!({"ok": true, "group": shown}))
+    }
+
+    /// A group written as `change` makes it of the document, the switch's passes held out of the change.
+    fn write_group(
+        &self,
+        change: impl FnOnce(&mut Document) -> Result<OnDemandGroup, AppError>,
+    ) -> Result<OnDemandGroup, AppError> {
+        let _membership = self.app.on_demand.membership();
+        self.app.admin.saving(|doc| {
+            let group = change(doc)?;
+            Self::put(doc, &group);
+            Ok(group)
+        })
     }
 
     fn put(doc: &mut Document, group: &OnDemandGroup) {

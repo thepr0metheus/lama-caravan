@@ -303,7 +303,8 @@ was named:
 - A machine counts as silent once its last report is three minutes old (`CARAVAN_HOST_REPORT_TTL`, 180 s; a scout reports once a minute), and one not
   heard since the controller started once that start is. Until then nobody knows, and its row may still be named: a request to a model of its group waits
   in that model's queue. Once the machine counts as silent, the same request goes on to the next row by itself (#761), and with no row left its client
-  hears 503 `on_demand_silent` with the machine's name. The machine's next report puts its models back in their places, with nobody's help.
+  hears 503 `on_demand_silent`: «The model `m` cannot be reached: its machine does not answer. Try again later.» The machine's next report puts
+  its models back in their places, with nobody's help.
 - A model that falls by itself is named for some seconds more: the controller asks the machines every 5 s, and each one that does not answer adds up
   to 2 s to a round. What the caravan does itself — a start, a change of the model on a card, a switch — is said within half a second.
 - A model outside every group, on its way up, is named. llama.cpp says that it loads, and the request waits for it; an engine that opens its port only

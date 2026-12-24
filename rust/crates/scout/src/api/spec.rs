@@ -42,7 +42,11 @@ impl ApiSpec {
                     "Error": {
                         "type": "object",
                         "required": ["error"],
-                        "properties": {"error": {"type": "string"}},
+                        "properties": {
+                            "error": {"type": "string"},
+                            "key": {"type": "string", "description": "Beside some refusals: what a page says them by in its own language."},
+                            "params": {"type": "object", "description": "The names and figures of those words, as text."},
+                        },
                         "description": "A refusal or a failure: the status is the scout's own (400 a bad request, 404, 409…), or 500 for what it did not expect.",
                     },
                     "OpenAIError": {

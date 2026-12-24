@@ -61,7 +61,9 @@ impl CacheKeeper {
         let refused = |words: String| AppError::with_status(words, 409);
         let copies = self.looked_at(shelves, &disk, &BTreeSet::new(), &patience).map_err(refused)?;
         let required = Self::required(bytes, &disk);
-        let (going, staying) = Self::going(copies, shelves, &disk, &pins, required, &patience).map_err(refused)?;
+        // A model that does not fit whatever they turn out to be is told so at once, as its start is.
+        let read_by = (Self::most(&copies, shelves, &disk, &pins) >= required).then_some(&patience);
+        let (going, staying) = Self::going(copies, shelves, &disk, &pins, required, read_by).map_err(refused)?;
         let now = target.preview_disk(mount)?;
         if Space::same(Some(&disk), Some(&now)) != Some(true) || (required == 0 && Self::required(bytes, &now) > 0) {
             return Err(AppError::with_status("disk space changed, check again", 409));

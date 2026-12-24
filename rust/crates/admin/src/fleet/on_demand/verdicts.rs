@@ -47,10 +47,15 @@ impl GroupRules<'_, '_> {
     }
 
     /// Whether `cell` may join `group`: the rules of a join, and last the folder its files would lie in (#756), refused by the add's own
-    /// function on the same record of the machine. The add and a new group hold to the rules alone (`join`, `form`) and ask for the folder
-    /// with the copies, after everything else they are held to (`OnDemandGroups::hold_copies`). A move between two groups asks for none.
+    /// function on the same record of the machine. The add and a new group are held to the rules first (`join`, `form`), and to the folder
+    /// as they are written, after their machine was asked for the copies (`OnDemandGroups::let_in`, `create`). A move between two groups asks for none.
     fn admit(&self, group: &OnDemandGroup, cell: &str) -> Result<(), AppError> {
         self.admit_for(group, cell, Admission::Add)?;
+        self.folder(group)
+    }
+
+    /// Whether the group's machine has a folder for the files of its assemblies.
+    pub(super) fn folder(&self, group: &OnDemandGroup) -> Result<(), AppError> {
         let record = self.kept.section("hosts").and_then(|hosts| hosts.get(&group.host));
         let record = record.ok_or_else(|| AppError::new("missing machine"))?;
         ModelCache::refuse_without_work(record, &ShelfNeed::Group(&group.id))

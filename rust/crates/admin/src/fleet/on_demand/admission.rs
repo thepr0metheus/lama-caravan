@@ -4,6 +4,7 @@
 //! one lock with the reading that checked it.
 
 use super::OnDemandGroups;
+use super::pending::{Pending, Stands};
 use super::placement::CardRoom;
 use super::transfer::Admission;
 use crate::app::App;
@@ -11,11 +12,10 @@ use crate::domain::aliases::AliasRoles;
 use crate::domain::build_fields::BuildFields;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::domain::runner::RunCards;
-use crate::fleet::machine_cells::SlotModel;
 use crate::fleet::server_cells::{AssemblyRuns, KeptCells};
 use crate::paths::HostIds;
 use crate::store::base::Document;
-use rules::{AppError, Coerce, ModelName};
+use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
 use std::cell::OnceCell;
 
@@ -50,7 +50,8 @@ impl<'doc> Kept<'doc> {
             Err(Gone::Missing) => return Err(AppError::with_status(format!("no assembly {cell} on this controller"), 404)),
             Err(Gone::Elsewhere(host)) => {
                 let words = format!("{cell} is an assembly of {host}, the group is on {}", group.host);
-                return Err(AppError::with_status(words, 409));
+                let params = [("cell", cell.to_string()), ("host", host), ("groupHost", group.host.clone())];
+                return Err(AppError::with_status(words, 409).said("onDemandJoinElsewhere", params));
             }
         };
         // A record that waits is no assembly yet: what it would be is the request its scout keeps, which this controller could not take
@@ -85,6 +86,18 @@ impl<'doc> Kept<'doc> {
         cached
             .map_or_else(|| OnDemandGroup::read(id, record), |(_, read)| read.clone())
             .map_err(|why| AppError::with_status(format!("the on-demand group {id} does not read: {why}"), 500))
+    }
+
+    /// The group `asked` as it stands now, while it is on the machine that was asked for it: a machine takes its time to answer, and the group may
+    /// go to another one meanwhile with all of its assemblies (`OnDemandGroups::follow_move`). What was answered is no word of that one.
+    pub(super) fn still_there(&self, asked: &OnDemandGroup) -> Result<OnDemandGroup, AppError> {
+        let group = self.group(&asked.id)?;
+        if group.host == asked.host {
+            return Ok(group);
+        }
+        let words = format!("the group {} went to {} while {} looked for room: add it again", group.id, group.host, asked.host);
+        let params = [("group", group.id), ("host", asked.host.clone()), ("groupHost", group.host)];
+        Err(AppError::with_status(words, 409).said("onDemandJoinGroupLeft", params))
     }
 
     /// The group that holds `cell`, where one does: a record that does not read holds nothing here — the list says it, with why.
@@ -191,7 +204,19 @@ impl<'app, 'doc> GroupRules<'app, 'doc> {
 
     /// The rules an assembly is taken into `group` by. Ordinary admission never takes an assembly from another group.
     pub(super) fn admit_for(&self, group: &OnDemandGroup, cell: &str, mode: Admission<'_>) -> Result<(), AppError> {
-        let refused = |words: String, key: &'static str, params: Vec<(&'static str, String)>| -> Result<(), AppError> {
+        let (slot, machine) = self.belongs(group, cell, &mode)?;
+        self.moves_in(group, cell, slot, &machine, mode)
+    }
+
+    /// The same, but for what runs on the cards now: an assembly that waits for its machine is held to these at every ask (`joins.rs`). Its slot,
+    /// and the cards of the group's machine.
+    pub(super) fn belongs(
+        &self,
+        group: &OnDemandGroup,
+        cell: &str,
+        mode: &Admission<'_>,
+    ) -> Result<(&'doc Value, Vec<u32>), AppError> {
+        let refused = |words: String, key: &'static str, params: Vec<(&'static str, String)>| {
             Err(AppError::with_status(words, 409).said(key, params))
         };
         let slot = self.kept.candidate(group, cell)?;
@@ -203,6 +228,14 @@ impl<'app, 'doc> GroupRules<'app, 'doc> {
         {
             let words = format!("{cell} is in the group {} already: an assembly is in one group at most", other.id);
             return refused(words, "onDemandJoinOtherGroup", vec![("cell", cell.to_string()), ("group", other.id)]);
+        }
+        if let Some(Stands::Waits { group: other, .. }) =
+            Pending::of(self.kept.doc(), cell).map(|row| row.stands).filter(|_| matches!(mode, Admission::Add))
+            && other != group.id
+        {
+            let words =
+                format!("{cell} waits to join the group {other}: it joins it by itself, or the wait is cancelled there first");
+            return refused(words, "onDemandJoinWaits", vec![("cell", cell.to_string()), ("group", other)]);
         }
         let machine = self.kept.machine(&group.host)?;
         self.fits(slot, group, cell, &machine)?;
@@ -220,7 +253,7 @@ impl<'app, 'doc> GroupRules<'app, 'doc> {
             let params = vec![("cell", cell.to_string()), ("name", name), ("twin", twin), ("host", group.host.clone())];
             return refused(words, "onDemandJoinMachineTwin", params);
         }
-        self.moves_in(group, cell, slot, &machine, mode)
+        Ok((slot, machine))
     }
 
     /// Join and optionally switch on together (#454). Only outsiders still holding cards after admission can block the switch.
@@ -274,27 +307,6 @@ impl<'app, 'doc> GroupRules<'app, 'doc> {
             ))),
             None => Ok(()),
         }
-    }
-
-    /// The name `cell` of `slot` answers to and another assembly of `group` that answers to it too, where one does.
-    fn twin(&self, group: &OnDemandGroup, cell: &str, slot: &Value) -> Option<(String, String)> {
-        let name = self.name(cell, slot);
-        let others = group.cells.iter().filter(|other| *other != cell);
-        let twin = others.into_iter().find(|other| self.kept.slot(other).is_some_and(|slot| self.name(other, slot) == name))?;
-        Some((name, twin.clone()))
-    }
-
-    /// Another assembly of the group's machine, in no group of it, that answers to the name `cell` of `slot` answers to (issue #302):
-    /// the machine's entry takes two of one name for two copies of one model, one output, and the group would hold the requests and
-    /// stop the card of an assembly that is not its own.
-    fn machine_twin(&self, group: &OnDemandGroup, cell: &str, slot: &Value) -> Option<(String, String)> {
-        let name = self.name(cell, slot);
-        let slots = self.kept.section("serverSlots").into_iter().flatten();
-        let mine = |other: &Value| HostIds::canonical(&Coerce::stripped(other.get("hostId"))) == group.host;
-        let twin = slots
-            .filter(|(other, kept)| *other != cell && !group.cells.contains(other) && mine(kept))
-            .find(|(other, kept)| self.name(other, kept) == name)?;
-        Some((name, twin.0.clone()))
     }
 
     /// A named pair stays together. Only a single card can be replaced by a temporary pin.
@@ -383,11 +395,5 @@ impl<'app, 'doc> GroupRules<'app, 'doc> {
             }
         }
         Ok(())
-    }
-
-    /// What the assembly answers to at its machine's entry: the scout's own rule (`rules::ModelName`), over what the controller tells it
-    /// of the cell (`MachineCells`).
-    pub(super) fn name(&self, cell: &str, slot: &Value) -> String {
-        ModelName::of(slot.get("config"), &SlotModel::path(self.app, slot), cell)
     }
 }

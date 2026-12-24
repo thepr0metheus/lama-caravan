@@ -7,6 +7,8 @@
 use crate::errors::AppError;
 use crate::log::Log;
 use crate::models::fetcher::{Fetch, ModelFetcher};
+use crate::models::held::Asked;
+use crate::models::reservations::NoRoom;
 use crate::models::wanted::Wanted;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -105,19 +107,39 @@ impl ModelFetcher {
         wanted: &Wanted,
     ) -> Result<std::sync::Arc<super::reservations::Plan>, AppError> {
         let written = self.written_here(files, hints, use_cache)?;
-        let weights = self.write_sizes(&written, hints, use_cache, wanted, |name| plan.get(name).copied())?;
+        // absent-ok: a size nobody said, which is refused as one.
+        let planned = |name: &str| Ok(plan.get(name).copied().unwrap_or(0));
+        let weights = self.write_sizes(&written, hints, use_cache, wanted, planned)?;
         self.reserve(files, &weights, &Self::copy_called(&written), wanted)
             .map_err(|error| AppError::with_status(format!("model download failed: {error}"), 500))
     }
 
+    /// What these files still need of this disk: every part of every file the shelf writes for them — the files a start of them would write
+    /// (`written_here`; a copy here at the weight its hint says weighs nothing, as it weighs nothing at a start) —, each weighed as `fetch_all`
+    /// weighs the whole volume a start brings: the controller's hint, else what lies here, else the length the controller says. A size nobody
+    /// says weighs nothing rather than a guess. This is the figure a shelf is asked to make room for *before* a copy of it is ordered, so that
+    /// an operator who is refused hears the words of the same rule the copy itself would hear (issue #303). `size` — how much one file weighs, by its
+    /// name and its hint.
+    pub(super) fn left_to_bring(
+        &self,
+        asked: &Asked,
+        wanted: &Wanted,
+        size: impl Fn(&str, Option<&Value>) -> Result<u64, NoRoom>,
+    ) -> Result<BTreeMap<String, u64>, NoRoom> {
+        let hints = asked.hints.as_ref();
+        let written = self.written_here(&asked.files, hints, true)?;
+        self.write_sizes(&written, hints, true, wanted, |name| size(name, asked.hint_of(name).as_ref()))
+    }
+
+    /// Each file a copy of these writes, and its bytes. `size` — those of one file, 0 for one nobody knows the size of.
     pub(super) fn write_sizes(
         &self,
         written: &[String],
         hints: Option<&Value>,
         use_cache: bool,
         wanted: &Wanted,
-        size: impl Fn(&str) -> Option<u64>,
-    ) -> Result<BTreeMap<String, u64>, AppError> {
+        size: impl Fn(&str) -> Result<u64, NoRoom>,
+    ) -> Result<BTreeMap<String, u64>, NoRoom> {
         let mut weights = BTreeMap::new();
         for name in written {
             if hints.and_then(|map| map.get(name)).and_then(|hint| hint.get("dir")).and_then(Value::as_bool) == Some(true) {
@@ -125,11 +147,12 @@ impl ModelFetcher {
             } else {
                 let path = self.cache_dir().join(name);
                 if path.symlink_metadata().is_ok() && !self.downloaded.has(&path) {
-                    return Err(Self::not_ours(&path));
+                    return Err(Self::not_ours(&path).into());
                 }
-                let bytes = size(name)
-                    .filter(|n| *n > 0)
-                    .ok_or_else(|| AppError::with_status(format!("model download failed: size unknown for {name}"), 409))?;
+                let bytes = size(name)?;
+                if bytes == 0 {
+                    return Err(Self::no_size(name).into());
+                }
                 weights.insert(name.clone(), bytes);
             }
         }

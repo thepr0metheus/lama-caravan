@@ -604,6 +604,12 @@ fn a_cell_that_writes_its_files_at_a_start_waits_for_a_folder_and_says_where_to_
     assert!(older.message.contains("update the scout"), "a scout that does not say is no folder: {}", older.message);
     let unknown = ModelCache::refuse_without_work(&json!({}), &ShelfNeed::Runner("strata")).unwrap_err();
     assert!(unknown.message.contains("this machine"), "{}", unknown.message);
+    // The page has words for the place of a group's models alone, and only where the machine says that nobody chose it.
+    let key =
+        |host: &Value, need: &ShelfNeed<'_>| ModelCache::refuse_without_work(host, need).unwrap_err().said.map(|said| said.key);
+    let (unchosen, unsaid) = (host(json!({"dir": "/home/u/cache", "chosen": false})), json!({"name": "gpu-box"}));
+    assert_eq!(key(&unchosen, &ShelfNeed::Group("g1")), Some("onDemandJoinNoFolder"));
+    assert_eq!((key(&unchosen, &ShelfNeed::Runner("strata")), key(&unsaid, &ShelfNeed::Group("g1"))), (None, None));
 }
 
 #[test]
@@ -1241,4 +1247,33 @@ fn model_disk_preview_is_read_only_and_never_sent_as_a_folder_change() {
         scout.calls()[1],
         ("POST".into(), route.into(), json!({"path":"/data","how":"preview","needBytes":100,"shelf":"cache","files":["a.gguf"]}))
     );
+}
+
+/// #763: the refusal of a shelf is read by a person who may not read English. The machine says it by a key the pages have words for, and the figures of those words.
+#[test]
+fn a_shelf_s_refusal_keeps_the_key_the_pages_say_it_by() {
+    let hold = |body: Value| {
+        let text = body.to_string();
+        let refused = format!("HTTP/1.1 409 Conflict\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
+        let (_folder, app, _scout) = work_machine("keyed", vec![("/api/llama-node/cache/work/hold", refused)]);
+        ModelCache::of(&app).hold_work("box", json!({}), 3.0, 20).unwrap_err()
+    };
+    let figures = json!({"need": "2.3", "free": "3.4", "reserve": "20", "missing": "18.9"});
+    let full = hold(json!({"error": "not enough room", "key": "modelDiskNoRoom", "params": figures}));
+    assert_eq!(
+        (full.status, full.message.as_str()),
+        (409, "box: not enough room"),
+        "the words and the status are the machine's, as they were"
+    );
+    assert_eq!((&full.answer()["key"], &full.answer()["params"]), (&json!("modelDiskNoRoom"), &figures));
+    let silent = hold(json!({"error": "the library did not answer", "key": "modelLibrarySilent", "params": {}}));
+    assert_eq!((&silent.answer()["key"], &silent.answer()["params"]), (&json!("modelLibrarySilent"), &json!({})));
+    for key in ["modelFileNotInLibrary", "modelFolderNotListed", "modelFileNotOurs", "modelFolderMoving"] {
+        let named = json!({"error": "no", "key": key, "params": {"file": "org/a.gguf"}});
+        assert_eq!(hold(named).answer(), json!({"error": "box: no", "key": key, "params": {"file": "org/a.gguf"}}));
+    }
+    // A key no page has words for is no key: `error` is read. A scout of before says none.
+    for body in [json!({"error": "no", "key": "somethingNewer", "params": {"a": "b"}}), json!({"error": "no"})] {
+        assert_eq!(hold(body).answer(), json!({"error": "box: no"}));
+    }
 }

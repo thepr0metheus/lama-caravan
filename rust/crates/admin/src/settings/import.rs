@@ -1,6 +1,7 @@
 //! A settings file taken back: what it would change, and the change.
 
 use super::*;
+use crate::fleet::on_demand::OnDemandGroups;
 
 impl<'app> SettingsBundle<'app> {
     /// Carries a redacted secret forward from what is on disk.
@@ -16,6 +17,12 @@ impl<'app> SettingsBundle<'app> {
                 && let Some(kept) = current.get("monitor")
             {
                 Coerce::put(&mut incoming, "monitor", kept.clone());
+            }
+            // An assembly waits for its machine's answer now: a file brings no wait of its own day, and takes none of today's (issue #763).
+            if let Some(topology) = incoming.get_mut("topology").and_then(Value::as_object_mut) {
+                topology.shift_remove(OnDemandGroups::JOINS);
+                let waits = current.get("topology").and_then(|topology| topology.get(OnDemandGroups::JOINS));
+                topology.extend(waits.map(|waits| (OnDemandGroups::JOINS.to_string(), waits.clone())));
             }
         }
         if name == Self::PROXIES {

@@ -671,7 +671,9 @@ PINS = [
 
     ("words_six_languages", '',
      '''await (async () => { const M = await D.allMessages();
-        const keys = Object.keys(M.en).filter((k) => k.startsWith("onDemand")).concat("machineOnDemandTitle", "machineHolders");
+        // The keys a machine refuses the files of an assembly by (issue #763): each has words here, or the page shows its English sentence.
+        const machine = [...readFileSync(process.env.JS_ROOT + "/../../rust/crates/rules/src/group_copies.rs", "utf8").matchAll(/&'static str = "(model\\w+)"/g)].map((m) => m[1]);
+        const keys = Object.keys(M.en).filter((k) => k.startsWith("onDemand")).concat("machineOnDemandTitle", "machineHolders", machine);
         const holes = (text) => [...String(text).matchAll(/\\{(\\w+)[},]/g)].map((m) => m[1]).sort().join(",");
         const langs = ["en", "ru", "es", "de", "zh", "ar"];
         const missing = [], mismatched = [];
@@ -683,21 +685,27 @@ PINS = [
           }
         }
         const said = (code, key, vars) => D.translate(code, key, vars);
-        return { count: keys.length, missing, mismatched,
+        return { count: keys.length, missing, mismatched, machine: Object.fromEntries(machine.map((k) => [k, holes(M.en[k])])),
           requests: langs.map((code) => [0, 1, 3].map((n) => said(code, "onDemandListRequests", { n }))),
           minutes: langs.map((code) => [said(code, "onDemandMinutes", { n: 2 }), said(code, "onDemandMinutes", { n: 11 })]),
           noRoom: [said("ru", "onDemandWhyNoRoom", { card: 0 }), said("zh", "onDemandWhyNoRoom", { card: 0 })],
+          lacks: langs.map((code) => said(code, "modelDiskNoRoom", { need: 60, free: 31, reserve: 20, missing: 29 }).match(/[^.。]*[.。]$/)[0].trim()),
           holders: langs.map((code) => said(code, "machineHolders", { count: 2 })),
           page: t("onDemandReading") }; })()''',
-     '''{"count": 184, "missing": [], "mismatched": [],
+     '''{"count": 199, "missing": [], "mismatched": [],
+        "machine": {"modelDiskNoRoom": "free,missing,need,reserve", "modelLibrarySilent": "", "modelFileNotInLibrary": "file", "modelFolderNotListed": "file",
+          "modelFileNotOurs": "file", "modelFolderMoving": ""},
         "requests": [["0 requests", "1 request", "3 requests"], ["0 запросов", "1 запрос", "3 запроса"],
           ["0 solicitudes", "1 solicitud", "3 solicitudes"], ["0 Anfragen", "1 Anfrage", "3 Anfragen"],
           ["0 个请求", "1 个请求", "3 个请求"], ["لا طلب", "طلب واحد", "3 طلبات"]],
         "minutes": [["2 min", "11 min"], ["2 мин", "11 мин"], ["2 min", "11 min"], ["2 min", "11 min"], ["2 分", "11 分"], ["دقيقتين", "11 دقيقة"]],
         "noRoom": ["ждёт: на GPU 0 не осталось места", "在等待：显卡 0 上没有空间了"],
+        "lacks": ["Even without the old copies, 29 GiB are missing.", "Даже если убрать старые копии, не хватит 29 ГиБ.", "Incluso sin las copias antiguas faltan 29 GiB.", "Auch ohne die alten Kopien fehlen 29 GiB.", "即使移除旧副本，仍差 29 GiB。", "حتى بعد إزالة النسخ القديمة ينقص 29 GiB."],
         "holders": ["Assemblies: 2", "Сборок: 2", "Ensamblajes: 2", "Zusammenstellungen: 2", "组装数：2", "التجميعات: 2"],
         "page": "Reading the groups…"}''',
-     "Список групп и очередь используют шесть словарей с одинаковыми параметрами и формами числа каждого языка."),
+     "Список групп и очередь используют шесть словарей с одинаковыми параметрами и формами числа каждого языка. #763: у каждого ключа, которым машина "
+     "отказывает в файлах сборки, есть слова на 6 языках, иначе человек читает её английскую фразу. Сколько места не хватает, машина "
+     "считает уже без старых копий, которые можно убрать, и слова отказа говорят это: иначе по числам в той же фразе выходит другой итог"),
 
 ]
 

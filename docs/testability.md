@@ -1491,6 +1491,9 @@ themselves.
 - `on-demand-cell-note`
 - `on-demand-cell-refusal`
 - `on-demand-cell-start`
+- `on-demand-join`
+- `on-demand-join-copy`
+- `on-demand-join-end`
 - `on-demand-list-add`
 - `on-demand-list-add-refused`
 - `on-demand-list-cancel`
@@ -2526,7 +2529,10 @@ aloud once, in `on-demand-list-voice` under the list (`role="alert"`, drawn empt
 card held by an assembly outside the group, `data-od-list-press="take-and-switch"` and `"stop-and-switch"`, are built by
 `OnDemandList.recover` for the card's tile on Routing (#754), and the drawer draws neither. The menu has the two lines named above and no other
 (#737): an assembly is moved by its grip. The card caption takes the group colour while the group is on.
-Under the head each assembly of the group has a row: a running one or one on its
+Under the head stand those that wait to join the group (#763): `on-demand-join` (`data-t-id` = the assembly's id, `data-t-state` = `waits`, `silent` — its
+machine does not answer — or `refused`), for an administrator with `on-demand-join-end`: «Cancel» of a wait, «Close» of a refusal. Under one that waits is
+`on-demand-join-copy` (`data-t-state` = `looking`, `checking` or `silent`): the copy the machine compares and how much of it is read, empty while it compares none.
+Then each assembly of the group has a row: a running one or one on its
 way has the same row as outside the group (`machine-map-legend`, its figure, colour and call line), one that stands
 `on-demand-list-row` (`aria-pressed`, `[data-machine-pick]`), and one the machine does not list `on-demand-list-row` with
 `data-t-state` = `gone` (the fleet no longer has it, with `on-demand-list-leave`, `data-od-leave`) or `unlisted`, picking nothing; in the order
@@ -2543,7 +2549,7 @@ stands faint (`.is-carried`). The section ends with `on-demand-list-end` (`data-
 card's number), a group made there at once and with no window, its refusal in `on-demand-list-add-refused`. While the groups are not read the
 list says so in `on-demand-list-note` (`data-t-state` = `reading`, or `silent` where the controller does not answer) on a machine with cards,
 never the look of a machine with no group. Each row stands in an item that keeps its key (`data-legend-key`: `cell:<cell id>`, `cfg:<cell id>`,
-`other:<name>`, `group:<key>`, and for the groups `od:<group id>:<slice>:<wait>:<sum>`, `od:<group id>:<cell id>:<run|stand|gone|unlisted>`, `od-end:<group id>:<empty|kept>`,
+`other:<name>`, `group:<key>`, and for the groups `od:<group id>:<slice>:<wait>:<sum>`, `od-join:<group id>:<cell id>`, `od-join-copy:<group id>:<cell id>`, `od:<group id>:<cell id>:<run|stand|gone|unlisted>`, `od-end:<group id>:<empty|kept>`,
 `od-add:<card>`, `od-note:<reading|silent>`), and the live patch keeps the items' elements: it moves them and
 writes their rows anew, and writes a list whose keys changed though the lanes did not (an assembly of a group comes, goes or changes its place). Where the page has the launch block, a press on a row shows the
 assembly in the block (`machine-build`, `data-t-state` = `cell`, issue #104) and the row opens nothing; a second press lets it go. The assembly shown

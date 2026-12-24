@@ -47,6 +47,7 @@ impl Drop for TestFolder {
 
 thread_local! {
     static RIGHTS_HELD: Cell<bool> = const { Cell::new(false) };
+    static BEFORE_A_CHANGE: Cell<Option<Box<dyn FnMut() -> bool>>> = const { Cell::new(None) };
 }
 
 /// The order of two locks: `admin.json` first, the agents' rights second. An agent's read of the settings takes them so. A download took them the
@@ -76,6 +77,37 @@ impl RightsHeld {
 impl Drop for RightsHeld {
     fn drop(&mut self) {
         RIGHTS_HELD.set(false);
+    }
+}
+
+/// Another hand that changes `admin.json` at the worst moment for whoever looks at it, decides, and writes under a lock of its own: after the last look
+/// and before that write (#763). Two threads meet there by luck, so the one that writes does the other's work too, as it asks for the lock. The
+/// controller's own build has none of this.
+///
+/// The value is the hand: gone, it does nothing any more.
+pub struct Meanwhile(());
+
+impl Meanwhile {
+    /// `act` is asked before each change this thread makes, until it says that its moment came and its work is done.
+    pub fn before_a_change(act: impl FnMut() -> bool + 'static) -> Self {
+        BEFORE_A_CHANGE.set(Some(Box::new(act)));
+        Self(())
+    }
+
+    /// This thread is about to change the document.
+    pub fn comes() {
+        // Taken out first: what it does is a change of its own.
+        if let Some(mut act) = BEFORE_A_CHANGE.take()
+            && !act()
+        {
+            BEFORE_A_CHANGE.set(Some(act));
+        }
+    }
+}
+
+impl Drop for Meanwhile {
+    fn drop(&mut self) {
+        BEFORE_A_CHANGE.set(None);
     }
 }
 

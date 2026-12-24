@@ -12,9 +12,10 @@ use std::path::PathBuf;
 
 impl ModelCheckpoints<'_> {
     /// The file of `rel` in a library, as this host reads it. Only what a look at the libraries found: `rel` is a key here, and leads nowhere else.
-    fn in_a_library(&self, rel: &str) -> Option<PathBuf> {
+    /// `wait`: they are looked at first when the last look is old, or there was none since this controller started.
+    fn in_a_library(&self, rel: &str, wait: bool) -> Option<PathBuf> {
         let models_dir = self.app.models_dir();
-        let found = ModelList::locations(self.app, false).locate(rel, &models_dir.to_string_lossy())?;
+        let found = ModelList::locations(self.app, wait).locate(rel, &models_dir.to_string_lossy())?;
         found.in_library().then(|| PathBuf::from(found.path)).filter(|path| path.is_file())
     }
 
@@ -34,7 +35,8 @@ impl ModelCheckpoints<'_> {
             return Ok(());
         }
         let copy = MachineCopy::asked(self.app, &h.parsed, &rel)?;
-        let Some(target) = Some(target).filter(|target| target.is_file()).or_else(|| self.in_a_library(&rel)) else {
+        let Some(target) = Some(target).filter(|target| target.is_file()).or_else(|| self.in_a_library(&rel, copy.is_some()))
+        else {
             match copy {
                 Some(copy) => h.send_json(&copy.alone(), 404),
                 None => empty_answer(h, 404),

@@ -4199,6 +4199,20 @@ controller one at a time (`listWrite`), their refusals — the switch's apart �
 keyed them (`onDemandCardTaken`) —, and the reading is taken again and the page drawn again after each write. Words: `onDemandList*` and
 `onDemandCardTaken`, six languages (scripts/test_js_on_demand_list.py). Hooks: `on-demand-list-*` (docs/testability.md).
 
+`OnDemandJoin` (on-demand-joins.js, issue #763) is one assembly that waits to join the group, or one the group did not take: a row of the group's `joining`
+(docs/http-api.md). It stands under the group's head, before its assemblies. The row says what the machine does meanwhile and that the assembly joins by itself;
+«Cancel» ends the wait, «Close» takes a refusal away once it was read (`OnDemandView.endJoin`, POST /api/on-demand/group/remove with `waiting`). Neither asks
+first: nothing of the assembly runs for the group yet, so nothing is stopped. The keyboard goes to the group's «…» then.
+
+- A look for room and a comparison are one wait in the same words: the machine goes from copy to copy, and the lines would jump with it. The state `coming` has
+  words of its own: the machine still brings the files of the assembly's former settings, and those of now come after them.
+- The copy compared now and how much of it is read are an item of the list of their own, kept empty between two copies. A reading of the groups writes that item
+  alone. The press stays the same element, under the pointer and with the keyboard on it.
+- A viewer reads the row with no press in it. While the group is folded or a search is typed the rows are hidden, as the group's assemblies are.
+- The refusal is said in the page's words where it has a key (`errorWords`), or as the controller said it. The keys of a machine's refusals are
+  `rules::GroupCopies`: `test_js_on_demand.py` reads them there and asks each for words in six languages. It is no `role="alert"`: the list is drawn anew with
+  the page, and would say it at every drawing.
+
 `OnDemandCeilings` (on-demand-ceilings.js), kept by `OnDemandView`, decides when the controller is asked about an assembly that stands. The
 question is `POST /api/cell-ram-plan` through `RamPlanAsk`, an administrator's: once per assembly, its settings and its machine, so the next tick of
 the polling asks nothing, and at most two are on the wire. It has two readers. `reserve` says what a start reserves on its card and in RAM (#574,
@@ -4225,6 +4239,9 @@ out and the drawer reports the stop failure separately.
 
 - Adding from Outside groups uses the target's `admits` decision and `POST /api/on-demand/group/add`. Removing uses
   `POST /api/on-demand/group/remove`. Each sends `groupId` and `cellId`. Switching a group on is a separate action.
+- An add is taken at once, or the assembly waits for its machine to find room and joins by itself (#763): the answer names it among the group's `joining`, and
+  the list has its row from the next reading (on-demand-joins.js). The add did not fail, and nothing says the assembly moved. The same add again, while it waits,
+  is no second one: the wait goes on, and `switchOn` of either holds.
 - Moving between groups requires #734. The extended answer must have `transferVersion: 1` and a matching decision in the
   destination's `transfers` for `cellId` and `fromGroupId`. Only an allowed move with a valid `expected` can proceed. The
   drawer sends one `POST /api/on-demand/group/transfer` with those IDs, `toGroupId` and the unchanged `expected` from the
@@ -5345,7 +5362,8 @@ names stand in it always, the rest fold under one button. A silent machine has i
 
 «Включить» of a group that is off is the press of the machine's page (`GroupSwitches` over on-demand-view.js `switchGroup`), with its refusal and the two
 ways out of one that an assembly outside the group caused (`OnDemandList.recover`): the drawer of the machine's page draws neither since #737. A refusal is
-over once the group came on, by whoever's press. Pinned by `test_js_pool_tiles.py`.
+over once the group came on, by whoever's press. An assembly taken in from here may wait for its machine first, or be refused at the end of that wait (#763):
+the tile says it by its name in the words of the machine page's row (`OnDemandJoin`), and the press that ends it is on that page. Pinned by `test_js_pool_tiles.py`.
 
 - Owns: `GroupSwitches.views` — a view of the groups for each machine: the press on the wire, its refusal, its ways out.
 - Key exports: `MachineTiles`, `CardTile`, `ModelRow`, `TileCard`, `GroupSwitches`.

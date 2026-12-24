@@ -42,7 +42,7 @@ use logs::CellLogs;
 use os::clock::Clock;
 use probe::{HttpServerAsk, ServerProbe};
 use records::CellRecords;
-use rules::{CellId, Coerce};
+use rules::{CellId, Coerce, GroupCopies};
 use saved_start::SavedStarts;
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
@@ -269,6 +269,8 @@ impl Cells {
     /// assembly reads is its start's answer, and the shelf is asked for the same files the start will read, not for a second list the
     /// controller might disagree about. A shelf that has no place for them refuses in its own words, with nothing written.
     pub fn hold_shelf(cells: &Arc<Cells>, asked: Map<String, Value>) -> Result<Value, AppError> {
+        // A comparison of old copies takes minutes: whoever names its seconds hears by then how far it came, and asks again (issue #763).
+        let within = asked.get(GroupCopies::ANSWER_WITHIN).and_then(Value::as_f64);
         let start = StartRequest::of(Arc::clone(cells), asked);
         let id = start.cell_id()?;
         let (_, keeper) = start.shelf()?;
@@ -278,7 +280,7 @@ impl Cells {
                 "this assembly reads no model file of its machine: there is nothing for the shelf to hold",
             ));
         }
-        keeper.hold_and_bring(&id, &files, start.hints().as_ref())
+        keeper.hold_and_bring(&id, &files, start.hints().as_ref(), within)
     }
 
     /// The SSD cache is told to stop holding the copies of `cellId`, and it deletes nothing: an assembly taken out of a group keeps the files

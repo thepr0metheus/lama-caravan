@@ -70,6 +70,7 @@ impl OnDemandGroups<'_> {
             let switched = !group.on;
             group.on = true;
             Self::put(doc, &group);
+            self.pressed(doc, id);
             Ok::<_, AppError>((group, switched))
         })?;
         if switched {

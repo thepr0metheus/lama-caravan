@@ -295,6 +295,21 @@ PINS = [
                  ["/api/on-demand/group/add", {"groupId": "g1", "cellId": "c-x", "switchOn": True}], ["Включить"]], ensure_ascii=False),
      "Карту держит чужая: отказ словами страницы машины и 2 её выхода; «Включить» возвращается, когда выходы не нужны"),
 
+    ("one_taken_in_that_waits_is_said_on_the_tile", "",
+     '''await (async () => { const held = { on: false, ...HELD("x"), admits: [{ cellId: "c-x", may: true, error: null, key: null, params: null }] }, off = [cell("a", { mark: "off" })];
+        const refuse = { key: "onDemandCardsHeld", params: { group: "g1", held: "GPU 1 — x" }, error: "held" }, w = ONE({ a: {}, x: { word: "running", mem: { 1: 25190 } } }, off, held, { refuse });
+        const row = { cellId: "c-x", name: "x", state: "looking", switchOn: true, checking: null, why: null, refused: null }, notes = () => tiles(w)[1].notes || [],
+          warned = () => all(host(w), "pb-tile-note").filter((el) => el.matches(".warn")).length;
+        const reads = (joining, at) => { w.said = { answer: { ok: true, groups: [group("g1", [1], off, { ...held, joining })] }, at }; w.board.paintLive(); return notes(); };
+        await press(w, '[data-t="on-demand-list-switch"]'); const before = notes().length;
+        w.refuse = null; w.board.refresh = async () => reads([row], 2); await press(w, '[data-od-list-press="take-and-switch"]');
+        return [before, notes(), warned(), reads([{ ...row, state: "refused", refused: { error: "no", key: "modelLibrarySilent", params: {} } }], 3), warned(), reads(undefined, 4)]; })()''',
+     json.dumps([1, ["x: Ждёт входа в группу: машина ищет место на диске и сверяет старые копии с библиотекой. Сборка войдёт сама. После этого группа включится."], 0,
+                 ["x: Сборка не вошла в группу: библиотека моделей не ответила машине. Машина не знает, хватит ли места для файлов этой сборки. Повторите позже."], 1, []],
+                ensure_ascii=False),
+     "#763: «Взять её в группу и включить» нажато, а машина ещё ищет место: плитка говорит, что сборка ждёт и что группа включится потом. Отказ стоит там же и "
+     "выделен цветом. negative: ожидание не выделено, никто не ждёт — слов нет"),
+
     ("a_refusal_ends_with_its_cause", "",
      '''await (async () => { const refuse = { key: "onDemandCardsHeld", params: { group: "g1", held: "GPU 1 — x" }, error: "held" }, models = { a: {}, x: { word: "running", mem: { 1: 25190 } } };
         const off = (over) => group("g1", [1], [cell("a", { mark: "off" })], { on: false, admits: [{ cellId: "c-x", may: true, error: null, key: null, params: null }], ...over });

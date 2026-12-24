@@ -1297,7 +1297,9 @@ controller stops it itself (issue #355, `heldBy[].stopping`). An assembly taken 
   (`admits`, issue #454), before any transfer. A running assembly taken in from another card goes on with
   its work on the group's card: it stops on its own once its answers end and starts on the group's. `POST
   /api/on-demand/group/add` with `switchOn` takes an assembly in and switches the group on in one change —
-  the one that held the group's card keeps running there. A machine's page shows its groups in the list
+  the one that held the group's card keeps running there. Where the machine has to compare old copies with
+  the library before it finds room for the files, the assembly waits in the group's list and joins by
+  itself, whether the page is open or not (issue #763). A machine's page shows its groups in the list
   beside its lanes, a section each with its assemblies in it, makes a group on a card no group holds from
   there, and edits them (issue #455); an assembly of the list is dragged into a group or out of it, running
   or stopped, by mouse or finger, the group saying the controller's verdict (`admits`) before the drop

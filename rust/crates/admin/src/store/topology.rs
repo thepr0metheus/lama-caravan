@@ -85,6 +85,11 @@ impl<'doc> Topology<'doc> {
 
     const DELETED: &'static str = "deletedCellIds";
 
+    /// The section `name` gone whole.
+    pub fn drop_section(&mut self, name: &str) {
+        self.section.shift_remove(name);
+    }
+
     /// Removes a slot; answers with what was there.
     pub fn drop_slot(&mut self, id: &str) -> Option<Value> {
         let slot = self.slots().shift_remove(id)?;

@@ -12,6 +12,7 @@ use crate::tests::{Soon, StandIn};
 use os::clock::Clock;
 use rules::Unpaired;
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -451,8 +452,13 @@ fn a_copy_with_no_mark_gets_one_by_a_start_and_its_next_look_reads_nothing_whole
     let machine = Machine::new("markless");
     let path = machine.copy(A, b"same", None);
     machine.library.has(A, b"same", "one");
+    // It only begins as the library's file does, and may not go: the start read both, and found no room after all.
+    machine.copy(B, b"mine", None);
+    machine.library.has(B, b"mind", "one");
+    machine.library.change(|said| said.files.get_mut(B).unwrap().word = Some(Unpaired::Waits.word()));
     assert!(machine.needs(8).is_err());
-    assert_eq!(machine.marks()[A], "one");
+    assert_eq!(machine.marks(), BTreeMap::from([(A.to_string(), "one".to_string())]));
+    assert_eq!(machine.library.read_whole(), 2);
     let Machine { rig, library } = machine;
     let Rig { folder, .. } = rig;
     let rig = Rig::from_folder(folder, || false, Arc::new(|_, _| {})).with_controller(&library.controller);
@@ -461,7 +467,50 @@ fn a_copy_with_no_mark_gets_one_by_a_start_and_its_next_look_reads_nothing_whole
     let machine = Machine { rig, library };
     machine.needs(4).unwrap();
     assert!(!path.exists());
-    assert_eq!(machine.library.read_whole(), 1, "a scout started again goes by the mark");
+    assert_eq!(machine.library.read_whole(), 2, "a scout started again goes by the mark");
+}
+
+/// Neither a start nor an estimate waits for a reading to say that there is no room whatever it finds.
+#[test]
+fn copies_that_do_not_make_the_room_all_together_are_not_read() {
+    let machine = Machine::new("out-of-reach");
+    let paths = [A, B, C].map(|rel| {
+        machine.library.has(rel, b"same", "one");
+        machine.copy(rel, b"same", None)
+    });
+    machine.rig.cells.held.lock().unwrap().push(paths[2].display().to_string());
+    machine.copy(S1, b"lost", None);
+    machine.library.lost(S1, Unpaired::Needed.word(), &["box:c1"]);
+    let both = [A, B].map(|rel| (rel.to_string(), Value::Null));
+    assert!(machine.needs(9).unwrap_err().contains("missing 1 bytes"));
+    let told = machine.estimate(9);
+    assert_eq!((&told["possible"], &told["missingBytes"]), (&json!(false), &json!(1)));
+    assert_eq!((machine.goes(9), machine.library.read_whole()), (both.to_vec(), 0));
+    assert_eq!((machine.goes(8), machine.library.read_whole()), (both.to_vec(), 2), "read where it may make the room");
+}
+
+/// It is no copy to count any more, and its room is there: whoever counts by an older measure hears of too little room.
+#[test]
+fn a_copy_that_goes_for_somebody_else_at_any_moment_leaves_its_room() {
+    for moment in 1..=5 {
+        let machine = Machine::new(&format!("went-{moment}"));
+        let paths = [A, B].map(|rel| {
+            machine.library.has(rel, b"same", "one");
+            machine.copy(rel, b"same", None)
+        });
+        let measured = Cell::new(0);
+        let free = || {
+            let free = machine.rig.models.disk_free();
+            measured.set(measured.get() + 1);
+            if measured.get() == moment && paths[0].exists() {
+                fs::remove_file(&paths[0]).unwrap();
+            }
+            free
+        };
+        assert_eq!(machine.rig.keeper.make_room(8, NEW, &free), Ok(()), "gone at measure {moment}");
+        assert!(measured.get() >= moment, "it was measured {} times", measured.get());
+        assert!(machine.rig.left().is_empty());
+    }
 }
 
 #[test]
@@ -624,7 +673,7 @@ fn a_question_that_hangs_ends_the_ask_of_a_group_in_the_time_of_a_press() {
     machine.library.has(A, b"whole model", "one");
     machine.rig.disks.has(&work, Some(disk_at("/data", ModelFetcher::LEFT_FREE)));
     let hang = machine.hangs_at(1);
-    let refused = machine.rig.work.hold_and_bring("c1", &[A.to_string()], Some(&json!({A: {"size": 11}}))).unwrap_err();
+    let refused = machine.rig.work.hold_and_bring("c1", &[A.to_string()], Some(&json!({A: {"size": 11}})), None).unwrap_err();
     assert_eq!((refused.status, refused.message.as_str()), (409, "model comparison in progress, check again"));
     hang.was_left();
     assert!(old.exists());
@@ -740,7 +789,7 @@ fn a_group_clears_what_was_left_of_the_copies_it_brings() {
     machine.rig.work_models.downloaded.add(&left);
     machine.library.has(A, b"whole model", "one");
     machine.rig.disks.has(&work, Some(disk_at("/data", 100 << 30)));
-    machine.rig.work.hold_and_bring("c1", &[A.to_string()], Some(&json!({A: {"size": 11}}))).unwrap();
+    machine.rig.work.hold_and_bring("c1", &[A.to_string()], Some(&json!({A: {"size": 11}})), None).unwrap();
     assert!(
         !machine.rig.work_models.downloaded.has(&left) || machine.rig.work_models.is_flying(&left),
         "cleared, or written anew"
@@ -822,7 +871,8 @@ fn an_estimate_counts_the_copies_read_by_their_beginning_only() {
     machine.library.has(&format!("{FOLDER}/config.json"), b"conf", "one");
     machine.marked(&machine.rig.cache.join(FOLDER).join("config.json"), "one");
     assert_eq!(counted(0), (json!(2), json!(0), 0), "one file of the folder has its mark, the other none");
-    assert_eq!(counted(100), (json!(0), json!(0), 0), "each read to its end");
+    assert_eq!(counted(100), (json!(2), json!(0), 0), "more room than all of them can give: said at once, and nothing is read");
+    assert_eq!(counted(16), (json!(0), json!(0), 0), "all the room they can give: each read to its end");
 }
 
 /// A model that is a folder is one copy: it goes whole, and is as its file that binds it most.

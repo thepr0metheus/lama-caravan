@@ -11,6 +11,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { OnDemandGroup, OnDemandMembership } from "./on-demand.js";
 import { Button, Menu, Meter, RackLegend, Switch } from "./ui-parts.js";
 import { errorWords, t } from "./i18n.js";
+import { OnDemandJoin } from "./on-demand-joins.js";
 import { OnDemandMember } from "./on-demand-member.js";
 import { OnDemandNameClock } from "./on-demand-name-clock.js";
 export { OnDemandMember };
@@ -40,11 +41,12 @@ export class OnDemandList {
    * @param carry the assembly the rack's drag carries and the place under the pointer (on-demand-drop.js OnDemandCarry); null while none is
    * @param ceilings the page's OnDemandCeilings: where the RAM limit of a build that stands is asked and kept (machine-builds-list.js); none —
    *   only a limit written in the build's settings is said
+   * @param nameOf an assembly's id → its name on this page, "" where the page has none: one that waits to join stands under the name it has in the list
    */
   constructor({ groups = [], said = null, node = null, admin = false, panels = new Set(), typed = new Map(), busy = new Set(), words = new Map(),
-                switchRefusal = () => "", blocked = new Set(), openMenu = "", carry = null, refusal = null, ceilings = null } = {}) {
+                switchRefusal = () => "", blocked = new Set(), openMenu = "", carry = null, refusal = null, ceilings = null, nameOf = () => "" } = {}) {
     Object.assign(this, { groups: Array.isArray(groups) ? groups : [], said, node: node || {}, admin: !!admin, panels, typed, busy, words,
-                          switchRefusal, blocked, openMenu, carry, refusal, ceilings });
+                          switchRefusal, blocked, openMenu, carry, refusal, ceilings, nameOf });
     this.membership = new OnDemandMembership(this.groups, said?.answer);
     this.reports = new Map();
     for (const group of this.groups) {
@@ -143,7 +145,13 @@ export class OnDemandList {
     const verdict = this.carriable && !group.unreadable ? drag?.verdict(group) : null;
     const target = verdict && verdict !== "same" ? this.dropItem(group, members.length, verdict, drag) : null;
     const head = this.headItem(group, cardOf, target);
-    return [head, ...members.map(member => this.memberItem(member, rowOf)), this.endItem(group)];
+    return [head, ...this.joinItems(group), ...members.map(member => this.memberItem(member, rowOf)), this.endItem(group)];
+  }
+
+  /** Those that wait to join the group, and those it did not take. */
+  joinItems(group) {
+    const press = this.admin ? { disabled: this.busy.has(OnDemandList.groupKey(group.id)) } : null;
+    return group.joins.flatMap((row) => new OnDemandJoin(row, this.nameOf(row.cellId)).items(group.id, press)).map((item) => OnDemandList.itemOf(group, "in", item));
   }
 
   /** An item of the group's section: its look a class of the list's own (`top`, `in`, `end`: machine.css draws the section's frame by them), and

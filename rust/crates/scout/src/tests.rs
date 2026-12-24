@@ -336,6 +336,11 @@ impl HeldController {
         self
     }
 
+    /// The library has these bytes under the name `path` from now on.
+    pub fn has(&self, path: &str, bytes: &[u8]) {
+        self.moves(|held| held.files.insert(path.to_string(), bytes.to_vec()));
+    }
+
     /// The file `path` comes up to `bytes` bytes, and there its copy stands.
     pub fn holds(&self, path: &str, bytes: usize) {
         self.moves(|held| held.upto.insert(path.to_string(), Some(bytes)));

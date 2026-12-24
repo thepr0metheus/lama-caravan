@@ -8,7 +8,7 @@ use crate::models::cache_off::CacheOff;
 use crate::models::files::{DownloadedFiles, Resolved, SplitGguf};
 use crate::models::folders::Folders;
 use crate::models::relocate::Relocation;
-use crate::models::reservations::RoomAsked;
+use crate::models::reservations::{NoRoom, RoomAsked};
 use crate::models::shared::SharedCopy;
 use crate::models::shelf::{Shelf, ShelfParts};
 use crate::models::space::SpaceUnder;
@@ -28,7 +28,7 @@ use std::time::Duration;
 pub type Progress = Arc<dyn Fn(&str, Map<String, Value>) + Send + Sync>;
 
 /// Makes room for whoever asks; the second argument reads what the disk has free. Room now, or the words of why there is none.
-pub type RoomMaker = Arc<dyn Fn(&RoomAsked<'_>, &dyn Fn() -> Option<u64>) -> Result<(), String> + Send + Sync>;
+pub type RoomMaker = Arc<dyn Fn(&RoomAsked<'_>, &dyn Fn() -> Option<u64>) -> Result<(), NoRoom> + Send + Sync>;
 
 /// Where one file sits in the whole copy of a start: the bytes of the plan's files before it, and the whole plan's bytes. The cell's bar counts
 /// the whole volume it must bring (every part, the projector, the draft), not the file it is on (issue #262).

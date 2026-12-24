@@ -73,7 +73,8 @@ export class OnDemandView {
     const openMenu = this.doc.querySelector?.('[data-t="on-demand-list-menu"] > .ui-menu-list:not([hidden])')?.parentElement?.dataset?.tId;
     return new OnDemandList({ groups: node ? this.groups().forHost(node.id) : [], said: this.read(), node, admin: this.admin(),
                               panels: this.panels, typed: this.typed, busy: this.listBusy, words: this.listWords, carry: this.drop.carry, refusal: this.drop.refusal,
-                              switchRefusal: (groupId) => this.switchRefusal(groupId), blocked: this.listBlocked, openMenu, ceilings: this.ceilings });
+                              switchRefusal: (groupId) => this.switchRefusal(groupId), blocked: this.listBlocked, openMenu, ceilings: this.ceilings,
+                              nameOf: (cellId) => this.name?.(cellId) || "" });
   }
 
   /** The line of each assembly of a group in the list, written in place on the monitor's beat (OnDemandList.paint): its slice counts down and its
@@ -247,6 +248,7 @@ OnDemandView.LIST_PRESSES = {
   switch: (view, said) => view.switchGroup(said.odListGroup, "switch", "", said.odListOn === "true"),
   "take-and-switch": (view, said) => view.switchGroup(said.odListGroup, "take-and-switch", said.odListCell),
   "stop-and-switch": (view, said) => view.switchGroup(said.odListGroup, "stop-and-switch", said.odListCell),
+  "end-join": (view, said) => view.endJoin(String(said.odListGroup || ""), String(said.odListCell || "")),
   // The cross goes with the words it closes. The keyboard steps to the group's «…» before the drawing, which keeps it there: a control the drawing
   // does not find again sends it to the drawer's own tab (machine-drawer.js `resume`).
   "dismiss-drop": (view, said) => {
@@ -359,6 +361,14 @@ OnDemandView.prototype.leaveGroup = async function leaveGroup(groupId, cellId) {
     refused: (err) => t("onDemandLeaveRefused", { error: errorWords(err) }),
     taken: (said) => { if (said?.stopped?.ok === false) this.listWords.set(key, t("onDemandRemoveNotStopped", { error: String(said.stopped.error || "") })); },
   });
+};
+
+/** «Cancel» of an assembly that waits to join the group, and «Close» of a refusal somebody has read: its line goes (issue #763). Nothing of it runs for the
+ *  group yet, so nothing is stopped and nothing asked. One that joined meanwhile stays where it is, and the controller says so. */
+OnDemandView.prototype.endJoin = async function endJoin(groupId, cellId) {
+  if (!groupId || !cellId) return false;
+  return this.listWrite(OnDemandList.groupKey(groupId), "/api/on-demand/group/remove", { groupId, cellId, waiting: true },
+                        { refused: errorWords, focus: () => this.focusList(groupId, "on-demand-list-menu", "[data-ui-menu-toggle]") });
 };
 
 export const ON_DEMAND = new OnDemandView();

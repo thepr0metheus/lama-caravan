@@ -90,13 +90,8 @@ impl<'req> BuildSave<'req> {
             return Err(AppError::with_status("The assembly changed. Reopen Settings and check its current configuration.", 409)
                 .said("buildRecoveryChanged", [] as [(&str, &str); 0]));
         }
-        let changed = |read: &Value| {
-            existing.is_none_or(|slot| {
-                BuildBefore::of(slot) != BuildBefore::of(read)
-                    || [BuildValues::KEY, "hostId", "model"].into_iter().any(|key| slot.get(key) != read.get(key))
-            })
-        };
-        Ok(self.started.filter(|read| changed(read)).map(|_| existing.cloned().unwrap_or(Value::Null)))
+        let changed = self.started.filter(|read| BuildRead::changed(read, existing));
+        Ok(changed.map(|_| existing.cloned().unwrap_or(Value::Null)))
     }
 
     /// The values this save keeps on build `slot`, as the save leaves its fields and its engine ID: none where it sends none (`null`

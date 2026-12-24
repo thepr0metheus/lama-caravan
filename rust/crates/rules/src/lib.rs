@@ -38,6 +38,7 @@ pub mod engine_trial;
 pub mod entry_models;
 pub mod entry_refusal;
 pub mod entry_socket;
+pub mod group_copies;
 pub mod homes_before;
 pub mod keepalive;
 pub mod key_entry;
@@ -118,6 +119,7 @@ pub use engine_trial::{
 pub use entry_models::{EntryModels, Pick};
 pub use entry_refusal::EntryRefusal;
 pub use entry_socket::EntrySocket;
+pub use group_copies::GroupCopies;
 pub use homes_before::{HomeBefore, HomesBefore};
 pub use keepalive::Keepalive;
 pub use key_entry::{KeyEntry, KeyMiss};

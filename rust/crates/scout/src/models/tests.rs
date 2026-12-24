@@ -1903,7 +1903,7 @@ fn a_copy_that_would_not_fit_is_refused_before_a_byte_is_written() {
     let (heard, models) = (Arc::clone(&asked), Arc::downgrade(&rig.models));
     rig.models.room_comes_from(Arc::new(move |asked, free| {
         heard.lock().unwrap().push((bytes_of(&models, asked), asked.label.to_string(), free()));
-        Err(format!("the keeper's words for {}", asked.label))
+        Err(format!("the keeper's words for {}", asked.label).into())
     }));
     let refused = rig.models.ensure(A, &Fetch::default()).unwrap_err();
     assert!(refused.message.contains("the keeper's words for a-Q4.gguf"), "{refused:?}");
@@ -1965,7 +1965,7 @@ fn rooms_asked(models: &Arc<ModelFetcher>, room: fn(&str) -> Result<(), String>)
     let (heard, of) = (Arc::clone(&asked), Arc::downgrade(models));
     models.room_comes_from(Arc::new(move |asked, _| {
         heard.lock().unwrap().push((bytes_of(&of, asked), asked.label.to_string()));
-        room(asked.label)
+        Ok(room(asked.label)?)
     }));
     asked
 }
@@ -2657,6 +2657,9 @@ mod wanted_tests;
 #[path = "pair/tests.rs"]
 mod pair_tests;
 
+#[path = "search/tests.rs"]
+mod search_tests;
+
 #[test]
 fn a_work_shelf_keeps_completed_parts_of_a_first_start_across_a_scout_restart() {
     let rig = Rig::new("work-staged-restart");
@@ -3115,12 +3118,12 @@ fn held_rig(name: &str) -> (Rig, PathBuf) {
 fn a_group_s_copy_stands_protected_while_the_shelf_holds_the_word_for_it() {
     let (rig, work) = held_rig("held-protected");
     let (held, other) = (copy_on(&rig.work_models, A, 30), copy_on(&rig.work_models, B, 30));
-    let asked = rig.work.hold_and_bring("c30301", &[A.to_string()], None).unwrap();
+    let asked = rig.work.hold_and_bring("c30301", &[A.to_string()], None, None).unwrap();
     assert_eq!(asked["needBytes"], 0, "the copy is here already, so nothing is left to bring");
     assert_eq!(asked["files"], 1);
     // Asked twice — the assembly's settings were changed, the group was switched and switched back — the shelf is asked
     // for the same files and brings none of them: what stands on it is not what it copies a second time.
-    assert_eq!(rig.work.hold_and_bring("c30301", &[A.to_string()], None).unwrap()["needBytes"], 0);
+    assert_eq!(rig.work.hold_and_bring("c30301", &[A.to_string()], None, None).unwrap()["needBytes"], 0);
     assert!(rig.work.protected().contains(&Resolved::of(&held)), "the held copy is not a thing to make room from");
     // The same file on a shelf that was never asked to hold it is only a copy among copies.
     assert!(!rig.keeper.protected().contains(&Resolved::of(&rig.cache.join(A))), "nothing was asked of the model cache");
@@ -3138,7 +3141,7 @@ fn a_group_s_copy_stands_protected_while_the_shelf_holds_the_word_for_it() {
 fn the_word_holds_a_copy_after_the_log_of_starts_forgot_its_assembly_entirely() {
     let (rig, _) = held_rig("held-beyond-the-log");
     let held = copy_on(&rig.work_models, A, 30);
-    rig.work.hold_and_bring("c30302", &[A.to_string()], None).unwrap();
+    rig.work.hold_and_bring("c30302", &[A.to_string()], None, None).unwrap();
     // Twenty-one other assemblies start one after another: the log keeps its twenty and forgets the first of these, and it never spoke of
     // the held one at all — the copy of an assembly of a group is not a start.
     for i in 0..=ModelUses::LIMIT {
@@ -3160,7 +3163,7 @@ fn a_shelf_that_cannot_take_the_copies_refuses_in_its_own_words_before_a_byte_an
     rig.disks.has_free(&work, 1 << 30);
     let refused = rig
         .work
-        .hold_and_bring("c30303", &[B.to_string()], Some(&json!({ B: { "size": 40i64 << 30 } })))
+        .hold_and_bring("c30303", &[B.to_string()], Some(&json!({ B: { "size": 40i64 << 30 } })), None)
         .expect_err("a shelf with no place for a copy says so at the add, not at a start");
     assert_eq!(refused.status, 409);
     assert!(refused.message.starts_with("no room for the copies of c30303"), "{refused}");
@@ -3169,7 +3172,7 @@ fn a_shelf_that_cannot_take_the_copies_refuses_in_its_own_words_before_a_byte_an
 
     // A machine where nobody chose the fast disk is not a shelf to bring anything to, and says it in the words a start hears.
     let naked = Rig::new("held-no-folder");
-    let nowhere = naked.work.hold_and_bring("c30304", &[A.to_string()], None).expect_err("no folder chosen: no copies");
+    let nowhere = naked.work.hold_and_bring("c30304", &[A.to_string()], None, None).expect_err("no folder chosen: no copies");
     assert_eq!(nowhere.status, 409);
     assert!(nowhere.message.contains(Shelf::UNCHOSEN_WORK), "{nowhere}: the same words the start of this assembly would hear");
     assert_eq!(
@@ -3185,7 +3188,7 @@ fn a_group_copy_that_is_still_coming_counts_against_the_next_ask() {
     rig.disks.has_free(&work, 22 << 30);
     CacheKeeper::pair(&rig.keeper, &rig.work);
     let _active = rig.work_models.reserve(&[A.into()], &[(A.into(), 1 << 30)].into(), "first", &Wanted::default()).unwrap();
-    let error = rig.work.hold_and_bring("c30302", &[B.into()], Some(&json!({ B: { "size": 2i64 << 30 } }))).unwrap_err();
+    let error = rig.work.hold_and_bring("c30302", &[B.into()], Some(&json!({ B: { "size": 2i64 << 30 } })), None).unwrap_err();
     assert_eq!(error.status, 409);
     assert!(error.message.contains("Nothing was copied"), "{error}");
     assert!(!work.join(B).exists());
@@ -3213,8 +3216,10 @@ fn a_running_assembly_that_left_its_group_keeps_its_copy_until_it_stops() {
 fn the_model_cache_keeps_no_word_for_a_group_and_says_so_in_words() {
     let rig = Rig::new("held-cache-shelf");
     rig.ours(A, &[b'x'; 10]);
-    let refused =
-        rig.keeper.hold_and_bring("c30305", &[A.to_string()], None).expect_err("a group asks for the fast disk, not the cache");
+    let refused = rig
+        .keeper
+        .hold_and_bring("c30305", &[A.to_string()], None, None)
+        .expect_err("a group asks for the fast disk, not the cache");
     assert_eq!(refused.status, 409);
     assert!(refused.message.contains("keeps no copies for an on-demand group"), "{refused}");
     assert!(
@@ -3233,7 +3238,7 @@ fn the_model_cache_keeps_no_word_for_a_group_and_says_so_in_words() {
 fn the_scratch_of_a_held_assembly_stands_with_the_copy_it_was_made_from() {
     let (rig, work) = held_rig("held-scratch");
     copy_on(&rig.work_models, A, 4);
-    rig.work.hold_and_bring("c30306", &[A.to_string()], None).unwrap();
+    rig.work.hold_and_bring("c30306", &[A.to_string()], None, None).unwrap();
     let pack = work.join(".cells/c30306");
     fs::create_dir_all(&pack).unwrap();
     fs::write(pack.join("pack.bin"), [b'x'; 10]).unwrap();
@@ -3248,7 +3253,7 @@ fn the_scratch_of_a_held_assembly_stands_with_the_copy_it_was_made_from() {
 fn a_stop_and_a_tight_limit_leave_an_assembly_of_a_group_on_its_shelf() {
     let (rig, work) = held_rig("held-stop");
     let (held, ordinary) = (copy_on(&rig.work_models, A, 30), copy_on(&rig.work_models, B, 2 << 30));
-    rig.work.hold_and_bring("c30307", &[A.to_string()], None).unwrap();
+    rig.work.hold_and_bring("c30307", &[A.to_string()], None, None).unwrap();
     for (cell, file) in [("c30307", A), ("c30308", B)] {
         rig.work.uses.begin(cell, &[file.to_string()]);
         rig.work.uses.commit(cell);
@@ -3350,7 +3355,7 @@ fn model_disk_counts_shared_copies_once_and_protects_the_previous_promise() {
     let first = rig.models.reserve(&[A.into()], &plan, A, &Wanted::default()).unwrap();
     let second = rig.models.reserve(&[A.into()], &plan, A, &Wanted::default()).unwrap();
     rig.work.hold("prior", &[C.into()]);
-    let refused = rig.work.hold_and_bring("prior", &[B.into()], Some(&json!({B:{"size":5}}))).unwrap_err();
+    let refused = rig.work.hold_and_bring("prior", &[B.into()], Some(&json!({B:{"size":5}})), None).unwrap_err();
     assert!(refused.message.contains("missing 2 bytes"), "{refused}");
     assert_eq!(rig.work.held_facts()["cells"][0]["files"], json!([C]));
     drop(first);
@@ -3364,7 +3369,7 @@ fn asks_room(rig: &Rig, file: &str, bytes: u64, free: &dyn Fn() -> Option<u64>) 
     let patience = Patience { until: rig.models.clock.monotonic() + super::comparison::Comparison::RPC, go_on: &|| true };
     let file_at = rig.cache.join(file);
     let asked = RoomAsked { label: file, what: RoomFor::File(&file_at, bytes), patience: &patience };
-    rig.models.room_maker.get().unwrap()(&asked, free)
+    rig.models.room_maker.get().unwrap()(&asked, free).map_err(|no| no.refusal.message)
 }
 
 fn versioned(head: &str) -> Vec<u8> {
@@ -3795,7 +3800,7 @@ fn model_disk_legacy_timeout_only_finishes_the_read_and_reuses_the_proof() {
         rig.clock.pass(1);
         asks.join().unwrap()
     });
-    assert_eq!(result.err().unwrap().status, 409);
+    assert_eq!(result.err().unwrap().refusal.status, 409);
     // Whoever asked was told to ask again: the comparison waits for them, however long that takes.
     for _ in 0..20 {
         rig.clock.pass(1);
@@ -3831,10 +3836,10 @@ fn model_disk_legacy_group_verification_releases_other_assemblies() {
     for root in [&work, &rig.cache] {
         rig.disks.has(root, Some(disk_at("/data", ModelFetcher::LEFT_FREE)));
     }
-    let local = rig.ours(A, b"GGUF");
+    let local = rig.ours(A, b"GGUX");
     rig.work.hold("group", &[C.into()]);
-    let error = rig.work.hold_and_bring("group", &[B.into()], Some(&json!({B:{"size":5}}))).unwrap_err();
-    assert!(error.message.contains("missing 1 bytes"), "{error}");
+    let error = rig.work.hold_and_bring("group", &[B.into()], Some(&json!({B:{"size":4}})), None).unwrap_err();
+    assert!(error.message.contains("missing 4 bytes"), "{error}");
     assert!(unlocked.load(Ordering::SeqCst));
     assert!(rig.work.arrivals.lock().unwrap().is_empty());
     assert_eq!(rig.work.held_facts()["cells"][0]["files"], json!([C]));

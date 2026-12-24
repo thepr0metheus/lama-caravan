@@ -2245,6 +2245,8 @@ fn train_repeat_pair_rechecks_new_occupants_before_the_next_tick() {
 #[path = "transfer/tests.rs"]
 mod transfers;
 
+#[path = "leaving/tests.rs"]
+mod leaving;
 #[path = "page/tests.rs"]
 mod page;
 

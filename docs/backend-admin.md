@@ -1370,17 +1370,43 @@ An unfinished file or folder of a scout that ended in the middle of a copy goes 
 model clears its unfinished files before it counts the room. The part of a split model whose other parts never came is an ordinary copy once
 nobody brings it or waits for it.
 
-Both shelves share one comparison worker. The scout reads whole files in the order they go and stops when enough bytes qualify. Launch, report and
-upgrade alone need no comparison. The scout caches up to 4096 results in memory for unchanged local instances, URLs and source versions. It checks
+Both shelves share one comparison worker. The scout reads whole files in the order they go and stops when enough bytes qualify. It reads none when
+all the copies that may go do not make the room together: whoever asks hears that at once. Launch, report and upgrade alone need no comparison. The scout caches up to 4096 results in memory for unchanged local instances, URLs and source versions. It checks
 the open file and its path by device, inode, length, link count and nanosecond change and modification times, before and after the read.
 
 A preview asks about every copy on the disk, also when there is room, and writes nothing down. It names those that would go, each with `why`,
 and the copies found not to match the library, each with its word (`unpaired`). Two counts say what that list leaves out: `alike`, the copies
 compared by their first 32 MiB only, which may still differ further on, and `unknown`, those nobody can tell of. A copy is read whole once its
-turn to go comes, so a preview for more room than the disk has reads every copy that may go. A preview or a group admission lasts 45 seconds at
-most, whatever the library does: the entry of the home network ends any answer after 60. On timeout it returns 409. The current comparison can finish in memory
+turn to go comes. A preview for more room than all the copies can give is answered at once, with what is missing (`missingBytes`); one for so
+much less reads every copy that may go. A preview lasts 45 seconds at most, whatever the library does: the entry of the home network ends any
+answer after 60. On timeout it returns 409. The current comparison can finish in memory
 for a retry, with no deferred reservation or deletion. Starts and background comparisons have a three-hour budget with a 30-second stream
 read timeout. An actual admission checks reservations, protection, source versions and disk space again.
+
+The room for the copies of a group is looked for by itself (`models/search.rs`, #763). The ask names the seconds it waits for an answer,
+`answerWithin`. When they are over and the look goes on, the answer is `checking`: the copy that is compared, the bytes of it and those
+compared so far, or `{}` while no copy is. The look also finds out what has yet to come: the make-up of a folder, and the length of a file the
+ask names none of, are questions to the library, and an ask waits for none. Each ask gives the look 60 seconds more. A look nobody asks about
+ends, its comparison and its questions with it, and what it reserved is free. Nothing is held, and no copy comes, before an ask hears that there
+is room. Old copies may go before that: the look deletes them as it finds the room, and they do not come back when nobody takes it.
+`let-go` ends the look, and so does an ask for other files, or for the same ones of another size: the room is for what was weighed (`needBytes`).
+The look is in memory: after a restart of the scout the next ask begins it again. Copies on their way for the same assembly are ended by nobody, so
+an ask for other files is answered `checking` with `coming` until those came, unless the other files are all here. A controller of before names
+no seconds. It is answered as it was: on the thread of its request, the comparison for 45 seconds at most, 409 on timeout, and the
+comparison goes on for the next press.
+
+A refusal that a person meets has a key beside its words (`rules::GroupCopies`), for the page to say it in the reader's language:
+
+| key | what it says |
+|---|---|
+| `modelDiskNoRoom` | There is no room, in GiB: `need`, `free`, `reserve`, `missing`. `missing` is what lacks with every old copy that may go gone already, and those the library said nothing about with them: so it may be less than the other three come to, and the page's words say so. It is said at once, whether the library answers or not. |
+| `modelLibrarySilent` | The library did not say what has to come, or whether an old copy may go, and three more looks, after 5, 15 and 30 seconds, met the same. That is no word on the room. |
+| `modelFileNotInLibrary` | The library has no such file or folder (404), or the file is empty there. `file`: its name in the library. |
+| `modelFolderNotListed` | The library has the folder and hands it to no machine: too many files, or a link that leads out (403, 409, 413). `file`: as above. |
+| `modelFileNotOurs` | In the place of a copy lies a file or a folder the scout did not bring. `file`: its whole path on the machine. |
+| `modelFolderMoving` | The folder of the models is being moved. |
+
+The others are said in English as before: a disk that is gone or changed under the look, and a request no controller makes. A start keeps its words.
 
 Work on files ends with whoever needs it (#763). A start asks whether its cell still stands wherever it waits: for a
 comparison, for room, for another start's copy of the same file, between two tries, and twice a second while an answer
@@ -1452,7 +1478,8 @@ shelves with their records; a scout older than that, one whose shelf refuses (a 
 is taken, a start is bringing its model) and one that does not answer are said so in the job, and the rename stands.
 
 Since 2026-12-01 (#303, epic #299) the shelf of an on-demand group's machine is also told what to keep for assemblies that are not its own.
-`hold_work(host, request)` → `POST /api/llama-node/cache/work/hold` asks it to hold one assembly's copies and bring them now, and the body is
+`hold_work(host, request, within, limit)` → `POST /api/llama-node/cache/work/hold` asks it to hold one assembly's copies and bring them now, and to
+answer `within` so many seconds though it still looks for the room (issue #763); the request itself waits `limit`. The body is
 that assembly's own start request: which files an assembly reads is its start's answer (`StartRequest::files`), and a list of files kept
 beside the start is a second fact that would one day disagree with the first. The body is built by the same builder as the start,
 `ScoutStart::of_group` — the whole story, 2026-12-01: the ask goes before the assembly is written into the group, so a payload built from the
@@ -1461,16 +1488,18 @@ one place, `ScoutStart::work_disk`, before the start goes one of its two ways: b
 (issue #756). Until then only the runner's way said it, and a group refused every build on an ID with a line of its own. A start by such a line reads
 no `cell.work_folder` of its engine's package: those words are about the line the runner writes. So outside a group it says no `workFolder` and stays as
 it was, and in a group it says it for the group. A trial says it for no group. `let_work_go(host, cell)` →
-`POST /api/llama-node/cache/work/let-go` takes the word back. Neither deletes anything. The ask comes when the assembly joins the group
+`POST /api/llama-node/cache/work/let-go` takes the word back and deletes nothing. The ask may cost old copies, as a start's own may: they go where the
+files do not fit beside them, and they are gone though the wait is cancelled or the group refuses the assembly after all. The ask comes when the assembly joins the group
 (`OnDemandGroups::hold_copies`, before anything of the change is written) and is taken back when it leaves, so the operator hears «this disk
 has no place for them» at the add, in the shelf's words (409, the group left exactly as it stood), and not at the first request that waited
-minutes for a copy. A group of no assembly asks nothing of a disk: the ask comes with the first assembly put in it. A machine with no folder
+minutes for a copy. Where the machine still looks for the room, the assembly waits to join («who joins a group», below). A group of no assembly asks nothing of a disk: the ask comes with the first assembly put in it. A machine with no folder
 for a group's files is said earlier still, in the list of groups (`admits`, issue #756): `GroupRules::admit` (`on_demand/verdicts.rs`) asks the
 rules of a join and last `ModelCache::refuse_without_work`, the function the add refuses by, on the same record of the machine. The add keeps
 its own order — its rules, the group's card where it is switched on in the same change, the folder, the shelf — and a move between two groups
-of one machine asks for no folder. What only the machine says is heard at the add alone: no room, no size of a file the library has no more, a
-file in its place that the caravan did not bring, and what is over by itself — the shelf's folder is moving, the copies of an earlier ask are
-still coming, an old copy is compared with the library to free its place. The shelf keeps the word
+of one machine asks for no folder. What only the machine says is heard at the add, or at the end of a wait: no room, a model the library has no more, a
+file in its place that the caravan did not bring, a library that does not answer, a folder of models that is being moved (the table of keys above). Two
+refusals of before are waits since #763, but from a scout of before: an old copy compared with the library to free its place, and the copies of an earlier
+ask that are still coming. The shelf keeps the word
 in its `state.json` (`workHeld`), by the assembly's name, and **not** in the log of starts — that log holds twenty starts, and a group's copy
 is not held for twenty starts — so the files of an assembly of a group, and what a cell was made from them, are never what a trim or another
 copy gives its place up to, whether the log remembers the assembly or forgot it entirely. `ModelCacheFacts::held` keeps the shelf's report of
@@ -2497,6 +2526,73 @@ else where the switch itself opened its card; while it loads it is `held`, whoev
 
 A pair of cards (`pairs.rs`) is given as before: its cards are cleared one resident at a time, by the pauses alone.
 Tests: `switch/several/`, `switch/reading/`, `switch/rare/`, `switch/fallen/`, `switch/silent/`, rules' own in `rules/src/on_demand.rs`.
+
+## `fleet/on_demand/` — who joins a group, who waits to, and who leaves it
+
+An assembly joins a group once its machine keeps its files (`shelf.rs`, #303). To find the room for them the machine may have to compare old copies
+with the library, minutes of it. Before #763 the add held the groups' one lock all that time: no group of the fleet changed its model, the list of groups
+did not answer, and the entry of the home network ended the add itself after 60 s. Now a press waits for no comparison, and none of the doors below asks
+a machine under that lock.
+
+**The add** (`joining.rs`). The rules of a join are held to the document first, then the machine is asked, and the rules once more as the assembly is
+written (`let_in`). A group made with assemblies in it goes the same way. The machine is told to look for 3 s, all the assemblies of one request together
+(`Ask::PRESS`). That is no limit of the press: it first waits for the turn of its assembly (below), and a machine that takes the request and says nothing has
+120 s for each assembly. The entry of the home network ends such a press after 60 s, and it goes on here. What the machine says (`Held`):
+
+| it says | what it is | what comes of it |
+|---|---|---|
+| `Taken` | it keeps the files, and they are on their way | the assembly is in the group |
+| `Checking` | it still looks for the room, or brings the files of the assembly's former settings first | the assembly waits |
+| `Refused` | 409: no room, a silent library, a file that is not its own | the refusal of the add; the group is as it was, and what this request had been promised is taken back |
+| `Skipped` | a scout of before #303, or settings that make no start | the assembly is in the group, and its files come at its first start |
+| `Silent` | no answer, or 5xx | the assembly is in the group, and its files come at its first start; one that waits already waits on, pressed again or not |
+
+An answer settles only what the machine was asked (`BuildRead`, `Comes::Outdated`). The assembly's settings, its engine ID or an alias of its line may be saved while the
+machine answers: then neither «I keep them» nor a refusal says anything of the files of now. The assembly waits, the machine lets go of the files of before, and
+the next look of the pass asks for those of now. The folder for the models of groups is looked at once more too: where the machine has none by then, the add is refused.
+All of it is compared in the very write that acts on it (`HeldCopies::waits`), a refusal and the end of a row too: nothing read under the lock before is taken for what
+stands there now. After a refusal the rest of a list is not asked for. Where it was of files of before, they all wait, and the pass asks.
+
+**A wait** (`pending.rs`) is a row of `topology.onDemandJoins`, by the assembly's id: `{groupId, switchOn}`. It outlives the page and a restart of the
+controller. The section stands apart from the groups' records, so a controller of before reads the groups as it did and writes back the section it does
+not know. An assembly waits for one group: an add to another is refused (`onDemandJoinWaits`). An import of settings brings no row (`settings/import.rs`).
+
+**The pass over those that wait** (`joins.rs`) goes once a second, on a thread of its own: a slow machine holds up no pass of the switch. It asks each
+machine again and has its answer at once; one that hangs keeps the others that wait for 15 s (`Ask::AGAIN`). No door that changes a group, an assembly or a card
+knows of a wait: the rules are held to the document anew at every ask.
+
+- The group or the assembly is no more: the row goes, and the machine is told to keep nothing.
+- The group went to another machine with all of its machine's while the old one was asked: that answer is of a disk the group has left. It lets nobody
+  in and refuses nobody (`Kept::still_there`); the row stands, and the next look asks the machine the group is on. An add is refused then
+  (`onDemandJoinGroupLeft`): whoever pressed is there to press again.
+- A rule says no by now — another machine, the processor, a name another of the group answers to, no folder chosen: the wait ends in the words of that rule.
+- The settings changed: the ask names the files of the settings of now, and the machine looks for those. Files of the former settings that are on their way
+  come first (`coming` in the list): nobody ends them.
+- What runs on the cards is weighed only as the assembly joins.
+- The machine does not report or answers with an error: it is said (`silent`), and the wait goes on.
+- The machine keeps the files: the assembly joins by the rules of an add. The group comes on with it where the add asked for that and nobody pressed the
+  group's switch since. The last press wins: one of the switch, while the machine still answers the add (`Presses`) or during the wait (`Pending::switched`), takes that wish
+  back. The same add pressed again takes nothing from the wait: it may add the wish.
+
+A refusal stands in the row (`refused`: `{error, key?, params?}`) until somebody has read it: `POST /api/on-demand/group/remove` with `waiting`, or another
+add. It goes without a reader where the assembly is a group's by now, and where its group is gone from the document: a controller of before deleted it, or
+a settings file came without it. What the machine said last, the copy and how far, is the pass's own memory (`Looks`): after a restart it is asked again in a second. The list
+says all of it as `joining` (`GroupRules::joining`). The assemblies of a group that went to another machine with all of its machine's have a row too, `moved`:
+the pass tells the new machine to keep their files. It is in no list, and a refusal of it is a line of the journal.
+
+**Turns** (`turns.rs`). What the document says of an assembly's group and what the machine heard last of its files change together. The doors that change both
+wait for each other assembly by assembly: an add, a group made, a removal, a group deleted, an assembly deleted, a move to another machine, the pass. A turn is taken
+before the groups' lock and never under it; the lock is held for the writing alone. A late «let go» cannot undo a newer «keep»: `take_back` reads
+the document in the assembly's turn, and says nothing to a machine one of whose groups holds the assembly or waits for it. A removal takes the turn of
+the group as well: until the assembly has stopped, its card is not free, and the switch passes that group over.
+
+**Who leaves** (`leaving.rs`). `Leaving` says what it does to the machine: `Stops` the assembly there, `Kept` — it is gone from that machine, and no stop is sent —,
+`Waited` — it was no assembly of the group yet —, or `Read`, a refusal somebody closed. An assembly that is deleted leaves its group too, and the machine of
+that group is told, not the one the assembly stood on last.
+
+Two places still ask a machine under the groups' lock. «Stop it and switch on» (`clearing.rs`) does it on purpose: the assembly it stops may join no group
+meanwhile. The switch asks the machines of its own swaps (`hands.rs`).
+Tests: `copies/`, `copies/waits/`, `switch/leaving/`.
 
 ## `fleet/on_demand/page_talk.rs`, `fleet/on_demand/page_messages.rs`
 

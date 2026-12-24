@@ -13,8 +13,8 @@ use crate::domain::aliases::AliasIdsMove;
 use crate::domain::launch_sets_migration::LaunchSetsMigration;
 use crate::fleet::{
     cell_schedule::CellSchedule, default_cells_retired::DefaultCellsRetired, gpu_driver::GpuDriver, launch_lines::LaunchLines,
-    listen_address_retired::ListenAddressRetired, machine_rows::MachineRows, on_demand::OnDemandSwitch,
-    remote_cells::RemoteCells, reports::FleetReads,
+    listen_address_retired::ListenAddressRetired, machine_rows::MachineRows, on_demand::OnDemandGroups,
+    on_demand::OnDemandSwitch, remote_cells::RemoteCells, reports::FleetReads,
 };
 use crate::models::model_list::ModelList;
 use crate::models::moves::runner::MoveRunner;
@@ -383,6 +383,7 @@ impl Startup {
         Self::said_if_refused("gpu-driver-watch", GpuDriver::start_thread(&self.app));
         Self::said_if_refused("cell-schedule", CellSchedule::start_thread(&self.app));
         OnDemandSwitch::watch(&self.app);
+        OnDemandGroups::watch_joins(&self.app);
     }
 
     fn said_if_refused(name: &str, started: std::io::Result<()>) {

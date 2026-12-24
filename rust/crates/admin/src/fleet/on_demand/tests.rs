@@ -6,6 +6,7 @@
 use super::admission::Gone;
 use super::beside::MachineStarts;
 use super::demand::{Demand, OutputDemand};
+use super::leaving::Leaving;
 use super::switch::{GroupSwap, SwapPhase};
 use super::*;
 use crate::fleet::machine_models::MachineOutputs;
@@ -1706,6 +1707,8 @@ fn peer_proof(model: &str) {
     create().unwrap();
 }
 
+#[path = "copies/tests.rs"]
+mod copies;
 #[path = "transfer/tests.rs"]
 mod transfers;
 #[path = "verdicts/tests.rs"]

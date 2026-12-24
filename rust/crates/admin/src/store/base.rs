@@ -139,6 +139,8 @@ impl Store {
     /// A change of the document, in memory: the file takes it with its next write (`keep`); the follower sees it before the lock goes.
     /// A change that panics is not told: what it left is no finished change, and the next one tells the whole document.
     pub fn change<R>(&self, edit: impl FnOnce(&mut Document) -> R) -> R {
+        #[cfg(test)]
+        crate::tests::Meanwhile::comes();
         let mut doc = self.locked();
         self.touched.store(true, Ordering::SeqCst);
         let result = edit(&mut doc);

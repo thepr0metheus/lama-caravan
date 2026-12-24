@@ -132,14 +132,11 @@ fn a_copy_of_a_file_no_library_has_and_nobody_reads_is_free() {
     }
 }
 
-/// A controller just started has not looked at its libraries yet, and its door gives no file of theirs until it has.
+/// A controller just started has not looked at its libraries yet, and a machine asks right then: its look for room goes on over a restart.
 #[test]
-fn a_library_nobody_looked_at_yet_has_its_file_all_the_same() {
-    let shelves = Shelves::new("not-looked-at");
+fn a_controller_just_started_looks_at_its_libraries_before_it_speaks_of_a_copy() {
     let there = "Other/maker/Q8/other-Q8.gguf";
-    shelves.stays(Unpaired::Unknown, there, "the door has no file for it, and it lies there");
-    StoreRegistry::of(&shelves.app).library_files(false, true);
-    assert_eq!(shelves.beside(there), Some(MachineCopy::FREE.word().to_string()), "looked at");
+    assert_eq!(Shelves::new("just-started").beside(there), Some(MachineCopy::FREE.word().to_string()));
 }
 
 /// The rule deletes the last copy of a model, so it goes out held: the machines show what it would take, and take nothing by it.

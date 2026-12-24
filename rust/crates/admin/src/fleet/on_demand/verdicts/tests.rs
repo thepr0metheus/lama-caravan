@@ -7,19 +7,21 @@ fn disks(app: &App, cache: &Value) {
     app.admin.change(|doc| doc["topology"]["hosts"]["hotel"]["modelCache"] = cache.clone());
 }
 
-/// The two ways a machine has no folder for a group's files, and what the refusal says of each: nobody chose one, and its scout says
-/// nothing of one.
-fn no_folder(group: &str) -> [(Value, String); 2] {
+/// The two ways a machine has no folder for a group's files, what the refusal says of each, and the key a page says it by: nobody chose one, and
+/// its scout says nothing of one, which no page says in its own words yet (issue #763).
+fn no_folder(group: &str) -> [(Value, String, Value); 2] {
     [
         (
             json!({"keep": 1, "work": {"dir": "/home/u/slow", "chosen": false}}),
             format!(
                 "an assembly of the on-demand group {group} keeps its files on its machine's disk, and no folder is chosen for them on hotel"
             ),
+            json!("onDemandJoinNoFolder"),
         ),
         (
             json!({"keep": 1}),
             format!("the scout of hotel does not say where an assembly of the on-demand group {group} would keep its files"),
+            Value::Null,
         ),
     ]
 }
@@ -38,13 +40,14 @@ fn where_a_machine_has_no_folder_the_list_refuses_in_the_words_of_the_add() {
     let id = made(&app, json!([1]), &[PINNED])["id"].as_str().unwrap().to_string();
     let add = |cell: &str| desk(&app).add(&json!({"groupId": id, "cellId": cell}));
     let chosen = app.admin.read(|doc| doc["topology"]["hosts"]["hotel"]["modelCache"].clone());
-    for (cache, words) in no_folder(&id) {
+    for (cache, words, key) in no_folder(&id) {
         disks(&app, &cache);
         for cell in [SECOND, LLAMA] {
-            let (may, error, key) = listed(&app, &id, cell);
-            let (status, refusal) = refused(add(cell));
-            assert_eq!((status, may, &error, key), (409, json!(false), &json!(refusal), Value::Null), "{cell}, {cache}");
-            assert!(refusal.starts_with(&words), "{refusal}");
+            let listed = listed(&app, &id, cell);
+            let refusal = add(cell).unwrap_err();
+            assert_eq!((refusal.status, &listed), (409, &(json!(false), json!(refusal.message), key.clone())), "{cell}, {cache}");
+            assert_eq!(refusal.said.map_or(Value::Null, |said| json!(said.key)), key, "{cell}, {cache}");
+            assert!(refusal.message.starts_with(&words), "{}", refusal.message);
         }
     }
     disks(&app, &chosen);
@@ -62,7 +65,7 @@ fn a_rule_of_the_group_is_heard_before_the_folder() {
     assembly(&app, "hotel", OTHER, json!({"MODEL_FILE": "a/other.gguf", "DEVICE": "CUDA1", "MODEL_NAME": "sierra-other"}));
     report(&app, json!([running(OTHER, 41)]), json!([]));
     let id = made(&app, json!([1]), &[PINNED])["id"].as_str().unwrap().to_string();
-    for (cache, words) in no_folder(&id) {
+    for (cache, words, _) in no_folder(&id) {
         disks(&app, &cache);
         let add = desk(&app).add(&json!({"groupId": id, "cellId": split})).unwrap_err();
         assert_eq!(said(&add).0, "trainBoth", "{}", add.message);
@@ -81,7 +84,7 @@ fn a_rule_of_the_group_is_heard_before_the_folder() {
 fn the_settings_of_a_groups_assembly_are_saved_where_no_folder_is_chosen() {
     let (_folder, app) = controller("list-folder-keeps");
     let id = made(&app, json!([1]), &[LLAMA])["id"].as_str().unwrap().to_string();
-    for ((cache, _), window) in no_folder(&id).into_iter().zip(["131072", "65536"]) {
+    for ((cache, _, _), window) in no_folder(&id).into_iter().zip(["131072", "65536"]) {
         disks(&app, &cache);
         let config = json!({"MODEL_FILE": "proton/Mini-GGUF/Q4/mini-Q4.gguf", "DEVICE": "CUDA1", "CTX_SIZE": window});
         let saved =

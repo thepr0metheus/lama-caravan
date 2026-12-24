@@ -37,6 +37,9 @@ pub(crate) use run_engine::RunEngine;
 mod measure;
 pub use measure::{RunMeasure, peak::PeakKeep};
 
+mod build_read;
+pub(crate) use build_read::BuildRead;
+
 mod save;
 use save::BuildBefore;
 pub use save::BuildSave;
@@ -276,11 +279,8 @@ impl<'app> ServerCells<'app> {
         Self::refuse_controller_host(&source)?;
         Self::refuse_controller_host(&target)?;
         let now = self.app.now_whole();
-        // What the shelf of the machine these groups leave was told to hold: a word given to a disk the assemblies no longer live on would
-        // keep their files there forever (issue #303). Asked before the move, while the document still says whose machine is whose.
-        let _membership = self.app.on_demand.membership();
-        let leaving = OnDemandGroups::of(self.app).assemblies_of_machine(&source);
-        let moved = self.app.admin.saving(|doc| {
+        let membership = self.app.on_demand.membership();
+        let (moved, leaving) = self.app.admin.saving(|doc| {
             let mut topology = Topology::of(doc);
             // A record that waits is its machine's (the review's finding 3 on !1149): no cell of the machine moves while one waits.
             if let Some(refused) = KeptCells::unmovable(topology.slots(), &source) {
@@ -296,42 +296,38 @@ impl<'app> ServerCells<'app> {
                 moved.push(id.clone());
             }
             // An on-demand group lives where its assemblies are (issue #301): it goes with them.
-            if !moved.is_empty() {
-                OnDemandGroups::follow_move(doc, &source, &target);
-            }
-            Ok(moved)
+            let leaving = if moved.is_empty() { Vec::new() } else { OnDemandGroups::follow_move(doc, &source, &target) };
+            Ok((moved, leaving))
         })?;
+        drop(membership);
         if moved.is_empty() {
             return Err(AppError::with_status(format!("no cells are configured on {source}"), 404));
         }
         // The machine they came from keeps their files and no word about them: every copy becomes an ordinary copy of that shelf, which a
         // trim that needs the place may take (issue #303).
-        for cell in &leaving {
-            drop(OnDemandGroups::of(self.app).release_copies(&source, cell));
-        }
+        drop(OnDemandGroups::of(self.app).released(&source, &leaving));
         Ok(json!({"ok": true, "from": source, "to": target, "cells": moved}))
     }
 
     /// A cell's slot forgotten, with the cable of its model when it was that model's only copy, and its place in an on-demand group
     /// (issue #301); whether there was one.
     pub fn delete_slot(&self, id: &str) -> bool {
-        let _membership = self.app.on_demand.membership();
+        let membership = self.app.on_demand.membership();
         let (removed, left) = self.app.admin.saving(|doc| {
             let removed = Topology::of(doc).drop_slot(id);
             let left = if removed.is_some() { OnDemandGroups::let_go(doc, id) } else { Vec::new() };
-            if !left.is_empty() {
-                Log::line(&format!("[cells] {id} deleted: it left the on-demand groups {left:?}"));
-            }
             (removed, left)
         });
+        drop(membership);
         let Some(slot) = removed else {
             return false;
         };
         let host_id = Coerce::stripped(slot.get("hostId"));
-        if !left.is_empty() {
-            // The shelf of the machine it lived on is told to stop holding what a group held of this assembly: the files stay where they
+        for group in &left {
+            Log::line(&format!("[cells] {id} deleted: it left the on-demand group {}", group.id));
+            // The shelf of the group's machine is told to stop holding what the group held of this assembly: the files stay where they
             // lie and are ordinary copies of the shelf from now on, as they are for an assembly taken out of a group (issue #303).
-            drop(OnDemandGroups::of(self.app).release_copies(&host_id, id));
+            drop(OnDemandGroups::of(self.app).released(&group.host, &[id.to_string()]));
         }
         let followed = CellOutputs::of(self.app).dropped(id, Some(&host_id));
         if let Some(pools) = followed.get("pools").and_then(Value::as_array).filter(|pools| !pools.is_empty()) {

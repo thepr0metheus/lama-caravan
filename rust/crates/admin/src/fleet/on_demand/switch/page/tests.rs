@@ -394,8 +394,8 @@ fn a_message_does_not_wait_for_the_next_report_of_a_model_just_opened() {
     assert_eq!(page.over_with(&id)["state"], "done");
 }
 
-/// The report asked for right after a start names the model running, and may still say its card as it stood before the load: the scout reads
-/// the cards every 10 s at most. The message goes by that report at once, and the rule gives no card by it: the machine's next one decides.
+/// The report asked for right after a start names the model running, and may still say its card as it stood before the load: the scout keeps
+/// one look at the cards and their processes for 5 s at most (#761). The message goes by that report at once, and the rule gives no card by it: the machine's next one decides.
 #[test]
 fn the_report_asked_after_a_start_gives_the_card_to_no_other_model() {
     let stand = Stand::measured_pair("page-cards-before-the-load", 1_000.0);

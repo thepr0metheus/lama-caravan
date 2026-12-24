@@ -105,6 +105,12 @@ pub struct OnDemandMemory {
     /// When each machine was last asked for its word (`word.rs`).
     pub(super) asked: Mutex<BTreeMap<String, f64>>,
     membership: Mutex<()>,
+    /// Whose copies are spoken of with a machine now, one change at a time (issue #763).
+    pub(super) turns: super::turns::Turns,
+    /// What the machines last said of the assemblies that wait for them (`joins.rs`).
+    pub(super) looks: super::joins::Looks,
+    /// How often each group's switch was pressed (`switching.rs`).
+    pub(super) presses: super::switching::Presses,
 }
 
 impl OnDemandMemory {
@@ -203,6 +209,10 @@ impl<'app> OnDemandSwitch<'app> {
             && let Some(demand) = ProxyDemand::of(self.app).read()
         {
             for id in &kept {
+                // One that left it stops now (`OnDemandGroups::remove`): its card is given to nobody before that.
+                if self.app.on_demand.turns.busy(id) {
+                    continue;
+                }
                 let mut swap = self.app.on_demand.swap_of(id);
                 // Somebody may be stopped at this turn, and at a turn before it another group's start may have ended: it took its memory since the
                 // machine was read (#755).

@@ -228,8 +228,9 @@ impl OnDemandGroups<'_> {
     /// A group as the API says it: its record, the swap of its card (`switch`, issue #302), and in place of its ids its assemblies —
     /// each its id, the output of its machine's entry (`output`, the id Routing reads its model by), the name it answers to, what its
     /// last run took (`RunMeasure::of`), its mark, its queue and why its requests wait (`OnDemandSwitch::said`); an id whose slot is
-    /// gone, or is another machine's now, says so in words (`gone`). And whether the add would take each assembly of its machine outside
-    /// it, before any transfer (`admits`, issue #454).
+    /// gone, or is another machine's now, says so in words (`gone`). Those that wait to join it, and those it did not take, are `joining`, where
+    /// there are any (issue #763). And whether the add would take each assembly of its machine outside it, before any transfer (`admits`, issue
+    /// #454).
     pub(super) fn shown(
         &self,
         rules: &GroupRules<'_, '_>,
@@ -264,6 +265,10 @@ impl OnDemandGroups<'_> {
         let mut shown = group.json();
         Coerce::take(&mut shown, "cellIds");
         Coerce::put(&mut shown, "cells", Value::Array(cells));
+        let joining = rules.joining(group);
+        if !joining.is_empty() {
+            Coerce::put(&mut shown, "joining", Value::Array(joining));
+        }
         Coerce::put(&mut shown, "switch", switch);
         Coerce::put(&mut shown, "heldBy", Value::Array(view.held_by.iter().map(super::holders::CardHolder::json).collect()));
         Coerce::put(&mut shown, "admits", Value::Array(rules.admits(group, fields)));

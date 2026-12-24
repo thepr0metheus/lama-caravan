@@ -5,7 +5,7 @@
 
 use super::ModelCache;
 use crate::fleet::scout::ScoutCall;
-use rules::{AppError, Coerce};
+use rules::{AppError, Coerce, GroupCopies};
 use serde_json::{Value, json};
 
 /// Whose files a start keeps on the machine's fast disk of the operator's choosing, and what the refusal says about them. The refusal is
@@ -44,8 +44,11 @@ impl ModelCache<'_> {
     /// request is the assembly's own start payload: which files it reads is its start's answer, said on the machine that runs it, and the
     /// shelf is asked for those — not for a list this controller keeps beside it. The shelf's refusal keeps the shelf's status, because the
     /// shelf is the one that knows its disk and its limit: 409 is «there is no place here», and the operator hears it as the shelf said it.
-    pub fn hold_work(&self, host_id: &str, request: &Value) -> Result<Value, AppError> {
-        ScoutCall::of_host(self.app, host_id)?.post_as_said("/api/llama-node/cache/work/hold", request, 120)
+    /// The machine is asked to answer `within` so many seconds, though it still compares old copies to find the place (issue #763); the request
+    /// itself waits `limit`.
+    pub fn hold_work(&self, host_id: &str, mut request: Value, within: f64, limit: u64) -> Result<Value, AppError> {
+        Coerce::put(&mut request, GroupCopies::ANSWER_WITHIN, json!(within));
+        ScoutCall::of_host(self.app, host_id)?.post_as_said("/api/llama-node/cache/work/hold", &request, limit)
     }
 
     /// The machine's SSD cache stops holding the copies of `id` and deletes nothing: the files an assembly left there stay, ordinary copies
@@ -85,6 +88,10 @@ impl ModelCache<'_> {
                 need.unsaid()
             ),
         };
-        Err(AppError::with_status(words, 409))
+        let refusal = AppError::with_status(words, 409);
+        Err(match (need, chosen) {
+            (ShelfNeed::Group(_), Some(false)) => refusal.said("onDemandJoinNoFolder", [("host", machine)]),
+            _ => refusal,
+        })
     }
 }

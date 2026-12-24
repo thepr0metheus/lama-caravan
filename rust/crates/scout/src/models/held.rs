@@ -16,15 +16,18 @@
 
 use crate::errors::AppError;
 use crate::log::Log;
+use crate::models::comparison::Comparison;
 use crate::models::fetcher::ModelFetcher;
 use crate::models::keeper::CacheKeeper;
+use crate::models::search::{Arrivals, Search};
 use crate::models::shelf::Shelf;
 use crate::models::wanted::{Caller, Wanted};
 use crate::state::ScoutState;
+use rules::GroupCopies;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, MutexGuard};
 
 /// What a shelf is asked to hold, by the assembly that owns it: `{ "<cell>": ["<file>", …] }` in `state.json`.
 pub struct HeldCopies {
@@ -77,6 +80,16 @@ impl HeldCopies {
         self.state.read(|doc| Self::kept(doc, self.key))
     }
 
+    /// The files it holds for the assembly `cell`; `None` where it holds none.
+    pub(super) fn of(&self, cell: &str) -> Option<Vec<String>> {
+        self.as_list().into_iter().find_map(|(id, files)| (id == cell).then_some(files))
+    }
+
+    /// `files`, and those it holds for `cell` until these came.
+    pub(super) fn with(&self, cell: &str, files: &[String]) -> Vec<String> {
+        files.iter().cloned().chain(self.of(cell).into_iter().flatten()).collect()
+    }
+
     /// Asks the shelf to hold `files` for the assembly `cell`, replacing what it held of them before: which files an assembly reads is its
     /// settings' answer, and its settings change. Nothing on the disk is deleted here — this is a word about what to keep.
     pub fn hold(&self, cell: &str, files: &[String]) {
@@ -102,9 +115,49 @@ impl HeldCopies {
     }
 }
 
+/// What comes to the shelf for one assembly.
 pub(super) enum Arrival {
+    /// Somebody waits on their own thread until there is room: a controller of before.
     Checking,
-    Admitted,
+    /// The room is being looked for.
+    Sought(Search),
+    /// These are coming, so many bytes of them.
+    Admitted(Asked, u64),
+}
+
+/// What a shelf is asked to bring for an assembly: the files, and what the controller says of each. The same file of another size is another file.
+#[derive(Clone, PartialEq)]
+pub(super) struct Asked {
+    pub(super) files: Vec<String>,
+    pub(super) hints: Option<Value>,
+}
+
+impl Asked {
+    /// What the controller says of the file `raw`.
+    pub(super) fn hint_of(&self, raw: &str) -> Option<Value> {
+        self.hints.as_ref()?.get(raw).cloned()
+    }
+
+    /// All the bytes of what has yet to come.
+    pub(super) fn bytes(left: &BTreeMap<String, u64>) -> Result<u64, AppError> {
+        left.values().try_fold(0u64, |sum, n| sum.checked_add(*n)).ok_or_else(|| AppError::new("model sizes overflow"))
+    }
+}
+
+/// The room found for the files of an assembly, and the bytes that come into it.
+pub(super) struct Room {
+    pub(super) plan: Arc<super::reservations::Plan>,
+    pub(super) bytes: u64,
+}
+
+/// What an ask for the files of an assembly comes to. Where it is an answer, the book of arrivals is still in hand.
+pub(super) enum Came<'a> {
+    /// Nothing more is to be done for them: they are here, or so many bytes of them are on their way.
+    Already(MutexGuard<'a, Arrivals>, u64),
+    /// There is room, and they come.
+    Room(MutexGuard<'a, Arrivals>, Room),
+    /// It is asked again later: what is waited for, and how far it came.
+    Waits(Value),
 }
 
 impl CacheKeeper {
@@ -149,8 +202,13 @@ impl CacheKeeper {
         self.held.as_ref().map(|held| held.hold(cell, files))
     }
 
-    /// Takes the word back; `None` for the shelf that keeps no such word, `Some(true)` when it held one of this assembly.
+    /// Takes the word back; `None` for the shelf that keeps no such word, `Some(true)` when it held one of this assembly. Nobody looks for room
+    /// for it any more either.
     pub fn let_go(&self, cell: &str) -> Option<bool> {
+        let mut arrivals = self.arrivals();
+        if matches!(arrivals.get(cell), Some(Arrival::Sought(_))) {
+            arrivals.remove(cell);
+        }
         self.held.as_ref().map(|held| held.let_go(cell))
     }
 
@@ -180,64 +238,91 @@ impl CacheKeeper {
 
     /// Reserve the entire group copy before replacing a promise. A background reader owns that
     /// reservation until success or failure. An existing copy needs no admission or transfer.
-    pub fn hold_and_bring(self: &Arc<Self>, cell: &str, files: &[String], hints: Option<&Value>) -> Result<Value, AppError> {
+    /// `within`: the seconds after which whoever asks wants an answer, to ask again (`search.rs`); a controller of before names none.
+    pub fn hold_and_bring(
+        self: &Arc<Self>,
+        cell: &str,
+        files: &[String],
+        hints: Option<&Value>,
+        within: Option<f64>,
+    ) -> Result<Value, AppError> {
         let held = self.group_destination(cell, files)?;
-        let wanted = Wanted::default();
-        let _pins = self.models.reserve(files, &BTreeMap::new(), "group", &wanted)?;
-        let left = self.models.left_to_bring(files, hints)?;
-        let label = format!("the copies of {cell}");
-        let mut arrivals = self.arrivals.lock().unwrap_or_else(PoisonError::into_inner);
-        let needed =
-            left.values().try_fold(0u64, |sum, n| sum.checked_add(*n)).ok_or_else(|| AppError::new("model sizes overflow"))?;
-        let previous = held.as_list().into_iter().find_map(|(id, files)| (id == cell).then_some(files));
-        if let Some(stage) = arrivals.get(cell) {
-            if matches!(stage, Arrival::Admitted)
-                && previous.as_ref().is_some_and(|kept| *kept == HeldCopies::files_of(&json!(files)))
-            {
-                return Ok(json!({"cellId": cell, "needBytes": needed, "files": files.len()}));
+        let _pins = self.models.reserve(files, &BTreeMap::new(), "group", &Wanted::default())?;
+        let asked = Asked { files: files.to_vec(), hints: hints.cloned() };
+        let came = match within {
+            Some(seconds) => self.room_within(held, cell, &asked, seconds)?,
+            None => self.room_at_once(held, cell, &asked)?,
+        };
+        let taken = |bytes: u64| json!({"cellId": cell, "needBytes": bytes, "files": files.len()});
+        match came {
+            Came::Waits(how_far) => Ok(json!({"cellId": cell, GroupCopies::CHECKING: how_far})),
+            // The book of arrivals is in hand, here and below: nobody takes the word back in between.
+            Came::Already(_arrivals, bytes) => {
+                held.hold(cell, files);
+                self.forget_figures();
+                Ok(taken(bytes))
             }
-            return Err(AppError::with_status(
-                format!("the copies of {cell} are already coming; wait for them before changing its files"),
-                409,
-            ));
+            Came::Room(mut arrivals, room) => {
+                let previous = held.of(cell);
+                held.hold(cell, files);
+                arrivals.insert(cell.to_string(), Arrival::Admitted(asked.clone(), room.bytes));
+                self.forget_figures();
+                if let Err(error) = self.bring_in_background(cell, asked, room.plan, previous.clone()) {
+                    arrivals.remove(cell);
+                    Self::restore_hold(held, cell, previous);
+                    return Err(AppError::with_status(format!("the copies of {cell} could not start coming: {error}"), 500));
+                }
+                Ok(taken(room.bytes))
+            }
+        }
+    }
+
+    /// What a refusal calls these copies.
+    pub(super) fn called(cell: &str) -> String {
+        format!("the copies of {cell}")
+    }
+
+    /// The room for whoever waits for it on this very thread: a controller of before.
+    fn room_at_once<'a>(&'a self, held: &HeldCopies, cell: &str, asked: &Asked) -> Result<Came<'a>, AppError> {
+        let (models, wanted) = (&self.models, Wanted::default());
+        let left = models.left_to_bring(asked, &wanted, |name, hint| Ok(models.plan_size(name, hint, &wanted)))?;
+        let bytes = Asked::bytes(&left)?;
+        let mut arrivals = self.arrivals();
+        match arrivals.get(cell) {
+            Some(Arrival::Admitted(coming, _)) if coming.files == asked.files => return Ok(Came::Already(arrivals, bytes)),
+            Some(Arrival::Admitted(..) | Arrival::Checking) => {
+                return Err(AppError::with_status(
+                    format!("the copies of {cell} are already coming; wait for them before changing its files"),
+                    409,
+                ));
+            }
+            Some(Arrival::Sought(_)) | None => {}
         }
         if left.is_empty() {
-            held.hold(cell, files);
-            self.forget_figures();
-            return Ok(json!({"cellId": cell, "needBytes": 0, "files": files.len()}));
+            arrivals.remove(cell);
+            return Ok(Came::Already(arrivals, bytes));
         }
-        let mut protected = files.to_vec();
-        protected.extend(previous.iter().flatten().cloned());
-        let until = self.models.clock.monotonic() + super::comparison::Comparison::RPC;
+        let until = models.clock.monotonic() + Comparison::RPC;
         arrivals.insert(cell.to_string(), Arrival::Checking);
         drop(arrivals);
-        let result = self.models.reserve_until(&protected, &left, &label, &wanted, until);
-        let mut arrivals = self.arrivals.lock().unwrap_or_else(PoisonError::into_inner);
-        let reservation = result.inspect_err(|_| {
+        let room = models.reserve_until(&held.with(cell, &asked.files), &left, &Self::called(cell), &wanted, until);
+        let mut arrivals = self.arrivals();
+        let plan = room.inspect_err(|_| {
             arrivals.remove(cell);
         })?;
-        held.hold(cell, files);
-        arrivals.insert(cell.to_string(), Arrival::Admitted);
-        self.forget_figures();
-        if let Err(error) = self.bring_in_background(cell, files, hints, reservation, previous.clone()) {
-            arrivals.remove(cell);
-            Self::restore_hold(held, cell, previous);
-            return Err(AppError::with_status(format!("the copies of {cell} could not start coming: {error}"), 500));
-        }
-        Ok(json!({"cellId": cell, "needBytes": needed, "files": files.len()}))
+        Ok(Came::Room(arrivals, Room { plan, bytes }))
     }
 
     /// Brings the files without waiting on the request thread and frees their reservation on exit.
     fn bring_in_background(
         self: &Arc<Self>,
         cell: &str,
-        files: &[String],
-        hints: Option<&Value>,
+        asked: Asked,
         reservation: Arc<super::reservations::Plan>,
         previous: Option<Vec<String>>,
     ) -> std::io::Result<()> {
         let keeper = Arc::clone(self);
-        let (named, hints, id) = (files.to_vec(), hints.cloned(), cell.to_string());
+        let (Asked { files: named, hints }, id) = (asked, cell.to_string());
         std::thread::Builder::new().name(format!("shelf-{id}")).spawn(move || {
             let _reservation = reservation;
             let models = &keeper.models;
@@ -254,7 +339,7 @@ impl CacheKeeper {
                     Log::line(&format!("[llama-node] {id}: {} did not bring its copies — {error}", models.shelf.named));
                 }
             }
-            keeper.arrivals.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+            keeper.arrivals().remove(&id);
             keeper.forget_figures();
         })?;
         Ok(())
@@ -287,18 +372,6 @@ impl ModelFetcher {
             }
         }
         Ok(planned)
-    }
-
-    /// What these files still need of this disk: every part of every file the shelf writes for them — the files a start of them would write
-    /// (`written_here`; a copy here at the weight its hint says weighs nothing, as it weighs nothing at a start) —, each weighed as `fetch_all`
-    /// weighs the whole volume a start brings: the controller's hint, else what lies here, else the length the controller says. A size nobody
-    /// says weighs nothing rather than a guess. This is the figure a shelf is asked to make room for *before* a copy of it is ordered, so that
-    /// an operator who is refused hears the words of the same rule the copy itself would hear (issue #303).
-    pub(super) fn left_to_bring(&self, files: &[String], hints: Option<&Value>) -> Result<BTreeMap<String, u64>, AppError> {
-        let hint_of = |raw: &str| hints.filter(|hints| hints.is_object()).and_then(|hints| hints.get(raw)).cloned();
-        let written = self.written_here(files, hints, true)?;
-        let wanted = Wanted::default();
-        self.write_sizes(&written, hints, true, &wanted, |name| Some(self.plan_size(name, hint_of(name).as_ref(), &wanted)))
     }
 
     /// What a copy of `raw` under way has written so far: its temporary file while that is being written; nothing when no copy of it is.

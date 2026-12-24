@@ -198,6 +198,12 @@ export class OnDemandGroup {
     return Array.isArray(this.raw.admits) ? this.raw.admits.filter((row) => row?.cellId) : null;
   }
 
+  /** Those that wait to join the group and those it did not take, as the controller lists them (`joining`, issue #763; on-demand-joins.js): in the
+   *  order they were asked into it. A controller of before names none. */
+  get joins() {
+    return (Array.isArray(this.raw.joining) ? this.raw.joining : []).filter((row) => row?.cellId);
+  }
+
   /** Missing or filtered-out members are not a confirmed empty group. */
   get completeMembers() {
     return !this.unreadable && !!this.id && !!this.hostId && Array.isArray(this.raw.cells) && this.cells.length === this.raw.cells.length;

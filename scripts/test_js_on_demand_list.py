@@ -175,6 +175,10 @@ const dragTo = (view, cellId, way, { groupId = ID, facts = { group: "bench" } } 
   return sent;
 };
 const settle = () => new Promise((done) => setImmediate(done));
+// What the controller says of those that wait to join a group and of those it did not take (`joining`, issue #763), and what the list draws of them.
+const join = (id, state, over = {}) => ({ cellId: id, name: "n-" + id, state, switchOn: false, checking: null, why: null, refused: null, ...over });
+const howFar = (gib) => ({ file: "sierra/old/Old-Q8.gguf", shelf: "model cache", doneBytes: gib * 2 ** 30, bytes: 9 * 2 ** 30 });
+const joinItems = (joining, over = {}) => itemsOf(listOf([group({ joining })], over)).filter((item) => item.key.startsWith("od-join"));
 const reset = () => { st.ui.latestOnDemand = undefined; st.ui.accountRole = "admin"; };
 """
 
@@ -393,6 +397,62 @@ PINS = [
      "пустая группа сообщает, что сборок пока нет. Сборка, которой машина не называет, — строка её имени, ничего не выбирающая; "
      "пропавшая из флота — по номеру, с «Убрать из группы» у администратора; negative: у зрителя кнопки нет, а пустой группе не рисуется "
      "строка-призрак"),
+
+    ("those_that_wait_to_join", '',
+     '''(() => { const rows = [join("c7", "checking", { checking: howFar(2.25) }), join("c8", "looking", { switchOn: true }), join("c9", "silent", { why: "hotel does not report" }),
+          join("c6", "coming"), join("c5", "refused", { refused: { error: "hotel: no room", key: "modelLibrarySilent", params: {} } })];
+        const items = itemsOf(listOf([group({ joining: rows })], { nameOf: (id) => (id === "c7" ? "Page name" : "") }));
+        const first = items.findIndex((item) => item.key.startsWith("od-join")), shown = items.filter((item) => item.key.startsWith("od-join"));
+        return { rows: shown.map((item) => [item.key, strip(item.html)]), at: [first, items[first + shown.length].key], state: shown.map((item) => item.html.match(/data-t-state="(\\w+)"/)[1]),
+          kind: [...new Set(shown.map((item) => [item.itemCls, item.itemAttrs].join(" ")))], hover: [...shown[1].html.matchAll(/ title="([^"]*)"/g)].map((one) => one[1]) }; })()''',
+     json.dumps({"rows": [
+         ["od-join:g1a2b3c4d:c7", "Page name Cancel Waits to join the group: the machine looks for room on its disk and compares old copies with the library. The assembly joins by itself."],
+         ["od-join-copy:g1a2b3c4d:c7", "sierra/old/Old-Q8.gguf 2.3 GiB of 9 GiB"],
+         ["od-join:g1a2b3c4d:c8", "n-c8 Cancel Waits to join the group: the machine looks for room on its disk and compares old copies with the library. The assembly joins by itself. "
+                                  "Then the group switches on."],
+         ["od-join-copy:g1a2b3c4d:c8", ""],
+         ["od-join:g1a2b3c4d:c9", "n-c9 Cancel Waits to join the group: the machine does not answer. Caravan asks it again, and the assembly joins by itself."],
+         ["od-join-copy:g1a2b3c4d:c9", ""],
+         ["od-join:g1a2b3c4d:c6", "n-c6 Cancel Waits to join the group: the machine is still bringing the files of this assembly's former settings. The assembly joins by itself."],
+         ["od-join-copy:g1a2b3c4d:c6", ""],
+         ["od-join:g1a2b3c4d:c5", "n-c5 Close The assembly did not join the group: the model library did not answer the machine. The machine cannot tell whether it has room for the "
+                                  "files of this assembly. Try again later."]],
+         "at": [1, "od:g1a2b3c4d:c1:run"], "state": ["waits", "checking", "waits", "looking", "silent", "silent", "waits", "coming", "refused"],
+         "kind": ['on-demand-list-item on-demand-list-item--in data-od-list-group="g1a2b3c4d"'], "hover": ["sierra/old/Old-Q8.gguf"]}),
+     "#763: ждущая сборка стоит под головой группы, раньше её сборок: имя, как у неё в списке, чего она ждёт и что будет потом, ниже — какую копию машина сверяет и сколько "
+     "сделано. Настройки сборки сменили, а файлы прежних ещё едут, — строка говорит и это. Не принятая группой стоит там же, со словами отказа. negative: пока машина "
+     "ничего не сверяет, имени и чисел нет"),
+
+    ("the_figures_of_a_wait_leave_its_button_alone", '',
+     '''(() => { const at = (checking) => joinItems([join("c7", checking ? "checking" : "looking", { checking })]).map((item) => item.html);
+        const [one, two, none] = [at(howFar(2)), at(howFar(3)), at(null)];
+        return { still: one[0] === two[0] && one[0] === none[0], moved: one[1] !== two[1], line: none.length }; })()''',
+     '''{"still": true, "moved": true, "line": 2}''',
+     "#763: с каждым опросом переписывается только строка файла. Имя, слова и кнопка остаются прежним элементом, и строка файла не пропадает между двумя копиями"),
+
+    ("who_may_end_a_wait", '',
+     '''(() => { const rows = [join("c7", "looking"), join("c5", "refused", { refused: { error: "why" } })];
+        const buttons = (over) => joinItems(rows, over).flatMap((item) => item.html.match(/<button[^>]*>/g) || []).map((one) => [one.match(/aria-label="([^"]*)"/)[1],
+          one.match(/data-od-list-press="([^"]*)" data-od-list-group="([^"]*)" data-od-list-cell="([^"]*)"/).slice(1).join(" "), one.includes(" disabled")]);
+        return { admin: buttons({}), busy: buttons({ busy: new Set(["group:g1a2b3c4d"]) }).map((one) => one[2]), viewer: buttons({ admin: false }) }; })()''',
+     '''{"admin": [["Cancel · n-c7", "end-join g1a2b3c4d c7", false], ["Close · n-c5", "end-join g1a2b3c4d c5", false]], "busy": [true, true], "viewer": []}''',
+     "#763: «Отмена» и «Закрыть» есть у администратора и заперты, пока группа пишется. negative: зритель читает те же строки без кнопок"),
+
+    ("a_wait_is_ended_by_one_press", '',
+     '''await (async () => { const shown = [group({ joining: [join("c7", "looking")] })], one = viewOf({ shown });
+        const late = Object.assign(new Error("in English"), { data: { error: "in English", key: "onDemandJoinedMeanwhile", params: { cell: "c7" } } });
+        const two = viewOf({ shown, fail: late });
+        for (const { view } of [one, two]) { view.click(pressOn({ odListPress: "end-join", odListGroup: ID, odListCell: "c7" })); await settle(); }
+        const viewer = viewOf({ shown, admin: false }); viewer.view.click(pressOn({ odListPress: "end-join", odListGroup: ID, odListCell: "c7" })); await settle();
+        return { writes: one.log.writes, asked: one.log.asks, read: one.log.refreshes, late: strip(headOf(two.view.list(NODE)).html).includes("The wait is over: assembly c7 is in the group already. Nothing was stopped."),
+          viewer: viewer.log.writes }; })()''',
+     '''{"writes": [["/api/on-demand/group/remove", {"groupId": "g1a2b3c4d", "cellId": "c7", "waiting": true}]], "asked": [], "read": 1, "late": true, "viewer": []}''',
+     "#763: одно нажатие убирает строку ждущей: останавливать нечего, поэтому без вопроса. Сборка, которая успела войти, остаётся в группе, и страница говорит об этом. "
+     "negative: нажатие зрителя ничего не посылает"),
+
+    ("a_controller_of_before_names_nobody_who_waits", '',
+     '''[joinItems(undefined), joinItems(null), joinItems([null, {}])]''', '''[[], [], []]''',
+     "#763: прежний Караван о ждущих не говорит ничего: лишних строк нет"),
 
     ("panel_typed_busy_words", '',
      '''(() => { const shut = itemsOf(listOf([group()]))[0].html;
@@ -1147,7 +1207,7 @@ PINS = [
 
     ("presses_drawn_are_presses_handled", '',
      r'''await (async () => {
-        const v = viewOf({ shown: [group({ admits: ADMITS, heldBy })] });
+        const v = viewOf({ shown: [group({ admits: ADMITS, heldBy, joining: [join("c5", "looking")] })] });
         v.view.panels.add(ID);
         await dragTo(v.view, "c8", "in");
         const list = v.view.list(NODE), [one] = list.groups;
@@ -1155,7 +1215,7 @@ PINS = [
         const drawn = new Set([...html.matchAll(/ data-od-list-press="([\w-]+)"/g)].map(([, press]) => press));
         return [[...drawn].sort(), Object.keys(OnDemandView.LIST_PRESSES).sort()];
      })()''',
-     json.dumps([["add", "cancel", "delete", "dismiss-drop", "figures", "stop-and-switch", "switch", "take-and-switch"]] * 2),
+     json.dumps([["add", "cancel", "delete", "dismiss-drop", "end-join", "figures", "stop-and-switch", "switch", "take-and-switch"]] * 2),
      "#737, замечание 10: таблица нажатий списка держит ровно те, что где-то нарисованы: пять нажатий меню переноса ушли вместе со строками; "
      "negative: нет ни кнопки без обработчика, ни обработчика без кнопки"),
 

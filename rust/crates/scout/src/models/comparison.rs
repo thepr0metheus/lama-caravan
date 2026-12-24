@@ -5,7 +5,7 @@ use super::pair::LibraryFile;
 use super::wanted::{Grace, Wanted};
 use super::{ModelFetcher, Patience};
 use crate::http_client::{HttpAnswer, InTurns};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
@@ -54,6 +54,11 @@ pub(super) enum Likeness {
 
 struct Running {
     of: Version,
+    /// The copy's path on its shelf, and the shelf.
+    file: String,
+    shelf: &'static str,
+    /// How many bytes of it were compared.
+    done: u64,
     /// A request left at its deadline, to ask again: the comparison goes to its end for it.
     kept: bool,
 }
@@ -69,6 +74,20 @@ struct Version {
 impl Comparisons {
     fn inner(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What is compared now, for a page to show: the copy, and how far it came. Nothing while nothing is.
+    pub(super) fn progress(&self) -> Value {
+        self.inner().running.as_ref().map_or_else(
+            || json!({}),
+            |now| json!({"file": now.file, "shelf": now.shelf, "doneBytes": now.done, "bytes": now.of.file.bytes}),
+        )
+    }
+
+    fn came_to(&self, version: &Version, done: u64) {
+        if let Some(running) = self.inner().running.as_mut().filter(|running| running.of == *version) {
+            running.done = done;
+        }
     }
 
     fn needs(&self, version: &Version) -> bool {
@@ -111,6 +130,8 @@ impl Comparison {
     pub(super) const START: f64 = 10800.0;
     /// How much of a copy is compared before its turn comes. A GGUF begins with its tokens, up to 16 MiB that every quant of the model shares.
     const FIRST: u64 = if cfg!(test) { 2 } else { 32 << 20 };
+    /// How much of the two is read at a time.
+    const PIECE: usize = if cfg!(test) { 1000 } else { 1 << 20 };
 
     pub(super) fn new(models: Arc<ModelFetcher>, path: PathBuf, local: Value, file: LibraryFile) -> Self {
         Self { models, of: Version { path, local, file } }
@@ -154,7 +175,7 @@ impl Comparison {
             }
             if state.running.is_none() {
                 let Some(check) = job.take() else { return Ok(None) };
-                state.running = Some(Running { of: waits.of.clone(), kept: false });
+                state.running = Some(check.running());
                 if std::thread::Builder::new().name("model-comparison".into()).spawn(move || check.run()).is_err() {
                     state.running = None;
                     return Ok(None);
@@ -162,6 +183,12 @@ impl Comparison {
             }
             drop(shared.ready.wait_timeout(state, Wanted::LOOK));
         }
+    }
+
+    fn running(&self) -> Running {
+        let Self { models, of } = self;
+        let file = of.path.strip_prefix(models.cache_dir()).unwrap_or(&of.path).display().to_string();
+        Running { of: of.clone(), file, shelf: models.shelf.word, done: 0, kept: false }
     }
 
     fn run(self) {
@@ -202,7 +229,7 @@ impl Comparison {
             return None;
         }
         let mut answer = self.served(bytes, go_on)?;
-        let mut source = vec![0; 1 << 20];
+        let mut source = vec![0; Self::PIECE];
         let mut local = vec![0; source.len()];
         let mut left = bytes;
         let until = self.models.clock.monotonic() + Self::START;
@@ -217,6 +244,7 @@ impl Comparison {
                 return Some(false);
             }
             left -= n as u64;
+            self.models.comparisons.came_to(&self.of, bytes - left);
         }
         (ModelFetcher::stamp(&file.metadata().ok()?)? == self.of.local && ModelFetcher::identity(&self.of.path)? == self.of.local)
             .then_some(true)

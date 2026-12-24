@@ -1,13 +1,14 @@
 //! A model that is a folder: a checkpoint, a whisper cache, a robot policy, rebuilt in the cache through the controller. `ensure_folder` and its parts of `ModelFetcher`.
 
 use crate::errors::AppError;
-use crate::http_client::HttpAnswer;
+use crate::http_client::{HttpAnswer, HttpError};
 use crate::log::Log;
 use crate::models::fetcher::{Fetch, ModelFetcher};
 use crate::models::files::{OneSpaceJson, Resolved};
+use crate::models::reservations::NoRoom;
 use crate::models::shared::CopyTurn;
 use crate::models::wanted::Wanted;
-use rules::Coerce;
+use rules::{Coerce, GroupCopies};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -69,7 +70,9 @@ impl ModelFetcher {
     }
 
     pub(super) fn not_ours(local: &Path) -> AppError {
-        AppError::with_status(format!("{} is there and was not downloaded by this scout: not replaced", local.display()), 409)
+        let at = local.display().to_string();
+        AppError::with_status(format!("{at} is there and was not downloaded by this scout: not replaced"), 409)
+            .said(GroupCopies::NOT_OURS, [("file", at)])
     }
 
     /// Each file it does not hold yet, then the links and the mark. One that nobody needs any more ends at the file it is at (`Writer`), and what came
@@ -151,21 +154,29 @@ impl ModelFetcher {
         std::os::unix::fs::symlink(&target, &at).map_err(|error| AppError::with_status(error.to_string(), 500))
     }
 
-    /// The controller's listing of a model folder: `{files, links, size}`.
-    pub(super) fn folder_listing(&self, raw: &str, wanted: &Wanted) -> Result<Value, AppError> {
+    /// The controller's listing of a model folder: `{files, links, size}`. Where it has no such folder, or hands it to no machine, it will say so again;
+    /// whatever else comes in place of a listing is no word on the folder.
+    pub(super) fn folder_listing(&self, raw: &str, wanted: &Wanted) -> Result<Value, NoRoom> {
         const TIMEOUT: Duration = Duration::from_secs(60);
         let url = format!("{}/api/models/folder?path={}", self.controller(raw)?, Percent::encode_path(raw));
         let answer = self.http.get_in_turns(&url, &self.token_fields(), Wanted::turns(TIMEOUT, wanted.go_on()));
         let listing = answer.and_then(HttpAnswer::json).map_err(|error| {
-            let words = match &error {
-                crate::http_client::HttpError::Status(status, _) => format!("HTTP {status}"),
-                other => other.to_string(),
+            let (why, key) = match error {
+                HttpError::Status(404, _) => ("HTTP 404".to_string(), Some(GroupCopies::NOT_IN_LIBRARY)),
+                HttpError::Status(status, _) => {
+                    (format!("HTTP {status}"), matches!(status, 403 | 409 | 413).then_some(GroupCopies::NOT_LISTED))
+                }
+                other => (other.to_string(), None),
             };
-            AppError::with_status(format!("the controller does not list the model folder {raw}: {words}"), 502)
+            let refused = NoRoom::unsaid(format!("the controller does not list the model folder {raw}: {why}"));
+            match key {
+                Some(key) => refused.refusal.said(key, [("file", raw)]).into(),
+                None => refused,
+            }
         })?;
         let is_listing = listing.get("files").is_some_and(Value::is_array) && listing.get("links").is_some_and(Value::is_array);
         if !is_listing {
-            return Err(AppError::with_status(format!("the controller's listing of {raw} is not a folder listing"), 502));
+            return Err(NoRoom::unsaid(format!("the controller's listing of {raw} is not a folder listing")));
         }
         Ok(listing)
     }
@@ -209,7 +220,7 @@ impl ModelFetcher {
         raw: &str,
         use_cache: bool,
         wanted: &Wanted,
-    ) -> Result<std::collections::BTreeMap<String, u64>, AppError> {
+    ) -> Result<std::collections::BTreeMap<String, u64>, NoRoom> {
         let local = self.cache_dir().join(raw);
         if use_cache && local.join(Self::FOLDER_MARK).is_file() && self.folder_is_current(raw, &local, wanted) {
             return Ok(Default::default());
@@ -219,9 +230,9 @@ impl ModelFetcher {
             && !local.is_symlink()
             && self.downloaded.foreign_in(&local).is_empty();
         if local.exists() && !here && !self.downloaded.has(&local) {
-            return Err(Self::not_ours(&local));
+            return Err(Self::not_ours(&local).into());
         }
         let part = if here { local } else { local.with_file_name(format!("{}.part", Self::name_of(&local))) };
-        self.folder_writes(&part, &self.folder_listing(raw, wanted)?)
+        Ok(self.folder_writes(&part, &self.folder_listing(raw, wanted)?)?)
     }
 }

@@ -15,6 +15,7 @@ import { MachineMap } from "./machine-head.js";
 import { ModelMark } from "./model-mark.js";
 import { ModelQueue } from "./model-queue.js";
 import { OnDemandWaits } from "./on-demand.js";
+import { OnDemandJoin } from "./on-demand-joins.js";
 import { PoolParts } from "./pool-parts.js";
 import { RackFace } from "./rack-face.js";
 import { RackScale } from "./rack-scale.js";
@@ -124,7 +125,9 @@ class CardTile {
     const note = (words, more = "") => `<p class="pb-tile-note${more ? " warn" : ""}" dir="auto" data-t="pb-tile-note"${more}>${escapeHtml(words)}</p>`;
     // One of two cards that is drawn on the first: this card has it too. A card's line that names it says so already.
     const away = guests.filter((row) => !rows.includes(row) && row.look !== "bar" && cards.some((card) => row.room.cards.includes(card.index)));
-    return (refusal ? note(refusal, ' role="alert"') + switches.waysHtml(group) : "") + away.map((row) => note(t("pbTileHeld", { name: row.name }))).join("")
+    // Taken in from here, an assembly may wait for its machine first (issue #763): the group is as it was, and the press did not fail.
+    const joins = (group?.joins || []).map((row) => new OnDemandJoin(row)).map((one) => note(`${one.name}: ${one.words}`, one.refused ? ' data-t-state="refused"' : ""));
+    return (refusal ? note(refusal, ' role="alert"') + switches.waysHtml(group) : "") + joins.join("") + away.map((row) => note(t("pbTileHeld", { name: row.name }))).join("")
       + (rows.length || guests.length ? "" : note(t(group ? "pbTileEmpty" : "pbTileNobody")));
   }
 

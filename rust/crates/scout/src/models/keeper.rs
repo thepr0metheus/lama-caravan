@@ -7,6 +7,7 @@ use crate::models::fetcher::ModelFetcher;
 use crate::models::files::{Resolved, SplitGguf, Walk};
 use crate::models::held::HeldCopies;
 use crate::models::library_look::{LibraryLook, LibraryPlace};
+use crate::models::search::Arrivals;
 use crate::models::space::Space;
 use crate::models::uses::{CacheBudget, CacheKeep, ModelUses};
 use crate::state::ScoutState;
@@ -16,7 +17,7 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 /// What the keeper asks of the cells, at the moment it deletes.
 pub trait CellsInUse: Send + Sync {
@@ -65,8 +66,10 @@ pub struct CacheKeeper {
     /// What the controller asks this shelf to hold for the assemblies of the on-demand groups (`held.rs`); `None` for the shelf no group
     /// is ever asked of — the model cache, whose copies are what its switch and its budget make them.
     pub(super) held: Option<Arc<HeldCopies>>,
-    /// One pending check or admitted transfer per assembly.
-    pub(super) arrivals: Mutex<BTreeMap<String, super::held::Arrival>>,
+    /// One look for room or admitted transfer per assembly.
+    pub(super) arrivals: Mutex<Arrivals>,
+    /// Told as a look for room comes to something: whoever asked hears of it at once.
+    pub(super) found: Condvar,
     /// A trim or a deletion can take a while: one at a time, and the report of the cache never waits for it.
     pub(super) busy: Mutex<()>,
     memo: Mutex<Option<Measured>>,
@@ -96,6 +99,7 @@ impl CacheKeeper {
             measure: shelf.figures,
             held: shelf.held_key.map(|key| Arc::new(HeldCopies::new(Arc::clone(state), key))),
             arrivals: Mutex::default(),
+            found: Condvar::new(),
             busy: Mutex::new(()),
             memo: Mutex::new(None),
         }

@@ -8,6 +8,7 @@ use crate::log::{Log, Thousands};
 use crate::models::fetcher::ModelFetcher;
 use crate::models::shelf::Shelf;
 use crate::models::space::SpaceUnder;
+use rules::GroupCopies;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::fs;
@@ -43,7 +44,8 @@ impl Relocation {
     /// Refuses while a move is under way, in its words.
     pub fn refuse_while_moving(&self) -> Result<(), AppError> {
         match self.under_way() {
-            Some(words) => Err(AppError::with_status(format!("{words}: try again when it is done"), 409)),
+            Some(words) => Err(AppError::with_status(format!("{words}: try again when it is done"), 409)
+                .said(GroupCopies::MOVING, [] as [(&str, &str); 0])),
             None => Ok(()),
         }
     }

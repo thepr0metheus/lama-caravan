@@ -6,6 +6,7 @@
 
 use super::OnDemandGroups;
 use super::admission::{GroupRules, Kept};
+use super::pending::Pending;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::start_refusal::StartRefusal;
 use crate::paths::HostIds;
@@ -15,6 +16,24 @@ use plumbing::log::Log;
 use rules::AppError;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
+
+/// How often the switch of each group was pressed since this controller came up. Who asked for a group to be switched on and has waited since finds here
+/// whether the operator pressed its switch meanwhile (issue #763).
+#[derive(Default)]
+pub(super) struct Presses(Mutex<BTreeMap<String, u64>>);
+
+impl Presses {
+    /// The presses of the group `id` so far.
+    pub(super) fn of(&self, id: &str) -> u64 {
+        // absent-ok: a group whose switch nobody pressed yet.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).get(id).copied().unwrap_or_default()
+    }
+
+    fn one_more(&self, id: &str) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner).entry(id.to_string()).or_default() += 1;
+    }
+}
 
 impl OnDemandGroups<'_> {
     /// The group `groupId` switched on or off: `{groupId, on, stopCellId?}` (issue #333). On only while no assembly of no group holds its
@@ -40,6 +59,7 @@ impl OnDemandGroups<'_> {
             let switched = group.on != on;
             group.on = on;
             Self::put(doc, &group);
+            self.pressed(doc, &id);
             Ok::<_, AppError>((group, switched))
         })?;
         if switched {
@@ -47,6 +67,13 @@ impl OnDemandGroups<'_> {
         }
         Log::line(&format!("[on-demand] group {id} switched {}", if on { "on" } else { "off" }));
         self.answer(&group)
+    }
+
+    /// The operator pressed the switch of the group `id`: a later word than «switch it on with the assembly that joins it», of those that wait for their
+    /// machine (`Pending::switched`) and of an add whose machine has yet to answer (`Presses`).
+    pub(super) fn pressed(&self, doc: &mut Document, id: &str) {
+        Pending::switched(doc, id);
+        self.app.on_demand.presses.one_more(id);
     }
 
     /// Whether an add switches the group on with the assembly it takes in (`switchOn`, issue #454, `OnDemandGroups::add`): false where

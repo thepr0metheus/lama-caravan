@@ -5,13 +5,16 @@ use crate::http_client::{HttpAnswer, HttpError, InTurns};
 use crate::log::Log;
 use crate::models::fetcher::{Fetch, ModelFetcher, Whole};
 use crate::models::pace::{CopyPace, RetryDelays, WrittenPages};
+use crate::models::reservations::NoRoom;
 use crate::models::shared::Writer;
 use crate::models::wanted::{Caller, Wanted};
+use rules::GroupCopies;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use wire::Percent;
 
 impl ModelFetcher {
@@ -26,7 +29,9 @@ impl ModelFetcher {
     ];
     const CHUNK: usize = 1 << 20;
     const PROGRESS_STEP: i64 = 32 << 20;
-    const DOWNLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3600);
+    const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(3600);
+    /// How long a look for room waits for a controller that says nothing: it asks again.
+    const LOOK_TIMEOUT: Duration = Duration::from_secs(30);
 
     /// (what the copy here weighs, what the controller's file weighs) when the two differ: a file of another size is another file, as it is for reading in place (`in_place`). `None` for a copy
     /// that is not there, and for a hint that says no size: it says nothing to differ from.
@@ -136,41 +141,45 @@ impl ModelFetcher {
     /// How many bytes one file of a start's plan weighs, before it is copied: the controller's hint, else the copy or in-place file already on this disk,
     /// else the length the controller says for it. A size nobody says is 0: it adds nothing to the whole rather than a guess.
     pub(super) fn plan_size(&self, raw: &str, hint: Option<&Value>, wanted: &Wanted) -> u64 {
-        // absent-ok: a hint with no size says nothing of this file's weight; 0 leaves the whole to the other sources rather than a guess.
-        let said = hint.filter(|hint| hint.is_object()).and_then(|hint| hint.get("size")).and_then(Value::as_u64).unwrap_or(0);
-        if said != 0 {
-            return said;
+        // absent-ok: a size nobody said.
+        self.size_of_one(raw, hint, Self::DOWNLOAD_TIMEOUT, wanted).unwrap_or(0)
+    }
+
+    /// The same for a look for room. It tells a controller that does not answer, no word on the file, from one that says the library has none.
+    pub(super) fn look_size(&self, raw: &str, hint: Option<&Value>, wanted: &Wanted) -> Result<u64, NoRoom> {
+        match self.size_of_one(raw, hint, Self::LOOK_TIMEOUT, wanted)? {
+            0 => Err(Self::no_size(raw).said(GroupCopies::NOT_IN_LIBRARY, [("file", raw)]).into()),
+            size => Ok(size),
         }
-        let here = self.cache_dir().join(raw);
-        if let Ok(meta) = fs::metadata(&here)
-            && meta.is_file()
-        {
-            return meta.len();
-        }
-        if let Some(place) = Self::in_place(raw, hint)
-            && let Ok(meta) = fs::metadata(&place)
-            && meta.is_file()
-        {
-            return meta.len();
-        }
-        self.said_size(raw, wanted)
+    }
+
+    /// The refusal of a file nobody knows the size of.
+    pub(super) fn no_size(raw: &str) -> AppError {
+        AppError::with_status(format!("model download failed: size unknown for {raw}"), 409)
+    }
+
+    fn size_of_one(&self, raw: &str, hint: Option<&Value>, silence: Duration, wanted: &Wanted) -> Result<u64, NoRoom> {
+        let hinted = hint.and_then(|hint| hint.get("size")).and_then(Value::as_u64).filter(|size| *size != 0);
+        let on_disk = |path: PathBuf| fs::metadata(path).ok().filter(fs::Metadata::is_file).map(|meta| meta.len());
+        let here = || on_disk(self.cache_dir().join(raw)).or_else(|| on_disk(Self::in_place(raw, hint)?));
+        hinted.or_else(here).map_or_else(|| self.said_size(raw, silence, wanted), Ok)
     }
 
     /// The length the controller says for `raw`, asked with a range of one byte so no body is copied: `Content-Range: bytes 0-0/<whole>`. A controller that
     /// answers the whole file instead says its length in `Content-Length`. 0 when it says none.
-    fn said_size(&self, raw: &str, wanted: &Wanted) -> u64 {
-        let Ok(controller) = self.controller(raw) else { return 0 };
-        let url = format!("{controller}/api/models/download?path={}", Percent::encode_path(raw));
+    fn said_size(&self, raw: &str, silence: Duration, wanted: &Wanted) -> Result<u64, NoRoom> {
+        let url = format!("{}/api/models/download?path={}", self.controller(raw)?, Percent::encode_path(raw));
         let mut fields = self.token_fields();
         fields.push(("Range", "bytes=0-0".to_string()));
-        let turns = Wanted::turns(Self::DOWNLOAD_TIMEOUT, wanted.go_on());
-        let Ok(answer) = self.http.get_in_turns(&url, &fields, turns) else { return 0 };
-        if let Some(said) = answer.head.headers.get("Content-Range") {
-            // absent-ok: a range head with no whole after the slash says no length; 0 adds nothing to the plan rather than a guess.
-            return said.rsplit('/').next().and_then(|whole| whole.trim().parse().ok()).unwrap_or(0);
-        }
-        // absent-ok: no Content-Length said is no length; 0 adds nothing to the plan rather than a guess.
-        answer.head.headers.get("Content-Length").and_then(|said| said.trim().parse().ok()).unwrap_or(0)
+        let answer = match self.http.get_in_turns(&url, &fields, Wanted::turns(silence, wanted.go_on())) {
+            Ok(answer) => answer,
+            Err(HttpError::Status(404, _)) => return Ok(0),
+            Err(error) => return Err(NoRoom::unsaid(format!("the controller does not say how long {raw} is: {error}"))),
+        };
+        let said = |field: &str| answer.head.headers.get(field);
+        let whole = said("Content-Range").map(|range| range.rsplit('/').next().map(str::to_string));
+        // absent-ok: a head that names no length says none; 0 adds nothing to the plan rather than a guess.
+        Ok(whole.unwrap_or_else(|| said("Content-Length")).and_then(|whole| whole.trim().parse().ok()).unwrap_or(0))
     }
 
     /// One file from the controller into `local`, through `temporary`. `record`: written down as this scout's download: a folder's files are not, the folder is.

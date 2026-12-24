@@ -35,8 +35,10 @@ pub(super) enum Said {
     There(LibraryFile, Unpaired),
     /// No library has one: the word on the copy, and the assemblies it stays for.
     Nowhere(Unpaired, Vec<String>),
-    /// Nothing a scout may act on: a controller of before, a refusal, an answer that does not read.
+    /// Nothing a scout may act on: a controller of before, an answer that does not read.
     NoWord,
+    /// An error in place of an answer: it says nothing of this copy, and the next time it may be another.
+    Failed,
     /// Nobody answers.
     Silence,
 }
@@ -72,7 +74,7 @@ impl ModelFetcher {
             }
             Err(HttpError::Status(404, body)) => Said::nowhere(&body),
             Err(error) if error.is_silence() => Said::Silence,
-            Err(_) => Said::NoWord,
+            Err(_) => Said::Failed,
         }
     }
 }

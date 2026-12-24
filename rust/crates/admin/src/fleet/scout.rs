@@ -4,7 +4,7 @@ use crate::app::App;
 use crate::domain::host::HostRecord;
 use crate::store::topology::Topology;
 use plumbing::http_client::HttpError;
-use rules::{AppError, Coerce, PythonJson};
+use rules::{AppError, Coerce, GroupCopies, PythonJson};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -125,14 +125,14 @@ impl<'app> ScoutCall<'app> {
     }
 
     /// Calls the scout as `post` does, and a refusal keeps the status the scout gave it: its caller tells "not now" (409) from "cannot". A scout
-    /// that did not answer usably is 502.
+    /// that did not answer usably is 502. What the pages say a full shelf by goes on with it (#763).
     pub fn post_as_said(&self, path: &str, payload: &Value, timeout: u64) -> Result<Value, AppError> {
         self.sent(path, payload, timeout).map_err(|failure| {
-            let status = match &failure {
-                HttpError::Status(status, _) => *status,
-                HttpError::BadAddress(_) | HttpError::Io(_) => 502,
+            let (status, said) = match &failure {
+                HttpError::Status(status, body) => (*status, serde_json::from_str(body).ok()),
+                HttpError::BadAddress(_) | HttpError::Io(_) => (502, None),
             };
-            AppError::with_status(self.words_of(&failure), status)
+            AppError { message: self.words_of(&failure), status, said: said.as_ref().and_then(GroupCopies::said) }
         })
     }
 

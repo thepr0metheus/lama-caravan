@@ -170,7 +170,7 @@ fn a_file_a_group_asked_for_comes_whole_after_the_stop_of_the_start_that_brought
         let _held = controller.held();
         let work = scope.spawn(|| rig.work_models.fetch_all(&names(&[A]), true, &start.caller, None));
         Soon::until("a copy under way", || weighs(&local.with_extension("tmp")) == 1000);
-        rig.work.hold_and_bring("c2", &names(&[A]), Some(&json!({ A: {"size": 5000} }))).unwrap();
+        rig.work.hold_and_bring("c2", &names(&[A]), Some(&json!({ A: {"size": 5000} })), None).unwrap();
         start.stop();
         rig.clock.pass(60);
         controller.lets_go(A);
@@ -718,6 +718,8 @@ fn a_comparison_another_start_waits_for_goes_on_and_serves_it() {
     let controller = HeldController::of(&[(A, MODEL), (B, MODEL), (C, MODEL)]);
     controller.holds(A, 1000);
     let rig = crowded("stop-comparison-shared", &controller);
+    // It makes room for both, on the disk of its blocks.
+    rig.disks.allocation(&rig.cache.join(A), 10_000);
     let (stopped, other) = (Start::of("c1"), Start::of("c2"));
     thread::scope(|scope| {
         let _held = controller.held();
