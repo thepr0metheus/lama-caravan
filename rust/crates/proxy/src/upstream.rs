@@ -85,11 +85,13 @@ pub struct UpstreamCall<'a> {
 impl<'a> UpstreamCall<'a> {
     /// How many bytes of an error are read for the journal.
     const ERROR_KEPT: u64 = 4096;
-    /// How long one connect may take before the client is looked at again.
-    const CONNECT_TURN: Duration = Duration::from_secs(2);
+    /// How a connection is opened, to a machine and to a provider alike (`ProviderCall`): ten seconds for every address of the name and for a provider's
+    /// handshake, the client looked at every two. Apart from how long an answer may be silent (issue #761): a machine switched off takes no
+    /// connection and refuses none, and held its request for those ten minutes.
+    pub const DIAL: Dial = Dial { turn: Duration::from_secs(2), limit: Duration::from_secs(10) };
     /// How long a socket read waits before the client is looked at again.
     pub const READ_TURN: Duration = Duration::from_secs(2);
-    /// Python's `timeout=600` on the connection: this long without a byte, the upstream counts as gone.
+    /// How long one write of the request may take: Python's `timeout=600` on the connection. An answer's silence is `Watch`'s to count.
     const SOCKET_LIMIT: f64 = 600.0;
     /// Seconds between two questions to a cell that says it is loading.
     const LOADING_RETRY: u64 = 3;
@@ -279,8 +281,8 @@ impl<'a> UpstreamCall<'a> {
     }
 
     fn connect(&self, watch: &mut Watch, client: &mut ClientSide) -> Result<TcpStream, Miss> {
-        let dial = Dial { turn: Self::CONNECT_TURN, limit: Duration::from_secs_f64(Self::SOCKET_LIMIT) };
-        dial.open::<Miss>(&self.output.upstream_host, self.output.upstream_port, &mut || watch.turn(client).map_err(Miss::Ended))
+        let mut look_around = || watch.turn(client).map_err(Miss::Ended);
+        Self::DIAL.open::<Miss>(&self.output.upstream_host, self.output.upstream_port, &mut look_around)
     }
 
     fn read_head(&self, source: &mut BufReader<Stream>, watch: &mut Watch, client: &mut ClientSide) -> Result<AnswerHead, Miss> {

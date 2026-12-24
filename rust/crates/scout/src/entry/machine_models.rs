@@ -84,7 +84,8 @@ impl MachineModels {
     }
 
     /// Each cell, sorted by its name. The name from the freshest word first: the start under way or last made here, the record of a cell running since before this scout started, the kept start request, and, for a cell started before names were kept, its model's
-    /// path in the record. A stopped cell the controller keeps is called what its settings call it now: they are what its next start runs. The runner: what the freshest settings say: the controller's, else the kept start request's, else the record's.
+    /// path in the record. A cell the controller keeps that neither runs nor starts is called what its settings call it now: they are what its next start runs. A failed one too (issue #761): a start the machine turned away left it no name of its own, and
+    /// called `cell-<id>` it took the pools' rows with it. The runner: what the freshest settings say: the controller's, else the kept start request's, else the record's.
     pub fn cells_now(&self) -> Vec<Copy> {
         let kept = self.autostart.requests();
         // absent-ok: not knowing the cells lists what this scout knows, as before there was a list.
@@ -102,7 +103,7 @@ impl MachineModels {
             }
             let recorded_path =
                 record.get("cfg").and_then(|config| config.get("modelPath")).filter(|path| Coerce::truthy(Some(*path)));
-            let name = match told.filter(|_| state == "stopped") {
+            let name = match told.filter(|_| !matches!(state, "running" | "starting")) {
                 Some(told) => told.name(&id),
                 None => {
                     let own = cell.facts().name.clone();

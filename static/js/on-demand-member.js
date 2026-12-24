@@ -11,17 +11,19 @@ export class OnDemandMember {
   }
 
   /** The order the assemblies of a group stand in (the mockup: «на карте, ждёт, стоит»): the ones on the card, the ones moving onto it or off
-   *  it, the ones whose requests wait, a failed one, the ones that stand, and last one the fleet no longer has. */
-  static ORDER = ["card", "leaving", "coming", "noroom", "waiting", "failed", "stand", "gone"];
+   *  it, the ones whose requests wait, a failed one, those of a silent machine, the ones that stand, and last one the fleet no longer has. */
+  static ORDER = ["card", "leaving", "coming", "noroom", "waiting", "failed", "silent", "stand", "gone"];
 
   /** The look of the line by the state: a table, not a branch (machine.css `.on-demand-list-why--…`). */
-  static LOOKS = { card: "card", leaving: "swap", coming: "swap", noroom: "noroom", waiting: "wait", failed: "bad", stand: "stand", gone: "gone" };
+  static LOOKS = { card: "card", leaving: "swap", coming: "swap", noroom: "noroom", waiting: "wait", failed: "bad", silent: "wait", stand: "stand", gone: "gone" };
 
   /** What it does now, in one word. A failed start the controller says either by its mark or by the reason its requests hear (`waits`). */
   get state() {
     const { group, cell, id } = this;
     const reason = cell.waits?.reason;
     if (cell.gone) return "gone";
+    // Its machine is not heard (issue #761): what its last report said of the process is known no more.
+    if (reason === "silent") return "silent";
     if (cell.run) {
       if (cell.run.state === "leaving") return "leaving";
       if (cell.run.state === "starting") return "coming";
@@ -71,6 +73,7 @@ export class OnDemandMember {
     noroom: () => t("onDemandListNoRoom"),
     waiting: (m) => m.waitWords(),
     failed: (m) => m.group.whyWords(m.cell),
+    silent: () => t("pbRowSilent"),
     stand: () => "",
     gone: () => t("onDemandGone"),
   };

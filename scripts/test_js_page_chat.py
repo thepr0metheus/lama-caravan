@@ -402,7 +402,7 @@ PINS = [
           failed: [{ state: "refused", reason: "failed", error: "exit 1." }, "failed"], none: [{ state: "refused", reason: "failed", error: "No card of the group takes c2" }, "none"],
           limit: [{ state: "refused", reason: "limit", error: "waited", limitSeconds: 3300 }], shortLimit: [{ state: "refused", reason: "limit", error: "waited", limitSeconds: 45 }],
           removed: [{ state: "refused", reason: "removed", error: "x" }], deleted: [{ state: "refused", reason: "deleted", error: "x" }], left: [{ state: "refused", reason: "left", error: "x" }],
-          cell: [{ state: "refused", reason: "cell", error: "the scout did not answer" }], model: [{ state: "done", answer: { status: 500, error: "image input is not supported" } }],
+          silent: [{ state: "refused", reason: "silent", error: "the machine m1 does not report" }], cell: [{ state: "refused", reason: "cell", error: "the scout did not answer" }], model: [{ state: "done", answer: { status: 500, error: "image input is not supported" } }],
           unknown: [{ state: "unknown" }], newer: [{ state: "refused", reason: "eclipse", error: "the sun is out" }], noDoor: [refusal(404, "no such door")] };
         for (const [name, [end, at]] of Object.entries(ENDS)) { const s = await ends(end, { at }); words[name] = s.words("cell-chat-refused");
           if (s.box().value !== "2+2?" || s.box().shut || s.hook("cell-chat-turn") || s.hook("cell-chat-wait") || s.sent().length !== 1) words[name] = [words[name], s.box(), s.all(), s.sent()]; }
@@ -412,6 +412,7 @@ PINS = [
                         "limit": "Время ожидания в очереди вышло: 55 мин. Текст снова в поле.", "shortLimit": "Время ожидания в очереди вышло: 45 с. Текст снова в поле.",
                         "removed": "Сборку убрали из группы, и сообщение ушло из очереди. Текст снова в поле.", "deleted": "Сборку удалили, и сообщение ушло из очереди. Текст снова в поле.",
                         "left": "Страница была закрыта или спала, и сообщение ушло из очереди. Текст снова в поле.", "cell": "Модель не ответила: the scout did not answer. Текст снова в поле.",
+                        "silent": "Машина не на связи, модели на ней сейчас не меняются. Текст снова в поле.",
                         "model": "Модель не ответила: image input is not supported. Текст снова в поле.",
                         "unknown": "Караван не помнит это сообщение: он перезапустился, или страница слишком долго спала. Текст снова в поле.",
                         "newer": "Модель не ответила: the sun is out. Текст снова в поле.", "noDoor": "Контроллер не взял сообщение: no such door. Текст снова в поле."},
@@ -421,6 +422,7 @@ PINS = [
                         "removed": "The assembly was taken out of the group, and the message left the queue. The text is in the field again.",
                         "deleted": "The assembly was deleted, and the message left the queue. The text is in the field again.",
                         "left": "The page was closed or asleep, and the message left the queue. The text is in the field again.", "cell": "The model did not answer: the scout did not answer. The text is in the field again.",
+                        "silent": "The machine does not answer: no model on it changes now. The text is in the field again.",
                         "model": "The model did not answer: image input is not supported. The text is in the field again.",
                         "unknown": "The caravan does not remember this message: it was restarted, or the page slept too long. The text is in the field again.",
                         "newer": "The model did not answer: the sun is out. The text is in the field again.", "noDoor": "The controller did not take the message: no such door. The text is in the field again."}}, ensure_ascii=False),

@@ -143,14 +143,15 @@ impl TurnRig {
         None
     }
 
-    /// How many processes were made for the cell: the first one's word waited for, and a moment more for another's.
-    pub(crate) fn runs(&self) -> usize {
-        let said = || std::fs::read_to_string(self.folder.path.join("runs")).unwrap_or_default().lines().count();
-        for _ in 0..500 {
-            if said() > 0 {
+    /// How many processes were made for the cell: the word of the last of the `awaited` is waited for, however slow the machine, and a moment more for
+    /// that of one too many.
+    pub(crate) fn runs(&self, awaited: usize) -> usize {
+        let said = || std::fs::read_to_string(self.path("runs")).unwrap_or_default().lines().count();
+        for _ in 0..1000 {
+            if said() >= awaited {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(10));
+            std::thread::sleep(Duration::from_millis(20));
         }
         std::thread::sleep(Duration::from_millis(100));
         said()
@@ -219,7 +220,7 @@ fn two_starts_in_one_second_make_one_run() {
         let run = cell.process.own_run().map(|(pid, _)| pid);
         assert_eq!(cell.port(), Some(PORT), "{kind:?}: its port stays its own");
         assert_eq!(rig.recorded(), run, "{kind:?}: its record is of its run");
-        assert_eq!(rig.runs(), 1, "{kind:?}: one process");
+        assert_eq!(rig.runs(1), 1, "{kind:?}: one process");
     }
 }
 

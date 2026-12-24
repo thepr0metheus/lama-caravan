@@ -1,9 +1,9 @@
 //! A pass over the steady cards of a group switched on. The oldest waiting request goes first. Its assembly can start on a free card
-//! that takes it (`Mover::choose`) or beside residents when there is room (`CardShare`, issue #468). When the card or the machine is
-//! short of memory, the rule can make room by draining idle residents of the group, as few as free enough (issue #751, `place.rs`). Where
-//! no card takes the assembly, its requests hear why. The group starts its assemblies without requests in joining order when there is
-//! room, including beside residents (issue #470), on no card a request waits for (issue #751). An unweighed first start can still take an
-//! empty card (issue #333).
+//! that takes it (`Mover::choose`) or beside residents when there is room (`CardShare`, issue #468), and room for all of them at work too
+//! (issue #761, `at_work.rs`). When the card or the machine is short of memory, the rule can make room by draining idle residents of the
+//! group, as few as free enough (issue #751, `place.rs`). Where no card takes the assembly, its requests hear why. The group starts its
+//! assemblies without requests in joining order when there is room, including beside residents (issue #470), on no card a request waits for
+//! (issue #751). An unweighed first start can still take an empty card (issue #333).
 //!
 //! One start at a time on a machine, and only by a report of the machine newer than this controller's last change and heard steadily: the
 //! memory of the machine is one for every card, and a start is weighed against it by figures that include the start before it — the
@@ -150,15 +150,19 @@ impl OnDemandSwitch<'_> {
         match card.step(next) {
             ShareStep::Keep => return false,
             ShareStep::Join(cell) => self.start_on(view, swap, card.card, &cell, StartWhy::Request, now),
-            ShareStep::MakeRoom { from, to } => {
+            ShareStep::MakeRoom { from, to, why } => {
                 let names = from.join(", ");
+                let for_what = match why {
+                    YieldWhy::NoRoom => "for no room",
+                    YieldWhy::AtWork => "for no room at work",
+                };
                 self.says(&format!(
-                    "[on-demand] {}: {names} gives GPU {} to {to} for no room once its answers end",
+                    "[on-demand] {}: {names} gives GPU {} to {to} {for_what} once its answers end",
                     view.group.id, card.card
                 ));
                 let lane = swap.lanes.entry(card.card).or_default();
                 lane.began = Some(now);
-                lane.phase = SwapPhase::Draining { from, to, why: YieldWhy::NoRoom, since: now };
+                lane.phase = SwapPhase::Draining { from, to, why, since: now };
             }
         }
         true
@@ -209,7 +213,7 @@ impl OnDemandSwitch<'_> {
                 .iter()
                 .filter_map(|&(card, empty, room)| {
                     let fits = match room.takes(need.card, need.ram) {
-                        Some(fits) => fits,
+                        Some(_) => swap.has_room(view, card, cell, &[], beside),
                         // An empty card can try its first unweighed start through the scout's checks (issue #333).
                         None => empty,
                     };

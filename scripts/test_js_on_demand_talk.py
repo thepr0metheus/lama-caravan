@@ -32,6 +32,8 @@ const QUEUE = { waiting: 0, waitingSince: null, running: 0, lastDoneAt: null };
 const quiet = (lastDoneAt) => ({ queue: { ...QUEUE, lastDoneAt } });
 /** The assembly written to waits, and there is no room beside whoever is on the card. */
 const NO_ROOM = { waits: { reason: "no-room", card: 1, expectSeconds: 24.6 }, queue: { ...QUEUE, waiting: 1, waitingSince: 900 } };
+/** The assembly written to waits its turn: there is room for its start, and too little for both of them at work (issue #761). */
+const AT_WORK = { waits: { reason: "at-work", card: 1, expectSeconds: 24.6, lacks: [{ of: "card", needMiB: 16882, leftMiB: 16706 }], beside: ["c1"] }, queue: NO_ROOM.queue };
 /** What the controller says of the busy card for the one written to (`place`, issue #751: `Place::json`, rust/crates/admin/src/fleet/on_demand/place.rs): who
  *  leaves it, `ids`, or why nobody does. */
 const leaves = (...ids) => ({ place: { card: 1, leaves: ids.map((cellId) => ({ cellId, at: 1010 })), at: ids.length ? 1010 : null, why: null, alone: false } });
@@ -165,6 +167,15 @@ PINS = [
     row("busy_no_room", "{ mine: NO_ROOM }",
         ("busy", f"{STANDS_RU} {GIVES_RU} Старт ≈25 с.", STRIP_RU), ("busy", f"{STANDS_EN} {GIVES_EN} A start takes ≈25 s.", STRIP_EN),
         "«busy» + «no-room»: полоса макета, состояние 2, той же функцией, что на «Маршрутизации»"),
+
+    row("busy_at_work", "{ mine: AT_WORK }",
+        ("busy", f"{STANDS_RU} {GIVES_RU} Старт ≈25 с.", STRIP_RU), ("busy", f"{STANDS_EN} {GIVES_EN} A start takes ≈25 s.", STRIP_EN),
+        "#761: для старта места хватает, в работе обеим — нет. Прежняя уступит карту так же, и полоса та же"),
+
+    row("busy_at_work_nothing_promised_yet", "{ mine: { ...AT_WORK, place: null } }",
+        ("busy", f"{STANDS_RU} {ON_RU} Старт ≈25 с.", f"ждёт своей очереди: в работе ей нужно 16,5 ГиБ на GPU 1, рядом с {QWEN} останется 16,3"),
+        ("busy", f"{STANDS_EN} {ON_EN} A start takes ≈25 s.", f"waits its turn: at work it needs 16.5 GiB on GPU 1, beside {QWEN} there would be 16.3"),
+        "#761: полосы ещё нет — под сообщением строка очереди. Она называет очередь и числа, а не «не осталось места»"),
 
     row("busy_draining", "{ mine: { goes: { card: 1, reason: 'on' }, waits: { reason: 'draining', card: 1, holder: 'c1', since: 990, why: 'no-room', expectSeconds: 24.6 } },"
         " lanes: [lane({ state: 'draining', next: 'c2', since: 990 })] }",
@@ -486,6 +497,12 @@ PINS = [
         ("silent", "Машина не на связи, модели на ней сейчас не меняются.", "Машина не на связи, модели на ней сейчас не меняются."),
         ("silent", "The machine does not answer: no model on it changes now.", "The machine does not answer: no model on it changes now."),
         "машина не на связи (правка 4): правило ничего не решает, и полоса старого отчёта не рисуется", "{ silent: true }"),
+
+    *(row(f"silent_machine_by_its_group{pid}", "{ mine: { mark: 'silent', goes: { card: null, reason: 'silent' }, waits: { reason: 'silent', machine: 'sabre', since: 600 } } }",
+          ("silent", *["Машина sabre молчит с 00:10: сообщения её моделям сразу получают отказ."] * 2),
+          ("silent", *["The machine sabre has not answered since 12:10 AM: messages to its models are refused at once."] * 2),
+          "машина молчит, и группа уже отказывает (#761): названа машина, с какого часа она молчит и что будет с сообщением; полосы нет", page)
+      for pid, page in (("", "{ silent: true }"), ("_alone", "{ running: true }"))),
 
     row("unknown_reason", "{ mine: { goes: { card: 1, reason: 'teleport' } } }",
         ("unsaid", "", ""), ("unsaid", "", ""),

@@ -230,6 +230,11 @@ PINS = [
     ("a_model_whose_request_waits", "",
      '''(async () => { const w = alone({}, { queue: { waiting: 1, waitingSince: NOW - 9, running: 0 }, waits: { reason: "no-room", card: 1 } }); return [(await model(w)).slice(0, 2), queue(w)]; })()''',
      json.dumps([["ask", "Заглушена: запрос уже ждёт, встанет сама"], "Никто не ждёт ждёт: на GPU 1 не осталось места"], ensure_ascii=False), "Запрос уже ждёт: сказано во фразе, причина — в очереди"),
+    ("a_model_too_large_at_work_beside_the_other", "",
+     '''(async () => { const waits = { reason: "at-work", card: 1, lacks: [{ of: "card", needMiB: 16882, leftMiB: 16706 }], beside: ["c-b"] };
+        const w = ONE({ a: {}, b: { word: "running", mem: { 1: 12686 } } }, [cell("a", { waits, lastRun: RUN(1, 16152, 24.8), queue: { waiting: 1, waitingSince: NOW - 9, running: 0 } }), cell("b", { mark: "open", card: 1 })]); return [(await model(w)).slice(0, 2), queue(w)]; })()''',
+     json.dumps([["ask", "Заглушена: запрос уже ждёт, встанет сама"], "Никто не ждёт ждёт своей очереди: в работе ей нужно 16,5 ГиБ на GPU 1, рядом с b останется 16,3"], ensure_ascii=False),
+     "#761: рядом с соседкой она поместилась бы только на старте. Причина в очереди — своя: «ждёт своей очереди», числа контроллера и имя соседки"),
     ("a_model_whose_card_is_held", "",
      '''(async () => { const out = [], b = { word: "running", mem: { 1: 9000 } }, held = { goes: { card: null, reason: "held" } };
         for (const [stopping, waits] of [[false, null], [true, null], [false, "held"], [true, "held"]]) { const w = alone({}, { ...held, waits: waits && { reason: "held", heldBy: OUTSIDER(stopping).heldBy } }, OUTSIDER(stopping), { models: { b } });
@@ -304,6 +309,12 @@ PINS = [
      '''(async () => { const silent = { node: { online: false } }; return [await tell({ word: "running", mem: { 1: 9000 } }, null, {}, silent), await tell({}, {}, {}, silent), await tell({ word: "unknown" }, null)]; })()''',
      json.dumps([["lost", "Не известно: машина не отвечает", {"Карта": "GPU 1 · RTX 5090"}], ["lost", "Не известно: машина не отвечает", {"Карта": "GPU 1 · RTX 5090"}], ["untold", "Не известно: машина не говорит, что с моделью", {"Группа": "не в группе"}]], ensure_ascii=False),
      "Машина молчит: чисел памяти нет; машина не говорит о модели — сказано иначе"),
+    ("a_group_s_model_of_a_silent_machine", "",
+     '''(async () => { const said = { mark: "silent", goes: { card: null, reason: "silent" }, waits: { reason: "silent", machine: "sabre", since: NOW - 400 } };
+        const out = []; for (const w of [alone({}, said, {}, { node: { online: false } }), alone({ word: "running", mem: { 1: 9000 } }, said)]) out.push([...(await model(w)).slice(0, 3), queue(w)]);
+        return out; })()''',
+     json.dumps([["lost", "Не известно: машина не отвечает", "машина sabre молчит с 09:57: запросы к её моделям сразу получают отказ", "Никто не ждёт"]] * 2, ensure_ascii=False),
+     "Модель группы на молчащей машине (#761): названа машина, с какого часа она молчит и что запрос получает отказ, а не ждёт. Сказано один раз: под очередью фразы нет"),
     ("a_model_of_two_cards", "",
      '''(async () => { const w = ONE({ a: {}, b: { word: "running", mem: { 1: 9000 } }, d: { word: "running", mem: { 0: 5000 } } }, [cell("a", { lastRun: { state: "measured", healthSeconds: 40, vramMiB: [{ card: 0, mib: 20000 }, { card: 1, mib: 27000 }] }, cardFit: { ...FIT(0, 1), pair: [0, 1] } }),
           cell("b", { mark: "open", card: 1 }), cell("d", { mark: "open", card: 0 })], { cards: [0, 1] }); return [await model(w), (await model(w, "b")).at(-1)["Уступит карту"]]; })()''',

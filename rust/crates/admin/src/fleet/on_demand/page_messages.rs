@@ -26,6 +26,8 @@ pub enum RefusedWhy {
     Failed,
     /// Its group is switched off.
     Off,
+    /// Its machine is silent (issue #761).
+    Silent,
     /// It waited as many seconds as a program's request may.
     Limit(i64),
     /// Its assembly is in no group any more.
@@ -44,6 +46,7 @@ impl RefusedWhy {
         match self {
             Self::Failed => "failed",
             Self::Off => "off",
+            Self::Silent => "silent",
             Self::Limit(_) => "limit",
             Self::Removed => "removed",
             Self::Deleted => "deleted",

@@ -456,7 +456,7 @@ out.capped = capped.lanes()[0].blocks.map((b) => [b.value, b.figure, b.kind || b
       const mixed = sky(31948, 10.5, [{ cellId: "c22030", phase: "stopping" }, { cellId: "c22050", phase: "loading" }]);
       return [band(two), band(mixed)]; })(),
   };
-  // Issue #142 (the rest of #124): the scout reads the cards every 10 s and their processes every 5 s, and a process frees its memory before
+  // Issue #142 (the rest of #124): the scout reads the cards and their processes in one look, every 5 s, and a process frees its memory before
   // its card says so — on the live page (v2.1.16) Basalt's process said 6.3 GB ~3 s into its stop while its card still held 31.2, and the
   // map drew «other processes · 25.0 GB» beside «… · 6.3 GB»; InferSSD's said 22.2 while its card held 31.4 («other processes 9.2»), then
   // nothing while the card still held it all. And a process gone between two reads is one nvidia-smi cannot name: 25 GB of no name, no

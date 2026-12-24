@@ -260,7 +260,9 @@ fn transfer_after_commit_failure() {
         cards::report(s, &[], 10.);
         m.tick(0);
         if timeout {
-            m.tick(2701);
+            s.pass(2700);
+            cards::report(s, &[], 10.);
+            m.tick(1);
         }
         assert!(matches!(s.mark(SMALL), OnDemandState::Failed(_)));
         assert_eq!(m.desk().transfer(&body).unwrap_err().status, 409);

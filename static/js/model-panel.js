@@ -92,10 +92,15 @@ export class ModelPanel {
     return left > 0 ? t("pbDockBadFor", { time: QueueTime.left(left) }) : ModelMark.say("bad");
   }
 
-  /** The line under the phrase, `[words, tone]`: why it does not start, why nobody knows whether it would, why «Switch on» was refused. */
+  /** Whether its group refuses its requests for the silence of its machine (issue #761). */
+  get unheard() { return this.cell?.waits?.reason === "silent"; }
+
+  /** The line under the phrase, `[words, tone]`: why it does not start, since when its machine is silent, why nobody knows whether it would start, why
+   *  «Switch on» was refused. */
   get why() {
-    const { state, look, group, reading, page } = this;
+    const { state, look, group, cell, reading, page } = this;
     if (state.failed) return [this.fell, "bad"];
+    if (this.unheard) return [group.whyWords(cell), "warn"];
     if (look === "idle") return [reading.states.groupsOf(state.node).why, "warn"];
     return [group ? page.switches.refusal(group) : "", "warn"];
   }
@@ -171,10 +176,10 @@ export class ModelPanel {
 
   // ── the queue ───────────────────────────────────────────────────────
 
-  /** The places are counted as on the model's tile: of one that answers. */
+  /** The places are counted as on the model's tile: of one that answers. Why its requests do not wait is not said again where the line over the queue says it. */
   queueHtml() {
     const { state, group, page } = this;
     if (this.mute) return `<div class="pb-queue-head" data-t="pb-queue-mute">${escapeHtml(t("pbQueueMute"))}</div>`;
-    return page.queue({ serves: state.serves, why: !state.failed && group?.on !== false });
+    return page.queue({ serves: state.serves, why: !state.failed && !this.unheard && group?.on !== false });
   }
 }

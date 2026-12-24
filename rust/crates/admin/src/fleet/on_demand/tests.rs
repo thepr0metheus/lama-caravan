@@ -1358,10 +1358,12 @@ fn sized(app: &App, nodes: Value) {
     FleetReads::of(app).record(&payload, false).unwrap();
 }
 
-/// A node of `cell` whose last run held `mib` of GPU 1, measured ready; running or not.
+/// A node of `cell` whose last run held `mib` of GPU 1, measured ready, and a MiB more as it answered; running or not.
 fn ran(cell: &str, mib: u32, running: bool) -> Value {
     let ready = json!({"at": 990, "healthSeconds": 20, "vramMiB": [{"card": 1, "mib": mib}], "ramMiB": 4_096});
-    json!({"id": cell, "running": running, "phase": if running { "running" } else { "stopped" }, "pid": 60, "ready": ready})
+    let peak = json!({"ramMiB": 4_096, "ramAt": 995, "vramMiB": [{"card": 1, "mib": mib + 1, "at": 995}]});
+    let phase = if running { "running" } else { "stopped" };
+    json!({"id": cell, "running": running, "phase": phase, "pid": 60, "ready": ready, "peak": peak})
 }
 
 #[test]

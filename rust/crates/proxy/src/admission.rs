@@ -338,6 +338,28 @@ mod tests {
         assert_eq!(taken, 0, "negative: no place was taken for it");
     }
 
+    /// Issue #761: a request waited for its turn on a machine that no longer answered for as long as its queue let it — fifty minutes — and the next
+    /// row of its pool was free. It hears at once that the machine is silent, one that waits already too; and once the machine is back, nobody
+    /// does anything for the next one to go.
+    #[test]
+    fn a_request_to_a_model_of_a_silent_machine_waits_for_nothing() {
+        let (held, open) = (json!({"group": "g1", "state": "held"}), json!({"group": "g1", "state": "open"}));
+        let silent = json!({"group": "g1", "state": "silent", "why": "the machine hotel has not reported"});
+        let fell_silent = Some((Duration::from_millis(400), silent.clone()));
+        for (name, mark, then) in [("silent", &silent, None), ("held-then-silent", &held, fell_silent)] {
+            let (ended, taken) = wait(name, mark, then, 10.0);
+            let Err(Ending::Blocked { status, words, kind, wait: left }) = ended else {
+                panic!("{name}: it was let in, or waited its limit")
+            };
+            assert_eq!((status, words.as_str(), kind), (503, "the machine hotel has not reported", "on_demand_silent"), "{name}");
+            assert_eq!((left, taken), (None, 0), "{name}: nobody knows when it is back, and no place was taken");
+        }
+        assert_eq!(wait("back", &open, None, 10.0).0.ok(), Some(1), "negative: the machine is back");
+        let (proxy, file) = proxy("silent-row", &silent);
+        assert!(Admission::turns_away(&output(&proxy)), "a pool names the row after it");
+        drop(std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()));
+    }
+
     /// Issue #755: a person stopped the model as it loaded, and a program branches on a kind of its own; one that falls every time is refused for
     /// minutes, and the program hears for how long.
     #[test]

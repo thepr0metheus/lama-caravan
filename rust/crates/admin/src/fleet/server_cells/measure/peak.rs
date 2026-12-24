@@ -77,7 +77,7 @@ impl PeakKeep {
         let engine = RunEngine::number_of(slot);
         // absent-ok: a peak kept before there was a build with an engine ID, or of a build with none, names no engine.
         let measured_under = kept.and_then(|kept| kept.get(RunMeasure::ENGINE)).and_then(Value::as_str).unwrap_or_default();
-        let same_run = run.is_some() && kept.and_then(|kept| kept.get(Self::RUN)).and_then(Value::as_i64) == run;
+        let same_run = run.is_some() && Self::run_heard(slot) == run;
         let (base, print, engine) = match held {
             Some(held) if same_run => (held, of.map_or(now, str::to_string), measured_under.to_string()),
             Some(held) if of == Some(now.as_str()) && measured_under == engine => (held, now, engine),
@@ -92,6 +92,17 @@ impl PeakKeep {
             Coerce::put(&mut record, Self::RUN, json!(run));
         }
         record
+    }
+
+    /// The pid of the run the peak `slot` keeps heard last.
+    fn run_heard(slot: &Value) -> Option<i64> {
+        slot.get(Self::FIELD)?.get(Self::RUN)?.as_i64()
+    }
+
+    /// Whether the peak `slot` keeps is that of the run its machine's report says in `node`, whatever settings were saved since it began (#761).
+    pub(crate) fn is_of_run(slot: &Value, node: &Value) -> bool {
+        let run = node.get("pid").and_then(Value::as_i64);
+        run.is_some() && Self::run_heard(slot) == run
     }
 
     /// The print of the build `slot` as it stands, the one its peak is kept by: what a figure worked out for the build (the plan's, #712) is

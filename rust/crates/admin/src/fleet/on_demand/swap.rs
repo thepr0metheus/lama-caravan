@@ -15,8 +15,8 @@ use super::beside::MachineStarts;
 use super::switch::{GroupSwap, OnDemandSwitch, SwapPhase};
 use super::view::{CellView, GroupView};
 use plumbing::log::Log;
-use rules::on_demand::{Room, ShareFacts};
-use rules::{Coerce, ScopeBound, YieldWhy};
+use rules::on_demand::Room;
+use rules::{Coerce, ScopeBound};
 use serde_json::{Value, json};
 
 impl OnDemandSwitch<'_> {
@@ -80,9 +80,7 @@ impl OnDemandSwitch<'_> {
             let stopped_at = self.app.now();
             swap.note(card, json!({"stopAskedAt": now, "stoppedAt": stopped_at}));
             swap.settled_at = stopped_at;
-            if why == YieldWhy::NoRoom {
-                swap.yielded.insert(cell.clone(), (card, stopped_at));
-            }
+            swap.yielded.insert(cell.clone(), (card, stopped_at));
             swap.lanes.entry(card).or_default().leave(cell, stopped_at);
             gone.push(cell.clone());
         }
@@ -238,20 +236,15 @@ impl GroupSwap {
         }
     }
 
-    /// Whether `cell` has the room it needs on card `card` once those of `gone` left it, as the rule gives it (`CardShare`). One whose need of
-    /// the card is not known has it where nobody else holds anything of the card.
+    /// Whether `cell` has the room it needs on card `card` once those of `gone` left it: the very rule those who leave are chosen by (`CardShare`).
     pub(super) fn has_room(&self, view: &GroupView, card: u32, cell: &CellView, gone: &[String], beside: &MachineStarts) -> bool {
-        let need = cell.start_need();
-        let back: Vec<&str> = gone.iter().map(String::as_str).collect();
-        !(need.card.is_none() && self.in_use(view, card, gone))
-            && self.room_of(view, card, &back, beside).shortage(need).is_none()
+        self.shared_room(view, card, gone, beside).takes(&cell.waiting())
     }
 
-    /// Whether somebody on card `card`, apart from those of `gone`, holds something of it, or may.
-    pub(super) fn in_use(&self, view: &GroupView, card: u32, gone: &[String]) -> bool {
-        let holds = |cell: &str| view.cell(cell).is_none_or(|on| ShareFacts::in_the_way(on.holds(card).card));
-        let mut stay = self.lanes.get(&card).into_iter().flat_map(|lane| &lane.holders).filter(|(cell, _)| !gone.contains(cell));
-        stay.any(|(cell, _)| holds(cell))
+    /// Those on card `card` who are in the way of another there (`ShareFacts::in_the_way`).
+    pub(super) fn in_the_way<'v>(&self, view: &'v GroupView, card: u32) -> Vec<&'v str> {
+        let on = self.lanes.get(&card).into_iter().flat_map(|lane| &lane.holders).filter_map(|(cell, _)| view.cell(cell));
+        on.filter(|on| on.standing_on(card).in_the_way()).map(|on| on.cell.as_str()).collect()
     }
 
     /// Fields said of the swap under way on card `card`, kept until it closes.

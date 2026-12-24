@@ -279,17 +279,19 @@ file, docs/backend-proxy.md) and leaves nothing behind — no model wakes, no sw
 | What a request would find | The answer |
 |---|---|
 | a row that serves or that a request waits for: its model is on the card, comes onto it, stands in its group, is busy for as long as requests wait for a busy model | that row |
-| a row that turns it away at once: its start failed and its group does not try again yet, its group is switched off, no copy of it runs, no card of its group takes it | the next row |
+| a row that turns it away at once: its start failed and its group does not try again yet, its group is switched off, its group does not hear its machine, no copy of it runs, no card of its group takes it | the next row |
 | a row that does not serve: switched off, open, closed by its schedule, its limit at the stop level or spent, no sign-in, refused by its provider a moment ago | the next row |
-| a model of a silent machine, on its card or outside every group: the request tries it in vain and goes on | the next row |
+| a model outside every group whose machine is silent: the request tries it in vain and goes on, after 10 s at the most where nobody answers at the address and after 15 s where the machine is up and its scout does not run | the next row |
 | a subscription whose limit was never read | not known, unless a row before it serves |
 | a proxy silent for more than 15 s | not known |
 
 The answer is what the caravan knows before the request comes. The request learns more on its way, and then another row answers it than the one that
 was named:
 
-- A machine counts as silent once its last report is three minutes old, and one not heard since the controller started once that start is. Until then
-  nobody knows, and its row may still be named.
+- A machine counts as silent once its last report is three minutes old (`CARAVAN_HOST_REPORT_TTL`, 180 s; a scout reports once a minute), and one not
+  heard since the controller started once that start is. Until then nobody knows, and its row may still be named: a request to a model of its group waits
+  in that model's queue. Once the machine counts as silent, the same request goes on to the next row by itself (#761), and with no row left its client
+  hears 503 `on_demand_silent` with the machine's name. The machine's next report puts its models back in their places, with nobody's help.
 - A model that falls by itself is named for some seconds more: the controller asks the machines every 5 s, and each one that does not answer adds up
   to 2 s to a round. What the caravan does itself — a start, a change of the model on a card, a switch — is said within half a second.
 - A model outside every group, on its way up, is named. llama.cpp says that it loads, and the request waits for it; an engine that opens its port only
@@ -324,9 +326,12 @@ Routing a machine's card lists its models, by name — no port — with the stat
 many copies serve it (×2); a cell has no row of its own since 2026-11-07. A model's name there is
 its cell's `MODEL_NAME` — the cell editor's row under the runner, for every runner (1.3.507) — else the
 cell's `ALIAS`, else one made of its model; two cells with one name on one runner are one model's copies,
-and one name on two runners is two models, `<name>@<runner>` each (scout 2.39). A new name applies at the
-cell's next start, when its scout learns it. "＋ Add model" does not say the port it takes: a model is
-called by its name, and its cell's port stands in the cell's window (1.3.655).
+and one name on two runners is two models, `<name>@<runner>` each (scout 2.39). A model that runs or starts is
+called what it was started as, so a new name waits for its next start. One that stands is called what its
+settings call it now, whatever its last start came to: refused by its machine, fallen, or ended while the scout
+was away. Before #761 such a cell was called `cell-<id>`, and the rows of the pools followed it to that name.
+"＋ Add model" does not say the port it takes: a model is called by its name, and its cell's port stands in the
+cell's window (1.3.655).
 
 Step 3 of the owner's plan (Papyrus caravan-scout-openai, 2026-10-26): the rows name the machines' models,
 not their cells' ports (`rust/crates/admin/src/fleet/machine_rows.rs`). At the controller's start and on each machine's

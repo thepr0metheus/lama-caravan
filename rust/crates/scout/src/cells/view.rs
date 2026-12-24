@@ -32,6 +32,17 @@ impl Cells {
         self.view_with(cell, &mut OneLook::default())
     }
 
+    /// Said into `views`, a report's: what the processes of each running cell hold of the machine's memory for themselves, bytes (`ownRamBytes`, issue
+    /// #761); `null` where it is not known. An on-demand group reads it before it stops one model for another, so it is of the report's own moment,
+    /// as its free memory is. In no other view: the kernel walks every page for it, 74 ms for 20 GiB, and a view is asked each second of a start.
+    pub fn say_own_memory(&self, views: &mut [Value]) {
+        for view in views.iter_mut().filter(|view| view.get("running") == Some(&Value::Bool(true))) {
+            let started = view.get("pids").and_then(Value::as_array).into_iter().flatten();
+            let tree: Vec<i64> = view.get("pid").into_iter().chain(started).filter_map(Value::as_i64).collect();
+            Coerce::put(view, "ownRamBytes", json!(self.processes.own_memory(&tree)));
+        }
+    }
+
     /// What the controller reads of a cell: its own name (`id`) always, and the port its run holds while it holds one — `null`
     /// otherwise, said as none, never as a number of a cell that does not run.
     fn view_with(&self, cell: &Cell, look: &mut OneLook) -> Map<String, Value> {

@@ -9,9 +9,8 @@
 //! operator switches it on, and the warning comes then. It is switched on only while none holds its cards (`GroupRules::cards_clear`), or
 //! with the one that holds them stopped first by the same request (issue #459, `clearing.rs`); while it is on no assembly of no group
 //! starts on them (`lets_start`), and one that came onto them past the rule, on them alone, the controller stops (issue #355, `evict.rs`).
-//! An assembly taken out of a group stops: «и её остановка».
-//!
-//! A board belongs to one group at most. Ordinary admission and transfer have separate verdicts (verdicts.rs).
+//! An assembly taken out of a group stops: «и её остановка». A board belongs to one group at most. Ordinary admission and transfer have
+//! separate verdicts (verdicts.rs).
 
 use crate::app::App;
 use crate::domain::assembly::AssemblyFields;
@@ -34,6 +33,7 @@ use view::GroupView;
 
 mod admission;
 mod after_fall;
+mod at_work;
 mod awaiting;
 mod beside;
 mod by_hand;
@@ -57,6 +57,7 @@ mod place;
 mod placement;
 mod plan;
 mod shelf;
+pub mod silence;
 mod starting;
 mod stopped;
 mod swap;

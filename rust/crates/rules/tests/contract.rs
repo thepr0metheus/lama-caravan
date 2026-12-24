@@ -1283,6 +1283,7 @@ fn on_demand_stay() {
             last_done: said["lastDone"].as_f64(),
             card_mib: said["cardMiB"].as_f64(),
             ram_mib: said["ramMiB"].as_f64(),
+            work_mib: None,
         };
         let stay = rules::on_demand::Stay { slice: row["slice"].as_f64().unwrap(), wait: row["wait"].as_f64().unwrap() };
         let (since, now) = (row["since"].as_f64().unwrap(), row["now"].as_f64().unwrap());

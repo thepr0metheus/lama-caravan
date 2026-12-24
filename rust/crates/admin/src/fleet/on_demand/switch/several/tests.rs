@@ -5,6 +5,8 @@ use super::*;
 
 #[path = "again/tests.rs"]
 mod again;
+#[path = "at_work/tests.rs"]
+mod at_work;
 #[path = "changed/tests.rs"]
 mod changed;
 
@@ -35,9 +37,20 @@ impl Stand {
         self
     }
 
+    /// The settings of `cell` are saved with another window: its last run is of those before.
+    fn changes(&self, cell: &str, window: &str) {
+        self.app.admin.saving(|doc| doc["topology"]["serverSlots"][cell]["config"]["CTX_SIZE"] = json!(window));
+    }
+
+    /// No run of `cell` is kept.
+    fn never_ran(&self, cell: &str) {
+        let kept = |field: &str| !["lastRun", "peak"].contains(&field);
+        self.app.admin.saving(|doc| doc["topology"]["serverSlots"][cell].as_object_mut().unwrap().retain(|field, _| kept(field)));
+    }
+
     /// The last start of `cell` took other figures than the one before.
     fn takes(&self, cell: &str, mib: i64, ram: i64) {
-        self.app.admin.saving(|doc| doc["topology"]["serverSlots"][cell].as_object_mut().unwrap().remove("lastRun"));
+        self.never_ran(cell);
         self.measure(cell, mib, ram);
     }
 
@@ -96,6 +109,14 @@ impl Stand {
 
     fn waits(&self, cell: &str) -> Value {
         cards::said(self, &self.group(), cell)["waits"].clone()
+    }
+
+    /// The machine's last report read its cards a second before the first of its runs got ready.
+    fn cards_read_before(&self) {
+        self.app.admin.change(|doc| {
+            let host = &mut doc["topology"]["hosts"]["hotel"];
+            host["gpusReadAt"] = json!(host["llamaNodes"][0]["ready"]["at"].as_i64().unwrap() - 1);
+        });
     }
 }
 
@@ -403,9 +424,8 @@ fn the_list_names_each_memory_that_stays_short_and_its_figures() {
             "{name}"
         );
         assert_eq!(stand.waits(NEXT), json!({"reason": "no-room", "card": 0, "lacks": lacks, "without": without}), "{name}");
-        // Silent for long, the machine says its memory of before: which one is short is said, and no figure of it.
-        stand.pass(600);
-        stand.proxy(&[WAITS]);
+        // Its cards read before ON got ready, the machine says its memory of before: which one is short is said, and no figure of it.
+        stand.cards_read_before();
         assert_eq!(stand.place(NEXT), Value::Null, "{name}");
         let named: Vec<Value> = lacks.as_array().unwrap().iter().map(|one| json!({"of": one["of"]})).collect();
         assert_eq!(stand.waits(NEXT), json!({"reason": "no-room", "card": 0, "lacks": named}), "{name}");
@@ -511,19 +531,17 @@ fn the_list_promises_nothing_by_a_word_of_before() {
     let unsaid = |why: &str| assert_eq!(row().get("place"), Some(&Value::Null), "{why}");
     stand.proxy(&[WAITS]);
     assert_eq!(row()["place"]["at"], stand.app.now(), "negative: the word is of now");
-    let read = |ago: i64| {
-        stand.app.admin.change(|doc| {
-            let host = &mut doc["topology"]["hosts"]["hotel"];
-            host["gpusReadAt"] = json!(host["llamaNodes"][0]["ready"]["at"].as_i64().unwrap() - ago);
-        });
-    };
-    read(1);
+    stand.cards_read_before();
     unsaid("the cards were read before ON got ready");
     stand.holds(&runs);
     assert_ne!(row()["place"], Value::Null);
     stand.pass(300);
     stand.proxy(&[WAITS]);
-    unsaid("its machine is silent for five minutes");
+    assert_eq!(
+        (row()["waits"]["reason"].clone(), row().get("place")),
+        (json!("silent"), None),
+        "its machine is silent for five minutes"
+    );
     stand.holds(&runs);
     assert_ne!(row()["place"], Value::Null);
     stand.pass(60);

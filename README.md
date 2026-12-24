@@ -294,6 +294,10 @@ and active answers. Clients keep their original deadlines and need no retry (#74
 
 An on-demand group keeps its requested assemblies on one card while they fit.
 The group compares the waiting assembly's last measured startup cost with the card's available memory.
+A model takes more memory while it answers than at its start, so two stand side by side only where the card holds both at work (issue #761).
+The group goes by the most each was seen to hold of a card.
+A model that has not answered yet, or that nobody measured, counts as its last start and a margin: 5 %, at least 1 GiB.
+Where the card does not hold both, they take turns, and Routing says that the model waits its turn.
 To estimate how much video memory a stop would free, it uses the running copy's current process measurements on that card
 when available. Otherwise it keeps the earlier estimate. The two figures are never added together.
 When space runs out, an idle assembly can give up its place after its minimum stay and the group's wait for its agent:

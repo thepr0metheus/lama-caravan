@@ -31,8 +31,25 @@ pub(crate) struct Tools {
     pub(crate) no_cards: AtomicBool,
     /// What the run holds on its card, MiB: the test moves it.
     pub(crate) used_mib: AtomicI64,
-    /// What happens on the machine while the cards are asked.
-    pub(crate) at_cards: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// What happens on the machine as `nvidia-smi` is asked, before it answers: by its question (`Tools::question`).
+    pub(crate) at_smi: Mutex<Option<AtSmi>>,
+    /// The questions it does not answer in time.
+    pub(crate) unanswered: Mutex<Vec<&'static str>>,
+}
+
+/// Something that happens on the machine at a question of `nvidia-smi`, and may move what the tools say.
+type AtSmi = Box<dyn Fn(&Tools, &str) + Send>;
+
+impl Tools {
+    /// Which question of `nvidia-smi` it is: the processes on the cards, the cards, or their buses; none for another tool.
+    fn question(argv: &[&str]) -> Option<&'static str> {
+        match argv {
+            ["nvidia-smi", query, ..] if query.starts_with("--query-compute-apps") => Some("apps"),
+            ["nvidia-smi", query, ..] if query.starts_with("--query-gpu=index,name") => Some("cards"),
+            ["nvidia-smi", ..] => Some("links"),
+            _ => None,
+        }
+    }
 }
 
 impl Commands for Tools {
@@ -41,6 +58,14 @@ impl Commands for Tools {
         let run = *self.run.lock().unwrap();
         if self.mute.load(Ordering::SeqCst) {
             return Err(NoAnswer::NotFound);
+        }
+        if let Some(question) = Self::question(argv) {
+            if let Some(happens) = self.at_smi.lock().unwrap().as_ref() {
+                happens(self, question);
+            }
+            if self.unanswered.lock().unwrap().contains(&question) {
+                return Err(NoAnswer::TimedOut);
+            }
         }
         match argv {
             ["ps", "-A", "-o", "pid=,ppid=,rss=,comm="] => {
@@ -52,9 +77,6 @@ impl Commands for Tools {
                 ran(run.map_or_else(String::new, |pid| format!("GPU-b, {pid}, sleep, {used}\nGPU-a, 99999, Xorg, 300\n")))
             }
             ["nvidia-smi", query, ..] if query.starts_with("--query-gpu=index,name") => {
-                if let Some(happens) = self.at_cards.lock().unwrap().as_ref() {
-                    happens();
-                }
                 let used = self.used_mib.load(Ordering::SeqCst);
                 let free = 32_607 - used;
                 ran(format!(
@@ -372,10 +394,32 @@ fn the_first_look_after_a_run_went_is_soon_taken_again() {
     rig.clock.pass(1);
     assert_eq!(free(), "32607", "two seconds later the cards are asked again");
     holds(500);
-    rig.clock.pass(9);
-    assert_eq!(free(), "32607", "negative: and then every 10 s, as while nobody comes or goes");
+    rig.clock.pass(4);
+    assert_eq!(free(), "32607", "negative: and then every 5 s, as while nobody comes or goes");
     rig.clock.pass(1);
     assert_eq!(free(), "32107");
+}
+
+/// Issue #761: a machine whose `nvidia-smi` hangs answers neither of the look's two questions in its 5 s. The look is kept from its end: kept from its
+/// beginning it would be over as soon as it was made, and each of those who read it for one report would wait for a look of its own.
+#[test]
+fn a_look_that_took_long_is_kept_as_long_as_any_other() {
+    let rig = ReadyRig::new("look-slow");
+    let (asked, clock) = (Arc::new(AtomicI64::new(0)), Arc::clone(&rig.clock));
+    let counts = Arc::clone(&asked);
+    *rig.tools.unanswered.lock().unwrap() = vec!["apps", "cards"];
+    *rig.tools.at_smi.lock().unwrap() = Some(Box::new(move |_, _| {
+        counts.fetch_add(1, Ordering::SeqCst);
+        clock.pass(5);
+    }));
+    let machine = &rig.cells.machine;
+    let look = machine.look();
+    assert_eq!((look.at, look.error.as_str()), (1_000.0, "nvidia-smi did not answer in 5 s"), "it says when it was begun");
+    drop((machine.compute_apps_read(), machine.temperatures(), machine.temperatures_unread(), machine.gpus()));
+    assert_eq!(asked.load(Ordering::SeqCst), 2, "each question once for all of them");
+    rig.clock.pass(5);
+    drop(machine.gpus());
+    assert_eq!(asked.load(Ordering::SeqCst), 4, "negative: and both again five seconds later");
 }
 
 /// Issue #751, case 25: an assembly stopped, another started at once — «only 1.6 GiB VRAM is free», said by a look of before the stop.

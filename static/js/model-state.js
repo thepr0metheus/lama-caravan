@@ -50,6 +50,8 @@ export class ModelState {
   inGroup() {
     const { group, cell, word } = this, reason = cell.waits?.reason, starts = word === "starting";
     if (group.on === false) return word === "running" || starts ? "ending" : "goff";
+    // The groups may say it a moment before the board does (issue #761).
+    if (reason === "silent") return "lost";
     if (reason === "leaving" || this.leavesItsLane) return "down";
     if (word === "running") return "live";
     // It stays failed until it stands: the controller keeps the reason through the next try too.

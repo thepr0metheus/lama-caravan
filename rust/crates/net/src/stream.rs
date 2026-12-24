@@ -27,6 +27,11 @@ impl Stream {
         self.socket().set_read_timeout(turn)
     }
 
+    /// Each write goes at once, however short.
+    pub fn set_nodelay(&self) -> io::Result<()> {
+        self.socket().set_nodelay(true)
+    }
+
     /// How long a write may take.
     pub fn set_write_timeout(&self, limit: Option<Duration>) -> io::Result<()> {
         self.socket().set_write_timeout(limit)

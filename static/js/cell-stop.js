@@ -227,8 +227,8 @@ export class CellStop {
    * anyone saw. A piece on a card is what the card still measures of it, and what no name is on there and was not before the stop, up to the
    * most it held: the card's use past the cells it measures and the processes that name themselves (`owners`, the map's own, `named`), less
    * what no name was on when the stop was asked, each piece given in the order the cells were made — so nothing is drawn twice, and a
-   * desktop's memory is no stopped cell's. The card's figure of the cell is no whole of it while it stops: the scout reads the cards every
-   * 10 s and their processes every 5 s, and a process frees its memory before its card says so (issue #142: Basalt's process said 6.3 GB ~3 s
+   * desktop's memory is no stopped cell's. The card's figure of the cell is no whole of it while it stops: the scout reads the cards and
+   * their processes in one look, every 5 s, and a process frees its memory before its card says so (issue #142: Basalt's process said 6.3 GB ~3 s
    * into its stop, its card still 31.2, and the rest was drawn as other processes). A card where a piece took what no name is on keeps only
    * the processes that name themselves (`outside`): what no name is on and no piece took is the rest the map draws as other processes.
    * A named process is the cell's own too when the cell's row names no process (`namesProcess`): a report samples the card's processes

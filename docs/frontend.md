@@ -2650,8 +2650,9 @@ card) and how long, «Cancel», and the strip Routing draws — or the reason in
 into the same talk and says how long it waited (`meta`).
 
 What is not answered was never said: the question leaves the history, its words and files go back into the field, before anything typed there
-meanwhile (`finish`), and `MessageEnd` says over the field why — a cancel, the queue's limit, a start that failed, the group switched off, the
-assembly taken out or deleted, a caravan started again, the model's own refusal. What is kept of an end is the controller's code, figures and
+meanwhile (`finish`), and `MessageEnd` says over the field why — a cancel, the queue's limit, a start that failed, the group switched off, its
+machine silent, the assembly taken out or deleted, a caravan started again, the model's own refusal. What is kept of an end is the controller's
+code, figures and
 key; the sentence is made at every drawing, so another language says it anew (the lesson of #703). A cancelled message whose model loads
 already says that the model comes all the same, and gives the card up by the rule (`comes`; the groups are read again after every end,
 `reread`, for the page knows of the card some seconds late). It is said of a process on its way and of nothing before it: a start that still
@@ -2756,7 +2757,8 @@ drawing, and the caret would go to its end.
 | `held` | an assembly outside the group holds the card | who, and that the caravan does not take it off |
 | `none` | no card of the group takes it | why, card by card, in figures |
 | `failed` | its last start failed | why, in the engine's words; and where no model leaves a card for it any more with these settings (`place.why` `failed`), that, and what to do about it. Where a person stopped it as it loaded (`waits.stopped`, issue #755), that in the page's own words. Where the refusal stands for more than a minute yet (`waits.retryAt`): after which time a message starts it again (`OnDemandGroup.retryTime`) |
-| `quiet`, `silent` | the entry does not answer, or the machine does not | no model changes now |
+| `quiet` | the entry does not answer | no model changes now |
+| `silent` | the machine does not answer | no model changes now; once the controller refuses its requests (`waits.reason` `silent`, #761): which machine, since when, and that a message is refused at once |
 | `unsaid` | a state this page does not know | none |
 
 The controller names the failure of the last start in `waits` before anything else, for as long as it keeps it, so `waits` says `failed` while the card
@@ -4089,6 +4091,12 @@ says what to do about it beside the failure (`onDemandWhyBarred`).
 `OnDemandGroup.lanes` reads `switch.lanes`, or the first card's lane for older controller answers. `turnOf(lane)` provides the
 slice figures where the controller gave a holder, a start time and a slice, and the group is on. `queue` is null when the proxy
 does not answer. `OnDemandWaits.words` translates the controller's wait reasons and keeps separate wording for a missing estimate.
+The reason `silent` (#761) is neither a start that failed nor a group switched off, and is said in words of its own: the machine by its name, the hour it
+was last heard — with the day where that was not today (`OnDemandWaits.heard`, the tile of a silent machine on Routing asks it too) — and that requests to
+its models are refused at once.
+The reason `at-work` (#761) is no want of memory now: the card has room for the start, and not for the model and those of `beside` once all of them answer. It
+is said as a turn the model waits for, never as «no room»: what it needs at work and what would be left beside those there, by name, and with no figures where
+the controller has none of now. `draining` says by `why` for which of the two they give the card up, and the strip is the same for both (`OnDemandSwap.SHORT`).
 
 `queue.page` of a row says what the machine's page waits for or is answered (issue #746); the field is there only while there is such a message.
 `fromPage(outKey)` gives it to Routing as `{running, waiting, waited}`, null for none.
@@ -4124,8 +4132,9 @@ The «…» of a group is two lines, its figures and its deletion, whatever the 
 the list, under its heading. Where that is under the list's lower edge, `MachineBuildsPanel` scrolls the list until the menu is in sight whole. That can
 bring a line of the menu under the pointer, so the second click of a double press on «…» shuts the menu and presses nothing.
 
-`OnDemandMember` is one assembly of a group as the list says it: `state` — `card`, `leaving`, `coming`, `waiting`, `failed`, `stand`, `gone`,
-the section's order — and `words`, the line under its row («on the card · 2:28 more of 5:00», «waits its turn · 1 request, 14 s», «stands ·
+`OnDemandMember` is one assembly of a group as the list says it: `state` — `card`, `leaving`, `coming`, `waiting`, `failed`, `silent` (its machine is not
+heard: what the last report said of its process is known no more), `stand`, `gone`, the section's order — and `words`, the line under its row
+(«on the card · 2:28 more of 5:00», «waits its turn · 1 request, 14 s», «stands ·
 start ≈8 s»), with the controller's reason in its hover. What nobody said is said: a start never measured is «start: not measured», a proxy
 that says nothing is «its queue not counted», a slice with no clock is «on the card» with no figures, and a group switched off has its
 assemblies standing with no start promised. `OnDemandList.paint` writes a line in place; `ON_DEMAND.paintList` calls it on the monitor's beat,
@@ -4743,8 +4752,8 @@ card measures it; else what the card holds past its other cells and past what wa
 gone), `freed` whether every card let it go, `places` the lanes it held. `CellStop.over` is the machine as the stops leave it, as the
 machine's page reads it: each stopped cell's row in the page's phase `stopping` with what it still holds — a piece on a card is what the
 card still measures of it and what no name is on there and was not before, up to the most it held — and `stopping` = {places, measured,
-freed}. Issue #142: while a cell stops, the card's figure of its process is no whole of it — the scout reads the cards every 10 s and their
-processes every 5 s, and a process frees its memory before its card says so (Basalt's process said 6.3 GB while its card held 31.2) — and a
+freed}. Issue #142: while a cell stops, the card's figure of its process is no whole of it — the scout reads the cards and their
+processes in one look, every 5 s, and a process frees its memory before its card says so (Basalt's process said 6.3 GB while its card held 31.2) — and a
 process gone between two reads is one nvidia-smi cannot name (`CellStop.named`: processes that name themselves — an engine's by the
 engine — are someone's, unless the cell's own, unbound). A card where a piece took what no name is on keeps only the named processes in its `outside`, so the map draws that memory
 once, as the cell's block, never as «other processes». Issue #145: a named process is the cell's own too when the cell's row names no
@@ -5256,7 +5265,7 @@ the on-demand groups (on-demand.js: whether a request brings it up) and the moni
 | `goff` | its group is off | a refusal |
 | `off` | it is in no group and does not run | a refusal |
 | `idle` | it is stopped and the groups did not read | nobody knows |
-| `lost` | its machine is silent | nobody knows |
+| `lost` | its machine is silent | a refusal, in a group that is on, once the controller says the machine is silent (`waits`, #761); else nobody knows |
 | `untold` | its machine says nothing of it | nobody knows |
 | `gone` | there is no such model any more | a refusal |
 
@@ -5303,7 +5312,8 @@ no triangle stands. A pool that nobody would answer says so in its head. Pinned 
 ## model-panel.js / pool-panel.js
 
 What the panel under the board says of a machine's model and of a pool (issue #754). `ModelPanel`: the mark and one phrase — what the model does and what
-comes of a request —, beside it «Switch the group on» where its group is off, under it why it does not start, then the facts in a line: its card, the
+comes of a request —, beside it «Switch the group on» where its group is off, under it why it does not start, or which machine is silent and since
+when, then the facts in a line: its card, the
 memory it holds or will take, its load, who stands on that card now, how long the group waits before it gives the card up; when they do not fit, the names
 of those on the card are cut first. Then its queue (model-queue.js), which says no reason the phrase has said, and counts places only where the engine
 answers (`ModelState.serves`), as the model's tile does. While the proxy is silent nobody knows who waits, and that is what it says.

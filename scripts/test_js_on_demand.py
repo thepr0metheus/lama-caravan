@@ -186,6 +186,26 @@ PINS = [
      "без тех, кого он назвал (`without`). Мало обеих — названы обе. Близкие числа не читаются одинаково: нужное округлено вверх, остаток вниз. Дробь пишется по языку страницы: 30,5 по-русски, 30.5 по-английски. Чисел нет — слова без чисел, и у «карты уступают» "
      "тоже. negative: контроллер не назвал память или он старый — слова прежние"),
 
+    ("wait_names_the_turn_of_one_too_large_at_work", '',
+     """await (async () => { const names = (id) => ({ c1: "sierra", c2: "inkling" })[id] || "", GIVES = { holder: "c1", why: "at-work" };
+        const lacks = [{ of: "card", needMiB: 16882, leftMiB: 16706 }], unsaid = [{ of: "card" }];
+        const says = (over, reason = "at-work") => { const said = OnDemandWaits.words({ reason, card: 1, ...over }, names), of = said.detail || said; return t(of.key, of.vars); };
+        const all = () => [says({ lacks, beside: ["c1"] }), says({ lacks, beside: ["c1", "c2"] }), says({ lacks: unsaid, beside: ["c1"] }),
+          says({ lacks, beside: ["c1"], ...GIVES }, "draining"), says({ lacks: unsaid, beside: ["c1"], ...GIVES }, "draining")];
+        const en = all(); await I.setLang("ru"); try { return { ru: all(), en }; } finally { await I.setLang("en"); } })()""",
+     """{"ru": ["ждёт своей очереди: в работе ей нужно 16,5 ГиБ на GPU 1, рядом с sierra останется 16,3",
+               "ждёт своей очереди: в работе ей нужно 16,5 ГиБ на GPU 1, рядом с sierra, inkling останется 16,3",
+               "ждёт своей очереди: в работе ей не хватит памяти GPU 1 рядом с sierra",
+               "ждёт своей очереди: в работе ей нужно 16,5 ГиБ на GPU 1, рядом с sierra останется 16,3",
+               "ждёт своей очереди: в работе ей не хватит памяти GPU 1 рядом с sierra"],
+        "en": ["waits its turn: at work it needs 16.5 GiB on GPU 1, beside sierra there would be 16.3",
+               "waits its turn: at work it needs 16.5 GiB on GPU 1, beside sierra, inkling there would be 16.3",
+               "waits its turn: at work GPU 1 has too little memory for it beside sierra",
+               "waits its turn: at work it needs 16.5 GiB on GPU 1, beside sierra there would be 16.3",
+               "waits its turn: at work GPU 1 has too little memory for it beside sierra"]}""",
+     "#761: для старта места хватает, а в работе обе на карте не поместятся. Это не «на карте не осталось места»: модель ждёт свою очередь. Названы числа, которыми считал контроллер "
+     "(`waits.lacks`), и те, кто мешает (`waits.beside`). Чисел нет — слова без чисел. У «карты уступают» та же причина (`waits.why`)"),
+
     ("wait_names_who_leaves_for_an_unknown_size", '',
      """await (async () => { const says = (waiting) => { const g = swapGroup({ waiting: { lastRun: UNMEASURED, goes: { card: 1, reason: "busy" }, ...waiting } }); return g.whyWords(g.member("c2")); };
         const all = () => [says(leaves({ c1: 1010 }, { alone: true })), says(leaves({ c1: 1010, c4: 1192 }, { alone: true })), says(leaves({ c1: 1010 })),
@@ -217,6 +237,16 @@ PINS = [
                "will not start: CUDA error: out of memory · the caravan takes no other model off for it any more: change its settings, or switch the group off and on", "stopped while it was loading"]}""",
      "#755: модель, упавшая дважды подряд, получает отказ на 10 минут, и строка называет час, после которого запрос запустит её снова (`waits.retryAt`). Остановленную человеком называет остановленной, "
      "а не «не стартует». negative: обычный отказ на 30 с, страница без часов, отказ без часа и отказ без срока (`null`) — слова прежние"),
+
+    ("wait_names_a_silent_machine", '',
+     """await (async () => { const SILENT = { mark: "silent", goes: { card: null, reason: "silent" }, waits: { reason: "silent", machine: "sabre", since: NOW - 400 } };
+        const at = (clock) => { const g = swapGroup({ waiting: SILENT }); g.now = clock; return g; }, says = (clock) => { const g = at(clock); return g.whyWords(g.member("c2")); };
+        const words = {}; for (const code of ["ru", "en"]) { await I.setLang(code); words[code] = [says(NOW), says(NOW + 2 * 86400)]; } await I.setLang("en");
+        const g = at(NOW), unheard = says(null); return { ...words, noClock: unheard.includes("sabre") && !unheard.includes("NaN"), failed: g.failed(g.member("c2")), strip: swapSaid(g) }; })()""",
+     """{"ru": ["машина sabre молчит с 00:10: запросы к её моделям сразу получают отказ", "машина sabre молчит с 01.01, 00:10: запросы к её моделям сразу получают отказ"],
+        "en": ["the machine sabre has not answered since 12:10 AM: requests to its models are refused at once", "the machine sabre has not answered since 1/1, 12:10 AM: requests to its models are refused at once"],
+        "noClock": true, "failed": false, "strip": null}""",
+     "#761: машина молчит — названа она и с какого часа, а если не с сегодня, то и число. Это не «не стартует» и не «группа выключена»: сбоя модели нет, полосы перестановки тоже"),
 
     ("waits_how_an_estimate_reads", '',
      '[OnDemandWaits.approx(29.5), OnDemandWaits.approx(0), OnDemandWaits.approx(null), OnDemandWaits.approx(-5)]',
@@ -335,6 +365,14 @@ PINS = [
      "#743, #751: полоса не обещает перестановку, о которой контроллер не сказал. Места мало и без всех (`no-room`), модель на карте не измерена (`unmeasured`), слова ещё нет "
      "(`place: null`) или его нет вовсе — стоит строка причины. До правки страница считала сама, и полоса стояла ещё 15 с. negative: уступает очередь, место есть, старт не удался, "
      "строка самой qwen4, нет карты, никто не ждёт, группа выключена, нет часов, отрезка или прихода на карту — полосы нет"),
+
+    ("swap_strip_of_one_too_large_at_work", '',
+     '''(() => { const of = (reason, waiting = {}) => { const g = swapGroup({ waiting: { waits: { reason, card: 1, lacks: [{ of: "card" }], beside: ["c1"] }, ...leaves({ c1: 1192 }), ...waiting } }); return [swapSaid(g), g.whyWords(g.member("c2"))]; };
+        const [strip, why] = of("at-work"), unsaid = of("at-work", { place: null });
+        return { same: JSON.stringify(strip) === JSON.stringify(of("no-room")[0]), head: strip[1], why, unsaid }; })()''',
+     '''{"same": true, "head": "Swap on GPU 1 · not sooner than in 3:12", "why": "waits its turn: at work GPU 1 has too little memory for it beside qwen4",
+        "unsaid": [null, "waits its turn: at work GPU 1 has too little memory for it beside qwen4"]}''',
+     "#761: у новой причины та же перестановка и та же полоса. negative: контроллер ещё не сказал, кто уйдёт (`place: null`), — полосы нет, стоит строка причины"),
 
     ("swap_strip_names_the_card_the_controller_names", '',
      '''(() => { const two = (over, waiting) => swapSaid(swapGroup({ cards: [0, 1], other: idle(900), lanes: [laneOf(0, "c1", 990), laneOf(1, "c4", 730)], waiting: { waits: { reason: "no-room", card: over.card }, ...leaves(over.ats, { card: over.card }), ...waiting } }));
@@ -651,7 +689,7 @@ PINS = [
           noRoom: [said("ru", "onDemandWhyNoRoom", { card: 0 }), said("zh", "onDemandWhyNoRoom", { card: 0 })],
           holders: langs.map((code) => said(code, "machineHolders", { count: 2 })),
           page: t("onDemandReading") }; })()''',
-     '''{"count": 180, "missing": [], "mismatched": [],
+     '''{"count": 184, "missing": [], "mismatched": [],
         "requests": [["0 requests", "1 request", "3 requests"], ["0 запросов", "1 запрос", "3 запроса"],
           ["0 solicitudes", "1 solicitud", "3 solicitudes"], ["0 Anfragen", "1 Anfrage", "3 Anfragen"],
           ["0 个请求", "1 个请求", "3 个请求"], ["لا طلب", "طلب واحد", "3 طلبات"]],

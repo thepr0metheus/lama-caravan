@@ -36,13 +36,14 @@ impl HostFigures {
     /// Of the processor, and of its RAM.
     const CPU: [&'static str; 1] = ["loadPct"];
     const RAM: [&'static str; 1] = ["usedGb"];
-    /// Of each cell: what it holds, its charge against the ceilings of its own memory scope, its download and its reading of the
+    /// Of each cell: what it holds, and what of it is its own (#761), its charge against the ceilings of its own memory scope, its download and its reading of the
     /// weights, what it maps of each of its model files and how much of that is in memory (#502, #516), how many cells of Basalt's
     /// experts map lie in its file (#661), the most its run held of memory and cards (`peak`, #712: it rises with every report while a build loads, and
     /// its slot keeps it), its speed, its requests, what its window holds, the tail of its start's log. When its run started (`startedAt`) is no figure: the record keeps the
     /// start, which a report says again as it was (`HostReport::steady`), not the uptime that moved with every report.
-    const CELL: [&'static str; 17] = [
+    const CELL: [&'static str; 18] = [
         "ramBytes",
+        "ownRamBytes",
         "memory",
         "downloadedBytes",
         "totalBytes",
@@ -171,6 +172,7 @@ mod tests {
                             "memory": {"chargeBytes": at, "highBytes": 42000000000_i64, "maxBytes": 48000000000_i64, "highEvents": busy, "stallMicros": at},
                             "mappedFiles": [{"path": "/m/a-00001-of-00002.gguf", "mappedBytes": 4096, "residentBytes": at},
                                             {"path": "/m/a-00002-of-00002.gguf", "mappedBytes": 8192, "residentBytes": busy}],
+                            "ownRamBytes": at,
                             "expertCells": {"total": 640, "onDisk": busy},
                             "peak": {"ramMiB": at, "ramAt": at, "vramMiB": [{"card": 0, "mib": at, "at": at}]}}],
             "llamaBinaryVersion": "b1", "prismRuntime": {"supported": true}, "llamaBinaryMtime": "t",

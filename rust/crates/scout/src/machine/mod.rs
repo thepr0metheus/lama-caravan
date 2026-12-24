@@ -38,7 +38,6 @@ use std::time::Duration;
 struct Answers {
     drives: drives::Drives,
     cards: OfRuns<CardsLook>,
-    apps: OfRuns<Option<Vec<Value>>>,
     listening: Kept<Option<BTreeSet<i64>>>,
     firewall: BTreeMap<String, Kept<Value>>,
     hardware: Kept<Value>,
@@ -66,11 +65,11 @@ pub struct Machine {
 }
 
 impl Machine {
-    const CARDS_LAST: f64 = 10.0;
-    /// A part warms by the second, a board reads by the five: a look kept as long as the cards' is fresh enough, and an NVMe disk is not
+    /// No longer than the watch over the peaks rests (`PeakWatch::EVERY`): each of its turns reads the cards anew.
+    const CARDS_LAST: f64 = 5.0;
+    /// A part warms by the second, a board reads by the five: a look of ten seconds is fresh enough, and an NVMe disk is not
     /// asked its temperature on every request of a polling board (each reading is a command to the disk).
     const TEMPERATURES_LAST: f64 = 10.0;
-    const APPS_LAST: f64 = 5.0;
     const FIREWALL_LASTS: f64 = 30.0;
     const LISTENING_LASTS: f64 = 2.0;
     /// The parts change only when somebody opens the case: a page that opens reads them once, and a second look within the minute costs nothing.
@@ -111,16 +110,21 @@ impl Machine {
         self.answers.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The last look at the cards, taken again after 10 s, so polling `/api/state` does not spawn `nvidia-smi` on every request, and at once
-    /// when a cell's run came, got ready or went since (`OfRuns`). The runs are asked before the cards: a change during the look ends it.
+    /// The last look at the cards and the processes on them, taken again after 5 s, so polling `/api/state` does not spawn `nvidia-smi` on every
+    /// request, and at once when a cell's run came, got ready or went since (`OfRuns`). The runs are asked before the cards: a change during the look
+    /// ends it. The processes are asked before the cards too: what one takes between the two answers is gone from the card and not yet said to be
+    /// held, so the next model waits for the next look; the other way round it was promised that memory (issue #761).
     pub fn look(&self) -> CardsLook {
         let (runs, now) = (self.runs(), self.clock.epoch());
         if let Some(kept) = self.answers().cards.fresh(&runs, now, Self::CARDS_LAST) {
             return kept;
         }
+        let apps = GpuProbe::apps_read(self.commands.as_ref());
         let (cards, error) = GpuProbe::reading(self.commands.as_ref(), self.linux);
-        let look = CardsLook { cards, error, at: now };
-        self.answers().cards.keep(look.clone(), runs, now);
+        let look = CardsLook { apps, cards, error, at: now };
+        // Kept from its end: an `nvidia-smi` that hangs takes its 5 s for each question, and a look kept from its beginning would be over by then.
+        let over = self.clock.epoch();
+        self.answers().cards.keep(look.clone(), runs, over);
         look
     }
 
@@ -170,22 +174,16 @@ impl Machine {
         empty.then(|| TemperaturesUnread::of(self.linux, mac, Thermometers::new(&self.hwmon).folder()).word())
     }
 
-    /// Per-process memory on the cards, kept 5 s and only while the cells' runs stay as they are, as the look at the cards is.
+    /// Per-process memory on the cards, of the last look.
     pub fn compute_apps(&self) -> Vec<Value> {
         // absent-ok: the board draws a machine whose nvidia-smi did not answer as one with no process on its cards, as it always has.
         self.compute_apps_read().unwrap_or_default()
     }
 
     /// The same, and none where `nvidia-smi` did not answer: a peak weighs cards it read, and a card it could not read is not one a run
-    /// left empty (#712). The one answer, cached for the report and for the watch over the peaks alike.
+    /// left empty (#712).
     pub fn compute_apps_read(&self) -> Option<Vec<Value>> {
-        let (runs, now) = (self.runs(), self.clock.epoch());
-        if let Some(kept) = self.answers().apps.fresh(&runs, now, Self::APPS_LAST) {
-            return kept;
-        }
-        let apps = GpuProbe::apps_read(self.commands.as_ref());
-        self.answers().apps.keep(apps.clone(), runs, now);
-        apps
+        self.look().apps
     }
 
     /// What the processes of `tree` hold on each card out of `apps` (`nvidia-smi`'s compute apps), by the board's number of the card,

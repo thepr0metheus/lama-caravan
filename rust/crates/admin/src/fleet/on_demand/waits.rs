@@ -26,13 +26,19 @@ pub(super) struct Line<'a> {
 }
 
 impl Line<'_> {
-    /// Why the assembly failed to start, or why its requests wait, as a reason and its figures:
-    /// `failed` (its words; `stopped` where a person stopped it as it loaded; `retryAt`, the second its requests are refused till, null where that
-    /// does not end by itself, and not there once a request is tried again), `starting` (on `card`, since when, and the seconds its last start took), `draining` (a resident gives up its place: `why`), `leaving` (it gives its place to `next`),
-    /// `held` (an assembly of no group holds the card, issue #333), `free` (the card has a place), `behind` (another is ahead of it),
-    /// or `no-room` (too little memory on the card or the machine). `draining` and `no-room` name the memory that is short (`lacks`).
+    /// Why the assembly failed to start, or why its requests wait, as a reason and its figures: `silent` (its `machine` does not report
+    /// `since` a moment, issue #761: they are refused, whatever is known of it), `failed` (its words; `stopped` where a person stopped it as
+    /// it loaded; `retryAt`, the second its requests are refused till, null where that does not end by itself, and not there once a request
+    /// is tried again), `starting` (on `card`, since when, and the seconds its last start took), `draining` (a resident gives up its place:
+    /// `why`), `leaving` (it gives its place to `next`), `held` (an assembly of no group holds the card, issue #333), `free` (the card has a
+    /// place), `behind` (another is ahead of it), `no-room` (too little memory on the card or the machine), or `at-work` (there is memory for its
+    /// start, and the card would not hold it and those of `beside` at work, issue #761). `draining`, `no-room` and `at-work` name the memory
+    /// that is short (`lacks`).
     pub(super) fn wait_reason(&self, cell: &CellView, serving: bool) -> Value {
         let (view, swap) = (self.view, self.swap);
+        if let Some(silence) = view.silence.as_ref().filter(|_| view.group.on) {
+            return silence.json();
+        }
         if view.group.on
             && !serving
             && !swap.reported_ready(view, cell)
@@ -59,7 +65,7 @@ impl Line<'_> {
                     if from.len() > 1 {
                         Coerce::put(&mut said, "holders", json!(from));
                     }
-                    Coerce::extend(&mut said, &self.short_now(cell, *card));
+                    Coerce::extend(&mut said, &self.short_now(cell, *card, *why));
                     return said;
                 }
                 SwapPhase::Draining { from, to, since, .. } if from.contains(&cell.cell) => {
@@ -104,22 +110,35 @@ impl Line<'_> {
         if place == Place::After(Vec::new()) {
             return json!({"reason": "free", "card": card, "expectSeconds": took});
         }
-        let mut said = json!({"reason": YieldWhy::NoRoom.code(), "card": card});
+        let why = swap.shared_room(view, card, &[], self.beside).why(&cell.waiting());
+        let mut said = json!({"reason": why.code(), "card": card});
         let lacks = match &place {
             Place::Never(NoPlace::NoRoom(short)) if self.told(card) => short.json(),
             Place::Never(NoPlace::NoRoom(short)) => Self::named(short.lacks.iter().copied()),
-            _ => self.short_now(cell, card),
+            _ => self.short_now(cell, card, why),
         };
         Coerce::extend(&mut said, &lacks);
         said
     }
 
-    /// What is too little for a start of `cell` on `card` as it stands, while those there may leave. Nothing where no figure says it: what it
-    /// needs is not measured, or it takes two cards, which are cleared for it by no figure (`release_for_pair`).
-    fn short_now(&self, cell: &CellView, card: u32) -> Value {
+    /// What is too little for `cell` on `card` as it stands, `why` those there make room for it, while they may leave. Nothing where no figure says
+    /// it: what it needs is not measured, or it takes two cards, which are cleared for it by no figure (`release_for_pair`).
+    fn short_now(&self, cell: &CellView, card: u32, why: YieldWhy) -> Value {
+        if why == YieldWhy::AtWork {
+            return self.short_at_work(cell, card);
+        }
         let room = self.swap.room_of(self.view, card, &[], self.beside);
         let need = if cell.mover.pair.is_some() { Room::default() } else { cell.start_need() };
         Self::named(room.shortages(need))
+    }
+
+    /// The card's memory with everybody at work, too little for `cell` and those of `beside`: what it takes of it then and what they leave, by a word
+    /// of now.
+    fn short_at_work(&self, cell: &CellView, card: u32) -> Value {
+        let (view, swap) = (self.view, self.swap);
+        let short = swap.shared_room(view, card, &[], self.beside).short_at_work(&cell.waiting()).filter(|_| self.told(card));
+        let lacks = short.map_or_else(|| json!({"of": "card"}), |short| short.json());
+        json!({"lacks": [lacks], "beside": swap.in_the_way(view, card)})
     }
 
     /// `lacks` with no figure: each memory by its name alone, `{of}`.

@@ -165,36 +165,39 @@ fn a_model_no_card_of_its_group_takes_is_passed_over_before_a_request_asks_for_i
     assert_eq!(board.answer(), "nobody");
 }
 
+/// One off the card was waited for before #761, for as long as its queue let it: its group refuses it at once now, as the others.
 #[test]
-fn a_silent_machine_is_passed_over_but_where_a_request_would_wait_for_it() {
+fn a_silent_machine_is_passed_over() {
     let board = Board::new("silent");
-    for (model, heard, silent) in
-        [("lone", "to-lone", "nobody"), ("on-card", "to-on-card", "nobody"), ("parked", "to-parked", "to-parked")]
-    {
+    for model in ["lone", "on-card", "parked"] {
+        let row = format!("to-{model}");
         board.report(&UP, None);
         board.pool(&[model]);
-        assert_eq!(board.answer(), heard, "{model}: the machine reports");
+        assert_eq!(board.answer(), row, "{model}: the machine reports");
         board.clock.pass(180);
         board.pool(&[model]);
-        assert_eq!(board.answer(), heard, "{model}: its last report still speaks");
+        assert_eq!(board.answer(), row, "{model}: its last report still speaks");
         board.clock.pass(1);
         board.pool(&[model]);
-        assert_eq!(board.answer(), silent, "{model}: silent");
+        assert_eq!(board.answer(), "nobody", "{model}: silent");
     }
     board.pool(&["lone", "parked"]);
-    assert_eq!(board.next()["reasons"], json!({"to-lone": "machine_silent", "to-parked": "ready"}));
-    let reasons = json!({"to-lone": "disabled", "to-parked": "ready"});
-    board.proxy(&json!({"p": {"order": ["to-parked"], "reasons": reasons}}));
-    assert_eq!(board.next()["reasons"], reasons, "a row out of the order keeps the word that put it out");
+    let silent = json!({"to-lone": "machine_silent", "to-parked": "machine_silent"});
+    assert_eq!(board.next()["reasons"], silent);
+    // The proxy read the mark of the group a moment later: it has the row out of the order itself, and does not know why.
+    board.proxy(&json!({"p": {"order": ["to-lone"], "reasons": {"to-lone": "ready", "to-parked": "turned_away"}}}));
+    assert_eq!(board.next()["reasons"], silent);
+    let reasons = json!({"to-lone": "disabled", "to-parked": "stopped"});
+    board.proxy(&json!({"p": {"order": [], "reasons": reasons}}));
+    assert_eq!(board.next()["reasons"], reasons, "a row out of the order for another cause keeps its word");
 }
 
 /// A record read from the file says no moment of a report, and such a machine is no `stale` one, however long it keeps silent: its silence
 /// counts from the controller's start.
 #[test]
 fn a_machine_not_heard_since_the_controller_started_is_silent_once_as_long_passed() {
-    for (model, heard, silent) in
-        [("lone", "to-lone", "nobody"), ("on-card", "to-on-card", "nobody"), ("parked", "to-parked", "to-parked")]
-    {
+    for model in ["lone", "on-card", "parked"] {
+        let heard = format!("to-{model}");
         let mut board = Board::new(&format!("restart-{model}"));
         board.clock.pass(3_600);
         board.restart();
@@ -205,7 +208,7 @@ fn a_machine_not_heard_since_the_controller_started_is_silent_once_as_long_passe
         assert_eq!(board.answer(), heard, "{model}: as long as a last report speaks");
         board.clock.pass(1);
         board.pool(&[model]);
-        assert_eq!(board.answer(), silent, "{model}: silent since the start");
+        assert_eq!(board.answer(), "nobody", "{model}: silent since the start");
         board.report(&UP, None);
         assert_eq!(board.answer(), heard, "{model}: negative: it reports again");
     }

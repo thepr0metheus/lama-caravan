@@ -84,7 +84,8 @@ impl OnDemandSwitch<'_> {
         let taken = view.cells.iter().any(|cell| cell.cell != *to && cell.card == Some(card) && came(cell));
         let unweighed = from.is_empty() && !waiting_vram && !swap.weighs(view, card);
         // What the start takes of the card is not known any more, for its settings changed since, and somebody is still on it (#755).
-        let beside_somebody = next.is_some_and(|cell| cell.start_need().card.is_none()) && swap.in_use(view, card, &[]);
+        let beside_somebody =
+            next.is_some_and(|cell| cell.start_need().card.is_none()) && !swap.in_the_way(view, card).is_empty();
         // The report may have expired after selection, including while waiting to retry VRAM.
         let expired = next.is_some_and(|cell| cell.mover.pair.is_some())
             && !GroupView::current_report(self.app, view.reported_at, self.app.now());

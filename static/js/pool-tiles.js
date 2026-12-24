@@ -8,12 +8,13 @@
 // What a model does is its state (model-state.js), what it takes is its room (model-room.js). Here is only where it stands and what of it is said. A
 // sentence with a figure or a name in it says its own direction (`dir`): in Arabic it is read from the right, on a page laid from the left.
 import { CardRoom } from "./placement.js";
-import { Counting, Dating } from "./i18n-data.js";
+import { Counting } from "./i18n-data.js";
 import { lang, t } from "./i18n.js";
 import { PathLine } from "./launch-path-line.js";
 import { MachineMap } from "./machine-head.js";
 import { ModelMark } from "./model-mark.js";
 import { ModelQueue } from "./model-queue.js";
+import { OnDemandWaits } from "./on-demand.js";
 import { PoolParts } from "./pool-parts.js";
 import { RackFace } from "./rack-face.js";
 import { RackScale } from "./rack-scale.js";
@@ -221,12 +222,10 @@ export class MachineTiles {
     return `<p class="pb-count" data-t="pb-machine-cells">${said.join(" ")}</p>`;
   }
 
-  /** Since when nobody hears the machine: the hour, with the day where it was not today; one not heard since the controller started has no such moment. */
+  /** Since when nobody hears the machine; one not heard since the controller started has no such moment. */
   get silence() {
-    const at = this.node?.lastSeen, dating = Dating.of(lang);
-    if (!at) return t("pbCountUnheard");
-    const { now } = this.reading, today = dating.date(at) === dating.date(now);
-    return t("pbCountSilent", { time: today ? dating.time(at) : dating.short(at, { now: now * 1000 }) });
+    const at = this.node?.lastSeen;
+    return at ? t("pbCountSilent", { time: OnDemandWaits.heard(at, this.reading.now) }) : t("pbCountUnheard");
   }
 
   /** The last tile: the models of no card and no group. */

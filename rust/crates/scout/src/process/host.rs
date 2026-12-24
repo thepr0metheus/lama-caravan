@@ -2,6 +2,7 @@
 //! a scout restart: the registry remembers a pid and a marker, and these questions check that memory against the host. Each is one question to the OS; none of them keeps anything.
 
 use super::mapped_files::MappedFiles;
+use super::own_memory::OwnMemory;
 use super::scope_memory::ScopeMemory;
 use crate::commands::Commands;
 use crate::machine::Listeners;
@@ -288,6 +289,11 @@ impl HostProcesses {
     /// `/proc` says nothing of any of them.
     pub fn mapped_files(&self, pids: &[i64], folders: &[PathBuf]) -> Option<MappedFiles> {
         MappedFiles::read(&self.proc_root, pids, folders)
+    }
+
+    /// What the processes hold of the machine's memory for themselves, bytes (`OwnMemory`, #761); `None` where `/proc` does not say it.
+    pub fn own_memory(&self, pids: &[i64]) -> Option<i64> {
+        OwnMemory::read(&self.proc_root, pids)
     }
 
     /// The memory a cell's processes hold in RAM, in bytes: the RSS of `pid` and of everything it started, from one `ps` table. `None` when there is no table or it does not hold the

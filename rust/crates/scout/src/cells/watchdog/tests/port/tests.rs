@@ -177,12 +177,12 @@ fn an_attempt_after_a_fall_on_another_programs_port_is_made_on_the_next() {
         let watchdog = watchdog_of(&ports.rig.rig);
         assert_eq!(ports.start(Ports::ranged(ports.rig.command(), 22107, 22109))["port"], 22107);
         ports.rig.settled();
-        assert_eq!(ports.rig.runs(), 1);
+        assert_eq!(ports.rig.runs(1), 1);
         ports.killed(&watchdog, heard);
         ports.keeps(&["0100007F:565B 0100007F:C350 06"]);
         ports.attempt(&watchdog);
         assert_eq!(ports.rig.cells().table.at(CELL).port(), Some(port), "heard {heard}");
-        assert_eq!(ports.rig.runs(), 2, "heard {heard}: one attempt");
+        assert_eq!(ports.rig.runs(2), 2, "heard {heard}: one attempt");
     }
 }
 

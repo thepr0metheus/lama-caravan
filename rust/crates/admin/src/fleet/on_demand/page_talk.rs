@@ -104,7 +104,7 @@ impl<'app> PageTalk<'app> {
     }
 
     /// An answer of `cell` to a page begins, and keeps the assembly on its card until it is dropped. None for one no group switched on has:
-    /// nothing takes it off a card. Refused, 409, while the assembly is not on its card, or the rule takes it off.
+    /// nothing takes it off a card. Refused, 409, while the assembly is not on its card, or the rule takes it off; 503, while its machine is silent.
     pub fn hold(&self, cell: &str) -> Result<Option<Talking>, AppError> {
         let views = GroupView::all(self.app);
         let Some((view, member)) = Desk::member(&views, cell).filter(|(view, _)| view.group.on) else {
@@ -113,6 +113,9 @@ impl<'app> PageTalk<'app> {
         match self.messages().begin(&self.app.clock, cell, || self.on_card(view, member)) {
             Some(talking) => Ok(Some(talking)),
             None => {
+                if let OnDemandState::Silent(words) = self.state(view, member) {
+                    return Err(AppError::with_status(words, 503));
+                }
                 let group = &view.group.id;
                 let words = format!("{cell} is not on its card now: the on-demand group {group} gives the card by turns");
                 Err(AppError::with_status(words, 409).said("cellTalkNotOnCard", [("cell", cell), ("group", group)]))
@@ -156,7 +159,7 @@ impl<'app> PageTalk<'app> {
     }
 
     /// Whether the message goes now, or why it never will. The order is the proxy's own for a program's request (`proxy/src/admission.rs`):
-    /// a failed start and a group switched off are heard first, then the card is looked at, then the wait's limit.
+    /// a failed start, a group switched off and a silent machine are heard first, then the card is looked at, then the wait's limit.
     fn weigh(&self, message: &WaitingMessage, desk: &mut Desk) -> Result<bool, (RefusedWhy, AppError)> {
         let refused = |why: RefusedWhy, words: String| Err((why, AppError::with_status(words, 503)));
         if desk.now - message.seen >= Self::LEFT_AFTER {
@@ -172,6 +175,7 @@ impl<'app> PageTalk<'app> {
         };
         match self.state(view, cell) {
             OnDemandState::Off(words) => return refused(RefusedWhy::Off, words),
+            OnDemandState::Silent(words) => return refused(RefusedWhy::Silent, words),
             OnDemandState::Failed(words) => {
                 let error = AppError::with_status(words, 503);
                 let swap = self.app.on_demand.swap_of(&view.group.id);

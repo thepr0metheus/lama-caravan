@@ -236,6 +236,19 @@ PINS = [
      "пропавшая из флота; держащая карту в смене — «уступает карту», та, к которой идёт карта, — «встаёт на карту»; negative: порядок "
      "ответа контроллера (c3 первой) не держится. Вторая сборка на карте продолжает работать, пока первая уступает место"),
 
+    ("a_silent_machine", '',
+     '''await (async () => { const silent = { mark: "silent", goes: { card: null, reason: "silent" }, waits: { reason: "silent", machine: "sabre", since: 600 } }, run = (state) => ({ run: { state, card: 1 } });
+        const cells = [cell("c3", "Mini", { ...silent, ...run("stopped") }), cell("c4", "Old", { gone: "no such assembly" }), cell("c1", "Basalt", { ...silent, ...run("running") }),
+          cell("c6", "Next", { ...silent, ...run("starting") }), cell("c2", "Strata", { ...silent, queue: { waiting: 2, running: 0, waitingSince: 980 } })];
+        const list = listOf([group({ cells })]), rows = () => list.ordered(list.groups[0]).map((m) => [m.id, m.state, m.words]);
+        const one = list.ordered(list.groups[0])[0], en = rows(); await I.setLang("ru");
+        try { return { en, ru: rows()[0], hover: one.title, look: [OnDemandList.wordsClass(one), one.nameMode()] }; } finally { await I.setLang("en"); } })()''',
+     '''{"en": [["c3", "silent", "machine silent"], ["c1", "silent", "machine silent"], ["c6", "silent", "machine silent"], ["c2", "silent", "machine silent"], ["c4", "gone", "gone from the fleet"]],
+        "ru": ["c3", "silent", "машина молчит"], "hover": "машина sabre молчит с 00:10: запросы к её моделям сразу получают отказ",
+        "look": ["on-demand-list-why--wait", "cycle"]}''',
+     "машина молчит (#761): прошлый отчёт говорил «на карте» и «встаёт», но сейчас этого никто не знает — у всех сборок группы одно слово, а подсказка называет машину и с какого часа она молчит. "
+     "negative: пропавшая из флота остаётся пропавшей"),
+
     ("words_en", '',
      '''(() => { const words = (shown, id, now) => said(shown, id, now)[1];
         const stale = group({ lane: { ...LANE, state: "starting", next: "c3" },
@@ -295,6 +308,15 @@ PINS = [
         "inline": true, "under": false,
         "incoming": ["coming", "the cards are being given up: Flash-Basalt finishes its answers · waits: no room left on GPU 1"]}''',
      "нехватка места меняет цвет и текст в строке имени. Карта 0 видна в подсказке. Когда место освобождают, подсказка называет и причину, и сборку"),
+
+    ("one_too_large_at_work_waits_its_turn", '',
+     '''(() => { const waits = { reason: "at-work", card: 1, lacks: [{ of: "card", needMiB: 16882, leftMiB: 16706 }], beside: ["c1"] }, queue = { waiting: 1, waitingSince: 986, running: 0, lastDoneAt: null };
+        const row = (over) => { const [, m] = membersOf([group({ cells: [group().cells[0], cell("c2", "Strata", { waits, queue, ...over })] })]); return [m.state, m.words, m.look]; };
+        const [, one] = membersOf([group({ cells: [group().cells[0], cell("c2", "Strata", { waits, queue })] })]);
+        return { asked: row({}), with_its_run: row({ run: { state: "stopped", card: null } }), hover: one.title }; })()''',
+     '''{"asked": ["waiting", "waits its turn · 1 request, 14 s", "wait"], "with_its_run": ["waiting", "waits its turn · 1 request, 14 s", "wait"],
+        "hover": "waits its turn: at work it needs 16.5 GiB on GPU 1, beside Flash-Basalt there would be 16.3"}''',
+     "#761: модели мешает только память в работе. Строка говорит «ждёт очереди», а не «нет места», подсказка называет числа и соседку"),
 
     ("members_and_free_cards", '',
      '''(() => { const withGone = group({ cells: [...group().cells, cell("c4", "Old", { gone: "deleted" })] });

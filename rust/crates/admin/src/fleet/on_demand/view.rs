@@ -5,13 +5,16 @@
 
 use super::OnDemandGroups;
 use super::admission::GroupRules;
+use super::at_work::AtWork;
 use super::holders::CardHolder;
 use super::placement::{CardRoom, Mover};
+use super::silence::Silence;
 use super::stopped::TransferStops;
 use super::switch::OnDemandSwitch;
 use super::transfer::TransferPlan;
 use crate::app::App;
 use crate::domain::assembly::AssemblyFields;
+use crate::domain::host::HostRecord;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::gpu_release::GpuRelease;
 use crate::fleet::machine_models::{MachineModels, MachineOutputs};
@@ -53,12 +56,12 @@ pub struct CellView {
     pub error: Option<(String, Option<i64>)>,
     /// What its last run took (`RunMeasure::of`).
     pub last_run: Value,
-    /// What this running copy holds now, by card. Its startup measurement remains the cost of a future start.
-    pub(super) resident_mib: Option<BTreeMap<u32, f64>>,
+    /// What this running copy holds now. Its startup measurement remains the cost of a future start.
+    now: HeldNow,
+    /// The most its runs were seen to hold of a card (#761).
+    pub(super) at_work: AtWork,
     /// Whether its machine's last report lists a process of it on a card, however much that one holds.
     listed: bool,
-    /// What its processes hold of the machine's memory now, MiB (`ramBytes`).
-    resident_ram_mib: Option<f64>,
     /// The settings its next start goes by, in one word (`RunMeasure::settings_of`).
     pub(super) settings: String,
     /// What its card is chosen by (issue #317).
@@ -72,6 +75,26 @@ pub struct CellView {
     pub(super) pid: Option<i64>,
     /// One sighting of the process whose stop was accepted. It still reserves space but cannot prove readiness.
     pub(super) unconfirmed: bool,
+}
+
+/// What a run holds now by its machine's last report, MiB each; none of a figure the report does not say.
+#[derive(Debug, Clone, PartialEq)]
+struct HeldNow {
+    /// Of each card.
+    cards: Option<BTreeMap<u32, f64>>,
+    /// Of the machine's memory, the files its processes read with the rest (`ramBytes`).
+    ram: Option<f64>,
+    /// What of that is its processes' own, and the machine gets back when they go (`ownRamBytes`, #761); none while the run may load still.
+    own_ram: Option<f64>,
+}
+
+impl HeldNow {
+    /// Of the run `node` in the report `record`; `up` and `loaded` as its machine's word has it.
+    fn of(record: &Value, node: Option<&Value>, up: bool, loaded: bool) -> Self {
+        let mib = |bytes: &str| Some(node?.get(bytes)?.as_f64()? / f64::from(1 << 20));
+        let cards = |node: &Value| GpuRelease::measured(record, record.get("gpus")?.as_array()?, node);
+        Self { cards: node.filter(|_| up).and_then(cards), ram: mib("ramBytes"), own_ram: mib("ownRamBytes").filter(|_| loaded) }
+    }
 }
 
 /// What a group's machine said last, as its assemblies are read from it.
@@ -105,6 +128,7 @@ impl CellView {
         let loads = node.and_then(|node| node.get(MachineModels::LOADING)) == Some(&Value::Bool(true));
         let loading = up && loads && started_at.is_none_or(|at| rules.now() - at as f64 <= OnDemandSwitch::START_LIMIT);
         let ready = up && node.and_then(|node| node.get("ready")).is_some_and(Value::is_object);
+        let loaded = up && !loading && (ready || CardsRead::of(said.record).is_some());
         let starts = !running && node.is_some_and(AssemblyRuns::up);
         let last_run = RunMeasure::of(fields, slot);
         let mover = rules.mover(cell, slot, said.machine, &last_run);
@@ -123,7 +147,7 @@ impl CellView {
             ready,
             coming: asked || starts,
             loading,
-            loaded: up && !loading && (ready || CardsRead::of(said.record).is_some()),
+            loaded,
             on_its_way: starts || loading,
             falls: node.map_or(0, AssemblyRuns::falls), // absent-ok: a cell its machine does not name has no start that fell.
             ready_at: node.and_then(|node| whole(node.get("ready")?.get("at"))),
@@ -132,11 +156,9 @@ impl CellView {
                 .filter(|node| AssemblyRuns::failed(node))
                 .map(|node| (Coerce::stripped(node.get("lastError")), whole(AssemblyRuns::last_stop(slot).get("at")))),
             last_run,
-            resident_mib: node
-                .filter(|_| up && alone)
-                .and_then(|node| GpuRelease::measured(said.record, said.record.get("gpus")?.as_array()?, node)),
+            now: HeldNow::of(said.record, node, up && alone, loaded && alone),
+            at_work: AtWork::of(fields, slot, node),
             listed: found.is_some(),
-            resident_ram_mib: node.and_then(|node| node.get("ramBytes")?.as_f64()).map(|bytes| bytes / f64::from(1 << 20)),
             settings: RunMeasure::settings_of(fields, slot),
             mover,
             card,
@@ -175,18 +197,32 @@ impl CellView {
         self.last_run.get("ramMiB").and_then(Value::as_f64).filter(|_| measured)
     }
 
+    /// Whether the measurement kept is that of the very run its machine's report names, whatever settings were saved since.
+    fn measured_as_it_runs(&self) -> bool {
+        self.ready_at.is_some_and(|ready| self.last_run.get("at").and_then(Value::as_i64) == Some(ready))
+    }
+
+    /// What its run took of its card as it got ready; none where nobody measured that. One measured on no card is not believed to hold nothing while
+    /// the report lists it on one without a figure.
+    pub(super) fn took_of_card(&self) -> Option<f64> {
+        let own = || self.mover.card_mib.filter(|_| self.measured_as_it_runs());
+        self.start_need().card.or_else(own).filter(|mib| *mib > 0.0 || !self.listed)
+    }
+
     /// What its run holds of card `card` and of its machine, and gives back when it stops (#751). Settings changed since its start are those
     /// of the next one, and change nothing here: the machine says what it holds now, else the measurement of that very run does. None of the
     /// card where neither says it, nor while it may load still; and none of the machine then, for a run of no measure is moved by nobody.
-    /// One measured on no card is not believed to hold nothing while the report lists it on one without a figure.
+    ///
+    /// Of the machine's memory it gives back what is its own now, by the report its free memory is read from (#761); where that is not said, what it
+    /// took at its start. Never the most it held (`PeakKeep`): the files it read are in it, and the machine calls their place free already.
     pub(super) fn holds(&self, card: u32) -> Room {
         let need = self.start_need();
-        let own = self.ready_at.is_some_and(|ready| self.last_run.get("at").and_then(Value::as_i64) == Some(ready));
-        let now = self.resident_mib.as_ref().and_then(|cards| cards.get(&card)).copied();
-        let measured = need.card.or_else(|| self.mover.card_mib.filter(|_| own)).filter(|mib| *mib > 0.0 || !self.listed);
-        let on_card = now.filter(|_| self.loaded || need.card.is_some()).or(measured);
-        let of_run = || self.last_run.get("ramMiB").and_then(Value::as_f64).filter(|_| own);
-        let ram = need.ram.or_else(of_run).or_else(|| self.resident_ram_mib.filter(|_| on_card.is_some()));
+        let own = self.measured_as_it_runs();
+        let now = self.now.cards.as_ref().and_then(|cards| cards.get(&card)).copied();
+        let on_card = now.filter(|_| self.loaded || need.card.is_some()).or_else(|| self.took_of_card());
+        let at_start = need.ram.or_else(|| self.last_run.get("ramMiB").and_then(Value::as_f64).filter(|_| own));
+        let known = on_card.is_some() || at_start.is_some();
+        let ram = self.now.own_ram.or(at_start).or(self.now.ram).filter(|_| known);
         Room { card: on_card, ram }
     }
 }
@@ -200,6 +236,8 @@ pub struct GroupView {
     pub cells: Vec<CellView>,
     /// When its machine last reported, this controller's clock; none for a machine not heard since this controller started.
     pub reported_at: Option<f64>,
+    /// Its machine is silent (#761): nothing is known of its assemblies now. None while it is heard, or may be.
+    pub(super) silence: Option<Silence>,
     /// When the machine read its cards for that report, its own clock (#751, `CardsRead`); none for a scout that does not say.
     pub(super) cards_read_at: Option<i64>,
     /// When it made that report, by the same clock.
@@ -215,7 +253,7 @@ pub struct GroupView {
 impl GroupView {
     /// A booking cannot extend a machine report's lifetime, even for a watchdog restart.
     pub(super) fn current_report(app: &App, reported_at: Option<f64>, now: f64) -> bool {
-        reported_at.is_some_and(|at| now - at <= app.paths.host_report_ttl as f64)
+        reported_at.is_some() && Silence::since(app, reported_at, now).is_none()
     }
 
     /// Whether `cell` got ready after the machine read its cards for that report: what it holds is not in their figures. One said to have got ready
@@ -257,12 +295,15 @@ impl GroupView {
         let said = MachineSaid { record: &record, nodes: AssemblyRuns::nodes(&record), machine: &machine };
         let cells = group.cells.iter().filter_map(|cell| CellView::of(rules, fields, &group, cell, &said)).collect();
         let reported_at = record.get("lastSeen").and_then(Value::as_f64);
+        let named = |began: f64| Silence { machine: HostRecord::shown_name(rules.kept.doc(), &group.host), began };
+        let silence = Silence::since(rules.app, reported_at, rules.now()).map(named);
         let (cards_read_at, said_at) = (CardsRead::of(&record), CardsRead::said_at(&record));
         let ram = record.get("cpu").and_then(|cpu| cpu.get("ram"));
         let gb = |key: &str| ram.and_then(|ram| ram.get(key)).and_then(Coerce::float);
         let free_ram_mib = gb("totalGb").zip(gb("usedGb")).map(|(total, used)| (total - used).max(0.0) * 1024.0);
         let held_by = rules.holders(&group);
-        Self { group, cells, reported_at, cards_read_at, said_at, free_ram_mib, held_by, rooms: CardRoom::of_record(&record) }
+        let rooms = CardRoom::of_record(&record);
+        Self { group, cells, reported_at, silence, cards_read_at, said_at, free_ram_mib, held_by, rooms }
     }
 }
 

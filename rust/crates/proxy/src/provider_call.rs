@@ -7,9 +7,9 @@ use crate::provider_request::ProviderRequest;
 use crate::proxy::Proxy;
 use crate::record::RequestRecord;
 use crate::stop::{Ending, Waited};
-use crate::upstream::Answer;
+use crate::upstream::{Answer, UpstreamCall};
 use crate::watch::Watch;
-use net::{Dial, Stream};
+use net::Stream;
 use serde_json::json;
 use std::io::{self, BufReader, Read, Write};
 use std::time::Duration;
@@ -46,7 +46,7 @@ impl<'a> ProviderCall<'a> {
     const ERROR_KEPT: usize = 4096;
     /// How long one wait may take before the client is looked at again.
     const TURN: Duration = Duration::from_secs(2);
-    /// Python's `timeout=600` on the connection.
+    /// How long one write of the request may take: Python's `timeout=600` on the connection.
     const SOCKET_LIMIT: f64 = 600.0;
 
     /// The call of `request`.
@@ -82,17 +82,16 @@ impl<'a> ProviderCall<'a> {
     }
 
     fn connect(&self, watch: &mut Watch, client: &mut ClientSide) -> Result<Stream, Miss> {
-        let target = &self.request.target;
-        let dial = Dial { turn: Self::TURN, limit: Duration::from_secs_f64(Self::SOCKET_LIMIT) };
-        let socket = dial.open::<Miss>(&target.host, target.port, &mut || watch.turn(client).map_err(Miss::Ended))?;
-        socket.set_nodelay(true)?;
-        socket.set_read_timeout(Some(Self::TURN))?;
-        socket.set_write_timeout(Some(Duration::from_secs_f64(Self::SOCKET_LIMIT)))?;
-        if !target.tls {
-            return Ok(Stream::Plain(socket));
-        }
-        let roots = self.proxy.access.roots()?;
-        roots.wrap::<Miss>(socket, &target.host, &mut || watch.turn(client).map_err(Miss::Ended))
+        let (target, dial) = (&self.request.target, UpstreamCall::DIAL);
+        let mut look_around = || watch.turn(client).map_err(Miss::Ended);
+        let stream = if target.tls {
+            dial.secured::<Miss>(self.proxy.access.roots()?, &target.host, target.port, &mut look_around)?
+        } else {
+            Stream::Plain(dial.open::<Miss>(&target.host, target.port, &mut look_around)?)
+        };
+        stream.set_nodelay()?;
+        stream.set_write_timeout(Some(Duration::from_secs_f64(Self::SOCKET_LIMIT)))?;
+        Ok(stream)
     }
 
     fn on(

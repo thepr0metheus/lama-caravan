@@ -1,4 +1,5 @@
-//! An assembly whose settings changed, and one of unknown size (issue #751). What a run holds its settings changed since change nothing of.
+//! An assembly whose settings changed, and one of unknown size (issue #751). What a run holds its settings changed since change nothing of, and what
+//! it gives back of the machine's memory is what it holds now (issue #761).
 //! What a start takes only a run of the same settings says: without one it gets the card to itself, and one that did not start there sends
 //! nobody away again.
 
@@ -9,16 +10,6 @@ use rules::OnDemandState;
 const BOTH: [(&str, i64); 2] = [(ON, 16_000), (LONE, 8_000)];
 
 impl Stand {
-    /// The settings of `cell` are saved with another window: its last run is of those before.
-    fn changes(&self, cell: &str, window: &str) {
-        self.app.admin.saving(|doc| doc["topology"]["serverSlots"][cell]["config"]["CTX_SIZE"] = json!(window));
-    }
-
-    /// No run of `cell` is kept.
-    fn never_ran(&self, cell: &str) {
-        self.app.admin.saving(|doc| doc["topology"]["serverSlots"][cell].as_object_mut().unwrap().remove("lastRun"));
-    }
-
     /// The machine reports ON and LONE on the card, changed by `but`; so much of its memory is used.
     fn says_but(&self, used_gb: f64, but: impl Fn(&mut Value)) {
         let mut said = self.said_of(&BOTH.map(|(cell, mib)| (cell, mib, 900)), used_gb);
@@ -121,6 +112,79 @@ fn the_machine_s_memory_it_held_is_counted_too() {
         done.push(format!("start {NEXT}"));
         assert_eq!(stand.hands.done(), done, "{name}");
     }
+}
+
+/// Issue #761: a model gives back what its processes hold for themselves now. ON holds 3 GiB more than at its start, and NEXT fits with these 3 alone:
+/// the page said for hours that the memory was short, and nobody was asked to leave. The swap goes to its end by the one report it was chosen by.
+/// A machine that says no such figure is weighed by the start of the run, never by the most it ever held: that counts the files it read.
+#[test]
+fn one_gives_back_the_memory_it_holds_now() {
+    let own = |mib: i64| Some(json!(mib << 20));
+    for (name, now, leaves) in [
+        ("three-more", own(5_120), vec![ON]),
+        ("as-at-its-start", own(2_048), vec![]),
+        ("not-known", Some(Value::Null), vec![]),
+        ("scout-of-before", None, vec![]),
+        ("not-a-figure", Some(json!("5 GiB")), vec![]),
+    ] {
+        let stand = Stand::crowded(&format!("own-memory-{name}"), 20_000, 2_048);
+        stand.takes(NEXT, 20_000, 7_000);
+        stand.app.admin.saving(|doc| {
+            let slot = &mut doc["topology"]["serverSlots"][ON];
+            slot["peak"] = json!({"ramMiB": 30_000, "ramAt": 950, "vramMiB": [], "of": slot["lastRun"]["of"], "run": 70});
+        });
+        stand.says_but(60.0, |said| {
+            on(said).insert("ramBytes".to_string(), json!(30_000_i64 << 20));
+            if let Some(now) = &now {
+                on(said).insert("ownRamBytes".to_string(), now.clone());
+            }
+        });
+        stand.goes_on(1, &[WAITS]);
+        assert_eq!(stand.leavers(), leaves, "{name}: 2 GiB are left of the machine's memory, and NEXT needs 6.8");
+        stand.goes_on(4, &[WAITS]);
+        let done = if leaves.is_empty() { vec![] } else { vec![format!("stop {ON}"), format!("start {NEXT}")] };
+        assert_eq!(stand.hands.done(), done, "{name}");
+    }
+}
+
+/// The other half of it: 20 GiB of the model's file and 1 GiB of its own give 1 GiB back, for the machine calls the file's place free already. ON was stopped for
+/// 21 GiB, and NEXT had no room after.
+#[test]
+fn the_mapped_file_of_one_that_leaves_is_not_given_back() {
+    let stand = Stand::crowded("own-memory-mapped", 20_000, 512);
+    stand.takes(ON, 16_000, 21_504);
+    stand.takes(NEXT, 20_000, 4_096);
+    let holds = |own_mib: i64| {
+        stand.says_but(60.0, |said| {
+            on(said).insert("ramBytes".to_string(), json!(21_504_i64 << 20));
+            on(said).insert("ownRamBytes".to_string(), json!(own_mib << 20));
+        });
+    };
+    holds(1_024);
+    stand.goes_on(3, &[WAITS]);
+    assert_eq!((stand.leavers(), stand.hands.done()), (Vec::new(), Vec::new()));
+    let short = json!([{"of": "ram", "needMiB": 4_096.0, "leftMiB": 2_048.0 + 1_024.0 + 512.0}]);
+    assert_eq!(stand.place(NEXT)["lacks"], short, "what would be left with ON and LONE gone");
+    holds(2_560);
+    stand.goes_on(1, &[WAITS]);
+    assert_eq!(stand.leavers(), [ON], "negative: with 2.5 GiB of its own it makes the room");
+}
+
+/// A run that loads holds a part of what it takes: what its start took is what it is weighed by until it is loaded.
+#[test]
+fn the_memory_of_one_that_loads_is_that_of_its_start() {
+    let stand = Stand::crowded("own-memory-loads", 20_000, 2_048);
+    let ram = |loads: bool| {
+        stand.says_but(20.0, |said| {
+            on(said).insert("ownRamBytes".to_string(), json!(300_i64 << 20));
+            if loads {
+                on(said).remove("ready");
+                on(said).insert("loading".to_string(), json!(true));
+            }
+        });
+        GroupView::all(&stand.app)[0].cell(ON).unwrap().holds(0).ram
+    };
+    assert_eq!((ram(true), ram(false)), (Some(2_048.0), Some(300.0)));
 }
 
 /// What its processes hold of the machine's memory says nothing of the card: a run of no figure there stays, short as that memory may be.
@@ -510,12 +574,13 @@ fn one_that_did_not_start_is_tried_again_once_something_changed() {
     // That try was no fault of its own, and what is remembered of the first one stays.
     stand.answers(Readiness::Silent);
     stand.pass(45 * 60 + 5);
+    stand.holds(&[]);
     stand.goes_on(1, &[WAITS]);
     assert!(matches!(stand.mark(NEXT), OnDemandState::Failed(_)), "{:?}", stand.lane());
     stand.answers(Readiness::NotYet);
     stand.both_are_back();
     stand.goes_on(5, &[WAITS]);
-    assert_eq!(stand.count(&format!("stop {ON}")), 1, "its machine was silent once: {:?}", stand.hands.done());
+    assert_eq!(stand.count(&format!("stop {ON}")), 1, "its machine did not answer once: {:?}", stand.hands.done());
 
     let mut stand = failed("controller-anew");
     stand.app.admin.save().unwrap();
@@ -525,7 +590,7 @@ fn one_that_did_not_start_is_tried_again_once_something_changed() {
     assert_eq!(stand.count(&format!("start {NEXT}")), 2, "kept in memory only: a cause may have been an engine updated since");
 }
 
-/// Whose fault it was: what befell the assembly itself is remembered. A machine that is silent and a person's stop say nothing of its settings,
+/// Whose fault it was: what befell the assembly itself is remembered. A machine that does not answer and a person's stop say nothing of its settings,
 /// and it is tried as any. A run of it that is there already is no failure at all (`a_refused_start_whose_run_is_there_is_waited_for`).
 #[test]
 fn only_a_fault_of_its_own_is_remembered() {
@@ -550,7 +615,11 @@ fn only_a_fault_of_its_own_is_remembered() {
         } else {
             stand.goes_on(1, &[WAITS])
         }
-        stand.pass(if after == limit { limit } else { 0 });
+        if after == limit {
+            // It reports all the while: of a machine that is silent nothing is said at all (`super::super::silent`).
+            stand.pass(limit);
+            stand.holds(&[]);
+        }
         stand.goes_on(1, &[WAITS]);
         assert!(matches!(stand.mark(NEXT), OnDemandState::Failed(_)), "{name}: {:?}", stand.lane());
         stand.answers(Readiness::NotYet);

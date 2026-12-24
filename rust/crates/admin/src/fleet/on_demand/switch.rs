@@ -244,10 +244,12 @@ impl<'app> OnDemandSwitch<'app> {
         self.say_held(view, swap);
         self.evict(view, demand, swap, now);
         let on = view.group.on;
+        let silent = on && view.silence.is_some();
         let cards: Vec<u32> = swap.lanes.keys().copied().collect();
         for card in cards {
             let ours = view.group.cards().contains(&card);
             match swap.lanes.entry(card).or_default().phase.clone() {
+                _ if silent => swap.unheard(card, now),
                 SwapPhase::Steady if on => {}
                 SwapPhase::Steady => self.off(view, swap, card, now),
                 SwapPhase::Draining { from, since, .. } if !on => {

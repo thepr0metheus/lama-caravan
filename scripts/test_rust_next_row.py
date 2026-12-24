@@ -6,7 +6,8 @@ Routing marks the first of them with a triangle. The program runs here on a data
 providers behind it. Each state is a pool of its own: its first row, `r1`, is in that state, and its second, `r2`, is a live model. The row named
 is read first; then one request is sent, and the model that answers it must be that row's. Between the two nothing may be asked of anybody.
 
-What only the controller knows of a row — a silent machine, a model no card takes — is not here: rust/crates/admin/src/cloud/next_row/tests.rs.
+What only the controller knows of a row — the silent machine of a model of no group, a model no card takes — is not here:
+rust/crates/admin/src/cloud/next_row/tests.rs. The silence of a group's machine is on its mark (issue #761), and is here.
 
 A binary not built is said out loud and skips, on a machine with no Rust; with CARAVAN_RUST_REQUIRED=1, as the CI job that built it sets, it is a
 failure.
@@ -30,12 +31,18 @@ from test_rust_conformance import KEY, Binary, Client, Data, FakeMachine
 
 #: The least a request waits for a machine whose entry refuses, seconds: its row is given up after it (`EntryWait::PATIENCE`).
 GIVEN_UP = 14
+#: The most a connection may take, seconds: every address of the name, and a provider's handshake (`UpstreamCall::DIAL`, issue #761).
+CONNECTED_IN = 10
 #: The issue's own bound: what changed is told in this many seconds.
 TOLD_IN = 5
 
 
 def marked(state, **said):
     return {"onDemand": {"group": "g", "state": state, **said}}
+
+
+#: The mark of a group's model whose machine does not report (issue #761).
+SILENT = marked("silent", why="the machine box does not report: its models take no requests until it does")
 
 
 class Providers(FakeMachine):
@@ -105,6 +112,28 @@ class SilentPage:
         return any(open_(connection) for connection in self.asked)
 
 
+class DeafAddress:
+    """An address that takes no connection and refuses none, as a machine switched off: a listener whose queue is full."""
+
+    def __init__(self):
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", free_port()))
+        self.listener.listen(1)
+        self.port = self.listener.getsockname()[1]
+        self.queued = []
+        while not self.full():
+            pass
+
+    def full(self):
+        self.queued.append(socket.socket())
+        self.queued[-1].settimeout(0.5)
+        try:
+            self.queued[-1].connect(self.listener.getsockname())
+        except OSError:
+            return True
+        return False
+
+
 class World:
     """The data folder, the program over it and what it says."""
 
@@ -113,16 +142,18 @@ class World:
         "live": {}, "on-card": marked("open"), "says-no-copies": {"copyPorts": None}, "speech": {"jobs": ["asr"]},
         "failed": {"stopped": True, "copyPorts": [], **marked("failed", why="no room on GPU 0")},
         "group-off": {"stopped": True, "copyPorts": [], **marked("off", why="the group is off")},
+        "machine-silent": {"stopped": True, "copyPorts": [], **SILENT},
         "stopped": {"stopped": True, "copyPorts": []}, "no-copy": {"copyPorts": []}, "closed-model": {},
         "parked": {"stopped": True, "copyPorts": [], **marked("held")}, "busy": {},
         "parked-now": {"stopped": True, "copyPorts": [], **marked("held")}, "busy-now": {},
-        "down": {}, "moves": {},
+        "falls-silent": {"stopped": True, "copyPorts": [], **marked("held")},
+        "down": {}, "machine-off": {}, "moves": {},
     }
     #: State of the first row → the row, where no output or account of its own makes it.
     ROWS = {"switched-off": {"output": "mm:switched-off-2", "enabled": False}, "no-cable": {}, "model-gone": {"output": "mm:nothing-here"},
             "account-gone": {"accountId": "nobody", "model": "m"}}
     #: The accounts of a key, and what a request finds there.
-    KEYS = ("key", "signed-out", "not-listed", "closed-account", "refused-429", "refused-401", "refused-402")
+    KEYS = ("key", "signed-out", "not-listed", "closed-account", "refused-429", "refused-401", "refused-402", "no-handshake")
     #: The subscriptions, by what their page says is used (`Providers.USED`).
     SUBSCRIPTIONS = ("plenty", "switch", "stop", "spent", "reset")
 
@@ -132,11 +163,11 @@ class World:
         for name in ("config", "state", "secrets", "logs/proxy-events"):
             (self.folder / name).mkdir(parents=True)
         self.state_file = self.folder / "state" / "agent-proxy-state.json"
-        self.providers, self.silent = Providers(), SilentPage()
+        self.providers, self.silent, self.no_handshake, self.off = Providers(), SilentPage(), SilentPage(), DeafAddress()
         self.entry, self.down_port = free_port(), free_port()
         self.outputs = {}
         for state, said in self.MACHINE.items():
-            port = self.down_port if state == "down" else self.providers.port
+            port = {"down": self.down_port, "machine-off": self.off.port}.get(state, self.providers.port)
             self.outputs[f"{state}-1"] = {"copyPorts": [port], "upstreamPort": port, **said}
         for state in (*self.MACHINE, *self.ROWS, *self.KEYS, *self.SUBSCRIPTIONS, "silent"):
             self.outputs[f"{state}-2"] = {"jobs": ["asr"]} if state == "speech" else {}
@@ -164,7 +195,8 @@ class World:
     def write_cloud(self):
         origin = f"http://127.0.0.1:{self.providers.port}"
         subscription = lambda id_, there: {"id": id_, "name": id_, "type": "openai-subscription", "accountType": "openai-subscription", "baseUrl": f"{there}/backend-api", "authMode": "oauth"}
-        accounts = [{"id": id_, "name": id_, "type": "custom", "baseUrl": f"{origin}/provider/v1", "authMode": "apiKey"} for id_ in self.KEYS]
+        there = {"no-handshake": f"https://127.0.0.1:{self.no_handshake.port}/v1"}
+        accounts = [{"id": id_, "name": id_, "type": "custom", "baseUrl": there.get(id_, f"{origin}/provider/v1"), "authMode": "apiKey"} for id_ in self.KEYS]
         accounts += [subscription(id_, origin) for id_ in self.SUBSCRIPTIONS] + [subscription("silent", f"http://127.0.0.1:{self.silent.port}")]
         first = {**{state: {"output": f"mm:{state}-1"} for state in self.MACHINE}, **self.ROWS,
                  **{id_: {"accountId": id_, "model": f"{id_}-1"} for id_ in (*self.KEYS, *self.SUBSCRIPTIONS, "silent")}}
@@ -261,7 +293,8 @@ class Checks:
     """What is asked of the world, and what came of it."""
 
     #: State of the first row → the row that must take the next request.
-    SURE = {"live": "r1", "on-card": "r1", "says-no-copies": "r1", "speech": "r1", "failed": "r2", "group-off": "r2", "stopped": "r2", "no-copy": "r2",
+    SURE = {"live": "r1", "on-card": "r1", "says-no-copies": "r1", "speech": "r1", "failed": "r2", "group-off": "r2", "machine-silent": "r2", "stopped": "r2",
+            "no-copy": "r2",
             "closed-model": "r2", "switched-off": "r2", "no-cable": "r2", "model-gone": "r2", "account-gone": "r2", "key": "r1", "signed-out": "r2",
             "not-listed": "r2", "closed-account": "r2", "nobody": "nobody"}
     #: The same of a subscription, once its page was read.
@@ -269,7 +302,7 @@ class Checks:
 
     def __init__(self, world):
         self.world = world
-        self.rows, self.failures = [], []
+        self.rows, self.failures, self.connected = [], [], {}
 
     def hold(self, what, true):
         if not true:
@@ -293,6 +326,23 @@ class Checks:
         open_()
         asking.join(20)
         return served[0] if served else "no answer"
+
+    def machine_falls_silent(self):
+        """A request waits for a model off its card as its machine falls silent: it goes on by itself, and the next one is told."""
+        since = []
+        silent = lambda: (since.append(time.monotonic()), self.world.outputs["falls-silent-1"].update(SILENT), self.world.write_outputs())
+        served = self.held_back("falls-silent", silent)
+        self.unheard_took = time.monotonic() - since[0]
+        self.hold(f"falls silent: the request that waited went on to {served} after {self.unheard_took:.1f} s", served == "r2" and self.unheard_took < TOLD_IN)
+        self.compare("its machine fell silent", "r2", pool="falls-silent")
+
+    def says_nothing(self, state):
+        """An address that takes no connection and refuses none, or takes it and says no word of the handshake: a request is held by it for as long as a
+        connection may take, and not for the ten minutes an answer may be silent."""
+        since = time.monotonic()
+        served = self.world.ask(state)
+        self.connected[state] = took = time.monotonic() - since
+        self.hold(f"{state}: the request went on to {served} after {took:.1f} s", served == "r2" and CONNECTED_IN - 1 < took < CONNECTED_IN + 3)
 
     def machine_goes_down(self):
         """A model whose machine refuses connections: the first request finds it out and goes on, the next one is told."""
@@ -402,15 +452,19 @@ class Checks:
     def run(self):
         self.hold("every pool is told, and none was decided", self.world.state()["pools"] == {"pools": {}, "events": []} and not self.world.providers.pages)
         # A request to a machine that refuses takes a quarter of a minute, and the machine's probe is due half a minute after: beside the rest.
-        going_down = threading.Thread(target=self.machine_goes_down)
-        going_down.start()
+        beside = [threading.Thread(target=self.machine_goes_down), *(threading.Thread(target=self.says_nothing, args=[state]) for state in ("machine-off", "no-handshake"))]
+        for one in beside:
+            one.start()
         for state, row in self.SURE.items():
             self.compare(state, row)
         self.limits()
+        self.machine_falls_silent()
         self.waits()
         self.reset_by_hand()
         self.silent_page()
-        going_down.join()
+        for one in beside:
+            one.join()
+        self.compare("its machine is switched off", "r2", pool="machine-off")
         self.quiet()
         self.machine_comes_back()
         self.new_version()
@@ -438,6 +492,8 @@ def main():
         return 1
     shutil.rmtree(world.folder)
     print(f"rust next row: ok, {len(checks.rows)} requests went where they were said to; a machine that refuses is left after {checks.down_took:.1f} s, "
+          f"a group's machine that falls silent after {checks.unheard_took:.1f} s, one switched off after {checks.connected['machine-off']:.1f} s, "
+          f"a provider with no handshake after {checks.connected['no-handshake']:.1f} s, "
           f"a change is told in {checks.silent_took:.1f} s beside a silent page")
     return 0
 

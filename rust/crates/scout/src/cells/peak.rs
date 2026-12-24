@@ -36,7 +36,7 @@ pub struct PeakWatch {
 }
 
 impl PeakWatch {
-    /// How often a run is sampled: one `nvidia-smi` for the machine in a turn, and only while some cell runs.
+    /// How often a run is sampled: one look at the machine's cards in a turn (`Machine::look`), and only while some cell runs.
     pub const EVERY: Duration = Duration::from_secs(5);
 
     /// The watch over these cells.

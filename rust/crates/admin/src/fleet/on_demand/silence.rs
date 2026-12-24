@@ -1,0 +1,36 @@
+//! A machine this controller does not hear (issue #761). One rule says it: its last report is older than a report speaks
+//! (`CARAVAN_HOST_REPORT_TTL`, three minutes); of a machine not heard since this controller started, as long has passed since the start. Until then
+//! its first report may be on its way, and a controller started again refuses nobody. The mark of each model of its groups goes by it (`marks.rs`),
+//! which refuses a request at once, and so does who takes a pool's next request (`cloud/next_row.rs`).
+
+use crate::app::App;
+use serde_json::{Value, json};
+
+/// A silent machine, as its groups see it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Silence {
+    /// What the board calls it.
+    pub(super) machine: String,
+    /// Since when it is silent (`Silence::since`).
+    pub(super) began: f64,
+}
+
+impl Silence {
+    /// Since when a machine last heard at `reported_at` is silent at `now`: its last report, or the start of this controller, which has not heard
+    /// it yet. None while that report still speaks, or the first may be on its way.
+    pub fn since(app: &App, reported_at: Option<f64>, now: f64) -> Option<f64> {
+        let heard = reported_at.unwrap_or_else(|| app.services.since());
+        (now - heard > app.paths.host_report_ttl as f64).then_some(heard)
+    }
+
+    /// What a request to any model of its groups hears. No time is said: words that move with the clock would write the proxy's settings every
+    /// second.
+    pub(super) fn words(&self) -> String {
+        format!("the machine {} does not report: its models take no requests until it does", self.machine)
+    }
+
+    /// The same in the group's list (`waits`): the page says it in its own language, and counts how long.
+    pub(super) fn json(&self) -> Value {
+        json!({"reason": "silent", "machine": self.machine, "since": self.began})
+    }
+}

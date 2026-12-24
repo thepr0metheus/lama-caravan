@@ -42,7 +42,7 @@ exclusively through files under the data folder:
 | `subscription_usage.rs` | `SubscriptionUsage`: what each subscription account last said of its windows. |
 | `admission.rs`, `queue.rs` | `Admission`: one request's wait. `ModelQueue`, `Seat`, `Slot`: the queue of each model, a place as an object. |
 | `places.rs` | `MachinePlaces`, `PlacesWatch`: how many requests a model takes at once. |
-| `upstream.rs`, `entry_wait.rs` | `UpstreamCall`: a request on its way to a machine's model or a cell. `EntryWait`: the wait for a machine's entry that does not take the request. |
+| `upstream.rs`, `entry_wait.rs` | `UpstreamCall`: a request on its way to a machine's model or a cell; its `DIAL`: how long any connection of a request may take. `EntryWait`: the wait for a machine's entry that does not take the request. |
 | `provider_request.rs`, `provider_call.rs`, `provider_access.rs` | What goes out to a provider, the call itself, and what it takes outside a request: trust, a renewed token, the usage page. |
 | `relay.rs` | An answer on its way to the client: `StreamRelay`, `WholeRelay`, `TranslatedRelay`, `ResponsesRelay`, `WholeRead`. |
 | `client.rs` | `ClientSide`: everything written to the client goes through here. |
@@ -130,8 +130,9 @@ What happens to one `POST /v1/chat/completions` arriving on the entry:
    - **The word of an on-demand group** (`rules::OnDemandMark`, `Admission::on_demand_now`). A machine's model of such a group carries the mark the controller
      writes with the outputs, and a waiting request reads it anew each pass: `held` waits in the queue whatever places are free, `open` goes by the places. A
      refusal ends the request at once with `Ending::Blocked` (503) and a kind a program branches on (`OnDemandMark::refusal`): `on_demand_off` — the group is
-     switched off; `on_demand_failed` — the model did not start; `on_demand_stopped` — a person stopped it while it was loading, and a new request starts it
-     again (issue #755). Where the refusal stands for minutes — the model fell twice in a row — the mark has `retryAt`, and the client hears `Retry-After` in
+     switched off; `on_demand_silent` — the model's machine does not report (issue #761, docs/backend-admin.md, «A silent machine»), and a request that waited
+     already ends the same way; `on_demand_failed` — the model did not start; `on_demand_stopped` — a person stopped it while it was loading, and a new
+     request starts it again (issue #755). Where the refusal stands for minutes — the model fell twice in a row — the mark has `retryAt`, and the client hears `Retry-After` in
      seconds and «Try again in 10 min.» for «Try again later.». The ordinary refusal of 30 s has no such field.
    - On admission an `admitted` event is written, and the place is held until the answer has gone out.
 
@@ -142,8 +143,7 @@ What happens to one `POST /v1/chat/completions` arriving on the entry:
      thinking" said as a cell's template takes it (`ChatLevers::for_cell`). The client named there and in the journal
      is the sender (`ClientAddress`): behind the DSM's proxy on the NAS the address it names, not its own 127.0.0.1
      (2026-10-11). An answer of 503 with "Loading model" is retried every 3 s for up to `loadingModelWaitSec` (default
-     60 s). When the machine's entry does not answer before the first byte, the request goes to a running copy on its
-     own port (below).
+     60 s). An entry that refuses the connection, as while its scout restarts, is waited for (`EntryWait`, below).
    - *A provider:* `ProviderRequest::build`. A client's own headers go on, under one name if the operator set one
      (`ClientName`), and nothing of the home goes out: not nginx's headers, and no `X-Agent-Proxy` (1.3.692,
      `docs/pools.md`). The row's account gives the field a request goes with (`ProviderAccess::field_for`), an OAuth
@@ -154,6 +154,10 @@ What happens to one `POST /v1/chat/completions` arriving on the entry:
      `ResponsesPassthrough` forwards it as written, with only the row's model, `store: false` and `stream: true` imposed;
      an **anthropic** provider on `/chat/completions` gets `ChatToAnthropic` and the `/messages` path; any other provider
      gets a base-path rewrite and the row's model set in the body, added when the client named none.
+   - *How long a connection may take* (issue #761): 10 s in all, `UpstreamCall::DIAL`, for a machine's model and for a provider alike. A provider's TLS
+     handshake is a part of them; the look-up of the name is not. Where a name has several addresses, each gets an equal share of what is left. After
+     that the request goes on to the pool's next row, or its client hears 502. Before #761 a connection had the 600 s an answer may be silent, so an address
+     nobody answers at, as of a machine switched off, held a request for ten minutes.
    - *The connection.* A provider's comes from `KeptConnections`: a kept one from an earlier request when one is open
      and quiet, else a new one. A kept connection the provider closed in the instant before the request gets the request
      again on a fresh connection, once (`upstream_reconnect` in the journal).
@@ -231,12 +235,13 @@ of the journal and writes of this file failed: telemetry does not fail a request
 `{"<pool id>": {"order": ["<row id>", …], "reasons": {"<row id>": "<word>"}}}`. The first of `order` takes the request, the next one gets it when
 that one does not answer, and an empty `order` means nobody answers. It is a request's own rule and not a second one: `PoolSteps::order` judges
 the rows with the same code as a request (`rows.rs`, `limits.rs`), picks with the same `pick`, and passes over a row that turns a request away at
-once — its group failed to start it or is switched off, or no copy of it runs (`Admission::turns_away`). What a request would learn on its way is
+once — its group failed to start it, is switched off or does not hear its machine, or no copy of it runs (`Admission::turns_away`). What a request would learn on its way is
 not learned here: the last reading of a limit stands whatever its age, a limit nobody read is the word `unread`, no provider's page and no
 machine is asked, and nothing is written — no choice, no switch, no try. The words of `reasons` are those of `pools`, and `unread` and `turned_away`
 beside them. The thread that writes the file counts them at each of its turns, so a file that is fresh says rows that are; a thread that asks
-providers (`pool_watch.rs`) would hold them back while a page is silent. What only the controller knows it takes off that order itself: a machine
-that went silent, a model no card of its group takes (`rust/crates/admin/src/cloud/next_row.rs`, `poolsRuntime.next` of `GET /api/topology`).
+providers (`pool_watch.rs`) would hold them back while a page is silent. What only the controller knows it takes off that order itself: a model of no
+group whose machine is silent, a model no card of its group takes; and where one of these two is why a row is `turned_away`, it says so in place of that
+word (`machine_silent`, `no_card`: `rust/crates/admin/src/cloud/next_row.rs`, `poolsRuntime.next` of `GET /api/topology`).
 Held by `scripts/test_rust_next_row.py`: in every state of a row, the row named and the row that answered a real request.
 
 A new process takes the readings of `subscriptionUsage` over from the file the process before it left (`SubscriptionUsage::recall`), with their
@@ -528,8 +533,8 @@ OpenAI's API, picking a running copy by the `model` a request names (scout
   ended and the scout listens 45 ms later, so a restart's gap is about 3.3 s. The event
   `machine_entry_wait` names the output and says how long it waited, how many times it
   knocked and whether the entry took the request in the end. A machine that is off
-  (no route, a connect that times out) is not waited for, nor is a server of another
-  kind (an engine). A refusal of the entry (404, 503) is its answer.
+  (no route, or nobody answers at its address within the 10 s of a connection) is not
+  waited for, nor is a server of another kind (an engine). A refusal of the entry (404, 503) is its answer.
   Until 2026-11-08 the request went straight to a running copy on its own port instead
   (`machine_entry_spare`, the owner's decision 3 of 2026-10-12). The cells listen on their
   machine's loopback since step 7 of Papyrus `caravan-scout-port-lease`, and that way is

@@ -109,7 +109,7 @@ impl SharedCard {
 
     /// What the card does for `next`, were it the next in line.
     pub(super) fn place(&self, next: &CellView) -> Place {
-        match CardShare::place(&self.on(), &Self::waiting(next), self.room, self.stay, self.now) {
+        match CardShare::place(&self.on(), &next.waiting(), self.room, self.stay, self.now) {
             Err(why) => Place::Never(why),
             Ok(leavers) if leavers.iter().any(|one| self.unstopped.contains(&one.cell)) => Place::Stuck(leavers),
             Ok(leavers) => Place::After(leavers),
@@ -118,37 +118,21 @@ impl SharedCard {
 
     /// What the card does now for `next`, the next in line.
     pub(super) fn step(&self, next: &CellView) -> ShareStep {
-        CardShare::step(&self.on(), &[&Self::waiting(next)], self.room, self.stay, self.now)
+        CardShare::step(&self.on(), &[&next.waiting()], self.room, self.stay, self.now)
     }
 
     fn on(&self) -> Vec<(&ShareFacts, f64)> {
         self.standing.iter().map(|(facts, since)| (facts, *since)).collect()
     }
 
-    /// One that waits, by what its start needs. Its own requests change nothing in the rule: who is next is decided before it.
-    fn waiting(cell: &CellView) -> ShareFacts {
-        let need = cell.start_need();
-        ShareFacts {
-            cell: cell.cell.clone(),
-            running: 0,
-            waiting_since: None,
-            last_done: None,
-            card_mib: need.card,
-            ram_mib: need.ram,
-        }
-    }
-
-    /// One on the card, by what it holds there now: a start of it anew may cost another figure.
+    /// One on the card, with what it does now by the word of the proxy.
     fn resident(cell: &CellView, said: &OutputDemand, card: u32, now: f64) -> ShareFacts {
-        let held = cell.holds(card);
         ShareFacts {
-            cell: cell.cell.clone(),
             running: said.running,
             // A queued request the proxy gives no moment of still keeps its resident.
             waiting_since: said.waiting_since.or((said.waiting > 0).then_some(now)),
             last_done: said.last_done,
-            card_mib: held.card,
-            ram_mib: held.ram,
+            ..cell.standing_on(card)
         }
     }
 }

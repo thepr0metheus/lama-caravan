@@ -784,6 +784,32 @@ fn a_message_that_gets_no_answer_says_why() {
     assert!(refused(&page, &id, "deleted").contains(NEXT));
 }
 
+/// Issue #761: a message waits for no machine that is silent, one that waits already too, and says which one it is. The door of before says the same,
+/// and not that the model is off its card.
+#[test]
+fn a_message_to_a_model_of_a_silent_machine_is_refused_at_once() {
+    let page = Page::new("silent-machine");
+    page.says(&[(ON, None, 1, None)]);
+    let waiting = page.ask(NEXT, "Hello");
+    page.stand.pass(178);
+    page.second();
+    assert_eq!(page.state(&waiting), "waiting", "the machine's last report still speaks");
+    page.second();
+    let now = [page.ask(NEXT, "Hello"), page.ask(ON, "Hello")];
+    for id in now.iter().chain([&waiting]) {
+        let said = page.said(id);
+        assert_eq!((&said["state"], &said["reason"]), (&json!("refused"), &json!("silent")), "{said}");
+        assert!(said["error"].as_str().unwrap().contains("the machine hotel does not report"), "{said}");
+    }
+    let refused = page.desk().hold(ON).map(|_| ()).unwrap_err();
+    assert!(refused.message.contains("the machine hotel does not report"), "{}", refused.message);
+    page.heard();
+    assert!(page.desk().hold(ON).unwrap().is_some(), "negative: heard again");
+    let again = page.ask(ON, "Hello");
+    page.second();
+    assert_eq!(page.over_with(&again)["state"], "done");
+}
+
 /// Trap 19 of #751: a message to a model of unknown size takes the card as a program's request does, the one on it first. It did not start
 /// even so: the next message hears why at once, and what a person can do, and nobody is taken off the card for it.
 #[test]

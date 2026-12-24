@@ -56,9 +56,12 @@ impl<T: Clone> OfRuns<T> {
     }
 }
 
-/// One look at the cards.
+/// One look at the cards and at what the processes on them hold: figures of one moment (issue #761). Read apart, each kept for a time of its own, they gave
+/// a card free as before a model grew beside a model that held its memory already, and a second one was put into room that was not there.
 #[derive(Debug, Clone, Default)]
 pub struct CardsLook {
+    /// What each process holds on each card (`GpuProbe::apps_read`); none where `nvidia-smi` did not answer that.
+    pub apps: Option<Vec<Value>>,
     /// The cards; none where nothing names one.
     pub cards: Vec<Value>,
     /// Why `nvidia-smi` named no card, in its own words; "" when it named them, or is not installed here.

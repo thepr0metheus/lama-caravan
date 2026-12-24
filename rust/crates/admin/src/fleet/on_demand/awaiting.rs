@@ -12,6 +12,15 @@ use plumbing::log::Log;
 use serde_json::json;
 
 impl GroupSwap {
+    /// `card` of a machine that is silent (issue #761). The machine is asked nothing: each question would hold up the pass of every group for seconds,
+    /// and what it does not answer is no failure. A start under way there is waited for once it is heard, and the time nobody hears it is not
+    /// counted against the start: the machine may have begun it anew meanwhile.
+    pub(super) fn unheard(&mut self, card: u32, now: f64) {
+        if let SwapPhase::Starting { since, asked: true, .. } = &mut self.lanes.entry(card).or_default().phase {
+            *since = now;
+        }
+    }
+
     /// The starts the machine makes without the group's asking, each on the card it goes on, where a request waits for it. By a report newer than
     /// this controller's last change alone: the one of before names a start that is over.
     pub(super) fn adopt(&mut self, view: &GroupView, demand: &Demand, now: f64) {

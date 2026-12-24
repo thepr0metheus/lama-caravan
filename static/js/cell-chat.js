@@ -34,6 +34,7 @@ class MessageEnd {
     failed: (end) => [end.unfit ? end.unfit.unfit : t("cwChatNotStarted", { error: MessageEnd.error(end) })],
     limit: (end) => [t("cwChatWaitOver", { time: OnDemandTalk.bare(MessageEnd.limit(end.limitSeconds)) })],
     off: () => [t("cwChatGroupOff")],
+    silent: () => [t("onDemandTalkSilent")],
     removed: () => [t("cwChatRemoved")],
     deleted: () => [t("cwChatDeleted")],
     left: () => [t("cwChatLeft")],

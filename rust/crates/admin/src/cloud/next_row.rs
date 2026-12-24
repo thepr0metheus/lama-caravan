@@ -2,12 +2,14 @@
 //!
 //! The proxy chooses the row of a request, so it says the order one would go in, with a word on every row (`nextRows` of its state file,
 //! `rust/crates/proxy/src/next_rows.rs`). Two rows of that order it cannot tell from the rest, and the controller can: a model of a machine
-//! that went silent, which a request tries in vain and leaves, and a model no card of its group takes, which its group refuses once a request
-//! asks for it. They are passed over here, and nothing else is: the rule stays the proxy's.
+//! that went silent (`Silence`, issue #761), whose group refuses a request at once, and which a request tries in vain and leaves where it is of no
+//! group; and a model no card of its group takes, which its group refuses once a request asks for it. They are passed over here, and nothing
+//! else is: the rule stays the proxy's.
 
 use crate::app::App;
 use crate::fleet::on_demand::OnDemandSwitch;
-use rules::{Coerce, EntrySocket, OnDemandMark, OnDemandState};
+use crate::fleet::on_demand::silence::Silence;
+use rules::{Coerce, EntrySocket};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,27 +28,22 @@ impl NextRow {
     const SILENT: &'static str = "machine_silent";
     /// The proxy's word on a row whose account's limit was never read.
     const UNREAD: &'static str = "unread";
+    /// Its word on a row whose group refuses a request at once: the mark on the output says why, and not the word.
+    const TURNED_AWAY: &'static str = "turned_away";
 
-    /// What the board knows now: the outputs of `routers` as they follow it, and the machines of `hosts` with whether each reports.
+    /// What the board knows now: the outputs of `routers` as they follow it, and the machines of `hosts` with when each last reported.
     pub fn of(app: &App, routers: Option<&Value>, hosts: &[Value]) -> Self {
-        // A machine not heard since this controller started may be on its way for as long as a last report speaks, and no longer.
-        let unheard = app.now() - app.services.since() > app.paths.host_report_ttl as f64;
-        let quiet = |host: &&Value| match host.get("state").and_then(Value::as_str) {
-            Some("stale") => true,
-            Some("waiting") => unheard,
-            _ => false,
-        };
+        let now = app.now();
+        let quiet = |host: &&Value| Silence::since(app, host.get("lastSeen").and_then(Value::as_f64), now).is_some();
         let silent: BTreeSet<String> = hosts.iter().filter(quiet).map(|host| Coerce::text(host.get("id"))).collect();
         let nowhere = OnDemandSwitch::of(app).nowhere();
         let mut passed = BTreeMap::new();
         for router in routers.and_then(Value::as_array).into_iter().flatten() {
             for output in router.get("outputs").and_then(Value::as_array).into_iter().flatten() {
                 let id = Coerce::text(output.get("id"));
-                // One off the card is waited for: its group decides nothing without a report, and refuses nothing either.
-                let waited = || OnDemandMark::read(output).is_some_and(|mark| mark.state == OnDemandState::Held);
                 if nowhere.contains(&id) {
                     passed.insert(id, Self::NO_CARD);
-                } else if silent.contains(&Coerce::text(output.get("hostId"))) && !waited() {
+                } else if silent.contains(&Coerce::text(output.get("hostId"))) {
                     passed.insert(id, Self::SILENT);
                 }
             }
@@ -77,7 +74,8 @@ impl NextRow {
         let mut order: Vec<String> = Coerce::list(rows.get("order")).iter().map(|id| Coerce::text(Some(id))).collect();
         for step in pool.get("steps").and_then(Value::as_array).into_iter().flatten() {
             let (id, output) = (Coerce::text(step.get("id")), Coerce::text(step.get("output")));
-            if let Some(word) = self.passed.get(&output).filter(|_| order.contains(&id)) {
+            let refused = reasons.get(&id).and_then(Value::as_str) == Some(Self::TURNED_AWAY);
+            if let Some(word) = self.passed.get(&output).filter(|_| refused || order.contains(&id)) {
                 order.retain(|row| *row != id);
                 reasons.insert(id, json!(word));
             }

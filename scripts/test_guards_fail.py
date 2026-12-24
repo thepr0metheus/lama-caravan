@@ -726,7 +726,7 @@ BREAKAGES = {
         # A socket type in the crate that reads through `Read`.
         ([], "rust/crates/wire/src/lines.rs", "use std::io::{self, Read};", "use std::io::{self, Read};\nuse std::net::TcpStream;"),
         # TLS outside its crate: a second idea of what a provider's certificate must be.
-        ([], "rust/crates/proxy/src/provider_call.rs", "use net::{Dial, Stream};", "use net::{Dial, Stream};\nuse rustls::ClientConfig;"),
+        ([], "rust/crates/proxy/src/provider_call.rs", "use net::Stream;", "use net::Stream;\nuse rustls::ClientConfig;"),
         # Absence drawn as a value, with no word on why: the defect that cost the most here.
         ([], "rust/crates/proxy/src/record.rs", 'put("firstByteMs", json!(facts.first_byte_ms));', 'put("firstByteMs", json!(facts.first_byte_ms.unwrap_or(0)));'),
         ([], "rust/crates/proxy/src/config.rs", "// absent-ok: \"\" is \"not known\" in the state file's `sourceCommit`, as in `StartRecord`: never a guess.\n", ""),

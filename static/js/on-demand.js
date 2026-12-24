@@ -16,28 +16,35 @@ import { escapeHtml } from "./utils.js";
 
 /** One assembly's wait: the controller's figures → the page's keys for the words and their holes. */
 export class OnDemandWaits {
-  /** `waits` — of an assembly in the group's answer; `names(cellId)` — an assembly's name by its id.
+  /** `waits` — of an assembly in the group's answer; `names(cellId)` — an assembly's name by its id; `now` — the page's clock, null for none.
    *  null — nothing waits, or this assembly has the cards itself. An unknown reason is said, not passed over: a hole in the
    *  table shows as words, not as silence. */
-  static words(waits, names) {
+  static words(waits, names, now = null) {
     if (!waits || !waits.reason) return null;
     const said = OnDemandWaits.TABLE[waits.reason];
     if (!said) return { key: "onDemandWhyUnknown", vars: { reason: String(waits.reason) } };
-    return said(waits, names);
+    return said(waits, names, now);
   }
 
   // An unmeasured or changed assembly has no estimate. Use the key that says so.
   static TABLE = {
     failed: (w) => w.stopped ? { key: "onDemandWhyStopped", vars: {} } : w.error ? { key: "onDemandWhyFailed", vars: { why: String(w.error) } } : { key: "onDemandFailedTitlePlain" },
     starting: (w) => OnDemandWaits.said(w.expectSeconds, "onDemandWhyStarting", "onDemandWhyStartingNoTime"),
-    draining: (w, names) => ({
-      ...(w.holders?.length > 1 ? { key: "onDemandWhyDrainingMany", vars: { names: w.holders.map(names).join(", ") } } : { key: "onDemandWhyDraining", vars: { name: names(w.holder) } }),
-      ...(w.why === "no-room" ? { detail: OnDemandWaits.noRoom(w, names) } : {}),
-    }),
+    // What they give the card up for is said by the row of its own reason.
+    draining: (w, names) => {
+      const detail = OnDemandWaits.words({ ...w, reason: w.why }, names);
+      return {
+        ...(w.holders?.length > 1 ? { key: "onDemandWhyDrainingMany", vars: { names: w.holders.map(names).join(", ") } } : { key: "onDemandWhyDraining", vars: { name: names(w.holder) } }),
+        ...(detail ? { detail } : {}),
+      };
+    },
     leaving: (w, names) => ({ key: "onDemandWhyLeaving", vars: { name: names(w.next) } }),
     behind: (w, names) => ({ key: "onDemandWhyBehind", vars: { name: names(w.first) } }),
     free: (w) => OnDemandWaits.said(w.expectSeconds, "onDemandWhyFree", "onDemandWhyFreeNoTime"),
     "no-room": (w, names) => OnDemandWaits.noRoom(w, names),
+    "at-work": (w, names) => OnDemandWaits.atWork(w, names),
+    // Its machine is not heard, and every request is refused at once (issue #761): neither a start that failed nor a group switched off.
+    silent: (w, names, now) => ({ key: "onDemandWhySilent", vars: { machine: w.machine, time: OnDemandWaits.heard(w.since, now) } }),
     // An assembly outside the group holds the cards that take it (issue #333): named with its cards, never as one of the group's. Where it stands on
     // a card of a switched-on group the controller stops it itself (`stopping`, issue #355), and then nobody has to do anything (issue #754).
     held: ({ heldBy }) => ({ key: heldBy?.length && heldBy.every((one) => one.stopping) ? "onDemandWhyHeldStops" : "onDemandWhyHeld", vars: { held: OnDemandWaits.heldWords(heldBy) } }),
@@ -54,14 +61,25 @@ export class OnDemandWaits {
     return { key: ram ? "onDemandWhyNoRamNoRoom" : "onDemandWhyNoRoom", vars: { card: w.card } };
   }
 
+  /** There is memory for its start, and too little of the card for it and those there (`beside`) once all of them answer (issue #761): no want of room now,
+   *  but a turn it waits for. What it takes then and what they leave are the controller's figures, where they are of now. */
+  static atWork({ card, beside, lacks: [short] }, names) {
+    const vars = { card, names: beside.map(names).join(", ") };
+    return short.needMiB ? { key: "onDemandWhyAtWork", vars: { ...vars, ...OnDemandWaits.figures(short) } } : { key: "onDemandWhyAtWorkNoFigures", vars };
+  }
+
   /** The memory that stays too little whoever leaves: what the start needs, and what there would be without those the controller names (`without`).
-   *  The need is rounded up and the rest down, or two near figures would read alike. "" — no figures, or nobody is named. */
+   *  "" — no figures, or nobody is named. */
   static lacks({ card, lacks = [], without = [] }, names) {
     const others = without.map(names).filter(Boolean).join(", ");
     if (!others) return "";
+    return lacks.map((one) => t(one.of === "ram" ? "onDemandLackRam" : "onDemandLackCard", { card, names: others, ...OnDemandWaits.figures(one) })).join("; ");
+  }
+
+  /** What is needed and what is left, GiB: the need is rounded up and the rest down, or two near figures would read alike. */
+  static figures({ needMiB, leftMiB }) {
     const gib = (mib, round) => Counting.of(lang).figure(round(Number((mib / 102.4).toFixed(3))) / 10);
-    return lacks.map(({ of, needMiB, leftMiB }) =>
-      t(of === "ram" ? "onDemandLackRam" : "onDemandLackCard", { card, names: others, need: gib(needMiB, Math.ceil), left: gib(leftMiB, Math.floor) })).join("; ");
+    return { need: gib(needMiB, Math.ceil), left: gib(leftMiB, Math.floor) };
   }
 
   /** The assemblies outside a group that hold its cards, in words: «GPU 1 — Basalt», «GPU 0, 1 — Basalt»; one whose cards neither its
@@ -71,6 +89,12 @@ export class OnDemandWaits {
       const cards = Array.isArray(one?.cards) ? `GPU ${one.cards.join(", ")}` : "GPU ?";
       return `${cards} — ${String(one?.name || one?.cellId || "")}`;
     }).join("; ");
+  }
+
+  /** When a silent machine was last heard: the hour, with the day where it was not today. */
+  static heard(at, now) {
+    const clock = now ?? Date.now() / 1000, dating = Dating.of(lang);
+    return dating.date(at) === dating.date(clock) ? dating.time(at) : dating.short(at, { now: clock * 1000 });
   }
 
   /** Which of the two keys an estimate gives, and its hole filled. */
@@ -253,7 +277,7 @@ export class OnDemandGroup {
     if (waits?.reason === "failed") return null;
     // Nobody knows what it needs: that is why everybody leaves before it, and «no room» would be a figure nobody has.
     if (waits?.reason === "no-room" && place?.alone && place.leaves.length) return { key: "onDemandWhyAlone", vars: { names: this.names(place.leaves.map((one) => one.cellId)) } };
-    return OnDemandWaits.words(waits, (cellId) => this.name(cellId));
+    return OnDemandWaits.words(waits, (cellId) => this.name(cellId), this.now);
   }
 
   /** The group's list and the Routing queue use the same words for the wait. */
@@ -332,11 +356,13 @@ export class OnDemandPlace {
 export class OnDemandSwap {
   // The parts' widths while the assembly waits: not times — the answer's end is not known — so the figures are said in words.
   static GROW = { slice: 5, answer: 3, load: 2 };
+  // The waits that end with a swap once the residents may leave: too little memory for the start, or for all of them at work (issue #761).
+  static SHORT = ["no-room", "at-work"];
 
   constructor(fields) { Object.assign(this, fields); }
 
-  /** The strip of `cell`, an assembly of `group`; null — no swap to say: the group is off or its start failed, its wait is none of the
-   *  three, the controller promises none, or a figure is missing (the page's clock, the card, the slice, a resident's arrival). Then the line of why it
+  /** The strip of `cell`, an assembly of `group`; null — no swap to say: the group is off or its start failed, its wait ends with no
+   *  swap, the controller promises none, or a figure is missing (the page's clock, the card, the slice, a resident's arrival). Then the line of why it
    *  waits stays as it was. */
   static of(group, cell) {
     const waits = OnDemandSwap.waits(group, cell);
@@ -346,7 +372,7 @@ export class OnDemandSwap {
     // The controller holds the card for it already: the pause is over, the residents finish their answers, and then the start comes.
     if (waits.reason === "draining") return new OnDemandSwap({ card: waits.card, phase: "answer", slice, wait: 0,
       leavers: OnDemandPlace.givers(waits).map((id) => group.name(id)), expect: OnDemandSwap.seconds(waits.expectSeconds) });
-    const last = waits.reason === "no-room" ? OnDemandSwap.last(group, cell.place) : null;
+    const last = OnDemandSwap.SHORT.includes(waits.reason) ? OnDemandSwap.last(group, cell.place) : null;
     if (!last) return null;
     const { card, leaves } = cell.place;
     const held = Math.max(0, group.now - last.since);

@@ -27,6 +27,8 @@ struct Asked {
     /// The cells whose last start was refused: their machine names no run of theirs, unless the test says another word (`ready`).
     refused: Mutex<BTreeSet<String>>,
     reports: Mutex<usize>,
+    /// How many times it was asked what became of a start.
+    looks: Mutex<usize>,
 }
 
 #[derive(Clone, Default)]
@@ -50,6 +52,7 @@ impl CardHands for TestHands {
     }
 
     fn readiness(&self, _host: &str, cell: &str) -> Readiness {
+        *self.0.looks.lock().unwrap() += 1;
         let refused = self.0.refused.lock().unwrap().contains(cell);
         let of_the_start = if refused { Readiness::Absent } else { Readiness::NotYet };
         self.0.ready.lock().unwrap().clone().unwrap_or(of_the_start)
@@ -73,6 +76,10 @@ impl TestHands {
     /// How many times the machine was asked for its report.
     fn asked(&self) -> usize {
         *self.0.reports.lock().unwrap()
+    }
+
+    fn looks(&self) -> usize {
+        *self.0.looks.lock().unwrap()
     }
 }
 
@@ -122,10 +129,12 @@ impl Stand {
         FleetReads::of(&self.app).record(&payload, false).unwrap();
     }
 
-    /// Record a completed measurement for the current configuration.
+    /// Record a completed measurement for the current configuration: a run that answered, and took a MiB more of the card then than as it got ready.
     fn measure(&self, cell: &str, card_mib: i64, ram_mib: i64) {
         let ready = json!({"at": 900, "healthSeconds": 30.0, "vramMiB": [{"card": 0, "mib": card_mib}], "ramMiB": ram_mib});
-        let node = json!({"id": cell, "running": true, "phase": "running", "pid": 7, "uptimeSec": 30, "ready": ready});
+        let peak = json!({"ramMiB": ram_mib, "ramAt": 950, "vramMiB": [{"card": 0, "mib": card_mib + 1, "at": 950}]});
+        let node =
+            json!({"id": cell, "running": true, "phase": "running", "pid": 7, "uptimeSec": 30, "ready": ready, "peak": peak});
         self.report_nodes(vec![node], 40.0, None);
         let view = GroupView::all(&self.app);
         let kept = view.iter().find_map(|group| group.cell(cell)).unwrap();
@@ -406,7 +415,8 @@ fn a_group_started_on_its_card_takes_the_next_of_its_assemblies() {
     let stand = Stand::measured_pair("join", 1_000.0);
     stand.proxy(&[]);
     stand.tick();
-    stand.report_with_card(&[ON], 40.0, Some(8_192.0));
+    // Room for the start of NEXT, and for the MiB that each of the two takes more as it answers (`measure`).
+    stand.report_with_card(&[ON], 40.0, Some(8_194.0));
     stand.proxy(&[(NEXT, Some(990.0), 0, None), (ON, None, 1, None)]);
     let said = cards::said(&stand, &stand.group(), NEXT);
     assert_eq!(said["waits"], json!({"reason": "free", "card": 0, "expectSeconds": 30.0}));
@@ -457,11 +467,12 @@ fn an_idle_assembly_starts_beside_a_resident_only_when_it_fits() {
     assert!(stand.hands.done().is_empty());
     assert_eq!(stand.mark(NEXT), rules::OnDemandState::Held);
 
-    stand.report_with_card(&[ON], 59.0, Some(8_192.0));
+    // Room for the start of NEXT, and for the MiB that each of the two takes more as it answers (`measure`).
+    stand.report_with_card(&[ON], 59.0, Some(8_194.0));
     stand.tick();
     assert_eq!(stand.lane().phase, SwapPhase::Steady, "there is enough GPU memory and too little RAM");
 
-    stand.report_with_card(&[ON], 40.0, Some(8_192.0));
+    stand.report_with_card(&[ON], 40.0, Some(8_194.0));
     stand.tick();
     assert!(matches!(stand.lane().phase, SwapPhase::Starting { ref to, ref from, .. } if to == NEXT && from.is_empty()));
     assert_eq!(stand.lane().idle.as_deref(), Some(NEXT), "there is room without a waiting request");
@@ -1083,6 +1094,7 @@ fn a_group_switched_on_takes_its_free_cards_with_no_request_and_keeps_them() {
     assert_eq!(holder_ids(&stand.lane()), [ON]);
     for _ in 0..5 {
         stand.pass(60);
+        stand.report(&[ON], 40.0);
         stand.proxy(&[]);
         stand.tick();
     }
@@ -2246,6 +2258,8 @@ mod several;
 mod fallen;
 #[path = "rare/tests.rs"]
 mod rare;
+#[path = "silent/tests.rs"]
+mod silent;
 
 #[test]
 fn losing_a_draining_proxys_report_is_not_permission_to_stop_a_resident() {

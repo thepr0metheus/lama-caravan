@@ -98,11 +98,11 @@ fn the_watchdog_brings_no_second_run_beside_a_start_under_way() {
             serve.send(()).unwrap();
         }
         assert_eq!(fallen.rig.settled()["phase"], "running", "silent {silent}: the person's start goes on");
-        assert_eq!(fallen.rig.runs(), 1, "silent {silent}: one process");
+        assert_eq!(fallen.rig.runs(1), 1, "silent {silent}: one process");
         assert!(fallen.cell.port().is_some(), "silent {silent}: and its port is its own");
         fallen.rig.clock.pass(20);
         fallen.watchdog.tick();
-        assert_eq!((fallen.note(), fallen.rig.runs()), (None, 1), "silent {silent}: nor is one brought later");
+        assert_eq!((fallen.note(), fallen.rig.runs(1)), (None, 1), "silent {silent}: nor is one brought later");
     }
 }
 

@@ -164,7 +164,7 @@ impl Keychains {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Base64Std;
+    use crate::{Base64Std, Dial};
     use ring::pkcs8::Document;
     use ring::rand::SystemRandom;
     use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
@@ -234,6 +234,21 @@ qM1PX3AMklJo3IIKhJiITyp5Nou1pcTkeQA=
         });
         assert_eq!(said.unwrap_err().to_string(), "enough");
         assert_eq!(turns, 2);
+    }
+
+    /// Issue #761: a provider that takes a connection and says nothing of the handshake held its request for good.
+    #[test]
+    fn a_provider_that_keeps_silent_is_left_at_the_limit_of_its_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let dial = Dial { turn: Duration::from_millis(20), limit: Duration::from_millis(60) };
+        let mut turns = 0;
+        let said = dial.secured::<io::Error>(&roots("limit.pem"), "127.0.0.1", port, &mut || {
+            turns += 1;
+            if turns < 50 { Ok(()) } else { Err(io::Error::other("nobody stopped it")) }
+        });
+        assert_eq!(said.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert_eq!(turns, 2, "the third wait is the last");
     }
 
     #[test]

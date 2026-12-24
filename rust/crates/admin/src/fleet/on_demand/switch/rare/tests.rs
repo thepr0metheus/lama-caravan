@@ -14,7 +14,7 @@ impl Stand {
     }
 
     /// What the machine says of every start from now on.
-    fn answers_of_a_start(&self, said: Readiness) {
+    pub(super) fn answers_of_a_start(&self, said: Readiness) {
         *self.hands.0.ready.lock().unwrap() = Some(said);
     }
 
@@ -27,12 +27,12 @@ impl Stand {
         cards::said(self, &self.group(), NEXT)["waits"].clone()
     }
 
-    fn times(&self, what: &str) -> usize {
+    pub(super) fn times(&self, what: &str) -> usize {
         self.hands.done().iter().filter(|said| *said == what).count()
     }
 
     /// NEXT is started by the group on the free card, and its machine took the start.
-    fn next_starts(name: &str) -> Self {
+    pub(super) fn next_starts(name: &str) -> Self {
         let stand = Self::measured_pair(name, 1_000.0);
         stand.says(&[], 30_000, 0);
         stand.seconds(2, &WAITS);
@@ -55,7 +55,7 @@ impl Stand {
     }
 }
 
-const FELL: &str = "CUDA error: out of memory";
+pub(super) const FELL: &str = "CUDA error: out of memory";
 
 /// A group and a person ask for one start in the same second, and the machine takes one of the two. The other's refusal takes nothing from it:
 /// the cell is on its way until a report names its run, whichever of them was refused.
@@ -380,7 +380,7 @@ fn a_start_over_its_limit_is_refused_once() {
     loads(begun + 34);
     assert_eq!((stand.mark(NEXT), stand.lane().adopted()), (rules::OnDemandState::Held, true));
     stand.pass(5 * 60 - 34);
-    stand.seconds(1, &WAITS);
+    loads(begun + 5 * 60);
     assert!(matches!(stand.mark(NEXT), rules::OnDemandState::Failed(_)), "forty-five minutes of its own: {:?}", stand.lane());
 }
 

@@ -118,12 +118,16 @@ impl OnDemandSwitch<'_> {
         OnDemandMark { group: view.group.id.clone(), state: Self::state_of(view, swap, cell, now), after }
     }
 
-    /// What a request of `cell` finds now. Off while its group is switched off (issue #333); failed while its failure is said; held while
-    /// a swap moves it — gives its card up, or is being started —, and while it loads, whoever started it (#755); open while it has a card — as
-    /// a report newer than the switch's last change says, else as the switch knows it: the next pass goes by the same (`GroupSwap::keep_to`).
+    /// What a request of `cell` finds now. Off while its group is switched off (issue #333); silent while its machine is (#761), whatever
+    /// was known of it before; failed while its failure is said; held while a swap moves it — gives its card up, or is being started —, and
+    /// while it loads, whoever started it (#755); open while it has a card — as a report newer than the switch's last change says, else as
+    /// the switch knows it: the next pass goes by the same (`GroupSwap::keep_to`).
     pub(super) fn state_of(view: &GroupView, swap: Option<&GroupSwap>, cell: &CellView, now: f64) -> OnDemandState {
         if !view.group.on {
             return OnDemandState::Off(view.group.off_words());
+        }
+        if let Some(silence) = &view.silence {
+            return OnDemandState::Silent(silence.words());
         }
         let Some(swap) = swap else {
             return if cell.up { OnDemandState::Open } else { OnDemandState::Held };
@@ -213,7 +217,7 @@ impl OnDemandSwitch<'_> {
         }
         let mut said = json!({"output": cell.output, "mark": mark.get("state"), "card": card, "goes": goes.json(), "queue": queue,
             "waits": line.wait_reason(cell, serving), "cardFit": fit});
-        if matches!(goes, Goes::Busy(_)) || line.swap.barred(line.view, cell) {
+        if matches!(goes, Goes::Busy(_)) || (!matches!(goes, Goes::Silent) && line.swap.barred(line.view, cell)) {
             Coerce::put(&mut said, "place", line.place_said(cell));
         }
         said

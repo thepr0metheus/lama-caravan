@@ -31,8 +31,7 @@ impl OnDemandSwitch<'_> {
     pub(super) fn evict(&self, view: &GroupView, demand: &Demand, swap: &mut GroupSwap, now: f64) {
         let stopping = |cell: &str| view.held_by.iter().any(|holder| holder.stopping && holder.cell == cell);
         swap.evicting.retain(|cell, _| stopping(cell));
-        let ttl = self.app.paths.host_report_ttl as f64;
-        let heard = view.reported_at.filter(|at| now - *at <= ttl);
+        let heard = view.reported_at.filter(|_| GroupView::current_report(self.app, view.reported_at, now));
         for holder in view.held_by.iter().filter(|holder| holder.stopping) {
             let eviction = swap.evicting.entry(holder.cell.clone()).or_insert(Eviction { seen: now, asked: None });
             let anew = |at: f64| eviction.asked.is_none_or(|asked| at > asked && now >= asked + Self::PAUSE);

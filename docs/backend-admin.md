@@ -2239,8 +2239,8 @@ resident never got the card. Now:
 
 - a resident may leave once its slice on the card is over, nothing of it runs or waits, its agent has been quiet its pause, and what it
   holds is known (`Stay`, contract/on_demand_stay.json);
-- of the sets that free enough — of the card and of the machine's RAM — the one that can leave soonest goes, of those the smallest, of
-  those the one silent the longest;
+- of the sets that free enough — of the card, for the start and for all who stay at work (below), and of the machine's RAM — the one that
+  can leave soonest goes, of those the smallest, of those the one silent the longest;
 - all of them leave together. They are held at once, the answers of all end, all stop, and then the next one starts. While one of them may
   not leave, nobody does;
 - the request that went away before the first stop stops nobody;
@@ -2268,6 +2268,39 @@ this very run (`lastRun.at` is the report's `ready`) even where that is `stale` 
 cards and found no process of it there, and `null` would say it did not read them. A model on the processor is in nobody's way, and where it
 waits itself it needs nothing of the card.
 
+**What it gives back of the machine's memory** (issue #761) is what its processes hold for themselves now: `ownRamBytes` of the machine's last report, the
+same one its free memory is read from. The scout asks the kernel for it (`OwnMemory`): `Pss_Anon` and `Pss_Shmem` of `/proc/<pid>/smaps_rollup`, summed over
+every process of the assembly, so a page two of them share counts once. The file a model is mapped from is not in it, for the machine calls its place free
+already (`MemAvailable`); a file locked in memory (`LOAD_MODE` `mmap+mlock`) is not free, and is counted (`Locked`). Before #761 the measurement of its start
+stood here. A model that had grown by 3 GiB since was said to give back too little, and nobody left for the next one; a model whose start had read 20 GiB of
+its file was stopped for 20 GiB that did not come back. The measurement of its start still stands where the report has no such figure — an older scout, a Mac, a
+process the scout may not read — and while the run may load still. The most it ever held (`peak`) never does: the files it read are in it.
+
+**Beside somebody, or in turn** (issue #761). A model takes more of its card while it answers than when it got ready. Before #761 the starts alone were weighed:
+two models that took 15 496 and 16 882 MiB at work stood side by side on a card of 32 607, and one of them fell for want of memory, again and again. Now one comes
+beside others only where the card holds all of them at work too. `SharedRoom` is the one count of it, for a model somebody asks, for one the group starts by
+itself (`take_idle`), and right before the first stop (`GroupSwap::has_room`): what is free on the card now, less what each of those who stay may still grow by,
+is not less than the next one takes at work. A driver's reserve and the programs of others are in «free» already.
+Both figures, what is free and what each process holds, are of one look of the scout at its cards (`Machine::look`, kept 5 s), and it asks for the processes
+first. What a model takes between the two answers is gone from the card while nobody is said to hold it, and the next one waits for the next report. Read
+apart and kept 10 s and 5 s, they showed the card as before a model grew and the model as after: that much room was not there, and the next one fell in it.
+
+- What a model takes at work is the most its runs were seen to hold of a card (`peak`, #712), whichever card it was (`AtWork::of`). Those who stay grow to it from
+  what they hold now. For a run whose settings were changed since, its own largest measurement still counts.
+- Where nobody measured that, or the settings changed since, it is the last start with a margin: 5 % of it, and not less than 1 GiB. It is the margin the launch
+  window warns by (`PeakWarning::needed`), and there is no second number. A model that takes nothing of the card has none.
+- A model that has not answered yet has the margin too: the most it was seen to hold is no more than its start took, so nobody saw it at work. That is a model
+  new in the group, and one whose settings were just changed. By its bare start another would come beside it, and its first answer would bring one of the two
+  down. Once an answer takes more than the start did, the measurement itself counts, less than the margin or more.
+- This count decides «beside, or in turn» and nothing else. It refuses no model: one that takes more than its whole card at work gets the card alone, and
+  «too small, whoever leaves» (`no-room`) goes by the start, as before. So does the machine's RAM.
+- Those who stand side by side already stay so, though a measurement has grown. The new figure counts from the next arrangement on.
+- A figure nobody knows adds nothing to the count. A model whose start was never measured is the case below.
+
+The one that waits for this alone says `at-work` in `waits`, not `no-room`: there is memory for its start, and it waits its turn. `lacks` names the card with
+`needMiB`, what it takes at work, and `leftMiB`, what those of `beside` would leave of it then. Both are left out where the word of the machine or of the proxy is
+not of now. While those who leave end their answers, `draining` says by `why` which of the two reasons it is. `place` is the same for both: who leaves, and when.
+
 **An assembly of unknown size** — never measured, or changed since — takes the card alone: everybody who holds something of it leaves first,
 under the same conditions, and it starts on the free card. Which card: the one its settings name; where the group does not hold that one, the one
 the group put it on last (`Mover::fit`, issue #760) — a new engine version makes every measurement another's, and a model that answered on the group's
@@ -2286,6 +2319,15 @@ often than once in 3 s; a machine's own report comes once a minute. A start on i
 before may name a start that is over (issue #755). A scout older than #751 sends no `gpusReadAt`: its group works by the
 time its reports come, as before. A swap of one for another waits for no new word — what the one that left held counts at once
 (`room_of`); only a start that finds too little memory waits, and one that finds it beside residents goes back to the queue.
+
+**A silent machine** (`silence.rs`, issue #761). A machine is silent once its last report is more than three minutes old (`CARAVAN_HOST_REPORT_TTL`, 180 s; a
+scout reports once a minute). One this controller has not heard since its own start is silent once as long has passed since that start: until then its first
+report may be on its way, and a controller started again refuses nobody. `Silence::since` is the one rule: the marks of the groups' models, the page's words
+and who takes a pool's next request (`cloud/next_row.rs`) all go by it. Every model of a group that is on, the one on its card too, has the mark `silent`
+then. A new request to it is refused at once, one that waits in its queue hears the same within two seconds, and a pool goes on to its next row. Before #761
+the mark stayed `held`, and a request waited for as long as the pool's patience let it. The group asks a silent machine nothing and moves no card of it.
+Silence is no failure of a model: it writes down no failed start and forgets none, and the minutes of it do not count against a start under way
+(`GroupSwap::unheard`). The machine's next report puts the marks back, with nobody's help. A group switched off says that it is off, as ever.
 
 **A start or a restart past the group** (`by_hand.rs`): the board's button, a schedule, an agent. `cell_ops/starts.rs` tells the group
 before the stop, and until a report names the new run the assembly is on its way onto its card (`CellView::coming`). So a restarted
@@ -2308,7 +2350,7 @@ is another card of the group than the one chosen (`opened`). What the machine sa
 | `Stopped` | somebody stopped it: the machine names it among `stopped` | a refusal, «was stopped while it was loading», for 30 s; the card is given to the next |
 | `Lost` | neither a run nor a stop: the machine's program was started again while it copied the files | they wait, the machine is asked for a new report at once, and the rule starts it anew |
 | `Absent` | the same of a scout before 23.12.2026, which does not name who was stopped | they wait, as before |
-| `Silent` | no answer | they wait |
+| `Silent` | no answer to this question; its reports still come | they wait; once no report comes for three minutes, a refusal (above) |
 
 `Stopped` and `Lost` are facts after 5 s and two answers in a row (`GONE_FOR`): a person who starts a model again presses «Stop» and «Start» a second or two
 apart. Silence neither counts nor starts the count anew.
@@ -2327,7 +2369,9 @@ and is not refused by this rule, for the last report is of before the machine we
 **What the list says** (`waits.rs`, `place.rs`, `marks.rs`). `GET /api/on-demand/groups` answers `place` for each assembly whose card is
 occupied: which card, who `leaves` it and the first moment each may, `at` — the moment of the last of them —, and `why` nobody does. It is the
 pass's own weighing, so the page repeats no rule (static/js/on-demand.js). It is null while nothing can be promised: the machine's or the
-proxy's word is not of now, the card is in a swap already, or the assembly takes a pair of cards. In the journal and in `waits` one that
+proxy's word is not of now, the card is in a swap already, or the assembly takes a pair of cards. Of a silent machine `waits` says so for every
+assembly, whether a request waits or not: `reason` `silent`, `machine` — its name on the board —, `since` — when it was last heard; `goes` says
+`silent` too. In the journal and in `waits` one that
 leaves is said as ever (`from`, `holder`); several are said beside it (`fromAll`, `holders`).
 
 **Who writes the marks** (`marks.rs`). The machines' outputs with their marks are written by a pass that sees them changed, by a report that changed what a
@@ -2336,7 +2380,7 @@ the next pass puts right what another wrote a moment before. An assembly is `ope
 else where the switch itself opened its card; while it loads it is `held`, whoever started it.
 
 A pair of cards (`pairs.rs`) is given as before: its cards are cleared one resident at a time, by the pauses alone.
-Tests: `switch/several/`, `switch/reading/`, `switch/rare/`, `switch/fallen/`, rules' own in `rules/src/on_demand.rs`.
+Tests: `switch/several/`, `switch/reading/`, `switch/rare/`, `switch/fallen/`, `switch/silent/`, rules' own in `rules/src/on_demand.rs`.
 
 ## `fleet/on_demand/page_talk.rs`, `fleet/on_demand/page_messages.rs`
 
@@ -2352,13 +2396,14 @@ the reading stays the proxy's, and a silent proxy still decides nothing. `GET /a
 pages' share in `queue.page`, while there is any.
 
 `PageTalk` is the desk. Once a second, right after the rule's pass (`OnDemandSwitch::watch`), it weighs each message that waits, in the
-order the proxy weighs a program's request (`proxy/src/admission.rs`). A failed start or a group switched off ends it with the reason in
-words. An assembly that is on its card and answers gets it, through `CellTalk`, on a thread of the answer's own; whether it answers its
+order the proxy weighs a program's request (`proxy/src/admission.rs`). A failed start, a silent machine or a group switched off ends it with the
+reason in words. An assembly that is on its card and answers gets it, through `CellTalk`, on a thread of the answer's own; whether it answers its
 scout says (`ready`), and where the scout does not, its health is asked, once a pass. Then comes the limit of the wait, `queueLimitSec`. A
 message that waits holds no thread and no connection (the lesson of #735).
 
 An answer to a page keeps its assembly on the card until it ends, and its agent's pause counts from that end: the answer to a message, and
-the answer of `/api/cell-talk` too (`PageTalk::at_once`), which is refused, 409 `cellTalkNotOnCard`, while the assembly is not on its card.
+the answer of `/api/cell-talk` too (`PageTalk::at_once`), which is refused, 409 `cellTalkNotOnCard`, while the assembly is not on its card, and 503 with
+the machine's name while that machine is silent.
 That the assembly is on its card and that its answer began are one action under the list's lock (`begin`, `take`). A pass writes its
 decision to take an assembly off after it read the requests, and stops the assembly no sooner than the next pass, which reads them again:
 an answer that began in between is waited for, and none begins after. A live talk (`/api/cell-live`) is not counted.

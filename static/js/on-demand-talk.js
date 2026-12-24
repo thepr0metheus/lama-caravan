@@ -43,7 +43,8 @@ export class OnDemandTalk {
   /** Each state's words: the first of them are read first, over the others. A state with none is one the page has nothing to add to. `sent` — they
    *  stand under a message that waits. */
   static SAYS = {
-    silent: () => [t("onDemandTalkSilent")],
+    // Its messages are refused at once from the moment the controller says so (issue #761); until then they wait.
+    silent: ({ said, group, cell }) => [said?.reason === "silent" ? t("onDemandTalkSilentSince", group.why(cell).vars) : t("onDemandTalkSilent")],
     quiet: () => [t("onDemandTalkQuiet")],
     on: () => [],
     starting: (talk) => [talk.onCard("onDemandTalkStarting"), talk.lastFailure, talk.start],

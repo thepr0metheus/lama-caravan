@@ -58,7 +58,11 @@ impl OpenAiDialect {
         }
         let told = if status < 500 { 502 } else { status };
         let code = if kind.is_empty() { "proxy_error" } else { kind };
-        let what = if kind == OnDemandMark::STOPPED { "was stopped while it was loading" } else { "failed" };
+        let what = match kind {
+            OnDemandMark::STOPPED => "was stopped while it was loading",
+            OnDemandMark::SILENT => "cannot be reached: its machine does not answer",
+            _ => "failed",
+        };
         let when = wait.map_or_else(|| "later".to_string(), |wait| format!("in {}", OpenAiError::duration(wait)));
         OpenAiError {
             code: Some(code.to_string()),

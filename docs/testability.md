@@ -2061,7 +2061,7 @@ in `data-t-state`: `go`, `warn`, `wait`, `mute`.
 The panel under the columns is `pb-dock`, with what it is about in `data-t-state`: `client`, `pool`, `model`, `direct`, or `empty` — then `pb-dock-empty`,
 with the key to the marks in `pb-marks-key`. A panel that is not pinned is `inert`: click a card before pressing anything in it. `pb-dock-id` and
 `pb-dock-body` carry the card (`model:out:<output>`, `pool:<pool>`) in `data-t-id`. A machine's model is `pb-dock-cell`: its phrase `pb-dock-say`, why it does
-not start `pb-dock-why`, its facts `pb-dock-fact` with the fact's key in `data-t-id` (`pbFactCard`, `pbFactHolds`, `pbFactTakes`, `pbFactLoad`,
+not start or since when its machine is silent `pb-dock-why`, its facts `pb-dock-fact` with the fact's key in `data-t-id` (`pbFactCard`, `pbFactHolds`, `pbFactTakes`, `pbFactLoad`,
 `pbFactOn`, `pbFactYields`…), «Switch the group on» `pb-dock-switch`; its queue is `pb-queue`, or `pb-queue-mute` while the proxy is silent. A pool is
 `pb-dock-pool`: each row a `pb-dock-step` (`data-t-id` and `data-t-state` as its `pb-row`) with its phrase `pb-dock-say`, and beside them
 `pb-dock-side`.
@@ -2306,7 +2306,7 @@ An assembly of a switched-on on-demand group is written to stopped or not (issue
 `failed`, `quiet` — the entry does not answer —, `silent` — the machine does not); a running one has none. A message that waits is `cell-chat-wait` (`data-t-id` = the assembly, `data-t-state` = `queue` while
 it waits its turn, `loading` while its model comes onto the card), with `cell-chat-cancel` in it and either the strip `pb-swap`, the same as
 Routing's, or the reason in words, `cell-chat-why`; both, where the model's last start failed: `cell-chat-why` says why under the strip. How a message without an answer ended is `cell-chat-refused`, over the box that holds its
-text again: `data-t-state` = `cancelled`, `failed`, `limit`, `off`, `removed`, `deleted`, `left`, `unknown` (the caravan started again), `thrown`
+text again: `data-t-state` = `cancelled`, `failed`, `limit`, `off`, `silent` (its machine), `removed`, `deleted`, `left`, `unknown` (the caravan started again), `thrown`
 (it was not taken at all), `nobody` (nor could it be: the model stands, and its group was switched off or lost it a moment before) or `answer` (the
 model refused it). `cell-chat-status` is the page's one live region for all of it: it is told once that a
 message waits, that its model comes, how it ended, and never the seconds.
@@ -2528,9 +2528,9 @@ Under the head each assembly of the group has a row: a running one or one on its
 way has the same row as outside the group (`machine-map-legend`, its figure, colour and call line), one that stands
 `on-demand-list-row` (`aria-pressed`, `[data-machine-pick]`), and one the machine does not list `on-demand-list-row` with
 `data-t-state` = `gone` (the fleet no longer has it, with `on-demand-list-leave`, `data-od-leave`) or `unlisted`, picking nothing; in the order
-on the card, giving it up or coming onto it, waiting, failed, standing, gone. Under its row, `on-demand-list-why` (`data-t-id` = the
-assembly's id) says what it does now, `data-t-state` = `card` (with what is left of its slice), `leaving`, `coming`, `waiting` (how many requests,
-how long the oldest waited), `failed`, `stand` (hidden) or `gone`. The monitor updates the line in place. During an administrator's drag,
+on the card, giving it up or coming onto it, waiting, failed, of a silent machine, standing, gone. Only a `gone` one has words of its state under its row,
+`on-demand-list-why` (`data-t-id` = the assembly's id). Of any other the dot of its mark shows the state, and its hint and its accessible name say it
+(#737). During an administrator's drag,
 `on-demand-list-drop` (`data-t-id` = the target group's id) frames its section, from the header to the foot, including gaps,
 empty or folded sections. The items retain their keys and heights. `data-t-state` shows the admission or transfer decision while dragging.
 `data-od-over` marks the active frame and a status explains the outcome. A refusal remains in `.on-demand-drop-notice[role="alert"]` after release.

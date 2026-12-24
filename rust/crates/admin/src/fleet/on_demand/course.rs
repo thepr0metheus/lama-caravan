@@ -109,6 +109,8 @@ impl Course {
 pub enum Goes {
     /// Its group is switched off: nothing comes onto its cards.
     Off,
+    /// Its machine is silent (issue #761): a request hears that, and goes nowhere.
+    Silent,
     /// Its start failed, and its requests hear why a while (`GroupSwap::failed`).
     Failed,
     /// No card of the group takes it (`cardFit.words`).
@@ -124,11 +126,15 @@ pub enum Goes {
 }
 
 impl Goes {
-    /// Where a request would take `cell` of `view` now, by `swap` as it stands: off first, as a request to it hears; then a start that
-    /// failed — but for the refusal of one no card takes, which is no failure of a moment —; then the card it is on; then its course.
+    /// Where a request would take `cell` of `view` now, by `swap` as it stands: off first, as a request to it hears, then its machine's
+    /// silence; then a start that failed — but for the refusal of one no card takes, which is no failure of a moment —; then the card it
+    /// is on; then its course.
     pub fn of(view: &GroupView, swap: &GroupSwap, cell: &CellView, now: f64) -> Self {
         if !view.group.on {
             return Self::Off;
+        }
+        if view.silence.is_some() {
+            return Self::Silent;
         }
         if !swap.reported_ready(view, cell) && swap.blocks_retry(view, cell, now) {
             let refused = cell.mover.fit(&view.rooms, view.group.cards()).refusal().is_some();
@@ -146,10 +152,11 @@ impl Goes {
         }
     }
 
-    /// `{card, reason}`: `card` null where it goes on none, and `reason` why — `off`, `failed`, `none`, `on`, `free`, `busy`, `held`.
+    /// `{card, reason}`: `card` null where it goes on none, and `reason` why — `off`, `silent`, `failed`, `none`, `on`, `free`, `busy`, `held`.
     pub fn json(&self) -> Value {
         let (card, reason) = match self {
             Self::Off => (None, "off"),
+            Self::Silent => (None, "silent"),
             Self::Failed => (None, "failed"),
             Self::Nowhere => (None, "none"),
             Self::On(card) => (Some(*card), "on"),

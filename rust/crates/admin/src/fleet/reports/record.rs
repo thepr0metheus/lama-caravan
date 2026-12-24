@@ -136,7 +136,7 @@ impl HostReport {
             "uptimeSec": raw.get("uptimeSec"),
             "pid": raw.get("pid"),
             "pids": pids,
-            "ramBytes": EngineReport::size(raw.get("ramBytes")),
+            "ramBytes": size("ramBytes"), "ownRamBytes": size("ownRamBytes"), // the second of #761, none of a scout before it
             // What the cell's own memory scope says — its charge against the ceilings the scout gave it (#183). Said as the scout
             // said it: numbers of the machine, for the board to weigh, and `null` for a cell that runs in no scope of its own.
             "memory": Self::scope_memory(raw.get("memory")),

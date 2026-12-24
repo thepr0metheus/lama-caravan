@@ -7,6 +7,7 @@ pub mod host;
 mod launcher;
 pub mod log;
 pub mod mapped_files;
+mod own_memory;
 pub mod scope;
 mod scope_memory;
 #[cfg(test)]
@@ -16,5 +17,6 @@ pub use cell_process::{CellProcess, ProcessParts};
 pub use host::{CellScope, HostProcesses};
 pub use log::{CellLog, FileTimes, LogPatterns};
 pub use mapped_files::MappedFiles;
+pub use own_memory::OwnMemory;
 pub use scope::MemoryScope;
 pub use scope_memory::ScopeMemory;

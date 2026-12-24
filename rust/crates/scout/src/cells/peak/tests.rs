@@ -54,6 +54,23 @@ fn a_run_is_watched_from_its_launch_and_its_peak_only_rises() {
     assert_eq!(rig.view().get("peak"), None, "negative: a stopped cell says no run's peak");
 }
 
+/// Issue #761: the cards and what their processes hold are one look now, and it is kept no longer than the watch rests: no turn reads the figure of the one
+/// before.
+#[test]
+fn each_turn_sees_what_the_run_took_since_the_turn_before() {
+    let rig = ReadyRig::new("peak-each-turn");
+    let watch = PeakWatch::new(Arc::clone(&rig.cells));
+    rig.started();
+    let turn = |mib: i64| {
+        rig.tools.used_mib.store(mib, Ordering::SeqCst);
+        rig.clock.pass(PeakWatch::EVERY.as_secs());
+        watch.tick();
+        rig.view()["peak"]["vramMiB"][0]["mib"].clone()
+    };
+    assert_eq!([20_000, 20_500, 21_000, 21_500].map(turn), [20_000, 20_500, 21_000, 21_500].map(|mib| json!(mib)));
+    rig.stop();
+}
+
 #[test]
 fn a_figure_that_did_not_come_is_none_never_nothing() {
     let rig = ReadyRig::new("peak-unread");

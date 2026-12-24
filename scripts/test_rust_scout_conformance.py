@@ -40,7 +40,7 @@ BINARY_NAME = "caravan-scout"
 #: Fields whose value changes from one run to the next, wherever they stand.
 VOLATILE = {
     "time", "startedAt", "uptimeSec", "pid", "pids", "listenerPid", "at", "generatedAt", "savedAt", "savedAtTs", "lastAt", "since", "created", "modifiedAt",
-    "readBytes", "readBytesPerSec", "downloadBytesPerSec", "ramBytes", "freeBytes", "totalBytes", "t", "checkedAt", "cpuPct", "seenAt", "bytes", "tail",
+    "readBytes", "readBytesPerSec", "downloadBytesPerSec", "ramBytes", "ownRamBytes", "freeBytes", "totalBytes", "t", "checkedAt", "cpuPct", "seenAt", "bytes", "tail",
     # The bound over a shelf's budget is read off the disk the shelf lies on (#164), so here it is this machine's number and
     # on a machine it is that machine's: the shape of the answer is compared, its bytes are not, as for the disk they come from.
     "budgetMaxBytes",

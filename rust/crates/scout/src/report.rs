@@ -84,14 +84,17 @@ impl Report {
     /// The cells' runs, and after them what the cards and the machine's memory have left: in this order, so that a run the report calls ready
     /// holds what the report says is taken (issue #751). One the report says loads may have got ready meanwhile, and is read by the next.
     fn put_runs(cells: &Cells, out: &mut Map<String, Value>) {
-        let views = cells.views();
+        let mut views = cells.views();
+        cells.say_own_memory(&mut views);
         let look = cells.machine.look();
         out.insert("gpus".to_string(), json!(look.cards));
         // Why `nvidia-smi` named no card, in its words: "" when it named them or is not installed.
         out.insert("gpuError".to_string(), json!(look.error));
         // When the cards were asked, by this machine's clock, as `ready.at` of a run is: the two say whether the run is in the cards' figures.
         out.insert("gpusReadAt".to_string(), json!(look.at as i64));
-        out.insert("computeApps".to_string(), json!(cells.machine.compute_apps()));
+        // Of the same look, never of one asked for again: what is free and what is held are weighed together (issue #761).
+        // absent-ok: a machine whose nvidia-smi did not answer has no process on its cards, as `Machine::compute_apps` says it.
+        out.insert("computeApps".to_string(), json!(look.apps.unwrap_or_default()));
         out.insert("cpu".to_string(), cells.machine.cpu_ram());
         // The single-cell view older controllers read: the first cell's.
         let first = views.first().cloned();
@@ -259,6 +262,7 @@ mod tests {
     use super::*;
     use crate::cells::ready::ReadyNote;
     use crate::cells::ready::tests::{CELL, ReadyRig};
+    use std::sync::atomic::Ordering;
 
     #[test]
     fn the_heartbeat_carries_the_reason_beside_empty_temperatures() {
@@ -279,8 +283,10 @@ mod tests {
         let cell = rig.cells.table.at(CELL);
         let figures = rules::RunReady { at: 1_005, health_seconds: 5.0, vram_mib: None, ram_mib: None };
         let gets_ready = Arc::clone(&cell);
-        *rig.tools.at_cards.lock().unwrap() = Some(Box::new(move || {
-            gets_ready.facts().ready = Some(ReadyNote { pid, figures: figures.clone() });
+        *rig.tools.at_smi.lock().unwrap() = Some(Box::new(move |_, asked| {
+            if asked == "cards" {
+                gets_ready.facts().ready = Some(ReadyNote { pid, figures: figures.clone() });
+            }
         }));
         let said = || {
             let mut out = Map::new();
@@ -300,13 +306,126 @@ mod tests {
         );
         rig.clock.pass(3);
         assert_eq!(said(), (None, json!(1_005), json!(1_009)), "the first look after it got ready is kept two seconds");
-        rig.clock.pass(9);
+        rig.clock.pass(4);
         assert_eq!(
             said(),
             (None, json!(1_005), json!(1_009)),
             "negative: a look kept says when it was taken, not when it was read"
         );
         rig.stop();
+    }
+
+    /// The run's card as the controller gets it: what the report says is free of it, and what it says the processes on it hold.
+    fn card_of(rig: &ReadyRig) -> (i64, i64) {
+        let mut out = Map::new();
+        Report::put_runs(&rig.cells, &mut out);
+        let body = Report::heartbeat_body(&out, "8092");
+        let free = body["gpus"][1]["memoryFreeMiB"].as_str().unwrap().parse().unwrap();
+        let on_it = body["computeApps"].as_array().unwrap().iter().filter(|app| app["gpuUuid"] == "GPU-b");
+        (free, on_it.map(|app| app["usedMiB"].as_i64().unwrap()).sum())
+    }
+
+    /// Issue #761: the cards were read anew every 10 s and their processes every 5 s. A model that grew between the two was said to hold more already,
+    /// while its card was said to have as much free as before. The group took the difference for room, and the second model fell for want of it.
+    #[test]
+    fn what_a_card_has_free_and_what_is_held_of_it_are_of_one_moment() {
+        const CARD: i64 = 32_607;
+        let mut apart = Vec::new();
+        for grows_after in [1, 4, 6, 9] {
+            let rig = ReadyRig::new(&format!("one-look-{grows_after}"));
+            rig.tools.used_mib.store(16_152, Ordering::SeqCst);
+            rig.started();
+            // The first look after a run came is kept two seconds, the next one for its whole time.
+            card_of(&rig);
+            rig.clock.pass(2);
+            assert_eq!(card_of(&rig), (16_455, 16_152));
+            rig.clock.pass(grows_after);
+            rig.tools.used_mib.store(16_882, Ordering::SeqCst);
+            for second in grows_after..grows_after + 12 {
+                let (free, held) = card_of(&rig);
+                if free + held != CARD {
+                    apart.push((grows_after, second, free + held - CARD));
+                }
+                rig.clock.pass(1);
+            }
+            assert_eq!(card_of(&rig), (15_725, 16_882), "what it took is seen");
+            rig.stop();
+        }
+        assert!(apart.is_empty(), "(grew after s, reported after s, MiB said past the card's own): {apart:?}");
+    }
+
+    /// The same memory taken while the look is made. Between the two questions it is gone from the card and nobody is said to hold it: the next model
+    /// waits for the next report. Asked the other way round, it was promised to that model. And the report takes both from the one look it made: a
+    /// second one, asked for as the run got ready meanwhile, would stand beside figures of before.
+    #[test]
+    fn memory_taken_while_the_cards_are_asked_is_never_said_to_be_free_and_held() {
+        for (at, said) in [("apps", (15_725, 16_882)), ("cards", (15_725, 16_152)), ("links", (16_455, 16_152))] {
+            let rig = ReadyRig::new(&format!("grows-at-{at}"));
+            rig.tools.used_mib.store(16_152, Ordering::SeqCst);
+            let pid = rig.started();
+            let cell = rig.cells.table.at(CELL);
+            *rig.tools.at_smi.lock().unwrap() = Some(Box::new(move |tools, asked| {
+                if asked == at {
+                    tools.used_mib.store(16_882, Ordering::SeqCst);
+                    let figures = rules::RunReady { at: 1_000, health_seconds: 5.0, vram_mib: None, ram_mib: None };
+                    cell.facts().ready = Some(ReadyNote { pid, figures });
+                }
+            }));
+            assert_eq!(card_of(&rig), said, "taken as the {at} are asked");
+            assert_eq!(card_of(&rig), (15_725, 16_882), "the next report says it whole");
+            rig.stop();
+        }
+    }
+
+    /// `nvidia-smi` answers one of the two questions and not the other: what it answered stays, and the other is said as ever. The cards say why, in its
+    /// words; of the processes the report has none, and the watch over the peaks hears that nobody read them (#712).
+    #[test]
+    fn a_question_nvidia_smi_does_not_answer_takes_nothing_from_the_other() {
+        let rig = ReadyRig::new("half-a-look");
+        rig.tools.used_mib.store(16_152, Ordering::SeqCst);
+        rig.started();
+        let said = |unanswered: &'static str| {
+            *rig.tools.unanswered.lock().unwrap() = vec![unanswered];
+            rig.clock.pass(5);
+            let mut out = Map::new();
+            Report::put_runs(&rig.cells, &mut out);
+            let listed = out["computeApps"].as_array().unwrap().len();
+            let read = rig.cells.machine.compute_apps_read().map(|apps| apps.len());
+            (out["gpus"][1]["memoryFreeMiB"].clone(), out["gpuError"].clone(), listed, read)
+        };
+        assert_eq!(said("links"), (json!("16455"), json!(""), 2, Some(2)));
+        assert_eq!(said("apps"), (json!("16455"), json!(""), 0, None), "the cards stay");
+        assert_eq!(said("cards"), (Value::Null, json!("nvidia-smi did not answer in 5 s"), 2, Some(2)), "the processes stay");
+        rig.stop();
+    }
+
+    /// Issue #761: the report says of each run what its processes hold of the machine's memory for themselves, its own process and the ones it started; `null`
+    /// where the kernel does not say it. A cell that does not run has no word of it, and a view asked each second of a start is not read for it.
+    #[test]
+    fn a_run_in_the_report_says_the_memory_that_is_its_own() {
+        let rig = ReadyRig::new("report-own-memory");
+        let pid = rig.started();
+        let said = || {
+            let mut out = Map::new();
+            Report::put_runs(&rig.cells, &mut out);
+            Report::heartbeat_body(&out, "8092")["llamaNodes"][0].clone()
+        };
+        assert_eq!(said().get("ownRamBytes"), Some(&Value::Null), "no `/proc` says it here");
+        let proc_root = rig.folder.path.join("proc");
+        let holds = |pid: i64, mib: i64| {
+            let at = proc_root.join(pid.to_string());
+            std::fs::create_dir_all(at.join("task/1")).unwrap();
+            let own = format!("Pss_Anon: {} kB\nPss_File: 20971520 kB\nPss_Shmem: 1024 kB\nLocked: 0 kB\n", (mib - 1) * 1024);
+            std::fs::write(at.join("smaps_rollup"), own).unwrap();
+        };
+        holds(pid, 1_024);
+        assert_eq!(said()["ownRamBytes"], json!(1_024_i64 << 20), "20 GiB of the model's file are not its own");
+        holds(990_001, 512);
+        std::fs::write(proc_root.join(pid.to_string()).join("task/1/children"), "990001").unwrap();
+        assert_eq!(said()["ownRamBytes"], json!(1_536_i64 << 20), "with the process it started");
+        assert_eq!(rig.view().get("ownRamBytes"), None, "negative: a view alone is not weighed");
+        rig.stop();
+        assert_eq!(said().get("ownRamBytes"), None, "negative: what does not run holds nothing to say");
     }
 
     /// #715: a scout of 2.80.0 runs no install, so its report says the versions it found (`installedEngines`) and its trial
