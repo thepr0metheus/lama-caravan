@@ -455,6 +455,29 @@ PINS += [
      '{"note": [true, false], "talk": [true, true]}',
      "сборку остановили в другом месте: с курсором в поле разговора страница рисуется со следующим отчётом, а не ждёт, пока курсор уйдёт; "
      "negative: с курсором в заметке — ждёт, как раньше"),
+    # Issue #764: «Save note» was pressed with the caret in the note's field. The press took the caret, the drawing the field had held back landed 60 ms later, under
+    # the press, and the button let go was another one: no click, and nothing saved.
+    ("a_press_holds_the_board",
+     'globalThis.__ae = document.activeElement; document.activeElement = null; globalThis.__find = document.querySelector; globalThis.__down = true;'
+     ' document.querySelector = (one) => (one === ":active" && globalThis.__down ? {} : null);',
+     '(() => { try { const down = m.topologyInteractionActive(); globalThis.event = { type: "click" }; const click = m.topologyInteractionActive(); delete globalThis.event;'
+     ' globalThis.__down = false; return [down, click, m.topologyInteractionActive()]; } finally { delete globalThis.event; document.querySelector = globalThis.__find; document.activeElement = globalThis.__ae; } })()',
+     '[true, false, false]',
+     "issue #764: кнопка мыши или пробел нажаты — страница не перерисовывается: иначе отпустили бы уже другую кнопку и нажатие пропало; negative: сам щелчок — уже конец нажатия "
+     "(палец держит его до конца щелчка), отпустили — рисуется"),
+    ("a_drawing_held_by_a_press_lands_after_it",
+     'globalThis.__ae = document.activeElement; document.activeElement = null; globalThis.__find = document.querySelector; globalThis.__down = false; globalThis.__later = [];'
+     ' document.querySelector = (one) => (one === ":active" && globalThis.__down ? {} : null); const at = (phase) => st.setTopology({ ...st.topology, nodes: [{ id: "h1", role: "host", online: true,'
+     ' servers: [{ cellId: "c1", port: null, model: "m", phase }] }] }); globalThis.__at = at; const timer = globalThis.setTimeout; globalThis.__timer = timer;'
+     # The drawing is told by the first element it asks for, as in the pin above.
+     ' globalThis.__drew = (act) => { const find = document.getElementById, asked = []; document.getElementById = (id) => { asked.push(id); return find(id); };'
+     ' globalThis.setTimeout = (fn, ms) => { globalThis.__later.push([fn, ms]); }; try { act(); } catch {} finally { document.getElementById = find; globalThis.setTimeout = timer; } return asked.includes("topologyUpdated"); };',
+     '(() => { try { __at("running"); __drew(() => { m.markTopologyRenderPending(); m.flushPendingTopologyRender(); }); __later.length = 0; __down = true; __at("stopped"); const under = __drew(() => m.applyTopologyUpdate()), waits = __later.map(([, ms]) => ms);'
+     ' const next = __drew(() => m.applyTopologyUpdate()), one = __later.length; const still = __drew(() => __later.shift()[0]()), again = __later.length; __down = false;'
+     ' const after = __drew(() => __later.shift()[0]()); return { under, waits, next, one, still, again, after, left: __later.length }; }'
+     ' finally { document.querySelector = globalThis.__find; document.activeElement = globalThis.__ae; } })()',
+     '{"under": false, "waits": [60], "next": false, "one": 1, "still": false, "again": 1, "after": true, "left": 0}',
+     "issue #764: отчёт пришёл под нажатием — страница рисуется сразу после него, а не со следующим отчётом; ждёт один таймер, сколько бы отчётов ни пришло за это время"),
 ]
 
 # The caravan's shelf lists the models the page holds; /api/state brought them
@@ -531,29 +554,33 @@ PINS += [
 # — so the reading that landed tells the editor's form to follow it (CellForm.followBoard; what the form then draws is pinned in
 # scripts/test_js_remote_cells.py). «Apply» is the moment the operator's hands are in the editor: a field of it may hold the focus, and a focused field
 # holds the board's drawing back (topologyInteractionActive) — the aside is not the board, and follows all the same. So does the Settings tab (issue
-# #652): what a process runs is known from the readings, and the line «saved, after the restart» goes with the process, drawing or no drawing. The two
-# pins below hold the drawing back the way the refresh pins above do, with a spy where each method stands.
+# #652): what a process runs is known from the readings, and the line «saved, after the restart» goes with the process, drawing or no drawing. And so does the
+# note of the assembly shown (issue #764): the caret in it holds the drawing back, and somebody else may have saved another one. The two pins below hold the
+# drawing back the way the refresh pins above do, with a spy where each method stands.
 _FOLLOW_SPY = (
     ' const rc = await import(pathToFileURL(process.env.JS_ROOT + "/remote-cells.js").href); globalThis.__followed = 0;'
     ' rc.CELL_FORM.followBoard = () => { globalThis.__followed += 1; return true; };'
     ' const cs = await import(pathToFileURL(process.env.JS_ROOT + "/cell-settings.js").href); globalThis.__settings = [];'
-    ' cs.CELL_SETTINGS.followBoard = (doc) => { globalThis.__settings.push(doc === document); };')
+    ' cs.CELL_SETTINGS.followBoard = (doc) => { globalThis.__settings.push(doc === document); };'
+    ' const cd = await import(pathToFileURL(process.env.JS_ROOT + "/cell-details-control.js").href); globalThis.__noted = [];'
+    ' cd.CELL_DETAILS.followNote = (doc) => { globalThis.__noted.push(doc === document); };')
 _FOLLOW_DONE = (
-    ' finally { delete rc.CELL_FORM.followBoard; delete cs.CELL_SETTINGS.followBoard; Object.defineProperty(document, "activeElement", { configurable: true, writable: true, value: undefined });'
+    ' finally { delete rc.CELL_FORM.followBoard; delete cs.CELL_SETTINGS.followBoard; delete cd.CELL_DETAILS.followNote; Object.defineProperty(document, "activeElement", { configurable: true, writable: true, value: undefined });'
     ' delete globalThis.__fetchReply["/api/topology"]; delete globalThis.__fetchReply["/api/models/rows"]; } })()')
 PINS += [
     ("a_reading_that_landed_tells_the_cell_editor_to_follow_the_board",
      'st.setState({ config: {}, models: [], modelsStamp: "s2" }); ' + _REFRESH_SETUP + _FOLLOW_SPY,
-     'await (async () => { try { await m.refreshTopology(); await m.refreshTopology(); return [globalThis.__followed, globalThis.__settings]; }' + _FOLLOW_DONE,
-     '[2, [true, true]]',
+     'await (async () => { try { await m.refreshTopology(); await m.refreshTopology(); return [globalThis.__followed, globalThis.__settings, globalThis.__noted]; }' + _FOLLOW_DONE,
+     '[2, [true, true], [true, true]]',
      "defect-history #377: after «Apply» the «Current command» of a cell's window kept the old line until the page was reloaded — the board was read and the "
      "editor's form did not listen; now every reading that lands tells the form to follow the board, also while a focused field holds the board's "
-     "drawing back (as in these pins); and it tells the Settings tab, which drops the line of what waits for a restart once another process runs (#652)"),
+     "drawing back (as in these pins); and it tells the Settings tab, which drops the line of what waits for a restart once another process runs (#652), and the "
+     "note of the assembly shown, which says what somebody else has saved over the one being typed (#764)"),
     ("an_outdated_reading_is_not_followed",
      'st.setState({ config: {}, models: [], modelsStamp: "s1" }); ' + _REFRESH_SETUP + _FOLLOW_SPY,
      'await (async () => { try { const way = m.refreshTopology(); st.setTopology({ of: "write" }); await way;'
-     ' return [globalThis.__followed, globalThis.__settings, st.topology.of]; }' + _FOLLOW_DONE,
-     '[0, [], "write"]',
+     ' return [globalThis.__followed, globalThis.__settings, globalThis.__noted, st.topology.of]; }' + _FOLLOW_DONE,
+     '[0, [], [], "write"]',
      "negative: a reading left before the answer to a write and came after it — the page does not apply it, and the editor follows what the page holds, "
      "not that reading"),
 ]
@@ -659,7 +686,7 @@ PINS += [
      ' (() => { const saved = st.topology; st.setTopology(null);'
      ' try { return [m.topologyStructureParts(), m.topologyStructureFingerprint()]; } finally { st.setTopology(saved); } })()]',
      '[["clients", "hosts", "nodeSrv", "gpus", "engines", "prox", "entry", "cloud", "levels", "providers", "decided", "llamaVer", "notes", "models",'
-     ' "loads", "view", "pendingCells", "modals", "order"], true, [{}, ""]]',
+     ' "loads", "falls", "view", "pendingCells", "modals", "order"], true, [{}, ""]]',
      "defect-history: window.__fpDebug называл части своим списком, без hosts и engines, — каждая часть после "
      "clients печаталась под именем соседки; теперь имена и порядок — сами части, и отпечаток — их склейка; "
      "boundary: топологии нет — частей нет, отпечаток пустой"),
@@ -672,6 +699,29 @@ PINS += [
      '[true,true,true,false,false]',
      "issue #155: a load remembered, remembered again and lifted rebuilds the cards — a lift by a run that loaded changes no phase; "
      "negative: no field and an empty list are the same (none), and another word of the machine is no load"),
+    # Issue #764: a start that failed twice in a row stands in the same phase, and the page kept the reason of the first: the phase was all the fingerprint knew.
+    ("fingerprint_follows_the_words_of_a_failure",
+     'const { BOARD_VIEW } = await import(pathToFileURL(process.env.JS_ROOT + "/board-view.js").href); BOARD_VIEW.machine = "h1";'
+     ' const FELL = (over, crash) => ({ cellId: "c1", port: null, model: "m", phase: "error", lastError: "out of memory", crash: { count: 1, at: "T1", reason: "out of memory", tail: "l1", ...crash }, ...over });'
+     ' let last = m.topologyStructureFingerprint(); const told = (servers, node = {}) => { st.setTopology({ ...st.topology, nodes: [{ id: "h1", online: true, servers, ...node }] }); const was = last; last = m.topologyStructureFingerprint(); return last !== was; };'
+     ' const other = { lastError: "unknown architecture" }, second = { count: 2, at: "T2", reason: "unknown architecture", tail: "l2" }, ran = FELL({ phase: "running", lastError: "", crash: null }), refused = { error: "no place", key: "onDemandStartAfterFall" };'
+     ' globalThis.__told = { first: told([FELL()]), again: told([FELL()]), other: told([FELL(other, second)]), later: told([FELL(other, { ...second, at: "T3" })]), counted: told([FELL(other, { ...second, at: "T3", count: 3 })]),'
+     ' refused: told([FELL(other, { ...second, at: "T3", count: 3, refused })]), started: told([ran]), runs: told([ran]), anew: told([FELL({}, { at: "T9" })]), silent: told([FELL({}, { at: "T9" })], { online: false }) };'
+     ' const two = (one, other) => told([FELL({ lastError: one }), FELL({ cellId: "c2", lastError: other })], { online: false }); two("a", "b"); __told.swapped = two("b", "a");'
+     ' __told.elsewhere = ["h2", "", null].map((machine) => { BOARD_VIEW.machine = machine; told([FELL()], { online: false }); return told([FELL(other, second)], { online: false }); });',
+     '__told',
+     '{"first": true, "again": false, "other": true, "later": true, "counted": true, "refused": true, "started": true, "runs": false, "anew": true, "silent": true, "swapped": true, "elsewhere": [false, false, false]}',
+     "issue #764: первый сбой, второй с другой причиной, та же причина позже, ещё одно падение, отказ поднимать дальше, удачный запуск, снова сбой, машина замолчала, две сборки поменялись причинами — каждый раз страница рисуется "
+     "сама; negative: тот же отчёт ещё раз ничего не двигает; страница другой машины, главная доска и «Маршрутизация» из-за чужой причины заново не рисуются: первым её негде показать, "
+     "третья пишет её на месте"),
+    ("fingerprint_ignores_what_moves_under_a_failure",
+     'const { BOARD_VIEW } = await import(pathToFileURL(process.env.JS_ROOT + "/board-view.js").href); BOARD_VIEW.machine = "h1";'
+     ' const row = (now) => ({ cellId: "c1", port: 22001, model: "m", phase: "warming", crash: { count: 2, at: "T2", reason: "r", tail: "l", retryTry: 3 }, genTps: now, promptTps: now, ramBytes: now, readBytes: now, readBytesPerSec: now, downloadedBytes: now,'
+     ' ctxUsed: now, requestsProcessing: now, ageSeconds: now, memory: { chargeBytes: now }, status: { phase: "warming", progressNote: `loading ${now}`, lastError: { detail: "r", tail: "l" } } });'
+     ' const fp = (now) => { st.setTopology({ ...st.topology, nodes: [{ id: "h1", online: true, ageSeconds: now, servers: [row(now)] }] }); return m.topologyStructureFingerprint(); }; globalThis.__still = [fp(1) === fp(2), fp(2) === fp(3)]; BOARD_VIEW.machine = null;',
+     '__still',
+     '[true, true]',
+     "negative (issue #764): упавшую модель поднимают снова, и с каждым опросом у неё другие байты, скорость, память, возраст отчёта и слова о ходе запуска — страница из-за них не рисуется заново"),
 ]
 
 # Model servers is one list of machines and cloud providers in the operator's order

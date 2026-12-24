@@ -2279,7 +2279,8 @@ the machine when its tab comes onto the page (`cell-log-show` reads it, or again
 after a refusal), `cell-log-run` picks a run — the present one or an earlier one the
 scout kept — `cell-log-refresh` reads the chosen run again, and `cell-log-lines`
 holds the lines. While the cell runs and its present run is shown, the poll
-reads it again every five seconds. With the Talk tab open nothing asks for a log
+reads it again every five seconds. Every new fall reads it again too, whether the cell ran between
+them or not (issue #764; `data-cell-log-fell` is the moment of the last one). With the Talk tab open nothing asks for a log
 (issue #676): a test counts no request to `/api/cell-log`. While the read a person
 asked for is under way the section is `aria-busy`, and its presses stay live.
 A chat cell (its runner answers a text chat and its job is a chat — not an
@@ -2329,6 +2330,9 @@ find stays on the page, hidden (`.is-away`): the caret and the rows are the same
 A setting somebody else has saved while it is edited here (issue #750) has `cell-settings-saved-now` in the place of its explanation, `data-t-id` the build and the alias's ID, the
 field's name or `engine-id`: «Currently saved: 2048» in the reader's words, tied to the field by `aria-describedby`. It goes when the two words are the same again, after
 «Discard» and after «Apply». A setting nobody edits here takes the new word by itself and has no such line.
+The note in the details of the build (`.nsd-note-input`, its press `[data-cell-note-save]`) keeps what was typed until it is saved (issue #764). Meanwhile its row has the
+class `is-changed` and says «not saved yet» after its name, as the head of the folded details does. A note somebody else has saved since is said under the field by
+`cell-settings-saved-now`, `data-t-id` = `<the build's id>:build-note`. A reload of the page drops what was typed.
 Under the table, in sight however it is scrolled, stands the launch command `cell-settings-line` (`data-t-state` = `asking`, `ready`, `none`, `refused` or `unavailable`; its name
 is «Launch command», after a change «New command»). `cell-settings-details` at the table's end holds the details of the build (`data-t-state` = `folded` or `open`), and in them the line about
 the set the values were taken from, `cell-settings-provenance` (`data-t-state` = `absent` when the config keeps no mark of a set, `named` when the mark's set

@@ -125,11 +125,11 @@ out.raced = [racing.of("c22001").run, racing.of("c22001").lines, racing.of("c220
 // The page: the block of an assembly with its Log tab open, or another tab. `draws` — the page's own drawing, which writes the block anew.
 const page = (log, cellId = "c22001") => {
   const doc = new Page("<main></main><input data-elsewhere>");
-  const p = { doc, log, live: true, cellId, open: true };
+  const p = { doc, log, live: true, fell: undefined, cellId, open: true };
   p.view = () => doc.querySelector("[data-cell-log-view]");
   p.lines = () => doc.querySelector(".cw-tail-lines");
   p.draws = () => {
-    const panel = p.open ? `<div data-cell-window-panel="log">${log.html(p.cellId, { live: p.live })}</div>` : '<div data-cell-window-panel="talk"></div>';
+    const panel = p.open ? `<div data-cell-window-panel="log">${log.html(p.cellId, { live: p.live, fell: p.fell })}</div>` : '<div data-cell-window-panel="talk"></div>';
     doc.querySelector("main").innerHTML = `<section data-cell-details-live data-cell-id="${p.cellId}">${panel}</section>`;
     return log.follow(doc);
   };
@@ -232,13 +232,19 @@ out.paintNone = (() => { const doc = new Page("<main></main>"); mk().paint(doc, 
   p.open = false; p.draws(); await beat(30); await said("the talk again");
   p.open = true; p.draws(); await said("back to the log");
   p.live = false; p.draws(); await said("it stopped"); await beat(30); await said("it stands");
-  p.live = true; p.draws(); await said("it runs again");
+  // A start that dies never ran: the page draws the assembly standing before it and after it, and only its fall has another moment.
+  p.fell = "2026-12-24T13:09:02+0400"; p.draws(); await said("a start fell"); await beat(30); p.draws(); await said("it stays fallen");
+  p.fell = "2026-12-24T13:09:32+0400"; p.draws(); await said("the next start fell too"); await beat(30); await said("and stays fallen");
+  p.fell = undefined; p.live = true; p.draws(); await said("it runs again");
   p.cellId = "c22002"; p.draws(); await said("another assembly");
   p.cellId = "c22001"; p.draws(); await said("back to it");
   answers.length = 0;
   answers.push({ ...OK, run: RUNS[1].name }, { ...OK, run: RUNS[1].name });
   await log.load("c22001", { run: RUNS[1].name, doc: p.doc }); asked.splice(0);
   await beat(30); await said("an earlier run");
+  answers.unshift({ ...OK, run: RUNS[1].name });
+  p.live = false; p.fell = "2026-12-24T13:20:00+0400"; p.draws(); await said("it fell under an earlier run");
+  answers.unshift(OK); p.live = true; p.fell = undefined; p.draws(); await settle(); asked.splice(0);
   answers.length = 0; answers.push({ ok: false, error: "box: offline" });
   await log.load("c22001", { doc: p.doc }); asked.splice(0);
   await beat(30); await said("refused");
@@ -382,6 +388,9 @@ def main():
           "пока он на странице и растёт — раз в 5 с, не чаще; negative: перепись страницы сама по себе не читает")
     check(reads["it stopped"] == [own] and reads["it stands"] == [] and reads["it runs again"] == [own],
           "сборка встала под открытым журналом — он дочитан один раз, её последние строки видны; дальше у стоящей не читается; заработала — читается")
+    check(reads["a start fell"] == [own] and reads["the next start fell too"] == [own] and reads["it stays fallen"] == [] and reads["and stays fallen"] == [],
+          "старт упал, и следующий упал тоже: сборка всё это время стоит, а строки под словами о сбое — каждый раз последнего запуска (#764); negative: тот же сбой ни тиком, ни переписью страницы снова не читается")
+    check(reads["it fell under an earlier run"] == [earlier], "человек читал прежний запуск — при новом сбое остаётся он, а не новейший")
     check(reads["an earlier run"] == [] and reads["refused"] == [], "negative: прежний запуск не меняется, отказ сам не повторяется — тик их не читает")
     check(got["owed"] == [1, 2], "сборка встала, пока журнал читался: второго запроса рядом нет, но после ответа журнал дочитан")
 

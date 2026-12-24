@@ -4133,6 +4133,8 @@ export default {
   cellNoteChange: "Click to change the note",
   cellNotePrompt: "A note on the assembly {cell} — your own words, shown in its row and on its card (at most {most} characters; empty removes it):",
   cellNoteRemoved: "Note removed",
+  cellNoteNow: "Currently saved: “{note}”",
+  cellNoteNowNone: "Currently saved: no note",
   cellModelNoteTip: "Comment on the model, one for all its quants. It is written on the Models page.",
   spendWindow: "{days} days via the caravan",
   spendReqTok: "{req} req · {tok} tok",

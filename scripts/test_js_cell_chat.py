@@ -320,14 +320,14 @@ def main():
     check('data-t-state="error" role="alert"><div class="cw-turn-text">cell c3f9a02b1 is not running: start it first</div>' in f
           and f'<div class="cw-turn-text"><em>{esc(en["cwChatNoWords"])}</em></div>' in f,
           "отказ — его словами и красным; ответ без слов — так и сказано, а не пустой пузырь")
-    check(">half &lt;typed&gt;</textarea>" in f and 'data-cell-chat-clear="c3f9a02b1" data-t="cell-chat-clear"' in f and "page" not in f.split("cw-chat-foot")[1].split("cw-chat-gap")[0],
+    check(">\nhalf &lt;typed&gt;</textarea>" in f and 'data-cell-chat-clear="c3f9a02b1" data-t="cell-chat-clear"' in f and "page" not in f.split("cw-chat-foot")[1].split("cw-chat-gap")[0],
           "набранное, но не отправленное, — в поле после перерисовки; есть «Clear»; negative: страницы нет — нет и ссылки")
     st = got["stopped"]
     check('data-t-state="off"' in st and "The assembly is not running: the talk goes straight to the assembly.</p>" in st and "textarea" not in st and "cell-chat-send" not in st
           and "Hello &amp; bye" in st and "cell-chat-clear" in st,
           "ячейка стоит — разговор виден, поле и «Send» убраны, сказано, почему; «Clear» есть; negative: кнопку «на полосе» не называют — полосы нет с #104 (#676)")
     typed = got["stoppedTyped"]
-    check('data-t-state="off"' in typed and esc(en["cwChatOff"]) in typed and ">half &lt;typed&gt;</textarea>" in typed
+    check('data-t-state="off"' in typed and esc(en["cwChatOff"]) in typed and ">\nhalf &lt;typed&gt;</textarea>" in typed
           and f'data-cell-chat-send="c3f9a02b1" data-t="cell-chat-send" data-t-id="c3f9a02b1" disabled>{en["cwChatSend"]}</button>' in typed,
           "ячейка стоит, а в поле набран текст — он остаётся у человека (issue #746), закрыт только «Send»")
     b = got["busy"]

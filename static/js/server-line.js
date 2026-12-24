@@ -246,7 +246,7 @@ export class ServerLine {
       log: winLog, talk: `${talkBtn}${liveBtn}${pageBtn}`,
       // The server's own log, read from its machine (cell-log.js): not for a cell with no model, nor for a cell in an engine,
       // whose model's log is the engine's.
-      logTail: isReserved || engineRunner ? "" : CELL_LOG.html(cellId, { live: running }),
+      logTail: isReserved || engineRunner ? "" : CELL_LOG.html(cellId, { live: running, fell: crash?.at || "" }),
       chat: trial || CellChat.offered(talkSpec, jobIds)
         // The talk is held with the model the assembly's settings name (cell-chat.js heldWith, cell-label.js modelWord). Held by the
         // record's `modelPath`, it was forgotten whenever its model came onto the card or left it (issue #746).

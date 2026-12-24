@@ -188,6 +188,9 @@ const { SETTINGS_FIT } = await j("settings-fit.js");
 const { SETTINGS_HANDS } = await j("settings-hands.js");
 const { ValueCombo } = await j("value-combo.js");
 const { LastStop } = await j("last-stop.js");
+const { CELL_DETAILS } = await j("cell-details-control.js");
+const { NOTE_DRAFTS } = await j("cell-note.js");
+const { ServerDetail } = await j("server-detail.js");
 const { LaunchKeys } = await j("launch-path.js");
 const { NewCellDefaults } = await j("cell-defaults.js");
 const { setLang } = await j("i18n.js");
@@ -389,6 +392,40 @@ class Desk {
   async line(reply) { await tick(); this.lines.at(-1).resolve(reply); await tick(); return this; }
 }
 
+/** The step of a build with its details open, whose rows are the board's own (server-detail.js), and the page that hears its note typed and saved. */
+class NoteDesk extends Desk {
+  static ROUTE = "/api/topology/server-slot/note";
+  static async at(notes) {
+    const desk = new NoteDesk().bind();
+    desk.doc.hit(".launch-stage").setAttribute("data-cell-details-live", "");
+    for (const words of [NOTE_DRAFTS.typed, NOTE_DRAFTS.last]) words.clear();
+    globalThis.__fetchCalls.length = 0;
+    globalThis.__fetchReply = { [NoteDesk.ROUTE]: ({ body }) => ({ ok: true, ...JSON.parse(body) }) };
+    CELL_DETAILS.bound = false;
+    CELL_DETAILS.bind(desk.doc);
+    desk.reads(notes);
+    desk.show("c1");
+    await tick();
+    return desk.fold();
+  }
+  tell(key, more) { super.tell(key, { details: ServerDetail.rows(key), ...more }); }
+  /** The board is read, and says these notes; the page is not drawn of it, as while a caret stands in a field of it. */
+  reads(notes) {
+    board.setTopology({ nodes: [{ id: "h1", servers: Object.keys(this.form.saved).map((key) => this.row(key)) }], cellNotes: notes });
+    CELL_DETAILS.followNote(this.doc);
+    return this;
+  }
+  fold() { return this.press('[data-setting-fold="details"]'); }
+  get field() { return this.doc.querySelector(".nsd-note-input"); }
+  writes(text) { this.doc.type(".nsd-note-input", text); return this; }
+  get sent() { return globalThis.__fetchCalls.map(({ path, body }) => [path === NoteDesk.ROUTE, JSON.parse(body)]); }
+  /** What the row of the note says: its name, whether it is coloured as a setting that was changed, the words in the field and what stands under it. */
+  get note() {
+    const row = this.room.querySelector('[data-in-place="note"]'), now = row?.querySelector("[data-saved-now]");
+    return row && [seen(row.querySelector("dt")), row.classes.includes("is-changed"), this.field.value, now ? seen(now) : null];
+  }
+}
+
 /** The rule of the second half: the fields it leaves in sight (null: all of them), and whether the runner's tabs are away. */
 const hides = (at) => {
   const css = seen(at.querySelector("style"));
@@ -446,6 +483,9 @@ PILE = "M3 9H21V20H3ZM5 6H19M8 3H16"
 # The settings of c1 that are said without being asked for all of them, by their groups: those with a value and those the launch takes from the place.
 C1_SAID = [FIRST, ["Performance", ["flash-attention", "threads", "batch-threads"]], ["Placement", ["expert-layers-in-ram"]]]
 SHUT = {"tone": "", "state": "", "press": ""}
+# The row of a build's note: its name, whether it is coloured as changed, the words in its field and what is said under it.
+NOTE_KEPT = ["Note on the assembly", False, "for the coder", None]
+NOTE_TYPED = ["Note on the assembly — not saved yet", True, "for the coder, till Friday", None]
 
 PINS = [
     # ── форма сборку не держит: значения словами ──
@@ -1000,6 +1040,54 @@ PINS += [
         const folded = at(); d.press('[data-setting-fold="details"]'); const open = at(); const note = d.room.querySelector(".nsd-note-input"); note.value = "typed and not saved"; d.type("context", "8192"); const kept = [d.room.querySelector(".nsd-note-input") === note, note.value]; d.press('[data-setting-fold="details"]'); const again = at()[0]; d.doc.hit("[data-setting-find]").value = "ctx"; d.doc.fire("input", { target: d.doc.hit("[data-setting-find]") }); return [folded, open, kept, again, at()];'''),
         [["folded", "Assembly details", []], ["open", "Assembly details", ["State stopped", "Set Set “Cool set”, taken: 11/20, 12:00 PM.", "Note kept", "Model’s comment fine for chat"]], [True, "typed and not saved"], "folded", None],
         "подробности свёрнуты; открытые говорят состояние, набор, примечание и комментарий модели по порядку; набранное и не сохранённое примечание переживает перерисовку; negative: пока ищут настройку, их нет"),
+
+    # ── заметка о сборке: что набрано и не сохранено (#764) ──
+    pin("note_typed", flow('''const d = await NoteDesk.at({ c1: "for the coder", c2: "of the second" }); const plain = d.note, box = d.field; d.writes("for the coder, till Friday"); const typed = d.note, same = d.field === box;
+        d.type("context", "8192"); const step = [d.note, d.field === box]; d.show(); const drawn = [d.note, seen(d.room.querySelector(".is-details .setting-group-head"))]; d.fold(); const away = [d.note, seen(d.room.querySelector(".is-details"))]; d.fold(); const back = d.note; d.tab.setValue("context", "32768", d.doc);
+        d.show("c2"); await tick(); d.fold(); const other = d.note; d.show("c1"); await tick(); return { plain, typed, same, step, drawn, away, back, other, again: d.note, sent: d.sent };'''),
+        {"plain": NOTE_KEPT, "typed": NOTE_TYPED, "same": True, "step": [NOTE_TYPED, True], "drawn": [NOTE_TYPED, "Assembly details"], "away": [None, "Assembly details — not saved yet"], "back": NOTE_TYPED,
+         "other": ["Note on the assembly", False, "of the second", None], "again": NOTE_TYPED, "sent": []},
+        "набранная заметка: строка названа несохранённой и окрашена, как изменённая настройка; текст остаётся после правки другой настройки, после отрисовки страницы доской, "
+        "после свёрнутых и раскрытых подробностей, после другой сборки и обратно; свёрнутые подробности говорят, что в них не сохранено; negative: раскрытые — нет, это говорит строка; у другой сборки — её заметка, на сервер ничего не ушло"),
+    pin("note_erased_and_back", flow('''const d = await NoteDesk.at({ c1: "for the coder" }); d.writes(""); d.show(); const erased = d.note; d.writes("for the coder"); const back = d.note; d.writes("for the coder "); d.reads({ c1: "for the coder" });
+        return [erased, back, d.note];'''),
+        [["Note on the assembly — not saved yet", True, "", None], NOTE_KEPT, ["Note on the assembly", False, "for the coder ", None]],
+        "стёртая заметка — тоже правка: поле остаётся пустым и после отрисовки; набрали прежние слова — сохранять нечего; boundary: пробел в конце, за которым будут писать дальше, чтение доски из-под руки не вынимает"),
+    pin("note_spaces", flow('''const d = await NoteDesk.at({ c1: "for the coder" }); const keys = (...pressed) => { for (const key of pressed) d.writes(key === "⌫" ? d.field.value.slice(0, -1) : d.field.value + key); return d.note; };
+        const space = [keys(" ", "n"), keys("⌫"), keys(..."till")]; d.writes("for the coder"); const enter = [keys("\\n", "n", "⌫"), keys(..."till")]; d.writes("for the coder"); const word = [keys(..." now", "⌫", "⌫", "⌫"), keys(..."till")];
+        d.press("[data-cell-note-save]"); await tick(); const saved = [keys(" ", "n", "⌫"), keys(..."Friday")]; keys(" "); d.press("[data-cell-note-save]"); await tick(); return { space, enter, word, saved, again: [d.note, keys("!")], sent: d.sent.map(([, body]) => body.note) };'''),
+        {"space": [[NOTE_TYPED[0], True, "for the coder n", None], [*NOTE_KEPT[:2], "for the coder ", None], [NOTE_TYPED[0], True, "for the coder till", None]],
+         "enter": [[*NOTE_KEPT[:2], "for the coder\n", None], [NOTE_TYPED[0], True, "for the coder\ntill", None]],
+         "word": [[*NOTE_KEPT[:2], "for the coder ", None], [NOTE_TYPED[0], True, "for the coder till", None]],
+         "saved": [[*NOTE_KEPT[:2], "for the coder till ", None], [NOTE_TYPED[0], True, "for the coder till Friday", None]],
+         "again": [[*NOTE_KEPT[:2], "for the coder till Friday ", None], [NOTE_TYPED[0], True, "for the coder till Friday !", None]], "sent": ["for the coder till", "for the coder till Friday"]},
+        "пробел в конце заметки — не правка, но поле его держит: после него набрали букву и стёрли, набрали и стёрли целое слово, нажали Enter вместо пробела, сохранили заметку — следующее слово стоит отдельно"),
+    pin("note_spaces_elsewhere", flow('''const d = await NoteDesk.at({ c1: "for the coder" }); d.writes("for the coder n"); d.writes("for the coder "); d.show(); const drawn = d.note; d.reads({ c1: "theirs" }); return [drawn, d.note];'''),
+        [[*NOTE_KEPT[:2], "for the coder ", None], [*NOTE_KEPT[:2], "theirs", None]],
+        "в поле заметка и пробел, правки нет: отрисовка страницы пробел не вынимает; negative: в другом окне сохранили другую заметку — поле говорит новую"),
+    pin("note_elsewhere", flow('''const d = await NoteDesk.at({ c1: "for the coder" }); const box = d.field; d.writes("mine"); d.writes("for the coder"); d.reads({ c1: "theirs, first" }); const followed = [d.note, d.field === box]; box.value = "mine"; box.setSelectionRange(2, 2); d.doc.fire("input", { target: box });
+        d.reads({ c1: "theirs, second" });
+        const met = [d.note, d.field === box && d.doc.activeElement === box, box.selectionStart, box.getAttribute("aria-describedby") === d.room.querySelector("[data-saved-now]").id]; d.reads({}); const erased = d.note; d.reads({ c1: "mine" });
+        return [followed, met, erased, d.note, box.getAttribute("aria-describedby")];'''),
+        [[["Note on the assembly", False, "theirs, first", None], True], [["Note on the assembly — not saved yet", True, "mine", "Currently saved: “theirs, second”"], True, 2, True],
+         ["Note on the assembly — not saved yet", True, "mine", "Currently saved: no note"], ["Note on the assembly", False, "mine", None], None],
+        "ту же заметку сохранили в другом окне: ничего не набрано или набранное вернули к прежнему — поле говорит новые слова; набранное остаётся, каретка — там, где печатают, а строка под полем говорит, что стоит сейчас, — "
+        "сразу, хотя страница из-за каретки не перерисована; "
+        "стёрли — сказано и это; сохранили те же слова — сохранять больше нечего"),
+    pin("note_saved", flow('''const d = await NoteDesk.at({ c1: "for the coder" }); const real = globalThis.fetch; let answer; globalThis.fetch = (...asked) => new Promise((done) => { const reply = real(...asked); answer = () => done(reply); }); const shut = () => d.room.querySelector("[data-cell-note-save]").getAttribute("aria-disabled");
+        d.writes("till Friday"); d.press("[data-cell-note-save]"); const button = d.doc.activeElement; const going = [shut(), d.note, button.matches("[data-cell-note-save]")]; d.press("[data-cell-note-save]"); d.reads({ c1: "for the coder" }); const still = shut(); answer(); await tick();
+        const saved = [shut(), d.note, d.told_, d.doc.activeElement === button]; d.writes("till Friday, then"); d.press("[data-cell-note-save]"); d.writes("till Friday, then stop"); answer(); await tick(); const later_ = [shut(), d.note]; globalThis.fetch = real; return { going, still, saved, later: later_, sent: d.sent };'''),
+        {"going": ["true", ["Note on the assembly — not saved yet", True, "till Friday", None], True], "still": "true", "saved": [None, ["Note on the assembly", False, "till Friday", None], "Note saved", True],
+         "later": [None, ["Note on the assembly — not saved yet", True, "till Friday, then stop", None]], "sent": [[True, {"cellId": "c1", "note": "till Friday"}], [True, {"cellId": "c1", "note": "till Friday, then"}]]},
+        "«Сохранить заметку» посылает набранное один раз: пока запрос идёт, кнопка погашена и второе нажатие ничего не шлёт, чтение доски её не открывает, а клавиатура остаётся на ней; дописали за это время — новые слова остаются несохранёнными"),
+    pin("note_refused", flow('''const d = await NoteDesk.at({ c1: "for the coder" }); const why = async (reply) => { globalThis.__fetchReply = { [NoteDesk.ROUTE]: reply }; d.writes("till Friday"); d.press("[data-cell-note-save]"); await tick();
+          return [d.told_, d.note, d.room.querySelector("[data-cell-note-save]").getAttribute("aria-disabled")]; }; const said = [await why({ __status: 500, error: "disk full" }), await why({ __status: 404, error: "no cell c1" })];
+        d.doc.body.insertAdjacentHTML("beforeend", '<div data-t="machine-build" data-t-state="cell" data-t-id="c1"><b class="cell-details-name"> Hermes-4 </b></div>'); return [...said, (await why({ __status: 404, error: "no cell c1" }))[0]];'''),
+        [["Not saved: disk full", ["Note on the assembly — not saved yet", True, "till Friday", None], None], ["The assembly c1 is deleted.", ["Note on the assembly — not saved yet", True, "till Friday", None], None],
+         "The assembly Hermes-4 is deleted."],
+        "контроллер отказал: сказано отчего — и сборка названа, как её зовёт блок, а без имени — своим ID —, набранное на месте, кнопку можно нажать снова"),
+    pin("note_from_a_blank_line", flow('''const d = await NoteDesk.at({}); d.writes("\\n<b>two</b>"); return /<textarea[^>]*>\\n\\n&lt;b&gt;two&lt;\\/b&gt;<\\/textarea>/.test(d.tab.html("c1"));'''), True,
+        "boundary: текст с пустой первой строкой и с разметкой остаётся как набран — первый перевод строки после тега поля браузер съедает, поэтому пишется ещё один"),
     pin("details_by_the_menu", flow('''const d = await Desk.at("c1"); d.tell("c1", { details: [{ id: "state", word: "State", html: "stopped" }] }); await d.line({ ok: true, tokens: ["llama-server"], sources: ["service"], aliases: [""] }); d.room.scrollHeight = 300; const list = d.room.querySelector("[data-setting-list]"); d.doc.placed = (el) => ({ top: el.dataset?.inPlace === "details" ? 700 : 100, bottom: 400, height: 40 });
         d.doc.body.insertAdjacentHTML("beforeend", '<div data-cell-details-live data-cell-id="c1"><button id="more" data-cell-details-command></button></div>'); d.press("#more"); return [d.room.querySelector('[data-t="cell-settings-details"]').dataset.tState, d.room.querySelector("[data-setting-command]").getAttribute("aria-expanded"), d.room.querySelector("[data-setting-list]").scrollTop, d.tab.viewOf("c1").sought];'''),
         ["open", "true", 600, ""], "пункт «⋯» «Команда запуска и подробности» раскрывает команду и подробности и ставит подробности на виду, один раз"),

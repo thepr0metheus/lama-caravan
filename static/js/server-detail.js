@@ -2,10 +2,13 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { CELL_DETAILS } from "./cell-details-control.js";
 import { CellError } from "./cell-error.js";
 import { CellMemory } from "./cell-memory.js";
+import { CellNote, NOTE_DRAFTS } from "./cell-note.js";
 import { errorWords, t } from "./i18n.js";
+import { IsolatedWords } from "./isolated-words.js";
 import { MACHINE_BUILD } from "./machine-build.js";
 import { MachineBuildsList } from "./machine-builds-list.js";
 import { MachineSize } from "./machine-size.js";
+import { SavedNow } from "./saved-now.js";
 import { topology } from "./state.js";
 import { escapeHtml, pill } from "./utils.js";
 
@@ -31,10 +34,25 @@ export class ServerDetail {
     const { id, server } = found, comment = (topology?.cellModelNotes || {})[id];
     return [
       { id: "state", word: t("bvDetailState"), html: ServerDetail.stateHtml(found, motion, deleting) },
-      { id: "note", word: t("bvDetailNote"), html: `<textarea class="nsd-note-input" maxlength="280" rows="1" aria-label="${escapeHtml(t("bvDetailNote"))}" placeholder="${escapeHtml(t("cellNotePlaceholder"))}">`
-        + `${escapeHtml((topology?.cellNotes || {})[id] || "")}</textarea><button class="ui-btn" data-cell-note-save type="button">${escapeHtml(t("cellNoteSave"))}</button>` },
+      ServerDetail.noteRow(id),
       comment && server && { id: "model", word: t("bvDetailModelNote"), html: `<span data-t="cell-model-note-full" title="${escapeHtml(t("cellModelNoteTip"))}">${escapeHtml(comment)}</span>` },
     ].filter(Boolean);
+  }
+
+  /** The row of its note. The step is drawn many times of the rows it was once told, and the note is typed meanwhile (cell-note.js NoteDrafts): so what the row
+   *  says, and whether it is `changed` — typed and not saved —, is read at each drawing. */
+  static noteRow(id) {
+    return { id: "note", word: t("bvDetailNote"), get changed() { return !!NOTE_DRAFTS.of(id); }, get html() { return ServerDetail.noteHtml(id); } };
+  }
+
+  /** The field with the words typed, or the note kept; the press that saves it, shut while a save is on its way; under them the note somebody else has saved
+   *  since the typing began. The first line's end after the tag is the browser's own to drop. */
+  static noteHtml(id) {
+    const now = NOTE_DRAFTS.met(id), name = "build-note", word = escapeHtml(t("bvDetailNote"));
+    return `<textarea class="nsd-note-input" maxlength="${CellNote.MOST}" rows="1" aria-label="${word}"${now === null ? "" : ` aria-describedby="${SavedNow.id(name)}"`}`
+      + ` placeholder="${escapeHtml(t("cellNotePlaceholder"))}">\n${escapeHtml(NOTE_DRAFTS.shown(id))}</textarea>`
+      + `<button class="ui-btn" data-cell-note-save type="button"${NOTE_DRAFTS.sending.has(id) ? ' aria-disabled="true"' : ""}>${escapeHtml(t("cellNoteSave"))}</button>`
+      + `${now === null ? "" : SavedNow.html(id, name, now ? IsolatedWords.text("cellNoteNow", { note: now }) : t("cellNoteNowNone"))}`;
   }
 
   /** What it does now, what it holds on each card, the service that runs it; of one that fell, why. */

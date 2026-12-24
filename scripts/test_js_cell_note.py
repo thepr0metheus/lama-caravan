@@ -8,7 +8,11 @@ while it runs — so the notes are keyed, drawn, asked and sent by it. Pinned, b
 never a note kept under the old machine-and-port key); the line of a noted cell, escaped, with the hooks the binding finds and the page's name for
 the cell, and no ✎ for one with none (it went with the row's old form; a note is written in the Settings node's details); the question — the present words in the box, the cell named as the row names it or by its id, the limit named — and what
 is sent: the cell's id and the trimmed words (no machine, no port), empty to take the note off, nothing when nothing changed or the operator stepped
-back; what is said after, and a refusal in the controller's words; the binding of every hook under the page's root; the words in all six languages.
+back; what is said after, and why a save was refused, in the reader's language; the binding of every hook under the page's root; the words in all six languages.
+
+And what is typed and not saved yet (`NOTE_DRAFTS`, issue #764), wherever it was typed — in the details of an assembly or in that question: the page keeps it
+by the cell's id until it is what the controller keeps; an empty field is an edit too; somebody else's note meanwhile takes nothing away and is told of; a
+save takes away only what it sent, and a reading of the board that set out before its answer brings no old note back; a refusal leaves the words where they are.
 
 The module is loaded FOR REAL with utils.js and state.js; i18n (English words, filled as the board fills them) and the dialogs are stand-ins; the network
 and the toast are the harness's.
@@ -26,7 +30,8 @@ from _node import find_node, probe_args  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 LANGS = sorted(p.stem for p in (ROOT / "static" / "js" / "i18n").glob("*.js"))
-KEYS = ["cellNoteChange", "cellNotePrompt", "cellNotePlaceholder", "cellNoteSave", "cellNoteSaved", "cellNoteRemoved"]
+KEYS = ["cellNoteChange", "cellNotePrompt", "cellNotePlaceholder", "cellNoteSave", "cellNoteSaved", "cellNoteRemoved", "cellNoteNow", "cellNoteNowNone", "cmdNotSavedYet",
+        "engineMoveBuildGone", "hardwareNoteFailed", "onDemandNoAnswer", "authRoleViewer"]
 
 PROBE = r'''
 import "./_js_globals.mjs";
@@ -38,19 +43,24 @@ const prompted = [], refreshes = [];
 let typed = null;
 globalThis.__stubReturns = {
   "i18n.t": (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (_, name) => (vars[name] === undefined ? `{${name}}` : vars[name])),
-  "dialogs.appPrompt": async (message, opts) => { prompted.push({ message, opts }); return typed; },
+  // As the page words a refusal (i18n.js errorWords): by its key, where the controller names one, else in the controller's own sentence.
+  "i18n.errorWords": (err) => (err?.data?.key ? `words of ${err.data.key}` : String(err?.message)),
+  "dialogs.appPrompt": async (message, opts) => { prompted.push({ message, opts }); return typeof typed === "function" ? typed(opts.value) : typed; },
 };
 const toastEl = { textContent: "", classList: { add() {}, remove() {} } };
 globalThis.__fields = { toast: toastEl };
 const spoken = [];
 Object.defineProperty(toastEl, "textContent", { get() { return spoken.at(-1) ?? ""; }, set(v) { spoken.push(v); } });
 const st = await import("../static/js/state.js");
-const { CellNote } = await import("../static/js/cell-note.js");
+const { CellNote, NOTE_DRAFTS } = await import("../static/js/cell-note.js");
 const pass = [];
 const pin = (cond, why) => { assert.ok(cond, why); pass.push(why); };
 const eq = (got, want, why) => { assert.deepEqual(got, want, why + ` (got ${JSON.stringify(got)})`); pass.push(why); };
 const ROUTE = "/api/topology/server-slot/note";
-const reset = () => { prompted.length = 0; refreshes.length = 0; spoken.length = 0; typed = null; globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = {}; };
+// The controller keeps the note as set_note does — trimmed, 280 characters of it — and answers what it kept.
+const keeps = ({ body }) => { const { cellId, note } = JSON.parse(body); return { ok: true, cellId, note: [...note.trim()].slice(0, 280).join("").trim() }; };
+const reset = () => { prompted.length = 0; refreshes.length = 0; spoken.length = 0; typed = null; globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = { [ROUTE]: keeps };
+                      for (const words of [NOTE_DRAFTS.typed, NOTE_DRAFTS.last]) words.clear(); };
 const refresh = async () => { refreshes.push(1); };
 const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, body: JSON.parse(c.body) }));
 // A machine with an old cell (its id says the port it was made on), parked, and a new one running on a port its run leased.
@@ -88,7 +98,6 @@ const world = (notes) => st.setTopology({ nodes: [{ id: "hotel", servers: [{ cel
   world({ c22007: "for the coder" });
   reset();
   typed = "  long context, do not stop  ";
-  globalThis.__fetchReply[ROUTE] = { ok: true, cellId: "c22007", note: "long context, do not stop" };
   await CellNote.edit("c22007", refresh, { name: " Hermes-4-70B " });
   eq([prompted[0].message, prompted[0].opts.value, prompted[0].opts.confirmLabel],
      ["A note on the assembly Hermes-4-70B — your own words, shown in its row and on its card (at most 280 characters; empty removes it):", "for the coder", "Save note"],
@@ -97,12 +106,14 @@ const world = (notes) => st.setTopology({ nodes: [{ id: "hotel", servers: [{ cel
   pin(!("hostId" in sent()[0].body) && !("port" in sent()[0].body), "negative: no machine and no port go with the note — the controller knows the cell by its id");
   eq([spoken, refreshes.length], [["Note saved"], 1], "the operator is told, and the page drawn again");
   reset();
+  world({ c22007: "for the coder" });
   typed = "   ";
   await CellNote.edit("c22007", refresh);
   eq([sent()[0].body.note, spoken], ["", ["Note removed"]], "empty words take the note off");
   eq(prompted[0].message.split(" — ")[0], "A note on the assembly c22007",
      "a row that gives no name: the question names the cell by its id — said, not left as a hole, never as a port");
   reset();
+  world({ c22007: "for the coder" });
   typed = "for the coder";
   await CellNote.edit("c22007", refresh);
   pin(sent().length === 0 && refreshes.length === 0, "negative: the same words send nothing");
@@ -117,9 +128,138 @@ const world = (notes) => st.setTopology({ nodes: [{ id: "hotel", servers: [{ cel
   eq([prompted[0].opts.value, sent()[0].body], ["", { cellId: "c3f9a02b1", note: "first words" }], "a cell with none asks with an empty box");
   reset();
   typed = "x";
-  globalThis.__fetchReply[ROUTE] = { __status: 404, error: "no server slot c22007" };
+  globalThis.__fetchReply[ROUTE] = { __status: 404, error: "no cell c22007" };
+  await CellNote.edit("c22007", refresh, { name: "Hermes-4-70B" });
+  eq([spoken, refreshes.length, NOTE_DRAFTS.shown("c22007")], [["The assembly Hermes-4-70B is deleted."], 1, "x"],
+     "negative: the controller refuses — why is said in the reader's language, the cell by the name the question gave it, and the words typed are still the page's");
+}
+
+// ── what is typed and not saved (issue #764) ──
+/** What the page has of cell `id`: the words its field holds, whether they are typed and not saved, and what somebody else has saved meanwhile. */
+const held = (id) => [NOTE_DRAFTS.shown(id), !!NOTE_DRAFTS.of(id), NOTE_DRAFTS.met(id)];
+{
+  reset();
+  world({ c22007: "for the coder" });
+  eq([held("c22007"), held("c3f9a02b1")], [["for the coder", false, null], ["", false, null]], "nothing typed: a field holds the note the controller keeps, or nothing");
+  NOTE_DRAFTS.type("c22007", "for the coder, till Friday");
+  world({ c22007: "for the coder" });
+  eq([held("c22007"), held("c3f9a02b1")], [["for the coder, till Friday", true, null], ["", false, null]], "words typed stay over a reading of the board, and are that cell's alone");
+  st.setTopology({ nodes: [], cellNotes: {} });
+  eq([held("c3f9a02b1"), held("c5e01d7aa")], [["", false, null], ["", false, null]], "negative: the cell is deleted — what was typed of it comes up at no other one");
+  world({ c22007: "for the coder" });
+  NOTE_DRAFTS.type("c22007", "");
+  eq(held("c22007"), ["", true, null], "an empty field is an edit too: the note is not back in it before it is saved");
+  NOTE_DRAFTS.type("c22007", "for the coder");
+  eq([held("c22007"), NOTE_DRAFTS.typed.size], [["for the coder", false, null], 0], "typed back to what is kept: nothing to save any more");
+  NOTE_DRAFTS.type("c22007", " for the coder \n");
+  eq(held("c22007"), [" for the coder \n", false, null], "boundary: spaces around the words are no other note — the controller keeps none of them —, and they stand in the field: the next word is typed after one");
+  world({ c22007: "theirs" });
+  eq(held("c22007"), ["theirs", false, null], "negative: somebody else saves another note — nothing was edited here, and the field holds theirs");
+  world({ c22007: "one\r\ntwo" });
+  NOTE_DRAFTS.type("c22007", "one\ntwo");
+  eq(held("c22007"), ["one\ntwo", false, null], "boundary: a note of two lines written by a program is the one the field holds, whichever way its lines are ended");
+  NOTE_DRAFTS.type("c22007", "للمبرمج حتى الجمعة");
+  eq(held("c22007"), ["للمبرمج حتى الجمعة", true, null], "Arabic words are kept as they are typed");
+}
+{
+  reset();
+  world({ c22007: "for the coder" });
+  NOTE_DRAFTS.type("c22007", "mine");
+  world({ c22007: "theirs" });
+  const theirs = held("c22007");
+  NOTE_DRAFTS.type("c22007", "mine, longer");
+  const longer = held("c22007");
+  world({});
+  const erased = held("c22007");
+  world({ c22007: "for the coder" });
+  eq([theirs, longer, erased, held("c22007")], [["mine", true, "theirs"], ["mine, longer", true, "theirs"], ["mine, longer", true, ""], ["mine, longer", true, null]],
+     "somebody else saves the same note: the words typed stay, and what is kept now is told, erased too, until it is the one typed over again");
+  world({ c22007: "mine, longer" });
+  const agreed = held("c22007");
+  world({ c22007: "theirs again" });
+  eq([agreed, held("c22007")], [["mine, longer", false, null], ["theirs again", false, null]], "somebody else saves the very words typed here: nothing is left to save, and they do not come back later");
+}
+
+// ── the save of what is typed ──
+{
+  reset();
+  world({ c22007: "for the coder", c3f9a02b1: "of another" });
+  NOTE_DRAFTS.type("c22007", " till Friday ");
+  const late = st.TOPOLOGY_READINGS.setOut(), before = st.topology;
+  await NOTE_DRAFTS.save("c22007");
+  eq([sent(), spoken, held("c22007"), CellNote.of("c22007"), CellNote.of("c3f9a02b1")],
+     [[{ path: ROUTE, body: { cellId: "c22007", note: "till Friday" } }], ["Note saved"], [" till Friday ", false, null], "till Friday", "of another"],
+     "the words typed go trimmed, the person is told, and the note is the page's at once, before the board is read again; negative: the note of another cell stays");
+  pin(!st.TOPOLOGY_READINGS.land(late, before) && CellNote.of("c22007") === "till Friday", "negative: a reading that set out before the answer brings the old note back no more");
+  reset();
+  NOTE_DRAFTS.type("c22007", "");
+  await NOTE_DRAFTS.save("c22007");
+  eq([sent()[0].body.note, spoken, held("c22007")], ["", ["Note removed"], ["", false, null]], "an empty field takes the note off");
+  reset();
+  world({ c22007: "for the coder" });
+  await NOTE_DRAFTS.save("c22007");
+  await NOTE_DRAFTS.save("c3f9a02b1");
+  eq([sent(), spoken], [[], ["Note saved", "Currently saved: no note"]], "nothing typed: nothing is sent — a field older than somebody's note does not write it over —, and the press is answered by what stands");
+}
+{
+  reset();
+  world({ c22007: "for the coder" });
+  let answer;
+  const real = globalThis.fetch;
+  globalThis.fetch = (...asked) => new Promise((resolve) => { const go = real(...asked); answer = () => resolve(go); });
+  NOTE_DRAFTS.type("c22007", "till Friday");
+  const saving = NOTE_DRAFTS.save("c22007"), again = NOTE_DRAFTS.save("c22007");
+  NOTE_DRAFTS.type("c22007", "till Friday, then st");
+  const under = [NOTE_DRAFTS.sending.has("c22007"), sent().length];
+  world({ c22007: "till Friday" });
+  const read = held("c22007");
+  answer();
+  await Promise.all([saving, again]);
+  globalThis.fetch = real;
+  eq([under, read, held("c22007"), NOTE_DRAFTS.sending.size, spoken], [[true, 1], ["till Friday, then st", true, null], ["till Friday, then st", true, null], 0, ["Note saved"]],
+     "typed on while the note is saved: the answer leaves the newer words, and the person's own save is told as nobody else's; negative: a second press meanwhile sends nothing more");
+}
+{
+  const refused = async (reply) => {
+    reset();
+    world({ c22007: "for the coder" });
+    NOTE_DRAFTS.type("c22007", "till Friday");
+    const real = globalThis.fetch;
+    if (typeof reply === "function") globalThis.fetch = reply; else globalThis.__fetchReply[ROUTE] = reply;
+    await NOTE_DRAFTS.save("c22007");
+    globalThis.fetch = real;
+    return [spoken.join(), ...held("c22007"), NOTE_DRAFTS.sending.size];
+  };
+  const stays = ["till Friday", true, null, 0];
+  eq([await refused({ __status: 404, error: "no cell c22007" }), await refused({ __status: 403, error: "read-only account" }), await refused({ __status: 409, error: "the board is moving", key: "boardMoves" }),
+      await refused({ __status: 500, error: "disk full" }), await refused(async () => { throw new TypeError("Failed to fetch"); }),
+      await refused(async () => new Response("<html>Bad Gateway</html>", { status: 502, statusText: "Bad Gateway" }))].map(([said, ...rest]) => [said.split(": not the caravan")[0], ...rest]),
+     [["The assembly c22007 is deleted.", ...stays], ["Not saved: viewer (read-only)", ...stays], ["Not saved: words of boardMoves", ...stays], ["Not saved: disk full", ...stays],
+      ["The controller does not answer: Failed to fetch", ...stays], ["The controller does not answer: 502 Bad Gateway", ...stays]],
+     "a save that failed says why in the reader's language, and the words typed stay: the cell is deleted, the account only reads, a refusal the page has words for, one it has none for, no network, a gateway's page");
+}
+
+// ── the question, and what is typed in the details ──
+{
+  reset();
+  world({ c22007: "one\ntwo" });
+  typed = (value) => value;
   await CellNote.edit("c22007", refresh);
-  pin(spoken.length === 1 && spoken[0].includes("no server slot") && refreshes.length === 1, "negative: the controller refuses — its words are said");
+  const untouched = [prompted[0].opts.value, sent().length];
+  reset();
+  NOTE_DRAFTS.type("c22007", "three\n four ");
+  typed = (value) => value;
+  await CellNote.edit("c22007", refresh);
+  eq([untouched, prompted[0].opts.value, sent()[0].body.note, held("c22007")], [["one two", 0], "three four", "three\n four", ["three\n four ", false, null]],
+     "the box of the question has one line: the lines of a note stand apart in it, and one nobody changed there is not written over joined; words typed in the details and not saved are asked of there too");
+  reset();
+  world({ c22007: "for the coder" });
+  typed = "till Friday";
+  globalThis.__fetchReply[ROUTE] = { __status: 500, error: "disk full" };
+  await CellNote.edit("c22007", refresh);
+  typed = null;
+  await CellNote.edit("c22007", refresh);
+  eq([held("c22007"), prompted[1].opts.value], [["till Friday", true, null], "till Friday"], "a save refused from the question loses nothing either: the words are in the details, and in the question when it is asked again");
 }
 
 // ── the binding ──
@@ -150,7 +290,7 @@ const world = (notes) => st.setTopology({ nodes: [{ id: "hotel", servers: [{ cel
 {
   const langs = JSON.parse(process.env.LANGS), keys = JSON.parse(process.env.KEYS);
   const holes = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
-  const want = { cellNotePrompt: "cell,most", cellNoteSaved: "", cellNoteRemoved: "" };
+  const want = { cellNotePrompt: "cell,most", cellNoteSaved: "", cellNoteRemoved: "", cellNoteNow: "note", cellNoteNowNone: "" };
   const lacking = [], wrong = [], same = [];
   for (const lang of langs) {
     const m = (await import(`../static/js/i18n/${lang}.js`)).default;

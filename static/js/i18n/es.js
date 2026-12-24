@@ -4366,6 +4366,8 @@ export default {
   cellNoteChange: "Pulse para cambiar la nota",
   cellNotePrompt: "Nota del ensamblaje {cell}: sus propias palabras, visibles en su fila y en su tarjeta (como máximo {most} caracteres; vacía, se quita):",
   cellNoteRemoved: "Nota quitada",
+  cellNoteNow: "Guardado actualmente: «{note}»",
+  cellNoteNowNone: "Guardado actualmente: ninguna nota",
   cellModelNoteTip: "Comentario sobre el modelo, uno para todos sus cuants. Se escribe en la página Modelos.",
   portCloseDefault: "Es el predeterminado de un router.",
   portCloseChoiceLabel: "Moverlos a",

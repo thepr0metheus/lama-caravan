@@ -1,10 +1,15 @@
-// The assembly shown in the machine page's launch block: the node a link opens it on, its ⋯ menu, its address copied and its note saved. The node pressed
-// is the builder's (machine-build.js `nodes`), kept per assembly across the board's drawings; the ⋯'s launch command and details are the Settings
+// The assembly shown in the machine page's launch block: the node a link opens it on, its ⋯ menu, its address copied and its note typed and saved. The node
+// pressed is the builder's (machine-build.js `nodes`), kept per assembly across the board's drawings; the ⋯'s launch command and details are the Settings
 // node's (cell-settings.js).
-import { api, copyText, toast } from "./utils.js";
+import { copyText, toast } from "./utils.js";
+import { CellDetails } from "./cell-details.js";
+import { NOTE_DRAFTS } from "./cell-note.js";
+import { CellSettingsStep } from "./cell-settings-step.js";
 import { t } from "./i18n.js";
+import { InPlace } from "./in-place.js";
 import { CellStage } from "./launch-cell-stage.js";
 import { LaunchPath } from "./launch-path.js";
+import { ServerDetail } from "./server-detail.js";
 
 export class CellDetailsControl {
   /** A link's ?tab= by the words of the window it opened before issue #104 → the node of the path that holds that panel now: the overview,
@@ -87,6 +92,7 @@ export class CellDetailsControl {
     if (this.bound || !doc?.addEventListener) return;
     this.bound = true;
     doc.addEventListener("click", e => this.click(e));
+    doc.addEventListener("input", e => this.typed(e.target));
     doc.addEventListener("keydown", e => {
       if (e.key !== "Escape") return;
       for (const view of doc.querySelectorAll("[data-cell-details-live]")) if (this.closeMenu(view)) e.stopImmediatePropagation();
@@ -121,15 +127,30 @@ export class CellDetailsControl {
     toast(t(ok ? "cwCopied" : "cwCopyFailed"));
   }
 
+  /** A word typed into the note of an assembly is the page's until it is saved (cell-note.js NoteDrafts). */
+  typed(field) {
+    if (!field?.matches?.(".nsd-note-input")) return;
+    NOTE_DRAFTS.type(CellDetailsControl.noted(field), field.value);
+    this.followNote(field.ownerDocument);
+  }
+
+  /** The assembly whose details `el` stands in. */
+  static noted(el) { return el.closest("[data-cell-command]").dataset.cellCommand; }
+
   async saveNote(button) {
-    const view = button.closest("[data-cell-command]");
-    button.disabled = true;
-    try {
-      await api("/api/topology/server-slot/note", { method: "POST",
-        body: JSON.stringify({ cellId: view.dataset.cellCommand, note: view.querySelector(".nsd-note-input").value }) });
-      toast(t("cellNoteSaved"));
-    } catch (err) { toast(err.message); }
-    finally { button.disabled = false; }
+    const doc = button.ownerDocument, id = CellDetailsControl.noted(button);
+    const saved = NOTE_DRAFTS.save(id, CellDetails.titleIn(doc, id) || id);
+    this.followNote(doc);
+    await saved;
+    this.followNote(doc);
+  }
+
+  /** The note of the assembly shown, drawn where it stands as it is now: a word was typed, a save set out or came back, the board was read (topology-render.js) —
+   *  also a reading the page is not drawn of, because of the very caret in this field: somebody else's note is told at once. */
+  followNote(doc) {
+    for (const row of doc.querySelectorAll('[data-cell-command] > [data-in-place="note"]')) {
+      InPlace.write(row, CellSettingsStep.detailHtml(ServerDetail.noteRow(CellDetailsControl.noted(row))));
+    }
   }
 }
 

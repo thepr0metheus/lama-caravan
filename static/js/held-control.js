@@ -1,4 +1,6 @@
+import { PoolLive } from "./pool-live.js";
 import { SettingNumber } from "./settings-scale.js";
+import { UI_MENUS } from "./ui-menus.js";
 
 // The control of an assembly's settings the keyboard stands on, found again after its part of the page was written anew (#750, #752). The step's own
 // drawing (settings-paint.js) and the board's (machine-models.js `patchBuild`, machine-head.js MachinePanes), all through launch-path.js LaunchKeys, write
@@ -78,5 +80,26 @@ export class HeldControl {
     if (!kept) again.focus?.({ preventScroll: true });
     if (this.caret && !(kept && again.selectionStart === this.caret[0] && again.selectionEnd === this.caret[1])) again.setSelectionRange?.(this.caret[0], this.caret[1]);
     return true;
+  }
+}
+
+/** What a hand holds of a page about to be drawn anew, wherever it stands (issue #764): the press the keyboard is on, the «⋯» lists that stand open and the rows a person unfolded. Each is
+ *  known by its name in the markup (pool-live.js `addressOf`), so nothing opens in the place of one that is gone. What knows more of itself — a field with its caret, a node of the launch
+ *  path — is given back before it (launch-path.js LaunchKeys, machine-head.js MachinePanes), and keeps the keyboard. */
+export class HeldPress {
+  constructor(root) {
+    const named = (selector, of = (el) => el) => [...(root?.querySelectorAll?.(selector) || [])].map((el) => PoolLive.addressOf(of(el), root)).filter(Boolean);
+    this.rows = named("details[open]");
+    this.lists = named('[role="menu"]:not([hidden])', (list) => list.previousElementSibling);
+    this.at = PoolLive.addressOf(root?.ownerDocument?.activeElement, root);
+  }
+
+  back(root) {
+    for (const at of this.rows) root.querySelector(at)?.setAttribute("open", "");
+    for (const at of this.lists) {
+      const more = root.querySelector(at), list = more?.nextElementSibling;
+      if (list?.hidden) UI_MENUS.show(list, more);
+    }
+    PoolLive.focus(root, this.at);
   }
 }

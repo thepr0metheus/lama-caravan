@@ -285,6 +285,16 @@ PINS = [
      '''[true, "a long question", 2, 6, "backward", "height: 120px", true, "The model is coming onto GPU 1. A start takes \\u224825 s."]''',
      "ловушка 2: слова над полем меняются, пока человек пишет, а поле, набранное, выделение, высота поля и фокус остаются"),
 
+    ("a_message_that_begins_with_an_empty_line_is_written_by_nobody", "",
+     '''(() => { const s = stand(); s.doc.type('[data-t="cell-chat-draft"]', "\\nfirst line\\nsecond line"); const box = s.hook("cell-chat-draft"); box.setSelectionRange(11, 11);
+        // How many times the page writes the field, and a letter typed in the middle of the words after every drawing.
+        const own = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), "value"); let writes = 0; Object.defineProperty(box, "value", { get: () => own.get.call(box), set: (text) => { writes += 1; own.set.call(box, text); } });
+        for (const letter of "abc") { s.step = s.step === "busy" ? "starting" : "busy"; s.chat.page.mounted(s.doc); const at = box.selectionStart; box.typed = box.value.slice(0, at) + letter + box.value.slice(at); box.setSelectionRange(at + 1, at + 1); s.doc.fire("input", { target: box }); }
+        s.chat.page.mounted(s.doc); return [box.value, box.selectionStart, writes, s.chat.of("c2").draft === box.value]; })()''',
+     json.dumps(["\nfirst lineabc\nsecond line", 14, 0, True]),
+     "defect-764-review: сообщение начинается с пустой строки, буквы набирают в середине: первый перевод строки после <textarea> — не слово поля, и разметка была короче набранного; "
+     "страница писала поле заново и уводила курсор в конец"),
+
     ("what_a_screen_reader_hears", "",
      '''await (async () => { const s = stand({ script: { ask: [{ state: "waiting", waitedSeconds: 1 }, { state: "waiting", waitedSeconds: 2 }, { state: "waiting", waitedSeconds: 3 }, { state: "refused", reason: "deleted", error: "gone" }] } });
         const heard = [s.voice()]; const el = s.hook("cell-chat-status"); s.doc.type('[data-t="cell-chat-draft"]', "2+2?"); s.of("[data-elsewhere]").focus(); s.doc.press('[data-t="cell-chat-send"]'); await settle(); heard.push(s.voice());
@@ -521,7 +531,7 @@ PINS = [
      '''{"member": ["send"], "onItsCard": ["send"], "outside": ["straight"],
         "leftTheCard": [["straight", "send"], null, "2+2? Hello! I am Qwen3.8. waited 9 s in the queue \\u00b7 tokens: 31 \\u00b7 writing 96.4 t/s \\u00b7 reading 300.0 t/s \\u00b7 0.6 s", ""], "switchedOff": ["send", "straight"],
         "neither": [["straight", "send"], null, "2+2? c2 is not on its card now: the on-demand group g1 gives the card in turn.", ""],
-        "offAndStands": [["send", "straight"], "The on-demand group was just switched off, or the assembly was taken out of it. Nobody puts the model on a card now. The text is in the field again.", "", "2+2?"],
+        "offAndStands": [["send", "straight"], "The on-demand group was just switched off, or the assembly was taken out of it. Nobody puts the model on a card now. The text is in the field again.", "2+2?", "2+2?"],
         "offAndBroken": "The controller did not take the message: c2 gave no answer. The text is in the field again."}''',
      "ловушка 8: сборка включённой группы пишется в очередь и тогда, когда она на карте: уйдёт она с карты за эту секунду — сообщение подождёт. Страница отстала от"
      " контроллера — отказ одной ручки ведёт в другую, один раз; не взяла и другая — модель стоит, а группы у неё нет: сказано это, а не «модель не запущена»."

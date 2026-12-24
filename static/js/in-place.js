@@ -6,7 +6,8 @@
 // are set where they differ, a text is written where it differs, a child the old one has not is put in, and one the new one has not goes.
 // Nothing is moved: the children keep their order in both, which is what a drawing of one state after another gives.
 //
-// No page of its own here: the element is handed in. What a field holds is its value and not its markup — the drawing's owner says it.
+// No page of its own here: the element is handed in. What a field holds is its value and not its markup — the drawing's owner says it. Of a text area the words
+// in the markup are what the last drawing said: one that says others is writing them anew, and one that says the same knows nothing of what was typed since.
 import { HfPaint } from "./hf-paint.js";
 import { PathLine } from "./launch-path-line.js";
 
@@ -29,6 +30,9 @@ export class InPlace {
       const pulled = el.getAttribute("style");
       HfPaint.attributes(next, el);
       if (pulled !== null) el.setAttribute("style", pulled);
+      if (el.defaultValue === next.defaultValue) return;
+      el.defaultValue = next.defaultValue;
+      if (el.value !== next.defaultValue) el.value = next.defaultValue;
       return;
     }
     // A name that goes under the mouse: how far and how fast it goes was measured on the page, and no drawing knows it.

@@ -37,6 +37,7 @@ EXEMPT = {
     "test_js_engine_moves_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#760): the strip over the engine IDs and its two windows, seen and pressed.
     "test_js_engine_rows_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#760): the table of the engine IDs, its opened rows and the notes under the mouse.
     "test_js_routing_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#754): Routing's tiles, rows and panel, seen and pressed.
+    "test_js_step_carry_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#764): Routing's rows and cards carried by a quick hand.
 }
 
 problems = []

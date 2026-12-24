@@ -298,6 +298,15 @@ PINS = [
      ' carry.phase = "idle"; m.renderTopologyCloudProviders();'
      ' return [held, saving, l.innerHTML === "BEFORE", carry.root === l, ["dragstart", "dragover", "drop", "dragend"].some((type) => l.handlers[type]?.length)]; })()',
      '["BEFORE","BEFORE",false,true,false]', "шаг несут или сохраняют его новый порядок — полосу не перерисовывают; отпустили и сохранили — рисуется; перевозчик привязан к самой полосе, жестов перетаскивания браузера нет"),
+    # 2026-12-24 (issue #764): the answer to the first save came while the hand was busy with the second carry — the lane is not drawn then, and its cards
+    # kept the order of the last drawing: the step carried back was «no change» and was never sent, without a word.
+    ("lane_second_carry_is_compared_with_the_answer_to_the_first", '',
+     'await (async () => { liveLane(); m.renderTopologyCloudProviders(); const carry = m.POOL_CARDS.carry; const [a, b] = POOLS()[0].steps, there = [b.id, a.id], back = [a.id, b.id];'
+     ' const kept = (...steps) => { globalThis.__fetchReply["/api/pools/save"] = { ok: true, topology: TOPO({ pools: [{ ...POOLS()[0], steps }, POOLS()[1]] }) }; };'
+     ' carry.phase = "carrying"; kept(b, a); await carry.onSort("work", there); kept(a, b); const second = await carry.onSort("work", back); const same = await carry.onSort("work", back); carry.phase = "idle";'
+     ' return [calls().filter((x) => x.path === "/api/pools/save").map((x) => x.body.pool.steps.map((s) => s.id).join()), second !== null, same]; })()',
+     '[["ollama,openai-subscription","openai-subscription,ollama"],true,null]',
+     "второй перенос сравнивают с ответом на первый, а не с последней отрисовкой: ступень вернули на место — новый порядок ушёл на контроллер; negative: тот же порядок ещё раз — ничего не послано"),
     ("lane_one_card_per_pool", 'st.topology.proxies = [];',
      '(() => { m.renderTopologyCloudProviders(); const h = lane(); return [(h.match(/data-pool-card="/g) || []).length, (h.match(/data-topology-cloud-input="1" data-pool-id="(work|night)"/g) || []).length,'
      ' /data-server-card="cloud:work" style="order:\\d+"/.test(h), /<header class="pool-top">\\s*<span class="server-order">[^\\n]*data-t-id="cloud:work"[^\\n]*<\\/span><span class="cloud-account-icon pool-icon"/.test(h),'

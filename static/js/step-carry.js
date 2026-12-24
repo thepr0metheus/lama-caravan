@@ -6,6 +6,10 @@
 // place. Only elements move here: what the new order means — the save — is the caller's (`onSort`),
 // and until the save answers, the lane is not drawn over the carried order (`busy`).
 //
+// The hand does not wait for the save (issue #764): the next step is taken while the last one glides or its order is being
+// saved — such a press was dropped without a word. The orders are saved one after another, each with its answer; one the
+// controller did not keep is taken from under those made after it.
+//
 // The seat is the step's own list item, left in the flow: the card inside it is what travels, by a
 // transform. So nothing leaves its frame — the card keeps every style its pool gives it — and the
 // place it will land in is exactly the size of what was lifted.
@@ -25,11 +29,15 @@ export class Slide {
     return !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   }
 
+  static stop(el) {
+    for (const a of el.getAnimations?.() || []) if (a.id === Slide.ID) a.cancel();
+  }
+
   static run(elements, change) {
     const seen = new Map(elements.map((el) => [el, el.getBoundingClientRect().top]));
     // A slide still running carries its own offset: it goes before the new places are measured,
     // and the new slide starts from where the element was seen, not from where it was going.
-    for (const el of elements) for (const a of el.getAnimations?.() || []) if (a.id === Slide.ID) a.cancel();
+    elements.forEach(Slide.stop);
     change();
     if (Slide.reduced()) return;
     for (const el of elements) {
@@ -40,6 +48,33 @@ export class Slide {
         { duration: Slide.DURATION, easing: Slide.EASING });
       if (slide) slide.id = Slide.ID;
     }
+  }
+}
+
+// A change of a list's order on its way to the controller: the order before it, and what the person did to it — which step was put at which place among
+// the others, one after another. The places are kept, not the order they made: when the controller refuses the change under this one, `before` becomes
+// the order without it, and `after` follows.
+class OrderChange {
+  constructor(list, owner, before) {
+    Object.assign(this, { list, owner, before, puts: [] });
+  }
+
+  put(id, at) {
+    this.puts.push([id, at]);
+    return this;
+  }
+
+  get after() {
+    return this.puts.reduce((order, [id, at]) => OrderChange.placed(order, id, at), this.before);
+  }
+
+  get moved() {
+    return this.after.join("\n") !== this.before.join("\n");
+  }
+
+  static placed(order, id, at) {
+    const others = order.filter((one) => one !== id);
+    return [...others.slice(0, at), id, ...others.slice(at)];
   }
 }
 
@@ -59,17 +94,19 @@ export class StepCarry {
     card: (rung) => rung.querySelector(":scope > .pool-step"),
   };
 
-  constructor(root, { onSort = async () => {}, win = globalThis, doc = globalThis.document, parts = {}, scroller = null,
+  constructor(root, { onSort = async () => {}, onRest = () => {}, win = globalThis, doc = globalThis.document, parts = {}, scroller = null,
     sway = Infinity, onMove = null } = {}) {
     this.root = root;
     this.parts = { ...StepCarry.STEPS, ...parts };
     this.scroller = scroller;   // (the list carried in) → the element that scrolls, or none: the window
     this.sway = sway;           // px the card may go to either side of where it stands: a column that scrolls cuts what stands out of it
     this.onMove = onMove;       // () → after each step of a carry: Routing measures its cables again
-    this.onSort = onSort;   // (ownerId, ids) → a promise: the order a carry left behind
+    this.onSort = onSort;   // (ownerId, ids) → a promise: the order a carry left behind; null — the controller did not keep it
+    this.onRest = onRest;   // () → nothing is in the hand and every order is answered: what `busy` held back may be drawn
     this.win = win;
     this.doc = doc;
-    this.phase = "idle";    // idle | pending (pressed, not yet carried) | carrying | landing | saving
+    this.phase = "idle";    // the hand's: idle | pending (pressed, not yet carried) | carrying | landing
+    this.changes = [];      // the orders let go and not answered yet: the first is with the controller, the others wait for their turn
     this.rung = null;       // the list item whose card is carried
     this.list = null;       // the pool's ordered list
     this.pointerId = null;
@@ -80,7 +117,8 @@ export class StepCarry {
     this.frame = 0;
     this.scrollFrame = 0;
     this.scrolling = 0;
-    this.keyed = null;      // {list, before} while the keyboard's moves wait to be saved
+    this.touchdown = null;  // () → the card that glides now stands in its place
+    this.keyed = null;      // the OrderChange of the keyboard's moves while they wait to be saved
     this.lazy = 0;
     this.onPointerMove = (event) => this.move(event);
     this.onUp = (event) => this.release(event, false);
@@ -93,7 +131,7 @@ export class StepCarry {
   // While a step is carried, landing, being saved or waiting for the keyboard's save, the lane must not
   // be drawn anew: the drawing would put back the order the controller still holds.
   get busy() {
-    return this.phase !== "idle" || !!this.keyed;
+    return this.phase !== "idle" || !!this.keyed || this.changes.length > 0;
   }
 
   static rungs(list, parts = StepCarry.STEPS) {
@@ -112,13 +150,19 @@ export class StepCarry {
     return this.rung ? this.parts.card(this.rung) : null;
   }
 
+  grip() {
+    return this.rung ? this.rung.querySelector(this.parts.grip) : null;
+  }
+
   // ── the pointer ──
 
   press(event) {
-    if (this.phase !== "idle" || event.button !== 0 || event.isPrimary === false) return;
+    if (event.button !== 0 || event.isPrimary === false) return;
     const rung = event.target.closest?.(this.parts.grip)?.closest(this.parts.item);
     const list = rung?.parentElement;
     if (!rung || !list?.matches(this.parts.list) || StepCarry.rungs(list, this.parts).length < 2) return;
+    this.touchdown?.();                  // the last card is let go already: its glide ends here, and the hand is free
+    if (this.phase !== "idle") return;   // another pointer holds a step
     event.preventDefault();   // no text selection, and no drag of the browser's own
     this.flush();
     Object.assign(this, { rung, list, phase: "pending", pointerId: event.pointerId,
@@ -131,9 +175,16 @@ export class StepCarry {
 
   move(event) {
     if (event.pointerId !== this.pointerId) return;
+    // No button is held: it was let go where the page could not hear it, at the place it was last seen at.
+    if (event.buttons === 0) { this.release({ clientX: this.pointer.x, clientY: this.pointer.y }, false); return; }
     this.pointer = { x: event.clientX, y: event.clientY };
-    if (this.phase === "pending" && Math.hypot(this.pointer.x - this.start.x, this.pointer.y - this.start.y) > StepCarry.SLOP) this.lift();
+    if (this.phase === "pending" && this.travelled) this.lift();
     else if (this.phase === "carrying") this.follow();
+  }
+
+  // Whether the press has gone far enough to be a carry.
+  get travelled() {
+    return Math.hypot(this.pointer.x - this.start.x, this.pointer.y - this.start.y) > StepCarry.SLOP;
   }
 
   release(event, cancelled) {
@@ -142,20 +193,18 @@ export class StepCarry {
     this.win.removeEventListener("pointerup", this.onUp);
     this.win.removeEventListener("pointercancel", this.onCancel);
     this.win.removeEventListener("keydown", this.onEsc);
-    if (this.phase === "pending") { this.reset(); return; }   // never carried: a plain press
-    if (this.phase !== "carrying") return;
-    if (!this.rung.isConnected) { this.reset(); return; }      // the lane was drawn over it: nothing to land
-    if (!cancelled && Number.isFinite(event.clientX)) {
-      // A flick can end inside one frame: let go where the pointer is now.
-      this.pointer = { x: event.clientX, y: event.clientY };
-      this.settle();
-    }
-    if (cancelled) this.home();
+    // Where the pointer is let go decides, however few moves were heard before it: a quick hand, or a busy page, sends one or none.
+    if (!cancelled && Number.isFinite(event.clientX)) this.pointer = { x: event.clientX, y: event.clientY };
+    if (this.phase === "pending" && !cancelled && this.travelled) this.lift();
+    // Never carried — a plain press —, or the lane was drawn over it: nothing to land.
+    if (this.phase !== "carrying" || !this.rung.isConnected) { this.reset(); this.rest(); return; }
+    if (cancelled) this.home(); else this.settle();
     this.land(cancelled);
   }
 
   // The press became a carry: the card rises, and its seat stays as the empty place.
   lift() {
+    Slide.stop(this.card());   // taken again while it glided: the glide would hold it back from the pointer
     this.before = StepCarry.order(this.list, this.parts);
     this.seatTop = this.rung.getBoundingClientRect().top;
     this.rung.style.setProperty("--hole-h", `${this.card()?.offsetHeight || 0}px`);
@@ -207,10 +256,14 @@ export class StepCarry {
 
   // Esc: the steps go back to the order they had when the card was lifted.
   home() {
-    const rungs = StepCarry.rungs(this.list, this.parts);
+    this.lay(this.list, this.before);
+  }
+
+  lay(list, order) {
+    const rungs = StepCarry.rungs(list, this.parts);
     const byId = new Map(rungs.map((rung) => [this.parts.idOf(rung), rung]));
     const others = rungs.filter((rung) => rung !== this.rung);
-    Slide.run(others, () => { for (const id of this.before) if (byId.get(id)) this.list.appendChild(byId.get(id)); });
+    Slide.run(others, () => { for (const id of order) if (byId.get(id)) list.appendChild(byId.get(id)); });
   }
 
   // What scrolls when the pointer leans on an edge: the element given for the list carried in (Routing's
@@ -251,59 +304,99 @@ export class StepCarry {
     const glide = Slide.reduced() ? null : card.animate?.([{ transform: from }, { transform: "translate(0px, 0px)" }],
       { duration: StepCarry.GLIDE, easing: Slide.EASING });
     card.style.transform = "";
-    const done = () => this.settleDown(cancelled);
-    if (glide) { glide.onfinish = done; glide.oncancel = done; }
+    // A card in the hand lets the pointer through (its styles). Let go, it may be taken again by its grip — by the grip alone: until it lands the card
+    // may cover the grip of another.
+    this.grip().style.setProperty("pointer-events", "auto");
+    // This glide's own end: the next step may be taken before it comes, and that one lands by itself.
+    const done = () => { if (this.touchdown === done) this.settleDown(cancelled); };
+    this.touchdown = done;
+    if (glide) Object.assign(glide, { id: Slide.ID, onfinish: done, oncancel: done });
     // A page that is not painted (a hidden tab) does not finish its animations; whichever comes first lands the card.
     this.win.setTimeout(done, StepCarry.GLIDE + 120);
   }
 
   settleDown(cancelled) {
-    if (this.phase !== "landing") return;   // landed already
-    const list = this.list;
-    this.rung.classList.remove("carried");
-    this.rung.style.removeProperty("--hole-h");
-    list.classList.remove("sorting");
-    this.doc.body?.classList.remove("step-carrying");
-    const after = StepCarry.order(list, this.parts), before = this.before;
-    const changed = !cancelled && after.join("\n") !== before.join("\n");
+    const { list, before } = this, id = this.parts.idOf(this.rung);
+    const change = this.changeOf(list, before).put(id, StepCarry.order(list, this.parts).indexOf(id));
     this.reset();
-    if (changed) this.save(StepCarry.poolOf(list, this.parts), after);
+    if (!cancelled && change.moved) this.save(change); else this.rest();
     this.onMove?.();
   }
 
-  // The caller saves and says what went wrong (PoolCards.sort toasts the refusal); a save that throws
-  // anyway is named in the console, and on every way out the lane is free to draw again.
-  async save(poolId, order) {
-    this.phase = "saving";
-    try {
-      await this.onSort(poolId, order);
-    } catch (err) {
-      globalThis.console?.error?.("step-carry: the new order was not saved", err);
-    } finally {
-      this.phase = "idle";
+  changeOf(list, before) {
+    return new OrderChange(list, StepCarry.poolOf(list, this.parts), before);
+  }
+
+  // One order at a time: the caller compares an order with the one the controller keeps, and that is known by the answer to the last.
+  // The caller saves and says what went wrong (PoolCards.sort toasts the refusal); a save that throws anyway is named in the console.
+  async save(change) {
+    this.changes.push(change);
+    if (this.changes.length > 1) return;   // its turn comes in the loop of the first
+    while (this.changes.length) {
+      const [first] = this.changes;
+      let kept = null;
+      try {
+        kept = await this.onSort(first.owner, first.after);
+      } catch (err) {
+        globalThis.console?.error?.("step-carry: the new order was not saved", err);
+      }
+      this.changes.shift();
+      if (kept === null) this.undo(first);
     }
+    this.rest();
+  }
+
+  // An order the controller did not keep: its step goes back. What has been carried since — let go, by the keyboard, or in the hand now — keeps its
+  // place among the others, on the order without that step's move.
+  undo({ list, before }) {
+    let order = before;
+    for (const later of [...this.changes, this.keyed]) {
+      if (later?.list !== list) continue;
+      later.before = order;
+      order = later.after;
+    }
+    if (this.list === list && this.phase !== "pending") {
+      const id = this.parts.idOf(this.rung), at = StepCarry.order(list, this.parts).indexOf(id);
+      this.before = order;
+      order = OrderChange.placed(order, id, at);
+    }
+    this.lay(list, order);
+    this.settle();   // the seat in the hand may have moved: its card stays under the pointer
+  }
+
+  // On every way out the lane is free to draw again, once the event that ended the carry is over: a click may follow it.
+  rest() {
+    this.win.setTimeout(() => { if (!this.busy) this.onRest(); }, 0);
   }
 
   reset() {
     if (this.frame) this.win.cancelAnimationFrame?.(this.frame);
-    Object.assign(this, { phase: "idle", rung: null, list: null, pointerId: null, frame: 0, scrolling: 0 });
+    this.grip()?.style.removeProperty("pointer-events");
+    this.rung?.classList.remove("carried");
+    this.rung?.style.removeProperty("--hole-h");
+    this.list?.classList.remove("sorting");
+    this.doc.body?.classList.remove("step-carrying");
+    Object.assign(this, { phase: "idle", rung: null, list: null, pointerId: null, frame: 0, scrolling: 0, touchdown: null });
   }
 
   // ── the keyboard ──
 
   // Alt+↑/↓ on a step's grip moves it one place; the order is saved a moment after the last press.
   key(event) {
-    if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key) || this.phase !== "idle") return;
+    if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
     const rung = event.target.closest?.(this.parts.grip)?.closest(this.parts.item);
     const list = rung?.parentElement;
     if (!rung || !list?.matches(this.parts.list)) return;
+    this.touchdown?.();
+    if (this.phase !== "idle") return;
     event.preventDefault();
     const rungs = StepCarry.rungs(list, this.parts), at = rungs.indexOf(rung);
     const to = event.key === "ArrowUp" ? at - 1 : at + 1;
     if (to < 0 || to >= rungs.length) return;
     if (this.keyed && this.keyed.list !== list) this.flush();
-    if (!this.keyed) this.keyed = { list, before: StepCarry.order(list, this.parts) };
+    this.keyed ??= this.changeOf(list, StepCarry.order(list, this.parts));
     Slide.run(rungs.filter((r) => r !== rung), () => list.insertBefore(rung, event.key === "ArrowUp" ? rungs[to] : rungs[to].nextSibling));
+    this.keyed.put(this.parts.idOf(rung), to);
     event.target.focus?.();
     this.win.clearTimeout(this.lazy);
     this.lazy = this.win.setTimeout(() => this.flush(), StepCarry.LAZY);
@@ -312,10 +405,9 @@ export class StepCarry {
   // Saves the keyboard's moves so far as one change of order. Safe to call when there are none.
   flush() {
     this.win.clearTimeout(this.lazy);
-    if (!this.keyed) return;
-    const { list, before } = this.keyed;
+    const { keyed } = this;
+    if (!keyed) return;
     this.keyed = null;
-    const after = StepCarry.order(list, this.parts);
-    if (after.join("\n") !== before.join("\n")) this.save(StepCarry.poolOf(list, this.parts), after);
+    if (keyed.moved) this.save(keyed); else this.rest();
   }
 }

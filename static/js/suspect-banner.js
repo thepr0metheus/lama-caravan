@@ -2,6 +2,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // The banner over the board when a fresh llama.cpp build crashes cells.
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
+import { InPlace } from "./in-place.js";
 import { topology } from "./state.js";
 import { openRestoreBuildModal } from "./system-panels.js";
 import { $, api, escapeHtml } from "./utils.js";
@@ -22,7 +23,6 @@ import { $, api, escapeHtml } from "./utils.js";
  */
 export class LlamaSuspectBanner {
   constructor() {
-    this.shown = "";        // the keys of the rows on screen
     this.done = new Set();  // the keys the operator acted on in this page
   }
 
@@ -51,34 +51,25 @@ export class LlamaSuspectBanner {
       + `${escapeHtml(t("llamaSuspectDismiss"))}</button></div>`;
   }
 
+  /** The rows as the machines tell of them now, written where they stand (in-place.js): the count and the last crash's time move while the incident is the
+   *  same one (issue #764), and the button under the hand stays the same button. Emptied, not only hidden: a check that looks a row up by its data-t must
+   *  not find one nobody can see. */
   render(el = $("llamaSuspectBanner"), topo = topology) {
     if (!el) return;
-    const rows = this.rows(topo);
-    if (!rows.length) {
-      // Emptied, not only hidden: a check that looks a row up by its data-t
-      // must not find one nobody can see.
-      el.innerHTML = "";
-      el.hidden = true;
-      this.shown = "";
-      return;
-    }
-    const shown = rows.map((row) => row.key).join("\n");
-    if (shown === this.shown && !el.hidden) return;   // already on screen
-    this.shown = shown;
-    el.innerHTML = rows.map((row) => this.rowHtml(row)).join("");
-    el.hidden = false;
+    const rows = this.rows(topo), next = el.cloneNode();
+    next.innerHTML = rows.map((row) => this.rowHtml(row)).join("");
+    next.hidden = !rows.length;
+    InPlace.match(el, next);
     const byKey = new Map(rows.map((row) => [row.key, row]));
-    el.querySelectorAll("[data-suspect-restore]").forEach((btn) => {
-      btn.addEventListener("click", () => this.restore(byKey.get(btn.getAttribute("data-suspect-restore")), el, topo));
-    });
-    el.querySelectorAll("[data-suspect-dismiss]").forEach((btn) => {
-      btn.addEventListener("click", () => this.dismiss(byKey.get(btn.getAttribute("data-suspect-dismiss")), el, topo));
-    });
+    el.onclick = ({ target }) => {
+      const { suspectRestore, suspectDismiss } = target.closest("button")?.dataset || {};
+      if (suspectRestore) this.restore(byKey.get(suspectRestore), el, topo);
+      if (suspectDismiss) this.dismiss(byKey.get(suspectDismiss), el, topo);
+    };
   }
 
   // The banner did its job; the confirmation takes over.
   restore(row, el, topo) {
-    if (!row) return;
     this.forget(row, el, topo);
     const cand = row.restoreCandidate || null;
     openRestoreBuildModal(String(cand?.id || ""), cand,
@@ -87,7 +78,6 @@ export class LlamaSuspectBanner {
 
   // The machine remembers it for this build; its next build starts clean.
   dismiss(row, el, topo) {
-    if (!row) return;
     this.forget(row, el, topo);
     api("/api/fleet/llama-suspect-dismiss", { method: "POST", body: JSON.stringify({ hostId: row.hostId }) })
       .catch(() => {});
@@ -95,7 +85,6 @@ export class LlamaSuspectBanner {
 
   forget(row, el, topo) {
     this.done.add(row.key);
-    this.shown = "";
     this.render(el, topo);
   }
 }

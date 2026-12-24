@@ -10,12 +10,12 @@ const entity = (text) => String(text).replace(/&lt;/g, "<").replace(/&gt;/g, ">"
 const camel = (name) => name.replace(/-(\w)/g, (_, c) => c.toUpperCase());
 const dashed = (name) => name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
 
-/** The markup as elements and texts, in their order. */
+/** The markup as elements and texts, in their order. The line's end right after `<textarea>` is no part of its words, as in a browser. */
 export const parse = (html, doc = null) => {
   const root = new El("template-content", {}, doc);
   let into = root;
   for (const m of String(html).matchAll(/<([a-z0-9]+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*(\/?)>|<\/([a-z0-9]+)>|([^<]+)/g)) {
-    if (m[5] !== undefined) { into.appendChild(new Words(entity(m[5]))); continue; }
+    if (m[5] !== undefined) { into.appendChild(new Words(entity(into.tag === "textarea" ? m[5].replace(/^\n/, "") : m[5]))); continue; }
     if (m[4]) {
       for (let one = into; one !== root; one = one.parent) if (one.tag === m[4]) { into = one.parent; break; }
       continue;
@@ -129,6 +129,7 @@ export class El extends Placed {
   get firstElementChild() { return this.children[0] || null; }
   get lastElementChild() { return this.children.at(-1) || null; }
   get nextElementSibling() { const beside = this.parent?.children || []; return beside[beside.indexOf(this) + 1] || null; }
+  get previousElementSibling() { const beside = this.parent?.children || []; return beside[beside.indexOf(this) - 1] || null; }
   get disabled() { return this.hasAttribute("disabled"); }
   set disabled(shut) { if (shut) this.setAttribute("disabled", ""); else this.removeAttribute("disabled"); }
   get hidden() { return this.hasAttribute("hidden"); }
@@ -151,7 +152,10 @@ export class El extends Placed {
   set textContent(text) { this.empty(); if (String(text)) this.appendChild(new Words(String(text))); }
   /** What was in it is on the page no more, the keyboard with it. */
   empty() { for (const one of this.childNodes) one.parent = null; this.childNodes = []; }
-  get value() { return this.typed ?? (this.tag === "textarea" ? this.textContent : this.getAttribute("value") ?? ""); }
+  /** What the markup says a field holds, before anybody typed in it. */
+  get defaultValue() { return this.tag === "textarea" ? this.textContent : this.getAttribute("value") ?? ""; }
+  set defaultValue(text) { if (this.tag === "textarea") this.textContent = text; else this.setAttribute("value", text); }
+  get value() { return this.typed ?? this.defaultValue; }
   set value(text) { this.typed = String(text); this.selectionStart = this.selectionEnd = this.typed.length; }
 
   /** A template keeps what is written in it apart from the page, as the browser's. */
@@ -168,6 +172,8 @@ export class El extends Placed {
     for (const one of [...parse(markup, this.doc)]) this.parent.insertBefore(one, this);
     this.remove();
   }
+  /** Another of its kind with its attributes, on no page and with nothing in it: the copy the code asks for. */
+  cloneNode() { return new El(this.tag, this.attrs, this.doc); }
   appendChild(node) { return this.insertBefore(node, null); }
   /** Markup put at the end of what the element holds: the one place the code asks for. */
   insertAdjacentHTML(place, markup) {
@@ -198,10 +204,10 @@ export class El extends Placed {
   /** The element `selector` names; none is the snapshot's failure: a press happens on what the code drew. */
   hit(selector) { const one = this.querySelector(selector); if (!one) throw new Error(`the page draws no ${selector} to press`); return one; }
 
-  /** The keyboard comes here, and the page hears whom it left and where it is, as in the browser. */
+  /** The keyboard comes here, and the page hears whom it left and where it is, as in the browser. What is put away cannot take it. */
   focus() {
     const left = this.doc.activeElement;
-    if (this.disabled || left === this) return;
+    if (this.disabled || left === this || this.closest("[hidden]")) return;
     this.doc.holds = this;
     if (left !== this.doc.body) this.doc.fire("focusout", { target: left, relatedTarget: this });
     this.doc.fire("focusin", { target: this, relatedTarget: left });

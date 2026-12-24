@@ -44,8 +44,8 @@ class El {
   get offsetTop() { if (this === page.list) return 100; const s = this.parentElement.children; return 100 + s.slice(0, s.indexOf(this)).reduce((a, c) => a + c.h, 0); }
   get offsetHeight() { return this.h; }
   getBoundingClientRect() { return { top: this.parentElement === page.list ? this.offsetTop : this === page.list ? 100 : 0 }; }
-  getAnimations() { return []; }
-  animate(frames, opts) { const a = { frames, opts, id: "", cancel() {}, onfinish: null, oncancel: null }; this.anims.push(a); return a; }
+  getAnimations() { return this.anims.filter((a) => a.running); }
+  animate(frames, opts) { const a = { frames, opts, id: "", running: true, cancel() { a.running = false; a.oncancel?.(); }, onfinish: null, oncancel: null }; this.anims.push(a); return a; }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
   focus() { this.focused += 1; }
 }
@@ -133,8 +133,7 @@ assert.deepEqual(saved, [["work", ["b", "a", "c"]]], "the order it left behind i
 assert.ok(!rungA.classes.has("carried") && !page.list.classes.has("sorting") && !doc.body.classes.has("step-carrying"),
   "landed: the marks come off");
 assert.equal(rungA.style.props["--hole-h"], undefined);
-assert.equal(carry.phase, "saving");
-assert.equal(carry.busy, true, "while the save is out, the lane is not drawn over the new order");
+assert.deepEqual([carry.phase, carry.busy], ["idle", true], "while the save is out the hand is free, and the lane is not drawn over the new order");
 settle(); await Promise.resolve(); await Promise.resolve();
 assert.deepEqual([carry.phase, carry.busy], ["idle", false], "the save answered: the lane may draw again");
 rungA.children[0].anims.at(-1).onfinish?.();
@@ -156,23 +155,24 @@ assert.deepEqual([saved.at(-1)[1], carry.phase], [["c", "b", "a"], "idle"], "neg
 console.error = keepError;
 const mine = errors.filter((e) => e.startsWith("step-carry:"));
 assert.ok(mine.length === 1 && mine[0].includes("not saved") && mine[0].includes("refused"), `the refusal is named, not swallowed (got ${JSON.stringify(mine)})`);
+assert.deepEqual(order(), ["b", "a", "c"], "and the step goes back to where it stood");
 answer = () => Promise.resolve();
 
 // Esc gives the step back: the order it had when it was lifted, nothing saved
 const n = saved.length;
-press(page.grips.a, 200);
+press(page.grips.c, 200);
 fire("pointermove", { clientX: 50, clientY: 105 });
 run();
-assert.deepEqual(order(), ["a", "c", "b"]);
+assert.deepEqual(order(), ["c", "b", "a"]);
 for (const fn of [...win.listeners.keydown]) fn({ key: "Escape", pointerId: undefined, preventDefault() {}, stopPropagation() {} });
-assert.deepEqual(order(), ["c", "b", "a"], "Esc: the steps go back to where they were");
+assert.deepEqual(order(), ["b", "a", "c"], "Esc: the steps go back to where they were");
 tick();
 assert.deepEqual([saved.length, carry.phase], [n, "idle"], "negative: a carry given up saves nothing");
 
 // given up, and the steps could not even be put back (a home that failed): still nothing is saved
 const keepHome = carry.home;
 carry.home = () => {};
-press(page.grips.a, 200);
+press(page.grips.c, 200);
 fire("pointermove", { clientX: 50, clientY: 105 });
 run();
 for (const fn of [...win.listeners.keydown]) fn({ key: "Escape", pointerId: undefined, preventDefault() {}, stopPropagation() {} });
@@ -187,6 +187,7 @@ run();
 page.list.parentElement.detach();
 fire("pointerup", { clientX: 50, clientY: 110 });
 assert.deepEqual([carry.phase, saved.length], ["idle", n], "negative: a carry whose list is gone lands nothing");
+assert.equal(doc.body.classes.has("step-carrying"), false, "and leaves the page without the closed hand it was carried with");
 
 // the keyboard: Alt+↑/↓ on a grip moves the step; one save a moment after the last press
 build(["a", "b", "c"]);
@@ -212,6 +213,193 @@ build(["solo"]);
 const lone = new StepCarry(page.root, { onSort: () => saved.push("lone"), win, doc });
 page.root.listeners.pointerdown[0]({ target: page.grips.solo, button: 0, isPrimary: true, pointerId: 1, clientX: 0, clientY: 120, preventDefault() {} });
 assert.equal(lone.phase, "idle", "negative: a pool of one step has no order to change");
+
+// ── a quick hand (#764): where the button is let go decides, and a carry begun while the last one lands or is being saved is not lost ──
+const settled = () => new Promise((r) => setImmediate(r));
+function hand(ids = ["a", "b", "c"]) {
+  build(ids);
+  Object.assign(win, { timers: [], frames: [], listeners: {} });
+  const h = { sent: [], answers: [], rests: 0 };
+  h.carry = new StepCarry(page.root, { win, doc, onRest: () => { h.rests += 1; },
+    onSort: (_owner, order) => { h.sent.push(order.join("")); return new Promise((resolve, reject) => h.answers.push({ resolve, reject })); } });
+  h.down = (id, y, more = {}) => page.root.listeners.pointerdown[0]({ target: page.grips[id], button: 0, isPrimary: true, pointerId: 1, clientX: 50, clientY: y, preventDefault() {}, ...more });
+  h.to = (y, more = {}) => { fire("pointermove", { clientX: 50, clientY: y, ...more }); run(); };
+  h.up = (y) => fire("pointerup", { clientX: 50, clientY: y });
+  h.esc = () => { for (const fn of [...win.listeners.keydown]) fn({ key: "Escape", pointerId: undefined, preventDefault() {}, stopPropagation() {} }); };
+  h.key = (id, k) => page.root.listeners.keydown[0]({ target: page.grips[id], key: k, altKey: true, preventDefault() {} });
+  h.kept = async () => { h.answers.shift().resolve({ ok: true }); await settled(); };
+  h.refused = async () => { h.answers.shift().resolve(null); await settled(); };
+  h.now = () => order().join("");
+  return h;
+}
+
+// no move of the pointer between the press and the release: the place it was let go at decides
+let h = hand();
+h.down("a", 120); h.up(170);
+assert.equal(h.now(), "bac", "a press let go past b's middle carries a there, though no move was heard");
+tick();
+assert.deepEqual(h.sent, ["bac"], "and the order is saved");
+await h.kept(); tick();
+assert.deepEqual([h.carry.busy, h.rests], [false, 1], "answered: the lane is told once that it may draw");
+h = hand();
+h.down("a", 120); h.up(124); tick();
+assert.deepEqual([h.now(), h.sent, h.carry.phase, h.rests], ["abc", [], "idle", 1], "negative: let go within 5 px of the press it is a plain press; what waited for it may be drawn");
+h = hand();
+h.down("a", 120);
+fire("pointercancel", { clientX: 50, clientY: 170 });
+assert.equal(h.carry.phase, "idle", "negative: a press the browser took away is no carry, wherever it was taken");
+tick();
+assert.deepEqual([h.now(), h.sent], ["abc", []]);
+h = hand();
+h.down("a", 120); h.to(170); h.to(115); h.up(115); tick(); tick();
+assert.deepEqual([h.now(), h.sent, h.rests], ["abc", [], 1], "negative: a step brought back to its own place tells no order");
+
+// the next step is taken while the last one still glides into its place
+h = hand();
+h.down("a", 120); h.up(170);
+assert.equal(h.carry.phase, "landing");
+h.down("c", 200); h.up(110);
+assert.deepEqual([h.now(), h.sent], ["cba", ["bac"]], "the first lands at once and is saved; the second is carried from the order it left");
+tick();
+assert.deepEqual(h.sent, ["bac"], "one save at a time: the second waits for the answer to the first");
+await h.kept();
+assert.deepEqual([h.sent, h.carry.busy, h.rests], [["bac", "cba"], true, 0], "then it is saved; the lane is held to the end");
+await h.kept(); tick();
+assert.deepEqual([h.now(), h.carry.busy, h.rests], ["cba", false, 1]);
+
+// the very card that still glides is taken again: a card in the hand lets the pointer through (its styles), and the grip of one let go does not —
+// its grip alone, the card may still cover the grip of another
+h = hand();
+const cardA = page.list.children[0].children[0], hold = () => page.grips.a.style.props["pointer-events"];
+h.down("a", 120); h.to(170);
+assert.equal(hold(), undefined, "carried, the grip is as its styles say");
+h.up(170);
+assert.deepEqual([hold(), cardA.style.props["pointer-events"]], ["auto", undefined], "let go, its grip can be pressed before the card lands; negative: the rest of the card cannot");
+h.down("a", 170); h.to(200); h.to(210);
+assert.deepEqual([h.now(), cardA.getAnimations().length, cardA.style.transform, hold()], ["bca", 0, "translate(0px, 0px)", undefined],
+  "it goes on in the hand: its glide does not hold it back");
+h.up(210); tick();
+await h.kept(); await h.kept(); tick();
+assert.deepEqual([h.sent, h.now(), hold(), h.carry.busy], [["bac", "bca"], "bca", undefined, false], "both orders are saved, and at rest the grip is as its styles say");
+
+// a glide that was cut short ends nothing after it
+h = hand();
+h.down("a", 120); h.up(170);
+const early = [...win.timers];
+h.down("c", 200); h.up(110);
+for (const timer of early) timer.fn();
+assert.deepEqual([h.carry.phase, h.sent], ["landing", ["bac"]], "negative: the first card's own time does not bring the second one down");
+
+// the next step is taken while the last order is being saved
+h = hand();
+h.down("a", 120); h.up(170); tick();
+h.down("c", 200); h.to(150); h.to(110);
+assert.deepEqual([h.now(), h.carry.phase], ["cba", "carrying"], "a step is carried while the save of the last one is out");
+await h.kept();
+assert.deepEqual([h.now(), h.carry.phase, h.rests], ["cba", "carrying", 0], "its answer moves nothing under the hand, and the lane stays held");
+h.up(110); tick();
+assert.deepEqual(h.sent, ["bac", "cba"]);
+await h.kept(); tick();
+assert.deepEqual([h.carry.busy, h.rests], [false, 1]);
+
+// Esc gives back the step in the hand alone
+h = hand();
+h.down("a", 120); h.up(170); tick();
+h.down("c", 200); h.to(110); h.esc();
+assert.equal(h.now(), "bac", "Esc: c goes back, a stays where it was let go");
+tick(); await h.kept(); tick();
+assert.deepEqual([h.sent, h.now(), h.rests > 0], [["bac"], "bac", true]);
+
+// an order the controller did not keep: its step goes back, and what is in the hand stays in the hand
+h = hand();
+h.down("a", 120); h.up(170); tick();
+h.down("c", 200); h.to(110);
+await h.refused();
+assert.deepEqual([h.now(), h.carry.phase], ["cab", "carrying"], "a goes back before b, c stays in the hand");
+const cardC = page.list.children[0].children[0];
+assert.equal(cardC.style.transform, "translate(0px, -10px)", "and its card stays under the pointer");
+h.up(110); tick();
+assert.deepEqual(h.sent, ["bac", "cab"], "the second order is told without the first move");
+await h.kept(); tick();
+assert.deepEqual([h.now(), h.rests], ["cab", 1]);
+
+// steps of different heights: the one that went back moves the seat in the hand, and the card stays under the pointer
+h = hand();
+page.list.children[1].h = 100;
+h.down("a", 120); h.up(250); tick();
+h.down("c", 260); h.to(210);
+assert.deepEqual([h.now(), h.carry.card().style.transform], ["bca", "translate(0px, -10px)"]);
+await h.refused();
+assert.deepEqual([h.now(), h.carry.card().style.transform], ["acb", "translate(0px, 50px)"], "its seat went 60 px up: over it stands a, and not b");
+h.esc(); tick();
+
+// the same with the second order waiting for its turn; and both refused
+h = hand();
+h.down("a", 120); h.up(170); tick();
+h.down("c", 200); h.up(110); tick();
+await h.refused();
+assert.deepEqual([h.now(), h.sent], ["cab", ["bac", "cab"]], "an order that waited is told without the move that was refused");
+await h.refused(); tick();
+assert.deepEqual([h.now(), h.carry.busy, h.rests], ["abc", false, 1], "both refused: the steps stand as they stood");
+h = hand();
+h.down("a", 120); h.up(170); tick();
+h.down("a", 160); h.up(210); tick();
+await h.refused();
+assert.deepEqual([h.now(), h.sent], ["bca", ["bac", "bca"]], "the same step carried twice: its last place is what the person meant");
+await h.kept(); tick();
+
+// a save that throws is a refusal too
+h = hand();
+const loud = []; console.error = (...args) => loud.push(args.map(String).join(" "));
+h.down("a", 120); h.up(170); tick();
+h.answers.shift().reject(new Error("gone")); await settled(); tick();
+console.error = keepError;
+assert.deepEqual([h.now(), h.carry.busy, h.rests, loud.filter((line) => line.startsWith("step-carry:")).length], ["abc", false, 1, 1]);
+
+// the keyboard does not wait for the save of the last order either
+h = hand();
+h.down("a", 120); h.up(170); tick();
+h.key("c", "ArrowUp");
+assert.equal(h.now(), "bca", "Alt+↑ moves c while the save is out");
+tick();
+assert.deepEqual(h.sent, ["bac"]);
+await h.refused();
+assert.deepEqual([h.now(), h.sent], ["acb", ["bac", "acb"]], "and its order is told without the refused one");
+await h.kept(); tick();
+assert.deepEqual([h.now(), h.rests], ["acb", 1]);
+h = hand();
+h.down("a", 120); h.up(170);
+h.key("c", "ArrowUp");
+assert.deepEqual([h.now(), h.sent], ["bca", ["bac"]], "nor for the last card to land");
+await h.refused();
+assert.equal(h.now(), "acb", "refused before the keyboard's order is told: its moves stay, on the order without the refused one");
+tick();
+assert.deepEqual(h.sent, ["bac", "acb"]);
+await h.kept(); tick();
+h = hand();
+h.key("c", "ArrowUp"); h.key("c", "ArrowDown"); tick();
+assert.deepEqual([h.now(), h.sent, h.carry.busy], ["abc", [], false], "negative: moved up and down again, nothing is told");
+h = hand();
+h.key("c", "ArrowUp"); h.key("c", "ArrowUp"); h.key("b", "ArrowUp"); h.key("c", "ArrowDown");
+assert.equal(h.now(), "bca");
+tick(); await h.refused(); tick();
+assert.deepEqual([h.sent, h.now()], [["bca"], "abc"], "a few presses are one order, and one refusal gives all of them back");
+
+// the keyboard goes on in another list: each list has an order of its own
+h = hand(["a", "b"]);
+const other = page.root.appendChild(new El("subscription-pool", { poolId: "night" })).appendChild(new El("pool-ladder"));
+for (const id of ["x", "y"]) page.grips[id] = other.appendChild(new El("pool-rung")).appendChild(new El("pool-step", { poolStep: id })).appendChild(new El("pool-grip", { poolGrip: "" }));
+const owners = []; h.carry.onSort = async (owner, ids) => { owners.push([owner, ids.join("")]); return {}; };
+h.key("b", "ArrowUp"); h.key("y", "ArrowUp"); tick(); await settled();
+assert.deepEqual(owners, [["work", "ba"], ["night", "yx"]]);
+
+// the button let go where the page could not hear it: the step stays where it was last seen, and the next click is nobody's carry
+h = hand();
+h.down("a", 120, { buttons: 1 }); h.to(170, { buttons: 1 });
+h.to(400, { buttons: 0 });
+assert.deepEqual([h.now(), h.carry.phase], ["bac", "landing"], "a move with no button held: the step was let go");
+tick();
+assert.deepEqual(h.sent, ["bac"]);
 
 // Slide: what moved slides from where it was seen; what did not move does not
 build(["a", "b"]);

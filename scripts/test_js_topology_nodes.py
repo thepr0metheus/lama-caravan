@@ -227,7 +227,7 @@ const CW = (html) => {
                                   details: [...log.matchAll(/<span class="cw-ev-detail">([^<]*)<\/span>/g)].map((m) => m[1]),
                                   empty: log.split('<section class="cw-sec cw-tail"')[0].includes('<p class="cw-empty">') },
     overviewEmpty: (h.match(/<p class="cw-empty" data-details-empty>([^<]*)<\/p>/) || [])[1] ?? null,
-    tail: (h.match(/data-cell-log-view="([^"]*)" data-cell-log-live="([^"]*)"/) || []).slice(1),
+    tail: (h.match(/data-cell-log-view="([^"]*)" data-cell-log-live="([^"]*)" data-cell-log-fell="([^"]*)"/) || []).slice(1),
     chat: (h.match(/data-cell-chat-view="([^"]*)" data-cell-chat-carried="([^"]*)" data-t="cell-chat" data-t-id="[^"]*" data-t-state="([a-z]+)"/) || []).slice(1),
     chatPage: (h.match(/class="cw-chat-page" href="([^"]*)"/) || [])[1] ?? "",
     chatModel: (h.match(/data-cell-chat-model="([^"]*)"/) || [])[1] ?? null,
@@ -4107,10 +4107,11 @@ PINS += [
      "negative: у стоящей ячейки с моделью слов «чисел нет: нет модели» нет — её состояние говорит «Состояние»"),
     ("win_log_tail_running_and_parked",
      "",
-     '[CW(drawDetails(node, mk({ phase: "running" }), { fold: true })).tail, CW(drawDetails(node, mk({ phase: "stopped" }), { fold: true })).tail]',
-     '[["c22001","1"],["c22001",""]]',
+     '[CW(drawDetails(node, mk({ phase: "running" }), { fold: true })).tail, CW(drawDetails(node, mk({ phase: "stopped" }), { fold: true })).tail, '
+     'CW(drawDetails(node, mk({ phase: "error", crash: { count: 2, at: "2026-12-24T13:09:32+0400", reason: "E oom" } }), { fold: true })).tail]',
+     '[["c22001","1",""],["c22001","",""],["c22001","","2026-12-24T13:09:32+0400"]]',
      "positive: во вкладке «Журнал» — журнал сервера с машины (cell-log.js); у работающей он помечен живым — тик его перечитывает, "
-     "у стоящей — нет"),
+     "у стоящей — нет; у упавшей назван момент падения: новое падение — журнал читается снова (#764)"),
     ("win_log_tail_not_for_reserved_or_engine",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }, { id: "ollama", engineCell: true, labelKey: "engineOllama", icon: "🟠" }] }); const withEngine = { ...node, engines: [ENG({ models: [MDL({ loaded: true })] })] };',
      '[CW(drawDetails(node, { cellId: "c22001", port: null, isSlot: true, phase: "reserved" }, { fold: true })).tail, (h => [CW(h).runner, CW(h).tail])(drawDetails(withEngine, mk({ phase: "running", slotConfig: { RUNNER: "ollama", ENGINE_MODEL: "qwen3:8b", ENGINE_PORT: "11434" } }), { fold: true }))]',
@@ -5478,7 +5479,7 @@ PINS += [
     ("server_detail_reads_the_model_comment_whole",
      _DETAIL + ' const at = (notes) => { board([mk({ phase: "stopped" })], { cellModelNotes: notes, cellNotes: { c22001: "of <mine>" } }); return ServerDetail.rows("c22001"); };'
      ' const whole = at({ c22001: "Whole <b>text</b>, all of it." }), bare = at({});',
-     '[whole.map(({ id }) => id), whole[2].html.replace(/^<span data-t="cell-model-note-full" title="[^"]*">|<\\/span>$/g, ""), /<textarea class="nsd-note-input"[^>]*>([^<]*)</.exec(whole[1].html)[1],'
+     '[whole.map(({ id }) => id), whole[2].html.replace(/^<span data-t="cell-model-note-full" title="[^"]*">|<\\/span>$/g, ""), /<textarea class="nsd-note-input"[^>]*>\\n([^<]*)</.exec(whole[1].html)[1],'
      ' whole[1].html.includes("data-cell-note-save"), bare.map(({ id }) => id)]',
      json.dumps([["state", "note", "model"], "Whole &lt;b&gt;text&lt;/b&gt;, all of it.", "of &lt;mine&gt;", True, ["state", "note"]]),
      "positive: the details of a build read the model's comment whole (not two lines), escaped, after the build's own note, which is still there to write in; "
@@ -5514,6 +5515,22 @@ PINS += [
      "упавшая сборка говорит в «Состоянии», отчего она упала: причину словами читателя (их даёт CellError, и строку лога, которая называет её точнее, он читает тоже), и слова самой машины "
      "без разметки. Группа не дала машине поднять модель — сказано и это; отказ без ключа — словами контроллера. Причины в логе нет — так и сказано. "
      "negative: стоит, работает, запускают, удаляют — о прошлом падении ни слова"),
+    # Issue #764: the board draws a card anew when its fingerprint moves. A word of a failure the fingerprint does not know stays the last one's on the page.
+    ("a_failure_and_its_fingerprint_move_together",
+     _DETAIL + ' const { CellError } = await import(pathToFileURL(process.env.JS_ROOT + "/cell-error.js").href);'
+     ' const says = (row) => { board([row]); return drawPair(node, row) + m.nodeServerCardHtml(node, row, { fold: true }) + ServerDetail.rows("c22001").map((one) => one.html).join(""); };'
+     ' const both = (was, now) => { const a = mk({ model: "", ...was }), b = mk({ model: "", ...was, ...now }); return [says(a) !== says(b), CellError.fingerprint(a) !== CellError.fingerprint(b)]; };'
+     ' const crash = { count: 1, at: "T1", reason: "r1", tail: "l1", kind: "gpu-oom" }, fell = { phase: "error", lastError: "out of memory", crash }, fallen = (over) => both(fell, { crash: { ...crash, ...over } });'
+     ' const raised = { phase: "warming", crash: { ...crash, retryTry: 2 }, status: { phase: "warming", lastError: { detail: "d1", tail: "t1" } } }, before = (over) => both(raised, { status: { phase: "warming", lastError: { ...raised.status.lastError, ...over } } });'
+     ' globalThis.__both = { why: both(fell, { lastError: "died of SIGSEGV" }), count: fallen({ count: 2 }), at: fallen({ at: "T2" }), reason: fallen({ reason: "r2" }), tail: fallen({ tail: "l2" }), refused: fallen({ refused: { error: "no place" } }),'
+     ' retry: fallen({ retryTry: 2 }), attempt: both(raised, { crash: { ...crash, retryTry: 3 } }), detail: before({ detail: "out of memory" }), lines: before({ tail: "t2" }), broken: both({ phase: "broken", status: { phase: "broken", error: "e1" } }, { status: { phase: "broken", error: "e2" } }),'
+     ' runs: both({ phase: "running", crash }, { crash: null }), kind: fallen({ kind: "gpu-hang" }), gaveUp: fallen({ gaveUp: true }), inRow: fallen({ failedInRow: 4 }), note: both({ ...raised, phase: "starting" }, { status: { ...raised.status, progressNote: "loading 7 of 9" } }), same: fallen({}) };',
+     '__both',
+     json.dumps({**{name: [True, True] for name in ("why", "count", "at", "reason", "tail", "refused", "retry", "attempt", "detail", "lines", "broken", "runs")},
+                 **{name: [False, False] for name in ("kind", "gaveUp", "inRow")}, "note": [True, False], "same": [False, False]}),
+     "issue #764: каждое слово о сбое, которое видно в карточке, в строке, на шаге «Питание», в журнале и в «Подробностях сборки», двигает отпечаток доски: причина, её время, счёт, строки лога, отказ "
+     "поднимать дальше, номер следующей попытки, чем кончилась прежняя, слова сломанной сборки, удачный запуск. negative: чего страница не говорит, отпечаток не двигает. Ход запуска меняется "
+     "с каждым опросом: его страница пишет на месте, и в отпечатке его нет"),
 ]
 
 

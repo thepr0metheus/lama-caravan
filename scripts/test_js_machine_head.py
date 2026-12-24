@@ -2112,6 +2112,16 @@ const paneRoot = () => {
     return [now === old, now?.id || now?.tagName, now?.value ?? null, now?.selectionStart ?? null, now?.selectionEnd ?? null];
   };
   out.settingTyping = { kept: drawnOver("345", stage("345")), spaced: drawnOver("12345", stage("12 345")), gone: drawnOver("345", stage("345", ["context"])).slice(0, 2) };
+  // Issue #764: a build falls again and again, and each fall draws the page: a list of «⋯» stands open under it, and the keyboard stays on the press it was on.
+  const card = (said) => `<div class="node-card"><div class="ui-menu" data-t="machine-menu" data-t-id="box"><button data-ui-menu-toggle aria-haspopup="menu" aria-expanded="false"></button><div class="ui-menu-list" role="menu" hidden></div></div>`
+    + `<button data-machine-chart="node:box:gpu" data-t="machine-map-total" data-t-id="gpu">${said}</button><input data-machine-models-find></div>`;
+  const falls = (where) => {
+    const page = new Page(`<main>${card("one")}</main>`), root = page.hit("main"), list = page.hit('[role="menu"]');
+    list.hidden = false; list.previousElementSibling.setAttribute("aria-expanded", "true"); page.hit(where).focus();
+    M.MachinePanes.replace(root, card("two"));
+    return [page.activeElement.dataset.t ?? Object.keys(page.activeElement.dataset)[0] ?? null, page.hit("[data-machine-chart]").textContent, page.hit('[role="menu"]').hidden, page.hit("[data-ui-menu-toggle]").getAttribute("aria-expanded")];
+  };
+  out.fallsUnderHand = ["[data-machine-chart]", "[data-ui-menu-toggle]", "[data-machine-models-find]"].map(falls);
   const mk = (sel, id) => ({ dataset: { launchValue: id }, selectionStart: 4, selectionEnd: 4, focused: 0,
     matches: (s) => s === sel, focus() { this.focused += 1; }, setSelectionRange(a, b) { this.caret = [a, b]; } });
   const doc = { activeElement: null };
@@ -3904,6 +3914,8 @@ def main():
           "issues #33, #682, #752: a setting's field under the hand survives the page's redraw — the fresh one of the same setting takes the keyboard, "
           "its caret and the typed text; negative: a setting that is gone gives the keyboard to the first press left, never to the body "
           f"(получено {got['settingTyping']})")
+    check(got["fallsUnderHand"] == [[where, "two", False, "true"] for where in ("machine-map-total", "uiMenuToggle", "machineModelsFind")],
+          f"issue #764: страницу нарисовали заново под рукой — список «⋯» машины стоит открытым, клавиатура на той же цифре шапки, на том же «⋯», а у поля поиска — как было (получено {got['fallsUnderHand']})")
     check(got["findTyping"]["caret"] == [2, 5] and got["findTyping"]["focused"] == 1,
           "the list's search box keeps its own caret carry")
     check(got["noTyping"] is None, "negative: nothing focused — nothing carried, resume is a no-op")

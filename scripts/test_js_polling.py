@@ -214,6 +214,26 @@ PINS = [
     })()''', '[[true,true,true,["patched","talk"]],[true,true,true,["patched","talk"]]]',
      "both monitors publish before a delayed preview and the preview paints itself: the block first, then the conversation over it — its words are the groups', though the block is the same (#746)"),
 
+    # Issue #764: the reading of the groups wrote the block of a machine's page over its own beat, whatever the board waited for. A tab of its Power step held down
+    # through it was another button when it was let go, and the click never came.
+    ("a_press_holds_the_groups_block", "", '''await (async()=>{
+      const {BOARD_VIEW:b}=await import(pathToFileURL(process.env.JS_ROOT+"/board-view.js").href);
+      const {CELL_CHAT}=await import(pathToFileURL(process.env.JS_ROOT+"/cell-chat.js").href), brought=CELL_CHAT.page.mounted;
+      const read=async(held)=>{
+        reset(); st.ui.latestOnDemand=null;
+        __fetchReply["/api/on-demand/groups?hostId=box&transfers=1"]={groups:[],transferVersion:1};
+        __stubReturns["topology-render.pressHeld"]=()=>held;
+        for (const name of ["patchMachinePage","applyTopologyUpdate"]) __stubReturns["topology-render."+name]=rec(name);
+        await m.refreshOnDemand("preview");
+        return named();
+      };
+      try {
+        b.machine="box"; CELL_CHAT.page.mounted=()=>rec("talk")();
+        return [await read(true),await read(false)];
+      } finally { b.machine=null; st.ui.latestOnDemand=null; CELL_CHAT.page.mounted=brought; reset(); }
+    })()''', '[["applyTopologyUpdate","talk"],["patchMachinePage","talk"]]',
+     "issue #764: нажатая кнопка блока не заменяется чтением групп: блок ждёт конца нажатия вместе с доской, и щелчок доходит; negative: без нажатия он пишется сразу"),
+
     ("group_pages", "", '''await (async()=>{
       const path="/api/on-demand/groups", route=window.ROUTER_STANDALONE;
       try {

@@ -594,6 +594,49 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
     "negative: a press nobody sees is passed by, its neighbour in sight is found");
 }
 
+// ── what a hand holds anywhere on the page, across a drawing of it (issue #764): the press under the keyboard, the lists that stand open, the rows unfolded ──
+{
+  const { Page } = await import('./_js_dom.mjs'), { HeldPress } = await import('../static/js/held-control.js'), { Menu } = await import('../static/js/ui-parts.js'), { UI_MENUS } = await import('../static/js/ui-menus.js');
+  const menu = (hook, id, more = {}) => new Menu({ label: "More", items: [{ text: "Stop", attrs: `data-t="${hook}-stop" data-t-id="${id}"` }], attrs: `data-t="${hook}" data-t-id="${id}"`, ...more }).html();
+  const own = '<button data-cell-window-more="c1" data-t="cell-details-more" data-t-id="c1" aria-haspopup="menu" aria-expanded="false">⋯</button><div class="cwh-menu" role="menu" hidden><a>Note</a></div>';
+  const drawn = (said, { groups = ["g1", "g2"], rows = ["r1", "r2"] } = {}) => `<header>${menu("machine-menu", "box")}<button data-machine-chart="node:box:gpu" data-t="machine-map-total" data-t-id="gpu">${said}</button><button class="bare">bare</button></header>`
+    + `<section data-t="machine-build" data-t-id="c1"><nav>${own}</nav><div data-t="machine-build-stage" data-t-id="place"><button data-t="machine-build-cargo" data-t-id="c1">c1</button>${own}</div>`
+    + `${rows.map((id) => `<details data-reasoning-request="${id}"><summary>${id}</summary></details>`).join("")}</section>${groups.map((id) => menu("group", id, { over: true })).join("")}`;
+  const called = (el) => { const of = el.closest("[data-t-id]"); return el.id ? `#${el.id}` : `${el.dataset.t ?? of.dataset.t} ${of.dataset.tId}${el.closest('[data-t="machine-build-stage"]') ? " on the stage" : ""}`; };
+  const MACHINE = '[data-t="machine-menu"]', G1 = '[data-t="group"][data-t-id="g1"]', open = (page, where) => { const more = page.hit(`${where} [aria-haspopup="menu"]`); UI_MENUS.show(more.nextElementSibling, more); return more; };
+  /** The page as `hand` leaves it, drawn anew: what has the keyboard, which lists stand open and which presses say so, which rows are unfolded. `meanwhile`: what else the drawing does. */
+  const over = (hand, { meanwhile = () => {}, ...next } = {}) => {
+    const page = new Page(`<main>${drawn("one")}</main><button id="aside"></button>`), root = page.hit("main");
+    hand(page);
+    const held = new HeldPress(root);
+    root.innerHTML = drawn("two", next);
+    meanwhile(page);
+    held.back(root);
+    const at = page.activeElement;
+    return { at: at === page.body ? null : called(at), lists: page.querySelectorAll('[role="menu"]').filter((list) => !list.hidden).map(called), said: page.querySelectorAll('[aria-expanded="true"]').map(called),
+      rows: page.querySelectorAll("details[open]").map((row) => row.dataset.reasoningRequest) };
+  };
+  const at = (where, more) => over((page) => page.hit(where).focus(), more).at;
+  const presses = { '[data-t="machine-map-total"]': "machine-map-total gpu", [`${MACHINE} button`]: "machine-menu box", '[data-t="machine-build-cargo"]': "machine-build-cargo c1 on the stage", "nav button": "cell-details-more c1",
+    '[data-t="machine-build-stage"] [data-cell-window-more]': "cell-details-more c1 on the stage", [`${G1} button`]: "group g1" };
+  assert.deepEqual(Object.keys(presses).map((where) => at(where)), Object.values(presses), "the press the keyboard is on is found by its name; of two by one name, the one that stands where that one stood");
+  assert.deepEqual([at(".bare"), at(`${G1} button`, { groups: ["g2"] }), at("#aside")], [null, null, "#aside"],
+    "negative: a press that says no name, or that the drawing has no more, is not guessed at; the keyboard outside of the drawing stays there");
+  assert.equal(at(`${MACHINE} button`, { meanwhile: (page) => page.hit('[data-t="machine-build-cargo"]').focus() }), "machine-build-cargo c1 on the stage", "negative: whom the drawing itself gave the keyboard keeps it");
+  const shown = (...lists) => ({ lists, said: lists });
+  const lists = (hand, more) => { const { lists, said } = over(hand, more); return { lists, said }; };
+  assert.deepEqual([MACHINE, "nav", G1].map((where) => lists((page) => open(page, where))), [shown("machine-menu box"), shown("machine-build c1"), shown("group g1")].map((want, n) => (n === 1 ? { lists: ["machine-build c1"], said: ["cell-details-more c1"] } : want)),
+    "a list that stood open stands open again, and its press says so");
+  assert.deepEqual(over((page) => { open(page, MACHINE); open(page, "nav"); page.hit('[data-t="machine-menu-stop"]').focus(); }), { at: "machine-menu-stop box", lists: ["machine-menu box", "machine-build c1"], said: ["machine-menu box", "cell-details-more c1"], rows: [] },
+    "the keyboard in an open list: the list is open first, then the same press of it has the keyboard");
+  assert.deepEqual([lists(() => {}), lists((page) => open(page, G1), { groups: ["g2"] })], [shown(), shown()], "negative: a list that was shut stays shut, and one that is gone opens nobody else's");
+  let times = 0;
+  over((page) => open(page, G1), { meanwhile: (page) => { const list = open(page, G1).nextElementSibling; list.showPopover = () => { times += 1; }; } });
+  assert.equal(times, 0, "negative: a list the drawing has open already is not shown twice");
+  const unfolded = (more) => over((page) => page.hit('[data-reasoning-request="r2"]').setAttribute("open", ""), more).rows;
+  assert.deepEqual([unfolded(), unfolded({ rows: ["r1"] })], [["r2"], []], "a row a person unfolded is unfolded again, and no other; negative: one that is gone unfolds nothing");
+}
+
 // ── the stage ──
 {
   const drawn = [];

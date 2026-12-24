@@ -35,7 +35,7 @@ export class CellLog {
     // cellId → {state, run, runs, lines, error, at, reading}; `reading` — the read under way: which run, and whether the page asked for it itself.
     this.cells = new Map();
     this.places = new Map();   // cellId → where its lines are read (log-scroll.js): at their end, or at the line the person scrolled to
-    this.on = "";              // the log that stood on the page at the last look, and whether its assembly ran
+    this.on = "";              // the log that stood on the page at the last look, whether its assembly ran, and the fall it was at
     this.bound = false;
   }
 
@@ -63,14 +63,14 @@ export class CellLog {
   /** The run the choice stands at: the one that was read, or the one the person has just picked, which is on its way. */
   static chosen(s) { return s.reading?.run || s.run; }
 
-  /** The Log tab's section of cell `cellId`. `live`: the cell runs, so its present run grows and is read again while shown. Its name is for a
-   *  reader of the screen: who looks has it on the tab. */
-  html(cellId, { live = false } = {}) {
+  /** The Log tab's section of cell `cellId`. `live`: the cell runs, so its present run grows and is read again while shown. `fell`: the moment of its last
+   *  fall, whose words stand over these lines (issue #764). Its name is for a reader of the screen: who looks has it on the tab. */
+  html(cellId, { live = false, fell = "" } = {}) {
     const s = this.of(cellId);
     const k = escapeHtml(String(cellId));
     const H = CellLog.HOOKS;
     const open = `<section class="cw-sec cw-tail" aria-label="${escapeHtml(t("cwLogTailTitle"))}"${s.reading && !s.reading.quiet ? ' aria-busy="true"' : ""}`
-      + ` data-cell-log-view="${k}" data-cell-log-live="${live ? "1" : ""}" data-t="${H.view}" data-t-id="${k}" data-t-state="${s.state}">`;
+      + ` data-cell-log-view="${k}" data-cell-log-live="${live ? "1" : ""}" data-cell-log-fell="${escapeHtml(fell)}" data-t="${H.view}" data-t-id="${k}" data-t-state="${s.state}">`;
     const read = (hook, attr, words) => `<button type="button" class="cw-btn" ${attr}="${k}" data-t="${hook}" data-t-id="${k}">${escapeHtml(words)}</button>`;
     if (s.state === "idle") {
       return `${open}<p class="cw-empty">${escapeHtml(t("cwLogTailLead"))}</p>`
@@ -133,7 +133,7 @@ export class CellLog {
     if (!view) return;
     const place = this.placeOf(cellId), held = doc.activeElement, inside = view.contains(held);
     place.remember(view.querySelector(CellLog.LINES));
-    InPlace.write(view, this.html(cellId, { live: view.dataset.cellLogLive === "1" }));
+    InPlace.write(view, this.html(cellId, { live: view.dataset.cellLogLive === "1", fell: view.dataset.cellLogFell }));
     place.restore(view.querySelector(CellLog.LINES));
     // What a list has chosen is its value and not its markup, once a hand was on it (in-place.js).
     const pick = view.querySelector("[data-cell-log-run]");
@@ -142,8 +142,9 @@ export class CellLog {
   }
 
   /** The log the page shows, followed: after every drawing of the launch block (machine-build.js `mounted`) and on the poll's tick. It is read
-   *  when it comes onto the page — its tab was opened, its step or its assembly come back to, or the assembly started or stopped under it, so
-   *  its last words are there —, and every EVERY_MS while the assembly runs and its present run is chosen: an earlier one does not change.
+   *  when it comes onto the page — its tab was opened, its step or its assembly come back to, or the assembly started, stopped or fell under it, so
+   *  its last words are there: a start that falls again and again never ran (issue #764) —, and every EVERY_MS while the assembly runs and its present
+   *  run is chosen: an earlier one does not change.
    *  Nothing is read when the page shows no log (issue #676). */
   follow(doc = globalThis.document) {
     const view = doc?.querySelector?.(CellLog.SHOWN);
@@ -151,7 +152,7 @@ export class CellLog {
       this.on = "";
       return null;
     }
-    const cellId = view.dataset.cellLogView, live = view.dataset.cellLogLive === "1", s = this.of(cellId), on = `${cellId} ${live}`;
+    const { cellLogView: cellId, cellLogLive, cellLogFell } = view.dataset, live = cellLogLive === "1", s = this.of(cellId), on = `${cellId} ${live} ${cellLogFell}`;
     this.placeOf(cellId).drawn(view.querySelector(CellLog.LINES));
     // One read at a time: what came onto the page meanwhile is read after it.
     if (s.reading) return null;

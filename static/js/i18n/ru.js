@@ -4133,6 +4133,8 @@ export default {
   cellNoteChange: "Нажмите, чтобы изменить заметку",
   cellNotePrompt: "Заметка к сборке {cell} — ваши слова, видны в её строке и на её карточке (не больше {most} знаков; пусто — убрать):",
   cellNoteRemoved: "Заметка убрана",
+  cellNoteNow: "Сейчас сохранено: «{note}»",
+  cellNoteNowNone: "Сейчас заметки нет",
   cellModelNoteTip: "Комментарий к модели, один на все её кванты. Его пишут на странице «Модели».",
   spendWindow: "{days} дней через караван",
   spendReqTok: "{req} запр. · {tok} ток.",

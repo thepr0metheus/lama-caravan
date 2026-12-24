@@ -110,7 +110,7 @@
 .setting-row { display: grid; grid-template-columns: 24px minmax(130px, 235px) 238px minmax(60px, 1fr) minmax(90px, 1fr); align-items: center; column-gap: 10px; box-sizing: border-box; height: 32px; padding: 0 16px 0 10px; }
 .setting-row.is-main { height: 33px; }
 .setting-row:hover { background: color-mix(in srgb, var(--ui-text) 3.5%, transparent); }
-.setting-row.is-changed { background: color-mix(in srgb, var(--ui-busy) 11%, transparent); }
+.setting-row.is-changed, .setting-group.is-details dl > .is-changed { background: color-mix(in srgb, var(--ui-busy) 11%, transparent); }
 /* Wide enough for the seven variants of «KV cache type» side by side. */
 @container settings-step (min-width: 1301px) {
   .setting-row { grid-template-columns: 24px minmax(130px, 235px) minmax(190px, 360px) minmax(60px, 1fr) minmax(90px, 1fr); }
@@ -236,9 +236,11 @@ button.sn-advice:hover { color: var(--ui-text); }
 .setting-press { flex: none; min-height: 0; margin: 0; padding: 3px var(--ui-s1); border: 0; border-radius: var(--ui-r1); background: none; color: var(--ui-act-strong); font: 600 var(--ui-fs-fact)/18px var(--ui-font); text-decoration: none; white-space: nowrap; }
 .setting-press:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-.setting-group.is-details dl { display: grid; gap: 6px; margin: 0; padding: 2px 16px var(--ui-s2); }
-.setting-group.is-details dl > div { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: var(--ui-s1) 14px; }
+.setting-group.is-details dl { display: grid; margin: 0; padding-bottom: 5px; }
+.setting-group.is-details dl > div { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: var(--ui-s1) 14px; padding: 3px 16px; }
 .setting-group.is-details dt { color: var(--ui-muted); font: 400 var(--ui-fs-fact)/20px var(--ui-font); }
+/* «— not saved yet» after the name makes two lines of it: as high as the field, so that nothing goes down at the first letter typed. */
+.setting-group.is-details .is-changed > dt { line-height: 15px; }
 .setting-group.is-details dd { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--ui-s1) var(--ui-s2); min-width: 0; margin: 0; color: var(--ui-text-dim); font: 400 var(--ui-fs-fact)/20px var(--ui-font); overflow-wrap: anywhere; }
 .setting-group.is-details .nsd-fell { display: grid; flex: 1 0 100%; min-width: 0; margin: 0; }
 .nsd-fell > b { color: color-mix(in srgb, var(--ui-bad) 75%, var(--ui-text)); font-weight: 600; }
@@ -247,6 +249,7 @@ button.sn-advice:hover { color: var(--ui-text); }
   font: 400 var(--ui-fs-fact)/20px var(--ui-font); field-sizing: content; resize: vertical; }
 .nsd-note-input::placeholder { color: var(--ui-muted); }
 .setting-group.is-details .ui-btn { height: 30px; padding: 0 var(--ui-s3); font-size: var(--ui-fs-fact); }
+.setting-group.is-details .bv-saved-now { flex: 1 0 100%; }
 
 /* The engine's own fields stand in the table's place (#650): cell-settings.js brings the one editor here, whose parts fold.css lays. */
 .settings-room[data-cws-half="fields"] .setting-list { padding: 10px var(--ui-s4); }

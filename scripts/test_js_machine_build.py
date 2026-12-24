@@ -768,6 +768,23 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const said = (word) => `<div class="stage-facts"></div><div class="launch-stage-list" data-stage-list><p>${word}</p></div>`, LOG = "[data-stage-list]";
   const reading = (doc) => { doc.hit(LOG).scrollTop = 52; };
   out.powerSaid = drawn(block("running", "power", said("one line")), block("running", "power", said("two lines")), reading, LOG).scroll;
+  // What the hand holds stays, whichever part is written (issue #764): the «⋯» of the build stands open with the keyboard on it, and so does a request a person unfolded.
+  const tools = (words) => `<nav data-t="machine-build-path" data-t-id="c1"><b>${words}</b><div data-build-nodes></div><button data-cell-window-more="c1" data-t="cell-details-more" data-t-id="c1" aria-haspopup="menu" aria-expanded="false"></button>`
+    + '<div class="cwh-menu" role="menu" hidden></div></nav>', asked = (word) => `<b>${word}</b>${["r1", "r2"].map((id) => `<details data-reasoning-request="${id}"></details>`).join("")}`;
+  const kept = (first, next) => {
+    let page;
+    drawn(first, next, (doc) => {
+      page = doc;
+      const more = doc.hit("[data-cell-window-more]");
+      more.nextElementSibling.hidden = false; more.setAttribute("aria-expanded", "true"); more.focus();
+      doc.hit('[data-reasoning-request="r1"]').setAttribute("open", "");
+    });
+    const more = page.hit("[data-cell-window-more]");
+    return { keyboard: page.activeElement.dataset.t ?? null, list: [more.nextElementSibling.hidden, more.getAttribute("aria-expanded")], rows: page.querySelectorAll("details[open]").map((row) => row.dataset.reasoningRequest) };
+  };
+  const was = block("running", "power", asked("one"), tools("one"));
+  out.patchHeld = { path: kept(was, block("running", "power", asked("one"), tools("two"))), stage: kept(was, block("running", "power", asked("two"), tools("one"))), whole: kept(was, block("failed", "power", asked("two"), tools("two"))),
+                    laid: kept(block("running", "params", rows("4096") + asked("one"), tools("one")), block("running", "params", rows("8192") + asked("two"), tools("two"))) };
   out.powerLeft = drawn(block("running", "power", said("one line")), block("running", "talk", said("another step")), reading, LOG).scroll;
 }
 // The live patch writes the block a part at a time: the path when its words change, the stage when its content does — a stage that holds
@@ -780,15 +797,13 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   // Every part written since the start, as the page holds it: a part written once stays the written one.
   const ever = new Set();
   const node = (name, extra = {}) => ({ name, set outerHTML(html) { writes.push([name, html.slice(0, 60)]); ever.add(name); }, ...extra });
-  let stage = node("stage", { dataset: { tId: "engine" }, scrollTop: 77,
-                              querySelectorAll: (sel) => (sel === "[data-reasoning-request][open]" ? [{ dataset: { reasoningRequest: "r1" } }] : []) });
-  const writtenRows = [{ dataset: { reasoningRequest: "r1" }, open: false }, { dataset: { reasoningRequest: "r2" }, open: false }];
+  let stage = node("stage", { dataset: { tId: "engine" }, scrollTop: 77, querySelectorAll: () => [] });
   // The path's room of nodes, scrolled by the operator: a path written again keeps it, and so does a block written whole (the low block,
   // 2026-11-15) — each write a room of its own, as the page's.
   const oldNodes = { scrollTop: 33 }, writtenNodes = { scrollTop: 0 }, wholeNodes = { scrollTop: 0 };
   let path = node("path", { querySelector: (sel) => (sel === "[data-build-nodes]" ? oldNodes : null) });
   let section = node("section", { querySelector: (sel) => (sel === '[data-t="machine-build-path"]' ? path : sel === "[data-build-stage]" ? stage : null) });
-  const written = { stage: { scrollTop: 0, dataset: { tId: "engine" }, querySelectorAll: (sel) => (sel === "[data-reasoning-request]" ? writtenRows : []) },
+  const written = { stage: { scrollTop: 0, dataset: { tId: "engine" }, querySelectorAll: () => [] },
                    path: { querySelector: (sel) => (sel === "[data-build-nodes]" ? writtenNodes : null) } };
   const wrote = (part) => writes.some(([w]) => w === part);
   section.querySelector = (sel) => (sel === '[data-t="machine-build-path"]' ? (wrote("path") ? written.path : path)
@@ -821,15 +836,14 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   // A note alone: an engine's own name is said by the path too (issue #748), and both would be written.
   build.engineCatalog = [{ id: "llama-server", note: "fast", labelKey: "runnerLlama", registered: true }];
   models.patchBuild(root, (el) => bindings.push(el));
-  out.patchStage = { writes: writes.map(([w]) => w), scroll: written.stage.scrollTop, bound: bindings.length, opened: writtenRows.map((row) => row.open) };
+  out.patchStage = { writes: writes.map(([w]) => w), scroll: written.stage.scrollTop, bound: bindings.length };
   // A box of the model's comment is open in the stage and holds the keyboard (issue #186): the board's beat writes the stage
   // again under the operator's hands, and the keyboard and the caret come back to the box that was drawn.
   writes.length = 0;
   const typed = { focused: 0, caret: [] };
   const freshBox = { dataset: { modelTextFor: "Zeta-GGUF", modelTextField: "comment" },
                      focus() { typed.focused += 1; }, setSelectionRange: (a, b) => typed.caret.push(a, b) };
-  written.stage.querySelectorAll = (sel) => (sel === "[data-model-text-input]" ? [freshBox]
-                                              : sel === "[data-reasoning-request]" ? writtenRows : []);
+  written.stage.querySelectorAll = (sel) => (sel === "[data-model-text-input]" ? [freshBox] : []);
   root.ownerDocument.activeElement = { matches: (sel) => sel === "[data-model-text-input]", dataset: { modelTextFor: "Zeta-GGUF", modelTextField: "comment" },
                                        selectionStart: 5, selectionEnd: 5 };
   build.engineCatalog = [{ id: "llama-server", note: "fast", labelKey: "runnerLlama", registered: true },
@@ -2489,10 +2503,11 @@ def section_stage(got):
     check(got["patchPath"] == {"writes": ["path"], "bound": 1, "nodesTop": 33},
           f"сменилось слово пути — переписан путь, и только он: сцену с панелью настроек не пишут под рукой; комната узлов, пролистанная "
           f"оператором, осталась на месте (получено {got['patchPath']})")
-    check(got["patchStage"]["writes"] == ["stage"] and got["patchStage"]["scroll"] == 77 and got["patchStage"]["bound"] == 1
-          and got["patchStage"]["opened"] == [True, False],
-          f"сменилось содержимое сцены того же узла — переписана сцена, прокрутка сохранена, раскрытые оператором запросы сборки остались раскрытыми; "
-          f"negative: нераскрытые не раскрылись (получено {got['patchStage']})")
+    check(got["patchStage"]["writes"] == ["stage"] and got["patchStage"]["scroll"] == 77 and got["patchStage"]["bound"] == 1,
+          f"сменилось содержимое сцены того же узла — переписана сцена, прокрутка сохранена (получено {got['patchStage']})")
+    held = {"keyboard": "cell-details-more", "list": [False, "true"], "rows": ["r1"]}
+    check(got["patchHeld"] == {"path": held, "stage": held, "whole": held, "laid": held},
+          f"#764: блок переписан — путь, сцена, целиком или на месте, — а меню «⋯» сборки стоит открытым, клавиатура на нём, раскрытые человеком запросы раскрыты; negative: нераскрытый не раскрылся (получено {got['patchHeld']})")
     laid = got["settingsLaid"]
     check((laid["stage"], laid["box"], laid["keyboard"], laid["value"], laid["scroll"], laid["bound"]) == (True, True, True, "8192", [41, 41], 1),
           f"#752: доска переписала шаг «Настройки», пока человек печатает: поле, клавиатура, набранное и место списка — те же, ни одного нового элемента (получено {laid})")

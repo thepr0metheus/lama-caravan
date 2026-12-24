@@ -4367,6 +4367,8 @@ export default {
   cellNoteChange: "انقر لتغيير الملاحظة",
   cellNotePrompt: "ملاحظة على التجميع {cell} — كلماتك أنت، تظهر في صفّه وعلى بطاقته (حتى {most} حرفًا؛ الفارغة تُزال):",
   cellNoteRemoved: "أُزيلت الملاحظة",
+  cellNoteNow: "المحفوظ حاليًا: «{note}»",
+  cellNoteNowNone: "المحفوظ حاليًا: بلا ملاحظة",
   cellModelNoteTip: "تعليق على النموذج، واحد لجميع تكميماته. يُكتب في صفحة النماذج.",
   portCloseDefault: "إنه الافتراضي لدى الموجّه.",
   portCloseChoiceLabel: "انقلها إلى",

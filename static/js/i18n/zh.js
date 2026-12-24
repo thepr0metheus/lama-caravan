@@ -4366,6 +4366,8 @@ export default {
   cellNoteChange: "点击修改备注",
   cellNotePrompt: "组装 {cell} 的备注——您自己的话，显示在它的行和卡片上（最多 {most} 个字符；留空即删除）：",
   cellNoteRemoved: "备注已删除",
+  cellNoteNow: "当前已保存：“{note}”",
+  cellNoteNowNone: "当前已保存：无备注",
   cellModelNoteTip: "模型的备注，所有量化版本共用一条。请在“模型”页面填写。",
   portCloseDefault: "它是路由器的默认。",
   portCloseChoiceLabel: "转移到",

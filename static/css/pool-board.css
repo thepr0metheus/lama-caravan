@@ -199,8 +199,10 @@
 /* The row that takes the pool's next request: a wedge enters it from the left, over the frame of one that answers. */
 .pb .pb-row.next { border-color: color-mix(in srgb, var(--accent-strong, var(--accent)) 62%, var(--line)); }
 .pb-next { position: absolute; left: -1px; top: 7px; border: 5px solid transparent; border-right: 0; border-left: 7px solid var(--accent-strong, var(--accent)); }
+/* A finger on it carries the row, it does not scroll the column (issue #764): the browser took the touch away and ended the carry. */
 .pb .pb-row [data-pool-grip] {
   position: absolute; left: 1px; top: 0; bottom: 0; width: 10px; display: grid; grid-template-columns: 100%; place-items: center; color: var(--muted); font-size: 10px; cursor: grab;
+  touch-action: none;
 }
 /* Between the wedge and the number. */
 .pb .pb-row.next [data-pool-grip] { left: 4px; }

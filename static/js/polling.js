@@ -12,7 +12,7 @@ import { setState, state, topology, ui } from "./state.js";
 import { renderProjectGitBranch } from "./system-panels.js";
 import { proxyTelemetrySummary, refreshTopologyActivityState } from "./topology-activity.js";
 import { topologyPointerDrag } from "./topology-dnd.js";
-import { activeView, patchMachinePage, refreshTopology, renderAll } from "./topology-render.js";
+import { activeView, applyTopologyUpdate, patchMachinePage, pressHeld, refreshTopology, renderAll } from "./topology-render.js";
 import { $, api, escapeHtml, toast } from "./utils.js";
 
 export let liveRefreshTimer = null;
@@ -423,7 +423,8 @@ class GroupRead {
     if (ui.latestOnDemand !== held || this.host !== BOARD_VIEW.machine) return false;
     ui.latestOnDemand = { ...result, at: Date.now() };
     if (BOARD_VIEW.isMachine) {
-      patchMachinePage();
+      // What a press holds in the block, written anew, would be another button, and its click would not come: the block waits with the board (issue #764).
+      if (pressHeld()) applyTopologyUpdate(); else patchMachinePage();
       // What becomes of a message to an assembly is the groups' to say, and the block the conversation stands in may be the very same as before.
       CELL_CHAT.page.mounted(document);
     }

@@ -202,11 +202,12 @@ export class CellChat {
     const offId = `cell-chat-off-${k}`;
     const off = open || wait || s.end ? "" : `<p class="cw-empty" id="${offId}">${escapeHtml(t("cwChatOff"))}</p>`;
     const said = over ? escapeHtml(talk.id) : off && offId;
+    // The first line's end after the tag is the browser's own to drop: without it a message that begins with an empty line would be another one in the markup.
     const ask = theirs || cursor
       ? `${off}<textarea class="cw-chat-draft" rows="3" data-cell-chat-draft="${k}" data-t="${H.draft}" data-t-id="${k}"`
         + ` placeholder="${escapeHtml(t(s.vision === false ? "cwChatPlaceholderNoImages" : "cwChatPlaceholder"))}"`
         + ` aria-label="${escapeHtml(t("cwChatDraftLabel"))}"${said ? ` aria-describedby="${said}"` : ""}${s.busy ? " disabled" : ""}>`
-        + `${escapeHtml(s.draft)}</textarea>`
+        + `\n${escapeHtml(s.draft)}</textarea>`
         + this.attachPreview(k, s)
         + `<div class="cw-chat-foot">${this.attachPickHtml(k, s.vision, !!wait || !open)}<span class="cw-chat-memory">${escapeHtml(t("cwChatMemory", { n: String(Math.max(1, Number(carried) || 1)) }))}</span>`
         + `<span class="cw-chat-gap"></span>${clear}<button type="button" class="cw-btn primary" data-cell-chat-send="${k}" data-t="${H.send}"`

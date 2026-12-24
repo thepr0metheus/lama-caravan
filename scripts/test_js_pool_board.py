@@ -243,7 +243,13 @@ const QA = (now = 1000000) => { const s = now / 1000; return {
     upstream: "10.0.0.5:8092/Coder", queue: { since: s - 65, leaveAt: s + 25, leaveTo: "refuse", position: 0 } }] },
   "client-bot": { routeId: "client-bot", active: [{ id: "x1", route: "Bot", phase: "streaming", routedOutputId: "mm:coder", upstream: "10.0.0.5:8092/Coder", slotAt: s - 130 }] } }; };
 const keys = (h, prefix) => (h.match(new RegExp(`data-pb-key="${prefix}([^"]+)"`, "g")) || []).map((x) => x.slice(`data-pb-key="${prefix}`.length, -1));
-const reset = () => { BOARD_CLOCK.offset = 0; st.setTopology(TOPO()); globalThis.__usage.clear(); globalThis.__seen.clear(); globalThis.__drag.active = false; globalThis.__drag.deferred = false; globalThis.__speeds = {}; globalThis.__speedFetches = 0; };
+// The place a board is mounted in, and the caravan with Standart's rows in the order `ids` — as another window, or an answer, may have left it.
+const BOX = () => ({ dataset: {}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], contains: () => false });
+const ROWS = (ids, more = {}) => { const top = TOPO(), [std] = top.pools, by = new Map(std.steps.map((s) => [s.id, s]));
+  Object.assign(std, { steps: ids.map((id) => by.get(id) || { id, kind: "open", enabled: true }), ...more }); return top; };
+const rowsOf = (pools) => pools.find((p) => p.id === "std").steps.map((s) => s.id).join(" ");
+const DRAWS = (then) => { globalThis.__stubReturns["topology-render.renderTopology"] = then; };
+const reset = () => { DRAWS(undefined); BOARD_CLOCK.offset = 0; st.setTopology(TOPO()); globalThis.__usage.clear(); globalThis.__seen.clear(); globalThis.__drag.active = false; globalThis.__drag.deferred = false; globalThis.__speeds = {}; globalThis.__speedFetches = 0; };
 reset();
 
 // A board drawn on the screen, for following a path: the box, the three column bodies, the strip over their foot and the cards, each
@@ -661,7 +667,7 @@ PINS = [
        const [off, refused] = board({ fail: true }); off.win.setTimeout = (fn) => timers.push(fn);
        const none = await off.saveOrder("models", ["cloud:or", "cloud:sub", "node:box"]);
        return [log.calls, log.applied, said.rev, none, refused.notes, off.pending, timers.length]; })()""",
-     '[[["/api/topology/server-order",{"order":["cloud:gone","cloud:sub","node:box","cloud:or"]}]],[{"marker":7}],2,null,["controller is down"],true,1]',
+     '[[["/api/topology/server-order",{"order":["cloud:gone","cloud:sub","node:box","cloud:or"]}]],[{"marker":7}],2,null,["controller is down"],true,0]',
      "новый порядок карточек Models — дверью порядка карточек, ответ рисует доску; карточка, которой нет в колонке, держит своё место, не названная — в конце; "
      "negative: отказ сказан вслух, а доска будет нарисована заново, из того, что хранит контроллер"),
     ("an_empty_column_keeps_its_head_and_says_so_in_its_body",
@@ -1878,21 +1884,61 @@ PINS = [
        return [parts, saved, log.calls, quiet, [unknown, log.calls.length, b.pending, timers.length]]; })()''',
      '[[".pb-seat","[data-pb-list]","[data-pb-card-grip]","eco","pools",true],[true,true],'
      '[["/api/pools/order",{"ids":["eco","std"]}],["/api/consumers/order",{"order":["client-bot","client-hermes"]}]],'
-     '[false,0],[null,2,true,1]]',
+     '[false,0],[null,2,true,0]]',
      "перенос карточки: гнездо, колонка, ручка, id карточки и род колонки; новый порядок — дверью своей колонки: пулы — их id, "
      "клиенты — их id; negative: колонка без двери (наборов больше нет) ничего не шлёт, а доска будет нарисована заново"),
     ("refused_order_draws_again",
      '',
-     '''await (async () => { const timers = []; const [b, log] = board({ fail: true }); b.win.setTimeout = (fn) => timers.push(fn); let drawn = 0;
-       const el = { set innerHTML(v) { drawn += 1; } }; b.root = { querySelector: (s) => (s === "[data-pb-root]" ? el : null) };
-       const r = await b.saveOrder("pools", ["eco", "std"]); const before = [r, log.notes, b.pending, timers.length, drawn];
-       timers.shift()(); const after = [b.pending, drawn];
-       const [g, glog] = board(); g.win.setTimeout = (fn) => timers.push(fn); const rows = [!!(await g.sortRows("std", ["r1", "sub", "r2"])), timers.length,
-         await g.sortRows("std", ["sub"]), timers.length, glog.calls.length];
+     '''await (async () => { let drawn = 0; DRAWS(() => { drawn += 1; }); const [b, log] = board({ fail: true }); b.mount(BOX());
+       const r = await b.cardCarry.onSort("pools", ["eco", "std"]); const before = [r, log.notes, b.pending, drawn];
+       b.cardCarry.onRest(); const after = [b.pending, drawn];
+       const [g, glog] = board(); const rows = [!!(await g.sortRows("std", ["r1", "sub", "r2"])), g.pending, await g.sortRows("std", ["sub"]), g.pending, glog.calls.length];
        return [before, after, rows]; })()''',
-     '[[null,["controller is down"],true,1,0],[false,1],[true,0,null,1,0]]',
+     '[[null,["controller is down"],true,0],[false,1],[true,false,null,true,0]]',
      "отказ контроллера в новом порядке — тост с его словами, и доска перерисована, когда перенос отпустил её: перенесённый порядок не "
      "остаётся на экране сохранённым на вид; строки пула — так же; negative: сохранённый порядок перерисовки не просит"),
+    ("a_row_carried_over_a_page_written_in_place",
+     '',
+     '''await (async () => { const [b, log] = board(); delete b.actions.save; b.mount(BOX());
+       st.setTopology(ROWS(["r2", "sub", "r1"], { contextAuto: false, contextLength: 8192 })); b.paintLive(); const knows = rowsOf(b.actions.pools);
+       await b.carry.onSort("std", ["sub", "r1", "r2"]); const [[path, { pool }]] = log.calls;
+       return [knows, path, pool.steps.map((s) => s.id), pool.contextLength, log.applied.length]; })()''',
+     '["r2 sub r1","/api/pools/save",["sub","r1","r2"],8192,1]',
+     "строки пула переставили в другом окне, и страница записала их на месте; перенос назад уходит на контроллер и сохраняет окно, которое там поставили "
+     "(#764: порядок сравнивали со списком прошлой полной отрисовки, находили «без изменений» и молча теряли)"),
+    ("an_answer_waits_for_the_hand",
+     '',
+     '''await (async () => { const [b, log] = board(), drawn = []; b._apply = null; delete b.actions.save; DRAWS(() => drawn.push(rowsOf(st.topology.pools))); b.mount(BOX());
+       b.applied(ROWS(["r1", "sub", "r2"])); const free = drawn.splice(0);
+       b.carry.phase = "carrying"; b.applied(ROWS(["r2", "r1", "sub"]));
+       const held = [drawn.length, rowsOf(st.topology.pools), rowsOf(b.top.pools), rowsOf(b.actions.pools)];
+       st.setTopology(ROWS(["sub", "r2", "r1"])); b.carry.onRest(); const still = drawn.length;
+       b.carry.phase = "idle"; b.carry.onRest(); b.carry.onRest(); return [free, held, still, drawn, b.pending]; })()''',
+     '[["r1 sub r2"],[0,"r2 r1 sub","r2 r1 sub","r2 r1 sub"],0,["sub r2 r1"],false]',
+     "ответ контроллера, пока в руке следующая строка: его данные страница берёт сразу, а рисует один раз, когда рука пуста, — то, что знает к этому моменту: "
+     "опрос успел принести другой порядок, и ответ его не затирает; negative: рука пуста — ответ рисуется сразу"),
+    ("the_pages_own_drawing_waits_for_the_hand",
+     '',
+     '''(() => { const [b] = board(); let drawn = 0, waited = 0; DRAWS(() => { drawn += 1; }); globalThis.__stubReturns["topology-render.flushPendingTopologyRender"] = () => { waited += 1; }; b.mount(BOX());
+       b.carry.phase = "carrying"; b.carry.onRest(); const held = waited; b.carry.phase = "idle"; b.carry.onRest();
+       delete globalThis.__stubReturns["topology-render.flushPendingTopologyRender"]; return [held, waited, drawn]; })()''',
+     '[0,1,0]',
+     "нажатие кончилось ничем, доска сама ничего не ждёт: отрисовка страницы, которую рука задержала, ложится сразу, а не со следующим опросом; negative: рука занята — ждёт дальше"),
+    ("a_typed_name_waits_with_the_drawing",
+     '',
+     '''await (async () => { const [b] = board(); let drawn = 0; DRAWS(() => { drawn += 1; }); b.mount(BOX()); b.pending = true;
+       b.doc.activeElement = { matches: (s) => s.includes("[data-pb-pool-name]") }; b.root.querySelector = () => ({ querySelectorAll: () => [] });
+       b.carry.onRest(); const typed = [drawn, b.pending]; b.doc.activeElement = null; b.carry.onRest(); return [typed, [drawn, b.pending]]; })()''',
+     '[[0,true],[1,false]]',
+     "перенос кончился, пока набирают имя пула: доска ждёт, пока поле отпустят"),
+    ("rows_changed_while_one_was_carried",
+     '',
+     '''await (async () => { const [b, log] = board(); delete b.actions.save; b.mount(BOX());
+       st.setTopology(ROWS(["sub", "r2"])); await b.carry.onSort("std", ["r2", "sub", "r1"]);
+       st.setTopology(ROWS(["sub", "r3", "r1", "r2"])); await b.carry.onSort("std", ["r1", "sub", "r2"]);
+       return log.calls.map(([, { pool }]) => pool.steps.map((s) => s.id)); })()''',
+     '[["r2","sub"],["r1","r3","sub","r2"]]',
+     "пока строку несли, в другом окне убрали одну строку пула и добавили другую: перенос записан, убранная не возвращается, новая стоит на своём месте"),
     ("arrange_button",
      '',
      '''await (async () => { const [b, log] = board(); await b.click({ target: node({ "data-pb-arrange": "" }), stopPropagation() {} });

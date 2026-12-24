@@ -171,11 +171,18 @@ export class PoolBoard {
     return !!this.drag || !!this.carry?.busy || !!this.cardCarry?.busy || !!switchDrag.active || !!this.schedule.painting;
   }
 
-  // The controller's answer → the page: the page draws itself anew from it.
+  // The controller's answer → the page, which knows at once what it says, and draws itself anew: now, or once the hand is empty, by the newest it knows then.
   applied(top) {
     if (this._apply) { this._apply(top); return; }
     if (top) setTopology(top);
-    renderTopology();
+    if (this.busy) { this.know(topology); this.pending = true; } else renderTopology();
+  }
+
+  // The one picture the board draws and its cards' actions save from: with one of their own, behind a page written in place, a carried order was lost (issue #764).
+  know(top) {
+    this.top = top || {};
+    this.sources.read(this.top);
+    this.actions.set({ pools: this.top.pools || [], accounts: this.top.cloudAccounts || [], runtime: this.top.poolsRuntime || {} });
   }
 
   // ── what the drawing reads ──────────────────────────────────────────
@@ -342,13 +349,9 @@ export class PoolBoard {
 
   // ── drawing ─────────────────────────────────────────────────────────
 
-  // The page draws the board whole (renderTopology), the scrolled box with it: where it stood is read
-  // here, from the box about to be replaced, and given to the new one on mount — a column scrolled to
-  // an account's card jumped back to the top with every drawing (a model added, a cable drawn). Since
-  // 1.3.548 the columns scroll, each on its own, and the box only across: each column's place is kept too.
+  // The page draws the board whole (renderTopology): where the box about to be replaced, and each column in it (1.3.548), was scrolled to is the new one's on mount.
   html(top = topology) {
-    this.top = top || {};
-    this.sources.read(this.top);
+    this.know(top);
     const box = this.root?.querySelector?.("[data-pb-root]");
     this.keyboard = PoolLive.addressOf(this.doc?.activeElement, this.root);
     this.scroll = box ? { top: Number(box.scrollTop) || 0, left: Number(box.scrollLeft) || 0, columns: PoolBoard.columnScrolls(this.root) } : null;
@@ -1268,7 +1271,7 @@ export class PoolBoard {
   // Nothing while something is in the hand: the next beat writes it.
   paintLive() {
     if (!this.root?.querySelectorAll || !this.top || this.busy) return 0;
-    if (topology) this.top = topology;
+    if (topology) this.know(topology);
     this.schedule.set(this.top);
     const reading = this.reading(), painted = this.live.paint(this.root, this.parts(reading));
     if (!painted) return this.paintDock(reading);
@@ -1788,14 +1791,18 @@ export class PoolBoard {
     this.root = container;
     if (!container.dataset.pbBound) {
       container.dataset.pbBound = "1";
-      // The columns scroll, each on its own (1.3.548): a carry that leans on the edge of its column scrolls that
-      // column, and every step of a carry moves the cables of what it carries. The card sways a little to the sides
-      // and no more: a column cuts what stands out of it, and a card is only ever carried along its column.
+      // The columns scroll, each on its own (1.3.548): a carry that leans on the edge of its column scrolls it, and moves the cables of what it carries. A card
+      // sways only a little: a column cuts what stands out of it. The hand empty and every order answered, what waited is drawn once, by the newest known.
       const scroller = (list) => list?.closest?.("[data-pb-scroll]") || container.querySelector?.("[data-pb-root]");
-      this.carry = new StepCarry(container, { onSort: (poolId, ids) => this.sortRows(poolId, ids), win: this.win, doc: this.doc,
-        scroller, sway: PoolBoard.SWAY, onMove: () => this.drawCables() });
-      this.cardCarry = new StepCarry(container, { onSort: (kind, ids) => this.saveOrder(kind, ids), win: this.win, doc: this.doc,
-        parts: PoolBoard.CARDS, scroller, sway: PoolBoard.SWAY, onMove: () => this.drawCables() });
+      const carried = { win: this.win, doc: this.doc, scroller, sway: PoolBoard.SWAY, onMove: () => this.drawCables(),
+        onRest: () => { if (this.pending && !this.busy && !this.typing()) { this.pending = false; renderTopology(); } this.settled(); } };
+      // A row's order goes onto the pool's newest rows: one taken off elsewhere meanwhile does not come back, one added keeps its place.
+      this.carry = new StepCarry(container, { ...carried, onSort: (poolId, ids) => {
+        this.know(topology);
+        const rows = (this.actions.stored(poolId)?.steps || []).map((row) => row.id);
+        return this.sortRows(poolId, ServerOrder.merged(rows, ids.filter((id) => rows.includes(id))));
+      } });
+      this.cardCarry = new StepCarry(container, { ...carried, parts: PoolBoard.CARDS, onSort: (kind, ids) => this.saveOrder(kind, ids) });
       container.addEventListener("pointerdown", (event) => this.press(event));
       container.addEventListener("click", (event) => { this.click(event); });
       container.addEventListener("change", (event) => { this.change(event); });
@@ -1848,8 +1855,6 @@ export class PoolBoard {
       // The monitor read: the cables that carry a request now run their drops (pool-flow.js), and every part that reads otherwise is written over.
       ACTIVITY_SEEN.add(() => { this.paintFlow(); this.paintLive(); });
     }
-    this.actions.set({ pools: this.top?.pools || [], accounts: this.top?.cloudAccounts || [],
-      runtime: this.top?.poolsRuntime || {} });
     this.actions.stepName = (row) => this.rowName(row);
     const box = container.querySelector?.("[data-pb-root]");
     if (box && this.scroll) {
@@ -2763,12 +2768,7 @@ export class PoolBoard {
     return res;
   }
 
-  // A carried order the controller did not keep stayed on the screen and read as saved: the board is
-  // drawn again once the carry has let go — it holds the board until its save is answered.
-  redrawAfterCarry() {
-    this.pending = true;
-    (this.win?.setTimeout?.bind(this.win) || setTimeout)(() => this.settled(), 0);
-  }
+  redrawAfterCarry() { this.pending = true; }   // the order the controller did not keep read as saved: drawn again once the carry has let go (`onRest`)
 
   // "Arrange by the cables" (the owner, 2026-10-12): the models of each account in the order the pools' rows name them — the
   // controller's (/api/pools/arrange). The cables then run alongside one another more than across.

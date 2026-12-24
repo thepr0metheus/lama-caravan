@@ -101,9 +101,14 @@ history filters in history, the account window's busy flag in cloud.
   drops an in-progress drag, so it must not run on every background tick.
 - `refreshTopology()` — `GET /api/topology?since=<the version the page holds>` with `If-None-Match` (`TopologyAsk`, topology-ask.js, issue #85): a 304 keeps the copy, a set of changes is laid over it in one place (`TopologyMerge.apply`, topology-merge.js), a whole picture is taken as it is — the rest of the page always gets a whole picture → `TOPOLOGY_READINGS.land()` (a reading older than what the page holds is dropped: `state.js`) → `applyTopologyUpdate()`, which decides:
   1. user mid-interaction (`topologyPointerDrag`, proxy form open, canvas drag, a text field or a select with the
-     keyboard) → set `_topologyRenderPending` and do nothing; `flushPendingTopologyRender()` runs when the
+     keyboard, a press still down) → set `_topologyRenderPending` and do nothing; `flushPendingTopologyRender()` runs when the
      interaction ends. Two fields put nothing off: one in a block no drawing replaces (`data-survives-render`), and the
-     field of a conversation with a model, which the drawing gives back as it was (`CellChatPage.keeps`, cell-chat-page.js);
+     field of a conversation with a model, which the drawing gives back as it was (`CellChatPage.keeps`, cell-chat-page.js).
+     A press puts the drawing off because what it holds, drawn anew, is another element when it is let go, and the browser
+     sends no click (`pressHeld`, issue #764: «Save note» pressed over a drawing that waited for its field saved nothing, 0 of
+     10). It is read off the browser's own `:active` and nothing is kept of it, so nothing says that it is over: the drawing
+     that waits asks again every 60 ms. The reading of the groups, which writes the launch block of a machine's page by a beat of
+     its own (`GroupRead`, polling.js), waits for the end of a press with that drawing;
   2. `topologyStructureFingerprint(topology)` differs from the last render → full `renderTopology()`;
   3. otherwise → `syncTopologyLive()` patches only the volatile numbers in place (a silent
      scout's report age on its node, CPU/RAM, t/s, download % and a load's progress, what each
@@ -114,7 +119,12 @@ history filters in history, the account window's busy flag in cloud.
 The fingerprint covers graph identity only: which cards/handles/cables exist and how they connect
 (clients and their agents, hosts and whether their scouts answer, servers with their **phase**,
 GPUs, proxies, the pools with their steps and ports, the stamp of the models list the page holds,
-view mode, open modals).
+view mode, open modals), and one thing more: what each cell of the machine whose page is open says of its
+failure (`falls`, `CellError.fingerprint` of cell-error.js, issue #764). A scout starts a fallen cell again by
+itself, and a start that dies between two readings leaves the phase as it was, `error`, with another reason:
+the page kept the first one until it was reloaded. What goes in is every word the pages say of a failure —
+the reason, the last lines, the count and the moment of the last fall, why the machine gave up — and no figure
+that moves with each reading.
 It deliberately **excludes** fast-moving numbers. Any phase transition (`downloading` → `loading`
 → `running`) is structural and forces a full rebuild; the numbers inside a phase are live-patched.
 A number in neither is drawn once and then shown frozen as if it were live: until 2026-11-07 a
@@ -458,7 +468,8 @@ On `/machine`, Models, Disk and Assemblies open over the map and builder on the 
 Click, tap, Enter or Space pins it. Press again, click outside, use the close button or press Escape to dismiss it.
 The panel slides out from behind its label for 150 ms, so the label lies over it (`z-index`). When the browser tells a click of the whole tab,
 the press is of the part it began on. A press pins the panel wherever on the label it comes and however early (#750).
-`MachinePanes.replace` (machine-head.js) keeps panel scroll positions and restores focus after a redraw.
+`MachinePanes.replace` (machine-head.js) keeps panel scroll positions and restores focus after a redraw, and with it what the
+hand holds: the «⋯» lists that stand open and the rows a person unfolded (held-control.js `HeldPress`, issue #764).
 `MachineHeadLive` updates the running indicator from the same counts as the band.
 A drag scrolls the Models panel or the Assemblies list at its edge (`PaneLean`, machine-plan.js). During a drag the
 Assemblies panel starts below the lanes. Drag from the map over its label to open it and reach a group.
@@ -630,7 +641,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
    file, whose key is another once it is fetched (issue #749); in the settings of a saved assembly and on the bar under them it stays on its control
    (`HeldControl`, issue #750); in the conversation it stays on what held it, the caret and the
    selection with it (cell-chat-page.js, issue #746). The «⋯» of the stage whose list stands open is open again after a
-   drawing (`LaunchKeys.MENU`, issue #748). A drawing that gives the keyboard back scrolls no room. On the live page a new draft's first step had stood hidden above a room left scrolled to its end by the draft before it,
+   drawing (`LaunchKeys.MENU`, issue #748), and so are the build's own «⋯», the machine's, and every row a person unfolded; a press that none
+   of these names keeps the keyboard by its name in the markup (`HeldPress`, issue #764). A drawing that gives the keyboard back scrolls no room. On the live page a new draft's first step had stood hidden above a room left scrolled to its end by the draft before it,
   whose first step had the same name, so it was taken for the node already brought there. There is ONE
   navigation, the path: its state line (a lamp, a phase word, an optional sentence — `PathPhase`), then the nodes on a rail — Model → 1 Engine →
   2 Quant → 3 Settings → the «Lock assembly» switch → 4 Place → the «Power» switch, the last of them (issue #676) — each with its value, a dot of its
@@ -1056,7 +1068,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
   much of the model's advice is not taken. The step looks one way whatever opened it: the node, a link, the board, a reload of the page; it takes the form by
   itself. It is only read in two cases, and says which: the assembly is on its way, or the form holds another assembly with edits not applied («Edit here»). The service fields stand in the
   place of the table, by their own press, and the way back brings the same tab. «Build details» are at the end of the table; their state says of an assembly
-  that fell why, in the reader's words (`CellError.classify`) and in the machine's own (`ServerDetail.fellHtml`). An engine without a single setting says so, with
+  that fell why, in the reader's words (`CellError.classify`) and in the machine's own (`ServerDetail.fellHtml`), and says the next reason by itself (#764). An engine without a single setting says so, with
   «Add alias» at the end of that line.
 
   A new assembly: the facts are the set it is taken from, with how many values it starts and whose they are (`LaunchRows.counts`), and the memory ceiling. The sets stand over
@@ -2576,12 +2588,14 @@ scrubs keys out of the lines and reads no file but the cell's own logs.
 
 `CellLog` keeps what was read by cell, outside the page: the board repaints the lane wholesale,
 and a log read into the page would go with the next repaint. The builder (server-line.js)
-draws the section from it (`html(key, {live})`; none for a port with no model or a cell in an
+draws the section from it (`html(key, {live, fell})`; none for a port with no model or a cell in an
 engine, whose model's log is the engine's). The step is open nearly always, so a log is read only
 while its tab is (`follow`, after every drawing of the launch block and on the poll's tick): when it
 comes onto the page — its tab is opened, its step or its assembly come back to, or the assembly
-started or stopped under it, so its last words are there —, and every five seconds while the cell
-runs and its present run is chosen; an earlier run does not change. With the talk open nothing is asked
+started, stopped or fell under it, so its last words are there —, and every five seconds while the cell
+runs and its present run is chosen; an earlier run does not change. A start that falls again and again never
+ran, so the section carries the moment of the last fall besides (`fell`, `data-cell-log-fell`, issue #764):
+the new reason stood over the lines of the fall before. With the talk open nothing is asked
 about it. Its buttons and the choice of a run read it too (`bind`, once, on the document). A read under
 way is not doubled; another run picked meanwhile is read at once, and the late answer of the one before
 is let go. A refusal keeps its own words.
@@ -2718,7 +2732,11 @@ row — `role="group"`, named without its seconds — and back to the field at t
 `InPlace.write(el, html)` writes the markup of one element over the element that stands on the page (issue #746): attributes where they differ, a
 text where it differs, a child the old one has not is put in and one the new one has not goes. What is the same in both is the very same element
 after it. Two are the same by their tag, their `data-t` and their first class (`key`). Nothing is moved — children keep their order. A field's
-value is not its markup and is its owner's to say, and the height a person pulled a field to stays.
+value is not its markup and is its owner's to say, and the height a person pulled a field to stays. The words in the markup of a text area
+(`defaultValue`) are what the last drawing said: a drawing that says others writes them into the field, and one that says the same knows
+nothing of what was typed since and leaves it (issue #764). A browser drops a line's end that stands right after `<textarea …>`, so the markup of such a
+field begins its words with one of its own (`cell-chat.js`, `server-detail.js`): without it a text that begins with an empty line would be another one at every
+drawing, and the caret would go to its end.
 
 - Owns: nothing.
 - Key exports: `InPlace`.
@@ -3070,15 +3088,23 @@ its control (`aria-describedby`). «Apply» writes the typed word, «Discard» s
 a switch, on the same button. Under the settings stands the bar (settings-bar.js). «Discard» or «Apply» pressed by a key goes with the bar or waits for an
 answer: the keyboard then stands in the bar's place, and the next Tab goes on from there.
 
+`HeldPress` keeps the rest of what a hand holds, wherever on the machine's page it stands (issue #764): the «⋯» lists that stand open, the rows a person
+unfolded (`details[open]`) and the press the keyboard is on — a figure of the machine's head, a cell on the map, the build's «⋯», the cargo. A drawing
+used to shut and drop them, and one comes with every fall of a cell. Each is known by its name in the markup (`PoolLive.addressOf`, pool-live.js): its
+`data-` attributes, and the `data-t-id` of the block it stands in. So nothing opens in the place of one that is gone, and one that has no name is not
+guessed at. `MachinePanes.replace` and `MachineModels.patchBuild` ask for it before they write, and give it back (`back`) last: what knows more of itself —
+a field with its caret, a node of the path — has the keyboard already, and keeps it.
+
 Known limits: a field typed for an engine somebody else has replaced meanwhile goes with that engine's fields. A backup loaded into the fields tells
 the tab nothing: the bar under the settings comes with the next change, and «Apply» then writes the backup's words too.
 
 Pinned in `scripts/test_js_build_edit.py` (the three records, on hand-made ones), `scripts/test_js_settings_merge.py` (the real tab, form and save over a
 page double: the whole request, somebody else's change, the keyboard) and `scripts/test_js_remote_cells.py`.
 
-- Owns: nothing of the page; a `BuildEdit` belongs to the tab, a `HeldControl` lives for one drawing.
+- Owns: nothing of the page; a `BuildEdit` belongs to the tab, a `HeldControl` and a `HeldPress` live for one drawing.
 - Key exports: `BuildEdit` (`NOTHING`, `OF_MODEL`, `recorded`, `readBy`, `changed`, `between`, `any`, `mine`, `pending`, `copy`, `over`, `reads`, `stand`,
-  `tell`, `met`), `TrainPlaces` (`KEY`, `kept`), `SavedNow` (`words`, `id`, `html`, `under`), `HeldControl` (`ROOM`, `BAR`, `in`, `back`).
+  `tell`, `met`), `TrainPlaces` (`KEY`, `kept`), `SavedNow` (`words`, `id`, `html`, `under`), `HeldControl` (`ROOM`, `BAR`, `in`, `back`),
+  `HeldPress` (`back`).
 
 ## settings-bar.js / settings-run.js
 
@@ -3393,8 +3419,9 @@ The cell editor is not part of the lanes: one node that stands in a cell window'
 patch reaches it. `refreshTopology` therefore ends by telling the editor's form that the board was read again (`CELL_FORM.followBoard`, issue
 #377): the aside's saved command and history are drawn from the new row — drawn at once or held back, since a focused field of the editor holds the
 board's drawing back and «Apply» is the moment the hands are there. The Settings tab is told the same way (`CELL_SETTINGS.followBoard`, issue
-#652): what was saved over a running process is said until another process runs, and the readings are how the page knows that. A reading
-outdated on its way is not followed. Pinned in `test_js_topology_render.py`.
+#652): what was saved over a running process is said until another process runs, and the readings are how the page knows that. So is the
+note in «Build details» (`CELL_DETAILS.followNote`, issue #764): the keyboard in its field holds the full drawing back, and another note may have been saved
+elsewhere meanwhile. A reading outdated on its way is not followed. Pinned in `test_js_topology_render.py`.
 
 - Owns: `activeView`, `_topologyRenderPending` (setter `markTopologyRenderPending`), `_lastStructureFingerprint`, `_lastRuntimePanelHtml`.
 - Key exports: `renderAll`, `renderTopology`, `refreshTopology`, `applyTopologyUpdate`, `syncTopologyLive`, `topologyStructureFingerprint`, `topologyInteractionActive`, `flushPendingTopologyRender`.
@@ -3425,8 +3452,10 @@ newest archived build of another commit through the restore window of `system-pa
 (`openRestoreBuildModal(id, build, host)` — the machine's scout restores it; the window has no
 restore of the controller's own since #428 and #433) and a dismissal the machine remembers for
 that build. A row the operator acted on goes at once and
-stays gone while its incident is the same (machine, build, candidate, minute of the last crash);
-the same rows are not redrawn on the next poll.
+stays gone while its incident is the same (machine, build, candidate, minute of the last crash).
+Each reading writes the rows over where they stand (in-place.js), so the count and the time are the last
+crash's, and a button under the hand stays the same button. Until issue #764 a second crash within the
+minute was not said, and one in the next minute replaced the rows under the press.
 
 - Owns: `SUSPECT_BANNER` (the one instance); `applyTopologyUpdate()` calls its `render()`.
 
@@ -3735,7 +3764,22 @@ reader, one reading for both cards.
   280 characters) and carried by the topology as `cellNotes` — drawn on the machine's page in a saved assembly's Power node
   (`machine-model-note`, 💬 as on its card; a press asks for it again). One with none is written in the Settings node's
   details (the note box of `ServerDetail.rows`); the ✎ that stood by the buttons of its row went with the row's old
-  form (issue #104). A cell a start moves to another port keeps it. Pinned by scripts/test_js_cell_note.py.
+  form (issue #104). A cell a start moves to another port keeps it.
+
+  A note typed and not saved stays until it is saved or typed back (`NoteDrafts`, issue #764): each drawing used to write
+  the saved note over it as soon as the field lost the keyboard. The words are kept in the page by the cell's id — no
+  poll, other step, folded block or other cell takes them, and no other cell shows them; a page that is left has none.
+  The field and the question that asks for the note read the same words. The row is lit and says «not saved yet» after
+  its name, and so does the head of the folded details. An emptied field is an edit too: saved, it takes the note off.
+  Spaces around the words are no edit, and the field holds them all the same (`shown`): it is written over itself at every
+  key, and a space, a letter and Backspace used to give the saved words back with no space after them. Another note
+  saved meanwhile takes them away.
+  When somebody else saves another note meanwhile, the typed words stay and one line under the field says what is kept now
+  (`met`, drawn by `SavedNow`); «Save note» writes the typed ones. The answer to a save lets go only the words that were
+  sent: what was typed on meanwhile is still unsaved. The note of the answer is the page's at once, so that a reading that
+  set out before it brings no old one back. A refusal takes nothing and says why in the reader's language
+  (`CellNote.refused`). With nothing typed «Save note» sends nothing.
+  Pinned by scripts/test_js_cell_note.py and scripts/test_js_cell_settings.py.
 
   On the machine's own page the same facts are drawn by `ModelDisk` (model-disk.js, 2026-11-03; the owner: "make it
   prettier", and an SSD cache of its own): the cache's head with its state and buttons, the disk as a bar
@@ -5106,7 +5150,14 @@ seats (`seat`, `data-pb-seat`) in their columns (`data-pb-list`), carried by the
 the board again from what the controller keeps once the carry has let go (`redrawAfterCarry`; the
 rows' order the same, `sortRows`). While a cable, a row or a level's handle is held, the page is
 not drawn anew (`busy`, read by `topologyInteractionActive`); the drawing it waited for lands on the
-release (`settled`). Opening a machine's "more", a pool's history or "＋ model" redraws the board
+release (`settled`; after a carry — once its order is answered, the carrier's `onRest`). Only the
+drawing waits: the page takes the controller's answer at once (`applied`), and draws the newest it
+knows when the hand is empty. The board and its cards' saves read one picture (`know`: read by the
+page's drawing, by the monitor's beat, by an answer and by a row's order). Until issue #764 the beat
+wrote the rows over while the saves kept the list of the last whole drawing: an order that made that
+older list again was taken for no change and nothing was sent. A row's order goes onto the rows the
+pool has now (`ServerOrder.merged`), so a row another window took off during the carry does not come
+back. Opening a machine's "more", a pool's history or "＋ model" redraws the board
 alone (`redraw`). The page draws the board whole after an action (a model added, a cable drawn), the
 scrolled box with it: `html` reads where the old box stood scrolled and `mount` gives it to the new
 one, so the columns do not jump back to the top.
@@ -5273,7 +5324,7 @@ one for every drawing and every beat of the monitor (`PoolBoard.reading`).
 `PoolLive` keeps the parts of the page that change while a person looks at them — each machine, each pool, «Напрямую», the line of the proxy, the panel —
 as they were last written, and writes over the ones that read otherwise since, in place (in-place.js): the keyboard keeps its button, a long name goes on
 moving under the pointer. A function handed to `paint` only draws: it keeps nothing itself. After a drawing of the whole page the rings turn on from where
-they were (`turn`) and the keyboard goes back to its button (`addressOf`, `focus`).
+they were (`turn`) and the keyboard goes back to its button (`addressOf`, `focus`; the machine's page asks for the same, held-control.js `HeldPress`).
 
 `PoolParts` are the small things the cards, the tiles and the rows share: the grip, a model's socket and its handle, who is blocked for it, that no pool
 names it, the marks of its jobs, the chip of its card, the row a new cable starts from — and a model's key.
@@ -5400,12 +5451,31 @@ Routing draws its cables again). Letting go
 glides the card into its place (180 ms; a timer lands it if the tab is not painted) and hands the
 new order to `onSort(poolId, ids)`; Esc puts the steps back and saves nothing; a carry whose list was
 drawn over lands nothing. Alt+↑/↓ on a focused grip moves the step one place and saves once, 700 ms
-after the last press. `busy` holds the lane from the lift until the save answers — a refusal too,
-named in the console.
+after the last press.
 
-- Owns: the carrier's phase (`idle`, `pending`, `carrying`, `landing`, `saving`) and the keyboard's
-  unsaved moves.
+A quick hand's carry counts as any other (issue #764; 50 quick carries of a row gave 14 orders before it, 50 since):
+
+- **Where the button is let go decides**, however few moves were heard before it — a quick mouse or a busy page sends one or
+  none. The 5 px are measured from the press to that place, so a press that trembles is still a click. A move that says no
+  button is held means it was let go where the page could not hear it, and ends the carry at the last place heard.
+- **The next step may be taken while the last one glides or its order is being saved.** `phase` is the hand's alone; a press
+  ends the last landing, and the orders wait in `changes` and are saved one after another, each compared by the caller with
+  the answer to the one before. A card is taken again out of its own glide by its grip; the rest of it lets the pointer
+  through until it lands, for it may cover another's grip.
+- **An order that was not kept goes back alone.** `onSort` answers `null`, or throws, when the controller did not keep the
+  order: that step returns to its place, and the steps carried since keep theirs (`OrderChange` keeps which step was put
+  where, not the list it made). The words of the refusal are the caller's; a throw is named in the console besides.
+- **A finger** carries by a grip that says `touch-action: none` in its styles: without it the browser takes the finger for
+  scrolling and cancels the carry.
+
+`busy` holds the lane from the press until every order is answered, and `onRest` is called when the hand is empty and nothing
+waits: there the caller draws what it held back. The module imports nothing, and its test loads it alone.
+
+- Owns: the hand's phase (`idle`, `pending`, `carrying`, `landing`), the orders on their way to the controller (`changes`) and
+  the keyboard's unsaved moves (`keyed`).
 - Key exports: `StepCarry`, `Slide`.
+- Tests: `test_js_step_carry.py`; in a real Chrome, over Routing's own page, `test_js_step_carry_chrome.py` (by hand, it needs
+  Chrome).
 
 ## pool-step-dialog.js
 

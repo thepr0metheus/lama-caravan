@@ -4,6 +4,8 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { BOARD_VIEW } from "./board-view.js";
 import { CARD_FOLD } from "./card-fold.js";
 import { CELL_CHAT } from "./cell-chat.js";
+import { CELL_DETAILS } from "./cell-details-control.js";
+import { CellError } from "./cell-error.js";
 import { CellMemory } from "./cell-memory.js";
 import { CellSlots } from "./cell-slots.js";
 import { CellSpeed } from "./cell-speed.js";
@@ -542,11 +544,9 @@ export async function refreshTopology() {
   const reading = await api(TopologyAsk.path(held), TopologyAsk.options(held));
   // What the page holds is newer and has drawn itself already.
   if (!TOPOLOGY_READINGS.land(number, TopologyAsk.landed(held, reading))) return;
-  // The caravan's shelf lists the models the page holds: a moved stamp brings
-  // them in before the render that would draw the old ones.
+  // The caravan's shelf lists the models the page holds: a moved stamp brings them in before the render that would draw the old ones.
   await MODEL_LIST.follow(topology?.modelsStamp);
-  // Structure-aware: full rebuild only when the graph changed, else a cheap
-  // in-place patch — and never rebuild mid-interaction (deferred).
+  // Structure-aware: full rebuild only when the graph changed, else a cheap in-place patch — and never rebuild mid-interaction (deferred).
   applyTopologyUpdate();
   if (!_boardRenderedOnce) {
     _boardRenderedOnce = true;
@@ -557,14 +557,12 @@ export async function refreshTopology() {
   // kept the line of before an Apply until the page was reloaded (issue #377). After the board's own drawing: nothing of the board waits on them.
   CELL_FORM.followBoard();
   CELL_SETTINGS.followBoard(document);
-  // Daily spend is a DAILY aggregate and it rode this tick — which fires every
-  // 1.5-5s, so the board asked for yesterday's totals up to forty times a
-  // minute. main.js owns it on a 60s timer; that is the right cadence for a
-  // number that changes once a day.
+  // And the note of the assembly shown: the keyboard in its field holds the full drawing back, and somebody else may have saved another one (issue #764).
+  CELL_DETAILS.followNote(document);
+  // Daily spend is a DAILY aggregate and it rode this tick — which fires every 1.5-5s, so the board asked for yesterday's totals up to forty times a minute.
+  // main.js owns it on a 60s timer; that is the right cadence for a number that changes once a day.
 }
 
-// True while the user is mid-interaction — rebuilding the DOM now would drop an
-// in-progress cable drag or close a proxy form, so we defer the render.
 /** The machine a machine's page shows, or null on any other page. */
 export function machinePageNode() {
   const id = document.querySelector(".node-card.machine-page")?.dataset?.nodeId;
@@ -580,7 +578,13 @@ export function patchMachinePage() {
   if (n && el) MACHINE_HEAD_LIVE.patch(el, machineHeadOf(n), bindMachinePart);
 }
 
+// The mouse or Space is down: what they hold, drawn anew, is another element when they let go, and the click never comes (issue #764). A finger holds it to the
+// end of its click, which is the end of the press.
+export const pressHeld = () => !!document.querySelector?.(":active") && globalThis.event?.type !== "click";
+
+// True while the user is mid-interaction — rebuilding the DOM now would drop an in-progress cable drag or close a proxy form, so we defer the render.
 export function topologyInteractionActive() {
+  if (pressHeld()) return true;
   if (topologyPointerDrag || _cvDrag || POOL_BOARD.busy || MACHINE_DRAG.busy || MACHINE_BUILD.busy || SETTINGS_HANDS.busy) return true;
   // A focused select/text field anywhere on the poll-rebuilt page defers the rebuild too: a full render replaces the DOM under the user's cursor —
   // closing an open dropdown mid-choice (a port-registry router select) or stealing the caret from a text field (cell note). The deferred render
@@ -617,15 +621,10 @@ export function topologyStructureFingerprint() {
 // missing, so every part after clients was printed under its neighbour's name.
 export function topologyStructureParts() {
   if (!topology) return {};
-  // Agents and the SETTINGS on their routes go into the fingerprint on equal
-  // footing with the assignments themselves: anything missing here doesn't
-  // appear on the board until the page reloads — and reads as "didn't save".
-  // That's exactly what happened: an agent created by hand sat invisible in
-  // the record, and the context-window chip kept showing the old number. The
-  // model name and its lock are the same kind of setting: while they weren't
-  // included here, the operator would press the lock, the server would
-  // record it, and the board would keep showing the old state until a
-  // reload — which is exactly "didn't save".
+  // Agents and the SETTINGS on their routes go into the fingerprint on equal footing with the assignments themselves: anything missing here doesn't appear on the
+  // board until the page reloads — and reads as "didn't save". That's exactly what happened: an agent created by hand sat invisible in the record, and the
+  // context-window chip kept showing the old number. The model name and its lock are the same kind of setting: while they weren't included here, the operator would
+  // press the lock, the server would record it, and the board would keep showing the old state until a reload — which is exactly "didn't save".
   const clients = (topology.clients || [])
     .map((c) => {
       // Takes what the board actually DRAWS. While a reader that preferred
@@ -753,6 +752,10 @@ export function topologyStructureParts() {
   const loads = (topology.nodes || [])
     .map((n) => `${n.id}:${(n.loadFailures || []).map((f) => `${f.file}@${f.runner}=${f.at}`).join("+")}`)
     .sort().join(",");
+  // What each cell of the machine shown says of its failure (issue #764): a start that failed again stands in the phase of the one before, and its reason is another.
+  // Nothing else is drawn whole for it: the main board says no reason, and Routing writes its own over in place (pool-board.js `paintLive`).
+  const falls = (topology.nodes || []).filter((n) => String(n.id) === BOARD_VIEW.machine)
+    .flatMap((n) => (n.servers || []).map((s) => `${s.cellId}${CellError.fingerprint(s)}`)).sort().join(",");
   const view = `${topologyNodesViewOn ? 1 : 0}:${[..._collapsedNodes].sort().join("+")}`;
   // In-flight cell actions are structural: adding/clearing one must re-render
   // the card even when the server-side topology has not moved yet.
@@ -761,7 +764,7 @@ export function topologyStructureParts() {
   // The order of the server cards: Routing's Servers panel is built in that
   // order, and a new order — from this page or another — rebuilds it (server-order.js).
   const order = SERVER_ORDER.current().join(",");
-  return { clients, hosts, nodeSrv, gpus, engines, prox, entry, cloud, levels, providers, decided, llamaVer, notes, models, loads, view, pendingCells, modals, order };
+  return { clients, hosts, nodeSrv, gpus, engines, prox, entry, cloud, levels, providers, decided, llamaVer, notes, models, loads, falls, view, pendingCells, modals, order };
 }
 
 // Decide between a full structural rebuild and a cheap in-place live patch —
@@ -771,6 +774,7 @@ export function applyTopologyUpdate() {
   SERVER_ORDER.read(topology);   // before the fingerprint: a new order is a new structure
   SUSPECT_BANNER.render();
   if (topologyInteractionActive()) {
+    if (!_topologyRenderPending && pressHeld()) setTimeout(flushPendingTopologyRender, 60);   // nothing says of its end that every press has
     _topologyRenderPending = true;
     return;
   }
@@ -789,8 +793,7 @@ export function applyTopologyUpdate() {
   }
 }
 
-// Flush a render that was deferred because the user was dragging / had a form
-// open. Called when the interaction ends.
+// Flush a render that was deferred because the user was dragging / had a form open. Called when the interaction ends.
 export function flushPendingTopologyRender() {
   if (!_topologyRenderPending) return;
   _topologyRenderPending = false;

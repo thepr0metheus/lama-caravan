@@ -4366,6 +4366,8 @@ export default {
   cellNoteChange: "Klicken, um die Notiz zu ändern",
   cellNotePrompt: "Notiz zur Zusammenstellung {cell} — Ihre eigenen Worte, in ihrer Zeile und auf ihrer Karte sichtbar (höchstens {most} Zeichen; leer entfernt sie):",
   cellNoteRemoved: "Notiz entfernt",
+  cellNoteNow: "Derzeit gespeichert: „{note}“",
+  cellNoteNowNone: "Derzeit gespeichert: keine Notiz",
   cellModelNoteTip: "Kommentar zum Modell, einer für alle seine Quants. Er wird auf der Seite „Modelle“ geschrieben.",
   portCloseDefault: "Es ist der Standard eines Routers.",
   portCloseChoiceLabel: "Verschieben auf",

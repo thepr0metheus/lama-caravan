@@ -62,6 +62,13 @@ class StepLook:
     FIELD_OFF = "#cellEditor .field.cws-off"
     #: A field of the engine's tab panels gives its third row no height (monitor.css); the one with the words of what is saved now under it (#750) does.
     SAVED_NOW = ".topo-edit-form .advanced-tab-panel .field:has(> .bv-saved-now)"
+    #: What a person changed and did not save: a setting of the table, and a detail of the build — its note (#764). One colour; the words of what is saved now
+    #: under the note's field, on a line of their own.
+    CHANGED = (".setting-row.is-changed", ".setting-group.is-details dl > .is-changed")
+    NOTE_SAVED_NOW = ".setting-group.is-details .bv-saved-now"
+    #: With «— not saved yet» after it the name of the note makes two lines: together no higher than its field, or all under it goes down at the first letter.
+    NOTE_NAME = ".setting-group.is-details .is-changed > dt"
+    NOTE_FIELD = ".settings-room .nsd-note-input"
 
     @classmethod
     def problems(cls, step_css, fold_css):
@@ -94,6 +101,14 @@ class StepLook:
             bad.append(f"the filtered editor field is drawn anyway: {cls.FIELD_OFF} needs display: none")
         if declared(fold_css, cls.SAVED_NOW).get("grid-template-rows", "").split()[-1:] != ["auto"]:
             bad.append("the words of what is saved now take no room under a field: they lie over the next field's name")
+        colours = [next((said["background"] for _place, sel, said in rules if sel == one and "background" in said), None) for one in cls.CHANGED]
+        if None in colours or len(set(colours)) != 1:
+            bad.append(f"a note typed and not saved is not coloured as a changed setting: {' and '.join(cls.CHANGED)} have {colours}")
+        if declared(step_css, cls.NOTE_SAVED_NOW).get("flex") != "1 0 100%":
+            bad.append(f"the words of what is saved now stand beside the note's press: {cls.NOTE_SAVED_NOW} needs flex: 1 0 100%")
+        line, field = CssRules.px(declared(step_css, cls.NOTE_NAME).get("line-height", "")), CssRules.px(declared(step_css, cls.NOTE_FIELD).get("min-height", ""))
+        if not line or not field or 2 * line > field:
+            bad.append(f"the first letter of a note moves all that stands under it: two lines of its name ({line}) are higher than its field ({field})")
         return bad
 
 
@@ -186,7 +201,7 @@ class SecondHalfOrder:
 def main():
     fold, step = ((ROOT / "static" / "css" / name).read_text(encoding="utf-8") for name in ("fold.css", "settings-step.css"))
     real = StepLook.problems(step, fold)
-    check(real == [], "the step is styled under its own root, its star is a quiet mark, and the search hides by class"
+    check(real == [], "the step is styled under its own root, its star is a quiet mark, the search hides by class, and a note not saved is seen as such"
           + (f" — {'; '.join(real)}" if real else ""))
 
     def named(find, replace, phrase):
@@ -221,6 +236,12 @@ def main():
 
     check(named(":has(> .bv-saved-now) { grid-template-rows: 16px 28px auto; }", ":has(> .bv-saved-now) { grid-template-rows: 16px 28px 0; }", "take no room"),
           "negative: the words of what is saved now laid over the next field — named")
+    check(named(".setting-row.is-changed, .setting-group.is-details dl > .is-changed {", ".setting-row.is-changed {", "is not coloured as a changed setting"),
+          "negative: a note typed and not saved looks like a saved one — named")
+    check(named(".setting-group.is-details .is-changed > dt { line-height: 15px; }", "", "moves all that stands under it"),
+          "negative: the name of a note not saved, two lines of it, higher than its field — named")
+    check(named(".setting-group.is-details .bv-saved-now { flex: 1 0 100%; }", "", "beside the note's press"),
+          "negative: the words of what is saved now squeezed in beside the press of the note — named")
 
     order = SecondHalfOrder.problems(fold)
     check(order == [], "the second half stands in the mockup's order: service fields, assembly fields, own words"

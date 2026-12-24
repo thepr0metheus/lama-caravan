@@ -172,15 +172,24 @@ export class CellSettingsStep {
     return reading.advice.unplaced.map((one) => ({ name: one.words[0], value: one.words.slice(1).join(" "), why: ModelAdvicePlaces.why(one, reading.number) }));
   }
 
-  /** The details of the build, folded: its state, the set its values were taken from, its note and the comment of its model. */
+  /** One detail of a build, `{ id, word, html, changed }`: `changed` — it holds words typed and not saved, and says so. */
+  static detailHtml({ id, word, html, changed }) {
+    return `<div${changed ? ' class="is-changed"' : ""} data-in-place="${id}"><dt>${CellSettingsStep.namedHtml(word, changed)}</dt><dd>${html}</dd></div>`;
+  }
+
+  static namedHtml(word, changed) { return escapeHtml(changed ? `${word} ${t("cmdNotSavedYet")}` : word); }
+
+  /** The details of the build, folded: its state, the set its values were taken from, its note and the comment of its model. Folded, they still say that one
+   *  of them is not saved. */
   detailsHtml() {
     const { view, k } = this, open = view.details, rows = [...(this.cell.details || [])];
     const set = this.tab.provenanceHtml(this.key);
     if (set) rows.splice(1, 0, { id: "set", word: t("bvSet"), html: set });
     if (!rows.length || view.searched) return "";
-    const head = `<button type="button" class="setting-fold" data-setting-fold="details" aria-expanded="${open}">${escapeHtml(t("bvDetails"))}${Icon.svg(open ? "up" : "down", 11)}</button>`;
+    const name = CellSettingsStep.namedHtml(t("bvDetails"), !open && rows.some((row) => row.changed));
+    const head = `<button type="button" class="setting-fold" data-setting-fold="details" aria-expanded="${open}">${name}${Icon.svg(open ? "up" : "down", 11)}</button>`;
     return `<section class="setting-group is-details" role="group" aria-label="${escapeHtml(t("bvDetails"))}" data-in-place="details" data-t="${CellSettings.HOOKS.details}" data-t-id="${k}" data-t-state="${open ? "open" : "folded"}">`
-      + `<p class="setting-group-head">${head}</p>${open ? `<dl data-cell-command="${k}">${rows.map((row) => `<div data-in-place="${row.id}"><dt>${escapeHtml(row.word)}</dt><dd>${row.html}</dd></div>`).join("")}</dl>` : ""}</section>`;
+      + `<p class="setting-group-head">${head}</p>${open ? `<dl data-cell-command="${k}">${rows.map(CellSettingsStep.detailHtml).join("")}</dl>` : ""}</section>`;
   }
 
   // ── the card's last part ────────────────────────────────────────────────────────────────────────────

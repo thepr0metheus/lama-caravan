@@ -56,6 +56,7 @@ import { MachineDrawer } from "./machine-drawer.js";
 import { MachineHeat } from "./machine-heat.js";
 import { OnDemandList } from "./on-demand-list.js";
 import { LAUNCH_SAFETY_MOTION } from "./launch-safety.js";
+import { HeldPress } from "./held-control.js";
 import { LaunchKeys } from "./launch-path.js";
 import { LaunchWorkspace } from "./launch-workspace.js";
 import { FitPicker } from "./model-fits.js";
@@ -2388,13 +2389,11 @@ export class MachineHeadLive {
 export const MACHINE_HEAD_LIVE = new MachineHeadLive();
 
 /**
- * Where the panes of a machine's page stand when the board draws it anew. The page scrolled as one before (the owner, 2026-11-01,
- * variant Р2): the window kept its place by itself. A pane is inside what is drawn, so every drawing would throw it back to the top
- * while the operator reads the rows at the bottom. So is the page's own body, which scrolls on a wide screen too low for the rack, the
- * launch builder and the panes (machine.css, MachineDrag.PAGE): every card put in the launch builder draws the page, and threw it back
- * to the top, away from the shelf the next card is taken from (seen live, 2026-11-07). `replace` is the drawing, with the
- * panes and the body where they were.
- */
+ * Where the panes of a machine's page stand when the board draws it anew. The page scrolled as one before (the owner, 2026-11-01, variant Р2): the window kept
+ * its place by itself. A pane is inside what is drawn, so every drawing would throw it back to the top while the operator reads the rows at the bottom. So is the
+ * page's own body, which scrolls on a wide screen too low for the rack, the launch builder and the panes (machine.css, MachineDrag.PAGE): every card put in the
+ * launch builder draws the page, and threw it back to the top, away from the shelf the next card is taken from (seen live, 2026-11-07). `replace` is the drawing,
+ * with the panes and the body where they were, and with what the hand holds still in it (held-control.js HeldPress, issue #764). */
 export class MachinePanes {
   /** What scrolls by itself on the page: the list of models, the column, the page on a wide window, the list beside the rack, the stage
    *  of the launch block (a node's grid of cards, its texts), the list of its Power step, the settings in it or their table, and the room of its path's nodes.
@@ -2464,7 +2463,7 @@ export class MachinePanes {
     const builds = MachineBuildsPanel.remember(root.querySelector?.(".machine-builds"));
     const tops = MachinePanes.read(root);
     const lefts = MachinePanes.readStrips(root);
-    const typing = MachinePanes.typing(root);
+    const typing = MachinePanes.typing(root), held = new HeldPress(root);
     const open = root.querySelector?.(MachineDrawer.OPEN);
     root.innerHTML = html;
     placed();
@@ -2479,6 +2478,7 @@ export class MachinePanes {
     if (tab) MachineDrawer.show(tab, open.dataset.open, true);
     MachineBuildsPanel.restore(root, builds);
     MachinePanes.resume(root, typing);
+    held.back(root);
     LANE_LIGHT.show(root, true);
   }
 }

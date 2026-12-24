@@ -26,6 +26,7 @@ import { SettingsPaint } from "./settings-paint.js";
 import { ModelRating } from "./model-rating.js";
 import { MachineModelsSort } from "./machine-models-sort.js";
 import { ModelSources } from "./model-sources.js";
+import { HeldPress } from "./held-control.js";
 import { LaunchKeys } from "./launch-path.js";
 import { LaunchStage } from "./launch-stage.js";
 import { LaunchWorkspace } from "./launch-workspace.js";
@@ -951,9 +952,9 @@ export class MachineModels {
     const doc = root.ownerDocument, typed = LaunchWorkspace.typedIn(doc);
     // The search of the engine IDs' grid (issue #720) is written again with the stage too: its caret is given back the same way.
     const fit = FitPicker.typedIn(doc);
-    // So is the keyboard on a node of the path or on the press that trusts a model's code (issue #703): the node is in the one part, and the
-    // press in the other, so it is given back once both are written.
-    const keys = LaunchKeys.held(doc);
+    // So is the keyboard on a node of the path or on the press that trusts a model's code (issue #703): the node is in the one part, and the press in the
+    // other, so it is given back once both are written. And the build's «⋯» that stands open, and the requests unfolded in its Power node (issue #764).
+    const keys = LaunchKeys.held(doc), held = new HeldPress(root);
     const before = { html: this.build.rendered, parts: this.build.parts }, html = this.buildRailHtml();
     if (!html || html === before.html) return;
     const parts = this.build.parts;
@@ -986,15 +987,13 @@ export class MachineModels {
         this.build.reveal(doc);
       }
       if (parts.stage !== before.parts.stage) {
-        // The requests a saved assembly answers, opened by the operator in its Power node, stay open across the writing (request-reasoning.js).
-        const opened = new Set([...(stage.querySelectorAll?.("[data-reasoning-request][open]") || [])].map((row) => row.dataset.reasoningRequest));
         const laid = same && SettingsPaint.over(doc, stage, parts.stage);   // the settings stay under the hand that changes them (issue #752)
         if (!laid) stage.outerHTML = parts.stage;
         const written = old.querySelector("[data-build-stage]");
-        for (const row of written?.querySelectorAll?.("[data-reasoning-request]") || []) row.open = opened.has(row.dataset.reasoningRequest);
         giveBack(written, laid ? null : written);
       }
-      return LaunchKeys.resume(old, keys);
+      LaunchKeys.resume(old, keys);
+      return held.back(root);
     }
     old.outerHTML = html;
     const section = root.querySelector('[data-t="machine-build"]');
@@ -1002,6 +1001,7 @@ export class MachineModels {
     LAUNCH_SAFETY_MOTION.settle(section, doc);
     giveBack(section, section.querySelector?.("[data-build-stage]"), section);
     LaunchKeys.resume(section, keys);
+    held.back(root);
   }
 
   /** The node a drawn stage shows, read off its own tag (`data-t-id`). */

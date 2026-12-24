@@ -8,7 +8,8 @@
 машины идут через её скаута, и его вердикт — одна из этих строк. Пинится значениями: какие строки,
 что в каждой написано, что уходит на провод при «скрыть» и что открывается
 при «откатить», что строка, с которой оператор уже что-то сделал, уходит
-сразу, и что одинаковый баннер не перерисовывается.
+сразу, и что баннер пишется поверх себя на месте: одинаковый не меняется, у нового падения
+меняются число и время, а кнопки под рукой остаются теми же (issue #764).
 
 Подписи берутся из static/js/i18n/en.js программно, а не по памяти.
 
@@ -40,29 +41,24 @@ import { IconSnapshot } from "./_icon_snapshot.mjs";
 IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const sb = await import(pathToFileURL(process.env.JS_ROOT + "/suspect-banner.js").href);
-// The banner's element: innerHTML becomes buttons with their data-* value,
-// so the module can bind them and a pin can click them.
-const mkBanner = () => {
-  const el = { hidden: true, _html: "", buttons: [],
-    querySelectorAll(sel) { const m = sel.match(/^\[data-([a-z-]+)\]$/); return this.buttons.filter((b) => b.attr === m[1]); } };
-  Object.defineProperty(el, "innerHTML", { get() { return this._html; }, set(v) { this._html = v;
-    this.buttons = [...v.matchAll(/data-(suspect-restore|suspect-dismiss)="([^"]*)"/g)].map((mm) => { const h = [];
-      return { attr: mm[1], getAttribute: (k) => (k === "data-" + mm[1] ? mm[2] : null),
-               addEventListener: (ev, fn) => h.push(fn), click: () => h.forEach((fn) => fn()) }; }); } });
-  return el;
-};
+const { Page, seen } = await import("./_js_dom.mjs");
 const CAND = { id: "20260920-090000-def5678", commit: "def5678", version: "version: 9900 (def5678)", builtAt: 1789600000, sizeMb: 87 };
 // The field the controller's own verdict came in until step 6.9: a stray one
 // must not make a row any more.
 const OWN = { suspect: true, crashes15m: 4, builtAt: 1789990000, currentCommit: "abc1234", firstSeenAt: 1789999000, lastSeenAt: 1789999800, restoreCandidate: CAND };
 const HOST = { suspect: true, crashes15m: 3, builtAt: 1789996400, currentCommit: "0a0a0a0", firstSeenAt: 1789999100, lastSeenAt: 1789999880,
                restoreCandidate: CAND, hostId: "box-a", name: "Box A", llamaBinaryVersion: "version: 9947 (0a0a0a0)" };
-let banner, el;
-const reset = () => { banner = new sb.LlamaSuspectBanner(); el = mkBanner();
+let page, banner, el;
+const reset = () => { page = new Page('<div id="llamaSuspectBanner" class="llama-suspect-banner" hidden data-t="board-llama-suspect-banner"></div>');
+  banner = new sb.LlamaSuspectBanner(); el = page.getElementById("llamaSuspectBanner");
   globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = {}; globalThis.__opened = [];
   globalThis.__stubReturns = { "system-panels.openRestoreBuildModal": (...a) => { globalThis.__opened.push(a); } }; };
 const keys = (rows) => rows.map((r) => [r.hostId, r.key]);
-const rowsOn = () => [...el.innerHTML.matchAll(/data-t-id="([^"]*)"/g)].map((m) => m[1]);
+const rowsOn = () => el.querySelectorAll("[data-t-id]").map((row) => row.dataset.tId);
+const buttons = () => el.querySelectorAll("button");
+// A browser gives no click to a button that was taken off the page between the press and its end.
+const press = (button) => { if (button.isConnected) { page.fire("click", { target: button }); el.onclick?.({ target: button }); } };
+const box = (id, over = {}) => ({ ...HOST, hostId: id, name: `Box ${id.at(-1).toUpperCase()}`, ...over });
 const settle = async () => { for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r)); };
 const wire = () => globalThis.__fetchCalls.map((c) => [c.path, c.method, c.body]);
 """
@@ -104,40 +100,65 @@ PINS = [
      "negative: откатывать не на что (в архиве только текущая) — кнопки отката нет, «Скрыть» есть"),
     ("render_nothing",
      "",
-     "(banner.render(el, { llamaSuspect: { suspect: false }, hostSuspects: [] }), [el.hidden, el.innerHTML])",
-     json.dumps([True, ""]),
+     "(banner.render(el, { llamaSuspect: { suspect: false }, hostSuspects: [] }), [el.hidden, el.childNodes.length])",
+     json.dumps([True, 0]),
      "negative: подозрений нет — баннер скрыт и пуст"),
     ("render_rows",
      "",
-     "(banner.render(el, { llamaSuspect: OWN, hostSuspects: [HOST, { ...HOST, hostId: 'box-b', name: 'Box B' }] }), [el.hidden, rowsOn(), el.buttons.map((b) => b.attr)])",
-     json.dumps([False, ["box-a", "box-b"], ["suspect-restore", "suspect-dismiss", "suspect-restore", "suspect-dismiss"]]),
+     "(banner.render(el, { llamaSuspect: OWN, hostSuspects: [HOST, { ...HOST, hostId: 'box-b', name: 'Box B' }] }), [el.hidden, rowsOn(), buttons().map((b) => b.className ?? b.getAttribute('class'))])",
+     json.dumps([False, ["box-a", "box-b"], ["llama-suspect-restore", "llama-suspect-dismiss", "llama-suspect-restore", "llama-suspect-dismiss"]]),
      "две машины — две строки, у каждой свои кнопки; negative: строки «controller» нет"),
     ("render_same_is_left_alone",
      "",
-     "(() => { const topo = { hostSuspects: [HOST] }; banner.render(el, topo); el._html = 'untouched'; banner.render(el, topo); return el.innerHTML; })()",
-     json.dumps("untouched"),
+     "(() => { const topo = { hostSuspects: [HOST] }; banner.render(el, topo); const was = [...el.childNodes, ...buttons()], words = seen(el); banner.render(el, topo); "
+     "return [[...el.childNodes, ...buttons()].every((one, n) => one === was[n]), seen(el) === words, el.hidden]; })()",
+     json.dumps([True, True, False]),
      "тот же баннер на следующем опросе не перерисовывается — кнопка под курсором не пропадает"),
+    ("a_crash_in_the_same_minute_is_said",
+     "",
+     "(() => { banner.render(el, { hostSuspects: [HOST] }); const was = buttons(); was[1].focus(); "
+     "banner.render(el, { hostSuspects: [{ ...HOST, crashes15m: 4, lastSeenAt: HOST.lastSeenAt + 12 }] }); "
+     "return [seen(el.querySelector('.llama-suspect-msg')), buttons().every((one, n) => one === was[n]), page.activeElement === was[1]]; })()",
+     json.dumps(["⟦warn⟧ " + en("llamaSuspectMsgHost", host="Box A", n=4) + " · 2:11:32 PM", True, True], ensure_ascii=False),
+     "ещё одно падение в ту же минуту: число и время в строке — новые (#764); кнопки те же, клавиатура осталась на «Скрыть»"),
+    ("a_press_over_a_new_crash",
+     "",
+     "await (async () => { banner.render(el, { hostSuspects: [HOST] }); const under = buttons()[1]; banner.render(el, { hostSuspects: [{ ...HOST, crashes15m: 4 }] }); "
+     "banner.render(el, { hostSuspects: [{ ...HOST, crashes15m: 5, lastSeenAt: HOST.lastSeenAt + 90 }] }); press(under); await settle(); return [wire(), el.hidden]; })()",
+     json.dumps([[["/api/fleet/llama-suspect-dismiss", "POST", "{\"hostId\":\"box-a\"}"]], True]),
+     "«Скрыть» нажали, а под рукой строку дважды написали заново: нажатие дошло, и дошло один раз"),
+    ("a_press_beside_the_buttons",
+     "",
+     "(() => { banner.render(el, { hostSuspects: [HOST] }); press(el.querySelector('.llama-suspect-msg')); return [wire(), globalThis.__opened, rowsOn()]; })()",
+     json.dumps([[], [], ["box-a"]]),
+     "negative: нажали на слова строки, а не на кнопку — ничего не ушло, строка на месте"),
+    ("a_row_comes_over_the_one_under_the_hand",
+     "",
+     "await (async () => { banner.render(el, { hostSuspects: [box('box-b')] }); const under = buttons()[1]; banner.render(el, { hostSuspects: [box('box-a'), box('box-b')] }); "
+     "press(under); await settle(); return [wire(), rowsOn()]; })()",
+     json.dumps([[["/api/fleet/llama-suspect-dismiss", "POST", "{\"hostId\":\"box-b\"}"]], ["box-a"]]),
+     "строка другой машины встала выше той, что под рукой: «Скрыть» осталось у своей машины"),
     ("restore_on_a_machine",
      "",
-     "(() => { const topo = { hostSuspects: [HOST, { ...HOST, hostId: 'box-b', name: 'Box B' }] }; banner.render(el, topo); el.buttons[0].click(); return [globalThis.__opened, rowsOn(), wire()]; })()",
+     "(() => { const topo = { hostSuspects: [HOST, { ...HOST, hostId: 'box-b', name: 'Box B' }] }; banner.render(el, topo); press(buttons()[0]); return [globalThis.__opened, rowsOn(), wire()]; })()",
      json.dumps([[["20260920-090000-def5678", {"id": "20260920-090000-def5678", "commit": "def5678",
                                               "version": "version: 9900 (def5678)", "builtAt": 1789600000, "sizeMb": 87},
                    {"hostId": "box-a", "name": "Box A", "version": "version: 9947 (0a0a0a0)"}]], ["box-b"], []]),
      "«Откатить» у машины — то же окно подтверждения, что в Системе, с машиной и её текущей сборкой; строка уходит сразу, строка другой машины остаётся; на провод ничего — откат только после подтверждения"),
     ("restore_the_last_row",
      "",
-     "(() => { banner.render(el, { hostSuspects: [{ ...HOST, llamaBinaryVersion: undefined }] }); el.buttons[0].click(); return [globalThis.__opened.map((a) => a[2]), el.hidden, el.innerHTML]; })()",
-     json.dumps([[{"hostId": "box-a", "name": "Box A", "version": ""}], True, ""]),
+     "(() => { banner.render(el, { hostSuspects: [{ ...HOST, llamaBinaryVersion: undefined }] }); press(buttons()[0]); return [globalThis.__opened.map((a) => a[2]), el.hidden, el.childNodes.length]; })()",
+     json.dumps([[{"hostId": "box-a", "name": "Box A", "version": ""}], True, 0]),
      "окно всегда с машиной — даже когда её версия не сообщена (пустая, а не «сам контроллер»); последняя строка ушла — баннер скрыт и пуст "
      "(живая проверка 2026-09-24: скрытый баннер держал строку, и поиск по data-t находил невидимое)"),
     ("dismiss_a_machine",
      "",
-     "await (async () => { banner.render(el, { hostSuspects: [HOST, { ...HOST, hostId: 'box-b', name: 'Box B' }] }); el.buttons[3].click(); await settle(); return [wire(), rowsOn()]; })()",
+     "await (async () => { banner.render(el, { hostSuspects: [HOST, { ...HOST, hostId: 'box-b', name: 'Box B' }] }); press(buttons()[3]); await settle(); return [wire(), rowsOn()]; })()",
      json.dumps([[["/api/fleet/llama-suspect-dismiss", "POST", "{\"hostId\":\"box-b\"}"]], ["box-a"]]),
      "«Скрыть» у машины — её скауту через контроллер, для этой сборки, и только её; строка уходит сразу, строка другой машины остаётся"),
     ("a_new_crash_shows_again",
      "",
-     "(() => { banner.render(el, { hostSuspects: [HOST] }); el.buttons[1].click(); const gone = el.hidden; banner.render(el, { hostSuspects: [HOST] }); const still = el.hidden; banner.render(el, { hostSuspects: [{ ...HOST, lastSeenAt: HOST.lastSeenAt + 60 }] }); return [gone, still, el.hidden, rowsOn()]; })()",
+     "(() => { banner.render(el, { hostSuspects: [HOST] }); press(buttons()[1]); const gone = el.hidden; banner.render(el, { hostSuspects: [HOST] }); const still = el.hidden; banner.render(el, { hostSuspects: [{ ...HOST, lastSeenAt: HOST.lastSeenAt + 60 }] }); return [gone, still, el.hidden, rowsOn()]; })()",
      json.dumps([True, True, False, ["box-a"]]),
      "скрытая строка не возвращается со следующим опросом того же инцидента; новое падение (другая минута) — это новое, строка снова видна"),
     ("one_banner",

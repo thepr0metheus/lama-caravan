@@ -22,6 +22,8 @@ names a stylesheet in which
     model and place were cut for tools nobody saw); its rank is a circle again; its word is a pill with a frame, or a word that asks to be
     looked at has no dot; a pool of one row has a box again, a line under its name in the mockup; the model's name is cut before the
     machine's is;
+  - a grip leaves a finger to the browser: with no `touch-action: none` the browser takes the touch for scrolling and ends the carry before
+    the finger is lifted, so a pool's row carried by a finger was never saved (issue #764);
   - a look of a model (static/js/model-mark.js) has no shape in static/css/pool-tiles.css: its mark would be drawn as nothing (issue #754).
 
 Run: python3 scripts/test_routing_cards_css.py
@@ -191,6 +193,15 @@ class ModelsCss:
             bad.append("a row with no cable, in a pool of one, has no place drawn: it is where the cable is to come")
         return bad
 
+    @classmethod
+    def touch_problems(cls, css):
+        """Each grip the carrier takes (static/js/step-carry.js: a card's of Routing, a pool's row's) is the finger's from the first touch."""
+        rules = CssRules.rules(cls.split(css)[0])
+        grips = {"a card's": ".pb-card-grip", "a row's": ".pb .pb-row [data-pool-grip]"}
+        given = {selector: cls.declared(rules, selector).get("touch-action") for selector in grips.values()}
+        return [f"{whose} grip leaves a finger to the browser: {selector} has touch-action {given[selector]!r}, not none"
+                for whose, selector in grips.items() if given[selector] != "none"]
+
     @staticmethod
     def yields(rule):
         """How readily an element gives its room to its neighbours: the shrink of its `flex`."""
@@ -199,7 +210,7 @@ class ModelsCss:
     @classmethod
     def problems(cls, css):
         return (cls.tool_problems(css) + cls.line_problems(css) + cls.head_problems(css) + cls.strip_problems(css) + cls.card_problems(css)
-                + cls.row_problems(css))
+                + cls.row_problems(css) + cls.touch_problems(css))
 
 
 GOOD_CSS = """
@@ -221,13 +232,13 @@ GOOD_CSS = """
 .pb-model:hover .pb-sched, .pb-model:focus-within .pb-sched, .pb .pb-sched:focus-visible { width: auto; margin-left: 0; padding: 0 4px; opacity: 1; }
 @media (hover: none) { .pb .pb-sched { width: auto; margin-left: 0; padding: 0 4px; opacity: 1; } }
 .pb-dock-levels .sub-usage-panel { margin: 0; }
-.pb-card-grip { position: absolute; left: 0; top: 10px; width: 12px; height: 26px; }
+.pb-card-grip { position: absolute; left: 0; top: 10px; width: 12px; height: 26px; touch-action: none; }
 .pb-client > .pb-key { margin-left: auto; }
 .pb .pb-row .pb-tool { flex: none; width: 0; margin-left: -8px; padding: 0; overflow: hidden; }
 .pb .pb-row:hover .pb-tool, .pb .pb-row:focus-within .pb-tool { width: auto; margin-left: 0; padding: 0 4px; }
 @media (hover: none) { .pb .pb-row .pb-tool { width: auto; margin-left: 0; padding: 0 4px; } }
 .pb .pb-row { position: relative; display: flex; box-shadow: none; }
-.pb .pb-row [data-pool-grip] { position: absolute; left: 1px; top: 0; bottom: 0; width: 9px; }
+.pb .pb-row [data-pool-grip] { position: absolute; left: 1px; top: 0; bottom: 0; width: 9px; touch-action: none; }
 .pb-rank { color: var(--muted); font-size: 11px; text-align: center; }
 .pb-row-name { flex: 0 1 auto; min-width: 0; }
 .pb-place > span { flex: 0 1000000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -341,6 +352,16 @@ def test_rows():
           "negative: a row with no cable that is drawn as nothing — named")
 
 
+def test_touch():
+    print("a grip is the finger's:")
+    row = swapped(GOOD_CSS, "width: 9px; touch-action: none; }", "width: 9px; }")
+    check(ModelsCss.problems(row) == ["a row's grip leaves a finger to the browser: .pb .pb-row [data-pool-grip] has touch-action None, not none"],
+          "negative: a row's grip says nothing of a touch — named")
+    card = swapped(GOOD_CSS, "height: 26px; touch-action: none; }", "height: 26px; touch-action: pan-y; }")
+    check(ModelsCss.problems(card) == ["a card's grip leaves a finger to the browser: .pb-card-grip has touch-action 'pan-y', not none"],
+          "negative: a card's grip lets the browser scroll by it — named")
+
+
 class MarksCss:
     """The mark of a model: each of its looks has a shape (a circle, a ring, bars), or nothing is drawn at all."""
 
@@ -374,7 +395,7 @@ def test_the_board():
     check(bad == [], "the cards: quiet tools, lines of 24px, the socket on the edge, heads of one line starting at the card's edge" + (f" — {'; '.join(bad)}" if bad else ""))
 
 
-for fn in (test_the_rule, test_cards, test_rows, test_marks, test_the_board):
+for fn in (test_the_rule, test_cards, test_rows, test_touch, test_marks, test_the_board):
     fn()
 
 print()
