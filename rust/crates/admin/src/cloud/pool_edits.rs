@@ -6,6 +6,7 @@ use super::refs::CloudModelRefs;
 use crate::common::cloud_file::{AccountModelJobs, AddedModels, ModelLevels, ModelSchedules, UsageLevels};
 use crate::common::cloud_pools::CloudPools;
 use crate::common::cloud_sources::CloudSources;
+use crate::common::stale_copy::StaleCopy;
 use crate::proxies::config::ProxiesConfig;
 use crate::proxies::service::Services;
 use rules::{AppError, ClientDeny, Coerce, EntryModels};
@@ -30,12 +31,6 @@ impl PoolDesk<'_> {
         }
     }
 
-    fn save_pool_in(&self, data: &mut Value, pool: &Value) -> Result<Value, AppError> {
-        let kept = Self::put(data, pool)?;
-        self.cloud().save(data)?;
-        Ok(kept)
-    }
-
     /// A new pool.
     pub fn create(
         &self,
@@ -45,61 +40,62 @@ impl PoolDesk<'_> {
         target: Option<&Value>,
         name_after: Option<&Value>,
     ) -> Result<Value, AppError> {
-        let mut data = self.cloud().load();
-        let said = target.filter(|target| !target.is_null() && *target != &json!("") && *target != &json!({}));
-        let first = match said {
-            Some(target) => Self::target_of(&data, Some(target))?,
-            None if Coerce::truthy(account) || Coerce::truthy(model) => {
-                Self::target_of(&data, Some(&json!({"accountId": account, "model": model})))?
-            }
-            None => json!({}),
-        };
-        let typed = Self::name_of(name, "");
-        let name = if typed.is_empty() {
-            let after = Self::name_of(name_after, "");
-            let wanted = if !after.is_empty() {
-                after
-            } else if Coerce::truthy(first.get("model")) {
-                Coerce::text(first.get("model"))
-            } else {
-                Self::NEW_NAME.to_string()
+        self.cloud().change(|data| {
+            let said = target.filter(|target| !target.is_null() && *target != &json!("") && *target != &json!({}));
+            let first = match said {
+                Some(target) => Self::target_of(data, Some(target))?,
+                None if Coerce::truthy(account) || Coerce::truthy(model) => {
+                    Self::target_of(data, Some(&json!({"accountId": account, "model": model})))?
+                }
+                None => json!({}),
             };
-            self.free_name(&data, &wanted)
-        } else {
-            self.unique(&data, &typed, None)?
-        };
-        let mut pool = json!({"id": Self::slug(&name, &Self::ids_of(&data)), "name": name, "steps": [], "contextAuto": true});
-        if Coerce::truthy(first.get("accountId")) {
-            let step = Self::new_step(&mut data, &pool, &Coerce::text(first.get("accountId")), first.get("model"))?;
-            Self::push_row(&mut pool, step);
-        } else if Coerce::truthy(first.get("output")) {
-            let row = json!({"id": CloudPools::row_id(&BTreeSet::new()), "enabled": true, "output": first.get("output")});
-            Self::push_row(&mut pool, row);
-        }
-        self.save_pool_in(&mut data, &pool)
+            let typed = Self::name_of(name, "");
+            let name = if typed.is_empty() {
+                let after = Self::name_of(name_after, "");
+                let wanted = if !after.is_empty() {
+                    after
+                } else if Coerce::truthy(first.get("model")) {
+                    Coerce::text(first.get("model"))
+                } else {
+                    Self::NEW_NAME.to_string()
+                };
+                self.free_name(data, &wanted)
+            } else {
+                self.unique(data, &typed, None)?
+            };
+            let mut pool = json!({"id": Self::slug(&name, &Self::ids_of(data)), "name": name, "steps": [], "contextAuto": true});
+            if Coerce::truthy(first.get("accountId")) {
+                let step = Self::new_step(data, &pool, &Coerce::text(first.get("accountId")), first.get("model"))?;
+                Self::push_row(&mut pool, step);
+            } else if Coerce::truthy(first.get("output")) {
+                let row = json!({"id": CloudPools::row_id(&BTreeSet::new()), "enabled": true, "output": first.get("output")});
+                Self::push_row(&mut pool, row);
+            }
+            Self::put(data, &pool)
+        })
     }
 
     /// A pool with what this one has, its rows in their order and every setting of its own, right under it (the owner, 2026-10-29).
     pub fn copy(&self, pool_id: &str) -> Result<Value, AppError> {
-        let mut data = self.cloud().load();
-        let source = Self::pool_of(&data, pool_id)?;
-        let source_id = Coerce::text(source.get("id"));
-        let own_name = Coerce::text(source.get("name"));
-        let base = if own_name.is_empty() { source_id.clone() } else { own_name };
-        let wanted: String = format!("{base} copy").chars().take(Self::NAME_MAX).collect();
-        let name = self.free_name(&data, &wanted);
-        let mut copy = source.clone();
-        Coerce::put(&mut copy, "id", json!(Self::slug(&name, &Self::ids_of(&data))));
-        Coerce::put(&mut copy, "name", json!(name));
-        let kept = Self::put(&mut data, &copy)?;
-        if let Some(pools) = data.get_mut("pools").and_then(Value::as_array_mut)
-            && let Some(at) = pools.iter().position(|row| Coerce::text(row.get("id")) == source_id)
-            && let Some(last) = pools.pop()
-        {
-            pools.insert(at + 1, last);
-        }
-        self.cloud().save(&data)?;
-        Ok(kept)
+        self.cloud().change(|data| {
+            let source = Self::pool_of(data, pool_id)?;
+            let source_id = Coerce::text(source.get("id"));
+            let own_name = Coerce::text(source.get("name"));
+            let base = if own_name.is_empty() { source_id.clone() } else { own_name };
+            let wanted: String = format!("{base} copy").chars().take(Self::NAME_MAX).collect();
+            let name = self.free_name(data, &wanted);
+            let mut copy = source.clone();
+            Coerce::put(&mut copy, "id", json!(Self::slug(&name, &Self::ids_of(data))));
+            Coerce::put(&mut copy, "name", json!(name));
+            let kept = Self::put(data, &copy)?;
+            if let Some(pools) = data.get_mut("pools").and_then(Value::as_array_mut)
+                && let Some(at) = pools.iter().position(|row| Coerce::text(row.get("id")) == source_id)
+                && let Some(last) = pools.pop()
+            {
+                pools.insert(at + 1, last);
+            }
+            Ok(kept)
+        })
     }
 
     /// One more row of the pool: cabled when `target` says to what. `at` ({row, before}) puts it beside the row the
@@ -111,18 +107,19 @@ impl PoolDesk<'_> {
         name_after: Option<&Value>,
         at: Option<&Value>,
     ) -> Result<Value, AppError> {
-        let mut data = self.cloud().load();
-        let mut pool = Self::pool_of(&data, pool_id)?;
-        let cabled_before = Self::cabled(&pool);
-        let mut row = json!({"id": CloudPools::row_id(&Self::row_ids(&pool)), "enabled": true});
-        Coerce::extend(&mut row, &Self::target_of(&data, target)?);
-        Self::keep_model(&mut data, &row);
-        let has_cable = Coerce::truthy(row.get("accountId")) || Coerce::truthy(row.get("output"));
-        Self::insert_row(&mut pool, row, at);
-        if has_cable {
-            self.named_after(&data, &mut pool, name_after, cabled_before);
-        }
-        self.save_pool_in(&mut data, &pool)
+        self.cloud().change(|data| {
+            let mut pool = Self::pool_of(data, pool_id)?;
+            let cabled_before = Self::cabled(&pool);
+            let mut row = json!({"id": CloudPools::row_id(&Self::row_ids(&pool)), "enabled": true});
+            Coerce::extend(&mut row, &Self::target_of(data, target)?);
+            Self::keep_model(data, &row);
+            let has_cable = Coerce::truthy(row.get("accountId")) || Coerce::truthy(row.get("output"));
+            Self::insert_row(&mut pool, row, at);
+            if has_cable {
+                self.named_after(data, &mut pool, name_after, cabled_before);
+            }
+            Self::put(data, &pool)
+        })
     }
 
     /// A row beside the one named in `at` (before it, or after), else at the end — the same insert the reorder uses.
@@ -148,39 +145,35 @@ impl PoolDesk<'_> {
         row_id: &str,
         target: Option<&Value>,
         name_after: Option<&Value>,
+        seen: Option<&Value>,
     ) -> Result<Value, AppError> {
-        let mut data = self.cloud().load();
-        let mut pool = Self::pool_of(&data, pool_id)?;
-        if !Self::row_ids(&pool).contains(row_id) {
-            return Err(AppError::with_status(format!("pool {pool_id} has no row {row_id}"), 404));
-        }
-        let cabled_before = Self::cabled(&pool);
-        let cabled = Self::target_of(&data, target)?;
-        Self::keep_model(&mut data, &cabled);
-        let rows = pool.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten();
-        for row in rows.filter(|row| Coerce::text(row.get("id")) == row_id) {
-            for key in ["accountId", "model", "output", "kind"] {
-                Coerce::take(row, key);
+        self.cloud().change(|data| {
+            let mut pool = Self::pool_seen(data, pool_id, seen)?;
+            if !Self::row_ids(&pool).contains(row_id) {
+                return Err(AppError::with_status(format!("pool {pool_id} has no row {row_id}"), 404));
             }
-            for (key, said) in Coerce::fields(&cabled) {
-                Coerce::put(row, &key, said);
+            let cabled_before = Self::cabled(&pool);
+            let cabled = Self::target_of(data, target)?;
+            Self::keep_model(data, &cabled);
+            let rows = pool.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten();
+            for row in rows.filter(|row| Coerce::text(row.get("id")) == row_id) {
+                for key in ["accountId", "model", "output", "kind"] {
+                    Coerce::take(row, key);
+                }
+                for (key, said) in Coerce::fields(&cabled) {
+                    Coerce::put(row, &key, said);
+                }
             }
-        }
-        if Coerce::truthy(Some(&cabled)) {
-            self.named_after(&data, &mut pool, name_after, cabled_before);
-        }
-        self.save_pool_in(&mut data, &pool)
+            if Coerce::truthy(Some(&cabled)) {
+                self.named_after(data, &mut pool, name_after, cabled_before);
+            }
+            Self::put(data, &pool)
+        })
     }
 
-    /// The pools in the order Routing's column shows them, from the board's drag.
-    pub fn order(&self, ids: Option<&Value>) -> Result<Vec<String>, AppError> {
-        let mut data = self.cloud().load();
-        let pools: Vec<Value> =
-            data.get("pools").and_then(Value::as_array).into_iter().flatten().filter(|row| row.is_object()).cloned().collect();
-        let mut by_id: Map<String, Value> = Map::new();
-        for pool in pools {
-            by_id.insert(Coerce::str_of(pool.get("id")), pool);
-        }
+    /// The pools in the order Routing's column shows them, from the board's drag. `was` is the order the card was carried from: a place
+    /// between two cards means nothing in another one.
+    pub fn order(&self, ids: Option<&Value>, was: Option<&Value>) -> Result<Vec<String>, AppError> {
         let wanted: Option<Vec<String>> =
             ids.and_then(Value::as_array).map(|ids| ids.iter().map(|id| Coerce::str_of(Some(id))).collect());
         let changed =
@@ -188,42 +181,51 @@ impl PoolDesk<'_> {
         let Some(wanted) = wanted else {
             return Err(changed);
         };
-        let distinct: BTreeSet<&String> = wanted.iter().collect();
-        let known: BTreeSet<&String> = by_id.keys().collect();
-        if distinct.len() != wanted.len() || distinct != known {
-            return Err(changed);
-        }
-        let ordered: Vec<Value> = wanted.iter().filter_map(|id| by_id.get(id).cloned()).collect();
-        Coerce::put(&mut data, "pools", Value::Array(ordered));
-        self.cloud().save(&data)?;
-        Ok(wanted)
+        self.cloud().change(|data| {
+            let mut by_id: Map<String, Value> = Map::new();
+            for pool in data.get("pools").and_then(Value::as_array).into_iter().flatten().filter(|row| row.is_object()) {
+                by_id.insert(Coerce::str_of(pool.get("id")), pool.clone());
+            }
+            if was.is_some_and(|was| !was.is_null() && *was != json!(by_id.keys().collect::<Vec<_>>())) {
+                return Err(StaleCopy::to_make_again("pools"));
+            }
+            let distinct: BTreeSet<&String> = wanted.iter().collect();
+            let known: BTreeSet<&String> = by_id.keys().collect();
+            if distinct.len() != wanted.len() || distinct != known {
+                return Err(changed);
+            }
+            let ordered: Vec<Value> = wanted.iter().filter_map(|id| by_id.get(id).cloned()).collect();
+            Coerce::put(data, "pools", Value::Array(ordered));
+            Ok(wanted)
+        })
     }
 
     /// "Arrange by cables" (the owner, 2026-10-12): each account's models in the order the pools reach them.
     pub fn arrange(&self) -> Result<Vec<String>, AppError> {
-        let mut data = self.cloud().load();
-        let rows = data.get("pools").and_then(Value::as_array).into_iter().flatten().filter(|row| row.is_object());
-        let order: Vec<String> = rows.map(|pool| Coerce::str_of(pool.get("id"))).collect();
-        let reading = CloudPools::new(&data, None);
-        let mut named: Map<String, Value> = Map::new();
-        for id in &order {
-            for row in reading.get(id).and_then(|pool| pool.get("steps")).and_then(Value::as_array).into_iter().flatten() {
-                if row.get("kind").and_then(Value::as_str) == Some("account") {
-                    let account = Coerce::text(row.get("accountId"));
-                    if let Some(models) = named.entry(account).or_insert_with(|| json!([])).as_array_mut() {
-                        models.push(row.get("model").cloned().unwrap_or(Value::Null));
+        self.cloud().change(|data| {
+            let rows = data.get("pools").and_then(Value::as_array).into_iter().flatten().filter(|row| row.is_object());
+            let order: Vec<String> = rows.map(|pool| Coerce::str_of(pool.get("id"))).collect();
+            let reading = CloudPools::new(data, None);
+            let mut named: Map<String, Value> = Map::new();
+            for id in &order {
+                for row in reading.get(id).and_then(|pool| pool.get("steps")).and_then(Value::as_array).into_iter().flatten() {
+                    if row.get("kind").and_then(Value::as_str) == Some("account") {
+                        let account = Coerce::text(row.get("accountId"));
+                        if let Some(models) = named.entry(account).or_insert_with(|| json!([])).as_array_mut() {
+                            models.push(row.get("model").cloned().unwrap_or(Value::Null));
+                        }
                     }
                 }
             }
-        }
-        let mut added = AddedModels::new(&data);
-        for (account, models) in &named {
-            let models: Vec<String> = models.as_array().into_iter().flatten().map(|model| Coerce::text(Some(model))).collect();
-            added.put_first(account, &models);
-        }
-        Coerce::put(&mut data, "addedModels", added.stored());
-        self.cloud().save(&data)?;
-        Ok(order)
+            let mut added = AddedModels::new(data);
+            for (account, models) in &named {
+                let models: Vec<String> =
+                    models.as_array().into_iter().flatten().map(|model| Coerce::text(Some(model))).collect();
+                added.put_first(account, &models);
+            }
+            Coerce::put(data, "addedModels", added.stored());
+            Ok(order)
+        })
     }
 
     fn edited_rows(data: &mut Value, stored: &Value, raw: &[Value]) -> Result<Vec<Value>, AppError> {
@@ -251,65 +253,90 @@ impl PoolDesk<'_> {
             }
             steps.push(out);
         }
+        if let Some(silent) = known.iter().find(|row| !seen.contains(&Coerce::str_of(row.get("id")))) {
+            let row = Self::row_words(silent);
+            return Err(AppError::new(format!(
+                "pool.steps says nothing of the row {row}: a save keeps every row, and /api/pools/remove-step takes one away"
+            )));
+        }
         Ok(steps)
     }
 
     /// An edit of a pool as the board sends it whole.
-    pub fn save_pool(&self, supplied: &Value) -> Result<Value, AppError> {
+    pub fn save_pool(&self, supplied: &Value, seen: Option<&Value>) -> Result<Value, AppError> {
         if !supplied.is_object() {
             return Err(AppError::new("pool must be an object"));
         }
-        let mut data = self.cloud().load();
-        let stored = Self::pool_of(&data, &Coerce::str_of(Some(supplied.get("id").unwrap_or(&Value::Null))))?;
-        let raw = supplied.get("steps").or_else(|| stored.get("steps"));
-        let raw = raw.and_then(Value::as_array).ok_or_else(|| AppError::new("pool.steps must be a list"))?;
-        let steps = Self::edited_rows(&mut data, &stored, raw)?;
-        let window = supplied.get("contextLength").or_else(|| stored.get("contextLength")).cloned().unwrap_or(Value::Null);
-        if !window.is_null() && window != json!("") && CloudPools::positive(Some(&window)).is_none() {
-            return Err(AppError::new("contextLength must be a positive number or empty"));
-        }
-        let stored_id = Coerce::text(stored.get("id"));
-        let name = Self::name_of(supplied.get("name").or_else(|| stored.get("name")), &Coerce::text(stored.get("name")));
-        let name = self.unique(&data, &name, Some(&stored_id))?;
-        let mut pool = stored.clone();
-        Coerce::put(&mut pool, "name", json!(name));
-        Coerce::put(&mut pool, "steps", Value::Array(steps));
-        Coerce::put(&mut pool, "contextLength", window);
-        let auto = supplied.get("contextAuto").or_else(|| stored.get("contextAuto"));
-        Coerce::put(&mut pool, "contextAuto", json!(Coerce::truthy(auto)));
-        self.save_pool_in(&mut data, &pool)
+        self.cloud().change(|data| {
+            let stored = Self::pool_seen(data, &Coerce::str_of(Some(supplied.get("id").unwrap_or(&Value::Null))), seen)?;
+            let raw = supplied.get("steps").or_else(|| stored.get("steps"));
+            let raw = raw.and_then(Value::as_array).ok_or_else(|| AppError::new("pool.steps must be a list"))?;
+            let steps = Self::edited_rows(data, &stored, raw)?;
+            let window = supplied.get("contextLength").or_else(|| stored.get("contextLength")).cloned().unwrap_or(Value::Null);
+            if !window.is_null() && window != json!("") && CloudPools::positive(Some(&window)).is_none() {
+                return Err(AppError::new("contextLength must be a positive number or empty"));
+            }
+            let stored_id = Coerce::text(stored.get("id"));
+            let name = Self::name_of(supplied.get("name").or_else(|| stored.get("name")), &Coerce::text(stored.get("name")));
+            let name = self.unique(data, &name, Some(&stored_id))?;
+            let mut pool = stored.clone();
+            Coerce::put(&mut pool, "name", json!(name));
+            Coerce::put(&mut pool, "steps", Value::Array(steps));
+            Coerce::put(&mut pool, "contextLength", window);
+            let auto = supplied.get("contextAuto").or_else(|| stored.get("contextAuto"));
+            Coerce::put(&mut pool, "contextAuto", json!(Coerce::truthy(auto)));
+            Self::put(data, &pool)
+        })
     }
 
     /// One more step at the end of the pool.
     pub fn add_step(&self, pool_id: &str, account_id: &str, model: Option<&Value>) -> Result<Value, AppError> {
-        let mut data = self.cloud().load();
-        let mut pool = Self::pool_of(&data, pool_id)?;
-        let step = Self::new_step(&mut data, &pool, account_id, model)?;
-        Self::push_row(&mut pool, step);
-        self.save_pool_in(&mut data, &pool)
+        self.cloud().change(|data| {
+            let mut pool = Self::pool_of(data, pool_id)?;
+            let step = Self::new_step(data, &pool, account_id, model)?;
+            Self::push_row(&mut pool, step);
+            Self::put(data, &pool)
+        })
     }
 
     /// The step leaves the pool; the pool stays, even with none.
-    pub fn remove_step(&self, pool_id: &str, step_id: &str) -> Result<Value, AppError> {
-        let mut data = self.cloud().load();
-        let mut pool = Self::pool_of(&data, pool_id)?;
-        if !Self::row_ids(&pool).contains(step_id) {
-            return Err(AppError::with_status(format!("pool {pool_id} has no step {step_id}"), 404));
-        }
-        Self::keep_rows(&mut pool, |row| Coerce::text(row.get("id")) != step_id);
-        self.save_pool_in(&mut data, &pool)
+    pub fn remove_step(&self, pool_id: &str, step_id: &str, seen: Option<&Value>) -> Result<Value, AppError> {
+        self.cloud().change(|data| {
+            let mut pool = Self::pool_seen(data, pool_id, seen)?;
+            if !Self::row_ids(&pool).contains(step_id) {
+                return Err(AppError::with_status(format!("pool {pool_id} has no step {step_id}"), 404));
+            }
+            Self::keep_rows(&mut pool, |row| Coerce::text(row.get("id")) != step_id);
+            Self::put(data, &pool)
+        })
     }
 
-    /// A pool deleted. What leads to it moves onto another, is cut, or stops the delete: the operator is asked first.
+    /// A pool deleted. What leads to it moves onto another, is cut, or stops the delete: the operator is asked first. The clients' change
+    /// stands inside the pools' one: no other edit of a pool comes between the two, so the pool the cables move onto is there when this
+    /// one leaves.
     pub fn delete(&self, pool_id: &str, resolution: Option<&Value>) -> Result<Value, AppError> {
-        let mut data = self.cloud().load();
-        let pool = Self::pool_of(&data, pool_id)?;
-        let id = Coerce::text(pool.get("id"));
+        let done = self.cloud().change(|data| {
+            let id = Coerce::text(Self::pool_of(data, pool_id)?.get("id"));
+            let (moved, cut, onto, unclosed) = self.let_go(data, &id, resolution)?;
+            if let Some(pools) = data.get_mut("pools").and_then(Value::as_array_mut) {
+                pools.retain(|row| row.is_object() && Coerce::text(row.get("id")) != id);
+            }
+            let onto = if onto.is_empty() { Value::Null } else { json!(onto) };
+            Ok(json!({"deleted": id, "moved": moved, "cut": cut, "onto": onto, "unclosed": unclosed}))
+        })?;
+        // After the change: a machine's report waits for no program's start.
+        Services::of(self.app).start_proxy();
+        Ok(done)
+    }
+
+    /// The clients of pool `id` let go of it, in one change of theirs: how many cables moved onto another pool, how many were cut, that
+    /// other pool, and how many clients were closed to the one that leaves.
+    fn let_go(&self, data: &Value, id: &str, resolution: Option<&Value>) -> Result<(i64, i64, String, i64), AppError> {
         let (config, empty) = (self.proxies(), json!({}));
         let answer = resolution.filter(|said| said.is_object()).unwrap_or(&empty);
-        let (moved, cut, onto, unclosed) = config.change(|stored| {
+        config.change(|stored| {
             let mut payload = config.load_from(stored)?;
-            let held = CloudModelRefs::new(&payload).held(&id);
+            let held = CloudModelRefs::new(&payload).held(id);
             let rules = held.get("rules").cloned().unwrap_or_else(|| json!([]));
             let mut onto = Coerce::stripped(answer.get("moveTo"));
             let (mut moved, mut cut) = (0, 0);
@@ -319,10 +346,10 @@ impl PoolDesk<'_> {
                     if onto == id {
                         return Err(AppError::new("move the cables onto another pool"));
                     }
-                    let output = ProxiesConfig::pool_output(&Self::pool_of(&data, &onto)?);
-                    moved = CloudModelRefs::move_onto(&mut payload, &id, &onto, Some(&output));
+                    let output = ProxiesConfig::pool_output(&Self::pool_of(data, &onto)?);
+                    moved = CloudModelRefs::move_onto(&mut payload, id, &onto, Some(&output));
                 } else if Coerce::truthy(answer.get("cut")) {
-                    cut = CloudModelRefs::cut(&mut payload, &id);
+                    cut = CloudModelRefs::cut(&mut payload, id);
                 } else {
                     return Err(AppError::with_status(
                         format!(
@@ -336,18 +363,10 @@ impl PoolDesk<'_> {
                 onto = String::new();
             }
             let mut routes = payload.get("routes").cloned().unwrap_or_else(|| json!([]));
-            let unclosed = Self::unclose(&mut routes, &id);
+            let unclosed = Self::unclose(&mut routes, id);
             config.put_routes(stored, &routes, payload.get("routers").cloned())?;
             Ok((moved, cut, onto, unclosed))
-        })?;
-        Services::of(self.app).start_proxy();
-        if let Some(pools) = data.get_mut("pools").and_then(Value::as_array_mut) {
-            pools.retain(|row| row.is_object() && Coerce::text(row.get("id")) != id);
-        }
-        self.cloud().save(&data)?;
-        Ok(
-            json!({"deleted": id, "moved": moved, "cut": cut, "onto": if onto.is_empty() { Value::Null } else { json!(onto) }, "unclosed": unclosed}),
-        )
+        })
     }
 
     /// The clients closed to the deleted pool lose that refusal; how many.

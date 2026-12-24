@@ -124,13 +124,18 @@ impl<'app> SettingsBundle<'app> {
             if file.name == Self::CONFIG {
                 let text = Coerce::str_of(entry.get("content"));
                 Self::write_file(&file.path, text.as_bytes())?;
-            } else if file.name == Self::PROXIES {
-                // In the proxy document's writers' turn (issue #107): a change read before the import and written after it would undo it.
+            } else if [Self::PROXIES, Self::POOLS].contains(&file.name) {
+                // In the file's writers' turn (issues #107, #762): a change read before the import and written after it would undo it.
                 let content = entry.get("content").cloned().unwrap_or(Value::Null);
-                self.app.proxies.replace(|held| {
+                let brought = |held: Option<&[u8]>| {
                     let current = Self::parsed(&file.path, held)?.unwrap_or_else(|| json!({}));
                     Ok(PythonJson::indented(&Self::merge_secrets(file.name, content, &current)))
-                })?;
+                };
+                if file.name == Self::POOLS {
+                    self.app.cloud_file.replace(brought)?;
+                } else {
+                    self.app.proxies.replace(brought)?;
+                }
             } else {
                 let current = Self::read_json(&file.path)?.unwrap_or_else(|| json!({}));
                 let data = Self::merge_secrets(file.name, entry.get("content").cloned().unwrap_or(Value::Null), &current);

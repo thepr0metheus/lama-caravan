@@ -93,7 +93,7 @@ const reset = () => {
   Object.keys(mm.modelPricing).forEach((k) => delete mm.modelPricing[k]);
   mm.modelPricing["gpt-5.6-terra"] = { inputPer1M: 10, outputPer1M: 30 };
   m.closeCloudProviderModal(); m.ACCOUNT_RETURN.after = null; m.POOL_STEPS.form = null;
-  m.POOL_CARDS.open.clear(); m.POOL_CARDS.shown.clear(); if (m.POOL_CARDS.carry) m.POOL_CARDS.carry.phase = "idle";
+  m.POOL_CARDS.open.clear(); m.POOL_CARDS.shown.clear(); if (m.POOL_CARDS.carry) Object.assign(m.POOL_CARDS.carry, { phase: "idle", keyed: null });
   us.switchDrag.active = false; us.switchDrag.deferred = false;
   us.subscriptionUsageCache.clear(); us.apiCostsCache.clear(); us.openrouterLimitsCache.clear(); us.deepseekBalanceCache.clear(); us.cabinetCreditsCache.clear();
   st.ui._lastCloudProvidersKey = "";
@@ -307,6 +307,14 @@ PINS = [
      ' return [calls().filter((x) => x.path === "/api/pools/save").map((x) => x.body.pool.steps.map((s) => s.id).join()), second !== null, same]; })()',
      '[["ollama,openai-subscription","openai-subscription,ollama"],true,null]',
      "второй перенос сравнивают с ответом на первый, а не с последней отрисовкой: ступень вернули на место — новый порядок ушёл на контроллер; negative: тот же порядок ещё раз — ничего не послано"),
+    # 2026-12-24 (issue #762): the same rule on both pages — the order is laid over the pool's newest steps, and only while the others stand as the person saw them.
+    ("lane_carry_beside_another_window", '',
+     'await (async () => { liveLane(); m.renderTopologyCloudProviders(); const carry = m.POOL_CARDS.carry; const [a, b] = POOLS()[0].steps, c = { ...b, id: "theirs" }, seen = [];'
+     ' const page = globalThis.document.getElementById; const at = (...steps) => TOPO({ pools: [{ ...POOLS()[0], steps }, POOLS()[1]] });'
+     ' for (const [now, ids, from] of [[[c, a, b], [b.id, a.id], [a.id, b.id]], [[b, c, a], [c.id, a.id, b.id], [a.id, b.id, c.id]]]) { const before = calls().length; st.setTopology(at(...now)); carry.phase = "carrying";'
+     ' globalThis.__fetchReply["/api/pools/save"] = { ok: true, topology: st.topology }; const got = await carry.onSort("work", ids, from); carry.phase = "idle";'
+     ' seen.push([!!got, calls().slice(before).map((x) => x.body.pool.steps.map((s) => s.id).join())]); } return seen; })()',
+     '[[true,["theirs,ollama,openai-subscription"]],[false,[]]]', "ступень несли, а в другом окне добавили новую: порядок записан, новая стоит на своём месте; negative: остальные ступени переставили — порядок не записан"),
     ("lane_one_card_per_pool", 'st.topology.proxies = [];',
      '(() => { m.renderTopologyCloudProviders(); const h = lane(); return [(h.match(/data-pool-card="/g) || []).length, (h.match(/data-topology-cloud-input="1" data-pool-id="(work|night)"/g) || []).length,'
      ' /data-server-card="cloud:work" style="order:\\d+"/.test(h), /<header class="pool-top">\\s*<span class="server-order">[^\\n]*data-t-id="cloud:work"[^\\n]*<\\/span><span class="cloud-account-icon pool-icon"/.test(h),'
@@ -487,6 +495,16 @@ PINS = [
      '[false,true,false,true,2,1]',
      "щелчок по красному баннеру подписки (issue #24) доходит до складки: детали разворачиваются, лейна перерисовывается, второй щелчок складывает обратно; "
      "один делегат на лейне, событие остановлено; negative: до щелчка складки нет — баннер компактный по умолчанию"),
+    ("lane_left_with_an_edit_that_would_be_lost",
+     '',
+     'await (async () => { const heard = [], was = globalThis.addEventListener; globalThis.addEventListener = (type, hear) => { if (type === "beforeunload") heard.push(hear); };'
+     ' liveLane(); m.renderTopologyCloudProviders(); st.ui._lastCloudProvidersKey = ""; m.renderTopologyCloudProviders(); globalThis.addEventListener = was;'
+     ' const leaves = () => { let asks = 0; heard.forEach((hear) => hear({ preventDefault: () => { asks += 1; } })); return asks; }, saves = () => calls().filter((x) => x.path === "/api/pools/save").length;'
+     ' const none = leaves(), edits = [m.POOL_CARDS.save("work", () => ({ name: "A" })), m.POOL_CARDS.save("night", () => ({ name: "B" }))], two = leaves(); await Promise.all(edits); const answered = [leaves(), saves()];'
+     ' const ids = POOLS()[0].steps.map((s) => s.id); m.POOL_CARDS.carry.keyed = { owner: "work", before: ids, after: [...ids].reverse(), moved: true }; const keyed = leaves(); await settle(); return [none, two, answered, keyed, saves(), leaves()]; })()',
+     '[0,1,[0,2],0,3,0]',
+     "с полосы пулов уходят: одна правка ждёт ответа на другую — браузер спросит, и ровно один раз, хотя полосу рисовали дважды; порядок, который клавиши ещё держат у себя, сначала уходит на контроллер "
+     "и один вопроса не вызывает; negative: правок нет или на все ответили — вопроса нет"),
     ("lane_memoised_by_key", '',
      'await (async () => { m.renderTopologyCloudProviders(); await settle(); m.renderTopologyCloudProviders(); globalThis.__fields.topologyCloudProviders.innerHTML = "WIPED"; m.renderTopologyCloudProviders(); const a = lane();'
      ' st.ui._lastCloudProvidersKey = ""; m.renderTopologyCloudProviders(); return [a, lane().includes("pool-card")]; })()',

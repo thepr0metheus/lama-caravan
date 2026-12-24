@@ -34,7 +34,23 @@ fn a_file_is_named_by_its_cells_and_a_part_by_the_cells_of_its_model() {
     assert!(owners.of_file("M/a/Q4/x-00002-of-00003.gguf").is_empty(), "a part of another model of the same stem");
     assert!(owners.of_file("M/b/y.gguf").is_empty(), "a file no cell names");
     assert_eq!(owners.of_folder("M/a/ckpt"), ["box:c22002"]);
-    assert!(owners.of_folder("M/a").is_empty(), "the folder a named folder lies in is not named by it");
+    assert_eq!(owners.of_folder("M/a"), ["box:c3f9a02b1", "box:c22002"], "a folder goes whole, with what is named in it (#762)");
+    assert!(owners.of_folder("M/a/ck").is_empty(), "a folder whose name only begins as the named one does");
+}
+
+/// Issue #762: a cell that names a folder reads it whole, so what lies in the folder is that cell's — as a folder said in a text has held
+/// every file in it since #758.
+#[test]
+fn what_lies_in_a_folder_a_cell_names_is_that_cell_s() {
+    let mut found = found();
+    found.add(Some(&json!("K/a/whole/")), "box:c4");
+    let owners = Owners::of(&found);
+    assert_eq!(owners.of_file("M/a/ckpt/mmproj.gguf"), ["box:c22002"]);
+    assert_eq!(owners.of_file("M/a/ckpt/parts/voice.gguf"), ["box:c22002"], "at any depth");
+    assert_eq!(owners.of_folder("M/a/ckpt/parts"), ["box:c22002"], "a folder in it too");
+    assert_eq!(owners.of_file("K/a/whole/x.gguf"), ["box:c4"], "named with a slash at its end");
+    assert!(owners.of_file("M/a/ckpt-2/mmproj.gguf").is_empty(), "negative: a folder whose name only begins the same");
+    assert!(owners.of_file("N/a/Q8/other.gguf").is_empty(), "negative: a file beside the named one");
 }
 
 #[test]

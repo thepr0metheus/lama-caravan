@@ -76,6 +76,18 @@ another pool or disconnected. ⧉ (1.3.682) copies a pool: its rows in their ord
 under it, named after it with " copy" (" copy 2"… when taken), the name chosen in its field to type over. A pool's name is what
 clients call it by, so no client asks for the copy until it is named.
 
+**Two windows on one pool** (#762). An edit made in a window that has not heard yet what another one did is made once more on the
+pools as they are, and the page says so: a name typed here and an order carried there both stand. So does an edit beside the report
+of a machine that renamed a model. Where the edit means nothing there any more — the row is gone or leads to another model, the
+rows stand in another order — nothing is saved, and the page says that and shows what there is. A new row may have got the number of
+one taken away: it is told from it by its model. An order both windows have made is kept, and nothing is said. What is being typed in
+one field stays while the answer to another edit comes.
+
+**A page left in the middle of an edit** (#762). The page sends its edits one after another. Where one still waits for its turn, or has had
+no answer for more than a second, the browser asks before it leaves the page: that edit would be lost. An edit just made asks nothing, its
+request is on the way already; if another window has changed that pool in the same moment, the edit is refused and nobody is left to say so.
+A row just let go and an order made with Alt+↑/↓ are sent as the page is left; until then they were lost without a word.
+
 **Where the cables go** (1.3.503; the owner, 2026-10-12: "it is hard to see where the cables go; a
 cable cannot be drawn to a cell off the screen; pools of one model and of several look the same"):
 
@@ -378,7 +390,8 @@ the file's one writer (`scripts/check_oauth_owner.py`).
 Admin APIs: `POST /api/pools/create`, `/api/pools/add-row`, `/api/pools/connect-row`,
 `/api/pools/remove-step`, `/api/pools/save`, `/api/pools/level`, `/api/models/schedule`, `/api/pools/delete`,
 `/api/board/reader`, `/api/consumers/deny`, `/api/entry-move/seen`, `GET /api/pools/refs` and `GET /api/cloud-accounts/catalogue`; see
-[HTTP API](http-api.md) for fields and errors. A pool has no port of its own since 1.3.487: every
+[HTTP API](http-api.md) for fields and errors. Two hands on one pool: the board says the pool's `revision`, an edit sends it back, and a pool changed in between
+answers 409 with the board as it is now (#762; backend-admin.md, «How the pools' file is written»). A pool has no port of its own since 1.3.487: every
 client comes in through the entry with its own key, and a file that still had such a port loses it
 at the controller's start (`rust/crates/admin/src/cloud/pool_ports.rs`).
 

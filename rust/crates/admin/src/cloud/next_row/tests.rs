@@ -3,6 +3,7 @@
 //! written as its state file.
 
 use super::*;
+use crate::cloud::pools::PoolDesk;
 use crate::fleet::machine_models::MachineOutputs;
 use crate::fleet::on_demand::OnDemandGroups;
 use crate::fleet::reports::FleetReads;
@@ -86,6 +87,11 @@ impl Board {
             &self.app.paths.cloud_providers_file,
             &json!({"accounts": [], "pools": [{"id": "p", "name": "p", "steps": steps}]}),
         );
+        self.fit(models);
+    }
+
+    /// The proxy's word now: every one of these rows may take the next request, in this order.
+    fn fit(&self, models: &[&str]) {
         let ids: Vec<String> = models.iter().map(|model| format!("to-{model}")).collect();
         let reasons: Map<String, Value> = ids.iter().map(|id| (id.clone(), json!("ready"))).collect();
         self.proxy(&json!({"p": {"order": ids, "reasons": reasons}}));
@@ -104,6 +110,16 @@ impl Board {
 
     fn next(&self) -> Value {
         TopologyState::of(&self.app).state(false).unwrap()["poolsRuntime"]["next"]["p"].clone()
+    }
+
+    /// One picture of the board: who takes the pool's next request, and what a page edits the pool by — its version, the models a row may be cabled to,
+    /// and the file they are saved in.
+    fn drawn(&self) -> (Value, (Value, Vec<String>, Vec<u8>)) {
+        let top = TopologyState::of(&self.app).state(false).unwrap();
+        let outputs = top["routers"][0]["outputs"].as_array().unwrap().iter().map(|output| Coerce::text(output.get("id")));
+        let models = outputs.filter(|id| id.starts_with("mm:")).collect();
+        let file = std::fs::read(&self.app.paths.cloud_providers_file).unwrap();
+        (top["poolsRuntime"]["next"]["p"]["answer"].clone(), (top["pools"][0]["revision"].clone(), models, file))
     }
 
     /// Who takes the pool's next request: a row, nobody, or why it is not known.
@@ -190,6 +206,30 @@ fn a_silent_machine_is_passed_over() {
     let reasons = json!({"to-lone": "disabled", "to-parked": "stopped"});
     board.proxy(&json!({"p": {"order": [], "reasons": reasons}}));
     assert_eq!(board.next()["reasons"], reasons, "a row out of the order for another cause keeps its word");
+}
+
+/// Who takes the next request is no part of the pool (#762): a page says with its edit which version of the pool it drew, and a silence that changed the
+/// version would refuse an edit nobody else has made. The models of a silent machine stay on the board too: a page takes one that is gone from there
+/// for a renamed one (`PoolEdits.rows`).
+#[test]
+fn a_silence_changes_who_takes_the_next_request_and_nothing_of_the_pool() {
+    let board = Board::new("silent-version");
+    let models = ["lone", "on-card", "parked"];
+    let parked = || OnDemandSwitch::of(&board.app).marks()[&MachineOutputs::output_id("hotel", "parked")]["state"].clone();
+    board.pool(&models);
+    let (next, pool) = board.drawn();
+    assert_eq!((next, parked(), pool.1.len()), (json!("row"), json!("held"), CELLS.len()));
+    board.clock.pass(181);
+    board.fit(&models);
+    OnDemandSwitch::of(&board.app).tick();
+    assert_eq!(parked(), "silent");
+    assert_eq!(board.drawn(), (json!("nobody"), pool.clone()), "silent");
+    board.report(&UP, None);
+    assert_eq!(parked(), "held");
+    assert_eq!(board.drawn(), (json!("row"), pool.clone()), "heard again");
+    let named = |name: &str| PoolDesk::of(&board.app).save_pool(&json!({"id": "p", "name": name}), Some(&pool.0));
+    assert_eq!(named("q").unwrap()["name"], "q", "an edit of what was drawn before the silence");
+    assert_eq!(named("r").unwrap_err().status, 409, "negative: the version counts, and the edit before has changed it");
 }
 
 /// A record read from the file says no moment of a report, and such a machine is no `stale` one, however long it keeps silent: its silence

@@ -13,7 +13,7 @@ import { BOARD_CLOCK } from "./board-clock.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { WeekWindows } from "./week-windows.js";
-import { escapeHtml } from "./utils.js";
+import { escapeHtml, isStaleCopy } from "./utils.js";
 
 // Times in the caravan's zone, in the board's language.
 export class ScheduleClock {
@@ -81,7 +81,7 @@ export class ModelScheduleEditor {
     this.redraw = redraw;    // the board drawn anew, this window with it
     this.now = now;          // seconds; the grid marks the caravan's hour now
     this.top = null;
-    this.form = null;        // {key, title, cell, enabled, windows, busy}
+    this.form = null;        // {key, title, cell, was, enabled, windows, busy}; `was` — the schedule the window was opened with, or null
     this.painting = null;    // the pointer held on the grid: {open, mask}
   }
 
@@ -141,7 +141,7 @@ export class ModelScheduleEditor {
   open(key, title) {
     const entry = this.entry(key);
     // A model with no schedule yet opens with the switch on: one opens this window to make one.
-    this.form = { key, title: String(title || key), cell: String(key).startsWith("out:"),
+    this.form = { key, title: String(title || key), cell: String(key).startsWith("out:"), was: entry,
       enabled: entry ? !!entry.enabled : true, windows: (entry?.windows || []).map((w) => ({ ...w, days: [...(w.days || [])] })), busy: false };
     this.redraw();
     return this.form;
@@ -340,11 +340,13 @@ export class ModelScheduleEditor {
     let res;
     try {
       res = await this.call("/api/models/schedule", { method: "POST",
-        body: JSON.stringify({ model: f.key, schedule: { enabled: f.enabled, windows: f.windows } }) });
+        body: JSON.stringify({ model: f.key, schedule: { enabled: f.enabled, windows: f.windows }, was: f.was }) });
     } catch (err) {
+      const now = isStaleCopy(err) ? err.data.topology : null;
       f.busy = false;
-      this.redraw();
-      this.notify(err.message);
+      // Another window has painted this model's hours meanwhile: they stay, and this window shows them.
+      if (now) { this.set(now).open(f.key, f.title); this.apply(now); } else this.redraw();
+      this.notify(now ? t("staleCopyNotSaved") : err.message);
       return null;
     }
     this.form = null;

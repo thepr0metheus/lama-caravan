@@ -130,6 +130,9 @@ main.hfp {
 .hfp-link:hover { text-decoration: underline; }
 .hfp-icon-btn { display: inline-grid; place-items: center; min-width: 24px; height: 24px; border-radius: 6px; color: var(--muted); }
 .hfp-icon-btn:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent) !important; }
+/* The mark of work stands in the icon's place: there is no room beside it. */
+.hfp-icon-btn.btn-busy > * { display: none; }
+.hfp-icon-btn.btn-busy::after { margin: 0; }
 
 /* ── filters ─────────────────────────────────────────────────────────────── */
 .hfp-filters {
@@ -473,8 +476,11 @@ main.hfp {
 @keyframes hf-confirm-pop { from { opacity: 0; transform: translateY(10px) scale(.97); } }
 .hf-confirm-box {
   --hf-dlg-tone: #d9584a;
+  display: flex;
+  flex-direction: column;
   min-width: 300px;
   max-width: 460px;
+  max-height: calc(100dvh - 32px);
   padding: 20px 22px 16px;
   border: 1px solid color-mix(in srgb, var(--hf-dlg-tone) 28%, var(--line));
   border-radius: 14px;
@@ -482,7 +488,12 @@ main.hfp {
   box-shadow: 0 30px 80px rgba(0, 0, 0, .55), 0 0 34px color-mix(in srgb, var(--hf-dlg-tone) 13%, transparent), inset 0 1px 0 rgba(255, 255, 255, .05);
   animation: hf-confirm-pop .18s cubic-bezier(.2, .9, .3, 1.15);
 }
-.hf-confirm-title { margin-bottom: 8px; font-size: 15px; font-weight: 800; color: var(--text); }
+.hf-confirm-title { flex: none; margin-bottom: 8px; font-size: 15px; font-weight: 800; color: var(--text); }
+/* A long list of assemblies or of files scrolls inside the window: its buttons stay on the screen. */
+.hf-confirm-lines, .hf-confirm-body { min-height: 3.2em; overflow-y: auto; overscroll-behavior: contain; }
+.hf-confirm-lines { margin-bottom: 14px; color: var(--text); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+/* A path and the reason under it are one paragraph, each line in the direction of its own first letter. */
+.hf-confirm-lines p { margin: 0 0 6px; white-space: pre-line; unicode-bidi: plaintext; }
 .hf-confirm-body {
   margin-bottom: 18px;
   padding: 10px;
@@ -496,7 +507,7 @@ main.hfp {
   overflow-wrap: anywhere;
   word-break: break-all;
 }
-.hf-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.hf-confirm-actions { display: flex; flex: none; justify-content: flex-end; gap: 8px; }
 .hf-confirm-actions button {
   min-width: 92px;
   min-height: 34px;

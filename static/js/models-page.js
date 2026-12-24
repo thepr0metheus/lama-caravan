@@ -7,8 +7,8 @@ import { CaravanIcon } from "./caravan-icons.js";
 // renames inside a place (model-rename.js) and deletion of what nobody uses.
 // Data: /api/models/unused (this disk), /api/model-stores/files (the
 // libraries), /api/models/freshness, /api/hf/download/jobs, /api/model-notes, /api/engine-ids and /api/model-fits
-// (one comment on each model, whatever its quants); deletion:
-// /api/models/gc (refuses referenced files server-side too).
+// (one comment on each model, whatever its quants); deletion: model-deletion.js
+// (/api/models/gc, which takes what its question named and nothing else).
 import { appConfirm, settleAppConfirm } from "./dialogs.js";
 import { initDialogLlamas } from "./dialog-llamas.js";
 import { HeaderMachines } from "./header-machines.js";
@@ -17,6 +17,7 @@ import { LIVE_STATES } from "./hf-downloads.js";
 import { applyLanguage, applyTheme, initLanguage, lang, onLangChange, setupLangSelect, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { LibraryPath } from "./library-path.js";
+import { DialogDeletion } from "./model-deletion.js";
 import { ModelRating } from "./model-rating.js";
 import { FitHands, FitPicker, ModelFits, ModelFitsReading } from "./model-fits.js";
 import { ModelFacts } from "./model-facts.js";
@@ -101,6 +102,12 @@ const FILTERS = [
 function pickedFiles() {
   return [...document.querySelectorAll("#mdlTree input[data-del-path]:checked")].map((el) => ({
     path: el.dataset.delPath, size: Number(el.dataset.size || 0), kind: el.dataset.kind || "" }));
+}
+
+// The same rows as the list has them, with the assemblies that name each: what a deletion asks about (model-deletion.js).
+function pickedRows() {
+  const listed = new Map((last?.data?.files || []).map((row) => [row.path, row]));
+  return pickedFiles().map(({ path, size }) => listed.get(path) || { path, sizeBytes: size });
 }
 
 function updatePicked() {
@@ -1250,55 +1257,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.querySelectorAll("#mdlTree input[data-del-path]").forEach((el) => { el.checked = true; });
     updatePicked();
   });
-  $("mdlDelete").addEventListener("click", async () => {
-    const picked = [...document.querySelectorAll("#mdlTree input[data-del-path]:checked")];
-    if (!picked.length) return;
-    const bytes = picked.reduce((a, el) => a + Number(el.dataset.size || 0), 0);
-    // The assemblies naming the picked files go with them (issue #271): the question names each (machine:cell) and says which run now.
-    const rows = new Map((last?.data?.files || []).map((f) => [f.path, f]));
-    const cells = new Map();
-    let legacy = false;
-    for (const el of picked) {
-      const f = rows.get(el.dataset.delPath);
-      if (!f) continue;
-      const running = new Set(f.readBy || []);
-      for (const who of f.referencedBy || []) {
-        if (who === "legacy") { legacy = true; continue; }
-        cells.set(who, cells.get(who) || running.has(who));
-      }
-    }
-    let question = t("gcConfirm", { count: String(picked.length) }) + ` (${fmtGb(bytes)})`;
-    if (cells.size) {
-      question += " " + t("gcConfirmCells", { names: [...cells.keys()].join(", ") });
-      if ([...cells.values()].some(Boolean)) question += " " + t("gcConfirmCellsRunning");
-    }
-    if (legacy) question += " " + t("gcConfirmLegacy");
-    if (!(await appConfirm(question, { confirmLabel: t("gcDelete") }))) return;
-    const btn = $("mdlDelete");
-    btn.disabled = true; btn.classList.add("btn-busy");
-    try {
-      const res = await api("/api/models/gc", {
-        method: "POST",
-        body: JSON.stringify({ files: picked.map((el) => el.dataset.delPath), withCells: cells.size > 0 }),
-      });
-      toast(t("gcFreed", { gb: String(res.freedGb) }));
-      if (Array.isArray(res.cells) && res.cells.length) toast(t("gcCellsDeleted", { count: String(res.cells.length) }));
-      // The Strata work copies the deletion took on the machines, and those it had to leave (issue #2).
-      const copies = Array.isArray(res.strata) ? res.strata : [];
-      const removed = copies.filter((copy) => copy.ok === true);
-      const kept = copies.filter((copy) => copy.ok !== true);
-      if (removed.length) {
-        const gb = removed.reduce((sum, copy) => sum + Number(copy.freedBytes || 0), 0) / 1073741824;
-        toast(t("gcStrataFreed", { count: String(removed.length), gb: gb.toFixed(2) }));
-      }
-      if (kept.length) toast(t("gcStrataKept", { count: String(kept.length) }));
-      await refresh();
-    } catch (err) {
-      toast(err.message);
-    } finally {
-      btn.disabled = false; btn.classList.remove("btn-busy");
-    }
-  });
+  const deletion = new DialogDeletion({ rows: pickedRows, refresh, button: $("mdlDelete") });
+  $("mdlDelete").addEventListener("click", () => (pickedFiles().length ? deletion.run() : undefined));
 
   refresh();
 });

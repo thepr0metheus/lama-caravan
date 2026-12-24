@@ -76,7 +76,7 @@ export const ACCOUNT_RETURN = new AccountWindowReturn();
 export const drawLane = () => { ui._lastCloudProvidersKey = ""; renderTopologyCloudProviders(); };
 export const drawBoard = (top) => { if (top) setTopology(top); ui._lastCloudProvidersKey = ""; renderTopology(); };
 // The cards over what the page knows now: a carried step's order is compared with it and not with the last drawing, which waits for the hand (issue #764).
-const knowPools = () => POOL_CARDS.set({ pools: topology?.pools || [], accounts: topology?.cloudAccounts || [], runtime: topology?.poolsRuntime || {} });
+export const knowPools = () => POOL_CARDS.set({ pools: topology?.pools || [], accounts: topology?.cloudAccounts || [], runtime: topology?.poolsRuntime || {} });
 
 // The lane's singletons live where their classes live (issue #208): pool-step-dialog.js builds
 // POOL_STEPS, pools.js builds POOL_CARDS, subscription-resets.js builds RESET_CARDS — each after
@@ -135,7 +135,7 @@ function bindCloudCardDelegates(cpEl) {
     if (slider) previewSwitchLevel(slider);
   });
   // A pool's step is carried by its grip (step-carry.js); the pool card saves the order it leaves behind. One carrier per lane, on its permanent container.
-  POOL_CARDS.carry = new StepCarry(cpEl, { onSort: (poolId, ids) => { knowPools(); return POOL_CARDS.sort(poolId, ids); } });
+  POOL_CARDS.carry = new StepCarry(cpEl, { onSort: (poolId, ids, from) => POOL_CARDS.sort(poolId, ids, from) }); POOL_CARDS.edits.askBeforeLeaving(globalThis, [POOL_CARDS.carry]);
   cpEl.addEventListener("change", async (e) => {
     const slider = e.target.closest("[data-pool-switch]");
     if (slider) { saveSwitchLevel(slider, drawBoard); return; }

@@ -3,10 +3,9 @@
 use super::checkpoints::ModelCheckpoints;
 use super::locator::SplitParts;
 use super::model_tables::{ModelTables, TablePick};
-use super::walk::{Resolved, Walker};
+use super::walk::Walker;
 use crate::app::App;
 use crate::common::artifacts::ModelArtifacts;
-use crate::common::misc::Folders;
 use crate::domain::build_fields::BuildFields;
 use crate::domain::host::HostRecord;
 use crate::domain::runner::RunnerRow;
@@ -27,10 +26,10 @@ mod owners;
 
 pub use owners::Owners;
 
-/// The assemblies a deletion takes with its files (issue #271).
-mod with_cells;
+/// One deletion of files with the assemblies that name them (issues #271 and #762).
+mod deletion;
 
-use with_cells::WithCells;
+use deletion::Deletion;
 
 /// One place a saved slot names a model's path at, and its words around the path.
 mod named_path;
@@ -55,13 +54,16 @@ pub struct ModelGc<'app> {
 pub struct References {
     /// The paths named.
     pub refs: BTreeSet<String>,
-    /// Who names each, as "host:cell" — the cell's machine and its own id (`rules::CellId`) — or "legacy" for the controller's own config.
+    /// Who names each, as "host:cell" — the cell's machine and its own id (`rules::CellId`) — or `OWN_CONFIG`.
     pub owners: BTreeMap<String, Vec<String>>,
     /// Who else may name a file: the cells with a text that can, and those texts (#758). What they name is asked by the file (`Owners`).
     said: Vec<(String, BuildTexts)>,
 }
 
 impl References {
+    /// Who names what the controller's own launch config does: no cell, and no assembly to delete.
+    pub(crate) const OWN_CONFIG: &'static str = "legacy";
+
     fn add(&mut self, value: Option<&Value>, owner: &str) {
         let word = Coerce::stripped(value);
         let rel = word.trim_start_matches('/');
@@ -78,6 +80,8 @@ impl References {
 
 impl<'app> ModelGc<'app> {
     const BUSY_PHASES: [&'static str; 5] = ["resolving", "downloading", "loading", "starting", "running"];
+    /// The machine of a cell whose slot names none.
+    const NO_MACHINE: &'static str = "?";
 
     /// The view.
     pub fn of(app: &'app App) -> Self {
@@ -106,9 +110,11 @@ impl<'app> ModelGc<'app> {
     pub fn references(&self) -> References {
         let mut found = References::default();
         let (config, models_root) = self.launch();
-        self.add_declared(&config, "legacy", &mut found);
+        self.add_declared(&config, References::OWN_CONFIG, &mut found);
         self.app.admin.read(|doc| {
-            found.said.extend(self.texts(doc, &json!({"config": config.to_value()})).map(|texts| ("legacy".to_string(), texts)));
+            found.said.extend(
+                self.texts(doc, &json!({"config": config.to_value()})).map(|texts| (References::OWN_CONFIG.to_string(), texts)),
+            );
             for (id, slot) in Self::slots(doc) {
                 self.add_slot(id, slot, &models_root, &mut found);
                 found.said.extend(self.texts(doc, slot).map(|texts| (Self::owner_of(id, slot), texts)));
@@ -129,9 +135,17 @@ impl<'app> ModelGc<'app> {
     /// conservative stand-in (`RunnerRegistry::for_gc`): we do not know what it reads, so the files the config names are kept — an extra
     /// reference keeps a file, a missing one deletes a live one.
     fn add_declared(&self, config: &BuildFields, owner: &str, found: &mut References) {
-        for named in self.declared(config) {
-            found.add(Some(&json!(named.rel)), owner);
+        let declared = self.declared(config).into_iter().map(|named| named.rel);
+        for path in declared.chain(self.read_by_start(config)) {
+            found.add(Some(&json!(path)), owner);
         }
+    }
+
+    /// The files a start of `config` reads, as its runner says them for the scout to bring (`Runner::model_file_values`): the words of its fields,
+    /// and what the line of its engine says itself for a field that says nothing. The clean-up asked the fields alone: the backbone of a GR00T
+    /// build that leaves it to the line was nobody's, and offered to be deleted (#762).
+    fn read_by_start(&self, config: &BuildFields) -> Vec<String> {
+        self.app.runners.for_config(config).model_file_values(config).into_iter().map(|(_, path)| path).collect()
     }
 
     /// The paths the files a config's runner declares are named by.
@@ -172,14 +186,15 @@ impl<'app> ModelGc<'app> {
     /// under. Not its port: a slot keeps none since 2026-11-07, the scout leases one for each run, so a cell named by its port was
     /// "host:?" for every cell, and `running_owners` found none of them reading on a machine that answers (issue #237).
     fn owner_of(id: &str, slot: &Value) -> String {
-        let host = if Coerce::truthy(slot.get("hostId")) { Coerce::text(slot.get("hostId")) } else { "?".to_string() };
+        let host =
+            if Coerce::truthy(slot.get("hostId")) { Coerce::text(slot.get("hostId")) } else { Self::NO_MACHINE.to_string() };
         format!("{host}:{id}")
     }
 
-    /// What a slot names: its model, the files its runner declares, and the folders of the library its runner's table names for the word
-    /// its field holds — every one a start reads, a companion's among them, whatever else the runner's field says (#437: a runner of a
-    /// closed set of words read no table, and the folders of its weights looked unused). A cache of before is no cell's since #436: the
-    /// clean-up offers it like any other.
+    /// What a slot names: its model, the files its runner declares, those its start reads besides (`read_by_start`), and the folders of the
+    /// library its runner's table names for the word its field holds — every one a start reads, a companion's among them, whatever else the
+    /// runner's field says (#437: a runner of a closed set of words read no table, and the folders of its weights looked unused). A cache of
+    /// before is no cell's since #436: the clean-up offers it like any other.
     fn add_slot(&self, id: &str, slot: &Value, models_root: &str, found: &mut References) {
         let empty = json!({});
         let config = slot.get("config").filter(|config| Coerce::truthy(Some(*config))).unwrap_or(&empty);
@@ -191,6 +206,9 @@ impl<'app> ModelGc<'app> {
             found.add(tables.holding(&named.rel).map(Value::from).as_ref(), &owner);
         }
         let settings = BuildFields::of_value(config);
+        for path in self.read_by_start(&settings) {
+            found.add(Some(&json!(path)), &owner);
+        }
         if let Some(model) = ModelTables::of(self.app.runners.for_config(&settings).row(), &settings) {
             for folder in model.places() {
                 found.add(Some(&json!(folder)), &owner);
@@ -291,68 +309,19 @@ impl<'app> ModelGc<'app> {
         json!({"ok": true, "path": models_dir.to_string_lossy(), "files": files, "unusedCount": unused.len(), "unusedGb": Coerce::rounded(unused_bytes as f64 / 1_073_741_824.0, 1)})
     }
 
-    /// Deletes the given relative paths, refusing anything outside the models folder. A file a saved assembly names is refused too, unless
-    /// `withCells` is set: then the assemblies naming it go first (`WithCells::take`) and the file after them (issue #271). The answer
-    /// names the assemblies it took, as `cells`.
+    /// Deletes the paths `files` names, inside the models folder, with the assemblies `withCells` agrees to lose (`Deletion`). A refusal is
+    /// of the whole list, and nothing went; the answer says what went, and what stayed and why.
     pub fn delete(&self, body: &Value) -> Result<Value, AppError> {
-        let Some(paths) = body.get("files").and_then(Value::as_array).filter(|paths| !paths.is_empty()) else {
-            return Err(AppError::new("files must be a non-empty list"));
-        };
-        let with_cells = Coerce::truthy(body.get("withCells"));
-        let models_dir = self.app.models_dir();
-        let root = std::fs::canonicalize(&models_dir).unwrap_or(models_dir);
-        let found = self.references();
-        let mut with = WithCells::of(&found);
-        let folders: BTreeSet<String> = ModelTables::new(&self.app.runners).dirs(&root).into_iter().map(|(rel, _)| rel).collect();
-        let formats = self.app.runners.weight_formats();
-        let (mut deleted, mut freed) = (Vec::new(), 0);
-        for said in paths {
-            let word = Coerce::stripped(Some(said));
-            let rel = word.trim_start_matches('/');
-            let is_folder = folders.contains(rel.trim_end_matches('/'));
-            // What the list above walks for, as a walk reads a name: its ending as written.
-            if !formats.walked(rel) && !is_folder {
-                return Err(AppError::new(format!("not a gguf or a known artifact folder: {rel}")));
-            }
-            let target: PathBuf = Resolved::under(&root, rel);
-            if !target.starts_with(&root) {
-                return Err(AppError::new(format!("path escapes the models dir: {rel}")));
-            }
-            // By the path it comes to as well: `a/../x.gguf` and `x/` are spellings of what a cell may name.
-            let clean = target.strip_prefix(&root).map_or_else(|_| rel.to_string(), |inner| inner.to_string_lossy().into_owned());
-            if with.names(rel) || with.names(&clean) {
-                with.take(self.app, rel, &clean, with_cells)?;
-            }
-            let gone = if is_folder {
-                let size = ModelArtifacts::folder_weight(&target).0;
-                std::fs::remove_dir_all(&target).map(|()| size)
-            } else {
-                std::fs::metadata(&target).and_then(|meta| std::fs::remove_file(&target).map(|()| meta.size() as i64))
-            };
-            match gone {
-                Ok(size) => {
-                    deleted.push(rel.to_string());
-                    freed += size;
-                    // The folder goes with its last file (issue #259): the quant folder and the empty parents above it, up to the models
-                    // root, as the other deletion paths do. Empty by what a folder holds — a file left in it, a `.part` of an interrupted
-                    // download too, keeps it; a folder a cell reads from never empties here, its file is referenced and refused above.
-                    if let Some(parent) = target.parent() {
-                        Folders::prune_empty(parent, &root);
-                    }
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(AppError::with_status(format!("delete failed for {rel}: {error}"), 500)),
-            }
-        }
+        let done = Deletion::done(self, body)?;
         // The library quant is gone; its Strata work copies on the machines go with it (issue #2). Nothing deleted, nothing to cascade.
-        let strata = if deleted.is_empty() {
+        let strata = if done.deleted().is_empty() {
             json!([])
         } else {
-            crate::fleet::model_cache::ModelCache::of(self.app).delete_work_copies(&deleted)
+            crate::fleet::model_cache::ModelCache::of(self.app).delete_work_copies(done.deleted())
         };
-        Ok(
-            json!({"ok": true, "deleted": deleted, "freedGb": Coerce::rounded(freed as f64 / 1_073_741_824.0, 2), "strata": strata, "cells": with.taken()}),
-        )
+        let mut out = done.answer();
+        Coerce::put(&mut out, "strata", strata);
+        Ok(out)
     }
 
     /// Which of these cells are RUNNING: reading their files, or about to, as "host:cell" (`owner_of`).

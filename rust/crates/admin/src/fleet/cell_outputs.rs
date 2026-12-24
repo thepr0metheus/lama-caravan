@@ -59,25 +59,25 @@ impl<'app> CellOutputs<'app> {
         changed
     }
 
-    /// One reading and one writing of the cloud file.
+    /// One change of the cloud file: the rows and the schedules together.
     fn cloud(
         &self,
         rename: Rename<'_>,
         schedules_change: &dyn Fn(&mut ModelSchedules) -> bool,
     ) -> Result<(Vec<String>, bool), AppError> {
-        let cloud = CloudData::of(self.app);
-        let mut data = cloud.load();
-        let pools = Self::rows(&mut data, rename);
-        let mut schedules = ModelSchedules::new(&data);
-        let changed = schedules_change(&mut schedules);
-        if !pools.is_empty() || changed {
-            Coerce::put(&mut data, "schedules", schedules.stored());
-            cloud.save(&data)?;
-        }
-        Ok((pools, changed))
+        CloudData::of(self.app).change(|data| {
+            let pools = Self::rows(data, rename);
+            let mut schedules = ModelSchedules::new(data);
+            let changed = schedules_change(&mut schedules);
+            if !pools.is_empty() || changed {
+                Coerce::put(data, "schedules", schedules.stored());
+            }
+            Ok((pools, changed))
+        })
     }
 
-    /// Each file followed on its own: a failure of one is said, and the other still follows.
+    /// Each file followed on its own, one after the other and never one inside the other: a failure of one is said, and the other still
+    /// follows.
     fn follow(
         &self,
         what: &str,

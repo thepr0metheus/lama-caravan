@@ -4,6 +4,7 @@
 
 use crate::app::App;
 use crate::domain::aliases::Aliases;
+use crate::domain::assembly::AssemblyFields;
 use crate::domain::author::Author;
 use crate::domain::engine_ids::EngineIds;
 use crate::domain::param_entries::ParamEntries;
@@ -13,6 +14,7 @@ use crate::fleet::cell_ops::CellOps;
 use crate::fleet::cell_talk::CellTalk;
 use crate::fleet::on_demand::OnDemandGroups;
 use crate::fleet::reports::FleetReads;
+use crate::fleet::server_cells::{PeakKeep, RunMeasure};
 use crate::fleet::start::ScoutStart;
 use crate::routes::AllRoutes;
 use crate::store::topology::Topology;
@@ -662,4 +664,157 @@ fn a_build_on_its_own_line_loads_for_its_group_its_page_and_the_board_until_the_
         clock.pass(4);
         assert_eq!(said(), (true, true, [json!("running"), json!("running"), json!(true)]), "{engine}: it is ready");
     }
+}
+
+/// The variables the line of a start exports, in its order, as `NAME="VALUE"`, without where it listens and where its models lie: the words the
+/// line block shows of them.
+fn exports(shell_line: &str) -> Vec<String> {
+    let said = shell_line.split("; ").filter_map(|word| word.strip_prefix("export "));
+    said.filter(|word| !word.starts_with("PORT=") && !word.starts_with("LLAMA_MODELS_DIR=")).map(str::to_string).collect()
+}
+
+/// The line of a start of a build on engine ID `number` with the settings `config`, asked as a start asks it.
+fn line_of(app: &App, number: &str, config: &Value) -> String {
+    let body = json!({"hostId": "box", "cellId": CELL, "engineId": number, "modelPath": MODEL, "config": config, "values": {}});
+    let payload = ScoutStart::of(app).payload(&body).unwrap_or_else(|why| panic!("{} {}: {body}", why.status, why.message));
+    payload["shellLine"].as_str().unwrap().to_string()
+}
+
+/// Issue #762: a card's number says one card on every engine — the board's, which is `nvidia-smi`'s. An engine ID's own line exported the
+/// build's `ENV` alone, so CUDA numbered the cards fastest first: `CUDA_VISIBLE_DEVICES=1` of a build put its model on the RTX 3090 of a
+/// machine whose card 1 is an RTX 5090. The line gives the order every engine is given, before the `ENV`, and it gives nothing else: with the
+/// word taken out it is the line of before, to the letter, whoever its engine's runner is and whatever cards the settings name.
+#[test]
+fn an_own_line_numbers_the_cards_as_the_board_does_and_changes_in_nothing_else() {
+    let folder = TestFolder::new("own-line-card-order");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    let scout = shelf_scout();
+    reported(&app, &scout, true, false);
+    let order = "export CUDA_DEVICE_ORDER=\"PCI_BUS_ID\"; ";
+    for engine in [ENGINE, "llama-server", "prism", "strata", "vllm"] {
+        let number = line_ready_at(&app, engine);
+        let config = json!({"RUNNER": engine, "MODEL_FILE": MODEL, "DEVICE": "CUDA1", "WORKDIR": "~/runs",
+            "ENV": "CUDA_VISIBLE_DEVICES=1,LABEL=two words"});
+        let line = line_of(&app, &number, &config);
+        assert_eq!(line.matches("CUDA_DEVICE_ORDER").count(), 1, "{engine}: said once: {line}");
+        let (_, rest) = line.split_once("/serve --host").unwrap();
+        let home = exports(&line).first().cloned().unwrap();
+        assert!(home.starts_with("CARAVAN_ENGINE_HOME="), "{engine}: {line}");
+        assert_eq!(
+            line.replacen(order, "", 1),
+            format!(
+                "set -euo pipefail; export PORT={}; export {home}; export CUDA_VISIBLE_DEVICES=\"1\"; export LABEL=\"two words\"; \
+                 cd \"$HOME/runs\"; exec \"$CARAVAN_ENGINE_HOME\"/serve --host{rest}",
+                crate::config::args::LlamaArgs::LEASED_PORT
+            ),
+            "{engine}: the line of before, and the order alone beside it"
+        );
+        assert!(
+            line.find(order).unwrap() < line.find("export CUDA_VISIBLE_DEVICES").unwrap(),
+            "{engine}: before the build's own words: {line}"
+        );
+    }
+}
+
+/// Issue #762: what the operator writes of the order in a build's `ENV` stands, as on every other engine: the process sees that word. A build
+/// that says none, and one that says the caravan's own word, start alike: the line some builds carry as a way round is no harm.
+#[test]
+fn the_process_of_an_own_line_sees_the_operators_order_of_the_cards_over_the_caravans() {
+    let folder = TestFolder::new("own-line-card-order-seen");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    let number = engine_id(&app, "printf %s|%s \"$CUDA_DEVICE_ORDER\" \"${CUDA_VISIBLE_DEVICES:-every}\"");
+    let seen = |env: &str| {
+        let line = line_of(&app, &number, &json!({"RUNNER": ENGINE, "MODEL_FILE": MODEL, "ENV": env}));
+        let line = line.replace(crate::config::args::LlamaArgs::LEASED_PORT, "22999").replace("printf %s|%s", "printf '%s|%s'");
+        let ran = std::process::Command::new("/bin/bash").env_clear().env("HOME", "/h").arg("-c").arg(&line).output().unwrap();
+        assert!(ran.status.success(), "{line}: {}", String::from_utf8_lossy(&ran.stderr));
+        String::from_utf8(ran.stdout).unwrap()
+    };
+    assert_eq!(seen(""), "PCI_BUS_ID|every", "no word of the build's: the board's order");
+    assert_eq!(seen("CUDA_VISIBLE_DEVICES=1"), "PCI_BUS_ID|1", "card 1 of the build is card 1 of the board");
+    assert_eq!(seen("CUDA_DEVICE_ORDER=PCI_BUS_ID,CUDA_VISIBLE_DEVICES=1"), "PCI_BUS_ID|1", "the line of the way round");
+    assert_eq!(seen("CUDA_DEVICE_ORDER=FASTEST_FIRST,CUDA_VISIBLE_DEVICES=1"), "FASTEST_FIRST|1", "the operator's own word");
+}
+
+/// Issue #762: the line block shows of an engine ID's own line what its start exports, in the start's order: the order of the cards and the
+/// build's `ENV` after it, which it never showed. A key in that `ENV` is dots in the words and in the text, as on an engine of a package
+/// (`the_preview_of_a_package_s_line_is_the_line_whole_with_its_variables`).
+#[test]
+fn the_line_block_shows_the_variables_an_own_line_starts_with_and_hides_its_keys() {
+    let folder = TestFolder::new("own-line-shown-env");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    let number = engine_id(&app, "{home}/bin/serve --host {host} --port {port} --model {model} {extra}");
+    let shown = |env: &str| {
+        let config = json!({"RUNNER": ENGINE, "MODEL_FILE": MODEL, "ENV": env});
+        let body = json!({"config": config, "runnerCommand": true, "hostId": "box", "engineId": number});
+        let (status, shown) = asked(&app, "/api/llama-command-preview", &body);
+        assert!(status.contains("200") && shown["ok"] == json!(true), "{status}: {shown}");
+        let words: Vec<String> =
+            shown["tokens"].as_array().unwrap().iter().map(|word| word.as_str().unwrap().to_string()).collect();
+        let program = words.iter().position(|word| word.ends_with("/bin/serve")).unwrap();
+        (words[..program].to_vec(), line_of(&app, &number, &config), shown)
+    };
+    let home = "CARAVAN_ENGINE_HOME=~/engines/lineengine/v1.0";
+    let order = "CUDA_DEVICE_ORDER=\"PCI_BUS_ID\"";
+
+    let (words, line, _) = shown("");
+    assert_eq!(words, [home, order], "a build that says no variable: {line}");
+
+    let (words, line, answer) = shown("CUDA_VISIBLE_DEVICES=1,VLLM_API_KEY=fake-own-line,LABEL=two words");
+    assert!(line.contains("export VLLM_API_KEY=\"fake-own-line\""), "the start is given the key itself: {line}");
+    assert_eq!(words, [home, order, "CUDA_VISIBLE_DEVICES=\"1\"", "VLLM_API_KEY=\"••••\"", "LABEL=\"two words\""]);
+    assert!(!answer.to_string().contains("fake-own-line"), "the key is in no part of the answer: {answer}");
+    let command = answer["command"].as_str().unwrap();
+    assert!(command.starts_with(&words.join(" ")) && command.contains("/bin/serve --host 127.0.0.1"), "{command}");
+    let started: Vec<String> = exports(&line).into_iter().map(|word| word.replace("fake-own-line", "••••")).collect();
+    assert_eq!(words[1..], started[1..], "the block shows the variables of the start, in its order");
+
+    let (words, line, _) = shown("CUDA_DEVICE_ORDER=FASTEST_FIRST");
+    assert_eq!(words, [home, order, "CUDA_DEVICE_ORDER=\"FASTEST_FIRST\""], "the operator's word last, as it wins: {line}");
+}
+
+/// Issue #762: the order of the cards is no setting of a build, so a build measured before its line said it is the build measured. Its slot
+/// is as the version before kept it, its last run (`lastRun`) and the most its runs held (`peak`) with the print of its settings that
+/// version made. It runs on the line of before; both stay its own, and so they do once it is started by the line of now: the peak goes on
+/// from what was kept, and no run of another build begins.
+#[test]
+fn a_build_measured_before_its_own_line_said_the_order_of_the_cards_stays_measured() {
+    let folder = TestFolder::new("own-line-card-order-measured");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    let number = engine_id(&app, "{home}/bin/serve --host {host} --port {port} --model {model}");
+    let config = json!({"RUNNER": ENGINE, "MODEL_FILE": MODEL, "ENV": "CUDA_VISIBLE_DEVICES=1"});
+    let print_of_before = "83e73f153b0db5f4";
+    let ready =
+        |at: i64, card: i64| json!({"at": at, "healthSeconds": 12.5, "vramMiB": [{"card": 1, "mib": card}], "ramMiB": 900});
+    let most = |at: i64, card: i64| json!({"ramMiB": 950, "ramAt": 4000, "vramMiB": [{"card": 1, "mib": card, "at": at}]});
+    let with = |mut record: Value, more: Value| {
+        record.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        record
+    };
+    app.admin.saving(|doc| {
+        let kept = json!({"of": print_of_before, "engine": number});
+        let last = with(ready(4000, 20_000), with(kept.clone(), json!({"began": {"engine": ENGINE, "version": "v1.0"}})));
+        let peak = with(most(4000, 20_100), with(kept, json!({"run": 41})));
+        let slot = json!({"hostId": "box", "engineId": number, "config": config, "values": {}, "lastRun": last, "peak": peak});
+        Topology::of(doc).put_slot(CELL, slot);
+    });
+    let heard = |pid: i64, ready: Value, peak: Value| {
+        let node = json!({"id": CELL, "running": true, "phase": "running", "pid": pid, "ready": ready, "peak": peak});
+        let said = json!({"host": {"id": "box", "name": "Box"}, "scoutVersion": "2.80.0", "gpus": [], "llamaNodes": [node]});
+        FleetReads::of(&app).record(&said, false).unwrap();
+        let (fields, slot) = (AssemblyFields::read(&app.runners).unwrap(), app.admin.change(|doc| Topology::of(doc).slot(CELL)));
+        (RunMeasure::of(&fields, &slot), PeakKeep::of(&fields, &slot))
+    };
+    let measured = |figures: Value| with(json!({"state": "measured"}), figures);
+
+    let now = heard(41, ready(4000, 20_000), most(4000, 20_100));
+    assert_eq!(now, (measured(ready(4000, 20_000)), measured(most(4000, 20_100))), "it runs on the line of before");
+
+    assert!(line_of(&app, &number, &config).contains("CUDA_DEVICE_ORDER"), "its next start says the order");
+    let now = heard(42, ready(4900, 20_000), most(4900, 20_050));
+    assert_eq!(
+        now,
+        (measured(ready(4900, 20_000)), measured(most(4000, 20_100))),
+        "a run on the line of now adds to the same peak"
+    );
 }

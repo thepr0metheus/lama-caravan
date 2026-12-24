@@ -137,10 +137,16 @@ impl ModelSchedules {
         let mut kept = BTreeMap::new();
         for (key, entry) in data.get("schedules").and_then(Value::as_object).into_iter().flatten() {
             if ModelKey::parse(key).is_some() && entry.is_object() {
-                kept.insert(key.clone(), json!({"enabled": entry.get("enabled") == Some(&json!(true)), "windows": WeekWindows::clean(entry.get("windows"))}));
+                kept.insert(key.clone(), Self::said(Some(entry)));
             }
         }
         Self { kept }
+    }
+
+    /// What a schedule says, as it is kept; one that is not there says what one switched off with no hours says.
+    pub fn said(entry: Option<&Value>) -> Value {
+        let at = |key: &str| entry.and_then(|entry| entry.get(key));
+        json!({"enabled": at("enabled") == Some(&json!(true)), "windows": WeekWindows::clean(at("windows"))})
     }
 
     /// The model's schedule as kept.

@@ -186,6 +186,10 @@ both shapes.
   afternoon's with its first click — on the NAS it put back a deleted port's cable (2026-10-08).
   The port form of a port deleted in another tab saves nothing (`staleCopyPortGone`): saving
   would bring the port back.
+- An edit of a pool (`/api/pools/…`) goes the same way by `PoolEdits` (pool-edits.js, issue #762): with the version of the pool
+  it was made from, one at a time, and once more on the board a 409 brings. Where it can be made no more, the toast
+  `staleCopyNotSaved` says that nothing was saved. The window of a model's hours says the hours it was opened over
+  (`was`, model-schedule.js).
 
 Standalone Routing init (`main.js` `initRouterStandalonePage()`), in order: `refreshTopology()` →
 `renderTopology()` → `startTopologyMonitor()` → `scheduleLiveRefresh(LIVE_REFRESH_MS, refreshRoutingState)`.
@@ -309,10 +313,11 @@ false` — so one 401 that the server meant as "try again" does not throw the ow
 `markPageState`) — keep it i18n-free so the HF page never pulls the translations module. The toast
 (`#toast`, form.css) stands over every layer of the board and takes no clicks (1.3.625): without a
 layer it was drawn under an open dialog and under a cell's window, and a refusal's words were read
-dimmed (`scripts/test_toast_css.py`).
+dimmed (`scripts/test_toast_css.py`). `isStale(error)` reads the controller's refusal of a request made from an older
+picture of what it keeps (409 with `stale`); `isStaleCopy` asks for the board of now beside it as well, which the routers' save draws.
 
 - Owns: nothing mutable.
-- Key exports: `$`, `escapeHtml`, `api`, `toast`, `pill`, `formatMemoryMiB`, `formatSizeGb` (here since 1.3.634, from memory.js,
+- Key exports: `$`, `escapeHtml`, `api`, `toast`, `pill`, `isStale`, `isStaleCopy`, `formatMemoryMiB`, `formatSizeGb` (here since 1.3.634, from memory.js,
   which still re-exports it: the start rules that moved to placement.js write their bar's note with it), `bindTooltips`.
 
 ## ui-parts.js / ui.css
@@ -1238,6 +1243,9 @@ drawn meanwhile, on the one of the same `data-t` and `data-t-id`, and the page s
 Only where the press had the keyboard when the dialog opened. A dialog that names none leaves the keyboard where it falls: at the top of the page. An assembly's
 «Start» and «Stop» name theirs (`bindServerSlotControls`).
 
+`appConfirm` with `opts.notice` has nothing to answer: «Cancel» is hidden and one button stands (#762: which files of a deletion stayed, and why).
+The settle shows «Cancel» again.
+
 - Owns: the pending-dialog resolver, the pressed choice, the ticks, the typed words, the prompt's gate and the press the open dialog was asked from.
 - Key exports: `appConfirm`, `appConfirmChoice`, `appConfirmChecks`, `appConfirmTyped`, `appPrompt`.
 
@@ -1403,8 +1411,8 @@ files (model → author → quant → files) with which cells use each file, dow
 deletion of the unreferenced ones. Data: `/api/models/unused` (this disk), `/api/model-stores/files`
 (the libraries), `/api/models/freshness`, `/api/hf/download/jobs`, `/api/model-notes` (the comments on the
 models, below), `/api/models/rows` (the cell editor's rows: what each GGUF does and its trained window, model-facts.js);
-deletion goes through
-`/api/models/gc`, which refuses referenced files server-side too. A model branch and an author
+what is picked goes
+through the one deletion of the three pages (model-deletion.js, below). A model branch and an author
 branch carry 🤗 to `/hf`: an author branch is a repository (`/hf?q=<author>/<model>` opens it), a
 model branch searches its name; folders not laid out as `<model>/<author>/<quant>` have none.
 
@@ -1568,7 +1576,8 @@ no move or rename on its way there, no running assembly reading it as far as thi
 The question is the shared confirm window (dialogs.js, a prompt with a gate): what was (the place,
 a file or a folder, how much), the model's folder the new path stays in, a file's ending, and what
 follows the new path — the assemblies that name it in a field (the listings' `referencedBy`; this disk's and,
-since #238, the libraries'; an assembly that names it in its own words or its command is not rewritten: the
+since #238, the libraries'; an assembly that names it in its own words or its command, or whose engine's start line
+names it for an empty field (#762), is not rewritten: the
 server refuses the rename with `own-words`, and the window names those assemblies by the answer's `cells`, issue
 #758), and the machines that report a copy (`GET /api/model-stores/copies?path=`
 reads the record the reports fill: which machines keep a cache and how many of their copies lie at or
@@ -1596,6 +1605,30 @@ machines' copies by it, and the page only asks the question (issue #240).
   `RenameJobs` from the tracker's last list of jobs.
 - Key exports: `RenameRule`, `RenamePlaces`, `RenameCopies`, `RenameWords`, `RenameQuestion`,
   `RenameJobs` (classes).
+
+## model-deletion.js
+
+One deletion of model files for `/models`, the window «Free up space» of `/system` and `/hf` (issue #762). `/hf` asked a question of its own until
+then, which knew nothing of the assemblies that name a file, and its door on the controller took every file of that name in every quant.
+
+`ModelDeletion.run()` is the whole of it: one question, one request (`POST /api/models/gc`), and what came of it. A page gives it `rows()` — what is
+picked, as its list has it now —, `refresh()`, its window (`ask`, `tell`), its toast and the button that was pressed.
+
+- The question says how many files and how much, every assembly that names one, once each, whether a running one will be stopped, and the files
+  the controller's own launch config names: those stay, and are left out of the request. Where nothing of what was picked can go, it is a notice.
+- The request names the files and the assemblies of the question (`withCells`, a list). An assembly that came to name one of them after the page read
+  its list refuses it whole (409, `stale`). The page then reads its list again and asks again under «The list has changed…», until the answer is yes or no.
+- Everything went: one toast in one line — the space, the assemblies, the copies of Strata on the machines. Something stayed: a window that waits
+  for its reader: what went, each path that stayed with the reason under it, and the assemblies stopped for nothing, a paragraph each.
+
+`DialogDeletion` is the same in the shared window and toast (`/models`, `/system`). `/hf` gives it `HfDialog` (hf-dialog.js) and its own toast. The words come from
+the shared dictionary on all three. What `/hf` knows may be as old as the page, so before the first question it reads two things: the disk, and that dictionary in the
+language it speaks by then (`initLanguage(code)`, i18n.js), for its tour changes the language without a reload.
+
+- Owns: nothing between two presses.
+- Key exports: `ModelDeletion`, `DialogDeletion`.
+- Pinned by `scripts/test_js_model_deletion.py`; how each page hands its rows over, by `test_js_models_page.py`, `test_js_system_panels.py` and
+  `test_js_hf_page.py`. How the controller deletes: `docs/backend-admin.md`, «How a model's file goes».
 
 ## system-page.js
 
@@ -5018,8 +5051,8 @@ reading and works out nothing of its own; `POOL_BOARD` is the page's one board, 
   (`POST /api/pools/remove-step`). "＋ New pool" makes an empty one, its name chosen in the field.
   **Pool settings** in the pool's panel, shut until opened (`settingsHtml`; the owner, 2026-10-12 — they had
   left with the main board's pool cards in 1.3.486; under the rows until 1.3.532): the window the pool states to its clients, blank for
-  "not stated", and "use the smallest window its steps' models report" (`contextAuto`), both saved
-  together by the pool cards' `save` (`saveWindow`), a refusal putting back what the controller keeps.
+  "not stated", and "use the smallest window its steps' models report" (`contextAuto`), each saved by
+  itself over what the pool holds by then (`saveField`, the pool cards' `save`), a refusal putting back what the controller keeps.
   Under them, what the pool states now: the controller's word, `window` (`rust/crates/admin/src/topology/windows.rs`
   `annotate_pool_windows`, the proxy's own rule), "states no window" when it states none, and no line at
   all when the reading lacks the word. While a pool's name or window is typed, the board's own drawing
@@ -5154,18 +5187,21 @@ in the accent on the row that takes the next request; its grip and ✕ take no r
 line under its name (`PoolCard`, `single`: no box, no rank, no triangle — there is nobody to be the next instead of); of two rows and more a
 ladder (`turns`: "N in turn"); what the pool does with each of its rows stands in its panel, with its settings, its history and its "＋ row". "⇅ Arrange" asks `POST /api/pools/arrange`. The cards of Clients and Pools stand in
 seats (`seat`, `data-pb-seat`) in their columns (`data-pb-list`), carried by the ⠿ in their head
-(`cardCarry`, StepCarry with `CARDS`); the order a carry leaves is saved by its column's door
-(`ORDERS`: `POST /api/pools/order`, `/api/consumers/order`), and a refusal draws
+(`cardCarry`, StepCarry with `CARDS`); the order a carry leaves is saved by its column's rule
+(`ORDERS`: the pools' by `PoolCards.sortPools`, the clients' by `POST /api/consumers/order`), and a refusal draws
 the board again from what the controller keeps once the carry has let go (`redrawAfterCarry`; the
 rows' order the same, `sortRows`). While a cable, a row or a level's handle is held, the page is
 not drawn anew (`busy`, read by `topologyInteractionActive`); the drawing it waited for lands on the
 release (`settled`; after a carry — once its order is answered, the carrier's `onRest`). Only the
 drawing waits: the page takes the controller's answer at once (`applied`), and draws the newest it
-knows when the hand is empty. The board and its cards' saves read one picture (`know`: read by the
+knows when the hand is empty and no field holds what the controller was not told (`unsent`). Until issue #762 the answer
+to one edit drew the page over a name half typed in another pool's field, and the browser, which took that for the end of
+typing, had the half of it saved. A field that was sent holds nothing back (`told`: what each was last sent as): Enter in a
+field shows the answer at once, and what is typed on after it stays. The board and its cards' saves read one picture (`know`: read by the
 page's drawing, by the monitor's beat, by an answer and by a row's order). Until issue #764 the beat
 wrote the rows over while the saves kept the list of the last whole drawing: an order that made that
-older list again was taken for no change and nothing was sent. A row's order goes onto the rows the
-pool has now (`ServerOrder.merged`), so a row another window took off during the carry does not come
+older list again was taken for no change and nothing was sent. An order, a pool's rows' and the pools' own, goes onto what stands
+there now (`PoolEdits.carried`, pool-edits.js): what another window took off during the carry does not come
 back. Opening a machine's "more", a pool's history or "＋ model" redraws the board
 alone (`redraw`). The page draws the board whole after an action (a model added, a cable drawn), the
 scrolled box with it: `html` reads where the old box stood scrolled and `mount` gives it to the new
@@ -5357,8 +5393,10 @@ the name, and UTC said as not known when the controller does not know its zone (
 What a model is now — open until…, closed until… — is the controller's word (`modelSchedules.models`),
 never worked out on the page. Save is held back while a schedule switched on has no window; a cell's
 window says that its server is not started or stopped by the schedule yet (step 1). Save posts
-`POST /api/models/schedule` and the board is drawn from the answer; a refusal is said in the
-controller's words, and the window keeps what was edited.
+`POST /api/models/schedule` with the hours the window was opened over (`was`, issue #762) and the board is drawn from the
+answer; a refusal is said in the controller's words, and the window keeps what was edited. Where another window has painted
+this model's hours meanwhile, nothing is saved: the toast says so (`staleCopyNotSaved`) and the window shows the hours there
+are — two weeks painted over one another cannot be made one.
 
 - Owns: the window's draft (`form`) and the stroke being painted (`painting`).
 - Key exports: `ModelScheduleEditor` (`chipHtml`, `closedWord`, `open`, `html`, `click`, `change`, `press`,
@@ -5429,19 +5467,65 @@ it asks where they go — onto another pool, or disconnected (`PoolCards.CUT`) �
 default among them. A pool has no port of its own since 1.3.487 (the owner, 2026-10-12: every client
 comes in through one address with its own key), so there is none to name. The clients of the entry that
 call the pool by name are named too (`clients`, the controller's reading): they lose the model with
-it, and the deletion takes its id out of the lists that ticked it. Every write of the pool is
-`POST /api/pools/save` with only what the pool keeps (`PoolCards.payload`: the level reached, the
-ports, the reading's time stay on the board). The order changes by carrying a step by its grip
-(step-carry.js; `sort(poolId, ids)` saves the order it leaves behind, `PoolCards.ordered()` is the
-pure rule — each step once, or nothing) or by ↑ ↓; while a step is carried, lands or its order is
+it, and the deletion takes its id out of the lists that ticked it. Every edit goes by `PoolEdits` (below). One of a pool's
+settings or of its rows' order is `save(poolId, change)`: `POST /api/pools/save` with only what the pool keeps
+(`PoolCards.payload`: the level reached, the ports, the reading's time stay on the board) and, beside it, its version.
+`change(pool)` says the fields of the pool as it stands when the edit's turn comes, or null where the edit means nothing there
+any more; a pool that says all of it already (`PoolCards.says`) is not sent. The order changes by carrying a step by its grip
+(step-carry.js; `sort(poolId, ids, from)`: the order the carry left, and the one it began from) or by ↑ ↓; the pools' own
+order is `sortPools(ids, from)`. While a step is carried, lands or its order is
 saved, the lane is not rebuilt (`inFlight()` asks the carrier). The lane's own pieces — the lead, a
 provider's icon, the bars, resets, the spend — are callbacks set by cloud.js, so the card does not
 know where they are read. The card's CSS (modals.css, `.subscription-pool`, `.pool-*`) sets every
 size itself: the global control sizes made the earlier card heavy.
 
-- Owns: the open steps (`open`), the open parts (`shown`); `carry` is the lane's StepCarry; the lane's
+- Owns: the open steps (`open`), the open parts (`shown`); `carry` is the lane's StepCarry; `edits` its one PoolEdits; the lane's
   one `POOL_CARDS` singleton, built here after the class (issue #208) and re-exported by cloud.js.
 - Key exports: `PoolCards`, `POOL_CARDS`.
+
+## pool-edits.js
+
+An edit of a pool, made from what the page shows and saved in its turn (issue #762). The pools' file has more hands than this
+page's: another window, an agent, the report of a machine that renamed a model. Until then a window left open wrote its whole
+pool over what had come since, without a word.
+
+- **One at a time** (`send(path, make)`): the next edit is made from the answer to the one before, so the page never refuses its
+  own second, and no older answer is drawn over a newer one. `make` says the body when the edit's turn comes.
+- **With its version** (`from`): the `revision` the board says of the pool the body was made from. The pools' order says the
+  order it was made from (`was`).
+- **Once more on the board a 409 brings** (`made`): what the other hand did stays, the edit stands beside it, and the toast says
+  so (`staleCopyRetried`). Nothing is drawn between the two: a name just typed would blink as the old one.
+- **Or it stands already** (`NOTHING`): another window has made the very edit, or a name was typed that the pool has. Nothing is sent and
+  nothing is said, and the answer is this word, not null: null puts a carried row back, and the carry after it would be counted from an
+  order nobody keeps.
+- **Or not at all** (`staleCopyNotSaved`): the pool or the row is gone, the row leads elsewhere, the rows stand in another order,
+  or the second try is refused as stale too. The page draws what there is. Any other refusal is said in the controller's words.
+- **A page left too soon has the browser ask** (`askBeforeLeaving(win, hands)`, `beforeunload`; the words are the browser's own): an
+  edit that waits for its turn is lost with the page. It is asked about where one waits — here (`unanswered`) or in a hand that carries,
+  which first sends what it still held back (`StepCarry.leave`) — and where the one on its way has had no answer for longer than `LATE`
+  (1 s) since its request went: answers take 30 to 400 ms, so that one may not have reached the controller. A fresh edit alone is not asked
+  about: a name typed and a link pressed at once is the usual way, and the request is with the controller. What is left of it: refused after
+  the page has gone — another hand changed the pool before this page heard of it —, that edit is neither made once more nor named. The
+  waiting ones are not sent all at once instead: each is made from the answer to the one before, and the controller would refuse them as
+  made from an older pool. The board of Routing says it as it is mounted, the lane as its delegates are bound.
+
+`row(poolId, row, path, body)` is an edit of one row — cabled anew, cut, taken away. It holds while the row leads where the
+person saw it lead (`still`), or where this page itself has put it since (`own`): put onto another model by another hand, or
+renamed by its machine, it is not the row the person meant. `carried(now, ids, from)` is the one rule of an order, a pool's rows'
+and the pools' own: what came since keeps its place, what is gone does not come back, and a carry means nothing where the
+others stand in another order than the person saw. The order a carry began from is asked beside the version because the board may
+bring another window's order while the card is in the hand: the page then says the newest version, and the place is still another.
+
+A row's number is not the row: the controller gives the number of a row taken away to the next one added. So `rows(pool, seen)` asks
+where each row leads before an order is laid on them: one that leads elsewhere than the person saw is another row — it keeps its place
+as one that came since, and a carry of it is not saved. A model its machine renamed is the same row still: the board has the model it
+led to no more.
+
+- Owns: the turn (`last`), how many edits have no answer (`unanswered`), when the request of the one on its way went (`sentAt`) and the
+  rows this page has cabled (`own`).
+- Key exports: `PoolEdits`.
+- Tests: `test_js_pool_edits.py`; over the pages, `test_js_pools.py`, `test_js_cloud.py` and `test_js_pool_board.py`; in a real Chrome, with
+  another window's edit in between, `test_js_step_carry_chrome.py --only other same` and `test_js_routing_chrome.py --only hand`.
 
 ## step-carry.js
 
@@ -5459,7 +5543,8 @@ board) — it scrolls. What a seat, its list, the grip, an id and the card that 
 and pools' cards with the same carrier (1.3.503), and `onMove` is told each step of a carry (the
 Routing draws its cables again). Letting go
 glides the card into its place (180 ms; a timer lands it if the tab is not painted) and hands the
-new order to `onSort(poolId, ids)`; Esc puts the steps back and saves nothing; a carry whose list was
+new order to `onSort(poolId, ids, from)` with the one it was carried from: an order alone does not tell what the person
+moved from what another window did (issue #762). Esc puts the steps back and saves nothing; a carry whose list was
 drawn over lands nothing. Alt+↑/↓ on a focused grip moves the step one place and saves once, 700 ms
 after the last press.
 
@@ -5477,6 +5562,9 @@ A quick hand's carry counts as any other (issue #764; 50 quick carries of a row 
   where, not the list it made). The words of the refusal are the caller's; a throw is named in the console besides.
 - **A finger** carries by a grip that says `touch-action: none` in its styles: without it the browser takes the finger for
   scrolling and cancels the carry.
+- **The page is left** (`leave()`, issue #762): what was let go is told at once, not when the glide or the keyboard's 700 ms are over, and
+  the answer is whether an order still waits in `changes` for its turn. That one is lost with the page, so its caller has the browser ask
+  (pool-edits.js).
 
 `busy` holds the lane from the press until every order is answered, and `onRest` is called when the hand is empty and nothing
 waits: there the caller draws what it held back. The module imports nothing, and its test loads it alone.
@@ -5738,7 +5826,7 @@ error, and "—" for a duration it never had, not "0ms".
 
 The System page's sections: section tips, project git branch (an image build has none: the chip
 names its commit, `projectGit.baked` — it read "git: docker"), Known Problems, controller info,
-the GPU driver, security, the models-disk GC and the repair-user-service flow, and the window the
+the GPU driver, security, the window «Free up space» with the files no assembly names (deleted through model-deletion.js) and the repair-user-service flow, and the window the
 board's crash banner opens to restore a machine's archived llama.cpp build (`openRestoreBuildModal`,
 always with the machine). (The controller's own service/runtime/CPU/GPU summaries and the
 start-server.sh revert went with its cells in step 6.9; its own llama.cpp — the build's chips, its
@@ -6042,14 +6130,13 @@ before. Pinned by `test_js_river_frogs.py`: only what can break unseen; how they
 - Pinned by `scripts/test_js_river.py`, `scripts/test_js_river_minnow.py`, `scripts/test_js_river_trout.py` and
   `scripts/test_js_river_frogs.py`.
 
-## hf-page.js / hf-catalog.js / hf-bench.js / hf-repo-view.js / hf-downloads.js / hf-comments.js / hf-paint.js / hf-text.js / hf-tour.js
+## hf-page.js / hf-dialog.js / hf-catalog.js / hf-bench.js / hf-repo-view.js / hf-downloads.js / hf-comments.js / hf-paint.js / hf-text.js / hf-tour.js
 
 The HuggingFace browser at `/hf`, as classes. Two columns and a dock: on the left the search, its
 filters, the HF token and the list with two tabs (results, ★ favorites); on the right the
 repository; along the bottom the selection plan and the downloads. The header is the shared one.
 
-- **hf-page.js** — the entry (`HfPage.boot` on `DOMContentLoaded`) and `HfDialog`, the page's own
-  question. Clicks are delegated to containers that never change; `paint()` rewrites a container
+- **hf-page.js** — the entry (`HfPage.boot` on `DOMContentLoaded`). Clicks are delegated to containers that never change; `paint()` rewrites a container
   only when its markup changed and puts focus back; the list is not redrawn while a pointer is
   held over it (a row replaced between mousedown and mouseup swallowed the click); a comment box
   being typed in is not rewritten — `paint()` hands the container to `HfPaint` to draw around it,
@@ -6067,6 +6154,8 @@ repository; along the bottom the selection plan and the downloads. The header is
   the model lies here, and the scores in the room that is left — a score is there whole or not at all, the bar gives up its length
   first; the owner's 👍/👎 and the marks of engine IDs stand on a third line, which a model without them does not have. The same
   test measures the row at 360, 400 and 452 px.
+- **hf-dialog.js** — `HfDialog`, the page's own question: a title, the sentences under it (`lines`), and paths, which scroll where they are many, so
+  the buttons stay on the screen. A dangerous one opens with the keyboard on «Cancel»: Enter pressed by habit deletes nothing. A `notice` has one button.
 - **hf-catalog.js** — `HfCheckpoint` (one folder a repository downloads whole, issue #441: a row of the answer's
   `table` — a package's table of models that lists the repository, #437, the folder its runner reads — or the safetensors
   checkpoint; what the row and the question before its download call it, its format or the word of its runner's field, and
@@ -6176,15 +6265,16 @@ repository; along the bottom the selection plan and the downloads. The header is
   of the model it downloads (`commentHtml`, the page's `HfComments`), a failed one too; an interrupted partial does not.
 - **hf-text.js** — the page's words: `HF_LANGS` (a mirror of `LANGS`), the six-language `HFS`
   table, `HfText` (`t`, `ago`, `tour`) and `HfFormat` (counts, sizes, `eta`); the tour is hf-tour.js's (`HF_TOUR`, `HfTour.of`), its own
-  module since #720 so the table's file stays under its ceiling (#677). The page does not load the shared
-  dictionary. `check_i18n_calls.py` holds the table to the shared rules (every key in every
+  module since #720 so the table's file stays under its ceiling (#677). The page says its own words from here; the shared
+  dictionary is read for a deletion alone, whose words are the same on three pages. `check_i18n_calls.py` holds the table to the shared rules (every key in every
   language, same placeholders, actually translated); `check_tour_i18n.py` the tour and the mirror.
   `HfFormat.eta` words a time left with the rule of `pace-rule.js` — the same rule the models page uses —
   and the table holds its three phrases (`moveEtaSeconds`, `moveEtaMinutes`, `moveEtaHours`) as copies of the
   shared dictionary's, which `check_i18n_calls.py` compares language by language, so one wait does not read
   two ways on two screens. The models page's words for the owner's comment are held so too.
 
-Nothing on disk is deleted or written over without a question: 🗑 asks, clearing the token asks, a
+Nothing on disk is deleted or written over without a question: 🗑 asks (model-deletion.js: every copy of the row's names on this disk, by its path, with
+the assemblies that name one), clearing the token asks, a
 download larger than the free space asks, and a download that would land on a file already there
 is refused by the server (`code: "exists"`) until the page has asked and resent it with
 `replace: true`. The owner's comment is the one text the page writes without a question, as /models does:

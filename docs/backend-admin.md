@@ -28,7 +28,7 @@ holds the clock, the machine's tools and the environment, and a test says each.
 | `paths.rs` | Every path and port, read from the environment once. |
 | `routes/` | What the controller answers, by topic: `auth`, `cells`, `cloud`, `comments`, `fleet`, `health`, `hf`, `models`, `pages`, `pools`, `proxies`, `system`, `topology`. `openapi.json` describes it. |
 | `web/` | The board's server: `server.rs` (listener, sign-in guard), `table.rs` (route tables), `exchange.rs` (one request and its answer), `access.rs` (who may call what), `parsed.rs`, `gzip.rs`, the two pages of the sign-in. |
-| `store/` | The documents on disk: `admin.rs`, `topology.rs`, `cell_ids.rs` (the slots keyed by their cells' ids, moved once by content), `auth.rs` and `auth/`, `proxies.rs`, `cached.rs`, `base.rs`, `sqlite.rs`. |
+| `store/` | The documents on disk: `admin.rs`, `topology.rs`, `cell_ids.rs` (the slots keyed by their cells' ids, moved once by content), `auth.rs` and `auth/`, `proxies.rs`, `cached.rs`, `turn.rs` (the writers' turn of a file: the clients', the pools'), `base.rs`, `sqlite.rs`. |
 | `domain/` | What the records are: `runner/` (a runner as an object, one file per family), `comments/` (the feeds of comments on a subject), `client.rs`, `client_proxy.rs`, `host.rs`, `engine.rs`, `driver_outlook.rs`. |
 | `config/` | A cell's launch config: `fields.rs`, `text.rs`, `builder.rs`, `args.rs` and `args/`, `extra.rs`, `shell.rs`, `draft_file.rs`. |
 | `fleet/` | The machines with a scout and their cells: `scout.rs`, `scout_pairing.rs`, `scout_poll.rs`, `scout_scan.rs`, `scout_bundle.rs`, `reports.rs` and `reports/`, `clients.rs`, `server_cells.rs` and `server_cells/`, `start.rs`, `launch.rs`, `launch_files.rs`, `cell_ops.rs`, `cell_outputs.rs`, `cell_schedule.rs`, `cell_assets.rs`, `cell_talk.rs` and `cell_talk/`, `cell_doorway.rs`, `cell_live.rs`, `cell_page.rs`, `both_ways.rs`, `cell_words.rs`, `remote_cells.rs`, `llama_metrics.rs`, `llama_node.rs`, `machine_cells.rs`, `machine_models.rs`, `machine_rows.rs`, `machine_scout.rs`, `controller_machine.rs`, `model_cache.rs` and `model_cache/`, `model_card.rs`, `on_demand.rs` and `on_demand/`, `engine_actions.rs`, `engine_cells.rs`, `engine_outputs.rs`, `gpu_driver.rs`, `host_power.rs`, `host_telemetry.rs`, `default_cells_retired.rs`, `listen_address_retired.rs`, `backups.rs`, `terminal.rs`. |
@@ -311,10 +311,11 @@ config the goldens pin: env header, the config block (so the GUI can reload valu
 `parse_config`), file-existence guards,
 and a generated `# BEGIN/END LLAMA COMMAND` `exec llama-server …` block — regenerated from the
 config so block and command never drift. The engine's environment is the runner's
-(`Runner.launch_env`): every engine exports `CUDA_DEVICE_ORDER=PCI_BUS_ID` (`Runner.CUDA_ORDER`), so
+(`Runner.launch_env`): every engine exports `CUDA_DEVICE_ORDER=PCI_BUS_ID` (`rules::CudaCards::order`), so
 that card N is the card the board and `nvidia-smi` call GPU N — CUDA's own order is fastest first, and on
 a machine with an RTX 3090 and an RTX 5090 `CUDA_VISIBLE_DEVICES=1` once named the other card than the
-board did; CPU-only llama configs (`N_GPU_LAYERS=0`) add `CUDA_VISIBLE_DEVICES=""`
+board did. The own line of an engine ID (#719) exports that order too, and nothing else of its runner's environment
+(`AdapterAssets::engine_env`, `fleet/adapter_assets.rs`, issue #762): the line block shows it with the build's `ENV` after it. CPU-only llama configs (`N_GPU_LAYERS=0`) add `CUDA_VISIBLE_DEVICES=""`
 because a CUDA build still initializes the backend at `-ngl 0` and can abort on a full GPU; a
 llama config that picks cards (`DEVICE`, such as `CUDA1`) hides the others the same way, for the same
 reason: llama-server asks EVERY card it sees for its memory when it starts, whatever `--device` names, and
@@ -557,9 +558,7 @@ Key functions: `HeaderMemory.recall`, `HeaderMemory.remember`, `HeaderMemory.flu
 Models-disk garbage collection (the `/models` page backend). "Referenced" = mentioned by any
 server slot's saved config, in a field (`MODEL_FILE`/`MMPROJ_FILE`/`SPEC_DRAFT_MODEL_FILE`) or in a text
 (below), or by the legacy start-server.sh; multi-part GGUFs (`…-00001-of-00004.gguf`) are grouped — if any part is
-referenced, every part is. `list_unused_models` reports unreferenced files with sizes;
-`delete_models` re-checks references server-side before removing (the UI cannot talk it into
-deleting a referenced file) and prunes emptied directories. Named by a cell and READ by one are two
+referenced, every part is. `ModelGc::list_unused` (`GET /api/models/unused`) says every file with its size and with who names it. Named by a cell and READ by one are two
 different facts: `holders` answers the second (only the cells that name the very files asked about
 are questioned, and a client's cell counts as reading — it cannot be asked from here), and a move
 goes by it, because a stopped cell's model may travel and its start brings it back. Deletion keeps
@@ -587,11 +586,51 @@ place open — a name without a folder, a folder a variable or a pattern stands 
 too many keeps a file, one too few deletes a live one. A path that differs in one folder is another file and holds nothing.
 What a script reads inside itself is not seen, nor a path that says neither its model's folder nor its file. `Owners` (`models/gc/owners.rs`) puts the fields and the texts together, and
 the listing, the deletion with its cells, the libraries' rows, the moves and the renames ask nobody else.
-A rename writes into no text. `left_behind(from, to, files)` says the cells that would keep the old path in one after their
-fields followed, and the rename is refused with their names (`own-words`).
+A cell also names what its start reads and no word of its own says: the start line of an engine's package may hold a file or a
+folder for a field left empty (`{GR00T_BACKBONE=Cosmos-Reason2-2B/nvidia/BF16}` of `gr00t`). The clean-up asks the runner what the
+start asks it (`Runner::model_file_values`, by `ModelGc::read_by_start`); until #762 it read the filled fields alone, and offered to
+delete the backbone of a GR00T build that leaves it to the line. A folder a cell names or reads whole holds every file in it: a
+MiniCPM-o build picks one GGUF of ten and its start takes their folder (`folder_rule = "entry"`), and the other nine were nobody's.
+A rename writes into no text and into no line. `left_behind(from, to, files)` says the cells that would keep the old path in one
+after their fields followed, and the rename is refused with their names (`own-words`).
+
+### How a model's file goes
+
+`POST /api/models/gc` is the one door that deletes a model's file (`Deletion`, `models/gc/deletion.rs`): /models, the window of /system and
+/hf come through it, by one module of theirs (`static/js/model-deletion.js`). /hf had a door of its own until #762, `DELETE /api/hf/local-file`.
+It asked nobody who names the file, so an assembly was left with a path to nothing, and it took every file of that name in every quant of the
+repository, where the page had named one.
+
+The request: `files`, the paths as the lists say them, and `withCells`, what may be lost with them.
+
+| `withCells` | A file an assembly names |
+|---|---|
+| missing or `false` | refuses the list: 409 |
+| `true` | goes with every assembly that names it |
+| a list of `host:cell` — also an empty one | goes with those, which a page's question named. Another one among those that name it refuses the list: 409 with `stale: true`. The page reads its list again and asks again |
+
+The list is checked whole before anything goes. A path outside the models folder, a path that is no weight file and no folder listed as one item,
+a file the controller's own launch config names: each refuses all of it. Then every file goes by itself:
+
+1. Who names it is read again: an assembly may have been saved while the ones before were being stopped.
+2. Those assemblies are stopped on their machines. A stop takes up to 40 s, so who names the file is read once more after it: one saved
+   meanwhile with this very file is asked about like the rest.
+3. The file goes, with the folders it leaves empty.
+4. The assemblies' records go.
+
+A stop that failed, a machine that does not answer, an assembly that named the file meanwhile, a disk that refused: the file stays with its
+assemblies, and the others go. No assembly is lost while its file is still there. A machine that is off the board has nobody to ask, and its
+assembly goes. A link goes as a link: the file it comes to is another path, which nobody was asked about.
+
+The answer: `{ok, deleted, freedGb, kept, cells, stopped, strata}`. `ok` is true only when everything went. `kept` says each path that stayed and why
+(`{path, error, key, params}`; `gcKeptRunning`, `gcKeptNamed`, or the disk's own words without a key), `error` says the first of them in one line,
+`cells` the assemblies that went, `stopped` those that were stopped for a file that stayed, `strata` the work copies of Strata on the machines.
+Until #762 the answer of a stop was not read, so a file went from under a server that still ran; and the first refusal ended the request with no
+word of the files that were gone already.
+
 Owns: —.
-Key functions: `list_unused_models`, `delete_models`, `holders`, `holders_in`, `running_owners`, `rename_references`,
-`left_behind`.
+Key functions: `ModelGc::list_unused`, `ModelGc::delete`, `ModelGc::references`, `ModelGc::losing`, `ModelGc::name_copies`, `holders`, `holders_in`, `running_owners`,
+`rename_references`, `left_behind`.
 
 ## `models/moves/`
 
@@ -934,12 +973,12 @@ every shard it names — `models/hf/bundles.rs` makes them. A row stands there o
 table and `translate` for the NLLB-200 table (#228), left the answer with #438. Every file entry, GGUF or not, carries what
 the hub says of its bytes, read once by `HubHash`: `oid` (the LFS sha256, empty when none),
 `gitOid` (the git blob id of an ordinary file) and `hashHidden` (a gated repo's mask).
-`hf_local_check` / `hf_local_delete` inspect and remove local GGUF copies under
-`<models>/<model>/<author>/…` (delete is traversal-guarded and prunes emptied directories);
-`hf_local_check` also names `checkpointFolders` — the folders there that hold safetensors weights —
+`hf_local_check` says which files of a repository lie under `<models>/<model>/<author>/…`, each name with every place it lies at
+(`copies`: `path`, `sizeBytes`, `referencedBy`, `readBy`, said by the clean-up's own rule, `ModelGc::name_copies`): one name may lie in two quants, and
+what the page deletes is paths (#762; `### How a model's file goes`). It also names `checkpointFolders` — the folders there that hold safetensors weights —
 which is all the page needs to offer the verify for a repo with no GGUF file.
 Owns: `_hf_cache` (TtlCache 300s).
-Key functions: `hf_search`, `hf_list_files`, `hf_local_check`, `hf_local_delete`, `_hf_request`
+Key functions: `hf_search`, `hf_list_files`, `hf_local_check`, `_hf_request`
 (shared by benchmarks).
 
 ## `models/hub.rs`: `HubHash`
@@ -1401,7 +1440,7 @@ Key functions: `ModelCacheFacts.clean`, `foreign`, `disk`, `engine_data`, `held`
 `agent-proxies.json` I/O and mutation — routes, routers, policy. The controller **owns** this file; the
 proxy only reads it (by its stamp, on each request). Every change funnels through `ProxiesConfig::change`
 (or `change_loaded`, the same on the normalised reading), the single choke point: one read-modify-write in the
-file's writers' turn (`ProxyStore::change`), given what the file holds then, not a copy read before — a report's
+file's writers' turn (`ProxyStore::change` over `store/turn.rs`), given what the file holds then, not a copy read before — a report's
 or the board tick's save of the outputs wrote its copy over a router saved in the same moment (issue #107). What
 a change needs of the fleet or another document is read before its turn; a change asked inside another is
 refused, not left to wait for itself. A change that changes nothing, or whose text the file holds already,
@@ -1498,8 +1537,37 @@ The keys the file keeps beside accounts and pools — the models' levels, Routin
 the board's providers, the models' schedules, what the operator said key models do — are one table, `CloudFileKeys`
 (common/misc.rs), read and written by this module and read by the proxy: until
 1.3.498 three lists named them, and a key one of them lacked was dropped by the next save.
+
+### How the pools' file is written (#762)
+
+`cloud-providers.json` holds the accounts, the pools, the levels, the schedules and the board's reader. `CloudData::change` is its one door: the file
+is read, changed and written in one turn of its writers. Everybody takes it: the edits of Routing, the accounts, the schedules, a machine's report that
+renames a model (`fleet/machine_rows.rs`, `fleet/cell_outputs.rs`), the rewrites at the controller's start and a settings import
+(`CloudStore::replace`). There is no other way to write the file: `CloudStore` keeps its path to itself. Until then every writer read, changed and wrote
+by itself: of 1000 edits by two hands beside the machines' reports 57 were lost, and 41 of 510 reports. Everyone was answered «saved».
+
+- **Two turns, one order.** The pools' turn is the outer one, the clients' (`agent-proxies.json`) the inner one. A change that touches both files takes
+  the pools' first and the clients' inside it: a pool deleted with its cables, the one rewrite of old clients at the start. The other way round is refused
+  with 500, not waited for: two threads that take the two in opposite orders would wait for each other for good. The refusal is `WritersTurn::take`'s, and
+  no caller that holds the clients' turn asks for the pools'.
+- **In the turn there is no network and no program started.** A pool's delete starts the proxy after its turn. A machine's report waits for nothing but
+  another change of the file.
+- **A change that changes nothing writes nothing**: the file stays to the byte. A machine reports once a minute, and is asked every 5 s while
+  a board is watched; the copy `.bak-machine-rows-<stamp>` is made only before a real write.
+- **A refusal inside a change** — a taken name, a row that is gone — leaves both files to the byte.
+- **A file that is there and does not read** is put aside before it is written over.
+
+A turn keeps two edits from overwriting each other, not an old page from saving an old pool. So the board says the version of each pool
+(`topology.pools[].revision`, a digest of its rows and settings; nothing of it stands in the file), and the page sends it back. A pool changed since then
+answers 409 `{error, stale: true, topology}`, and the page makes its edit again on that board. The order of the pools and a model's hours have no version:
+the page sends what it drew (`was`). A request that says neither — a script's, an agent's — goes through as before.
+
+What the machines do is not in the version. A model that starts or stops, a group switched off, a machine that falls silent and is heard again (#761)
+change who takes the pool's next request, and no row of the pool: an edit made from what the page read before stands. Of all a machine reports, only
+its model's name changes the version: the pools' rows follow it (`fleet/machine_rows.rs`).
+
 Owns: `cloud-providers.json`, `provider-secrets.json`, `CLOUD_PROVIDER_PRESETS`.
-Key functions: `load_cloud_data`/`save_cloud_data`, `load_provider_secrets` (read-only: the secrets
+Key functions: `CloudData::load`, `CloudData::change`, `load_provider_secrets` (read-only: the secrets
 file is written only through `CredentialVault`, rust/crates/files/src/credential_vault.rs),
 `account_secret_entry`, `upsert_cloud_account` + `delete_cloud_account`, `account_auth_headers`,
 `account_credential_summary`, `cloud_accounts_state` (a secret-free view for the UI).
@@ -1750,7 +1818,9 @@ operator gave that another pool carries is refused (409) — on `create` and on 
 `save_pool` — and the default name gets a number instead (`gpt-6-sol 2`); `add_step` puts a step at the end — the same account may stand twice; `remove_step`;
 `save_pool` takes the pool as the board edits it — name, the window (`contextLength`,
 `contextAuto`), the steps in their new order with their switches, levels and models (no hand pick:
-the pool goes by its order, the operator 2026-10-11) — and refuses a step the pool does not have (a new one comes by `add_step`); `set_level` sets
+the pool goes by its order, the operator 2026-10-11) — and refuses a step the pool does not have (a new one comes by `add_step`) and a list that leaves
+out a step it has (400 with the step's name; until #762 such a step left the pool without a word). `save_pool`, `connect_row` and `remove_step` take the
+version of the pool the page drew, `order` the order it drew (`### How the pools' file is written`); `set_level` sets
 one window's level of one step, `stop` or `switch` (`LEVELS`; 0 lifts it; only a subscription's step
 takes one — elsewhere it would be a setting that does nothing). The switch is kept at or above the
 stop (`CloudPools.levels`): a stop raised past it takes it along. A subscription's new step starts with
@@ -1772,7 +1842,7 @@ word for the model, else the model id. A pool still under the board's name ("Poo
 `default_named`) whose first cable `add_row` or `connect_row` draws takes that word as its name
 (`_named_after`; " 2" when taken): a pool's name is what its clients call, so only a pool no row of
 which was cabled before is renamed, and a name the operator typed never is. `order(ids)` is the pools'
-order a carried card leaves, refused 409 unless `ids` names every pool once. `arrange()` — "⇅ Arrange"
+order a carried card leaves, refused 409 unless `ids` names every pool once, and where `was`, the order the page drew, is not the order there is. `arrange()` — "⇅ Arrange"
 — puts each account's added models in the order the pools' rows name them (`AddedModels.put_first`), the pools in the
 operator's order, then the rest (until 1.3.675 the pools went in the order the clients' sets named them).
 
@@ -2021,7 +2091,7 @@ Key names: `CellOutputs` (`dropped`).
 
 When each model is open (1.3.498, step 1 of the Papyrus scheme caravan-model-schedule; the owner,
 2026-10-12: the schedule is the model's, not a pool's or a set's). `ModelScheduleDesk.set(key,
-{enabled, windows})` is the door Routing's ⏱ calls (`POST /api/models/schedule`): the key is the
+{enabled, windows}, was)` — `was` is the schedule the page drew, and other hours by now are refused with 409 (#762) — is the door Routing's ⏱ calls (`POST /api/models/schedule`): the key is the
 Routing's — `acc:<account>/<model>`, `out:mm:<hash>` (a machine's model) or `out:eng:<id>` (`ModelKey`; an `out:srv:<port>`
 of before names an output no longer there); the windows are
 read strictly (`WeekWindows.parse`, rust/crates/rules/src/model_schedules.rs: what is wrong with which window,
@@ -2649,7 +2719,7 @@ reads and a scout's report, a wait of up to 20 s in which the client is looked a
 request ends with no work; still there after 20 s, 503 — and 256 connections at most, past which a new one is answered 503 on the
 listener's thread with no thread of its own. On 2026-12-21 the NAS's controller worked every request the board had given up to its end:
 1939 threads waited for the admin document's lock. The pages' files (`RouteTable::add_files`), health, a machine's reads, a cell's
-live talk and the operator's writes take no place. One DELETE route (`/api/hf/local-file`); static pages `/hf`,
+live talk and the operator's writes take no place. No route answers DELETE since #762 (`/api/hf/local-file` was the last one); static pages `/hf`,
 `/board` (`/` redirects here), `/machine`, `/routing` (`/router` redirects), `/models` and `/system` come from
 `static/`, and `/login` and `/setup` from the program's own files (`web/page_shell.html` and the two forms).
 `Guard` (`web/server.rs`) lets a request through by `RouteAccess`. Before the routes and the `Guard`, a request for a

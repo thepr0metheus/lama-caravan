@@ -192,7 +192,7 @@ const board = (over = {}) => {
   const log = { calls: [], notes: [], asks: [], applied: [], saved: [], removed: [] };
   const answers = [...(over.answers || [true])];
   const b = new m.PoolBoard({
-    call: async (path, o) => { log.calls.push(o ? [path, JSON.parse(o.body)] : [path]); if (over.fail) throw new Error("controller is down"); return over.res || { ok: true, topology: { marker: 1 } }; },
+    call: async (path, o) => { log.calls.push(o ? [path, JSON.parse(o.body)] : [path]); if (over.fail) throw new Error("controller is down"); return over.answer?.(path, log) ?? over.res ?? { ok: true, topology: { marker: 1 } }; },
     notify: (x) => log.notes.push(x),
     confirm: async (text, opts) => { log.asks.push([text, opts.title, opts.danger]); return answers.length ? answers.shift() : true; },
     apply: (top) => log.applied.push(top),
@@ -206,7 +206,9 @@ const board = (over = {}) => {
   });
   b.catalogues.set("sub", CATALOGUE);
   b.catalogues.set("or", OR_CATALOGUE);
-  b.actions.save = async (pool) => { log.saved.push({ id: pool.id, name: pool.name }); return { ok: true }; };
+  // The cards' save in a pin that is not about it: what it would keep of the pool the board knows, and null where there is nothing to save. `delete b.actions.save` — the real one.
+  b.actions.save = async (id, change) => { const pool = b.actions.stored(id), fields = pool && change(pool);
+    if (!fields || PoolCards.says({ ...pool, ...fields }) === PoolCards.says(pool)) return null; log.saved.push({ id, name: pool.name, ...fields }); return { ok: true }; };
   b.actions.remove = async (id) => { log.removed.push(id); return { ok: true }; };
   b.html(st.topology);
   b.actions.set({ pools: st.topology.pools, accounts: st.topology.cloudAccounts });
@@ -247,8 +249,28 @@ const keys = (h, prefix) => (h.match(new RegExp(`data-pb-key="${prefix}([^"]+)"`
 const BOX = () => ({ dataset: {}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], contains: () => false });
 const ROWS = (ids, more = {}) => { const top = TOPO(), [std] = top.pools, by = new Map(std.steps.map((s) => [s.id, s]));
   Object.assign(std, { steps: ids.map((id) => by.get(id) || { id, kind: "open", enabled: true }), ...more }); return top; };
+// The caravan with the pools `ids` in this order: two of its own, and any others by a name.
+const POOLS = (ids, more = {}) => { const top = TOPO(), [std, eco] = top.pools, own = { std, eco }; top.pools = ids.map((id) => own[id] || { ...eco, id, name: id }); return Object.assign(top, more); };
+const poolsOf = (top) => top.pools.map((p) => p.id).join(" ");
+// The door of the pools' order as the controller has it (rust/crates/admin/src/cloud/pool_edits.rs, `order`): `kept.ids` — the order that stands.
+const POOLS_DOOR = (kept) => (path, { calls }) => { const [, { ids, was }] = calls.at(-1), same = (a, b) => a.join() === b.join();
+  if (was && !same(was, kept.ids)) return STALE(POOLS(kept.ids));
+  if (!same([...ids].sort(), [...kept.ids].sort())) throw new Error("the pools changed since the board was drawn");
+  kept.ids = ids; return { ok: true, topology: POOLS(ids) }; };
 const rowsOf = (pools) => pools.find((p) => p.id === "std").steps.map((s) => s.id).join(" ");
+// The refusal of an edit made from an older pool, with the caravan as the controller keeps it: `top` (static/js/utils.js, isStaleCopy).
+const STALE = (top) => { throw Object.assign(new Error("changed since this page read them"), { status: 409, data: { stale: true, topology: top } }); };
 const DRAWS = (then) => { globalThis.__stubReturns["topology-render.renderTopology"] = then; };
+// A person at the page's fields: the page takes the answers for its own, `drawn` — the pools' names at each drawing of it, and the controller keeps what a save says of a pool.
+const typist = (over = {}) => {
+  const drawn = [], [b, log] = board({ answer: (path, { calls }) => { const [, { pool, policy }] = calls.at(-1), top = structuredClone(st.topology);
+    if (pool) Object.assign(top.pools.find((p) => p.id === pool.id), { name: pool.name, contextLength: Number(pool.contextLength) || null });
+    return policy ? { ok: true, config: { policy } } : { ok: true, topology: top }; }, ...over });
+  b._apply = null; delete b.actions.save;
+  DRAWS(() => drawn.push(st.topology.pools.map((p) => p.name).join(", ")));
+  const field = (mark, poolId, value, was) => node({ [mark]: "" }, node({ "data-pb-pool": poolId }), { value, defaultValue: was });
+  return { b, log, drawn, field, enter: (el) => b.change({ target: el }) };
+};
 const reset = () => { DRAWS(undefined); BOARD_CLOCK.offset = 0; st.setTopology(TOPO()); globalThis.__usage.clear(); globalThis.__seen.clear(); globalThis.__drag.active = false; globalThis.__drag.deferred = false; globalThis.__speeds = {}; globalThis.__speedFetches = 0; };
 reset();
 
@@ -1087,11 +1109,60 @@ PINS = [
      "карточек пулов; negative: отказ — строка остаётся, щелчок мимо — ничего"),
     ("rename_pool",
      '',
-     'await (async () => { const [b, log] = board(); const pool = node({ "data-pb-pool": "std" }); const field = (value) => node({ "data-pb-pool-name": "" }, pool, { value });'
-     ' const named = field(" Standart Plus "); await b.change({ target: named }); const same = field("Standart"); await b.change({ target: same });'
-     ' const empty = field("  "); await b.change({ target: empty }); return [log.saved, empty.value]; })()',
-     '[[{"id":"std","name":"Standart Plus"}],"Standart"]',
-     "новое имя пула сохраняется дверью карточек; negative: то же имя — ничего; пустое — поле возвращает прежнее"),
+     'await (async () => { const [b, log] = board(); delete b.actions.save; const pool = node({ "data-pb-pool": "std" }); const field = (value) => node({ "data-pb-pool-name": "" }, pool, { value });'
+     ' const named = field(" Standart Plus "); await b.change({ target: named }); const same = field("  Standart "); await b.change({ target: same });'
+     ' const empty = field("  "); await b.change({ target: empty }); return [log.calls.map(([path, { pool }]) => [path, pool.id, pool.name]), same.value, empty.value, log.notes]; })()',
+     '[[["/api/pools/save","std","Standart Plus"]],"Standart","Standart",[]]',
+     "новое имя пула сохраняется дверью карточек; negative: то же имя — ничего не послано, поле показывает его без лишних пробелов; пустое — поле возвращает прежнее"),
+    # ── two hands over one pool (issue #762; the turn, the second try and the words — test_js_pool_edits.py) ──
+    ("an_edit_says_the_version_the_page_shows",
+     'for (const pool of st.topology.pools) pool.revision = `v-${pool.id}`;',
+     """await (async () => { let target = null; const [b, log] = board({ at: () => target }); delete b.actions.save; b.mount(BOX());
+       const pool = node({ "data-pb-pool": "std" }), of = (id) => node({ "data-pb-row": id }, pool), click = (el) => b.click({ target: el, stopPropagation() {} });
+       await b.change({ target: node({ "data-pb-pool-name": "" }, pool, { value: "Night" }) });
+       await b.change({ target: node({ "data-pb-pool-window-auto": "" }, node({ "data-pb-pool": "eco" }), { checked: true }) });
+       await b.carry.onSort("std", ["r1", "sub", "r2"]);
+       await click(node({ "data-pb-cable": "row", "data-pool": "std", "data-row": "r1" })); await click(node({ "data-pb-row-remove": "" }, of("r2")));
+       const dot = node({ "data-pb-out": "row" }, of("r2"), { getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }) });
+       target = node({ "data-pb-model": "", "data-output": "mm:gemma", "data-name": "Gemma" });
+       b.press({ target: dot, button: 0, pointerId: 2, preventDefault() {} }); b.follow({ pointerId: 2, clientX: 30, clientY: 1 }); await b.release({ type: "pointerup", pointerId: 2, clientX: 30, clientY: 1 });
+       await click(node({ "data-pb-pool-copy": "" }, pool)); return [log.calls.map(([path, body]) => [path.slice(11), body.revision ?? null]), log.notes]; })()""",
+     '[[["save","v-std"],["save","v-eco"],["save","v-std"],["connect-row","v-std"],["remove-step","v-std"],["connect-row","v-std"],["copy",null]],[]]',
+     "имя, окно, порядок строк, снятый и проведённый канат и убранная строка называют версию пула, которую показывает страница; negative: у копии пула версии нет — она меняет один свой факт"),
+    ("an_edit_beside_another_window",
+     'st.topology.pools[0].revision = "v1";',
+     """await (async () => { const theirs = ROWS(["r2", "sub", "r1"], { contextLength: 8192, revision: "v2" });
+       const [b, log] = board({ answer: (path, { calls }) => (calls.length === 1 ? STALE(theirs) : undefined) }); delete b.actions.save;
+       const got = await b.change({ target: node({ "data-pb-pool-name": "" }, node({ "data-pb-pool": "std" }), { value: "Night" }) });
+       return [!!got, log.calls.map(([, { pool, revision }]) => [revision, pool.name, pool.contextLength, pool.steps.map((s) => s.id).join(" ")]), log.notes.map((x) => x === en.staleCopyRetried), log.applied.length]; })()""",
+     '[true,[["v1","Night","","sub r1 r2"],["v2","Night",8192,"r2 sub r1"]],[true],1]',
+     "имя пула меняют, а в другом окне успели переставить строки и поставить окно: правка сделана ещё раз на свежей доске, стоят обе, человеку сказано"),
+    ("a_row_that_leads_elsewhere_now",
+     'st.topology.pools[0].revision = "v1";',
+     """await (async () => { const theirs = (change) => { const top = ROWS(["sub", "r1", "r2"], { revision: "v2" }); change(top.pools[0].steps); return top; }, seen = [];
+       for (const change of [(rows) => Object.assign(rows[2], { kind: "output", output: "mm:big" }), (rows) => rows.pop(), (rows) => rows.reverse()]) {
+         const target = node({ "data-pb-model": "", "data-output": "mm:gemma", "data-name": "Gemma" });
+         const [b, log] = board({ at: () => target, answer: (path, { calls }) => (calls.length === 1 ? STALE(theirs(change)) : undefined) });
+         const dot = node({ "data-pb-out": "row" }, node({ "data-pb-row": "r2" }, node({ "data-pb-pool": "std" })), { getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }) });
+         b.press({ target: dot, button: 0, pointerId: 2, preventDefault() {} }); b.follow({ pointerId: 2, clientX: 30, clientY: 1 });
+         const got = await b.release({ type: "pointerup", pointerId: 2, clientX: 30, clientY: 1 });
+         seen.push([!!got, log.calls.length, log.notes.map((x) => (x === en.staleCopyRetried ? "again" : x === en.staleCopyNotSaved ? "not saved" : x)), log.applied.length]);
+         st.setTopology(TOPO()); st.topology.pools[0].revision = "v1"; }
+       return seen; })()""",
+     '[[false,1,["not saved"],1],[false,1,["not saved"],1],[true,2,["again"],1]]',
+     "канат ведут от пустой строки, а в другом окне её уже соединили с моделью или убрали: чужая работа остаётся, сказано, что правка не сохранена; negative: строки только переставили — канат проведён"),
+    ("a_question_takes_the_row_it_named",
+     'st.topology.pools[0].revision = "v1";',
+     """await (async () => { const seen = [], theirs = ROWS(["sub", "r1", "r2"], { revision: "v2" }); Object.assign(theirs.pools[0].steps[1], { output: "mm:big" });
+       const rung = node({ "data-pb-row": "r1" }, node({ "data-pb-pool": "std" }));
+       for (const el of [node({ "data-pb-row-remove": "" }, rung), node({ "data-pb-cable": "row", "data-pool": "std", "data-row": "r1" })]) for (const learnt of [true, false]) {
+         const [b, log] = board(); st.setTopology(TOPO()); st.topology.pools[0].revision = "v1"; b.know(st.topology);
+         b.confirm = async () => { if (learnt) { st.setTopology(theirs); b.know(st.topology); } return true; };   // the beat of the page brings it while the question stands
+         const got = await b.click({ target: el, stopPropagation() {} }); seen.push([!!got, log.calls.length, log.notes.map((x) => (x === en.staleCopyNotSaved ? "not saved" : x)).join()]); }
+       return seen; })()""",
+     '[[false,0,"not saved"],[true,1,""],[false,0,"not saved"],[true,1,""]]',
+     "вопрос «убрать строку» или «снять канат» назвал одну модель, а пока он стоял, строку перевели к другой в другом окне: чужая работа остаётся, сказано, что не сохранено; "
+     "negative: ничего не изменилось — строка убрана, канат снят"),
     ("toggles_redraw_the_board_only",
      '',
      'await (async () => { const [b, log] = board(); const el = { innerHTML: "" }; b.root = { querySelector: (s) => (s === "[data-pb-root]" ? el : null) };'
@@ -1344,7 +1415,7 @@ PINS = [
      "«Pool settings» открываются и закрываются на месте (в полосе пула): доска перерисована своя, контроллеру ничего не послано"),
     ("pool_window_saved",
      'Object.assign(st.topology.pools[0], { contextLength: 300000, contextAuto: false });',
-     'await (async () => { const [b, log] = board(); const saves = []; b.actions.save = async (p) => { saves.push([p.id, p.name, p.contextLength, p.contextAuto, p.steps.length]); return { ok: true }; };'
+     'await (async () => { const [b, log] = board(); delete b.actions.save;'
      ' const card = node({ "data-pb-pool": "std" }); const number = node({ "data-pb-pool-window": "" }, card, { value: "300000" });'
      ' const box = node({ "data-pb-pool-window-auto": "" }, card, { checked: false });'
      ' card.querySelector = (s) => (s === "[data-pb-pool-window]" ? number : s === "[data-pb-pool-window-auto]" ? box : null);'
@@ -1352,19 +1423,19 @@ PINS = [
      ' await b.change({ target: number }); box.checked = true; await b.change({ target: box });'
      ' const lone = node({ "data-pb-pool-window-auto": "" }, node({ "data-pb-pool": "eco" }), { checked: true }); await b.change({ target: lone });'
      ' await b.change({ target: node({ "data-pb-pool-window": "" }, node({ "data-pb-pool": "gone" }), { value: "5" }) });'
-     ' return [saves, log.saved, log.notes]; })()',
-     '[[["std","Standart","128000",false,3],["std","Standart","",false,3],["std","Standart","",true,3],["eco","Econom","",true,2]],[],[]]',
-     "окно пула и переключатель сохраняются дверью карточек пулов вместе, как стоят в настройках; пусто — «не задано», не ноль; "
-     "negative: то же число — ничего; пул, которого нет, — ничего; без второго поля берётся то, что хранит контроллер"),
+     ' return [log.calls.map(([, { pool: p }]) => [p.id, p.name, p.contextLength, p.contextAuto, p.steps.length]), log.notes.map((x) => x === en.staleCopyNotSaved)]; })()',
+     '[[["std","Standart","128000",false,3],["std","Standart","",false,3],["std","Standart",300000,true,3],["eco","Econom","",true,2]],[true]]',
+     "окно пула и переключатель сохраняются дверью карточек пулов, каждое поле само за себя: остальное — то, что хранит контроллер; пусто — «не задано», не ноль; "
+     "negative: то же число — ничего; пула уже нет — ничего не послано, и это сказано"),
     ("pool_window_refused",
      'Object.assign(st.topology.pools[0], { contextLength: 300000, contextAuto: false });',
-     'await (async () => { const [b, log] = board(); b.actions.save = async () => { throw new Error("contextLength must be a positive number or empty"); };'
-     ' const card = node({ "data-pb-pool": "std" }); const number = node({ "data-pb-pool-window": "" }, card, { value: "-5" });'
-     ' const box = node({ "data-pb-pool-window-auto": "" }, card, { checked: true });'
-     ' card.querySelector = (s) => (s === "[data-pb-pool-window]" ? number : s === "[data-pb-pool-window-auto]" ? box : null);'
-     ' const got = await b.change({ target: number }); return [got, log.notes, number.value, box.checked]; })()',
-     '[null,["contextLength must be a positive number or empty"],"300000",false]',
-     "отказ контроллера: тост говорит почему, поля показывают то, что он хранит"),
+     'await (async () => { const [b, log] = board({ answer: () => { throw new Error("contextLength must be a positive number or empty"); } }); delete b.actions.save;'
+     ' const card = node({ "data-pb-pool": "std" }); const number = node({ "data-pb-pool-window": "" }, card, { value: "-5" }), box = node({ "data-pb-pool-window-auto": "" }, card, { checked: true });'
+     ' const got = [await b.change({ target: number }), number.value]; await b.change({ target: box });'
+     ' const name = node({ "data-pb-pool-name": "" }, card, { value: "Night" }), saving = b.change({ target: name }); name.value = "Nightly"; await saving;'
+     ' return [got, box.checked, name.value, log.notes.length, new Set(log.notes).size]; })()',
+     '[[null,"300000"],false,"Nightly",3,1]',
+     "отказ контроллера: тост говорит почему, поле показывает то, что он хранит; negative: пока шёл ответ, в том же поле набрали другое — набранное остаётся"),
     ("redraw_waits_while_typed",
      '',
      '(() => { const [b] = board(); const el = { innerHTML: "old" }; b.root = { querySelector: (s) => (s === "[data-pb-root]" ? el : null) };'
@@ -1376,6 +1447,57 @@ PINS = [
      '[[["data-pb-pool-window",true,true],["data-pb-pool-name",true,true],["data-pb-pick-query",false,false]],["old",true],true,false]',
      "пока печатают окно или имя пула, доска не перерисовывается: перерисовка ждёт, пока поле отпустят, и случается после; "
      "negative: поле поиска модели перерисовке не мешает — его доска сохраняет сама"),
+    # ── a field typed in while the answer to an edit is on its way (issue #762, point 6) ──
+    ("typed_in_the_next_field_an_answer_waits_for_it",
+     '',
+     """await (async () => { const { b, drawn, field, enter } = typist(), next = field("data-pb-pool-name", "eco", "abc", "Econom"), page = { innerHTML: "" };
+       b.root = { querySelector: (s) => (s === "[data-pb-root]" ? page : null) }; b.doc.activeElement = next;
+       const got = await enter(field("data-pb-pool-name", "std", "Night", "Standart")), held = [!!got, drawn.length, b.pending, b.actions.stored("std").name, next.value];
+       b.doc.activeElement = null; b.settled(); return [held, page.innerHTML.includes('value="Night"'), b.pending]; })()""",
+     '[[true,0,true,"Night","abc"],true,false]',
+     "имя пула записано, а человек уже набирает имя соседнего: ответ не стирает набранное, страница знает новое имя сразу и рисует его, когда поле отпустят"),
+    ("enter_in_the_field_itself_draws_the_answer_at_once",
+     '',
+     """await (async () => { const seen = [];
+       for (const make of [(field) => field("data-pb-pool-name", "std", " Dusk ", "Standart"), (field) => field("data-pb-pool-window", "std", "8192", ""),
+         () => node({ "data-pb-queue-field": "queueYieldSec" }, null, { value: "0.5", defaultValue: "0" }), () => node({ "data-pb-client-name": "" }, null, { value: "pi", defaultValue: "" })]) {
+         const { b, drawn, field, enter } = typist(), own = make(field); b.doc.activeElement = own; await enter(own); seen.push([drawn.length, b.pending]); }
+       const { b, drawn, field, enter } = typist(); b.doc.activeElement = field("data-pb-pool-name", "eco", "Econom", "Econom"); await enter(field("data-pb-pool-name", "std", "Night", "Dusk"));
+       b.doc.activeElement = node({ "data-pb-work": "" }, null, { value: "chat" }); await enter(field("data-pb-pool-name", "std", "Day", "Night")); return [seen, drawn, b.pending]; })()""",
+     '[[[1,false],[1,false],[1,false],[1,false]],["Night, Econom","Day, Econom"],false]',
+     "Enter в самом поле: его ответ рисуется сразу, хотя поле в руках, — имя и окно пула, поле очереди, имя для провайдеров; так же, когда в поле под фокусом ничего не "
+     "набрано и когда это список"),
+    ("typed_on_in_the_same_field_after_enter",
+     '',
+     """await (async () => { const { b, log, drawn, field, enter } = typist(), name = field("data-pb-pool-name", "std", "Night", "Standart"); b.doc.activeElement = name;
+       const first = enter(name); name.value = "Night shift"; await first; const held = [drawn.length, b.pending, name.value]; await enter(name);
+       return [held, drawn, log.calls.map(([, { pool }]) => pool.name)]; })()""",
+     '[[0,true,"Night shift"],["Night shift, Econom"],["Night","Night shift"]]',
+     "Enter, и человек печатает дальше в том же поле, а ответ ещё в пути: набранное остаётся; второй Enter записывает его, и доска нарисована сразу"),
+    ("a_window_stepped_by_the_arrows",
+     '',
+     """await (async () => { const { b, log, field, enter } = typist(), size = field("data-pb-pool-window", "std", "8192", "8192"), drawn = []; b.doc.activeElement = size;
+       DRAWS(() => drawn.push(st.topology.pools[0].contextLength));
+       await Promise.all(["8193", "8194", "8195"].map((value) => { size.value = value; return enter(size); }));
+       return [drawn, size.value, log.calls.map(([, { pool }]) => pool.contextLength)]; })()""",
+     '[[8195],"8195",["8193","8194","8195"]]',
+     "окно пула меняют стрелками, три шага подряд: ответ на первый шаг не возвращает поле назад, доска нарисована с последним ответом"),
+    ("a_refusal_beside_a_field_typed_in",
+     '',
+     """await (async () => { let no = true; const { b, log, drawn, field, enter } = typist({ answer: () => { if (no) throw new Error("the name is taken"); return { ok: true, topology: ROWS(["r2", "r1", "sub"]) }; } });
+       const next = field("data-pb-pool-window", "eco", "4096", ""), name = field("data-pb-pool-name", "std", "Night", "Standart");
+       b.doc.activeElement = next; await enter(name); const beside = [name.value, next.value, [...log.notes], drawn.length, b.pending];
+       name.value = "Night"; b.doc.activeElement = name; await enter(name); no = false; await b.send("/api/pools/arrange", {}); return [beside, name.value, drawn.length, b.pending]; })()""",
+     '[["Standart","4096",["the name is taken"],0,false],"Standart",1,false]',
+     "отказ: поле показывает прежнее имя, слова сказаны, набранное в соседнем поле остаётся; поле с возвращённым именем следующий ответ не задерживает"),
+    ("a_refusal_in_the_queue_s_fields_holds_nothing_up",
+     '',
+     """await (async () => { const seen = []; for (const own of [node({ "data-pb-queue-field": "queueYieldSec" }, null, { value: "7.7", defaultValue: "0" }), node({ "data-pb-queue-field": "queueYieldSec" }, null, { value: "0.5", defaultValue: "0" }),
+         node({ "data-pb-client-name": "" }, null, { value: "!", defaultValue: "" })]) {
+         const { b, log, drawn, enter } = typist({ answer: (path) => { if (path.endsWith("/policy")) throw new Error("no"); return { ok: true, topology: ROWS(["r2", "r1", "sub"]) }; } });
+         b.doc.activeElement = own; await enter(own); await b.send("/api/pools/arrange", {}); seen.push([log.notes.length, drawn.length, b.pending]); } return seen; })()""",
+     '[[1,1,false],[1,1,false],[1,1,false]]',
+     "отказали полю очереди или имени для провайдеров: поле вернуло прежнее значение, и следующий ответ рисуется сразу"),
     ("row_names",
      '',
      '(() => { const [b] = board(); const [a, c, o] = st.topology.pools[0].steps; return [b.rowName(a), b.rowName(c), b.rowName(o), b.rowName(st.topology.pools[1].steps[1])]; })()',
@@ -1881,10 +2003,10 @@ PINS = [
        const timers = []; const [b, log] = board(); b.win.setTimeout = (fn) => timers.push(fn);
        const saved = [await b.saveOrder("pools", ["eco", "std"]), await b.saveOrder("clients", ["client-bot", "client-hermes"])].map((r) => !!r);
        const quiet = [b.pending, timers.length]; const unknown = await b.saveOrder("sets", ["empty", "std-set"]);
-       return [parts, saved, log.calls, quiet, [unknown, log.calls.length, b.pending, timers.length]]; })()''',
+       return [parts, saved, log.calls, quiet, [unknown === null, log.calls.length, b.pending, timers.length]]; })()''',
      '[[".pb-seat","[data-pb-list]","[data-pb-card-grip]","eco","pools",true],[true,true],'
-     '[["/api/pools/order",{"ids":["eco","std"]}],["/api/consumers/order",{"order":["client-bot","client-hermes"]}]],'
-     '[false,0],[null,2,true,0]]',
+     '[["/api/pools/order",{"ids":["eco","std"],"was":["std","eco"]}],["/api/consumers/order",{"order":["client-bot","client-hermes"]}]],'
+     '[false,0],[true,2,true,0]]',
      "перенос карточки: гнездо, колонка, ручка, id карточки и род колонки; новый порядок — дверью своей колонки: пулы — их id, "
      "клиенты — их id; negative: колонка без двери (наборов больше нет) ничего не шлёт, а доска будет нарисована заново"),
     ("refused_order_draws_again",
@@ -1939,6 +2061,76 @@ PINS = [
        return log.calls.map(([, { pool }]) => pool.steps.map((s) => s.id)); })()''',
      '[["r2","sub"],["r1","r3","sub","r2"]]',
      "пока строку несли, в другом окне убрали одну строку пула и добавили другую: перенос записан, убранная не возвращается, новая стоит на своём месте"),
+    ("rows_put_in_another_order_while_one_was_carried",
+     '',
+     '''await (async () => { const said = (log) => log.notes.map((x) => (x === en.staleCopyNotSaved ? "not saved" : x)), drawn = ["sub", "r1", "r2"], seen = [];
+       for (const theirs of [["r2", "sub", "r1"], ["sub", "r2"], ["sub", "r3", "r1", "r2"], ["sub", "r1"]]) {
+         const [b, log] = board(); delete b.actions.save; b.mount(BOX()); st.setTopology(ROWS(theirs));
+         const got = await b.carry.onSort("std", ["r1", "sub", "r2"], drawn); seen.push([!!got, log.calls.map(([, { pool }]) => pool.steps.map((s) => s.id).join(" ")), said(log), b.pending]); st.setTopology(TOPO()); }
+       return seen; })()''',
+     '[[false,[],["not saved"],true],[false,[],["not saved"],true],[true,["r1 r3 sub r2"],[],false],[true,["r1 sub"],[],false]]',
+     "пока строку несли, в другом окне переставили остальные строки, и опрос уже принёс их порядок: место строки там ничего не значит — порядок не записан, это сказано, доска "
+     "нарисует тот, что есть; так же, когда убрали саму перенесённую строку; negative: добавили новую или убрали другую, а порядок остальных прежний — перенос записан"),
+    ("two_carries_in_a_row_stand_both",
+     '',
+     '''await (async () => { let version = 1; const at = (ids) => ROWS(ids, { revision: `v${version}` }); st.setTopology(at(["sub", "r1", "r2"]));
+       const [b, log] = board({ answer: (path, { calls }) => { const [, { pool, revision }] = calls.at(-1); if (revision !== `v${version}`) return STALE(at(["r2", "r1", "sub"]));
+         version += 1; return { ok: true, topology: at(pool.steps.map((s) => s.id)) }; } }); delete b.actions.save; b._apply = null; DRAWS(() => {}); b.mount(BOX()); b.carry.phase = "carrying";
+       const first = b.carry.onSort("std", ["r1", "sub", "r2"], ["sub", "r1", "r2"]), second = b.carry.onSort("std", ["r2", "r1", "sub"], ["r1", "sub", "r2"]);
+       return [!!(await first), !!(await second), log.calls.map(([, { revision }]) => revision), rowsOf(st.topology.pools), log.notes]; })()''',
+     '[true,true,["v1","v2"],"r2 r1 sub",[]]',
+     "два переноса подряд: второй сделан из ответа на первый и с его версией — страница не отказывает сама себе, слов нет"),
+    ("an_order_another_window_has_made_already_is_the_one_kept",
+     '',
+     '''await (async () => { const seen = [], drawn = { std: ["sub", "r1", "r2"], pools: ["std", "eco", "night"] }, first = { std: ["r1", "sub", "r2"], pools: ["eco", "std", "night"] },
+         next = { std: ["r2", "r1", "sub"], pools: ["night", "eco", "std"] };
+       for (const owner of ["std", "pools"]) for (const learnt of [true, false]) {
+         const kept = { ids: first[owner] }, board_ = (ids) => (owner === "std" ? ROWS(ids, { revision: ids.join() }) : POOLS(ids)), rows = (path, { calls }) => { const [, { pool, revision }] = calls.at(-1);
+           if (revision !== kept.ids.join()) return STALE(board_(kept.ids)); kept.ids = pool.steps.map((s) => s.id); return { ok: true, topology: board_(kept.ids) }; };
+         const [b, log] = board({ answer: owner === "std" ? rows : POOLS_DOOR(kept) }); delete b.actions.save; b._apply = null; DRAWS(() => {}); st.setTopology(board_(drawn[owner])); b.mount(BOX()); b.know(st.topology);
+         const carrier = owner === "std" ? b.carry : b.cardCarry; carrier.phase = "carrying"; if (learnt) st.setTopology(board_(kept.ids));   // the poll has brought it under the hand, or not yet
+         const one = await carrier.onSort(owner, first[owner], drawn[owner]), told = log.calls.length, two = await carrier.onSort(owner, next[owner], first[owner]);
+         seen.push([one === null, told, two === null, kept.ids.join(" "), log.notes]); }
+       return seen; })()''',
+     '[[false,0,false,"r2 r1 sub",[]],[false,1,false,"r2 r1 sub",[]],[false,0,false,"night eco std",[]],[false,1,false,"night eco std",[]]]',
+     "тот же перенос строки или карточки пула уже сделали в другом окне: порядок такой, каким его оставила рука, — он принят, а не отказан (null вернул бы строку назад, и следующий "
+     "перенос считался бы от того, чего нет); следующий записан, слов нет — и когда чужой порядок принёс опрос, и когда страница узнала о нём из отказа"),
+    ("routing_left_with_an_edit_that_would_be_lost",
+     '',
+     '''await (async () => { const [b, log] = board(), heard = [], box = BOX(), beat = () => new Promise((next) => setImmediate(next)); delete b.actions.save;
+       Object.assign(b.win, { addEventListener: (type, hear) => { if (type === "beforeunload") heard.push(hear); }, setTimeout: () => 0, clearTimeout() {} }); b.mount(box); b.mount(box);
+       const leaves = () => { let asks = 0; heard.forEach((hear) => hear({ preventDefault: () => { asks += 1; } })); return asks; }, none = leaves();
+       const edits = [b.send("/api/pools/arrange", {}), b.send("/api/pools/create", {})], two = leaves(); await Promise.all(edits); const answered = [leaves(), log.calls.splice(0).length], hands = [];
+       for (const [carry, change, path] of [[b.carry, { owner: "std", before: ["sub", "r1", "r2"], after: ["r1", "sub", "r2"], moved: true }, "/api/pools/save"],
+           [b.cardCarry, { owner: "pools", before: ["std", "eco"], after: ["eco", "std"], moved: true }, "/api/pools/order"]]) {
+         carry.keyed = change; const alone = leaves(); carry.keyed = change; const next = leaves(); await beat(); await beat(); hands.push([alone, next, log.calls.splice(0).map(([to]) => to === path), leaves()]); }
+       return [none, two, answered, hands]; })()''',
+     '[0,1,[0,2],[[0,1,[true,true],0],[0,1,[true,true],0]]]',
+     "со страницы «Маршрутизация» уходят: одна правка ждёт ответа на другую — браузер спросит, и ровно один раз, хотя доску рисовали дважды; порядок строк или карточек, "
+     "который клавиши ещё держат у себя, сначала уходит на контроллер — один он вопроса не вызывает, второй ждёт в руке, и вопрос есть; negative: правок нет или на все ответили — вопроса нет"),
+    # ── the order of the pools themselves lies in the same file, and holds to the same rule ──
+    ("a_pool_carried_beside_another_window",
+     '',
+     '''await (async () => { const drawn = ["std", "eco", "night"], carried = ["eco", "std", "night"], seen = [];
+       for (const theirs of [["night", "std", "eco"], ["std", "theirs", "eco", "night"], ["std", "eco"], ["std", "night"]]) for (const learnt of [true, false]) {
+         const kept = { ids: theirs }, [b, log] = board({ answer: POOLS_DOOR(kept) }); st.setTopology(POOLS(drawn));
+         b._apply = null; DRAWS(() => {}); b.mount(BOX()); b.know(st.topology); if (learnt) st.setTopology(POOLS(theirs));   // the poll has brought it while the card was in the hand, or not yet
+         const got = await b.cardCarry.onSort("pools", carried, drawn);
+         seen.push([kept.ids.join(" "), got === null, log.calls.length, log.notes.map((x) => (x === en.staleCopyNotSaved ? "not saved" : x === en.staleCopyRetried ? "again" : x)).join(), poolsOf(st.topology)]); }
+       return seen; })()''',
+     '[["night std eco",true,0,"not saved","night std eco"],["night std eco",true,1,"not saved","night std eco"],'
+     '["eco theirs std night",false,1,"","eco theirs std night"],["eco theirs std night",false,2,"again","eco theirs std night"],'
+     '["eco std",false,1,"","eco std"],["eco std",false,2,"again","eco std"],["std night",true,0,"not saved","std night"],["std night",true,1,"not saved","std night"]]',
+     "карточку пула несли, а в другом окне пулы переставили: чужой порядок цел, карточка возвращается, сказано, что не сохранено, — и когда порядок принёс опрос, и когда страница "
+     "узнала о нём из отказа; negative: в другом окне добавили пул — он держит своё место, или убрали чужой — перенос записан; убрали саму перенесённую карточку — не сохранено"),
+    ("two_pools_carried_in_a_row_stand_both",
+     '',
+     '''await (async () => { const kept = { ids: ["std", "eco", "night"] }, [b, log] = board({ answer: POOLS_DOOR(kept) }); st.setTopology(POOLS(kept.ids));
+       b._apply = null; DRAWS(() => {}); b.mount(BOX()); b.cardCarry.phase = "carrying";
+       const first = b.cardCarry.onSort("pools", ["eco", "std", "night"], ["std", "eco", "night"]), second = b.cardCarry.onSort("pools", ["night", "eco", "std"], ["eco", "std", "night"]);
+       return [!!(await first), !!(await second), kept.ids.join(" "), log.calls.map(([, { was }]) => was?.join(" ")), log.notes]; })()''',
+     '[true,true,"night eco std",["std eco night","eco std night"],[]]',
+     "две карточки пулов перенесли подряд, вторую отпустили до ответа на первую: записаны обе, вторая не отказывает зря, слов нет"),
     ("arrange_button",
      '',
      '''await (async () => { const [b, log] = board(); await b.click({ target: node({ "data-pb-arrange": "" }), stopPropagation() {} });

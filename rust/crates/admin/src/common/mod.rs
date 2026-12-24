@@ -14,6 +14,7 @@ pub mod misc;
 pub mod model_jobs;
 pub mod model_kinds;
 pub mod model_prices;
+pub mod stale_copy;
 pub mod verdict;
 pub mod window;
 pub mod zone;

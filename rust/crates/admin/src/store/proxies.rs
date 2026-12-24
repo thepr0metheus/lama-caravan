@@ -6,13 +6,11 @@
 //! overwrite a file that HAS one. The read upgrades the pre-rename schema in place.
 
 use super::base::Unreadable;
-use files::AtomicFile;
+use super::turn::{TurnedFile, WritersTurn};
 use rules::{AppError, Coerce, PythonJson};
 use serde_json::{Value, json};
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::thread::ThreadId;
+use std::sync::Arc;
 
 /// What a changed document passes before the file takes it: the controller's rules of the document, which the store does not know
 /// (`ProxiesConfig`).
@@ -24,47 +22,9 @@ pub trait ProxyDoor {
     fn pass(&self, before: &Value, payload: &mut Value) -> Result<(), AppError>;
 }
 
-/// The writers' turn: one change of the file at a time, from its read to its write. A change asked inside another, on the thread that
-/// holds the turn, is refused: it would wait for itself, and every writer after it would wait too.
-#[derive(Default)]
-struct WritersTurn {
-    lock: Mutex<()>,
-    holder: Mutex<Option<ThreadId>>,
-}
-
-impl WritersTurn {
-    fn take(&self) -> Result<HeldTurn<'_>, AppError> {
-        let me = std::thread::current().id();
-        let inside = *self.holder() == Some(me);
-        if inside {
-            return Err(AppError::with_status("agent-proxies.json: a change asked inside another would wait for itself", 500));
-        }
-        let lock = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
-        *self.holder() = Some(me);
-        Ok(HeldTurn { turn: self, _lock: lock })
-    }
-
-    fn holder(&self) -> MutexGuard<'_, Option<ThreadId>> {
-        self.holder.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-/// The turn while a change holds it: given back on every way out of the change, a refusal and a panic too.
-struct HeldTurn<'turn> {
-    turn: &'turn WritersTurn,
-    _lock: MutexGuard<'turn, ()>,
-}
-
-impl Drop for HeldTurn<'_> {
-    fn drop(&mut self) {
-        *self.turn.holder() = None;
-    }
-}
-
 /// The proxy document. It is read per call, not held: it is written by the panel AND read by a separate proxy process that watches the file's mtime.
 pub struct ProxyStore {
-    path: PathBuf,
-    turn: WritersTurn,
+    file: TurnedFile,
 }
 
 impl ProxyStore {
@@ -78,18 +38,23 @@ impl ProxyStore {
 
     /// The store of the file at `path`.
     pub fn new(path: PathBuf) -> Self {
-        Self { path, turn: WritersTurn::default() }
+        Self { file: TurnedFile::new(path, None) }
     }
 
     /// Where it lives.
     pub fn path(&self) -> &Path {
-        &self.path
+        self.file.path()
+    }
+
+    /// Its writers' turn: a change of the pools' file takes it inside its own (`CloudStore`).
+    pub fn turn(&self) -> Arc<WritersTurn> {
+        self.file.turn()
     }
 
     /// The document as stored, schema-upgraded. `default` when unreadable: a file we cannot parse, or one of the wrong shape, is kept once under `.unreadable-<stamp>`, as the next write would replace it.
     pub fn payload(&self, default: Value, stamp: &str) -> Value {
-        // A file that does not read shows as none, as it always did; a change refuses it (`held`).
-        let held = std::fs::read(&self.path).ok();
+        // A file that does not read shows as none, as it always did; a change refuses it (`TurnedFile::change`).
+        let held = std::fs::read(self.path()).ok();
         self.document(held.as_deref(), default, stamp)
     }
 
@@ -103,38 +68,22 @@ impl ProxyStore {
         stamp: &str,
         edit: impl FnOnce(&mut Value) -> Result<R, AppError>,
     ) -> Result<R, AppError> {
-        let _turn = self.turn.take()?;
-        let held = self.held()?;
-        let before = self.document(held.as_deref(), door.empty(), stamp);
-        let mut payload = before.clone();
-        let said = edit(&mut payload)?;
-        if payload != before {
+        self.file.change(|held| {
+            let before = self.document(held, door.empty(), stamp);
+            let mut payload = before.clone();
+            let said = edit(&mut payload)?;
+            if payload == before {
+                return Ok((None, said));
+            }
             door.pass(&before, &mut payload)?;
-            self.keep(held.as_deref(), &before, payload, stamp)?;
-        }
-        Ok(said)
+            Ok((Some(self.text_of(held, &before, payload, stamp)), said))
+        })
     }
 
     /// The file replaced by the text `text_of` makes of what it holds, in the writers' turn: a settings import, which brings the file as it
     /// was exported, past no door and no graph protection. Not written when the file holds that text already.
     pub fn replace(&self, text_of: impl FnOnce(Option<&[u8]>) -> Result<String, AppError>) -> Result<(), AppError> {
-        let _turn = self.turn.take()?;
-        let held = self.held()?;
-        let text = text_of(held.as_deref())?;
-        if held.as_deref() == Some(text.as_bytes()) {
-            return Ok(());
-        }
-        AtomicFile::write(&self.path, text.as_bytes()).map_err(Self::unwritten)
-    }
-
-    /// The file's bytes; `None` while there is no file. One that is there and does not read refuses the change: written over, it would be
-    /// lost as if it had held nothing.
-    fn held(&self) -> Result<Option<Vec<u8>>, AppError> {
-        match std::fs::read(&self.path) {
-            Ok(raw) => Ok(Some(raw)),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(AppError::with_status(format!("{} does not read: {error}", self.path.display()), 500)),
-        }
+        self.file.change(|held| Ok((Some(text_of(held)?), ())))
     }
 
     /// What `held` says, schema-upgraded; `default` for no file, and for one that does not parse or holds no object — kept beside it.
@@ -145,31 +94,24 @@ impl ProxyStore {
         match serde_json::from_slice::<Value>(raw) {
             Ok(document) if document.is_object() => Self::upgrade(document),
             _ => {
-                Unreadable::keep(&self.path, stamp);
+                Unreadable::keep(self.path(), stamp);
                 default
             }
         }
     }
 
-    /// `payload` to the file — given back the graph the file has, when it lost its own —, unless the file holds that very text; the file
-    /// kept beside itself first while it has graph nodes. `before` is what `held` says. Indented, UTF-8 as itself, with a trailing
+    /// The text the file takes for `payload` — given back the graph the file has, when it lost its own. The file is kept beside itself first
+    /// while it has graph nodes, unless it holds that very text. `before` is what `held` says. Indented, UTF-8 as itself, with a trailing
     /// newline: this document is read by a person during an incident and by `git diff` afterwards.
-    fn keep(&self, held: Option<&[u8]>, before: &Value, payload: Value, stamp: &str) -> Result<(), AppError> {
+    fn text_of(&self, held: Option<&[u8]>, before: &Value, payload: Value, stamp: &str) -> String {
         let graphed = !Self::graph_nodes(before).is_empty();
         let payload = if graphed { Self::graph_given_back(before, payload) } else { payload };
         let mut text = PythonJson::indented_letters(&payload);
         text.push('\n');
-        if held == Some(text.as_bytes()) {
-            return Ok(());
-        }
-        if let (Some(raw), true) = (held, graphed) {
+        if let Some(raw) = held.filter(|held| graphed && *held != text.as_bytes()) {
             self.back_up(raw, stamp);
         }
-        AtomicFile::write(&self.path, text.as_bytes()).map_err(Self::unwritten)
-    }
-
-    fn unwritten(error: std::io::Error) -> AppError {
-        AppError::with_status(error.to_string(), 500)
+        text
     }
 
     /// Pre-rename `switchboard` schema to `router`, idempotent: a file already in the new shape has nothing left to match.
@@ -237,13 +179,13 @@ impl ProxyStore {
     }
 
     fn stem(&self) -> String {
-        self.path.file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
+        self.path().file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
     }
 
     /// The file as it is, kept beside it under the save's stamp, and the copies past the newest few removed. In silence: this is a safety
     /// net around the write, and a net that can refuse the write is worse than no net.
     fn back_up(&self, held: &[u8], stamp: &str) {
-        let copy = self.path.with_file_name(format!("{}.json.{}-{stamp}", self.stem(), Self::BACKUP_SUFFIX));
+        let copy = self.path().with_file_name(format!("{}.json.{}-{stamp}", self.stem(), Self::BACKUP_SUFFIX));
         // In silence, as above.
         drop(std::fs::write(copy, held));
         self.prune_backups();
@@ -251,7 +193,7 @@ impl ProxyStore {
 
     /// Leaves the newest copies and removes the rest. By the stamp in the name, not by mtime: the stamp says which save a copy belongs to. A copy that will not go is left where it is.
     fn prune_backups(&self) {
-        let Some(parent) = self.path.parent() else {
+        let Some(parent) = self.path().parent() else {
             return;
         };
         let start = format!("{}.json.{}-", self.stem(), Self::BACKUP_SUFFIX);

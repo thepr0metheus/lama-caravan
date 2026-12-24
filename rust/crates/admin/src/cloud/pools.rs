@@ -6,6 +6,7 @@ use crate::app::App;
 use crate::common::cloud_file::{AddedModels, ModelLevels};
 use crate::common::cloud_pools::CloudPools;
 use crate::common::cloud_sources::CloudSources;
+use crate::common::stale_copy::StaleCopy;
 use crate::proxies::config::ProxiesConfig;
 use regex::Regex;
 use rules::{AppError, Coerce};
@@ -45,107 +46,130 @@ impl<'app> PoolDesk<'app> {
 
     /// A file of the old form rewritten as pools of steps, once. What the old blocks with no client lose is said.
     pub fn migrate(&self) -> Result<Option<Value>, AppError> {
-        let mut data = self.cloud().load();
-        if !CloudPools::legacy(&data) {
-            return Ok(None);
-        }
-        let mut refs = CloudModelRefs::new(&self.proxies().load()?);
-        let blocks: Vec<Value> = Coerce::list(data.get("blocks"));
-        let id_of = |block: &Value| Coerce::str_of(block.get("id"));
-        let keep: BTreeSet<String> =
-            blocks.iter().filter(|block| Coerce::truthy(block.get("exposed")) || refs.in_use(&id_of(block))).map(id_of).collect();
-        let reading = CloudPools::new(&data, Some(&self.cloud().secrets()));
-        let pools: Vec<Value> = blocks
-            .iter()
-            .filter(|block| keep.contains(&id_of(block)))
-            .filter_map(|block| reading.get(&id_of(block)).cloned())
-            .collect();
-        let dropped: Vec<String> = blocks.iter().map(id_of).filter(|id| !keep.contains(id)).collect();
-        let kept_steps: Vec<Value> = reading
-            .legacy_steps
-            .iter()
-            .filter(|step| {
-                pools
-                    .iter()
-                    .flat_map(|pool| pool.get("steps").and_then(Value::as_array).into_iter().flatten())
-                    .any(|row| step.get("accountId") == row.get("accountId") && step.get("model") == row.get("model"))
-            })
-            .cloned()
-            .collect();
-        let levels = ModelLevels::new(&json!({"levels": data.get("levels"), "pools": [{"steps": kept_steps}]}));
-        Coerce::put(&mut data, "levels", levels.stored());
-        Coerce::put(&mut data, "pools", json!(pools));
-        for account in data.get_mut("accounts").and_then(Value::as_array_mut).into_iter().flatten() {
-            Coerce::take(account, "usageReserve");
-        }
-        Coerce::take(&mut data, "blocks");
-        Coerce::take(&mut data, "deletedModels");
-        CloudData::with_migrations(&mut data, &[Self::MIGRATION, Self::ROWS_MIGRATION]);
-        self.cloud().save(&data)?;
-        let ids: Vec<Value> = pools.iter().map(|pool| pool.get("id").cloned().unwrap_or(Value::Null)).collect();
-        Ok(Some(json!({"pools": ids, "dropped": dropped})))
+        self.cloud().change(|data| {
+            if !CloudPools::legacy(data) {
+                return Ok(None);
+            }
+            let mut refs = CloudModelRefs::new(&self.proxies().load()?);
+            let blocks: Vec<Value> = Coerce::list(data.get("blocks"));
+            let id_of = |block: &Value| Coerce::str_of(block.get("id"));
+            let keep: BTreeSet<String> = blocks
+                .iter()
+                .filter(|block| Coerce::truthy(block.get("exposed")) || refs.in_use(&id_of(block)))
+                .map(id_of)
+                .collect();
+            let reading = CloudPools::new(data, Some(&self.cloud().secrets()));
+            let pools: Vec<Value> = blocks
+                .iter()
+                .filter(|block| keep.contains(&id_of(block)))
+                .filter_map(|block| reading.get(&id_of(block)).cloned())
+                .collect();
+            let dropped: Vec<String> = blocks.iter().map(id_of).filter(|id| !keep.contains(id)).collect();
+            let kept_steps: Vec<Value> = reading
+                .legacy_steps
+                .iter()
+                .filter(|step| {
+                    pools
+                        .iter()
+                        .flat_map(|pool| pool.get("steps").and_then(Value::as_array).into_iter().flatten())
+                        .any(|row| step.get("accountId") == row.get("accountId") && step.get("model") == row.get("model"))
+                })
+                .cloned()
+                .collect();
+            let levels = ModelLevels::new(&json!({"levels": data.get("levels"), "pools": [{"steps": kept_steps}]}));
+            Coerce::put(data, "levels", levels.stored());
+            Coerce::put(data, "pools", json!(pools));
+            for account in data.get_mut("accounts").and_then(Value::as_array_mut).into_iter().flatten() {
+                Coerce::take(account, "usageReserve");
+            }
+            Coerce::take(data, "blocks");
+            Coerce::take(data, "deletedModels");
+            CloudData::with_migrations(data, &[Self::MIGRATION, Self::ROWS_MIGRATION]);
+            let ids: Vec<Value> = pools.iter().map(|pool| pool.get("id").cloned().unwrap_or(Value::Null)).collect();
+            Ok(Some(json!({"pools": ids, "dropped": dropped})))
+        })
     }
 
     /// The levels each step kept moved onto its model, once (1.3.486).
     pub fn migrate_rows(&self) -> Result<Option<Value>, AppError> {
-        let mut data = self.cloud().load();
-        if Self::has_migration(&data, Self::ROWS_MIGRATION) || CloudPools::legacy(&data) {
-            return Ok(None);
-        }
-        let levels = ModelLevels::new(&data);
-        let mut moved = 0;
-        for pool in data.get_mut("pools").and_then(Value::as_array_mut).into_iter().flatten() {
-            for step in pool.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten() {
-                if step.is_object() && Self::LEVEL_KEYS.iter().any(|key| step.get(key).is_some()) {
-                    moved += 1;
-                    for key in Self::LEVEL_KEYS {
-                        Coerce::take(step, key);
+        self.cloud().change(|data| {
+            if Self::has_migration(data, Self::ROWS_MIGRATION) || CloudPools::legacy(data) {
+                return Ok(None);
+            }
+            let levels = ModelLevels::new(data);
+            let mut moved = 0;
+            for pool in data.get_mut("pools").and_then(Value::as_array_mut).into_iter().flatten() {
+                for step in pool.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten() {
+                    if step.is_object() && Self::LEVEL_KEYS.iter().any(|key| step.get(key).is_some()) {
+                        moved += 1;
+                        for key in Self::LEVEL_KEYS {
+                            Coerce::take(step, key);
+                        }
                     }
                 }
             }
-        }
-        let stored = levels.stored();
-        let models: usize = stored
-            .as_object()
-            .into_iter()
-            .flatten()
-            .filter_map(|(_, models)| models.as_object())
-            .map(|models| models.len())
-            .sum();
-        Coerce::put(&mut data, "levels", stored);
-        CloudData::with_migrations(&mut data, &[Self::ROWS_MIGRATION]);
-        self.cloud().save(&data)?;
-        Ok(Some(json!({"models": models, "steps": moved})))
+            let stored = levels.stored();
+            let models: usize = stored
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(_, models)| models.as_object())
+                .map(|models| models.len())
+                .sum();
+            Coerce::put(data, "levels", stored);
+            CloudData::with_migrations(data, &[Self::ROWS_MIGRATION]);
+            Ok(Some(json!({"models": models, "steps": moved})))
+        })
     }
 
     /// The models the pools' rows name added to Routing's column, once (1.3.491).
     pub fn migrate_added(&self) -> Result<Option<Value>, AppError> {
-        let mut data = self.cloud().load();
-        if Self::has_migration(&data, Self::ADDED_MIGRATION) || CloudPools::legacy(&data) {
-            return Ok(None);
-        }
-        let mut added = AddedModels::new(&data);
-        let mut count = 0;
-        for pool in CloudPools::new(&data, None).all() {
-            for row in pool.get("steps").and_then(Value::as_array).into_iter().flatten() {
-                if row.get("kind").and_then(Value::as_str) == Some("account")
-                    && added.add(&Coerce::text(row.get("accountId")), &Coerce::text(row.get("model")))
-                {
-                    count += 1;
+        self.cloud().change(|data| {
+            if Self::has_migration(data, Self::ADDED_MIGRATION) || CloudPools::legacy(data) {
+                return Ok(None);
+            }
+            let mut added = AddedModels::new(data);
+            let mut count = 0;
+            for pool in CloudPools::new(data, None).all() {
+                for row in pool.get("steps").and_then(Value::as_array).into_iter().flatten() {
+                    if row.get("kind").and_then(Value::as_str) == Some("account")
+                        && added.add(&Coerce::text(row.get("accountId")), &Coerce::text(row.get("model")))
+                    {
+                        count += 1;
+                    }
                 }
             }
-        }
-        Coerce::put(&mut data, "addedModels", added.stored());
-        CloudData::with_migrations(&mut data, &[Self::ADDED_MIGRATION]);
-        self.cloud().save(&data)?;
-        Ok(Some(json!({"models": count})))
+            Coerce::put(data, "addedModels", added.stored());
+            CloudData::with_migrations(data, &[Self::ADDED_MIGRATION]);
+            Ok(Some(json!({"models": count})))
+        })
     }
 
     pub(super) fn pool_of(data: &Value, pool_id: &str) -> Result<Value, AppError> {
-        CloudPools::new(data, None)
-            .get(pool_id)
-            .cloned()
-            .ok_or_else(|| AppError::with_status(format!("unknown pool: {pool_id}"), 404))
+        Self::pool_seen(data, pool_id, None)
+    }
+
+    /// The pool of an edit made from what a page shows: `seen` is the version the page was shown (`revision` of `PoolDesk::state`). A pool
+    /// that says something else now is refused, and so is one that is gone; an edit that names no version is made on what is stored.
+    pub(super) fn pool_seen(data: &Value, pool_id: &str, seen: Option<&Value>) -> Result<Value, AppError> {
+        let pools = CloudPools::new(data, None);
+        let stored = pools.get(pool_id);
+        if StaleCopy::is_other(stored, seen) {
+            let name = stored.map_or_else(|| pool_id.to_string(), |pool| Coerce::text(pool.get("name")));
+            return Err(StaleCopy::to_make_again(&format!("rows and settings of the pool {name}")));
+        }
+        stored.cloned().ok_or_else(|| AppError::with_status(format!("unknown pool: {pool_id}"), 404))
+    }
+
+    /// A row as a refusal names it: its id, and what it is cabled to.
+    pub(super) fn row_words(row: &Value) -> String {
+        let word = |key: &str| Coerce::text(row.get(key));
+        let cabled = match row.get("kind").and_then(Value::as_str) {
+            Some("account") => format!("{} of {}", word("model"), word("accountId")),
+            Some("output") => word("output"),
+            _ => "no model".to_string(),
+        };
+        format!("{} ({cabled})", word("id"))
     }
 
     /// `pool` in place of its stored self (or last, for a new one), kept by the shared rule.

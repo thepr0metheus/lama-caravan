@@ -109,7 +109,7 @@ impl LlamaServerRunner {
 
     /// The cards the process may see. CPU mode hides them all: a CUDA build of `llama.cpp` still initializes the backend at `-ngl 0`, and ABORTS with "out of memory" when the card is full. A cell on the GPU hides the cards it did not pick, for the same reason.
     fn cards_env(config: &BuildFields) -> Vec<(String, String)> {
-        let mut env = vec![("CUDA_DEVICE_ORDER".to_string(), "PCI_BUS_ID".to_string())];
+        let mut env = vec![CudaCards::order()];
         let cards = CudaCards::of(config.as_map());
         let extra = (!cards.is_cpu()).then(|| crate::domain::build_fields::CompanionCards::visible(config)).flatten();
         let visible = extra.map(|ids| ids.iter().map(u32::to_string).collect::<Vec<_>>().join(","));

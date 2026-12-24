@@ -160,7 +160,7 @@ for any of them.
 | `state/agent-proxy-state.json` | proxy (`Proxy::write_state`) | controller | Live active/recent requests, per-client runtime, pools, limits, places — feeds the dashboard. On the NAS it is `/tmp/agent-proxy-state.json`, in memory (`AGENT_PROXY_STATE_FILE`, `deploy/nas/compose.yaml`): it is rewritten every few seconds. |
 | `logs/proxy-events/<date>.jsonl` | proxy (`files::Journal`, append) | controller | Per-request telemetry events (received/queued/admitted/finished/blocked …); days past `AGENT_PROXY_LOG_RETENTION_DAYS` (30) are taken away by the proxy. |
 | `logs/rust-proxy.log` | the proxy's own output | a person | What the proxy says of itself. `docker logs` carries the controller's. |
-| `config/cloud-providers.json` | controller | proxy, controller | Cloud accounts and pools of rows. |
+| `config/cloud-providers.json` | controller (`CloudData::change`: read, changed and written in one turn of its writers, `CloudStore::change`) | proxy, controller | Cloud accounts and pools of rows. A change that touches the clients' file too takes this turn first and the clients' inside it. |
 | `secrets/provider-secrets.json` | controller and proxy, both through `files::CredentialVault` | both | API keys / OAuth tokens, mode 0600. The proxy writes when it renews a token, under the same per-account lock. |
 | `state/model-catalog.json` | controller | proxy, controller | Provider model lists (10 min TTL), endpoint circuit-breaker state, cached codex client version. |
 | `state/subscription-resets.json` | controller | proxy, controller | When each account's limits were last reset by hand. |

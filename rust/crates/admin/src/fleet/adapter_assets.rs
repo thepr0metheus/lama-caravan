@@ -20,7 +20,7 @@ use crate::domain::runner::MODELS_ROOT;
 use crate::fleet::build_line::BuildLine;
 use crate::fleet::launch::LaunchScript;
 use crate::fleet::start::ScoutStart;
-use rules::{AppError, CellDoor, Coerce, EngineHome, EnvField, ShellWord};
+use rules::{AppError, CellDoor, Coerce, CudaCards, EngineHome, EnvField, ShellWord};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -125,9 +125,10 @@ impl<'app> AdapterAssets<'app> {
     }
 
     /// What the line block shows of a start of `row`'s own line (`/api/llama-command-preview`, #721): the line as the start expands it for
-    /// request `body` and build `config` (`build_start`) — the variables it exports, then its command —, with the version folder the start
-    /// resolves on the machine `body` names (`engine_home`). Its refusals are the start's (`LineRefusal`, `{home}` unresolved); a line
-    /// that names `{model}` of a build with no model yet shows no words, as the line of a build's fields shows none then.
+    /// request `body` and build `config` (`build_start`) — the variables it exports, the engine's among them (`engine_env`, #762), then its
+    /// command —, with the version folder the start resolves on the machine `body` names (`engine_home`). Its refusals are the start's
+    /// (`LineRefusal`, `{home}` unresolved); a line that names `{model}` of a build with no model yet shows no words, as the line of a
+    /// build's fields shows none then.
     pub fn preview(&self, row: &EngineIdRow, body: &Value, config: &BuildFields) -> Result<ShownLine, AppError> {
         let Some(launch) = row.launch.as_ref() else {
             return Err(AppError::with_status("engine id has no custom launch", 500));
@@ -140,6 +141,7 @@ impl<'app> AdapterAssets<'app> {
         let home = self.engine_home(row, &host, &Coerce::text(body.get("hostId")))?;
         let (command, _, env) = self.build_start(row, launch, body, config, &model, home.as_deref())?;
         let mut tokens: Vec<String> = env.iter().map(|(name, value)| format!("{name}={}", Coerce::text(Some(value)))).collect();
+        tokens.extend(LaunchScript::env_words(&Self::engine_env(config)));
         let before = tokens.len();
         tokens.extend(ShellSplit::split(&command).map_err(AppError::new)?);
         Ok(ShownLine::shell(tokens, before, command, false))
@@ -281,6 +283,15 @@ impl<'app> AdapterAssets<'app> {
         Ok(quoted.join(" "))
     }
 
+    /// The variables of the engine a line starts, in their order: the numbering of the cards every engine is given (`CudaCards::order`), then
+    /// the build's own `ENV`, which stands later and wins. Of its runner's environment (`Runner::launch_env`) nothing more: the line is the
+    /// ID's own, and which cards its engine sees and where its libraries lie are the line's to say, and the `ENV`'s.
+    fn engine_env(config: &BuildFields) -> Vec<(String, String)> {
+        let mut env = vec![CudaCards::order()];
+        env.extend(EnvField::pairs(config.get(Field::ENV)));
+        env
+    }
+
     fn shell_line(command: &str, config: &BuildFields, home: Option<&str>, adapter_id: Option<&str>) -> String {
         let mut parts = vec!["set -euo pipefail".to_string(), format!("export PORT={}", LlamaArgs::LEASED_PORT)];
         let models_dir = LaunchScript::shell_path_value(&Coerce::text(config.get(Field::LLAMA_MODELS_DIR)));
@@ -295,7 +306,7 @@ impl<'app> AdapterAssets<'app> {
             let escaped = LaunchScript::shell_path_value(&Self::adapter_dir_word(id));
             parts.push(format!("export {}=\"${{{}:-{escaped}}}\"", Self::ADAPTER_ENV, Self::ADAPTER_ENV));
         }
-        parts.extend(LaunchScript::export_lines(&EnvField::pairs(config.get(Field::ENV))));
+        parts.extend(LaunchScript::export_lines(&Self::engine_env(config)));
         let workdir = LaunchScript::shell_path_value(&Coerce::text(config.get(Field::WORKDIR)));
         if !workdir.is_empty() {
             parts.push(format!("cd \"{workdir}\""));

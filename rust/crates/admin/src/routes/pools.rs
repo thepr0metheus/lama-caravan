@@ -57,7 +57,11 @@ impl PoolRoutes {
 
     fn model_schedule(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         let key = body.get("model").cloned().unwrap_or(Value::Null);
-        let said = ModelScheduleDesk::of(app).set(&key, body.get("schedule").unwrap_or(&Value::Null))?;
+        let schedule = body.get("schedule").unwrap_or(&Value::Null);
+        let saved = ModelScheduleDesk::of(app).set(&key, schedule, body.get("was"));
+        let Some(said) = Asked::saved_or_stale(app, h, saved)? else {
+            return Ok(());
+        };
         Asked::send_with_board(app, h, json!({"ok": true, "model": key, "schedule": said}))
     }
 
@@ -100,10 +104,17 @@ impl PoolRoutes {
         Asked::send_with_board(app, h, json!({"ok": true, "pool": pool}))
     }
 
+    /// Ends an edit of a pool made from what a page shows: the pool with the board after it, or the board the page should have read.
+    fn send_pool(app: &App, h: &mut Exchange<'_>, edited: Result<Value, AppError>) -> Result<(), AppError> {
+        match Asked::saved_or_stale(app, h, edited)? {
+            Some(pool) => Asked::send_with_board(app, h, json!({"ok": true, "pool": pool})),
+            None => Ok(()),
+        }
+    }
+
     fn save(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         let supplied = body.get("pool").filter(|pool| Coerce::truthy(Some(*pool))).cloned().unwrap_or_else(|| json!({}));
-        let pool = PoolDesk::of(app).save_pool(&supplied)?;
-        Asked::send_with_board(app, h, json!({"ok": true, "pool": pool}))
+        Self::send_pool(app, h, PoolDesk::of(app).save_pool(&supplied, body.get("revision")))
     }
 
     /// The board's reader: the name the operator gives for a part no pool's rows can take. The body keeps it under
@@ -130,7 +141,9 @@ impl PoolRoutes {
     }
 
     fn order(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        let order = PoolDesk::of(app).order(body.get("ids"))?;
+        let Some(order) = Asked::saved_or_stale(app, h, PoolDesk::of(app).order(body.get("ids"), body.get("was")))? else {
+            return Ok(());
+        };
         Asked::send_with_board(app, h, json!({"ok": true, "order": order}))
     }
 
@@ -140,13 +153,14 @@ impl PoolRoutes {
     }
 
     fn connect_row(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        let pool = PoolDesk::of(app).connect_row(
+        let cabled = PoolDesk::of(app).connect_row(
             &Asked::said(&body, "poolId"),
             &Coerce::text(body.get("rowId")),
             body.get("target"),
             body.get("nameAfter"),
-        )?;
-        Asked::send_with_board(app, h, json!({"ok": true, "pool": pool}))
+            body.get("revision"),
+        );
+        Self::send_pool(app, h, cabled)
     }
 
     fn add_model(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
@@ -160,8 +174,8 @@ impl PoolRoutes {
     }
 
     fn remove_step(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        let pool = PoolDesk::of(app).remove_step(&Asked::said(&body, "poolId"), &Asked::said(&body, "stepId"))?;
-        Asked::send_with_board(app, h, json!({"ok": true, "pool": pool}))
+        let (pool, step) = (Asked::said(&body, "poolId"), Asked::said(&body, "stepId"));
+        Self::send_pool(app, h, PoolDesk::of(app).remove_step(&pool, &step, body.get("revision")))
     }
 
     fn delete(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
@@ -182,5 +196,78 @@ impl PoolRoutes {
     fn move_seen(app: &App, h: &mut Exchange<'_>, _body: Value) -> Result<(), AppError> {
         let marked = EntryMove::of(app).seen();
         Asked::send_with_board(app, h, json!({"ok": true, "marked": marked}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{OneAnswer, TestApp, TestFolder};
+
+    /// A door, and the request of it that a page makes from the board it was shown.
+    type Door<'a> = (&'a str, &'a dyn Fn(&Value) -> Value);
+
+    /// A pool of the board `topology`.
+    fn std_of(topology: &Value) -> &Value {
+        topology["pools"].as_array().unwrap().iter().find(|pool| pool["id"] == json!("std")).unwrap()
+    }
+
+    #[test]
+    fn an_edit_made_from_an_older_board_is_answered_with_the_board_it_is_made_again_from() {
+        let folder = TestFolder::new("pools-doors-stale");
+        let app = TestApp::over(&folder.path, &[]);
+        let row = |id: &str, model: &str| json!({"id": id, "accountId": "key", "model": model});
+        let document = json!({
+            "accounts": [{"id": "key", "type": "openai", "name": "Key", "baseUrl": "https://key.test/v1", "authMode": "apiKey"}],
+            "pools": [{"id": "std", "name": "Std", "steps": [row("r1", "one"), row("r2", "two")]}, {"id": "eco", "name": "Eco", "steps": []}],
+        });
+        let path = &app.paths.cloud_providers_file;
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, document.to_string()).unwrap();
+        let ask = |path: &str, body: Value| {
+            let (_, door) = PoolRoutes::ROUTES.post.iter().find(|(name, _)| *name == path).unwrap();
+            let (status, _, said) = OneAnswer::of(path, &[], |h| door(&app, h, body).unwrap());
+            (status, serde_json::from_slice::<Value>(&said).unwrap())
+        };
+        let order = |topology: &Value| -> Vec<Value> {
+            topology["pools"].as_array().unwrap().iter().map(|pool| pool["id"].clone()).collect()
+        };
+        let turned = |topology: &Value| order(topology).into_iter().rev().collect::<Vec<_>>();
+        let hours = |from: &str| json!({"enabled": true, "windows": [{"days": [], "from": from, "to": "18:00"}]});
+        let painted = |topology: &Value| topology["modelSchedules"]["models"]["acc:key/one"].clone();
+        let edits: [Door<'_>; 5] = [
+            ("/api/pools/save", &|seen| json!({"pool": {"id": "std", "name": "Std 2"}, "revision": std_of(seen)["revision"]})),
+            (
+                "/api/pools/connect-row",
+                &|seen| json!({"poolId": "std", "rowId": "r1", "target": {"accountId": "key", "model": "four"}, "revision": std_of(seen)["revision"]}),
+            ),
+            ("/api/pools/remove-step", &|seen| json!({"poolId": "std", "stepId": "r2", "revision": std_of(seen)["revision"]})),
+            ("/api/pools/order", &|seen| json!({"ids": turned(seen), "was": order(seen)})),
+            ("/api/models/schedule", &|seen| json!({"model": "acc:key/one", "schedule": hours("09:00"), "was": painted(seen)})),
+        ];
+        for (at, (door, body)) in edits.into_iter().enumerate() {
+            let old = Asked::board(&app).unwrap();
+            // Another window meanwhile, with no version said, as a script says none.
+            ask("/api/pools/save", json!({"pool": {"id": "std", "contextLength": 8192 + at}}));
+            ask("/api/pools/order", json!({"ids": turned(&old)}));
+            ask("/api/models/schedule", json!({"model": "acc:key/one", "schedule": hours(&format!("1{at}:00"))}));
+            let (status, said) = ask(door, body(&old));
+            assert_eq!((status, &said["stale"]), (409, &json!(true)), "{door}: {}", said["error"]);
+            assert_eq!(
+                std_of(&said["topology"])["contextLength"],
+                json!(8192 + at),
+                "{door}: the answer carries the board as it is"
+            );
+            let (status, said) = ask(door, body(&said["topology"]));
+            assert_eq!((status, &said["ok"]), (200, &json!(true)), "{door}, made again from that board: {}", said["error"]);
+        }
+        let last = Asked::board(&app).unwrap();
+        let rows: Vec<&Value> = std_of(&last)["steps"].as_array().unwrap().iter().map(|row| &row["model"]).collect();
+        assert_eq!(
+            (&std_of(&last)["name"], rows),
+            (&json!("Std 2"), vec![&json!("four")]),
+            "every edit made again is in the file"
+        );
+        assert_eq!(painted(&last)["windows"][0]["from"], json!("09:00"));
     }
 }

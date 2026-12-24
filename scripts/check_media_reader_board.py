@@ -427,7 +427,7 @@ def main() -> int:
     # the name under `reader` for the board's reader door, and the door reads the body under the rule's own name. Nothing
     # named is written as nothing, not as an empty name.
     pools_text = (ROOT / POOL_MODULE).read_text(encoding="utf-8")
-    for phrase in ("static body(pool)", "return { pool: pool };", "JSON.stringify(PoolCards.body(PoolCards.payload(pool)))"):
+    for phrase in ("static body(pool)", "return { pool: pool };", "PoolEdits.from(pool, PoolCards.body(PoolCards.payload(next)))"):
         if phrase not in pools_text:
             problems.append(f"{POOL_MODULE}: the shape of the save body is no longer said here — {phrase!r}")
     for phrase in ("ReaderBlock.body(to.entry || PoolBoard.key(to.target))", "ReaderBlock.body(null)"):

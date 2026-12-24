@@ -786,6 +786,13 @@ mod tests {
         let asked = |trying: bool| ScoutStart { app: &app, trying, trial: None, of_group: None }.payload(&body).unwrap();
         assert_eq!(asked(false)["workFolder"], true, "the start of the group's assembly");
         assert_eq!(asked(true).get("workFolder"), None, "negative: a trial by the same settings");
+        for trying in [false, true] {
+            let line = Coerce::text(asked(trying).get("shellLine"));
+            assert!(
+                line.contains("; export CUDA_DEVICE_ORDER=\"PCI_BUS_ID\"; exec serve "),
+                "one line, its cards the board's (#762): {line}"
+            );
+        }
     }
 
     /// The speculation switch of the cell form and of the new-cell wizard writes "none" when it is off (static/js/cell-plan.js

@@ -34,8 +34,11 @@ control in it. Its controls: benchmarks panel and refresh, low groups, tree
 and other cards, star, frontier, checkpoint only with one, another repository.
 A checkbox picks the files it names, a weight of a format the caravan does not
 read among them (issue #483). Verify polls progress by bytes and ends
-with the result or a toast. Delete asks first, deletes one by one, stops at
-the first failure and re-reads the disk. "Fetch new" asks the staged question
+with the result or a toast. Delete reads the disk again, asks one question for
+every copy of the files it was pressed for, and sends one request to the door
+/models deletes by (issue #762, model-deletion.js, pinned in
+test_js_model_deletion.py): what is pinned here is what the page gives it, its
+copies and its window. "Fetch new" asks the staged question
 (size from the repository's facts), posts the staged download under the watcher
 report's key and lets the dock adopt the job (issue #266). The token: popover, change after a
 question, save trimmed, Escape and Enter in the field, closing from outside
@@ -90,6 +93,7 @@ let paintCalls = [], paintAnswer = true;
 globalThis.__stubValues = { ...(globalThis.__stubValues || {}), "hf-paint.HfPaint": { KEEP: "data-hf-keep", kept: (n) => !!(n && n.hfKeep),
   around: (...a) => { paintCalls.push(a); return paintAnswer; } } };
 const P = await import(pathToFileURL(process.env.JS_ROOT + "/hf-page.js").href);
+const { HfDialog } = await import(pathToFileURL(process.env.JS_ROOT + "/hf-dialog.js").href);
 const GB = 2 ** 30;
 const G = "bartowski/gemma-4-12B-it-GGUF", Q = "unsloth/Qwen3.6-35B-A3B-GGUF", M = "mlx-community/Llama-4-Scout-17B-16E-4bit";
 const enc = encodeURIComponent;
@@ -175,8 +179,9 @@ globalThis.fetch = async (path, opts = {}) => {
   globalThis.__fetchCalls.push({ path: p, method: opts.method || "GET", body: opts.body === undefined ? null : opts.body });
   if (gates.has(p)) await gates.get(p);
   if (Object.prototype.hasOwnProperty.call(throws, p)) throw new TypeError(throws[p]);
-  const reply = Object.prototype.hasOwnProperty.call(replies, p) ? replies[p] : { ok: true };
-  return { json: async () => JSON.parse(JSON.stringify(reply)) };
+  const stored = Object.prototype.hasOwnProperty.call(replies, p) ? replies[p] : { ok: true };
+  const reply = typeof stored === "function" ? stored() : stored, status = reply.__status || 200;
+  return { ok: status < 400, status, statusText: "", text: async () => JSON.stringify(reply), json: async () => JSON.parse(JSON.stringify(reply)) };
 };
 // A request that waits until the pin lets it through.
 const gate = (path) => { let open; gates.set(path, new Promise((r) => { open = r; })); return () => { gates.delete(path); open(); }; };
@@ -229,9 +234,16 @@ def J(value):
 
 FILES_G, LOCAL_G, TREE_G, BENCH_G = (f"/api/hf/files?repo={enc(G)}", f"/api/hf/local-check?repo={enc(G)}",
                                      f"/api/hf/model-tree?repo={enc(G)}", f"/api/hf/benchmarks?repo={enc(G)}")
-DIALOG = ('<div class="hf-confirm-box" role="dialog" aria-modal="true"><div class="hf-confirm-title">Delete &lt;b&gt;?</div>'
+DIALOG = ('<div class="hf-confirm-box" role="dialog" aria-modal="true"><div class="hf-confirm-title" dir="auto">Delete &lt;b&gt;?</div>'
           '<div class="hf-confirm-body">a\nb</div><div class="hf-confirm-actions"><button type="button" class="hf-confirm-cancel" data-t="hf-confirm-cancel">Cancel</button>'
           '<button type="button" class="hf-confirm-ok danger" data-t="hf-confirm-ok">Delete</button></div></div>')
+NOTICE = ('<div class="hf-confirm-box" role="dialog" aria-modal="true"><div class="hf-confirm-title" dir="auto">Read</div>'
+          '<div class="hf-confirm-lines"><p>one &lt;i&gt;</p><p>two</p></div><div class="hf-confirm-actions">'
+          '<button type="button" class="hf-confirm-ok primary" data-t="hf-confirm-ok">OK</button></div></div>')
+# What the question of a deletion says (issue #762, model-deletion.js), and the copies the pin's disk holds of the two names.
+ASKED, NAMED = "Delete 3 model file(s) from the disk? This cannot be undone. (25.0 GB)", "Assemblies that name these files will be deleted too:"
+CHANGED = "The list has changed since this page read it, and nothing was deleted."
+COPIES = ["g/x/Q8_0/g-Q8_0.gguf", "g/y/Q8_0/g-Q8_0.gguf", "g/x/Q8_0/mmproj-g-bf16.gguf"]
 HEAD = ('<span class="hfp-listhead-count"><span>0 of 0</span></span><span class="hfp-legend" title="Claude Fable 5 64.9\nGPT-5.4 56.8\nGemini 2.5 Flash 20.6\nLlama 4 Scout 13.5">'
         'AA ticks: Claude Fable 5 · GPT-5.4 · Gemini 2.5 Flash · Llama 4 Scout</span><button type="button" class="hfp-link" data-act="frontier" data-t="hf-frontier-open">all 4 ⟦forward⟧</button>')
 SORT = ('<option value="downloads">Downloads</option><option value="likes">Likes</option><option value="params">Size</option>'
@@ -244,14 +256,15 @@ CARD_MISSING = '<div class="mdl-card" data-t="models-place-card" data-t-id="loca
 
 PINS = [
     ("dialog_answers_no_unless_ok", "",
-     r"""await (async () => { const D = new P.HfDialog(doc); const last = () => doc.body.appended[doc.body.appended.length - 1];
+     r"""await (async () => { const D = new HfDialog(doc); const last = () => doc.body.appended[doc.body.appended.length - 1];
         const answer = (p) => Promise.race([p, new Promise((r) => setImmediate(() => r("pending")))]);
         const keyCount = () => (doc.listeners["keydown:capture"] || []).length;
+        const hands = (o) => [o.kids[".hf-confirm-cancel"].focused, o.kids[".hf-confirm-ok"].focused];
         const p1 = D.confirm("Delete <b>?", "a\nb", "Delete", true); const o1 = last();
-        const first = [o1.className, o1.attrs["data-t"], o1.innerHTML, o1.kids[".hf-confirm-ok"].focused, keyCount()];
+        const first = [o1.className, o1.attrs["data-t"], o1.innerHTML, hands(o1), keyCount()];
         o1.kids[".hf-confirm-cancel"].listeners.click[0](); const cancel = [await answer(p1), o1.removed, keyCount()];
         const p2 = D.confirm("Go?", "", "Go", false); const o2 = last();
-        const plain = [o2.innerHTML.includes("hf-confirm-body"), o2.innerHTML.includes('<button type="button" class="hf-confirm-ok primary" data-t="hf-confirm-ok">Go</button>')];
+        const plain = [o2.innerHTML.includes("hf-confirm-body"), o2.innerHTML.includes('<button type="button" class="hf-confirm-ok primary" data-t="hf-confirm-ok">Go</button>'), hands(o2)];
         o2.kids[".hf-confirm-ok"].listeners.click[0](); const ok = await answer(p2);
         const p3 = D.confirm("Sure?"); const o3 = last(); const defaults = o3.innerHTML.includes('<button type="button" class="hf-confirm-ok danger" data-t="hf-confirm-ok">Delete</button>');
         o3.listeners.click[0]({ target: o3.kids[".hf-confirm-ok"] }); const insideStays = o3.removed; o3.listeners.click[0]({ target: o3 }); const outside = [await answer(p3), o3.removed];
@@ -259,8 +272,17 @@ PINS = [
         const enter = { key: "Enter", stopped: false, stopPropagation() { this.stopped = true; } }; onKey(enter); const enterStays = [o4.removed, enter.stopped];
         const esc = { key: "Escape", stopped: false, stopPropagation() { this.stopped = true; } }; onKey(esc);
         return [first, cancel, plain, ok, defaults, insideStays, outside, enterStays, [await answer(p4), esc.stopped, o4.removed, keyCount()]]; })()""",
-     J([["hf-confirm-overlay", "hf-confirm", DIALOG, 1, 1], [False, True, 0], [False, True], True, True, False, [False, True], [False, False], [False, True, True, 0]]),
-     "окно вопроса: разметка с экранированием, фокус на OK; «Отмена», клик мимо окна и Esc — «нет», OK — «да», клик внутри и другие клавиши не закрывают; слушатель клавиш уходит с окном; по умолчанию — «Удалить», опасное"),
+     J([["hf-confirm-overlay", "hf-confirm", DIALOG, [1, 0], 1], [False, True, 0], [False, True, [0, 1]], True, True, False, [False, True], [False, False], [False, True, True, 0]]),
+     "окно вопроса: разметка с экранированием; «Отмена», клик мимо окна и Esc — «нет», OK — «да», клик внутри и другие клавиши не закрывают; слушатель клавиш уходит с окном; "
+     "по умолчанию — «Удалить», опасное; клавиатура в опасном окне стоит на «Отмене» (#762), в обычном — на OK"),
+
+    ("dialog_says_sentences_and_a_notice_has_nothing_to_cancel", "",
+     r"""(() => { const D = new HfDialog(doc), made = [], create = doc.createElement.bind(doc);
+        // A real overlay holds no «Cancel» its markup does not name.
+        doc.createElement = (tag) => { const el = create(tag), find = el.querySelector.bind(el); el.querySelector = (sel) => (el.innerHTML.includes(sel.slice(1)) ? find(sel) : null); made.push(el); return el; };
+        D.confirm("Read", "", "OK", false, { lines: ["one <i>", "two"], notice: true }); return [made[0].innerHTML, made[0].kids[".hf-confirm-ok"].focused]; })()""",
+     J([NOTICE, 1]),
+     "окно с предложениями: каждое — свой абзац, с экранированием; сообщение — без «Отмены», клавиатура на OK"),
 
     ("start_says_the_page_language", "",
      r"""await (async () => { localStorage.setItem("llamacppAdminLang", "ar"); localStorage.setItem("llamacppAdminTheme", "llm"); await boot(); const ar = [doc.documentElement.lang, doc.documentElement.dir, doc.documentElement.dataset.theme];
@@ -817,22 +839,45 @@ PINS = [
      J([[[], True], [[1], False], [1, True, True], [[], False]]),
      "проверка чекпойнта: кнопка проверки есть у репозитория, где на диске только папка чекпойнта; пока копия читается — её счёт хранится, а строки на странице нет; итог — строка со счётом; ответ без секции (старый сервер) — секция пуста и строки нет"),
 
-    ("delete_asks_and_stops_at_failure", "",
-     r"""await (async () => { await boot({ [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: { ok: true, localNames: ["g-Q8_0.gguf", "g-Q4_K_M.gguf", "mmproj-g-bf16.gguf"], localFiles: {} } });
-        const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle(); globalThis.__fetchCalls.length = 0;
-        const names = ["g-Q8_0.gguf", "g-Q4_K_M.gguf", "mmproj-g-bf16.gguf"]; const DEL = (n) => `/api/hf/local-file?repo=${enc(G)}&name=${enc(n)}`;
-        const click = () => fire(node(e.repo, { act: "delete", names: JSON.stringify(names) }), "click");
-        await fire(node(e.repo, { act: "delete", names: "[]" }), "click"); const empty = [asked.length, calls().length];
-        answers = [false]; await click(); const declined = [asked, calls().length];
-        asked = []; answers = [true]; replies[DEL(names[1])] = { ok: false, error: "busy" }; const openLocal = gate(LOCAL_URL(G)); await click();
-        const partial = [calls().map(([m, p]) => `${m} ${p}`), [...page.catalog.repo(G).localNames], doc.els.hfToast.textContent];
-        openLocal(); await settle(); globalThis.__fetchCalls.length = 0; delete replies[DEL(names[1])]; throws[DEL(names[0])] = "offline"; answers = [true]; await click();
-        return [empty, declined, partial, [calls().map(([m, p]) => `${m} ${p}`), doc.els.hfToast.textContent]]; })()""",
-     J([[0, 0], [[["Delete local file?", "g-Q8_0.gguf\ng-Q4_K_M.gguf\nmmproj-g-bf16.gguf", "Delete", True]], 0],
-        [[f"DELETE /api/hf/local-file?repo={enc(G)}&name=g-Q8_0.gguf", f"DELETE /api/hf/local-file?repo={enc(G)}&name=g-Q4_K_M.gguf", f"GET {LOCAL_G}"],
-         ["g-Q4_K_M.gguf", "mmproj-g-bf16.gguf"], "Failed to delete: busy"],
-        [[f"DELETE /api/hf/local-file?repo={enc(G)}&name=g-Q8_0.gguf", f"GET {LOCAL_G}"], "Failed to delete: network error"]]),
-     "удаление: пустой список — ничего; всегда сначала вопрос со списком (опасное); «нет» — ни одного запроса; удаляет по одному, на первом отказе останавливается с тостом, удалённое уходит из отметок, потом диск перечитывается; сбой сети — тоже остановка"),
+    ("delete_asks_once_and_takes_every_copy_it_named", "",
+     r"""await (async () => { const names = ["g-Q8_0.gguf", "mmproj-g-bf16.gguf"], GC = "/api/models/gc";
+        const copy = (path, gb, by = [], reads = []) => ({ path, sizeBytes: gb * GB, referencedBy: by, readBy: reads });
+        const disk = (...by) => ({ ok: true, localNames: names, localFiles: { "g-Q8_0.gguf": { size: 12 * GB, copies: [copy("g/x/Q8_0/g-Q8_0.gguf", 12, by), copy("g/y/Q8_0/g-Q8_0.gguf", 12)] },
+          "mmproj-g-bf16.gguf": { size: GB, copies: [copy("g/x/Q8_0/mmproj-g-bf16.gguf", 1, ["box:c1"], ["box:c1"])] } } });
+        await boot({ [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: disk() }); const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle();
+        const press = async (list, pressed, ...said) => { asked = []; answers = pressed; globalThis.__fetchCalls.length = 0; let at = 0; replies[GC] = () => said[at++];
+          const b = node(e.repo, { act: "delete", names: JSON.stringify(list) }), held = []; b.classList.toggle = (name, on) => held.push([name, on, b.disabled]);
+          await fire(b, "click"); return { asked, calls: calls(), held, toast: (doc.els.hfToast || {}).textContent ?? "" }; };
+        const gone = { ok: true, deleted: ["a", "b", "c"], freedGb: 25, kept: [], cells: [{ hostId: "box", cellId: "c1" }], stopped: [], strata: [] };
+        const nothing = await press([], []), declined = await press(names, [false]), all = await press(names, [true], gone);
+        replies[LOCAL_URL(G)] = () => disk(...(calls().some((c) => c[1] === GC) ? ["box:c7"] : []));
+        const since = await press(names, [true, false], { __status: 409, error: "the assemblies changed", stale: true }); replies[LOCAL_URL(G)] = disk();
+        const some = await press(names, [true, true], { ...gone, ok: false, kept: [{ path: "g/x/Q8_0/g-Q8_0.gguf", error: "Permission denied" }] });
+        const refused = await press(names, [true], { __status: 400, error: "not a gguf" }); throws[GC] = "offline"; const offline = await press(names, [true]); delete throws[GC];
+        replies[LOCAL_URL(G)] = { ok: true, localNames: [], localFiles: {} }; const none = await press(names, []);
+        return [[nothing.asked, nothing.calls], [declined.asked, declined.calls, declined.held], [all.calls, all.held.length, all.toast], since.asked.map((q) => [q[0], q[4].lines[0], q[4].lines[1]]), some.asked[1], [refused.toast, offline.toast],
+          [none.asked, none.calls]]; })()""",
+     J([[[], []],
+        [[[ASKED, f"{COPIES[0]}\n{COPIES[1]}\n{COPIES[2]}", "Delete", True, {"lines": [f"{NAMED} box:c1. Running ones are stopped first."], "notice": False}]],
+         [["GET", LOCAL_G, None]], [["btn-busy", True, True], ["btn-busy", False, False]]],
+        [[["GET", LOCAL_G, None], ["POST", "/api/models/gc", {"files": COPIES, "withCells": ["box:c1"]}], ["GET", LOCAL_G, None]], 4, "25 GB freed · Assemblies deleted with the files: 1"],
+        [[ASKED, f"{NAMED} box:c1. Running ones are stopped first.", None], [CHANGED, ASKED, f"{NAMED} box:c7 and box:c1. Running ones are stopped first."]],
+        ["Not everything was deleted", "", "OK", False,
+         {"lines": ["25 GB freed\nAssemblies deleted with the files: 1", f"{COPIES[0]}\nPermission denied"], "notice": True}],
+        ["Failed to delete: not a gguf", "Failed to delete: network error"],
+        [[[CHANGED, "", "OK", False, {"lines": [], "notice": True}]], [["GET", LOCAL_G, None]]]]),
+     "удаление (#762): пустой список — ничего; сначала диск читают заново, кнопка на это время занята; один вопрос — опасное окно с путями всех копий и сборками, которые их указывают; "
+     "«нет» — ни одного запроса на удаление; «да» — один запрос в дверь страницы «Модели» на все файлы, с названными сборками, потом диск перечитан, итог — тост; "
+     "файл назвали после чтения — вопрос снова, с этой сборкой; удалено не всё — сообщение с причиной; отказ и сбой сети — тост; файлов уже нет — сообщение без запроса"),
+    ("delete_asks_in_the_language_the_page_speaks_now", "",
+     r"""await (async () => { const names = ["g-Q8_0.gguf"], copies = [{ path: "g/Q8_0/g-Q8_0.gguf", sizeBytes: 12 * GB, referencedBy: [], readBy: [] }];
+        await boot({ [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: { ok: true, localNames: names, localFiles: { "g-Q8_0.gguf": { size: 12 * GB, copies } } } }); page.catalog.setResults(REPOS()); await page.select(G); await settle();
+        const press = async (code) => { localStorage.setItem("llamacppAdminLang", code); asked = []; await page.deleteLocal(G, names, node(page.el.repo, {})); return [asked[0][0], asked[0][2]]; };
+        return [await press("de"), await press("ru"), await press("en")]; })()""",
+     J([["1 Modelldatei(en) von der Festplatte löschen? Dies kann nicht rückgängig gemacht werden. (12.0 GB)", "Löschen"],
+        ["Удалить 1 файл(ов) моделей с диска? Это необратимо. (12.0 GB)", "Удалить"],
+        ["Delete 1 model file(s) from the disk? This cannot be undone. (12.0 GB)", "Delete"]]),
+     "вопрос удаления — на языке, на котором страница говорит сейчас: общего словаря она до первого нажатия не читала, а тур меняет язык без перезагрузки"),
 
     ("fetch_new_asks_then_posts_the_staged_download", "",
      r"""await (async () => { const FRESH = "/api/models/freshness", STAGED = "/api/models/staged/download";

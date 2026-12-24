@@ -7,6 +7,7 @@ use crate::common::cloud_file::{AccountModelJobs, AddedModels, ModelLevels};
 use crate::common::cloud_pools::CloudPools;
 use crate::common::cloud_sources::CloudSources;
 use crate::common::misc::ProxyHeartbeat;
+use crate::common::stale_copy::Revision;
 use rules::usage_limits::{UsageReserve, UsageWindow};
 use rules::{AppError, ClientDeny, Coerce, EntryModels};
 use serde_json::{Map, Value, json};
@@ -86,7 +87,8 @@ impl PoolDesk<'_> {
         out
     }
 
-    /// Every pool as the board draws it.
+    /// Every pool as the board draws it. `revision` is the version of its rows and settings: an edit made from them says it
+    /// (`PoolDesk::pool_seen`).
     pub fn state(&self) -> Result<Value, AppError> {
         let data = self.cloud().load();
         let secrets = self.cloud().secrets();
@@ -114,6 +116,7 @@ impl PoolDesk<'_> {
             Coerce::put(&mut row, "inUse", json!(refs.in_use(&id)));
             Coerce::put(&mut row, "held", refs.held(&id));
             Coerce::put(&mut row, "switchMax", json!(Self::MAX_PCT));
+            Coerce::put(&mut row, "revision", json!(Revision::of(Some(&pool))));
             out.push(row);
         }
         Ok(Value::Array(out))
@@ -145,20 +148,20 @@ impl PoolDesk<'_> {
         if !supplied.is_object() {
             return Err(AppError::new("body must be an object"));
         }
-        let mut data = self.cloud().load();
-        let named = Coerce::word(supplied.get(EntryModels::READER_FIELD));
-        if let Some(refusal) = self.cloud().board_names(&data).can_write(&named) {
-            return Err(AppError::with_status(refusal.error.message, refusal.error.status));
-        }
-        let said = if named.is_empty() { Value::Null } else { json!(named) };
-        Coerce::put(&mut data, EntryModels::READER_FIELD, said.clone());
-        // The bypass switch (issue #283) is written only when the body names it as a boolean: cutting the cable sends a name
-        // (or nothing) and must not reset the switch, and toggling sends the switch beside the name so the name is kept.
-        if let Some(flag) = supplied.get(EntryModels::READER_BYPASS_FIELD).and_then(Value::as_bool) {
-            Coerce::put(&mut data, EntryModels::READER_BYPASS_FIELD, json!(flag));
-        }
-        self.cloud().save(&data)?;
-        Ok(said)
+        self.cloud().change(|data| {
+            let named = Coerce::word(supplied.get(EntryModels::READER_FIELD));
+            if let Some(refusal) = self.cloud().board_names(data).can_write(&named) {
+                return Err(AppError::with_status(refusal.error.message, refusal.error.status));
+            }
+            let said = if named.is_empty() { Value::Null } else { json!(named) };
+            Coerce::put(data, EntryModels::READER_FIELD, said.clone());
+            // The bypass switch (issue #283) is written only when the body names it as a boolean: cutting the cable sends a name
+            // (or nothing) and must not reset the switch, and toggling sends the switch beside the name so the name is kept.
+            if let Some(flag) = supplied.get(EntryModels::READER_BYPASS_FIELD).and_then(Value::as_bool) {
+                Coerce::put(data, EntryModels::READER_BYPASS_FIELD, json!(flag));
+            }
+            Ok(said)
+        })
     }
 }
 

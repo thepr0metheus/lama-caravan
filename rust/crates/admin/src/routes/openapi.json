@@ -9709,58 +9709,7 @@
           "admin",
           "viewer"
         ],
-        "description": "`repo` — `author/name`. Answers `{ok, localNames, localFiles, libraryFiles,\ncheckpointFolders}`: `localFiles` maps each file name on the controller's models disk\nto `{size, mtime, path}`. When machines reported shelves, each local file with a path\nalso carries `alsoOn` and, if a report was cut short, `alsoCut: true`. These fields\nhave the same meaning as in GET /api/models/rows. A copy comes from the latest report\nin the controller’s current machine record, even when the machine is offline.\nMatching uses the path inside the controller library. `alsoOn: []` means no reported copy matches that path.\n`libraryFiles` maps a name to the libraries holding it, from their last measurement\n(no mount is read). `checkpointFolders` names the folders\nunder `<model>/<author>/` that hold safetensors weights (a downloaded checkpoint); it\nsays only that there is a copy to verify. An empty `repo` answers `{ok: false, error}`\nwith status 200."
-      }
-    },
-    "/api/hf/local-file": {
-      "delete": {
-        "operationId": "delete_api_hf_local_file",
-        "summary": "Delete one downloaded GGUF file of a Hugging Face repo from the models directory",
-        "tags": [
-          "hf"
-        ],
-        "parameters": [
-          {
-            "name": "repo",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "name",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-caravan-roles": [
-          "admin"
-        ],
-        "description": "`repo` is the repo id (`author/name`) and `name` the file name, with no path\nseparators; empty folders left behind are removed. Unlike `POST /api/models/gc` it\ndoes not check whether a cell uses the file. Answers `{ok: true}`, or `{ok: false,\nerror}` with status 200 when a parameter is missing, the name is invalid, or the\nrepo folder or file is not found."
+        "description": "`repo` — `author/name`. Answers `{ok, localNames, localFiles, libraryFiles,\ncheckpointFolders}`: `localFiles` maps each file name on the controller's models disk\nto `{size, mtime, path, copies}`. `copies` lists every file of that name, one for each\nquant that holds it: `{path, sizeBytes, referencedBy, readBy}` as in GET /api/models/unused,\nwith the assemblies that lose something when it goes, so a page can name them before\n`POST /api/models/gc`. When machines reported shelves, each local file with a path\nalso carries `alsoOn` and, if a report was cut short, `alsoCut: true`. These fields\nhave the same meaning as in GET /api/models/rows. A copy comes from the latest report\nin the controller’s current machine record, even when the machine is offline.\nMatching uses the path inside the controller library. `alsoOn: []` means no reported copy matches that path.\n`libraryFiles` maps a name to the libraries holding it, from their last measurement\n(no mount is read). `checkpointFolders` names the folders\nunder `<model>/<author>/` that hold safetensors weights (a downloaded checkpoint); it\nsays only that there is a copy to verify. An empty `repo` answers `{ok: false, error}`\nwith status 200."
       }
     },
     "/api/hf/model-tree": {
@@ -12355,7 +12304,7 @@
     "/api/models/gc": {
       "post": {
         "operationId": "post_api_models_gc",
-        "summary": "Delete unreferenced model files from the controller's models directory",
+        "summary": "Delete model files from the models directory, with the assemblies that name them",
         "tags": [
           "models"
         ],
@@ -12395,7 +12344,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`files` is a non-empty list of paths relative to that directory: GGUF files, or\nwhole artifact folders such as a whisper cache or a checkpoint. Answers `{ok,\ndeleted, freedGb, strata}`; 409 refuses a model any cell references (a multi-part group\ncounts as one), and 400 an empty list, a path outside the directory, or a path that\nis neither a GGUF nor a known folder. `strata` lists the Strata work copies the\ndeletion also took on the machines (issue #2): each `{hostId, name, ok, freedBytes}`\nfor a copy removed, or `{hostId, name, ok: false, why}` for one a running cell holds,\nor `{hostId, ok: false, why}` for a machine that did not answer; the library deletion\nstands regardless."
+        "description": "`files` is a non-empty list of paths relative to that directory: weight files, or whole artifact folders such as a\nwhisper cache or a checkpoint. `withCells` says which assemblies may go with them: a list of `host:cell`, as\n`referencedBy` names them in GET /api/models/unused and GET /api/hf/local-check, or `true` for every one that names a\nfile. The list is checked whole before anything goes, and a refusal deletes nothing: 400 an empty list, a path outside\nthe directory or a path that is no model; 409 a file an assembly names when `withCells` is not given (a multi-part group\ncounts as one), and a file the controller's own launch config names whatever `withCells` says; 409 with `stale: true` a\nfile named by an assembly outside the list: the question was asked from an older list, so read it again and ask anew.\nThen each file goes by itself: its assemblies stop on their machines, the file goes, and their records after it. A link\ngoes as a link, and the file it comes to stays. Answers `{ok, deleted, freedGb, kept, cells, stopped, strata, error?}`:\n`cells` lists the assemblies deleted, each `{cellId, hostId}`; `kept` the files that stayed with their assemblies, each\n`{path, error}`, with `key` and `params` where the page has words of its own: an assembly that did not stop, a machine\nthat did not answer, an assembly that came to name the file since, or the disk's refusal; `stopped` the assemblies that\nran and were stopped for a file that stayed. `ok` is false when a file stayed, and `error` says how many and why the\nfirst. A path that is not there is in neither list. `strata` lists the Strata work copies the\ndeletion also took on the machines (issue #2): each `{hostId, name, ok, freedBytes}`\nfor a copy removed, or `{hostId, name, ok: false, why}` for one a running cell holds,\nor `{hostId, ok: false, why}` for a machine that did not answer; the library deletion\nstands regardless."
       }
     },
     "/api/models/import/begin": {
@@ -12810,7 +12759,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`model` names the model as Routing does: `acc:<account id>/<model>` for an account's\nmodel, `out:mm:<id>` for a machine's model, `out:srv:<port>` for a cell of a machine with no\nentry, `out:eng:<id>` for an engine's model.\n`schedule` is `{enabled, windows}`; a window is `{days, from, to}` — days 0..6 with Monday 0\n(none: every day), times `HH:MM` in the caravan's own zone. A window whose `to` is not\nafter its `from` runs past midnight and belongs to the day it starts on. The schedule is\nthe model's in every pool: a pool passes over the row of a model closed now, and a pool\nwith no row left answers 503 and the time it opens. Switched off, the schedule keeps its\nwindows and the model is open at any time. Answers `{ok, model, schedule: {enabled,\nwindows, open, until, opensAt}, topology}`; 400 for a key that names no model, a window\nthat does not read, or a schedule switched on with no window; 404 for an unknown account."
+        "description": "`model` names the model as Routing does: `acc:<account id>/<model>` for an account's\nmodel, `out:mm:<id>` for a machine's model, `out:srv:<port>` for a cell of a machine with no\nentry, `out:eng:<id>` for an engine's model.\n`schedule` is `{enabled, windows}`; a window is `{days, from, to}` — days 0..6 with Monday 0\n(none: every day), times `HH:MM` in the caravan's own zone. A window whose `to` is not\nafter its `from` runs past midnight and belongs to the day it starts on. The schedule is\nthe model's in every pool: a pool passes over the row of a model closed now, and a pool\nwith no row left answers 503 and the time it opens. Switched off, the schedule keeps its\nwindows and the model is open at any time. `was` is the schedule\nthe page drew for the model, `null` for none: hours changed since then are refused with 409\n`{error, stale: true, topology}` and nothing is saved; without `was` the schedule is set as before.\nAnswers `{ok, model, schedule: {enabled,\nwindows, open, until, opensAt}, topology}`; 400 for a key that names no model, a window\nthat does not read, or a schedule switched on with no window; 404 for an unknown account."
       }
     },
     "/api/models/staged/download": {
@@ -14360,6 +14309,9 @@
                   },
                   "nameAfter": {
                     "description": "Not described yet: the shape of this value is level 2 of the API description."
+                  },
+                  "revision": {
+                    "description": "Not described yet: the shape of this value is level 2 of the API description."
                   }
                 },
                 "description": "The fields the handler reads. Not described yet: the shape of this value is level 2 of the API description."
@@ -14390,7 +14342,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`poolId` and `rowId` name the row. `target` is `{accountId, model}` for a provider's\nmodel, `{output}` for a local model (`mm:<id>` a machine's model, `eng:<id>` an engine's\nmodel, `srv:<port>` a cell of a machine whose scout lists no models), or null to take the cable away — the row stays, open, in its place. `nameAfter`\nis the board's word for the model: a pool still under the board's name whose first cable\nthis is takes it as its name. Answers `{ok, pool, topology}`; 400 for a bad target, 404\nfor an unknown pool, row or account."
+        "description": "`poolId` and `rowId` name the row. `target` is `{accountId, model}` for a provider's\nmodel, `{output}` for a local model (`mm:<id>` a machine's model, `eng:<id>` an engine's\nmodel, `srv:<port>` a cell of a machine whose scout lists no models), or null to take the cable away — the row stays, open, in its place. `nameAfter`\nis the board's word for the model: a pool still under the board's name whose first cable\nthis is takes it as its name. `revision` is the pool's in the topology the cable was\ndrawn from: a pool changed since is refused with 409 `{error, stale: true, topology}` and nothing is saved. Answers `{ok, pool, topology}`; 400 for a bad target, 404\nfor an unknown pool, row or account."
       }
     },
     "/api/pools/copy": {
@@ -14693,6 +14645,9 @@
                 "properties": {
                   "ids": {
                     "description": "Not described yet: the shape of this value is level 2 of the API description."
+                  },
+                  "was": {
+                    "description": "Not described yet: the shape of this value is level 2 of the API description."
                   }
                 },
                 "description": "The fields the handler reads. Not described yet: the shape of this value is level 2 of the API description."
@@ -14723,7 +14678,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`ids` lists every pool's id once, in the new order. Answers `{ok, order, topology}`; 409\nwhen the list does not name exactly the pools there are — another page added or deleted\none since the board was drawn."
+        "description": "`ids` lists every pool's id once, in the new order. `was` lists the ids in the order the\npage drew: pools that stand otherwise by now answer 409 `{error, stale: true, topology}` and nothing\nis saved; without `was` the order is set as before. Answers `{ok, order, topology}`; 409\nwhen the list does not name exactly the pools there are — another page added or deleted\none since the board was drawn."
       }
     },
     "/api/pools/refs": {
@@ -14841,54 +14796,8 @@
                   },
                   "stepId": {
                     "description": "Not described yet: the shape of this value is level 2 of the API description."
-                  }
-                },
-                "description": "The fields the handler reads. Not described yet: the shape of this value is level 2 of the API description."
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-caravan-roles": [
-          "admin"
-        ],
-        "description": "`poolId` and `stepId` name the step. A pool may be left with no step: a request to\nit is then refused with \"add one\". Answers `{ok, pool, topology}`; 404 for an\nunknown pool or step."
-      }
-    },
-    "/api/pools/save": {
-      "post": {
-        "operationId": "post_api_pools_save",
-        "summary": "Save a pool as Routing edits it",
-        "tags": [
-          "pools"
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "pool": {
+                  },
+                  "revision": {
                     "description": "Not described yet: the shape of this value is level 2 of the API description."
                   }
                 },
@@ -14920,7 +14829,59 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`pool` has the pool's `id` and what changes: `name`, `contextLength` and\n`contextAuto`, `reader` — the model the operator names as the reader of a picture, or\nnothing (`null`) — and `steps` — the pool's own rows in their new order, each with\n`id` and `enabled` (an account row may change its `model` too). A field the body does\nnot name is kept as the stored pool has it, so a reader cable sends `id` and `reader`\nalone; a body that names `id` at the top level names no pool and answers 404. What a\nrow is cabled to changes by `/api/pools/connect-row`. A row the pool does not have, or\nthe same row twice, is refused: a new one comes by `/api/pools/add-row`. The pool\nserves by that order alone. Answers `{ok, pool, topology}`; 400 for a bad field, 404\nfor an unknown pool or account."
+        "description": "`poolId` and `stepId` name the step. A pool may be left with no step: a request to\nit is then refused with \"add one\". `revision` is the pool's\nin the topology the step was seen in: a pool changed since is refused with 409 `{error, stale: true, topology}` and nothing is saved. Answers `{ok, pool, topology}`; 404 for an\nunknown pool or step."
+      }
+    },
+    "/api/pools/save": {
+      "post": {
+        "operationId": "post_api_pools_save",
+        "summary": "Save a pool as Routing edits it",
+        "tags": [
+          "pools"
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pool": {
+                    "description": "Not described yet: the shape of this value is level 2 of the API description."
+                  },
+                  "revision": {
+                    "description": "Not described yet: the shape of this value is level 2 of the API description."
+                  }
+                },
+                "description": "The fields the handler reads. Not described yet: the shape of this value is level 2 of the API description."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Not described yet: the shape of this value is level 2 of the API description."
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ],
+        "description": "`pool` has the pool's `id` and what changes: `name`, `contextLength` and\n`contextAuto`, and `steps` — the pool's own rows in their new order, each with\n`id` and `enabled` (an account row may change its `model` too). A field the body does\nnot name is kept as the stored pool has it, so a new name sends `id` and `name`\nalone; a body that names `id` at the top level names no pool and answers 404. What a\nrow is cabled to changes by `/api/pools/connect-row`. A row the pool does not have, or\nthe same row twice, is refused: a new one comes by `/api/pools/add-row`. So is a list that\nleaves out a row the pool has: `/api/pools/remove-step` takes one away. The pool\nserves by that order alone. `revision` is the pool's `revision` in the topology the change was\nmade from: a pool changed since then is refused with 409 `{error, stale: true, topology}` and nothing is saved, so\nthe page makes its change again on the current pool; without `revision` the save goes through as\nbefore. Answers `{ok, pool, topology}`; 400 for a bad field, 404\nfor an unknown pool or account."
       }
     },
     "/api/project-git": {

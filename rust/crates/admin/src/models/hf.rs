@@ -7,7 +7,7 @@ use super::model_list::ModelList;
 use super::walk::{RelPath, Walker};
 use crate::app::App;
 use crate::common::artifacts::ModelArtifacts;
-use crate::common::misc::{Folders, TtlCache};
+use crate::common::misc::TtlCache;
 use plumbing::HttpError;
 use rules::{Coerce, WeightFormats};
 use serde_json::{Map, Value, json};

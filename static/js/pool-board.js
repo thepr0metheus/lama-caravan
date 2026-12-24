@@ -43,6 +43,7 @@ import { GroupSwitches } from "./group-switches.js";
 import { OutputCells } from "./output-cells.js";
 import { PoolCards } from "./pools.js";
 import { PoolDock } from "./pool-dock.js";
+import { PoolEdits } from "./pool-edits.js";
 import { PoolFlow } from "./pool-flow.js";
 import { PoolLive } from "./pool-live.js";
 import { PoolPanel } from "./pool-panel.js";
@@ -123,6 +124,7 @@ export class PoolBoard {
     this.denying = null;           // the window of what is blocked for a client: {port, query}
     this.moveKept = new Set();     // the twins the window of the move keeps, by id: unticked, they are not deleted
     this.pending = false;          // a drawing asked for while something was held
+    this.told = new WeakMap();     // a field of the page → what it held when it was sent last
     this._dock = null;             // the panel below the columns (see `get dock`)
     this.revealTimer = 0;          // the wait before the board follows the path of the card the pointer rests on (pool-reveal.js)
     this.userScrolled = -Infinity; // when the person last scrolled with a wheel or a finger: the board leaves the scrolling to them for a while
@@ -154,7 +156,9 @@ export class PoolBoard {
   // building a second one would throw the first's away, and the late answer is the same object the early one would have given.
   get sources() { return this._sources ??= new ServerOrder(); }
   get dock() { return this._dock ??= new PoolDock(); }
-  get actions() { return this._actions ??= new PoolCards({ call: this.call, notify: this.notify, confirm: this.confirm, apply: (top) => this.applied(top) }); }
+  get actions() {
+    return this._actions ??= new PoolCards({ call: this.call, notify: this.notify, confirm: this.confirm, apply: (top) => this.applied(top), read: () => this.know(topology) });
+  }
   get schedule() { return this._schedule ??= new ModelScheduleEditor({ call: this.call, notify: this.notify, apply: (top) => this.applied(top), redraw: () => this.redraw() }); }
   get queue() { return this._queue ??= new ModelQueueSettings({ call: this.call, notify: this.notify }); }
   get clientName() { return this._clientName ??= new ClientNameSettings({ call: this.call, notify: this.notify }); }
@@ -171,11 +175,11 @@ export class PoolBoard {
     return !!this.drag || !!this.carry?.busy || !!this.cardCarry?.busy || !!switchDrag.active || !!this.schedule.painting;
   }
 
-  // The controller's answer → the page, which knows at once what it says, and draws itself anew: now, or once the hand is empty, by the newest it knows then.
+  // The controller's answer → the page, which knows at once what it says, and draws itself anew: now, or once nothing is held or typed, by the newest it knows then.
   applied(top) {
     if (this._apply) { this._apply(top); return; }
     if (top) setTopology(top);
-    if (this.busy) { this.know(topology); this.pending = true; } else renderTopology();
+    if (this.busy || this.unsent()) { this.know(topology); this.pending = true; } else renderTopology();
   }
 
   // The one picture the board draws and its cards' actions save from: with one of their own, behind a page written in place, a carried order was lost (issue #764).
@@ -1282,17 +1286,13 @@ export class PoolBoard {
     return painted;
   }
 
-  // A field of the queue let go: saved as the proxy's policy; the board then reads the policy the controller keeps.
-  async saveQueue(field) {
-    const reply = await this.queue.save(field, this.top?.proxyPolicy);
+  // A field of the queue let go, or the one name for the cloud providers: saved as the proxy's policy; the board then reads the policy the controller keeps.
+  // Refused, the field holds that already.
+  async savePolicy(settings, field) {
+    this.told.set(field, field.value);
+    const reply = await settings.save(field, this.top?.proxyPolicy);
     if (reply?.config?.policy) this.applied({ ...this.top, proxyPolicy: reply.config.policy });
-    return reply;
-  }
-
-  // The one name for the cloud providers let go: saved as the proxy's policy, and the board reads what the controller keeps.
-  async saveClientName(field) {
-    const reply = await this.clientName.save(field, this.top?.proxyPolicy);
-    if (reply?.config?.policy) this.applied({ ...this.top, proxyPolicy: reply.config.policy });
+    else this.told.set(field, field.value);
     return reply;
   }
 
@@ -1796,13 +1796,9 @@ export class PoolBoard {
       const scroller = (list) => list?.closest?.("[data-pb-scroll]") || container.querySelector?.("[data-pb-root]");
       const carried = { win: this.win, doc: this.doc, scroller, sway: PoolBoard.SWAY, onMove: () => this.drawCables(),
         onRest: () => { if (this.pending && !this.busy && !this.typing()) { this.pending = false; renderTopology(); } this.settled(); } };
-      // A row's order goes onto the pool's newest rows: one taken off elsewhere meanwhile does not come back, one added keeps its place.
-      this.carry = new StepCarry(container, { ...carried, onSort: (poolId, ids) => {
-        this.know(topology);
-        const rows = (this.actions.stored(poolId)?.steps || []).map((row) => row.id);
-        return this.sortRows(poolId, ServerOrder.merged(rows, ids.filter((id) => rows.includes(id))));
-      } });
-      this.cardCarry = new StepCarry(container, { ...carried, parts: PoolBoard.CARDS, onSort: (kind, ids) => this.saveOrder(kind, ids) });
+      this.carry = new StepCarry(container, { ...carried, onSort: (poolId, ids, from) => this.sortRows(poolId, ids, from) });
+      this.cardCarry = new StepCarry(container, { ...carried, parts: PoolBoard.CARDS, onSort: (kind, ids, from) => this.saveOrder(kind, ids, from) });
+      this.actions.edits.askBeforeLeaving(this.win, [this.carry, this.cardCarry]);
       container.addEventListener("pointerdown", (event) => this.press(event));
       container.addEventListener("click", (event) => { this.click(event); });
       container.addEventListener("change", (event) => { this.change(event); });
@@ -1917,6 +1913,13 @@ export class PoolBoard {
     return !!this.doc?.activeElement?.matches?.("[data-pb-pool-name],[data-pb-pool-window],[data-ms-from],[data-ms-to],[data-pb-work],[data-pb-queue-field],[data-pb-client-name]");
   }
 
+  // A field is typed in and holds what nobody has been told of: the answer to another edit, drawn now, would take it away. One that has been sent, by Enter or
+  // by an arrow, holds nothing of the kind with the focus still in it, and its answer is drawn at once.
+  unsent() {
+    const field = this.doc?.activeElement;
+    return this.typing() && field.value !== (this.told.get(field) ?? field.defaultValue ?? field.value);
+  }
+
   // What the pointer held is let go: the drawings that waited for it land now — the board's own,
   // and the page's (topology-render.js deferred it while the board was busy).
   settled() {
@@ -1930,15 +1933,11 @@ export class PoolBoard {
 
   // ── what the operator does ──────────────────────────────────────────
 
-  async send(path, body) {
-    try {
-      const res = await this.call(path, { method: "POST", body: JSON.stringify(body) });
-      this.applied(res?.topology);
-      return res;
-    } catch (err) {
-      this.notify(err.message);
-      return null;
-    }
+  // A door of the controller asked, one edit after another (pool-edits.js): the answer draws the board, a refusal is said and answered with null. `row` — the
+  // pool's row that `body` edits, as the page shows it when the person means it.
+  send(path, body, row = this.actions.stored(body.poolId)?.steps.find(({ id }) => id === (body.rowId || body.stepId))) {
+    const { edits } = this.actions;
+    return row ? edits.row(body.poolId, row, path, body) : edits.send(path, () => body);
   }
 
   async click(event) {
@@ -2125,13 +2124,11 @@ export class PoolBoard {
   async change(event) {
     if (event.target.closest?.("[data-ms]")) return this.schedule.change(event.target);
     const queueField = event.target.closest?.("[data-pb-queue-field]");
-    if (queueField) return this.saveQueue(queueField);
+    if (queueField) return this.savePolicy(this.queue, queueField);
     const nameField = event.target.closest?.("[data-pb-client-name]");
-    if (nameField) return this.saveClientName(nameField);
+    if (nameField) return this.savePolicy(this.clientName, nameField);
     const slider = event.target.closest?.("[data-level-account]");
     if (slider) return saveSwitchLevel(slider, (top) => this.applied(top), () => this.redraw());
-    const windowField = event.target.closest?.("[data-pb-pool-window],[data-pb-pool-window-auto]");
-    if (windowField) return this.saveWindow(windowField);
     const deny = event.target.closest?.("[data-pb-deny-key]");
     if (deny) return this.toggleDeny(deny.dataset.pbDenyKey, !!deny.checked);
     const twin = event.target.closest?.("[data-pb-move-twin]");
@@ -2147,12 +2144,8 @@ export class PoolBoard {
       this.paintDock();
       return true;
     }
-    const name = event.target.closest?.("[data-pb-pool-name]");
-    if (!name) return null;
-    const pool = this.actions.stored(name.closest("[data-pb-pool]")?.dataset.pbPool || "");
-    const typed = String(name.value || "").trim();
-    if (!pool || !typed || typed === pool.name) { if (pool) name.value = pool.name; return null; }
-    try { return await this.actions.save({ ...pool, name: typed }); } catch (err) { this.notify(err.message); name.value = pool.name; return null; }
+    const [mark, key] = PoolBoard.FIELDS.find(([one]) => event.target.closest?.(one)) || [];
+    return key ? this.saveField(event.target.closest(mark), key) : null;
   }
 
   // "What it does" chosen on a key model's strip: one job, or "not said" — an empty list takes the word back. The field lets
@@ -2167,29 +2160,25 @@ export class PoolBoard {
     return res;
   }
 
-  // The window a pool states and its switch, saved by the pool cards' door (`save`) as the main
-  // board's pool cards saved them until 1.3.486: blank is "I state nothing", not zero — the
-  // controller keeps no window then. Both fields go as they stand: a number typed and the switch
-  // ticked before the number's answer came back would otherwise undo each other with what the
-  // controller kept before. Refused (a number below 1), the fields show what the controller keeps
-  // and the toast says why.
-  async saveWindow(field) {
-    const card = field.closest("[data-pb-pool]");
-    const pool = this.actions.stored(card?.dataset.pbPool || "");
-    if (!pool) return null;
-    const number = card.querySelector?.("[data-pb-pool-window]") || (field.hasAttribute("data-pb-pool-window") ? field : null);
-    const box = card.querySelector?.("[data-pb-pool-window-auto]") || (field.hasAttribute("data-pb-pool-window-auto") ? field : null);
-    const typed = number ? String(number.value ?? "").trim() : String(pool.contextLength ?? "");
-    const auto = box ? !!box.checked : !!pool.contextAuto;
-    if (typed === String(pool.contextLength ?? "") && auto === !!pool.contextAuto) return null;
-    try {
-      return await this.actions.save({ ...pool, contextLength: typed, contextAuto: auto });
-    } catch (err) {
-      this.notify(err.message);
-      if (number) number.value = pool.contextLength ? String(pool.contextLength) : "";
-      if (box) box.checked = !!pool.contextAuto;
-      return null;
-    }
+  // The fields of a pool: its name, the window it states and that window's switch.
+  static FIELDS = [["[data-pb-pool-name]", "name"], ["[data-pb-pool-window]", "contextLength"], ["[data-pb-pool-window-auto]", "contextAuto"]];
+
+  // A pool's field let go, saved by the pool cards' door — that field alone, over whatever the pool holds by then. A name left blank is the one it has; a blank
+  // window is "I state nothing", not zero: the controller keeps none then. Not saved (a number below 1), the toast says why, and the field shows what the
+  // pool holds — unless something else has been typed into it by then. The field has told it when the save's turn comes, not before: of three steps of an arrow
+  // the answer to the first would put the field back.
+  async saveField(field, key) {
+    const poolId = field.closest("[data-pb-pool]")?.dataset.pbPool || "", box = key === "contextAuto", { value } = field;
+    const shown = () => (box ? !!field.checked : String(field.value || "").trim()), said = shown();
+    const res = await this.actions.save(poolId, (pool) => {
+      this.told.set(field, value);
+      return { [key]: key === "name" ? said || pool.name : said };
+    });
+    const pool = this.actions.stored(poolId);
+    if ((res && res !== PoolEdits.NOTHING) || !pool || shown() !== said) return res;
+    Object.assign(field, box ? { checked: !!pool[key] } : { value: String(pool[key] || "") });
+    this.told.set(field, field.value);
+    return res;
   }
 
   // "+ New pool": an empty pool named by the controller ("Pool", "Pool 2"…); its name waits in
@@ -2220,7 +2209,7 @@ export class PoolBoard {
     const sure = await this.confirm(t("pbRowRemoveText", { n: String(index + 1), row: this.rowName(pool.steps[index]), pool: pool.name || pool.id }),
       { title: t("poolStepRemove"), danger: true, confirmLabel: t("poolStepRemove") });
     if (!sure) return null;
-    return this.send("/api/pools/remove-step", { poolId, stepId: rowId });
+    return this.send("/api/pools/remove-step", { poolId, stepId: rowId }, pool.steps[index]);
   }
 
   // A click on a pool's row's cable cuts it, after one question that names both of its ends. A client's cable and a cable of
@@ -2235,7 +2224,7 @@ export class PoolBoard {
       if (index < 0) return null;
       const sure = await this.confirm(t("pbCutRowText", { n: String(index + 1), pool: pool.name || pool.id, target: this.rowName(pool.steps[index]) }),
         { title: t("pbCutTitle"), danger: true, confirmLabel: t("pbCutTitle") });
-      return sure ? this.send("/api/pools/connect-row", { poolId: pool.id, rowId: el.dataset.row, target: null }) : null;
+      return sure ? this.send("/api/pools/connect-row", { poolId: pool.id, rowId: el.dataset.row, target: null }, pool.steps[index]) : null;
     }
     if (el.dataset.pbCable === ReaderBlock.PREFIX) {
       const named = this.top?.reader?.name || "";
@@ -2747,23 +2736,22 @@ export class PoolBoard {
   // (rust/crates/admin/src/board_layout.rs, ClientOrder and ServerOrder). The list of the models' cards may name what the column does not
   // show — a machine gone for now, a card the main board has — and each of those keeps its place (`merged`).
   static ORDERS = {
-    pools: (ids) => ["/api/pools/order", { ids }],
-    clients: (ids) => ["/api/consumers/order", { order: ids.map(String) }],
-    models: (ids, board) => ["/api/topology/server-order", { order: ServerOrder.merged(board.sources.current(), ids) }],
+    pools: (board, ids, from) => board.actions.sortPools(ids, from),
+    clients: (board, ids) => board.send("/api/consumers/order", { order: ids.map(String) }),
+    models: (board, ids) => board.send("/api/topology/server-order", { order: ServerOrder.merged(board.sources.current(), ids) }),
   };
 
   // The order a card's carry left behind, saved; the answer draws the board. Refused — the toast says
   // why, and the board is drawn from what the controller keeps.
-  async saveOrder(kind, ids) {
-    const door = PoolBoard.ORDERS[kind];
-    const res = door ? await this.send(...door(ids, this)) : null;
+  async saveOrder(kind, ids, from) {
+    const res = await PoolBoard.ORDERS[kind]?.(this, ids, from) ?? null;
     if (!res) this.redrawAfterCarry();
     return res;
   }
 
   // A row's new place in its pool, saved by the pool cards' door (pools.js) — refused, drawn back the same way.
-  async sortRows(poolId, ids) {
-    const res = await this.actions.sort(poolId, ids);
+  async sortRows(poolId, ids, from) {
+    const res = await this.actions.sort(poolId, ids, from);
     if (!res) this.redrawAfterCarry();
     return res;
   }

@@ -61,6 +61,13 @@ pub struct CudaCards {
 }
 
 impl CudaCards {
+    /// The variable every engine starts with, whoever writes its line — its runner (`Runner::launch_env`) or its engine ID (`AdapterAssets`):
+    /// its cards are numbered by PCI bus, as `nvidia-smi` and the board number them. CUDA's own default is fastest first, and on a machine with an
+    /// RTX 3090 and an RTX 5090 `CUDA_VISIBLE_DEVICES=1` once named the other card than the board did (2026-10-17, #762).
+    pub fn order() -> (String, String) {
+        ("CUDA_DEVICE_ORDER".to_string(), "PCI_BUS_ID".to_string())
+    }
+
     /// How a card is named in DEVICE: `CUDA(0|[1-9][0-9]*)`, ignoring case: no card has a number with a leading zero.
     fn named(part: &str) -> Option<u32> {
         let number = part.get(..4).filter(|head| head.eq_ignore_ascii_case("CUDA")).and_then(|_| part.get(4..))?;

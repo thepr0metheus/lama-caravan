@@ -49,15 +49,18 @@ impl<'app> ModelGc<'app> {
         moved
     }
 
-    /// The cells a rename of `from` to `to` would leave with the old path, as "host:cell": those that name what lies there, `from` itself or
-    /// one of `files` in it, in a text (`BuildTexts`, #758), once the paths their fields say have followed. A rename writes into no text.
+    /// The cells a rename of `from` to `to` would leave with the old path, as "host:cell", once the paths their fields say have followed: those
+    /// that name what lies there, `from` itself or one of `files` in it, in a text (`BuildTexts`, #758), and those whose start still reads
+    /// something there, by the words of its engine's line (`read_by_start`, #762). A rename writes into neither.
     pub fn left_behind(&self, from: &str, to: &str, files: &[String]) -> Vec<String> {
         let (_, models_root) = self.launch();
         self.app.admin.read(|doc| {
             let stays = |slot: &Value| {
                 let mut after = slot.clone();
                 self.follow_slot(&mut after, &models_root, from, to);
-                self.texts(doc, &after).is_some_and(|texts| texts.name(from) || files.iter().any(|file| texts.name(file)))
+                let settings = BuildFields::of_value(after.get("config").unwrap_or(&Value::Null));
+                self.read_by_start(&settings).iter().any(|path| StorePath::lies_in(path, from))
+                    || self.texts(doc, &after).is_some_and(|texts| texts.name(from) || files.iter().any(|file| texts.name(file)))
             };
             Self::slots(doc).filter(|(_, slot)| stays(slot)).map(|(id, slot)| Self::owner_of(id, slot)).collect()
         })

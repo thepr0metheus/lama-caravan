@@ -7,7 +7,7 @@ use crate::fleet::model_card::ModelCard;
 use crate::monitoring::token_counters::{CountersReport, TokenCounters};
 use crate::proxies::as_consumer::AsConsumer;
 use crate::proxies::client_ids::ClientIds;
-use crate::proxies::config::{ProxiesConfig, StaleCopy};
+use crate::proxies::config::ProxiesConfig;
 use crate::proxies::entry_settings::{ConsumerAddress, EntrySettings, PortDoor};
 use crate::proxies::latency::ProxyLatencyDigest;
 use crate::proxies::ops::ProxyStops;
@@ -168,22 +168,10 @@ impl ProxyRoutes {
         Ok(())
     }
 
-    /// A save refused because the page read an older copy: the page takes the board it should have read.
-    fn saved_or_stale(app: &App, h: &mut Exchange<'_>, saved: Result<Value, AppError>) -> Result<Option<Value>, AppError> {
-        match saved {
-            Ok(config) => Ok(Some(config)),
-            Err(error) if StaleCopy::is(&error) => {
-                h.send_json(&json!({"error": error.message, "stale": true, "topology": Asked::board(app)?}), 409);
-                Ok(None)
-            }
-            Err(error) => Err(error),
-        }
-    }
-
     fn config(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         let routes = body.get("routes").filter(|routes| Coerce::truthy(Some(*routes))).cloned().unwrap_or_else(|| json!([]));
         let saved = ProxiesConfig::of(app).save(routes, body.get("routers").cloned(), body.get("revision"));
-        if let Some(config) = Self::saved_or_stale(app, h, saved)? {
+        if let Some(config) = Asked::saved_or_stale(app, h, saved)? {
             Asked::send_with_monitor(app, h, json!({"ok": true, "config": config}));
         }
         Ok(())
@@ -241,7 +229,7 @@ impl ProxyRoutes {
             .or_else(|| body.get("switchboards").filter(|routers| Coerce::truthy(Some(*routers))));
         let empty = json!([]);
         let saved = ProxiesConfig::of(app).set_routers(said.unwrap_or(&empty), body.get("revision"));
-        if let Some(config) = Self::saved_or_stale(app, h, saved)? {
+        if let Some(config) = Asked::saved_or_stale(app, h, saved)? {
             Asked::send_with_board(app, h, json!({"ok": true, "config": config}))?;
         }
         Ok(())

@@ -125,7 +125,7 @@ READERS = {
     # Both stand where the reader is read (`pool_state.rs`): the reader is the board's fact, not a pool's edit.
     "rust/crates/admin/src/cloud/pool_state.rs": ("the word the board draws for its reader, and the save's answer asked before the write",
         ["named.wired(&operator, None)", "named.reader()", "answer.word()",
-         "self.cloud().board_names(&data).can_write(&named)",
+         "self.cloud().board_names(data).can_write(&named)",
          'let named = Coerce::word(supplied.get(EntryModels::READER_FIELD));',
          'if named.is_empty() { Value::Null } else { json!(named) }']),
     # The entry is asked for the request it took: it does not decide the part by itself.

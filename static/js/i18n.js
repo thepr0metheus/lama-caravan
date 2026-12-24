@@ -70,9 +70,12 @@ export async function setLang(code) {
 
 /** Bring in the stored language before the first render. Every page calls this
  *  once at boot; until it resolves the only table present is English, and a
- *  render in that window would paint English and never repaint. */
-export async function initLanguage() {
-  lang = await loadLanguage(lang);
+ *  render in that window would paint English and never repaint.
+ *  /hf has words of its own and calls this when it first needs the shared ones
+ *  (a deletion), with the language it speaks by then: its tour changes that
+ *  language without a reload. */
+export async function initLanguage(code = lang) {
+  lang = await loadLanguage(code);
   return lang;
 }
 

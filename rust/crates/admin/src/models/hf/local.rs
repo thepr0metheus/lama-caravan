@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::fleet::model_cache::ShelfReader;
+use crate::models::gc::ModelGc;
 use std::path::Path;
 
 impl<'app> HubBrowser<'app> {
@@ -12,43 +13,6 @@ impl<'app> HubBrowser<'app> {
         let model = Self::model_name(repo_id).to_string();
         let root = self.app.models_dir().join(&model);
         (if author.is_empty() { root } else { root.join(&author) }, model, author)
-    }
-
-    /// Deletes one downloaded weight file of a repository: of a format of one weight file, GGUF or one a package declares (#435).
-    pub fn local_delete(&self, repo_id: &str, filename: &str) -> Value {
-        let repo_id = Coerce::strip(repo_id).trim_matches('/');
-        let filename = Coerce::strip(filename);
-        if repo_id.is_empty() || filename.is_empty() {
-            return json!({"ok": false, "error": "missing repo or filename"});
-        }
-        if filename.contains('/') || filename.contains('\\') || filename.starts_with('.') {
-            return json!({"ok": false, "error": "invalid filename"});
-        }
-        let (root, _, _) = self.scan_root(repo_id);
-        if !root.is_dir() {
-            return json!({"ok": false, "error": "repo folder not found"});
-        }
-        let matches: Vec<PathBuf> = Walker::ending_in_any(&root, &self.app.runners.weight_formats().endings())
-            .into_iter()
-            .filter(|path| path.file_name().is_some_and(|name| name == filename))
-            .collect();
-        if matches.is_empty() {
-            return json!({"ok": false, "error": "file not found"});
-        }
-        let models_dir = self.app.models_dir();
-        let base = std::fs::canonicalize(&models_dir).unwrap_or_else(|_| models_dir.clone());
-        for path in matches {
-            if !std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone()).starts_with(&base) {
-                return json!({"ok": false, "error": "path escape detected"});
-            }
-            if let Err(error) = std::fs::remove_file(&path) {
-                return json!({"ok": false, "error": error.to_string()});
-            }
-            if let Some(parent) = path.parent() {
-                Folders::prune_empty(parent, &models_dir);
-            }
-        }
-        json!({"ok": true})
     }
 
     /// What we have locally from this repository, and in what shape.
@@ -62,12 +26,14 @@ impl<'app> HubBrowser<'app> {
         let mut files = Map::new();
         let mut folders = Vec::new();
         let formats = self.app.runners.weight_formats();
+        let mut paths = Vec::new();
         if root.is_dir() {
             folders = Self::checkpoint_folders(&root);
-            for path in Walker::ending_in_any(&root, &formats.endings()) {
+            paths = Walker::ending_in_any(&root, &formats.endings());
+            for path in &paths {
                 let name = path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
                 names.insert(name.clone());
-                let Ok(meta) = std::fs::metadata(&path) else {
+                let Ok(meta) = std::fs::metadata(path) else {
                     files.entry(name).or_insert_with(|| json!({}));
                     continue;
                 };
@@ -88,10 +54,28 @@ impl<'app> HubBrowser<'app> {
                     fields.extend(shelves.words_for_path(&rel));
                 }
             }
+            self.add_copies(&mut files, &paths, &models_dir);
         }
         let prefix = if author.is_empty() { format!("{model}/") } else { format!("{model}/{author}/") };
         let library = Self::library_files(&ModelList::locations(self.app, false), &prefix, &formats);
         json!({"ok": true, "localNames": names, "localFiles": files, "libraryFiles": library, "checkpointFolders": folders})
+    }
+
+    /// The copies of each name of `files` among `paths`, as `copies`: what the page asks about before it deletes (#762). A name can lie in
+    /// several quants, and each copy is a path of its own, with what its deletion frees — a link goes as a link — and who loses it
+    /// (`ModelGc::name_copies`).
+    fn add_copies(&self, files: &mut Map<String, Value>, paths: &[PathBuf], models_dir: &Path) {
+        let copy = |path: &PathBuf| {
+            let (rel, meta) = (Walker::relative(path, models_dir)?, std::fs::symlink_metadata(path).ok()?);
+            Some(json!({"path": rel, "sizeBytes": meta.size()}))
+        };
+        let mut copies: Vec<Value> = paths.iter().filter_map(copy).collect();
+        ModelGc::of(self.app).name_copies(copies.iter_mut());
+        for (name, row) in files.iter_mut() {
+            let same = |copy: &&Value| RelPath::name(&Coerce::text(copy.get("path"))) == name;
+            let named: Vec<&Value> = copies.iter().filter(same).collect();
+            Coerce::put(row, "copies", json!(named));
+        }
     }
 
     /// The folders directly under <model>/<author>/ that hold safetensors weights, by name.

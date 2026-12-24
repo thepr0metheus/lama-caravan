@@ -14,12 +14,14 @@ import { CaravanIcon } from "./caravan-icons.js";
 // switch. A step's account is connected and chosen in "+ Add step" (pool-step-dialog.js);
 // ⚙ on a step opens the account's window. The order changes by carrying a step by its grip — the
 // way the home start page carries its cards (step-carry.js) — or by ↑ ↓ under its head.
-import { drawBoard, openCloudAccountModal } from "./cloud.js";
+import { drawBoard, knowPools, openCloudAccountModal } from "./cloud.js";
 import { CloudRefWords } from "./cloud-ref-words.js";
 import { appConfirm, appConfirmChoice } from "./dialogs.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
+import { PoolEdits } from "./pool-edits.js";
 import { POOL_STEPS } from "./pool-step-dialog.js";
+import { ServerOrder } from "./server-order.js";
 import { api, escapeHtml, toast } from "./utils.js";
 
 export class PoolCards {
@@ -68,12 +70,13 @@ export class PoolCards {
   static CUT = "__cut__";
 
   constructor({ call = api, notify = toast, confirm = appConfirm, choose = appConfirmChoice,
-    apply = () => {}, addStep = () => {}, editAccount = () => {} } = {}) {
+    apply = () => {}, read = () => {}, addStep = () => {}, editAccount = () => {} } = {}) {
     this.call = call;
     this.notify = notify;
     this.confirm = confirm;
     this.choose = choose;
     this.apply = apply;           // the controller's answer → the board
+    this.read = read;             // the newest the page was told → `set()`: an edit is made from it, whatever the last drawing showed
     this.addStep = addStep;       // pool id ("" for a new pool) → opens the step window
     this.editAccount = editAccount;
     // What the lane hands over before each render (set()).
@@ -107,6 +110,11 @@ export class PoolCards {
     this.pools = pools;
     this.accounts = accounts;
     this.runtime = runtime || {};
+  }
+
+  // Made the first time it is asked for: this module is evaluated in the middle of the ring its imports make (issue #206).
+  get edits() {
+    return this._edits ??= new PoolEdits({ call: this.call, notify: this.notify, apply: (top) => this.apply(top), read: () => this.read(), stored: (id) => this.stored(id) });
   }
 
   account(id) { return this.accounts.find((a) => a.id === id) || null; }
@@ -143,16 +151,6 @@ export class PoolCards {
   // put an empty `steps` where the pool's rows stand.
   static body(pool) {
     return { pool: pool };
-  }
-
-  // The steps in the order `ids` names — the order a carried step left behind. Null when it changes
-  // nothing, or does not name each of the pool's steps exactly once: a partial order is no order.
-  static ordered(steps, ids) {
-    if (!Array.isArray(ids) || ids.length !== steps.length || new Set(ids).size !== ids.length) return null;
-    const byId = new Map(steps.map((s) => [s.id, s]));
-    const next = ids.map((id) => byId.get(id));
-    if (next.some((s) => !s)) return null;
-    return next.every((s, i) => s === steps[i]) ? null : next;
   }
 
   // ── drawing ──────────────────────────────────────────────────────────
@@ -383,10 +381,21 @@ export class PoolCards {
 
   stored(poolId) { return this.pools.find((p) => p.id === poolId) || null; }
 
-  async save(pool) {
-    const res = await this.call("/api/pools/save", { method: "POST", body: JSON.stringify(PoolCards.body(PoolCards.payload(pool))) });
-    this.apply(res.topology);
-    return res;
+  // The pool saved with other fields: `change` names them, of the pool as it is when the save's turn comes — or nothing, where the change can be made no
+  // more. The controller's answer; or PoolEdits.NOTHING: the pool says all that already, and is not sent; or null: it was not saved (pool-edits.js tells the
+  // person why).
+  save(poolId, change) {
+    return this.edits.pool(poolId, "/api/pools/save", (pool) => {
+      const fields = change(pool), next = { ...pool, ...fields };
+      if (!fields) return null;
+      return PoolCards.says(next) === PoolCards.says(pool) ? PoolEdits.NOTHING : PoolEdits.from(pool, PoolCards.body(PoolCards.payload(next)));
+    });
+  }
+
+  // All that a pool tells its door, as text: a window is typed as text and kept as a number.
+  static says(pool) {
+    const said = PoolCards.payload(pool);
+    return JSON.stringify({ ...said, contextLength: String(said.contextLength) });
   }
 
   // A step is carried, landing, or its new order is being saved: the lane is not rebuilt under it —
@@ -396,14 +405,28 @@ export class PoolCards {
     return !!this.carry?.busy;
   }
 
-  // The order a carried step left behind, saved as the pool's order; the answer draws the board, and
-  // is what this answers. Refused, or nothing to save — null: the board then draws the order the
-  // controller keeps (pool-board.js, sortRows), not the carried one.
-  async sort(poolId, ids) {
-    const stored = this.stored(poolId);
-    const steps = stored && PoolCards.ordered(stored.steps, ids);
-    if (!steps) return null;
-    try { return await this.save({ ...stored, steps }); } catch (err) { this.notify(err.message); return null; }
+  // The order a carried step left behind (`ids`, carried from the order `from`), saved as the pool's order; the answer draws the
+  // board, and is what this answers. The order the pool has by then, made in another window too, is kept as it is (`save`). Not
+  // saved — null: the board then draws the order the controller keeps (pool-board.js, sortRows), not the carried one. Said without
+  // `from`, the order was carried from the steps as they stand.
+  sort(poolId, ids, from = null) {
+    const seen = this.stored(poolId)?.steps || [];
+    return this.save(poolId, (pool) => {
+      const now = this.edits.rows(pool, seen);
+      from ??= now;
+      const order = PoolEdits.carried(now, ids, from);
+      return order && { steps: order.map((one) => pool.steps[now.indexOf(one)]) };
+    });
+  }
+
+  // The same of the pools themselves, whose order lies in the same file: `ids` — the order a carried card left them in.
+  sortPools(ids, from = null) {
+    return this.edits.send("/api/pools/order", () => {
+      const was = this.pools.map((p) => p.id);
+      from ??= was;
+      const order = PoolEdits.carried(was, ids, from);
+      return order === was ? PoolEdits.NOTHING : order && { ids: order, was };
+    });
   }
 
   // A rung opens and shuts in place — nothing is asked of the server, and the rung is remembered,
@@ -459,17 +482,11 @@ export class PoolCards {
       if (!choice) return null;
       resolution = choice === PoolCards.CUT ? { cut: true } : { moveTo: choice };
     }
-    try {
-      const res = await this.call("/api/pools/delete", { method: "POST", body: JSON.stringify({ id: poolId, ...(resolution ? { resolution } : {}) }) });
-      const onto = this.pools.find((p) => p.id === res?.onto);
-      this.notify(res?.onto ? t("poolDeletedMoved", { name, onto: onto?.name || res.onto, n: String(res.moved ?? 0) })
-        : res?.cut ? t("poolDeletedCut", { name, n: String(res.cut) }) : t("poolDeleted", { name }));
-      if (res?.topology) this.apply(res.topology);
-      return res;
-    } catch (err) {
-      this.notify(err.message);
-      return null;
-    }
+    const res = await this.edits.send("/api/pools/delete", () => ({ id: poolId, ...(resolution ? { resolution } : {}) }));
+    if (!res) return null;
+    this.notify(res.onto ? t("poolDeletedMoved", { name, onto: this.stored(res.onto)?.name || res.onto, n: String(res.moved ?? 0) })
+      : res.cut ? t("poolDeletedCut", { name, n: String(res.cut) }) : t("poolDeleted", { name }));
+    return res;
   }
 
   async removeStep(poolId, stepId) {
@@ -479,15 +496,9 @@ export class PoolCards {
     const ok = await this.confirm(t("poolStepRemoveText", { step: this.stepName(step), pool: pool.name || pool.id }),
       { title: t("poolStepRemove"), danger: true, confirmLabel: t("poolStepRemove") });
     if (!ok) return null;
-    try {
-      const res = await this.call("/api/pools/remove-step", { method: "POST", body: JSON.stringify({ poolId, stepId }) });
-      this.open.delete(`${poolId}/${stepId}`);
-      if (res?.topology) this.apply(res.topology);
-      return res;
-    } catch (err) {
-      this.notify(err.message);
-      return null;
-    }
+    const res = await this.edits.row(poolId, step, "/api/pools/remove-step", { poolId, stepId });
+    if (res) this.open.delete(`${poolId}/${stepId}`);
+    return res;
   }
 
   // Clicks and changes on the lane, delegated from its container. True when the event was a
@@ -511,33 +522,29 @@ export class PoolCards {
     if (element.hasAttribute("data-pool-resets")) { this.chooseReset(element.dataset.poolResets); return true; }
     if (element.hasAttribute("data-pool-edit-account")) { this.editAccount(element.dataset.poolEditAccount); return true; }
     if (element.hasAttribute("data-pool-step-remove")) { await this.removeStep(poolId, stepId); return true; }
-    const stored = this.stored(poolId);
-    if (!stored) return true;
-    const pool = PoolCards.payload(stored);
-    const step = pool.steps.find((s) => s.id === stepId);
-    if (element.dataset.poolField === "contextAuto") {
-      pool.contextAuto = !!element.checked;
-    } else if (element.dataset.poolField === "contextLength") {
-      // Left blank is "I state nothing", not zero: the server drops the window.
-      pool.contextLength = String(element.value || "").trim();
-    } else if (element.dataset.poolField === "name") {
-      const name = String(element.value || "").trim();
-      if (!name || name === stored.name) return true;
-      pool.name = name;
-    } else if (element.dataset.stepField === "enabled" && step) {
-      // A step's one switch: off takes it out of the order. Named, so no other field a stray
-      // element names (the "Automatic selection" of the hand pick, before 1.3.463) gets written.
-      step.enabled = !!element.checked;
-    } else if (element.hasAttribute("data-pool-move")) {
-      const from = pool.steps.findIndex((s) => s.id === stepId), to = from + Number(element.dataset.poolMove);
-      if (from < 0 || to < 0 || to >= pool.steps.length) return true;
-      [pool.steps[from], pool.steps[to]] = [pool.steps[to], pool.steps[from]];
-    } else {
-      return true;
-    }
-    element.disabled = true;
-    try { await this.save(pool); } catch (err) { this.notify(err.message); element.disabled = false; }
+    const pool = this.stored(poolId), step = pool?.steps.find((s) => s.id === stepId);
+    const saving = pool && this.saving(element, pool, step);
+    if (!saving) return true;
+    element.disabled = true;   // saved, it is drawn anew with the board
+    await saving;
+    element.disabled = false;
     return true;
+  }
+
+  // The save an element of a pool's card asks for, or null: it asks for none. What the person said is read now, the pool it is said of — when the save's turn comes.
+  saving(element, pool, step) {
+    const { poolField, stepField, poolMove } = element.dataset, typed = String(element.value || "").trim(), on = !!element.checked;
+    if (poolField === "contextAuto") return this.save(pool.id, () => ({ contextAuto: on }));
+    // Left blank is "I state nothing", not zero: the server drops the window.
+    if (poolField === "contextLength") return this.save(pool.id, () => ({ contextLength: typed }));
+    if (poolField === "name") return this.save(pool.id, ({ name }) => ({ name: typed || name }));
+    // A step's one switch: off takes it out of the order. Named, so no other field a stray
+    // element names (the "Automatic selection" of the hand pick, before 1.3.463) gets written.
+    if (stepField === "enabled" && step) {
+      return this.save(pool.id, (now) => PoolEdits.still(now, step) && { steps: now.steps.map((s) => (s.id === step.id ? { ...s, enabled: on } : s)) });
+    }
+    const ids = pool.steps.map((s) => s.id), moved = poolMove && step ? ServerOrder.stepped(ids, step.id, Number(poolMove) > 0) : null;
+    return moved && this.sort(pool.id, moved, ids);
   }
 }
 
@@ -548,6 +555,7 @@ export class PoolCards {
 // cycle stays harmless. cloud.js re-exports POOL_CARDS under the same name for the page.
 export const POOL_CARDS = new PoolCards({
   apply: (top) => drawBoard(top),
+  read: () => knowPools(),
   addStep: (poolId) => POOL_STEPS.open(poolId),
   editAccount: (accountId) => openCloudAccountModal(accountId),
 });

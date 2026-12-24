@@ -1,6 +1,7 @@
 //! What the routes read from a request and how they end an answer: said once.
 
 use crate::app::App;
+use crate::common::stale_copy::StaleCopy;
 use crate::monitoring::MonitorSampler;
 use crate::topology::{RouterOutputs, TopologyState};
 use crate::web::Exchange;
@@ -55,6 +56,18 @@ impl Asked {
     pub fn board_after_write(app: &App) -> Result<Value, AppError> {
         RouterOutputs::follow(app);
         Self::board(app)
+    }
+
+    /// What a save made; none when it was refused because the page read an older copy: the page takes the board it should have read.
+    pub fn saved_or_stale<T>(app: &App, h: &mut Exchange<'_>, saved: Result<T, AppError>) -> Result<Option<T>, AppError> {
+        match saved {
+            Ok(made) => Ok(Some(made)),
+            Err(error) if StaleCopy::is(&error) => {
+                h.send_json(&json!({"error": error.message, "stale": true, "topology": Self::board(app)?}), 409);
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// Sends a write's `out` with the board after it (`board_after_write`), written without indentation as the board's own read is

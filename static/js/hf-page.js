@@ -24,11 +24,14 @@ import { TitleWords } from "./title-words.js";
 import { HfBench } from "./hf-bench.js";
 import { CAPABILITIES, HfCatalog, SIZE_BUCKETS, SORT_KEYS } from "./hf-catalog.js";
 import { HfComments } from "./hf-comments.js";
+import { HfDialog } from "./hf-dialog.js";
 import { HfDownloads } from "./hf-downloads.js";
 import { ShelfCopy, ShelfWords } from "./model-places.js";
 import { fetchQuestion as stagedQuestion, reportKeyFor, stagedPost } from "./staged-fetch.js";
 import { HfPaint } from "./hf-paint.js";
 import { HfRepoView } from "./hf-repo-view.js";
+import { initLanguage } from "./i18n.js";
+import { ModelDeletion } from "./model-deletion.js";
 import { ModelRating } from "./model-rating.js";
 import { FitHands, FitPicker, ModelFits, ModelFitsReading } from "./model-fits.js";
 import { StoreCard } from "./store-card.js";
@@ -42,43 +45,6 @@ const DISK_REFRESH_MS = 60000;
 const VERIFY_POLL_MS = 700;
 //: How long a message stays.
 const TOAST_MS = 4000;
-
-// The page's question dialog. Cancel, a click outside and Escape all answer no.
-export class HfDialog {
-  constructor(doc) {
-    this.doc = doc;
-  }
-
-  confirm(title, body, okLabel = hfT("deleteWord"), danger = true) {
-    return new Promise((resolve) => {
-      const overlay = this.doc.createElement("div");
-      overlay.className = "hf-confirm-overlay";
-      overlay.setAttribute("data-t", "hf-confirm");
-      overlay.innerHTML = `<div class="hf-confirm-box" role="dialog" aria-modal="true">`
-        + `<div class="hf-confirm-title">${escapeHtml(title)}</div>`
-        + (body ? `<div class="hf-confirm-body">${escapeHtml(body)}</div>` : "")
-        + `<div class="hf-confirm-actions"><button type="button" class="hf-confirm-cancel" data-t="hf-confirm-cancel">${escapeHtml(hfT("cancelWord"))}</button>`
-        + `<button type="button" class="hf-confirm-ok ${danger ? "danger" : "primary"}" data-t="hf-confirm-ok">${escapeHtml(okLabel)}</button></div></div>`;
-      const close = (value) => {
-        overlay.remove();
-        this.doc.removeEventListener("keydown", onKey, true);
-        resolve(value);
-      };
-      const onKey = (e) => {
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          close(false);
-        }
-      };
-      overlay.addEventListener("click", (e) => { if (e.target === overlay) close(false); });
-      overlay.querySelector(".hf-confirm-cancel").addEventListener("click", () => close(false));
-      overlay.querySelector(".hf-confirm-ok").addEventListener("click", () => close(true));
-      this.doc.addEventListener("keydown", onKey, true);
-      this.doc.body.appendChild(overlay);
-      overlay.querySelector(".hf-confirm-ok").focus();
-    });
-  }
-}
 
 export class HfPage {
   static boot(doc = document) {
@@ -473,7 +439,7 @@ export class HfPage {
         this.renderRepo();
         break;
       case "open-repo": this.select(target.dataset.repo); break;
-      case "delete": this.deleteLocal(id, JSON.parse(target.dataset.names || "[]")); break;
+      case "delete": this.deleteLocal(id, JSON.parse(target.dataset.names || "[]"), target); break;
       case "fetch-new": this.fetchNew(id, JSON.parse(target.dataset.paths || "[]"), target); break;
       case "checkpoint": {
         // The row the button names by its kind and its folder (issue #441); a button that names none downloads nothing.
@@ -759,27 +725,27 @@ export class HfPage {
     this.renderRepo();
   }
 
-  async deleteLocal(id, names) {
+  // The files `names` of a repository go from the models folder, every copy of each, by the one question and the one door of /models
+  // (model-deletion.js). First the page reads what may have changed since it opened: who names each file, and the language it speaks.
+  async deleteLocal(id, names, button) {
     if (!names.length) return;
-    if (!(await this.dialog.confirm(hfT("deleteLocalConfirm"), names.join("\n"), hfT("deleteWord"), true))) return;
-    const facts = this.catalog.repo(id);
-    for (const name of names) {
-      let answer;
-      try {
-        const response = await fetch(`/api/hf/local-file?repo=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`, { method: "DELETE" });
-        answer = await response.json();
-      } catch {
-        answer = { ok: false, error: hfT("networkError") };
-      }
-      if (!answer || !answer.ok) {
-        this.toast(hfT("deleteFailed", { err: (answer && answer.error) || "" }));
-        break;
-      }
-      if (facts.localNames) facts.localNames.delete(name);
-    }
-    this.renderList();
-    this.renderRepo();
-    this.refreshLocal(id);
+    const facts = this.catalog.repo(id), refresh = () => this.refreshLocal(id);
+    const show = ({ head, lines, paths }, ok, danger) => {
+      const [title, ...rest] = [head, ...lines].filter(Boolean);
+      return this.dialog.confirm(title, paths.join("\n"), ok, danger, { lines: rest, notice: !danger });
+    };
+    const deletion = new ModelDeletion({
+      button, refresh,
+      rows: () => names.flatMap((name) => facts.localFiles[name]?.copies || []),
+      ask: (question) => show(question, hfT("deleteWord"), true),
+      tell: (notice) => show(notice, notice.ok, false),
+      toast: (words) => this.toast(words),
+      failed: (error) => this.toast(hfT("deleteFailed", { err: error.status ? error.message : hfT("networkError") })),
+    });
+    deletion.hold(true);
+    await Promise.all([refresh(), initLanguage(hfText.lang)]);
+    deletion.hold(false);
+    await deletion.run();
   }
 
   // ── the token ─────────────────────────────────────────────────────────────

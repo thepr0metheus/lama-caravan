@@ -81,6 +81,7 @@ impl<'app> SettingsBundle<'app> {
     const CONFIG: &'static str = "controller-config";
     const ADMIN: &'static str = "admin-state";
     const PROXIES: &'static str = "agent-proxies";
+    const POOLS: &'static str = "cloud-providers";
 
     /// The view.
     pub fn of(app: &'app App) -> Self {
@@ -98,7 +99,7 @@ impl<'app> SettingsBundle<'app> {
             SettingsFile { name: Self::CONFIG, path: paths.start_script.clone() },
             SettingsFile { name: Self::ADMIN, path: paths.admin_state_file.clone() },
             SettingsFile { name: Self::PROXIES, path: paths.agent_proxy_config_file.clone() },
-            SettingsFile { name: "cloud-providers", path: paths.cloud_providers_file.clone() },
+            SettingsFile { name: Self::POOLS, path: paths.cloud_providers_file.clone() },
             SettingsFile { name: "model-catalog", path: paths.model_catalog_file.clone() },
         ]
     }
@@ -330,6 +331,41 @@ mod tests {
             (json!("Box"), None, json!({"ncpu": 8})),
             "one that carries it replaces the record: what the machine is, and no figure until its next report"
         );
+    }
+
+    #[test]
+    fn an_import_of_the_pools_waits_for_a_change_of_them_and_is_not_undone_by_it() {
+        let folder = TestFolder::new("settings-import-pools");
+        let app = TestApp::over(&folder.path, &[]);
+        let cloud = crate::cloud::data::CloudData::of(&app);
+        let named = |name: &str| json!([{"id": "p", "name": name, "steps": []}]);
+        let put = |name: &str| {
+            cloud
+                .change(|data| {
+                    Coerce::put(data, "pools", named(name));
+                    Ok(())
+                })
+                .unwrap();
+        };
+        put("Imported");
+        let bundle = SettingsBundle::of(&app).export(false).unwrap();
+        put("Before");
+        std::thread::scope(|scope| {
+            cloud
+                .change(|data| {
+                    let held = std::fs::read(&app.paths.cloud_providers_file).unwrap();
+                    scope.spawn(|| SettingsBundle::of(&app).apply(&bundle, "").unwrap());
+                    // An import that does not wait writes the file now, and this change writes its own copy over it.
+                    let start = std::time::Instant::now();
+                    while start.elapsed().as_millis() < 500 && std::fs::read(&app.paths.cloud_providers_file).unwrap() == held {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    Coerce::put(data, "pools", named("Edited meanwhile"));
+                    Ok(())
+                })
+                .unwrap();
+        });
+        assert_eq!(cloud.load()["pools"], named("Imported"), "the import came last, and what it brought stands");
     }
 
     #[test]

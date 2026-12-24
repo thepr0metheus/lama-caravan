@@ -7,9 +7,10 @@ use super::dsl::RouterDsl;
 use super::service::{ListeningPorts, Services};
 use crate::app::App;
 use crate::common::entry::{BuiltinClient, ClientNameWord, EntryDoor};
+use crate::common::stale_copy::{Revision, StaleCopy};
 use crate::store::proxies::ProxyDoor;
-use net::{Randomness, Sha256};
-use rules::{AppError, ClientDeny, Coerce, PythonJson};
+use net::Randomness;
+use rules::{AppError, ClientDeny, Coerce};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,7 +18,6 @@ mod checks;
 pub use checks::KeyAudit;
 pub use checks::PortInputs;
 pub use checks::ProxyRevisions;
-pub use checks::StaleCopy;
 
 mod outputs;
 
@@ -76,12 +76,7 @@ impl<'app> ProxiesConfig<'app> {
 
     /// Refuses a save made from an older version of the list `name` than `payload` holds: `seen` is the version the page was shown.
     fn check_revision(payload: &Value, name: &str, seen: Option<&Value>) -> Result<(), AppError> {
-        let seen = seen.filter(|seen| Coerce::truthy(Some(*seen)));
-        let current = ProxyRevisions::of(payload);
-        if seen.is_some_and(|seen| Some(Coerce::str_of(Some(seen)).as_str()) != current.get(name).and_then(Value::as_str)) {
-            return Err(StaleCopy::refusal(name));
-        }
-        Ok(())
+        if StaleCopy::is_other(payload.get(name), seen) { Err(StaleCopy::refusal(name)) } else { Ok(()) }
     }
 
     /// The document, normalised.

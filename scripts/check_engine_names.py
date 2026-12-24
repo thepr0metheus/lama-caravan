@@ -360,7 +360,7 @@ STILL_NAMED = [
                "voice-clone", Why.FORM),
     StillNamed("static/js/model-disk.js", "strata", Why.STRATA_COPIES, at=('data-t="node-strata"',)),
     StillNamed("static/js/model-jobs.js", "llama-server", Why.DEFAULT, at=('? "custom" : "llama-server"',)),
-    StillNamed("static/js/models-page.js", "strata", Why.STRATA_COPIES, at=("res.strata",)),
+    StillNamed("static/js/model-deletion.js", "strata", Why.STRATA_COPIES, at=("this.said.strata",), was="static/js/models-page.js"),
     StillNamed("static/js/system-panels.js", "vllm", Why.VLLM_BEFORE),
     # The card of a cell was one function of topology-nodes.js (#687): its engine words stand in one class, `BoardEngines`, and the files of the card ask it.
     StillNamed("static/js/board-engines.js", "llama-server prism seamless translate vllm", Why.NODE, was="static/js/topology-nodes.js"),

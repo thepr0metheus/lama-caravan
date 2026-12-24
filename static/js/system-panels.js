@@ -10,6 +10,7 @@ import { AgentAccessPanel } from "./agent-access-panel.js";
 import { appConfirm, settleAppConfirm } from "./dialogs.js";
 import { helpTip, lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
+import { DialogDeletion } from "./model-deletion.js";
 import { setState, state, ui } from "./state.js";
 import { EngineGroups } from "./engine-groups.js";
 import { PackageStanding } from "./package-standing.js";
@@ -90,23 +91,13 @@ export function bindModelGc() {
     document.querySelectorAll("[data-gc-file]").forEach((el) => { el.checked = true; });
     $("modelGcList").dispatchEvent(new Event("change"));
   });
-  $("modelGcDelete")?.addEventListener("click", async () => {
-    const files = [...document.querySelectorAll("[data-gc-file]:checked")].map((el) => el.dataset.gcFile);
-    if (!files.length) return;
-    if (!(await appConfirm(t("gcConfirm", { count: String(files.length) }), { confirmLabel: t("gcDelete") }))) return;
-    const btn = $("modelGcDelete");
-    btn.disabled = true; btn.classList.add("btn-busy");
-    try {
-      const res = await api("/api/models/gc", { method: "POST", body: JSON.stringify({ files }) });
-      toast(t("gcFreed", { gb: String(res.freedGb) }));
-      openModelGcModal();
-      api("/api/controller-info").then(renderControllerInfo).catch(() => {});
-    } catch (err) {
-      toast(err.message);
-    } finally {
-      btn.disabled = false; btn.classList.remove("btn-busy");
-    }
-  });
+  const picked = () => [...document.querySelectorAll("[data-gc-file]:checked")].map((el) => ({ path: el.dataset.gcFile, sizeBytes: Number(el.dataset.gcSize) }));
+  const refresh = () => {
+    api("/api/controller-info").then(renderControllerInfo).catch(() => {});
+    return openModelGcModal();
+  };
+  const deletion = new DialogDeletion({ rows: picked, refresh, button: $("modelGcDelete") });
+  $("modelGcDelete")?.addEventListener("click", () => (picked().length ? deletion.run() : undefined));
 }
 
 // ── Security panel: accounts, sessions, fleet token ─────────────────────────

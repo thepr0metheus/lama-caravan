@@ -39,7 +39,7 @@ impl HfRoutes {
             ("/api/hf/token", Self::set_token),
             ("/api/hf/favorites", Self::set_favorites),
         ],
-        delete: &[("/api/hf/local-file", Self::delete_local)],
+        delete: &[],
     };
 
     fn masked(token: &str) -> Value {
@@ -294,11 +294,5 @@ impl HfRoutes {
             }
             Journalled::accepted(app, h, id, data, author);
         })
-    }
-
-    fn delete_local(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
-        let (repo, name) = (Self::repo_param(h), h.parsed.param_or("name", ""));
-        h.ok(&HubBrowser::of(app).local_delete(&repo, Coerce::strip(&name)));
-        Ok(())
     }
 }

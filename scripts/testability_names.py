@@ -255,9 +255,9 @@ COMPOSED = {
     # static/js/model-moves.js — the short list of libraries a ⇢ opens, set
     # through dataset.t on the element it builds
     "models-move-menu": "model-moves.js: showMenu sets menu.dataset.t",
-    # static/js/hf-page.js — the page's question dialog, set through
+    # static/js/hf-dialog.js — the /hf page's own window, set through
     # setAttribute on the overlay it builds
-    "hf-confirm": "hf-page.js: HfDialog.confirm sets data-t on the overlay",
+    "hf-confirm": "hf-dialog.js: HfDialog.confirm sets data-t on the overlay",
     # static/js/form.js — one per config tab, set on the constructed button
     "cell-config-tab": "form.js: renderFields sets data-t on each tab button",
     "cell-remote-translate-model": "index.html: NLLB model field (remote form)",

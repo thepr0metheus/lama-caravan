@@ -101,7 +101,7 @@ export class StepCarry {
     this.scroller = scroller;   // (the list carried in) → the element that scrolls, or none: the window
     this.sway = sway;           // px the card may go to either side of where it stands: a column that scrolls cuts what stands out of it
     this.onMove = onMove;       // () → after each step of a carry: Routing measures its cables again
-    this.onSort = onSort;   // (ownerId, ids) → a promise: the order a carry left behind; null — the controller did not keep it
+    this.onSort = onSort;   // (ownerId, ids, from) → a promise: the order a carry left behind, and the one it was carried from; null — the controller did not keep it
     this.onRest = onRest;   // () → nothing is in the hand and every order is answered: what `busy` held back may be drawn
     this.win = win;
     this.doc = doc;
@@ -336,7 +336,7 @@ export class StepCarry {
       const [first] = this.changes;
       let kept = null;
       try {
-        kept = await this.onSort(first.owner, first.after);
+        kept = await this.onSort(first.owner, first.after, first.before);
       } catch (err) {
         globalThis.console?.error?.("step-carry: the new order was not saved", err);
       }
@@ -362,6 +362,14 @@ export class StepCarry {
     }
     this.lay(list, order);
     this.settle();   // the seat in the hand may have moved: its card stays under the pointer
+  }
+
+  // The page is left: what has been let go is told now, not when the glide or the keyboard's wait is over. Whether an order waits here still, for the answer
+  // to the one before it: nobody but the hand knows of it.
+  leave() {
+    this.touchdown?.();
+    this.flush();
+    return this.changes.length > 1;
   }
 
   // On every way out the lane is free to draw again, once the event that ended the carry is over: a click may follow it.

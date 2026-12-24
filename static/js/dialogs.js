@@ -198,6 +198,8 @@ function openDialog(message, opts, mode) {
     btn.classList.toggle("danger", !asks && opts.danger !== false);
     // "Cancel", unless the dialog says what not answering means ("Not now").
     $("confirmCancel").textContent = opts.cancelLabel || t("cancel");
+    // opts.notice: words to read, with nothing to answer — the one button closes them (#762).
+    $("confirmCancel").hidden = opts.notice === true;
     ui.pendingConfirm = () => settleAppConfirm(true);
     $("confirmOverlay").hidden = false;
     $("confirmText").scrollTop = 0; // Each warning starts with its own first line (#733).
@@ -399,8 +401,9 @@ export function settleAppConfirm(ok) {
   const meta = $("confirmMeta");
   if (meta) { meta.hidden = true; meta.innerHTML = ""; }
   $("confirmDelete").classList.remove("danger");
-  // Legacy openers write the fields but not this caption: it goes back.
+  // Legacy openers write the fields but not this caption: it goes back, and so does the button a notice does without.
   $("confirmCancel").textContent = t("cancel");
+  $("confirmCancel").hidden = false;
   // Legacy openers (backup delete, service action, save/restart) write the
   // dialog fields directly and expect the destructive look.
   $("confirmOverlay").querySelector(".modal").dataset.tone = "danger";

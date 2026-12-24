@@ -1550,7 +1550,8 @@ fn the_ggufs_of_a_repositorys_folder_are_read_by_name() {
     assert_eq!(got["localNames"], json!(["mtp-gemma-4-31B-it.gguf", "twin.gguf"]));
     let row = &got["localFiles"]["mtp-gemma-4-31B-it.gguf"];
     let path = app.models_dir().join("gemma-4-31B-it-GGUF/unsloth/default/mtp-gemma-4-31B-it.gguf");
-    assert_eq!(row, &json!({"size": 267, "mtime": 1_780_100_000, "path": path.to_string_lossy()}));
+    let copy = json!({"path": "gemma-4-31B-it-GGUF/unsloth/default/mtp-gemma-4-31B-it.gguf", "sizeBytes": 267, "referencedBy": [], "readBy": []});
+    assert_eq!(row, &json!({"size": 267, "mtime": 1_780_100_000, "path": path.to_string_lossy(), "copies": [copy]}));
 }
 
 #[test]
@@ -1576,12 +1577,14 @@ fn local_files_name_shelf_copies_by_library_path_even_after_a_machine_goes_offli
         );
     });
     let browser = HubBrowser::of(&app);
+    let copy = |path: &str, size: i64| json!({"path": path, "sizeBytes": size, "referencedBy": [], "readBy": []});
     let want = json!({
         "x-00001-of-00002.gguf": {"size": 20, "mtime": 1_780_200_000, "path": app.models_dir().join(part),
             "alsoOn": [{"hostId": "sky", "host": "Sirius", "shelf": "work", "dir": "/ssd", "name": "M/a/Q8",
-                        "bytes": 40, "complete": true, "inUse": false}], "alsoCut": true},
+                        "bytes": 40, "complete": true, "inUse": false}], "alsoCut": true,
+            "copies": [copy("M/a/Q4/x-00001-of-00002.gguf", 10), copy(part, 20)]},
         "other.gguf": {"size": 4, "mtime": 1_780_200_000, "path": app.models_dir().join("M/a/Q80/other.gguf"),
-            "alsoOn": [], "alsoCut": true}
+            "alsoOn": [], "alsoCut": true, "copies": [copy("M/a/Q80/other.gguf", 4)]}
     });
     assert_eq!(browser.local_check("a/M")["localFiles"], want);
     clock.pass(86_400);
@@ -1608,7 +1611,7 @@ fn a_name_in_two_quants_is_the_newer_file_whichever_was_walked_first() {
 }
 
 #[test]
-fn a_file_that_cannot_be_looked_at_is_named_with_an_empty_record_and_no_size() {
+fn a_file_that_cannot_be_looked_at_is_named_with_no_size() {
     let (_folder, app) = local_stand("dead-link");
     let quant = app.models_dir().join("M/a/Q4");
     std::fs::create_dir_all(&quant).unwrap();
@@ -1617,7 +1620,12 @@ fn a_file_that_cannot_be_looked_at_is_named_with_an_empty_record_and_no_size() {
     put(&app, "M/a/Q8/beside.gguf", 5, 1_780_000_000);
     let got = HubBrowser::of(&app).local_check("a/M");
     assert_eq!(got["localNames"], json!(["beside.gguf", "dead.gguf"]));
-    assert_eq!(got["localFiles"]["dead.gguf"], json!({}), "that is NOT the same as on the hub: the rule reads it as unknown");
+    let dead = &got["localFiles"]["dead.gguf"];
+    assert_eq!(
+        (dead.get("size"), dead.get("mtime"), dead.get("path")),
+        (None, None, None),
+        "that is NOT the same as on the hub: the rule reads it as unknown"
+    );
     assert_eq!(got["localFiles"]["beside.gguf"]["size"], json!(5), "a copy that can be read wins over one that cannot");
 }
 
@@ -1739,22 +1747,55 @@ fn libraries_say_this_repositorys_ggufs_with_one_entry_per_library_that_holds_it
     );
 }
 
+/// What the page asks about before it deletes (#762): every copy of a name by its own path, with its size, who loses something when it goes
+/// and who of them reads it now. The page's own door of before took the copies of every quant while its question named one file, and asked
+/// nobody who names them.
 #[test]
-fn deleting_a_downloaded_file_stays_inside_the_repositorys_folder() {
-    let (_folder, app) = local_stand("delete");
-    put(&app, "M/a/Q4/x.gguf", 1, 1_780_000_000);
-    put(&app, "M/a/Q8/x.gguf", 1, 1_780_000_000);
-    put(&app, "M/b/Q4/x.gguf", 1, 1_780_000_000);
-    let browser = HubBrowser::of(&app);
-    assert_eq!(browser.local_delete("a/M", "../x.gguf"), json!({"ok": false, "error": "invalid filename"}));
-    assert_eq!(browser.local_delete("a/M", ".x.gguf"), json!({"ok": false, "error": "invalid filename"}));
-    assert_eq!(browser.local_delete("a/M", ""), json!({"ok": false, "error": "missing repo or filename"}));
-    assert_eq!(browser.local_delete("a/None", "x.gguf"), json!({"ok": false, "error": "repo folder not found"}));
-    assert_eq!(browser.local_delete("a/M", "y.gguf"), json!({"ok": false, "error": "file not found"}));
-    assert_eq!(browser.local_delete("a/M", "x.gguf"), json!({"ok": true}));
-    let models = app.models_dir();
-    assert!(!models.join("M/a").exists(), "both quants of the name went, and the empty folders with them");
-    assert!(models.join("M/b/Q4/x.gguf").is_file(), "another author's copy stays");
+fn every_copy_of_a_name_is_said_with_the_assemblies_that_name_it() {
+    let folder = TestFolder::new("hf-local-copies");
+    let now = 8_640_000;
+    let app = TestApp::with_clock(&folder.path, &[], crate::tests::HandClock::at(now));
+    put(&app, "M/a/Q4/twin.gguf", 10, 1_780_000_000);
+    put(&app, "M/a/Q8/twin.gguf", 20, 1_780_200_000);
+    put(&app, "M/a/Q8/big-00001-of-00002.gguf", 30, 1_780_000_000);
+    put(&app, "M/a/Q8/big-00002-of-00002.gguf", 40, 1_780_000_000);
+    std::os::unix::fs::symlink("nowhere.gguf", app.models_dir().join("M/a/Q4/dead.gguf")).unwrap();
+    let slot = |id: &str, config: Value| json!({"id": id, "hostId": "box", "config": config});
+    app.admin.saving(|doc| {
+        doc.insert(
+            "topology".into(),
+            json!({
+                "serverSlots": {
+                    "c3f9a02b1": slot("c3f9a02b1", json!({"MODEL_FILE": "N/n.gguf", "MMPROJ_FILE": "M/a/Q8/twin.gguf"})),
+                    "c0badcafe": slot("c0badcafe", json!({"MODEL_FILE": "M/a/Q8/big-00001-of-00002.gguf"})),
+                },
+                "hosts": {"box": {"lastSeen": now, "llamaNodes": [
+                    {"id": "c3f9a02b1", "running": true}, {"id": "c0badcafe", "running": false, "phase": "stopped"},
+                ]}},
+            }),
+        );
+    });
+    let got = HubBrowser::of(&app).local_check("a/M");
+    let copies = |name: &str| got["localFiles"][name]["copies"].clone();
+    let copy = |path: &str, size: Value, by: Value, read_by: Value| json!({"path": path, "sizeBytes": size, "referencedBy": by, "readBy": read_by});
+    assert_eq!(
+        copies("twin.gguf"),
+        json!([
+            copy("M/a/Q4/twin.gguf", json!(10), json!([]), json!([])),
+            copy("M/a/Q8/twin.gguf", json!(20), json!(["box:c3f9a02b1"]), json!(["box:c3f9a02b1"])),
+        ]),
+        "the name's row is one file, and its deletion takes two"
+    );
+    assert_eq!(
+        copies("big-00002-of-00002.gguf"),
+        json!([copy("M/a/Q8/big-00002-of-00002.gguf", json!(40), json!(["box:c0badcafe"]), json!([]))]),
+        "a part is its model's: the assembly names the first, and it does not read now"
+    );
+    assert_eq!(
+        copies("dead.gguf"),
+        json!([copy("M/a/Q4/dead.gguf", json!("nowhere.gguf".len()), json!([]), json!([]))]),
+        "a link goes as a link, so it frees what a link weighs"
+    );
 }
 
 #[test]
@@ -1890,18 +1931,6 @@ fn a_downloaded_basalt_is_on_disk_the_same_as_a_gguf() {
     let row = &got["localFiles"]["Qwen3.8-FN-UD-IQ1_S.basalt"];
     assert_eq!(row["size"], json!(700));
     assert_eq!(row["mtime"], json!(1_780_100_000));
-}
-
-#[test]
-fn local_delete_takes_a_basalt_and_leaves_other_files() {
-    let (_folder, app) = local_stand("basalt-delete");
-    put(&app, "M/a/IQ1_S/x.basalt", 7, 1_780_000_000);
-    put(&app, "M/a/IQ1_S/notes.txt", 3, 1_780_000_000);
-    let browser = HubBrowser::of(&app);
-    assert_eq!(browser.local_delete("a/M", "x.basalt"), json!({"ok": true}));
-    assert!(!app.models_dir().join("M/a/IQ1_S/x.basalt").exists());
-    assert!(app.models_dir().join("M/a/IQ1_S/notes.txt").exists(), "a text file is not a weight to delete");
-    assert_eq!(browser.local_delete("a/M", "notes.txt"), json!({"ok": false, "error": "file not found"}));
 }
 
 #[test]

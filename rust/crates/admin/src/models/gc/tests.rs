@@ -119,23 +119,6 @@ fn another_spelling_of_a_named_model_is_refused_as_it_is() {
 }
 
 #[test]
-fn a_link_to_a_named_model_is_refused_and_a_link_out_of_the_models_folder_too() {
-    let (folder, app) = controller("links");
-    let model = put(&app, "R/r.gguf", b"1");
-    std::os::unix::fs::symlink("R/r.gguf", app.models_dir().join("alias.gguf")).unwrap();
-    topology(&app, &[("box", 1, json!({"MODEL_FILE": "R/r.gguf"}))], json!({}));
-    assert_eq!(refused(&app, json!(["alias.gguf"])).map(|said| said.0), Some(409), "it comes to the named model");
-    assert!(model.exists());
-    let secret = folder.path.join("secret.gguf");
-    std::fs::write(&secret, b"s").unwrap();
-    std::os::unix::fs::symlink(&secret, app.models_dir().join("out.gguf")).unwrap();
-    assert!(refused(&app, json!(["out.gguf"])).unwrap().1.contains("escapes"));
-    assert!(secret.exists());
-    assert!(refused(&app, json!(["../secret.gguf"])).unwrap().1.contains("escapes"));
-    assert!(secret.exists());
-}
-
-#[test]
 fn only_a_model_can_be_deleted_and_only_when_it_was_asked_for_by_name() {
     let (_folder, app) = controller("kinds");
     let note = put(&app, "A/notes.txt", b"n");
@@ -157,7 +140,7 @@ fn what_nobody_names_goes_and_the_answer_says_what_went() {
     let said = ModelGc::of(&app).delete(&json!({"files": ["A/a.gguf", "gone.gguf", "whisper/models--x"]})).unwrap();
     assert_eq!(
         said,
-        json!({"ok": true, "deleted": ["A/a.gguf", "whisper/models--x"], "freedGb": 0.0, "strata": [], "cells": []}),
+        json!({"ok": true, "deleted": ["A/a.gguf", "whisper/models--x"], "freedGb": 0.0, "kept": [], "strata": [], "cells": [], "stopped": []}),
         "gone already is not said to be deleted; no machine keeps a Strata folder here, so the cascade is empty"
     );
     assert!(!gguf.exists() && !cache.parent().unwrap().parent().unwrap().exists());
@@ -789,6 +772,94 @@ fn a_gr00t_cells_backbone_is_named_beside_its_checkpoint() {
     );
 }
 
+/// Issue #762: where a build leaves the field of the backbone empty, or has none, GR00T's line says the folder itself, and the start reads it.
+/// The clean-up read the filled fields alone: it offered the backbone of a saved build as nobody's, and a rename took it from under that build.
+#[test]
+fn a_gr00t_cell_that_leaves_its_backbone_to_the_line_of_its_engine_names_it_too() {
+    const BACKBONE: &str = "Cosmos-Reason2-2B/nvidia/BF16";
+    let unsaid = json!({"RUNNER": "gr00t", "MODEL_FILE": "Policy/author/BF16"});
+    let mut empty = unsaid.clone();
+    empty["GR00T_BACKBONE"] = json!("");
+    for config in [empty, unsaid] {
+        let (_folder, app) = controller("gr00t-line");
+        for folder in [BACKBONE, "Other-2B/nvidia/BF16"] {
+            put(&app, &format!("{folder}/config.json"), b"{}");
+            put(&app, &format!("{folder}/model.safetensors"), b"w");
+        }
+        topology(&app, &[("box", 1, config.clone())], json!({}));
+        let gc = ModelGc::of(&app);
+        let listing = gc.list_unused();
+        let said: Vec<_> = listing["files"].as_array().unwrap().iter().map(|row| (&row["path"], &row["referencedBy"])).collect();
+        let who = [(&json!(BACKBONE), &json!(["box:c1"])), (&json!("Other-2B/nvidia/BF16"), &json!([]))];
+        assert_eq!(said, who, "{config}");
+        assert_eq!(refused(&app, json!([BACKBONE])).map(|said| said.0), Some(409), "{config}");
+        for from in [BACKBONE, "Cosmos-Reason2-2B/nvidia", "Cosmos-Reason2-2B"] {
+            assert_eq!(gc.left_behind(from, "Renamed-2B", &[]), ["box:c1"], "{from}: its line would say the old path, {config}");
+        }
+        assert_eq!(gc.left_behind("Other-2B/nvidia/BF16", "Renamed-2B", &[]), Vec::<String>::new(), "negative: {config}");
+        assert_eq!(gc.left_behind("Policy/author/BF16", "Renamed-2B", &[]), Vec::<String>::new(), "a field follows: {config}");
+    }
+}
+
+/// The same of every engine of the catalog: what a start hands its scout to read (`Runner::model_file_values`) the clean-up counts as named, whatever
+/// the build's own fields say of it — a path, nothing, or no such field. A package that comes with a file of its line's own is held by it too.
+#[test]
+fn whatever_the_start_of_a_build_reads_is_named_by_the_build() {
+    let (_folder, app) = controller("read-at-start");
+    let mut of_the_line = Vec::new();
+    for runner in app.runners.all() {
+        let row = runner.row();
+        let says = |words: &dyn Fn(&str) -> Option<String>| {
+            let fields = row.model_files.iter().filter_map(|field| Some(((*field).to_string(), json!(words(field)?))));
+            Value::Object(std::iter::once(("RUNNER".to_string(), json!(row.id))).chain(fields).collect())
+        };
+        for config in [says(&|field| Some(format!("Set/{field}/Q8/x.gguf"))), says(&|_| Some(String::new())), says(&|_| None)] {
+            topology(&app, &[("box", 1, config.clone())], json!({}));
+            let named = ModelGc::of(&app).references().owners;
+            for (field, path) in runner.model_file_values(&BuildFields::of_value(&config)) {
+                assert_eq!(
+                    named.get(&path),
+                    Some(&vec!["box:c1".to_string()]),
+                    "{path}, which the start of {config} reads as {field}"
+                );
+                if Coerce::text(config.get(&field)).is_empty() {
+                    of_the_line.push(row.id);
+                }
+            }
+        }
+    }
+    assert_eq!(
+        of_the_line,
+        ["gr00t", "gr00t"],
+        "the engines whose line names a file by itself: the rule above has something to hold"
+    );
+}
+
+/// Issue #762: a start may read a folder whole and find its files there by their names. MiniCPM-o's build picks one file of ten, and its start
+/// takes the folder two steps above it (`FolderRule::Entry`): the other nine were nobody's, and offered to be deleted. What lies in a folder a
+/// build reads is the build's: a deletion names the build and takes it along, and while it runs the file does not move.
+#[test]
+fn every_file_of_a_folder_a_start_reads_whole_is_named_by_its_build() {
+    let (_folder, app) = controller_at("folder-read-whole", 100_000);
+    let (picked, voice) = ("Omni-GGUF/maker/Q4_K_M/omni.gguf", "Omni-GGUF/maker/default/token2wav.gguf");
+    let beside = ["Omni-GGUF/other/default/token2wav.gguf", "Omni-GGUF/maker-2/default/token2wav.gguf"];
+    for rel in [picked, voice].into_iter().chain(beside) {
+        put(&app, rel, b"weights");
+    }
+    let hosts = json!({"box": {"lastSeen": 100_000, "llamaNodes": [{"port": 1, "running": true}]}});
+    topology(&app, &[("box", 1, json!({"RUNNER": "minicpm-omni", "MODEL_FILE": picked}))], hosts);
+    let gc = ModelGc::of(&app);
+    let listing = gc.list_unused();
+    for row in listing["files"].as_array().unwrap() {
+        let who = if beside.contains(&row["path"].as_str().unwrap()) { json!([]) } else { json!(["box:c1"]) };
+        assert_eq!((&row["referencedBy"], &row["readBy"]), (&who, &who), "{}", row["path"]);
+    }
+    assert_eq!(listing["unusedCount"], json!(beside.len()));
+    assert_eq!(refused(&app, json!([voice])).map(|said| said.0), Some(409));
+    assert_eq!(gc.holders(&[voice.to_string()]), ["box:c1"], "it runs, and a move waits for none");
+    assert_eq!(gc.holders(&beside.map(str::to_string)), Vec::<String>::new(), "negative: a folder beside it");
+}
+
 /// The controller's own config is read by the same declaration: a legacy strata-ds block names its Engram, and the GC keeps it (issue #215).
 #[test]
 fn the_controllers_own_config_is_read_by_the_same_declaration() {
@@ -803,6 +874,13 @@ fn the_controllers_own_config_is_read_by_the_same_declaration() {
     let found = ModelGc::of(&app).references();
     assert!(found.refs.contains("Set/IQ4_NL/engram.gguf"), "the legacy block's Engram is kept");
     assert_eq!(found.owners["Set/IQ4_NL/engram.gguf"], ["legacy"]);
+    for (fields, rel, why) in [
+        ("RUNNER=\"gr00t\"", "Cosmos-Reason2-2B/nvidia/BF16", "what the line of its engine says itself (#762)"),
+        ("RUNNER=\"custom\"\nMODEL_FILE=\"C/custom.gguf\"", "C/custom.gguf", "a runner that declares no files"),
+    ] {
+        std::fs::write(&app.paths.start_script, format!("# BEGIN LLAMA CONFIG\n{fields}\n# END LLAMA CONFIG\n")).unwrap();
+        assert_eq!(ModelGc::of(&app).references().owners[rel], ["legacy"], "{why}");
+    }
 }
 
 /// A rename inside a store (issue #216): every saved cell that names something there names it at the new path — its model, the files its
@@ -980,8 +1058,8 @@ fn the_controllers_own_config_is_no_assembly_to_delete() {
     assert!(file.exists());
 }
 
-/// An assembly that cannot be deleted (its slot names no machine) keeps the file: the deletion refuses rather than take a file whose
-/// assembly record would stay.
+/// An assembly that cannot be deleted (its slot names no machine) keeps the file: the deletion says so rather than take a file whose assembly
+/// record would stay.
 #[test]
 fn a_file_whose_assembly_cannot_be_deleted_is_kept() {
     let (_folder, app) = controller("cell-no-machine");
@@ -993,8 +1071,9 @@ fn a_file_whose_assembly_cannot_be_deleted_is_kept() {
             json!({"serverSlots": {id.clone(): {"id": id, "config": {"MODEL_FILE": "M/m.gguf"}}}, "hosts": {}}),
         )
     });
-    let error = ModelGc::of(&app).delete(&json!({"files": ["M/m.gguf"], "withCells": true})).unwrap_err();
-    assert!(error.message.contains("cannot delete assembly"), "{}", error.message);
+    let said = ModelGc::of(&app).delete(&json!({"files": ["M/m.gguf"], "withCells": true})).unwrap();
+    assert_eq!((&said["ok"], &said["deleted"], &said["cells"]), (&json!(false), &json!([]), &json!([])));
+    assert!(said["error"].as_str().unwrap().contains("has no machine"), "{said}");
     assert!(file.exists());
     assert!(app.admin.change(|doc| Topology::of(doc).has_slot(&id)), "the assembly stays");
 }

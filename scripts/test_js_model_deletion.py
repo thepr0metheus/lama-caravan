@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Snapshot of static/js/model-deletion.js — the one question before model files are deleted, and what came of it (issue #762).
+
+/models, /system and /hf delete through it, as the controller has one door for a deletion (POST /api/models/gc). Pinned by value:
+the question names how many files go and what they weigh, each assembly that names one of them once, and that a running one is stopped
+first; a file the controller's own launch config names stays, is named before the press and is not asked to go; the request says the
+files and the very assemblies the question named. A refusal `stale` reads the page's list again and asks again, with the assembly
+that came to name a file; a list with nothing left in it is a notice and no request. What came of it is one toast, and a window
+where something stayed: what went, each path that stayed with its reason under it — by its key in the page's language, by the
+controller's own words where it has none —, and the assemblies stopped for nothing. A request that failed is said by the page, and the
+list is read again either way.
+
+DialogDeletion is the same in the confirm window and the toast that /models and /system share.
+
+Run: python3 scripts/test_js_model_deletion.py
+"""
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _js_pins import run  # noqa: E402
+
+PREAMBLE = r"""
+import "./_js_globals.mjs";
+import { pathToFileURL } from "node:url";
+const load = (name) => import(pathToFileURL(`${process.env.JS_ROOT}/${name}`).href);
+const { DialogDeletion, ModelDeletion } = await load("model-deletion.js");
+const { setLang } = await load("i18n.js");
+const GB = 2 ** 30, GC = "/api/models/gc";
+const row = (path, gb, by = [], reads = []) => ({ path, sizeBytes: gb * GB, referencedBy: by, readBy: reads });
+const TALK = row("Talk/maker/Q8/talk.gguf", 8, ["box:c1", "gpu:c2"], ["box:c1"]), SIGHT = row("Talk/maker/Q8/sight.gguf", 1, ["box:c1"], ["box:c1"]);
+const FREE = row("Free/maker/Q4/free.gguf", 4), OWN = row("Old/maker/Q4/old.gguf", 2, ["legacy", "box:c3"], ["box:c3"]);
+const cell = (hostId, cellId) => ({ hostId, cellId });
+const STALE = { __status: 409, error: "the assemblies that name x changed", stale: true };
+const gone = (more = {}) => ({ ok: true, deleted: ["x"], freedGb: 4, kept: [], cells: [], stopped: [], strata: [], ...more });
+// Everything the page is asked for, in order, and what its person presses, yes by itself. `lists`: what the page reads, one after another, the
+// last one staying; each page has its own, so that a reading nobody waited for cannot change the list of the next pin.
+let did, presses;
+const ended = (asked) => { if (asked.length > 50) throw new Error("the questions have no end"); };
+const page = (lists) => ({
+  rows: () => lists[0],
+  refresh: async () => { did.push("refresh"); for (let turn = 0; turn < 9; turn++) await null; if (lists.length > 1) lists.shift(); },
+  ask: async (question) => { did.push(["ask", question]); ended(did); return presses.length ? presses.shift() : true; },
+  tell: async (notice) => { did.push(["tell", notice]); },
+  toast: (words) => { did.push(["toast", words]); },
+  failed: (error) => { did.push(["failed", error.message, error.status]); },
+  button: { classList: { toggle: (_, on) => { did.push(on ? "busy" : "free"); } } },
+});
+// The presses of a person over `picked`, the lists read afterwards, and the controller's answers one after another.
+const deletion = async (picked, answers, ...later) => {
+  let at = 0;
+  __fetchReply[GC] = () => answers[Math.min(at++, answers.length - 1)];
+  await new ModelDeletion(page([picked, ...later])).run();
+  return { did, sent: __fetchCalls.filter((call) => call.path === GC).map((call) => [call.method, JSON.parse(call.body)]) };
+};
+const reset = () => { did = []; presses = []; __fetchCalls.length = 0; globalThis.__fetchReply = {}; globalThis.__stubReturns = {}; };
+"""
+
+
+def J(value):
+    return json.dumps(value, ensure_ascii=False)
+
+
+def asked(lines, paths, head=""):
+    return ["ask", {"head": head, "lines": lines, "paths": paths}]
+
+
+def told(head, lines=(), paths=()):
+    return ["tell", {"head": head, "lines": list(lines), "paths": list(paths), "ok": "OK"}]
+
+
+TALK, SIGHT, FREE, OWN = "Talk/maker/Q8/talk.gguf", "Talk/maker/Q8/sight.gguf", "Free/maker/Q4/free.gguf", "Old/maker/Q4/old.gguf"
+CHANGED = "The list has changed since this page read it, and nothing was deleted."
+OWN_WORDS = "The controller's own launch config names some of these files; those cannot be deleted here."
+ONE = "Delete 1 model file(s) from the disk? This cannot be undone. (4.00 GB)"
+WORK = ["busy", "free", "refresh"]
+
+PINS = [
+    ("names_what_goes_and_sends_what_it_named", "",
+     'await deletion([TALK, SIGHT], [gone({ deleted: [TALK.path, SIGHT.path], freedGb: 9, cells: [cell("box", "c1"), cell("gpu", "c2")], stopped: [cell("box", "c1")] })])',
+     J({"did": [asked(["Delete 2 model file(s) from the disk? This cannot be undone. (9.00 GB)",
+                       "Assemblies that name these files will be deleted too: box:c1 and gpu:c2. Running ones are stopped first."], [TALK, SIGHT]),
+                *WORK, ["toast", "9 GB freed · Assemblies deleted with the files: 2"]],
+        "sent": [["POST", {"files": [TALK, SIGHT], "withCells": ["box:c1", "gpu:c2"]}]]}),
+     "вопрос называет, сколько файлов и сколько они весят, каждую сборку один раз и что работающие сначала остановятся; один запрос на все файлы, "
+     "с теми же сборками; один тост вместо трёх подряд"),
+    ("nobody_s_file_and_a_stopped_assembly", "",
+     'await (async () => { const free = await deletion([FREE], [gone()]); reset(); const { did } = await deletion([row(FREE.path, 4, ["box:c9"])], [gone()]); return [free, did[0]]; })()',
+     J([{"did": [asked([ONE], [FREE]), *WORK, ["toast", "4 GB freed"]], "sent": [["POST", {"files": [FREE], "withCells": []}]]},
+        asked([ONE, "Assemblies that name these files will be deleted too: box:c9."], [FREE])]),
+     "файл ничей: сборок в вопросе нет, в запросе пустой список; negative: стоящая сборка названа, про остановку ни слова"),
+    ("declined_asks_the_controller_nothing", "presses = [false];", "await deletion([TALK], [gone()])",
+     J({"did": [asked(["Delete 1 model file(s) from the disk? This cannot be undone. (8.00 GB)",
+                       "Assemblies that name these files will be deleted too: box:c1 and gpu:c2. Running ones are stopped first."], [TALK])], "sent": []}),
+     "negative: ответ «нет» — ни запроса, ни перечитывания"),
+    ("the_controllers_own_file_stays_and_is_named_before_the_press", "",
+     "await (async () => { const some = await deletion([OWN, FREE], [gone()]); reset(); return [some, await deletion([OWN], [gone()])]; })()",
+     J([{"did": [asked([ONE, OWN_WORDS, OWN], [FREE]), *WORK, ["toast", "4 GB freed"]], "sent": [["POST", {"files": [FREE], "withCells": []}]]},
+        {"did": [told(OWN_WORDS, paths=[OWN])], "sent": []}]),
+     "файл собственной настройки контроллера назван до нажатия и в запрос не идёт, его вторая сборка тоже; остался только он — сообщение без вопроса и без запроса"),
+    ("a_file_named_since_is_asked_about_again_with_its_assembly", "",
+     'await deletion([FREE], [STALE, gone({ cells: [cell("box", "c7")] })], [row(FREE.path, 4, ["box:c7"], ["box:c7"])])',
+     J({"did": [asked([ONE], [FREE]), *WORK,
+                asked([ONE, "Assemblies that name these files will be deleted too: box:c7. Running ones are stopped first."], [FREE], CHANGED),
+                *WORK, ["toast", "4 GB freed · Assemblies deleted with the files: 1"]],
+        "sent": [["POST", {"files": [FREE], "withCells": []}], ["POST", {"files": [FREE], "withCells": ["box:c7"]}]]}),
+     "файл назвали после чтения списка: отказ `stale` перечитывает список и, когда он прочитан, спрашивает снова, со сборкой и со словами, что список изменился; второй запрос называет её"),
+    ("a_list_that_lost_the_file_is_a_notice", "", "await deletion([FREE], [STALE], [])",
+     J({"did": [asked([ONE], [FREE]), *WORK, told(CHANGED)], "sent": [["POST", {"files": [FREE], "withCells": []}]]}),
+     "после перечитывания выбранного нет: сообщение «список изменился», второго запроса нет"),
+    ("what_stayed_is_said_with_why", "",
+     """await deletion([TALK, FREE], [gone({ ok: false, deleted: [FREE.path], cells: [cell("gpu", "c2")], stopped: [cell("box", "c1"), cell("box", "c5")], kept: [
+          { path: TALK.path, error: "box:c1 did not stop: …", key: "gcKeptRunning", params: { cells: "box:c1", why: "the machine is silent" } },
+          { path: SIGHT.path, error: "named", key: "gcKeptNamed", params: { cells: "box:c8" } },
+          { path: OWN.path, error: "Permission denied (os error 13)" }, { path: "x/y.gguf", error: "in words", key: "gcNoSuchWords" }] })])""",
+     J({"did": [asked(["Delete 2 model file(s) from the disk? This cannot be undone. (12.0 GB)",
+                       "Assemblies that name these files will be deleted too: box:c1 and gpu:c2. Running ones are stopped first."], [TALK, FREE]), *WORK,
+                told("Not everything was deleted",
+                     ["4 GB freed\nAssemblies deleted with the files: 1", f"{TALK}\nnot deleted: box:c1 did not stop — the machine is silent",
+                      f"{SIGHT}\nnot deleted: box:c8 came to name it while the deletion was under way", f"{OWN}\nPermission denied (os error 13)", "x/y.gguf\nin words",
+                      "Stopped, but not deleted, because a file they name stayed: box:c1 and box:c5"])],
+        "sent": [["POST", {"files": [TALK, FREE], "withCells": ["box:c1", "gpu:c2"]}]]}),
+     "удалено не всё: окно, а не тост — что ушло, каждый оставшийся путь с причиной под ним (по ключу словами страницы, без ключа и с незнакомым — словами контроллера) "
+     "и сборки, которые остановили зря"),
+    ("nothing_was_there", "", "await deletion([FREE], [gone({ deleted: [], freedGb: 0 })])",
+     J({"did": [asked([ONE], [FREE]), *WORK, ["toast", CHANGED]], "sent": [["POST", {"files": [FREE], "withCells": []}]]}),
+     "файлов уже не было: не «освобождено 0 GB», а «список изменился»"),
+    ("the_work_copies_are_said", "",
+     "await (async () => { const { did } = await deletion([FREE], [gone({ strata: [{ ok: true, freedBytes: GB }, { ok: true, freedBytes: GB / 2 }, { ok: false }] })]); return did.at(-1); })()",
+     J(["toast", "4 GB freed · SSD cache: 2 copy(ies) removed on machines (1.50 GB) · SSD cache: 1 copy(ies) kept (in use or machine offline)"]),
+     "копии Strata на дисках машин: сколько ушло и сколько осталось — в том же тосте"),
+    ("a_request_that_failed_is_the_page_s_to_say", "",
+     "await (async () => { const { did, sent } = await deletion([FREE], [{ __status: 502, error: \"bad gateway\" }]); return [did, sent.length]; })()",
+     J([[asked([ONE], [FREE]), *WORK, ["failed", "bad gateway", 502]], 1]),
+     "сбой запроса говорит сама страница, а список всё равно перечитан: удаление могло пройти; negative: второй раз сам не шлёт"),
+    ("in_the_page_s_language", "",
+     """await (async () => { const said = {}; for (const code of ["ru", "ar"]) { await setLang(code); reset(); said[code] = (await deletion([TALK, OWN], [STALE], [])).did; } await setLang("en");
+          return [said.ru[0][1].lines, said.ru.at(-1)[1].head, said.ar[0][1].lines[1]]; })()""",
+     J([["Удалить 1 файл(ов) моделей с диска? Это необратимо. (8.00 GB)", "Вместе с файлами удалятся сборки, которые их указывают: box:c1 и gpu:c2. Работающие сначала будут остановлены.",
+         "Часть файлов указывает собственная конфигурация запуска контроллера — такие здесь удалить нельзя.", OWN],
+        "Список изменился после того, как страница его прочла. Ничего не удалено.",
+        "ستُحذف أيضًا التجميعات التي تسمي هذه الملفات: \u2068box:c1\u2069 و\u2068gpu:c2\u2069. تُوقَف العاملة منها أولًا."]),
+     "слова — на языке страницы; в арабском предложении каждое имя сборки стоит отдельно"),
+    ("over_the_shared_window", "",
+     """await (async () => { const shown = [], went = []; const toast = { textContent: "", classList: { add() {}, remove() {} } }; globalThis.__fields = { toast };
+          const button = { disabled: false, classList: { toggle: (name, on) => went.push([name, on, button.disabled]) } };
+          globalThis.__stubReturns = { "dialogs.appConfirm": async (...words) => { shown.push(words); ended(shown); return true; } };
+          const press = async (answer, ...lists) => { __fetchReply[GC] = answer; await new DialogDeletion({ rows: () => lists[0], refresh: page(lists).refresh, button }).run(); return toast.textContent; };
+          await press(STALE, [FREE], [OWN]); const said = [toast.textContent, await press(gone(), [FREE]), await press({ __status: 400, error: "not a gguf" }, [FREE])];
+          await press(gone({ ok: false, kept: [{ path: FREE.path, error: "Permission denied" }] }), [FREE]);
+          delete globalThis.__fields; return [shown.slice(0, 2), shown.length, shown.at(-1), said, went.slice(0, 2), button.disabled]; })()""",
+     J([[[ONE, {"title": "", "confirmLabel": "Delete selected"}],
+         ["", {"title": OWN_WORDS, "detail": OWN, "confirmLabel": "OK", "danger": False, "notice": True}]], 6,
+        [f"4 GB freed\n\n{FREE}\nPermission denied", {"title": "Not everything was deleted", "detail": "", "confirmLabel": "OK", "danger": False, "notice": True}],
+        ["", "4 GB freed", "not a gguf"],
+        [["btn-busy", True, True], ["btn-busy", False, False]], False]),
+     "/models и /system: вопрос — общее окно с «Удалить выбранные», сообщение — оно же без «Отмены» и не опасное; итог и сбой — тост страницы; "
+     "кнопка выключена и помечена занятой, пока идёт запрос"),
+]
+
+if __name__ == "__main__":
+    sys.exit(run("js model-deletion", "_js_model_deletion_probe.mjs", PREAMBLE, PINS, stubs="dialogs"))

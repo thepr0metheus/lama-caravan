@@ -1,0 +1,304 @@
+//! One deletion of model files with the assemblies that name them (issue #271, the owner: «надо позволять удалять. И тогда сборка тоже
+//! должна удалиться»). Every page deletes through it (#762): the Hugging Face page had a door of its own, which asked nobody who names a file.
+//!
+//! The list is checked whole before anything goes: a path that may not go refuses all of it. A file an assembly names goes only when the
+//! request agreed to lose that assembly (`Agreed`). Then each file goes by itself: its assemblies stop on their machines, the file goes, and
+//! their records after it, by the one flow of the machine page (`CellOps::slot_delete`). Whatever fails on the way, no assembly is lost while
+//! its file is still there: the file stays with it, the others go, and the answer says which stayed and why.
+//!
+//! The controller's own launch config is no assembly to delete: a file it names never goes.
+
+use super::*;
+use crate::common::misc::Folders;
+use crate::common::stale_copy::StaleCopy;
+use crate::fleet::cell_ops::CellOps;
+use crate::fleet::start::ScoutStart;
+use crate::models::walk::{RelPath, Resolved};
+use plumbing::log::Log;
+
+#[cfg(test)]
+mod tests;
+
+/// The assemblies a request agreed to lose with its files (`withCells`).
+enum Agreed {
+    /// None: a file an assembly names is refused.
+    Nobody,
+    /// Every one that names a file.
+    Everybody,
+    /// Those a page's question named, as "host:cell". One more was agreed to by nobody.
+    Named(BTreeSet<String>),
+}
+
+impl Agreed {
+    fn read(said: Option<&Value>) -> Result<Self, AppError> {
+        let Some(names) = said.and_then(Value::as_array) else {
+            return Ok(if Coerce::truthy(said) { Self::Everybody } else { Self::Nobody });
+        };
+        let names: Option<BTreeSet<String>> = names.iter().map(|name| name.as_str().map(str::to_string)).collect();
+        names.map(Self::Named).ok_or_else(|| AppError::new("withCells must be true, or a list of assemblies as host:cell"))
+    }
+
+    /// Who of `who`, all that name one file, it was not agreed to lose: in words; none where the file may go with them all.
+    fn against(&self, who: &BTreeSet<String>) -> Option<String> {
+        if who.contains(References::OWN_CONFIG) {
+            return Some("the controller's own launch config".to_string());
+        }
+        let unasked = |one: &&String| match self {
+            Self::Nobody => true,
+            Self::Everybody => false,
+            Self::Named(names) => !names.contains(*one),
+        };
+        let left: Vec<&str> = who.iter().filter(unasked).map(String::as_str).collect();
+        (!left.is_empty()).then(|| left.join(", "))
+    }
+
+    /// The refusal of the whole list for `rel`, which `against` names too. A page's question no longer says what is there: the page reads
+    /// the list again and asks anew (`StaleCopy::is`).
+    fn refusal(&self, rel: &str, against: &str) -> AppError {
+        match self {
+            Self::Nobody => AppError::with_status(format!("refusing to delete a referenced model: {rel}"), 409),
+            Self::Everybody => {
+                AppError::with_status(format!("refusing to delete {rel}: {against} names it, no assembly to delete"), 409)
+            }
+            Self::Named(_) => {
+                StaleCopy::nothing_deleted(&format!("assemblies that name {rel}"), &format!("{against} names it too"))
+            }
+        }
+    }
+}
+
+/// One path of the list: a model's file or its folder, inside the models folder.
+struct Picked {
+    /// As the request said it, without a slash at its start.
+    rel: String,
+    /// By the folder it lies in: `a/../x.gguf`, `x/` and a path through a linked folder are spellings of what a cell may name.
+    clean: String,
+    /// Where it lies. The name itself is not followed: a link goes as a link, and the file it comes to is another path of the list, which
+    /// nobody was asked about.
+    target: PathBuf,
+    is_folder: bool,
+}
+
+impl Picked {
+    /// The paths `said`, each what the list of the pages walks for; a refusal for any that is not.
+    fn all(app: &App, root: &Path, said: &[Value]) -> Result<Vec<Self>, AppError> {
+        let folders: BTreeSet<String> = ModelTables::new(&app.runners).dirs(root).into_iter().map(|(rel, _)| rel).collect();
+        let formats = app.runners.weight_formats();
+        let one = |said: &Value| {
+            let word = Coerce::stripped(Some(said));
+            let rel = word.trim_start_matches('/').to_string();
+            let path = rel.trim_end_matches('/');
+            let is_folder = folders.contains(path);
+            // As a walk reads a name: its ending as written.
+            if !formats.walked(&rel) && !is_folder {
+                return Err(AppError::new(format!("not a gguf or a known artifact folder: {rel}")));
+            }
+            let target = Resolved::under(root, &RelPath::parent(path)).join(RelPath::name(path));
+            let Ok(clean) = target.strip_prefix(root).map(|inner| inner.to_string_lossy().into_owned()) else {
+                return Err(AppError::new(format!("path escapes the models dir: {rel}")));
+            };
+            Ok(Self { rel, clean, target, is_folder })
+        };
+        said.iter().map(one).collect()
+    }
+
+    /// Takes it off the disk, with the folders it leaves empty above it, up to `root` (issue #259): what it weighed; none where it was not
+    /// there. A folder is empty by what it holds: a file left in it, a `.part` of an interrupted download too, keeps it.
+    fn remove(&self, root: &Path) -> std::io::Result<Option<i64>> {
+        let gone = if self.is_folder {
+            let size = ModelArtifacts::folder_weight(&self.target).0;
+            std::fs::remove_dir_all(&self.target).map(|()| size)
+        } else {
+            std::fs::symlink_metadata(&self.target)
+                .and_then(|meta| std::fs::remove_file(&self.target).map(|()| meta.size() as i64))
+        };
+        match gone {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+            Ok(size) => {
+                if let Some(parent) = self.target.parent() {
+                    Folders::prune_empty(parent, root);
+                }
+                Ok(Some(size))
+            }
+        }
+    }
+}
+
+/// One deletion: what went, and what stayed and why.
+pub(super) struct Deletion<'gc> {
+    gc: &'gc ModelGc<'gc>,
+    root: PathBuf,
+    agreed: Agreed,
+    /// How the stop of each assembly went, by "host:cell": whether it ran, or why it did not stop. A machine is asked once, however many of
+    /// the files its assembly names.
+    stops: BTreeMap<String, Result<bool, String>>,
+    asked: usize,
+    deleted: Vec<String>,
+    freed: i64,
+    kept: Vec<Value>,
+    cells: Vec<String>,
+}
+
+impl<'gc> Deletion<'gc> {
+    /// The deletion `body` asks for, done; a refusal where nothing of it was.
+    pub(super) fn done(gc: &'gc ModelGc<'gc>, body: &Value) -> Result<Self, AppError> {
+        let Some(said) = body.get("files").and_then(Value::as_array).filter(|said| !said.is_empty()) else {
+            return Err(AppError::new("files must be a non-empty list"));
+        };
+        let agreed = Agreed::read(body.get("withCells"))?;
+        let models_dir = gc.app.models_dir();
+        let root = std::fs::canonicalize(&models_dir).unwrap_or(models_dir);
+        let picks = Picked::all(gc.app, &root, said)?;
+        let mut deletion = Self {
+            gc,
+            root,
+            agreed,
+            stops: BTreeMap::new(),
+            asked: picks.len(),
+            deleted: Vec::new(),
+            freed: 0,
+            kept: Vec::new(),
+            cells: Vec::new(),
+        };
+        deletion.check(&picks)?;
+        picks.iter().for_each(|pick| deletion.take(pick));
+        Ok(deletion)
+    }
+
+    /// The paths that went.
+    pub(super) fn deleted(&self) -> &[String] {
+        &self.deleted
+    }
+
+    /// Who loses something when `pick` goes, by every spelling of its path.
+    fn losing(&self, owners: &Owners, pick: &Picked) -> BTreeSet<String> {
+        [&pick.rel, &pick.clean].into_iter().flat_map(|path| self.gc.losing(owners, path)).collect()
+    }
+
+    fn check(&self, picks: &[Picked]) -> Result<(), AppError> {
+        let found = self.gc.references();
+        let owners = Owners::of(&found);
+        for pick in picks {
+            if let Some(against) = self.agreed.against(&self.losing(&owners, pick)) {
+                return Err(self.agreed.refusal(&pick.rel, &against));
+            }
+        }
+        Ok(())
+    }
+
+    /// `pick` taken off the disk with its assemblies, or kept with them.
+    fn take(&mut self, pick: &Picked) {
+        let who = match self.stopped_for(pick) {
+            Ok(who) => who,
+            Err(why) => return self.keep(pick, why),
+        };
+        match pick.remove(&self.root) {
+            Err(error) => return self.keep(pick, AppError::with_status(error.to_string(), 500)),
+            Ok(None) => {}
+            Ok(Some(size)) => {
+                self.deleted.push(pick.rel.clone());
+                self.freed += size;
+            }
+        }
+        who.iter().for_each(|owner| self.forget(owner));
+    }
+
+    /// The assemblies that go with `pick`, none of them running by now; a refusal where one was agreed to by nobody, or did not stop. Who
+    /// names the file is read for each, and once more after a stop: that takes up to forty seconds, and an assembly saved meanwhile may name
+    /// this very file, or one that comes next.
+    fn stopped_for(&mut self, pick: &Picked) -> Result<BTreeSet<String>, AppError> {
+        loop {
+            let who = self.losing(&Owners::of(&self.gc.references()), pick);
+            if let Some(against) = self.agreed.against(&who) {
+                let named = AppError::with_status(format!("{against} names it since the deletion was asked for"), 409);
+                return Err(named.said("gcKeptNamed", [("cells", against)]));
+            }
+            let asked = self.stops.len();
+            let runs: Vec<(&str, String)> =
+                who.iter().filter_map(|owner| self.stop(owner).err().map(|why| (owner.as_str(), why))).collect();
+            if !runs.is_empty() {
+                let cells = runs.iter().map(|(owner, _)| *owner).collect::<Vec<_>>().join(", ");
+                let why = runs.iter().map(|(_, why)| why.as_str()).collect::<Vec<_>>().join("; ");
+                let refused = AppError::with_status(format!("{cells} did not stop: {why}"), 502);
+                return Err(refused.said("gcKeptRunning", [("cells", cells), ("why", why)]));
+            }
+            if self.stops.len() == asked {
+                return Ok(who);
+            }
+        }
+    }
+
+    fn keep(&mut self, pick: &Picked, why: AppError) {
+        let mut row = json!({"path": pick.rel});
+        Coerce::extend(&mut row, &why.answer());
+        self.kept.push(row);
+    }
+
+    /// The machine and the cell "host:cell" names.
+    fn address(owner: &str) -> (&str, &str) {
+        owner.rsplit_once(':').unwrap_or((ModelGc::NO_MACHINE, owner))
+    }
+
+    /// The server of `owner` stopped on its machine: whether it ran, or why it did not stop, in the machine's words. A machine that does
+    /// not answer may well be reading, so its silence is no stop; one that is off the board has nobody to ask and no page to stop it from.
+    fn stop(&mut self, owner: &str) -> Result<bool, String> {
+        if let Some(went) = self.stops.get(owner) {
+            return went.clone();
+        }
+        let (host, cell) = Self::address(owner);
+        let went = if host == ModelGc::NO_MACHINE {
+            Err(format!("cell {cell} has no machine"))
+        } else {
+            match ScoutStart::of(self.gc.app).stop(&json!({"hostId": host, "cellId": cell})) {
+                Ok(said) => {
+                    let answer = said.get("result").cloned().unwrap_or(Value::Null);
+                    if Coerce::truthy(said.get("ok")) {
+                        Ok(answer.get("detail") != Some(&json!("not running")))
+                    } else {
+                        let words = answer.get("error").filter(|words| Coerce::truthy(Some(*words)));
+                        Err(words.map_or_else(|| answer.to_string(), |words| Coerce::str_of(Some(words))))
+                    }
+                }
+                Err(error) if error.status == 404 => Ok(false),
+                Err(error) => Err(error.message),
+            }
+        };
+        self.stops.insert(owner.to_string(), went.clone());
+        went
+    }
+
+    /// The record of `owner` dropped, now that a file of its is gone.
+    fn forget(&mut self, owner: &str) {
+        match CellOps::of(self.gc.app).slot_delete(&json!({"cellId": Self::address(owner).1})) {
+            // Gone already, by another hand.
+            Err(error) if error.status == 404 => {}
+            said => {
+                // A record the disk did not take is off the board all the same, and is written at the writer's next pass.
+                if let Err(error) = said {
+                    Log::line(&format!("[models] {}", error.message));
+                }
+                self.cells.push(owner.to_string());
+            }
+        }
+    }
+
+    /// What went and what stayed, as the answer says it: `ok` only when all of the list went. `stopped`: the assemblies that ran and were
+    /// stopped for a file that stayed, so they stay too.
+    pub(super) fn answer(&self) -> Value {
+        let named = |owner: &String| {
+            let (host, cell) = Self::address(owner);
+            json!({"cellId": cell, "hostId": host})
+        };
+        let ran = self.stops.iter().filter(|(owner, went)| **went == Ok(true) && !self.cells.contains(owner));
+        let stopped: Vec<Value> = ran.map(|(owner, _)| named(owner)).collect();
+        let cells: Vec<Value> = self.cells.iter().map(named).collect();
+        let freed = Coerce::rounded(self.freed as f64 / 1_073_741_824.0, 2);
+        let mut out = json!({"ok": self.kept.is_empty(), "deleted": self.deleted, "freedGb": freed, "kept": self.kept, "cells": cells, "stopped": stopped});
+        if let Some(first) = self.kept.first() {
+            let (path, why) = (Coerce::text(first.get("path")), Coerce::text(first.get("error")));
+            Coerce::put(&mut out, "error", json!(format!("kept {} of {}: {path} — {why}", self.kept.len(), self.asked)));
+        }
+        out
+    }
+}

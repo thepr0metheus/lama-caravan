@@ -103,11 +103,16 @@ export async function api(path, options = {}) {
   return data;
 }
 
-// The controller's refusal of a save made from an older copy of its lists than the stored one
-// (ProxyRevisions, rust/crates/admin/src/proxies/config.rs): 409, `stale`, and the current topology to
+// The controller's refusal of a request made from an older picture than the one it holds: 409 and `stale`.
+export function isStale(err) {
+  return err?.status === 409 && err.data?.stale === true;
+}
+
+// The same for a save made from an older copy of its lists than the stored one
+// (ProxyRevisions, rust/crates/admin/src/proxies/config.rs): with the current topology to
 // make the change again on. One reading of that shape for every page that saves whole lists.
 export function isStaleCopy(err) {
-  return err?.status === 409 && err.data?.stale === true && !!err.data.topology;
+  return isStale(err) && !!err.data.topology;
 }
 
 export function toast(message, icon = "", ms = 3200) {

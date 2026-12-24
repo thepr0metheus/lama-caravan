@@ -238,52 +238,53 @@ impl<'app> ConsumerDesk<'app> {
 
     /// The move to clients without sets (the owner, 2026-10-27), once: what each client had, and the sets that go.
     pub fn migrate(&self) -> Result<Option<Value>, AppError> {
-        let cloud = CloudData::of(self.app);
-        let mut data = cloud.load();
-        let done = data.get("migrations").and_then(Value::as_array).into_iter().flatten();
-        if done.filter_map(Value::as_str).any(|word| word == Self::MIGRATION) {
-            return Ok(None);
-        }
-        let pool_rows = CloudPools::new(&data, None).all();
-        let sets: Vec<Value> =
-            Coerce::list(data.get("sets")).into_iter().filter(|row| row.is_object() && Coerce::truthy(row.get("id"))).collect();
-        // Written only when a client changed: a change that changed nothing writes nothing.
-        let clients = self.config().change(|payload| {
-            let mut clients = Vec::new();
-            for route in payload.get_mut("routes").and_then(Value::as_array_mut).into_iter().flatten() {
-                if !route.is_object() || !Self::is_consumer(route) {
-                    continue;
-                }
-                let had = Self::had_before(route, &sets, &pool_rows);
-                let old = Self::OLD_FIELDS.iter().any(|field| route.get(field).is_some());
-                if old || !route.get(ClientDeny::FIELD).is_some_and(Value::is_array) {
-                    for field in Self::OLD_FIELDS {
-                        Coerce::take(route, field);
-                    }
-                    let cleaned = ClientFields::deny_list(route.get(ClientDeny::FIELD));
-                    Coerce::put(route, ClientDeny::FIELD, json!(cleaned));
-                }
-                clients.push(json!({"name": Coerce::text(route.get("label")), "routeId": ClientIds::of(route), "had": had}));
+        CloudData::of(self.app).change(|data| {
+            let done = data.get("migrations").and_then(Value::as_array).into_iter().flatten();
+            if done.filter_map(Value::as_str).any(|word| word == Self::MIGRATION) {
+                return Ok(None);
             }
-            Ok(clients)
-        })?;
-        let gone: Vec<Value> = sets
-            .iter()
-            .map(|set| {
-                let pools: Vec<String> = Coerce::list(set.get("pools"))
-                    .iter()
-                    .map(|id| {
-                        let id = Coerce::str_of(Some(id));
-                        Self::pool_name_in(&pool_rows, &id).unwrap_or(id)
-                    })
-                    .collect();
-                json!({"name": Self::set_name(set), "pools": pools})
-            })
-            .collect();
-        Coerce::take(&mut data, "sets");
-        CloudData::with_migrations(&mut data, &[Self::MIGRATION]);
-        cloud.save(&data)?;
-        Ok(Some(json!({"clients": clients, "sets": gone})))
+            let pool_rows = CloudPools::new(data, None).all();
+            let sets: Vec<Value> = Coerce::list(data.get("sets"))
+                .into_iter()
+                .filter(|row| row.is_object() && Coerce::truthy(row.get("id")))
+                .collect();
+            // The clients' own change, inside this one of the pools' file: written only when a client changed.
+            let clients = self.config().change(|payload| {
+                let mut clients = Vec::new();
+                for route in payload.get_mut("routes").and_then(Value::as_array_mut).into_iter().flatten() {
+                    if !route.is_object() || !Self::is_consumer(route) {
+                        continue;
+                    }
+                    let had = Self::had_before(route, &sets, &pool_rows);
+                    let old = Self::OLD_FIELDS.iter().any(|field| route.get(field).is_some());
+                    if old || !route.get(ClientDeny::FIELD).is_some_and(Value::is_array) {
+                        for field in Self::OLD_FIELDS {
+                            Coerce::take(route, field);
+                        }
+                        let cleaned = ClientFields::deny_list(route.get(ClientDeny::FIELD));
+                        Coerce::put(route, ClientDeny::FIELD, json!(cleaned));
+                    }
+                    clients.push(json!({"name": Coerce::text(route.get("label")), "routeId": ClientIds::of(route), "had": had}));
+                }
+                Ok(clients)
+            })?;
+            let gone: Vec<Value> = sets
+                .iter()
+                .map(|set| {
+                    let pools: Vec<String> = Coerce::list(set.get("pools"))
+                        .iter()
+                        .map(|id| {
+                            let id = Coerce::str_of(Some(id));
+                            Self::pool_name_in(&pool_rows, &id).unwrap_or(id)
+                        })
+                        .collect();
+                    json!({"name": Self::set_name(set), "pools": pools})
+                })
+                .collect();
+            Coerce::take(data, "sets");
+            CloudData::with_migrations(data, &[Self::MIGRATION]);
+            Ok(Some(json!({"clients": clients, "sets": gone})))
+        })
     }
 
     fn pool_name_in(pools: &[Value], id: &str) -> Option<String> {

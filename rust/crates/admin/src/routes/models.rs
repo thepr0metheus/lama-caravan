@@ -1,6 +1,7 @@
 //! The models page's routes.
 
 use crate::app::App;
+use crate::common::stale_copy::StaleCopy;
 use crate::domain::engine_catalog::EngineCatalog;
 use crate::fleet::model_cache::{MachineShelves, ModelCache, ShelfReader};
 use crate::models::checkpoints::ModelCheckpoints;
@@ -365,7 +366,11 @@ impl ModelRoutes {
     }
 
     fn gc(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        h.ok(&ModelGc::of(app).delete(&body)?);
+        match ModelGc::of(app).delete(&body) {
+            // What the page asked about changed since: it reads its list again and asks anew.
+            Err(refusal) if StaleCopy::is(&refusal) => h.send_json(&json!({"error": refusal.message, "stale": true}), 409),
+            said => h.ok(&said?),
+        }
         Ok(())
     }
 }
@@ -486,5 +491,35 @@ mod tests {
             assert_eq!(status, 400, "{target}: {words}");
             assert!(words.contains("path"), "{target}: {words}");
         }
+    }
+
+    /// #762: what the page asked about changed since it read its list. The door says so in a word the page knows by `stale`, and deletes
+    /// nothing; every other refusal stays a refusal the page shows. The Hugging Face page's own door, which asked nobody, is gone.
+    #[test]
+    fn a_deletion_asked_about_from_an_older_list_is_answered_as_stale_and_the_second_door_is_gone() {
+        let folder = TestFolder::new("routes-gc");
+        let app = TestApp::over(&folder.path, &[]);
+        let file = app.models_dir().join("M/a/Q4/x.gguf");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, b"weights").unwrap();
+        app.admin.saving(|doc| {
+            let slot = json!({"id": "c3f9a02b1", "hostId": "box", "config": {"MODEL_FILE": "M/a/Q4/x.gguf"}});
+            doc.insert("topology".to_string(), json!({"serverSlots": {"c3f9a02b1": slot}, "hosts": {}}));
+        });
+        let (_, door) = ModelRoutes::ROUTES.post.iter().find(|(path, _)| *path == "/api/models/gc").unwrap();
+        let body = |cells: Value| json!({"files": ["M/a/Q4/x.gguf"], "withCells": cells});
+        let (status, _, said) = OneAnswer::of("/api/models/gc", &[], |h| door(&app, h, body(json!([]))).unwrap());
+        let said: Value = serde_json::from_slice(&said).unwrap();
+        assert_eq!((status, &said["stale"]), (409, &json!(true)), "{said}");
+        assert!(Coerce::text(said.get("error")).contains("box:c3f9a02b1") && file.exists(), "{said}");
+        let mut refused = None;
+        OneAnswer::of("/api/models/gc", &[], |h| {
+            refused = door(&app, h, body(json!(false))).err();
+            h.ok(&json!({}));
+        });
+        let refused = refused.unwrap();
+        assert_eq!((refused.status, file.exists()), (409, true), "a script that agreed to no assembly is refused as before");
+        assert!(!StaleCopy::is(&refused), "and told nothing of a list it never read");
+        assert_eq!(crate::routes::hf::HfRoutes::ROUTES.delete.len(), 0, "one door deletes a model's file");
     }
 }

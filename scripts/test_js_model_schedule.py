@@ -57,7 +57,9 @@ const TOP = () => ({ modelSchedules: { zone: ZONE, now: MON_NOON, models: {
 const editor = (over = {}) => {
   const log = { calls: [], notes: [], applied: [], redraws: 0 };
   const e = new ms.ModelScheduleEditor({
-    call: async (path, o) => { log.calls.push([path, JSON.parse(o.body)]); if (over.fail) throw new Error("window 1: days must be numbers 0..6"); return over.res || { ok: true, topology: { marker: 1 } }; },
+    call: async (path, o) => { log.calls.push([path, JSON.parse(o.body)]); if (over.fail) throw new Error("window 1: days must be numbers 0..6");
+      const theirs = over.stale?.shift(); if (theirs) throw Object.assign(new Error("changed since this page read them"), { status: 409, data: { stale: true, topology: theirs } });
+      return over.res || { ok: true, topology: { marker: 1 } }; },
     notify: (x) => log.notes.push(x), apply: (top) => log.applied.push(top), redraw: () => { log.redraws += 1; }, now: () => MON_NOON });
   e.set(over.top || TOP());
   return [e, log];
@@ -174,10 +176,26 @@ PINS = [
      "пишутся заново одним видом; negative: нажатие мимо сетки — не рисование, отпускание без рисования — ничего"),
     ("save_sends_and_closes",
      'const [e, log] = editor(); e.open("acc:or/meta/llama", "Llama"); await e.save();',
-     '[log.calls, log.applied, log.notes, e.form]',
+     '[log.calls.map(([path, { was, ...body }]) => [path, body]), log.applied, log.notes, e.form]',
      '[[["/api/models/schedule",{"model":"acc:or/meta/llama","schedule":{"enabled":true,"windows":[{"days":[0,1,2,3,4],"from":"09:00","to":"19:00"}]}}]],'
      '[{"marker":1}],["Saved: when Llama is open"],null]',
      "«Сохранить»: модель и расписание уходят в дверь, окно закрыто, доска нарисована из ответа, сказано, что сохранено"),
+    # ── the hours another window has painted meanwhile (issue #762) ──
+    ("save_says_the_hours_it_was_painted_over",
+     'const [e, log] = editor(); e.open("acc:or/meta/llama", "Llama"); const later = TOP(); later.modelSchedules.models["acc:or/meta/llama"].windows = N; e.set(later);'
+     ' e.form.windows.push(...N); await e.save(); e.open("acc:or/new", "New"); e.form.enabled = false; await e.save();',
+     'log.calls.map(([, { was }]) => (was === null ? "none" : was && [was.enabled, was.windows]))',
+     '[[true,[{"days":[0,1,2,3,4],"from":"09:00","to":"19:00"}]],"none"]',
+     "запись называет часы, с которыми окно открыли, хотя опрос с тех пор принёс другие, а человек дописал свои; у модели без расписания — «не было»"),
+    ("hours_painted_in_another_window_stay",
+     'const theirs = TOP(), gone = TOP(); theirs.modelSchedules.models["acc:or/meta/llama"] = { enabled: false, windows: N, open: true, until: null, opensAt: null }; delete gone.modelSchedules.models["acc:or/meta/llama"];'
+     ' const [e, log] = editor({ stale: [theirs, gone] }); e.open("acc:or/meta/llama", "Llama"); e.form.windows = [{ days: [6], from: "01:00", to: "02:00" }]; const res = await e.save();'
+     ' const { was, ...form } = e.form, first = [res, form, log.applied.length, log.applied[0] === theirs]; await e.save(); const second = [e.form.enabled, e.form.windows, e.form.busy]; e.form.enabled = false; await e.save();',
+     '[first, second, log.notes.map((x) => (x === en.staleCopyNotSaved ? "not saved" : x)), log.calls.map(([, { was }]) => (was === null ? "none" : was && [was.enabled, was.windows.length])), e.form]',
+     '[[null,{"key":"acc:or/meta/llama","title":"Llama","cell":false,"enabled":false,"windows":[{"days":[],"from":"19:00","to":"09:00"}],"busy":false},1,true],[true,[],false],'
+     '["not saved","not saved","Saved: when Llama is open"],[[true,1],[false,1],"none"],null]',
+     "часы модели успели поменять в другом окне: чужие стоят, это сказано, окно показывает их, доска нарисована; следующая запись сделана уже над ними; расписание там убрали — "
+     "окно показывает, что его нет"),
     ("save_refused_or_held",
      'const [e, log] = editor({ fail: true }); e.open("acc:or/meta/llama", "Llama"); const res = await e.save();'
      ' const [h, hl] = editor(); h.open("acc:or/new", "New"); const held = await h.save();',

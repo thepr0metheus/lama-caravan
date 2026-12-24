@@ -10,13 +10,13 @@ use crate::app::App;
 use crate::common::account_credit::AccountCredit;
 use crate::common::cloud_pools::CloudPools;
 use crate::common::cloud_sources::CloudSources;
-use crate::common::misc::CloudFileKeys;
 use files::CredentialVault;
 use regex::Regex;
 use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
+mod form;
 mod reading;
 
 /// The files of this controller.
@@ -25,7 +25,6 @@ pub struct CloudData<'app> {
 }
 
 impl<'app> CloudData<'app> {
-    const LEGACY_KEYS: [&'static str; 3] = ["blocks", "deletedModels", "sets"];
     const MIGRATION_CONTEXT_AUTO: &'static str = "contextAuto-2026-09";
 
     /// The files of `app`.
@@ -33,122 +32,54 @@ impl<'app> CloudData<'app> {
         Self { app }
     }
 
-    fn objects_with_id(raw: Option<&Value>) -> Vec<Value> {
-        let rows = raw.and_then(Value::as_array).into_iter().flatten();
-        rows.filter(|row| row.is_object() && Coerce::truthy(row.get("id"))).cloned().collect()
-    }
-
-    /// `parsed`, a file in any of its forms, as accounts, pools, the subscription models' levels, the models added to Routing and the providers
-    /// on the main board; and, in a file of the old form, its model blocks.
-    pub fn parse(parsed: Option<&Value>) -> Value {
-        let mut data = json!({"accounts": [], "pools": [], "migrations": []});
-        let says = |key: &str| parsed.and_then(|parsed| parsed.get(key)).is_some();
-        if says("accounts") || says("blocks") || says("pools") {
-            let at = |key: &str| parsed.and_then(|parsed| parsed.get(key));
-            Coerce::put(&mut data, "pools", Value::Array(Self::objects_with_id(at("pools"))));
-            for (key, said) in CloudFileKeys::read(parsed) {
-                Coerce::put(&mut data, &key, said);
-            }
-            let done = at("migrations").and_then(Value::as_array).into_iter().flatten();
-            Coerce::put(&mut data, "migrations", Value::Array(done.filter(|row| row.is_string()).cloned().collect()));
-            Coerce::put(&mut data, "accounts", Value::Array(Self::objects_with_id(at("accounts"))));
-            if at("blocks").and_then(Value::as_array).is_some_and(|blocks| !blocks.is_empty()) {
-                Coerce::put(&mut data, "blocks", Value::Array(Self::objects_with_id(at("blocks"))));
-            }
-            if let Some(deleted) = at("deletedModels").filter(|said| said.is_object() && Coerce::truthy(Some(*said))) {
-                Coerce::put(&mut data, "deletedModels", deleted.clone());
-            }
-            if let Some(sets) = at("sets").filter(|said| said.is_array() && Coerce::truthy(Some(*said))) {
-                Coerce::put(&mut data, "sets", sets.clone());
-            }
-            return data;
-        }
-        let legacy =
-            if parsed.is_some_and(Value::is_object) { parsed.and_then(|parsed| parsed.get("providers")) } else { parsed };
-        if let Some(rows) = legacy.and_then(Value::as_array) {
-            Self::read_the_oldest(&mut data, rows);
-        }
-        data
-    }
-
-    /// The first form of the file: a provider was an account and a block at once.
-    fn read_the_oldest(data: &mut Value, rows: &[Value]) {
-        let (mut accounts, mut blocks) = (Vec::new(), Vec::new());
-        for row in rows.iter().filter(|row| row.is_object() && Coerce::truthy(row.get("id"))) {
-            let id = Coerce::str_of(row.get("id"));
-            let word = |key: &str, otherwise: &str| {
-                let said = Coerce::text(row.get(key));
-                if said.is_empty() { otherwise.to_string() } else { said }
-            };
-            let account = format!("{id}-acct");
-            accounts.push(json!({"id": account, "type": word("type", "openai"), "name": word("name", &id), "baseUrl": word("baseUrl", ""), "authMode": "apiKey"}));
-            blocks.push(json!({"id": id, "accountId": account, "name": word("name", &id), "model": word("model", ""), "modelMode": word("modelMode", "rewrite")}));
-        }
-        Coerce::put(data, "accounts", Value::Array(accounts));
-        Coerce::put(data, "blocks", Value::Array(blocks));
-    }
-
     /// Accounts and pools, cached on the file's own (mtime, size).
     pub fn load(&self) -> Value {
-        match self.app.cloud_file.read(&self.app.stamp()) {
-            Some(parsed) => Self::parse(Some(&parsed)),
-            None => json!({"accounts": [], "pools": [], "migrations": []}),
-        }
+        Self::parse(self.app.cloud_file.read(&self.app.stamp()).as_deref())
     }
 
-    /// The migrations `data` has been through, with `more`, as a save keeps them.
-    pub fn with_migrations(data: &mut Value, more: &[&str]) {
-        let rows = data.get("migrations").and_then(Value::as_array).into_iter().flatten();
-        let mut all: BTreeSet<String> = rows.filter_map(Value::as_str).map(str::to_string).collect();
-        all.extend(more.iter().map(|word| (*word).to_string()));
-        Coerce::put(data, "migrations", json!(all));
-    }
-
-    /// The file, in the order a person reads it: what an account is first.
-    pub fn save(&self, data: &Value) -> Result<(), AppError> {
-        let mut migrations = json!({"migrations": data.get("migrations").cloned().unwrap_or_else(|| json!([]))});
-        Self::with_migrations(&mut migrations, &[]);
-        let mut out = Map::new();
-        out.insert("accounts".to_string(), data.get("accounts").cloned().unwrap_or_else(|| json!([])));
-        out.insert("pools".to_string(), data.get("pools").cloned().unwrap_or_else(|| json!([])));
-        out.insert("migrations".to_string(), migrations.get("migrations").cloned().unwrap_or_else(|| json!([])));
-        out.extend(CloudFileKeys::read(Some(data)));
-        for key in Self::LEGACY_KEYS {
-            if let Some(said) = data.get(key).filter(|said| Coerce::truthy(Some(*said))) {
-                out.insert(key.to_string(), said.clone());
-            }
-        }
-        self.app.cloud_file.write(&Value::Object(out)).map_err(|error| AppError::with_status(error.to_string(), 500))
+    /// One change of the file, whole, in its writers' turn (`CloudStore::change`): `edit` is given what the file holds now, not a reading
+    /// of before, and the file takes what it leaves. An edit that changes nothing writes nothing, whatever text the file holds; one that
+    /// refuses leaves the file to the byte. `edit` may change the clients (`ProxiesConfig::change`), whose turn is taken inside this one.
+    pub fn change<R>(&self, edit: impl FnOnce(&mut Value) -> Result<R, AppError>) -> Result<R, AppError> {
+        self.app.cloud_file.change(&self.app.stamp(), |held| {
+            let mut data = Self::parse(held.as_ref());
+            let before = Self::filed(&data);
+            let said = edit(&mut data)?;
+            let after = Self::filed(&data);
+            Ok(((after != before).then_some(after), said))
+        })
     }
 
     /// Stamps `contextAuto` on the blocks that were living off the silent fallback, once; how many.
     pub fn migrate_context_auto(&self) -> Result<i64, AppError> {
-        let mut data = self.load();
-        let done = data.get("migrations").and_then(Value::as_array).into_iter().flatten();
-        if done.filter_map(Value::as_str).any(|word| word == Self::MIGRATION_CONTEXT_AUTO) {
-            return Ok(0);
-        }
-        let catalog = ModelCatalog::of(self.app);
-        let mut windows: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
-        let mut changed = 0;
-        for block in data.get_mut("blocks").and_then(Value::as_array_mut).into_iter().flatten() {
-            if !block.is_object() || block.get("contextAuto").is_some() || Coerce::truthy(block.get("contextLength")) {
-                continue;
+        self.change(|data| {
+            let done = data.get("migrations").and_then(Value::as_array).into_iter().flatten();
+            if done.filter_map(Value::as_str).any(|word| word == Self::MIGRATION_CONTEXT_AUTO) {
+                return Ok(0);
             }
-            let account = Coerce::text(block.get("accountId"));
-            let known = windows.entry(account.clone()).or_insert_with(|| {
-                let entry = catalog.cached_models_entry(&account);
-                let rows = entry.as_ref().and_then(|entry| entry.get("models")).and_then(Value::as_array).into_iter().flatten();
-                rows.map(|row| (Coerce::text(row.get("id")), row.get("contextLength").cloned().unwrap_or(Value::Null))).collect()
-            });
-            if Coerce::truthy(known.get(&Coerce::text(block.get("model")))) {
-                Coerce::put(block, "contextAuto", json!(true));
-                changed += 1;
+            let catalog = ModelCatalog::of(self.app);
+            let mut windows: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
+            let mut changed = 0;
+            for block in data.get_mut("blocks").and_then(Value::as_array_mut).into_iter().flatten() {
+                if !block.is_object() || block.get("contextAuto").is_some() || Coerce::truthy(block.get("contextLength")) {
+                    continue;
+                }
+                let account = Coerce::text(block.get("accountId"));
+                let known = windows.entry(account.clone()).or_insert_with(|| {
+                    let entry = catalog.cached_models_entry(&account);
+                    let rows =
+                        entry.as_ref().and_then(|entry| entry.get("models")).and_then(Value::as_array).into_iter().flatten();
+                    rows.map(|row| (Coerce::text(row.get("id")), row.get("contextLength").cloned().unwrap_or(Value::Null)))
+                        .collect()
+                });
+                if Coerce::truthy(known.get(&Coerce::text(block.get("model")))) {
+                    Coerce::put(block, "contextAuto", json!(true));
+                    changed += 1;
+                }
             }
-        }
-        Self::with_migrations(&mut data, &[Self::MIGRATION_CONTEXT_AUTO]);
-        self.save(&data)?;
-        Ok(changed)
+            Self::with_migrations(data, &[Self::MIGRATION_CONTEXT_AUTO]);
+            Ok(changed)
+        })
     }
 
     /// The keys, cached the same way.
@@ -254,37 +185,38 @@ impl<'app> CloudData<'app> {
 
     /// An account written, a new one's provider put on the board.
     pub fn upsert_account(&self, account: &Value, now: i64) -> Result<Value, AppError> {
-        let mut data = self.load();
-        let id = if account.is_object() { Coerce::stripped(account.get("id")) } else { String::new() };
-        let previous = Self::account_in(&data, &id).filter(|_| !id.is_empty());
-        let merged = match previous {
-            Some(previous) => {
-                let mut merged = Coerce::fields(previous);
-                merged.extend(Coerce::fields(account));
-                Value::Object(merged)
+        self.change(|data| {
+            let id = if account.is_object() { Coerce::stripped(account.get("id")) } else { String::new() };
+            let previous = Self::account_in(data, &id).filter(|_| !id.is_empty());
+            let merged = match previous {
+                Some(previous) => {
+                    let mut merged = Coerce::fields(previous);
+                    merged.extend(Coerce::fields(account));
+                    Value::Object(merged)
+                }
+                None => account.clone(),
+            };
+            let norm = self.normalize_account(&merged, now)?;
+            let id = Coerce::text(norm.get("id"));
+            if Coerce::truthy(norm.get("testAliasOf")) {
+                let sources = CloudSources::new(data, None);
+                let owner = sources.canonical(&Coerce::text(norm.get("testAliasOf")));
+                if !owner.is_some_and(CloudSources::is_subscription)
+                    || owner.is_some_and(|owner| Coerce::text(owner.get("id")) == id)
+                {
+                    return Err(AppError::new("invalid test alias owner"));
+                }
             }
-            None => account.clone(),
-        };
-        let norm = self.normalize_account(&merged, now)?;
-        let id = Coerce::text(norm.get("id"));
-        if Coerce::truthy(norm.get("testAliasOf")) {
-            let sources = CloudSources::new(&data, None);
-            let owner = sources.canonical(&Coerce::text(norm.get("testAliasOf")));
-            if !owner.is_some_and(CloudSources::is_subscription) || owner.is_some_and(|owner| Coerce::text(owner.get("id")) == id)
-            {
-                return Err(AppError::new("invalid test alias owner"));
+            if let Some(rows) = data.get_mut("accounts").and_then(Value::as_array_mut) {
+                rows.retain(|row| row.get("id").and_then(Value::as_str) != Some(id.as_str()));
+                rows.push(norm.clone());
             }
-        }
-        if let Some(rows) = data.get_mut("accounts").and_then(Value::as_array_mut) {
-            rows.retain(|row| row.get("id").and_then(Value::as_str) != Some(id.as_str()));
-            rows.push(norm.clone());
-        }
-        let mut providers = BoardProviders::new(&data);
-        if providers.add(&BoardProviders::kind(&norm)) {
-            Coerce::put(&mut data, "boardProviders", providers.stored());
-        }
-        self.save(&data)?;
-        Ok(norm)
+            let mut providers = BoardProviders::new(data);
+            if providers.add(&BoardProviders::kind(&norm)) {
+                Coerce::put(data, "boardProviders", providers.stored());
+            }
+            Ok(norm)
+        })
     }
 
     /// An account and the steps that name it deleted, then its sign-in ended at the provider.
@@ -391,33 +323,5 @@ impl<'app> CloudData<'app> {
             result.push(row);
         }
         Value::Array(result)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_oldest_form_becomes_an_account_and_a_block() {
-        let data = CloudData::parse(Some(&json!([{"id": "p", "type": "x", "model": "m"}, {"id": ""}, 5])));
-        assert_eq!(data["accounts"][0]["id"], "p-acct");
-        assert_eq!(data["blocks"][0]["accountId"], "p-acct");
-        assert_eq!(data["blocks"][0]["modelMode"], "rewrite");
-        assert_eq!(data["accounts"].as_array().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn what_a_file_keeps_is_read_with_its_shape() {
-        let data = CloudData::parse(Some(&json!({
-            "accounts": [{"id": "a"}, {"name": "no id"}], "pools": [{"id": "p"}, 5],
-            "migrations": ["m", 5], "levels": {"a": {}}, "addedModels": {}, "sets": [],
-        })));
-        assert_eq!(data["accounts"], json!([{"id": "a"}]));
-        assert_eq!(data["pools"], json!([{"id": "p"}]));
-        assert_eq!(data["migrations"], json!(["m"]));
-        assert_eq!(data["levels"], json!({"a": {}}));
-        assert!(data.get("addedModels").is_none());
-        assert!(data.get("sets").is_none());
     }
 }

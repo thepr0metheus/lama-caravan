@@ -648,6 +648,7 @@ class Scenarios:
         self.ask(name, "POST", "/api/models/gc", {"files": ["x.txt"]})
         self.ask(name, "POST", "/api/models/gc", {"files": ["../../x.gguf"]})
         self.ask(name, "POST", "/api/models/gc", {"files": ["gone.gguf"]})
+        self.ask(name, "POST", "/api/models/gc", {"files": ["gone.gguf"], "withCells": [1]})
         self.ask(name, "POST", "/api/hf/token", {"token": "hf_abcdefgh"})
         self.ask(name, "GET", "/api/hf/token")
         self.ask(name, "POST", "/api/hf/token", {"token": "abc"})
@@ -667,9 +668,9 @@ class Scenarios:
         self.ask(name, "POST", "/api/hf/download/resume", {})
         self.ask(name, "POST", "/api/hf/download/resume", {"destDir": "..", "name": "x"})
         self.ask(name, "POST", "/api/hf/download/resume", {"destDir": "a", "name": "gone"})
-        self.ask(name, "DELETE", "/api/hf/local-file")
-        self.ask(name, "DELETE", "/api/hf/local-file?repo=a/b&name=x/y")
-        self.ask(name, "DELETE", "/api/hf/local-file?repo=a/b&name=x")
+        # A file that goes for good, put here for that alone: every other answer reads the library as it was.
+        Fixture(self.program.folder / "data").file("models/Once/author/Q4/once-Q4.gguf", Fixture.gguf())
+        self.ask(name, "POST", "/api/models/gc", {"files": ["Once/author/Q4/once-Q4.gguf"], "withCells": []})
         self.ask(name, "GET", "/api/models/unused")
 
     def token(self):
@@ -941,7 +942,7 @@ class Scenarios:
             # The board's reader door: a key's model that says nothing of its inputs, a name the caravan does not know, the
             # absence named, and a body that names nothing. Each answer carries the board, and the board carries `reader`.
             ("/api/board/reader", {"reader": "gpt-x"}), ("/api/board/reader", {"reader": "nope"}), ("/api/board/reader", {"reader": None}), ("/api/board/reader", {}),
-            ("/api/models/schedule", {"model": "acc:key1/gpt-x", "schedule": {"enabled": True, "windows": [{"days": [], "from": "00:00", "to": "00:00"}]}}), ("/api/models/schedule", {"model": "out:srv:22021", "schedule": {"enabled": False, "windows": []}}), ("/api/models/schedule", {"model": "acc:key1/gpt-x", "schedule": {"enabled": True, "windows": "x"}}), ("/api/models/schedule", {"model": "gpt-x", "schedule": {"enabled": True}}), ("/api/models/schedule", {"model": "gpt-x", "schedule": None}), ("/api/models/schedule", {"model": "", "schedule": {}}),
+            ("/api/models/schedule", {"model": "acc:key1/gpt-x", "schedule": {"enabled": True, "windows": [{"days": [], "from": "00:00", "to": "00:00"}]}}), ("/api/models/schedule", {"model": "out:srv:22021", "schedule": {"enabled": False, "windows": []}}), ("/api/models/schedule", {"model": "acc:key1/gpt-x", "schedule": {"enabled": True, "windows": "x"}}), ("/api/models/schedule", {"model": "gpt-x", "schedule": {"enabled": True}}), ("/api/models/schedule", {"model": "gpt-x", "schedule": None}), ("/api/models/schedule", {"model": "", "schedule": {}}), ("/api/models/schedule", {"model": "acc:key1/gpt-x", "schedule": {"enabled": False, "windows": []}, "was": None}),
             ("/api/local-pricing", {"inputPer1M": 1.5, "outputPer1M": "2"}), ("/api/local-pricing", {"inputPer1M": "x"}), ("/api/api-pricing", {"model": "gpt-x", "inputPer1M": 3, "outputPer1M": 4}), ("/api/api-pricing", {"model": "gpt-y", "inputPer1M": 0}), ("/api/api-pricing", {}),
             ("/api/consumers/create", {"name": "Hermes"}), ("/api/consumers/create", {"name": "Hermes"}), ("/api/consumers/create", {"name": ""}), ("/api/consumers/create", {"name": "Built", "kind": "opencode"}),
             ("/api/consumers/deny", {"routeId": "<hermes>", "deny": ["pool:x"]}), ("/api/consumers/deny", {"routeId": "<hermes>", "deny": []}), ("/api/consumers/deny", {"routeId": "client-nope0000", "deny": []}), ("/api/consumers/deny", {"routeId": "<hermes>", "deny": "x"}), ("/api/consumers/key", {"routeId": "<hermes>"}), ("/api/consumers/key", {"routeId": "client-nope0000"}), ("/api/consumers/key", {"port": 23001}), ("/api/consumers/key", {"routeId": "a b"}),
@@ -971,7 +972,9 @@ class Scenarios:
             for path, body in (
                 ("/api/pools/add-row", {"poolId": pool}), ("/api/pools/add-step", {"poolId": pool, "accountId": "key1", "model": "gpt-x"}), ("/api/pools/add-step", {"poolId": pool, "accountId": "nope"}),
                 ("/api/pools/copy", {"id": pool}), ("/api/pools/copy", {"id": "nope"}), ("/api/pools/order", {"ids": "<all>"}), ("/api/pools/order", {"ids": [pool]}), ("/api/pools/order", {"ids": "x"}), ("/api/pools/arrange", {}),
+                ("/api/pools/order", {"ids": [pool], "was": ["other"]}),
                 ("/api/pools/save", {"pool": {"id": pool, "name": "Renamed"}}), ("/api/pools/save", {"pool": {"id": pool, "contextLength": "x"}}),
+                ("/api/pools/save", {"pool": {"id": pool, "name": "Late"}, "revision": "stale"}), ("/api/pools/save", {"pool": {"id": pool, "steps": []}}),
                 ("/api/pools/connect-row", {"poolId": pool, "rowId": "r1", "target": {"accountId": "key1", "model": "gpt-x"}}), ("/api/pools/connect-row", {"poolId": pool, "rowId": "r1"}), ("/api/pools/connect-row", {"poolId": pool, "rowId": "nope"}),
                 ("/api/pools/remove-step", {"poolId": pool, "stepId": "r1"}), ("/api/pools/remove-step", {"poolId": pool, "stepId": "nope"}), ("/api/pools/delete", {"id": pool, "resolution": "nope"}), ("/api/pools/delete", {"id": pool}), ("/api/pools/delete", {"id": "nope"}),
             ):

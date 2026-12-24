@@ -380,6 +380,7 @@ jobs:
           python3 scripts/test_js_cabinet.py
           python3 scripts/test_js_bridge.py
           python3 scripts/test_js_pools.py
+          python3 scripts/test_js_pool_edits.py
           python3 scripts/test_js_provider_glances.py
           python3 scripts/test_js_pool_board.py
           python3 scripts/test_js_model_state.py
@@ -426,6 +427,7 @@ jobs:
           # A rename inside one place (issue #238): the page's copies of `StorePath::lies_in` and `keeps_ending` run against
           # contract/store_rename.json, the program's own table.
           python3 scripts/test_js_model_rename.py
+          python3 scripts/test_js_model_deletion.py
           python3 scripts/test_js_system_page.py
           # The page that reads a quant's name aloud: its bits are HfQuant's one table (issue #17).
           python3 scripts/test_js_quants_page.py

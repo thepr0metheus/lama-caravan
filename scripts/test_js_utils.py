@@ -71,10 +71,10 @@ PINS = [
      "отказ несёт свой статус и весь ответ: кто умеет действовать по отказу (старая копия, 409), читает их; остальным — то же сообщение"),
     ("is_stale_copy_only_the_stale_refusal", '',
      '(() => { const e = (status, data) => Object.assign(new Error("x"), { status, data });'
-     ' return [m.isStaleCopy(e(409, { stale: true, topology: {} })), m.isStaleCopy(e(409, { error: "two queue policies" })),'
-     ' m.isStaleCopy(e(409, { stale: true })), m.isStaleCopy(e(500, { stale: true, topology: {} })), m.isStaleCopy(new Error("x")), m.isStaleCopy(null)]; })()',
-     '[true,false,false,false,false,false]',
-     "старая копия — только 409 со `stale` и текущей топологией; negative: другой 409 (две политики очереди), 409 без топологии, другой статус, ошибка без статуса — не она"),
+     ' return [e(409, { stale: true, topology: {} }), e(409, { stale: true }), e(409, { error: "two queue policies" }),'
+     ' e(500, { stale: true, topology: {} }), new Error("x"), null].map((err) => [m.isStale(err), m.isStaleCopy(err)]); })()',
+     '[[true,true],[true,false],[false,false],[false,false],[false,false],[false,false]]',
+     "устарело — только 409 со `stale`, а старая копия несёт ещё и текущую топологию; negative: другой 409 (две политики очереди), другой статус, ошибка без статуса — ни то, ни другое"),
     ("api_401_redirects_to_login", 'globalThis.__fetchReply["/api/x"] = { __status: 401, error: "no session" }; globalThis.__fetchReply["/api/auth/me"] = { enabled: true, authenticated: false };', 'await (async () => { let msg = ""; try { await m.api("/api/x"); } catch (e) { msg = e.message; } return [globalThis.location, msg]; })()', '["/login","no session"]', "401 вне авторизации, и «кто я» говорит «не вошёл» — уход на /login, и ошибка всё равно брошена"),
     ("api_401_no_redirect_on_auth_paths_or_login_page", '', 'await (async () => { globalThis.__fetchReply["/api/auth/login"] = { __status: 401, error: "bad password" }; try { await m.api("/api/auth/login"); } catch {} const a = globalThis.location.pathname; globalThis.location.pathname = "/login"; globalThis.__fetchReply["/api/x"] = { __status: 401, error: "x" }; try { await m.api("/api/x"); } catch {} return [a, globalThis.location.pathname]; })()', '["/board","/login"]',
      "negative: на путях авторизации и на самой странице входа 401 не уводит никуда"),

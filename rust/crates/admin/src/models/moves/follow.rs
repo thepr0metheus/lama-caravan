@@ -23,8 +23,8 @@ impl<'app> MoveFollow<'app> {
     }
 
     /// Why what lies at `from` does not go to `to` now, for the cells that name it — asked by the plan, and again by the mover just before the
-    /// path changes. A rename waits for no cell that reads something there (`in-use`), and one that names it in a text would keep the old path
-    /// (`own-words`, #758; `files`: what a listing knows to lie there).
+    /// path changes. A rename waits for no cell that reads something there (`in-use`), and one that names it in a text, or finds it by the start
+    /// line of its engine, would keep the old path (`own-words`, #758, #762; `files`: what a listing knows to lie there).
     pub fn held(&self, from: &str, to: &str, files: &[String]) -> Option<StoreRefused> {
         let gc = ModelGc::of(self.app);
         let reading = gc.holders_in(from);
@@ -32,8 +32,13 @@ impl<'app> MoveFollow<'app> {
             return Some(StoreRefused::for_cells("a running cell reads it", "in-use", reading));
         }
         let named = gc.left_behind(from, to, files);
-        (!named.is_empty())
-            .then(|| StoreRefused::for_cells("a cell names it in a text, and no rename writes into one", "own-words", named))
+        (!named.is_empty()).then(|| {
+            StoreRefused::for_cells(
+                "a cell finds it by a text, its own or its engine's start line, and no rename writes into one",
+                "own-words",
+                named,
+            )
+        })
     }
 
     /// Everything that follows `from` becoming `to` in the store `store` of kind `kind`, as the job keeps it: `cells`, the saved cells that

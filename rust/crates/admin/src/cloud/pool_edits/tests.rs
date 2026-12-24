@@ -1,20 +1,40 @@
 //! The reader door's bypass switch (issue #283): written only when the body names it as a boolean, so a cut cannot reset it.
 use super::*;
+use crate::cloud::schedules::ModelScheduleDesk;
+use crate::common::stale_copy::StaleCopy;
+use crate::fleet::machine_models::MachineOutputs;
+use crate::fleet::machine_rows::MachineRows;
 use crate::tests::{TestApp, TestFolder};
+use std::collections::BTreeMap;
+use std::os::unix::fs::MetadataExt;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+/// An edit, by the words of the refusal it comes to.
+type Refused<'a> = (&'a str, &'a dyn Fn() -> Result<Value, AppError>);
+
+/// An edit made from the version it is told, by what it changes.
+type Edit<'a> = (&'a str, &'a dyn Fn(&Value) -> Result<Value, AppError>);
 
 /// A board whose cloud file names a reader the facts say takes pictures, as `pool_state`'s reading does.
 fn board() -> (TestFolder, std::sync::Arc<crate::app::App>) {
     let folder = TestFolder::new("reader-bypass-door");
     let app = TestApp::over(&folder.path, &[]);
-    app.cloud_file
-        .write(&json!({
-            "accounts": [{"id": "chatgpt-subscription", "accountType": "openai-subscription"}],
-            "pools": [],
-            "addedModels": {"chatgpt-subscription": ["gpt-6-luna"]},
-        }))
-        .unwrap();
-    app.secrets_file.write(&json!({"chatgpt-subscription": "key"})).unwrap();
+    let document = json!({
+        "accounts": [{"id": "chatgpt-subscription", "accountType": "openai-subscription"}],
+        "pools": [],
+        "addedModels": {"chatgpt-subscription": ["gpt-6-luna"]},
+    });
+    put_down(&app.paths.cloud_providers_file, &document);
+    put_down(&app.paths.provider_secrets_file, &json!({"chatgpt-subscription": "key"}));
     (folder, app)
+}
+
+/// A file as it stood before the test: written past the controller.
+fn put_down(path: &std::path::Path, document: &Value) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, document.to_string()).unwrap();
 }
 
 fn held(app: &crate::app::App) -> Value {
@@ -68,4 +88,390 @@ fn without_a_place_or_with_a_gone_row_the_row_goes_to_the_end() {
     let mut p = pool();
     PoolDesk::insert_row(&mut p, json!({"id": "new"}), Some(&json!({"row": "gone", "before": true})));
     assert_eq!(ids(&p), ["r1", "r2", "r3", "new"]);
+}
+
+// The edits of two hands, and a machine's reports beside them (issue #762): the file is changed by one of them at a time.
+
+/// How many edits each of the two hands makes.
+const EDITS: usize = 100;
+
+/// A machine's record whose cell `c1` serves `model`.
+fn serving(model: &str) -> Value {
+    json!({"id": "alpha", "agentUrl": "http://alpha:1", "entryModels": [{"id": model, "copies": [{"id": "c1", "port": 22001}]}]})
+}
+
+/// Two pools: `std`, whose first row is the machine's model `one`, and `eco`, with one row of a key's model.
+fn two_pools(folder: &TestFolder) -> std::sync::Arc<crate::app::App> {
+    let app = TestApp::over(&folder.path, &[]);
+    let machine = MachineOutputs::output_id("alpha", "one");
+    let row = |id: &str, model: &str| json!({"id": id, "accountId": "key", "model": model, "enabled": true});
+    let document = json!({
+        "accounts": [{"id": "key", "type": "openai", "name": "Key", "baseUrl": "https://key.test/v1", "authMode": "apiKey"},
+            {"id": "sub", "type": "openai", "name": "Sub", "accountType": "openai-subscription", "authMode": "oauth"}],
+        "pools": [
+            {"id": "std", "name": "Std", "contextAuto": true, "steps": [{"id": "r1", "output": machine, "enabled": true}, row("r2", "two"), row("r3", "three")]},
+            {"id": "eco", "name": "Eco", "contextAuto": true, "steps": [row("r1", "four")]},
+        ],
+    });
+    put_down(&app.paths.cloud_providers_file, &document);
+    app
+}
+
+fn pool_named(app: &crate::app::App, id: &str) -> Value {
+    PoolDesk::pool_of(&CloudData::of(app).load(), id).unwrap()
+}
+
+/// The first hand's edit `step`: the rows of `std` in another order, the pool sent with its rows as the page sends it.
+fn sorted_as(step: usize) -> [&'static str; 3] {
+    [["r1", "r2", "r3"], ["r3", "r1", "r2"], ["r2", "r3", "r1"]][step % 3]
+}
+
+/// The second hand's edit `step` of `eco` and its models, and whether the file holds it: a row more, a name, a level, a schedule.
+fn second_hand(app: &crate::app::App, step: usize) -> bool {
+    let (desk, model) = (PoolDesk::of(app), format!("m{step}"));
+    match step % 4 {
+        0 => {
+            let kept = desk.add_row("eco", Some(&json!({"accountId": "key", "model": model})), None, None).unwrap();
+            ids(&kept) == ids(&pool_named(app, "eco"))
+        }
+        1 => {
+            desk.save_pool(&json!({"id": "eco", "name": format!("Eco {step}")}), None).unwrap();
+            pool_named(app, "eco")["name"] == json!(format!("Eco {step}"))
+        }
+        2 => {
+            // From the stop level of a new row up: a switch below it is raised to it.
+            let pct = 10 + (step as i64) % 81;
+            desk.set_level("sub", Some(&json!(model)), Some(&json!(18000)), Some(&json!(pct)), "switch").unwrap();
+            desk.model_levels()["set"]["sub"][&model]["switchAt"]["18000"] == json!(pct)
+        }
+        _ => {
+            let schedule = json!({"enabled": true, "windows": [{"days": [], "from": "09:00", "to": "18:00"}]});
+            let key = format!("acc:key/{model}");
+            ModelScheduleDesk::of(app).set(&json!(key), &schedule, None).unwrap();
+            held(app)["schedules"].get(&key).is_some()
+        }
+    }
+}
+
+#[test]
+fn edits_made_at_once_beside_a_machine_s_reports_all_reach_the_file() {
+    let folder = TestFolder::new("pools-at-once");
+    let app = two_pools(&folder);
+    // What each writer did not find in the file right after it was saved: the first hand, the second, the machine.
+    let lost: [Mutex<Vec<usize>>; 3] = Default::default();
+    let miss = |who: usize, step: usize, held: bool| {
+        if !held {
+            lost[who].lock().unwrap().push(step);
+        }
+    };
+    let (hands, reports) = (AtomicUsize::new(2), AtomicUsize::new(0));
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for step in 0..EDITS {
+                let steps: Vec<Value> = sorted_as(step).iter().map(|id| json!({"id": id})).collect();
+                PoolDesk::of(&app).save_pool(&json!({"id": "std", "steps": steps}), None).unwrap();
+                miss(0, step, ids(&pool_named(&app, "std")) == sorted_as(step));
+            }
+            hands.fetch_sub(1, Ordering::Relaxed);
+        });
+        scope.spawn(|| {
+            (0..EDITS).for_each(|step| miss(1, step, second_hand(&app, step)));
+            hands.fetch_sub(1, Ordering::Relaxed);
+        });
+        scope.spawn(|| {
+            let names = ["one", "another"];
+            while hands.load(Ordering::Relaxed) > 0 {
+                let at = reports.fetch_add(1, Ordering::Relaxed);
+                let (was, now) = (serving(names[at % 2]), serving(names[(at + 1) % 2]));
+                MachineRows::of(&app).heard(&was, &now, std::slice::from_ref(&now)).unwrap();
+                let std = pool_named(&app, "std");
+                let row = std["steps"].as_array().unwrap().iter().find(|row| row["id"] == json!("r1")).unwrap();
+                miss(2, at, row["output"] == json!(MachineOutputs::output_id("alpha", names[(at + 1) % 2])));
+            }
+        });
+    });
+    let reports = reports.into_inner();
+    assert!(reports > 0, "the reports came beside the edits");
+    let lost = lost.map(|steps| steps.into_inner().unwrap());
+    let counts = lost.each_ref().map(Vec::len);
+    assert_eq!(
+        counts, [0; 3],
+        "of {EDITS} and {EDITS} edits and {reports} reports, these were not in the file once saved: {lost:?}"
+    );
+}
+
+/// The pools' file and its copies, each with what it holds, and the inode the file stands on: a write replaces it.
+fn look(app: &crate::app::App) -> (BTreeMap<String, Vec<u8>>, u64) {
+    let path = &app.paths.cloud_providers_file;
+    let name = |file: &std::fs::DirEntry| file.file_name().to_string_lossy().into_owned();
+    let files = std::fs::read_dir(path.parent().unwrap()).unwrap().flatten();
+    let ours = files.filter(|file| name(file).starts_with("cloud-providers.json"));
+    let held = ours.map(|file| (name(&file), std::fs::read(file.path()).unwrap()));
+    (held.collect(), std::fs::metadata(path).unwrap().ino())
+}
+
+/// The one router, whose requests go to pool `id`.
+fn lead_to(app: &crate::app::App, id: &str) {
+    let outputs: Vec<Value> = ["std", "eco"].map(|id| ProxiesConfig::pool_output(&pool_named(app, id))).into();
+    let router = json!({"id": "router:default", "name": "Default", "outputs": outputs, "rules": {"default": format!("cb:{id}")}});
+    put_down(app.proxies.path(), &json!({"routes": [], "routers": [router], "entry": {"port": 23999}}));
+}
+
+#[test]
+fn an_edit_that_changes_nothing_writes_nothing_and_a_report_with_nothing_new_keeps_no_copy() {
+    let folder = TestFolder::new("pools-nothing-to-write");
+    let app = two_pools(&folder);
+    let desk = PoolDesk::of(&app);
+    let two = json!("two");
+    let every_edit = |served: &str| {
+        let steps = json!([{"id": "r1"}, {"id": "r2"}, {"id": "r3"}]);
+        desk.save_pool(&json!({"id": "std", "name": "Std", "steps": steps, "contextAuto": true}), None).unwrap();
+        desk.order(Some(&json!(["std", "eco"])), None).unwrap();
+        desk.arrange().unwrap();
+        desk.set_level("sub", Some(&two), Some(&json!(18000)), Some(&json!(40)), "switch").unwrap();
+        desk.set_jobs("key", Some(&two), Some(&json!(["llm"]))).unwrap();
+        desk.add_model("key", Some(&two)).unwrap();
+        desk.set_reader(&json!({"reader": null})).unwrap();
+        let schedule = json!({"enabled": true, "windows": [{"days": [], "from": "09:00", "to": "18:00"}]});
+        ModelScheduleDesk::of(&app).set(&json!("acc:key/two"), &schedule, None).unwrap();
+        MachineRows::of(&app).heard(&serving("one"), &serving(served), &[serving(served)]).unwrap();
+    };
+    every_edit("one");
+    // The file as another hand laid it out: what is compared is what it says, not how it is written.
+    put_down(&app.paths.cloud_providers_file, &held(&app));
+    let before = look(&app);
+    every_edit("one");
+    let after = look(&app);
+    assert_eq!(after.1, before.1, "the file is not replaced");
+    assert!(after.0 == before.0, "no byte written and no copy kept: {:?}", after.0.keys().collect::<Vec<_>>());
+    every_edit("another");
+    let moved = look(&app);
+    assert_ne!(moved.1, before.1, "negative: a report that renames a model is written");
+    let copy = moved.0.iter().find(|(name, _)| name.contains(".bak-machine-rows-")).map(|(_, held)| held);
+    assert!(copy == before.0.get("cloud-providers.json"), "negative: and the file is kept beside it as it was");
+}
+
+#[test]
+fn a_refused_edit_leaves_both_files_to_the_byte() {
+    let folder = TestFolder::new("pools-refused");
+    let app = two_pools(&folder);
+    lead_to(&app, "eco");
+    let desk = PoolDesk::of(&app);
+    let new_model = json!({"accountId": "key", "model": "never-added"});
+    let pool = |said: Value| desk.save_pool(&said, None);
+    let refusals: [Refused<'_>; 7] = [
+        ("a pool named Eco exists", &|| pool(json!({"id": "std", "name": "Eco"}))),
+        // The row's new model is put into Routing's column before the window is looked at.
+        ("contextLength must be", &|| {
+            pool(json!({"id": "eco", "steps": [{"id": "r1", "model": "never-added"}], "contextLength": -1}))
+        }),
+        ("a pool named Std exists", &|| desk.create(Some(&json!("Std")), None, None, None, Some(&new_model))),
+        ("pool std has no row r9", &|| desk.connect_row("std", "r9", Some(&new_model), None, None)),
+        ("pool std has no step r9", &|| desk.remove_step("std", "r9", None)),
+        ("the pools changed", &|| desk.order(Some(&json!(["std"])), None).map(|ids| json!(ids))),
+        ("lead to it in Routing", &|| desk.delete("eco", None)),
+    ];
+    let files = || (look(&app), std::fs::read(app.proxies.path()).unwrap());
+    let before = files();
+    for (words, edit) in refusals {
+        let refusal = edit().unwrap_err();
+        assert!(refusal.message.contains(words), "{words}: {}", refusal.message);
+        assert!(files() == before, "{words}: a refusal wrote something");
+    }
+    let done = desk.delete("eco", Some(&json!({"moveTo": "std"}))).unwrap();
+    assert_eq!((&done["moved"], &done["onto"]), (&json!(1), &json!("std")), "negative: with an answer the pool goes");
+    let left = files();
+    assert!(left.0.0 != before.0.0 && left.1 != before.1, "negative: and both files say so");
+}
+
+#[test]
+fn no_edit_waits_for_the_proxy_s_start_after_a_delete() {
+    let folder = TestFolder::new("pools-delete-and-start");
+    let app = two_pools(&folder);
+    let (tell, heard) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        // While it is held no proxy starts: a delete that asked for the proxy waits there, as it would for a slow start.
+        Services::of(&app).held_for_hand_over(|_, _| {
+            scope.spawn(|| PoolDesk::of(&app).delete("eco", None).unwrap());
+            scope.spawn(|| {
+                let start = Instant::now();
+                while PoolDesk::ids_of(&CloudData::of(&app).load()).contains("eco") && start.elapsed() < Duration::from_secs(20) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                PoolDesk::of(&app).save_pool(&json!({"id": "std", "name": "Std 2"}), None).unwrap();
+                tell.send(()).unwrap();
+            });
+            heard.recv_timeout(Duration::from_secs(10)).expect("another edit waited for the proxy's start");
+        });
+    });
+    assert_eq!(pool_named(&app, "std")["name"], json!("Std 2"));
+}
+
+#[test]
+fn of_two_pools_deleted_at_once_each_onto_the_other_one_stays_with_the_cables() {
+    let folder = TestFolder::new("pools-two-deletes");
+    let app = two_pools(&folder);
+    let document = held(&app);
+    for round in 0..40 {
+        put_down(&app.paths.cloud_providers_file, &document);
+        lead_to(&app, "eco");
+        let gate = std::sync::Barrier::new(2);
+        let away = |id: &str, onto: &str| {
+            gate.wait();
+            PoolDesk::of(&app).delete(id, Some(&json!({"moveTo": onto})))
+        };
+        let gone = std::thread::scope(|scope| {
+            let hands = [("std", "eco"), ("eco", "std")].map(|(id, onto)| scope.spawn(move || away(id, onto)));
+            hands.map(|hand| hand.join().unwrap())
+        });
+        let left = PoolDesk::ids_of(&CloudData::of(&app).load());
+        assert_eq!((gone.iter().filter(|said| said.is_ok()).count(), left.len()), (1, 1), "round {round}: {gone:?}");
+        let leads = ProxiesConfig::of(&app).load().unwrap()["routers"][0]["rules"]["default"].clone();
+        let stays = left.iter().next().unwrap();
+        assert_eq!(leads, json!(format!("cb:{stays}")), "round {round}: the requests go to the pool that stays");
+    }
+}
+
+// What a page was shown (issue #762): a save made from an older pool, order or schedule than the stored one is refused, and says so.
+
+/// The version of pool `id` as the board says it.
+fn shown(app: &crate::app::App, id: &str) -> Value {
+    let pools = PoolDesk::of(app).state().unwrap();
+    let pool = pools.as_array().unwrap().iter().find(|pool| pool["id"] == json!(id)).unwrap();
+    pool["revision"].clone()
+}
+
+#[test]
+fn an_edit_made_from_an_older_pool_is_refused_and_writes_nothing_and_one_made_again_from_the_current_passes() {
+    let folder = TestFolder::new("pools-stale");
+    let app = two_pools(&folder);
+    let desk = PoolDesk::of(&app);
+    let (four, sorted) = (json!({"accountId": "key", "model": "four"}), json!([{"id": "r3"}, {"id": "r1"}, {"id": "r2"}]));
+    let edits: [Edit<'_>; 4] = [
+        ("the name", &|seen| desk.save_pool(&json!({"id": "std", "name": "Std 2"}), Some(seen))),
+        ("the rows' order", &|seen| desk.save_pool(&json!({"id": "std", "steps": sorted}), Some(seen))),
+        ("a cable", &|seen| desk.connect_row("std", "r2", Some(&four), None, Some(seen))),
+        ("a row removed", &|seen| desk.remove_step("std", "r3", Some(seen))),
+    ];
+    let others: [(&str, &dyn Fn()); 2] = [
+        ("another window's edit", &|| {
+            let window = pool_named(&app, "std")["contextLength"].as_i64().unwrap_or(8192) + 1;
+            desk.save_pool(&json!({"id": "std", "contextLength": window}), None).unwrap();
+        }),
+        ("a machine's report", &|| {
+            let (was, now) = (["one", "another"], ["another", "one"]);
+            let names =
+                if pool_named(&app, "std").to_string().contains(&MachineOutputs::output_id("alpha", "one")) { was } else { now };
+            let hosts = [serving(names[1])];
+            assert_eq!(MachineRows::of(&app).heard(&serving(names[0]), &hosts[0], &hosts).unwrap().len(), 1);
+        }),
+    ];
+    for (what, edit) in edits {
+        for (whose, other) in others {
+            let seen = shown(&app, "std");
+            assert_eq!(seen.as_str().map(str::len), Some(16), "the board says the version of a pool: {seen}");
+            other();
+            let before = look(&app);
+            let refusal = edit(&seen).unwrap_err();
+            assert!(StaleCopy::is(&refusal), "{what} after {whose}: {refusal:?}");
+            assert!(
+                refusal.message.starts_with("the rows and settings of the pool Std"),
+                "it names the pool: {}",
+                refusal.message
+            );
+            assert!(look(&app) == before, "{what} after {whose}: a refusal writes nothing");
+        }
+        edit(&shown(&app, "std")).unwrap_or_else(|refusal| panic!("{what}, from the current version: {}", refusal.message));
+    }
+    // Negative: what stands outside the pool's own rows and settings does not make its copy old.
+    let seen = shown(&app, "std");
+    desk.save_pool(&json!({"id": "eco", "name": "Eco 2"}), None).unwrap();
+    desk.set_level("sub", Some(&json!("two")), Some(&json!(18000)), Some(&json!(40)), "switch").unwrap();
+    desk.add_model("key", Some(&json!("ten"))).unwrap();
+    desk.order(Some(&json!(["eco", "std"])), None).unwrap();
+    desk.save_pool(&json!({"id": "std", "contextLength": 8192}), Some(&seen)).unwrap();
+    // A script names no version: its edit is made on what the file holds.
+    desk.save_pool(&json!({"id": "std", "name": "Std 3"}), None).unwrap();
+    // A pool that is gone: a page takes the board without it, a script is told there is none.
+    let seen = shown(&app, "eco");
+    desk.delete("eco", None).unwrap();
+    let gone = |seen: Option<&Value>| desk.save_pool(&json!({"id": "eco", "name": "Eco 3"}), seen).unwrap_err();
+    assert!(StaleCopy::is(&gone(Some(&seen))));
+    assert_eq!((gone(None).status, gone(None).message), (404, "unknown pool: eco".to_string()));
+}
+
+#[test]
+fn a_save_silent_about_a_row_is_refused_by_the_row_s_name() {
+    let folder = TestFolder::new("pools-silent-row");
+    let app = two_pools(&folder);
+    let desk = PoolDesk::of(&app);
+    desk.add_row("std", None, None, None).unwrap();
+    let new_row = ids(&pool_named(&app, "std"))[3].clone();
+    let machine = MachineOutputs::output_id("alpha", "one");
+    let silent_about = |id: &str| -> Vec<Value> {
+        let all = ids(&pool_named(&app, "std"));
+        all.iter().filter(|held| *held != id).map(|held| json!({"id": held})).collect()
+    };
+    let before = look(&app);
+    for (row, cabled) in [("r1", machine.as_str()), ("r2", "two of key"), (&new_row, "no model")] {
+        for seen in [None, Some(shown(&app, "std"))] {
+            let refusal = desk.save_pool(&json!({"id": "std", "steps": silent_about(row)}), seen.as_ref()).unwrap_err();
+            let words = format!(
+                "pool.steps says nothing of the row {row} ({cabled}): a save keeps every row, and /api/pools/remove-step takes one away"
+            );
+            assert_eq!((refusal.status, refusal.message), (400, words));
+        }
+    }
+    assert!(look(&app) == before, "a refusal writes nothing");
+    desk.save_pool(&json!({"id": "std", "name": "Std 2"}), None).unwrap();
+    assert_eq!(ids(&pool_named(&app, "std")).len(), 4, "negative: a save that says nothing of the rows at all keeps them");
+    desk.remove_step("std", "r2", None).unwrap();
+    assert_eq!(ids(&pool_named(&app, "std")), ["r1", "r3", &new_row], "negative: remove-step takes the row away");
+}
+
+#[test]
+fn an_order_is_made_from_the_order_the_page_drew() {
+    let folder = TestFolder::new("pools-stale-order");
+    let app = two_pools(&folder);
+    let desk = PoolDesk::of(&app);
+    let order = |ids: Value, was: Option<Value>| desk.order(Some(&ids), was.as_ref());
+    let stored = || held(&app)["pools"].as_array().unwrap().iter().map(|pool| Coerce::text(pool.get("id"))).collect::<Vec<_>>();
+    order(json!(["eco", "std"]), Some(json!(["std", "eco"]))).unwrap();
+    assert_eq!(stored(), ["eco", "std"], "from the order that stands");
+    let refusal = order(json!(["std", "eco"]), Some(json!(["std", "eco"]))).unwrap_err();
+    assert!(StaleCopy::is(&refusal), "another hand moved a card meanwhile: {refusal:?}");
+    assert!(refusal.message.starts_with("the pools changed since"), "{}", refusal.message);
+    desk.create(Some(&json!("New")), None, None, None, None).unwrap();
+    let refusal = order(json!(["std", "eco"]), Some(json!(["eco", "std"]))).unwrap_err();
+    assert!(StaleCopy::is(&refusal), "a pool made meanwhile: {refusal:?}");
+    assert_eq!(stored(), ["eco", "std", "New"], "a refusal moves nothing");
+    order(json!(["New", "std", "eco"]), None).unwrap();
+    assert_eq!(stored(), ["New", "std", "eco"], "a script that names no order of before is obeyed");
+    let refusal = order(json!(["std", "eco"]), None).unwrap_err();
+    assert!(!StaleCopy::is(&refusal) && refusal.status == 409, "negative: a list that is not the pools is refused as before");
+}
+
+#[test]
+fn a_schedule_is_painted_over_the_hours_the_page_drew() {
+    let folder = TestFolder::new("pools-stale-schedule");
+    let app = two_pools(&folder);
+    let hours = |from: &str, on: bool| json!({"enabled": on, "windows": [{"days": [], "from": from, "to": "18:00"}]});
+    let set = |schedule: Value, was: Option<&Value>| ModelScheduleDesk::of(&app).set(&json!("acc:key/two"), &schedule, was);
+    set(hours("09:00", true), Some(&Value::Null)).unwrap();
+    // What the board says of a schedule has more in it than the schedule: whether the model is open now, and until when.
+    let shown = || ModelScheduleDesk::of(&app).state()["models"]["acc:key/two"].clone();
+    let seen = shown();
+    set(hours("10:00", true), Some(&seen)).unwrap();
+    let before = look(&app);
+    for old in [&seen, &Value::Null] {
+        let refusal = set(hours("11:00", true), Some(old)).unwrap_err();
+        assert!(StaleCopy::is(&refusal), "{refusal:?}");
+        assert!(refusal.message.starts_with("the hours of acc:key/two changed since"), "{}", refusal.message);
+    }
+    assert!(look(&app) == before, "a refusal writes nothing");
+    set(hours("11:00", false), None).unwrap();
+    assert_eq!(shown()["windows"][0]["from"], json!("11:00"), "a script that names no hours of before is obeyed");
+    // One that was never there and one switched off with no hours say the same.
+    set(json!({"enabled": false, "windows": []}), Some(&shown())).unwrap();
+    set(hours("12:00", true), Some(&Value::Null)).unwrap();
 }

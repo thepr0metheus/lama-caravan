@@ -18,6 +18,7 @@ what an eye and a hand meet, on the page itself over a made-up controller (`Cara
     everything takes nothing of the page with it, and one held through two drawings of the page is not lost;
   * «Switch on» is refused, says why and gives two ways out; one of them switches the group on; who is no administrator has none of the four buttons;
   * Tab comes to the new buttons, the keyboard stays on them through a drawing of the page, Esc lets the chosen card go;
+  * a pool's name typed while the last one's is being saved stays as it is typed, and Enter shows its own answer at once (issue #762);
   * a request waits, its model starts, answers and is done: the words follow, every ring of the page turns as one;
   * the page asks the controller for what it asked for before the tiles, and no oftener.
 
@@ -61,6 +62,7 @@ class Caravan:
         self.guest, self.off, self.role, self.second = guest, set(off), role, second
         self.requests = []
         self.presses = []
+        self.slow = 0   # how long the answer to a pool's save takes, seconds
         self.born = time.time() - 9000
         self.pools = [self.pool(at, *said) for at, said in enumerate((
             ("assistants of the whole house", "", "", "@sol"), ("conductor", "", ""), ("first of all", NORTH, SOUTH, OLD[0], "@sol"),
@@ -170,6 +172,13 @@ class Caravan:
         pool["steps"][at] = self.row(at + 1, body["target"]["output"][3:])
         return 200, {"ok": True, "topology": self.topology({})}
 
+    def save(self, body):
+        self.presses.append(("save", [body["pool"]["id"], body["pool"]["name"]]))
+        next(one for one in self.pools if one["id"] == body["pool"]["id"])["name"] = body["pool"]["name"]
+        answer = self.topology({})
+        time.sleep(self.slow)
+        return 200, {"ok": True, "topology": answer}
+
     def switch(self, body):
         self.presses.append(("switch", body))
         card = int(body["groupId"][1:])
@@ -183,7 +192,8 @@ class Caravan:
     def said(self):
         return {"/api/topology": self.topology, "/api/on-demand/groups": self.groups, "/api/system-monitor": self.monitor,
                 "/api/auth/me": lambda _query: {"enabled": True, "authenticated": True, "user": "someone", "role": self.role},
-                "POST /api/pools/add-row": self.add_row, "POST /api/pools/connect-row": self.connect_row, "POST /api/on-demand/group/switch": self.switch}
+                "POST /api/pools/add-row": self.add_row, "POST /api/pools/connect-row": self.connect_row, "POST /api/pools/save": self.save,
+                "POST /api/on-demand/group/switch": self.switch}
 
 
 #: What the test reads off the page. `parts` — every piece of words in an element as it can be seen: what stands of it after every box that cuts, and by
@@ -330,6 +340,12 @@ class Person(PageInChrome):
         text = {"text": "\r"} if key == "Enter" else {}
         self.chrome.call("Input.dispatchKeyEvent", {"type": "keyDown", "key": key, "code": key, "windowsVirtualKeyCode": code, **text, **more})
         self.chrome.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": key, "code": key, "windowsVirtualKeyCode": code, **more})
+
+    def type(self, field, words):
+        """The field pressed, and its words typed over."""
+        self.press(field)
+        self.read("document.activeElement.select()")
+        self.chrome.call("Input.insertText", {"text": words})
 
     def carry(self, what, onto, steps=8):
         """Taken by the mouse and held over another place; `drop` lets it go there."""
@@ -507,7 +523,7 @@ class HandCases(Cases):
     BEAT = 1.5
 
     def run(self):
-        for walk in (self.points, self.goes, self.lanes, self.calm, self.folds, self.cable, self.refused, self.viewer, self.keys, self.request, self.asks):
+        for walk in (self.points, self.goes, self.lanes, self.calm, self.folds, self.cable, self.refused, self.viewer, self.keys, self.typed, self.request, self.asks):
             try:
                 walk()
             except RuntimeError as error:
@@ -667,6 +683,23 @@ class HandCases(Cases):
         self.expect("a card that was pressed stays in the panel", person.read(self.PANEL), "Живая: отвечает сразу")
         person.key("Escape", 27)
         self.comes(person, "Esc lets it go", "!!document.querySelector('.pb-dock-empty')")
+
+    def typed(self):
+        """A pool's name is saved while a person types the next one's: the answer leaves what is typed, and the page is drawn when the field has told it. Enter
+        shows its own answer at once, with the keyboard still in the field."""
+        world = Caravan()
+        world.slow = .6
+        person = self.person(world)
+        field = "document.querySelector('[data-pb-pool=\"{}\"] .pb-pool-name')".format
+        state = f"[document.activeElement.value, {field('p1')}.value, !!document.querySelector('.pb-host').stood]"
+        person.read("document.querySelector('.pb-host').stood = true")
+        person.type(field("p1"), "night")
+        person.type(field("p4"), "ears")
+        time.sleep(world.slow + 2 * self.BEAT)
+        self.expect("the first name is saved, and the second one stands as it is typed", person.read(state), ["ears", "night", True])
+        person.key("Enter", 13)
+        self.comes(person, "Enter: the page is drawn with the answer, and the keyboard is in the field", state, ["ears", "night", False])
+        self.expect("what the controller was asked for", world.presses, [("save", ["p1", "night"]), ("save", ["p4", "ears"])])
 
     def request(self):
         """A request waits, its model starts, answers and is done: the words follow it, and every ring of the page turns as one."""

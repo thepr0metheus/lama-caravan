@@ -2917,7 +2917,8 @@ rather than `≤9B`, so a translated label cannot move them.
 the disk holds, and a folder downloaded whole — a row of a package's table of models or a safetensors
 checkpoint (`hf-checkpoint-download`).
 `hf-confirm-cancel` always answers no and changes nothing, so a test may open
-the question and cancel it. `hf-download-start`, `hf-download-cancel` and
+the question and cancel it. A notice — nothing of the row may be deleted, or a deletion
+left something and says what (#762) — has `hf-confirm-ok` alone. `hf-download-start`, `hf-download-cancel` and
 `hf-download-resume` act without a question when there is nothing to warn
 about — assert them present, do not press them.
 

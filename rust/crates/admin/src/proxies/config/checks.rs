@@ -1,24 +1,6 @@
-//! What refuses a save of the proxy's settings: a stale copy, a key two clients share, a cable that names nothing.
+//! What refuses a save of the proxy's settings: a key two clients share, a cable that names nothing; and the version of each list a page is shown.
 
 use super::*;
-
-/// A save made from an older version of a list than the stored one: refused, nothing is overwritten.
-pub struct StaleCopy;
-
-impl StaleCopy {
-    pub(super) const WORDS: &'static str =
-        "changed since this page read them: nothing was saved — the page makes its change again on the current version";
-
-    /// The refusal.
-    pub fn refusal(name: &str) -> AppError {
-        AppError::with_status(format!("the {name} {}", Self::WORDS), 409)
-    }
-
-    /// Whether a refusal is this one: the page takes the board it should have read.
-    pub fn is(refusal: &AppError) -> bool {
-        refusal.status == 409 && refusal.message.contains(Self::WORDS)
-    }
-}
 
 /// Which version of the proxy document a page was shown, list by list.
 pub struct ProxyRevisions;
@@ -26,30 +8,10 @@ pub struct ProxyRevisions;
 impl ProxyRevisions {
     pub(super) const LISTS: [&'static str; 2] = ["routes", "routers"];
 
-    pub(super) fn sorted(value: &Value) -> Value {
-        match value {
-            Value::Object(fields) => {
-                let mut keys: Vec<&String> = fields.keys().collect();
-                keys.sort();
-                let out: Map<String, Value> =
-                    keys.into_iter().filter_map(|key| fields.get(key).map(|item| (key.clone(), Self::sorted(item)))).collect();
-                Value::Object(out)
-            }
-            Value::Array(items) => Value::Array(items.iter().map(Self::sorted).collect()),
-            other => other.clone(),
-        }
-    }
-
-    /// `json.dumps(value, sort_keys=True, …)`'s digest, the first of it.
-    pub(super) fn digest(value: Option<&Value>) -> String {
-        let text = PythonJson::compact_letters(&Self::sorted(value.unwrap_or(&Value::Null)));
-        Coerce::first_letters(&Sha256::of(text.as_bytes()), 16).to_string()
-    }
-
     /// The version of each list in a reading of the document, as stored.
     pub fn of(payload: &Value) -> Value {
         let lists: Map<String, Value> =
-            Self::LISTS.iter().map(|name| ((*name).to_string(), json!(Self::digest(payload.get(*name))))).collect();
+            Self::LISTS.iter().map(|name| ((*name).to_string(), json!(Revision::of(payload.get(*name))))).collect();
         Value::Object(lists)
     }
 }

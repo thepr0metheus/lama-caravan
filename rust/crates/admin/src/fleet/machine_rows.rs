@@ -217,23 +217,24 @@ impl<'app> MachineRows<'app> {
         changes
     }
 
-    /// One reading and at most one writing of the file: what `follow` names, then every cell a machine lists a model of.
+    /// One change of the file: what `follow` names, then every cell a machine lists a model of. The copy beside it is made only when a row
+    /// or a schedule moved: a report that brings nothing new writes nothing.
     pub fn run(
         &self,
         hosts: &[Value],
         follow: &BTreeMap<String, String>,
         why: &str,
     ) -> Result<Vec<(String, String, String)>, AppError> {
-        let cloud = CloudData::of(self.app);
-        let mut data = cloud.load();
-        let mut changes = Self::apply(&mut data, follow);
-        let (mapping, labels) = Self::cells_named(&data, &Self::owners(hosts));
-        changes.extend(Self::apply(&mut data, &mapping));
-        if changes.is_empty() {
-            return Ok(changes);
-        }
-        self.backup();
-        cloud.save(&data)?;
+        let owners = Self::owners(hosts);
+        let (changes, labels) = CloudData::of(self.app).change(|data| {
+            let mut changes = Self::apply(data, follow);
+            let (mapping, labels) = Self::cells_named(data, &owners);
+            changes.extend(Self::apply(data, &mapping));
+            if !changes.is_empty() {
+                self.backup();
+            }
+            Ok((changes, labels))
+        })?;
         for (pool, old, new) in &changes {
             let said = if pool.is_empty() {
                 "schedules moved with their cells' models".to_string()

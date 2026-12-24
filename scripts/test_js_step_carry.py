@@ -219,9 +219,9 @@ const settled = () => new Promise((r) => setImmediate(r));
 function hand(ids = ["a", "b", "c"]) {
   build(ids);
   Object.assign(win, { timers: [], frames: [], listeners: {} });
-  const h = { sent: [], answers: [], rests: 0 };
+  const h = { sent: [], from: [], answers: [], rests: 0 };
   h.carry = new StepCarry(page.root, { win, doc, onRest: () => { h.rests += 1; },
-    onSort: (_owner, order) => { h.sent.push(order.join("")); return new Promise((resolve, reject) => h.answers.push({ resolve, reject })); } });
+    onSort: (_owner, order, from) => { h.sent.push(order.join("")); h.from.push(from?.join("")); return new Promise((resolve, reject) => h.answers.push({ resolve, reject })); } });
   h.down = (id, y, more = {}) => page.root.listeners.pointerdown[0]({ target: page.grips[id], button: 0, isPrimary: true, pointerId: 1, clientX: 50, clientY: y, preventDefault() {}, ...more });
   h.to = (y, more = {}) => { fire("pointermove", { clientX: 50, clientY: y, ...more }); run(); };
   h.up = (y) => fire("pointerup", { clientX: 50, clientY: y });
@@ -392,6 +392,47 @@ for (const id of ["x", "y"]) page.grips[id] = other.appendChild(new El("pool-run
 const owners = []; h.carry.onSort = async (owner, ids) => { owners.push([owner, ids.join("")]); return {}; };
 h.key("b", "ArrowUp"); h.key("y", "ArrowUp"); tick(); await settled();
 assert.deepEqual(owners, [["work", "ba"], ["night", "yx"]]);
+
+// an order is told with the one it was carried from (issue #762): another window may have put the steps in a third one meanwhile, and only the caller can tell
+h = hand();
+h.down("a", 120); h.up(170); tick();
+h.down("c", 200); h.up(110); tick();
+await h.kept(); await h.kept(); tick();
+assert.deepEqual([h.sent, h.from], [["bac", "cba"], ["abc", "bac"]], "two carries in a row: the second was carried from the order the first left");
+h = hand();
+h.down("a", 120); h.up(170); tick();
+h.down("c", 200); h.to(110);
+await h.refused();
+h.up(110); tick(); await h.kept(); tick();
+assert.deepEqual([h.sent, h.from], [["bac", "cab"], ["abc", "abc"]], "the first refused with the second in the hand: the second is then carried from the order the first was");
+h = hand();
+h.down("a", 120); h.up(170); tick();
+h.down("c", 200); h.up(110); tick();
+await h.refused(); await h.kept(); tick();
+assert.deepEqual([h.sent, h.from], [["bac", "cab"], ["abc", "abc"]], "the same with the second waiting for its turn");
+h = hand();
+h.key("c", "ArrowUp"); h.key("c", "ArrowUp"); tick(); await h.kept(); tick();
+assert.deepEqual([h.sent, h.from], [["cab"], ["abc"]], "a few presses of the keyboard are one order, from the one before the first of them");
+
+// the page is left (issue #762): what was let go is told now, not when the glide or the keyboard's wait is over; an order that waits for its turn is named
+h = hand();
+assert.deepEqual([h.carry.leave(), h.sent], [false, []], "negative: nothing was moved, nothing is told");
+h.key("c", "ArrowUp");
+assert.deepEqual([h.carry.leave(), h.sent], [false, ["acb"]], "the keyboard's moves do not wait for the end of their 0.7 s");
+await h.kept(); tick();
+assert.deepEqual(h.sent, ["acb"], "negative: and are not told a second time when it comes");
+h = hand();
+h.down("a", 120); h.up(170);
+assert.deepEqual([h.carry.leave(), h.sent, h.carry.phase], [false, ["bac"], "idle"], "nor does a step that still glides wait for its landing");
+h.down("c", 200); h.up(110);
+assert.deepEqual([h.carry.leave(), h.sent], [true, ["bac"]], "the next order waits for the answer to the first, and only the hand knows of it");
+await h.kept();
+assert.deepEqual([h.carry.leave(), h.sent], [false, ["bac", "cba"]], "its turn has come: it is with the controller");
+await h.kept(); tick();
+h = hand();
+h.down("a", 120); h.to(170);
+assert.deepEqual([h.carry.leave(), h.sent, h.carry.phase], [false, [], "carrying"], "negative: a step in the hand is not let go yet");
+h.esc(); tick();
 
 // the button let go where the page could not hear it: the step stays where it was last seen, and the next click is nobody's carry
 h = hand();

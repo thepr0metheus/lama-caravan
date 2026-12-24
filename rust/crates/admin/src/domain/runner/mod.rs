@@ -586,7 +586,7 @@ pub trait Runner: Send + Sync {
     ///
     /// The cards are numbered the way `nvidia-smi` and the board number them, by PCI bus: CUDA's own default numbers them fastest first (2026-10-17).
     fn launch_env(&self, _config: &BuildFields) -> Vec<(String, String)> {
-        vec![("CUDA_DEVICE_ORDER".to_string(), "PCI_BUS_ID".to_string())]
+        vec![rules::CudaCards::order()]
     }
 
     /// How many of the first parts of a split GGUF named in `field` a start brings, when not every part the name counts: `None` for all of them. The scout copies what it is told (2.44.0).

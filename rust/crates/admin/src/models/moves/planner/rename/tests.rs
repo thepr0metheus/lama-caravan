@@ -207,6 +207,32 @@ fn a_build_that_names_it_in_a_text_refuses_the_rename_and_is_named() {
     assert_eq!(refusal(&rig, &[folder], LIBRARY, "M/a/IQ4_XS-b", &[]), "in-use", "running, it is stopped first, as any other");
 }
 
+/// Issue #762: the start line of an engine's package may say a folder itself for a field the build leaves empty, and no rename writes into a line.
+/// A stopped GR00T build with no word of its own for the backbone would look for it at the old place: the rename is refused, and names it. Said in
+/// the field, the path follows.
+#[test]
+fn a_build_that_leaves_a_folder_to_the_line_of_its_engine_refuses_its_rename_and_is_named() {
+    let rig = rig("rename-line-words");
+    let backbone = "Cosmos-Reason2-2B/nvidia/BF16";
+    for name in ["config.json", "model.safetensors"] {
+        rig.put_library(&format!("{backbone}/{name}"), &blob(6, 9));
+    }
+    let build = |said: Value| json!({"RUNNER": "gr00t", "MODEL_FILE": "Policy/author/BF16", "GR00T_BACKBONE": said});
+    for config in [build(json!("")), json!({"RUNNER": "gr00t", "MODEL_FILE": "Policy/author/BF16"})] {
+        rig.a_stopped_cell_with(config.clone());
+        let refused = plan(&rig, &[backbone], LIBRARY, "Cosmos-Reason2-2B/nvidia/BF16-b", &[]).err().unwrap();
+        assert_eq!((refused.code.as_str(), refused.error.status), ("own-words", 409), "{config}");
+        assert_eq!(refused.cells, ["box:c3f9a02b1"], "{config}");
+        assert_eq!(refusal(&rig, &["M/a/IQ4_XS"], LIBRARY, "M/a/IQ4_XS-b", &[]), "planned", "negative: another folder, {config}");
+    }
+    rig.a_stopped_cell_with(build(json!(backbone)));
+    assert_eq!(
+        refusal(&rig, &[backbone], LIBRARY, "Cosmos-Reason2-2B/nvidia/BF16-b", &[]),
+        "planned",
+        "said in the field, it follows"
+    );
+}
+
 #[test]
 fn a_download_still_writing_into_either_path_holds_it_and_one_that_ended_does_not() {
     let rig = rig("rename-download");

@@ -1,7 +1,9 @@
 // The /hf page's words: its own table in the app's languages, its tour, and the class
-// that reads them. The page deliberately does not load the shared dictionary
+// that reads them. The page does not start with the shared dictionary of its language
 // (static/js/i18n/*): it needs a few hundred words, not the board's thousands,
-// and it reads the same language key the rest of the app writes.
+// and it reads the same language key the rest of the app writes. The question before a
+// deletion is the one of /models, in the same words (model-deletion.js): the page brings
+// that dictionary in when it is pressed.
 // Guards: scripts/check_i18n_calls.py (every word the page asks for is defined, and all
 // the languages carry the same keys and placeholders) and
 // scripts/check_tour_i18n.py (the tour and the language mirror below).
@@ -178,7 +180,6 @@ const HFS = {
     deleteLocalTitle: "Delete local file",
     onDiskNoPick: "Already on disk — delete the copy first to download it again",
     inLibraryNoPick: "Already in a library: {places} — no need to download it again",
-    deleteLocalConfirm: "Delete local file?",
     deleteWord: "Delete",
     deleteFailed: "Failed to delete: {err}",
     companionsTitle: "Companions",
@@ -492,7 +493,6 @@ const HFS = {
     deleteLocalTitle: "删除本地文件",
     onDiskNoPick: "已在磁盘上 — 要重新下载，请先删除该副本",
     inLibraryNoPick: "已在库中: {places} — 无需重复下载",
-    deleteLocalConfirm: "删除本地文件？",
     deleteWord: "删除",
     deleteFailed: "删除失败：{err}",
     companionsTitle: "配套文件",
@@ -806,7 +806,6 @@ const HFS = {
     deleteLocalTitle: "Eliminar archivo local",
     onDiskNoPick: "Ya está en el disco — elimina la copia antes de descargarlo de nuevo",
     inLibraryNoPick: "Ya está en una biblioteca: {places} — no hace falta descargarlo otra vez",
-    deleteLocalConfirm: "¿Eliminar archivo local?",
     deleteWord: "Eliminar",
     deleteFailed: "Fallo al eliminar: {err}",
     companionsTitle: "Complementos",
@@ -1120,7 +1119,6 @@ const HFS = {
     deleteLocalTitle: "حذف الملف المحلي",
     onDiskNoPick: "موجود بالفعل على القرص — احذف النسخة أولاً لتنزيله مرة أخرى",
     inLibraryNoPick: "موجود بالفعل في مكتبة: {places} — لا حاجة لتنزيله مرة أخرى",
-    deleteLocalConfirm: "حذف الملف المحلي؟",
     deleteWord: "حذف",
     deleteFailed: "فشل الحذف: {err}",
     companionsTitle: "الملفات المرافقة",
@@ -1434,7 +1432,6 @@ const HFS = {
     deleteLocalTitle: "Удалить локальный файл",
     onDiskNoPick: "Уже на диске — чтобы скачать снова, сначала удалите копию",
     inLibraryNoPick: "Уже в библиотеке: {places} — скачивать снова не нужно",
-    deleteLocalConfirm: "Удалить локальный файл?",
     deleteWord: "Удалить",
     deleteFailed: "Не удалось удалить: {err}",
     companionsTitle: "Спутники",
@@ -1748,7 +1745,6 @@ const HFS = {
     deleteLocalTitle: "Lokale Datei löschen",
     onDiskNoPick: "Bereits auf der Festplatte — Kopie zuerst löschen, um sie erneut herunterzuladen",
     inLibraryNoPick: "Bereits in einer Bibliothek: {places} — kein erneuter Download nötig",
-    deleteLocalConfirm: "Lokale Datei löschen?",
     deleteWord: "Löschen",
     deleteFailed: "Löschen fehlgeschlagen: {err}",
     companionsTitle: "Begleitdateien",

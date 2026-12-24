@@ -333,9 +333,9 @@ BREAKAGES = {
          "        if answer.writes() {\n            return None;\n        }",
          "        if !reader.is_empty() {\n            return None;\n        }"),
         ([], "rust/crates/admin/src/cloud/pool_state.rs",
-         "        if let Some(refusal) = self.cloud().board_names(&data).can_write(&named) {\n"
-         "            return Err(AppError::with_status(refusal.error.message, refusal.error.status));\n        }",
-         "        if named.is_empty() {\n            return Err(AppError::new(\"the reader is not named\"));\n        }"),
+         "            if let Some(refusal) = self.cloud().board_names(data).can_write(&named) {\n"
+         "                return Err(AppError::with_status(refusal.error.message, refusal.error.status));\n            }",
+         "            if named.is_empty() {\n                return Err(AppError::new(\"the reader is not named\"));\n            }"),
         # The word a reader is wired for is named once: `audio` is not this rule's, and `text` needs no reader.
         ([], "rust/crates/rules/src/media_reader.rs",
          "    pub const READER_WORD: &'static str = \"image\";",
@@ -514,8 +514,8 @@ BREAKAGES = {
           '{ reader: to.entry || PoolBoard.key(to.target) }'),
         # The shape said in the page that calls the door, instead of in the place the page names it.
         ([], "static/js/pools.js",
-          'JSON.stringify(PoolCards.body(PoolCards.payload(pool)))',
-          'JSON.stringify({ pool: PoolCards.payload(pool) })'),
+          'PoolEdits.from(pool, PoolCards.body(PoolCards.payload(next)))',
+          'PoolEdits.from(pool, { pool: PoolCards.payload(next) })'),
         # The board's answer stops carrying the reader: the block draws "not named" whatever the operator saved, and the
         # page's pins, fed `top.reader` by hand, stay green — what shipped on 2026-11-06.
         ([], "rust/crates/admin/src/topology/mod.rs",

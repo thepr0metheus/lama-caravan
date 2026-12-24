@@ -899,7 +899,9 @@ fn an_agent_drafts_and_starts_an_assembly_on_an_engine_id_with_its_own_line() {
     let (status, started) = stand.post(&token, "/api/agent/cells/start", start(&draft, revision, "read"));
     assert_eq!(status, 200, "{started}");
     let sent = stand.scout.book().sent.first().cloned().unwrap();
-    assert!(sent["shellLine"].as_str().unwrap().contains("/run.sh"), "the start goes by the line: {sent}");
+    let shell = sent["shellLine"].as_str().unwrap();
+    assert!(shell.contains("/run.sh"), "the start goes by the line: {sent}");
+    assert!(shell.contains("; export CUDA_DEVICE_ORDER=\"PCI_BUS_ID\"; "), "its cards numbered as the board's (#762): {sent}");
     assert_eq!(sent["adapterAssets"]["engineId"], json!(number), "{sent}");
 }
 

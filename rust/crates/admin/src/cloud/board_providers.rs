@@ -100,54 +100,51 @@ impl<'app> ProviderDesk<'app> {
         if self.app.presets.get(kind).is_none() {
             return Err(AppError::new(format!("unknown provider: {kind}")));
         }
-        let cloud = CloudData::of(self.app);
-        let mut data = cloud.load();
-        let mut providers = BoardProviders::new(&data);
-        if providers.add(kind) {
-            Coerce::put(&mut data, "boardProviders", providers.stored());
-            cloud.save(&data)?;
-        }
-        Ok(Self::state_of(&data))
+        CloudData::of(self.app).change(|data| {
+            let mut providers = BoardProviders::new(data);
+            if providers.add(kind) {
+                Coerce::put(data, "boardProviders", providers.stored());
+            }
+            Ok(Self::state_of(data))
+        })
     }
 
     /// A provider taken off the board while no account stands under it.
     pub fn remove(&self, kind: &str) -> Result<Value, AppError> {
         let kind = Coerce::strip(kind);
-        let cloud = CloudData::of(self.app);
-        let mut data = cloud.load();
-        let held =
-            CloudSources::new(&data, None).accounts().values().filter(|account| BoardProviders::kind(account) == kind).count();
-        if held > 0 {
-            return Err(AppError::with_status(format!("{kind}: {held} account(s) stand under it — delete them first"), 409));
-        }
-        let mut providers = BoardProviders::new(&data);
-        if providers.remove(kind) {
-            Coerce::put(&mut data, "boardProviders", providers.stored());
-            cloud.save(&data)?;
-        }
-        Ok(Self::state_of(&data))
+        CloudData::of(self.app).change(|data| {
+            let sources = CloudSources::new(data, None);
+            let held = sources.accounts().values().filter(|account| BoardProviders::kind(account) == kind).count();
+            if held > 0 {
+                return Err(AppError::with_status(format!("{kind}: {held} account(s) stand under it — delete them first"), 409));
+            }
+            let mut providers = BoardProviders::new(data);
+            if providers.remove(kind) {
+                Coerce::put(data, "boardProviders", providers.stored());
+            }
+            Ok(Self::state_of(data))
+        })
     }
 
     /// The providers of the accounts put on the board, once; what was added, or `None` when it was done before.
     pub fn migrate(&self) -> Result<Option<Value>, AppError> {
-        let cloud = CloudData::of(self.app);
-        let mut data = cloud.load();
-        let done = data.get("migrations").and_then(Value::as_array).into_iter().flatten();
-        if done.filter_map(Value::as_str).any(|word| word == Self::MIGRATION) {
-            return Ok(None);
-        }
-        let mut providers = BoardProviders::new(&data);
-        let mut added = Vec::new();
-        for account in CloudSources::new(&data, None).accounts().values() {
-            let kind = BoardProviders::kind(account);
-            if providers.add(&kind) {
-                added.push(kind);
+        CloudData::of(self.app).change(|data| {
+            let done = data.get("migrations").and_then(Value::as_array).into_iter().flatten();
+            if done.filter_map(Value::as_str).any(|word| word == Self::MIGRATION) {
+                return Ok(None);
             }
-        }
-        Coerce::put(&mut data, "boardProviders", providers.stored());
-        CloudData::with_migrations(&mut data, &[Self::MIGRATION]);
-        cloud.save(&data)?;
-        Ok(Some(json!({"providers": added})))
+            let mut providers = BoardProviders::new(data);
+            let mut added = Vec::new();
+            for account in CloudSources::new(data, None).accounts().values() {
+                let kind = BoardProviders::kind(account);
+                if providers.add(&kind) {
+                    added.push(kind);
+                }
+            }
+            Coerce::put(data, "boardProviders", providers.stored());
+            CloudData::with_migrations(data, &[Self::MIGRATION]);
+            Ok(Some(json!({"providers": added})))
+        })
     }
 }
 

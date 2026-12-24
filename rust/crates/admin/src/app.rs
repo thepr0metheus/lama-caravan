@@ -33,7 +33,7 @@ use crate::store::{
     agent_access::AgentAccess,
     auth::{AuthStore, SessionInfo},
     base::Unreadable,
-    cached::CachedJsonStore,
+    cached::{CachedJsonStore, CloudStore},
     journal::JournalMemory,
     proxies::ProxyStore,
 };
@@ -78,7 +78,7 @@ pub struct App {
     /// `agent-proxies.json`.
     pub proxies: ProxyStore,
     /// `cloud-providers.json`.
-    pub cloud_file: CachedJsonStore,
+    pub cloud_file: CloudStore,
     /// `provider-secrets.json`.
     pub secrets_file: CachedJsonStore,
     /// The accounts.
@@ -187,9 +187,8 @@ impl App {
         let runners = Arc::new(RunnerRegistry::new(&defaults)?);
         let stamp = Unreadable::stamp(clock.epoch() as i64);
         let alias_ids = crate::domain::aliases::AliasIdMint::from_env(&env);
-        let admin_path = paths.admin_state_file.clone();
         let admin = AdminStore::open_with_aliases(
-            admin_path,
+            paths.admin_state_file.clone(),
             paths.monitor_retention_default,
             &runners,
             &stamp,
@@ -201,12 +200,13 @@ impl App {
         let chat_models = ChatModels::new()?;
         let bench = BenchMemory::new()?;
         let stats = StatsMemory::new()?;
+        let proxies = ProxyStore::new(paths.agent_proxy_config_file.clone());
         Ok(Arc::new_cyclic(|own| Self {
             engine_icon_receipts: net::digest::HmacSha256::random(),
             auth: AuthStore::open(&paths.auth_db, &stamp),
             agent_access: AgentAccess::open(paths.auth_db.with_file_name("agent-access.json")),
-            proxies: ProxyStore::new(paths.agent_proxy_config_file.clone()),
-            cloud_file: CachedJsonStore::new(paths.cloud_providers_file.clone()),
+            cloud_file: CloudStore::new(paths.cloud_providers_file.clone(), proxies.turn()),
+            proxies,
             secrets_file: CachedJsonStore::new(paths.provider_secrets_file.clone()),
             http: HttpClient::new().outside_at(env.get(Self::OUTSIDE)),
             commit: OnceLock::new(),

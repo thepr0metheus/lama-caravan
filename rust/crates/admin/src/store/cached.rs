@@ -1,8 +1,8 @@
 //! Two documents with opposite jobs: what the cloud accounts ARE, and their keys. Both are cached on the file's own (inode, mtime, size): reading them was treated as free, and 502 blocks meant ~500 re-parses of a 99 KB file for ONE request. The key is the file's identity, not a timer: an operator who rotates a key is served the new one on the very next call.
 
 use super::base::Unreadable;
-use files::AtomicFile;
-use rules::PythonJson;
+use super::turn::{TurnedFile, WritersTurn};
+use rules::{AppError, PythonJson};
 use serde_json::Value;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -57,22 +57,53 @@ impl CachedJsonStore {
         }
         Some(value)
     }
+}
 
-    /// The file, indented, UTF-8 as itself, with a trailing newline.
-    pub fn write(&self, payload: &Value) -> std::io::Result<()> {
-        AtomicFile::write(&self.path, Self::text(payload).as_bytes())
+/// `cloud-providers.json`: read from the cache of its generation, changed in its writers' turn alone (issue #762). There is no other way to
+/// write it: a copy read before a change and written after it took away what was saved in between, and both edits were told "saved".
+pub struct CloudStore {
+    cached: CachedJsonStore,
+    file: TurnedFile,
+}
+
+impl CloudStore {
+    /// The store of the file at `path`. A change of the pools may change the clients inside it — a pool deleted takes their cables away —,
+    /// so `clients`, the turn of `agent-proxies.json`, is taken inside this one's, never around it.
+    pub fn new(path: PathBuf, clients: Arc<WritersTurn>) -> Self {
+        Self { cached: CachedJsonStore::new(path.clone()), file: TurnedFile::new(path, Some(clients)) }
     }
 
-    /// The same at mode 0600, its folder made first: what the keys are written with.
-    pub fn write_private(&self, payload: &Value) -> std::io::Result<()> {
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        AtomicFile::write_private(&self.path, Self::text(payload).as_bytes())
+    /// The parsed document, as `CachedJsonStore::read`.
+    pub fn read(&self, stamp: &str) -> Option<Arc<Value>> {
+        self.cached.read(stamp)
     }
 
-    fn text(payload: &Value) -> String {
-        let mut text = PythonJson::indented_letters(payload);
+    /// One change of the document, whole, in the writers' turn (`TurnedFile::change`): `edit` is given what the file holds now — read from
+    /// the disk, for the cache may hold a generation of before —, and says the document it takes, or none to leave it as it is.
+    pub fn change<R>(
+        &self,
+        stamp: &str,
+        edit: impl FnOnce(Option<Value>) -> Result<(Option<Value>, R), AppError>,
+    ) -> Result<R, AppError> {
+        self.file.change(|held| {
+            let document = held.and_then(|raw| serde_json::from_slice(raw).ok());
+            if held.is_some() && document.is_none() {
+                Unreadable::keep(self.file.path(), stamp);
+            }
+            let (left, said) = edit(document)?;
+            Ok((left.map(|document| Self::text(&document)), said))
+        })
+    }
+
+    /// The file replaced by the text `text_of` makes of what it holds, in the same turn: a settings import, which brings the file as it was
+    /// exported.
+    pub fn replace(&self, text_of: impl FnOnce(Option<&[u8]>) -> Result<String, AppError>) -> Result<(), AppError> {
+        self.file.change(|held| Ok((Some(text_of(held)?), ())))
+    }
+
+    /// The document as the file holds it: indented, UTF-8 as itself, with a trailing newline.
+    fn text(document: &Value) -> String {
+        let mut text = PythonJson::indented_letters(document);
         text.push('\n');
         text
     }
@@ -81,7 +112,52 @@ impl CachedJsonStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use files::AtomicFile;
     use serde_json::json;
+
+    #[test]
+    fn a_change_of_a_file_that_does_not_read_keeps_it_beside_first() {
+        let folder = crate::tests::TestFolder::new("cached-change-unreadable");
+        let path = folder.path.join("cloud-providers.json");
+        let store = CloudStore::new(path.clone(), TurnedFile::new(folder.path.join("agent-proxies.json"), None).turn());
+        std::fs::write(&path, "{\"pools\": [").unwrap();
+        let said = store.change("s", |held| Ok((Some(json!({"pools": []})), held))).unwrap();
+        assert_eq!(said, None, "the edit is told that nothing usable is there");
+        let kept = std::fs::read_to_string(folder.path.join("cloud-providers.json.unreadable-s")).unwrap();
+        assert_eq!(kept, "{\"pools\": [", "what was there is beside the file");
+        assert_eq!(*store.read("s").unwrap(), json!({"pools": []}));
+    }
+
+    /// The crate's files under `folder`, tests aside, that say `word`, and how many times each does.
+    fn who_says(word: &str, folder: &Path, found: &mut std::collections::BTreeMap<String, usize>) {
+        for entry in std::fs::read_dir(folder).unwrap().flatten().map(|entry| entry.path()) {
+            if entry.is_dir() {
+                who_says(word, &entry, found);
+                continue;
+            }
+            let name = entry.strip_prefix(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap().to_string_lossy().into_owned();
+            let text = if name.ends_with(".rs") { std::fs::read_to_string(&entry).unwrap() } else { String::new() };
+            let program = text.split("#[cfg(test)]").next().unwrap_or(&text);
+            let times = program.matches(word).count();
+            if times > 0 && !name.ends_with("tests.rs") {
+                found.insert(name, times);
+            }
+        }
+    }
+
+    #[test]
+    fn nobody_but_the_store_is_given_the_pools_file_to_write() {
+        let mut found = std::collections::BTreeMap::new();
+        who_says("cloud_providers_file", Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")), &mut found);
+        // The path itself, the store over it, the settings' export and preview, which read it, and the copy kept before a machine's change.
+        let known = [("app.rs", 1), ("fleet/machine_rows.rs", 1), ("paths.rs", 2), ("settings.rs", 1)];
+        let known: Vec<(String, usize)> = known.map(|(name, times)| (name.to_string(), times)).into();
+        assert_eq!(
+            found.into_iter().collect::<Vec<_>>(),
+            known,
+            "a new place that names the file changes it by `CloudData::change`"
+        );
+    }
 
     #[test]
     fn a_new_generation_is_read_at_once_and_a_broken_file_is_kept() {
@@ -90,9 +166,9 @@ mod tests {
         let path = folder.join("doc.json");
         let store = CachedJsonStore::new(path.clone());
         assert!(store.read("s").is_none());
-        store.write(&json!({"a": 1})).unwrap();
+        AtomicFile::write(&path, b"{\"a\": 1}").unwrap();
         assert_eq!(*store.read("s").unwrap(), json!({"a": 1}));
-        store.write(&json!({"a": 2})).unwrap();
+        AtomicFile::write(&path, b"{\"a\": 2}").unwrap();
         assert_eq!(*store.read("s").unwrap(), json!({"a": 2}));
         std::fs::write(&path, "{").unwrap();
         assert!(store.read("s").is_none());

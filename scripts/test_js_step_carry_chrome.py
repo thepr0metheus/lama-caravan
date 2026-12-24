@@ -13,6 +13,10 @@ keeps the orders it is told (`Keeper`):
   * `slow`: a row carried while the last order is being saved: nothing is drawn under the hand, both orders are kept, then the page is drawn;
   * `polls`: a row held through the page's own readings while another window takes a row off and gives a pool another name: the row taken off does not come
     back, and what waited for the hand is drawn;
+  * `other`: another window puts the rows, or the pools, in an order of its own while one is in the hand, and the page reads it: that order stays, and the
+    page says so (#762);
+  * `same`: another window makes the very carry that is in the hand, and the page reads it: nothing is told and nothing is said, the row or the card stays where
+    it was let go, and the next carry, flung at once, goes from there (#762);
   * `refused`: the controller refuses the first order while the second row is in the hand: the page says why, the first row goes back, the second is kept;
   * `away`: the button let go outside the window, and where the page could not hear it;
   * `esc`: Esc gives the row back;
@@ -92,7 +96,8 @@ class CarryCases(HandCases):
     TOLD = """(() => { window.pressed = 0; window.addEventListener("pointerdown", (event) => { window.pressed += !!event.target.closest?.("[data-pool-grip], [data-pb-card-grip]"); }, true); })()"""
     #: The hand is empty and the controller has answered: `busy` of the board itself.
     REST = "import('/js/pool-board.js').then((page) => !page.POOL_BOARD.busy)"
-    WALKS = ("fifty", "clicks", "cards", "again", "finger", "pen", "slow", "polls", "refused", "away", "esc", "scrolls", "lone")
+    TOAST = "(() => { const said = document.querySelector('#toast'); return said.classList.contains('show') && said.textContent.trim(); })()"
+    WALKS = ("fifty", "clicks", "cards", "again", "finger", "pen", "slow", "polls", "other", "same", "refused", "away", "esc", "scrolls", "lone")
 
     def run(self, only=()):
         for walk in only or self.WALKS:
@@ -117,6 +122,11 @@ class CarryCases(HandCases):
 
     def stands(self, person, what=ROWS):
         return [place["id"] for place in self.places(person, what)]
+
+    @staticmethod
+    def drawn(what=ROWS):
+        """What `stands` says, as the page's own words: for what is waited for."""
+        return f"[...document.querySelector('{what[0]}').children].map((el) => el.dataset.pbSeat ?? el.querySelector('[data-pool-step]')?.dataset.poolStep).filter(Boolean)"
 
     @staticmethod
     def take(person, place):
@@ -261,6 +271,38 @@ class CarryCases(HandCases):
         self.comes(person, "what waited for the hand is drawn", f"""[document.querySelector('[data-pb-pool="p1"] .pb-pool-name').value, {self.STOOD}]""", [world.pools[1]["name"], False])
         self.expect("the page has the controller's rows", self.stands(person), [b, a, d])
 
+    def other(self):
+        for whose, what in (("rows", self.ROWS), ("pools", self.CARDS["pools"])):
+            world = Keeper()
+            person = self.page(world)
+            first, second, *_ = self.places(person, what)
+            self.take(person, first)
+            person.mouse(first["x"], self.past(first, second), held=True)
+            theirs = world.pools if whose == "pools" else world.pools[0]["steps"]
+            theirs.reverse()
+            time.sleep(2.5 * self.BEAT)
+            person.mouse(first["x"], self.past(first, second), "mouseReleased")
+            self.comes(person, f"{whose}: the place it was let go at means nothing in the new order, and the page says so", self.TOAST,
+                       "Доску изменили в другой вкладке или окне. Ваше изменение не сохранено: страница показывает то, что есть сейчас.", seconds=2)
+            self.comes(person, f"{whose}: they stand as the other window left them", self.drawn(what), [one["id"] for one in theirs])
+            self.expect(f"{whose}: nothing was written over them", world.kept, [])
+
+    def same(self):
+        for whose, what in (("rows", self.ROWS), ("pools", self.CARDS["pools"])):
+            world = Keeper()
+            person = self.page(world)
+            first, second, *_, before, last = self.places(person, what)
+            theirs = world.pools if whose == "pools" else world.pools[0]["steps"]
+            self.take(person, first)
+            person.mouse(first["x"], self.past(first, second), held=True)
+            theirs[0], theirs[1] = theirs[1], theirs[0]
+            time.sleep(2.5 * self.BEAT)
+            person.mouse(first["x"], self.past(first, second), "mouseReleased")
+            self.fling(person, last, before)
+            meant = [one["id"] for one in theirs]
+            self.kept(f"{whose}: carried after what another window had carried already", person, world, [*meant[:-2], meant[-1], meant[-2]], whose=whose)
+            self.expect(f"{whose}: nothing is said", person.read(self.TOAST), False)
+
     def refused(self):
         world = Keeper(late=.5)
         person = self.page(world)
@@ -271,7 +313,7 @@ class CarryCases(HandCases):
         time.sleep(.35)
         self.take(person, fourth)
         person.mouse(fourth["x"], first["top"] + 3, held=True)
-        self.comes(person, "the page says why the order is not kept", "(() => { const said = document.querySelector('#toast'); return said.classList.contains('show') && said.textContent.trim(); })()", world.REFUSAL)
+        self.comes(person, "the page says why the order is not kept", self.TOAST, world.REFUSAL)
         self.expect("the first row is back, the second one still in the hand", self.stands(person), [d, a, b, c])
         person.mouse(fourth["x"], first["top"] + 3, "mouseReleased")
         self.kept("an order refused under the hand", person, world, [d, a, b, c])
@@ -280,7 +322,7 @@ class CarryCases(HandCases):
         first, second, *_ = self.places(person)
         self.fling(person, first, second)
         self.rest(person)
-        self.comes(person, "a refusal gives the row back", f"[...document.querySelectorAll('{self.ROWS[0]} [data-pool-step]')].map((row) => row.dataset.poolStep)", [d, a, b, c])
+        self.comes(person, "a refusal gives the row back", self.drawn(), [d, a, b, c])
 
     def away(self):
         for where, x, y in (("below the window", 0, 2500), ("above it", 0, -400), ("to the left of it", -900, None)):
