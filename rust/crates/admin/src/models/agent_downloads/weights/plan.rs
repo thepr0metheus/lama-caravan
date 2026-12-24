@@ -137,7 +137,8 @@ impl WeightsPlan {
     }
 
     /// Starts the set's job, signed with `author`: every file no running job has goes to it, a missing one to be fetched and one that
-    /// lies there to be read against its sum. The answer says each file now.
+    /// lies there to be read against its sum. The answer says each file now. Under the agents' rights, so nothing here asks for the settings
+    /// (#765): the folder is the store's, read with the plan.
     pub fn start(self, app: &App, author: Value) -> Value {
         let free: Vec<DownloadFile> =
             self.placed.iter().filter(|(_, lies)| !matches!(lies, Lies::Held { .. })).map(|(set, _)| set.file.clone()).collect();
@@ -146,8 +147,7 @@ impl WeightsPlan {
         signed.insert("storeId".to_string(), json!(self.store.id));
         signed.insert("title".to_string(), json!(self.set.words(&self.engine)));
         signed.insert("set".to_string(), self.set.said(&self.engine));
-        let models_dir = app.models_dir().to_string_lossy().into_owned();
-        let claim = Downloads::of(app).claim(Downloads::DIRECT_SOURCE, free, &models_dir, "", signed);
+        let claim = Downloads::of(app).claim(Downloads::DIRECT_SOURCE, free, &self.store.path, "", signed);
         let placed: Vec<(SetFile, Lies)> = self
             .placed
             .into_iter()

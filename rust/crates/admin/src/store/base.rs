@@ -110,6 +110,8 @@ impl Store {
     }
 
     fn locked(&self) -> MutexGuard<'_, Document> {
+        #[cfg(test)]
+        crate::tests::RightsHeld::assert_none();
         self.doc.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

@@ -1,6 +1,6 @@
 //! An agent's downloads of models into the library (issue #291): routes reached only with an agent's token, each under the grant
-//! `models.download` on one store. The hub is read and the disk measured outside the grants' lock; the grant is read again just
-//! before a job starts, so a grant withdrawn in between starts nothing.
+//! `models.download` on one store. The hub is read, the disk measured and the settings asked outside the grants' lock (#765); the grant
+//! is read again just before a job starts, so a grant withdrawn in between starts nothing.
 
 use super::agent_access::AgentAccessRoutes;
 use super::hf::HfRoutes;
@@ -115,8 +115,8 @@ impl AgentModelRoutes {
         Ok(())
     }
 
-    /// The grant, then the plan with no lock held (the hub's listing, the disk), then the grant again and the job, journalled as one
-    /// operation of `models.download`.
+    /// The grant, then the plan with no lock held (the hub's listing, the disk, the settings), then the grant again and the job, journalled
+    /// as one operation of `models.download`.
     fn start(app: &App, agent: &AgentIdentity, body: &Value) -> Result<Option<Said>, AppError> {
         let ask = match ModelAsk::read(body) {
             Ok(ask) => ask,

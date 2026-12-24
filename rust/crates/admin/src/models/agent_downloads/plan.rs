@@ -1,5 +1,6 @@
 //! A download an agent may start, and its start: what is missing goes to the /hf page's own download, what lies there unproven goes to
-//! the /hf page's own check of content, and what is proven or already under way is named, not started again.
+//! the /hf page's own check of content, and what is proven or already under way is named, not started again. A plan is made with no lock
+//! held and starts under the agents' rights, where nobody asks for `admin.json` (#765): it carries what the start needs of the settings.
 
 use super::super::downloads::{DownloadFile, Downloads};
 use super::super::hf::HubBrowser;
@@ -10,30 +11,45 @@ use super::copy::{CopyState, Placed};
 use crate::app::App;
 use serde_json::{Map, Value, json};
 
-/// The store, its room, and every file the agent named, placed.
+/// The store, its room, every file the agent named, placed, the hub's token, and the repository's files that lie in the library, as a
+/// check of content takes them: none unless one of the named files is to be checked.
 pub struct Plan {
-    pub(super) repo: String,
-    pub(super) store: ModelStore,
-    pub(super) room: Room,
-    pub(super) placed: Vec<Placed>,
+    repo: String,
+    store: ModelStore,
+    room: Room,
+    placed: Vec<Placed>,
+    token: String,
+    lying: Value,
 }
 
 impl Plan {
+    /// The plan of `placed`, made with no lock held.
+    pub(super) fn of(app: &App, repo: &str, store: ModelStore, room: Room, placed: Vec<Placed>) -> Self {
+        let mut plan = Self { repo: repo.to_string(), store, room, placed, token: app.hf_token(), lying: json!({}) };
+        if !plan.unproven().is_empty() {
+            let local = HubBrowser::of(app).local_check(repo);
+            // absent-ok: a folder with no weight file holds none to check; the start then says so and the files stay unverified.
+            plan.lying = local.get("localFiles").cloned().unwrap_or_else(|| json!({}));
+        }
+        plan
+    }
+
     fn rows_in(&self, wanted: impl Fn(&CopyState) -> bool) -> Vec<Value> {
         self.placed.iter().filter(|placed| wanted(&placed.copy)).map(|placed| placed.row.clone()).collect()
     }
 
+    /// The files that lie there unproven and can be checked.
+    fn unproven(&self) -> Vec<Value> {
+        self.rows_in(|copy| *copy == CopyState::Unverified { provable: true })
+    }
+
     /// The check of the files that lie there unproven, as the /hf page starts it; its ID, or none where it could not start.
     fn check(&self, app: &App) -> Option<String> {
-        let rows = self.rows_in(|copy| *copy == CopyState::Unverified { provable: true });
+        let rows = self.unproven();
         if rows.is_empty() {
             return None;
         }
-        let local = HubBrowser::of(app).local_check(&self.repo);
-        let none = json!({});
-        // absent-ok: a folder with no weight file holds none to check; the start then says so and the files stay unverified.
-        let found = local.get("localFiles").unwrap_or(&none);
-        ModelVerify::of(app).start(&self.repo, &rows, found, Vec::new()).ok()
+        ModelVerify::of(app).start(&self.repo, &rows, &self.lying, Vec::new()).ok()
     }
 
     /// Starts what is needed, signed with `author`, and answers what each file is now: a missing file goes to the /hf page's download (a
@@ -50,8 +66,7 @@ impl Plan {
         signed.insert("author".to_string(), author);
         signed.insert("storeId".to_string(), json!(self.store.id));
         signed.insert("verifyFiles".to_string(), json!(self.rows_in(|copy| matches!(copy, CopyState::Missing { .. }))));
-        let models_dir = app.models_dir().to_string_lossy().into_owned();
-        let claim = Downloads::of(app).claim(&self.repo, missing, &models_dir, &app.hf_token(), signed);
+        let claim = Downloads::of(app).claim(&self.repo, missing, &self.store.path, &self.token, signed);
         let check = self.check(app);
         let now: Vec<Placed> = self
             .placed

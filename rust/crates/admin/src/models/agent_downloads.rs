@@ -140,7 +140,7 @@ impl<'app> ModelShelf<'app> {
             .sum();
         let room = Room::of(self.app, &store);
         room.fits(need)?;
-        Ok(Plan { repo: ask.repo.clone(), store, room, placed })
+        Ok(Plan::of(self.app, &ask.repo, store, room, placed))
     }
 
     /// The hub's repositories for a query, as the /hf page searches them.

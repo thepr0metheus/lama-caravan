@@ -329,7 +329,7 @@ impl AgentAccess {
         })
     }
 
-    /// Use the live grants. Holding this lock through the operation orders a write with rotation and revocation.
+    /// Use the live grants. Holding this lock through the operation orders a write with rotation and revocation. `admin.json` is taken before it, never under it (#765).
     pub fn with_current<R>(
         &self,
         agent: &AgentIdentity,
@@ -337,6 +337,8 @@ impl AgentAccess {
         run: impl FnOnce(&mut AgentCall<'_>) -> Result<R, AppError>,
     ) -> Result<Option<R>, AppError> {
         let mut held = self.locked();
+        #[cfg(test)]
+        let _rights = crate::tests::RightsHeld::here();
         let doc = held.as_mut().ok_or_else(Self::unavailable)?;
         let Some(account) = doc.accounts.iter().position(|row| row["id"] == agent.id && Self::matches(row, &agent.proof, now))
         else {

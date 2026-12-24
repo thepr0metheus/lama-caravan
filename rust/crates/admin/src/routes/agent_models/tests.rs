@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "fixed input in a test stand")]
 
 use crate::app::App;
+use crate::models::agent_downloads::{ModelAsk, ModelShelf, Plan};
 use crate::models::downloads::{DownloadFile, Downloads};
 use crate::routes::AllRoutes;
 use crate::tests::{HandClock, TestApp, TestFolder};
@@ -11,6 +12,7 @@ use crate::web::{RouteTable, server::ServedOnce};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -46,7 +48,10 @@ enum Give {
 struct Hub {
     address: String,
     gate: Arc<(Mutex<bool>, Condvar)>,
+    listing_waits: Arc<AtomicBool>,
     asked: Arc<Mutex<Vec<String>>>,
+    /// The targets asked with a token, each with the token after it.
+    signed: Arc<Mutex<Vec<String>>>,
 }
 
 impl Hub {
@@ -55,20 +60,35 @@ impl Hub {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         let gate = Arc::new((Mutex::new(false), Condvar::new()));
-        let asked = Arc::new(Mutex::new(Vec::new()));
+        let listing_waits = Arc::new(AtomicBool::new(false));
+        let (asked, signed) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
         let listing: Vec<Value> = files
             .iter()
             .map(|(name, body, _, said)| json!({"type": "file", "path": name, "size": said, "lfs": {"oid": sha256(body), "size": said}}))
             .collect();
         let files = Arc::new(files);
-        let (held, heard) = (Arc::clone(&gate), Arc::clone(&asked));
+        let (held, slow, heard, tokens) =
+            (Arc::clone(&gate), Arc::clone(&listing_waits), Arc::clone(&asked), Arc::clone(&signed));
         std::thread::spawn(move || {
             for mut stream in listener.incoming().flatten() {
                 let (files, gate, listing, heard) = (Arc::clone(&files), Arc::clone(&held), listing.clone(), Arc::clone(&heard));
+                let (slow, tokens) = (Arc::clone(&slow), Arc::clone(&tokens));
                 std::thread::spawn(move || {
+                    let released = || {
+                        let (open, wake) = &*gate;
+                        let mut opened = open.lock().unwrap();
+                        while !*opened {
+                            opened = wake.wait(opened).unwrap();
+                        }
+                    };
                     let mut head = vec![0u8; 16 * 1024];
                     let read = stream.read(&mut head).unwrap_or(0);
                     let target = String::from_utf8_lossy(&head[..read]).split_whitespace().nth(1).unwrap_or("").to_string();
+                    if let Some(token) =
+                        String::from_utf8_lossy(&head[..read]).lines().find_map(|line| line.strip_prefix("Authorization: "))
+                    {
+                        tokens.lock().unwrap().push(format!("{target} {token}"));
+                    }
                     heard.lock().unwrap().push(target.clone());
                     let json = |body: &Value| {
                         let text = body.to_string();
@@ -78,6 +98,9 @@ impl Hub {
                         )
                     };
                     if target.starts_with(&format!("/api/models/{REPO}/tree/main")) {
+                        if slow.load(Ordering::SeqCst) {
+                            released();
+                        }
                         drop(stream.write_all(json(&json!(listing)).as_bytes()));
                     } else if target.starts_with("/api/models?") {
                         drop(stream.write_all(json(&json!([{"id": REPO, "downloads": 7}])).as_bytes()));
@@ -104,11 +127,7 @@ impl Hub {
                         drop(stream.write_all(&rest[..first]));
                         drop(stream.flush());
                         if *how == Give::Held {
-                            let (open, wake) = &*gate;
-                            let mut opened = open.lock().unwrap();
-                            while !*opened {
-                                opened = wake.wait(opened).unwrap();
-                            }
+                            released();
                             drop(stream.write_all(&rest[first..]));
                         }
                     } else {
@@ -117,7 +136,12 @@ impl Hub {
                 });
             }
         });
-        Self { address, gate, asked }
+        Self { address, gate, listing_waits, asked, signed }
+    }
+
+    /// From now on the listing too waits for `release`.
+    fn hold_listing(&self) {
+        self.listing_waits.store(true, Ordering::SeqCst);
     }
 
     fn release(&self) {
@@ -128,6 +152,17 @@ impl Hub {
 
     fn asked(&self) -> Vec<String> {
         self.asked.lock().unwrap().clone()
+    }
+
+    /// Waits for a request whose target holds `part`.
+    fn heard(&self, part: &str) {
+        for _ in 0..1000 {
+            if self.asked().iter().any(|target| target.contains(part)) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the hub was never asked for {part}");
     }
 }
 
@@ -209,6 +244,12 @@ impl Stand {
 
     fn download(&self, token: &str, store: &str, files: &[&str]) -> (u16, Value) {
         self.as_agent(token, "POST", DOWNLOAD, Some(json!({"storeId": store, "repo": REPO, "files": files})))
+    }
+
+    /// The plan of a download of `files` as the door makes it, before the rights are read again and it starts.
+    fn plan(&self, files: &[&str]) -> Plan {
+        let ask = ModelAsk::read(&json!({"storeId": "local", "repo": REPO, "files": files})).unwrap();
+        ModelShelf::of(&self.app).plan(&ask).unwrap()
     }
 
     /// The job as the agent reads it, once `until` holds of it.
@@ -561,4 +602,69 @@ fn after_a_restart_a_lost_job_is_named_with_its_partial_and_a_repeat_goes_on_fro
     );
     let (status, never) = stand.as_agent(&token, "GET", &format!("{JOBS}?jobId=never"), None);
     assert_eq!((status, never["code"].clone()), (404, json!("not_found")), "a job no partial names is no job");
+}
+
+/// The start of a download runs under the agents' rights, and an agent's read of the settings holds `admin.json` while it waits for those rights: a start that
+/// asks for `admin.json` too stops both for ever, and the controller with them (#765). One file here is fetched and the other checked: the two places that asked.
+#[test]
+fn a_start_waits_for_nobody_who_holds_the_main_document() {
+    let stand = Stand::new("agent-models-order", small_hub());
+    let place = stand.app.models_dir().join(Q4);
+    std::fs::create_dir_all(place.parent().unwrap()).unwrap();
+    std::fs::write(&place, bytes(3000, 1)).unwrap();
+    stand.app.admin.change(|doc| doc.insert("hfToken".to_string(), json!("hf_test")));
+    let plan = stand.plan(&["m-Q4_K_M.gguf", "m-Q8_0.gguf"]);
+    let (app, (said, heard)) = (Arc::clone(&stand.app), std::sync::mpsc::channel());
+    let started = stand.app.admin.read(|_| {
+        std::thread::spawn(move || drop(said.send(plan.start(&app, json!({"kind": "agent", "agentId": "a", "name": "Codex"})))));
+        heard.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| panic!("a start waited for admin.json for 10 s"))
+    });
+    assert_eq!(started["started"], true, "the missing file is fetched: {started}");
+    assert!(started["checkId"].is_string(), "and the one that lies there is checked: {started}");
+    stand.hub.heard("/resolve/main/m-Q8_0.gguf");
+    let signed = stand.hub.signed.lock().unwrap().clone();
+    assert!(
+        signed.contains(&format!("/{REPO}/resolve/main/m-Q8_0.gguf Bearer hf_test")),
+        "with the token of the settings: {signed:?}"
+    );
+}
+
+#[test]
+fn a_grant_withdrawn_while_the_hub_lists_starts_nothing_and_the_refusal_is_journalled() {
+    let stand = Stand::new("agent-models-withdrawn", small_hub());
+    let (id, token) = stand.agent("Codex", json!([store("local")]));
+    stand.hub.hold_listing();
+    let (status, refused) = std::thread::scope(|scope| {
+        let asked = scope.spawn(|| stand.download(&token, "local", &["m-Q4_K_M.gguf"]));
+        stand.hub.heard("/tree/main");
+        let nothing = json!({"action": "set-grants", "id": id, "revision": 3, "grants": []});
+        assert_eq!(stand.as_admin("POST", "/api/auth/agents", Some(nothing)).0, 200);
+        stand.hub.release();
+        asked.join().unwrap()
+    });
+    assert_eq!((status, refused["code"].clone()), (403, json!("insufficient_scope")), "{refused}");
+    assert!(Downloads::of(&stand.app).all().is_empty(), "negative: a grant no longer held starts no job");
+    let refusals: Vec<Value> = stand.audit(&id).into_iter().filter(|event| event["kind"] == "refusal").collect();
+    assert_eq!(refusals.len(), 1, "the refusal is journalled, once: {refusals:?}");
+    assert_eq!(
+        (refusals[0]["action"].clone(), refusals[0]["code"].clone(), refusals[0]["target"].clone()),
+        (json!("models.download"), json!("insufficient_scope"), json!({"storeId": "local", "repo": REPO}))
+    );
+}
+
+#[test]
+fn two_requests_that_both_found_a_file_missing_start_one_download_of_it() {
+    let stand = Stand::new("agent-models-two-plans", small_hub());
+    let (first, second) = (stand.plan(&["m-Q8_0.gguf"]), stand.plan(&["m-Q8_0.gguf"]));
+    let author = json!({"kind": "agent", "agentId": "a", "name": "Codex"});
+    let first = first.start(&stand.app, author.clone());
+    let second = second.start(&stand.app, author);
+    assert_eq!(first["started"], true, "{first}");
+    assert_eq!(
+        (second["started"].clone(), second["jobId"].clone()),
+        (json!(false), Value::Null),
+        "negative: no second job: {second}"
+    );
+    assert_eq!(second["files"][0]["copy"]["jobId"], first["jobId"], "the second names the first one's: {second}");
+    assert_eq!(Downloads::of(&stand.app).all().len(), 1);
 }

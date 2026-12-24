@@ -14,6 +14,7 @@ use crate::paths::{AdminPaths, Environment};
 use os::clock::{Clock, SystemClock};
 use plumbing::SystemCommands;
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::TcpListener;
@@ -41,6 +42,40 @@ impl TestFolder {
 impl Drop for TestFolder {
     fn drop(&mut self) {
         drop(std::fs::remove_dir_all(&self.path));
+    }
+}
+
+thread_local! {
+    static RIGHTS_HELD: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The order of two locks: `admin.json` first, the agents' rights second. An agent's read of the settings takes them so. A download took them the
+/// other way round, and two such requests in one moment waited for each other for ever, with the whole controller behind them (#765). Whether two
+/// requests meet is luck, so no test waits for a meeting: a thread that holds the rights may not ask for `admin.json` at all, whoever else asks. The
+/// server answers a request that does with 500, and the test that sent it prints the words below. The controller's own build has none of this.
+///
+/// The value is the rights in this thread's hands.
+pub struct RightsHeld(());
+
+impl RightsHeld {
+    /// This thread took the rights.
+    pub fn here() -> Self {
+        RIGHTS_HELD.set(true);
+        Self(())
+    }
+
+    /// This thread asks for `admin.json`: it is stopped here if it holds the rights.
+    pub fn assert_none() {
+        assert!(
+            !RIGHTS_HELD.get(),
+            "admin.json is asked for under the agents' rights: read it before them, or take it first (#765)"
+        );
+    }
+}
+
+impl Drop for RightsHeld {
+    fn drop(&mut self) {
+        RIGHTS_HELD.set(false);
     }
 }
 
@@ -617,4 +652,22 @@ fn an_app_lives_in_its_folder_and_is_told_the_hub() {
     assert!(real.models_dir().starts_with(&folder.path));
     let told = TestApp::over(&folder.path, &[("CARAVAN_HUB_URL", "http://127.0.0.1:9/")]);
     assert_eq!(told.hub(), "http://127.0.0.1:9");
+}
+
+#[test]
+fn a_thread_that_holds_the_agents_rights_is_stopped_when_it_asks_for_the_main_document() {
+    let folder = TestFolder::new("lock-order");
+    let app = TestApp::over(&folder.path, &[]);
+    let rights = &app.agent_access;
+    let id = rights.create("operator", "Codex", 1_000).unwrap()["account"]["id"].as_str().unwrap().to_string();
+    let issued = rights.issue("operator", &id, 1, 9_000, 1_000).unwrap();
+    let agent = rights.identify(&format!("Bearer {}", issued["token"].as_str().unwrap()), 1_000).unwrap().unwrap();
+
+    let document_first = app.admin.read(|_| rights.with_current(&agent, 1_000, |_| Ok(())));
+    assert_eq!(document_first.unwrap(), Some(()), "the one order goes through");
+    let rights_first = || rights.with_current(&agent, 1_000, |_| Ok(app.admin.read(|doc| doc.len())));
+    let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(rights_first)).unwrap_err();
+    let words = stopped.downcast_ref::<&str>().unwrap();
+    assert!(words.contains("under the agents' rights"), "negative: the other order is stopped in words: {words}");
+    app.admin.read(|_| ());
 }
