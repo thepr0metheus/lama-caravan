@@ -8,20 +8,23 @@ and holds every line to the rule of the text, LEAK_RE and FLEET_RE of scripts/sy
 that is no three Russian letters in a row. A picture it could not read, and a machine with no reader at all, are a refusal too:
 "not read" must never pass as "nothing found".
 
-This asks the check three ways:
+This asks the check four ways:
 - with a stand-in reader that answers given lines: the rule itself, on every machine, CI's Linux too;
 - with the real reader on pictures drawn here: on macOS only, for Vision is there only. Elsewhere this half is SKIPPED and its
   last line says so and why: a skip read as a pass is what #370 cost;
+- with a stand-in `swift`: a start works in a temporary folder of its own and takes the folder away (issue #710). It is asked
+  first: when it fails, the real reader is not started, for each start would leave a folder on the machine;
 - the sync's own run, read: it must ask the check about the private tree above the line that carries the files.
 
 This file goes to the mirror too: the names the rule stops are written in halves, and a picture's path is written with its
 ending apart.
 
 Negative self-test: scripts/test_guards_fail.py takes the question out of the sync's run, takes the Russian rule out of the check,
-and has the check pass a picture it could not read; each must turn this red.
+has the check pass a picture it could not read, and starts `swift` with no folder of its own; each must turn this red.
 
 Run: python3 scripts/test_public_picture_text.py
 """
+import os
 import subprocess
 import sys
 import tempfile
@@ -133,8 +136,7 @@ class VisionCases:
             with tempfile.TemporaryDirectory(prefix="caravan-picture-vision-") as tmp:
                 folder = Path(tmp)
                 Tree.built(folder, [SHOT])
-                drawn = subprocess.run(["swift", str(public_picture_text.SWIFT), "draw", str(folder / SHOT), words],
-                                       capture_output=True, text=True)
+                drawn = Vision.run("draw", str(folder / SHOT), words)
                 if drawn.returncode != 0:
                     bad.append(f"«{words}» was not drawn: {drawn.stderr.strip()[-300:]}")
                     continue
@@ -144,6 +146,31 @@ class VisionCases:
             if not stops and run.returncode != 0:
                 bad.append(f"«{words}» on a picture: the check stops it: {run.stdout + run.stderr}")
         return bad
+
+
+class OwnFolder:
+    """The reader leaves nothing in the temporary folder it was started under: a stand-in `swift` that leaves a folder there."""
+
+    def problems(self):
+        with tempfile.TemporaryDirectory(prefix="caravan-picture-own-") as tmp:
+            programs, folder = Path(tmp) / "bin", Path(tmp) / "tmp"
+            programs.mkdir()
+            folder.mkdir()
+            swift = programs / "swift"
+            swift.write_text('#!/bin/sh\nmkdir "$TMPDIR/TemporaryDirectory.$$"\nprintf "%s\\tMAIN BOARD\\n" "$3"\n', encoding="utf-8")
+            swift.chmod(0o755)
+            before, kept = dict(os.environ), tempfile.tempdir
+            os.environ.update(PATH=f"{programs}{os.pathsep}{before['PATH']}", TMPDIR=str(folder))
+            tempfile.tempdir = None
+            try:
+                said = Vision().read(Path(tmp), [SHOT])
+            finally:
+                os.environ.clear()
+                os.environ.update(before)
+                tempfile.tempdir = kept
+            left = sorted(path.name for path in folder.iterdir())
+        bad = [] if said == {SHOT: ["MAIN BOARD"]} else [f"the stand-in swift was not read: {said}"]
+        return bad + ([f"the reader left {left} in the temporary folder"] if left else [])
 
 
 class SyncRun:
@@ -167,7 +194,7 @@ class SyncRun:
 
 def main():
     vision = VisionCases()
-    bad = RuleCases().problems() + vision.problems() + SyncRun().problems()
+    bad = OwnFolder().problems() or RuleCases().problems() + vision.problems() + SyncRun().problems()
     if bad:
         print("public picture text: FAILED", file=sys.stderr)
         for line in bad:

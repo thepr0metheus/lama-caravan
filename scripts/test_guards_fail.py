@@ -925,6 +925,8 @@ BREAKAGES = {
         ([], "scripts/public_picture_text.py",
          '                bad.append(f"{rel}: картинка не прочитана — {lines.why}")\n', ""),
         ([], "scripts/public_picture_text.py", "                return None\n", "                return said\n"),
+        # `swift` started without a temporary folder of its own leaves one in the machine's (issue #710).
+        ([], "scripts/public_picture_text.py", 'env={**os.environ, "TMPDIR": own}', "env=dict(os.environ)"),
     ],
     # A desk's notes on the steps of an issue stay out of the public copy (issue #658): the pattern taken out of EXCLUDE_RE, and
     # a case of the test that asks the rule about a name no file of the tree need carry. So does the private list of words.

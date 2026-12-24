@@ -22,10 +22,12 @@ with a stand-in reader, and the real reader where there is one.
 
 Run: python3 scripts/public_picture_text.py [folder]     (this tree unless a folder is named)
 """
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -53,8 +55,16 @@ class Vision:
     def available(self):
         return sys.platform == "darwin" and shutil.which("swift") is not None
 
+    @staticmethod
+    def run(*words, cwd=None):
+        """One start of `swift` on the script. Each start leaves a folder where TMPDIR points and never takes it away (issue #710):
+        it gets a folder of its own, gone with the run."""
+        with tempfile.TemporaryDirectory(prefix="caravan-picture-swift-") as own:
+            return subprocess.run(["swift", str(SWIFT), *words], cwd=cwd, capture_output=True, text=True,
+                                  env={**os.environ, "TMPDIR": own})
+
     def read(self, root, rels):
-        run = subprocess.run(["swift", str(SWIFT), "read", *rels], cwd=root, capture_output=True, text=True)
+        run = self.run("read", *rels, cwd=root)
         said = {rel: [] for rel in rels}
         if run.returncode != 0:
             return {rel: Unread(f"swift ended with {run.returncode}: {run.stderr.strip()[-200:]}") for rel in rels}
