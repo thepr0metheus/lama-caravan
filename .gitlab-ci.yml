@@ -22,8 +22,10 @@ workflow:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 
 default:
-  # The group runner with the Docker executor.
-  tags: [docker]
+  # The place a job takes on the runner's machine, each with a share of its memory (#759; the table is in docs/rust-code.md). Most jobs
+  # only wait, and take the small places: they never stand in the queue behind a build. The two jobs that need more memory name a place of
+  # their own. So does a new job that needs more, or it is killed in a small one.
+  tags: [docker-light]
   # A new push to a merge request cancels the run that is still going.
   interruptible: true
   timeout: 30m
@@ -105,6 +107,7 @@ mr-report:
 # Python 3.12 with Node, which the JS checks need: ci/checks.Dockerfile.
 checks:
   image: localhost/caravan-ci/checks:baf90d31d3c9
+  tags: [docker-checks]
   before_script:
     - *memory-peak
     - python3 --version
@@ -128,6 +131,7 @@ checks:
 # Debian packages the steps below use.
 rust:
   image: localhost/caravan-ci/rust:8c352a62c5b7
+  tags: [docker]
   variables:
     CARGO_TERM_COLOR: never
     # The build is kept between pipelines (issue #531): `cache:` below holds rust/target/ and the crates cargo downloads, which live

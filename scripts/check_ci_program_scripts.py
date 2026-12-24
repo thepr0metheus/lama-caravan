@@ -23,7 +23,7 @@ Fails on:
   `checks` names it as run elsewhere, and that place must be there.
 Negative self-test: scripts/test_guards_fail.py.
 
-Run: python3 scripts/check_ci_program_scripts.py [--list]
+Run: python3 scripts/check_ci_program_scripts.py [--list] [--root TREE]
 """
 import argparse
 import ast
@@ -73,7 +73,7 @@ class ProgramScriptsGuard:
 
     #: The program of the `checks` job, and how it asks for the list and leaves the scripts out.
     RUNS = "scripts/ci_checks.py"
-    ASKS = "self.elsewhere = ProgramScripts(root).paths"
+    ASKS = 'HERE / self.ASKS, "--list"'
     LEAVES = "script not in self.elsewhere]"
     SAYS = "not here: {len(self.elsewhere)} scripts"
 
@@ -115,11 +115,12 @@ class ProgramScriptsGuard:
 def main():
     parser = argparse.ArgumentParser(description="Scripts that need the Rust programs, and where CI runs them (#370).")
     parser.add_argument("--list", action="store_true", help="print the program scripts, space-separated, for a loop over the rest")
+    parser.add_argument("--root", type=Path, default=ROOT, help="the tree that is read (scripts/ci_checks.py)")
     args = parser.parse_args()
-    guard = ProgramScriptsGuard()
     if args.list:
-        print(" ".join(guard.scripts.paths))
+        print(" ".join(ProgramScripts(args.root).paths))
         return 0
+    guard = ProgramScriptsGuard(args.root)
     problems = guard.problems()
     if problems:
         print("ci program scripts: FAILED", file=sys.stderr)

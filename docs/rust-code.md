@@ -47,8 +47,8 @@ substitutes for the MR. The optional manual scout recording is separate from the
 Only the job's `cargo test --locked --workspace` sets `CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
 It retains source lines for backtraces, default debug assertions and the full test selection.
 Local builds, Clippy and the release profile (including fat LTO) keep their settings. Cache keys
-use `rust-line-tables-scout-apart` with the same lock and toolchain files. The first build in each
-runner slot is cold so the archive does not carry both sets of test artifacts, nor the scout's old
+use `rust-line-tables-scout-apart` with the same lock and toolchain files. The first build under a
+new key is cold so the archive does not carry both sets of test artifacts, nor the scout's old
 build folder. The existing `rust-` cleanup still covers old keys. Compare warm runs separately.
 Cargo's test-profile time covers all compiling targets, not just admin. The container peak at its
 limit cannot measure memory demand.
@@ -62,7 +62,27 @@ so the scout's has a folder of its own. It lies inside the cached one, so one re
 The `checks` job runs the scripts through `scripts/ci_checks.py`: the short ones four at a time,
 `test_guards_fail.py` and `test_public_copy_guards.py` alone. A script therefore writes only into a
 temporary folder of its own, or under a name no other script uses. `check_ci_merge.py` pins the whole
-text of `ci_checks.py`, so a change of it needs the new hash there, in the same reviewed diff.
+text of `ci_checks.py`, so a change of it needs the new hash there, in the same reviewed diff. The
+program takes no other file of the tree into its own process: such a file is not pinned, and one that
+ends its process would end the job, with nothing run and nothing red.
+
+One machine runs every job, and it has other work, so all the jobs together get 12 GiB of its memory.
+A job asks for a place by its tag in `.gitlab-ci.yml`, and a place lends it a fixed share (#759):
+
+| Tag | Jobs | Places | Memory of a place | What such a job holds, the file cache left out |
+|---|---|---|---|---|
+| `docker` | `rust` | 1 | 4 GiB | 3.5 GiB |
+| `docker-checks` | `checks` | 2 | 2 GiB | 1.2 GiB |
+| `docker-light`, the default | `rust-conformance`, `rust-*-conformance`, `rust-scout-rerecord`, `mr-report` | 4 | 512 MiB | under 0.3 GiB |
+
+One more place, 2 GiB, is for other projects. The light jobs wait for most of their time, so they do
+not stand behind a build. `rust` has one place, so its cache is the one the last passed `rust` job
+with the same lock and toolchain left. A new job takes a small place. One that needs more names its
+tag, in `TAGS` of `check_ci_merge.py` too. The places and their memory are set on the runner's
+machine (`limit`, `memory` and `concurrent` in its `config.toml`): this table repeats them.
+
+A branch from before this change asks for `docker` for each of its jobs. There they run one at a
+time, about 25 minutes, and the build of every other branch waits behind them: merge `main` into it.
 
 For rollback, first restore the default-branch workflow rule alongside the MR rule in a reviewed
 MR. Update the guard and its negative tests in that MR. Keep every MR check. Verify a successful
@@ -186,8 +206,9 @@ waiting: a machine's beat, a group's minute, a report that comes late. So they a
 other (`scripts/_whole_stories.py`, #759). The CI job tells three beside the main one
 (`--beside 3`). A desk's Mac, which other desks load, tells one by default, as before. Three of the
 stories wait until the main one has a machine, a model and a running cell: without those none of them
-can pass, and the main one's own words say what is broken. The log keeps the order of the stories,
-and the ends of the programs' logs stand with the story that failed.
+can pass, and the main one's own words say what is broken. A story that never began counts as not
+passed, whatever the main one came to. The log keeps the order of the stories, and the ends of the
+programs' logs stand with the story that failed.
 
 A comparison sees only what it was asked. So a rule that can lose data has a permanent test beside
 its code, and every such test has been seen to go red on a broken copy of the rule.

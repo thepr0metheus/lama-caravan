@@ -7,6 +7,7 @@ one fails the run and is told whole, the lines stand in the order of the names, 
 Run: python3 scripts/test_ci_checks.py
 """
 import contextlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,6 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from check_ci_program_scripts import ProgramScripts  # noqa: E402
 from ci_checks import Checks, Ended  # noqa: E402
 from test_rust_alone import until  # noqa: E402
 from test_whole_stories import PATIENCE, pool_that_says  # noqa: E402
@@ -111,12 +111,49 @@ class ChecksTest(unittest.TestCase):
         self.assertIn("not here: 2 scripts need the Rust programs and run in the rust-* jobs: scripts/check_boot.py scripts/test_rust.py", lines)
         self.assertTrue(lines[0].startswith("mr-report: scripts/check_mr_report.py reads MR inputs there"), lines[0])
 
-    def test_which_scripts_run_is_said_in_the_text_that_is_pinned(self):
-        """scripts/check_ci_merge.py pins this program and not the files it reads: a list taken from one of them could lose the three hundred
-        tests of the job, and every guard would pass."""
-        tree = MadeUpTree(self.folder, {"check_a.py": "", "test_a.py": ""})
-        with mock.patch.object(ProgramScripts, "GLOBS", ("check_*.py",)):
-            self.assertEqual(Checks(tree.root).here, ["scripts/check_a.py", "scripts/test_a.py"])
+    def told_by_a_copy(self, **modules):
+        """A run of a copy of the program in a tree of its own, where one script fails: (the exit code, the log). `modules` stand there in place
+        of the tree's: the program and the script it asks are copied, and nothing else is."""
+        tree = MadeUpTree(self.folder, {"check_a.py": "sys.exit(1)\n"})
+        for name in ("ci_checks.py", "check_ci_program_scripts.py"):
+            shutil.copy(HERE / name, tree.root / "scripts" / name)
+        for name, text in modules.items():
+            (tree.root / "scripts" / f"{name}.py").write_text(text)
+        run = subprocess.run([sys.executable, tree.root / "scripts" / "ci_checks.py"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+        return run.returncode, run.stdout.splitlines()
+
+    def test_a_module_that_ends_its_process_with_0_is_no_pass(self):
+        """scripts/check_ci_merge.py pins the text of this program and not of the files it asks. One of them taken into this process could end it
+        with 0 — «no such file here, nothing to check» — and the job would pass with no script run. Asked as a process, it ends without a word."""
+        code, lines = self.told_by_a_copy(_ci_file="import sys\nsys.exit(0)\n")
+        self.assertEqual(lines, ["FAIL scripts/check_ci_program_scripts.py --list", "It said nothing."])
+        self.assertEqual(code, 1)
+
+    def test_a_list_that_cannot_be_asked_fails_the_run(self):
+        """Without it the scripts that need the programs would run here and pass with nothing checked (#370)."""
+        code, lines = self.told_by_a_copy(_ci_file="raise ValueError('no such job')\n")
+        self.assertIn("FAIL scripts/check_ci_program_scripts.py --list", lines)
+        self.assertIn("ValueError: no such job", lines)
+        self.assertEqual(code, 1)
+
+    def test_words_that_name_no_script_are_no_list(self):
+        """The same early end with a word on the way out: the word was taken for a list, and the scripts that need the programs ran here."""
+        code, lines = self.told_by_a_copy(_ci_file="import sys\nprint('no such file here, nothing to check')\nsys.exit(0)\n")
+        self.assertEqual(lines[:2], ["FAIL scripts/check_ci_program_scripts.py --list", "no such file here, nothing to check"])
+        self.assertEqual(code, 1)
+
+    def test_a_script_named_in_a_warning_stays_in_the_run(self):
+        """The list is what the process prints. A warning beside it that says «scripts/check_a.py» took that script out of the run, unseen."""
+        warns = "import warnings\nwarnings.warn('an old way of reading in scripts/check_a.py', FutureWarning)\n"
+        _, lines = self.told_by_a_copy(_ci_file=warns + (HERE / "_ci_file.py").read_text())
+        self.assertIn("FAIL scripts/check_a.py", lines)
+
+    def test_a_list_that_never_comes_fails_the_run(self):
+        """It is asked before the first line of the log: one that hangs would leave the log empty till the job's own limit."""
+        tree = MadeUpTree(self.folder, {"check_a.py": "", "check_ci_program_scripts.py": "time.sleep(10)\n"})
+        with (mock.patch("ci_checks.HERE", tree.root / "scripts"), mock.patch.object(Checks, "ANSWERS_IN", 0.5),
+              self.assertRaisesRegex(SystemExit, r"^FAIL scripts/check_ci_program_scripts\.py --list\nNo answer in 0\.5 s\.$")):
+            Checks(tree.root)
 
     def test_the_long_ones_are_scripts_of_this_tree(self):
         """Renamed there and not here, a long one would run beside three others, and nothing would say so."""

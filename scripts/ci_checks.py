@@ -28,9 +28,8 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import NamedTuple
 
-from check_ci_program_scripts import ProgramScripts
-
-ROOT = Path(__file__).resolve().parent.parent
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
 
 
 class Ended(NamedTuple):
@@ -45,9 +44,13 @@ class Ended(NamedTuple):
 class Checks:
     """Every script of the job, run once each."""
 
-    #: What the job runs. ProgramScripts reads the same files, but its text is not pinned and this one's is: a narrower list there would
-    #: take the tests out of the job, and every guard would pass.
+    #: What the job runs, said here and not taken from a file whose text nobody pins.
     GLOBS = ("check_*.py", "test_*.py")
+    #: Says which of them need the Rust programs. It is asked as a process of its own, and nothing of the tree is taken into this one: a module
+    #: that ends its process would end the job too, with 0 and no script run.
+    ASKS = "check_ci_program_scripts.py"
+    #: Seconds it has to answer in; it takes one or two. One that hangs would leave the log empty till the job's own limit, half an hour.
+    ANSWERS_IN = 60
     #: Reads the notes of the merge request: the `mr-report` job runs it.
     OF_THE_REPORT = "scripts/check_mr_report.py"
     ALONE = ("scripts/test_guards_fail.py", "scripts/test_public_copy_guards.py")
@@ -58,9 +61,23 @@ class Checks:
 
     def __init__(self, root):
         self.root = root
-        self.elsewhere = ProgramScripts(root).paths
+        self.elsewhere = self.asked()
         found = [path.relative_to(root).as_posix() for glob in self.GLOBS for path in sorted((root / "scripts").glob(glob))]
         self.here = [script for script in found if script != self.OF_THE_REPORT and script not in self.elsewhere]
+
+    def asked(self):
+        """The scripts that need the Rust programs. No answer is a failure: they would run here and pass with nothing checked. A tree with none of
+        them is answered with an empty line, so silence is a process that ended before it had an answer, whatever its code; so are words that name
+        no file. Its warnings are no part of the answer: a script that one of them names would leave the run unseen."""
+        try:
+            said = subprocess.run([sys.executable, HERE / self.ASKS, "--list", "--root", self.root], stdin=subprocess.DEVNULL,
+                                  capture_output=True, encoding="utf-8", errors="replace", timeout=self.ANSWERS_IN)
+        except subprocess.TimeoutExpired:
+            raise SystemExit(f"FAIL scripts/{self.ASKS} --list\nNo answer in {self.ANSWERS_IN} s.") from None
+        named = said.stdout.split()
+        if said.returncode or not said.stdout or not all((self.root / script).is_file() for script in named):
+            raise SystemExit(f"FAIL scripts/{self.ASKS} --list\n{said.stdout + said.stderr or 'It said nothing.'}")
+        return named
 
     def run_one(self, script):
         began = time.monotonic()

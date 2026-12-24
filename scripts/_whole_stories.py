@@ -92,7 +92,8 @@ class Stories:
         self.ends.update({story: self.pool.submit(story.run) for story in stories})
 
     def run(self):
-        """Every story told, the lines in their order; the names of those that failed."""
+        """Every story told, the lines in their order; the names of those that did not pass. A story that never began is one of them, whatever
+        the first one came to: the word that lets it begin can be lost, and the run would pass without it."""
         try:
             self.start(self.beside)
             self.first.log.turn()
@@ -104,5 +105,6 @@ class Stories:
             self.pool.shutdown(cancel_futures=True)  # A run given up by ^C waits for the stories that run, not for the ones in the queue.
         silent = [story.name for story in self.later if story not in self.ends]
         if silent:
-            print(f"rust whole: not begun, for {self.first.name} failed before its cell ran: {', '.join(silent)}", flush=True)
-        return [story.name for story in (self.first, *self.ends) if story.check.failed]
+            why = "failed before its cell ran" if self.first.check.failed else "passed and never said that its cell runs"
+            print(f"rust whole: not begun, for {self.first.name} {why}: {', '.join(silent)}", flush=True)
+        return [story.name for story in (self.first, *self.ends) if story.check.failed] + silent

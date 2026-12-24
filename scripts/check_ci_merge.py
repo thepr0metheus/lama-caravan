@@ -25,13 +25,16 @@ class MergeChecks:
         "workflow": "rules",
         "default": "tags interruptible timeout before_script",
         "mr-report": "image needs dependencies variables rules script",
-        "checks": "image before_script script",
-        "rust": "image variables cache script artifacts",
+        "checks": "image tags before_script script",
+        "rust": "image tags variables cache script artifacts",
         "rust-conformance": CONFORMANCE,
         "rust-admin-conformance": CONFORMANCE,
         "rust-scout-conformance": CONFORMANCE,
         "rust-scout-rerecord": "extends when allow_failure script artifacts",
     }
+    #: The place on the runner's machine each job asks for (#759), as the file writes it. Every job but the heavy two takes the small one of
+    #: `default`. A place has its own share of the memory: a job in the wrong one is killed over it, or holds up the jobs that need it.
+    TAGS = {"default": "[docker-light]", "checks": "[docker-checks]", "rust": "[docker]"}
     # Keep short steps readable. For multiline shell, pin the whole step as JobOutline reads it:
     # searching for commands also accepts an early exit, a comment or a swallowed failure.
     STEPS = {
@@ -68,7 +71,7 @@ class MergeChecks:
     }
 
     # A step that is a program of its own: pinned whole too, for its one line of YAML says nothing of what it runs (#759).
-    PROGRAMS = {"scripts/ci_checks.py": "0ba2a5533f05fd88bbc2437225875421d02dbf5deb224253993391c8eff8bcfe"}
+    PROGRAMS = {"scripts/ci_checks.py": "0769110dfa4faba685c54c40759428ff8e496c97c87b331d4c44c2334b7c0ef6"}
 
     def __init__(self, root):
         self.root = root
@@ -91,6 +94,10 @@ class MergeChecks:
             if sorted(fields) != sorted(keys.split()):
                 yield f"{name}: ключи {fields}, нужны {keys}"
             outline = self.ci.outline(name)
+            asks = outline.scalars.get(("tags",))
+            if asks != self.TAGS.get(name):
+                yield (f"{name}: место раннера — {asks or 'не названо'}, нужно {self.TAGS.get(name, 'место по умолчанию, без своих tags')} "
+                       "(таблица мест — docs/rust-code.md)")
             if "rules" in keys and outline.items.get(("rules",)) != [self.RULE]:
                 yield f"{name}: единственное правило запуска — {self.RULE}"
             if name in self.STEPS:

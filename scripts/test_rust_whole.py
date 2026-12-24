@@ -1167,7 +1167,7 @@ def main():
     if check.failed:
         failed.append("nothing of the run outlives it")
     if failed:
-        raise SystemExit(f"rust whole: failed: {', '.join(failed)}")
+        raise SystemExit(f"rust whole: not passed: {', '.join(failed)}")
     print("rust whole: ok, a machine, a model, a cell and a client's request, in Rust from end to end, and a scout that takes a new release from the board "
           "and from the controller by itself when it changed, and restarts only once a stream through its entry is answered whole")
     return 0

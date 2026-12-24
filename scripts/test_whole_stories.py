@@ -163,8 +163,15 @@ class WhenTheLaterOnesBegin(Told):
         begun = []
         later = [self.story(name, lambda check, name=name: begun.append(name)) for name in ("second", "third")]
         failed = self.run_stories(lambda check, begin: check.that(False, "no machine"), later=later)
-        self.assertEqual((failed, begun), (["first"], []))
+        self.assertEqual((failed, begun), (["first", "second", "third"], []))
         self.assertIn("rust whole: not begun, for first failed before its cell ran: second, third", self.lines())
+
+    def test_a_first_one_that_passes_and_never_lets_them_begin_is_no_pass(self):
+        """The word that lets them begin is one name in the long list of the main story's steps. Lost in a merge, it would take three of the five
+        stories out of the run, and the run would pass."""
+        failed = self.run_stories(lambda check, begin: None, later=[self.story(name, lambda check: None) for name in ("second", "third")])
+        self.assertEqual(failed, ["second", "third"])
+        self.assertIn("rust whole: not begun, for first passed and never said that its cell runs: second, third", self.lines())
 
     def test_a_first_story_that_fails_after_that_does_not_silence_them(self):
         def first(check, begin):

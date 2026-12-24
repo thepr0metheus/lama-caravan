@@ -784,6 +784,13 @@ BREAKAGES = {
         ([], ".gitlab-ci.yml", '      wait "$scout" || machine=$?\n', '      wait "$scout" || true\n'),
         ([], ".gitlab-ci.yml", '      wait "$scout" || machine=$?\n', ""),
         ([], ".gitlab-ci.yml", "workflow:\n", 'variables: {RUSTFLAGS: "-C debug-assertions=no"}\nworkflow:\n'),
+        # The places on the runner's machine (#759): a build in a small place, where it is killed; a light job in the place of the build, where it
+        # waits for it; a job with no place of its own named where it needs one; every job without a place, which no runner takes.
+        ([], ".gitlab-ci.yml", "  tags: [docker]\n", "  tags: [docker-light]\n"),
+        ([], ".gitlab-ci.yml", "  tags: [docker-light]\n", "  tags: [docker]\n"),
+        ([], ".gitlab-ci.yml", "  tags: [docker-checks]\n", ""),
+        ([], ".gitlab-ci.yml", "rust-admin-conformance:\n", "rust-admin-conformance:\n  tags: [docker]\n"),
+        ([], ".gitlab-ci.yml", "  tags: [docker-light]\n", "  tags: []\n"),
         ([], "rust/Cargo.toml", 'lto = "fat"', 'lto = "off"'),
         ([], "rust/Cargo.toml", "[profile.release]", "[profile.test]\ndebug-assertions = false\n\n[profile.release]"),
         ([], ".cargo/config.toml", "[target.", '[env]\nRUSTFLAGS = "-C debuginfo=0"\n[target.'),
@@ -2007,6 +2014,18 @@ BREAKAGES = {
          '                self.say(f"FAIL {script}\\n{end.output}")\n                return False\n'),
         # A long one beside the short ones: eight processes at a time, and the `rust` job waits for its cores.
         ([], "scripts/ci_checks.py", "while wait(short.values(), self.SILENT).not_done:", "while False:"),
+        # A module of the tree taken into the program, whose text nobody pins: one that ends its process ends the job with 0 and no script run.
+        ([], "scripts/ci_checks.py", "import argparse\n", "import argparse\nimport check_ci_program_scripts\n"),
+        # The list of the scripts that need the programs could not be asked, and the job goes on without it.
+        ([], "scripts/ci_checks.py", "        if said.returncode or not said.stdout or not all((self.root / script).is_file() for script in named):\n", "        if False:\n"),
+        # The script that has the list ended before it said a word, with 0: every one of them runs here and passes with nothing checked (#370).
+        ([], "scripts/ci_checks.py", " or not said.stdout or not all(", " or not all("),
+        # The same with a word on the way out: the word is taken for the list.
+        ([], "scripts/ci_checks.py", " or not all((self.root / script).is_file() for script in named):", ":"),
+        # A warning beside the list is taken for a part of it: a script it names never runs, and nothing says so.
+        ([], "scripts/ci_checks.py", "capture_output=True, encoding", "stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding"),
+        # The script that has the list hangs, and the log is empty till the job's own limit.
+        ([], "scripts/ci_checks.py", ", timeout=self.ANSWERS_IN)", ")"),
     ],
     # Every CI job ends its script by saying the most memory its container held (issue #531): the runner's slots are sized by these
     # lines. Each breakage is a way a job ends silent, or says a number that is not its peak.
