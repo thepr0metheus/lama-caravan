@@ -1,6 +1,6 @@
 /* The caravan's one visual language (step 0 of the screens' redesign, the owner's choice of 2026-10-25: variant А with
    the memory map of В). Every screen is built from these parts — the button, the switch, the badge, the status band, the
-   row, the meter, the tabs and the window frame — drawn by static/js/ui-parts.js. A colour, a font size or a radius a
+   meter, the tabs and the window frame — drawn by static/js/ui-parts.js. A colour, a font size or a radius a
    part needs is a token here: the rules below take none of their own (scripts/check_ui_tokens.py). The tokens build on
    the theme's own (base.css), so a theme recolours the parts with the rest of the page. Shown all at once, in every
    state, by docs/ui-parts.html. */
@@ -256,45 +256,6 @@
 .ui-band--inline { padding: 0; border: 0; background: transparent; gap: var(--ui-s2); flex-wrap: nowrap; }
 .ui-band--inline .ui-band-text { flex: none; min-width: 0; flex-direction: row; align-items: baseline; gap: var(--ui-s2); }
 .ui-band--inline .ui-band-title { font-size: var(--ui-fs-row); }
-
-/* ── the row ── of any list: its state, its name over one line of facts, its figure on the right, an exception, a tail. */
-.ui-list { border-radius: var(--ui-r3); border: 1px solid var(--ui-line); overflow: hidden; }
-.ui-row {
-  display: grid;
-  grid-template-columns: var(--ui-row-cols, 48px minmax(0, 1fr) minmax(120px, auto) minmax(0, auto));
-  align-items: center;
-  gap: var(--ui-s3);
-  min-height: 52px;
-  padding: 6px 14px;
-  border-top: 1px solid var(--ui-line);
-}
-.ui-row:first-child { border-top: 0; }
-.ui-row--live { background: color-mix(in srgb, var(--ui-good) 6%, transparent); }
-.ui-row-state { display: flex; align-items: center; min-width: 0; }
-.ui-row-name {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  color: var(--ui-text);
-  text-align: left;
-  font: inherit;
-}
-button.ui-row-name { cursor: pointer; }
-button.ui-row-name:hover .ui-row-title { text-decoration: underline; text-decoration-color: var(--ui-act); text-underline-offset: 3px; }
-button.ui-row-name:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 2px; }
-.ui-row-title { font: 600 var(--ui-fs-row)/1.25 var(--ui-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ui-row-facts { font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); color: var(--ui-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ui-row-figure { display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: right; }
-.ui-row-value { font: 500 var(--ui-fs-fact)/1.3 var(--ui-mono); color: var(--ui-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ui-row-note { font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); color: var(--ui-muted); }
-.ui-row-note--busy { color: color-mix(in srgb, var(--ui-busy) 72%, var(--ui-text)); }
-.ui-row-note--bad { color: color-mix(in srgb, var(--ui-bad) 72%, var(--ui-text)); }
-.ui-row-note--act { color: color-mix(in srgb, var(--ui-act) 80%, var(--ui-text)); }
-.ui-row-tail { display: flex; justify-content: flex-end; gap: var(--ui-s2); min-width: 0; }
 
 /* ── the meter ── how full a card, the RAM or a disk is, and who holds it: a colour per cell, hatching for the other
    processes, dashes for an estimate ("this is where it would go"). No bar while its total is not known. */
@@ -844,10 +805,6 @@ button.ui-legend-cap:focus-visible { outline: 2px solid var(--ui-act-strong); ou
 .ui-win-title-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .ui-win-title { font: 700 var(--ui-fs-window)/1.2 var(--ui-font); letter-spacing: -.01em; color: var(--ui-text); overflow-wrap: anywhere; }
 .ui-win-facts { font: 500 var(--ui-fs-body)/1.35 var(--ui-font); color: var(--ui-muted); }
-/* The object's glyph before its name (an engine's icon, issue #227) and what is said of it under the name (an engine's notes): the
-   glyph as large as the name, the words of a fact, kept on the lines their author broke them on. */
-.ui-win-mark { flex: none; align-self: center; font: 400 var(--ui-fs-window)/1 var(--ui-font); }
-.ui-win-about { font: 500 var(--ui-fs-fact)/1.45 var(--ui-font); color: var(--ui-text-dim); white-space: pre-line; overflow-wrap: anywhere; }
 .ui-win-band { padding: 12px 20px 0; }
 .ui-win-tabs { margin-top: 8px; }
 .ui-win-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 14px; }

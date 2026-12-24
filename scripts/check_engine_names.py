@@ -291,7 +291,6 @@ STILL_NAMED = [
                "runtime stays in the scout by the owner's word of 07.12.2026 (#404 closed as not needed 06.12.2026, #425 likewise)"),
     StillNamed("static/js/cell-config.js", "strata", Why.FORM),
     StillNamed("static/js/engine-standing.js", "llama-server", Why.LLAMA_BEFORE, at=('BUILD_RUNNER = "llama-server"',)),
-    StillNamed("static/js/engine-standing.js", "prism", Why.PRISM_BEFORE, at=('RUNTIMES = { prism: "prismRuntime" }',)),
     StillNamed("static/js/form.js", "llama-server strata transcribe vllm", Why.FORM),
     StillNamed("static/js/i18n/ar.js", "basalt", Why.RUNNER_HELP,
                at=(" pmImageInputHelp:", " runnerBasaltMinus:", " runnerNeedsBasalt:")),

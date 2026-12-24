@@ -192,7 +192,8 @@ Neither install asks for sudo or a model; each version keeps its own copy, so go
   gives it no version to move to.
 
 The controller starts Strata only from a complete package version in use on the machine. Without one it refuses the start
-(HTTP 409). Install the required version under **Machines and versions** on `/engines` and select it for the engine ID.
+(HTTP 409). An agent installs the version by the words of **Install an engine** on `/engines`; **Reassign…** in the table **Engine IDs**
+there puts the engine ID on it.
 
 A new version is a change of the package — its tag, its commit and, for DeepSeek, its engine package's pin — after it is checked
 with the owner; what the authors published since is listed in the package's `[[newer]]`. Check the launcher against it by running it,

@@ -1,11 +1,12 @@
-// The block «Weight endings» under the engine IDs and over the list and the card of /engines (issue #722, step 3): the endings the
-// operator adds to what the caravan counts as weights of one file. Each word is a tag with its own «×»; the field under the list adds a
-// word, and a refusal of it stays in red with the word in it. A word the caravan already knows is saved all the same and stands marked,
-// with a yellow line under the list saying what it already means and that the same field takes it back — a warning is not a refusal, and
-// drawing it red would tell the operator the write failed when it did not. Reading, failed and empty are three different pictures, never
-// one empty box; a list that did not come offers «Read again» — the same reading the page did when it opened — instead of asking the
-// person to reload the page. A person who is not an administrator sees the list, the counter and the note, and has no field, no «×», no «Add».
-// What it draws is WeightEndings' (the list) and the controller's (its warnings and the endings the rule counts by now); it writes nothing itself.
+// The block «Weight endings» under the engine IDs of /engines (issue #722, step 3): the endings the operator adds to what the caravan
+// counts as weights of one file. Each word is a tag with its own «×»; the field under the list adds a word, and a refusal of it stays
+// in red with the word in it. A word the caravan already knows is saved all the same and stands marked, with a yellow line under the
+// list saying what it already means and that the same field takes it back — a warning is not a refusal, and drawing it red would tell
+// the operator the write failed when it did not. Reading, failed and empty are three different pictures, never one empty box; a list
+// that did not come offers «Read again» — the same reading the page did when it opened — instead of asking the person to reload the
+// page. A person who is not an administrator sees the list, the counter and the note, and has no field, no «×», no «Add». What it
+// draws is WeightEndings' (the list) and the controller's (its warnings and the endings the rule counts by now); it writes nothing
+// itself.
 import { Dating, Counting } from "./i18n-data.js";
 import { errorWords, lang, t } from "./i18n.js";
 import { Button } from "./ui-parts.js";

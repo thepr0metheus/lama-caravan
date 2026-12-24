@@ -3,10 +3,11 @@
 
 The owner: «в движках добавь поле куда могу пометки о движке написать… надо когда я на движки навожу мышь - чтобы я видел это описание».
 The note lives once, with the engine catalog entry by its Permanent ID (rust/crates/admin/src/domain/engine_catalog.rs); every place an
-engine is shown — the catalog list, the builder's shelf, the engine-icon rows of /models, /machine and /hf — joins the name and the note
+engine is shown — the builder's shelf, the engine-icon rows of /models, /machine and /hf — joins the name and the note
 by this one rule, so the three cannot drift apart. Pinned by value, each claim with its negative: a note joins on the next line; no note
 (null, undefined, "" — absence, not a drawn emptiness) is the name alone, as before. The storage itself is pinned by the Rust unit tests
-and the admin conformance; the renderers that read the rule are pinned by their own snapshots.
+and the admin conformance; the renderers that read the rule are pinned by their own snapshots. What an engine is called and what it does
+(engine-groups.js) is pinned here too.
 
 Run: python3 scripts/test_js_engine_note.py
 """
@@ -75,7 +76,7 @@ pin("issue #143: rowOf находит строку движка по его по
 // The program's own rows (contract/controller.json, held equal to the program by rust/crates/admin/tests/contract.rs): every word of a
 // runner's own description stands in every language of the dictionary, so no page draws the word or another language in its place.
 const { readFileSync } = await import("node:fs");
-const { allMessages, LANGS } = await import("../static/js/i18n-data.js");
+const { allMessages, LANGS, translate } = await import("../static/js/i18n-data.js");
 const tables = await allMessages();
 const described = JSON.parse(readFileSync(new URL("../contract/controller.json", import.meta.url), "utf8")).runners.filter((row) => row.noteKey);
 pin("issue #143: в таблице программы описание есть у InferSSD", described.map((row) => [row.id, row.noteKey]), [["inferssd", "runnerInferssdNote"]]);
@@ -125,6 +126,27 @@ pin("#447 negative: реестр заменяется целиком — сло�
 pin("#447 negative: ответ без списка строк (не массив, null) — пустой реестр, не бросок; лишнее в списке (null, строка) пропускается",
   [(registry.register(null), registry.of("OTHER", "en")), (registry.register({ words: 1 }), registry.of("OTHER", "en")),
    (registry.register([null, "x", 7, spoken]), registry.of("OTHER", "en"))], [null, null, "Other"]);
+// EngineGroups: what every page calls an engine and says that it does — the table «Engine IDs» of /engines first of all (#760). The jobs are
+// those of the program's own rows, so a runner whose package names another job moves this pin with it.
+globalThis.__stubReturns = { "i18n.t": (key, vars = {}) => translate("en", key, vars) };
+globalThis.__stubValues = { "i18n.lang": "en" };
+const { EngineGroups } = await import("../static/js/engine-groups.js");
+const runners = JSON.parse(readFileSync(new URL("../contract/controller.json", import.meta.url), "utf8")).runners;
+const row = (id, more = {}) => ({ ...runners.find((one) => one.id === id), registered: true, ...more });
+pin("#760: работы движка — из слов его пакета, в порядке словаря работ, как бы их ни назвала строка",
+  [EngineGroups.jobs(row("llama-server")), EngineGroups.jobs(row("moonshine")), EngineGroups.jobs(row("moonshine", { jobs: ["tts", "asr"] }))],
+  [["llm"], ["asr", "tts"], ["asr", "tts"]]);
+pin("#760: работы движка — словами словаря, через точку", EngineGroups.jobsSaid(row("moonshine")), `${tables.en.jobAsr} · ${tables.en.jobTts}`);
+pin("#760: движок по ссылке — тоже движок: его пакет называет работу сам", EngineGroups.jobs({ id: "fork", package: "link", jobs: ["llm"] }), ["llm"]);
+pin("#760 negative: у Ollama работу называют модели, у строки без работ её нет, запись каталога ничего не запускает — ни одной работы, а не «чат» наугад",
+  [EngineGroups.jobs(row("ollama")), EngineGroups.jobs({ id: "llama-server", registered: true }), EngineGroups.jobs({ id: "whisper", registered: false, jobs: ["asr"] }),
+   EngineGroups.jobs(null), EngineGroups.jobs(row("moonshine", { jobs: ["dance"] })), EngineGroups.jobsSaid(row("ollama"))], [[], [], [], [], [], ""]);
+pin("#760: имя движка — слово владельца, потом слово пакета, потом слово словаря, потом сам ID",
+  [EngineGroups.label({ id: "x", name: "Mine", words: { name: { en: "Package" } }, labelKey: "runnerVllm" }), EngineGroups.label({ id: "x", words: { name: { en: "Package" } }, labelKey: "runnerVllm" }),
+   EngineGroups.label({ id: "x", labelKey: "runnerVllm" }), EngineGroups.label({ id: "x" })], ["Mine", "Package", tables.en.runnerVllm, "x"]);
+pin("#760: путь к движку и к его командам; знаки в ID не ломают адрес, без движка адрес чистый",
+  [EngineGroups.href("engines", "my engine&co"), EngineGroups.href("params", "vllm"), EngineGroups.href("params"), EngineGroups.href("engines")],
+  ["/engines?engine=my+engine%26co", "/params?engine=vllm", "/params", "/engines"]);
 if (failed.length) { console.log(`\nFAILED (${failed.length}):`); process.exit(1); }
 console.log(`js engine note OK: настоящий модуль в node, ${pins} пинов значениями`);
 '''
@@ -136,7 +158,7 @@ probe.write_text(PROBE)
 try:
     harness = ROOT / 'scripts' / '_js_harness.mjs'
     result = subprocess.run(probe_args(node, harness, probe), cwd=ROOT,
-                            env={**os.environ, 'JS_ROOT': str(ROOT / 'static/js'), 'JS_STUBS': ''}, capture_output=True, text=True, timeout=120)
+                            env={**os.environ, 'JS_ROOT': str(ROOT / 'static/js'), 'JS_STUBS': 'i18n'}, capture_output=True, text=True, timeout=120)
     print(result.stdout, end='')
     print(result.stderr, end='', file=sys.stderr)
 finally:

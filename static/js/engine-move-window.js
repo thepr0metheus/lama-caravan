@@ -17,8 +17,6 @@ export class EngineMoveWindow extends EngineTicksWindow {
   static SEARCH = 10;
   static REFUSALS = { noAdapter: "engineMoveWinNoAdapter", unreviewed: "engineMoveWinUnreviewed" };
 
-  token = 0;
-
   /** The window of `engine`, on `version` — where the last move went and some builds did not — or on the new one. */
   open(engine, version = "") {
     this.engine = engine;
@@ -69,7 +67,7 @@ export class EngineMoveWindow extends EngineTicksWindow {
   /** After a refusal: the versions and the list as they are now, and of the ticks those whose builds are what they were. */
   async again() {
     const kept = new Map(this.ticked.map((build) => [build.cellId, EngineMoveWindow.seen(build)]));
-    await super.again();
+    if (!await super.again()) return;
     if (!this.ages?.newest) { this.win.close(); return; }
     if (!this.choices.some((one) => one.id.rowId === this.to.rowId && !one.bar)) this.to = this.toVersion("");
     await this.read(kept);

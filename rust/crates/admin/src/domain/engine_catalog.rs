@@ -23,7 +23,8 @@ impl CatalogState {
     }
 }
 
-/// The shared order and owner labels, with registry identities protected on every write.
+/// The owner's labels, with registry identities protected on every write, and the order of the engines saved while a page set it: read
+/// still, by the windows that offer engines, and written by nobody (#760).
 pub struct EngineCatalog;
 
 impl EngineCatalog {
@@ -304,73 +305,6 @@ impl EngineCatalog {
             Some(facts) => EngineIcon::package(facts),
             None => EngineIcon::emoji(registry.get(id).row().icon),
         });
-    }
-
-    /// A complete permutation, so stale pages cannot silently erase another editor's new group.
-    pub fn order(doc: &mut Document, registry: &RunnerRegistry, ids: &Value) -> Result<Value, AppError> {
-        let rows = Self::rows(doc, registry)?;
-        let ids = ids.as_array().ok_or_else(|| AppError::new("engine order must be a list"))?;
-        let mut seen = std::collections::HashSet::new();
-        if ids.len() != rows.len()
-            || ids
-                .iter()
-                .any(|id| !id.as_str().is_some_and(|word| seen.insert(word)) || !rows.iter().any(|row| row.get("id") == Some(id)))
-        {
-            return Err(AppError::new("engine catalog changed: reload before saving its order"));
-        }
-        let mut stored = Self::stored(doc)?;
-        stored.order = ids.clone();
-        doc.insert("engineCatalog".into(), stored.value());
-        Self::list(doc, registry)
-    }
-
-    /// Remove only a user group and its carrier bindings; meanings and saved values survive. A package added by link leaves the caravan
-    /// by its own door (`EngineAdds::remove`), which forgets it here too.
-    pub fn remove(doc: &mut Document, registry: &RunnerRegistry, id: &str) -> Result<Value, AppError> {
-        Self::id(id)?;
-        if registry.all().any(|r| r.row().id == id) {
-            return Err(AppError::new("a registered engine integration cannot be deleted"));
-        }
-        if EngineAdds::linked(doc, registry)?.get(id).is_some() {
-            return Err(AppError::with_status("an engine added by link leaves the caravan by /api/engines/remove", 409));
-        }
-        Self::forget(doc, id)?;
-        EngineIcons::put(doc, id, None);
-        Self::list(doc, registry)
-    }
-
-    /// Remove a linked package's catalog label and order, retaining its operator mappings across re-add.
-    pub fn detach_package(doc: &mut Document, id: &str) -> Result<(), AppError> {
-        let mut stored = Self::stored(doc)?;
-        stored.groups.shift_remove(id);
-        stored.order.retain(|word| word != id);
-        doc.insert("engineCatalog".into(), stored.value());
-        Ok(())
-    }
-
-    /// Engine `id` forgotten by the catalog: its name and notes, its place in the order, and every carrier of /params bound to it.
-    pub(crate) fn forget(doc: &mut Document, id: &str) -> Result<(), AppError> {
-        let mut stored = Self::stored(doc)?;
-        let mut entries = doc.get("paramEntries").cloned().unwrap_or_else(|| json!({}));
-        let entries_map = entries.as_object_mut().ok_or_else(|| AppError::new("stored paramEntries is unreadable"))?;
-        let mut bindings = doc.get("paramBindings").cloned().unwrap_or_else(|| json!({}));
-        let bindings_map = bindings.as_object_mut().ok_or_else(|| AppError::new("stored parameter bindings are unreadable"))?;
-        bindings_map.retain(|_, row| row.get("runner").and_then(Value::as_str) != Some(id));
-        for entry in entries_map.values_mut() {
-            if let Some(carriers) = entry.get_mut("carriers").and_then(Value::as_object_mut) {
-                carriers.shift_remove(id);
-            }
-        }
-        stored.groups.shift_remove(id);
-        stored.order.retain(|word| word != id);
-        doc.insert("engineCatalog".into(), stored.value());
-        if doc.contains_key("paramEntries") {
-            doc.insert("paramEntries".into(), entries);
-        }
-        if doc.contains_key("paramBindings") {
-            doc.insert("paramBindings".into(), bindings);
-        }
-        Ok(())
     }
 }
 

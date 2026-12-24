@@ -1,25 +1,27 @@
 // The engine IDs of the caravan as /engines holds them (#649, step 2): the list GET /api/engine-ids gives, and the writes of #648 — the
 // order, a name, a new ID, an ID reassigned, an ID deleted. An engine ID is a number the caravan gives (E1, E2…) with an optional name,
 // an engine and a rule of version («by package»: it follows the package's version; «exact»: it stays on one). The class holds what was
-// read and what a write answered, and says who takes which version of an engine (`takers`), which the card of the engine reads. It draws
-// nothing: EngineIdsView draws the block, EngineIdWindows the windows. A list that was not read says so (`state`); an empty list is a
-// list read, so the two are never the same thing.
+// read, what a write answered, and what a person did with the table: which rows they opened, what they look for. It draws nothing:
+// EngineIdsView draws the block, EngineIdWindows the windows. A list that was not read says so (`state`); an empty list is a list read, so
+// the two are never the same thing. A list read once stays on the page when a later reading fails, and `error` says that it is old.
 import { errorWords } from "./i18n.js";
 
 export class EngineIds {
   static PATH = "/api/engine-ids";
 
-  /** `call`: the page's api (path, {method, body}); `admin`: whether the person may write; `paint`: the block drawn anew; `changed`: called
-   *  after every read, so what depends on the list (the card's versions, the update window) is drawn anew; `beside`: read with every read of the
-   *  list, what stands in the block beside it (the strip over the table, #760): the two are drawn together. It says its own failures. */
-  constructor({ call, admin = () => false, paint = () => {}, changed = () => {}, beside = () => {} } = {}) {
-    Object.assign(this, { call, admin, paint, changed, beside });
+  /** `call`: the page's api (path, {method, body}); `admin`: whether the person may write; `paint`: the block drawn anew; `beside`: read with
+   *  every read of the list, what stands in the block beside it (the strip over the table, #760): the two are drawn together. It says its own
+   *  failures. */
+  constructor({ call, admin = () => false, paint = () => {}, beside = () => {} } = {}) {
+    Object.assign(this, { call, admin, paint, beside });
     this.reads = 0;
     this.state = "asking"; this.rows = []; this.error = ""; this.refused = null; this.busy = ""; this.folded = false;
+    // The rows opened, by the row and not by its number: a number freed is given to another row (#708).
     this.expanded = new Set();
+    this.query = "";
   }
 
-  /** Whether the list was read: only then can it say that nobody takes a version. */
+  /** Whether the list was read. */
   get known() { return this.state === "read"; }
 
   /** The list read. Two readings may be on their way at once (a write's, the page's): only the last one asked is kept, so an older answer
@@ -33,9 +35,15 @@ export class EngineIds {
       this.rows = answer.engineIds; this.state = "read"; this.error = "";
     } catch (error) {
       if (mine !== this.reads) return;
-      this.state = "failed"; this.error = errorWords(error);
+      this.fail(errorWords(error));
     }
-    this.paint(); this.changed();
+    this.paint();
+  }
+
+  /** The list, or what its rows are called by, was not read, and `words` say why. */
+  fail(words) {
+    if (!this.known) this.state = "failed";
+    this.error = words;
   }
 
   row(number) { return this.rows.find((row) => row.number === number) || null; }
@@ -46,22 +54,19 @@ export class EngineIds {
     return (Array.isArray(row?.commandOffers) ? row.commandOffers : []).filter((offer) => offer?.state === "waiting" && offer.command).length;
   }
 
-  /** The IDs of engine `engine` that stand on `version`, as the controller resolves it (a «by package» ID stands on the package's pin). */
-  takers(engine, version) {
-    return this.rows.filter((row) => row.engine === engine && row.resolvedVersion === version);
-  }
-
-  /** The IDs of engine `engine`. */
-  of(engine) { return this.rows.filter((row) => row.engine === engine); }
-
   toggleFold() { this.folded = !this.folded; this.paint(); }
 
-  /** Expand or collapse the custom launch details row under engine ID `number` (#719, Variant A). */
-  toggleExpand(number) {
-    if (this.expanded.has(number)) this.expanded.delete(number);
-    else this.expanded.add(number);
+  isOpen(row) { return this.expanded.has(row.rowId); }
+
+  /** Row `number` opened, or shut again. The others stay as they are. */
+  toggle(number) {
+    const { rowId } = this.row(number);
+    if (!this.expanded.delete(rowId)) this.expanded.add(rowId);
     this.paint();
   }
+
+  /** The rows that `query` finds, and no others, stand in the table. */
+  find(query) { this.query = query; this.paint(); }
 
   /** Read one adapter file's UTF-8 content from the controller (`GET /api/engine-ids/adapter/file`). */
   adapterFile(number, name, rev = null) {

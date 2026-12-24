@@ -250,6 +250,17 @@ PINS = [
      said([[["-", "0.8.0 E33", "347 МиБ", "1 сборка ушла с неё и ещё не запустилась на 0.10.0"], ["+", "0.6.0 E22", "291 МиБ"]], "Удалить 1 версию · 291 МиБ", "! Если сборка не запустится на 0.10.0, вернуть её будет некуда."]),
      "Сборка упала на новой, строку об этом убрали «✕»: окно всё равно знает, что работала она только на 0.8.0"),
 
+    ("remove_after_a_fall_and_a_newer_one", "", """await (async () => { const v = await Visit.open(); await v.moved("basalt"); v.caravan.start("basalt", { fell: ["north-7b", "harbor-12b"] }); await v.again(); await v.press("close", "basalt"); v.caravan.arrives("basalt", "0.11.0", ["E40"], 5); await v.again();
+        await v.press("remove", "basalt"); await v.tick("0.8.0"); const out = [v.rows[1], v.notes.at(-1)]; v.caravan.build("basalt", "c331a").on = "E40"; Object.assign(v.caravan.build("basalt", "ember-30b"), { began: "0.6.0", proved: "0.6.0" }); await v.again(); out.push(v.rows[1], v.notes.at(-1));
+        await v.tick("0.8.0", false); await v.tick("0.6.0"); return [...out, v.rows[2], v.notes.at(-1)]; })()""",
+     said([["+", "0.8.0 E33", "347 МиБ", "3 сборки ушли с неё и ещё не запустились на 0.10.0"], "! Если сборка не запустится на 0.10.0, вернуть её будет некуда.",
+           ["+", "0.8.0 E33", "347 МиБ", "3 сборки ушли с неё и ещё не запустились на 0.11.0 и 0.10.0"], "! Если сборка не запустится на 0.11.0 и 0.10.0, вернуть её будет некуда.",
+           ["+", "0.6.0 E22", "291 МиБ", "1 сборка ушла с неё и ещё не запустилась на 0.10.0"], "! Если сборка не запустится на 0.10.0, вернуть её будет некуда."]),
+     "Сборки упали на 0.10.0 и стоят на ней, потом вышла 0.11.0: окно называет 0.10.0, пока на 0.11.0 их никто не перевёл. Стоят на разных версиях — названы обе, а под списком — только у отмеченной"),
+
+    ("remove_left_by_a_build_that_stands_nowhere", "", removing(more="""await v.moved("basalt"); v.caravan.start("basalt"); Object.assign(v.caravan.build("basalt", "north-7b"), { on: "", run: false, proved: "0.8.0" }); await v.again();""") + "return v.rows[0]; })()",
+     said(["-", "0.8.0 E33", "347 МиБ", "1 сборка ушла с неё и ещё не запустилась на 0.10.0"]), "Сборка не названа ни одной версией: окно говорит о той, куда переводили последней"),
+
     ("remove_after_a_fall_and_the_next_move", "", """await (async () => { const v = await Visit.open(); await v.moved("basalt"); v.caravan.start("basalt", { fell: ["north-7b"] }); v.caravan.arrives("basalt", "0.12.0", ["E40"], 5); await v.again(); await v.moved("basalt"); await v.press("remove", "basalt"); return [v.rows, v.deed]; })()""",
      said([[["×", "0.10.0 E21", "355 МиБ", "на ней ещё работают harbor-12b (c331a) и harbor-12b (c332a)"], ["-", "0.8.0 E33", "347 МиБ", "1 сборка ушла с неё и ещё не запустилась на 0.12.0"], ["+", "0.6.0 E22", "291 МиБ"]], "Удалить 1 версию · 291 МиБ"]),
      "Сборка упала на 0.10.0, пришла 0.12.0, и перевели всех ещё раз: 0.8.0, где упавшая работала, не отмечена"),
@@ -272,8 +283,13 @@ PINS = [
      said(["+", "-", "Удалить 1 версию · 291 МиБ"]), "Галочку под предупреждением поставили, окно закрыли и открыли снова: она не вернулась"),
 
     ("remove_opened_twice_over_one_reading", "", """await (async () => { const v = await Visit.open(), mesa = v.caravan.build("strata", "mesa-120b"); mesa.on = "E7"; await v.again(); const first = v.hold("engine-moves"); await v.press("remove", "strata"); await v.shut();
-        const second = v.hold("engine-moves"); await v.press("remove", "strata"); await first(); const out = [v.rows.map((row) => row[0])]; mesa.on = "E32"; await second(); return [...out, v.rows.map((row) => row[0])]; })()""",
-     said([["×", "+", "+"], ["+", "+", "+"]]), "Окно закрыли и открыли снова, пока шло первое чтение: конец первого не мешает второму отметить то, что освободилось"),
+        const second = v.hold("engine-moves"); await v.press("remove", "strata"); await first(); const out = [v.rows.map((row) => row[0]), v.deed]; mesa.on = "E32"; await second(); return [...out, v.rows.map((row) => row[0]), v.deed]; })()""",
+     said([["×", "+", "+"], "Удалить 2 версии · 840 МиБ (выкл)", ["+", "+", "+"], "Удалить 3 версии · 2,6 ГиБ"]),
+     "Окно закрыли и открыли снова, пока шло первое чтение: конец первого не включает кнопку раньше второго и не мешает ему отметить то, что освободилось"),
+
+    ("move_opened_twice_over_one_reading", "", moving() + """v.caravan.refuse["/api/engine-moves/move"] = { error: "x", key: "engineMoveChanged", params: { build: "c330a" }, status: 409 }; const first = v.hold("engine-moves"); await v.tick("c331a", false); await v.go(); await v.shut();
+        const second = v.hold("engine-moves/preview"); await v.press("open", "basalt"); await first(); const out = [v.deed]; await second(); return [...out, v.rows.map((row) => row[0]), v.deed]; })()""",
+     said(["Отметьте сборки (выкл)", ["+", "+", "+"], "Перевести 3 сборки"]), "Отказ перечитывался, окно закрыли и открыли снова: конец старого чтения не ставит в новое окно прежние галочки"),
 
     ("remove_from_two_machines", "", removing("basalt", """(c) => { c.engines.basalt.versions.find((one) => one.version === "0.6.0").beside = [{ hostId: "beta", name: "beta-pc", online: false, state: "installed", bytes: 304998969 }]; }""") + "return [v.rows[1], v.notes[0], v.deed]; })()",
      said([["+", "0.6.0 E22", "582 МиБ"], "С alpha-pc и beta-pc уйдёт папка этой версии.", "Удалить 1 версию · 582 МиБ"]), "Папка на двух машинах: окно называет обе и считает обе"),
@@ -310,6 +326,15 @@ PINS = [
      said([["+", "0.8.0 E33", "347 МиБ"], ["-", "0.8.0 E33", "347 МиБ", "1 сборка ушла с неё и ещё не запустилась на 0.10.0"], "+", ["+", "0.8.0 E33", "347 МиБ"]]),
      "Сборка вернулась на версию и ушла снова: галочка, поставленная до этого, уходит. Поставленная рукой под предупреждением стоит и после запуска"),
 
+    ("remove_no_longer_whole", "", removing("strata") + """const at = (state) => { v.caravan.engines.strata.versions.find((one) => one.version === "v0.2.24").state = state; return v.again(); }, out = [v.rows[1]]; await at("installing"); out.push(v.rows[1], v.deed); await at("installed"); return [...out, v.rows[1]]; })()""",
+     said([["+", "v0.2.24 без айдишника", "840 МиБ"], ["-", "v0.2.24 без айдишника", "840 МиБ", "папка не целая: её ещё ставят или установка прервалась"], "Удалить 2 версии · 1,8 ГиБ", ["-", "v0.2.24 без айдишника", "840 МиБ"]]),
+     "Агент ставит версию заново, папка больше не целая: галочка уходит и сама не возвращается"),
+
+    ("remove_left_again_under_a_tick", "", removing(more="""for (const b of v.caravan.engines.basalt.builds) Object.assign(b, { run: false, began: null }); await v.moved("basalt");""") + """await v.tick("0.8.0"); const out = [v.rows[0][0]]; v.caravan.start("basalt"); await v.again(); out.push(v.rows[0]);
+        const north = v.caravan.build("basalt", "north-7b"); Object.assign(north, { run: false, began: "0.8.0", proved: "0.8.0" }); await v.again(); return [...out, v.rows[0]]; })()""",
+     said(["+", ["+", "0.8.0 E33", "347 МиБ"], ["-", "0.8.0 E33", "347 МиБ", "1 сборка ушла с неё и ещё не запустилась на 0.10.0"]]),
+     "Галочку поставили под предупреждением, предупреждение ушло и пришло снова: галочка уходит, её сверяют с тем, что строка говорила последней"),
+
     ("remove_refused_keeps_ticks", "", removing("strata") + """await v.tick("v0.2.19", false); v.caravan.refuse["/api/engine-moves/remove"] = { error: "x", key: "engineRemovalRuns", params: { engine: "strata" }, status: 409 };
         v.caravan.arrives("strata", "v0.2.26", ["E41"], 104857600); await v.go(); return [v.rows.map(([box, name]) => [box, name]), v.deed]; })()""",
      said([[["+", "v0.2.28 E7"], ["-", "v0.2.26 E41"], ["+", "v0.2.24 без айдишника"], ["-", "v0.2.19 E6"]], "Удалить 2 версии · 2,6 ГиБ"]),
@@ -345,7 +370,7 @@ PINS = [
                 "es": ["Pasar las asambleas de llama.cpp", "Pasar 41 asambleas", "Eliminar versiones antiguas de Strata", "Eliminar 3 versiones · 2,6 GiB"],
                 "de": ["Zusammenstellungen von llama.cpp umstellen", "41 Zusammenstellungen umstellen", "Alte Versionen von Strata löschen", "3 Versionen löschen · 2,6 GiB"],
                 "ru": ["Перевести сборки llama.cpp", "Перевести 41 сборку", "Удалить старые версии Strata", "Удалить 3 версии · 2,6 ГиБ"],
-                "ar": ["نقل تجميعات \u2068llama.cpp\u2069", "نقل 41 تجميعًا", "حذف الإصدارات القديمة من \u2068Strata\u2069", "حذف 3 إصدارات · 2.6 GiB"]}]), "Окна на шести языках: все слова на месте, ни одной незаполненной вставки"),
+                "ar": ["نقل تجميعات \u2068llama.cpp\u2069", "نقل 41 تجميعًا", "حذف الإصدارات القديمة من \u2068Strata\u2069", "حذف 3 إصدارات · \u20682.6 GiB\u2069"]}]), "Окна на шести языках: все слова на месте, ни одной незаполненной вставки"),
 ]
 
 

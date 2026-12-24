@@ -171,33 +171,24 @@ jobs:
           python3 scripts/test_js_alias_notes.py
           # The most a build's runs held of memory (issue #712, step 3): the states, the scales, the warning, the row, «Forget peak».
           python3 scripts/test_js_peak_mark.py
-          # The block «Engine IDs» on /engines (issue #649, step 2): the list, the form, the windows, the drag, the words.
+          # The engine IDs of /engines (issue #649, step 2): their list, the form, the windows, the drag, the words.
           python3 scripts/test_js_engine_ids.py
+          # The page over a made-up caravan (issue #760): its rows, the search, the note under the mouse; then what an opened row holds and does.
+          python3 scripts/test_js_engine_ids_table.py
+          python3 scripts/test_js_engine_row.py
           # The strip over that block and its two windows (issue #760): the assemblies moved to a new version and back, the old versions deleted, 6 languages.
           python3 scripts/test_js_engine_moves.py
           python3 scripts/test_js_engine_move_windows.py
-          # Custom launch & adapters on engine IDs (issue #719, Variant A): expandable rows, launch window, custom engine creation, 6 languages.
+          # Custom launch & adapters on engine IDs (issue #719, Variant A): the launch window, custom engine creation, 6 languages.
           python3 scripts/test_js_engine_ids_launch.py
           # «Install an engine» and «Take commands» on engine IDs (issue #714, step 4): the button, the windows, the row caption, 6 languages.
           python3 scripts/test_js_engine_install.py
           # The block «Weight endings» on /engines (issue #722, step 3): the list, the block, its presses, the words.
           python3 scripts/test_js_weight_endings.py
-          # The engine catalog on its own page /engines; the parameters stay on /params (issue #74).
-          python3 scripts/test_js_engines_page.py
-          # The list and the card of /engines in variant А (issue #227): the standing, the groups, the jobs, the tabs.
-          python3 scripts/test_js_engines_layout.py
-          # A subject's comment feed (issue #226) read, written and drawn — an engine's card on /engines (issue #227, part 2).
-          python3 scripts/test_js_comment_feed.py
-          # The «Icon» field of an engine (issue #723, step 3): its ways, the address where it is asked for, no box the browser checks by itself, both ceilings in six languages, the two places that draw it.
+          # The «Icon» field of an engine (issue #723, step 3): its ways, the address where it is asked for, no box the browser checks by itself, both ceilings in six languages.
           python3 scripts/test_js_engine_icon_field.py
-          # The versions of an engine on the machines (issue #306): the table, its acts, the trial's follower.
-          python3 scripts/test_js_engine_versions.py
-          # The trial of an engine's version (issue #223): the gate of new assemblies, the version's cell, its act, its follower.
-          python3 scripts/test_js_engine_trial.py
-          # The states of an engine on /engines (issue #227, second round): installing, a failed trial, a version past the pin, frozen.
-          python3 scripts/test_js_engine_states.py
-          # The 💬 of a row of the list (issue #343): the five answers of the controller's count, the facts line, the tip, the six tables.
-          python3 scripts/test_js_engine_comment_count.py
+          # Whether a new assembly is offered a version of an engine, by the trial of it (issue #223).
+          python3 scripts/test_js_engine_trial_gate.py
           python3 scripts/test_rust_conformance.py
           # Whom the caravan names for a pool's next request, against whom the request reaches (issue #754).
           python3 scripts/test_rust_next_row.py
@@ -259,8 +250,8 @@ jobs:
           python3 scripts/test_js_cell_call.py
           python3 scripts/test_js_cell_speed_live.py
           python3 scripts/test_js_client_llama_update.py
-          # llama.cpp's build panel on /engines: both forms of the version line, update to a release or a tag, restore, the words (#306).
-          python3 scripts/test_js_llama_build_panel.py
+          # The version line of a llama.cpp build, in both forms its binary says it (#306).
+          python3 scripts/test_js_llama_build.py
           # What a machine's assemblies of a package start on: the page's states are the controller's, each with its words (#568).
           python3 scripts/test_js_package_standing.py
           python3 scripts/test_js_start_strip.py
@@ -327,8 +318,6 @@ jobs:
           python3 scripts/test_js_rack_scale.py
           python3 scripts/test_js_builds_panel_chrome.py
           python3 scripts/test_js_machine_edge_tabs.py
-          # The machines' engines on /engines: a section per machine, the board's drawing and handlers (the owner, 2026-11-17).
-          python3 scripts/test_js_machine_engines.py
           # The caravan's incidents on /engines: the count by the board's rule, unknown until said, one listener (the owner, 2026-11-17).
           python3 scripts/test_js_engines_incidents.py
           # The list of models under a machine's cells: rows, launches, marks (the owner's choice М1).
@@ -412,10 +401,6 @@ jobs:
           python3 scripts/test_confirm_typed_css.py
           # A dialog taller than the screen keeps its buttons: only its long list scrolls (issue #257).
           python3 scripts/test_confirm_dialog_fit_css.py
-          # A scrolling list of engines keeps every row its height: nothing in it is squeezed to make room (issue #256).
-          python3 scripts/test_engines_list_scroll_css.py
-          # The four tabs of the engine card stand as the owner's variants of 2026-11-28 drew them (issue #298).
-          python3 scripts/test_engines_card_tabs_css.py
           python3 scripts/test_toast_css.py
           python3 scripts/test_place_words_css.py
           python3 scripts/test_js_dialog_llamas.py

@@ -121,7 +121,7 @@ impl VllmVenv {
             let names: Vec<&str> = held.iter().map(|one| one.version.as_str()).collect();
             return Err(AppError::with_status(
                 format!(
-                    "vLLM on this machine is installed from its package ({}): its versions are installed, chosen and deleted on /engines, «Machines and versions» — the update job acts on the venv of before alone",
+                    "vLLM on this machine is installed from its package ({}): its versions are installed, chosen and deleted on /engines, under «Engine IDs» — the update job acts on the venv of before alone",
                     names.join(", ")
                 ),
                 409,
@@ -179,6 +179,11 @@ mod tests {
         let refused = venv.start_update(&json!({"version": "0.31.0"})).unwrap_err();
         assert_eq!(refused.status, 409, "{}", refused.message);
         assert!(refused.message.contains("installed from its package (0.30.0)"), "{}", refused.message);
+        assert!(
+            refused.message.contains("on /engines, under «Engine IDs»"),
+            "the place where its versions are: {}",
+            refused.message
+        );
     }
 
     #[test]

@@ -1,11 +1,10 @@
-//! An engine added to the caravan, and taken out of it (#224). An admin adds an engine of the catalog by its id; the licence its package
-//! says is agreed to as it was shown — the licence and the version, by whom and when — and a licence the person did not see is refused,
-//! not taken. A package by link is added no more (#715): an agent installs an engine by the words of the window «Install an engine»
-//! (#714); the packages by link added before are read as they were (`EngineAdds::linked`). An engine leaves the caravan only when no
-//! machine has a version of it; its saved assemblies stay, and say their engine is not added.
+//! An engine added to the caravan (#224). An admin adds an engine of the catalog by its id; the licence its package says is agreed to as
+//! it was shown — the licence and the version, by whom and when — and a licence the person did not see is refused, not taken. A package by
+//! link is added no more (#715): an agent installs an engine by the words of the window «Install an engine» (#714); the packages by link
+//! added before are read as they were (`EngineAdds::linked`). An added engine stays added: its versions and its engine IDs go (#760), the
+//! licences agreed to are kept.
 
 use super::EngineAdds;
-use crate::domain::engine_catalog::EngineCatalog;
 use crate::domain::runner::RunnerRegistry;
 use crate::store::base::Document;
 use rules::{AppError, Coerce};
@@ -141,31 +140,5 @@ impl EngineAdds {
     /// Whether `agreed` holds a consent to the licence and version of `consent` already: whoever agreed to them first stays its record.
     fn has_consent(agreed: &[Value], consent: &Value) -> bool {
         agreed.iter().any(|kept| kept.get("spdx") == consent.get("spdx") && kept.get("version") == consent.get("version"))
-    }
-
-    /// `{engine}` taken out of the caravan, refused while a machine reports a version of it installed: its versions are removed there
-    /// first. A package added by link leaves wholly — its row, its name and notes of the catalog, the carriers of /params bound to it;
-    /// an engine of the catalog stays in the catalog, not added, its carriers kept for when it comes back.
-    pub fn remove(doc: &mut Document, body: &Value) -> Result<Value, AppError> {
-        let id = Coerce::stripped(body.get("engine"));
-        if id.is_empty() {
-            return Err(AppError::new("engine is required"));
-        }
-        let mut set = Self::stored(doc)?;
-        let entry =
-            set.get(&id).cloned().ok_or_else(|| AppError::with_status(format!("{id} is not added to the caravan"), 404))?;
-        let standing = Self::installed_on(doc, &id);
-        if !standing.is_empty() {
-            return Err(AppError::with_status(
-                format!("{id} is installed on {}: remove its versions there first", standing.join(", ")),
-                409,
-            ));
-        }
-        if entry.get("from").and_then(Value::as_str) == Some("link") {
-            EngineCatalog::detach_package(doc, &id)?;
-        }
-        set.shift_remove(&id);
-        doc.insert(Self::KEY.to_string(), Value::Object(set));
-        Ok(json!({"ok": true, "engine": id}))
     }
 }

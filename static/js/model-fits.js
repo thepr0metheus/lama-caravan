@@ -10,6 +10,7 @@
 import { CaravanIcon } from "./caravan-icons.js";
 import { EngineIdLabel } from "./engine-id-label.js";
 import { EngineMark } from "./engine-mark.js";
+import { EngineNote } from "./engine-note.js";
 import { EngineWords } from "./engine-words.js";
 import { Dating } from "./i18n-data.js";
 import { LibraryPath } from "./library-path.js";
@@ -91,12 +92,12 @@ export class ModelFits {
   }
 
   /** Engine ID `row` as a page names it: its engine's mark and name by the registry's rows `runners` — the engine's id where no row names
-   *  it — and its label («E2 · probe», EngineIdLabel). */
+   *  it —, its label («E2 · probe», EngineIdLabel) and what is said of the engine, null for nothing (EngineNote). */
   static named(row, runners, words, language) {
     const runner = (Array.isArray(runners) ? runners : []).find((one) => one?.id === row.engine) || null;
     const mark = EngineMark.from(runner);
     return { mark: mark.known ? mark.html() : "", engine: runner ? EngineWords.label(runner, language, words) : String(row.engine),
-             label: new EngineIdLabel(row).text };
+             label: new EngineIdLabel(row).text, note: EngineNote.of(runner, words, language) };
   }
 
   /** The words a search finds engine ID `row` by, named `named`: its label, its engine's name and id, its version, in lower case. */
@@ -130,11 +131,12 @@ export class ModelFits {
     return ModelFits.ordered(runnable, marks).map((row) => ({ row, mark: marks[row.number], named: ModelFits.named(row, runners, words, language) }));
   }
 
-  /** One chip: its look by the source, its hover the engine, the ID and the mark's words; `tail` a button after what it shows. It shows
-   *  the engine's icon, the ID and the sign of its source — and the engine's name before the ID where it is `named`. */
+  /** One chip: its look by the source, its hover the engine, the ID and the mark's words, and the note on the engine under them (#52); `tail` a
+   *  button after what it shows. It shows the engine's icon, the ID and the sign of its source — and the engine's name before the ID where it
+   *  is `named`. */
   static chipHtml(model, one, words, day, { named = false, tail = "" } = {}) {
     const id = escapeHtml(`${model}:${one.row.number}`);
-    const title = escapeHtml(`${one.named.engine} · ${one.named.label} — ${ModelFits.sourceWords(one.mark, words, day)}`);
+    const title = escapeHtml(EngineNote.join(`${one.named.engine} · ${one.named.label} — ${ModelFits.sourceWords(one.mark, words, day)}`, one.named.note));
     const said = `${named ? `${one.named.engine} · ` : ""}${one.named.label}`;
     const face = `${one.named.mark ? `${one.named.mark} ` : ""}${escapeHtml(said)} ${ModelFits.signHtml(one.mark.source)}`;
     return `<span class="fit-chip is-${one.mark.source}" data-t="model-fit" data-t-id="${id}" data-t-state="${one.mark.source}" title="${title}">${face}${tail}</span>`;

@@ -138,7 +138,7 @@ impl LlamaServers {
         let names: Vec<&str> = held.iter().map(|one| one.version.as_str()).collect();
         Some(AppError::with_status(
             format!(
-                "llama.cpp on this machine is installed from its package ({}): its versions are installed, chosen and deleted on /engines, «Machines and versions» — the update job and the archive act on the build of before alone",
+                "llama.cpp on this machine is installed from its package ({}): its versions are installed, chosen and deleted on /engines, under «Engine IDs» — the update job and the archive act on the build of before alone",
                 names.join(", ")
             ),
             409,

@@ -47,9 +47,9 @@ export class EngineIdsDrag {
     this.show(row, place.side);
   }
 
+  /** The line where the row would land. Written at each move of the mouse: a drawing of the page takes it off a row that stands. */
   show(row, side) {
-    if (this.mark?.row === row && this.mark.side === side) return;
-    this.unmark();
+    if (this.mark?.row !== row || this.mark.side !== side) this.unmark();
     row.classList.add(`is-drop-${side}`);
     this.mark = { row, side };
   }

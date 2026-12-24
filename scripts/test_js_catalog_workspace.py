@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Engine catalog and the panels of a saved assembly in the launch block, without touching fleet processes."""
+"""The panels of a saved assembly in the launch block, the nodes a link opens and the launch return, without touching fleet processes."""
 import os
 import subprocess
 from pathlib import Path
@@ -21,81 +21,10 @@ globalThis.__stubReturns={
  'i18n.t':(key,vars={})=>String(en[key]||key).replace(/\{(\w+)\}/g,(_,key)=>vars[key]??`{${key}}`),
  'dialogs.appConfirm':async()=>false
 };
-const {EngineCatalogPage}=await import('../static/js/engine-catalog-page.js');
 const {SetOnEngine}=await import('../static/js/launch-sets.js');
 const {CellDetails}=await import('../static/js/cell-details.js');
 const {CellDetailsControl}=await import('../static/js/cell-details-control.js');
 const {MachineBuild}=await import('../static/js/machine-build.js');
-const rows=[{id:'llama-server',name:null,labelKey:'runnerLlama',registered:true,arguments:true},
- {id:'vortex',name:'Vortex <test>',note:'Owner <note>',registered:false,arguments:false},
- {id:'strata',name:'Strata',registered:true,arguments:true}];
-let writes=[], paints=0, reloaded=0;
-const catalog=new EngineCatalogPage({doc:{},rows:()=>rows,admin:()=>true,
- write:async(path,body)=>{writes.push([path,body]);},reload:async()=>reloaded++,paint:()=>paints++,parameters:()=>{}});
-// What the catalog draws on /engines (issue #227): its rows, which the list puts in their groups, the editor of the card's Description
-// tab, and the ＋ of a new group. The way out of a group the caravan made stands apart from the fields, in the card's danger zone
-// (issue #298), so it is drawn here as the card draws it.
-const draw=(c)=>c.rows().map((r)=>c.rowHtml(r)).join('')+c.editor(c.adding?null:c.current())+c.deleteHtml(c.adding?null:c.current())+c.addHtml();
-let html=draw(catalog);
-assert.ok(html.includes('data-engine-select="vortex"')&&html.includes('Vortex &lt;test&gt;'));
-assert.ok(!html.includes('data-engine-delete="llama-server"'),'registry identity is protected');
-// The removal is not a field of the form: a hand that reaches for the name or the note does not pass it on the way.
-html=draw(catalog);
-assert.ok(html.indexOf('data-engine-delete')===-1,'negative: while no group is chosen there is nothing to remove');
-catalog.select('vortex');
-html=draw(catalog);
-assert.ok(html.includes('data-engine-delete="vortex"')&&html.indexOf('data-engine-delete')>html.indexOf('engine-catalog-save'),
-  'a group the caravan made is taken away below the fields, not among them');
-// issue #52: the row's hover says the name and the owner's note; an engine without a note says its name alone, as before.
-assert.ok(html.includes('title="Vortex &lt;test&gt;\nOwner &lt;note&gt;"'),'the catalog row hover carries the note');
-assert.ok(html.includes('title="llama.cpp"')&&!html.includes('title="llama.cpp\n'),'no note is the name alone, never an empty line');
-catalog.select('vortex');assert.ok(draw(catalog).includes('data-engine-delete="vortex"'));
-// The note stands in the editor's textarea, travels with the draft, and saves with the engine.
-assert.ok(draw(catalog).includes('data-t="engine-catalog-note"')&&draw(catalog).includes('maxlength="1000"'),'the note field stands in the editor, bounded as every owner note');
-assert.ok(draw(catalog).includes('>Owner &lt;note&gt;</textarea>'),'the saved note stands in the textarea when the engine is selected');
-const noteForm=(name,id,note)=>{const fields={name:{value:name},id:{value:id},note:{value:note}};return{querySelector:s=>fields[s.match(/name="(\w+)"/)[1]],reportValidity:()=>true};};
-const edited=noteForm('Vortex <test>','vortex','Owner <note> changed');
-catalog.input({dataset:{engineField:'note'},closest:()=>edited});
-assert.equal(catalog.draft.note,'Owner <note> changed','the draft carries the note');
-await catalog.save(edited);
-assert.deepEqual(writes[writes.length-1],['/api/engine-catalog/put',{id:'vortex',name:'Vortex <test>',note:'Owner <note> changed'}],'the note saves with the engine');
-// A new engine starts with an empty note: absence, not a drawn placeholder text.
-catalog.clicked({closest:s=>s==='[data-engine-add]'?{dataset:{}}:null});
-assert.ok(catalog.adding&&draw(catalog).includes('></textarea>'),'a new engine\'s note is empty');
-assert.ok(draw(catalog).includes(`placeholder="${en.engineGroupNotePlaceholder}"`),'negative (issue #143): a new engine has no description of its own to show');
-catalog.clicked({closest:s=>s==='[data-engine-cancel]'?{dataset:{}}:null});
-// issue #143: an engine whose runner describes itself says that description where the owner's note stands until he writes one: in the
-// catalog's hover and as the empty note field's placeholder (what the pages say meanwhile); the field itself stays his, empty.
-const esc=(s)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-const inferssd={id:'inferssd',name:null,labelKey:'runnerInferssd',noteKey:'runnerInferssdNote',registered:true,arguments:false};
-const described=new EngineCatalogPage({doc:{},rows:()=>[inferssd],admin:()=>true,write:async()=>{},reload:async()=>{},paint:()=>{},parameters:()=>{}});
-described.select('inferssd');
-assert.ok(draw(described).includes(`title="InferSSD\n${esc(en.runnerInferssdNote)}"`),'issue #143: the catalog row hover says the engine\'s own description');
-assert.ok(draw(described).includes(`placeholder="${esc(en.runnerInferssdNote)}"`)&&draw(described).includes('data-t="engine-catalog-note" rows="3" maxlength="1000" placeholder='),'issue #143: the empty note field shows it as its placeholder');
-assert.ok(draw(described).includes('></textarea>'),'issue #143 negative: the description is not written into the owner\'s note');
-const owned=new EngineCatalogPage({doc:{},rows:()=>[{...inferssd,note:'Mine'}],admin:()=>true,write:async()=>{},reload:async()=>{},paint:()=>{},parameters:()=>{}});
-owned.select('inferssd');
-assert.ok(draw(owned).includes('title="InferSSD\nMine"')&&!draw(owned).includes(`title="InferSSD\n${esc(en.runnerInferssdNote)}"`),'issue #143 negative: the owner\'s note, once written, replaces it in the hover');
-writes=[];reloaded=0;
-await catalog.move('strata',0);
-assert.deepEqual(writes[0],['/api/engine-catalog/order',{order:['strata','llama-server','vortex']}]);
-assert.equal(reloaded,1);assert.equal(catalog.busy,false);
-catalog.write=async()=>{throw Error('offline')};await catalog.move('strata',0);
-assert.equal(catalog.busy,false);assert.equal(catalog.message,'offline');
-catalog.admin=()=>false;assert.ok(!draw(catalog).includes('data-engine-delete'));
-const before=writes.length;await catalog.move('strata',0);await catalog.remove('vortex');assert.equal(writes.length,before);
-{
-  // #651 step 5.4c: the removal asks without a count of bindings — the commands of the aliases live on engine IDs and the removal does not
-  // touch them; the page reads no dictionary for a figure (a stale meaning that names the group is not counted).
-  const asked=[];globalThis.__stubReturns['dialogs.appConfirm']=async(words)=>{asked.push(words);return true;};
-  const removing=new EngineCatalogPage({doc:{},rows:()=>rows,dictionary:()=>[{id:'ctx',carriers:{vortex:{}}}],admin:()=>true,
-    write:async(path,body)=>{writes.push([path,body]);},reload:async()=>{},paint:()=>{},parameters:()=>{}});
-  writes=[];await removing.remove('vortex');
-  globalThis.__stubReturns['dialogs.appConfirm']=async()=>false;
-  assert.deepEqual([asked,writes],[[en.engineGroupDeleteConfirm.replace('{name}','Vortex <test>')],[['/api/engine-catalog/remove',{id:'vortex'}]]],
-    'the removal is asked by the engine\'s name alone, then written');
-  assert.ok(!/\{n\}|\d/.test(asked[0]),'negative: no count stands in the question, nor a hole left for one');
-}
 const meaning={id:'context',group:'tabContext',labelKey:'launchContext',kind:{type:'integer'},carriers:{vortex:{args:['--context','{v}'],documentedOnly:true}}};
 assert.equal(SetOnEngine.apply({values:{context:8192}},'vortex',[meaning]).applied.length,0);
 // A saved assembly's panels (issue #104, stage 2): the stage draws them a node at a time — no window, no tab strip of their own.
@@ -104,7 +33,7 @@ const details=new CellDetails({key:'c-test',name:'Selected <model>',
  settings:()=>'THE ROOM OF THE SETTINGS',footSlot:true,foot:()=>'PENDING APPLY',
  logTail:'ACTUAL LOG',chat:'OWN CHAT',talk:'VOICE LIVE PAGE',
  menu:{boot:{attrs:'data-boot="c-test"',supported:true,on:true},del:'',delTitle:'Only stopped'}});
-html=CellDetails.PANELS.map((id)=>details.panel(id)).join('')+details.settings()+details.footHtml()+details.moreHtml();
+const html=CellDetails.PANELS.map((id)=>details.panel(id)).join('')+details.settings()+details.footHtml()+details.moreHtml();
 assert.ok(!html.includes('role="dialog"')&&!html.includes('backdrop')&&!html.includes('panel="memory"')&&!html.includes('role="tab"'));
 assert.equal(details.title,'Selected <model>');assert.equal(details.talkable,true);
 for(const fact of ['ACTUAL LOG','OWN CHAT','VOICE LIVE PAGE','PENDING APPLY','data-boot="c-test"','Only stopped','THE ROOM OF THE SETTINGS']) assert.ok(html.includes(fact),fact);
@@ -204,7 +133,7 @@ quiet.restore();
 assert.deepEqual([idsCalls,quiet.idsAsked],[0,null],'negative: a drawing with no return to put back asks no engine IDs');
 AliasCatalogReader.PAGE.data=keptIds;AliasCatalogReader.PAGE.call=keptCall;AliasCatalogReader.PAGE.asking=null;
 assert.equal(returning.application().values.context,5000);assert.equal(returning.step,'params');
-console.log('catalog workspace: shared order, roles, bindings, the panels of a saved assembly, the nodes a link opens and launch return OK');
+console.log('catalog workspace: a binding only written down, the panels of a saved assembly, the nodes a link opens and launch return OK');
 '''
         probe = ROOT / "scripts/.probe_catalog_workspace.tmp.mjs"
         probe.write_text(source)

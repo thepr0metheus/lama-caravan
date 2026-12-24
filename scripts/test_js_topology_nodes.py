@@ -5032,21 +5032,6 @@ PINS += [
      '[true, false, false, true, true]',
      "пока контроллер не сказал, что у него за llama.cpp (нет чтения, нет блока git), ⇪ не рисуется — слов подобрать не к чему; "
      "значок сборки машины и ⏳ при сборке остаются; boundary: блок git без коммита — контроллер СКАЗАЛ, что коммита нет: ⇪ есть, слова про последний релиз"),
-    # ⇪ is the board's (#309): /engines draws the strip with `updateButton: false`, its build panel's «Update…» being the one update button
-    # there. The board's own call — no options, or a bare object — keeps its ⇪.
-    ('llama_build_chip_update_button_option',
-     'st.setState({ ...st.state, llamaCpp: { version: "version: 9950 (def5678)", git: { head: "def5678" } } });',
-     '(() => { const n = { id: "h1", llamaBinaryVersion: "version: 9947 (abc1234)", llamaBinaryMtime: "2026-08-11T12:00:00", servers: [] };'
-     ' const has = (h) => h.includes("data-update-client-llama");'
-     ' const board = norm(m.llamaBuildChipHtml(n)), off = norm(m.llamaBuildChipHtml(n, { updateButton: false }));'
-     ' const strip = (o) => norm(m.nodeCaravanStripHtml(n, o));'
-     ' const busy = norm(m.llamaBuildChipHtml({ ...n, llamaUpdate: { running: true, lastLine: "x" } }, { updateButton: false }));'
-     ' return [has(board), has(norm(m.llamaBuildChipHtml(n, {}))), has(strip()), has(strip({})), has(off), has(strip({ updateButton: false })),'
-     ' board.slice(0, board.indexOf("<button")) === off, off.includes("llama-ver-chip outdated") && off.includes(" ⟦newer⟧</span>"),'
-     ' busy.includes("llama-ver-building")]; })()',
-     '[true, true, true, true, false, false, true, true, true]',
-     "⇪ — кнопка доски: вызов доски (без параметров или с пустым объектом) рисует её, полоса и значок; negative: с `updateButton: false` "
-     "(так рисует вкладку /engines — её кнопка «Обновить…» единственная) ⇪ нет, и ничего больше не ушло: значок сборки с ⬆ тот же, ⏳ при сборке на месте"),
     # llama.cpp from its package (#229): the chip says the version in use, and nothing of the build of before's ⇪, ⬆ or ⟳
     ('llama_build_chip_package',
      'st.setState({ ...st.state, llamaCpp: { version: "version: 9950 (def5678)", git: { head: "def5678" } } });',

@@ -655,6 +655,15 @@ def main():
           "шаг говорит, что там теперь: модели, их работа, 🎓 контекст, размер и отметка; столбца с 📦 нет (issue #260); на всех шести языках, и каждый по-своему")
     check("tourMcBench" not in strings, "negative: слов про блок «Ячейки», которого нет, не осталось ни на одном языке")
     print()
+
+    print("шаг тура страницы машины про движки:")
+    pages = {path.stem: path.read_text(encoding="utf-8") for path in (ROOT / "static" / "js" / "i18n").glob("*.js")}
+    title = {code: re.search(r'"engineIdsTitle": "(.*)",', page).group(1) for code, page in pages.items()}
+    step = {code: re.search(r'^  tourMcEnginesB: "(.*)",$', words, re.M).group(1) for code, words in re.findall(r"^(\w+): \{\n(.*?)\n\},", strings, re.S | re.M)}
+    lost = {code: words for code, words in step.items() if title[code] not in words or "[[update]]" in words}
+    check(len(step) == 6 and not lost,
+          f"шаг ведёт в таблицу айдишников движков, по её имени на каждом из шести языков; кнопки обновления llama.cpp на /engines нет с #760, и шаг её не называет (не так: {lost})")
+    print()
     if _fail:
         print(f"FAILED ({len(_fail)}):")
         for m in _fail:

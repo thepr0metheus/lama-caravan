@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Value snapshot: the caravan's parts (static/js/ui-parts.js), step 0 of the screens' redesign.
 
-Every screen draws its buttons, switches, choices, badges, status bands, rows, meters, lanes, tabs, addresses and window
+Every screen draws its buttons, switches, choices, badges, status bands, meters, lanes, tabs, addresses and window
 frames through these classes, so their markup and accessibility are pinned here by value: the classes each kind wears, the
 attributes a reader and a test find them by, the words escaped, and the refusals — a kind the part does not know, an icon
 with no label, a part with no words. A meter with no known total draws no bar (an empty bar would read as a free card),
@@ -176,16 +176,6 @@ out.legend = {
 };
 
 out.cut = [P.Meter.cut(10, [{ value: 4 }, { value: 0 }, { value: 8 }]).map((c) => c.width), P.Meter.cut(0, [{ value: 1 }]), P.Meter.cut("x", [])];
-out.row = {
-  open: new P.Row({ state: "<i>s</i>", title: "Hermes-4-70B", facts: "LLM · llama.cpp", value: "≈ 39,6 ГБ", note: "part goes to RAM",
-                    tail: "<em>t</em>", live: true, open: 'data-open="c22020"', label: "Open the cell", attrs: 'data-t="r"', cols: "48px 1fr" }).html(),
-  plain: new P.Row({ title: "large-v3-turbo", note: "not measured" }).html(),
-  tip: new P.Row({ title: "llama.cpp", value: "on 1 of 2 machines", valueTitle: "Stands on: Box A\nNot on: Box B", attrs: 'title="The engine\'s note"' }).html(),
-  warn: new P.Row({ title: "x", note: "will not fit", noteTone: "busy" }).html(),
-  noNote: err(() => new P.Row({ title: "x", noteTone: "warn" })),
-  noLabel: err(() => new P.Row({ title: "x", open: "data-o" })),
-  noTitle: err(() => new P.Row({}))
-};
 const meter = (o) => new P.Meter(Object.assign({ label: "GPU 0" }, o));
 out.meter = {
   parts: meter({ value: "12,0", unit: "of 24,0 GB", total: 24, side: "51 °C", foot: "held by Hermes",
@@ -213,8 +203,6 @@ out.addr = [new P.Addr({ text: "10.0.0.5", label: "Copy the address", attrs: 'da
 out.frame = {
   full: new P.Frame({ title: "Hermes <4>", facts: "chat · llama.cpp", addr: "<a1>", tools: "<b1>", band: "<band>", tabs: "<tabs>", body: "<body>", foot: "", label: "Cell window", attrs: 'data-t="w"' }).html(),
   noFoot: new P.Frame({ title: "Machine", tag: "div" }).html(),
-  marked: new P.Frame({ title: "llama.cpp", mark: "🦙", facts: "LLM", about: "<note>", tag: "div" }).html(),
-  unmarked: new P.Frame({ title: "llama.cpp", mark: "", about: "", tag: "div" }).html(),
   noTag: err(() => new P.Frame({ title: "x", tag: "aside" })),
   noTitle: err(() => new P.Frame({}))
 };
@@ -239,12 +227,11 @@ out.escaped = {
   seg: new P.Seg({ label: H, options: [{ text: H, count: H }] }).html(),
   pill: new P.Pill({ text: H, count: H }).html(),
   badge: new P.Badge({ text: H, title: H }).html(),
-  row: new P.Row({ title: H, facts: H, value: H, note: H, open: "data-o", label: H }).html(),
   meter: new P.Meter({ label: H, side: H, value: H, unit: H, foot: H, total: 10, parts: [{ value: 1, title: H }] }).html(),
   tabs: new P.Tabs({ label: H, tabs: [{ text: H, count: H }] }).html(),
   strip: new P.Strip({ key: H }).html(),
   addr: new P.Addr({ text: H, label: H }).html(),
-  frame: new P.Frame({ title: H, facts: H, label: H, mark: H }).html(),
+  frame: new P.Frame({ title: H, facts: H, label: H }).html(),
   lane: new P.Lane({ label: H, side: H, free: H, freeTitle: H, foot: H, total: 10, blocks: [{ value: 5, name: H, figure: H, title: H, pick: "data-p" }] }).html()
 };
 """ + emit("out")
@@ -469,23 +456,6 @@ def main():
           '<div class="ui-band-text"><strong class="ui-band-title">Cells running: 1 of 28</strong></div></div>',
           "полоса в строке шапки (вариант В) — та же часть с тоном и role=status, без рамки: свой класс")
 
-    print("строка:")
-    r = got["row"]
-    check(r["open"] == '<div class="ui-row ui-row--live" style="--ui-row-cols: 48px 1fr" data-t="r"><div class="ui-row-state"><i>s</i></div>'
-          '<button type="button" class="ui-row-name" aria-label="Open the cell" data-open="c22020"><span class="ui-row-title">Hermes-4-70B</span>'
-          '<span class="ui-row-facts">LLM · llama.cpp</span></button><div class="ui-row-figure"><span class="ui-row-value">≈ 39,6 ГБ</span>'
-          '<span class="ui-row-note">part goes to RAM</span></div><div class="ui-row-tail"><em>t</em></div></div>',
-          "строка: состояние, имя-кнопка с подписью, факты, цифра и примечание справа, хвост; работает — подкрашена; столбцы — своей переменной")
-    check('<div class="ui-row-name"><span class="ui-row-title">large-v3-turbo</span></div>' in r["plain"]
-          and '<span class="ui-row-note">not measured</span>' in r["plain"] and "ui-row--live" not in r["plain"] and "ui-row-facts" not in r["plain"],
-          "имя, что ничего не открывает, — не кнопка; отсутствие сказано словами; negative: без фактов — без пустой строки")
-    check('<span class="ui-row-value" title="Stands on: Box A\nNot on: Box B">on 1 of 2 machines</span>' in r["tip"]
-          and r["tip"].count('title="The engine') == 1,
-          "цифра строки говорит больше слов под указателем, чем влезло в строку (#255); negative: подсказка цифры не трогает title самой строки")
-    check('<span class="ui-row-note ui-row-note--busy">will not fit</span>' in r["warn"], "примечание-исключение — своим тоном")
-    check(r["noNote"].startswith('Row note: no kind "warn"') and r["noLabel"] == "Row: a name that opens needs a label"
-          and r["noTitle"] == "Row: needs a title", "negative: незнакомый тон примечания, имя-кнопка без подписи, строка без имени — отказ")
-
     print("шкала:")
     m = got["meter"]
     check(m["parts"] == [{"cls": "ui-meter-seg", "width": 25, "title": "Hermes"}, {"cls": "ui-meter-seg ui-meter-seg--s2", "width": 12.5, "title": ""},
@@ -693,13 +663,6 @@ def main():
           "рамка: паспорт, полоса, вкладки, тело и место подвала — пустое, пока не применять нечего")
     check(f["noFoot"] == '<div class="ui-win"><div class="ui-win-head"><div class="ui-win-id"><div class="ui-win-title-row"><strong class="ui-win-title">Machine</strong></div></div></div></div>',
           "negative: подвал не нужен (null) — места нет; без полосы, вкладок и тела — без пустых обёрток")
-    check(f["marked"] == '<div class="ui-win"><div class="ui-win-head"><div class="ui-win-id"><div class="ui-win-title-row">'
-          '<span class="ui-win-mark" aria-hidden="true">🦙</span><strong class="ui-win-title">llama.cpp</strong><span class="ui-win-facts">LLM</span></div>'
-          '<div class="ui-win-about"><note></div></div></div></div>',
-          "рамка движка (issue #227): значок перед именем скрыт от чтеца — имя его называет; что сказано о нём — под строкой имени")
-    check(f["unmarked"] == '<div class="ui-win"><div class="ui-win-head"><div class="ui-win-id"><div class="ui-win-title-row">'
-          '<strong class="ui-win-title">llama.cpp</strong></div></div></div></div>',
-          "negative: пустой значок и пустые слова о нём — ни пустой обёртки, ни пустого места")
     check(f["noTag"].startswith('Frame tag: no kind "aside"') and f["noTitle"] == "Frame: needs a title", "negative: незнакомый тег и рамка без имени — отказ")
     check(got["icon"][0].startswith('<svg class="caravan-icon" data-icon="close" style="width:12px;height:12px" viewBox="0 0 24 24"') and 'aria-hidden="true"' in got["icon"][0]
           and got["icon"][1].startswith('Icon: no kind "gear"'), "значки — из одного набора, скрыты от чтеца; negative: незнакомый — отказ")
@@ -738,7 +701,7 @@ def main():
 
     print("экранирование:")
     # Word slots per part: the escaped word must appear once per slot (the meter's bar label joins three of them), the raw one never.
-    slots = {"seg": 3, "pill": 2, "badge": 2, "row": 5, "meter": 9, "tabs": 3, "strip": 1, "addr": 2, "frame": 4, "lane": 9}
+    slots = {"seg": 3, "pill": 2, "badge": 2, "meter": 9, "tabs": 3, "strip": 1, "addr": 2, "frame": 3, "lane": 9}
     for part, n in slots.items():
         html = got["escaped"][part]
         check("<x" not in html and html.count("&lt;x&amp;&quot;y&quot;&gt;") == n,
@@ -750,7 +713,7 @@ def main():
         for msg in _fail:
             print("  - " + msg.splitlines()[0])
         return 1
-    print("js ui-parts OK: кнопка, переключатель, выбор, фильтр, метка, полоса, строка, шкала, вкладки, лента, адрес, рамка — значениями")
+    print("js ui-parts OK: кнопка, переключатель, выбор, фильтр, метка, полоса, шкала, вкладки, лента, адрес, рамка — значениями")
     return 0
 
 

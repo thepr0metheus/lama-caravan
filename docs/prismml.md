@@ -59,8 +59,9 @@ The scout's optional config.json fields belong to the runtime of before:
 `cuda`, `vulkan`, `rocm`) chooses which of the release's archives to fetch, and
 `prismServerBin` names an already installed Prism server with matching libraries
 beside it. The controller chooses none of them, and none is a cell's start's
-place (#424). A start runs on a version of the package the operator installs on
-`/engines`, «Machines and versions»; no separate server service is needed.
+place (#424). A start runs on a version of the package: an agent installs it, by
+the words of «Install an engine» on `/engines` (#714), and the build's engine ID
+names it. No separate server service is needed.
 
 A Prism release can lag upstream flags. The scout checks the generated options
 against the selected binary's --help and names unsupported options before

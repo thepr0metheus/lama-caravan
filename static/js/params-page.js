@@ -4,7 +4,8 @@ import { CaravanIcon } from "./caravan-icons.js";
 // left (ParamsList), the editor of the alias chosen at the right (AliasEditor, over an AliasDraft). The right pane is two thirds of the
 // width, the list one third. Everything the page shows comes from `GET /api/aliases` (AliasCatalog), who is asking (`GET /api/auth/me`)
 // and the engines' names and icons (`GET /api/engine-catalog`). Every write goes through `/api/aliases/*` and `/api/param-groups/*`.
-// The address names the alias chosen — /params?alias=<id>. The sets are the machine page's, not this page's (#505).
+// The address names the alias chosen — /params?alias=<id> — and the engine the list is narrowed to — ?engine=<id>, the link of an engine's
+// row on /engines and of the machine's page (#760). The sets are the machine page's, not this page's (#505).
 import { AliasCatalog } from "./alias-catalog.js";
 import { AliasCommandText } from "./alias-command-text.js";
 import { AliasDraft } from "./alias-draft.js";
@@ -34,7 +35,8 @@ export class ParamsPage {
     this.doc = doc; this.get = get; this.state = "asking"; this.error = ""; this.role = "";
     this.catalog = null; this.engines = [];
     this.list = new ParamsList();
-    this.alias = new URLSearchParams(doc.defaultView?.location?.search || "").get("alias") || "";
+    const asked = new URLSearchParams(doc.defaultView?.location?.search || "");
+    this.alias = asked.get("alias") || ""; this.list.engine = asked.get("engine") || "";
     this.editor = new AliasEditor({ catalog: null, engines: [], admin: false });
     const write = (path, body) => this.get(path, { method: "POST", body });
     this.write = write;
@@ -55,6 +57,7 @@ export class ParamsPage {
       if (!Array.isArray(catalog?.engines)) throw new Error(t("paramsUnread"));
       this.catalog = new AliasCatalog(data);
       this.engines = catalog.engines.filter((row) => EngineGroups.engine(row));
+      if (!this.engines.some((row) => row.id === this.list.engine)) this.list.engine = "";    // no such engine: the whole list, as with none named
       this.role = !me.enabled ? "admin" : me.authenticated ? me.role : "";
       this.state = "read";
       Object.assign(this.editor, { catalog: this.catalog, engines: this.engines, admin: this.admin });
@@ -103,7 +106,7 @@ export class ParamsPage {
     if (notice) notice.innerHTML = this.catalog.unread ? `<p class="params-unread" role="status" data-t="params-unread">${escapeHtml(t("paramsUnreadRows", { count: this.catalog.unread }))}</p>` : "";
   }
 
-  paintHead() { const head = this.part("head"); if (head) head.innerHTML = this.list.headHtml({ catalog: this.catalog, admin: this.admin }); }
+  paintHead() { const head = this.part("head"); if (head) head.innerHTML = this.list.headHtml({ catalog: this.catalog, engines: this.engines, admin: this.admin }); }
 
   paintRows() {
     const rows = this.part("rows");
@@ -139,12 +142,13 @@ export class ParamsPage {
       + `<p>${escapeHtml(t("paramsReadyIntro"))}</p><ul class="params-ready-list" data-t="alias-ready-list">${items}</ul>${acts}</div>`;
   }
 
-  /** The address names the alias chosen, so it can be given as a link. */
+  /** The address names the alias chosen and the engine the list is narrowed to, so it can be given as a link. */
   address() {
     const view = this.doc.defaultView;
     if (!view?.history?.replaceState || !view.location) return;
     const id = this.editor.draft && !this.editor.draft.isNew ? this.editor.draft.id : "";
-    const next = `${view.location.pathname}${id ? `?alias=${encodeURIComponent(id)}` : ""}`;
+    const said = new URLSearchParams({ ...(this.list.engine && { engine: this.list.engine }), ...(id && { alias: id }) }).toString();
+    const next = `${view.location.pathname}${said && `?${said}`}`;
     if (next !== `${view.location.pathname}${view.location.search}`) view.history.replaceState(null, "", next);
   }
 
@@ -394,6 +398,7 @@ export class ParamsPage {
     if (by("alias-copy") !== null) return this.copyId(by("alias-copy"));
     if (by("alias-fold") !== null) { const id = by("alias-fold"); if (this.list.folded.has(id)) this.list.folded.delete(id); else this.list.folded.add(id); return this.paintRows(); }
     if (by("alias-filter") !== null) { this.list.filter = by("alias-filter"); this.paintHead(); return this.paintRows(); }
+    if (target.closest("[data-alias-engine-all]")) { this.list.engine = ""; this.paintHead(); this.paintRows(); return this.address(); }
     if (by("alias-new") !== null) return this.newAlias(by("alias-new"));
     if (by("alias-new-role") !== null) return this.newAlias("", by("alias-new-role"));
     if (by("alias-role-assign") !== null) return this.openRole(by("alias-role-assign"));

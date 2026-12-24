@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
-"""The block «Engine IDs» on /engines (issue #649, step 2), on the real modules with a disposable fake DOM and the answers of #648.
+"""The engine IDs of /engines (issue #649, step 2): their list, their form and their windows, on the real modules with a disposable fake DOM and
+the answers of #648. The table itself is test_js_engine_ids_table.py's, over the whole page.
 
 What is pinned:
   1. the list (EngineIds): read from `GET /api/engine-ids`; an answer that is not the controller's is a reading that failed, never an empty
-     list; who takes a version of an engine (`takers`) by the version the controller resolved; the order a drop gives is a whole
-     permutation, written at once, and a refusal is kept and the list read again; a viewer moves nothing;
-  2. the form (EngineIdChoices, EngineIdForm): only the engines added to the caravan, the versions the package pins and the machines hold;
-     an engine with no package versions has the version «none» and no rule to choose; the body a preview and a write take — a new ID with
-     its name and the command to copy, a reassigned one with neither;
-  3. the block (EngineIdsView): a row with its number and name, engine, version and the rule it follows, counts, the machines without the
-     version; «Name…», «Reassign…», «Delete» for an administrator only; reading, failed and empty say so; the block folds;
-  4. the windows (EngineIdWindows): «＋ Engine ID» asks what moves before it writes; «Reassign…» says «Was → becomes», what the assemblies
+     list; the order a drop gives is a whole permutation, written at once, and a refusal is kept and the list read again; a viewer moves
+     nothing;
+  2. the form (EngineIdChoices, EngineIdForm): the engines added to the caravan, the others after them only where they are asked for; the
+     versions the package pins and the machines hold; an engine with no package versions has the version «none» and no rule to choose; the
+     body a preview and a write take — a new ID with its name and the command to copy, a reassigned one with neither;
+  3. the windows (EngineIdWindows): «＋ Engine ID» asks what moves before it writes; «Reassign…» says «Was → becomes», what the assemblies
      and commands do and the warning when the engine changes; a refusal is said in the window and the window stays; «Name…» saves and
      clears; «Delete» names the assemblies that hold an ID and offers no delete, else asks once;
-  5. the drag (EngineIdsDrag): where a drop lands — before a row on its upper half, after it on the lower, last on the last row;
-  6. the words: every key the block says is in all six languages, and the controller's refusals of engine ID writes are said in them.
+  4. the drag (EngineIdsDrag): where a drop lands — before a row on its upper half, after it on the lower, last on the last row;
+  5. the words: every key the block says is in all six languages, and the controller's refusals of engine ID writes are said in them.
 
 Run: python3 scripts/test_js_engine_ids.py
 """
@@ -38,7 +37,6 @@ const en=(await import('../static/js/i18n/en.js')).default;
 const say=(key,vars={})=>String(en[key]??key).replace(/\{(\w+)\}/g,(_,k)=>vars[k]??`{${k}}`);
 globalThis.__stubReturns={'i18n.t':say,'i18n.errorWords':(error)=>String(error?.message||error),'dialogs.appConfirm':async()=>true};
 const {EngineIds}=await import('../static/js/engine-ids.js');
-const {EngineIdsView}=await import('../static/js/engine-ids-view.js');
 const {EngineIdsDrag}=await import('../static/js/engine-ids-drag.js');
 const {EngineIdChoices,EngineIdForm}=await import('../static/js/engine-id-form.js');
 const {EngineIdWindows}=await import('../static/js/engine-id-windows.js');
@@ -61,8 +59,8 @@ const ENGINES=[
  {id:'strata',registered:true,package:'catalog',version:'v0.2.19',added:false,name:'Strata'},
  {id:'group-x',registered:false,name:'A group of parameters'},
 ];
-const FLEET={llama:[{versions:[{version:'v1.1.0',state:'installed'},{version:'b12854',state:'installed'},{version:'b0001',state:'failed'}]}],basalt:[{versions:[{version:'0.5.5',state:'installed'},{version:'0.6.0',state:'installed'}]}]};
-const choices=new EngineIdChoices({engines:()=>ENGINES,fleet:(id)=>FLEET[id]||[]});
+const FOLDERS={llama:[{version:'v1.1.0',state:'installed'},{version:'b12854',state:'installed'},{version:'b0001',state:'failed'}],basalt:[{version:'0.5.5',state:'installed'},{version:'0.6.0',state:'installed'}]};
+const choices=new EngineIdChoices({engines:()=>ENGINES,folders:(id)=>FOLDERS[id]||[]});
 
 // ═══ 1. the list
 const calls=[];let refuse=null,previewAnswer=null,previewError=null,failRead=false;
@@ -71,18 +69,16 @@ const call=async(path,opts={})=>{
   if(path==='/api/engine-ids'){if(failRead)return {ok:true};return {ok:true,engineIds:LIST};}
   if(refuse&&path===refuse[0])throw Object.assign(new Error(refuse[1]),{status:refuse[2]||409,data:{error:refuse[1]}});
   if(path==='/api/engine-ids/preview'){if(previewError)throw previewError;return previewAnswer(opts.body);}
+  if(path==='/api/engine-ids/put')return {ok:true,engineIds:LIST,engineId:{number:opts.body.number||'E5',rowId:'r-new'}};
   return {ok:true};
 };
-let admin=true,painted=0,changed=0;
-const ids=new EngineIds({call,admin:()=>admin,paint:()=>painted++,changed:()=>changed++});
+let admin=true,painted=0;
+const ids=new EngineIds({call,admin:()=>admin,paint:()=>painted++});
 assert.equal(ids.state,'asking');assert.equal(ids.known,false,'before the reading nothing is known');
 await ids.load();
-assert.equal(ids.state,'read');assert.equal(ids.rows.length,4);assert.ok(painted>=1&&changed===1,'drawn, and what depends on the list told');
+assert.equal(ids.state,'read');assert.equal(ids.rows.length,4);assert.ok(painted>=1,'drawn');
 failRead=true;const bad=new EngineIds({call});await bad.load();failRead=false;
 assert.equal(bad.state,'failed');assert.equal(bad.known,false,'negative: an answer with no list is a reading that failed, not an empty list');
-assert.deepEqual(ids.takers('llama','v1.1.0').map((r)=>r.number),['E1'],'who takes a version of an engine: by the version the controller resolved');
-assert.deepEqual(ids.takers('llama','0.5.5'),[],'negative: the version of another engine is taken by nobody here');
-assert.deepEqual(ids.of('llama').map((r)=>r.number),['E1','E2']);
 assert.deepEqual(ids.order('E3','E2'),['E1','E3','E2','E4'],'E3 before E2');assert.deepEqual(ids.order('E1',null),['E2','E3','E4','E1'],'to the end');
 calls.length=0;await ids.move('E3','E2');
 assert.deepEqual(calls[0],['/api/engine-ids/order',{order:['E1','E3','E2','E4']},'POST']);assert.equal(calls[1][0],'/api/engine-ids','then the list read again');
@@ -97,6 +93,7 @@ await ids.write('remove',{number:'E4'},{});assert.equal(ids.refused,null,'a writ
 
 // ═══ 2. the form
 assert.deepEqual(choices.list().map((one)=>one.id),['llama','basalt','ollama'],'only the engines added to the caravan: not a catalog engine not added, not a group');
+assert.deepEqual(choices.list({all:true}).map((one)=>one.label),['llama.cpp','Basalt','Ollama',say('engineIdsNotAdded',{engine:'Strata'})],'a new ID may stand on an engine that is not added yet: after the others, and it says so (#760)');
 assert.deepEqual(choices.versions('llama'),['v1.1.0','b12854','b99999'],'the package\'s version first, then what a machine holds whole, then what the package names — never a failed install');
 assert.deepEqual(choices.versions('ollama'),[],'an engine with no package versions has none to choose');
 const fresh=EngineIdForm.fresh(choices,{engine:'basalt',exact:'0.6.0'});
@@ -112,35 +109,7 @@ mine.pick(choices,'ollama');assert.deepEqual(mine.version(),{kind:'none'},'an en
 assert.equal(mine.ready,true);
 mine.pick(choices,'basalt');assert.equal(mine.kind,'package','back to an engine with versions: by package, no stale exact version of the other engine');
 
-// ═══ 3. the block
-const engineName=(id)=>ENGINES.find((one)=>one.id===id)?.name||id;
-const view=new EngineIdsView(ids,{engineName});
-let html=view.html();
-assert.ok(html.includes('id="engine-ids"')&&html.includes('data-t="engine-ids"')&&html.includes('data-t-state="read"'));
-assert.equal((html.match(/data-t="engine-ids-row"/g)||[]).length,4,'a row for each ID');
-assert.ok(html.includes('<b class="eid-number">E2</b> <span class="eid-name">· probe</span>')&&html.includes('<b class="eid-number">E1</b></td>'),'«E2 · probe» and «E1»');
-assert.ok(/<code>b12854<\/code> <span class="ui-badge ui-badge--act"[^>]*data-t-state="exact">exact<\/span>/.test(html),'the version with the rule «exact»');
-assert.ok(/<code>v1\.1\.0<\/code> <span class="ui-badge ui-badge--good"[^>]*data-t-state="package">by package<\/span>/.test(html),'and «by package»');
-assert.ok(html.includes(say('engineIdsNoVersion')),'an engine with no version says so, no made-up version');
-assert.ok(html.includes(say('engineIdsMissingOn',{machines:'Alpha'}))&&html.includes(say('engineIdsMissingOk')),'the machines without the version, or that there are none');
-assert.ok(html.includes('data-t="engine-ids-assemblies">6</td>')&&html.includes('data-t="engine-ids-commands">14</td>'),'the counts');
-assert.ok(html.includes('data-t="engine-ids-number-note"')&&html.includes(say('engineIdsFoot3')),'the block says a freed number goes to the next new row and what outlives a row (#708)');
-assert.ok(!say('engineIdsFoot3').includes('engineIdsFoot3')&&!say('engineIdsDeleteNumber',{id:'E4'}).includes('does not reuse'),'negative: the old promise of a number that never returns is gone');
-for(const act of ['name','reassign','delete']) assert.ok(html.includes(`data-engine-ids-act="${act}" data-engine-ids-id="E3"`),`an administrator has «${act}»`);
-assert.ok(html.includes('data-engine-ids-act="new"')&&html.includes('draggable="true" data-engine-id-drag="E1"'),'«＋ Engine ID» and the rows drag');
-admin=false;const seen=view.html();
-assert.ok(!seen.includes('data-engine-ids-act="name"')&&!seen.includes('data-engine-ids-act="new"')&&!seen.includes('draggable="true"'),'negative: a viewer sees the IDs and writes none');
-admin=true;
-ids.folded=true;assert.ok(!view.html().includes('data-t="engine-ids-table"')&&view.html().includes('data-t-fold="folded"'),'folded: the head only');ids.folded=false;
-const empty=new EngineIds({call:async()=>({ok:true,engineIds:[]}),admin:()=>true});await empty.load();
-assert.ok(new EngineIdsView(empty).html().includes('data-t-state="empty"'),'an empty list says it is empty');
-assert.ok(!new EngineIdsView(empty).html().includes('<table'),'negative: and draws no table with no rows');
-assert.ok(new EngineIdsView(new EngineIds({call})).html().includes('data-t-state="reading"'),'a list not read yet says it is being read');
-assert.ok(new EngineIdsView(bad).html().includes('data-t-state="failed"')&&!new EngineIdsView(bad).html().includes('<table'),'a list that failed says so, with no empty table');
-ids.refused=new Error('engine ids changed: reload before saving their order');
-assert.ok(view.html().includes(say('paramsRefuseEngineIdOrder')),'the order\'s refusal is said in the screen\'s words');ids.refused=null;
-
-// ═══ 4. the windows
+// ═══ 3. the windows
 const dialogs=[];
 const fakeDialog=()=>{const d={open:false,_html:'',listeners:{},_parts:{'[data-win-body]':{innerHTML:''},'[data-win-foot]':{innerHTML:''}},attrs:{},
   get innerHTML(){return this._html;},
@@ -216,8 +185,6 @@ const orphan=new EngineIdForm({number:'E3',engine:'strata',kind:'exact',exact:'v
 assert.ok(windows.engineOptions().includes('value="strata" selected')&&windows.versionHtml().includes('<option value="v9.9.9" selected>'),'an engine and a version the lists do not offer keep their own option');
 windows.form=new EngineIdForm({number:'E9',engine:'',kind:'none'});
 assert.ok(windows.engineOptions().includes('value="" selected'),'negative: a command-only ID shows «no engine», not the first engine');
-assert.ok(new EngineIdsView(Object.assign(ids,{rows:[row('E9','','','x',null,0,0)]})).html().includes('data-t-state="na"'),'an ID with no version is not said to be «on every machine»');
-ids.rows=LIST;
 const order=[];const racing=new EngineIds({call:()=>new Promise((r)=>order.push(r))});
 const first=racing.load(),second=racing.load();order[1]({engineIds:[{number:'E1'}]});await second;order[0]({engineIds:[{number:'E1'},{number:'E2'}]});await first;
 assert.equal(racing.rows.length,1,'negative: an older reading that ends last does not overwrite the newer');
@@ -257,7 +224,7 @@ assert.equal(EngineIdWindows.cell({cellId:'c1',name:''}),'c1');assert.equal(Engi
 refuse=['/api/engine-ids/remove','engine id E2 is used by assemblies: c1 (a), c2'];await windows.remove(LIST[1]);
 assert.ok(body().includes(say('paramsRefuseEngineIdUsed',{where:'c1 (a), c2'}))&&!dialogs.at(-1).removed,'a refusal at the write itself (a start in between): the assemblies named, the window stays');refuse=null;
 
-// ═══ 5. the drag
+// ═══ 4. the drag
 const drag=new EngineIdsDrag({doc:{addEventListener(){}},ids});
 const rowEl=(number,next)=>({dataset:{engineIdDrop:number},nextElementSibling:next?{dataset:{engineIdDrop:next}}:null,getBoundingClientRect:()=>({top:100,height:40}),classList:{add(){},remove(){}}});
 drag.number='E3';
@@ -267,11 +234,11 @@ assert.deepEqual(drag.place(rowEl('E1','E2'),130),{before:'E2',side:'after'},'th
 assert.deepEqual(drag.place(rowEl('E4',null),130),{before:'',side:'after'},'the lower half of the last row: to the end');
 assert.equal(drag.place(rowEl('E3','E4'),110),null,'negative: a row on itself');
 
-// ═══ 6. the words
-const source=['engine-ids.js','engine-ids-view.js','engine-id-windows.js','engine-id-form.js','engine-ids-drag.js','engine-card.js','alias-refusal.js']
+// ═══ 5. the words
+const source=['engine-ids.js','engine-ids-view.js','engine-id-detail.js','engine-id-versions.js','engine-version-window.js','engine-version-need.js','engine-edit-window.js','engine-adding.js','engine-id-windows.js','engine-id-form.js','engine-ids-drag.js','alias-refusal.js']
   .map((f)=>fs.readFileSync(`static/js/${f}`,'utf8')).join('\n');
 const langs={};for(const l of ['en','ru','zh','es','de','ar']) langs[l]=(await import(`../static/js/i18n/${l}.js`)).default;
-const used=new Set([...source.matchAll(/\bt\(\s*"([A-Za-z.]+)"/g)].map((m)=>m[1]).filter((k)=>/^(engineIds|enginesVer(Takes|Taken|Hint)|paramsRefuseEngineId)/.test(k)));
+const used=new Set([...source.matchAll(/\bt\(\s*"([A-Za-z.]+)"/g)].map((m)=>m[1]).filter((k)=>/^(engineIds|engineRow|engineVersion|engineEdit|paramsRefuseEngineId)/.test(k)));
 for(const key of ['paramsRefuseEngineIdUsed','paramsRefuseEngineIdFolder','paramsRefuseEngineIdVersion','paramsRefuseEngineIdEngine','paramsRefuseEngineIdOrder','paramsRefuseEngineIdNameBad']) used.add(key);
 assert.ok(used.size>60,'the block says a lot, and all of it is checked');
 for(const key of used) for(const l of Object.keys(langs)) assert.ok(langs[l][key],`the key ${key} has words in ${l}`);
@@ -282,7 +249,7 @@ for(const [raw,key] of [['engine id E1 is used by assemblies: c1','paramsRefuseE
   assert.equal(new AliasRefusal(new Error(raw)).words,say(key,key==='paramsRefuseEngineIdUsed'?{where:'c1'}:{}),`«${raw}» is said by ${key}`);
 }
 assert.equal(new AliasRefusal(new Error('something new')).known,false,'negative: a sentence the page does not know is said by the general one');
-console.log('engine ids: the list, the form, the block, its windows, the drag and the words OK');
+console.log('engine ids: the list, the form, the windows, the drag and the words OK');
 '''
         probe = ROOT / "scripts/.probe_engine_ids.tmp.mjs"
         probe.write_text(source)

@@ -2,8 +2,7 @@
 // old version while a newer one is installed, commands an agent offered for the new version, what came of the last move, old versions no build stands on, what was
 // deleted — with its buttons beside it. A line says one thing at a time (EngineAges `kind`), stands by the engine's name and stays in its place when a press changes
 // its words. What it moves and deletes is asked in the two windows it opens; a press on «Put back» or «✕» is written at once. The page starts, stops and installs
-// nothing here. For an administrator only: the others have nothing to press. It is drawn with the block of the engine IDs, and in its place by itself where only
-// it changed.
+// nothing here. For an administrator only: the others have nothing to press. It is drawn with the block of the engine IDs, on every drawing of it.
 import { EngineAges } from "./engine-ages.js";
 import { EngineMoveWindow } from "./engine-move-window.js";
 import { EngineMovesWords } from "./engine-moves-words.js";
@@ -16,9 +15,9 @@ import { escapeHtml } from "./utils.js";
 
 export class EngineMovesView {
   /** `moves`: EngineMoves; `ids`: EngineIds, whose commands and machines the windows name; `focus`: the page's PageFocus; `engineName`: an engine's id → its
-   *  name; `openOffers`: the window of an engine ID's offers. */
-  constructor(moves, { doc, focus, ids, engineName, openOffers }) {
-    Object.assign(this, { moves, doc, focus, engineName, openOffers });
+   *  name; `openOffers`: the window of an engine ID's offers; `paint`: the page drawn anew. */
+  constructor(moves, { doc, focus, ids, engineName, openOffers, paint }) {
+    Object.assign(this, { moves, doc, focus, engineName, openOffers, paint });
     this.words = new EngineMovesWords({ engineName });
     const needs = { doc, moves, ids, words: this.words, closed: (engine) => this.land(engine) };
     this.moving = new EngineMoveWindow(needs);
@@ -26,7 +25,7 @@ export class EngineMovesView {
     this.drawn = "";
   }
 
-  /** The strip, drawn with the block. Its place stands there empty too: a line that comes later is written into it. */
+  /** The strip, as a part of the block. Its place stands there empty too: a line that comes later is written into it. */
   html() {
     this.drawn = this.linesHtml();
     return `<div class="engine-moves" data-engine-moves data-t="engine-moves" role="group" aria-label="${escapeHtml(t("engineMovesStrip"))}">${this.drawn}</div>`;
@@ -42,27 +41,15 @@ export class EngineMovesView {
   /** What was put away, in the head of the block: a press shows it again. */
   hiddenHtml() {
     const n = this.moves.engines.filter((one) => one.covered).length;
-    const show = n ? new Button({ kind: "quiet", text: t("engineMovesHidden", { n: Counting.of(lang).figure(n) }), disabled: this.moves.busy,
+    return n ? new Button({ kind: "quiet", text: t("engineMovesHidden", { n: Counting.of(lang).figure(n) }), disabled: this.moves.busy,
       attrs: 'data-engine-moves-act="hidden" data-engine-moves-engine="" data-engines-focus="engine-moves-hidden:" data-t="engine-moves-hidden"' }).html() : "";
-    return `<span data-engine-moves-hidden>${show}</span>`;
   }
 
-  /** The strip drawn in its place where it says another thing by now. */
-  paint() {
-    const home = this.doc.querySelector?.("[data-engine-moves]"), hidden = this.doc.querySelector?.("[data-engine-moves-hidden]");
-    if (!home || this.linesHtml() === this.drawn) { this.follow(); return; }
-    const key = this.focus.take();
-    home.outerHTML = this.html(); hidden.outerHTML = this.hiddenHtml();
-    this.focus.give(key); this.settle(key);
-  }
-
-  /** The open window stands on the answer the strip is drawn by. */
-  follow() { this.moving.follow(); this.removing.follow(); }
-
-  /** After a drawing, by the page or by the strip itself. Where it took the pressed button away the keyboard comes to the line that says what came of the press. */
+  /** After a drawing: the open window stands on the answer the strip is drawn by, and where the drawing took the pressed button away the keyboard comes to the line that
+   *  says what came of the press. */
   settle(key) {
-    this.follow();
-    const [, engine] = /^engine-moves-\w+:(.*)$/.exec(key || "") || [];
+    this.moving.follow(); this.removing.follow();
+    const [, engine] = /^engine-moves-\w+:(.*)$/.exec(key) || [];
     if (engine !== undefined) this.land(engine);
   }
 
@@ -90,13 +77,17 @@ export class EngineMovesView {
     return `data-engine-moves-act="${act}" data-engine-moves-engine="${engine}" data-engines-focus="engine-moves-${act}:${engine}" data-t="engine-moves-act" data-t-id="${engine}:${act}"`;
   }
 
-  /** What the last press was answered with: the line stands as it was, and says why. */
-  answerHtml(ages) {
+  /** What the last press was answered with, as markup: the line stands as it was, and says why. "" where that is no news by now. */
+  answer(ages) {
     const answer = this.moves.answers.get(ages.engine);
     if (!answer?.stands(ages)) return "";
-    const says = answer.error ? [escapeHtml(this.words.why(answer.error))]
-      : answer.skipped.map((one) => IsolatedWords.html("engineMovesNamed", { names: EngineMovesWords.build(ages, one), why: this.words.why(one.why) }));
-    return `<p class="engine-moves-answer" role="alert" dir="auto" data-t="engine-moves-answer" data-t-id="${escapeHtml(ages.engine)}">${says.join("<br>")}</p>`;
+    return answer.error ? escapeHtml(this.words.why(answer.error))
+      : answer.skipped.map((one) => IsolatedWords.html("engineMovesNamed", { names: EngineMovesWords.build(ages, one), why: this.words.why(one.why) })).join("<br>");
+  }
+
+  answerHtml(ages) {
+    const words = this.answer(ages);
+    return words ? `<p class="engine-moves-answer" role="alert" dir="auto" data-t="engine-moves-answer" data-t-id="${escapeHtml(ages.engine)}">${words}</p>` : "";
   }
 
   /** Why the builds that did not start did not, for the one who holds the mouse over their names: the machine's page says it whole. */

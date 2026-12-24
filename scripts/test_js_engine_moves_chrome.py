@@ -117,7 +117,7 @@ window.eye = {
     const [a, b] = [light(ink), light(ground)].sort((x, y) => y - x); return (a + .05) / (b + .05);
   },
   faint(home) {
-    return eye.all(`${home} :is(p, bdi, button, h2, label, small, code, span, select)`).filter((el) => [...el.childNodes].some((one) => one.nodeType === 3 && one.data.trim()) && el.checkVisibility())
+    return eye.all(`${home} :is(p, bdi, button, h2, h3, h4, label, legend, small, code, pre, mark, b, a, span, select)`).filter((el) => [...el.childNodes].some((one) => one.nodeType === 3 && one.data.trim()) && el.checkVisibility())
       .map((el) => [eye.said(el), eye.contrast(el)]).filter(([, got]) => got < 4.5).map(([what, got]) => `«${what}» ${got.toFixed(1)}`);
   },
   turned: (home) => eye.all(`${home} :is(p, h2, bdi, .engine-ticks-side, .engine-ticks-why, .engine-move-stands)`).filter((el) => /[\u0600-\u06ff\u200f]/.test(el.innerText) !== (getComputedStyle(el).direction === "rtl")).map(eye.said),
@@ -351,9 +351,10 @@ class Hand(Walk):
 WALKS = {"eye": Eye, "hand": Hand}
 
 
-def main():
+def main(title="engine moves in Chrome", walks=WALKS):
+    """The walks of a test of /engines, all of them or the one asked for; test_js_engine_rows_chrome.py has its own."""
     asked = argparse.ArgumentParser()
-    asked.add_argument("--only", choices=WALKS)
+    asked.add_argument("--only", choices=walks)
     asked.add_argument("--shots", type=Path)
     asked = asked.parse_args()
     binary = Chrome.find()
@@ -362,7 +363,7 @@ def main():
         return 0
     if asked.shots:
         asked.shots.mkdir(parents=True, exist_ok=True)
-    walks = [WALKS[asked.only]] if asked.only else [*WALKS.values()]
+    walks = [walks[asked.only]] if asked.only else [*walks.values()]
     chrome, controller, problems = Chrome(binary), PageController("engines", {}), []
     try:
         for walk in walks:
@@ -371,9 +372,9 @@ def main():
         chrome.close()
         controller.shutdown()
     if problems:
-        print(f"engine moves in Chrome: FAILED ({len(problems)})", *problems, sep="\n  - ")
+        print(f"{title}: FAILED ({len(problems)})", *problems, sep="\n  - ")
         return 1
-    print(f"engine moves in Chrome OK: {'; '.join(walk.SAYS for walk in walks)}")
+    print(f"{title} OK: {'; '.join(walk.SAYS for walk in walks)}")
     return 0
 
 

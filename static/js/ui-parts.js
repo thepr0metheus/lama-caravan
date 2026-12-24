@@ -1,11 +1,11 @@
 import { CaravanIcon } from "./caravan-icons.js";
 // The caravan's parts (static/css/ui.css), step 0 of the screens' redesign: the button, the switch, the segmented choice,
-// the filter pill, the badge, the status band, the row, the meter, the lane of a memory map, the tabs, the strip, the address, the "⋯"
-// menu and the window frame (a window's, or a page's own head). Every screen
-// draws them through these classes, so a part looks, reads and behaves the same wherever it stands — its markup and its
-// accessibility live in one place. A part decides nothing about what it shows: the caller hands it its words, already
-// translated, and the attributes its handlers bind by; the part decides only how it is drawn. A kind it does not know is
-// refused, not guessed: the kinds are the code's, never the data's, and a guessed look would hide the mistake.
+// the filter pill, the badge, the status band, the meter, the lane of a memory map, the tabs, the strip, the address, the
+// "⋯" menu and the window frame (a window's, or a page's own head). Every screen draws them through these classes, so a
+// part looks, reads and behaves the same wherever it stands — its markup and its accessibility live in one place. A part
+// decides nothing about what it shows: the caller hands it its words, already translated, and the attributes its handlers
+// bind by; the part decides only how it is drawn. A kind it does not know is refused, not guessed: the kinds are the
+// code's, never the data's, and a guessed look would hide the mistake.
 import { escapeHtml } from "./utils.js";
 import { CardFigures } from "./card-figures.js";
 
@@ -163,46 +163,6 @@ export class Band extends Part {
     return `<div class="ui-band${tone}" role="status"${Part.extra(this.attrs)}><span class="ui-band-dot" aria-hidden="true"></span>`
       + `<div class="ui-band-text"><strong class="ui-band-title">${this.titleHtml || escapeHtml(this.title)}</strong>`
       + `${this.sub ? `<span class="ui-band-sub">${this.sub}</span>` : ""}</div>${this.action}</div>`;
-  }
-}
-
-/**
- * A row of any list: its state (HTML — a switch, a dot), its name over one line of facts, its figure on the right with an
- * exception under it, and a tail (HTML — a badge, a button). `open`: the attributes of the name when the name opens the
- * object (it is a button then, labelled by `label`); `live` tints a row whose object works now. `cols` sets the columns
- * for a list whose rows carry other parts. `valueTitle` says the figure in more words than the row holds: it belongs to
- * the figure alone, so the row's own `attrs title` — the object's note — stays what it is (issue #255). `factsTip` is the whole line of facts for a
- * tip, where the line may be cut short by the row's width.
- */
-export class Row extends Part {
-  static NOTES = ["", "busy", "bad", "act"];
-
-  constructor({ state = "", title = "", facts = "", factsTip = "", dots = "", noteIcon = "", comments = "", value = "", valueTitle = "", note = "", noteTone = "", tail = "", live = false, open = "",
-                label = "", attrs = "", cols = "" } = {}) {
-    super();
-    if (!title) throw new Error("Row: needs a title");
-    this.noteTone = Part.kind(Row.NOTES, noteTone, "Row note");
-    if (open && !label) throw new Error("Row: a name that opens needs a label");
-    Object.assign(this, { state: String(state || ""), title: String(title), facts: String(facts || ""), factsTip: String(factsTip || ""), value: String(value ?? ""),
-                          valueTitle: String(valueTitle || ""), dots, noteIcon, comments,
-                          note: String(note || ""), tail: String(tail || ""), live: !!live, open: String(open || ""),
-                          label: String(label || ""), attrs, cols: String(cols || "") });
-  }
-
-  html() {
-    // A normal comment count ends the line. A read failure leads it and also supplies the tip.
-    const at = this.factsTip ? 0 : this.facts.length - this.comments.length;
-    const facts = this.comments ? escapeHtml(this.facts.slice(0, at)) + Icon.svg("comment") + " " + escapeHtml(this.facts.slice(at)) : escapeHtml(this.facts);
-    const inner = `<span class="ui-row-title">${escapeHtml(this.title)}</span>`
-      + `${this.facts ? `<span class="ui-row-facts"${Part.attr("title", this.factsTip)}>${facts}</span>` : ""}`;
-    const name = this.open
-      ? `<button type="button" class="ui-row-name"${Part.attr("aria-label", this.label)} ${this.open}>${inner}</button>`
-      : `<div class="ui-row-name">${inner}</div>`;
-    const note = this.note ? `<span class="ui-row-note${this.noteTone ? ` ui-row-note--${this.noteTone}` : ""}">${this.noteIcon ? Icon.svg(this.noteIcon) + " " : ""}${escapeHtml(this.note)}</span>` : "";
-    const value = this.value ? `<span class="ui-row-value"${Part.attr("title", this.valueTitle)}>${this.dots}${escapeHtml(this.value)}</span>` : "";
-    return `<div class="ui-row${this.live ? " ui-row--live" : ""}"${this.cols ? Part.attr("style", `--ui-row-cols: ${this.cols}`) : ""}`
-      + `${Part.extra(this.attrs)}><div class="ui-row-state">${this.state}</div>${name}`
-      + `<div class="ui-row-figure">${value}${note}</div><div class="ui-row-tail">${this.tail}</div></div>`;
   }
 }
 
@@ -716,38 +676,34 @@ export class Menu extends Part {
 
 /**
  * The window frame: the passport (title, facts, an address, tools), the band, the tabs, the body and the foot that says what
- * is not applied. A machine's page, a cell's window, an engine and the new cell's steps are this frame. `band`, `tabs`,
+ * is not applied. A machine's page, a cell's window and the new cell's steps are this frame. `band`, `tabs`,
  * `body`, `foot`, `addr`, `tools`: HTML from the other parts. `foot`: null for a frame with no foot; "" for its slot, empty
  * while nothing is pending. `kind`: a window's frame, or a page's own head — the same passport and band, without a window's
  * edge, the name the page's heading (`<h1>`). A page's head is one line (issue #117): where the line is short of room its name
  * and its facts are cut, so they say themselves whole in their hover. A window's head wraps instead and says nothing twice.
- * `mark`: the object's glyph before its name (an engine's icon, issue #227), hidden from a screen reader — the name says it;
- * `about`: HTML said of the object under its name (an engine's notes). Neither is drawn while it is empty.
  */
 export class Frame extends Part {
   static TAGS = ["section", "div", "article"];
   static KINDS = ["window", "page"];
 
   constructor({ title = "", facts = "", addr = "", tools = "", band = "", tabs = "", body = "", foot = null, label = "", attrs = "", tag = "section",
-                kind = "window", mark = "", markHtml = "", about = "" } = {}) {
+                kind = "window" } = {}) {
     super();
     if (!title) throw new Error("Frame: needs a title");
     this.tag = Part.kind(Frame.TAGS, tag, "Frame tag");
     this.kind = Part.kind(Frame.KINDS, kind, "Frame");
     Object.assign(this, { title: String(title), facts: String(facts || ""), addr: String(addr || ""), tools: String(tools || ""),
                           band: String(band || ""), tabs: String(tabs || ""), body: String(body ?? ""), foot: foot === null ? null : String(foot),
-                          label: String(label || ""), attrs, mark: String(mark || ""), markHtml, about: String(about || "") });
+                          label: String(label || ""), attrs });
   }
 
   html() {
     const page = this.kind === "page";
     const name = page ? "h1" : "strong";
     const whole = (words) => (page ? Part.attr("title", words) : "");
-    const mark = this.mark || this.markHtml ? `<span class="ui-win-mark" aria-hidden="true">${this.markHtml || escapeHtml(this.mark)}</span>` : "";
-    const about = this.about ? `<div class="ui-win-about">${this.about}</div>` : "";
     return `<${this.tag} class="ui-win${page ? " ui-win--page" : ""}"${Part.attr("aria-label", this.label)}${Part.extra(this.attrs)}>`
-      + `<div class="ui-win-head"><div class="ui-win-id"><div class="ui-win-title-row">${mark}<${name} class="ui-win-title"${whole(this.title)}>${escapeHtml(this.title)}</${name}>`
-      + `${this.facts ? `<span class="ui-win-facts"${whole(this.facts)}>${escapeHtml(this.facts)}</span>` : ""}</div>${this.addr}${about}</div>${this.tools}</div>`
+      + `<div class="ui-win-head"><div class="ui-win-id"><div class="ui-win-title-row"><${name} class="ui-win-title"${whole(this.title)}>${escapeHtml(this.title)}</${name}>`
+      + `${this.facts ? `<span class="ui-win-facts"${whole(this.facts)}>${escapeHtml(this.facts)}</span>` : ""}</div>${this.addr}</div>${this.tools}</div>`
       + `${this.band ? `<div class="ui-win-band">${this.band}</div>` : ""}${this.tabs}`
       + `${this.body ? `<div class="ui-win-body">${this.body}</div>` : ""}`
       + `${this.foot === null ? "" : `<div class="ui-win-foot">${this.foot}</div>`}</${this.tag}>`;

@@ -1,7 +1,7 @@
 // A page small enough to read, for the snapshots that press what the code drew and look at what stayed where it was (test_js_on_demand.py,
 // test_js_on_demand_talk.py, test_js_cell_chat.py, test_js_settings_step.py, test_js_cell_settings.py). It parses the markup the code writes, finds by the simple
 // selectors the code asks with — a tag, `*`, `.class`, `#id`, `[attr]`, `[attr="value"]`, `[attr*="part"]`, `:not(…)` of one of them, several of them on one element,
-// one inside another or right in it (`>`), a list, `:is(…)` standing alone, `:popover-open` — and holds
+// one inside another or right in it (`>`), a list, `:is(…)` standing alone, `:popover-open`, `:focus-visible` — and holds
 // the keyboard as a browser does: an element thrown out of the page, or shut, has it no more. A selector it does not read is an error, never an
 // empty answer: a press that finds nothing for that reason would pass as a press that did nothing.
 // What a browser alone can say — sizes, sight, the caret under a real key — is the real browser's (test_js_page_chat_chrome.py).
@@ -30,11 +30,12 @@ export const parse = (html, doc = null) => {
 
 /** One compound of a selector — `tag.class#id[attr="value"]:not(…)` — as a test of an element. */
 const compound = (sel) => {
-  const parts = [...sel.matchAll(/^(?:[a-z0-9]+|\*)|[.#][\w-]+|\[[\w-]+(?:\*?=(?:"[^"]*"|'[^']*'))?\]|:not\([^()]+\)|:popover-open/g)].map((m) => m[0]);
+  const parts = [...sel.matchAll(/^(?:[a-z0-9]+|\*)|[.#][\w-]+|\[[\w-]+(?:\*?=(?:"[^"]*"|'[^']*'))?\]|:not\([^()]+\)|:popover-open|:focus-visible/g)].map((m) => m[0]);
   if (!parts.length || parts.join("") !== sel) throw new Error(`the page of the snapshots reads a tag, .class, #id, [attr], [attr="value"], [attr*="part"] and :not(…), not ${sel}`);
   const asks = parts.map((part) => {
     const said = part.slice(1);
     if (part === ":popover-open") return (node) => !!node.onTop;
+    if (part === ":focus-visible") return (node) => node.doc.keys && node.doc.activeElement === node;
     if (part[0] === ":") { const less = compound(part.slice(5, -1)); return (node) => !less(node); }
     if (part[0] === ".") return (node) => node.classes.includes(said);
     if (part[0] === "#") return (node) => node.id === said;
@@ -101,7 +102,7 @@ export class El extends Placed {
   constructor(tag = "div", attrs = {}, doc = null) {
     super();
     Object.assign(this, { tag, attrs: {}, doc, childNodes: [], scrollTop: 0, scrollHeight: 640, clientHeight: 300, selectionStart: 0, selectionEnd: 0,
-                          selectionDirection: "none" });
+                          selectionDirection: "none", style: {} });
     this.dataset = new Proxy({}, {
       get: (_, name) => (typeof name === "string" ? this.getAttribute("data-" + dashed(name)) ?? undefined : undefined),
       set: (_, name, value) => { this.setAttribute("data-" + dashed(name), value); return true; },
@@ -127,6 +128,7 @@ export class El extends Placed {
   get firstChild() { return this.childNodes[0] || null; }
   get firstElementChild() { return this.children[0] || null; }
   get lastElementChild() { return this.children.at(-1) || null; }
+  get nextElementSibling() { const beside = this.parent?.children || []; return beside[beside.indexOf(this) + 1] || null; }
   get disabled() { return this.hasAttribute("disabled"); }
   set disabled(shut) { if (shut) this.setAttribute("disabled", ""); else this.removeAttribute("disabled"); }
   get hidden() { return this.hasAttribute("hidden"); }
@@ -239,8 +241,10 @@ export class Page {
     this.hidden = false;
     this.body = new El("body", {}, this);
     this.body.innerHTML = markup;
-    this.documentElement = { dataset: {}, style: {}, lang: "" };
+    this.documentElement = { dataset: {}, style: {}, lang: "", clientWidth: 1280, clientHeight: 800 };
     this.holds = null;
+    // Whether the person goes by the keyboard: then the browser shows where it is.
+    this.keys = false;
   }
   /** What has the keyboard: a control that went, was shut or stands in a part put away has lost it to the page, as in the browser. */
   get activeElement() { return this.holds && this.body.contains(this.holds) && !this.holds.disabled && !this.holds.closest("[hidden]") ? this.holds : this.body; }

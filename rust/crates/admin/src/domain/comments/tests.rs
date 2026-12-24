@@ -185,16 +185,15 @@ fn words_and_labels_are_read_by_one_rule_and_refused_in_words() {
 }
 
 #[test]
-fn comments_outlive_their_engine_s_removal_and_come_back_with_it() {
+fn comments_outlive_their_engine_and_come_back_with_it() {
     let (registry, mut doc, mut draw) = (registry(), Document::new(), draws());
     EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex"}), IconGiven::Kept).unwrap();
     let vortex = Subject::of("engine", "vortex").unwrap();
     let body = json!({"text": "Builds with CUDA 13", "version": "v2"});
     CommentFeeds::add(&mut doc, &registry, &vortex, &writer("alice"), &body, 100, &mut draw).unwrap();
     CommentFeeds::pin(&mut doc, &registry, &vortex, &owner(), &json!({"comment": FIRST, "pinned": true})).unwrap();
-    let kept = doc["comments"].clone();
-    EngineCatalog::remove(&mut doc, &registry, "vortex").unwrap();
-    assert_eq!(doc["comments"], kept, "the catalog's removal touches no comment");
+    // A release before #760 took a group of the catalog away.
+    doc["engineCatalog"]["groups"] = json!({});
     let read = CommentFeeds::answer(&doc, &registry, &vortex, &writer("bob")).unwrap();
     assert_eq!((read["known"].clone(), read["mayAdd"].clone()), (json!(false), json!(false)), "the feed says its engine is gone");
     assert_eq!(read["comments"][0]["text"], "Builds with CUDA 13", "and still reads what was said about it");
@@ -213,11 +212,6 @@ fn comments_outlive_their_engine_s_removal_and_come_back_with_it() {
         (comment["text"].clone(), comment["pinned"].clone(), comment["editedAt"].clone()),
         (json!("Builds with CUDA 13.1"), json!(true), json!(300))
     );
-    // A registered engine cannot leave the catalog, and the attempt touches its feed no more than a removal does.
-    CommentFeeds::add(&mut doc, &registry, &llama(), &owner(), &json!({"text": "Fast"}), 400, &mut draw).unwrap();
-    let kept = doc["comments"].clone();
-    assert!(EngineCatalog::remove(&mut doc, &registry, "llama-server").is_err());
-    assert_eq!(doc["comments"], kept);
 }
 
 #[test]

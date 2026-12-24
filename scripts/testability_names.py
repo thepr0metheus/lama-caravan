@@ -38,7 +38,6 @@ SCAN = ("static", "rust/crates/admin/src/web")
 # you add one — the guard below is what will otherwise catch you.
 COMPOSED = {
     "hf-shelf-copy": "model-places.js: ShelfWords.chipHtml() with the repository row's hook",
-    "engines-card-trial": "engine-card.js: EngineCard.trialButtonHtml(…, \"engines-card-trial\") — the band's «Run the trial again» (#227)",
     "models-shelf-copy": "model-places.js: ShelfWords.chipHtml() with the model row's default hook",
     # static/js/launch-settings-step.js — the «Settings» step of a new build (issue #752): LaunchSettingsStep.HOOKS
     "machine-build-alias": "launch-settings-step.js: LaunchSettingsStep.HOOKS.row, data-t-id <alias ID> (a setting's row; state refused|changed|set|caravan|empty: whose value it is)",
@@ -88,7 +87,16 @@ COMPOSED = {
     "engine-move-close": "alias-window.js: AliasWindow.open({hook}) — its ✕",
     "engine-remove": "alias-window.js: AliasWindow.open({hook}) — the window «Delete old versions of …» of the same strip (#760)",
     "engine-remove-close": "alias-window.js: AliasWindow.open({hook}) — its ✕",
-    "engine-ids-launch": "engine-ids-view.js: EngineIdsView.HOOKS — «Launch…» of a row (#719)",
+    "engine-edit": "alias-window.js: AliasWindow.open({hook}) — the window «Edit…» of an engine's opened row (#760)",
+    "engine-edit-close": "alias-window.js: AliasWindow.open({hook}) — its ✕",
+    "engine-version-window": "alias-window.js: AliasWindow.open({hook}) — the window «Delete the version…» of an engine's opened row (#760)",
+    "engine-version-close": "alias-window.js: AliasWindow.open({hook}) — its ✕",
+    "engine-install": "alias-window.js: AliasWindow.open({hook}) — the words for the agent that installs an engine (#714)",
+    "engine-install-close": "alias-window.js: AliasWindow.open({hook}) — its ✕",
+    "engine-offers": "alias-window.js: AliasWindow.open({hook}) — the commands an agent proposed for an engine ID (#714)",
+    "engine-offers-close": "alias-window.js: AliasWindow.open({hook}) — its ✕",
+    "engine-tip": "engine-tip.js: EngineTip.show() sets it on the element it makes, data-t-id the engine — the note under the mouse (#760)",
+    "engine-ids-offers": "engine-ids-view.js: EngineIdsView.HOOKS — «Take the commands» of a row (#714)",
     "engine-ids-name": "engine-ids-view.js: EngineIdsView.HOOKS — «Name…» of a row",
     "engine-ids-reassign": "engine-ids-view.js: EngineIdsView.HOOKS — «Reassign…» of a row",
     "engine-ids-delete": "engine-ids-view.js: EngineIdsView.HOOKS — «Delete» of a row",
@@ -146,9 +154,8 @@ COMPOSED = {
     "cell-remote-split-about": "split-mode.js: SplitMode.HOOKS.about",
     "cell-remote-split-compare": "split-mode.js: SplitMode.HOOKS.compare",
     # static/js/machine-head.js — the parts of the side column of a machine's page (1.3.636): MachineSide.HOOKS.
-    # The engines and the incidents moved to /engines (the owner, 2026-11-17): their hooks are literals there
-    # (machine-engines.js `engines-machines` and `engines-machine` — the card's tab since issue #227 —, engines-incidents.js
-    # `engines-incidents*`), so nothing is composed for them.
+    # The engines and the incidents moved to /engines (the owner, 2026-11-17): the incidents' hooks are literals there
+    # (engines-incidents.js `engines-incidents*`), so nothing is composed for them.
     "machine-side-disk": "machine-head.js: MachineSide.HOOKS.disk",
     "machine-side-activity": "machine-head.js: MachineSide.HOOKS.activity",
     # static/js/header-machines.js — a machine's row in each of the bar's two lists (issue #117): MachineList.KINDS[kind].row, data-t-id the machine
@@ -283,8 +290,6 @@ COMPOSED = {
     "cell-config-search-results": "config-locator.js: the search suggestion list",
     # The caravan's strip over the chips is an EngineStrip with its own hook.
     "node-caravan": "topology-nodes.js: nodeCaravanGroupHtml() passes EngineStrip its hook",
-    # A runtime the scout installed apart (PrismML) in an engine's card on /engines: the same strip, its own hook (issue #227, part 2).
-    "engines-runtime": "machine-engines.js: runtimeStripHtml() passes EngineStrip its hook",
     # Routing's "＋ row" that starts a new cable from any point of it: one helper draws it in the strip below the board
     # (1.3.533) and on the card of a pool that has no row yet.
     "pb-add-row": "pool-parts.js: PoolParts.newOutHtml() in a pool's strip, and on a pool with no row",
@@ -298,9 +303,6 @@ COMPOSED = {
     "models-fits": "models-page.js: ModelFits.editHtml(…, {hook: \"models-fits\"}) — the opened model's foot on /models",
     "hf-fits": "hf-repo-view.js: ModelFits.editHtml(…, {hook: \"hf-fits\"}) — the repository's head on /hf",
     "machine-model-fits": "machine-models.js: ModelFits.editHtml(…, {hook: \"machine-model-fits\"}) — the column of the machine's Models list",
-    # The acts on a machine's versions of an engine on /engines (issue #306): one helper draws each, its hook by the act it names.
-    "engines-version-delete": "engine-card.js: EngineCard.VERSION_HOOKS, versionActsHtml()",
-    "engines-version-trial-run": "engine-card.js: EngineCard.VERSION_HOOKS, versionActsHtml() — a version's trial (#223)",
 }
 
 LITERAL = re.compile(r'data-t="([a-z][a-z0-9-]*)"')

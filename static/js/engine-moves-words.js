@@ -26,6 +26,9 @@ export class EngineMovesWords {
   /** What the folders of `bytes` take; the smallest of them is no nought. */
   static size(bytes) { return RamPlan.size(Math.max(1, Math.round(bytes / 1048576))); }
 
+  /** `words` with what they free or take after them, if anything: a run of its own, which stays whole beside Arabic words. */
+  static sized(words, bytes) { return bytes ? `${words} · ${IsolatedWords.mark(EngineMovesWords.size(bytes))}` : words; }
+
   /** A refusal in the reader's language, the engine by its name; the words the strip's own refusals are filled with stand apart in the sentence. One no
    *  page knows is said as the controller or the machine said it. */
   why(refusal) {

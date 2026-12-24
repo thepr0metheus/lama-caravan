@@ -1,6 +1,7 @@
-// A window of /engines with a list to tick (issue #760): the builds of an engine that go to another version (EngineMoveWindow), the old versions that are deleted
-// (EngineRemoveWindow). What the two share is here: the window itself, a row with its box, the row that ticks them all, the notes under the list, a refusal said
-// over it, and a drawing in place that keeps the keyboard, the place the list is scrolled to and what is typed. The list scrolls by itself, so the
+// A window of /engines that writes through EngineMoves (issue #760): the builds of an engine that go to another version (EngineMoveWindow) and the old versions
+// that are deleted (EngineRemoveWindow), both with a list to tick, and one version deleted (EngineVersionWindow), with none. What they share is here: the window
+// itself, a row with its box, the row that ticks them all, the notes under the list, a refusal said over it, and a drawing in place that keeps the keyboard,
+// the place the list is scrolled to and what is typed. The list scrolls by itself, so the
 // buttons under it are always in sight. The window writes when its main button is pressed, and only then: there is no second question, so it writes what it shows.
 import { AliasWindow } from "./alias-window.js";
 import { t } from "./i18n.js";
@@ -14,14 +15,17 @@ export class EngineTicksWindow {
     Object.assign(this, { doc, moves, ids, words, closed });
     this.win = new AliasWindow(doc);
     this.engine = ""; this.answer = null; this.drawn = ""; this.owed = "";
-    // Whether the list of the window is on its way from the caravan.
-    this.reading = false;
+    // Whether the list of the window is on its way from the caravan, and the number of that reading: one that a later one overtook ends nothing.
+    this.reading = false; this.token = 0;
   }
 
   get isOpen() { return this.win.isOpen; }
 
   /** The engine as it was read last; null once the caravan has no such engine. */
   get ages() { return this.moves.of(this.engine); }
+
+  /** Whether what the window speaks of is still there. */
+  get stands() { return !!this.ages; }
 
   get engineName() { return this.words.engineName(this.engine); }
 
@@ -58,13 +62,13 @@ export class EngineTicksWindow {
 
   /** The main button. Where the answer that came since the window was drawn says another thing, the person sees it before anything is written by it. */
   pressed() {
-    if (this.ages && this.markup() === this.drawn) void this.go(); else this.follow();
+    if (this.stands && this.markup() === this.drawn) void this.go(); else this.follow();
   }
 
   /** The answer the window stands on was read again while it is open. */
   follow() {
     if (!this.isOpen) return;
-    if (this.ages) this.repaint(); else this.win.close();
+    if (this.stands) this.repaint(); else this.win.close();
   }
 
   typed() {}
@@ -80,11 +84,15 @@ export class EngineTicksWindow {
     answer.settle(this.ages);
   }
 
-  /** What the window stands on read again: when it opens, after a refusal. Nothing is written meanwhile by what it still shows. */
+  /** What the window stands on read again: when it opens, after a refusal. Nothing is written meanwhile by what it still shows. False where the window was
+   *  opened anew meanwhile, or asked for another list: that reading ends it. */
   async again() {
+    const mine = ++this.token;
     this.reading = true; this.repaint();
     await this.moves.renew();
+    if (mine !== this.token) return false;
     this.reading = false; this.repaint();
+    return true;
   }
 
   // ── what the two draw alike

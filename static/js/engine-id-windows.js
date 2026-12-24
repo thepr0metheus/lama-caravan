@@ -7,14 +7,17 @@ import { CaravanIcon } from "./caravan-icons.js";
 // controller gave, so the same ID is said the same way here and on /params (EngineIdLabel).
 import { AliasRefusal } from "./alias-refusal.js";
 import { AliasWindow } from "./alias-window.js";
+import { EngineAdding } from "./engine-adding.js";
+import { EngineGroups } from "./engine-groups.js";
 import { EngineIdForm } from "./engine-id-form.js";
 import { EngineIdLabel } from "./engine-id-label.js";
 import { EngineIdLaunchWindow } from "./engine-id-launch-window.js";
 import { EngineInstallWindow } from "./engine-install-window.js";
 import { EngineOffersWindow } from "./engine-offers-window.js";
 import { t } from "./i18n.js";
+import { IsolatedWords } from "./isolated-words.js";
 import { Button } from "./ui-parts.js";
-import { escapeHtml } from "./utils.js";
+import { escapeHtml, toast } from "./utils.js";
 
 export class EngineIdWindows {
   /** An assembly as the windows name it: its number and its name, «c8101 (Qwen3 chat)»; one of them when the other is missing or the same. */
@@ -24,9 +27,9 @@ export class EngineIdWindows {
   }
 
   /** `doc`: the page's document; `ids`: EngineIds; `choices`: EngineIdChoices; `machines`: the machines with a scout, which «Поставить
-   *  движок» offers (EngineInstalled.machines). */
-  constructor({ doc, ids, choices, machines = () => [] }) {
-    Object.assign(this, { doc, ids, choices });
+   *  движок» offers (EngineInstalled.machines); `add`: adds an engine to the caravan (EngineAdding) and gives the words of a refusal, "" for none. */
+  constructor({ doc, ids, choices, machines = () => [], add = () => "" }) {
+    Object.assign(this, { doc, ids, choices, add });
     this.win = new AliasWindow(doc);
     this.launchWin = new EngineIdLaunchWindow({ doc, ids });
     this.installWin = new EngineInstallWindow({ doc, call: ids.call, machines });
@@ -65,13 +68,21 @@ export class EngineIdWindows {
   }
 
   begin(hook, closeHook, title) {
-    this.moves = null; this.error = null; this.seen = false;
+    this.moves = null; this.error = null; this.seen = false; this.writing = false;
+    // The ID a write has made already, and why its engine was not added after it.
+    this.made = ""; this.unadded = "";
     this.win.open({ title, hook, closeHook, cls: "engine-id-window", body: this.formHtml(), foot: this.formFoot(),
       click: (target) => this.formClicked(target), change: (target) => this.formChanged(target), input: (target) => this.formTyped(target) });
     this.read();
   }
 
   get isNew() { return !this.form.number; }
+
+  /** The engine of a new ID the caravan does not have yet: the window asks what adding it asks, and its button answers. Null for any other. */
+  get adding() {
+    const engine = this.isNew ? this.choices.row(this.form.engine) : null;
+    return engine?.added === false ? new EngineAdding(engine) : null;
+  }
 
   /** What the window asks of the controller for «What moves»: the same body a write sends. */
   async read() {
@@ -100,7 +111,7 @@ export class EngineIdWindows {
   }
 
   engineOptions() {
-    const list = this.choices.list();
+    const list = this.choices.list({ all: this.isNew });
     // An ID whose engine is not offered (a command-only ID, an engine taken out of the caravan) keeps its own option: the select never
     // shows an engine the form does not hold.
     const customOpt = this.isNew
@@ -182,20 +193,26 @@ export class EngineIdWindows {
   }
 
   formHtml() {
-    const form = this.form;
+    const { form, adding } = this, question = adding ? `<p class="engine-id-adding" dir="auto" data-t="engine-id-adding">${escapeHtml(adding.question)}</p>` : "";
+    if (this.made) return this.unaddedHtml() + question;
     const name = this.isNew ? `<label><span>${escapeHtml(t("engineIdsFieldName"))}</span><input data-engine-id-field="name" data-t="engine-id-name-field" maxlength="40" value="${escapeHtml(form.name)}" placeholder="${escapeHtml(t("engineIdsNamePlaceholder"))}"></label>` : "";
     return `<div class="engine-id-two"><label><span>${escapeHtml(t("engineIdsFieldEngine"))}</span><select data-engine-id-field="engine" data-t="engine-id-engine">${this.engineOptions()}</select></label>${name}</div>`
-      + this.versionHtml() + (this.isNew ? this.fromHtml() : "") + this.movesHtml();
+      + this.versionHtml() + (this.isNew ? this.fromHtml() : "") + this.movesHtml() + question;
+  }
+
+  /** The ID stands, and its engine is not the caravan's: what the window has left to do. */
+  unaddedHtml() {
+    return `<p class="alias-refusal" role="alert" dir="auto" data-t="engine-id-unadded">${IsolatedWords.html("engineIdsAddFailed", this.unadded)}</p>`;
   }
 
   formFoot() {
-    const label = this.isNew ? t("engineIdsCreate") : t("engineIdsReassignDo", { id: this.form.number });
+    const label = this.adding?.agree || (this.isNew ? t("engineIdsCreate") : t("engineIdsReassignDo", { id: this.form.number }));
     const ok = new Button({ kind: "main", text: label, disabled: !this.canWrite(), attrs: 'data-engine-id-write="" data-t="engine-id-write"' }).html();
     return `${new Button({ kind: "quiet", text: t("cancel"), attrs: "data-win-close" }).html()}${ok}`;
   }
 
   /** Whether the write can be asked now: the form is whole, what it moves was read, and no write is on its way. */
-  canWrite() { return this.form.ready && this.seen && !this.error && !this.ids.busy; }
+  canWrite() { return this.form.ready && this.seen && !this.error && !this.ids.busy && !this.writing; }
 
   formClicked(target) {
     if (target.closest("[data-engine-id-write]")) this.write();
@@ -230,12 +247,29 @@ export class EngineIdWindows {
     else this.win.paint({ foot: this.formFoot() });
   }
 
-  /** The write of a new ID or of a reassigned one: the window closes when it was done, and says the refusal when it was not. */
+  /** The write of a new ID or of a reassigned one: the window closes when it was done, and says the refusal when it was not. An engine the caravan does not have is
+   *  added after its ID, so there is one row of it whatever becomes of the second write: refused, it is asked again by itself. */
   async write() {
     if (!this.canWrite()) return;
-    const { done, error } = await this.ids.write("put", this.form.body({ withName: this.isNew }));
-    if (done) { this.win.close(); return; }
-    this.error = error; this.repaint();
+    const { adding } = this, { dialog } = this.win;
+    this.writing = true;
+    const made = this.made || await this.put(dialog);
+    const why = made && adding ? await this.add(adding) : "";
+    if (this.win.dialog !== dialog) {
+      if (why) toast(IsolatedWords.text("engineIdsAddFailed", { id: made, engine: EngineGroups.label(adding.engine), why }));
+      return;
+    }
+    this.writing = false;
+    if (!why) { if (made) this.win.close(); return; }
+    this.made = made; this.unadded = { id: made, engine: EngineGroups.label(adding.engine), why }; this.repaint();
+  }
+
+  /** The ID written: its number, "" where the caravan refused — then the window says why, or the page does once the window is shut. */
+  async put(dialog) {
+    const { done, error, answer } = await this.ids.write("put", this.form.body({ withName: this.isNew }));
+    if (done) return answer.engineId.number;
+    if (this.win.dialog === dialog) { this.error = error; this.repaint(); } else toast(new AliasRefusal(error).words);
+    return "";
   }
 
   // ── «Name…» ──────────────────────────────────────────────────────────────────────────────────────────

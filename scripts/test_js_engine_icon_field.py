@@ -14,8 +14,8 @@ What is pinned:
      a file over 64 KiB, and an address that is not http or https in any case, are refused here, not after a wait;
   3. the words under the two boxes — the file's own ceiling of 64 KiB, and the address's 2 MiB with what the
      caravan makes of a picture it downloads (its central square, 128 × 128) — in all six languages;
-  4. the place that draws the field — the editor of an engine on /engines, with the address — and a viewer has
-     no icon field at all. The window «＋ Add by link», which drew it without the address, went in #715.
+  4. the boxes follow the way the person stands on, and what was typed stays in its box.
+The place that draws the field, with the address, is the window «Engine …» of /engines: test_js_engine_row.py.
 
 Run: python3 scripts/test_js_engine_icon_field.py
 """
@@ -36,7 +36,6 @@ const en = (await import('../static/js/i18n/en.js')).default;
 const say = (key, vars = {}) => String(en[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? `{${k}}`);
 globalThis.__stubReturns = { 'i18n.t': say, 'i18n.errorWords': (error) => String(error?.message ?? error) };
 const { EngineIconField } = await import('../static/js/engine-icon-field.js');
-const { EngineCatalogPage } = await import('../static/js/engine-catalog-page.js');
 
 // ═══ 1. the ways the field offers, and the address among them
 const field = new EngineIconField();
@@ -55,7 +54,6 @@ assert.deepEqual(boxes(field.html(GROUP, { address: true })), ['emoji', 'file', 
 assert.ok(field.html(GROUP, { address: true }).includes('<input type="text" inputmode="url" data-engine-icon="address"'),
   'the address box is a text box with the address keyboard, not a url box the browser checks (the rule below)');
 assert.ok(field.html(GROUP, { address: true }).includes('<label hidden>'), 'but hidden while the person stands on another way');
-assert.ok(field.html(GROUP, { address: true, disabled: true }).includes('data-engine-icon-editor disabled'), 'a write on its way holds the whole field');
 
 // What the browser checks by itself — a `url`, an `email`, a number or a date's format, a box marked `required`,
 // a `pattern` — it checks even while a label hides the box, and it stops the page's save with a word of its own, in
@@ -68,7 +66,6 @@ const EVERY_FIELD = [
   ['the field as the engine\'s editor draws it', field.html(GROUP, { address: true })],
   ['the field of a row whose icon was changed', field.html(OVERRIDDEN, { address: true })],
   ['the field drawn without an address', field.html(GROUP)],
-  ['the field held during a write', field.html(GROUP, { address: true, disabled: true })],
 ];
 for (const [where, drawn] of EVERY_FIELD) {
   assert.deepEqual(nativeChecked(drawn), [], `negative: ${where} draws no box the browser checks by itself`);
@@ -119,46 +116,7 @@ for (const [l, [kib, mib]] of Object.entries(UNITS)) {
   assert.ok(langs[l].engineIconAddress && langs[l].engineIconUrlHttp, `${l}: the way and its refusal have words`);
 }
 
-// ═══ 4. the place that draws the field
-const ENGINE = { id: 'vortex', registered: true, name: 'Vortex', iconOverride: true };
-const page = (admin) => new EngineCatalogPage({ doc: {}, rows: () => [ENGINE], admin: () => admin, write: async () => {}, reload: async () => {}, paint: () => {}, parameters: () => {} });
-assert.ok(boxes(page(true).editor(ENGINE)).includes('address'), 'the editor of an engine offers the address');
-assert.ok(!page(false).editor(ENGINE).includes('data-engine-icon-editor'), 'negative: a viewer has no icon field at all');
-
-// The page's own way of the address: it goes out in the body, and a refusal — the field's or the controller's — leaves it typed.
-const editor = (address) => {
-  const sent = [];
-  const where = new EngineCatalogPage({ doc: {}, rows: () => [ENGINE], admin: () => true, paint: () => {}, reload: async () => {}, parameters: () => {},
-    write: async (path, body) => { sent.push(body); if (address.startsWith('https://bad')) throw Object.assign(new Error('the controller said no'), { status: 400 }); } });
-  where.selected = ENGINE.id;
-  where.icon.mode = 'address';
-  where.icon.address = address;
-  const field = (name) => ({ value: { name: 'Vortex', id: 'vortex', note: '' }[name] });
-  return { where, sent, save: () => where.save({ reportValidity: () => true, querySelector: (sel) => field(/\[name="(\w+)"\]/.exec(sel)[1]) }) };
-};
-const good = editor('https://example.org/logo.png');
-await good.save();
-assert.deepEqual(good.sent.at(-1).icon, { url: 'https://example.org/logo.png' }, 'the page sends the address in the body of the write');
-const kept = editor('https://bad.example.org/logo.png');
-await kept.save();
-assert.equal(kept.sent.length, 1, 'the address reached the controller once');
-assert.equal(kept.where.message, 'the controller said no', 'and its refusal is said in the page\'s words');
-assert.equal(kept.where.icon.address, 'https://bad.example.org/logo.png', 'a refusal does not erase what the person typed');
-assert.ok(kept.where.editor(ENGINE).includes('value="https://bad.example.org/logo.png"'), 'and the box of the re-drawn editor shows it still');
-const notSent = editor('ftp://example.org/logo.png');
-await notSent.save();
-assert.deepEqual(notSent.sent, [], 'negative: an address the field refuses never reaches the controller');
-assert.equal(notSent.where.message, say('engineIconUrlHttp'), 'and the person reads the field\'s own refusal under the editor');
-assert.equal(notSent.where.icon.address, 'ftp://example.org/logo.png', 'the typed address stays to be fixed');
-const leftBehind = editor('example.org/no-scheme.png');
-leftBehind.where.icon.mode = 'keep'; // the person typed an address, then chose «keep the icon» instead
-await leftBehind.save();
-assert.ok(!('icon' in leftBehind.sent.at(-1)), 'the page saves the way the person stands on: a left-behind address asks nothing of the body');
-const done = editor('https://example.org/logo.png');
-await done.save();
-assert.equal(done.where.icon.address, '', 'a saved icon clears the field: the next editor starts empty');
-
-// ═══ 5. the boxes follow the way the person stands on; a box that was never drawn asks nothing of anybody
+// ═══ 4. the boxes follow the way the person stands on; a box that was never drawn asks nothing of anybody
 const drawn = (html) => {
   const labels = new Map(boxes(html).map((name) => [name, { hidden: null }]));
   const editor = { querySelector: (sel) => { const box = labels.get(/\[data-engine-icon="([^"]+)"/.exec(sel)?.[1]); return box ? { closest: () => box } : null; } };
@@ -181,7 +139,7 @@ assert.equal(typed.address, 'https://example.org/a.png', 'what is typed into the
 assert.deepEqual(await typed.payload(), { icon: { url: 'https://example.org/a.png' } }, 'and that is what the field sends');
 assert.ok(typed.html(GROUP, { address: true }).includes('value="https://example.org/a.png"'), 'the address the person typed stands in the box when the page is drawn anew');
 assert.ok(new EngineIconField().html(GROUP, { address: true }).includes('value=""'), 'negative: a field that was given nothing shows an empty box, no one else\'s address');
-console.log('js engine icon field: the ways, no box the browser checks itself, what is sent and refused, the two ceilings in six languages, the place that draws it OK');
+console.log('js engine icon field: the ways, no box the browser checks itself, what is sent and refused, the two ceilings in six languages, the boxes OK');
 '''
 
 

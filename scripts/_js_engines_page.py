@@ -1,8 +1,8 @@
-"""The page /engines drawn over a made-up caravan: what the pins of the strip over the engine IDs and of its two windows stand on (issue #760).
+"""The page /engines drawn over a made-up caravan: what the pins of the table of engine IDs, of the strip over it and of their windows stand on (issue #760).
 
 The real page (static/js/engines-page.js) runs in Node with the real modules, over what the controller answers (_js_engine_moves.mjs MadeUpCaravan). A pin
-presses what the page drew and reads what a person sees, in Russian unless it says otherwise. The strip is read by test_js_engine_moves.py, the windows by
-test_js_engine_move_windows.py.
+presses what the page drew and reads what a person sees, in Russian unless it says otherwise. The strip is read by test_js_engine_moves.py, its windows by
+test_js_engine_move_windows.py, the table by test_js_engine_ids_table.py, an opened row and its windows by test_js_engine_row.py.
 
 `PREAMBLE` is the JS that _js_pins.py puts before the pins. A module of one string and not a class: it keeps no state and decides nothing.
 """
@@ -10,13 +10,17 @@ test_js_engine_move_windows.py.
 PREAMBLE = r"""
 import "./_js_globals.mjs";
 import { Page, seen } from "./_js_dom.mjs";
-import { MadeUpCaravan, ENGINES } from "./_js_engine_moves.mjs";
+import { MadeUpCaravan, ENGINES, ROWS } from "./_js_engine_moves.mjs";
 import { pathToFileURL } from "node:url";
 const j = (p) => import(pathToFileURL(process.env.JS_ROOT + "/" + p).href);
 const I = await j("i18n.js");
 const { EnginesPage } = await j("engines-page.js");
 await I.setLang("ru");
-const reset = () => {};
+// What a person is asked by the page's own confirm, and what they answer. test_js_engine_row.py has the dialogs served by this; the others ask nothing there.
+const ASKED = [];
+globalThis.__stubReturns = { "dialogs.appConfirm": async (question, { confirmLabel }) => { ASKED.push([question, confirmLabel]); return ASKED.agrees; } };
+const TOAST = globalThis.__fields = { toast: { textContent: "", classList: { add() {}, remove() {} }, setAttribute() {} } };
+const reset = () => { ASKED.length = 0; ASKED.agrees = true; TOAST.toast.textContent = ""; };
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((done) => setImmediate(done)); };
 
 // The clock of the strip, turned by hand: what it is asked to do next, and how soon. Two things asked at once would be two readings for one beat.
@@ -39,9 +43,16 @@ class Visit {
     await settle();
     return visit;
   }
-  constructor(caravan) {
+  // `search`: what the address of the page asks.
+  constructor(caravan, search = "") {
     this.caravan = caravan;
-    this.doc = new Page('<div id="enginesIds"></div><div id="enginesEndings"></div><div id="enginesRoot"></div>');
+    this.doc = new Page('<div id="enginesIds"></div><div id="enginesEndings"></div>');
+    this.doc.defaultView = { location: { search }, addEventListener() {} };
+    // The board's handlers, which the page uses, ask by the page's one `api`: it is the same caravan that answers.
+    globalThis.fetch = async (path, { method, body } = {}) => {
+      const answer = (said, status) => new Response(JSON.stringify(said), { status, headers: { "content-type": "application/json" } });
+      try { return answer(await caravan.call(path, { method, body: body && JSON.parse(body) }), 200); } catch (error) { return answer(error.data, error.status); }
+    };
     this.page = new EnginesPage(this.doc, caravan.call);
     this.page.moves.clock = this.clock = new Clock();
     this.page.bind();
@@ -71,6 +82,61 @@ class Visit {
   async half() { const rest = this.hold("engine-ids", this.page.ids); void this.page.moves.renew(); await settle(); return rest; }
   // How many builds the table under the strip counts on an engine ID.
   counts(number) { return seen(this.doc.hit(`[data-t="engine-ids-row"][data-t-id="${number}"]`).hit('[data-t="engine-ids-assemblies"]')); }
+
+  // ── the table of engine IDs
+  row(number) { return this.doc.hit(`[data-t="engine-ids-row"][data-t-id="${number}"]`); }
+  // Every row there: its number and name, its engine, its version with the marks beside it, how many assemblies, how many commands, the machines without the version.
+  get table() { return this.doc.querySelectorAll('[data-t="engine-ids-row"]').map((row) => row.hit(".engine-ids-line").querySelectorAll('[role="cell"]').slice(1, 7).map((cell) => seen(cell))); }
+  get numbers() { return this.doc.querySelectorAll('[data-t="engine-ids-row"]').map((row) => row.getAttribute("data-t-id")); }
+  get opened() { return this.doc.querySelectorAll('[data-t="engine-ids-row"][data-t-state="open"]').map((row) => row.getAttribute("data-t-id")); }
+  get count() { return seen(this.doc.hit('[data-t="engine-ids-count"]')); }
+  get note() { const el = this.doc.querySelector('[data-t="engine-ids-note"]'); return el && [el.getAttribute("data-t-state"), seen(el)]; }
+  // The piece of the note the search found under a row; null where the row was found by itself.
+  hit(number) { const el = this.row(number).querySelector('[data-t="engine-ids-hit"]'); return el && el.childNodes.map((one) => (one.tag === "mark" ? `[${one.textContent}]` : one.textContent)).join(""); }
+  // A press in the table, as a person does it: on a button of a row, on its line, on what stands in the head.
+  async pressed(selector) {
+    const el = this.doc.hit(selector);
+    if (el.disabled) throw new Error(`${selector} is shut`);
+    if (el.tag === "button") el.focus();
+    this.doc.fire("click", { target: el }); await settle(); return this;
+  }
+  act(act, number) { return this.pressed(`button[data-engine-ids-act="${act}"][data-engine-ids-id="${number}"]`); }
+  acts(number) { return this.row(number).hit(".engine-ids-acts").querySelectorAll("button").map((one) => seen(one)); }
+  unfold(number) { return this.act("toggle", number); }
+  async seek(words) { this.doc.type("[data-engine-ids-find]", words); await settle(); return this; }
+  // The machines are read, as the page does it once it is loaded; `beat` is their next reading.
+  async machines() { await this.page.machines.load(); this.page.machines.stop(); await settle(); return this; }
+  async beat() { await this.page.machines.read(); this.page.machines.sync(); await settle(); return this; }
+  // The parts of an opened row, in their order, and what one of them says.
+  parts(number) { return this.row(number).querySelectorAll('[data-t="engine-row-part"]').map((part) => part.getAttribute("data-t-id")); }
+  part(number, id) { const el = this.row(number).querySelector(`[data-t="engine-row-part"][data-t-id="${id}"]`); return el && seen(el); }
+
+  foot(number) { const el = this.row(number).querySelector('[data-t="engine-row-foot"]'); return el && seen(el); }
+  link(number, hook) { const el = this.row(number).querySelector(`[data-t="${hook}"]`); return el && [seen(el), el.getAttribute("href")]; }
+  // The versions in an opened row: each with «>» where the row stands on it, its engine IDs, its builds, the size of its folder, its button, and what is said under it.
+  versions(number) {
+    return this.row(number).querySelectorAll('[data-t="engine-version"]').map((el) => { const button = el.querySelector("button");
+      return [(el.classes.includes("is-me") ? "> " : "") + seen(el.hit("code")), ...["ids", "builds", "size"].map((part) => seen(el.hit(`.engine-version-${part}`))), button && seen(button) + (button.disabled ? " (выкл)" : ""),
+        ...el.querySelectorAll(".engine-version-why").map((why) => seen(why))]; });
+  }
+  // What is said under the versions of a row.
+  under(number) { return this.row(number).querySelectorAll('[data-t="engine-versions-said"]').map((el) => seen(el)); }
+  // «Delete version…» in the row of `number`, pressed.
+  drop(number, version) { return this.pressed(`button[data-engine-ids-act="version"][data-engine-ids-id="${number}"][data-engine-ids-version="${version}"]`); }
+
+  // ── the note on an engine that stands by its name: the name and the lines of the note; null where none is
+  get tip() {
+    const all = this.doc.querySelectorAll('[data-t="engine-tip"]');
+    if (all.length > 1) throw new Error("two notes stand at once");
+    return all[0] ? [seen(all[0].hit("b")), ...all[0].querySelectorAll("p").map((line) => seen(line))] : null;
+  }
+  name(number) { return this.row(number).hit("[data-engine-tip]"); }
+  arrow(number) { return this.row(number).hit('button[data-engine-ids-act="toggle"]'); }
+  // The mouse comes to `target`. A finger comes with a press.
+  over(target) { this.doc.fire("pointerover", { target }); return this.tip; }
+  finger(target) { this.over(target); this.doc.fire("pointerdown", { target }); return this.tip; }
+  // The keyboard comes to `target`, as Tab brings it.
+  tab(target) { this.doc.keys = true; target.focus(); return this.tip; }
 
   // ── the window that is open: null where none is
   get win() { return this.doc.querySelector("dialog"); }

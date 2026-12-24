@@ -946,16 +946,6 @@ BREAKAGES = {
         ([], "README.md", "A new release does not wait for\n   that restart:", "A new release relies on that\n   restart:"),
         ([], "README.md", "as [Deployment Rule](#deployment-rule) tells.", "as the section below tells."),
     ],
-    # The four tabs of the engines card as the owner's variants draw them (issue #298): the way out of the caravan drawn like
-    # ordinary content, and a rule of the copy on the NAS brought back after its block went in #715.
-    "test_engines_card_tabs_css": [
-        ([], "static/css/engines.css",
-         "  border: 1px solid color-mix(in srgb, var(--ui-bad) 40%, var(--ui-line)); border-radius: var(--ui-r3); }",
-         "  border: 1px solid var(--ui-line); border-radius: var(--ui-r3); }"),
-        ([], "static/css/engines.css",
-         ".engines-card-panel > .engines-machines {",
-         ".engines-card-panel > .engines-card-copy, .engines-card-panel > .engines-machines {"),
-    ],
     # Every program the controller runs needs a container decision, and a
     # module running a machine program must ask first: a new program without a
     # decision, and a module that stopped asking, must turn this red.
@@ -2204,6 +2194,9 @@ BREAKAGES = {
         ([], "rust/crates/admin/src/routes/openapi.json", '"summary": "This API as OpenAPI 3.1: every route, what it does, what it reads, who may call it",', '"summary": "",'),
         ([], "rust/crates/admin/src/routes/openapi.json", '"summary": "This API as OpenAPI 3.1: every route', '"summary": "UNSURE: This API as OpenAPI 3.1: every route'),
         ([], "docs/http-api.md", '| `GET /openapi.json` | open |', '| `GET /openapi.json` | admin |'),
+        # A page asks a route that was taken out of the program: the whole of a path, and the beginning of one a value follows.
+        ([], "static/js/engines-page.js", 'this.get("/api/engines/add",', 'this.get("/api/engines/uninstall",'),
+        ([], "static/js/engines-page.js", 'this.get("/api/engines/add",', 'this.get(`/api/engines/of/${adding.id}`,'),
     ],
     # A promise file keeps a day the program quoted as it was written (scripts/check_frozen_day_words.py). The intact tree is
     # green here, and that is the other half of the rule: a word of the run is right where the program computed the day
@@ -2244,8 +2237,8 @@ BREAKAGES = {
     # parts draw: a raw colour in a part's rule, and a class a part draws that nothing styles, must turn this red.
     "check_ui_tokens": [
         ([], "static/css/ui.css",
-         ".ui-row--live { background: color-mix(in srgb, var(--ui-good) 6%, transparent); }",
-         ".ui-row--live { background: #12301f; }"),
+         ".ui-win-foot:empty { display: none; }",
+         ".ui-win-foot:empty { display: none; color: #12301f; }"),
         ([], "static/js/ui-parts.js",
          'quiet: "ui-btn ui-btn--quiet"',
          'quiet: "ui-btn ui-btn--hush"'),
@@ -3004,10 +2997,6 @@ def main():
     guards.append("test_public_picture_text")
     # And the board's number and README's install step (issues #658, #709): words and a rule no check_*.py watches.
     guards.extend(["test_release_ship_scout", "test_readme_deployment_rule", "test_public_mirror_files"])
-    # And so is the look of the four tabs of the engines card (issue #298): a snapshot of the stylesheets, so like the boot guard it
-    # must be seen failing — a danger zone drawn as ordinary content is exactly the defect it exists to catch. Named here, because
-    # the glob above takes check_*.py only.
-    guards.append("test_engines_card_tabs_css")
     # And the /quants snapshot (#312): it is the only place that sees the size order of the legend, so
     # its pin must be watched going red, or the order is a promise nobody checks.
     guards.append("test_js_quants_page")

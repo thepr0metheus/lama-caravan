@@ -86,16 +86,16 @@ class PageInChrome:
     def window(self, width, height=900):
         self.chrome.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
 
-    def open(self, language):
-        """The page anew in `language`, its tour behind it, its words said."""
+    def open(self, language, asks=""):
+        """The page anew in `language`, its tour behind it, its words said. `asks`: what else its address asks, after an `&`."""
         c = self.chrome
         if self.language:
             c.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": self.language})
         source = f'localStorage.setItem("llamacppAdminLang", "{language}"); localStorage.setItem("caravanTourSeen:{self.controller.page}", "1");'
         self.language = c.call("Page.addScriptToEvaluateOnNewDocument", {"source": source})["identifier"]
         self.visits += 1
-        c.call("Page.navigate", {"url": f"{self.controller.url}?visit={self.visits}"})
-        self.wait(f"location.search === '?visit={self.visits}' && document.documentElement?.lang === '{language}' && ({self.drawn})")
+        c.call("Page.navigate", {"url": f"{self.controller.url}?visit={self.visits}{asks}"})
+        self.wait(f"location.search === '?visit={self.visits}{asks}' && document.documentElement?.lang === '{language}' && ({self.drawn})")
 
     def wait(self, what):
         for _ in range(500):

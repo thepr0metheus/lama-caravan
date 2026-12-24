@@ -37,7 +37,6 @@ impl FleetRoutes {
             ("/api/fleet/llama-update-status", Self::llama_update_status),
             ("/api/fleet/vllm", Self::vllm),
             ("/api/fleet/vllm/update-status", Self::vllm_update_status),
-            ("/api/fleet/llama-builds", Self::llama_builds),
             ("/api/topology/client-llama/configs", Self::configs),
             ("/api/topology/client-llama/list-cache", Self::list_cache),
             ("/api/topology/client-llama/cache-library", Self::cache_library),
@@ -138,11 +137,6 @@ impl FleetRoutes {
 
     fn vllm_update_status(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
         h.ok(&LlamaNode::of(app).vllm_update_status(&Asked::word(h, "hostId"))?);
-        Ok(())
-    }
-
-    fn llama_builds(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
-        h.ok(&LlamaNode::of(app).builds(&Asked::word(h, "hostId"))?);
         Ok(())
     }
 

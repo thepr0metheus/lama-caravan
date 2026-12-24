@@ -227,12 +227,12 @@ PINS = [
     ("viewer_and_fold", "", """await (async () => { const viewer = await Visit.open({ role: "viewer" }), v = await Visit.open(), hidden = () => v.doc.querySelectorAll('[data-t="engine-moves-hidden"]').length; await v.press("hide", "basalt"); const shown = hidden(); v.doc.press('[data-engine-ids-act="fold"]');
         return [shown, hidden(), viewer.lines, viewer.doc.querySelectorAll("[data-engine-moves]").length, viewer.caravan.calls.some(([, path]) => path.includes("engine-moves")), viewer.doc.querySelectorAll("[data-t=engine-ids-row]".replace("=", '="').replace("]", '"]')).length > 0,
                 v.lines, v.doc.querySelectorAll("[data-engine-moves]").length]; })()""",
-     said([1, 0, [], 0, False, True, [], 0]), "Полосу видит только администратор, остальным её и не читают; свёрнутый блок прячет и полосу, и «Показать скрытое»"),
+     said([1, 0, [], 0, True, True, [], 0]), "Полосу видит только администратор. Остальным ответ о версиях читают ради раскрытых строк. Свёрнутый блок прячет и полосу, и «Показать скрытое»"),
 
-    ("comes_with_the_table", "", """await (async () => { const visit = new Visit(new MadeUpCaravan()), drawn = [], paint = visit.page.paintIds.bind(visit.page), call = visit.page.moves.call; let let_go;
+    ("comes_with_the_table", "", """await (async () => { const visit = new Visit(new MadeUpCaravan()), drawn = [], paint = visit.page.paint.bind(visit.page), call = visit.page.moves.call; let let_go;
         visit.page.moves.call = async (path, o) => { await new Promise((done) => { let_go = done; }); return call(path, o); };
-        visit.page.paintIds = () => { paint(); drawn.push([visit.doc.querySelectorAll('[data-t="engine-ids-table"]').length, visit.lines.length]); };
-        const loaded = visit.page.load(); await settle(); const before = drawn.length; let_go(); await loaded; await settle(); return [before, drawn.every(([table, lines]) => table === 0 || lines === 3), drawn.at(-1)]; })()""",
+        visit.page.paint = () => { paint(); drawn.push([visit.doc.querySelectorAll('[data-t="engine-ids-table"]').length, visit.lines.length]); };
+        const loaded = visit.page.load(); await settle(); const before = drawn.filter(([table]) => table).length; let_go(); await loaded; await settle(); return [before, drawn.every(([table, lines]) => table === 0 || lines === 3), drawn.at(-1)]; })()""",
      said([0, True, [1, 3]]), "Полоса появляется вместе с таблицей: таблица ждёт её и потом никуда не сдвигается"),
 
     ("not_read", "", """await (async () => { const v = await Visit.open({ before: (c) => { c.refuse["/api/engine-moves"] = { error: "the caravan is silent", status: 500 }; } }), note = () => v.doc.querySelectorAll(".engine-moves-unread").map((p) => seen(p));
@@ -319,7 +319,7 @@ PINS = [
     ("each_word_apart", "", """(await Visit.open()).line("strata").hit(".engine-moves-words").querySelectorAll("bdi").map((b) => seen(b))""", said(["Strata", "v0.2.28", "v0.2.24", "v0.2.19", "2,6 ГиБ"]),
      "Имя, каждая версия списка и размер стоят в своём <bdi>: арабская строка не переставляет их"),
 
-    ("arabic_refusals", "", """await (async () => { const words = (await j("i18n/ar.js")).default, refusals = Object.entries(words).filter(([key]) => /^engine(Version|Machine|Removal|Move(?!s|Win))[A-Z]/.test(key));
+    ("arabic_refusals", "", """await (async () => { const words = (await j("i18n/ar.js")).default, refusals = Object.entries(words).filter(([key]) => /^engine(Version(?!Title|Stays|Last|Only)|Machine|Removal|Move(?!s|Win))[A-Z]/.test(key));
         return [refusals.length, refusals.filter(([, said]) => !/^[^{]*?[\u0600-\u06ff]/.test(said)).map(([key]) => key)]; })()""", said([19, []]),
      "Отказ страница вставляет целым предложением, и направление ему даёт первая буква: арабский начинается с арабского слова, а не с имени движка или машины"),
 

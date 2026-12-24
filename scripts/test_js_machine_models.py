@@ -349,10 +349,9 @@ eq([MachineModels.sizeWords([0]), MachineModels.sizeWords([null]), MachineModels
       LibraryLack.day(0), LibraryLack.day(undefined), LibraryLack.day("x")],
      ["16.11", "11/16", "11/16", "11/16", "", "", ""],
      "issue #155: the day in the page's language, Latin digits; a language nobody named is English; negative: no moment — no day made up");
-  eq([LibraryLack.short({ ...failedLack, version: "version: unknown" }), LlamaBuild.number("version: 9947 (abc1234)"), LlamaBuild.number(" b9950 "), LlamaBuild.number(null),
-      LlamaBuild.tag("version: 9947 (abc1234)"), LlamaBuild.tag("version: 0.8.0-dev (build 2744, commit 8642541b2)"), LlamaBuild.tag("b12854"), LlamaBuild.tag(null)],
-     ["did not load last time: wrong number of tensors (llama.cpp version: unknown, 11/16)", "9947", "b9950", "", "b9947", "b2744", "", ""],
-     "issue #155: a build by its number, as the chip says it — and by its tag, the chip's «b» before it (#429), of both forms of the line; negative: a line that names no number is said as the scout said it — never a number made up —, a version of a package is no line of a build, and none is none");
+  eq([LibraryLack.short({ ...failedLack, version: "version: unknown" }), LlamaBuild.tag("version: 9947 (abc1234)"), LlamaBuild.tag("version: 0.8.0-dev (build 2744, commit 8642541b2)"), LlamaBuild.tag("b12854"), LlamaBuild.tag(null)],
+     ["did not load last time: wrong number of tensors (llama.cpp version: unknown, 11/16)", "b9947", "b2744", "", ""],
+     "issue #155: a build by its tag, as the chip says it, of both forms of the line (#429); negative: a line that names no number is said as the scout said it — never a number made up —, a version of a package is no line of a build, and none is none");
   // Issue #429: what a machine's line of an engine says a start of it runs as (EngineStanding.runsAs, the board's chip of llama.cpp reads it
   // so): the version of its package in use there — the package's own, or chosen for the machine —, with no version of the package there
   // llama.cpp's build of before by its line; "" where the line says none.

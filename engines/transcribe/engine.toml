@@ -100,7 +100,7 @@ notes = """\
   library is compiled for the cards the machine has at the install: a card added later needs the version installed again"""
 
 # The newest release on 2026-11-30, by GitHub's archive of its tag and that archive's SHA-256 (two downloads on 2026-11-30 hashed to it):
-# offered on /engines beside the pin («Update…»), not taken — the pin is the build the machine runs, and a move is the owner's check of
+# offered to a new engine ID on /engines beside the pin, not taken — the pin is the build the machine runs, and a move is the owner's check of
 # its own (docs/engine-packages.md, «[[newer]]»). Its archive unpacks into transcribe.cpp-0.5.2, which the same steps build.
 [[newer]]
 version = "v0.5.2"

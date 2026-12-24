@@ -24,7 +24,7 @@ pub struct EngineInstalls<'app> {
 }
 
 impl<'app> EngineInstalls<'app> {
-    /// The scout that removes an installed version (`POST /api/engines/uninstall`): the one that first installed them. A removal says
+    /// The scout that removes an installed version (its `POST /api/engines/uninstall`): the one that first installed them. A removal says
     /// its own need and its own words, for the install leaves the controller and the removal stays (#715).
     pub const REMOVES: [u32; 3] = [2, 56, 0];
     /// A removal is answered once the version's folder is gone: thousands of files of a venv.

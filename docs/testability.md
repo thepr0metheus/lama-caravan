@@ -710,29 +710,6 @@ themselves.
 - `cloud-sign-in-ended`
 - `cloud-sign-in-wait`
 
-**comment**
-- `comment-cancel`
-- `comment-closed`
-- `comment-edit`
-- `comment-edit-form`
-- `comment-feed`
-- `comment-form`
-- `comment-form-close`
-- `comment-form-hint`
-- `comment-form-open`
-- `comment-item`
-- `comment-label`
-- `comment-machine`
-- `comment-none`
-- `comment-pin`
-- `comment-pinned`
-- `comment-pinned-list`
-- `comment-refusal`
-- `comment-remove`
-- `comment-submit`
-- `comment-text`
-- `comment-version`
-
 **confirm**
 - `confirm-accept`
 - `confirm-cancel`
@@ -777,13 +754,13 @@ themselves.
 - `disk-search`
 
 **engine**
-- `engine-catalog`
-- `engine-catalog-add`
-- `engine-catalog-delete`
-- `engine-catalog-editor`
-- `engine-catalog-note`
-- `engine-catalog-row`
-- `engine-catalog-save`
+- `engine-edit`
+- `engine-edit-close`
+- `engine-edit-name`
+- `engine-edit-note`
+- `engine-edit-refusal`
+- `engine-edit-save`
+- `engine-id-adding`
 - `engine-id-custom-command`
 - `engine-id-custom-engine`
 - `engine-id-custom-exact`
@@ -828,6 +805,7 @@ themselves.
 - `engine-id-new-close`
 - `engine-id-reassign`
 - `engine-id-reassign-close`
+- `engine-id-unadded`
 - `engine-id-version-none`
 - `engine-id-write`
 - `engine-ids`
@@ -835,12 +813,15 @@ themselves.
 - `engine-ids-adapter-status`
 - `engine-ids-assemblies`
 - `engine-ids-commands`
+- `engine-ids-count`
 - `engine-ids-delete`
+- `engine-ids-detail`
+- `engine-ids-find`
+- `engine-ids-find-clear`
 - `engine-ids-fold`
+- `engine-ids-hit`
 - `engine-ids-install`
-- `engine-ids-launch`
 - `engine-ids-launch-badge`
-- `engine-ids-launch-detail`
 - `engine-ids-launch-edit`
 - `engine-ids-launch-open`
 - `engine-ids-launch-warn`
@@ -850,12 +831,16 @@ themselves.
 - `engine-ids-note`
 - `engine-ids-number-note`
 - `engine-ids-offered`
+- `engine-ids-offers`
 - `engine-ids-reassign`
 - `engine-ids-refusal`
 - `engine-ids-row`
 - `engine-ids-rule`
 - `engine-ids-table`
+- `engine-ids-toggle`
 - `engine-ids-weight-formats`
+- `engine-install`
+- `engine-install-close`
 - `engine-install-copy`
 - `engine-install-copy-failed`
 - `engine-install-link`
@@ -879,8 +864,10 @@ themselves.
 - `engine-moves-hidden`
 - `engine-moves-line`
 - `engine-moves-unread`
+- `engine-offers`
 - `engine-offers-changed`
 - `engine-offers-check`
+- `engine-offers-close`
 - `engine-offers-decline`
 - `engine-offers-empty`
 - `engine-offers-list`
@@ -888,9 +875,15 @@ themselves.
 - `engine-offers-refusal`
 - `engine-offers-row`
 - `engine-offers-take`
-- `engine-package`
 - `engine-remove`
 - `engine-remove-close`
+- `engine-row-add`
+- `engine-row-broken`
+- `engine-row-commands`
+- `engine-row-edit`
+- `engine-row-foot`
+- `engine-row-part`
+- `engine-row-source`
 - `engine-shelf`
 - `engine-ticks-all`
 - `engine-ticks-cancel`
@@ -902,61 +895,18 @@ themselves.
 - `engine-tile-menu`
 - `engine-tile-name`
 - `engine-tile-said`
+- `engine-tip`
+- `engine-version`
+- `engine-version-close`
+- `engine-version-remove`
+- `engine-version-window`
+- `engine-versions-said`
 
 **engines**
-- `engines-card`
-- `engines-card-act`
-- `engines-card-band`
-- `engines-card-band-note`
-- `engines-card-danger`
-- `engines-card-note`
-- `engines-card-offer`
-- `engines-card-panel`
-- `engines-card-params`
-- `engines-card-params-open`
-- `engines-card-provenance`
-- `engines-card-remove`
-- `engines-card-tab`
-- `engines-card-trial`
-- `engines-card-versions`
-- `engines-frozen`
-- `engines-frozen-why`
-- `engines-group`
 - `engines-incidents`
 - `engines-incidents-count`
 - `engines-incidents-open`
-- `engines-job-filter`
-- `engines-list`
-- `engines-list-none`
-- `engines-machine`
-- `engines-machines`
 - `engines-page`
-- `engines-runtime`
-- `engines-runtime-move`
-- `engines-search`
-- `engines-trial-box`
-- `engines-trial-gate`
-- `engines-trial-lines`
-- `engines-trial-stage`
-- `engines-trial-why`
-- `engines-version-delete`
-- `engines-version-error`
-- `engines-version-foot`
-- `engines-version-ids-hint`
-- `engines-version-ids-link`
-- `engines-version-in-use`
-- `engines-version-machine`
-- `engines-version-newer`
-- `engines-version-note`
-- `engines-version-refusal`
-- `engines-version-row`
-- `engines-version-takes`
-- `engines-version-trial`
-- `engines-version-trial-caches`
-- `engines-version-trial-figures`
-- `engines-version-trial-row`
-- `engines-version-trial-run`
-- `engines-version-why`
 
 **fit**
 - `fit-grid`
@@ -1166,15 +1116,6 @@ themselves.
 - `live-window`
 
 **llama**
-- `llama-build-archive`
-- `llama-build-archive-row`
-- `llama-build-job`
-- `llama-build-latest`
-- `llama-build-move`
-- `llama-build-now`
-- `llama-build-panel`
-- `llama-build-restore`
-- `llama-build-update`
 - `llama-package-chip`
 
 **login**
@@ -1578,6 +1519,8 @@ themselves.
 - `params-eid`
 - `params-eid-link`
 - `params-eid-none`
+- `params-engine-all`
+- `params-engine-only`
 - `params-list`
 - `params-page`
 - `params-page-note`
@@ -2783,107 +2726,41 @@ group on; a refusal of that press appears in `on-demand-cell-note`. An assembly 
 
 The new-cell wizard (1.3.638, `add-model.js`) and all its `add-model-*` hooks are gone (issue #11, the owner: "давай эту 'New cell' полностью уберем и окно это тоже уберем"); a stopped configuration's Start runs a model again, and the cell editor's form (remote-cells.js `CellForm`, the runner tabs of llama-edit.js) is where a runner is added and started. The launch builder's config of a cell to be is assembled from data (launch-config.js `LaunchConfig.of`, issue #198 — no form fill, no window, no hooks of its own). The cell window's editor of the settings draws a `cell-settings-star` on each row (`aria-pressed`; data-t-id `<cell>:<FIELD>`).
 
-## /engines: the list and the card
+## /engines: the table of engine IDs
 
-Since issue #227 (variant А «Список и карточка», the owner's choice of 2026-11-21) `engines-page` holds `engine-catalog` — the list at the left
-and the card of the chosen engine at the right. The list is `engines-list`: the search `engines-search` (it finds by the name, the id, the
-notes and the jobs, every word), the jobs `engines-job-filter` (`data-t-id` = a job of `contract/model_jobs.json`, or `all`; `aria-pressed` on the
-chosen one; a job no engine does is not offered, the chosen one stays), and the groups `engines-group` (`data-t-id` = `own` — the caravan's own
-engines, `foreign` — the engines next to the cells the registry marks `engineCell`, `group` — a catalog group with no runner; a group the search
-leaves empty is not drawn, and `engines-list-none` says when nothing is left). Each row is still `engine-catalog-row` (`data-t-id` = the engine's
-id, `data-t-state` = `selected` on the one the card shows; since #499 the choice is written into the address as `?engine=<id>`, replaced and
-not pushed): its name chooses the engine (`aria-current`), its jobs stand under it, at its right on how many machines it stands — since #499 a
-mark per machine and the figure, «●○● 2/3» (● where it stands, ○ where not, the machines by their names; past six machines the figure alone),
-the words «on 2 of 3 machines» and the machines' names in its hover; only once the machines are read: no figure is drawn where none is known
-—, and for an admin the arrows move it past the neighbours of its group in the shared order, and it is dragged within its group.
-`engine-catalog-add` adds a catalog group, as before.
+Since issue #760 `engines-page` holds three blocks from the top: the incidents `engines-incidents`, the table `engine-ids` and the endings of
+weights `weight-endings`. The list of engines and the card under them are gone, and what they said is in a row of the table, opened.
 
-The card is `engines-card` (`data-t-id` = the engine's id; `data-t-state` = `engine`, or `adding` while it is the form of a new group). Its
-passport says the icon, the name, its jobs and its notes — `engines-card-note`, `data-t-state` = `said` (the owner's) or `default` (the engine's
-own description), absent when it has none. Its band `engines-card-band` says where it stands (`data-t-state` = `reading`, `failed`, `none` —
-no machine at all, `stands`, `absent` — on none of them, `unknown` — an engine no report of a machine says, `group` — a catalog group, which
-runs nowhere); it has no main button yet. Its tabs are `engines-card-tab` (`data-t-id` = `machines`, `params`, `comments`, `about`) over one
-`engines-card-panel` (`data-t-id` = the tab shown); the `comments` tab carries how many comments the engine has (`ui-tab-count`) once its feed
-is read, and no figure before. Since #298 `machines` holds first the comments pinned on the engine, `comment-pinned-list` with a
-`comment-pinned` each (`data-t-id` = the comment's id; the words, then «— author · day · about version …»; absent while none is pinned or the
-feed is not read), then the table `engines-card-versions` (`data-t-state` = `reading`, `failed` or `read` — while the reading goes or failed,
-its own words stand in its place, not an empty table; `no-package` — since #499 an engine of no package, Ollama, LM Studio, a typed command,
-says so in one line instead of a table of «no package» on every machine): a body `engines-version-machine` per machine the controller asked (`data-t-id` = the
-machine's id; since #306) with a row `engines-version-row` per version the machine holds (`data-t-id` = the machine's id, `data-t-state` =
-that version's install state), or one row `absent` — asked, and the machine holds no package — or `silent` — its scout says nothing of its
-packages —; under the table `engines-card-offer` (below), then `engines-machines` (machine-engines.js MachineEngines;
-`data-t-state` = `reading`, `read` or `failed`; since #499 the card draws it only for an engine a machine's report says — llama.cpp, PrismML,
-the engines next to the cells —, and of any other engine draws neither the block nor its `unknown` sentence: the table above says where it stands)
-with a section `engines-machine` per machine of the fleet (`data-t-id` = the machine's id, `data-t-state` = `stands` or `absent`): the engine's
-part of the block the board's card draws — the caravan's strip `node-caravan` for llama.cpp (without the board's ⇪: the build panel's
-`llama-build-update` is the one update button there, #309) and under it, on a machine that holds a version of
-llama.cpp's package whole (#229), the line `engine-package` (`data-t-id` = the machine's id, `data-t-state` = what its assemblies start on:
-`chosen`, `pin`, `missing`, `none` or `unreadable`) and no panel; on the board the same machine's build chip is `llama-package-chip`
-(`data-t-state` the same words) with no ⇪; on a machine of the build of before alone the build panel `llama-build-panel`
-(`data-t-id` = the machine's id, `data-t-state` = `none`, `ok`, `building` or `failed`; rows `llama-build-now` and `llama-build-latest`
-(`data-t-state` = `reading`, `read` or `failed`), the button `llama-build-update`, the job's words `llama-build-job` (`data-t-state` = the
-panel's), the earlier builds `llama-build-archive` (`data-t-state` = `unread`, `reading`, `read` or `failed`) with a row
-`llama-build-archive-row` each (`data-t-id` = the build's id, `data-t-state` = `now` for the build the machine runs, which says so instead of
-a button, or `earlier`) and a button `llama-build-restore` on each earlier one (`data-t-id` = the build's id), and and the way to the package `llama-build-move`, its words only since #715: an agent installs the version), the strip `engines-runtime` of the runtime the
-scout installed apart for PrismML (`data-t-id` = `<machine>:<engine>`, `data-t-state` = `installed`; its release beside the name — or that
-the binary is one of the scout's own settings — and the archive it came from under it; never the server's `--version` output), under it
-the way to the package `engines-runtime-move` (its words only since #715), and on a machine PrismML's package holds
-the line `engine-package` instead of them (#229), an engine's
-group `node-engine` with its shelf for Ollama and LM Studio — with the same levers, acts and reserves, and the engines' RAM/VRAM patched live
-between redraws. `params` says how many parameters the engine carries (`engines-card-params`, `data-t-state` = `bound` or `none`; since #298
-a `none` engine says it in a framed emptiness; since #651 the count is the commands of the aliases on the engine's IDs, and while the
-list of IDs is on its way the state is `reading`, where it did not come `failed` with the controller's words, never a figure) and goes to
-its parameters on /params, the list narrowed to the engine (`engines-card-params-open`); `comments` is the engine's comment feed (below); `about` is the passport
-`engines-card-provenance` of where the engine came from (since #298), then the editor `engine-catalog-editor` of its name and notes, then the
-danger zone `engines-card-danger` with the way out. The versions past the package's own (#306) are below; since #715 no «Update…» stands
-there: an agent installs a version, by the words of «Install an engine» (#714).
+`engine-ids` (`data-t-state` = `asking`, `read` or `failed`; `data-t-fold` = `open` or `folded`) has in its head the fold `engine-ids-fold`, the
+count `engine-ids-count` (a status: how many IDs there are, or how many a search found), the search `engine-ids-find` and an administrator's
+`engine-ids-install` and `engine-ids-new`. Under it `engine-ids-note` stands where there is no table to show or an old one (`data-t-state` =
+`reading`, `failed`, `unread` — a later reading failed, the table is of the one before —, `empty`, `nothing` — the search found no row, with
+`engine-ids-find-clear`), and `engine-ids-refusal` says why the order of the rows was not written.
 
-Since #298 the passport `engines-card-provenance` (`data-t-state` = `said`) draws the licence, who added the engine and when, the link it was
-read from with its tag and commit, each licence agreed to and how the engine came, as the rows of a `<dl>`; it emits no hooks of its own — the
-values are words and one `<a>`. The zone `engines-card-danger` holds an admin's `engines-card-remove` («Remove from the caravan», it asks
-first) and, of a catalog group the caravan made, `engine-catalog-delete`; a registered runner and a link package have none.
+A row is `engine-ids-row` (`data-t-id` = the number, `data-t-state` = `open` or `shut`). A press anywhere on its line opens or shuts it; the
+keyboard has the arrow `engine-ids-toggle` (`data-t-id` = the number, `aria-expanded`). While a search picks the rows no row can be dragged, and
+a row found by its engine's note alone says the piece of the note in `engine-ids-hit`. The note on an engine is the tip `engine-tip`
+(`data-t-id` = the engine's id) under the mouse over the engine's name, or beside the arrow that has the keyboard; one tip stands at a time, and
+Escape puts it away.
 
-The copy of the version on the NAS (`engines-copy` and its parts, #225) went with the install in #715: the caravan keeps no copy.
+An opened row is `engine-ids-detail`, with a part `engine-row-part` for each thing it has to say (`data-t-id` = `note`, `server:<machine>` — the
+server of Ollama or LM Studio on that machine, drawn by the board as `node-engine` with its levers and its models —, `server` — why there is none
+to show —, `launch` — an ID with its own launch line —, `versions`):
 
-Since #224 the list's groups (`engines-group`, `data-t-id`) are `stands` — added and on a machine by a report, an install of its package or a
-saved assembly —, `nowhere` — added and on none, said only of a picture that came —, `added` — added, the machines not read yet —, `catalog` —
-in the catalog, not added —, `foreign` and `group`; the list's head `engines-add-link` («＋ Add by link») went with #715. The band's `data-t-state` adds `catalog`,
-`nowhere`, `stands` and `unreadable` (a package by link that no longer reads), and its one main button `engines-card-act` (`data-t-id` =
-`add`, an admin's: «Add to the caravan…», which asks in the confirm window first, with the licence where the program says one). `machines` begins with `engines-card-versions`, an
-`engines-version-row` per version of the engine's package a machine reports (`data-t-state` = the install's state). `about` begins with
-`engines-card-provenance`: the licence, who added the engine and when (or that it stood on the caravan before), the link and commit, the
-licences agreed to, and `engines-card-remove`. The states of an engine (#227, second round): the band's `data-t-state` adds `installing` and `trial-failed` (its button
-`engines-card-trial`, `data-t-id` = machine:version), and `engines-card-band-note` (`data-t-state` = `newer`, `frozen`, `aside`) under the band of
-where it stands, and no button: an agent installs a version (#714, #715). Under a version's row: a failed trial's `engines-version-trial-row` › `engines-trial-box`
-with `engines-trial-stage` (`data-t-state` = `health`, `ask`, `answer`, `download`), `engines-trial-why`, `engines-trial-gate`, `engines-trial-lines`.
-At a machine's foot: `engines-version-newer` (`data-t-id` = the version; with no state and no button since #715); the frozen package's
-`engines-frozen` with `engines-frozen-why` heads the tab, said there once. The window «＋ Add by link» (`engine-add-*`) and its guide went with #715: an agent installs an engine.
+- the note has `engine-row-edit` («Edit…», or «Write…» where there is none); `engine-row-broken` over it says why a package does not read;
+- the launch has `engine-ids-launch-edit`, and `engine-ids-launch-open` where the adapter waits to be checked; both open `engine-id-launch`;
+- a version is `engine-version` (`data-t-id` = the version; `data-t-state` = why it stays: `builds`, `runs`, `named`; or what goes with it:
+  `free`, `absent`, `partial`, `left`), with `engine-version-remove` where it can go; `engine-versions-said` says what is not known of them;
+- the last line is `engine-row-foot`: the jobs, the licence, `engine-row-source`, `engine-row-commands` (the way to /params?engine=…), and
+  `engine-row-add` where the engine is not added to the caravan.
 
-Since #306 a version of the table marks where the machine's assemblies start on it, `engines-version-in-use` (`data-t-state` = `chosen` —
-the version chosen for the machine — or `pin` — no choice, the package's version), and a failed install says its error in
-`engines-version-error`. An admin's row has `engines-version-delete` (on
-one not in use and not being installed, and since #481 on the version in use when the machine holds no other and keeps no assembly of the
-engine; it asks in the danger window; since #649 it stands off, with why on it, where an engine ID takes the version), `data-t-id` =
-`<machine>:<version>`. Since #649 an installed version says who takes it, `engines-version-takes` (`data-t-id` = `<machine>:<version>`,
-`data-t-state` = `taken` — the IDs are named —, `none` — no ID takes it — or `unread` — the list of IDs was not read, so nobody is claimed
-to take or not to take it), and there is no «Use» and no «Follow the package's version» any more: the version is the engine ID's choice.
-Under the table `engines-version-ids-hint` says so, with `engines-version-ids-link` to the block «Engine IDs». A version whose trial failed has the removal in its box,
-refused there too while assemblies of the engine stand on it. Under a machine's rows,
-`engines-version-foot` (`data-t-id` = the machine's id) holds `engines-version-note` (`data-t-state` = `missing` — a chosen version the
-machine does not have whole: its starts are refused — or `none` — the package's version is not installed there whole and no other is chosen: its starts are refused;
-for an admin, why the version in use has no removal: `held` — assemblies on this machine start on it, named — or `asking` / `failed` — the
-machines are being read, or could not be).
-A refusal of an act stands above the table, `engines-version-refusal`, in the scout's words. Since #223 a version installed whole has its trial
-on that machine in its row, `engines-version-trial` (`data-t-id` = `<machine>:<version>`, `data-t-state` = `running`, `passed`, `failed`,
-`refused`, `none` — no trial run yet —, `cannot` — the machine's scout runs no trial —, `unreadable` — its record does not read), with
-`engines-version-trial-figures` for what a trial weighed (a figure it did not weigh said as not weighed) and `engines-version-trial-caches`
-for the caches it saw grow, in the scout's words — a model it downloaded by itself, or a growth allowed (a compiler's kernels, pip's
-wheels); an admin's row has
-`engines-version-trial-run` («Run the trial», «Run the trial again»; `data-t-id` = `<machine>:<version>`; off while a trial runs on the
-machine or the machine is away). The form's runner tabs (`cell-remote-runner-tab`) of a machine hold back, disabled with the gate's words in
-their tip, an engine whose version's trial failed there and an engine added by link not passed yet — the tab the form is on stays its own. `engines-card-offer` (`data-t-state` =
-`frozen` — its reason in its words —, `tags`, `newer` — the versions the package names past its pin, with their days —, `catalog` — none
-named) says what the package offers. The window «Update…» (`engine-update-*`) and its guide went with #715.
+A viewer has the same rows and parts with none of the buttons that write. Which rows are opened is the page's own: neither the address nor the
+controller keeps it, and a drawing does not shut them. `/engines?engine=<id>` opens the first row of that engine and brings it on the screen.
+
+The windows of a row: `engine-edit` (`engine-edit-name`, `engine-edit-note`, `engine-edit-save`, `engine-edit-refusal`) and
+`engine-version-window`, which asks before one version is deleted, with the notes, the refusal and the buttons of the strip's windows (below).
+In `engine-id-new` an engine that is not added is offered too, the last of them: `engine-id-adding` then asks for the consent to its licence, and
+`engine-id-unadded` says that the ID was made and the engine was not added, with why.
 
 Over the table of the block «Engine IDs» stands the strip `engine-moves` (issue #760; for an administrator, once both are read). A line of it is
 `engine-moves-line` (`data-t-id` = the engine's id; `data-t-state` = what it says: `move` — builds on old versions, `offers` — the same while an
@@ -2896,27 +2773,9 @@ no list) and `engine-remove`. In both a row is `engine-ticks-row` (`data-t-id` =
 build, `free`, `absent`, `left`, `partial`, `builds`, `runs` or `named` of a version), the row that ticks all is `engine-ticks-all` (`all`, `some`, `none`),
 a note is `engine-ticks-note`, a refusal `engine-ticks-refusal`, and the buttons are `engine-ticks-cancel` and `engine-ticks-do`.
 
-The comment feed (comment-feed-view.js CommentFeedView, issue #226 — one view for every subject a feed is kept on, an engine's now) is
-`comment-feed` (`data-t-id` = `<kind>:<subject>`, e.g. `engine:llama-server`; `data-t-state` = `reading`, `failed` — its words in it —, `empty`,
-`some`). Since #298 (variant А «Лента первой, форма по кнопке») the comments come first, and where the account may add (the controller's
-`mayAdd`) the way to write stands last: a button `comment-form-open`, and in its place once opened the form `comment-form` — `comment-text`
-(its words, at most the controller's limit), `comment-version` and `comment-machine` (what it is about — both optional; the machine chosen
-among the fleet's, by its id), `comment-submit` and the quiet `comment-form-close` that folds it away; the form stays open while it holds
-words typed and not sent or answers a refusal. An empty feed names its emptiness `comment-none` and says under it what belongs there
-(`comment-form-hint`, with the button). An account that may not add has no button — a viewer with no word of it, a full feed or a subject the
-caravan no longer knows with `comment-closed` (`data-t-state` = `full` or `unknown`). `comment-refusal` says what the last write was refused
-with, in the controller's
-words (`data-t-state` = `said`; empty while there is none). Each comment is `comment-item` (`data-t-id` = its id, `data-t-state` = `pinned`
-or `plain`; the pinned first, then the newest first) with its author, its moment (`<time datetime>`), «edited …» after an edit, its labels
-`comment-label` (`data-t-id` = `version` or `machine`, the machine by its name) and — only where the controller says this reader may change
-it (`mayChange`: its author or an admin) — `comment-pin` (Pin / Unpin), `comment-edit` and `comment-remove` (it asks first). An edit opens
-`comment-edit-form` (`data-t-id` = the comment's id) in its place, with the same fields and `comment-cancel`. `comment-none` names a read feed
-that has no comments, in the middle of the tab (#298).
-
-Above the list and the card stands `engines-incidents` (engines-incidents.js EnginesIncidents): `engines-incidents-count` is the caravan's
-incident counter (`data-t-state` = `some`, `none`, or `unknown` with a dash while the monitor has not answered), and `engines-incidents-open` opens
-the incidents as the bar's "⚠" does — the board's own card and modal, whose list `board-incidents-list` this page keeps too, parked hidden until
-the modal takes it.
+In the block of the incidents `engines-incidents-count` is the caravan's incident counter (`data-t-state` = `some`, `none`, or `unknown` with a dash
+while the monitor has not answered), and `engines-incidents-open` opens the incidents as the bar's "⚠" does — the board's own card and modal, whose
+list `board-incidents-list` this page keeps too, parked hidden until the modal takes it.
 
 ## The hardware map: an array's panel
 

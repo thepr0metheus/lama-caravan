@@ -168,7 +168,7 @@ notes = """\
   installed again. The compile takes every core and its memory for its minutes: install while the machine has room"""
 
 # The newest build on 2026-11-30, not installed by the caravan: GitHub marks every build tag a pre-release, and the newest release is
-# v1.1.0, the pin. «Update…» on /engines lists the repository's tags for a machine and installs one beside the pin (#306); a move of the
+# v1.1.0, the pin. An agent installs a version beside the pin (#714); a move of the
 # pin is a step of its own, checked with the owner (docs/engine-packages.md, «[[newer]]»).
 [[newer]]
 version = "b12854"

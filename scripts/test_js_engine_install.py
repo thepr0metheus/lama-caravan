@@ -63,7 +63,7 @@ const refusal = (status, message) => Object.assign(new Error(message), { status,
 let admin = true;
 const ids = new EngineIds({ call, admin: () => admin });
 await ids.load();
-const view = new EngineIdsView(ids, { engineName: (id) => id });
+const view = new EngineIdsView(ids);
 
 // 1. «Поставить движок» stands left of «＋ Айдишник», for the administrator alone.
 const head = view.html();
@@ -79,7 +79,7 @@ admin = true;
 
 // 2. The row of E34 says what waits and has «Принять команды»; E1 (no offers) and E35 (one of no command, one taken) have neither.
 const html = view.html();
-const rowOf = (number) => html.slice(html.indexOf(`data-t="engine-ids-row" data-t-id="${number}"`), html.indexOf('</tr>', html.indexOf(`data-t="engine-ids-row" data-t-id="${number}"`)));
+const rowOf = (number) => html.split('<div class="engine-ids-row"').find((row) => row.includes(`data-t="engine-ids-row" data-t-id="${number}"`));
 assert.ok(rowOf('E34').includes('data-t="engine-ids-offered" data-t-id="E34"'), 'the row says its offers');
 assert.ok(rowOf('E34').includes('Агент предложил 2 команды'), 'two waiting offers carry a command: taken, declined and «none» are not counted');
 assert.ok(rowOf('E34').includes('data-t="engine-ids-offers" data-t-id="E34"') && rowOf('E34').includes('Принять команды'), 'the row has «Принять команды»');

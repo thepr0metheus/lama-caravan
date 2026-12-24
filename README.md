@@ -638,7 +638,7 @@ caravan stands under it — so its card says what starts; a set of values alone 
 conversation scrolls inside the stage. While an assembly starts, its facts say that it starts and no figure of it: how far the start has got stands
 in the path, under Power, and what it does now — its model copied, the assembly starting, its model loading — on its row of the list.
 
-The ＋ on the engine step opens the engine catalog, `/engines`; a search of the settings that finds nothing offers «Add alias», which
+The ＋ on the engine step opens the table of engine IDs, `/engines`; a search of the settings that finds nothing offers «Add alias», which
 opens `/params`, the dictionary of the settings. Each alias has an editable name, one group and an optional operator comment. Drag groups to reorder them.
 Move an alias by dragging it onto a group or using its ⋯ menu. A star puts the alias in Favorites at the top of
 the dictionary. Assembly Settings uses the same star. See [the alias dictionary](docs/params.md) for package
@@ -664,34 +664,33 @@ An agent can also save a parameter set for one engine.
 For a linked engine with its own `[start]` line, Assembly Settings shows the fields that line uses.
 The operator can set `ENV` and can enter `EXTRA_ARGS` when the line includes `{extra}`.
 
-The engine catalog holds the shared order,
-custom groups and parameter mappings: at its left the list of engines — a search, the jobs they do, and the groups (added and on the
-machines, added and installed nowhere, in the catalog and not added yet, the third-party engines the user installs, the custom groups)
-with on how many machines each stands where the machines report it —, at
-its right the card of the chosen engine: its icon, name, jobs and notes, a line that says where it stands, and the tabs «Machines and
-versions» (the comments pinned on the engine first, then a section per machine of the fleet with the engine's part of the board's card — the
-caravan's llama.cpp strip, the release and archive of the PrismML runtime the scout installed, or the engine found on the machine with the
-models it holds that no assembly serves — and the same levers, shelves and reserves; the block moved here from the machine page,
-2026-11-17), «Parameters» (the way to its column on `/params`), «Comments» (what people wrote about the engine: who, when, the words and,
-when said, the version or the machine it is about; everyone signed in but a viewer adds one, its author or an admin edits, pins or deletes
-it) and «Description» (its name and notes). Above
-them stand the caravan's incidents — the count of slow or failed requests through its ports in the last day and the way into
-their list, the board's own card and modal (they moved here from the machine page the same day).
-An admin can set the engine's icon in «Description». Choose one emoji or upload a square PNG, WebP,
-or SVG up to 64 KiB. PNG and WebP must be static and at most 2048 pixels per side. The controller rasterizes SVG. The override
-survives installs and updates. «Use package icon» clears the override. The passport, build path, model lists, and `/params` show
-the resulting icon, or ◌ if the engine has none.
-An agent installs an engine, not the caravan (#714, #715): «Install an engine» in the block «Engine IDs» asks for the machine and the
-project on GitHub and writes the words a person copies to an agent. An admin adds an engine of the catalog to the caravan from its card,
-«Add to the caravan…»: the window shows its licence, and the caravan records who agreed to it and when. An added engine has a column on
-`/params`; one leaves the caravan once no machine has a version of it. An engine added by a link before #715 stays added and is read as it
+The page of the engines, `/engines`, holds three blocks (#760): the caravan's incidents — the count of slow or failed requests through
+its ports in the last day and the way into their list —, the table «Engine IDs», and «Weight endings», the endings the caravan takes for
+files of weights. An engine ID, such as `E33`, names an engine and its version, and an assembly stands on one. A row of the table says how
+many assemblies took the ID, how many commands the parameter dictionary has for it, and which machines lack its version. One search over
+the table takes the number, the name, the version, the job and the words of the engine's note. Drag the rows to set the order: it is the order of
+the tabs on `/params`.
+
+A press on a row opens it, and all there is to know of the engine stands there: the note on it, whole; the server of Ollama or LM Studio on
+the machine, with its switch, its models and the memory they hold; the launch line of an ID that has one of its own; the versions on the
+machines, each with its engine IDs, its assemblies and its size; the job, the licence, the project the version came from, and the way to the
+engine's commands on `/params`. The note also shows under the mouse on the engine's name, and on `/models`, `/hf` and a machine's page.
+«Edit…» in an opened row changes an engine's name, its note and its icon: one emoji, a PNG, WebP or SVG picture of up to 64 KiB, or the
+address of a picture. A picture must be static and at most 2048 pixels per side; the controller keeps its middle square. The icon
+survives installs and updates, and «Use package icon» clears it. The table, the build path, the model lists and `/params` show the resulting
+icon, or ◌ if the engine has none.
+
+An agent installs an engine, not the caravan (#714, #715): «Install an engine» over the table asks for the machine and the
+project on GitHub and writes the words a person copies to an agent. An admin adds an engine of the catalog to the caravan in its opened row,
+«Add to the caravan…», or by the window «＋ Engine ID», which offers the engines not added yet too: the question shows the licence, and the
+caravan records who agreed to it and when. An engine added by a link before #715 stays added and is read as it
 was; «＋ Add by link», «Install on a machine…», «Update…» of an engine and the copy of its version on the NAS went with #715.
 Once a newer version of an engine stands on the machines, a line over the engine IDs offers an admin to move its assemblies there all at
 once: the window names every setting the new version has no command for, nothing that runs is stopped, and the move can be taken back.
-The same line deletes the old versions no assembly needs, their folders together with their engine IDs (#760).
-A ✓ marks a registered Caravan integration, protected from deletion; adding a group documents it and
-adds it to the machine's engine row without installing or connecting a launcher. The two machine groups follow the shared order internally.
-An assembled launch and its separate draft survive the trip to the catalog and back.
+The same line deletes the old versions no assembly needs, their folders together with their engine IDs. «Delete version…» in an opened row
+deletes any one version nothing needs, the engine's only one too, and a folder whose install failed. An engine whose last engine ID is
+deleted leaves the table; its note stays, and «＋ Engine ID» brings it back.
+An assembled launch and its separate draft survive the trip to `/engines` and back.
 
 A new assembly starts from «＋ Add model» on a machine: a wizard asks what the model is for, lists the
 models of that job with the context each was trained with and what it would weigh with its cache,
@@ -738,7 +737,7 @@ shows their paths and any reported sizes.
 ## Tested versions
 
 The versions the caravan has been checked with. An engine's version is the one its package pins
-(`engines/<id>/engine.toml`): the version /engines installs unless the operator chooses another.
+(`engines/<id>/engine.toml`): the version an engine ID «by package» stands on.
 *Last checked* gives the day of the last record of each version on the development fleet or in CI, and
 what it showed; "not checked since" names the day of the last one.
 
@@ -1365,9 +1364,10 @@ and `scripts/install-llama.sh` are gone). An assembly of llama.cpp starts only o
 this package the machine has installed whole — the one chosen for it, else the one this package
 pins; with none the start is refused in words that point to `/engines` (#424).
 The build of before (`~/llama.cpp`) is never a start's place. While the machine holds no version
-of the package, that build still has its own rebuild: «Update…» in llama.cpp's part of the machine
-on `/engines` runs the scout's `update-llama.sh` (`rust/crates/scout/scripts/`) in the background,
-and every build it makes stays in the machine's archive for «Restore». Once the machine holds a
+of the package, that build still has its own rebuild: ⇪ beside it on the machine's strip of the board
+runs the scout's `update-llama.sh` (`rust/crates/scout/scripts/`) in the background, and every build it
+makes stays in the machine's archive: when assemblies crash on a fresh one, the board offers to put the
+last good one back. Once the machine holds a
 version of the package, both of those refuse it, and the owner chose to keep the code anyway
 (#425–#427 closed as not needed).
 

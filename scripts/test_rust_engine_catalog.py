@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Catalog routes on a disposable controller: persistence, protected identities and viewer permissions."""
+"""Catalog routes on a disposable controller: persistence, the order saved before, the doors that went and viewer permissions."""
 import base64
 import json
 import os
@@ -13,6 +13,10 @@ ROOT = Path(__file__).resolve().parent.parent
 
 class EngineCatalogApi:
     """Use the same isolated controller fixture as API conformance, with no real scout."""
+
+    #: The doors whose buttons stood in the lower part of /engines and went with it (issue #760): a page open since before is told so.
+    GONE = (("POST", "/api/engine-catalog/order"), ("POST", "/api/engine-catalog/remove"), ("POST", "/api/engines/remove"),
+            ("POST", "/api/engines/uninstall"), ("GET", "/api/fleet/llama-builds"))
 
     def ask(self, method, path, body=None, status=200):
         answer = self.controller.ask(method, path, body)
@@ -54,10 +58,9 @@ class EngineCatalogApi:
         ids = [row["id"] for row in base["engines"]]
         assert all(row["registered"] for row in base["engines"])
         original_icon, override_image = self.icons()
-        self.ask("POST", "/api/engine-catalog/remove", {"id": "llama-server"}, status=400)
+        for method, path in self.GONE:
+            self.ask(method, path, {"id": "vortex", "engine": "whisper"} if method == "POST" else None, status=404)
         order = ["vortex"] + list(reversed(ids))
-        self.ask("POST", "/api/engine-catalog/order", {"order": order})
-        self.ask("POST", "/api/engine-catalog/order", {"order": ["vortex"]}, status=400)
         entry = {"id": "u-vortex", "label": "My scale", "help": "As entered", "group": "tabChat",
                  "kind": {"type": "number", "min": 0, "max": 10}, "memory": False,
                  "carriers": {"vortex": {"args": ["--scale", "{v}"]}}}
@@ -74,6 +77,7 @@ class EngineCatalogApi:
         saved.setdefault("launchSets", {})["s-vortex"] = {"id": "s-vortex", "name": "Scale", "source": "owner", "values": {"u-vortex": 2}}
         legacy_context = {"id": "context", "group": "tabContext", "kind": {"type": "integer", "min": 0, "max": 10485760}}
         saved["paramEntries"]["context"] = {**legacy_context, "carriers": {}, "memory": True}
+        saved["engineCatalog"]["order"] = order
         saved["paramBindings"] = {"context:vortex": {"meaning": "context", "runner": "vortex", "args": ["--context", "{v}"]}}
         admin_file.write_text(json.dumps(saved) + "\n")
         self.controller = Controller("catalog-reopened", [str(self.program)], self.folder, {})
@@ -96,7 +100,6 @@ class EngineCatalogApi:
         self.ask("GET", "/api/engine-catalog")
         for path, body in [("/api/engine-catalog/put", {"id": "whisper", "name": "whisper", "icon": None}),
                            ("/api/engines/add", {"engine": "whisper", "icon": "🧪"}),
-                           ("/api/engine-catalog/order", {"order": order}), ("/api/engine-catalog/remove", {"id": "vortex"}),
                            ("/api/model-runner-warning", mark | {"unwanted": False})]:
             self.ask("POST", path, body, status=403)
         self.controller.cookie = cookie
@@ -106,7 +109,8 @@ class EngineCatalogApi:
         assert restored["icon"] == original_icon and "iconImage" not in restored and "iconOverride" not in restored
         self.ask("POST", "/api/engine-catalog/put", {"id": "vortex", "name": "Vortex", "icon": None})
         assert self.row("/api/engine-catalog", "engines", "vortex")["icon"] == ""
-        self.ask("POST", "/api/engine-catalog/remove", {"id": "vortex"})
+        rows, _ = self.ask("GET", "/api/engine-catalog")
+        assert [row["id"] for row in rows["engines"]] == order, "an edit keeps the order saved before"
         data, _ = self.ask("GET", "/api/launch-sets")
         assert "Qwen" not in data["warnings"]
         assert "entries" not in data and "meanings" not in data
@@ -133,7 +137,7 @@ class EngineCatalogApi:
                 self.scenario()
             finally:
                 self.controller.stop()
-        print("rust engine catalog: routes, restart, safe removal and viewer gates OK")
+        print("rust engine catalog: routes, restart, the order kept, the doors that went and viewer gates OK")
 
 
 if __name__ == "__main__":

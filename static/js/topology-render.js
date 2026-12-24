@@ -802,7 +802,7 @@ export function flushPendingTopologyRender() {
 // the fast-moving numbers by writing text/width into pre-existing hooks, so
 // animations keep running and an in-progress drag is never disturbed. Covers the
 // node view + the clients column (classic view falls back to a full render).
-export function _liveSet(root, sel, text) {
+function _liveSet(root, sel, text) {
   const el = root ? root.querySelector(sel) : document.querySelector(sel);
   if (el && el.textContent !== text) el.textContent = text;
   return el;

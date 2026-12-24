@@ -710,7 +710,6 @@
 "llama_build_chip_stale_and_absent": [["llamaBuildChipHtml", 504, "bc3f83437530f376"], ["llamaBuildChipHtml", 142, "ad326e4310a550c6"], ["llamaBuildChipHtml", 0, "e3b0c44298fc1c14"], ["llamaBuildChipHtml", 0, "e3b0c44298fc1c14"]],
 "llama_build_chip_controller_without_commit": [["llamaBuildChipHtml", 538, "20cdc21d8daa311e"]],
 "llama_build_chip_controller_not_read": [["llamaBuildChipHtml", 73, "c33753e7916cae03"], ["llamaBuildChipHtml", 73, "c33753e7916cae03"], ["llamaBuildChipHtml", 469, "2ec7d0ac99cc5ffa"], ["llamaBuildChipHtml", 317, "70e1f8ba8b498ec3"]],
-"llama_build_chip_update_button_option": [["llamaBuildChipHtml", 716, "122aa7423cf714c8"], ["llamaBuildChipHtml", 304, "4cbe817d7c277b64"], ["llamaBuildChipHtml", 549, "ae83e268e5f839f5"], ["llamaBuildChipHtml", 716, "122aa7423cf714c8"], ["nodeCaravanStripHtml", 968, "1c95bfd9f47da187"], ["nodeCaravanStripHtml", 968, "1c95bfd9f47da187"], ["nodeCaravanStripHtml", 556, "c59f343726ec782f"]],
 "llama_build_chip_package": [["llamaBuildChipHtml", 159, "e990d86001aa9197"], ["llamaBuildChipHtml", 169, "dbdd5aa35d867c41"], ["llamaBuildChipHtml", 458, "1bb4555396051f7f"], ["llamaBuildChipHtml", 485, "c15ecf1002779558"], ["llamaBuildChipHtml", 485, "c15ecf1002779558"], ["llamaBuildChipHtml", 168, "7bf6c03b944ba6a8"], ["llamaBuildChipHtml", 1078, "3d31a72409c3a106"]],
 "caravan_models_which_and_order": [["caravanModelsWithoutCell", 391, "a8a416d849430121"], ["caravanModelsWithoutCell", 139, "a698964fa78fa8c5"]],
 "caravan_strip_without_list": [["nodeCaravanGroupHtml", 776, "b4dde81c7e6bcfb4"]],

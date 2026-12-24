@@ -6587,58 +6587,6 @@
         "description": "Registered integrations have a protected identity; custom groups document parameters and do not install or launch software. A catalog package with its own name includes `words.name` (language to text). A legacy row provides `labelKey`. A row carries the owner's note when one is kept, and `noteKey`, the word of the engine's own description, when its runner has one: the pages say it until the owner writes his note. The rows are every engine of the registry, then every package added by link (#224; none is added so since #715, and one added before is read as it was), then every custom group. An engine the caravan installs says `added` — `false`, or the entry of the added set `{from, by, at, agreed, link?}` —, `license` (the SPDX its package says, `null` where no package says one), `licenseModels` (the models' licence its package names in `[license] models`, which the window that adds the engine shows beside `license` before anybody agrees, #715; `null` where it names none), `version` (the version a scout installs, `null` where no package says a source) `package` (`catalog`, `link`, or `null` for an engine of the program that is no package yet) and `versions` (#306), what its package offers beside its own version — `{from: \"tags\", url}` for a package from git (the tags of that repository), `{from: \"newer\", newer: [{version, released, notes, archive}]}` for one from an archive or from pip (exactly the versions it names past its pin, `released` the day it says each came out; since #715 the caravan installs none of them: an agent does), `{from: \"frozen\", why}` for a frozen package, `null` where no package says a source; an engine next to the cells (Ollama, LM Studio) is the user's own and says none of them, nor does a custom group. A package by link is `registered: false, package: link` with `words` (`{name, about}`, each `{language: text}`, English always), `jobs`, `icon`, `license`, `version` and `versions`; one that no longer reads says `unreadable`, its refusal. Every row says `comments`, how many comments the owner left about that engine (0 where he left none, the same reading as `GET /api/comments` of the same kind and subject); an engine whose feed of comments does not read says `commentsUnreadable`, its refusal in words, and no number. Each row has the resolved emoji in icon (empty where no emoji applies), optional iconImage (an inert PNG/WebP data URL), and iconOverride: true when an administrator set the icon."
       }
     },
-    "/api/engine-catalog/order": {
-      "post": {
-        "operationId": "post_api_engine_catalog_order",
-        "summary": "Save the shared order of every engine group",
-        "tags": [
-          "launch-settings"
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "order": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "description": "The fields the handler reads. Not described yet: the shape of this value is level 2 of the API description."
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-caravan-roles": [
-          "admin"
-        ],
-        "description": "Requires a complete permutation of current ids; stale or duplicate lists are rejected."
-      }
-    },
     "/api/engine-catalog/put": {
       "post": {
         "operationId": "post_api_engine_catalog_put",
@@ -6731,55 +6679,6 @@
           "admin"
         ],
         "description": "Permanent group id; administrators can rename registered integrations but cannot replace their runner identity. The optional note is the owner's description of the engine, kept by the id: a put that states no note keeps it, an empty note removes it, and it is shown on hover wherever the engine appears. An icon override is one Unicode emoji, `null` to go back to the package icon or the neutral mark, `{\"data\": …}` of a PNG, WebP or SVG picture, or `{\"url\": …}` of a picture to fetch over `http` or `https` (#723). What the caravan keeps of a picture is its own central square, shrunk to at most 128 pixels per side and written out as a PNG; PNG and WebP may be up to 2048 pixels per side, SVG is rasterized. A file is at most 64 KiB. A picture by address is at most 2 MiB, is fetched with at most three redirects and only a code of 200, in 15 seconds all together; the address is at most 2048 bytes, and spaces, a user and a password, and the tail behind `#` are refused. Refusals: `engineIconInvalid` of nothing that reads as an emoji or a picture, `engineIconAnimated`, `engineIconStoredBig` `{kib}` of a picture still over 64 KiB after the shrinking, and by address `engineIconUrlHttp`, `engineIconUrlTimeout` `{seconds}`, `engineIconUrlStatus` `{code}`, `engineIconUrlRedirects` `{most}`, `engineIconUrlBig` `{mib}`."
-      }
-    },
-    "/api/engine-catalog/remove": {
-      "post": {
-        "operationId": "post_api_engine_catalog_remove",
-        "summary": "Remove a custom engine group",
-        "tags": [
-          "launch-settings"
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  }
-                },
-                "description": "The fields the handler reads. Not described yet: the shape of this value is level 2 of the API description."
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-caravan-roles": [
-          "admin"
-        ],
-        "description": "Registered integrations cannot be removed, and a package added by link leaves by POST /api/engines/remove (409). Deletes group-specific bindings, retaining aliases and launch sets."
       }
     },
     "/api/engine-outputs/expose": {
@@ -8045,55 +7944,6 @@
         "description": "`{ok, machines: [{hostId, name, online, scoutVersion, platform, cells, tries, installed, trial, trials, uses}], needs}` in the board's order. `installed` is the scout's word\nfrom its last report: each version with `engine`, `version`, `state` (`installing`, `installed`, `failed`, `interrupted`,\n`unreadable`), `path`, `sizeBytes` (null until the machine reports it again after a restart of the controller), `commit` (a\nrepository's), `source`, `startedAt`, `finishedAt`, `error`; `null` when the scout does not say (before 2.56.0) — not known,\nwhich is not \"nothing installed\". The controller\nhands no install since #715: an agent installs an engine by the words of the window «Install an engine» (#714). Beside it, what each machine's scout can do for an engine (#224): `platform`, the kind of machine its scout says; `cells`, whether that kind runs assemblies (a Mac's scout reports alone); `tries`, whether it runs a version's trial (#223, 2.65.0 or newer, on a kind that runs assemblies). A version nothing said is no knowledge of any. `needs` is `{trials}`, the version of the scout a trial takes, as the page says why a machine cannot run one. No copy on the NAS is said since #715: no scout installs from one. `uses` says, of each engine the machine's list names or a version is chosen for (#306), what its assemblies start on there: `{state, version, chosen}` — `state` `chosen` (the version chosen for the machine, installed whole), `missing` (a chosen version the machine does not have whole: a start is refused), `pin` (no choice: the version the package pins, installed whole) or `none` (no choice, and no whole install of the package's version — or a scout that says nothing of its installs: a start is refused, #424); `version` the version a start runs on or null; `chosen` the version chosen or null. `trial` is the trial job it runs or ran last, with its verdict once it ended, as `GET /api/engines/trial-status` says it; `trials` the verdicts the controller keeps (#223), engine → version → `{verdict, memory, caravan, keptAt}` — `memory` what the package's memory rule keeps: `{rule: \"gguf\" | \"fixed\", kept: \"rule\", fixedMiB?}`, or for `measure` and no rule the trial's figure, `{rule, kept: \"measured\" | \"unweighed\", vramMiB, ramMiB}`, null for what was not weighed —, or `{unreadable}` for a record that no longer reads; a version never tried has none, which the page says."
       }
     },
-    "/api/engines/remove": {
-      "post": {
-        "operationId": "post_api_engines_remove",
-        "summary": "Take an engine out of the caravan once no machine has a version of it",
-        "tags": [
-          "engines"
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "engine": {
-                    "description": "Not described yet: the shape of this value is level 2 of the API description."
-                  }
-                },
-                "description": "The fields the handler reads. Not described yet: the shape of this value is level 2 of the API description."
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-caravan-roles": [
-          "admin"
-        ],
-        "description": "`engine` names an engine added to the caravan. Refused: no `engine` (400), an engine not added (404), a machine that reports a\nversion of it installed, in any state of its install (409, each machine by its name on the board, with its versions). A package added by link leaves\nwholly: its row, its name and notes of the catalog, the carriers of /params bound to it. An engine of the catalog stays in\nthe catalog, not added: its saved assemblies stay, its carriers are kept for when it comes back. Answers `{ok, engine}`."
-      }
-    },
     "/api/engines/start": {
       "post": {
         "operationId": "post_api_engines_start",
@@ -8196,61 +8046,6 @@
           "admin"
         ],
         "description": "`hostId` and `kind` (the engine) name the engine; the path's last segment (`start`\nor `stop`) is the action. The scout answers at once and waits for the server on its\nown thread: the engine shows as starting or stopping (`serverAction`) on the next\nread, and a refusal stays as `serverError`. Answers `{ok, hostId, kind, op,\ntopology}`; 404 for a machine with no report or an engine it does not report, 502\nwith the scout's own words when it refuses or cannot be reached."
-      }
-    },
-    "/api/engines/uninstall": {
-      "post": {
-        "operationId": "post_api_engines_uninstall",
-        "summary": "Remove one installed version of an engine from a machine: its folder and nothing else",
-        "tags": [
-          "engines"
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "hostId": {
-                    "description": "Not described yet: the shape of this value is level 2 of the API description."
-                  },
-                  "engine": {
-                    "description": "Not described yet: the shape of this value is level 2 of the API description."
-                  },
-                  "version": {
-                    "description": "Not described yet: the shape of this value is level 2 of the API description."
-                  }
-                },
-                "description": "The fields the handler reads. Not described yet: the shape of this value is level 2 of the API description."
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-caravan-roles": [
-          "admin"
-        ],
-        "description": "`hostId`, `engine` and `version` name the install. Refused: no `engine` or `version` (400), no `hostId` (400), a machine that\nnever reported (404), a scout older than 2.56.0 (409), a version somebody needs (409, #760: a build stands on it, stopped or on another machine too, a process that began on it goes on, or a start names its folder by its path), a silent machine (502, `engineMachineSilent`); and by the machine, with its status, its words in `why` of `engineMachineRefused`: no such install (404), a\nfolder that is not the installer's, its install running, a running cell whose command line names a path in it — the cell by its\nname (409). The machine's list of installs goes into its record at once. Answers `{ok, hostId, engine, version, removed}`."
       }
     },
     "/api/engines/unload": {
@@ -8591,50 +8386,6 @@
         "description": "`hostId` names the machine and `part` the part, as the page keys it (`pci:<address>` for a device,\n`disk:<model>` for a disk's model, `memory:<part number>` for a module's; at most 160 letters). `field` is\n`slot` or `label` (words, cut to 60), `readGBs` or `writeGBs` (a speed in GB/s, above 0 and up to 1000) or\n`ratedMts` (a whole number of MT/s, up to 20000); a `value` that is missing, null or empty clears the field, and a\npart or a machine left with nothing goes. The notes are the controller's and outlive the machine's scout. Answers\n`{ok, hostId, part, notes}`; 400 without `hostId` or `part`, for another field or a value it does not take; 404\nfor a machine that never reported."
       }
     },
-    "/api/fleet/llama-builds": {
-      "get": {
-        "operationId": "get_api_fleet_llama_builds",
-        "summary": "Archived llama.cpp builds on a machine with a scout (rollback points)",
-        "tags": [
-          "fleet"
-        ],
-        "parameters": [
-          {
-            "name": "hostId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-caravan-roles": [
-          "admin",
-          "viewer"
-        ],
-        "description": "`hostId` — the machine (400 when missing, 404 when no scout has reported for it).\nAnswers the scout's `{ok, builds}`, newest first, each build with the `id` a restore\ntakes. A scout that cannot be reached gives `{ok: false, error}` with status 200."
-      }
-    },
     "/api/fleet/llama-restore": {
       "post": {
         "operationId": "post_api_fleet_llama_restore",
@@ -8678,7 +8429,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`hostId` names the machine and `id` the archived build (see `GET\n/api/fleet/llama-builds`). 400 without an `id`, and the scout is not asked: scout\n2.21 takes an empty one for an ordinary update. The answer is the job's status,\nfollowed with `GET /api/fleet/llama-update-status`; running cells keep their binary\nuntil restarted. 502 with the scout's words when it is busy or unreachable, and\nwhen a scout 2.62.0 refuses it on a machine that holds a version of llama.cpp's\npackage whole (#229)."
+        "description": "`hostId` names the machine and `id` the archived build: the scout names\nit in `restoreCandidate` of a failure its watch reported. 400 without an `id`, and the scout is not asked: scout\n2.21 takes an empty one for an ordinary update. The answer is the job's status,\nfollowed with `GET /api/fleet/llama-update-status`; running cells keep their binary\nuntil restarted. 502 with the scout's words when it is busy or unreachable, and\nwhen a scout 2.62.0 refuses it on a machine that holds a version of llama.cpp's\npackage whole (#229)."
       }
     },
     "/api/fleet/llama-suspect-dismiss": {

@@ -2,7 +2,6 @@
 mod cases {
     use super::super::*;
     use crate::domain::engine_icon::{ByAddress, IconGiven};
-    use crate::domain::launch_sets::LaunchSets;
     use crate::domain::runner::RunnerDefaults;
     use crate::tests::CatalogBefore;
     use crate::web::access::{Access, RouteAccess};
@@ -158,49 +157,30 @@ mod cases {
     }
 
     #[test]
-    fn every_registered_identity_is_protected_even_after_renaming() {
+    fn a_renamed_engine_is_the_registry_s_still() {
         let registry = registry();
         let mut doc = Document::new();
         EngineCatalog::put(&mut doc, &registry, &json!({"id": "llama-server", "name": "My llama"}), IconGiven::Kept).unwrap();
-        for runner in registry.all() {
-            let before = doc.clone();
-            assert!(EngineCatalog::remove(&mut doc, &registry, runner.row().id).is_err());
-            assert_eq!(doc, before);
-        }
         assert_eq!(EngineCatalog::list(&doc, &registry).unwrap()["engines"][0]["registered"], true);
     }
 
+    /// Issue #760: the page sets no order of the engines any more. One saved before is read as it was — the window of a new engine ID lists the
+    /// engines by it —, and a change of an engine's name leaves it where it stands.
     #[test]
-    fn shared_order_survives_reopening_and_rejects_a_stale_or_partial_editor() {
+    fn an_order_saved_before_is_read_and_kept() {
         let registry = registry();
         let mut doc = Document::new();
-        let read = EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex"}), IconGiven::Kept).unwrap();
-        let mut ids: Vec<Value> = read["engines"].as_array().unwrap().iter().map(|row| row["id"].clone()).collect();
-        ids.reverse();
-        EngineCatalog::order(&mut doc, &registry, &json!(ids)).unwrap();
-        let reopened: Document = serde_json::from_str(&serde_json::to_string(&doc).unwrap()).unwrap();
-        let ordered = EngineCatalog::list(&reopened, &registry).unwrap();
-        assert_eq!(ordered["engines"][0]["id"], "vortex");
-        assert_eq!(ordered["engines"].as_array().unwrap().iter().map(|r| r["id"].clone()).collect::<Vec<_>>(), ids);
-        for bad in [json!(ids[..ids.len() - 1]), json!(["vortex", "vortex"]), json!(["missing"]), Value::Null] {
-            let before = doc.clone();
-            assert!(EngineCatalog::order(&mut doc, &registry, &bad).is_err());
-            assert_eq!(doc, before);
-        }
-    }
-
-    #[test]
-    fn removing_a_custom_group_preserves_the_operators_aliases_and_sets() {
-        let registry = registry();
-        let mut doc = Document::new();
-        crate::tests::OwnerAliases::put(&mut doc, &registry);
-        EngineCatalog::put(&mut doc, &registry, &json!({"id":"vortex","name":"Vortex"}), IconGiven::Kept).unwrap();
-        doc.insert("launchSets".into(), json!({"s":{"id":"s","values":{"context":4096}}}));
-        let before = doc.clone();
-        EngineCatalog::remove(&mut doc, &registry, "vortex").unwrap();
-        for key in ["paramEntries", "launchSets"] {
-            assert_eq!(doc[key], before[key]);
-        }
+        let order = json!(["vortex", "whisper", "llama-server"]);
+        doc.insert("engineCatalog".into(), json!({"groups": {"vortex": {"id": "vortex", "name": "Vortex"}}, "order": order}));
+        let ids = |doc: &Document| -> Vec<String> {
+            let rows = EngineCatalog::list(doc, &registry).unwrap()["engines"].clone();
+            rows.as_array().unwrap().iter().map(|row| Coerce::text(row.get("id"))).collect()
+        };
+        let first = ids(&doc);
+        assert_eq!(first[..3], ["vortex", "whisper", "llama-server"]);
+        assert_eq!(first.len(), registry.all().count() + 1, "the engines it does not name come after it");
+        EngineCatalog::put(&mut doc, &registry, &json!({"id": "whisper", "name": "Ears"}), IconGiven::Kept).unwrap();
+        assert_eq!((ids(&doc), &doc["engineCatalog"]["order"]), (first, &order));
     }
 
     #[test]
@@ -399,28 +379,8 @@ mod cases {
             assert_eq!(doc, before);
         }
         assert!(RouteAccess::viewer_may("GET", "/api/engine-catalog"));
-        for path in ["/api/engine-catalog/put", "/api/engine-catalog/remove", "/api/engine-catalog/order"] {
-            assert_eq!(RouteAccess::kind("POST", path), Access::Session);
-            assert!(!RouteAccess::viewer_may("POST", path));
-        }
-    }
-
-    #[test]
-    fn removing_a_group_removes_its_old_binding_without_changing_aliases() {
-        let registry = registry();
-        let mut doc = Document::new();
-        EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex"}), IconGiven::Kept).unwrap();
-        crate::tests::OwnerAliases::put(&mut doc, &registry);
-        doc.insert(
-            "paramBindings".into(),
-            json!({"context:vortex": {"meaning": "context", "runner": "vortex", "args": ["--context", "{v}"]}}),
-        );
-        let entries = doc["paramEntries"].clone();
-        let list = LaunchSets::list(&doc, &registry).unwrap();
-        assert!(list.get("meanings").is_none() && list.get("entries").is_none());
-        EngineCatalog::remove(&mut doc, &registry, "vortex").unwrap();
-        assert!(doc["paramBindings"].as_object().unwrap().is_empty(), "the group's legacy carrier went with the group");
-        assert_eq!(doc["paramEntries"], entries);
+        assert_eq!(RouteAccess::kind("POST", "/api/engine-catalog/put"), Access::Session);
+        assert!(!RouteAccess::viewer_may("POST", "/api/engine-catalog/put"));
     }
 
     /// The board's list of engines answers with the number of comments of each engine (#339), and the rows the dictionary reads —

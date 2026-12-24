@@ -1,5 +1,5 @@
-//! Whether a version of an engine is needed (#760): the one rule its removal asks, from the strip of /engines and by `POST /api/engines/uninstall`
-//! alike. A build needs the version its next start takes — a stopped build too, and one of another machine, where cells move to —, the version its
+//! Whether a version of an engine is needed (#760): the one rule its removal asks, from the strip over the engine IDs of /engines and from the row of
+//! one alike. A build needs the version its next start takes — a stopped build too, and one of another machine, where cells move to —, the version its
 //! process began on, and one whose folder its start names by its path (`FolderNames`). The machine's scout refuses less: only the folder a running
 //! process names.
 

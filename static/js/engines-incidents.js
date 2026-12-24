@@ -1,6 +1,6 @@
 // The incidents block that stood in the middle column of a machine's page (the owner, 2026-11-17: «инциденты перенести в
 // /engines»): how many slow or failed requests the caravan's ports had in the last day, and the way into their list. /engines
-// draws it above the machines' engines; the machine page's foot keeps two columns — its list of models and its disk/activity.
+// draws it above the table of engine IDs; the machine page's foot keeps two columns — its list of models and its disk/activity.
 // The count is the board's own rule (charts.js topologyIncidentItems over the monitor series polling.js holds), the list and
 // its modal are the board's own card (topology-nodes.js openIncidentsModal relocates it into the modal and parks it back).
 // This class gives the block its beat and its home outside the board: the monitor is read on the board's monitor beat, and the

@@ -43,11 +43,7 @@ export class NodeLaunchers {
   // on disk was rebuilt. Nothing when the machine reports no build. A machine
   // that holds a version of llama.cpp's package says that instead
   // (llamaPackageChipHtml, #229).
-  //
-  // ⇪ is the board's. /engines draws the same strip with `updateButton: false` (issue #309): llama.cpp's card there has the build panel,
-  // whose «Update…» is its one update button. A second one on the same route, an icon every machine with a build wore, up to date or not,
-  // was read as «there is an update» on a machine already on the newest release. ⏳ stays on both pages: it says a build runs, and is no button.
-  static llamaBuildChipHtml(n, { updateButton = true } = {}) {
+  static llamaBuildChipHtml(n) {
     const pkg = PackageStanding.of(n, EngineStanding.BUILD_RUNNER);
     if (pkg) return NodeLaunchers.llamaPackageChipHtml(pkg);
     // The controller's llama.cpp build is the fleet's reference: a machine on
@@ -83,7 +79,7 @@ export class NodeLaunchers {
     const updateBtn = nodeVerStr
       ? (upd.running
         ? `<span class="llama-ver-building" title="${escapeHtml(String(upd.lastLine || ""))}">${CaravanIcon.html("queue")} ${escapeHtml(t("clientLlamaBuilding"))}</span>`
-        : updateButton && update.offered
+        : update.offered
           ? `<button class="llama-ver-refresh" type="button" data-update-client-llama="${escapeHtml(String(n.id))}" title="${updateTitle}" aria-label="${updateTitle}">${CaravanIcon.html("update")}</button>`
           : "")
       : "";
@@ -108,7 +104,7 @@ export class NodeLaunchers {
   // and in its hover how that version came to be in use. Where a start is refused (#424), ⚠ and the version it does not find: the chosen one
   // the machine lost, or the package's with none in use; a choice that does not read is «?». Each is said in its words in the hover — never
   // drawn as a version in use. No ⇪, ⬆ or ⟳: those act on and compare the build of before, whose update and archive refuse on such a
-  // machine (the scout's builds.rs), and its versions are installed, chosen and deleted on /engines.
+  // machine (the scout's builds.rs), and its versions are listed and deleted on /engines.
   static llamaPackageChipHtml(pkg) {
     const label = pkg.inUse ? pkg.version
       : pkg.state === "missing" ? pkg.chosen || "—"
@@ -134,11 +130,10 @@ export class NodeLaunchers {
     return `<div class="node-launcher-group">${strip}${ModelCacheLine.of(n).html()}${said}</div>`;
   }
 
-  // The caravan's strip on a machine: llama.cpp's build there and, on the board, the update that converges it (llamaBuildChipHtml) — at the
-  // head of the caravan's group on the board's card, and in llama.cpp's card on /engines, a machine at a time (machine-engines.js
-  // MachineEngines), which draws it with `{ updateButton: false }`: its build panel's «Update…» is the update there (issue #309).
-  static nodeCaravanStripHtml(n, options = {}) {
-    const build = NodeLaunchers.llamaBuildChipHtml(n, options);
+  // The caravan's strip on a machine: llama.cpp's build there and the update that converges it (llamaBuildChipHtml), at the head of the
+  // caravan's group on the board's card.
+  static nodeCaravanStripHtml(n) {
+    const build = NodeLaunchers.llamaBuildChipHtml(n);
     return new EngineStrip({ key: `${n.id}:caravan`, engine: "caravan", hook: "node-caravan", state: "ok",
                              label: t("launcherCaravan"), version: build ? "llama.cpp" : "", build }).html();
   }

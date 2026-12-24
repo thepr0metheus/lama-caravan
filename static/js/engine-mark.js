@@ -3,8 +3,8 @@ import { escapeHtml } from "./utils.js";
 import { EngineNote } from "./engine-note.js";
 
 export class EngineMark {
-  /** What stands for an engine with no icon of its own: one glyph wherever an engine is drawn — the catalog's list, the engine step's cards,
-   *  a row of the machine's list. */
+  /** What stands for an engine with no icon of its own: one glyph wherever an engine is drawn — the table of engine IDs, the engine
+   *  step's cards, a row of the machine's list. */
   static NEUTRAL = "◌";
 
   /** The mark of engine `id` by the registry's `rows`; `said` is the name the board's builder gave it, for an engine the rows do not name. */

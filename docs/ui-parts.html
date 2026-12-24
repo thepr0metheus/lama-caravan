@@ -37,11 +37,10 @@
     <section><h2>Status bands</h2><div id="bands" class="stack"></div></section>
     <section><h2>Meters</h2><div id="meters" class="grid"></div><p class="note">A colour per cell, hatching for the other processes, dashes for an estimate. No bar while the total is not known.</p></section>
     <section><h2>Lanes of a memory map</h2><div id="lanes" class="stack"></div><p class="note">Variant В of a machine's page: a cell's block names it while it is wide enough and chooses it on a click; the chosen one is ringed. Hatching for the other processes, dashes for where a cell would go. No bar while the total is not known.</p></section>
-    <section><h2>Rows</h2><div id="rows" class="ui-list"></div></section>
     <section><h2>A window frame</h2><div id="frame" style="max-width: 720px"></div></section>
   </main>
   <script type="module">
-    import { Addr, Badge, Band, Button, Frame, Lane, Meter, Pill, Row, Seg, Strip, Switch, Tabs } from "../static/js/ui-parts.js";
+    import { Addr, Badge, Band, Button, Frame, Lane, Meter, Pill, Seg, Strip, Switch, Tabs } from "../static/js/ui-parts.js";
     import { UI_STRIPS } from "../static/js/ui-strips.js";
 
     const put = (id, parts) => { document.getElementById(id).innerHTML = parts.map((p) => (typeof p === "string" ? p : p.html())).join(""); };
@@ -92,13 +91,6 @@
       new Meter({ label: "GPU 1 · RTX 5090", side: "0% · 46 °C", value: "0,0", unit: "of 31,8 GB", total: 31.8, parts: [{ value: 17.3, kind: "estimate", title: "where :22006 would go" }], foot: "the dashes: where :22006 would go" }),
       new Meter({ label: "GPU 2", value: "—", foot: "the scout does not report this card", total: null })
     ]);
-    put("rows", [
-      new Row({ state: new Switch({ label: "Cell :22001", on: true }).html(), title: "Qwen3-Embedding-0.6B", facts: ":22001 · llama.cpp · f16 · 0.6B", value: "2,8 GB in RAM", live: true,
-                open: 'data-open="22001"', label: "Open the cell :22001", tail: new Badge({ tone: "good", text: "autostart" }).html() }),
-      new Row({ state: new Switch({ label: "Cell :22020" }).html(), title: "Hermes-4-70B", facts: ":22020 · llama.cpp · Q4_K_M · 70B", value: "≈ 39,6 GB", note: "part goes to RAM", open: 'data-open="22020"', label: "Open the cell :22020" }),
-      new Row({ state: new Switch({ label: "Cell :22026" }).html(), title: "Qwen3-Omni-30B-A3B-Instruct-AWQ-4bit", facts: ":22026 · Qwen3-Omni · AWQ · 30B", value: "≈ 31,0 GB", note: "one card cannot hold it", noteTone: "busy", open: 'data-open="22026"', label: "Open the cell :22026" }),
-      new Row({ state: new Switch({ label: "Cell :22005" }).html(), title: "large-v3-turbo", facts: ":22005 · whisper", note: "not measured", open: 'data-open="22005"', label: "Open the cell :22005" })
-    ]);
     put("frame", [new Frame({
       title: "Hermes-4-70B", facts: "chat · llama.cpp · Q4_K_M · 70B · 39,6 GB", label: "Cell :22020",
       addr: new Addr({ text: "10.0.0.5:22020", label: "Copy the address" }).html(),
@@ -107,12 +99,6 @@
       tabs: new Tabs({ label: "Cell", cls: "ui-win-tabs", tabs: [{ text: "Overview", on: true }, { text: "Memory" }, { text: "Settings" }, { text: "Log" }, { text: "Talk" }] }).html(),
       body: '<p class="note" style="margin: 0">The tab\'s own content.</p>',
       foot: '<span style="flex: 1">Not applied: CTX_SIZE.</span>' + new Button({ text: "Discard" }).html() + new Button({ kind: "main", text: "Apply" }).html()
-    }), new Frame({
-      title: "llama.cpp", mark: "🦙", facts: "LLM", label: "Engine card: llama.cpp",
-      about: "Notes about the engine: the owner's words, on the lines he broke them on.",
-      band: new Band({ tone: "good", title: "Machines with the engine: 2 of 3" }).html(),
-      tabs: new Tabs({ label: "Engine", cls: "ui-win-tabs", tabs: [{ text: "Machines and versions", on: true }, { text: "Parameters" }, { text: "Description" }] }).html(),
-      body: '<p class="note" style="margin: 0">An engine\'s card (issue #227): its icon before the name, its notes under it.</p>'
     })]);
   </script>
 </body>

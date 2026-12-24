@@ -160,7 +160,7 @@ mod cases {
     }
 
     #[test]
-    fn comments_outlive_their_engine_s_removal_and_a_start_of_the_controller() {
+    fn comments_outlive_their_engine_and_a_start_of_the_controller() {
         let folder = TestFolder::new("comments-restart");
         let routes = AllRoutes::table().unwrap();
         let feed = "/api/comments?kind=engine&subject=vortex";
@@ -171,7 +171,8 @@ mod cases {
             let group = json!({"id": "vortex", "name": "Vortex"});
             assert_eq!(asked(&app, &routes, &owner, "POST", "/api/engine-catalog/put", &group).0, 200);
             assert_eq!(asked(&app, &routes, &owner, "POST", "/api/comments/add", &on_vortex).0, 200);
-            assert_eq!(asked(&app, &routes, &owner, "POST", "/api/engine-catalog/remove", &json!({"id": "vortex"})).0, 200);
+            // A release before #760 took a group of the catalog away.
+            app.admin.saving(|doc| doc["engineCatalog"]["groups"] = json!({}));
             let (_, read) = asked(&app, &routes, &owner, "GET", feed, &Value::Null);
             assert_eq!(
                 (read["known"].clone(), read["comments"][0]["text"].clone()),

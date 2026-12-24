@@ -1,16 +1,12 @@
 #!/usr/bin/env python3
-"""Issue #719 Variant A frontend tests: custom launch rows, expandable details, Launch window, new custom engine ID, and 6-language i18n.
+"""An engine ID with its own launch line (issue #719): the window «Launch…», a new engine ID of an engine of one's own, and the words in 6 languages. What the
+table and an opened row say of it is test_js_engine_ids_table.py's and test_js_engine_row.py's.
 
 What is pinned:
-  1. Catalog/code engine rows (`!row.launch`) render identically without any launch button, badge, or detail row.
-  2. Custom-launch rows render clickable status badges in «Version» (ready `adapter vN`, amber `adapter not ready`, `custom launch`),
-     collapsed by default, with «Launch…» left of «Name…», «Reassign…», «Delete» for admin only.
-  3. Expanding a row shows the command with highlighted `.eid-slot` placeholders, readiness path, first-start memory note, adapter file chips,
-     `Reviewed {date}` WITHOUT any agent name in the table, amber warning band when unready, and previous revisions with revert buttons.
-  4. `EngineIdLaunchWindow` loads file contents on click, edits command/health/files, saves via `put` + `adapter/save`, reviews via
+  1. `EngineIdLaunchWindow` loads file contents on click, edits command/health/files, saves via `put` + `adapter/save`, reviews via
      `adapter/review`, reverts via `adapter/revert`, clears adapter via `adapter: null`, and shows refusals inside the window.
-  5. `EngineIdWindows` «New Engine ID» supports creating a brand-new engine by version folder (`__custom__`) sending `launch`.
-  6. `AgentAccessPanel` maps `engine_ids.write` and `engine_ids.review`, and all 6 dictionaries (`ru`, `en`, `de`, `es`, `zh`, `ar`)
+  2. `EngineIdWindows` «New Engine ID» supports creating a brand-new engine by version folder (`__custom__`) sending `launch`.
+  3. `AgentAccessPanel` maps `engine_ids.write` and `engine_ids.review`, and all 6 dictionaries (`ru`, `en`, `de`, `es`, `zh`, `ar`)
      define every new key.
 
 Run: python3 scripts/test_js_engine_ids_launch.py
@@ -34,11 +30,8 @@ import fs from 'node:fs';
 const ru = (await import('../static/js/i18n/ru.js')).default;
 const say = (key, vars = {}) => String(ru[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? `{${k}}`);
 globalThis.__stubReturns = { 'i18n.t': say, 'i18n.lang': 'ru', 'i18n.errorWords': (e) => String(e?.message || e) };
-const { CaravanIcon } = await import('../static/js/caravan-icons.js');
 const { EngineIds } = await import('../static/js/engine-ids.js');
-const { EngineIdsView } = await import('../static/js/engine-ids-view.js');
 const { EngineIdChoices, EngineIdForm } = await import('../static/js/engine-id-form.js');
-const { EngineIdWindows } = await import('../static/js/engine-id-windows.js');
 const { EngineIdLaunchWindow } = await import('../static/js/engine-id-launch-window.js');
 const { AgentAccessPanel } = await import('../static/js/agent-access-panel.js');
 
@@ -105,54 +98,9 @@ const call = async (path, opts = {}) => {
   return { ok: true };
 };
 
-let admin = true;
-const ids = new EngineIds({ call, admin: () => admin });
+const ids = new EngineIds({ call, admin: () => true });
 await ids.load();
-const view = new EngineIdsView(ids, { engineName: (id) => id === 'vllm' ? 'vLLM' : id });
-
-// 1. Default render: collapsed, catalog row untouched, custom rows show clickable badges and Launch… button left of Name…
-const html = view.html();
-assert.ok(!html.includes('eid-detail-row'), 'all launch rows collapsed by default');
-const e1Row = html.slice(html.indexOf('data-t-id="E1"'), html.indexOf('data-t-id="E34"'));
-assert.ok(!e1Row.includes('engine-ids-launch'), 'catalog engine row has no Launch… button or badge');
-const rightIcon = CaravanIcon.html('right');
-const downIcon = CaravanIcon.html('down');
-assert.ok(html.includes('data-t="engine-ids-launch-badge" data-t-id="E34" data-t-state="ready"'), 'E34 ready badge');
-assert.ok(html.includes(`${rightIcon} переходник v2`), 'E34 collapsed ready badge text');
-assert.ok(html.includes('data-t="engine-ids-launch-badge" data-t-id="E35" data-t-state="unready"'), 'E35 unready amber badge');
-assert.ok(html.includes(`${rightIcon} переходник не готов`), 'E35 unready text');
-assert.ok(html.includes('data-t="engine-ids-launch-badge" data-t-id="E36" data-t-state="own"'), 'E36 own launch badge');
-assert.ok(html.includes(`${rightIcon} свой запуск`), 'E36 own launch text');
-const e34Acts = html.slice(html.indexOf('data-t="engine-ids-launch" data-t-id="E34"'));
-assert.ok(e34Acts.indexOf('Запуск…') < e34Acts.indexOf('Имя…'), 'Launch… button sits left of Name…');
-
-// 2. Expand E34, E35, E36 -> verify details, highlighted slots, no agent names in table, amber band, previous revisions
-ids.toggleExpand('E34');
-ids.toggleExpand('E35');
-ids.toggleExpand('E36');
-const openHtml = view.html();
-assert.ok(openHtml.includes(`${downIcon} переходник v2`), 'E34 expanded ready badge icon');
-assert.ok(openHtml.includes('<span class="eid-slot">{adapter}</span>'), 'highlighted {adapter} slot');
-assert.ok(openHtml.includes('<span class="eid-slot">{home}</span>'), 'highlighted {home} slot');
-assert.ok(openHtml.includes('<span class="eid-slot">{commands}</span>'), 'highlighted {commands} slot');
-assert.ok(openHtml.includes('Первый старт без замера памяти'), 'first-start memory note');
-assert.ok(openHtml.includes('run_polystrata.sh'), 'E34 adapter file chip');
-assert.ok(openHtml.includes('Проверен '), 'E34 reviewed date badge');
-assert.ok(!openHtml.includes('AgentA') && !openHtml.includes('AgentB') && !openHtml.includes('createdBy') && !openHtml.includes('reviewedBy'), 'no agent names leaked in table');
-assert.ok(openHtml.includes('Вернуть v1'), 'previous revision revert button');
-assert.ok(openHtml.includes('eid-warn-band') && openHtml.includes('Переходник не готов:'), 'E35 amber warning band');
-assert.ok(openHtml.includes('переходник не нужен'), 'E36 no adapter note');
-assert.ok(openHtml.includes('data-t="engine-ids-weight-formats" data-t-id="E34"') && openHtml.includes('Форматы весов') && openHtml.includes('.strata'), 'E34 detail card shows declared weightFormats');
-assert.ok(!openHtml.includes('data-t="engine-ids-weight-formats" data-t-id="E36"'), 'negative: E36 without weightFormats does not draw an extra weight formats row');
-
-// 3. Viewer sees no Launch… or Revert buttons
-admin = false;
-const viewerHtml = view.html();
-assert.ok(!viewerHtml.includes('data-t="engine-ids-launch"'), 'viewer has no Launch… button');
-assert.ok(!viewerHtml.includes('data-t="engine-ids-adapter-revert"'), 'viewer has no revert button');
-admin = true;
-
-// 4. EngineIdLaunchWindow: open, lazy-load file, edit, save, review, revert, error stays open
+// 1. EngineIdLaunchWindow: open, lazy-load file, edit, save, review, revert, error stays open
 const fakeDoc = {
   body: { appendChild(el) { this.last = el; } },
   activeElement: null,
@@ -267,8 +215,8 @@ calls.length = 0;
 await win.revert(1);
 assert.ok(calls.some(([p, m, b]) => p === '/api/engine-ids/adapter/revert' && m === 'POST' && b.number === 'E34' && b.rev === 1));
 
-// 5. New custom engine ID form (__custom__)
-const choices = new EngineIdChoices({ engines: () => [{ id: 'vllm', registered: true, added: { from: 'catalog' }, version: '0.30.0', name: 'vLLM' }], fleet: () => [] });
+// 2. New custom engine ID form (__custom__)
+const choices = new EngineIdChoices({ engines: () => [{ id: 'vllm', registered: true, added: { from: 'catalog' }, version: '0.30.0', name: 'vLLM' }] });
 const form = EngineIdForm.fresh(choices);
 form.pick(choices, EngineIdForm.CUSTOM);
 assert.equal(form.ready, false, 'empty custom form is not ready');
@@ -284,11 +232,11 @@ assert.deepEqual(form.body({ withName: true }), {
   name: null,
 });
 
-// 6. AgentAccessPanel labels + all 6 dictionaries have every new key
+// 3. AgentAccessPanel labels + all 6 dictionaries have every new key
 assert.equal(AgentAccessPanel.actionLabel('engine_ids.write'), ru.agentActEngineIdsWrite);
 assert.equal(AgentAccessPanel.actionLabel('engine_ids.review'), ru.agentActEngineIdsReview);
 const requiredKeys = [
-  'agentActEngineIdsWrite', 'agentActEngineIdsReview', 'engineIdsLaunchBtn', 'engineIdsLaunchOwn',
+  'agentActEngineIdsWrite', 'agentActEngineIdsReview', 'engineIdsLaunchOwn',
   'engineIdsLaunchAdapterRev', 'engineIdsLaunchAdapterUnready', 'engineIdsLaunchCommand', 'engineIdsLaunchHealth',
   'engineIdsWeightFormats', 'engineIdsWeightFormatsHint',
   'engineIdsFirstStartMem', 'engineIdsAdapterReviewedDate', 'engineIdsAdapterAwaiting', 'engineIdsSaveLaunch',

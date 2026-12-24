@@ -4,7 +4,6 @@
 
 use super::EngineAdds;
 use crate::domain::engine_catalog::EngineCatalog;
-use crate::domain::engine_icon::IconGiven;
 use crate::domain::runner::{RunnerDefaults, RunnerRegistry};
 use crate::store::base::Document;
 use crate::store::topology::Topology;
@@ -132,56 +131,6 @@ fn a_package_by_link_added_before_is_read_as_an_engine_of_the_catalog() {
     assert!(EngineCatalog::knows(&doc, &registry, "fast-engine").unwrap(), "its comments have a subject");
     let linked = EngineAdds::linked(&doc, &registry).unwrap();
     assert_eq!(linked.plan("fast-engine").map(rules::EnginePlan::version), Some("v2"), "its assemblies start as before");
-}
-
-#[test]
-fn an_engine_leaves_the_caravan_only_when_no_machine_has_a_version_of_it() {
-    let (registry, mut doc) = (registry(), Document::new());
-    added_by_link(&mut doc, "v2");
-    EngineCatalog::put(
-        &mut doc,
-        &registry,
-        &json!({"id": "fast-engine", "name": "Fast", "note": "the owner's"}),
-        IconGiven::Kept,
-    )
-    .unwrap();
-    let installed =
-        json!({"name": "Charlie", "installedEngines": [{"engine": "fast-engine", "version": "v2", "state": "failed"}]});
-    Topology::of(&mut doc).hosts().insert("charlie".to_string(), installed);
-    let kept = EngineAdds::remove(&mut doc, &json!({"engine": "fast-engine"})).unwrap_err();
-    assert_eq!(
-        (kept.status, kept.message.as_str()),
-        (409, "fast-engine is installed on Charlie (v2): remove its versions there first")
-    );
-    Topology::of(&mut doc).hosts().insert("charlie".to_string(), json!({"name": "Charlie", "installedEngines": []}));
-    EngineAdds::remove(&mut doc, &json!({"engine": "fast-engine"})).unwrap();
-    let rows = EngineCatalog::rows(&doc, &registry).unwrap();
-    assert!(!rows.iter().any(|row| row["id"] == "fast-engine"), "a package by link leaves wholly, its name of the catalog too");
-    assert!(!EngineCatalog::knows(&doc, &registry, "fast-engine").unwrap());
-    assert_eq!(EngineAdds::remove(&mut doc, &json!({"engine": "fast-engine"})).unwrap_err().status, 404, "not added any more");
-    EngineAdds::add(&mut doc, &registry, &json!({"engine": "custom"}), "owner", 60).unwrap();
-    EngineAdds::remove(&mut doc, &json!({"engine": "custom"})).unwrap();
-    assert_eq!(row(&EngineCatalog::rows(&doc, &registry).unwrap(), "custom")["added"], json!(false), "in the catalog, not added");
-}
-
-/// #736: the refusal the page «Движки» shows names the machine as the board does; one nobody named, by the name its scout reports.
-#[test]
-fn an_engine_that_stays_is_said_on_machines_by_their_names_on_the_board() {
-    let mut doc = Document::new();
-    added_by_link(&mut doc, "v2");
-    let installed = |name: &str| json!({"name": name, "installedEngines": [{"engine": "fast-engine", "version": "v2", "state": "installed"}]});
-    let mut topology = Topology::of(&mut doc);
-    topology.hosts().extend([("c".to_string(), installed("Charlie")), ("d".to_string(), installed("Delta"))]);
-    topology.aliases().insert("c".to_string(), json!("Студия"));
-    let kept = EngineAdds::remove(&mut doc, &json!({"engine": "fast-engine"})).unwrap_err();
-    assert_eq!(kept.message, "fast-engine is installed on Студия (v2), Delta (v2): remove its versions there first");
-}
-
-#[test]
-fn the_catalog_s_own_door_does_not_take_a_package_by_link_away() {
-    let (registry, mut doc) = (registry(), Document::new());
-    added_by_link(&mut doc, "v2");
-    assert_eq!(EngineCatalog::remove(&mut doc, &registry, "fast-engine").unwrap_err().status, 409);
 }
 
 #[test]

@@ -2,9 +2,9 @@
 """What a machine's assemblies of a packaged engine start on, as the controller says it and as the page words it (issue #568): the page
 knows exactly the controller's states — the words of `EngineUse::word` and the one `EngineChoices::standing` says itself, read from
 rust/crates/admin/src/domain/engine_choices.rs, never from a list kept here —, and each state has words of its own in every place that
-draws it: the sentence of /engines' block of a machine and of the chip's hover (package-standing.js PackageStanding), the board's chip of
-llama.cpp (topology-nodes.js) and the foot of the card's table of versions (engine-card.js EngineCard). A state the controller learns
-turns this red until the page learns it too: since #424 the controller said `none`, the page drew it as «not known» and «?».
+draws it: the sentence of a machine and of the chip's hover (package-standing.js PackageStanding) and the board's chip of llama.cpp
+(topology-nodes.js). A state the controller learns turns this red until the page learns it too: since #424 the controller said `none`,
+the page drew it as «not known» and «?».
 
 Since #715 the page installs no version: each hint that says how a version comes names, in every language, the window an agent is asked
 by («Install an engine», #714), and none of them names a button of a window that went («Update…», «Install on a machine…»).
@@ -63,7 +63,6 @@ const {translate}=await import('../static/js/i18n-data.js');
 globalThis.__stubReturns={'i18n.t':(key,vars={})=>translate('en',key,vars)};
 const {PackageStanding}=await import('../static/js/package-standing.js');
 const {llamaBuildChipHtml}=await import('../static/js/topology-nodes.js');
-const {EngineCard}=await import('../static/js/engine-card.js');
 const USE=JSON.parse(process.env.USE),OWN=JSON.parse(process.env.OWN),LANGS=JSON.parse(process.env.LANGS);
 const pass=[];
 const pin=(cond,why)=>{assert.ok(cond,why);pass.push(why);};
@@ -82,10 +81,6 @@ const standing=(state)=>({versions:[held(state)],use:{state,...SAID[state]},pin:
 const node=(state)=>({id:'h1',llamaBinaryVersion:'version: 9947 (abc1234)',enginePackages:{'llama-server':standing(state)},servers:[]});
 const chip=(state)=>{const m=llamaBuildChipHtml(node(state)).match(/class="llama-ver-chip([^"]*)" data-t="llama-package-chip" data-t-state="([^"]*)" title="([^"]*)">([^<]*)</);
   return m&&{outdated:m[1].includes('outdated'),state:m[2],title:m[3],label:m[4]};};
-const card=(state)=>new EngineCard({catalog:{admin:()=>false,current:()=>null,count:()=>0},comments:{},fleetState:()=>'read',
-  fleet:()=>[{machine:'Sierra',hostId:'sierra',said:true,versions:[{version:held(state),state:'installed',error:''}],use:{state,...SAID[state]},
-              online:true,trials:{}}],versionActs:{busy:()=>false,refusal:()=>''}})
-  .versionsHtml({id:'llama-server',version:'v1.1.0',added:{agreed:[]}});
 
 const sentences=new Set();
 for(const state of [...new Set([...USE,...OWN])]){
@@ -101,12 +96,6 @@ for(const state of [...new Set([...USE,...OWN])]){
 }
 assert.equal(sentences.size,new Set([...USE,...OWN]).size,'no two states say the same sentence');
 pass.push('every state has a sentence of its own, a chip that says «?» only for «not known» and a version in use only for one');
-for(const state of USE){
-  const html=card(state);
-  assert.ok(html.includes(`data-t="engines-version-in-use" data-t-state="${state}"`)||html.includes(`data-t="engines-version-note" data-t-id="sierra" data-t-state="${state}"`),
-    `«${state}»: the card's table marks the version in use or says under the machine what its assemblies start on`);
-}
-pass.push('the card\'s table says every state of a use: the mark on a row, or a note under the machine');
 
 // `none` (#424): versions held whole, none in use.
 const none=PackageStanding.read(standing('none'));
@@ -116,32 +105,24 @@ pin(!none.inUse&&en.includes('v1.1.0')&&/not installed whole/.test(en)&&/refused
 pin(en.includes('Install v1.1.0 with an agent')&&en.includes(`«${translate('en','engineIdsInstall')}» on /engines`),
   'and what to do: an agent installs that version, by «Install an engine» on /engines (#714)');
 pin(chip('none').label==='⟦warn⟧ v1.1.0','the chip names the version to install, with the warning of a lost choice — never the build of before');
-pin(card('none').includes(`class="engines-card-hint is-refused" data-t="engines-version-note" data-t-id="sierra" data-t-state="none">${esc(en)}</p>`),
-  'the card\'s table says the same sentence, marked as a refusal');
 
 // The words, in every language: both name the version and neither promises the install of before.
 // The hints that say how a version comes to a machine: since #715 by an agent, asked through «Install an engine» (#714).
-const HOW=['llamaPanelMove','enginesRuntimeMove','enginesVerMissing','enginesVerNone','vllmNotInstalled','vllmPackageMove'];
+const HOW=['enginesVerMissing','enginesVerNone','vllmNotInstalled','vllmPackageMove'];
 const BEFORE={en:/of before/i,zh:/以前/,es:/anterior/i,de:/früheren/i,ru:/прежн/i,ar:/السابق/};
 for(const lang of LANGS){
   const dict=(await import(`../static/js/i18n/${lang}.js`)).default;
   assert.ok(dict.enginesVerNone?.includes('{version}')&&dict.enginesVerNone.includes('/engines'),`${lang}.enginesVerNone names the version and /engines`);
-  for(const [key,name] of [['llamaPanelMove','llama.cpp'],['enginesRuntimeMove','{engine}']]){
-    assert.ok(dict[key].includes(name) && dict[key].includes('/engines') && dict[key].includes('409'),
-      `${lang}.${key}: refusal without a package and where to install it`);
-  }
-  for(const k of ['enginesVerNone']){
-    assert.ok(dict[k]&&!BEFORE[lang].test(dict[k]),`${lang}.${k} promises no start on the install of before: ${dict[k]}`);
-  }
+  assert.ok(!BEFORE[lang].test(dict.enginesVerNone),`${lang}.enginesVerNone promises no start on the install of before: ${dict.enginesVerNone}`);
   assert.ok(!('enginesVerBefore' in dict),`${lang}: the words of the state the controller no longer says are gone`);
   for(const k of HOW){
     assert.ok(dict[k].includes(dict.engineIdsInstall)&&dict[k].includes('/engines'),`${lang}.${k} names «${dict.engineIdsInstall}» on /engines: an agent installs the version (#714)`);
   }
-  for(const k of [...HOW,'enginesOfferTags']){
+  for(const k of HOW){
     assert.ok(!/…[»」”"]/.test(dict[k]),`${lang}.${k} names no button of a window: «Update…» and «Install on a machine…» went (#715): ${dict[k]}`);
   }
 }
-pass.push('in every language: the words of `none` and of «Follow» onto a version not installed, and no promise of the install of before');
+pass.push('in every language: the words of `none`, and no promise of the install of before');
 pass.push('in every language: each hint of how a version comes names «Install an engine» on /engines, and none names a window that went (#715)');
 
 for(const why of pass)console.log('  ok  '+why);

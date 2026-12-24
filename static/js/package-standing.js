@@ -3,8 +3,8 @@
 // assemblies start on (`use`: chosen for the machine, the package's version, a chosen version the machine lost, none — the package's
 // version not installed whole and no other chosen, so a start is refused (#424) —, or a stored choice that does not read) and the
 // package's own version. A machine that holds no version whole is none of this: its node says nothing, and the page draws what its
-// report says of before (llama.cpp's build line, PrismML's runtime). The one reading of that node on the page: the board's build chip,
-// the standing of /engines' list and the machines' block of its card read it.
+// report says of before (llama.cpp's build line, PrismML's runtime). The one reading of that node on the page: the board's build chip
+// reads it.
 export class PackageStanding {
   /** The controller's words (EngineUse::word) and `unreadable`, which EngineChoices::standing says itself:
    *  scripts/test_js_package_standing.py holds the two lists equal. */

@@ -205,6 +205,11 @@ mod tests {
         for refused in [builds.start_update(&json!({})).unwrap_err(), builds.restore(Some(&json!("20261129-1"))).unwrap_err()] {
             assert_eq!(refused.status, 409, "{}", refused.message);
             assert!(refused.message.contains("installed from its package (v1.1.0)"), "{}", refused.message);
+            assert!(
+                refused.message.contains("on /engines, under «Engine IDs»"),
+                "the place where its versions are: {}",
+                refused.message
+            );
         }
         assert!(builds.packaged(), "and a fresh build of before is then no suspect of a crash");
     }

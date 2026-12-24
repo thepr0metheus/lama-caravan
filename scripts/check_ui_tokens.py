@@ -34,7 +34,7 @@ from _js_pins import emit  # noqa: E402
 
 TOKENS = ROOT / "static" / "css" / "ui.css"
 #: The stylesheets moved onto the parts: their rules take colours, font sizes and radii from the tokens only.
-UI_CSS = ["static/css/ui.css", "static/css/machine.css", "static/css/launch-settings.css", "static/css/params.css", "static/css/launch-safety.css", "static/css/launch-path.css", "static/css/path-line.css", "static/css/stage-parts.css", "static/css/launch-engine.css", "static/css/launch-quant.css", "static/css/settings-step.css", "static/css/model-import.css", "static/css/model-rename.css", "static/css/quants.css", "static/css/tokens.css", "static/css/engines.css", "static/css/comments.css"]
+UI_CSS = ["static/css/ui.css", "static/css/machine.css", "static/css/launch-settings.css", "static/css/params.css", "static/css/launch-safety.css", "static/css/launch-path.css", "static/css/path-line.css", "static/css/stage-parts.css", "static/css/launch-engine.css", "static/css/launch-quant.css", "static/css/settings-step.css", "static/css/model-import.css", "static/css/model-rename.css", "static/css/quants.css", "static/css/tokens.css", "static/css/engines.css"]
 PARTS = ROOT / "static" / "js" / "ui-parts.js"
 
 COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(")
@@ -54,8 +54,6 @@ add(new P.Seg({ label: "g", options: [{ text: "a", count: 1, on: true }, { text:
 add(new P.Pill({ text: "p", count: 2, on: true }));
 for (const tone of P.Badge.TONES) add(new P.Badge({ tone, text: "b" }));
 for (const tone of P.Band.TONES) add(new P.Band({ tone, title: "t", sub: "s", action: "" }));
-for (const noteTone of P.Row.NOTES) add(new P.Row({ title: "r", facts: "f", value: "1", note: noteTone ? "n" : "", noteTone, live: true, open: "data-x", label: "l", cols: "1fr" }));
-add(new P.Row({ title: "plain" }));
 const parts = [1, 2, 3, 4, 5, 6].map((series) => ({ value: 1, series })).concat(P.Meter.KINDS.map((kind) => ({ value: 1, kind })));
 add(new P.Meter({ label: "m", side: "x", value: "1", unit: "u", total: 100, parts, foot: "f" }));
 add(new P.Meter({ label: "m", tile: false }));
@@ -69,7 +67,6 @@ add(new P.Strip({ key: "s", body: "b" }));
 add(new P.Addr({ text: "10.0.0.1:1", label: "copy" }));
 for (const tag of P.Frame.TAGS) add(new P.Frame({ tag, title: "w", facts: "f", body: "b", foot: "" }));
 for (const kind of P.Frame.KINDS) add(new P.Frame({ kind, title: "w", band: "x", body: "b" }));
-add(new P.Frame({ title: "w", mark: "m", about: "a" }));
 add(new P.Menu({ label: "m", items: [{ text: "a" }, "-", { text: "b", danger: true, disabled: true, title: "why" }] }));
 """ + emit("out")
 

@@ -292,6 +292,9 @@ nobody wrote about. A feed this version cannot read whole — a field it does no
 one id twice — refuses every reading and write of that feed with 500, so nothing rewrites it without what it could not read; the
 other feeds stay readable. Only a change is an edit: the same words and labels set no new `editedAt`, and a pin is no edit.
 
+Since #760 no page shows a feed: the engines' comments left /engines with the card they stood in. The feeds, their count in the
+catalogue's rows and the routes stay.
+
 Routes: `GET /api/comments?kind=&subject=`, `POST /api/comments/add`, `/edit`, `/remove`, `/pin`; each write answers the feed as
 the GET does, with `comment`, the id it touched. Tests: `domain/comments/tests.rs`; `routes/comments_tests.rs`, through the whole
 server with real sessions of an admin and a viewer (`web::server::ServedOnce`); `tests/contract.rs`, which holds the roles
@@ -2703,6 +2706,7 @@ Key names: `Program`, `Startup`.
   `files::CredentialVault`.
 - **Routes.** A route is a row of a `Routes` table; a path twice stops the start. Only
   `/api/monitor/`, `/js/`, `/css/` may be prefix-matched. A new route needs its entry in
-  `routes/openapi.json`, with a summary of one line: `scripts/check_api_spec.py`.
+  `routes/openapi.json`, with a summary of one line: `scripts/check_api_spec.py`. The same guard holds that a page
+  (`static/js`) asks no path the document does not name (#760).
 - **Crates.** Every third-party crate has its reason in `scripts/check_rust_contract.py`; a new
   one fails the guard until it does.

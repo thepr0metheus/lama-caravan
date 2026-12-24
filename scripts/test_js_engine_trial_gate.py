@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
-"""The trial of an engine's version on a machine (issue #223) on the page, on the real modules: the gate a machine holds a new assembly
-back by (engine-trial-gate.js TrialGate — the controller's `engineGate` read, never made up: a failed trial holds a catalog engine back,
-an engine added by link waits for a pass, a version never tried is offered and says so, the runner a form is on stays its own); the
-trial's cell of a version's row in the card (engine-trial-view.js EngineTrialView — running, passed, failed, refused, none, a scout that
-runs none, a record that does not read, what it weighed with «not weighed» for what it did not, never 0); the act that runs one
-(engine-version-acts.js: asked first, sent, followed by the trial's status, a refusal kept); and, read off the source by the shape of
-a call and never by a name a page gives its own local, that the form's runner tabs and the machine's launch builder both ask TrialGate
-(issue #489: read by letters, that last check reddened a rename). The follower the two install windows shared (TrialFollow) went with
-the windows in #715: a trial is followed by the act that runs it, and only there.
+"""What a machine holds a new assembly of an engine back by (issue #223): the verdict on the trial of the engine's version, as the controller
+says it on each machine of the board (`engineGate`), read by engine-trial-gate.js TrialGate and never made up. A failed trial holds a catalog
+engine back, an engine added by link waits for a pass, a version never tried is offered and says so, the runner a form is on stays its own.
+And, read off the source by the shape of a call and never by a name a page gives its own local, that the form's runner tabs and the machine's
+launch builder both ask TrialGate (issue #489: read by letters, that last check reddened a rename).
 
-Each rule with its negative. i18n and dialogs are stubbed: the words are English as the table says them, the confirm window writes down
-what it is asked and answers as told.
+The page of the engines runs no trial and shows none since #760, so the pins of the trial's cell, of its button and of the job that ran it went
+with the card they stood in.
 
-Run: python3 scripts/test_js_engine_trial.py
+Each rule with its negative. i18n and dialogs are stubbed: the words are English as the table says them.
+
+Run: python3 scripts/test_js_engine_trial_gate.py
 """
 import os
 import re
@@ -30,18 +28,9 @@ PROBE = r'''
 import './_js_globals.mjs';
 import assert from 'node:assert/strict';
 const {translate}=await import('../static/js/i18n-data.js');
-const asked=[];let answer=true;
-globalThis.__stubReturns={
- 'i18n.t':(key,vars={})=>translate('en',key,vars),
- 'i18n.errorWords':(error)=>error?.message||String(error),
- 'dialogs.appConfirm':async(message,opts)=>{asked.push({message,danger:opts?.danger,label:opts?.confirmLabel});return answer;},
-};
+globalThis.__stubReturns={'i18n.t':(key,vars={})=>translate('en',key,vars)};
 const {TrialGate}=await import('../static/js/engine-trial-gate.js');
-const {EngineTrialView}=await import('../static/js/engine-trial-view.js');
-const {EngineVersionActs}=await import('../static/js/engine-version-acts.js');
-const {InstallJob}=await import('../static/js/engine-install-job.js');
 const say=(key,vars={})=>translate('en',key,vars);
-const esc=(s)=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const pass=[];
 const pin=(cond,why)=>{assert.ok(cond,why);pass.push(why);};
 
@@ -53,6 +42,8 @@ const host={id:'box',engineGate:{
   strata:{offered:true,trial:'untried',version:'v0.2.19'},
   moonshine:{offered:true,trial:'refused',version:'0.1.6',why:'no trial model for moonshine-lang in the library: a trial downloads none'},
   linked:{offered:false,trial:'untried',version:'v1'},
+  gr00t:{offered:true,trial:'unreadable',version:'1.0',why:'a record of a later caravan'},
+  vllm:{offered:true,trial:'dreamt',version:'1.0',why:'a record of a later caravan'},
   whisper:{offered:true,trial:'passed',version:'1.0'}}};
 {
   const held=TrialGate.takes(host,BASALT,{ok:true});
@@ -61,8 +52,11 @@ const host={id:'box',engineGate:{
   pin(TrialGate.takes(host,BASALT,{ok:true},true).ok===true,'the runner the form is already on stays its own: nothing running or saved is touched');
   pin(TrialGate.takes(host,{id:'strata'},{ok:true}).ok===true&&TrialGate.words(host,{id:'strata',labelKey:'runnerStrata'})
     ===say('trialGateUntried',{engine:'Strata',version:'v0.2.19'}),'a version never tried is offered, and says it has no trial run yet');
-  pin(TrialGate.takes(host,{id:'moonshine'},{ok:true}).ok===true&&TrialGate.words(host,{id:'moonshine'}).includes('no trial model for moonshine-lang'),
+  pin(TrialGate.takes(host,{id:'moonshine'},{ok:true}).ok===true&&TrialGate.words(host,{id:'moonshine'})
+    ===say('trialGateRefused',{engine:'moonshine',version:'0.1.6',why:'no trial model for moonshine-lang in the library: a trial downloads none'}),
     'a refused trial offers the engine and says why it was refused');
+  pin(TrialGate.takes(host,{id:'gr00t'},{ok:true}).ok===true&&['gr00t','vllm'].every((id)=>TrialGate.words(host,{id})===say('trialGateUnreadable',{engine:id,version:'1.0',why:'a record of a later caravan'})),
+    'a record that does not read, and one of a state this page does not know: offered, and said so');
   pin(TrialGate.takes(host,LINKED,{ok:true}).ok===false&&TrialGate.words(host,LINKED)===say('trialGateLinked',{engine:'linked',version:'v1',why:'—'}),
     'a package added by link that no engine ID names waits for a pass');
   pin(TrialGate.takes(host,{id:'whisper'},{ok:true}).ok===true&&TrialGate.words(host,{id:'whisper'})==='','a version that passed: offered, nothing to say');
@@ -78,86 +72,8 @@ const host={id:'box',engineGate:{
   pin(TrialGate.of({engineGate:{basalt:{trial:'failed'}}},'basalt')===null,'negative: a gate with no answer of offered or not is no gate');
 }
 
-// ── The trial's cell of a version's row.
-const verdict=(state,extra={})=>({engine:'basalt',version:'0.5.5',tag:'basalt@0.5.5',job:'llm',model:'m/a/q.basalt',state,
-  why:state==='passed'?'':'the engine did not answer its health on /health in 600 s',startedAt:1700000000,endedAt:1700000060,
-  on:{card:0,name:'RTX 5090'},figures:{healthSeconds:9.5,askSeconds:0.7,vramMiB:[{card:0,mib:4100}],ramMiB:null},caches:[],answer:'Hello.',log:[],...extra});
-const machine=(trials,extra={})=>({machine:'Box',hostId:'box',online:true,tries:true,trials,trial:null,...extra});
-{
-  const passed={verdict:verdict('passed'),memory:{rule:null,kept:'measured',vramMiB:4100,ramMiB:null},caravan:'2.1.60',keptAt:1700000060};
-  let html=EngineTrialView.cellHtml(machine({'0.5.5':passed}),'basalt','0.5.5');
-  pin(html.includes('data-t="engines-version-trial" data-t-id="box:0.5.5" data-t-state="passed"')&&html.includes(say('enginesTrialPassed')),'a pass, said');
-  const figures=EngineTrialView.figures(passed);
-  pin(figures===[say('enginesTrialHealth',{s:9.5}),say('enginesTrialAsk',{s:0.7}),say('enginesTrialCard',{card:0,mib:4100}),
-    `${say('enginesTrialRam',{mib:'—'})} (${say('enginesTrialUnweighed')})`].join(' · '),
-    'what it weighed, in words; the machine\'s memory it did not weigh said as not weighed — never 0');
-  html=EngineTrialView.cellHtml(machine({'0.5.5':{verdict:verdict('failed')}}),'basalt','0.5.5');
-  pin(html.includes('data-t-state="failed"')&&html.includes('the engine did not answer its health on /health in 600 s'),'a failure, with why');
-  const refused={verdict:verdict('refused',{on:null,why:'no room on any card: card 0 (RTX 5090) has 900 MiB free; the trial needs 5000 MiB',
-    figures:{healthSeconds:null,askSeconds:null,vramMiB:null,ramMiB:null}})};
-  html=EngineTrialView.cellHtml(machine({'0.5.5':refused}),'basalt','0.5.5');
-  pin(html.includes('data-t-state="refused"')&&html.includes('no room on any card')&&!html.includes('engines-version-trial-figures'),
-    'a refusal, with why, and no figures: nothing ran, nothing was weighed');
-  pin(EngineTrialView.cellHtml(machine({}),'basalt','0.5.5').includes(`data-t-state="none">${esc(say('enginesTrialNone'))}`),
-    'a version never tried says it has no trial run yet — never drawn as passed');
-  pin(EngineTrialView.cellHtml(machine({},{tries:false}),'basalt','0.5.5',null,'2.61.0').includes(esc(say('enginesTrialOldScout',{need:'2.61.0'}))),
-    'a scout that runs no trial is named, with the version it needs');
-  pin(EngineTrialView.cellHtml(machine({'0.5.5':{unreadable:'verdict.version: required'}}),'basalt','0.5.5')
-    .includes(esc(say('enginesTrialUnreadable',{why:'verdict.version: required'}))),'a record that does not read says why');
-  const running=machine({'0.5.5':passed},{trial:{running:true,tag:'basalt@0.5.5',lastLine:'healthy on /health after 9.5 s'}});
-  html=EngineTrialView.cellHtml(running,'basalt','0.5.5');
-  pin(html.includes('data-t-state="running"')&&html.includes('healthy on /health after 9.5 s'),'the trial the machine runs now stands before the last one kept');
-  const other=machine({},{trial:{running:true,tag:'strata@0.5.5'}});
-  pin(EngineTrialView.of(other,'basalt','0.5.5').state==='none','negative: the trial of another engine of the same version is not this one\'s');
-  const cpu={verdict:verdict('passed',{on:{cpu:true},figures:{healthSeconds:2,askSeconds:0.1,vramMiB:null,ramMiB:300}})};
-  pin(EngineTrialView.figures(cpu).includes(say('enginesTrialCpu'))&&EngineTrialView.figures(cpu).includes(say('enginesTrialRam',{mib:300})),
-    'on the processor: said so, no card drawn');
-  // Only a model the engine downloaded by itself fails a trial; a compiler's cache that grew is said beside the pass (#223, 2026-11-30).
-  const compiled={verdict:verdict('passed',{caches:[{folder:'~/.cache/vllm',grewBytes:327155712,download:false,said:'compile cache, allowed'}]})};
-  html=EngineTrialView.cellHtml(machine({'0.5.5':compiled}),'basalt','0.5.5');
-  pin(html.includes('data-t-state="passed"')&&html.includes('data-t="engines-version-trial-caches">~/.cache/vllm +312 MiB: compile cache, allowed</span>'),
-    'a growth that is allowed is said beside the pass, in the scout\'s words');
-  const downloaded={verdict:verdict('failed',{why:'the engine downloaded a model by itself: ~/.cache/huggingface grew by 2.0 MiB: a cache of models',
-    caches:[{folder:'~/.cache/huggingface',grewBytes:2097152,download:true,said:'a cache of models'},
-      {folder:'~/.cache/torch',grewBytes:null,download:false,said:'not weighed: more than 500000 entries'}]})};
-  pin(EngineTrialView.caches(downloaded)==='~/.cache/huggingface +2 MiB: a cache of models · ~/.cache/torch: not weighed: more than 500000 entries',
-    'a download and a cache not weighed, each in its words — no size drawn for the one not weighed');
-  pin(!EngineTrialView.cellHtml(machine({'0.5.5':passed}),'basalt','0.5.5').includes('engines-version-trial-caches'),
-    'negative: a trial whose caches did not grow says nothing of them');
-}
-
-// ── The act that runs a trial.
-const clock={timers:[],setInterval(fn){this.timers.push(fn);return this.timers.length;},clearInterval(id){this.timers[id-1]=null;}};
-let sent=[],answers={},changed=0;
-const call=async(path,opts={})=>{sent.push({path,method:opts.method||'GET',body:opts.body});const said=answers[path.split('?')[0]];
-  if(said instanceof Error) throw said;return said?said(opts.body):{ok:true};};
-const acts=new EngineVersionActs({call,changed:async()=>{changed++;},name:(id)=>id==='basalt'?'Basalt':id,
-  machine:()=>({machine:'Box'}),clock});
-{
-  answers['/api/engines/trial']=()=>({ok:true,hostId:'box',engine:'basalt',version:'0.5.5',job:{running:true,tag:'basalt@0.5.5'}});
-  answers['/api/engines/trial-status']=()=>({running:false,done:true,rc:0,tag:'basalt@0.5.5',lines:['passed'],next:1,verdict:verdict('passed')});
-  await acts.press({enginesVersionAct:'trial',enginesVersionEngine:'basalt',enginesVersionHost:'box',enginesVersionId:'0.5.5'});
-  pin(asked[0].message===say('enginesTrialConfirm',{engine:'Basalt',version:'0.5.5',machine:'Box'})&&asked[0].danger===false
-    &&asked[0].label===say('enginesTrialRun'),'«Run the trial» asks first, in words of what it does and what it leaves alone');
-  assert.deepEqual(sent[0],{path:'/api/engines/trial',method:'POST',body:{hostId:'box',engine:'basalt',version:'0.5.5'}});
-  await new Promise((r)=>setImmediate(r));
-  pin(sent.some((one)=>one.path==='/api/engines/trial-status?hostId=box&since=0'),'then its job followed by the trial\'s status, from its first line');
-  pin(InstallJob.tried(acts.trialOn('box').job)==='passed'&&changed===1&&!acts.busy(),'its end read by its verdict, the machines read again, the hold let go');
-  sent=[];asked.length=0;answer=false;
-  await acts.press({enginesVersionAct:'trial',enginesVersionEngine:'basalt',enginesVersionHost:'box',enginesVersionId:'0.5.5'});
-  pin(sent.length===0,'negative: «Cancel» sends nothing');
-  answer=true;sent=[];changed=0;
-  answers['/api/engines/trial']=()=>({ok:true,trial:{verdict:verdict('refused',{why:'no trial model for basalt in the library: a trial downloads none'})}});
-  await acts.press({enginesVersionAct:'trial',enginesVersionEngine:'basalt',enginesVersionHost:'box',enginesVersionId:'0.5.5'});
-  pin(changed===1&&!sent.some((one)=>one.path.startsWith('/api/engines/trial-status')),
-    'a trial refused before the machine was asked is kept as it is: the machines read again, nothing followed');
-  answers['/api/engines/trial']=new Error('box: an engine install is running: strata@v0.2.19 — the trial waits for its end');
-  await acts.press({enginesVersionAct:'trial',enginesVersionEngine:'basalt',enginesVersionHost:'box',enginesVersionId:'0.5.5'});
-  pin(acts.refusal('basalt').includes('the trial waits for its end')&&!acts.busy(),'the scout\'s refusal kept in its words, the hold let go');
-}
-
 for (const why of pass) console.log("  ok  " + why);
-console.log(`js engine trial OK: ${pass.length} pins — the gate, the version's cell, the act`);
+console.log(`js engine trial gate OK: ${pass.length} pins`);
 '''
 
 
@@ -167,9 +83,6 @@ NAME = r"[A-Za-z_$][A-Za-z0-9_$]*"
 #: is not a fact (#489: this check counted the letters `takes.reason || t(takes.reasonKey`, so renaming the local `takes` reddened
 #: the main pipeline over a page that did not change).
 GATE_WORDS = re.compile(rf"\b({NAME})\s*\.\s*ok\s*\?\s*(?:\"\"|'')\s*:\s*\1\s*\.\s*reason\s*\|\|\s*t\(\s*\1\s*\.\s*reasonKey")
-#: The card is told which version of the scout a trial needs, by the page that reads the machines: a name passed through, and what
-#: the name is called is not a fact either.
-SCOUT_NEED = re.compile(rf"\bneed\s*:\s*\(\s*({NAME})\s*\)\s*=>\s*this\s*\.\s*installed\s*\.\s*need\s*\(\s*\1\s*\)")
 #: The rule the board hands the launch builder, which must be the one that asks the gate: a rule the builder was never given asks
 #: nothing, however correctly it is written. Since issue #720 it is the gate alone, asked of an engine's row — no file is weighed: an
 #: engine ID is refused by no file's name.
@@ -421,14 +334,12 @@ class Wiring:
         self.build = JsSource.of(ROOT, "machine-build.js")
         #: The build window's verdict on an engine ID's card, cut out of machine-build.js in #721 (`LaunchEngineVerdict`).
         self.verdict = JsSource.of(ROOT, "launch-engine-verdict.js")
-        self.engines = JsSource.of(ROOT, "engines-page.js")
 
     def problems(self):
         """Every fact of the wiring the pages do not hold, in the words an operator reads on a red pipeline."""
         return [said for said in (self.form_asks_by_the_machine_it_plans_on(),
                                   self.builder_asks_by_the_machine_of_the_page(),
-                                  self.card_says_the_gates_words(),
-                                  self.card_is_told_the_scouts_version()) if said]
+                                  self.card_says_the_gates_words()) if said]
 
     def form_asks_by_the_machine_it_plans_on(self):
         """llama-edit.js: the runner tabs ask the gate by the machine the form plans on, weigh the engine they ask about, and tell
@@ -459,20 +370,11 @@ class Wiring:
                     "(the verdict's own `reason` before its `reasonKey`, on the engine ID's card, once with machine-build.js)")
         return ""
 
-    def card_is_told_the_scouts_version(self):
-        """engines-page.js: the version's card, among the things it is built with, is told which version of the scout a trial needs,
-        from the page's own reading of the machines. The card is looked for by what it is — `EngineCard`, the class the page draws it
-        from — and not by a word of the sentence beside it: three other readers of the page are handed the same `need`, and a check
-        that stopped at the first of them would stay green the day the card is the one left without it."""
-        if not any(SCOUT_NEED.search(arg) for card in self.engines.calls("new EngineCard") for arg in card.args):
-            return "engines-page.js: the card must be told the scout's version a trial takes"
-        return ""
-
 
 def main():
     problems = Wiring().problems()
     if problems:
-        print("js engine trial FAILED (wiring):")
+        print("js engine trial gate FAILED (wiring):")
         for line in problems:
             print("  - " + line)
         raise SystemExit(1)
@@ -480,7 +382,7 @@ def main():
     node = find_node()
     if not node:
         raise SystemExit("node required")
-    probe = ROOT / "scripts" / ".probe_engine_trial.tmp.mjs"
+    probe = ROOT / "scripts" / ".probe_engine_trial_gate.tmp.mjs"
     probe.write_text(PROBE)
     try:
         result = subprocess.run(probe_args(node, ROOT / "scripts" / "_js_harness.mjs", probe), cwd=ROOT,

@@ -17,7 +17,9 @@ What is pinned:
   7. the page: it reads `/api/aliases` and nothing of the old dictionary; a new alias stands in the right pane with no popup and says what is
      left; «Save» sends the draft to `/api/aliases/put`; a refusal is said in words, and the draft stays; the empty caravan offers the ready
      aliases and the button writes `/api/aliases/ready`; a system alias is not deleted; dragging writes `/api/aliases/move` and the groups'
-     order; the window of a role asks before it moves and writes `/api/aliases/role`; the tab «＋» offers the engine IDs the alias has not.
+     order; the window of a role asks before it moves and writes `/api/aliases/role`; the tab «＋» offers the engine IDs the alias has not;
+  8. the address may name an engine — `/params?engine=<id>`, the link of the engine IDs of /engines and of the machine's page (#760): the list
+     is narrowed to the aliases that have a command for one of its IDs, says so by the engine's name, and one press brings the rest back.
 """
 import os
 import subprocess
@@ -416,6 +418,33 @@ await settle(()=>writes.length>=3);
 assert.deepEqual(writes.at(-1),['/api/param-groups/order',{order:['g-other','g-mem']}],'a group dropped on a group: the order');
 const before=writes.length;page.role='viewer';page.dragStart({target:{closest:()=>({dataset:{aliasDrag:'u-flash'}})},dataTransfer:{}});assert.equal(writes.length,before);
 assert.equal(page.dragged,null,'negative: a viewer drags nothing');page.role='admin';
+
+// ═══ the address names an engine (#760): the list is narrowed to the aliases that have a command for one of its engine IDs
+{ const engineView={...view,location:{pathname:'/params',search:'?engine=strata',href:''}};
+  const of=(search,over={})=>new ParamsPage({...doc,defaultView:{...engineView,location:{...engineView.location,search}}},async(path)=>over[path]?over[path]():respond[path]());
+  const picks=()=>[...rows().matchAll(/data-alias-pick="([^"]+)"/g)].map((m)=>m[1]), plain=(html)=>html.replace(/<\/?bdi>/g,''), head=()=>plain(els.paramsListHead.innerHTML), list=()=>plain(rows());
+  const byEngine=of('?engine=strata');await byEngine.load();
+  assert.deepEqual(picks(),[longId],'only the alias with a command for the engine: the two others have none for it');
+  assert.ok(!rows().includes('data-alias-group="g-other"'),'a group with nothing left is not drawn, as in a search');
+  assert.ok(head().includes('data-t="params-engine-only"')&&head().includes(say('paramsEngineOnly',{name:'Strata'}))&&head().includes('data-alias-engine-all'),'the list says whose parameters these are, by the engine\'s name, and how to see all of them');
+  await byEngine.choose(longId);
+  assert.equal(replaced.at(-1),`/params?engine=strata&alias=${longId}`,'the address keeps the engine beside the alias, so it can be given as a link');
+  byEngine.list.query='flash';byEngine.paintRows();assert.deepEqual(picks(),[],'the search looks inside the narrowed list');
+  assert.ok(rows().includes(say('paramsNoMatch')),'and says it found nothing');byEngine.list.query='';
+  byEngine.list.filter='system';byEngine.paintRows();
+  assert.deepEqual(picks(),[longId],'the filter «System» is narrowed too');assert.ok(!rows().includes('data-t="alias-role-free"'),'a role with no alias has no command for the engine');byEngine.list.filter='all';
+  await byEngine.load();assert.deepEqual(picks(),[longId],'a new reading keeps the list narrowed');
+  byEngine.clicked({closest:(sel)=>sel==='[data-alias-engine-all]'?{getAttribute:()=>''}:null});
+  assert.deepEqual(picks(),[longId,'u-flash','u-scale'],'«Show all» brings the rest back');assert.ok(!head().includes('data-t="params-engine-only"'));
+  assert.equal(replaced.at(-1),`/params?alias=${longId}`,'and the address loses the engine');
+  const silent=of('?engine=strata',{'/api/aliases':()=>answer({aliases:aliases().slice(1)})});await silent.load();
+  assert.deepEqual(picks(),[]);assert.ok(list().includes(say('paramsEngineSilent',{name:'Strata'}))&&!list().includes(say('paramsNoMatch')),'an engine with no command yet: said by its name, and not as a search that found nothing');
+  const elsewhere=of('?engine=strata',{'/api/aliases':()=>answer({aliases:aliases().map((row)=>row.id===longId?{...row,commands:{E1:row.commands.E1}}:row)})});await elsewhere.load();
+  elsewhere.list.filter='system';elsewhere.paintRows();
+  assert.deepEqual(picks(),[],'a role whose alias has no command for the engine is not shown');assert.ok(list().includes(say('paramsEngineSilent',{name:'Strata'})),'and an empty list of roles says why it is empty');
+  const unknown=of('?engine=gone');await unknown.load();
+  assert.equal(picks().length,3,'negative: an engine the caravan does not know narrows nothing');assert.ok(!head().includes('data-t="params-engine-only"'));assert.equal(replaced.at(-1),'/params','and does not stay in the address');
+  const whole=of('');await whole.load();assert.equal(picks().length,3,'negative: no engine in the address, the whole list');assert.ok(!head().includes('data-t="params-engine-only"')); }
 
 // ═══ the review of the screen (#649): a role fixes the type before «Save», the tiles, the frame of the ID, the order of the tabs, «replaces»
 assert.deepEqual(catalog.roleTemplate('jinja'),{type:'boolean'},'the catalog hands the role\'s template as the controller listed it');

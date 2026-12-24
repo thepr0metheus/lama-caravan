@@ -748,7 +748,7 @@ class Scenarios:
         self.beat(name, {"host": {"id": "../bad"}})
         self.beat(name, self.report())
         self.beat(name, self.report("india", nodes=[]))
-        for target in ("/api/machines", "/api/topology", "/api/state", "/api/system-monitor?since=1", "/metrics", "/api/topology/client-monitor?hostId=hotel", "/api/topology/client-monitor?hostId=hotel&kind=btop", "/api/topology/client-monitor?hostId=nope", "/api/fleet/llama-update-status?hostId=hotel", "/api/fleet/vllm?hostId=hotel", "/api/fleet/vllm", "/api/fleet/vllm/update-status?hostId=hotel", "/api/fleet/llama-builds?hostId=hotel", "/api/topology/client-llama/list-cache?hostId=hotel", "/api/cell-log?cell=c22011&lines=5", "/api/cell-log?cell=x", "/api/cell-log", "/api/port-exclusions", "/api/topology/client-llama/configs?hostId=hotel", "/api/monitor/nvidia-smi", "/api/monitor/nope"):
+        for target in ("/api/machines", "/api/topology", "/api/state", "/api/system-monitor?since=1", "/metrics", "/api/topology/client-monitor?hostId=hotel", "/api/topology/client-monitor?hostId=hotel&kind=btop", "/api/topology/client-monitor?hostId=nope", "/api/fleet/llama-update-status?hostId=hotel", "/api/fleet/vllm?hostId=hotel", "/api/fleet/vllm", "/api/fleet/vllm/update-status?hostId=hotel", "/api/topology/client-llama/list-cache?hostId=hotel", "/api/cell-log?cell=c22011&lines=5", "/api/cell-log?cell=x", "/api/cell-log", "/api/port-exclusions", "/api/topology/client-llama/configs?hostId=hotel", "/api/monitor/nvidia-smi", "/api/monitor/nope"):
             self.ask(name, "GET", target)
         hotel = {"hostId": "hotel"}
         cell = self.world.port

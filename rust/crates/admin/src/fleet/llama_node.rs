@@ -52,11 +52,6 @@ impl<'app> LlamaNode<'app> {
         Ok(self.scout(host_id)?.read("/api/llama-node/update-status", 10))
     }
 
-    /// A machine's archived builds.
-    pub fn builds(&self, host_id: &str) -> Result<Value, AppError> {
-        Ok(self.scout(host_id)?.read("/api/llama-node/builds", 10))
-    }
-
     /// An archived build restored on a machine.
     pub fn restore(&self, body: &Value) -> Result<Value, AppError> {
         let build_id = Coerce::stripped(body.get("id"));

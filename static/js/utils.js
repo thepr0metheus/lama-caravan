@@ -164,12 +164,6 @@ export function formatBool(value) {
   return ["1", "true", "yes", "on"].includes(String(value).toLowerCase());
 }
 
-export function formatBytesMiB(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return value || "";
-  return `${Math.round(n)} MiB`;
-}
-
 /** A size in GB as the cell form says it: one decimal from 10 GB, two under; "n/a" for none. */
 export function formatSizeGb(value, unit = "GB") {
   const n = Number(value || 0);

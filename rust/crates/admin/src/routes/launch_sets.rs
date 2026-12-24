@@ -23,8 +23,6 @@ impl LaunchSetRoutes {
             ("/api/launch-sets/remove", Self::remove),
             ("/api/param-favorites", Self::favorite),
             ("/api/engine-catalog/put", Self::engine_put),
-            ("/api/engine-catalog/remove", Self::engine_remove),
-            ("/api/engine-catalog/order", Self::engine_order),
             ("/api/param-groups/put", Self::group_put),
             ("/api/param-groups/remove", Self::group_remove),
             ("/api/param-groups/order", Self::group_order),
@@ -88,17 +86,6 @@ impl LaunchSetRoutes {
         // saving — for as long as it takes to answer.
         let icon = IconGiven::of(&body, &app.http, app.clock.as_ref(), ByAddress::Editor)?;
         h.ok(&app.admin.saving(|doc| EngineCatalog::put(doc, &app.runners, &body, icon))?);
-        Ok(())
-    }
-
-    fn engine_remove(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        let id = body.get("id").and_then(Value::as_str).ok_or_else(|| AppError::new("engine id required"))?;
-        h.ok(&app.admin.saving(|doc| EngineCatalog::remove(doc, &app.runners, id))?);
-        Ok(())
-    }
-
-    fn engine_order(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        h.ok(&app.admin.saving(|doc| EngineCatalog::order(doc, &app.runners, ParamEntries::at(&body, "order")))?);
         Ok(())
     }
 

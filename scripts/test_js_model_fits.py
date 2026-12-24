@@ -91,6 +91,17 @@ pin("складка: у айдишника с именем — номер и и�
 pin("negative: без отметок, без таблицы, отметка айдишника без движка или без строки — ничего не рисуется",
   [ModelFits.chipsHtml("Qwen", {}, IDS, RUNNERS, words), ModelFits.chipsHtml("Qwen", marks, null, RUNNERS, words), ModelFits.chipsHtml("M", { E4: { source: "manual" }, E7: { source: "auto" } }, IDS, RUNNERS, words)],
   ["", "", ""]);
+// An engine's note is seen under the mouse wherever the engine is shown (#52): on /models, on /hf and in the machine's list the engine is a chip.
+const NOTED = [RUNNERS[0], { ...RUNNERS[1], note: "Берёт карту <целиком>.\nВторой не встанет.", noteKey: "engineAboutBasalt" },
+  { ...RUNNERS[2], words: { ...RUNNERS[2].words, about: { en: "A fork.", de: "Ein Fork." } } }];
+const hovers = (html) => [...html.matchAll(/data-t="model-fit" [^>]*? title="([^"]*)"/g)].map((found) => found[1]);
+const SAID = ["&lt;runnerBasalt> · E3 — &lt;fitAuto>\nБерёт карту &lt;целиком>.\nВторой не встанет.", "PolyStrata · E5 — &lt;fitManual>\nEin Fork."];
+pin("под мышью на движке — его заметка (#52): слова хозяина; пока их нет — слова самого движка на языке страницы",
+  hovers(ModelFits.chipsHtml("Qwen", marks, IDS, NOTED, words, { language: "de" })), SAID);
+pin("то же у раскрытой модели, у зрителя и в списке машины",
+  [{}, { editable: true }, { editable: true, compact: true }].map((how) => hovers(ModelFits.editHtml("Qwen", marks, IDS, NOTED, words, { language: "de", hook: "h", ...how }))), [SAID, SAID, SAID]);
+pin("negative: пустая заметка и движок, которого нет в реестре, — одно имя, как раньше",
+  hovers(ModelFits.chipsHtml("Qwen", marks, IDS, [{ ...RUNNERS[1], note: "" }], words)), ["&lt;runnerBasalt> · E3 — &lt;fitAuto>", "polystrata · E5 — &lt;fitManual>"]);
 pin("экранирование имени модели", ModelFits.chipsHtml('a"b', { E3: { source: "manual", at: null } }, IDS, RUNNERS, words).includes('data-t-id="a&quot;b:E3"'), true);
 
 const picker = new FitPicker();

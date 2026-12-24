@@ -13,6 +13,24 @@ const builds = (on, names, { run = [], prefix = "c" } = {}) => names.map((name, 
 
 const NUMBERED = (word, count) => Array.from({ length: count }, (_, at) => `${word}-${String(at + 1).padStart(2, "0")}`);
 
+/** The engines of the table's own pins (step 3 of #760), in the order of the table: each kind of row there is. `facts`: what the catalogue says of an engine
+ *  besides its name, `false` for one it has no entry of; `bare`: engine IDs of no version; `cell`: it stands beside the cells of a machine, whose scout reports its
+ *  `server`. Engine IDs under the name "" are of no engine: commands alone. */
+export const ROWS = () => ({
+  basalt: { name: "Basalt", facts: { icon: "🪨", license: "Apache-2.0", jobs: ["chat"], note: "Main engine of the day.\nTakes the whole card." },
+            versions: [version("0.10.0", [["E21", 6, { name: "main" }]], 371872202), version("0.8.0", [["E33", 1]], 364250841)], builds: [...builds("E33", ["north-7b"], { run: ["north-7b"] }), ...builds("E21", ["ember-30b"])] },
+  strata: { name: "Strata", facts: { license: "MIT", jobs: ["chat"], note: `${"One long line of the note, in which the word stands far from its beginning and is found there: ".repeat(2)}the quiet harbour at night.` },
+            versions: [version("v0.2.28", [["E7", 5]], 1932325976), version("v0.2.33", [["E32", 5]], 0)], builds: [] },
+  "strata-ds": { name: "Strata · DS", facts: { jobs: ["chat"] }, versions: [version("v0.2.13.1", [["E8", 4]], 961019904)], builds: [] },
+  whisper: { name: "whisper.cpp", facts: { jobs: ["asr"], noteKey: "vllmOffline" }, versions: [version("1.8.2", [["E12", 0, { byPackage: true }]], 88080384)], builds: builds("E12", ["ear-small"]) },
+  poly: { name: "Poly", facts: false, versions: [version("v0.2.20", [["E28", 3, { weightFormats: ["poly"], launch: { command: "{home}/run.sh --model {model} --port {port} {commands}", health: "/ready",
+            adapter: { current: 3, ready: true, reviewedAt: 1766052000, files: [{ name: "adapter.py", size: 2048 }], revisions: [{ rev: 3, createdAt: 1766050000, files: [{}] }, { rev: 2, createdAt: 1765900000, files: [{}] }] } } }]], 1252523010)], builds: [] },
+  ollama: { name: "Ollama", facts: { jobs: [] }, cell: true, bare: [["E26", 0]], versions: [], builds: [],
+            server: { kind: "ollama", label: "Ollama", port: 11434, state: "ok", version: "0.12.1", listen: "loopback", ramBytes: 2 * 1024 ** 3, controls: ["stop", "unload", "delete"],
+              models: [{ name: "north:8b", loaded: true, vramBytes: 6 * 1024 ** 3 }, { name: "ember:4b", loaded: false, fileBytes: 3 * 1024 ** 3 }] } },
+  command: { name: "Own command", facts: { jobs: [], added: false }, bare: [["E25", 0]], versions: [], builds: [] },
+});
+
 /** The engines, in the order the controller names them. The versions stand in no order: the page compares them. */
 export const ENGINES = () => ({
   basalt: { name: "Basalt", versions: [version("0.10.0", [["E21"]], 371872202), version("0.6.0", [["E22"]], 304998969), version("0.8.0", [["E33"]], 364250841)],
@@ -34,7 +52,7 @@ export class MadeUpCaravan {
 
   /** `role`: who looks; `engines`: a caravan of one's own. */
   constructor({ role = "admin", engines = ENGINES() } = {}) {
-    Object.assign(this, { role, engines, calls: [], refuse: {}, lost: {}, same: {}, refused: {}, grouped: [], nowhere: [], silent: [], now: 1766484240 });
+    Object.assign(this, { role, engines, calls: [], refuse: {}, lost: {}, same: {}, refused: {}, grouped: [], nowhere: [], silent: [], others: [], cells: [], beside: [], order: [], next: 60, now: 1766484240 });
     for (const one of Object.values(this.engines)) {
       Object.assign(one, { last: null, removal: null, hidden: null, stamp: 0, going: "" });
       // `began`: the version its last run began on, `proved`: the one its last run that got ready began on; null where none was heard.
@@ -102,13 +120,64 @@ export class MadeUpCaravan {
     return { cellId: moved.cellId, name: build?.name ?? moved.name, from: moved.from, state, why: state === "failed" ? moved.why : null, back: !stays && !held, held };
   }
 
-  state() { return { ok: true, engines: Object.entries(this.engines).map(([engine, one]) => this.movesOf(engine, one)) }; }
+  /** An engine of no version, folder or record is not named. */
+  state() { return { ok: true, engines: Object.entries(this.engines).filter(([, one]) => one.versions.length || one.last || one.removal || one.hidden).map(([engine, one]) => this.movesOf(engine, one)) }; }
 
   ids() {
-    const rows = Object.entries(this.engines).flatMap(([engine, one]) => one.versions.flatMap((each) => each.ids.map((id) => ({ number: id.number, rowId: id.rowId, name: id.name, engine,
-      version: { kind: "exact", value: each.version }, resolvedVersion: each.version, commands: id.commands, assemblies: one.builds.filter((build) => build.on === id.number).length,
-      commandOffers: Array.from({ length: id.offers }, (_, at) => ({ state: "waiting", command: { words: [`--${at}`] } })), missingMachines: each.bytes ? [] : [MadeUpCaravan.HOST] }))));
-    return { ok: true, engineIds: rows };
+    const row = (engine, one, id, each) => ({ number: id.number, rowId: id.rowId ?? `r-${id.number}`, name: id.name ?? null, engine: engine || null, launch: id.launch, weightFormats: id.weightFormats,
+      version: !each ? { kind: "none" } : id.byPackage ? { kind: "package" } : { kind: "exact", value: each.version }, resolvedVersion: each?.version ?? null, commands: id.commands,
+      assemblies: one.builds.filter((build) => build.on === id.number).length,
+      commandOffers: Array.from({ length: id.offers || 0 }, (_, at) => ({ state: "waiting", command: { words: [`--${at}`] } })), missingMachines: !each || each.bytes ? [] : [MadeUpCaravan.HOST] });
+    const rows = Object.entries(this.engines).flatMap(([engine, one]) => [...one.versions.flatMap((each) => each.ids.map((id) => row(engine, one, id, each))),
+      ...(one.bare || []).map(([number, commands, said]) => row(engine, one, { number, commands, ...said }))]);
+    const place = (one) => { const at = this.order.indexOf(one.number); return at < 0 ? rows.length : at; };
+    return { ok: true, engineIds: rows.sort((a, b) => place(a) - place(b)) };
+  }
+
+  /** An engine's row of the catalogue; none for an engine it has no entry of. */
+  entry(id, one) {
+    return one.facts === false ? [] : [{ id, name: one.name, registered: true, package: one.cell ? null : "catalog", added: { from: "catalog" }, version: one.versions[0]?.version ?? null, jobs: [],
+      note: null, noteKey: null, license: null, icon: null, ...one.facts }];
+  }
+  catalog() { return { ok: true, engines: Object.entries(this.engines).flatMap(([id, one]) => this.entry(id, one)) }; }
+
+  /** The board's picture, as far as the servers beside the cells go. `cells`: the builds of the machine, `beside`: other machines. */
+  picture() {
+    const { hostId: id, name } = MadeUpCaravan.HOST;
+    return { nodes: [{ id, name, gpus: [], servers: this.cells, engines: Object.values(this.engines).flatMap((one) => one.server || []) }, ...this.beside] };
+  }
+  /** The server of an engine started or stopped. */
+  serve({ kind }, state) {
+    Object.assign(this.engines[kind].server, state === "ok" ? { state, controls: ["stop", "unload", "delete"] } : { state, controls: ["start"], ramBytes: null, models: [] });
+    return { ok: true, topology: this.picture() };
+  }
+  /** A model its server lets go of, or deletes. */
+  let_go({ kind, model }, gone = false) {
+    const { server } = this.engines[kind];
+    server.models = server.models.filter((one) => !gone || one.name !== model).map((one) => (one.name === model ? { name: model, loaded: false } : one));
+    return { ok: true, topology: this.picture() };
+  }
+
+  // ── the writes of the table and of an opened row
+  /** Name, note and icon of an engine; one the catalogue has no entry of gets it. The answer is the whole catalogue. */
+  describe({ id, name, ...said }) {
+    const one = this.engines[id];
+    Object.assign(one, { name, facts: { ...(one.facts || { registered: false, package: null }), ...said } });
+    return this.catalog();
+  }
+  add({ engine }) { const one = this.engines[engine]; one.facts = { ...one.facts, added: { from: "catalog" } }; return { ok: true, engine, added: one.facts.added }; }
+  /** A new engine ID: on the version the engine's package pins, or on none. */
+  put({ engine, name = null }) {
+    const one = this.engines[engine], number = `E${++this.next}`, rowId = `r-new-${number}`;
+    if (one.versions.length) one.versions[0].ids.push({ number, rowId, commands: 0, name, offers: 0, refusal: null }); else (one.bare ??= []).push([number, 0, { rowId, name }]);
+    return { ...this.ids(), engineId: { number, rowId } };
+  }
+  gone({ number }) {
+    for (const one of Object.values(this.engines)) {
+      for (const each of one.versions) each.ids = each.ids.filter((id) => id.number !== number);
+      one.versions = one.versions.filter((each) => each.ids.length || each.bytes); one.bare = one.bare?.filter(([bare]) => bare !== number);
+    }
+    return this.ids();
   }
 
   /** Where its on-demand group puts a build after the move: on GPU 1, or nowhere for one whose settings name another card and that the group never started. */
@@ -173,14 +242,21 @@ export class MadeUpCaravan {
   answer(path, body) {
     const said = {
       "/api/auth/me": () => ({ enabled: true, authenticated: true, role: this.role, user: "keeper" }),
-      "/api/engine-catalog": () => ({ engines: Object.entries(this.engines).map(([id, one]) => ({ id, name: one.name, registered: true, package: "catalog", added: { from: "catalog" }, version: one.versions[0].version })) }),
-      "/api/state": () => ({ runners: Object.keys(this.engines).map((id) => ({ id })), config: {}, artifacts: [], models: [], paths: {} }),
-      "/api/engines/installed": () => ({ ok: true, machines: [{ ...MadeUpCaravan.HOST, online: true, cells: true, scoutVersion: "2.86.0", uses: {}, trials: {},
-        installed: Object.entries(this.engines).flatMap(([engine, one]) => one.versions.filter((each) => each.bytes).map((each) => ({ engine, version: each.version, state: each.state, sizeBytes: each.bytes }))) }] }),
+      "/api/engine-catalog": () => this.catalog(), "/api/engine-catalog/put": () => this.describe(body), "/api/engines/add": () => this.add(body),
+      "/api/engine-ids/put": () => this.put(body), "/api/engine-ids/remove": () => this.gone(body), "/api/engine-ids/order": () => { this.order = body.order; return this.ids(); },
+      "/api/engine-ids/preview": () => ({ ok: true, engine: body.engine, version: body.version, resolvedVersion: null, assemblies: [], commands: [], missingMachines: [] }),
+      "/api/state": () => ({ runners: Object.entries(this.engines).map(([id, one]) => ({ id, engineCell: !!one.cell })), config: {}, artifacts: [], models: [], paths: {} }),
+      "/api/engines/installed": () => ({ ok: true, machines: this.others && [{ ...MadeUpCaravan.HOST, online: true, cells: true, scoutVersion: "2.86.0", uses: {}, trials: {},
+        installed: Object.entries(this.engines).flatMap(([engine, one]) => one.versions.filter((each) => each.bytes).map((each) => ({ engine, version: each.version, state: each.state, sizeBytes: each.bytes,
+          source: each.source, error: each.error }))) }, ...this.others] }),
       "/api/engine-ids": () => this.ids(), "/api/engine-moves": () => this.state(), "/api/weight-endings": () => ({ ok: true, endings: [], warnings: [], formats: [], changed: null }),
       "/api/engine-moves/preview": () => this.preview(body), "/api/engine-moves/move": () => this.move(body), "/api/engine-moves/back": () => this.back(body),
       "/api/engine-moves/strip": () => this.strip(body), "/api/engine-moves/remove": () => this.remove(body),
-      "/api/engine-ids/commands/preview": () => ({ ok: true, digest: "d", rows: [] }),
+      "/api/engine-ids/commands/preview": () => ({ ok: true, digest: "d", rows: [] }), "/api/engine-ids/adapter/revert": () => this.ids(),
+      "/api/topology": () => this.picture(), "/api/engines/stop": () => this.serve(body, "stopped"), "/api/engines/start": () => this.serve(body, "ok"),
+      "/api/engines/unload": () => this.let_go(body), "/api/engines/delete": () => this.let_go(body, true),
+      "/api/engine-outputs/expose": () => ({ ok: true, topology: this.picture() }),
+      "/api/topology/server-slot/add": () => { this.cells.push({ port: 0, phase: "stopped", slotConfig: { RUNNER: body.engine, ENGINE_MODEL: body.model } }); return { ok: true, cell: { id: "c-new" } }; },
     }[path];
     if (!said) throw new Error(`the made-up caravan has no ${path}`);
     return said();

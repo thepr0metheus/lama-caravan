@@ -1,271 +1,137 @@
-/* /engines in variant А «Список и карточка» (issue #227, the owner's choice of 2026-11-21): the list of engines at the left — a search,
-   the jobs, the groups — and the card of the chosen one at the right, the frame every object of the caravan wears (ui-parts.js Frame).
-   The list keeps its place while the page scrolls the card, and scrolls by itself when it is longer than the window. The incidents stand
-   above both. The rules of the page live here, on the parts' tokens only (scripts/check_ui_tokens.py lists this sheet). */
-/* The list's column is 440 px at most (#499; 400 until then): with the row's figure in marks, the facts under an engine's name — its jobs,
-   its licence — fit the row instead of ending in «…» on 10 rows of 23, and the card keeps the rest of a wide window. */
-.engines-layout { display: grid; grid-template-columns: minmax(300px, 440px) minmax(0, 1fr); gap: var(--ui-s4); align-items: start; }
+/* The page «Engines» (#760): the caravan's incidents, the table of the engine IDs, the endings of the weight files, one under another. Each home that says nothing
+   takes no room. Sizes and colours are the parts' tokens (scripts/check_ui_tokens.py lists this sheet). */
+.engines-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-s4); max-width: 1600px; box-sizing: border-box; margin: var(--ui-s4) auto; padding: 0 var(--ui-s4); color: var(--ui-text); font: var(--ui-fs-body)/1.5 var(--ui-font); }
+@media (max-width: 760px) { .engines-page { padding: 0 var(--ui-s3); } }
 
-/* ── the list ── */
-.engines-list {
-  --ui-act: var(--ui-build-engine);
-  --ui-act-strong: var(--ui-build-engine-ink);
-  position: sticky;
-  top: 76px;
-  max-height: calc(100dvh - 92px);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-s3);
-  min-width: 0;
-  padding: 2px 2px var(--ui-s2);
-}
-/* The column's own parts keep their height (#256). This column is capped and scrolls, but flex runs its shrink
-   BEFORE the scroll starts: while the list of engines overflowed, every child that may shrink was squeezed — and a
-   button may (`min-height: 0` in ui.css), so «＋ Add by link» was drawn 2,2 px tall with its words on the line
-   (v2.1.48, a 954 px window). The column's answer to being full is its scroll, not a thinner search, a thinner
-   row of jobs, a thinner button. */
-.engines-list > * { flex-shrink: 0; }
-.engines-search { display: flex; flex-direction: column; gap: var(--ui-s1); color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
-.engines-search input {
-  box-sizing: border-box;
-  width: 100%;
-  height: var(--ui-h-plain);
-  padding: 0 var(--ui-s3);
-  border: 1px solid var(--ui-line);
-  border-radius: var(--ui-r2);
-  background: var(--ui-well);
-  color: var(--ui-text);
-  font: 500 var(--ui-fs-body)/1 var(--ui-font);
-  letter-spacing: 0;
-  text-transform: none;
-}
-.engines-search input:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
-.engines-jobs { display: flex; flex-wrap: wrap; gap: var(--ui-s1); }
-.engines-groups { display: flex; flex-direction: column; gap: var(--ui-s3); }
-.engines-group-title { display: flex; align-items: baseline; gap: var(--ui-s2); margin: 0 0 var(--ui-s1); color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
-/* A row of the list (the Row part): the grip and the engine's mark, its name over its jobs, on how many machines it stands, its arrows.
-   The arrows show where they are wanted — under the pointer, on the keyboard's row, on the chosen one —, the list reading as a list. */
-.engines-list .ui-row { --ui-row-cols: 40px minmax(0, 1fr) auto auto; gap: var(--ui-s2); min-height: 44px; padding: 4px 10px; }
-.engines-list .ui-row[data-t-state="selected"] { background: color-mix(in srgb, var(--ui-build-engine) 14%, transparent); }
-.engines-list .ui-row[draggable="true"] { cursor: grab; }
-/* The row's figure (#499): a mark per machine and «1/2» (EngineList.said). A little air between the letters, or the hollow mark and the
-   filled one touch and read as one sign. */
-.engines-list .ui-row-value { letter-spacing: .15em; }
-.engine-catalog-grip { width: 12px; color: var(--ui-muted); }
-.engine-catalog-mark { font: 400 var(--ui-fs-section)/1 var(--ui-font); }
-.engine-catalog-arrows { display: flex; gap: 2px; visibility: hidden; }
-.engines-list .ui-row:hover .engine-catalog-arrows, .engines-list .ui-row:focus-within .engine-catalog-arrows,
-.engines-list .ui-row[data-t-state="selected"] .engine-catalog-arrows { visibility: visible; }
-.engine-catalog-arrows .ui-btn { height: 28px; padding: 0 var(--ui-s2); }
-.engines-list-none, .engines-list-hint, .engine-catalog-message { margin: 0; color: var(--ui-muted); font: 500 var(--ui-fs-fact)/1.45 var(--ui-font); }
-.engines-list > .ui-btn { align-self: flex-start; }
-
-/* ── the card ── */
-.engines-card-home { min-width: 0; }
-.engines-card-home .ui-win { --ui-act: var(--ui-build-engine); --ui-act-strong: var(--ui-build-engine-ink); }
-.engines-card-note { display: flex; flex-direction: column; gap: 2px; }
-.engines-card-note-label { color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
-.engines-card-panel { display: flex; flex-direction: column; gap: var(--ui-s3); min-width: 0; }
-.engines-card-params { margin: 0; font: 600 var(--ui-fs-row)/1.3 var(--ui-font); }
-.engines-card-hint { margin: 0; color: var(--ui-muted); font: 500 var(--ui-fs-fact)/1.45 var(--ui-font); }
-.engines-card-panel > .ui-btn { align-self: flex-start; }
-/* The versions of the engine's package (issue #298, variant В): a row for every machine the controller asked, its name, its version in
-   mono, and how it stands — the dot of the row carries that state in the same words the third column says, never in colour alone. The
-   words above the box say what it is; the box holds the rows, as a table of the board. */
-.engines-versions { width: 100%; min-width: 0; border: 1px solid var(--ui-line); border-radius: var(--ui-r2);
-  border-collapse: separate; border-spacing: 0; overflow: hidden; font: 400 var(--ui-fs-body)/1.45 var(--ui-font); }
-.engines-versions-title { padding: var(--ui-s2); background: var(--ui-well); color: var(--ui-muted); text-align: start;
-  font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
-.engines-versions th { padding: var(--ui-s2); background: var(--ui-well); color: var(--ui-muted); text-align: start;
-  font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
-.engines-versions td { padding: var(--ui-s2); border-top: 1px solid var(--ui-line); vertical-align: baseline; }
-.engines-versions td:first-child { color: var(--ui-text); font-weight: 650; white-space: nowrap; }
-.engines-versions td:nth-child(2) { font-family: var(--ui-mono); font-size: var(--ui-fs-fact); }
-.engines-versions td:nth-child(3) { color: var(--ui-muted); font-size: var(--ui-fs-fact); }
-/* The versions of one machine (issue #306) stand in a body of their own, a line between machines; a version's acts at the end of its
-   row, the machine's — «Update…», «Follow the package's version» — and what its assemblies start on when no row says it, under its rows. */
-.engines-versions tbody + tbody tr:first-child td { border-top-width: 2px; }
-.engines-versions td.engines-version-acts { text-align: end; white-space: nowrap; }
-.engines-version-acts .ui-btn + .ui-btn { margin-inline-start: var(--ui-s1); }
-.engines-version-error { display: block; color: var(--ui-bad); overflow-wrap: anywhere; }
-/* A version's trial on its machine (issue #223): its state, then under it the line it runs at, why it did not pass, what it weighed. */
-.engines-version-trial { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--ui-s1); min-width: 0; color: var(--ui-muted);
-  font-size: var(--ui-fs-fact); }
-.engines-version-trial-line, .engines-version-trial-why, .engines-version-trial-figures, .engines-version-trial-caches { flex-basis: 100%; overflow-wrap: anywhere; }
-.engines-version-trial-why, .engines-version-trial.is-refused { color: var(--ui-bad); }
-.engines-versions tr.engines-version-foot td { border-top: none; padding-top: 0; font-family: var(--ui-font); white-space: normal; }
-.engines-version-foot td > * + * { margin-top: var(--ui-s1); }
-.engines-version-machine-acts { display: flex; flex-wrap: wrap; gap: var(--ui-s2); }
-.engines-card-hint.is-refused { color: var(--ui-bad); }
-/* What stands under a version's row (#227, the second round, the owner's choice of 2026-11-30): the box of its failed trial. It takes the
-   row's width, under it, with no line between: it is the row's, not a machine of its own. */
-.engines-versions tr.engines-version-sub td { border-top: none; padding-top: 0; color: var(--ui-text); font-family: var(--ui-font);
-  font-size: var(--ui-fs-fact); }
-.engines-trial-box { display: flex; flex-direction: column; gap: var(--ui-s2); min-width: 0; padding: var(--ui-s3);
-  border: 1px solid color-mix(in srgb, var(--ui-busy) 45%, var(--ui-line)); border-radius: var(--ui-r2);
-  background: color-mix(in srgb, var(--ui-busy) 5%, transparent); }
-.engines-trial-box-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2); }
-.engines-trial-box-facts { color: var(--ui-muted); font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); }
-/* A failed trial's box: where it stopped in the page's words, the scout's words in mono, what it means for assemblies, its last lines. */
-.engines-trial-box { border-color: color-mix(in srgb, var(--ui-bad) 50%, var(--ui-line)); background: color-mix(in srgb, var(--ui-bad) 6%, transparent); }
-.engines-trial-stage { margin: 0; color: var(--ui-text); font: 650 var(--ui-fs-row)/1.35 var(--ui-font); }
-.engines-trial-words, .engines-frozen-why { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ui-s1) var(--ui-s2); margin: 0;
-  font: 500 var(--ui-fs-fact)/1.45 var(--ui-font); }
-.engines-trial-words code { color: var(--ui-bad); font: 500 var(--ui-fs-fact)/1.45 var(--ui-mono); overflow-wrap: anywhere; }
-.engines-trial-words-label, .engines-frozen-label { color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em;
-  text-transform: uppercase; }
-.engines-trial-gate { font-weight: 600; }
-.engines-trial-lines summary { margin-bottom: var(--ui-s1); color: var(--ui-muted); font: 600 var(--ui-fs-fact)/1.4 var(--ui-font); cursor: pointer; }
-/* A version past the pin at the machine that lacks it: its mark, its version, its day, the package's words of it. */
-.engines-version-newer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1) var(--ui-s2); padding: var(--ui-s2) var(--ui-s3);
-  border: 1px solid color-mix(in srgb, var(--ui-build-engine) 55%, var(--ui-line)); border-radius: var(--ui-r2);
-  background: color-mix(in srgb, var(--ui-build-engine) 10%, transparent); font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); }
-.engines-version-newer code { font: 650 var(--ui-fs-fact)/1.3 var(--ui-mono); }
-.engines-version-newer-day { color: var(--ui-muted); }
-.engines-version-newer-notes { flex: 1 1 260px; min-width: 0; color: var(--ui-text-dim); overflow-wrap: anywhere; }
-/* A frozen package's reason, at the top of the tab of machines and versions. */
-.engines-frozen { display: flex; flex-direction: column; gap: var(--ui-s2); padding: var(--ui-s3); border: 1px solid
-  color-mix(in srgb, var(--ui-build-engine) 45%, var(--ui-line)); border-radius: var(--ui-r2); background: color-mix(in srgb, var(--ui-build-engine) 7%, transparent); }
-.engines-frozen-head { display: flex; align-items: center; gap: var(--ui-s2); font: 650 var(--ui-fs-row)/1.3 var(--ui-font); }
-.engines-frozen-mark { font-size: var(--ui-fs-section); }
-.engines-version-dot { display: inline-block; width: 8px; height: 8px; margin-inline-end: var(--ui-s2);
-  border: 1px solid var(--ui-line-strong); border-radius: 50%; background: none; vertical-align: baseline; }
-.engines-versions tr[data-t-state="installed"] .engines-version-dot { border-color: var(--ui-good); background: var(--ui-good); }
-.engines-versions tr[data-t-state="installing"] .engines-version-dot { border-color: var(--ui-busy); background: var(--ui-busy); }
-.engines-versions tr[data-t-state="failed"] .engines-version-dot,
-.engines-versions tr[data-t-state="interrupted"] .engines-version-dot,
-.engines-versions tr[data-t-state="unreadable"] .engines-version-dot { border-color: var(--ui-bad); background: var(--ui-bad); }
-/* An engine that carries no parameter (issue #298, variant А «Пустота по центру»): the figure, why it matters and the way in, centered in
-   a dashed frame — the place is empty on purpose, and a reader sees that rather than guessing whether the page forgot it. */
-.engines-empty { display: flex; flex-direction: column; align-items: center; gap: var(--ui-s2); padding: var(--ui-s5) var(--ui-s3);
-  border: 1px dashed var(--ui-line-strong); border-radius: var(--ui-r3); text-align: center; }
-.engines-empty-ico { color: var(--ui-muted); font: 400 var(--ui-fs-figure)/1 var(--ui-font); }
-.engines-empty-title { margin: 0; font: 600 var(--ui-fs-row)/1.3 var(--ui-font); }
-.engines-empty .engines-card-hint { max-width: 520px; }
-.engines-empty .ui-btn { margin-top: var(--ui-s1); }
-/* Where the engine came from, as a passport (issue #298, variant А): the word of a row in its left column, what was said beside it;
-   what was not said takes no row. */
-.engines-pass { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--ui-s1) var(--ui-s3);
-  margin: 0; font: 400 var(--ui-fs-fact)/1.5 var(--ui-font); }
-.engines-pass dt { color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.5 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
-.engines-pass dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.engines-pass dd a { color: var(--ui-act); }
-/* The way out of the caravan, in a zone of its own below the fields (issue #298, variant А): apart, so a removal is not read as one more
-   fact about the engine. */
-.engines-danger { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s3); padding: var(--ui-s3);
-  border: 1px solid color-mix(in srgb, var(--ui-bad) 40%, var(--ui-line)); border-radius: var(--ui-r3); }
-.engines-danger-label { color: var(--ui-bad); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
-.engines-danger-acts { display: flex; flex-wrap: wrap; gap: var(--ui-s2); margin-inline-start: auto; }
-/* The machines' engines, the card's first tab (they stood above the catalog since the owner moved them here on 2026-11-17,
-   machine-engines.js): a box per machine of the fleet with the engine's part of the board's block. */
-.engines-machines { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--ui-s3); align-items: start; }
-.engines-machines > .machine-side-none { grid-column: 1 / -1; }
-.engines-machine { border: 1px solid var(--ui-line); border-radius: var(--ui-r3); background: color-mix(in srgb, var(--ui-surface) 45%, var(--ui-ground)); }
-.engines-machines .machine-side-part { border-bottom: 0; }
-.engines-machine .node-launchers { margin: 0; padding: 0; }
-/* A runtime the scout installed apart (PrismML, part 2 of issue #227): the board's engine strip in the card's colour, its release beside the
-   name and, under it, the archive it came from. */
-.engines-machine .engine-strip[data-t="engines-runtime"] { --cell-accent: var(--ui-build-engine); }
-.engines-runtime-asset { color: var(--ui-muted); font: 500 var(--ui-fs-label)/1.2 var(--ui-mono); }
-/* The engine's comments (engine-comments.js, part 2 of issue #227; comments.css draws the feed): the pinned stand first in «Machines and
-   versions», their place taking no room while none is pinned; the feed is the tab «Comments». */
-.engines-pinned:empty { display: none; }
-/* The editor of an engine's name and notes, the card's Description tab. */
-.engine-catalog-editor { display: grid; gap: var(--ui-s4); min-width: 0; }
-.engine-catalog-editor header { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ui-s3); }
-.engine-catalog-editor header h3 { margin: 0; font-size: var(--ui-fs-section); font-weight: 500; }
-.engines-page .engine-catalog-status { color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
-.engines-page .engine-catalog-status.is-connected { color: var(--ui-build-engine-ink); }
-.engine-catalog-editor label { display: grid; gap: var(--ui-s2); color: var(--ui-muted); font-size: var(--ui-fs-fact); }
-.engine-catalog-editor input { box-sizing: border-box; width: 100%; min-width: 0; padding: var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-well); color: var(--ui-text); font: 400 var(--ui-fs-body)/1.4 var(--ui-font); }
-.engine-catalog-editor p { margin: 0; }
-.engine-catalog-hint, .engine-catalog-protected { color: var(--ui-muted); font-size: var(--ui-fs-fact); }
-.engine-catalog-editor-actions, .engine-catalog-editor footer { display: flex; align-items: center; gap: var(--ui-s2); flex-wrap: wrap; }
-.engine-catalog-editor-actions button { display: inline-flex; align-items: center; gap: var(--ui-s2); }
-.engine-catalog-protected { display: inline-flex; align-items: center; gap: var(--ui-s2); }
-.engine-catalog-editor .danger { color: var(--ui-bad); }
-
-/* The machines' boxes under the table read as a part (#499): they open with a line over the tab's width, their own label at the start
-   of it. The journal of an agent's installs and the copy on the NAS that stood before them left with #715. */
-.engines-card-panel > .engines-machines {
-  margin: 0; padding-top: var(--ui-s3); border-top: 1px solid var(--ui-line); }
-
-/* ── the incidents ── above the list and the card (the owner, 2026-11-17: they moved here from the machine page's middle column,
-   engines-incidents.js): one box of the machines' card look, a readable width — the count, its hint and the way in. Empty while
-   nothing is drawn yet, it takes no room. */
-.engines-incidents { max-width: 1600px; margin: var(--ui-s4) auto 0; padding: 0 var(--ui-s4); color: var(--ui-text); font: var(--ui-fs-body)/1.5 var(--ui-font); }
+/* ── the incidents ── over the table (engines-incidents.js): one box of the machines' card look, a readable width — the count, its hint and the way in. Empty
+   while nothing is drawn yet, it takes no room. */
 .engines-incidents:empty { display: none; }
 .engines-incidents-part { max-width: 420px; border: 1px solid var(--ui-line); border-radius: var(--ui-r3); background: color-mix(in srgb, var(--ui-surface) 45%, var(--ui-ground)); }
-@media (max-width: 760px) { .engines-incidents { padding: 0 var(--ui-s3); } .engines-incidents-part { max-width: none; } }
+@media (max-width: 760px) { .engines-incidents-part { max-width: none; } }
 
-/* The log of a failed trial (#223, engine-trial-view.js boxHtml): the engine's last lines in mono, of a bounded height, wrapped. The
-   rules are the ones the window «＋ Add by link» lent it, kept under the trial's own name since that window went (#715). */
-.engines-trial-log { margin: 0; padding: var(--ui-s2) var(--ui-s3); max-height: 260px; overflow: auto; border-radius: var(--ui-r2); background: var(--ui-well);
-  white-space: pre-wrap; word-break: break-word; font: 500 var(--ui-fs-fact)/1.5 var(--ui-mono); }
-
-.engine-icon-field {
-  display: grid;
-  gap: 0.5rem;
-  min-inline-size: 0;
-}
-
-.engine-icon-field label[hidden] {
-  display: none;
-}
-
-.engine-icon-field input,
-.engine-icon-field select {
-  min-inline-size: 0;
-  max-inline-size: 100%;
-}
-
-/* llama.cpp's build panel in the card's «Machines and versions» tab (llama-build-panel.js, issue #306): what the machine runs, the newest
-   release, «Update…», the job's words and the earlier builds. Its classes are `llama-panel-*`: `llama-build-*` is the System panel's archive
-   list (modals.css), and borrowing it gave the rows that list's look. In the machine's section it stands under the caravan's strip, whose
-   group nodes.css orders second. */
-.engines-machine .llama-panel { order: 3; }
-.llama-panel { display: flex; flex-direction: column; gap: var(--ui-s1); padding: var(--ui-s2) var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); }
-.llama-panel-title { color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
-.llama-panel-row { display: grid; grid-template-columns: minmax(7em, auto) minmax(0, 1fr); gap: var(--ui-s2); align-items: baseline; font: 500 var(--ui-fs-fact)/1.35 var(--ui-font); }
-.llama-panel-label { color: var(--ui-muted); }
-.llama-panel-value { color: var(--ui-text); overflow-wrap: anywhere; }
-.llama-panel-actions { display: flex; flex-wrap: wrap; gap: var(--ui-s2); }
-.llama-panel-job { margin: 0; color: var(--ui-muted); font: 500 var(--ui-fs-fact)/1.35 var(--ui-font); overflow-wrap: anywhere; }
-.llama-panel-job[data-t-state="failed"] { color: var(--ui-bad); }
-.llama-panel-archive > summary { cursor: pointer; color: var(--ui-muted); font: 500 var(--ui-fs-fact)/1.35 var(--ui-font); }
-.llama-panel-archive-list { display: flex; flex-direction: column; gap: var(--ui-s1); margin: var(--ui-s1) 0 0; padding: 0; list-style: none; }
-.llama-panel-archive-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-s2); font: 500 var(--ui-fs-fact)/1.35 var(--ui-font); }
-.llama-panel-archive-row > span { overflow-wrap: anywhere; }
-/* The build the machine runs: a word where the others have «Restore», the muted voice of the panel's labels. */
-.llama-panel-archive-row > .llama-panel-archive-now { flex: none; color: var(--ui-muted); }
-
-/* ── the engine IDs, a block over the list and the card (#649, step 2; the owner's mockup a5) ── */
-.engines-ids-home { max-width: 1600px; margin: var(--ui-s4) auto 0; padding: 0 var(--ui-s4); }
-.engine-ids { border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r3); background: var(--ui-surface); color: var(--ui-text); }
+/* ── the engine IDs (#649, #719): the page between the incidents and the endings of the weight files (#760, the accepted mockup «Страница «Движки»», view 1). A grid
+   whose columns every row shares — the buttons and the counts say the width of their own —, so the line under a row is one line, and a row opens where it stands.
+   How much room it has is the block's own width, not the window's. ── */
+.engine-ids { container: engine-ids / inline-size; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r3); background: var(--ui-surface); color: var(--ui-text); }
 .engine-ids-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s3); padding: var(--ui-s2) var(--ui-s3); }
 .engine-ids-head h2 { margin: 0; font: 650 var(--ui-fs-section)/1.3 var(--ui-font); }
-.engine-ids-head small { color: var(--ui-muted); font-size: var(--ui-fs-fact); }
-.engine-ids-grow { flex: 1 1 auto; }
-/* The column is the block's width: the table alone goes over its edge in a narrow window, and what stands over and under it stays in sight. */
+/* The words of the count take the room that is left, whatever they say: the search field after them stands where it stood while a person types in it. */
+.engine-ids-head small { flex: 1 1 130px; min-width: 0; color: var(--ui-muted); font-size: var(--ui-fs-fact); line-height: 1.3; }
+.engine-ids-head .ui-btn { height: var(--ui-h-quiet); }
+.engine-ids-head .ui-btn--icon { width: var(--ui-h-quiet); }
+.engine-ids-find { flex: 1 1 150px; max-width: 250px; margin-inline-start: auto; height: var(--ui-h-quiet); padding: 0 var(--ui-s3); border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r2); background: var(--ui-well); color: var(--ui-text); font: 500 var(--ui-fs-body)/1 var(--ui-font); }
+.engine-ids-find:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
 .engine-ids-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-s2); padding: 0 var(--ui-s3) var(--ui-s3); }
 .engine-ids-note { margin: 0; padding: var(--ui-s2) 0; color: var(--ui-muted); }
-.engine-ids-table { width: 100%; border-collapse: collapse; }
-.engine-ids-table th { padding: var(--ui-s1) var(--ui-s2); border-bottom: 1px solid var(--ui-line); color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); text-align: start; }
-.engine-ids-table td { padding: var(--ui-s1) var(--ui-s2); border-bottom: 1px solid var(--ui-line); vertical-align: middle; }
-.engine-ids-table tr[draggable="true"] { cursor: grab; }
-.engine-ids-table .engine-ids-num { text-align: end; font-variant-numeric: tabular-nums; }
-.engine-ids-gripcell { width: 1.5rem; }
-.engine-ids-grip { color: var(--ui-muted); letter-spacing: -.2em; }
-.engine-ids-table tr.is-drop-before td { box-shadow: inset 0 2px 0 var(--ui-act); }
-.engine-ids-table tr.is-drop-after td { box-shadow: inset 0 -2px 0 var(--ui-act); }
-.engine-ids-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ui-s1); }
-.engine-ids-acts .ui-btn { min-height: 0; height: 28px; }
+.engine-ids-table { display: grid; grid-template-columns: 40px minmax(110px, 170px) minmax(140px, 1fr) minmax(200px, 300px) max-content max-content minmax(90px, 120px) auto; column-gap: 10px; }
+.engine-ids-table > * { grid-column: 1 / -1; min-width: 0; }
+.engine-ids-hd, .engine-ids-row, .engine-ids-line, .engine-ids-hit { display: grid; grid-template-columns: subgrid; align-items: center; }
+.engine-ids-line, .engine-ids-hit, .engine-ids-detail { grid-column: 1 / -1; min-width: 0; }
+.engine-ids-hd { align-items: end; padding: 2px 0 5px; border-bottom: 1px solid var(--ui-line); color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.25 var(--ui-font); }
+.engine-ids-row { border-bottom: 1px solid var(--ui-line); scroll-margin-top: 80px; }
+.engine-ids-row.is-open { margin: var(--ui-s1) 0; border-bottom-color: transparent; border-radius: var(--ui-r2); background: var(--ui-raised); }
+/* The line where a dragged row would stand. */
+.engine-ids-row.is-drop-before { box-shadow: inset 0 2px 0 var(--ui-act); }
+.engine-ids-row.is-drop-after { box-shadow: inset 0 -2px 0 var(--ui-act); }
+.engine-ids-line { min-height: 37px; padding: var(--ui-s1) 0; cursor: pointer; }
+.engine-ids-line:hover { background: color-mix(in srgb, var(--ui-text) 3%, transparent); }
+/* The arrow stands at the end of its cell: a search takes the grips away, and moves no arrow. */
+.engine-ids-at { display: flex; align-items: center; justify-content: flex-end; gap: 1px; }
+.engine-ids-at .ui-btn { width: 22px; height: 22px; border-color: transparent; border-radius: var(--ui-r1); color: var(--ui-muted); }
+.engine-ids-row.is-open .engine-ids-at .ui-btn { color: var(--ui-act-strong); }
+.engine-ids-grip { flex: none; color: var(--ui-muted); cursor: grab; }
+.engine-ids-line > :is(.engine-ids-id, .engine-ids-engine, .engine-ids-version) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.engine-ids-version code { font: 500 var(--ui-fs-body)/1.4 var(--ui-mono); }
+.engine-ids-num { text-align: end; font-variant-numeric: tabular-nums; }
+.engine-ids-missing { overflow-wrap: anywhere; }
+.engine-ids-face { display: inline-flex; align-items: center; gap: var(--ui-s2); max-width: 100%; vertical-align: middle; }
+.engine-ids-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.engine-ids-mark { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; font: 400 var(--ui-fs-section)/1 var(--ui-font); }
+.engine-ids-mark .engine-mark-image { width: 20px; height: 20px; vertical-align: 0; }
+.engine-ids-acts { display: flex; justify-content: flex-end; gap: var(--ui-s1); padding-inline-end: var(--ui-s1); }
+.engine-ids-acts .ui-btn { height: 26px; padding: 0 10px; }
 .engine-ids-none { color: var(--ui-muted); }
 .engine-ids-miss { color: var(--ui-bad); }
 .engine-ids-ok { color: var(--ui-good); }
-.engine-ids-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ui-s2) var(--ui-s4); color: var(--ui-muted); font-size: var(--ui-fs-fact); }
-.engine-ids.is-folded .engine-ids-head { border-bottom: 0; }
+.engine-ids-short, .engine-ids-gone { display: none; }
+/* The piece of the note a row was found by, under the engine's name. */
+.engine-ids-hit > p { grid-column: 3 / -1; min-width: 0; margin: -4px var(--ui-s1) var(--ui-s1) 0; overflow: hidden; color: var(--ui-text-dim); font-size: var(--ui-fs-fact); text-overflow: ellipsis; white-space: nowrap; }
+.engine-ids-hit mark { background: color-mix(in srgb, var(--ui-busy) 30%, transparent); color: var(--ui-text); }
+.engine-ids-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px var(--ui-s4); color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+
+/* ── a row opened (engine-id-detail.js): the note, the servers beside the cells, the row's own launch, the versions on the machines, one line of the rest ── */
+.engine-ids-detail { max-width: 920px; margin: 2px var(--ui-s2) 0 46px; padding: 11px 0 13px; border-top: 1px solid var(--ui-line); }
+.engine-ids-detail > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; }
+.engine-ids-detail .ui-btn { height: 26px; padding: 0 10px; }
+.engine-row-part { min-width: 0; }
+.engine-row-part > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 20px; margin: 0 0 5px; }
+.engine-row-part h3 { min-width: 0; margin: 0; color: var(--ui-muted); font: 650 var(--ui-fs-fact)/1.3 var(--ui-font); overflow-wrap: anywhere; }
+.engine-row-part h4 { margin: 10px 0 4px; color: var(--ui-muted); font: 600 var(--ui-fs-fact)/1.3 var(--ui-font); }
+.engine-row-part > p, .engine-row-note p { margin: 0; overflow-wrap: anywhere; }
+.engine-row-part > p + p { margin-top: var(--ui-s1); }
+.engine-row-note { display: grid; gap: 3px; }
+.engine-row-broken { margin: 0; color: var(--ui-bad); overflow-wrap: anywhere; }
+.engine-row-said { color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.engine-row-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 3px var(--ui-s4); margin: 0; color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.engine-row-foot a { color: var(--ui-act-strong); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.engine-versions { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(180px) max-content max-content auto; margin: 0; padding: 0; border: 1px solid var(--ui-line); border-radius: var(--ui-r2); overflow: hidden; list-style: none; }
+.engine-version { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; gap: 2px 14px; min-height: 35px; padding: var(--ui-s1) var(--ui-s2) var(--ui-s1) 11px; }
+.engine-version + .engine-version { border-top: 1px solid var(--ui-line); }
+.engine-version.is-me { background: color-mix(in srgb, var(--ui-act) 10%, transparent); }
+.engine-version code { font: 500 var(--ui-fs-body)/1.4 var(--ui-mono); overflow-wrap: anywhere; }
+.engine-version.is-me code { font-weight: 700; }
+.engine-version-ids, .engine-version-builds, .engine-version-size { color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.engine-version-size { text-align: end; }
+.engine-version .ui-btn { grid-column: 5; justify-self: end; }
+.engine-version-why { grid-column: 1 / -1; color: var(--ui-busy); font-size: var(--ui-fs-fact); overflow-wrap: anywhere; }
+
+/* ── the note on an engine by its name (engine-tip.js): over the page, it takes no press and moves nothing ── */
+.engine-tip { position: fixed; inset: 0 auto auto 0; box-sizing: border-box; width: max-content; max-width: min(470px, calc(100vw - 20px)); max-height: calc(100dvh - 20px); margin: 0; padding: 10px 13px var(--ui-s3); overflow: hidden;
+  border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r3); background: var(--ui-raised); box-shadow: var(--ui-shadow-pop); color: var(--ui-text); font: 400 var(--ui-fs-body)/1.45 var(--ui-font); pointer-events: none; overflow-wrap: anywhere; }
+.engine-tip b { display: flex; align-items: center; gap: var(--ui-s2); margin: 0 0 2px; font: 650 var(--ui-fs-row)/1.3 var(--ui-font); }
+.engine-tip p { margin: 3px 0 0; }
+
+/* ── the table in a narrow block ── */
+@container engine-ids (max-width: 1180px) {
+  .engine-ids-table { grid-template-columns: 40px 60px minmax(0, 1fr) minmax(0, 1.6fr) max-content auto; column-gap: var(--ui-s2); }
+  .engine-ids-hd > .is-commands, .engine-ids-line > .is-commands, .engine-ids-hd > .engine-ids-missing, .engine-ids-line > .engine-ids-missing, .engine-ids-id .eid-name, .engine-ids-long { display: none; }
+  .engine-ids-short, .engine-ids-gone { display: inline; }
+  .engine-ids-version:has(.engine-ids-gone) code { color: var(--ui-bad); }
+  /* «Take the commands» stands over the three buttons every row has, and is as wide as they are: one row that has it narrows no other. */
+  .engine-ids-acts { flex-wrap: wrap; }
+  .engine-ids-acts .ui-btn { padding: 0 var(--ui-s2); font-size: var(--ui-fs-fact); }
+  .engine-ids-acts .ui-btn--main { width: 0; min-width: 100%; }
+}
+@container engine-ids (max-width: 1000px) { .engine-ids-head small { order: 1; flex-basis: 100%; } }
+@container engine-ids (max-width: 880px) {
+  .engine-ids-head small { flex-basis: 130px; }
+  .engine-ids-find { flex-basis: 250px; }
+  .engine-ids-table { grid-template-columns: 24px 31px minmax(0, 1fr) 140px max-content auto; column-gap: 7px; }
+  .engine-ids-grip, .engine-ids-line .ui-badge, .engine-ids-hd > .engine-ids-at { display: none; }
+  .engine-ids-hd > .engine-ids-id { grid-column: 1 / 3; }
+  .engine-ids-version code { font-size: var(--ui-fs-fact); }
+  .engine-ids-acts { gap: 3px; padding-inline-end: 2px; }
+  .engine-ids-acts .ui-btn { height: 25px; padding: 0 6px; font-size: var(--ui-fs-label); }
+  .engine-ids-detail { margin: 2px 6px 0 28px; }
+}
+@container engine-ids (max-width: 520px) {
+  .engine-ids-head { gap: var(--ui-s2); }
+  .engine-ids-head small, .engine-ids-find { flex-basis: 100%; max-width: none; }
+  .engine-ids-head .ui-btn { padding: 0 10px; }
+  .engine-ids-hd { display: none; }
+  .engine-ids-table { grid-template-columns: 24px 32px minmax(0, 1fr) auto; }
+  .engine-ids-line { row-gap: 3px; padding: 7px 0; }
+  .engine-ids-line > .engine-ids-num::after { content: " " attr(data-unit); color: var(--ui-muted); }
+  .engine-ids-line > .engine-ids-version { grid-column: 3 / -1; grid-row: 2; }
+  .engine-ids-line > .engine-ids-acts { grid-column: 2 / -1; grid-row: 3; justify-content: flex-start; }
+  .engine-ids-acts .ui-btn--main { width: auto; min-width: 0; }
+  .engine-ids-hit > p { margin: -2px var(--ui-s1) 7px 0; white-space: normal; }
+  .engine-ids-detail { margin: 2px var(--ui-s1) 0; }
+  .engine-versions { grid-template-columns: minmax(0, 1fr) auto; }
+  .engine-version { padding: 7px 9px; }
+  .engine-version :is(.engine-version-ids, .engine-version-size) { justify-self: end; }
+  .engine-version .ui-btn { grid-column: 1 / -1; justify-self: start; }
+}
 
 /* ── the strip over that table: builds on old versions, what came of a move, old versions no build stands on (#760; the accepted mockup «Полоса над таблицей») ── */
 .engine-moves { display: grid; gap: var(--ui-s2); }
@@ -282,7 +148,7 @@
 .engine-moves-words > svg { vertical-align: -2px; color: var(--ui-good); }
 .engine-moves-acts { display: flex; flex-wrap: wrap; gap: var(--ui-s1); }
 .engine-moves-acts:empty { display: none; }
-.engine-moves .ui-btn, [data-engine-moves-hidden] .ui-btn { min-height: 0; height: 28px; }
+.engine-moves .ui-btn { height: 28px; }
 .engine-moves .ui-btn--icon { width: 28px; border-color: transparent; color: var(--ui-muted); }
 .engine-moves-answer { flex: 1 0 100%; margin: 0; color: var(--ui-bad); font-size: var(--ui-fs-fact); overflow-wrap: anywhere; }
 .engine-moves-unread { margin: 0; color: var(--ui-bad); }
@@ -290,7 +156,6 @@
 .eid-name { color: var(--ui-text-dim); }
 
 /* ── the endings of one weight file, a block under the engine IDs (#722, step 3) ── */
-.weight-ends-home { max-width: 1600px; margin: var(--ui-s4) auto 0; padding: 0 var(--ui-s4); }
 .weight-ends { border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r3); background: var(--ui-surface); color: var(--ui-text); }
 .weight-ends-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s3); padding: var(--ui-s2) var(--ui-s3); }
 .weight-ends-head h2 { margin: 0; font: 650 var(--ui-fs-section)/1.3 var(--ui-font); }
@@ -316,15 +181,7 @@
 .weight-ends-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ui-s2) var(--ui-s4); color: var(--ui-muted); font-size: var(--ui-fs-fact); }
 .weight-ends.is-folded .weight-ends-head { border-bottom: 0; }
 
-/* ── the card's versions: who takes a version, and the hint under the table ── */
-.engines-version-takes { margin-top: var(--ui-s1); color: var(--ui-muted); font-size: var(--ui-fs-fact); }
-.engines-version-takes.is-taken { color: var(--ui-text); }
-.engines-version-why { display: block; color: var(--ui-muted); }
-.engines-version-taker + .engines-version-taker { margin-inline-start: var(--ui-s2); }
-.engines-version-hint { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ui-s2); margin-top: var(--ui-s3); padding: var(--ui-s2) var(--ui-s3);
-  border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-well); color: var(--ui-muted); }
-
-/* ── the windows of the engine IDs and the two ways on in the update window ── */
+/* ── the windows of the engine IDs ── */
 .engine-id-window { width: min(640px, calc(100vw - 32px)); }
 .engine-id-window footer { margin-top: var(--ui-s3); justify-content: flex-end; }
 .engine-id-window.is-small { width: min(480px, calc(100vw - 32px)); }
@@ -338,10 +195,21 @@
 .launch-editor .engine-id-opt input[type=radio] { width: auto; margin: 3px 0 0; flex: none; }
 .launch-editor .engine-id-opt select { width: auto; flex: none; }
 .engine-id-note { margin: 0; }
+.engine-id-adding { margin: 0; padding-top: var(--ui-s3); border-top: 1px solid var(--ui-line); white-space: pre-line; }
 .engine-id-moves { display: grid; gap: var(--ui-s2); padding: var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-well); }
 .engine-id-moves h3 { margin: 0; }
 .engine-id-move { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: var(--ui-s3); }
 .engine-id-move ul { margin: var(--ui-s1) 0 0; padding-inline-start: var(--ui-s4); }
+
+/* ── the engine's name, its icon and the note on it (engine-edit-window.js, engine-icon-field.js) ── */
+.engine-edit-window fieldset { display: grid; gap: var(--ui-s3); min-width: 0; margin: 0; padding: 0; border: 0; }
+.engine-edit-window .engine-icon-field { gap: var(--ui-s2); }
+.engine-edit-window :is(legend, label) { color: var(--ui-muted); font: 600 var(--ui-fs-fact)/1.3 var(--ui-font); }
+.engine-edit-window legend { padding: 0; margin-bottom: var(--ui-s1); }
+.launch-editor.engine-edit-window label:not([hidden]) { display: grid; gap: var(--ui-s1); margin: 0; }
+.launch-editor.engine-edit-window :is(input, select, textarea) { min-width: 0; font: 400 var(--ui-fs-body)/1.45 var(--ui-font); }
+.launch-editor.engine-edit-window textarea { min-height: 7rem; resize: vertical; }
+.engine-edit-window small { font-weight: 400; }
 
 /* ── the two windows of the strip (#760): a list to tick. The list scrolls by itself, so the head and the buttons are always in sight ── */
 .engine-ticks-window { width: min(600px, calc(100vw - 32px)); }
@@ -354,8 +222,8 @@
 .engine-ticks-window .alias-window-body { display: flex; flex-direction: column; gap: var(--ui-s2); min-height: 0; overflow: auto; }
 .engine-ticks-window .alias-window-body > * { flex: none; }
 /* The windows' buttons keep the look of the page's (launch-settings.css paints every button of an editor alike). */
-.engine-ticks-window .ui-btn { min-height: 36px; padding-inline: var(--ui-s4); }
-.engine-ticks-window .ui-btn--main { border-color: color-mix(in srgb, var(--ui-act) 60%, var(--ui-line)); background: color-mix(in srgb, var(--ui-act) 26%, var(--ui-surface)); }
+:is(.engine-ticks-window, .engine-edit-window) .ui-btn { min-height: 36px; padding-inline: var(--ui-s4); }
+:is(.engine-ticks-window, .engine-edit-window) .ui-btn--main { border-color: color-mix(in srgb, var(--ui-act) 60%, var(--ui-line)); background: color-mix(in srgb, var(--ui-act) 26%, var(--ui-surface)); }
 .engine-ticks-window .ui-btn--danger { border-color: color-mix(in srgb, var(--ui-bad) 45%, var(--ui-line)); background: color-mix(in srgb, var(--ui-bad) 10%, transparent); color: color-mix(in srgb, var(--ui-bad) 72%, var(--ui-text)); }
 .engine-ticks-window.is-danger { border-color: color-mix(in srgb, var(--ui-bad) 45%, var(--ui-line)); }
 .engine-ticks-window.is-danger h2 { color: color-mix(in srgb, var(--ui-bad) 72%, var(--ui-text)); }
@@ -389,30 +257,20 @@
 .launch-editor .engine-move-to > select { flex: 0 1 auto; width: auto; font-weight: 600; }
 .engine-move-stands { color: var(--ui-good); font-size: var(--ui-fs-fact); }
 
-/* ── custom launch & adapter details on engine IDs (#719 Variant A, tokens only) ── */
-.eid-launch-badge { --ui-tone: var(--ui-build-engine); border: 1px solid color-mix(in srgb, var(--ui-tone) 38%, transparent); cursor: pointer; }
-.eid-launch-badge:hover { background: color-mix(in srgb, var(--ui-tone) 24%, transparent); }
+/* ── an engine ID's own launch: its badge in the row, the part of the row opened, its window (#719, tokens only) ── */
+.eid-launch-badge { --ui-tone: var(--ui-build-engine); border: 1px solid color-mix(in srgb, var(--ui-tone) 38%, transparent); }
 .eid-launch-badge.is-busy { --ui-tone: var(--ui-busy); }
-.eid-row-open > td { border-bottom-color: transparent; background: color-mix(in srgb, var(--ui-build-engine) 8%, transparent); }
-.eid-detail-row > td { padding: 0 var(--ui-s2) var(--ui-s3) var(--ui-s5); background: color-mix(in srgb, var(--ui-build-engine) 6%, var(--ui-surface)); border-bottom: 1px solid var(--ui-line-strong); }
-.eid-detail-card { display: grid; gap: var(--ui-s2); padding: var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-well); }
-.eid-detail-card.is-warn { border-color: color-mix(in srgb, var(--ui-busy) 55%, var(--ui-line)); }
-.eid-detail-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(240px, .9fr); gap: var(--ui-s3) var(--ui-s4); align-items: start; }
-.eid-kv { display: grid; gap: var(--ui-s1); min-width: 0; }
-.eid-kv-label { color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
 .eid-cmd { margin: 0; padding: var(--ui-s2) var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r1); background: var(--ui-ground); color: var(--ui-text); font: 400 var(--ui-fs-fact)/1.5 var(--ui-mono); white-space: pre-wrap; word-break: break-all; }
 .eid-slot { color: var(--ui-act-strong); font-weight: 600; }
-.eid-adapter-box { display: grid; gap: var(--ui-s1); }
 .eid-files { display: flex; flex-wrap: wrap; gap: var(--ui-s2); align-items: center; }
 .eid-file-chip { display: inline-flex; align-items: center; gap: var(--ui-s1); padding: 2px var(--ui-s2); border: 1px solid var(--ui-line); border-radius: var(--ui-r1); background: var(--ui-surface); font: 500 var(--ui-fs-fact)/1.4 var(--ui-mono); color: var(--ui-text); }
 .eid-file-chip.is-on { border-color: var(--ui-act); }
 .eid-file-pick, .eid-file-del { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 0; }
 .eid-file-del { color: var(--ui-muted); margin-inline-start: var(--ui-s1); }
 .eid-file-del:hover { color: var(--ui-bad); }
-.eid-warn-band { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ui-s2); padding: var(--ui-s2) var(--ui-s3); border-radius: var(--ui-r1); border: 1px solid color-mix(in srgb, var(--ui-busy) 45%, var(--ui-line)); background: color-mix(in srgb, var(--ui-busy) 10%, var(--ui-surface)); color: var(--ui-text); font-size: var(--ui-fs-fact); }
+.eid-warn-band { margin-bottom: var(--ui-s2); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ui-s2); padding: var(--ui-s2) var(--ui-s3); border-radius: var(--ui-r1); border: 1px solid color-mix(in srgb, var(--ui-busy) 45%, var(--ui-line)); background: color-mix(in srgb, var(--ui-busy) 10%, var(--ui-surface)); color: var(--ui-text); font-size: var(--ui-fs-fact); }
 .eid-warn-band strong { color: color-mix(in srgb, var(--ui-busy) 70%, var(--ui-text)); }
-.eid-detail-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ui-s2) var(--ui-s4); padding-top: var(--ui-s2); border-top: 1px solid var(--ui-line); font-size: var(--ui-fs-fact); color: var(--ui-muted); }
-.eid-revs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2); }
+.eid-revs { margin-top: var(--ui-s2); display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2); }
 .eid-hint { margin: 0; color: var(--ui-muted); font-size: var(--ui-fs-fact); }
 .engine-id-window.is-launch { width: min(700px, calc(100vw - 32px)); }
 .eid-field { display: grid; gap: var(--ui-s1); }

@@ -1,5 +1,5 @@
 // What an engine's hover says (issue #52, the owner: «в движках добавь поле куда могу пометки о движке написать… надо когда я на движки
-// навожу мышь - чтобы я видел это описание»). One rule for every place an engine is shown — the catalog list, the builder's shelf, the
+// навожу мышь - чтобы я видел это описание»). One rule for every place an engine is shown — the builder's shelf, the
 // engine-icon rows of /models, /machine and /hf: the name, and the owner's note on the next line when there is one. No note is name only,
 // as before: never an empty line, never a drawn "no description". The note itself lives once, with the engine catalog entry by its
 // Permanent ID (rust/crates/admin/src/domain/engine_catalog.rs); this module only joins what the rows already carry. It keeps no i18n:
@@ -58,5 +58,10 @@ export class EngineNote {
   /** What is said of an engine under its name, wherever it is shown: the owner's note, else its own description, else null. */
   static of(row, words, language = "") {
     return EngineNote.isNote(row?.note) ? row.note : EngineNote.ownWords(row, words, language);
+  }
+
+  /** The paragraphs of a note, as its writer broke it into lines; none of a note that is not there. */
+  static lines(note) {
+    return EngineNote.isNote(note) ? note.split("\n").map((line) => line.trim()).filter(Boolean) : [];
   }
 }

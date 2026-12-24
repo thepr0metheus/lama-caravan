@@ -6,7 +6,7 @@ this document's "Routing" all mean that page. Only what a person reads was renam
 `<title>`, the `<h1>`, the prose docs); a rename of the identifiers would break the testability contract
 (docs/testability.md) for nothing a person sees.
 
-The UI is 136 native ES modules under `static/js/`; eight of them (`hf-*.js`) are the `/hf` page.
+The UI is 409 native ES modules under `static/js/`; nine of them (`hf-*.js`) are the `/hf` page.
 There is no bundler, no framework, no npm and no build step: the browser loads `/js/main.js` as a
 `type="module"` script and follows real `import` statements from there. The core was split out
 of a single 26,720-line `static/app.js`.
@@ -308,8 +308,8 @@ dimmed (`scripts/test_toast_css.py`).
 ## ui-parts.js / ui.css
 
 The parts every screen is built from (1.3.627, step 0 of the screens' redesign; the owner chose variant А with the memory
-map of В on 2026-10-25): the button, the switch, the segmented choice, the filter pill, the badge, the status band, the
-row, the meter, the lane of a memory map (`Lane`, 1.3.632: a card or the RAM as one wide bar of named blocks, a cell's a button
+map of В on 2026-10-25): the button, the switch, the segmented choice, the filter pill, the badge, the status band,
+the meter, the lane of a memory map (`Lane`, 1.3.632: a card or the RAM as one wide bar of named blocks, a cell's a button
 that chooses it — the meter's shares, `Meter.cut` and `Meter.looks`; an estimate in dashes, its cache in paler ones —
 `estimate-cache`, 1.3.635), the tabs, the strip (`Strip`, issue #115: parts in one row that scrolls sideways, an edge fading while more
 lies past it; the wheel brought by ui-strips.js), the address, the "⋯" menu (`Menu`, 1.3.630;
@@ -318,17 +318,15 @@ a window's, or a page's own head (`Frame({kind: "page"})`: the same passport and
 page's `<h1>`). The screens had grown a look each — a new function came with its own buttons, heights and colours — so a
 part now has one home: its markup and accessibility in `ui-parts.js`, its look in `ui.css`. The screens move onto them one by
 one: the machine's page first (its head since 1.3.630, machine-head.js; variant В «Карта памяти» since 1.3.632). A band
-said in a head's line beside a name is the same part, `inline` (`ui-band--inline`): the dot and the words, no frame. An engine's card on
-/engines (issue #227) gives the frame its icon before the name (`mark`, hidden from a screen reader: the name says it) and its notes under
-the name (`about`); a frame with neither draws as before. A button that sends its form (`Button({submit: true})`, a comment's form, part 2
-of the issue) is `type="submit"`, so Enter in the form's line sends it too; every other button is `type="button"`.
+said in a head's line beside a name is the same part, `inline` (`ui-band--inline`): the dot and the words, no frame. A button that sends
+its form (`Button({submit: true})`) is `type="submit"`, so Enter in the form's line sends it too; every other button is `type="button"`.
 
 - A part decides nothing about what it shows. The caller hands it its words, already translated, and the attributes its
   handlers bind by (`attrs`, `open`); the part writes the classes, the roles (`role="switch"`, `aria-pressed`,
   `aria-selected`, `role="status"`) and escapes every word. `ui-parts.js` imports only `escapeHtml` and no i18n, like
   `utils.js`, so any page can take it.
 - A kind it does not know is refused (`Button: no kind "hush" (plain, main, …)`), not guessed: the kinds are the code's,
-  never the data's. A button that is only an icon needs a label, a row that opens needs one too.
+  never the data's. A button that is only an icon needs a label.
 - Absence is not drawn as a value: a meter whose total is not known draws no bar (not an empty one), its non-positive parts
   are left out rather than drawn as zero, and an unknown series is refused.
 - A part's look is a list, not one choice (`Meter.looks`, `Meter.classes`, issue #185): a piece on a lane wears a kind's look *and* the
@@ -351,7 +349,7 @@ of the issue) is `type="submit"`, so Enter in the form's line sends it too; ever
   (`python3 -m http.server 8768`, then `http://localhost:8768/docs/ui-parts.html`).
 
 - Owns: nothing mutable.
-- Key exports: `Icon`, `Button`, `Switch`, `Check`, `Seg`, `Pill`, `Badge`, `Band`, `Row`, `Meter`, `Tabs`, `Strip`, `Addr`, `Menu`, `Frame`.
+- Key exports: `Icon`, `Button`, `Switch`, `Check`, `Seg`, `Pill`, `Badge`, `Band`, `Meter`, `Tabs`, `Strip`, `Addr`, `Menu`, `Frame`.
 
 ## ui-menus.js
 
@@ -1147,7 +1145,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
   or the words that the scout does not report it) and the activity (charts.js `nodeTelemetryRowsHtml`, a metric a line by the main
   board's glance rules, topology-board.css); the driver's warnings over them, the controller machine's server stats under the charts.
   The engines and the incidents that stood here moved to /engines (the owner, 2026-11-17): machine-engines.js `MachineEngines` draws
-  the engines per machine (since issue #227 in the card of the engine chosen there), engines-incidents.js `EnginesIncidents` the caravan's
+  the servers of Ollama and LM Studio there (since issue #760 in the opened row of their engine ID), engines-incidents.js `EnginesIncidents` the caravan's
   incidents — the count on the monitor's beat
   (polling.js `MONITOR_BEAT_MS`), a dash until the monitor has answered, and "Open" opens the board's own card in its modal
   (topology-nodes.js `openIncidentsModal`, whose ways out `bindIncidentsModal` binds on the board and on /engines alike). The board's
@@ -2266,8 +2264,9 @@ the engines' icons and names come from, its words (/hf keeps its own dictionary)
 `chipsHtml` is the folded row (/models' row, /hf's list row), `editHtml` the box that changes them (/models' foot, /hf's head, the
 machine's Models list with `compact`: no engine's name and no ×, the owner's mockup «#final-machine-models»), `popHtml` the picker under
 «＋ Engine ID», whose row draws its mark's sign only where its lit star does not say it already (`rowSignHtml`: a said mark's sign is
-that star, and the mockup's row «E34 · PolyStrata ★» has one). A mark of an ID with no engine, or of a number the table does not name,
-draws nothing. A build of no model file
+that star, and the mockup's row «E34 · PolyStrata ★» has one). A chip's hover says the engine, the ID and how the mark came, and under them the
+note on the engine (`EngineNote`, #52): on /models and /hf an engine is shown by its chips alone. A mark of an ID with no engine, or of a number
+the table does not name, draws nothing. A build of no model file
 (`LibraryPath.model()` of an empty `MODEL_FILE` is "") has no marks, and that is no fault.
 
 `FitPicker` keeps which model's picker is open and the words typed into its search, so a drawing does not shut it. `FitHands` is a page's
@@ -2316,135 +2315,58 @@ board does (`HostWords.nameOf`, issue #736). Pinned by `test_js_engine_id_grid.p
 - Owns: its filter and its search, per box.
 - Key exports: `EngineIdGrid`; engine-tile.js `EngineTile`, `BuildTile`, `SettingsTile`; version-order.js `VersionOrder`.
 
-## engines-page.js / engine-list.js / engine-card.js / engine-standing.js / engine-installed.js / engine-catalog-page.js / machine-engines.js / engine-comments.js / engine-version-acts.js / engine-install-job.js / engine-trial-view.js / engine-trial-gate.js
+## engines-page.js / engine-id-detail.js / engine-id-versions.js / engine-id-launch-view.js / machine-engines.js / engine-tip.js / engine-id-find.js / engine-edit-window.js / engine-version-window.js / engine-adding.js / engine-installed.js / engine-standing.js / engine-trial-gate.js
 
-`/engines` in variant А «Список и карточка» (issue #227, part 1; the owner's choice of 2026-11-21): the list of engines at the left, the card
-of the chosen one at the right, the caravan's incidents above both (engines-incidents.js, unchanged). `EnginesPage` reads what the two stand on
-— the catalog (`/api/engine-catalog`), the dictionary its counts read (`/api/launch-sets`), who looks (`/api/auth/me`) and the controller's
-state (`/api/state`: its runners tell the list's groups apart, its llama.cpp the ⇪ of a machine) — and refuses in words when one of them did
-not come; then it draws the two and starts the machines and the incidents, each on its own beat. A part is drawn anew in its place — the
-rows on a search, the pills and the rows on a job, the card on a tab, the comments' figure, pinned and feed when a feed moved — and the
-control the keyboard was on is found again by its `data-engines-focus` key (`PageFocus`).
+`/engines` since issue #760: three blocks from the top — the caravan's incidents (engines-incidents.js), the table «Engine IDs» (engine-ids.js,
+below) and the endings of weights (weight-endings.js, below). The list of engines and the card under the table are gone: what they said of an
+engine is in the row of its engine ID, opened.
 
-- `EngineList` — the search (name, id, notes, jobs; every word), the jobs (the row's `jobs`, its package's `engine.jobs`, read through `EngineGroups.jobs`: the
-  vocabulary's own words, a job no engine does not offered) and the groups (`EngineGroups.shelf`: `own`, `foreign` — the registry's
-  `engineCell` runners, the engines next to the cells —, `group` — a catalog group with no runner). The group «In the catalog, not added yet»
-  comes with the state «added» (issue #224): until an engine can be added, it would lie or stand empty. A row is the catalog's (`EngineCatalogPage.rowHtml`, the `Row` part); the list hands it its
-  jobs, its figure and its two neighbours in the group, which its arrows move it past in the shared order.
-- `EngineCard` — the `Frame` every object wears: the passport (the icon in `mark`, the name, the jobs, the notes in `about` by the one rule of
-  `EngineNote.of`), the band (`Band`: where it stands) and the four tabs, redrawn to the variants the owner chose on 2026-11-28 (issue #298):
-  «Machines and versions» (variant В «Таблица и полоса NAS») is the comments pinned on the engine first — in a place that stands empty while
-  none is —, then `versionsHtml`: a row of `Машина · Версия · Состояние` for EVERY machine the controller asked (`EngineInstalled.fleet`), so a
-  machine that holds nothing says «no package» instead of going missing and a scout that says nothing of its installs is named as silent, which
-  is not the same absence; while that reading goes or failed, its own words stand instead of a table an empty one would be read as
-  «nowhere installed». Since #306 a machine that holds versions has a row for each in a body of its own (`machineVersionsHtml`), the one its
-  assemblies start on marked as the controller says it (`uses`: chosen for the machine, else the package's), a failed install with its
-  error, and since #649 the IDs that take it («Taken by: E5 · experts», `takesHtml`: never «nobody» while the list of IDs is not read);
-  an admin's «Delete version» on a row (off, with why, where an ID takes the version); there is no «Update…» since #715 (an agent installs a
-  version, by the words of «Install an engine», #714), no «Use» and no «Follow the package's version»: the version is the engine ID's
-  choice, and a hint under the table says so (`idsHintHtml`); the versions a package names past its pin, said at a machine that lacks
-  them with their day and words and no button; a
-  chosen version the machine lost, and the package's version it lacks, said in words; since #223 a version installed whole says its trial on
-  that machine in its own column (`EngineTrialView`), with an admin's «Run the trial»; under the table what the package offers
-  (`offerHtml`), and under that the machines' boxes of a registered runner. The copy on the NAS that stood between them (issue #225)
-  went with the install in #715. «Parameters» (variant А «Пустота по центру») counts the bindings and names its emptiness in a framed place of its own
-  when there are none, with the way to /params in it. «Comments · N» is the engine's feed (the figure once the feed is read, none before).
-  «Description» (variant А) is the passport `passportHtml` — licence, who added it and when (or that it stood here before), the link, tag and
-  commit it was read at, each licence agreed to, how it came — the word of a row in its own column and never inside its value; then
-  `EngineCatalogPage.editor`; then `dangerHtml`, the way out of the caravan at the very bottom. While a tab has nothing to say it says so in
-  words; what the epic had not built yet is still not drawn.
-- `EngineStanding` — where an engine stands as the machines' reports say it: the caravan's llama.cpp by the build a scout reports, PrismML by
-  the runtime its scout installed apart (`RUNTIMES`: the report's own field, `prismRuntime`, read by `RuntimeReport` — installed with its
-  release and archive, not installed, or not said; its `version` is the server's `--version` output with its error stream and is never read),
-  an engine next to the cells by the engines it reports; of any other engine nothing is said. The figure waits for the picture: before the
-  machines are read, and when the reading failed, there is none — the list's «2 of 3», the band and the tab read this one rule.
-- `EngineInstalled` — what every machine says it has installed from the engines' packages (`GET /api/engines/installed`): `versions(id)`, the
-  versions a machine reports; `fleet(id)`, every machine asked with what it says of the package (`said` false for a scout that never speaks of
-  its installs — which is not «nothing installed»), each with all its versions and what its assemblies start on (`use`, the controller's
-  `uses`; null where it says nothing of the engine there — never a made-up «the package's version»); `machine(id, hostId)` one of them;
-  `installs(id)` the figure of them; `need(what)` the controller's version of the scout. Since #223 a machine of `fleet(id)` says also
-  `tries` (its scout runs a version's trial), `trials` (the verdicts the controller keeps of the engine there, version → record, none kept an
-  empty table) and `trial` (the trial job its scout runs or ran last). One reading, and no page keeping a copy of it.
-- `EngineVersionActs` (issue #306) — the acts on a machine's versions: «Delete version» (`POST
-  /api/engines/uninstall`, in the danger window) and, since #223, «Run the trial» (`POST /api/engines/trial`): a trial that started is
-  followed by its status (`InstallJob` on `/api/engines/trial-status`, `trialOn(hostId)`), one refused before the machine was asked is kept
-  as it is and the machines read again. Each asks first; a refusal stays in the scout's words above the table; `busy` holds the acts while a
-  write goes and is let go on every way out.
-- `EngineTrialView` (engine-trial-view.js, issue #223) — a version's trial in words: the cell of a version's row (the trial that runs now —
-  followed by the page, else the machine's own report, by its `engine@version` —, else the last one the controller keeps: passed, failed or
-  refused with why, its day and what it weighed; «no trial run yet» for none; a scout that runs none named with the version it needs; a record
-  that does not read with why), the figures (seconds to health and of the request, the card's memory or the processor, the machine's — «not
-  weighed» where a trial did not weigh one, never 0), the caches a trial saw grow in the scout's words (`caches`: a model it downloaded by
-  itself, which failed it, or a growth allowed — a compiler's kernels, pip's wheels; one not weighed said so, with no size), and the box of a
-  failed trial under its row (`boxHtml`: where it stopped, the scout's words, the engine's last lines in `.engines-trial-log`). The line
-  the two install windows drew (`windowHtml`) and their follower `TrialFollow` went with the windows in #715.
+- `EnginesPage` — reads what the table stands on: who looks (`/api/auth/me`), the catalogue (`/api/engine-catalog`) and the controller's state
+  (`/api/state`: its runners tell an engine that has a server of its own from the rest), then the list of IDs with the strip over it and what the
+  machines have installed. It has one painter, `paint()`: whatever moved, the block is written over itself where it stands (`InPlace`,
+  in-place.js), so an opened row, the keyboard, the words in the search and a press under the mouse outlive it. A control drawn shut or anew gets
+  the keyboard back (`PageFocus`); one that is gone leaves it to the arrow of its row. The address `?engine=<id>` opens the first row of that
+  engine, once.
+- `EngineIdDetail` — what a row holds opened: the note on the engine whole, its server, the row's own launch, the versions, and one line of the
+  rest — the jobs, the licence, the source, the way to `/params?engine=<id>`. Each is an `EngineRowPart` (engine-row-part.js); one with nothing to
+  say is not there. A person who may not write sees the same with no button that writes.
+- `EngineIdVersions` — the versions of the engine: its IDs, the builds on each, the size of its folder, and «Delete version…» where a machine
+  keeps the folder and nobody needs it (`EngineVersionNeed`, engine-version-need.js, which the strip's window asks too). A folder an install left
+  half done stands there, and one no engine ID names; a machine whose scout is silent is named.
+- `EngineVersionWindow` — the question before one version goes: what goes and what stays. It is an `EngineTicksWindow` like the strip's two and
+  sends the same write, `POST /api/engine-moves/remove`. The strip offers old versions alone; this window deletes any, the only one of an engine too.
+- `EngineIdLaunchView` — how an ID with its own launch line starts (#719): the command, the address that says it is ready, the endings of its
+  weights, the files of its adapter. «Edit launch…» opens `EngineIdLaunchWindow` (engine-id-launch-window.js).
+- `MachineEngines` — the servers of Ollama and LM Studio, a part for each machine: the board's own drawing (`nodeEngineGroupsHtml`, given that
+  engine alone) with the board's handlers. It reads the board's picture on the board's beat and has the page drawn only while such a row is open.
+- `EngineSource` (engine-source.js) — where a version came from, as a link: the repository, an archive's repository on GitHub, a package's page
+  on PyPI. No link where the scout says nothing of it.
+- `EngineTip` — the note under the mouse on an engine's name, or beside the arrow that has the keyboard: one element in the browser's top layer
+  (`popover`), so it moves nothing and no edge cuts it. Escape, a press and a scroll put it away. A finger has no hover: there the note is read in
+  the opened row.
+- `EngineIdFind` — the one search: a number typed whole, a name, a version, a job, a word of the note. A row found by the note alone shows the
+  piece of the note it was found by. While a search picks the rows none can be dragged.
+- `EngineEditWindow` — the engine's name, its icon (`EngineIconField`) and the owner's note, one entry of the catalogue for all its versions
+  (`POST /api/engine-catalog/put`).
+- `EngineAdding` — the consent to a licence (`POST /api/engines/add`), asked in the same words by the opened row of an engine that is not added
+  and by the window «＋ Engine ID», which offers such engines last.
+- `EngineInstalled` — what every machine says it has installed from the engines' packages (`GET /api/engines/installed`): `machines`, and
+  `folders(id)` — the versions of an engine, each with its machine, state, error and source.
+- `EngineStanding` — `runsAs(node, id)`: what a start of an engine runs as on a machine, for the words of a load that failed (library-lack.js).
 - `TrialGate` (engine-trial-gate.js, issue #223) — what a machine offers a new assembly of an engine, read off the controller's `engineGate`
   of the board's host (rust `TrialGate`, the one rule): a version whose trial failed is held back, an engine an engine ID names is offered as
   one of the program's (#721, #760), a package added by link that no ID names waits for a pass, a version never tried is offered — the form's
   tab says it has no trial run yet, the builder's card says nothing of the trial, as of no engine. The form's runner tabs
   (`renderRunnerTabs`) and the machine's launch builder (`topology-nodes.js` → `MachineBuild`) ask it, the tab the form is on kept its own;
   a machine whose gates do not read says so and offers as before.
-- `InstallJob` (engine-install-job.js) — the follower of a version's trial on a machine (`/api/engines/trial-status`): its record a beat at a
-  time from the line the reader has, the lines not kept, and the one reading of where it stands (`InstallJob.ended`: running, installed,
-  failed, unanswered, lost; by its verdict `InstallJob.tried`: passed, failed, refused). It kept its name from the installs it followed until
-  #715, whose windows drew their log.
-- `EngineCatalogPage` — the selection, the operator's shared order (a row's arrows past its group's neighbours, a drag within its group, one
-  order for every page that lists engines) and the editor of a name and notes, with the ＋ of a new group. The words and the hook of deleting a
-  group the caravan made are its own `deleteHtml`, drawn by the card's danger zone below the fields (issue #298) — a removal is not one more
-  field of the form.
-- `MachineEngines` — the card's «Machines and versions» tab: a section per machine with the engine's part of the board's block
-  (`nodeCaravanStripHtml`, `nodeEngineGroupsHtml` given that engine alone, the board's `EngineStrip` for a runtime — its release, or that the
-  binary is the scout's own, and its archive) and the board's handlers; a structural change of the picture redraws the tab and is told to the
-  page (`moved`), which redraws the list's counts, the band and the comments' machines only when what they say changed — an open editor of the
-  notes is left as it is. For llama.cpp, under the caravan's strip of a machine, the build panel (llama-build-panel.js, below). The strip is
-  drawn without the board's ⇪ (`nodeCaravanStripHtml(n, { updateButton: false })`, issue #309): the panel's «Update…» is llama.cpp's one
-  update button on this page, and the tab binds no ⇪.
-- `LlamaBuildPanel` (llama-build-panel.js, issue #306) — llama.cpp's build on a machine: what it runs now (the release word or the build's
-  number, the commit, the day — `LlamaBuild` reads both forms of the server's `--version` line, «version: 9947 (abc1234)» and «version: 0.8.0-dev
-  (build 2744, commit 8642541b2)»), the newest release (`LlamaRelease`: the operator's browser asks GitHub once per page; «not known» with its
-  reason when it could not), «Update…» (the newest release filled in, or a tag or a commit typed; an empty box is the newest release when the
-  build starts; asked in words first → `POST /api/fleet/llama-update`), the job's words from the scout's heartbeat (`llamaUpdate`: building with
-  its last line, built, failed with the line it ended on — the line is patched at each beat, the rest redraws with the structure), and the
-  earlier builds the scout keeps (`LlamaArchives`: `GET /api/fleet/llama-builds` when their list is first opened), each with «Restore»
-  (`POST /api/fleet/llama-restore`) but the one the machine runs, which says «Now» (the update script archives every build it makes). An
-  empty tag — the newest release when the build starts — has words of its own in the question, the toast and the job's words, never «{tag}»
-  filled with a filler: Russian declines those words where a tag does not. The panel never compares the release's number with the machine's: a tag's «b12549» and a shallow clone's
-  «build 2744» count different histories, so it says both and judges neither. The board's chip and its ⇪ stay as they are on the board.
-  On /engines the strip stands without the ⇪ (issue #309): it was a second button on the same route, an icon every machine with a build
-  wore, up to date or not, and the owner read it as «there is an update» on a machine already on the newest release. The chip's ⬆ and ⏳ stay there.
-- `EngineComments` (part 2 of the issue) — the engines' comment feeds by id: the feed of the engine the card comes to is read (again when the
-  card comes back to it from another engine, not when the same engine is drawn again); a press, a sent form or typed words in a feed go to the
-  feed of the box they stand in (`data-comment-feed`); a feed that moved is told to the page (`moved(id)`), which draws its places anew.
 
-## comment-feed.js / comment-feed-view.js
+Pinned by `scripts/test_js_engine_ids_table.py` (the table, the search, the tip, the keyboard) and `scripts/test_js_engine_row.py` (the opened row
+and its windows), both over the made-up caravan of the strip's tests, and `scripts/test_js_engine_trial_gate.py`; what an eye and a hand meet is
+`scripts/test_js_engine_rows_chrome.py`, run by hand.
 
-A subject's comment feed (issue #226): one part for every subject a feed is kept on — an engine's card on /engines now, a model's later by the
-owner's word. The controller keeps the feed and decides the rights (`GET /api/comments`, `POST /api/comments/add|edit|remove|pin`); the page
-reads them and decides nothing twice.
-
-- `FeedComment` — one comment of an answer, read strictly: one the page cannot read whole refuses the answer, never a half comment drawn; a
-  label or an edit not said is none (`""`, `null`), not a value.
-- `CommentFeed` — the feed of one subject: `asking` (read for the first time), `read`, or `failed` with the words; `count` is `null` until it is
-  read (no «0» over a feed not read), `why()` says why this reader may not add (`unknown`, `full`, `readonly`) from what the answer says. Every
-  write answers the feed whole and is taken whole; one write at a time (`busy`); a refused write keeps its words (`refusal`) and reads the feed
-  again; only the newest question lands — an older answer coming later says nothing.
-- `CommentFeedView` — the drawing: the comments first — the pinned first, then the newest — with their author, moment (`CommentMoment`: the
-  page's language, Latin digits), edit, labels and, only where `mayChange`, Pin, Edit and Delete (it asks first); where there are none, that
-  emptiness named in words (issue #298, variant А «Лента первой, форма по кнопке»). The form of a new comment stands behind a button and opens
-  by it — and stays open while it holds words typed and not sent or answers a refusal, so a redraw never folds it under the reader's hands: the
-  words are the form's (`mayAdd`: the words, «about version», «about machine» among the fleet's machines, both optional), the refusal is the
-  controller's. And `pinnedHtml`, the pinned apart, where the subject is acted on. What is typed — the form's words, an open edit — survives
-  every drawing. Its look is `static/css/comments.css`, a stylesheet of its own under `check_ui_tokens.py`, for every page that shows a feed.
-
-Pinned by `scripts/test_js_engines_page.py` (the page), `scripts/test_js_engines_layout.py` (the list, the card, the standing, the groups, the
-tab of versions), `scripts/test_js_machine_engines.py` (the tab), `scripts/test_js_comment_feed.py` (the feed, its drawing, the engines' feeds),
-and `scripts/test_js_catalog_workspace.py` (the catalog's rows, editor and way out);
-their look by `scripts/test_engines_card_tabs_css.py` and `scripts/test_engines_list_scroll_css.py`, by value.
-
-- Owns: `EnginesPage` (the search, the job, the tab, the selection — each in its part); `CommentFeed` (a feed's answer, its write on its way,
-  its last refusal); `CommentFeedView` (what is typed, by feed).
-- Key exports: `EnginesPage`, `EngineList`, `EngineCard`, `EngineStanding`, `RuntimeReport`, `EngineCatalogPage`, `MachineEngines`,
-  `EngineComments`, `FeedComment`, `CommentFeed`, `CommentFeedView`, `CommentMoment`.
+- Owns: `EnginesPage` (the catalogue, who looks); what a person did with the table — the rows they opened, the words of the search — is `EngineIds`'.
+- Key exports: `EnginesPage`, `EngineIdDetail`, `EngineIdVersions`, `EngineIdLaunchView`, `MachineEngines`, `EngineTip`, `EngineIdFind`,
+  `EngineEditWindow`, `EngineVersionWindow`, `EngineAdding`, `EngineInstalled`, `EngineStanding`, `TrialGate`.
 
 ## library-folder.js
 
@@ -3680,7 +3602,7 @@ activity). Under them the page keeps only its cells' list, for their windows —
 reader, one reading for both cards.
 
 - Owns: `topologyNodesViewOn`, `_collapsedNodes`, `_incidentsModalOpen`.
-- Key exports: `nodesLaneHtml`, `machineHeadOf`, `machineSideHtml`, `nodeCaravanStripHtml`, `machinesLaneHtml`, `nodeComputeHtml`, `machineMissingHtml`, `nodeServerCardHtml`, `applyNodesViewMode`, `mountNodeTelemetry`, `parkLaneStats`, `classifyLlamaError`, `llamaBuildChipHtml`, `hostAgeText`, `hostSilenceHtml`, `isControllerMachine`, `hostPowerTextKey`, `engineRunnerOf`, `nodeCellFilter`, `gpuOutsideOwners`, `gpuWhoHtml`, `gpuOutsideBar`, `nodeLaunchersHtml`, `nodeCaravanGroupHtml`, `caravanModelsWithoutCell`, `nodeDriverWarningsHtml`, `nodeMemorySqueezeHtml`, `nodeEngineGroupsHtml`, `nodeEngineStripHtml`, `nodeEngineShelfHtml`, `engineRamText`.
+- Key exports: `nodesLaneHtml`, `machineHeadOf`, `machineSideHtml`, `machinesLaneHtml`, `nodeComputeHtml`, `machineMissingHtml`, `nodeServerCardHtml`, `applyNodesViewMode`, `mountNodeTelemetry`, `parkLaneStats`, `classifyLlamaError`, `llamaBuildChipHtml`, `hostAgeText`, `hostSilenceHtml`, `isControllerMachine`, `hostPowerTextKey`, `engineRunnerOf`, `nodeCellFilter`, `gpuOutsideOwners`, `gpuWhoHtml`, `gpuOutsideBar`, `nodeLaunchersHtml`, `nodeCaravanGroupHtml`, `caravanModelsWithoutCell`, `nodeDriverWarningsHtml`, `nodeMemorySqueezeHtml`, `nodeEngineGroupsHtml`, `nodeEngineStripHtml`, `nodeEngineShelfHtml`, `engineRamText`.
 - The words on a cell's card are two, each in its own line under the body (`topology.cellNotes` and `topology.cellModelNotes`, both by
   the cell's id). 💬 is the cell's own note, written in its window (up to 280 characters). 📖 is the comment on the cell's MODEL
   (the owner, 2026-10-19): one for every quant of it, written at `/models` (`rust/crates/admin/src/models/notes.rs`) and read here by the folder the cell's
@@ -3750,8 +3672,7 @@ reader, one reading for both cards.
   controller that has none was the words of one thing over the action of another). The reading is
   taken at the click; until the controller has said what it runs (no `state.llamaCpp.git`) ⇪ is not
   drawn. Its second line held 📦 Models and 🤗 Hugging Face until 2026-10-24; they are in the
-  bar of every page now (below), and the header keeps only the machine's power. /engines draws the same strip
-  without ⇪ (`updateButton: false`, issue #309): its build panel's «Update…» is the one update button there; the board keeps ⇪.
+  bar of every page now (below), and the header keeps only the machine's power.
   Under all the machine's launcher groups a divider, «Cells» (`node-cells-divider`, 2026-09-27,
   the operator's ask), parts what can be started from what is made — the chips and the cells.
   Under the strip stands the machine's model cache (`ModelCacheLine`, model-cache.js, 1.3.576; the owner,
@@ -4216,8 +4137,9 @@ Everything the page shows is read from `GET /api/aliases` (the controller's #648
 goes through `POST /api/aliases/{put,move,remove,role,role/preview,ready}` and `POST /api/param-groups/{put,remove,order}`.
 
 - `ParamsPage` (params-page.js) — reads, draws the three parts (the strip of engine IDs, the list, the editor), keeps the choice in the address
-  (`?alias=<id>`) and does every write. A refusal of the controller is said by `AliasRefusal`.
-- `ParamsList` (params-list.js) — the rows under their groups, the search (name, ID, comment, role, command words), the filter «System»
+  (`?alias=<id>`, `?engine=<id>`) and does every write. A refusal of the controller is said by `AliasRefusal`.
+- `ParamsList` (params-list.js) — the rows under their groups, the search (name, ID, comment, role, command words), the engine the address
+  names (`engine`, #760: only the aliases with a command for one of its IDs, `params-engine-only` says whose and «Show all» lets go), the filter «System»
   (the 34 roles, those with no alias first), the drag handles. The row's ID frame copies the ID. The engine icons of a row have four places
   (`ParamsList.MARK_SLOTS`): an alias with more engines draws three and `+N` (`alias-engines-more`, its hover names the hidden engine IDs), so the name
   and the label «system» keep the line (#666).
@@ -6268,26 +6190,25 @@ See [the selected behavior](launch-safety.md), `scripts/test_js_launch_safety.py
 
 ## engine-ids.js / engine-ids-view.js / engine-id-windows.js / engine-id-form.js / engine-ids-drag.js — the block «Engine IDs» on /engines (#649, step 2)
 
-The block over the list and the card of /engines (`<div id="enginesIds">`, anchor `#engine-ids`): the engine IDs the caravan keeps — the number
+The table of /engines (`<div id="enginesIds">`, anchor `#engine-ids`): the engine IDs the caravan keeps — the number
 it gives (`E1`…), an optional name, an engine and a rule of version («by package»: it follows the package's pin; «exact»: it stays on one
 version). Which version of an engine its assemblies start on is the ID's choice, not the machine's. The data is `GET /api/engine-ids` and the
 writes of #648 (`preview`, `put`, `remove`, `order`); the page makes no other route of its own.
 
-- `EngineIds` — the list as read, `state` (`asking` / `read` / `failed`: a list not read is never an empty list), `takers(engine, version)`,
-  the order a drop gives (a whole permutation, written at once), and `write(path, body)` that returns `{done, error}`: the refusal is the
+- `EngineIds` — the list as read, `state` (`asking` / `read` / `failed`: a list not read is never an empty list), the rows
+  a person opened and the words of the search, the order a drop gives (a whole permutation, written at once), and `write(path, body)` that returns `{done, error}`: the refusal is the
   caller's to say — a window says its own, the block keeps only the order's.
-- `EngineIdsView` — the table: grip, number and name (`EngineIdLabel`), engine, version with its rule, assemblies, commands, machines without
+- `EngineIdsView` — the table: grip, the arrow that opens the row (`EngineIdDetail`, above), number and name (`EngineIdLabel`), engine, version with its rule, assemblies, commands, machines without
   the version, and for an administrator «Name…», «Reassign…», «Delete»; folds; reading, failed and empty say so.
 - `EngineIdWindows` — the windows, each one native dialog (`AliasWindow`): «＋ Engine ID», «Reassign…» (both ask `preview` before they write and
   draw «What moves»: was → becomes, assemblies, commands, the warning when the engine changes, machines without the version), «Name…» and
   «Delete» (a refusal that names the assemblies the ID holds, else one question). A refusal of the controller is said inside the window by
   `AliasRefusal` and the window stays.
-- `EngineIdChoices` / `EngineIdForm` — which engines (the ones added to the caravan) and versions (the pin, what a machine holds whole, what the
+- `EngineIdChoices` / `EngineIdForm` — which engines (the ones added to the caravan; for a new ID, after them, those it can still add) and versions (the pin, what a machine holds whole, what the
   package names) can be chosen, and the body a preview or a write takes; an engine with no package versions has the version «none».
 - `EngineIdsDrag` — a row is dropped before the row it lands on (upper half), after it (lower half) or last.
 
-The card's versions read who takes a version from `EngineIds` (`EngineCard.takesHtml`); the update window that read it too went in #715.
-Pinned by `scripts/test_js_engine_ids.py` and `scripts/test_js_engine_versions.py`.
+Pinned by `scripts/test_js_engine_ids.py` (the list, the form, the windows) and `scripts/test_js_engine_ids_table.py` (the table).
 
 ## engine-moves.js / engine-ages.js / press-answer.js / engine-moves-view.js / engine-ticks-window.js / engine-move-window.js / engine-remove-window.js — the strip over the engine IDs (#760)
 
@@ -6328,8 +6249,7 @@ made-up caravan of a real one's shape (`scripts/_js_engine_moves.mjs`); what an 
 
 ## weight-endings.js / weight-endings-view.js — the block «Weight endings» on /engines (#722, step 3)
 
-The block under the engine IDs and over the list and the card of /engines (`<div id="enginesEndings">`, `#weight-endings`): the endings the
-operator adds to what the caravan counts as the weights of one file. GGUF and the formats the engine packages declare the caravan knows by
+The block under the engine IDs of /engines (`<div id="enginesEndings">`, `#weight-endings`): the endings the operator adds to what the caravan counts as the weights of one file. GGUF and the formats the engine packages declare the caravan knows by
 itself (#722 gathered all three sources into `RunnerRegistry::weight_formats`); this block holds only the operator's words, one list for the
 whole caravan. The data is `GET /api/weight-endings` and `POST /api/weight-endings/save`; the page makes no other route of its own and copies
 none of the controller's rule — it sends the field as the person left it and keeps the answer.

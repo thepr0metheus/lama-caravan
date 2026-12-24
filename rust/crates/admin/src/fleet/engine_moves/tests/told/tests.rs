@@ -269,6 +269,31 @@ fn a_version_names_the_builds_that_last_got_ready_on_it() {
     assert_eq!((yard.left("0.8.0"), yard.left("0.10.0")), (Vec::new(), Vec::new()), "negative: it got ready on the newest");
 }
 
+/// Two engines may have a version of one name: a build that came from the other one, and last got ready there, did not leave this one's.
+#[test]
+fn a_build_that_last_got_ready_on_a_version_of_that_name_of_another_engine_left_nothing_here() {
+    let yard = Yard::new("moves-left-other-engine");
+    yard.app.admin.saving(|doc| {
+        let mut tango = Yard::id("E4", "0.8.0", 4);
+        tango["engine"] = json!("tango");
+        doc["engineIds"]["ids"].as_array_mut().unwrap().push(tango);
+        doc["engineIds"]["next"] = json!(5);
+    });
+    yard.put_on(NIGHT, "E4");
+    heard(&yard, NIGHT, ready(40, 90));
+    heard(&yard, NIGHT, json!({"running": false}));
+    yard.put_on(NIGHT, "E2");
+    yard.clock.pass(5);
+    heard(&yard, NIGHT, fall("t1"));
+    let run = yard.slot(NIGHT);
+    assert_eq!(
+        (&run["runsOn"]["engine"], &run["lastRun"]["began"]),
+        (&json!("sierra"), &json!({"engine": "tango", "version": "0.8.0"})),
+        "the condition"
+    );
+    assert_eq!(yard.left("0.8.0"), Vec::<String>::new());
+}
+
 /// «Reassign…» puts another version under the same engine ID: what a build last got ready on is kept by the version, not by the number.
 #[test]
 fn a_build_that_fell_on_the_version_its_engine_id_was_reassigned_to_still_left_the_old_one() {

@@ -138,10 +138,6 @@ export function nodeCaravanGroupHtml(...args) {
   return NodeLaunchers.nodeCaravanGroupHtml(...args);
 }
 
-export function nodeCaravanStripHtml(...args) {
-  return NodeLaunchers.nodeCaravanStripHtml(...args);
-}
-
 export function nodeLaunchersHtml(...args) {
   return NodeLaunchers.nodeLaunchersHtml(...args);
 }

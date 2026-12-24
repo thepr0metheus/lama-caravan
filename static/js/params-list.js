@@ -3,9 +3,12 @@ import { CaravanIcon } from "./caravan-icons.js";
 // type, the name, the mark «system» of an alias that holds a role, the alias ID in its own frame (a click copies it), and the engines the
 // alias has a command for, each with its number. A search finds an alias by its name, its ID, its comment, its role and its command's
 // words. The filter «System» shows the 34 roles instead of the groups: the roles with no alias first, each with the two ways to give one.
-// The list holds what the operator narrowed it to; the data, the chosen row and every write are the page's.
+// The list holds what the operator narrowed it to — the search, the filter, the engine the address names (#760) —; the data, the chosen
+// row and every write are the page's.
 import { AliasCatalog } from "./alias-catalog.js";
+import { EngineGroups } from "./engine-groups.js";
 import { EngineMark } from "./engine-mark.js";
+import { IsolatedWords } from "./isolated-words.js";
 import { Button, Icon, Seg } from "./ui-parts.js";
 import { t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
@@ -18,6 +21,7 @@ export class ParamsList {
   constructor() {
     this.query = "";
     this.filter = "all";
+    this.engine = "";                      // the engine whose aliases alone are shown (`/params?engine=<id>`); "" every engine's
     this.folded = new Set();               // group ids folded by the operator
   }
 
@@ -27,8 +31,18 @@ export class ParamsList {
   /** The ID as a row shows it: the whole of a short one, the head and «…» of a long one. */
   static shortId(id) { return id.length > 12 ? `${id.slice(0, 10)}…` : id; }
 
-  /** The head: the search, the filter and (for an administrator) the button of a new alias. */
-  headHtml({ catalog, admin }) {
+  /** Whether the list shows `alias`: the search finds it, and it has a command for the engine the list is narrowed to. */
+  shows(catalog, alias) {
+    return catalog.matches(alias, this.query) && (!this.engine || catalog.idsOf(alias).some((row) => row.engine === this.engine));
+  }
+
+  /** `key` said of the engine the list is narrowed to, by its name. */
+  engineWords(key, engines) {
+    return IsolatedWords.html(key, { name: EngineGroups.label(engines.find((row) => row.id === this.engine)) });
+  }
+
+  /** The head: the search, the filter, (for an administrator) the button of a new alias, and the engine the list is narrowed to. */
+  headHtml({ catalog, engines, admin }) {
     const missing = catalog.roles.length - catalog.heldRoles;
     const seg = new Seg({ label: t("paramsFilterLabel"), options: [
       { text: t("paramsFilterAll"), count: catalog.aliases.length, on: this.filter === "all", attrs: 'data-alias-filter="all" data-t="alias-filter-all"' },
@@ -37,8 +51,10 @@ export class ParamsList {
     const add = admin ? new Button({ kind: "main", icon: "plus", text: t("paramsNewAlias"), attrs: 'data-alias-new="" data-t="alias-new"' }).html()
       + new Button({ kind: "quiet", icon: "plus", text: t("paramsGroupAdd"), attrs: 'data-params-group-add="" data-t="alias-group-add"' }).html() : "";
     const note = this.filter === "system" ? `<p class="params-list-note" data-t="alias-filter-note">${escapeHtml(t("paramsSystemNote", { held: catalog.heldRoles, total: catalog.roles.length, free: missing }))}</p>` : "";
+    const engine = this.engine ? `<p class="params-list-note params-engine-only" dir="auto" data-t="params-engine-only" data-t-id="${escapeHtml(this.engine)}"><span>${this.engineWords("paramsEngineOnly", engines)}</span> `
+      + `${new Button({ kind: "quiet", text: t("paramsEngineAll"), attrs: 'data-alias-engine-all="" data-t="params-engine-all"' }).html()}</p>` : "";
     return `<input type="search" class="params-search" data-alias-query="" value="${escapeHtml(this.query)}" placeholder="${escapeHtml(t("paramsSearch"))}" aria-label="${escapeHtml(t("paramsSearch"))}" data-t="alias-search">`
-      + `<div class="params-list-tools">${seg}${add}</div>${note}`;
+      + `<div class="params-list-tools">${seg}${add}</div>${engine}${note}`;
   }
 
   /** The rows: groups with their aliases, or (filter «System») the roles. */
@@ -50,13 +66,18 @@ export class ParamsList {
     if (catalog.empty) return `<p class="params-list-note" data-t="alias-list-empty">${escapeHtml(t("paramsListEmpty"))}</p>`;
     const searching = this.query.trim() !== "";
     const parts = catalog.groups.map((group) => {
-      const rows = catalog.aliasesOf(group.id).filter((alias) => catalog.matches(alias, this.query));
-      if (searching && !rows.length) return "";
+      const rows = catalog.aliasesOf(group.id).filter((alias) => this.shows(catalog, alias));
+      if ((searching || this.engine) && !rows.length) return "";
       const folded = !searching && this.folded.has(group.id);
       return this.groupHtml({ catalog, group, rows, folded, engines, admin, selected });
     }).join("");
-    if (parts) return parts;
-    return `<p class="params-list-note" data-t="alias-list-empty">${escapeHtml(t("paramsNoMatch"))}</p>`;
+    return parts || this.noneHtml(engines);
+  }
+
+  /** Nothing is left to show: the search found nothing, or no alias has a command for the engine the list is narrowed to. */
+  noneHtml(engines) {
+    const words = this.engine && !this.query.trim() ? this.engineWords("paramsEngineSilent", engines) : escapeHtml(t("paramsNoMatch"));
+    return `<p class="params-list-note" dir="auto" data-t="alias-list-empty">${words}</p>`;
   }
 
   groupHtml({ catalog, group, rows, folded, engines, admin, selected }) {
@@ -103,9 +124,10 @@ export class ParamsList {
     return marks + more;
   }
 
-  /** The roles: a role with no alias first, then the roles held, each with its alias. */
+  /** The roles: a role with no alias first — it has a command for no engine, so a list narrowed to one has none of them —, then the roles
+   *  held, each with its alias. */
   rolesHtml({ catalog, engines, admin, selected }) {
-    const free = catalog.roles.filter((role) => !role.holder), held = catalog.roles.filter((role) => role.holder);
+    const free = this.engine ? [] : catalog.roles.filter((role) => !role.holder), held = catalog.roles.filter((role) => role.holder);
     const freeRows = free.filter((role) => this.roleMatches(role.id)).map((role) => {
       const buttons = admin
         ? `<span class="params-role-acts"><button type="button" data-alias-role-assign="${escapeHtml(role.id)}" data-t="alias-role-assign">${escapeHtml(t("paramsRoleAssign"))}</button>`
@@ -113,10 +135,11 @@ export class ParamsList {
       return `<li class="params-role-free" data-t="alias-role-free" title="${escapeHtml(AliasCatalog.roleDoes(role.id))}"><span class="params-row-name">${escapeHtml(AliasCatalog.roleName(role.id))}</span>`
         + `<small>${escapeHtml(t("paramsRoleNone"))}</small>${buttons}</li>`;
     }).join("");
-    const heldRows = held.map((role) => catalog.alias(role.holder)).filter((alias) => alias && catalog.matches(alias, this.query))
+    const heldRows = held.map((role) => catalog.alias(role.holder)).filter((alias) => alias && this.shows(catalog, alias))
       .map((alias) => this.rowHtml({ catalog, alias, engines, admin, selected })).join("");
     return (freeRows ? `<h3 class="params-role-head">${escapeHtml(t("paramsRolesFree", { count: free.length }))}</h3><ul class="params-rows">${freeRows}</ul>` : "")
-      + (heldRows ? `<h3 class="params-role-head">${escapeHtml(t("paramsRolesHeld", { count: held.length }))}</h3><ul class="params-rows">${heldRows}</ul>` : "");
+      + (heldRows ? `<h3 class="params-role-head">${escapeHtml(t("paramsRolesHeld", { count: held.length }))}</h3><ul class="params-rows">${heldRows}</ul>` : "")
+      || this.noneHtml(engines);
   }
 
   roleMatches(role) {

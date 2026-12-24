@@ -1,5 +1,4 @@
-// The engine's editor (its passport) submits an optional override of its icon. The server validates the bytes. The window «＋ Add by
-// link», which drew the same field, went in #715.
+// The window that edits an engine (engine-edit-window.js) submits an optional override of its icon. The server validates the bytes.
 import { EngineMark } from "./engine-mark.js";
 import { t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
@@ -44,13 +43,13 @@ export class EngineIconField {
     this.file = null;
   }
 
-  /** The field. `row` is the engine it speaks of; `disabled` holds the whole field while a write is on its
-   *  way; `address` is the one who draws the field saying they want a picture by address. Not said — the
-   *  address mode is absent, not hidden: neither its word nor its box is drawn at all (#723). */
-  html(row, { disabled = false, address = false } = {}) {
+  /** The field. `row` is the engine it speaks of; `address` is the one who draws the field saying they want a
+   *  picture by address. Not said — the address mode is absent, not hidden: neither its word nor its box is
+   *  drawn at all (#723). */
+  html(row, { address = false } = {}) {
     const ways = EngineIconField.offered(row, address);
     const options = ways.map((way) => `<option value="${way.mode}"${this.mode === way.mode ? " selected" : ""}>${escapeHtml(t(way.key))}</option>`).join("");
-    return `<fieldset class="engine-icon-field" data-engine-icon-editor${disabled ? " disabled" : ""}>`
+    return `<fieldset class="engine-icon-field" data-engine-icon-editor>`
       + `<legend>${escapeHtml(t("engineIcon"))} ${EngineMark.from(row).html()}</legend>`
       + `<select data-engine-icon="mode" aria-label="${escapeHtml(t("engineIcon"))}">${options}</select>`
       + ways.filter((way) => way.box).map((way) => this.boxHtml(way)).join("")

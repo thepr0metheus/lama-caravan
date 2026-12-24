@@ -1686,8 +1686,8 @@ export class MachineBand {
  * What stands at the right of a machine's map (variant В, part 4 — 1.3.636): the disk its model copies go to and how busy the
  * machine has been, a line per chart, always in sight (the owner chose "Б" on 2026-10-25).
  * The old column of the machine's servers is gone: its strips are the engines here, its cells are on the map and in the list. The
- * engines block moved to /engines (the owner, 2026-11-17: «переносим в /engines»; machine-engines.js MachineEngines draws it
- * per machine), and the incidents followed it there (engines-incidents.js EnginesIncidents). The disk and activity open together (#491).
+ * engines block moved to /engines (the owner, 2026-11-17: «переносим в /engines»; since #760 in the rows of the engine IDs,
+ * machine-engines.js), and the incidents followed it there (engines-incidents.js). The disk and activity open together (#491).
  * The board's builder draws each part from the machine's report (topology-nodes.js machineSideHtml).
  * This class frames the reports and names missing data.
  */

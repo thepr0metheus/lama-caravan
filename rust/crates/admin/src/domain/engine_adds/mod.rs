@@ -14,12 +14,11 @@ mod tests;
 use super::engine_catalog::EngineCatalog;
 use super::runner::{LinkedPackages, RunnerRegistry};
 use crate::domain::build_fields::BuildFields;
-use crate::domain::host::HostRecord;
 use crate::store::admin::AdminStore;
 use crate::store::base::Document;
 use crate::store::topology::Topology;
 use plumbing::Log;
-use rules::{AppError, Coerce};
+use rules::AppError;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
@@ -128,23 +127,6 @@ impl EngineAdds {
         let texts =
             set.iter().filter_map(|(id, entry)| Some((id.clone(), entry.get("package")?.as_str()?.to_string()))).collect();
         registry.linked(texts)
-    }
-
-    /// The machines that report a version of engine `id` installed, in any state of its install, each with its versions: `box (v1, v2)`.
-    fn installed_on(doc: &Document, id: &str) -> Vec<String> {
-        Topology::hosts_in(doc)
-            .into_iter()
-            .flatten()
-            .filter_map(|(host_id, record)| {
-                let rows = record.get("installedEngines").and_then(Value::as_array)?;
-                let versions: Vec<String> = rows
-                    .iter()
-                    .filter(|row| row.get("engine").and_then(Value::as_str) == Some(id))
-                    .map(|row| Coerce::text(row.get("version")))
-                    .collect();
-                (!versions.is_empty()).then(|| format!("{} ({})", HostRecord::shown_name(doc, host_id), versions.join(", ")))
-            })
-            .collect()
     }
 
     /// The one-off at a start: made in the document, saved at once — it adds what the board shows as added —, and said in the log.

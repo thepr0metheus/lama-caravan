@@ -14,7 +14,6 @@
 <link rel="stylesheet" href="/css/machine.css">
 <link rel="stylesheet" href="/css/topology-board.css">
 <link rel="stylesheet" href="/css/engines.css">
-<link rel="stylesheet" href="/css/comments.css">
 </head><body data-t-page="engines" data-t-state="loading" aria-busy="true">
   <!-- header:begin — made by scripts/gen_header.py from its template; change the template, never one page -->
   <header class="topbar" data-t="header">
@@ -69,17 +68,16 @@
     </div>
   </header>
   <!-- header:end -->
-<!-- The caravan's incidents above the engines (the owner, 2026-11-17: they moved here from the machine page's middle column).
-     engines-incidents.js draws the count and the way in; the board's own incidents card lives parked in the hidden home below — the
-     modal relocates it and parks it back (topology-nodes.js openIncidentsModal/closeIncidentsModal). Under them, variant А of the
-     page (issue #227): the list of engines and the card of the chosen one, drawn by engines-page.js — the machines' engines are the
-     card's «Machines and versions» tab. -->
+<main class="engines-page" data-t="engines-page">
+<!-- The caravan's incidents (the owner, 2026-11-17: they moved here from the machine page's middle column). engines-incidents.js draws
+     the count and the way in; the board's own incidents card lives parked in the hidden home below — the modal relocates it and parks
+     it back (topology-nodes.js openIncidentsModal/closeIncidentsModal). -->
 <div id="enginesIncidents" class="engines-incidents"></div>
-<!-- The engine IDs over the list and the card (issue #649): engine-ids-view.js, drawn by engines-page.js paintIds. -->
+<!-- The engine IDs (issues #649, #760), each row of which opens: engine-ids-view.js, drawn by engines-page.js. -->
 <div id="enginesIds" class="engines-ids-home"></div>
-<!-- The endings of one weight file the operator adds (issue #722): weight-endings-view.js WeightEndingsView, drawn by engines-page.js into this hook. -->
+<!-- The endings of one weight file the operator adds (issue #722): weight-endings-view.js. -->
 <div id="enginesEndings" class="weight-ends-home"></div>
-<main class="engines-page" id="enginesRoot" data-t="engines-page"></main>
+</main>
   <!-- The incidents card's parked home: the same card the board keeps in its lane-stats, hidden here until the modal takes it.
        renderTopologyIncidents (charts.js) keeps writing it by id on every monitor beat, open modal or not. -->
   <div class="lane-stats" hidden>

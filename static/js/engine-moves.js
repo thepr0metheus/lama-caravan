@@ -1,7 +1,8 @@
 // What the strip over the engine IDs of /engines stands on (issue #760): what GET /api/engine-moves said last of each engine (EngineAges), and the writes of
-// /api/engine-moves/* — the builds of an engine moved to another engine ID and put back, a line put away, old versions deleted. Only an administrator asks for
-// it: a viewer has nothing to press there. It is read together with the list of IDs (EngineIds `beside`), so the strip comes with the table and moves nothing
-// that stands already; and while something goes on by itself — a version is deleted, a moved build has not started yet — it is read again on a beat of its own.
+// /api/engine-moves/* — the builds of an engine moved to another engine ID and put back, a line put away, old versions deleted. The opened rows of the table say
+// by it what stands on each version, to a viewer too. It is read together with the list of IDs (EngineIds `beside`), so the strip comes with the table and moves
+// nothing that stands already; and while something goes on by itself — a version is deleted, a moved build has not started yet — it is read again on a beat of its
+// own.
 import { EngineAges } from "./engine-ages.js";
 import { PressAnswer } from "./press-answer.js";
 
@@ -10,7 +11,7 @@ export class EngineMoves {
   /** How soon it is looked at again: while a version is deleted, and while a moved build waits for its start. */
   static BEAT = { goes: 2000, waits: 15000 };
 
-  /** `call`: the page's api; `admin`: whether the person may write; `paint`: the strip and its windows drawn anew; `changed`: called when what else the page
+  /** `call`: the page's api; `admin`: whether the person may write; `paint`: the page drawn anew; `changed`: called when what else the page
    *  shows — the list of IDs, the installed versions — is another by now; `away`: whether nobody looks at the page; `clock`: whose timers. */
   constructor({ call, admin = () => false, paint = () => {}, changed = () => {}, away = () => false, clock = globalThis }) {
     Object.assign(this, { call, admin, paint, changed, away, clock });
@@ -24,7 +25,6 @@ export class EngineMoves {
 
   /** The answer read. It never throws: the list of IDs does not wait for the strip. What was read before stays, and `error` says that it is old. */
   async read() {
-    if (!this.admin()) return;
     const mine = ++this.reads;
     try {
       const answer = await this.call(EngineMoves.PATH);
