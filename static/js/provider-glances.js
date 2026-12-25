@@ -43,6 +43,7 @@ import {
   subscriptionVerdict,
   toggleSubBanner,
 } from "./usage-stats.js";
+import { UnreadLists } from "./unread-lists.js";
 import { escapeHtml } from "./utils.js";
 
 // Where Routing's pools lead: the accounts their rows call, and the machines whose models they
@@ -161,15 +162,15 @@ export class ProviderGlances {
   }
 
   // Every provider on the board in the operator's order, each with its accounts; none — the line
-  // that says so and what ＋ does, not an empty column.
+  // that says so and what ＋ does, not an empty column. The accounts stand in the pools' file, their keys in one more:
+  // a file the caravan has not read is said over them (unread-lists.js).
   html(top = topology) {
     this.top = top || {};
-    const providers = this.top.boardProviders || [];
-    if (!providers.length) {
-      return `<article class="topology-card provider-none" data-t="provider-none"><div class="topology-muted">${escapeHtml(t("boardProvidersNone"))}</div></article>`;
-    }
-    const accounts = new Map((this.top.cloudAccounts || []).map((a) => [a.id, a]));
-    return providers.map((provider) => this.groupHtml(provider, accounts)).join("");
+    const providers = this.top.boardProviders || [], accounts = new Map((this.top.cloudAccounts || []).map((a) => [a.id, a]));
+    const drawn = providers.map((provider) => this.groupHtml(provider, accounts)).join("")
+      || `<article class="topology-card provider-none" data-t="provider-none"><div class="topology-muted">${escapeHtml(t("boardProvidersNone"))}</div></article>`;
+    const unread = new UnreadLists(this.top);
+    return unread.html("keys") + unread.over("pools", drawn);
   }
 
   account(id) {
@@ -210,7 +211,7 @@ export class ProviderGlances {
   // #80): a refusal by the last reading says "Limit until <moment>". A reading not landed yet keeps the sign-in's word.
   stateOf(account, owner) {
     const subscription = PoolCards.subscription(account);
-    if (!account.hasCredential) return { words: t(subscription ? "poolLoginNeeded" : "cloudNoKeyYet"), look: "waiting", title: "" };
+    if (!account.hasCredential) return { words: PoolCards.unsigned(account), look: "waiting", title: "" };
     const verdict = subscription ? this.verdict(owner) : null;
     if (verdict?.refused) {
       const words = verdict.until ? t("cloudLimitUntil", { reset: formatSubUsageMoment(verdict.until) }) : t("cloudLimitReached");

@@ -2,12 +2,15 @@
 """#733. Read drawer captions and search keys from real machine rows, with no browser or service."""
 from test_js_builds_drawer import PREAMBLE, run
 
-FACTS = PREAMBLE.replace('id:"box",servers,gpus:', 'id:"box",servers,role:"host",waiting:!!said?.waiting,gpus:').replace("const rows = map.rack", """
+FACTS = PREAMBLE.replace('id:"box",servers,gpus:', 'id:"box",servers,role:"host",waiting:!!said?.waiting,gpus:').replace("owners:g=>used", "when:said?.when,owners:g=>used").replace("waiting:!!said?.waiting", "waiting:!!said?.waiting,online:said?.online").replace("const rows = map.rack", """
   for (const s of servers) Object.assign(cells.get(s.cellId), s.facts);
   const rows = map.rack""") + r"""
 const facts = {model:"River-Two",repo:"Anna/River-Two-Full",quant:"Q4_K",fullName:"Anna/River-Two-Full · Q4_K"};
 const copies = [cell("abc17","stopped",{facts}),cell("abc19","stopped",{facts:{...facts,quant:"IQ3",repo:"Max/River",fullName:"Max/River · IQ3"}})];
 const builds = p => p.rows.filter(r=>r.pick);
+const WHEN = {lang:"en",now:Date.UTC(2026,11,24,22,13,54),timeZone:"UTC"};
+// The thin spaces a range of a language is written with are the format's own, and change with it.
+const plain = text => text.replace(/[\u2009\u202f\u00a0]/g," ");
 // What a person sees of a row, what stands at its right, and what its hint and its accessible name say.
 const seen = html => html.replace(/<[^>]*>/g,"|").split("|").map(x=>x.trim()).filter(Boolean).join(" ");
 const right = row => seen(row.html.split('<span class="build-data">')[1].split("</button>")[0]);
@@ -131,6 +134,46 @@ PINS = [
      """[/no room|waits:/i.test(p.html),p.html.includes('data-od-list-mode="cycle"'),p.html.includes('on-demand-list-model">a<'),line,p.html.includes("gone from the fleet")]""",
      '[false,false,true,1,true]',
      "#737 review I-1: a build the group knows and the machine does not list says only its name (no «no room», no cycling, no hint); the row of a build gone from the fleet keeps its words (#335)"),
+    # #737, the time a build of a group works. It is 24.12.2026, 22:13:54 UTC by the controller's clock.
+    ("times", r"""const g=(run)=>{const one=group("one",["a"]);one.cells[0].run=run;return read([one])};
+      const row=(phase,extra,run,over={})=>builds(page([cell("a",phase,{facts,...extra})],{...g(run),when:WHEN,...over}))[0];
+      const at=(h,m,s=0,day=24)=>Date.UTC(2026,11,day,h,m,s)/1000, stop=(over)=>({lastStop:{state:"known",at:at(18,10),...over}});
+      const meta=(r)=>seen(r.html.split('class="build-meta"')[1].split('<span class="build-data">')[0].replace(/^[^>]*>/,""));""",
+     r"""[row("running",{startedAt:at(18,10)},{state:"ready",card:0}),row("running",{startedAt:at(6,6,58,21)}),row("running",{startedAt:at(22,13,30)},{state:"running",card:0}),
+         row("stopped",stop({from:at(18,9)})),row("stopped",stop({from:at(23,55,0,23),at:at(0,10)}),{state:"stopped",card:null}),row("stopped",stop({from:at(9,0,0,21)})),row("stopped",stop({}))].map(meta).map(plain)""",
+     '["Anna since 06:10 PM · 4 h 3 min","Anna since Dec 21 · 3 d 16 h","Anna since 10:13 PM · under a minute",'
+     '"Anna Dec 24 · 06:09–06:10 PM","Anna Dec 24 · 11:55 PM–12:10 AM","Anna Dec 21 – 24","Anna Dec 24 · 06:10 PM"]',
+     "#737 remark 11, points 1–4: a build of a group says after its author since when and for how long it works, and one that stands when it worked last; of a run whose beginning nobody heard only its end"),
+    ("no_times", r"""const g=(run)=>{const one=group("one",["a"]);one.cells[0].run=run;return read([one])};
+      const row=(phase,extra,run,over={})=>builds(page([cell("a",phase,{facts,...extra})],{...g(run),when:WHEN,...over}))[0], NOW=WHEN.now/1000, ran={startedAt:NOW-600}, stopped={lastStop:{state:"known",at:NOW-60,from:NOW-600}};
+      const meta=(r)=>seen(r.html.split('class="build-meta"')[1].split('<span class="build-data">')[0].replace(/^[^>]*>/,""));""",
+     r"""[row("running",ran,undefined,{online:false}),row("running",ran,{state:"unknown",card:null}),row("starting",ran),row("warming",ran),row("downloading",{}),row("stopping",ran),row("running",ran,{state:"starting",card:0}),
+         row("running",ran,{state:"leaving",card:0}),row("error",{...ran,...stopped}),row("running",{...ran,...stopped},{state:"failed",card:0}),row("broken",ran),row("running",{}),row("stopped",{lastStop:{state:"never"}}),
+         row("stopped",{lastStop:{state:"unknown",heard:NOW-900}}),row("stopped",{}),row("running",ran,undefined,{waiting:true})].map(meta)""",
+     '["Anna","Anna","Anna","Anna","Anna","Anna","Anna","Anna","Anna","Anna","Anna","Anna","Anna","Anna","Anna","Anna"]',
+     "#737 remark 11, points 4 and 5: no time where the machine is not heard, the model starts, stops or fell, its beginning is not known, it never ran, or its last run ended in a silence"),
+    ("whole_times", r"""const g=group("one",["a"]), NOW=WHEN.now/1000;
+      const hint=(phase,extra)=>said(builds(page([cell("a",phase,{facts,...extra})],{...read([g]),when:WHEN}))[0]).map(one=>plain(one).split("\n")[0].split(" · ").slice(4));""",
+     r"""[hint("running",{startedAt:NOW-4*3600}),hint("stopped",{lastStop:{state:"known",at:NOW-60,from:NOW-3660}}),hint("stopped",{lastStop:{state:"known",at:NOW-60}})]""",
+     '[[["Anna","since 06:13 PM","4 h","≈1.0 GiB","Running since December 24, 2026 at 6:13 PM"],["Anna","since 06:13 PM","4 h","≈1.0 GiB","Running since December 24, 2026 at 6:13 PM"]],'
+     '[["Anna","Dec 24","09:12–10:12 PM","≈1.0 GiB","Last ran December 24, 2026, 9:12 – 10:12 PM, 1 h"],["Anna","Dec 24","09:12–10:12 PM","≈1.0 GiB","Last ran December 24, 2026, 9:12 – 10:12 PM, 1 h"]],'
+     '[["Anna","Dec 24","10:12 PM","≈1.0 GiB","Stopped since December 24, 2026 at 10:12 PM"],["Anna","Dec 24","10:12 PM","≈1.0 GiB","Stopped since December 24, 2026 at 10:12 PM"]]]',
+     "#737 remark 11, point 6: the hint and the accessible name of a row say the whole days and hours"),
+    ("outside_as_before", r"""const NOW=WHEN.now/1000, one=(phase,extra)=>builds(page([cell("a",phase,{facts,...extra})],{...read([]),when:WHEN}))[0];
+      const meta=(r)=>r.html.split('class="build-meta"')[1].split('<span class="build-data">')[0].replace(/^[^>]*>/,"").replace("</span></span>","");""",
+     r"""[one("running",{startedAt:NOW-600}),one("stopped",{lastStop:{state:"known",at:NOW-60,from:NOW-600}})].map(r=>[meta(r),r.live===undefined])""",
+     '[["Anna",true],["Anna · Dec 24 · 10:12 PM",true]]',
+     "#737 remark 11, decision 8 of the sheet: a build of no group stays as it was, whatever the controller says of its last run"),
+    ("time_grows_in_place", r"""const {RackLegend}=await import("../static/js/ui-parts.js");
+      const g=group("one",["a"]), NOW=WHEN.now/1000, at=(later,over={})=>builds(page([cell("a","running",{facts,startedAt:NOW-600,...over})],{...read([g]),when:{...WHEN,now:WHEN.now+later*1000}}))[0];
+      const now=at(0), later=at(60), another=at(60,{gpuMem:{0:2048}}), stands=builds(page([cell("a","stopped",{facts,lastStop:{state:"known",at:NOW-60,from:NOW-600}})],{...read([g]),when:WHEN}))[0];
+      const drawn=(row)=>{const log=[], attr={"aria-label":said(row)[0]}, part=(kept)=>new Proxy(kept,{set:(o,k,v)=>{log.push(k+"="+v);o[k]=v;return true}});
+        const time=part({textContent:row.build.extra}), pick=Object.assign(part({title:said(row)[1]}),{getAttribute:k=>attr[k],setAttribute:(k,v)=>{log.push(k);attr[k]=v}}); log.length=0;
+        return {log,querySelector:sel=>sel===".build-when time"?time:sel===".build-pick"?pick:null}};
+      const el=drawn(now); now.live.write(el); const none=[...el.log]; later.live.write(el);""",
+     r"""[now.html===later.html,RackLegend.sumOf(now)===RackLegend.sumOf(later),RackLegend.sumOf(now)===RackLegend.sumOf(another),none,el.log.map(w=>w.split("=")[0]),el.log[0],stands.live===undefined]""",
+     '[false,true,false,[],["textContent","aria-label","title"],"textContent=since 10:03 PM · 11 min",true]',
+     "#737: the time that grows makes no other row of it: it is written into the row that stands, and only when a minute passed; negative: what else the row says still draws it anew; one that stands has nothing to write"),
     ("late_before_scout", """const g=group("one",["a"]);g.cells[0].run={state:"ready",card:0};
        const p=page([cell("a","running")],{...read([g]),waiting:true});""",
      """[builds(p)[0].phase,builds(p)[0].status===builds(p)[0].when.words,p.counts.running]""", '["unknown",true,0]',

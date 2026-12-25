@@ -170,9 +170,11 @@ export class MachineBuildsPanel {
       summary.toggleAttribute("data-build-mixed", !!counts.checking && counts.checking < counts.cells);
     }
     const items = new Map([...list.children].map(el => [el.dataset.legendKey, el]));
-    const next = rows.map(row => [RackLegend.keyOf(row), RackLegend.sum(RackLegend.head(row))]);
+    const next = rows.map(row => [RackLegend.keyOf(row), RackLegend.sumOf(row)]);
     const same = (el, row, sum) => el?.dataset.legendSum === sum && (!row.build ||
       (el.dataset.buildSearch === row.search && el.className === "ui-legend-item " + row.itemCls));
+    // What moves by itself is written into the items that stay: they never become others by it (#737).
+    rows.forEach((row, i) => { if (row.live && same(items.get(next[i][0]), row, next[i][1])) row.live.write(items.get(next[i][0])); });
     if (items.size === rows.length && next.every(([key, sum], i) => list.children[i].dataset.legendKey === key && same(items.get(key), rows[i], sum))) return true;
     const previous = this.remember(panel);
     const active = root.ownerDocument.activeElement;

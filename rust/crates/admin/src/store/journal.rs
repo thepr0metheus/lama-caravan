@@ -20,17 +20,15 @@
 //! This is no journal of the proxy's requests (`monitoring/token_counters.rs` and its days): those are tokens and bytes of traffic,
 //! and a route the board called is not among them.
 
+use super::json_lines::{JsonLines, Reading};
+use super::run_journal::RunsMemory;
 use crate::app::App;
-use files::AtomicFile;
 use plumbing::Log;
-use rules::PythonJson;
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, ErrorKind, Write};
-use std::os::unix::fs::FileExt;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 /// What one record of the journal says. Every record is made here and nowhere else, so the two places that write one cannot part.
 pub struct Said<'a> {
@@ -48,8 +46,7 @@ pub struct Said<'a> {
     pub outcome: Value,
 }
 
-/// What this process knows of the journal's file.
-#[derive(Default)]
+/// What this process knows of the journal's file; and the runs of the assemblies, whose journal is a file of its own.
 pub struct JournalMemory {
     /// The file's writer, with how many records it holds: none until the first write has counted them. One writer, so that two records
     /// of the same second are two whole lines and never one half of each, and so that a read never takes a line half-written.
@@ -57,43 +54,14 @@ pub struct JournalMemory {
     /// Writes that did not happen: the journal never stops an action, so a failure goes to the log and to this count, and the board
     /// reads the count with the records — no silent hole in the trail (issue #488).
     failed: AtomicUsize,
+    /// The runs of the assemblies (`store/run_journal.rs`, issue #737).
+    pub runs: RunsMemory,
 }
 
-/// One read under the file lock. A failed read keeps the complete records that preceded the failure.
-#[derive(Default)]
-pub struct Reading {
-    /// Complete records in file order, newest first after filtering.
-    pub records: Vec<Value>,
-    /// Lines that could not be decoded.
-    pub unreadable: usize,
-    /// An I/O failure, distinct from an empty or not yet created journal.
-    pub failed: bool,
-}
-
-impl Reading {
-    fn from_file(path: &Path) -> Self {
-        match std::fs::File::open(path) {
-            Ok(file) => Self::from_reader(BufReader::new(file)),
-            Err(error) => Self { failed: error.kind() != ErrorKind::NotFound, ..Self::default() },
-        }
-    }
-
-    fn from_reader(reader: impl BufRead) -> Self {
-        let mut page = Self::default();
-        for line in reader.split(b'\n') {
-            let Ok(bytes) = line else {
-                page.failed = true;
-                break;
-            };
-            if bytes.iter().all(u8::is_ascii_whitespace) {
-                continue;
-            }
-            match serde_json::from_slice::<Value>(&bytes) {
-                Ok(record) if record.is_object() => page.records.push(record),
-                _ => page.unreadable += 1,
-            }
-        }
-        page
+impl JournalMemory {
+    /// Of a controller that starts at `now`; `way_out`: how long the way out of the one before took, where that one says it.
+    pub fn begun(now: i64, way_out: Option<Duration>) -> Self {
+        Self { file: Mutex::default(), failed: AtomicUsize::default(), runs: RunsMemory::begun(now, way_out) }
     }
 }
 
@@ -126,7 +94,7 @@ impl<'app> Journal<'app> {
 
     /// A write failure is counted and logged. The action can still proceed.
     pub fn record(&self, said: &Said<'_>) {
-        let line = PythonJson::compact(&json!({
+        self.appended(&json!({
             "at": said.at,
             "kind": said.kind,
             "route": said.route,
@@ -134,7 +102,6 @@ impl<'app> Journal<'app> {
             "target": said.target,
             "outcome": said.outcome,
         }));
-        self.appended(&format!("{line}\n"));
     }
 
     /// The records kept, the newest first. `kind` and `route` name which ones are asked for; none of them takes them all. A limit of
@@ -142,7 +109,7 @@ impl<'app> Journal<'app> {
     pub fn read(&self, kind: Option<&str>, route: Option<&str>, limit: Option<usize>) -> Reading {
         let asked = limit.unwrap_or(Self::KEPT).clamp(1, Self::KEPT);
         let guard = self.app.journal.file.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut page = Reading::from_file(self.path());
+        let mut page = self.lines().read();
         drop(guard);
         page.records.reverse();
         page.records.retain(|record| {
@@ -162,42 +129,23 @@ impl<'app> Journal<'app> {
         &self.app.paths.action_journal_file
     }
 
-    /// The line appended, the file rewritten when it has outgrown its ceiling.
-    fn appended(&self, line: &str) {
-        let path = self.path();
+    fn lines(&self) -> JsonLines<'_> {
+        JsonLines { path: self.path() }
+    }
+
+    /// The record appended, the file rewritten when it has outgrown its ceiling.
+    fn appended(&self, record: &Value) {
         let mut held = self.app.journal.file.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(parent) = path.parent() {
-            drop(std::fs::create_dir_all(parent));
-        }
         // The count is taken before the line goes in, so that the one which follows is counted once: a process which had not counted
         // yet reads the file it is about to grow, and already holds this line in what it reads.
         let count = held.or_else(|| {
-            let page = Reading::from_file(path);
+            let page = self.lines().read();
             (!page.failed).then_some(page.records.len())
         });
-        let wrote = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .read(true)
-            // Its owner alone: the records name accounts, repositories and the words of failures.
-            .mode(0o600)
-            .open(path)
-            .and_then(|mut file| {
-                // A partial write can leave even a single byte without a newline. Never join the next record to it.
-                let len = file.metadata()?.len();
-                if len > 0 {
-                    let mut last = [0];
-                    file.read_exact_at(&mut last, len - 1)?;
-                    if last != *b"\n" {
-                        file.write_all(b"\n")?;
-                    }
-                }
-                file.write_all(line.as_bytes())
-            });
-        if let Err(error) = wrote {
+        if let Err(error) = self.lines().append(std::iter::once(record)) {
             *held = None;
             self.app.journal.failed.fetch_add(1, Ordering::Relaxed);
-            Log::line(&format!("journal: nothing written to {}: {error}", path.display()));
+            Log::line(&format!("journal: nothing written to {}: {error}", self.path().display()));
             return;
         }
         // The trimming answers how many lines the file holds after it, and that answer is the count: throw it away, and the file,
@@ -210,8 +158,7 @@ impl<'app> Journal<'app> {
     /// rewriting fails the answer is the file's own length: the file is not counted smaller than it stands, and the next record tries
     /// again, as `MARGIN` says.
     fn trim(&self, written: usize) -> usize {
-        let path = self.path();
-        let page = Reading::from_file(path);
+        let page = self.lines().read();
         if page.failed {
             // Never replace a whole file with only the prefix that could be read.
             Log::line("journal: trim skipped after read failure");
@@ -222,11 +169,10 @@ impl<'app> Journal<'app> {
         if kept.is_empty() {
             return records.len();
         }
-        let text: String = newest.iter().map(|record| format!("{}\n", PythonJson::compact(record))).collect();
-        match AtomicFile::write_private(path, text.as_bytes()) {
+        match self.lines().replace(newest.iter()) {
             Ok(()) => newest.len(),
             Err(error) => {
-                Log::line(&format!("journal: {} is not trimmed: {error}", path.display()));
+                Log::line(&format!("journal: {} is not trimmed: {error}", self.path().display()));
                 records.len()
             }
         }
@@ -240,6 +186,7 @@ mod tests {
 
     use super::*;
     use crate::tests::{HandClock, TestApp, TestFolder};
+    use std::io::{BufReader, Write};
     use std::sync::Arc;
 
     /// A controller over a folder of its own, its clock in the test's hand. The folder is named for this module and not for the journal

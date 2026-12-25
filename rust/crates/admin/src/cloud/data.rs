@@ -10,11 +10,12 @@ use crate::app::App;
 use crate::common::account_credit::AccountCredit;
 use crate::common::cloud_pools::CloudPools;
 use crate::common::cloud_sources::CloudSources;
-use files::CredentialVault;
+use files::{CredentialVault, Look};
 use regex::Regex;
 use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 mod form;
 mod reading;
@@ -32,17 +33,28 @@ impl<'app> CloudData<'app> {
         Self { app }
     }
 
-    /// Accounts and pools, cached on the file's own (mtime, size).
+    /// Accounts and pools in force: what the file says or, while it does not read, what it said last (`CloudStore::look`). Of a file that has not read
+    /// once they are none: who answers by what is not among them asks `known`.
     pub fn load(&self) -> Value {
-        Self::parse(self.app.cloud_file.read(&self.app.stamp()).as_deref())
+        Self::parse(self.app.cloud_file.look().document.as_deref())
+    }
+
+    /// The same, refused while nothing is known of the file: "there is no such account" would be a guess, and a page or an agent acts on it.
+    pub fn known(&self) -> Result<Value, AppError> {
+        Self::judged_by([self.app.cloud_file.look()]).map(|()| self.load())
+    }
+
+    /// Refuses an answer that is worked out of these files while one of them has not read once.
+    pub(super) fn judged_by<const N: usize>(looks: [Look; N]) -> Result<(), AppError> {
+        looks.iter().find_map(Look::unknown).map_or(Ok(()), |unread| Err(unread.refusal()))
     }
 
     /// One change of the file, whole, in its writers' turn (`CloudStore::change`): `edit` is given what the file holds now, not a reading
     /// of before, and the file takes what it leaves. An edit that changes nothing writes nothing, whatever text the file holds; one that
     /// refuses leaves the file to the byte. `edit` may change the clients (`ProxiesConfig::change`), whose turn is taken inside this one.
     pub fn change<R>(&self, edit: impl FnOnce(&mut Value) -> Result<R, AppError>) -> Result<R, AppError> {
-        self.app.cloud_file.change(&self.app.stamp(), |held| {
-            let mut data = Self::parse(held.as_ref());
+        self.app.cloud_file.change(|held| {
+            let mut data = Self::parse(held);
             let before = Self::filed(&data);
             let said = edit(&mut data)?;
             let after = Self::filed(&data);
@@ -82,15 +94,16 @@ impl<'app> CloudData<'app> {
         })
     }
 
-    /// The keys, cached the same way.
+    /// The keys in force, read the same way.
     pub fn secrets(&self) -> Value {
-        let read = self.app.secrets_file.read(&self.app.stamp());
-        read.filter(|raw| raw.is_object()).map_or_else(|| json!({}), |raw| (*raw).clone())
+        #[cfg(test)]
+        crate::tests::DocumentHeld::forbid("FollowedFile.held");
+        self.app.secrets_file.look().document.map_or_else(|| json!({}), |keys| (*keys).clone())
     }
 
     /// The one writer of the keys.
     pub fn vault(&self) -> CredentialVault {
-        CredentialVault::new(self.app.paths.provider_secrets_file.clone())
+        CredentialVault::over(Arc::clone(&self.app.secrets_file))
     }
 
     /// What opens an account: a test alias uses its original's.
@@ -104,6 +117,15 @@ impl<'app> CloudData<'app> {
             Some(entry) if entry.is_object() => entry.clone(),
             _ => json!({}),
         }
+    }
+
+    /// What opens the account of a request that is about to be sent. Refused while nothing is known of the keys: sent without its key it comes back as
+    /// "unauthorized", which is then said of the key or counted against the provider. An account that goes with no key needs none.
+    pub fn opening(&self, account: &Value, account_id: &str) -> Result<Value, AppError> {
+        if Coerce::stripped(account.get("authMode")) != "noKey" {
+            Self::judged_by([self.app.secrets_file.look()])?;
+        }
+        Ok(self.secret_entry(account_id))
     }
 
     fn word_or(raw: Option<&Value>, otherwise: Option<&Value>) -> String {
@@ -181,6 +203,11 @@ impl<'app> CloudData<'app> {
     /// The account of an id, as the file holds it.
     pub fn account(&self, id: &str) -> Option<Value> {
         Self::account_in(&self.load(), id).cloned()
+    }
+
+    /// The account a request names: one the file does not hold is refused, and so is every one while nothing is known of the file.
+    pub fn account_asked(&self, id: &str) -> Result<Value, AppError> {
+        Self::account_in(&self.known()?, id).cloned().ok_or_else(|| AppError::with_status("unknown account", 404))
     }
 
     /// An account written, a new one's provider put on the board.
@@ -274,7 +301,8 @@ impl<'app> CloudData<'app> {
 
     /// Every account as the board shows it.
     pub fn accounts_state(&self) -> Value {
-        let own = self.secrets();
+        let keys = self.app.secrets_file.look();
+        let keys_unknown = keys.unknown().is_some();
         let data = self.load();
         let mut used: BTreeMap<String, Vec<Value>> = BTreeMap::new();
         let reading = CloudPools::new(&data, None);
@@ -311,7 +339,7 @@ impl<'app> CloudData<'app> {
                 "cabinetSignedIn": Coerce::truthy(cabinet.get("cookie")),
                 "cabinetEmail": Coerce::text(cabinet.get("email")),
                 "cabinetSessionExpiresAt": Coerce::whole(cabinet.get("sessionExpiresAt")),
-                "signOutOnDelete": SignOut::of(self.app, Some(account), own.get(id)).is_some(),
+                "signOutOnDelete": SignOut::of(self.app, Some(account), keys.document.as_ref().and_then(|own| own.get(id))).is_some(),
                 // absent-ok: an account nothing was charged to has spent nothing.
                 "usedIn": used.remove(id).unwrap_or_default(),
                 "creditUsd": credit_at("amountUsd"),
@@ -319,6 +347,10 @@ impl<'app> CloudData<'app> {
             });
             if Coerce::truthy(account.get("testAliasOf")) {
                 Coerce::put(&mut row, "testAliasOf", account.get("testAliasOf").cloned().unwrap_or(Value::Null));
+            }
+            // Nobody knows whether this account has a key: the board says that, not that there is none.
+            if keys_unknown && !Coerce::truthy(row.get("hasCredential")) {
+                Coerce::put(&mut row, "credentialUnread", json!(true));
             }
             result.push(row);
         }

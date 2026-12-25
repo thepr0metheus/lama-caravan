@@ -90,6 +90,9 @@ What restarts what:
   `entry listening on …, the socket the controller holds` for the new one, and never `cannot
   bind`. First seen live on 2026-11-08: the delivery 8ba38e62 → 67afd25c kept the controller
   the container had started at 17:19:12.
+  Nobody hears the machines from the way out of the one program till the other listens, and its log says for how long:
+  `run journal: nobody listened to the machines for 840 ms: …`. The strips of the last day have no time with no data there while
+  that is less than 3 s. After a container's restart they have one on every machine, however quick it was.
 - A release whose controller cannot be handed the sockets (its program carries no
   `CARAVAN_HAND_OVER`: one of before 2026-11-08) is started the old way: the controller ends
   once no request runs on the proxy, the old or the new, ten minutes at the most, and the
@@ -148,7 +151,9 @@ leaves it alone and refuses edits (#769). A release from before 2026-12-25 takes
 file and writes an empty document over it in its first seconds. The delivery script looks at the
 version alone and calls such a start good. After a delivery that shows an empty board look for
 `store: admin.json did not read` in `docker logs`. Repair the file first, and go back
-afterwards if you still have to.
+afterwards if you still have to. The same goes for `config/agent-proxies.json`,
+`config/cloud-providers.json` and `secrets/provider-secrets.json`: the log says
+`settings: <file> does not read`, and a release from before that day writes over them too.
 
 ## Backups & recovery
 
@@ -515,10 +520,12 @@ seconds, up to ~20 s on huge prompts).
 
 ## Known quirks
 
-- **Every request answers 503 "cannot read its settings"** — `config/agent-proxies.json`
-  or the cloud file does not read. There is no last good config in memory: the proxy reads
-  what the file says, and the journal says `entry:settings-unreadable`. Restore the file
-  (above).
+- **Every request answers 503 "cannot read its settings"** — the proxy started while
+  `config/agent-proxies.json` did not read (or, for some models, the pools' or the keys' file),
+  so it knows no client. A file that breaks later stops nobody: what it said last stays in force,
+  and its changes are refused. The journal says `entry:settings-unreadable`, `logs/rust-proxy.log`
+  and `docker logs` name the file and the place in it. Repair it or restore a copy (above): the
+  next request goes by it, with no restart. Do not restart the caravan before that.
 - **A scout's cell crashed** — its card says why: 💥 with the reason, and on
   hover the last 8 lines of the crashed run's log (scout 2.6+, keys scrubbed
   by the scout); while the scout's watchdog brings it back, the ⚠ "previous

@@ -1,20 +1,19 @@
 //! The settings as the proxy reads them: `config/agent-proxies.json`, `config/cloud-providers.json`, and of the credentials and the
-//! catalogue only what says which models can be called and how large they are; read again only when a file changes.
+//! catalogue only what says which models can be called and how large they are; read again only when a file changes. A file that stops
+//! reading takes nothing from the clients: what it said last stays in force until it is repaired (`FollowedFile`, issue #769).
 
+use crate::followed::{FollowedFile, Look};
 use rules::{ClientName, Coerce, Credentials, EntryModels, ModelCatalogue, Policy, Route};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
 
 /// The documents one reading is made of.
 #[derive(Debug, Default)]
 pub struct Documents<'a> {
-    /// The proxies' file; `None` for one that does not read: there is no route, and nothing can be said of a key.
+    /// The proxies' file; `None` for none, and for one that has not read since the start: there is no route, and nothing can be said of a key.
     pub proxies: Option<&'a Value>,
-    /// The cloud file; `None` for one that does not read.
+    /// The cloud file; `None` for one that has not read since the start.
     pub cloud: Option<&'a Value>,
     /// Who has a credential.
     pub credentials: Credentials,
@@ -27,8 +26,10 @@ pub struct Documents<'a> {
 /// One reading of the files. Shared by every request that came during it, and never changed.
 #[derive(Debug, Default)]
 pub struct Settings {
-    /// The proxies' file does not read: no key can be judged, and a client hears that, not that its key is wrong.
+    /// The proxies' file has not read since the start: no key can be judged, and a client hears that, not that its key is wrong.
     pub unread: bool,
+    /// The proxies' file does not read now. What it said last is in force, and no mark in it changes until it is repaired.
+    pub stale: bool,
     /// The routes that read, in the file's order; one that does not is no route.
     pub routes: Vec<Route>,
     /// The proxy's settings.
@@ -56,6 +57,7 @@ impl Settings {
         let raw_routes = proxies.get("routes").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
         Self {
             unread: false,
+            stale: false,
             routes: raw_routes.iter().filter_map(Route::normalize).collect(),
             policy: Policy::read(proxies.get("policy")),
             models: EntryModels::read(proxies.get("routers"), cloud, &credentials, catalogue),
@@ -81,86 +83,71 @@ impl Settings {
     }
 }
 
-/// What tells a file's change: the time and the size it has.
-type Stamp = Option<(SystemTime, u64)>;
-
-/// The reading in hand and the stamps it was made under.
+/// The reading in hand, and the looks at the files it was made of, by their numbers.
+#[derive(Default)]
 struct Kept {
-    stamps: Option<[Stamp; 5]>,
+    made_of: Option<[u64; 5]>,
     settings: Arc<Settings>,
 }
 
-/// Where the settings are.
-#[derive(Debug, Clone, Default)]
-pub struct SettingsPaths {
+/// The files the settings are in.
+pub struct SettingsSources {
     /// `config/agent-proxies.json`.
-    pub proxies: PathBuf,
+    pub proxies: FollowedFile,
     /// `config/cloud-providers.json`.
-    pub cloud: PathBuf,
-    /// `secrets/provider-secrets.json`: read for who has a credential, and nothing of a credential is kept.
-    pub secrets: PathBuf,
+    pub cloud: FollowedFile,
+    /// `secrets/provider-secrets.json`: read for who has a credential, and nothing of a credential is in the settings. The vault opens the providers by
+    /// the same file.
+    pub secrets: Arc<FollowedFile>,
     /// `state/model-catalog.json`.
-    pub catalogue: PathBuf,
+    pub catalogue: FollowedFile,
     /// `state/subscription-resets.json`.
-    pub resets: PathBuf,
+    pub resets: FollowedFile,
 }
 
-/// The files, with their last reading. A request asks for the current settings, and a file is read only when its stamp moved: six
-/// `stat` calls instead of a parse.
+/// The files, with their last reading. A request asks for the current settings, and a file is read only when it changed: five `stat` calls
+/// instead of a parse.
 pub struct SettingsFiles {
-    paths: SettingsPaths,
+    sources: SettingsSources,
     kept: Mutex<Kept>,
 }
 
 impl SettingsFiles {
     /// The settings in these files.
-    pub fn new(paths: SettingsPaths) -> Self {
-        Self { paths, kept: Mutex::new(Kept { stamps: None, settings: Arc::new(Settings::default()) }) }
+    pub fn new(sources: SettingsSources) -> Self {
+        Self { sources, kept: Mutex::default() }
     }
 
     /// The settings as the files say them now.
     pub fn current(&self) -> Arc<Settings> {
-        let paths = &self.paths;
-        let stamps = [&paths.proxies, &paths.cloud, &paths.secrets, &paths.catalogue, &paths.resets].map(Self::stamp);
+        // The files are looked at in the turn: of two requests at once the later look is the one kept.
         let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
-        if kept.stamps != Some(stamps) {
-            let (proxies, cloud) = (Self::parsed(&paths.proxies), self.cloud_data());
-            let resets = Self::parsed(&paths.resets);
-            kept.settings = Arc::new(Settings::read(Documents {
-                proxies: proxies.as_ref(),
-                cloud: cloud.as_ref(),
-                credentials: self.credentials(),
-                catalogue: ModelCatalogue::read(Self::parsed(&paths.catalogue).as_ref()),
-                resets: resets.as_ref(),
-            }));
-            kept.stamps = Some(stamps);
+        let of = &self.sources;
+        let looks = [of.proxies.look(), of.cloud.look(), of.secrets.look(), of.catalogue.look(), of.resets.look()];
+        let made_of = looks.each_ref().map(|look| look.number);
+        if kept.made_of != Some(made_of) {
+            let [proxies, cloud, secrets, catalogue, resets] = &looks;
+            // No cloud file yet is an empty caravan, with nothing to doubt.
+            let empty = Value::Object(Map::new());
+            let settings = Settings::read(Documents {
+                proxies: proxies.document.as_deref(),
+                cloud: cloud.document.as_deref().or_else(|| cloud.unread.is_none().then_some(&empty)),
+                credentials: Self::credentials(secrets),
+                catalogue: ModelCatalogue::read(catalogue.document.as_deref()),
+                resets: resets.document.as_deref(),
+            });
+            kept.settings = Arc::new(Settings { stale: proxies.unread.is_some(), ..settings });
+            kept.made_of = Some(made_of);
         }
         Arc::clone(&kept.settings)
     }
 
-    fn stamp(path: &PathBuf) -> Stamp {
-        let meta = fs::metadata(path).ok()?;
-        Some((meta.modified().ok()?, meta.len()))
-    }
-
-    fn parsed(path: &PathBuf) -> Option<Value> {
-        serde_json::from_slice(&fs::read(path).ok()?).ok()
-    }
-
-    /// The cloud file: none yet is an empty caravan, with nothing to doubt; one that does not read is a doubt.
-    fn cloud_data(&self) -> Option<Value> {
-        if !self.paths.cloud.exists() {
-            return Some(Value::Object(serde_json::Map::new()));
-        }
-        Self::parsed(&self.paths.cloud)
-    }
-
-    /// Who has a credential: no document yet is nobody, with nothing to doubt, and one that does not read is a doubt, as in `CredentialVault`.
-    fn credentials(&self) -> Credentials {
-        if !self.paths.secrets.exists() {
+    /// Who has a credential: no document yet is nobody, with nothing to doubt, and one that has not read since the start is a doubt.
+    fn credentials(secrets: &Look) -> Credentials {
+        if secrets.document.is_none() && secrets.unread.is_none() {
             return Credentials::default();
         }
-        Credentials::read(Self::parsed(&self.paths.secrets).as_ref())
+        Credentials::read(secrets.document.as_deref())
     }
 }
 
@@ -169,18 +156,58 @@ mod tests {
     use super::*;
     use rules::{ClientDeny, Pick};
     use serde_json::json;
+    use std::fs;
+    use std::path::PathBuf;
 
     const CHAT: &str = "/v1/chat/completions";
 
-    fn paths_in(folder: &std::path::Path) -> SettingsPaths {
-        SettingsPaths {
-            proxies: folder.join("agent-proxies.json"),
-            cloud: folder.join("cloud-providers.json"),
-            secrets: folder.join("provider-secrets.json"),
-            catalogue: folder.join("model-catalog.json"),
-            resets: folder.join("subscription-resets.json"),
+    /// The settings' files in a folder of their own.
+    struct Place {
+        folder: PathBuf,
+        files: SettingsFiles,
+    }
+
+    impl Place {
+        /// A start with the files `texts` holds, each a name and what is in it.
+        fn new(name: &str, texts: &[(&str, &str)]) -> Self {
+            let folder = std::env::temp_dir().join(format!("caravan-settings-{name}-{}", std::process::id()));
+            fs::create_dir_all(&folder).unwrap();
+            let file = |name: &str| FollowedFile::new(folder.join(name), Box::new(|_| {}));
+            let sources = SettingsSources {
+                proxies: file("agent-proxies.json"),
+                cloud: file("cloud-providers.json"),
+                secrets: Arc::new(file("provider-secrets.json")),
+                catalogue: file("model-catalog.json"),
+                resets: file("subscription-resets.json"),
+            };
+            let place = Self { files: SettingsFiles::new(sources), folder };
+            texts.iter().for_each(|(name, text)| place.put(name, text));
+            place
+        }
+
+        fn put(&self, name: &str, text: &str) {
+            fs::write(self.folder.join(name), text).unwrap();
+        }
+
+        /// What a client's request for the model `m` meets.
+        fn pick(&self) -> Pick {
+            self.files.current().models.for_request(&ClientDeny::default(), "m", CHAT)
+        }
+
+        fn clients(&self) -> Option<usize> {
+            let settings = self.files.current();
+            (!settings.unread).then_some(settings.routes.len())
         }
     }
+
+    impl Drop for Place {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.folder).unwrap();
+        }
+    }
+
+    /// The texts of a file that is there and is no document: a comma too many, half a file, no byte at all, and a list.
+    const BROKEN: [&str; 4] = [r#"{"routes": [], "pools": [],}"#, r#"{"routes": [{"id": "c1"#, "", "[]"];
 
     #[test]
     fn a_reading_says_what_the_file_says() {
@@ -209,72 +236,117 @@ mod tests {
         assert!(settings.unread);
     }
 
+    const OUTPUT: &str = r#"{"routers": [{"outputs": [{"id": "mm:a", "upstreamType": "machine", "upstreamModel": "m", "upstreamHost": "h", "upstreamPort": 1, "copyPorts": [2]}]}]}"#;
+
     #[test]
-    fn no_cloud_file_is_nothing_to_doubt_and_a_broken_one_is_a_doubt() {
-        let folder = std::env::temp_dir().join(format!("caravan-settings-cloud-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        let paths = paths_in(&folder);
-        let (proxies, cloud) = (paths.proxies.clone(), paths.cloud.clone());
-        let output = r#"{"id": "mm:a", "upstreamType": "machine", "upstreamModel": "m", "upstreamHost": "h", "upstreamPort": 1, "copyPorts": [2]}"#;
-        fs::write(&proxies, format!(r#"{{"routers": [{{"outputs": [{output}]}}]}}"#)).unwrap();
-        let files = SettingsFiles::new(paths);
-        assert!(matches!(files.current().models.for_request(&ClientDeny::default(), "m", CHAT), Pick::Pool(_)));
-        fs::write(&cloud, "not json").unwrap();
-        assert_eq!(files.current().models.for_request(&ClientDeny::default(), "m", CHAT), Pick::Unsure);
-        fs::write(&cloud, r#"{"pools": [{"id": "p", "name": "m", "steps": []}]}"#).unwrap();
-        assert!(
-            matches!(files.current().models.for_request(&ClientDeny::default(), "m", CHAT), Pick::Pool(pool) if pool.id == "p"),
-            "a name that is a pool's is the pool's"
-        );
-        fs::remove_dir_all(&folder).unwrap();
+    fn no_cloud_file_is_nothing_to_doubt_and_one_that_has_not_read_since_the_start_is_a_doubt() {
+        let place = Place::new("cloud", &[("agent-proxies.json", OUTPUT)]);
+        assert!(matches!(place.pick(), Pick::Pool(_)));
+        for text in BROKEN {
+            let place = Place::new("cloud-unread", &[("agent-proxies.json", OUTPUT), ("cloud-providers.json", text)]);
+            assert_eq!(place.pick(), Pick::Unsure, "{text:?}: a pool of that name may be in it");
+            place.put("cloud-providers.json", r#"{"pools": [{"id": "p", "name": "m", "steps": []}]}"#);
+            assert!(matches!(place.pick(), Pick::Pool(pool) if pool.id == "p"), "a name that is a pool's is the pool's");
+        }
+    }
+
+    #[test]
+    fn the_pools_of_the_last_good_file_answer_while_it_does_not_read() {
+        let pool = r#"{"pools": [{"id": "p", "name": "m", "steps": []}]}"#;
+        let place = Place::new("cloud-last", &[("agent-proxies.json", OUTPUT), ("cloud-providers.json", pool)]);
+        let is_pool = || matches!(place.pick(), Pick::Pool(pool) if pool.id == "p");
+        assert!(is_pool());
+        for text in BROKEN {
+            place.put("cloud-providers.json", text);
+            assert!(is_pool(), "{text:?}");
+            assert_eq!(place.clients(), Some(0), "{text:?}: the other file is read as ever");
+        }
+        place.put("cloud-providers.json", "{}");
+        assert!(!is_pool(), "repaired, the file is gone by at once");
+        assert!(matches!(place.pick(), Pick::Pool(_)), "and the name is a machine's model again");
     }
 
     #[test]
     fn who_has_a_credential_and_how_large_a_model_is_follow_their_files() {
-        let folder = std::env::temp_dir().join(format!("caravan-settings-secrets-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        let paths = paths_in(&folder);
-        fs::write(&paths.proxies, r#"{"routes": [{"id": "c1", "kind": "consumer"}]}"#).unwrap();
         let cloud = r#"{"accounts": [{"id": "a"}], "addedModels": {"a": ["m"]}, "pools": [{"id": "p", "contextAuto": true, "steps": [{"id": "r", "accountId": "a", "model": "m"}]}]}"#;
-        fs::write(&paths.cloud, cloud).unwrap();
-        let (secrets, catalogue) = (paths.secrets.clone(), paths.catalogue.clone());
-        let files = SettingsFiles::new(paths);
-        let current = || files.current();
+        let clients = r#"{"routes": [{"id": "c1", "kind": "consumer"}]}"#;
+        let place = Place::new("secrets", &[("agent-proxies.json", clients), ("cloud-providers.json", cloud)]);
+        let current = || place.files.current();
         let names = |settings: &Settings| -> Vec<String> {
             settings.models.models(&ClientDeny::default()).into_iter().map(|pool| pool.name.clone()).collect()
         };
         assert_eq!(names(&current()), ["p"], "no document of credentials: the account cannot be called");
         assert!(current().models.sure());
-        fs::write(&secrets, r#"{"a": {"apiKey": "k"}}"#).unwrap();
+        let secrets = "provider-secrets.json";
+        place.put(secrets, r#"{"a": {"apiKey": "k"}}"#);
         assert_eq!(names(&current()), ["p", "m"]);
-        fs::write(&secrets, "not json").unwrap();
-        assert!(!current().models.sure(), "a document that does not read is a doubt");
-        fs::write(&secrets, r#"{"a": "k"}"#).unwrap();
+        for text in BROKEN {
+            place.put(secrets, text);
+            assert_eq!((names(&current()), current().models.sure()), (vec!["p".to_string(), "m".to_string()], true), "{text:?}");
+            let started = Place::new(
+                "secrets-unread",
+                &[("agent-proxies.json", clients), ("cloud-providers.json", cloud), (secrets, text)],
+            );
+            assert!(!started.files.current().models.sure(), "{text:?}: one that has not read since the start is a doubt");
+        }
+        place.put(secrets, r#"{"a": "k"}"#);
         let window = |settings: &Settings| {
             let pool = settings.models.models(&ClientDeny::default()).into_iter().next().unwrap().clone();
             settings.models.window(&pool)
         };
         assert_eq!(window(&current()), None);
-        fs::write(&catalogue, r#"{"accounts": {"a": {"models": [{"id": "m", "contextLength": 7}]}}}"#).unwrap();
+        place.put("model-catalog.json", r#"{"accounts": {"a": {"models": [{"id": "m", "contextLength": 7}]}}}"#);
         assert_eq!(window(&current()), Some(7));
-        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Renamed on the run, the clients' file was taken for one that never was: the entry knew no client and refused each of them.
+    #[test]
+    fn what_a_file_said_last_is_in_force_while_it_is_gone() {
+        let client = r#"{"routes": [{"id": "c1", "kind": "consumer"}]}"#;
+        let cloud =
+            r#"{"accounts": [{"id": "a"}], "addedModels": {"a": ["m2"]}, "pools": [{"id": "p", "name": "m", "steps": []}]}"#;
+        let texts = [
+            ("agent-proxies.json", client),
+            ("cloud-providers.json", cloud),
+            ("provider-secrets.json", r#"{"a": {"apiKey": "k"}}"#),
+        ];
+        let place = Place::new("gone", &texts);
+        let names = |settings: &Settings| -> Vec<String> {
+            settings.models.models(&ClientDeny::default()).into_iter().map(|pool| pool.name.clone()).collect()
+        };
+        let known = || {
+            let settings = place.files.current();
+            (place.clients(), names(&settings), settings.models.sure())
+        };
+        let whole = known();
+        assert_eq!(whole, (Some(1), vec!["m".to_string(), "m2".to_string()], true));
+        for (name, text) in texts {
+            fs::remove_file(place.folder.join(name)).unwrap();
+            assert_eq!(known(), whole, "{name} is gone");
+            assert_eq!(place.files.current().stale, name == "agent-proxies.json", "{name}: whether the marks in it can change");
+            place.put(name, text);
+            assert_eq!((known(), place.files.current().stale), (whole.clone(), false), "{name} is back");
+        }
+        assert_eq!(Place::new("never", &[]).clients(), None, "negative: a start with no file knows no client");
     }
 
     #[test]
-    fn a_reading_follows_the_file() {
-        let folder = std::env::temp_dir().join(format!("caravan-settings-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        let paths = paths_in(&folder);
-        let proxies = paths.proxies.clone();
-        fs::write(&proxies, r#"{"routes": [{"id": "c1"}]}"#).unwrap();
-        let files = SettingsFiles::new(paths);
-        assert_eq!(files.current().routes.len(), 1);
-        let same = files.current();
-        assert!(Arc::ptr_eq(&same, &files.current()), "no change, no new reading");
-        fs::write(&proxies, r#"{"routes": [{"id": "c1"}, {"id": "c2"}]}"#).unwrap();
-        assert_eq!(files.current().routes.len(), 2);
-        fs::write(&proxies, "not json at all").unwrap();
-        assert!(files.current().routes.is_empty());
-        fs::remove_dir_all(&folder).unwrap();
+    fn a_reading_follows_the_file_and_the_last_good_one_stays_while_it_does_not_read() {
+        let place = Place::new("clients", &[("agent-proxies.json", r#"{"routes": [{"id": "c1"}]}"#)]);
+        assert_eq!(place.clients(), Some(1));
+        let same = place.files.current();
+        assert!(Arc::ptr_eq(&same, &place.files.current()), "no change, no new reading");
+        place.put("agent-proxies.json", r#"{"routes": [{"id": "c1"}, {"id": "c2"}]}"#);
+        assert_eq!(place.clients(), Some(2));
+        for text in BROKEN {
+            place.put("agent-proxies.json", text);
+            assert_eq!(place.clients(), Some(2), "{text:?}: the clients of the last good file are let in");
+        }
+        place.put("agent-proxies.json", r#"{"routes": []}"#);
+        assert_eq!(place.clients(), Some(0), "repaired, the file is gone by at once: a client taken out of it is out");
+        for text in BROKEN {
+            let started = Place::new("clients-unread", &[("agent-proxies.json", text)]);
+            assert_eq!(started.clients(), None, "{text:?}: a start that reads nothing knows no client, and says so");
+        }
     }
 }

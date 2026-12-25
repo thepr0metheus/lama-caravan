@@ -113,6 +113,20 @@ const row = (html, id) => {
     "no provider on the board: the line that says so and what ⟦add⟧ does — not an empty column (an account with no provider is the controller's to place)");
 }
 {
+  // Issue #769: the pools' file holds the accounts, the keys stand in one more. A file nobody read is said, and "no provider yet" is not.
+  const left = (known, file) => ({ known, params: { file, why: "a comma too many" } }), said = (html) => [...html.matchAll(/data-t="unread-list" data-t-id="(\w+)">([^<]*)</g)].map((m) => [m[1], m[2].replace(/\W/g, "")]);
+  const { glances } = make();
+  const unknown = glances.html({ cloudAccounts: [], boardProviders: [], unreadLists: { pools: left(false, "cloud-providers.json") } });
+  pin(JSON.stringify(said(unknown)) === '[["pools","listUnread"]]' && !unknown.includes("provider-none") && !unknown.includes("boardProvidersNone"),
+    "the pools' file nobody read: the words of the file, and not that there is no provider", said(unknown), unknown);
+  const held = glances.html({ ...TOP(), unreadLists: { pools: left(true, "cloud-providers.json"), keys: left(true, "provider-secrets.json") } });
+  pin(JSON.stringify(said(held)) === '[["keys","listUnreadHeld"],["pools","listUnreadHeld"]]' && held.lastIndexOf('data-t="unread-list"') < held.indexOf("data-provider-group="),
+    "a file that broke on the run: its words over the providers read last, which stay", said(held));
+  const keys = glances.html({ ...TOP(), cloudAccounts: TOP().cloudAccounts.map((a) => ({ ...a, hasCredential: false, credentialUnread: true })), unreadLists: { keys: left(false, "provider-secrets.json") } });
+  pin(JSON.stringify(said(keys)) === '[["keys","listUnread"]]' && keys.includes("cloudKeysUnread") && !keys.includes("poolLoginNeeded") && !keys.includes("cloudNoKeyYet") && keys.includes("data-provider-group="),
+    "the keys nobody read: each account says so instead of asking for a sign-in or a key", said(keys));
+}
+{
   const { glances, reads, spends, resets } = make();
   const html = glances.html(TOP());
   pin(JSON.stringify([...html.matchAll(/data-provider-group="([^"]+)"/g)].map((m) => m[1]))

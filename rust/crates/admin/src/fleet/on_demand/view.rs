@@ -14,7 +14,6 @@ use super::switch::OnDemandSwitch;
 use super::transfer::TransferPlan;
 use crate::app::App;
 use crate::domain::assembly::AssemblyFields;
-use crate::domain::host::HostRecord;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::gpu_release::GpuRelease;
 use crate::fleet::machine_models::{MachineModels, MachineOutputs};
@@ -295,8 +294,7 @@ impl GroupView {
         let said = MachineSaid { record: &record, nodes: AssemblyRuns::nodes(&record), machine: &machine };
         let cells = group.cells.iter().filter_map(|cell| CellView::of(rules, fields, &group, cell, &said)).collect();
         let reported_at = record.get("lastSeen").and_then(Value::as_f64);
-        let named = |began: f64| Silence { machine: HostRecord::shown_name(rules.kept.doc(), &group.host), began };
-        let silence = Silence::since(rules.app, reported_at, rules.now()).map(named);
+        let silence = Silence::of_host(rules.app, rules.kept.doc(), &group.host, rules.now());
         let (cards_read_at, said_at) = (CardsRead::of(&record), CardsRead::said_at(&record));
         let ram = record.get("cpu").and_then(|cpu| cpu.get("ram"));
         let gb = |key: &str| ram.and_then(|ram| ram.get(key)).and_then(Coerce::float);

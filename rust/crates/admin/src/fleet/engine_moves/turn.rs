@@ -6,6 +6,7 @@ use super::restart::Restart;
 use super::{App, AppError, BuildOn, Document, EngineMoves, FleetReads, Kept, Log, Topology};
 use crate::fleet::cell_ops::CellOps;
 use crate::fleet::on_demand::{CardHands, OnDemandSwitch, Readiness, demand::ProxyDemand, hands::ScoutHands, silence::Silence};
+use crate::topology::RouterOutputs;
 use rules::{AfterFailure, OnDemandMark, OnDemandState};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -203,12 +204,16 @@ impl EngineMoves<'_> {
             published.remove(&job.cell);
             return true;
         }
-        let since = published.entry(job.cell.clone()).or_insert_with(|| {
-            ScoutHands { app: self.app }.publish();
-            self.app.now()
-        });
+        if !published.contains_key(&job.cell) {
+            OnDemandSwitch::of(self.app).publish();
+        }
+        // Its hold is not in the file the proxy goes by, and its requests still come: nobody is stopped under them (issue #769).
+        if !RouterOutputs::stand(self.app) {
+            return false;
+        }
+        let since = *published.entry(job.cell.clone()).or_insert_with(|| self.app.now());
         ProxyDemand::of(self.app).read().is_some_and(|demand| {
-            demand.at >= *since + OnDemandSwitch::HOLD_SEEN
+            self.app.outputs.heard(since, demand.at)
                 && demand.of_output(&job.output).running == 0
                 && demand.of_page(&job.cell).running == 0
         })

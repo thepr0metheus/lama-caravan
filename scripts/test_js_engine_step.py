@@ -70,13 +70,13 @@ setState({ runners: ENGINES, models: [], artifacts: [] });
  *  board's (server-line.js): a stop while it works, a start while it does not. */
 const saved = ({ number = "E33", runnerId = "basalt", runner = "Basalt", ownLine = null, phase = "running", motion = "", retry = 0, stop = true, launch = false, via = "", busy = false, planned = null,
                  marks = { E33: { source: "auto", at: RAN }, E22: { source: "manual", at: null } }, marksState = "read", ids = IDS, idsAsking = false, rows = ENGINES, catalog = ENGINES,
-                 rated = true, admin = true, editing = null, version = null, look = () => {} } = {}) => {
+                 rated = true, admin = true, editing = null, version = null, read = "read", unread = false, look = () => {} } = {}) => {
   setTopology({ nodes: [{ id: "box", name: "studio" }] });
   Object.assign(AliasCatalogReader.PAGE, { data: ids && { ok: true, groups: [], aliases: [], roles: [], unread: 0, engineIds: ids.map((row) => (row.number === number && version ? { ...row, ...version } : row)) },
                                           asking: idsAsking ? new Promise(() => {}) : null });
   Object.assign(ModelFitsReading.PAGE, { fits: marksState === "read" ? { "Zeta-GGUF": marks } : null, state: marksState });
   const b = new MachineBuild();   // on the build's model already, as opening the build leaves it (MachineBuild `inspect`)
-  Object.assign(b, { host: "box", model: LINE.name, inspected: "c1", engineCatalog: catalog, warnings: {}, read: "read", admin: () => admin });
+  Object.assign(b, { host: "box", model: LINE.name, inspected: "c1", engineCatalog: catalog, warnings: {}, read, admin: () => admin });
   if (busy || planned) b.plan = { on: !!planned, cellId: "c1", busy };
   b.nodes.set("c1", "engine");
   const cell = { runner, runnerId, motion, stop: stop ? 'data-node-cell-stop="box" data-cell-id="c1"' : "", stopTitle: "Остановить сервер", launch: launch ? 'data-node-cell-launch="box" data-cell-id="c1"' : "",
@@ -84,7 +84,7 @@ const saved = ({ number = "E33", runnerId = "basalt", runner = "Basalt", ownLine
   const server = { cellId: "c1", engineId: number, phase, slotConfig: { RUNNER: runnerId, MODEL_FILE: LINE.files[0] }, ...(ownLine ? { ownLine } : {}), ...(retry ? { crash: { retryTry: retry } } : {}) };
   const line = { ...LINE, rated };
   look(b);
-  return b.html(line, "box", { runners, cells: new Map([["c1", cell]]), canStart: !!planned?.fits, engineRows: rows, notes: { texts: {}, params: {}, comments: {}, unread: false, editing, limits: { comment: 1000 } },
+  return b.html(line, "box", { runners, cells: new Map([["c1", cell]]), canStart: !!planned?.fits, engineRows: rows, notes: { texts: {}, params: {}, comments: {}, unread, editing, limits: { comment: 1000 } },
     inspection: { id: "c1", name: line.name, line, server, cell, title: "acme/Zeta-GGUF · Q4", facts: { quant: "Q4", sets: "", verdict: "GPU 0" } } });
 };
 const noted = (note) => ENGINES.map((row) => (row.id === "basalt" ? { ...row, note } : row));
@@ -127,6 +127,15 @@ const written = async (runner, pick, catalog, rows = ENGINES) => {
     return { ok: true, engines: [...catalog.filter((row) => row.id !== entry.id), { ...was, name: entry.name, note: entry.note.trim() }] };
   });
   return { sent, answer, html: drawn(rows.map((row) => (row.id === runner ? { ...row, note: answer.note } : row))) };
+};
+
+/** The same while the page has not read the engines' catalog: what it asks the controller for first answers with `catalog`, or does not answer (null). */
+const writtenUnread = async (runner, pick, catalog) => {
+  const asked = [], sent = [];
+  const { b } = opened({ pick, catalog: null, read: "failed", look: (one) => { one.ask = async (fresh) => { asked.push(fresh); if (!catalog) throw new Error("offline"); return { sets: [], warnings: {}, engineCatalog: catalog }; }; } });
+  const put = async (entry) => { sent.push(entry); return { ok: true, engines: [{ id: entry.id, name: entry.name, note: entry.note }] }; };
+  const answer = await b.writeEngineNote(runner, "Ставил сам.", put).catch((why) => ({ refused: why.message }));
+  return { asked, sent, answer };
 };
 
 const SCENES = {
@@ -176,6 +185,12 @@ const SCENES = {
   // The note.
   noted: () => saved({ rows: noted("Проверил на <Q4>.\nФлаг не ставить.") }),
   notesReading: () => saved({ rows: null }),
+  notesUnread: () => saved({ rows: null, unread: true }),
+  // The engines' catalog is not read: an engine the registry lacks has its note there alone, and nobody knows whether it has one.
+  ownLineReading: () => saved({ ...E34, catalog: null, read: "asking" }),
+  ownLineCatalogUnread: () => saved({ ...E34, catalog: null, read: "failed" }),
+  notedCatalogUnread: () => saved({ rows: noted("Проверил."), catalog: null, read: "failed" }),
+  emptyCatalogUnread: () => saved({ catalog: null, read: "failed" }),
   about: () => saved({ number: "E9", runnerId: "inferssd", runner: "InferSSD", marks: {} }),
   aboutViewer: () => saved({ number: "E9", runnerId: "inferssd", runner: "InferSSD", marks: {}, admin: false }),
   notedViewer: () => saved({ rows: noted("Проверил."), admin: false }),
@@ -241,7 +256,9 @@ const marksCome = async (get) => {
 const MARKS = { read: await marksCome(async () => ({ ok: true, fits: {} })), refused: await marksCome(async () => { throw new Error("offline"); }) };
 const RENAMED = ENGINES.map((row) => (row.id === "basalt" ? { ...row, name: "Мой Basalt" } : row));
 const WRITTEN = { unknown: await written("lineengine", "E34", ENGINES), renamed: await written("basalt", "E33", RENAMED) };
-""" + emit("({ ...Object.fromEntries(Object.entries({ saved: SCENES, draft: DRAFTS }).map(([kind, scenes]) => [kind, Object.fromEntries(Object.entries(scenes).map(([name, draw]) => [name, draw()]))])), written: WRITTEN, marks: MARKS })")
+const UNREAD = { listed: await writtenUnread("lineengine", "E34", LISTED.map((row) => (row.id === "lineengine" ? { ...row, name: "Мой движок" } : row))), renamed: await writtenUnread("basalt", "E33", RENAMED),
+                 offline: await writtenUnread("lineengine", "E34", null) };
+""" + emit("({ ...Object.fromEntries(Object.entries({ saved: SCENES, draft: DRAFTS }).map(([kind, scenes]) => [kind, Object.fromEntries(Object.entries(scenes).map(([name, draw]) => [name, draw()]))])), written: WRITTEN, unread: UNREAD, marks: MARKS })")
 
 
 class Step:
@@ -378,6 +395,12 @@ class Saved:
         assert [(press.name, press["title"]) for press in said.tags("button")] == [("Заметка о движке: изменить", "Заметка о движке: изменить")], said.says
         reading = at["notesReading"].part(head)
         assert reading.says == "⟦note⟧ Заметка о движке Читаем описание движка…" and not reading.tags("button"), reading.says
+        # Not read is no «not added» (issue #772): a box opened empty over a note nobody read is saved over it. A note the registry's row has is known without the catalog.
+        for name, words in (("notesUnread", "Не удалось прочитать описание движка."), ("ownLineReading", "Читаем описание движка…"), ("ownLineCatalogUnread", "Не удалось прочитать описание движка.")):
+            unread = at[name].part(head)
+            assert unread.says == f"⟦note⟧ Заметка о движке {words}" and not unread.tags("button"), (name, unread.says)
+        assert [line.says for line in at["notedCatalogUnread"].part(head).tags("p")] == ["Проверил."] and at["notedCatalogUnread"].part(head).tags("button"), at["notedCatalogUnread"].part(head).says
+        assert at["emptyCatalogUnread"].part(head).says == empty.says, at["emptyCatalogUnread"].part(head).says
         about = at["about"].part("Описание движка")
         assert about.tags("p")[0].says.startswith("Форк сервера llama.cpp") and len(about.tags("p")) > 3 and [press.says for press in about.tags("button")] == ["⟦add⟧ Добавить заметку"], about.says
         for name in ("box", "boxNoted", "saving"):
@@ -481,8 +504,8 @@ class Draft:
              ("GR00T", "картинки → действия робота", ["E10 n1.7-release-19-gd2b7e75"]), ("LineEngine", "", ["E34 v0.2.20-poly.15"]), ("Своя команда", "модель своя", ["E25 без версии"])]
     OWN = "Этот движок выбирает модель сам, а не использует файл из этой библиотеки."
 
-    def __init__(self, scenes, wrote):
-        self.at, self.wrote = {name: Step(html) for name, html in scenes.items()}, wrote
+    def __init__(self, scenes, wrote, blind):
+        self.at, self.wrote, self.blind = {name: Step(html) for name, html in scenes.items()}, wrote, blind
 
     def tiles(self, name):
         return {tile.name: tile for tile in map(Tile, self.at[name].stage.all("engine-tile"))}
@@ -557,6 +580,14 @@ class Draft:
             step = said[name][2]
             tile = next(tile for tile in map(Tile, step.stage.all("engine-tile")) if tile.name == engine)
             assert (tile.versions, step.parts[0].says) == (versions, "⟦note⟧ Заметка о движке Ставил сам. Показать всё ⟦edit⟧"), (name, tile.versions, step.parts[0].says)
+
+    def unread(self):
+        """A note is written with the engine's name, and a name nobody read would be written over (issue #772): the page asks for the catalog first, and sends nothing where it does not come."""
+        note = "Ставил сам."
+        assert self.blind == {
+            "listed": {"asked": [True], "sent": [{"id": "lineengine", "name": "Мой движок", "note": note}], "answer": {"ok": True, "note": note}},
+            "renamed": {"asked": [True], "sent": [{"id": "basalt", "name": "Мой Basalt", "note": note}], "answer": {"ok": True, "note": note}},
+            "offline": {"asked": [True], "sent": [], "answer": {"refused": "Заметка не сохранена: не удалось прочитать список движков. Попробуйте ещё раз."}}}, self.blind
 
     def grid(self):
         """A tile an engine, a button an ID."""
@@ -679,9 +710,9 @@ def main():
     if drawn is None:
         print("engine step: SKIPPED — no node")
         return 0
-    failed, saved, draft = [], Saved(drawn["saved"], drawn["marks"]), Draft(drawn["draft"], drawn["written"])
+    failed, saved, draft = [], Saved(drawn["saved"], drawn["marks"]), Draft(drawn["draft"], drawn["written"], drawn["unread"])
     for check in (saved.facts, saved.versions, saved.note, saved.change, saved.path, saved.steady,
-                  draft.facts, draft.hint, draft.note, draft.written, draft.grid, draft.names, draft.shut, draft.menu, draft.stars, draft.filters):
+                  draft.facts, draft.hint, draft.note, draft.written, draft.unread, draft.grid, draft.names, draft.shut, draft.menu, draft.stars, draft.filters):
         try:
             check()
             print(f"  ok   {check.__self__.__class__.__name__.lower()} · {check.__name__}")

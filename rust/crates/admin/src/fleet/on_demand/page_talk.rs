@@ -8,7 +8,10 @@
 //! (`/api/cell-talk`, `at_once`): the rule stops no assembly that answers one. Outside a group an answer counts only while it is in flight.
 
 use super::failures::StartFailure;
-use super::page_messages::{MessageEnd, PageMessages, RefusedWhy, Talking, WaitingMessage};
+use super::message_end::{MessageEnd, RefusedWhy};
+use super::message_number::MessageNumber;
+use super::page_messages::{PageMessages, Talking, WaitingMessage};
+use super::silence::Silence;
 use super::switch::OnDemandSwitch;
 use super::view::{CellView, GroupView};
 use crate::app::App;
@@ -67,8 +70,13 @@ impl<'app> PageTalk<'app> {
         &self.app.on_demand.pages
     }
 
-    /// A running build can receive a message even when its restart ended between the direct request and this one.
-    pub fn ask(&self, body: Value) -> Result<Value, AppError> {
+    /// A running build can receive a message even when its restart ended between the direct request and this one. A message that came already —
+    /// its page or its browser sends it once more — or was taken back before it came is not weighed again: the page hears what became of it.
+    pub fn ask(&self, mut body: Value) -> Result<Value, AppError> {
+        let id = MessageNumber::out_of(&mut body)?;
+        if self.messages().knows(&id) {
+            return Ok(self.said(&id));
+        }
         let cell = CellTalk::of(self.app).check(&body)?;
         let mut desk = self.desk();
         let outside = match Desk::member(&desk.views, &cell) {
@@ -79,7 +87,7 @@ impl<'app> PageTalk<'app> {
                 return Err(AppError::with_status(format!("{cell} is in no on-demand group: write to it while it runs"), 409));
             }
         };
-        let id = self.messages().queue(&cell, body, desk.now, outside)?;
+        self.messages().queue(&id, &cell, body, desk.now, outside)?;
         let message = WaitingMessage { id, cell, outside, since: desk.now, seen: desk.now };
         // Its answer comes on a thread of its own; the page asks for it by the number.
         drop(self.deal(&message, &mut desk));
@@ -204,6 +212,10 @@ impl<'app> PageTalk<'app> {
             if let Some(failure) = moves.failed_talk(&message.cell) {
                 return Err((RefusedWhy::Failed, failure));
             }
+            // Its restart holds nobody while the machine is silent (`EngineMoves::silence`), and its last report says nothing of the build now.
+            if let Some(silence) = self.silence(&message.cell, desk.now) {
+                return refused(RefusedWhy::Silent, silence.words());
+            }
             let Some(run) = self.running(&message.cell) else {
                 let stopped = AppError::with_status("The build was stopped", 503)
                     .said("cellTalkStopped", std::iter::empty::<(&str, &str)>());
@@ -231,6 +243,14 @@ impl<'app> PageTalk<'app> {
             OnDemandState::Open | OnDemandState::Held => {}
         }
         desk.wait(message)
+    }
+
+    /// The silence of the machine of a build in no group: a group says its own (`state`).
+    fn silence(&self, cell: &str, now: f64) -> Option<Silence> {
+        self.app.admin.read(|doc| {
+            let host = Coerce::stripped(Topology::slots_in(doc)?.get(cell)?.get("hostId"));
+            Silence::of_host(self.app, doc, &host, now)
+        })
     }
 
     fn running(&self, cell: &str) -> Option<RunningCell> {

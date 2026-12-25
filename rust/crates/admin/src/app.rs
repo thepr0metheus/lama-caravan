@@ -28,14 +28,14 @@ use crate::proxies::{
     token_history::TokenHistoryMemory,
 };
 use crate::store::auth::{AuthStore, SessionInfo};
-use crate::store::cached::{CachedJsonStore, CloudStore};
 use crate::store::{
-    admin::AdminStore, agent_access::AgentAccess, journal::JournalMemory, proxies::ProxyStore, reading::Unreadable,
+    admin::AdminStore, agent_access::AgentAccess, cloud::CloudStore, journal::JournalMemory, proxies::ProxyStore,
 };
-use crate::topology::{server::SlotSizeMemory, version::BoardVersion, watch::BoardWatch};
+use crate::topology::{WrittenOutputs, server::SlotSizeMemory, version::BoardVersion, watch::BoardWatch};
 use crate::{common::checkout::CheckoutCommit, config::text::ConfigText, hand_over::HandOver, web::Exchange};
+use files::{FollowedFile, Unreadable};
 use os::clock::Clock;
-use plumbing::{Commands, HttpClient};
+use plumbing::{Commands, HttpClient, Log};
 use rules::AppError;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, Weak};
@@ -48,7 +48,7 @@ pub struct Outside {
     pub commands: Arc<dyn Commands>,
     /// The environment.
     pub env: Environment,
-    /// What the program before this one handed it, when a new release started in its place (crate::hand_over): the entry's socket and the proxies that run. Nothing, when the container started it.
+    /// What the program before this one handed it, when a new release started in its place (crate::hand_over): the entry's socket, the proxies that run, how long its way out took. Nothing, when the container started it.
     pub handed: HandOver,
 }
 
@@ -74,8 +74,8 @@ pub struct App {
     pub proxies: ProxyStore,
     /// `cloud-providers.json`.
     pub cloud_file: CloudStore,
-    /// `provider-secrets.json`.
-    pub secrets_file: CachedJsonStore,
+    /// `provider-secrets.json`: read here, and written by its vault alone (`CloudData::vault`).
+    pub secrets_file: Arc<FollowedFile>,
     /// The accounts.
     pub auth: AuthStore,
     /// Agent accounts and their management journal.
@@ -132,6 +132,8 @@ pub struct App {
     pub services: ServiceChildren,
     /// The pass that follows the fleet's cells onto the routers' outputs.
     pub cells_follow: Rerun,
+    /// What the clients' file holds of the routers' outputs, and what it is owed (issue #769).
+    pub outputs: WrittenOutputs,
     /// Whether a board is watched, for the tick that keeps its picture fresh while one is (issue #85).
     pub board_watch: BoardWatch,
     /// The machines' scouts as they follow this controller's release.
@@ -160,7 +162,7 @@ pub struct App {
     pub monitor: MonitorMemory,
     /// The incident log's lock and its trim.
     pub incidents: IncidentMemory,
-    /// What the journal of actions knows of its file (issue #488).
+    /// What the journals know of their files: of actions (issue #488), and of the assemblies' runs (#737).
     pub journal: JournalMemory,
     /// The quality tables.
     pub bench: BenchMemory,
@@ -204,7 +206,7 @@ impl App {
             agent_access: AgentAccess::open(paths.auth_db.with_file_name("agent-access.json")),
             cloud_file: CloudStore::new(paths.cloud_providers_file.clone(), proxies.turn()),
             proxies,
-            secrets_file: CachedJsonStore::new(paths.provider_secrets_file.clone()),
+            secrets_file: Arc::new(FollowedFile::new(paths.provider_secrets_file.clone(), Box::new(Log::line))),
             http: HttpClient::new().outside_at(env.get(Self::OUTSIDE)),
             commit: OnceLock::new(),
             version: OnceLock::new(),
@@ -232,8 +234,10 @@ impl App {
             token_counters: TokenCountersMemory::default(),
             thresholds: ThresholdMemory::default(),
             tallies: ClientTallies::default(),
+            journal: JournalMemory::begun(clock.epoch() as i64, handed.way_out()),
             services: ServiceChildren::new(clock.epoch(), handed),
             cells_follow: Rerun::default(),
+            outputs: WrittenOutputs::default(),
             board_watch: BoardWatch::default(),
             scout_follow: ScoutFollow::default(),
             scout_warnings: ScoutWarnings::default(),
@@ -248,7 +252,6 @@ impl App {
             slot_sizes: SlotSizeMemory::default(),
             monitor: MonitorMemory::default(),
             incidents: IncidentMemory::default(),
-            journal: JournalMemory::default(),
             bench,
             bench_page: crate::benchmarks::sources::PageMemory::new(),
             alias_ids,
@@ -370,9 +373,7 @@ impl App {
     /// The admin document on disk now, unless its file holds it already: what a process does on its way out (crate::leaving). Every other change goes there with the
     /// writer's next pass (`AdminStore::WRITE_EVERY`). A save that fails is said: the change holds in memory, and the next pass takes it.
     pub fn save_admin(&self) {
-        if let Err(error) = self.admin.save() {
-            plumbing::Log::line(&format!("admin state not saved: {error}"));
-        }
+        drop(self.admin.save().inspect_err(|error| Log::line(&format!("admin state not saved: {error}"))));
     }
 
     /// The ports the fleet's cells hold: only a running cell holds one, the one its scout leased (Papyrus `caravan-scout-port-lease`).

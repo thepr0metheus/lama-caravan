@@ -79,6 +79,7 @@ import {
   toggleUpstreamErrors,
   upstreamErrorsHtml,
 } from "./usage-stats.js";
+import { UnreadLists } from "./unread-lists.js";
 import { api, copyText, escapeHtml, toast } from "./utils.js";
 export class PoolBoard {
   constructor({ call = api, notify = toast, confirm = appConfirm, apply = null, copy = copyText, win = globalThis, doc = globalThis.document,
@@ -411,14 +412,15 @@ export class PoolBoard {
   // (ConsumerCards.of), with no seat: they stand first whatever the order, and a grip would offer to carry one where it cannot
   // stay. Since 1.3.675 they are clients as any other — no line under them, the same card.
   clientsHtml() {
-    // The head says the name the cloud providers see, and opens its field at the top of the column.
-    const policy = this.top?.proxyPolicy;
-    const head = this.head(t("topologyClientsSection"), this.clientName.buttonHtml(policy)), entry = this.clientName.panelHtml(policy) + this.entryHtml();
-    const clients = ConsumerCards.of(this.top);
-    if (!clients.length) return PoolBoard.column("clients", head, `${entry}<p class="pb-empty" data-t="pb-no-clients">${t("pbNoClients", {}, true)}</p>`);
-    return PoolBoard.column("clients", head, entry + clients.map((c) => (EntryClients.builtin(c)
-      ? this.clientHtml(c) : PoolBoard.seat(c.id, this.clientHtml(c)))).join(""));
+    // The head says the name the cloud providers see, and opens its field at the top of the column. The name is in the clients' file, as the whole policy is.
+    const policy = this.top?.proxyPolicy, said = (drawn) => this.unread.whenKnown("clients", drawn);
+    const head = this.head(t("topologyClientsSection"), said(this.clientName.buttonHtml(policy))), entry = said(this.clientName.panelHtml(policy)) + this.entryHtml();
+    const cards = ConsumerCards.of(this.top).map((c) => (EntryClients.builtin(c) ? this.clientHtml(c) : PoolBoard.seat(c.id, this.clientHtml(c)))).join("");
+    return PoolBoard.column("clients", head, entry + this.unread.over("clients", cards || `<p class="pb-empty" data-t="pb-no-clients">${t("pbNoClients", {}, true)}</p>`));
   }
+
+  // The lists whose files the caravan has not read, each said where it stands (unread-lists.js).
+  get unread() { return new UnreadLists(this.top); }
 
   // A client's card says who it is, how many of the caravan's models it sees and whether it was refused, and what it is closed
   // to (the owner, 2026-10-27, option А: "chips on the card, and a window to choose"): a chip for each refusal and "＋ Block"
@@ -457,17 +459,23 @@ export class PoolBoard {
     const choices = this.top?.denyChoices;
     if (kind === "pool") {
       const pool = (this.top?.pools || []).find((x) => String(x.id) === id);
-      return pool ? { name: String(pool.name || pool.id), title: t("pbDenyPool", { name: String(pool.name || pool.id) }) } : PoolBoard.gone(key);
+      return pool ? { name: String(pool.name || pool.id), title: t("pbDenyPool", { name: String(pool.name || pool.id) }) } : this.unfound(key);
     }
     if (kind === "model") {
       const model = (choices?.models || []).find((m) => m.key === key);
-      return model ? { name: model.name, title: t("pbDenyModel", { name: model.name }) } : PoolBoard.gone(key);
+      return model ? { name: model.name, title: t("pbDenyModel", { name: model.name }) } : this.unfound(key);
     }
     if (kind === "account" || kind === "host") {
       const name = this.sourceName(key);
-      return name ? { name, title: t("pbDenySource", { name }) } : PoolBoard.gone(key);
+      return name ? { name, title: t("pbDenySource", { name }) } : this.unfound(key);
     }
     return PoolBoard.gone(key);
+  }
+
+  // A key nothing on the board answers to is gone — unless the controller does not know what there is to block (`denyChoices`): then the key stands as it is
+  // written, and nobody is told to take off a block that may be in force.
+  unfound(key) {
+    return this.top?.denyChoices ? PoolBoard.gone(key) : { name: String(key).slice(String(key).indexOf(":") + 1), title: t("pbDenyUnread") };
   }
 
   static gone(key) {
@@ -848,7 +856,7 @@ export class PoolBoard {
   // block, then the block that names a reader, then the line about a proxy that is silent, then the pools' cards. The parts are
   // named even when one of them is not drawn — no pools, so no cards — because an absence has to be said, not left as a hole. The reader block is drawn whatever
   // the pools are: the reader is the board's, so its row does not depend on a pool being there, and the absence it shows is
-  // the operator not having named anything.
+  // the operator not having named anything. While the pools' file has not read, nothing of the two is known, and the line that says so stands for both.
   // Nothing here pins itself: Direct is simply the first block, not one held in view while the column scrolls
   // (the owner, 2026-11-06), so a part has no position of its own and the order is the only fact about where it sits.
   poolsHtml() {
@@ -858,9 +866,10 @@ export class PoolBoard {
     const pools = this.top?.pools || [];
     const parts = this.parts(this.reading()), put = (id) => this.live.keep(id, parts.get(id)());
     const direct = put(StraightBlock.LIVE);
-    const block = ReaderBlock.html(this.top?.reader);
+    // Null — the controller does not know what its reader answers: one of the files it is worked out of has not read (unread-lists.js).
+    const block = this.top?.reader === null ? "" : ReaderBlock.html(this.top?.reader);
     const proxy = put(ProxyLine.LIVE);
-    const empty = pools.length ? "" : `<p class="pb-empty" data-t="pb-no-pools">${escapeHtml(t("pbNoPools"))}</p>`;
+    const empty = this.unread.over("pools", pools.length ? "" : `<p class="pb-empty" data-t="pb-no-pools">${escapeHtml(t("pbNoPools"))}</p>`);
     const cards = pools.map((pool) => PoolBoard.seat(pool.id, put(PoolCard.live(pool)))).join("");
     return PoolBoard.column("pools", head, [direct, block, proxy, empty, cards].join(""));
   }
@@ -963,12 +972,13 @@ export class PoolBoard {
 
   modelsHtml() {
     // The head says the models' queue — one for every model — and opens its two fields at the top of the column.
-    const policy = this.top?.proxyPolicy;
-    const head = this.head(t("topologyModelsLabel"), this.queue.buttonHtml(policy));
-    const panel = this.queue.panelHtml(policy);
+    const policy = this.top?.proxyPolicy, { unread } = this;
+    const head = this.head(t("topologyModelsLabel"), unread.whenKnown("clients", this.queue.buttonHtml(policy)));
+    // The accounts stand in the pools' file, their keys in one more: a file that has not read is said over the column.
+    const panel = unread.whenKnown("clients", this.queue.panelHtml(policy)) + unread.html("pools", "keys");
     const accounts = this.top?.cloudAccounts || [];
     const reading = this.reading(), { machines, uses, closed } = reading;
-    if (!accounts.length && !machines.length) return PoolBoard.column("models", head, `${panel}<p class="pb-empty" data-t="pb-no-models">${escapeHtml(t("pbNoModels"))}</p>`, { list: false });
+    if (!accounts.length && !machines.length) return PoolBoard.column("models", head, panel + unread.whenKnown("pools", `<p class="pb-empty" data-t="pb-no-models">${escapeHtml(t("pbNoModels"))}</p>`), { list: false });
     // Accounts and machines in one list, in the order the controller keeps for both (ServerOrder); while it names none of them,
     // the accounts first and the machines after, as this column has always stood.
     const cards = this.sources.sorted([
@@ -1016,7 +1026,7 @@ export class PoolBoard {
     const none = shown.length ? "" : `<p class="pb-src-empty" data-t="pb-models-none">${t("pbModelsNone", {}, true)}</p>`;
     const picking = this.picking?.accountId === account.id;
     const name = escapeHtml(String(account.name || account.id));
-    const word = t(account.hasCredential ? "cloudConnected" : (subscription ? "poolLoginNeeded" : "cloudNoKeyYet"));
+    const word = account.hasCredential ? t("cloudConnected") : PoolCards.unsigned(account);
     return `<article class="pb-card pb-src${shown.length ? "" : " empty"}" data-pb-account="${id}" data-t="pb-account" data-t-id="${id}">
       <div class="pb-src-head">${PoolParts.gripHtml()}<b title="${name}">${name}</b>${PoolParts.closedHtml(closed.get(`account:${account.id}`))}${picking ? "" : this.addModelHtml(account)}
         <span class="pb-src-note" data-t="pb-account-state" data-t-state="${account.hasCredential ? "connected" : "waiting"}"><i class="pb-led${account.hasCredential ? "" : " wait"}" aria-hidden="true"></i>${escapeHtml(word)}</span>
@@ -1075,7 +1085,7 @@ export class PoolBoard {
     }).join("");
     const typed = pick.typed ? `<button class="pb-pick-model typed" type="button" data-pb-pick-model="${escapeHtml(pick.typed)}" data-t="pb-pick-typed">`
       + `${CaravanIcon.html("add")} ${escapeHtml(t("pbModelTyped", { model: pick.typed }))}</button>` : "";
-    const word = !account.hasCredential ? t(PoolCards.subscription(account) ? "poolLoginNeeded" : "cloudNoKeyYet")
+    const word = !account.hasCredential ? PoolCards.unsigned(account)
       : catalogue?.loading ? t("pbCatalogueReading")
       : catalogue?.error ? t("pbCatalogueFailed")
       : !pick.chat && catalogue?.fetchedAt == null ? t("pbCatalogueNotYet")
@@ -1504,7 +1514,9 @@ export class PoolBoard {
   }
 
   dockHtml(reading = this.reading()) {
-    return this.dock.html(this.dockReader(reading), !reading.machines.length && !(this.top?.cloudAccounts || []).length);
+    // With no machine and the accounts' file not read (unread-lists.js) nobody knows that there is no account: the panel does not say to connect the first one.
+    const bare = !this.unread.isUnknown("pools") && !reading.machines.length && !(this.top?.cloudAccounts || []).length;
+    return this.dock.html(this.dockReader(reading), bare);
   }
 
   // The panel written over where it stands: what reads the same stays the same element, so a field typed in it keeps its focus and its words.
@@ -1589,14 +1601,14 @@ export class PoolBoard {
       const owner = String(account.testAliasOf || account.id);
       const reads = PoolCards.subscription(account) && !!account.hasCredential;
       const bars = reads ? this.levelsHtml(account, owner, rest.join("/")) : "";
-      const note = t(account.hasCredential ? "cloudConnected" : (PoolCards.subscription(account) ? "poolLoginNeeded" : "cloudNoKeyYet"));
+      const note = account.hasCredential ? t("cloudConnected") : PoolCards.unsigned(account);
       return `<div class="pb-dock-levels" data-t="pb-dock-levels">${bars || `<p class="pb-dock-note">${escapeHtml(note)}</p>`}</div>`
         + PoolBoard.workFieldHtml(account.id, rest.join("/"), this.workOf(accountId, rest.join("/")));
     }
     if (key.startsWith("out:")) {
       const found = reading.output(key.slice(4));
       return found ? new ModelPanel({ out: found.out, machine: found.group, reading, page: { switches: this.switches,
-        queue: (told) => this.queueLiveHtml(key, reading, told), side: this.queue.sideHtml(this.top?.proxyPolicy) } }).html() : "";
+        queue: (told) => this.queueLiveHtml(key, reading, told), side: this.unread.whenKnown("clients", this.queue.sideHtml(this.top?.proxyPolicy)) } }).html() : "";
     }
     return "";
   }

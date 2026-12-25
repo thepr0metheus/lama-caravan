@@ -4,6 +4,7 @@ use super::*;
 use crate::fleet::on_demand::OnDemandGroups;
 use crate::store::auth::AuthStore;
 use plumbing::Log;
+use std::sync::Arc;
 
 #[cfg(not(feature = "half_two"))]
 #[cfg(test)]
@@ -51,11 +52,11 @@ impl Credentials {
     }
 
     /// Put in the place of those of `app`; the names of those written.
-    fn write(self, app: &App) -> Result<Vec<String>, AppError> {
+    fn write(self, app: &App, stamp: &str) -> Result<Vec<String>, AppError> {
         let mut written = Vec::new();
         if let Some(keys) = self.keys {
-            let vault = CredentialVault::new(app.paths.provider_secrets_file.clone());
-            vault.replace(keys).map_err(|error| AppError::with_status(error.to_string(), 500))?;
+            let vault = CredentialVault::over(Arc::clone(&app.secrets_file));
+            vault.replace(keys, stamp).map_err(SettingsBundle::not_written)?;
             written.push(SettingsBundle::SECRETS.to_string());
         }
         if let Some(accounts) = self.accounts {
@@ -157,7 +158,8 @@ impl<'app> SettingsBundle<'app> {
                 let content = entry.get("content").cloned().unwrap_or(Value::Null);
                 let (incoming, left) = Self::merge_secrets(file.name, content, current.as_ref().unwrap_or(&json!({})));
                 emptied.extend(left);
-                current.as_ref() == Some(&incoming)
+                // What a file that does not read said last is not what it holds.
+                current.as_ref() == Some(&incoming) && self.unread(file.name).is_none()
             };
             rows.push(json!({"name": file.name, "action": if same { "same" } else { "replace" }}));
         }
@@ -182,20 +184,52 @@ impl<'app> SettingsBundle<'app> {
             }
         }
         let answer = json!({"changes": rows, "includesSecrets": Coerce::truthy(bundle.get("includesSecrets")), "exportedAt": bundle.get("exportedAt")});
-        Ok(self.with_what_stays(answer, files, &emptied))
+        // The keys of a file under a passphrase are opened by the load; whether they are is not known yet.
+        Ok(self.with_what_stays(answer, |name| Self::entry_of(files, name).is_some(), &emptied))
     }
 
-    /// `answer` with what a load of `files` leaves undone: the secrets that stay empty, and the settings that stay unread when the file brings none of
-    /// them. A caller that hears "loaded" alone takes the refusals for ended.
-    fn with_what_stays(&self, mut answer: Value, files: &Map<String, Value>, emptied: &[String]) -> Value {
+    /// `answer` with what a load leaves undone: the secrets that stay empty, and the files that stay unread because the load `brings` nothing in their
+    /// place. A caller that hears "loaded" alone takes the refusals for ended.
+    fn with_what_stays(&self, mut answer: Value, brings: impl Fn(&str) -> bool, emptied: &[String]) -> Value {
         if !emptied.is_empty() {
             Coerce::put(&mut answer, "emptied", json!(emptied));
         }
-        let unread = self.app.admin.store().unread().filter(|_| Self::entry_of(files, Self::ADMIN).is_none());
-        if let Some(unread) = unread {
-            Coerce::put(&mut answer, "stillUnread", unread.refusal().answer());
+        let left = Self::GUARDED.iter().filter(|name| !brings(name));
+        let still: Vec<Value> = left
+            .filter_map(|name| {
+                let mut said = self.unread(name)?.refusal().answer();
+                Coerce::put(&mut said, "part", json!(name));
+                Some(said)
+            })
+            .collect();
+        if !still.is_empty() {
+            Coerce::put(&mut answer, "stillUnread", Value::Array(still));
         }
         answer
+    }
+
+    fn not_written(error: std::io::Error) -> AppError {
+        AppError::with_status(error.to_string(), 500)
+    }
+
+    /// Every file that does not read and that a load `brings` another in place of, kept beside itself: before the first write, so that one that cannot be
+    /// kept refuses the load with everything as it was.
+    fn keep_unread(&self, brings: impl Fn(&str) -> bool, stamp: &str) -> Result<(), AppError> {
+        for name in Self::GUARDED.into_iter().filter(|name| brings(name)) {
+            let kept = match name {
+                Self::ADMIN => self.app.admin.store().unread_kept(stamp).map_err(Self::not_written)?,
+                Self::PROXIES => self.app.proxies.file().unread_kept(stamp)?,
+                Self::POOLS => self.app.cloud_file.file().unread_kept(stamp)?,
+                _ => CredentialVault::over(Arc::clone(&self.app.secrets_file)).unread_kept(stamp).map_err(Self::not_written)?,
+            };
+            if let Some(kept) = kept {
+                let beside = kept.display();
+                Log::line(&format!(
+                    "settings: the file that did not read is kept as {beside} before a settings file is loaded over it"
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn write_file(path: &Path, body: &[u8]) -> Result<(), AppError> {
@@ -214,16 +248,9 @@ impl<'app> SettingsBundle<'app> {
         let copy = CopyBeforeImport { directory: self.app.paths.settings_backup_dir.clone() };
         let before = copy.write(&PythonJson::indented(&self.bundle(true)?), self.app.now())?;
         let stamp = self.app.stamp();
-        if Self::entry_of(files, Self::ADMIN).is_some() {
-            // Before the first write: a file of the settings that did not read and cannot be kept refuses the import with everything as it was.
-            let kept = self.app.admin.store().unread_kept(&stamp);
-            if let Some(kept) = kept.map_err(|error| AppError::with_status(error.to_string(), 500))? {
-                Log::line(&format!(
-                    "settings: the file that did not read is kept as {} before a settings file is loaded over it",
-                    kept.display()
-                ));
-            }
-        }
+        let brings_keys = credentials.keys.is_some();
+        let brings = |name: &str| if name == Self::SECRETS { brings_keys } else { Self::entry_of(files, name).is_some() };
+        self.keep_unread(brings, &stamp)?;
         let (mut written, mut emptied) = (Vec::new(), Vec::new());
         for file in self.files() {
             if let Some(entry) = Self::entry_of(files, file.name) {
@@ -238,9 +265,9 @@ impl<'app> SettingsBundle<'app> {
         // (`AdminStore::import`), and one without leaves the document as it was. A second reading took every machine's figures away,
         // which the file does not keep (issue #105): the board said each one waited for a report.
         skipped.extend(credentials.left.iter().cloned());
-        written.extend(credentials.write(self.app)?);
+        written.extend(credentials.write(self.app, &stamp)?);
         let answer = json!({"written": written, "skipped": skipped, "backup": before.to_string_lossy()});
-        Ok(self.with_what_stays(answer, files, &emptied))
+        Ok(self.with_what_stays(answer, brings, &emptied))
     }
 
     /// One section put into its file, in the turn of the file's writers; the secrets that stay empty in it.
@@ -256,12 +283,8 @@ impl<'app> SettingsBundle<'app> {
             Self::CONFIG => Self::write_file(&file.path, Coerce::str_of(entry.get("content")).as_bytes())?,
             Self::PROXIES | Self::POOLS => {
                 // In the file's writers' turn (issues #107, #762): a change read before the import and written after it would undo it.
-                let brought = |held: Option<&[u8]>| Ok(merged(&Self::parsed(&file.path, held)?.unwrap_or_else(|| json!({}))));
-                if file.name == Self::POOLS {
-                    self.app.cloud_file.replace(brought)?;
-                } else {
-                    self.app.proxies.replace(brought)?;
-                }
+                let guarded = if file.name == Self::POOLS { self.app.cloud_file.file() } else { self.app.proxies.file() };
+                guarded.replace(stamp, |held| Ok(merged(held.unwrap_or(&json!({})))))?;
             }
             Self::ADMIN => {
                 // In the admin writers' turn: a pass of its writer between the file's write and its reading would undo the import.

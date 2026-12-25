@@ -97,7 +97,9 @@ impl<'app> ConsumerDesk<'app> {
 
     /// The keys of everything the board has, a client may be closed to: what the routers' outputs and the cloud say, read before a change.
     fn board_keys(&self) -> Result<BTreeSet<String>, AppError> {
-        let known = CloudData::of(self.app).live_models(self.config().load()?.get("routers")).choices();
+        let cloud = CloudData::of(self.app);
+        cloud.known()?;
+        let known = cloud.live_models(self.config().load()?.get("routers")).choices();
         let mut names: BTreeSet<String> = BTreeSet::new();
         for list in ["pools", "models"] {
             names.extend(known.get(list).and_then(Value::as_array).into_iter().flatten().map(|row| Coerce::text(row.get("key"))));

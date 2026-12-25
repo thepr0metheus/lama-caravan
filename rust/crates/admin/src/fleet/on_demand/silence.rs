@@ -4,6 +4,9 @@
 //! which refuses a request at once, and so does who takes a pool's next request (`cloud/next_row.rs`).
 
 use crate::app::App;
+use crate::domain::host::HostRecord;
+use crate::store::base::Document;
+use crate::store::topology::Topology;
 use serde_json::{Value, json};
 
 /// A silent machine, as its groups see it.
@@ -21,6 +24,12 @@ impl Silence {
     pub fn since(app: &App, reported_at: Option<f64>, now: f64) -> Option<f64> {
         let heard = reported_at.unwrap_or_else(|| app.services.since());
         (now - heard > app.paths.host_report_ttl as f64).then_some(heard)
+    }
+
+    /// The silence of the machine `host` of `doc` at `now`; none while it is heard.
+    pub(super) fn of_host(app: &App, doc: &Document, host: &str, now: f64) -> Option<Self> {
+        let reported_at = Topology::hosts_in(doc).and_then(|hosts| hosts.get(host)?.get("lastSeen")).and_then(Value::as_f64);
+        Self::since(app, reported_at, now).map(|began| Self { machine: HostRecord::shown_name(doc, host), began })
     }
 
     /// What a request to any model of its groups hears. No time is said: words that move with the clock would write the proxy's settings every

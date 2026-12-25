@@ -209,7 +209,7 @@ impl<'app> PoolDesk<'app> {
 
     /// `name`, when no other pool carries it: consumers call a pool by its name.
     pub(super) fn unique(&self, data: &Value, name: &str, but: Option<&str>) -> Result<String, AppError> {
-        if self.cloud().board_names(data).taken(name, but) {
+        if self.cloud().board_names(data)?.taken(name, but) {
             return Err(AppError::with_status(
                 format!("a pool named {name} exists — consumers call a pool by its name, so give this one another"),
                 409,
@@ -219,14 +219,14 @@ impl<'app> PoolDesk<'app> {
     }
 
     /// A name of the board's own choosing made free with " 2", " 3"…
-    pub(super) fn free_name(&self, data: &Value, name: &str) -> String {
-        let names = self.cloud().board_names(data);
+    pub(super) fn free_name(&self, data: &Value, name: &str) -> Result<String, AppError> {
+        let names = self.cloud().board_names(data)?;
         let (mut candidate, mut number) = (name.to_string(), 2);
         while names.taken(&candidate, None) {
             candidate = format!("{name} {number}").chars().take(Self::NAME_MAX).collect();
             number += 1;
         }
-        candidate
+        Ok(candidate)
     }
 
     pub(super) fn slug(text: &str, taken: &BTreeSet<String>) -> String {
@@ -264,11 +264,18 @@ impl<'app> PoolDesk<'app> {
     }
 
     /// A pool the operator never named takes the name of the model its first cable reaches (the owner, 2026-10-12).
-    pub(super) fn named_after(&self, data: &Value, pool: &mut Value, name_after: Option<&Value>, cabled_before: bool) {
+    pub(super) fn named_after(
+        &self,
+        data: &Value,
+        pool: &mut Value,
+        name_after: Option<&Value>,
+        cabled_before: bool,
+    ) -> Result<(), AppError> {
         let name = Self::name_of(name_after, "");
         if !name.is_empty() && !cabled_before && Self::default_named(&Coerce::text(pool.get("name"))) {
-            Coerce::put(pool, "name", json!(self.free_name(data, &name)));
+            Coerce::put(pool, "name", json!(self.free_name(data, &name)?));
         }
+        Ok(())
     }
 
     /// A model a row is cabled to is one Routing's column shows.

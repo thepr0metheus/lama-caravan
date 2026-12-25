@@ -11,9 +11,29 @@ export class DiskOutcome {
   // What becomes of a copy that does not match the library. A word this page does not know reads as no certain answer.
   static FATE = { "goes-first": "diskGoesFirst", waits: "diskWaits", needed: "diskNeeded", moved: "diskMoved" };
 
-  constructor(answer, shelf) {
+  /** `answer` of the scout, told of the disk as `shelf` has it now; `held` is the shelf the page held when it asked, `name` says an assembly's mark by its name. */
+  constructor(answer, shelf, { held = shelf, name = (mark) => mark } = {}) {
+    const reported = (at) => at.sources.find(([, source]) => DiskPlan.same(source.disk, answer.disk))?.[1].disk.freeBytes;
     this.answer = answer;
     this.shelf = shelf;
+    this.name = name;
+    // The scout measured the disk for its answer, so that reading is newer than the report the page held; the next report is newer still. What lacks is
+    // reckoned by the scout's own rule (`ModelFetcher::missing`, rust/crates/scout/src/models/reservations.rs).
+    this.free = reported(shelf) === reported(held) ? answer.disk.freeBytes : reported(shelf);
+    this.lacks = answer.needBytes ? Math.max(0, answer.needBytes + answer.reserveBytes - this.free) : 0;
+  }
+
+  // How many copies go to free `bytes`, in the scout's order; null when all of them are not enough.
+  taken(bytes) {
+    const { candidates } = this.answer;
+    let count = 0, freed = 0;
+    while (freed < bytes && count < candidates.length) freed += candidates[count++].bytes;
+    return freed < bytes ? null : count;
+  }
+
+  /** Whether the answer still says how it is: the room that lacks now takes the copies it took then, or is out of reach as it was (#772). */
+  get holds() {
+    return DiskPlan.bytes(this.free) && this.taken(this.lacks) === this.taken(this.answer.requiredBytes);
   }
 
   // Each part keeps a direction of its own: beside Arabic words a number goes to the far end of the line, away from its GiB.
@@ -25,16 +45,18 @@ export class DiskOutcome {
     return `<li><bdi dir="ltr">${esc(copy.file)}</bdi> · ${DiskOutcome.parts([esc(DiskShelf.label(copy.shelf)), esc(DiskShelf.size(copy.bytes)), ...words])}</li>`;
   }
 
-  static fate(copy) {
+  fate(copy) {
     const key = DiskOutcome.FATE[copy.word] || "diskUnsure";
     if (copy.inUse && (key === "diskGoesFirst" || key === "diskWaits")) return esc(t("diskProtected"));
-    return esc(t(key)) + (key === "diskNeeded" ? `: <bdi dir="ltr">${esc(copy.neededBy.join(", "))}</bdi>` : "");
+    const names = [...new Set(copy.neededBy.map(this.name))].join(", ");
+    return esc(t(key)) + (key === "diskNeeded" ? `: <bdi dir="ltr">${esc(names)}</bdi>` : "");
   }
 
   html() {
-    const { possible, needBytes, requiredBytes, remainingBytes, missingBytes } = this.answer;
+    const { possible, needBytes, candidateBytes } = this.answer;
     const size = DiskShelf.size;
-    const words = t(possible ? "diskFits" : "diskShort", { size:size(needBytes), required:size(requiredBytes), left:size(possible ? remainingBytes : missingBytes) });
+    const left = possible ? this.free + candidateBytes - needBytes : this.lacks - candidateBytes;
+    const words = t(possible ? "diskFits" : "diskShort", { size:size(needBytes), required:size(this.lacks), left:size(left) });
     return DiskShelf.message(possible ? "done" : "warn", words) + this.going() + this.unpaired() + this.counted("alike", "diskAlike") + this.counted("unknown", "diskUntold");
   }
 
@@ -50,7 +72,7 @@ export class DiskOutcome {
   unpaired() {
     const copies = this.answer.unpaired || [];
     if (!copies.length) return "";
-    const rows = copies.map((copy) => DiskOutcome.row(copy, [esc(t(copy.library === "other" ? "diskOtherFile" : "diskNoFile")), DiskOutcome.fate(copy)])).join("");
+    const rows = copies.map((copy) => DiskOutcome.row(copy, [esc(t(copy.library === "other" ? "diskOtherFile" : "diskNoFile")), this.fate(copy)])).join("");
     const title = DiskOutcome.parts([esc(t("diskUnpaired")), copies.length, esc(DiskShelf.size(DiskShelf.sizeOf(copies.map((copy) => copy.bytes))))]);
     return this.shelf.details("unpaired", title, `<ul>${rows}</ul>`);
   }

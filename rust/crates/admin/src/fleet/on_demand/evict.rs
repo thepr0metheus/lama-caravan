@@ -37,7 +37,7 @@ impl OnDemandSwitch<'_> {
             let eviction = swap.evicting.entry(holder.cell.clone()).or_insert(Eviction { seen: now, asked: None });
             let anew = |at: f64| eviction.asked.is_none_or(|asked| at > asked && now >= asked + Self::PAUSE);
             let answers = demand.of_output(&holder.output).running;
-            if !heard.is_some_and(anew) || demand.at < eviction.seen + Self::HOLD_SEEN || answers > 0 {
+            if !heard.is_some_and(anew) || !self.app.outputs.heard(eviction.seen, demand.at) || answers > 0 {
                 continue;
             }
             eviction.asked = Some(now);

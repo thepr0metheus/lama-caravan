@@ -5561,6 +5561,13 @@ PINS += [
      "имя модели, контрольная точка vLLM по строке библиотеки или по папке <Model>/<author>/<FORMAT>, размер whisper, язык moonshine, команда без exec; "
      "issue #217: UD-вариант (…-UD-Q4_K_M) назван квантом UD-Q4_K_M в чипе 🎛, а имя модели обрезано до основы — префикс не теряется и не висит в имени; "
      "boundary: ячейка без модели имени не имеет (\"\"), и там, где её надо назвать, её называет её id — не порт, который несёт её ряд"),
+    ("cell_name_of_a_mark",
+     "st.setState({ ...st.state, runners: [{ id: \"llama-server\" }], artifacts: [] }); st.setTopology({ ...st.topology, nodes: [{ id: \"h1\", name: \"Box\", servers: [{ cellId: \"c1\", model: \"Tern-9B-Q4_K_M.gguf\", slotConfig: { RUNNER: \"llama-server\" } }] },"
+     " { id: \"h2\", servers: [{ cellId: \"c2\", model: \"Finch-4B-Q8_0.gguf\", slotConfig: { RUNNER: \"llama-server\" } }, { cellId: \"c3\", slotConfig: {} }] }] });",
+     "[\"h1:c1\", \"h2:c2\", \"h2:c3\", \"?:c1\", \"h2:c9\", \"legacy\"].map((mark) => CellName.ofMark(mark, (cellId) => (cellId === \"c2\" ? \"acme/Finch-4B · Q8_0\" : \"\")))",
+     json.dumps(["Tern-9B (Box)", "acme/Finch-4B · Q8_0", "c3 (h2)", "Tern-9B (Box)", "h2:c9", "legacy"], ensure_ascii=False),
+     "positive: сборка по метке контроллера «машина:номер» названа именем (#772): своя — как её зовёт страница, чужой машины — по модели и имени машины, без "
+     "модели — своим номером; negative: метка, которой нет ни на одной машине, стоит как пришла"),
     ("server_detail_by_its_cell_alone",
      _DETAIL + ' st.setTopology({ ...st.topology, nodes: [{ ...node, servers: [mk({ phase: "stopped" })] }, { ...node, id: "h2", name: "Other", servers: [{ ...mk({ phase: "running" }), cellId: "c22002", port: 22001 }] }] });'
      ' const at = (...args) => { const found = ServerDetail.find(...args); return found ? [found.id, found.node.id] : null; };',

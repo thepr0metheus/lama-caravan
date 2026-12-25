@@ -1,0 +1,220 @@
+//! The clients' file does not read (issue #769). The proxy goes by the marks in it, so while it does not take them a group stops and starts nobody; and
+//! once it reads they are written by nobody's help: no board is open here, and no report comes after the repair.
+
+use super::reading::{Run, WAITS};
+use super::*;
+use crate::tests::StandIn;
+use crate::topology::RouterOutputs;
+use crate::topology::watch::BoardWatch;
+use rules::OnDemandState;
+use std::time::Duration;
+
+/// The test's hands on the machine, and the switch's own on the clients' file.
+struct Writing<'stand>(&'stand Stand);
+
+impl CardHands for Writing<'_> {
+    fn stop(&self, cell: &str) -> Result<(), rules::AppError> {
+        self.0.hands.stop(cell)
+    }
+    fn start(&self, cell: &str) -> Result<(), rules::AppError> {
+        self.0.hands.start(cell)
+    }
+    fn readiness(&self, host: &str, cell: &str) -> Readiness {
+        self.0.hands.readiness(host, cell)
+    }
+    fn publish(&self) {
+        RouterOutputs::follow(&self.0.app);
+    }
+    fn report(&self, host: &str) {
+        self.0.hands.report(host);
+    }
+}
+
+impl Stand {
+    /// The machine reports `runs` and the models its entry serves; the write this starts is over.
+    fn hears(&self, runs: &[Run], free_mib: i64) {
+        self.hears_of(runs, free_mib, "http://127.0.0.1:8092", "");
+    }
+
+    /// The same of a machine whose scout is at `scout`, itself at `ip`: with neither it is not asked what its models are.
+    fn hears_of(&self, runs: &[Run], free_mib: i64, scout: &str, ip: &str) {
+        let model = |cell: &str, name: &str| {
+            let state = if runs.iter().any(|run| run.0 == cell) { "running" } else { "stopped" };
+            json!({"id": name, "caravan": {"state": state, "copies": []}})
+        };
+        let mut said = self.said(runs, free_mib, 0, 40.0);
+        said["agentUrl"] = json!(scout);
+        said["host"]["ip"] = json!(ip);
+        said["entryModels"] = json!([model(ON, "sierra-a"), model(NEXT, "sierra-b")]);
+        FleetReads::of(&self.app).record(&said, false).unwrap();
+        assert!(self.app.cells_follow.idle(Duration::from_secs(10)), "the report's own write ends");
+    }
+
+    /// So many seconds of a controller with no board open, by the proxy's word of each: the groups' pass, then the look at what the file is owed.
+    fn runs(&self, count: u64, said: &[(&str, Option<f64>, usize, Option<f64>)]) {
+        for _ in 0..count {
+            self.pass(1);
+            self.proxy(said);
+            self.passes();
+        }
+    }
+
+    fn passes(&self) {
+        OnDemandSwitch::with_hands(&self.app, Box::new(Writing(self))).tick();
+        RouterOutputs::make_good(&self.app);
+    }
+
+    /// What the clients' file says now of ON and of NEXT, from the disk.
+    fn rows(&self) -> [Value; 2] {
+        let file: Value = serde_json::from_slice(&std::fs::read(self.app.proxies.path()).unwrap()).unwrap();
+        let outputs: Vec<Value> =
+            file["routers"].as_array().unwrap().iter().flat_map(|router| router["outputs"].as_array().unwrap().clone()).collect();
+        ["sierra-a", "sierra-b"].map(|name| outputs.iter().find(|out| out["upstreamModel"] == name).unwrap().clone())
+    }
+
+    /// Their marks.
+    fn filed(&self) -> [Value; 2] {
+        self.rows().map(|row| row["onDemand"]["state"].clone())
+    }
+
+    /// A hand leaves the clients' file with a comma too many; the text of before.
+    fn breaks(&self) -> Vec<u8> {
+        let whole = std::fs::read(self.app.proxies.path()).unwrap();
+        self.files(br#"{"routes": [],}"#);
+        whole
+    }
+
+    fn files(&self, text: &[u8]) {
+        std::fs::write(self.app.proxies.path(), text).unwrap();
+    }
+
+    /// ON serves on the card, NEXT waits off it, and the file says so.
+    fn serving(name: &str) -> Self {
+        let stand = Self::measured_pair(name, 1_000.0);
+        stand.hears(&[Run(ON, 70, 100, Some(90))], 1_000);
+        stand.runs(2, &[]);
+        assert_eq!(stand.filed(), ["open", "held"]);
+        stand
+    }
+}
+
+/// The experiment on !1279: the group took the model off the card and started the next one, and the proxy, by the marks of before, sent the requests on
+/// to the first and kept those of the second waiting.
+#[test]
+fn a_group_stops_and_starts_nobody_while_the_file_does_not_take_its_marks() {
+    let stand = Stand::serving("unwritten");
+    let whole = stand.breaks();
+    stand.runs(70, &WAITS);
+    assert_eq!(stand.hands.done(), [""; 0], "its slice is over, and the model on the card stays: its mark in the file is right");
+    stand.hears(&[Run(ON, 70, 172, Some(162))], 1_000);
+    stand.files(&whole);
+    stand.runs(4, &WAITS);
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")], "negative: once the file reads the group goes by its rule");
+}
+
+/// A person's «Stop» and «Start» go to the machine whatever the file says, and their marks reach it as soon as it reads.
+#[test]
+fn what_a_person_switched_meanwhile_is_in_the_file_as_soon_as_it_reads() {
+    let stand = Stand::serving("unwritten-by-hand");
+    let whole = stand.breaks();
+    stand.hears(&[Run(NEXT, 71, 20, Some(10))], 1_000);
+    stand.runs(3, &[]);
+    assert_eq!([stand.mark(ON), stand.mark(NEXT)], [OnDemandState::Held, OnDemandState::Open]);
+    stand.files(&whole);
+    assert_eq!(stand.filed(), ["open", "held"], "repaired by a hand with the text of before");
+    stand.runs(1, &[]);
+    assert_eq!(stand.filed(), ["held", "open"], "with no board open and no new report");
+}
+
+/// The proxy let requests in to the model until the repaired file took its hold: they are answers the stop waits for.
+#[test]
+fn a_stop_waits_a_second_after_the_repaired_file_took_the_hold() {
+    let stand = Stand::serving("unwritten-drain");
+    let hour_ago = std::fs::read(stand.app.proxies.path()).unwrap();
+    stand.runs(50, &WAITS);
+    stand.hears(&[Run(ON, 70, 162, Some(152))], 1_000);
+    // The rule gives the card to NEXT, and the hold of ON is written; somebody breaks the file before the stop.
+    while stand.lane().phase == SwapPhase::Steady {
+        stand.runs(1, &WAITS);
+    }
+    assert_eq!((stand.filed(), stand.hands.done()), ([json!("held"), json!("held")], Vec::new()));
+    stand.breaks();
+    stand.runs(20, &WAITS);
+    assert_eq!(stand.hands.done(), [""; 0]);
+    // Repaired with the text of an hour ago, where ON is open.
+    stand.files(&hour_ago);
+    stand.runs(1, &WAITS);
+    assert_eq!(
+        (stand.filed(), stand.hands.done()),
+        ([json!("held"), json!("held")], Vec::new()),
+        "written, and nobody stopped yet"
+    );
+    let taken = stand.clock.epoch();
+    stand.pass(1);
+    stand.proxy(&WAITS);
+    let mut state: Value = serde_json::from_slice(&std::fs::read(&stand.app.paths.agent_proxy_state_file).unwrap()).unwrap();
+    state["time"] = json!(taken + 0.9);
+    stand.proxy_state(&state);
+    stand.passes();
+    assert_eq!(stand.hands.done(), [""; 0], "the proxy's word is of the same second as the write");
+    stand.proxy(&WAITS);
+    stand.passes();
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")]);
+}
+
+/// A file that reads is written when a mark or a word of the machine changes, and at no other time.
+#[test]
+fn a_file_that_reads_is_written_once_for_each_change_of_the_marks() {
+    let stand = Stand::serving("written-once");
+    let mut said = Vec::new();
+    let mut seen = stand.app.proxies.look().number;
+    let of = |row: &Value| {
+        format!("{}{}", row["onDemand"]["state"].as_str().unwrap(), if row["stopped"] == true { "-stands" } else { "" })
+    };
+    let mut watch = |count: u64, waits: &[(&str, Option<f64>, usize, Option<f64>)]| {
+        for _ in 0..count {
+            stand.runs(1, waits);
+            let now = stand.app.proxies.look().number;
+            if now != seen {
+                said.push(stand.rows().map(|row| of(&row)).join(" "));
+                seen = now;
+            }
+        }
+        said.clone()
+    };
+    assert_eq!(watch(60, &[]), [""; 0], "a minute of nothing new");
+    stand.hears(&[Run(ON, 70, 162, Some(152))], 1_000);
+    stand.hands.0.ready.lock().unwrap().replace(Readiness::Ready(Some(0)));
+    watch(3, &WAITS);
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")], "the group switches as before");
+    stand.hears(&[], 30_000);
+    let said = watch(10, &WAITS);
+    assert_eq!(stand.hands.done(), [format!("stop {ON}"), format!("start {NEXT}")]);
+    assert_eq!(said, ["held held-stands", "held-stands held-stands", "held-stands open-stands"]);
+}
+
+/// A model at work that says nothing of itself leaves the outputs without what it takes, and each tick of the watch assembles them anew. The file is whole
+/// all the same: the group goes by its rule.
+#[test]
+fn a_group_switches_as_ever_while_its_models_say_nothing_of_themselves() {
+    let silent = StandIn::serving_at_once(|_| Vec::new());
+    let stand = Stand::serving("unwritten-unsaid");
+    let hears = |runs: &[Run], free_mib: i64| stand.hears_of(runs, free_mib, silent.address(), "127.0.0.1");
+    let seconds = |count: u64, said: &[(&str, Option<f64>, usize, Option<f64>)]| {
+        for _ in 0..count {
+            stand.runs(1, said);
+            BoardWatch::pass(&stand.app);
+        }
+    };
+    hears(&[Run(ON, 70, 101, Some(91))], 1_000);
+    seconds(60, &[]);
+    hears(&[Run(ON, 70, 162, Some(152))], 1_000);
+    stand.hands.0.ready.lock().unwrap().replace(Readiness::Ready(Some(0)));
+    assert!(stand.app.outputs.unsaid(f64::MAX), "the condition of this test: the model on the card was asked, and said nothing");
+    seconds(3, &WAITS);
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")]);
+    hears(&[], 30_000);
+    seconds(10, &WAITS);
+    assert_eq!(stand.hands.done(), [format!("stop {ON}"), format!("start {NEXT}")]);
+    assert_eq!(stand.filed(), ["held", "open"]);
+}

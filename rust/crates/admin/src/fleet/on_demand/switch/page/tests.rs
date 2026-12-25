@@ -8,13 +8,15 @@ mod restart;
 use super::*;
 use crate::domain::engine_ids::EngineIds;
 use crate::fleet::cell_talk::CellTalk;
+use crate::fleet::machine_runs::MachineRuns;
 use crate::fleet::on_demand::PageTalk;
-use crate::fleet::on_demand::page_messages::{MessageEnd, PageMessages, RefusedWhy};
+use crate::fleet::on_demand::message_end::{MessageEnd, RefusedWhy};
+use crate::fleet::on_demand::page_messages::PageMessages;
 use crate::models::model_list::ModelList;
 use crate::proxies::config::ProxiesConfig;
 use crate::routes::AllRoutes;
 use crate::store::topology::Topology;
-use crate::tests::StandIn;
+use crate::tests::{StandIn, StuckDisk};
 use crate::web::server::ServedOnce;
 use std::collections::BTreeSet;
 use std::sync::Condvar;
@@ -302,6 +304,16 @@ impl Page {
         json!({"cellId": cell, "mode": "text-chat", "text": text, "history": []})
     }
 
+    /// A number as the page draws it (`CellMessages.number`, static/js/cell-message.js).
+    const NUMBER: &'static str = "mAb-dEfGhIjKlMn_p";
+
+    /// A message under the number its page gave it.
+    fn numbered(cell: &str, text: &str) -> Value {
+        let mut body = Self::body(cell, text);
+        body["id"] = json!(Self::NUMBER);
+        body
+    }
+
     /// A message to `cell`: its number.
     fn ask(&self, cell: &str, text: &str) -> String {
         let said = self.desk().ask(Self::body(cell, text)).unwrap();
@@ -380,6 +392,23 @@ fn a_message_brings_a_stopped_model_onto_the_card_and_its_answer_comes_back() {
     assert_eq!(answer["tokens"], json!({"read": 3, "written": 31}));
     assert_eq!(answer["speed"], json!({"written": 96.4}));
     assert_eq!(page.machine.asked(), [(NEXT.to_string(), json!("Hello"))], "once, to it alone");
+}
+
+/// Issue #737: the card changes hands as fast as the machine does it, whatever the disk of the journal of runs does.
+#[test]
+fn a_change_of_models_does_not_wait_for_the_disk_of_the_journal() {
+    let page = Page::new("swap-stuck-disk");
+    page.seconds(5);
+    // The thread that has the file: it has read it, and stands as it writes what was heard till now.
+    let disk = StuckDisk::after(1, &page.stand.app.journal.runs.disk);
+    let app = Arc::clone(&page.stand.app);
+    let writer = std::thread::spawn(move || MachineRuns::of(&app, app.now_whole()).work());
+    disk.holds_somebody();
+    let id = page.ask(NEXT, "Hello");
+    page.until("the next one is asked to start", |page| page.hands() == [format!("stop {ON}"), format!("start {NEXT}")]);
+    assert!(disk.answers(), "the disk stood all the while");
+    writer.join().unwrap();
+    assert_eq!(page.said(&id)["state"], "waiting", "negative: the message goes once the model is up");
 }
 
 /// The machine's last report was made before the start, and the next one is a minute away: the message does not wait for it, nor is it
@@ -1102,6 +1131,13 @@ fn a_message_that_cannot_be_sent_is_refused_at_once() {
     let mut packed = Page::body(NEXT, "Read this");
     packed["attachments"] = json!([{"name": "report.zip", "type": "application/zip", "data": "UEsD/w=="}]);
     assert!(refused(packed).message.contains("neither text nor a picture"), "no card changes for a file no model reads");
+    for odd in
+        [json!("m1"), json!("mAAAA/BBBB+CCCC=="), json!("xAbCdEfGhIjKlMnOp"), json!(format!("m{}", "a".repeat(65))), json!(17)]
+    {
+        let mut numbered = Page::body(NEXT, "Hello");
+        numbered["id"] = odd.clone();
+        assert!(refused(numbered).message.contains("the number of a message"), "{odd}: no number of a page's own");
+    }
     assert_eq!(page.row(NEXT)["queue"]["page"], Value::Null);
     assert_eq!(page.desk().cancel(&json!({})).unwrap_err().status, 400);
 }
@@ -1144,6 +1180,73 @@ fn a_number_the_controller_does_not_know_is_said_so() {
     let page = Page::new("unknown");
     assert_eq!(page.said("m-of-before"), json!({"id": "m-of-before", "state": "unknown"}));
     assert_eq!(page.desk().cancel(&json!({"id": "m-of-before"})).unwrap()["state"], "unknown");
+}
+
+/// The page gives its message the number (#772), so it can ask after a message whose answer was lost. A browser tries a connection that broke
+/// once more by itself: the message come twice waits once, is answered once, and its copy is told what became of it, even late.
+#[test]
+fn a_message_come_twice_under_one_number_is_one() {
+    let page = Page::new("twice");
+    page.says(&[(ON, None, 1, None)]);
+    let number = Page::NUMBER;
+    assert_eq!(page.said(number)["state"], "unknown", "before it came");
+    let first = page.desk().ask(Page::numbered(NEXT, "Hello")).unwrap();
+    assert_eq!(first, json!({"id": number, "cellId": NEXT, "state": "waiting", "waitedSeconds": 0.0}));
+    page.seconds(3);
+    assert_eq!(page.desk().ask(Page::numbered(NEXT, "Hello")).unwrap()["waitedSeconds"], 3.0, "it is the one that waits");
+    assert_eq!(page.row_waiting(NEXT), 1);
+    page.says(&[(ON, None, 0, Some(page.now()))]);
+    page.swapped_to(NEXT);
+    page.until("it went", |page| page.state(number) != "waiting");
+    assert_eq!(page.over_with(number)["state"], "done");
+    page.stand.switch(false).unwrap();
+    let late = page.desk().ask(Page::numbered(NEXT, "Hello")).unwrap();
+    assert_eq!(late["answer"]["text"], format!("Hello from {NEXT}"), "its answer is there, whatever became of the group");
+    assert_eq!(page.machine.asked(), [(NEXT.to_string(), json!("Hello"))], "the model was asked once");
+}
+
+/// «Отменить» and a closed page may overtake the message itself: its pictures take their time. Taken back by its number before it came, it waits
+/// for nobody when it does.
+#[test]
+fn a_message_taken_back_before_it_came_waits_for_nobody() {
+    let page = Page::new("back-first");
+    let taken = json!({"id": Page::NUMBER, "state": "cancelled"});
+    assert_eq!(page.desk().cancel(&json!({"id": Page::NUMBER})).unwrap(), taken);
+    assert_eq!(page.desk().ask(Page::numbered(NEXT, "Hello")).unwrap(), taken);
+    assert_eq!(page.said(Page::NUMBER), taken, "a page that comes back hears it");
+    page.seconds(30);
+    assert_eq!((page.row_waiting(NEXT), page.hands()), (0, Vec::new()), "no card changes for it");
+    assert_eq!(page.machine.asked(), []);
+    page.later(3_601);
+    assert_eq!(page.state(Page::NUMBER), "unknown", "an hour later the desk keeps no word of it");
+}
+
+/// The numbers taken back so are bounded as the ends are: the oldest go first.
+#[test]
+fn the_oldest_numbers_taken_back_go_first() {
+    let messages = PageMessages::default();
+    let number = |at: usize| format!("m{at:016}");
+    for at in 0..=PageMessages::KEPT_ENDS {
+        messages.cancel(&number(at), at as f64);
+    }
+    let state = |at: usize| messages.said(&number(at), 100.0)["state"].as_str().unwrap().to_string();
+    assert_eq!((state(0).as_str(), state(1).as_str()), ("unknown", "cancelled"));
+    assert_eq!(state(PageMessages::KEPT_ENDS), "cancelled");
+}
+
+/// Two copies of one message, or a message and its «Отменить», may come at the same moment: the first look at the number says nothing of the other
+/// one yet. The queue looks at it once more, under its own lock.
+#[test]
+fn a_number_known_by_the_time_it_is_queued_is_not_queued_again() {
+    let messages = PageMessages::default();
+    let queue = |id: &str, text: &str, now: f64| messages.queue(id, "c1", json!({"text": text}), now, false).unwrap();
+    queue(Page::NUMBER, "Hello", 1.0);
+    queue(Page::NUMBER, "Hello", 2.0);
+    let waiting = || messages.waiting().iter().map(|message| (message.id.clone(), message.since)).collect::<Vec<_>>();
+    assert_eq!(waiting(), [(Page::NUMBER.to_string(), 1.0)], "the copy does not take the first one's place in the queue");
+    messages.cancel("mTakenBackFirst01", 3.0);
+    queue("mTakenBackFirst01", "Hello", 3.0);
+    assert_eq!(waiting().len(), 1, "nobody waits for the one taken back");
 }
 
 /// Trap 7: the messages that wait hold no thread, and are bounded by their number and by their size.

@@ -135,7 +135,7 @@ PINS = [
      '[true,true,true,null,"","Settings loaded — a copy of the previous ones was kept",["/api/state","/api/controller-info"],true]', "импорт: сухой прогон → подтверждение с перечнем замен → применение без пароля → тост и перечитывание; панель показывает, что изменится"),
     # #769: a file with no settings document is loaded, and the refusals of unread settings stay. "Settings loaded" alone read as "it is over".
     ("import_without_the_settings_says_that_changes_stay_refused",
-     'const still = { error: "the caravan did not read", key: "settingsUnread", params: { file: "admin.json", why: "EOF" } }; globalThis.__fetchReply["/api/settings/import"] = ({ body }) => (JSON.parse(body).dryRun ? { ok: true, changes: [{ name: "agent-proxies", action: "replace" }], stillUnread: still } : { ok: true, skipped: globalThis.__left, stillUnread: still });',
+     'const still = { error: "the caravan did not read", key: "settingsUnread", params: { file: "admin.json", why: "EOF" }, part: "admin-state" }; globalThis.__fetchReply["/api/settings/import"] = ({ body }) => (JSON.parse(body).dryRun ? { ok: true, changes: [{ name: "agent-proxies", action: "replace" }], stillUnread: [still] } : { ok: true, skipped: globalThis.__left, stillUnread: [still] });',
      'await (async () => { await boot(); const asked = []; globalThis.__stubReturns["dialogs.appConfirm"] = async (words) => { asked.push(words); return true; }; const load = async (left) => { globalThis.__left = left; await F().settingsImportFile.listeners.change[0]({ target: { files: [{ text: async () => "{}" }], value: "" } }); await settle(); return F().toast.textContent; };'
      ' const said = [await load([]), await load(["auth-db"])]; const box = F().settingsBundleInfo.innerHTML; return { asked: asked[0], said, panel: [...box.matchAll(/<p class="settings-warn">([^<]*)<\\/p>/g)].map((m) => m[1]) }; })()',
      json.dumps({"asked": "Replace 1 group(s) of settings: agent-proxies. The current ones are copied first.\n\nThis file has no main settings of the caravan (admin-state). After loading, the caravan goes on refusing changes: admin.json is still not read.",
@@ -143,6 +143,15 @@ PINS = [
                           "The caravan still refuses changes: the loaded file has no main settings (admin-state), and admin.json is not read. The rest of the file is loaded. Settings loaded; not restored: auth-db"],
                  "panel": ["⟦warn⟧ This file has no main settings of the caravan (admin-state). After loading, the caravan goes on refusing changes: admin.json is still not read."]}),
      "в файле нет основных настроек, а прежний файл не прочитан: предупреждение стоит в вопросе и в панели, а после загрузки первым сказано, что правки под запретом; что не восстановлено — следом"),
+    # The clients' file and the pools' are said by their own group of the file: "the main settings" is not in it would be said of a file that has them.
+    ("import_without_the_clients_says_which_changes_stay_refused",
+     'const left = (part, file) => ({ error: "the caravan did not read", key: "settingsUnread", params: { file, why: "EOF" }, part }); const still = [left("agent-proxies", "agent-proxies.json"), left("cloud-providers", "cloud-providers.json")];'
+     ' globalThis.__fetchReply["/api/settings/import"] = () => ({ ok: true, changes: [{ name: "admin-state", action: "replace" }], skipped: [], stillUnread: still });',
+     'await (async () => { await boot(); let asked = ""; globalThis.__stubReturns["dialogs.appConfirm"] = async (words) => { asked = words; return true; };'
+     ' await F().settingsImportFile.listeners.change[0]({ target: { files: [{ text: async () => "{}" }], value: "" } }); await settle(); return [asked.split("\\n\\n").slice(1), F().toast.textContent]; })()',
+     json.dumps([[f"This file has no settings group {part}. After loading, the caravan goes on refusing changes of that data: {part}.json is still not read." for part in ("agent-proxies", "cloud-providers")],
+                 " ".join(f"The caravan still refuses changes of some data: the loaded file has no settings group {part}, and {part}.json is not read. The rest of the file is loaded." for part in ("agent-proxies", "cloud-providers"))]),
+     "в файле нет клиентов и пулов, а их прежние файлы не прочитаны: вопрос и тост называют каждую группу и её файл, а не «основные настройки»"),
     # The page promised that loading keeps the keys the caravan holds. It keeps no key it does not hold: the token of unread settings is not at hand.
     ("import_says_which_secrets_stay_empty",
      'globalThis.__fetchReply["/api/settings/import"] = () => ({ ok: true, changes: [{ name: "admin-state", action: "replace" }], skipped: [], emptied: globalThis.__emptied });',

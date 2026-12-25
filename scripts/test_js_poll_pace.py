@@ -75,7 +75,13 @@ PINS = [
     ("reset_is_the_start", "",
      r"""await (async () => { const pace = new PollPace(1000, clock); await waits(pace, 3); pace.reset(); return [pace.misses, pace.delay(), pace.due()]; })()""",
      "[0,1000,true]",
-     "сброс — как при открытии страницы: такт и ничего в пути"),
+     "сброс — как при открытии страницы: такт и никакой паузы"),
+
+    ("reset_keeps_the_reading_on_its_way", "",
+     r"""await (async () => { const pace = new PollPace(1000, clock); let land; const first = pace.poll(() => new Promise((done) => { land = done; }));
+        await waits(new PollPace(1000, clock), 1); pace.reset(); const second = await pace.poll(answer); const busy = pace.due(); land("late"); return [second === PollPace.SKIPPED, busy, await first, pace.due()]; })()""",
+     '[true,false,"late",true]',
+     "negative: сброс не забывает чтение, которое ещё в пути: второе рядом с ним не выходит, пока первое не кончилось (#772)"),
 ]
 
 

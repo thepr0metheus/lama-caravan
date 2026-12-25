@@ -334,7 +334,7 @@ BREAKAGES = {
          "        if answer.writes() {\n            return None;\n        }",
          "        if !reader.is_empty() {\n            return None;\n        }"),
         ([], "rust/crates/admin/src/cloud/pool_state.rs",
-         "            if let Some(refusal) = self.cloud().board_names(data).can_write(&named) {\n"
+         "            if let Some(refusal) = self.cloud().board_names(data)?.can_write(&named) {\n"
          "                return Err(AppError::with_status(refusal.error.message, refusal.error.status));\n            }",
          "            if named.is_empty() {\n                return Err(AppError::new(\"the reader is not named\"));\n            }"),
         # The word a reader is wired for is named once: `audio` is not this rule's, and `text` needs no reader.
@@ -356,6 +356,10 @@ BREAKAGES = {
         ([], "rust/crates/admin/src/cloud/data/reading.rs",
          "        EntryModels::read(routers, Some(data), &Credentials::read(Some(&self.secrets())), ModelCatalogue::default())",
          "        EntryModels::read(None, Some(data), &Credentials::default(), ModelCatalogue::default())"),
+        # Rule 7: the same reading while nobody has read the clients' file or the sign-ins (#769). It would hold no model of
+        # a machine and no sign-in, so every such name would be `media_reader_unknown` again.
+        ([], "rust/crates/admin/src/cloud/data/reading.rs",
+         "        Self::judged_by([self.app.proxies.look(), self.app.secrets_file.look()])?;\n", ""),
         # Rule 7: what the board knows and what a key can call this second are two questions, so the set is held open to the
         # flag. A model the board knows and cannot call still has facts to read against; answering `pick` makes it `unknown`.
         ([], "rust/crates/rules/src/media_reader.rs",
@@ -520,7 +524,7 @@ BREAKAGES = {
         # The board's answer stops carrying the reader: the block draws "not named" whatever the operator saved, and the
         # page's pins, fed `top.reader` by hand, stay green — what shipped on 2026-11-06.
         ([], "rust/crates/admin/src/topology/mod.rs",
-          '"reader": PoolDesk::reader(live),',
+          '"reader": live.map(PoolDesk::reader),',
           '"readerUnused": json!(null),'),
         # The door reads the body somewhere else: the page and the door part, and neither can be held to the other.
         ([], "rust/crates/admin/src/routes/pools.rs",
@@ -1045,7 +1049,7 @@ BREAKAGES = {
     ],
     "check_oauth_owner": [
         ([], "rust/crates/proxy/src/connection.rs", "/// A client's connection.", 'const _DUPLICATE: [(&str, &str); 1] = [("grant_type", "refresh_token")];\n\n/// A client\'s connection.'),
-        ([], "rust/crates/admin/src/cloud/data.rs", "        CredentialVault::new(self.app.paths.provider_secrets_file.clone())", '        drop(std::fs::write(&self.app.paths.provider_secrets_file, "{}"));\n        CredentialVault::new(self.app.paths.provider_secrets_file.clone())'),
+        ([], "rust/crates/admin/src/cloud/data.rs", "        CredentialVault::over(Arc::clone(&self.app.secrets_file))", '        drop(std::fs::write(&self.app.paths.provider_secrets_file, "{}"));\n        CredentialVault::over(Arc::clone(&self.app.secrets_file))'),
     ],
     "check_models_dir_source": [
         ([], "rust/crates/admin/src/fleet/launch/migration.rs", "    /// A complete, self-contained start script.", '    fn models(llama_home: &std::path::Path) -> std::path::PathBuf { llama_home.join("models") }\n\n    /// A complete, self-contained start script.'),
@@ -2353,17 +2357,74 @@ BREAKAGES = {
         ([], "static/js/on-demand-view.js", "    view.doc.activeElement?.blur?.();\n", ""),
         ([], "static/js/on-demand-view.js", "event.detail > 1 && ", "false && "),
         ([], "static/js/on-demand-view.js", 'event.detail > 1 && listed.closest(".ui-menu-list")', "event.detail > 1"),
+        # #737 remark 11: the last to stop stands the highest of the stopped, a silence moves no row, and a strip that moves makes no other head.
+        ([], "static/js/on-demand-list.js", "a.rank === stand ? ", "a.rank < 0 ? "),
+        ([], "static/js/on-demand-member.js", "?? OnDemandPlaces.HEARD[heard] ?? state", "?? state"),
+        ([], "static/js/on-demand-member.js", "this.said.get(lineId) ?? ", ""),
+        ([], "static/js/on-demand-member.js", "if (!unsaid) this.said.set(lineId, state);", "if (!unsaid && !this.said.has(lineId)) this.said.set(lineId, state);"),
+        ([], "static/js/on-demand-list.js", 'still: html(menu?.contentHtml() || "", ""), write:', 'still: html(menu?.contentHtml() || "", strip.html(this.strips.light)), write:'),
+        ([], "static/js/on-demand-list.js", 'still: html(menu?.contentHtml() || "", ""), write:', 'still: html(menu?.html() || "", ""), write:'),
+        ([], "static/js/last-stop.js", "return this.at ?? this.heard ?? ", "return this.at ?? "),
     ],
     # #737: a build's row says its state with its dot, its hint and its name, and with no word at the right.
     "test_js_builds_rows": [
-        ([], "static/js/machine-builds-row.js", '<span class="build-data">', '<span class="build-data">${escapeHtml(state)} '),
-        ([], "static/js/machine-builds-row.js", "quant, row.tId, state,", "quant, row.tId,"),
+        ([], "static/js/machine-builds-row.js", '<span class="build-data">', '<span class="build-data">${escapeHtml(row.status)} '),
+        ([], "static/js/machine-builds-row.js", "quant, row.tId, row.status,", "quant, row.tId,"),
         # #737 remark 10: a group's menu opened under the list's lower edge comes into sight, and one in sight moves nothing.
         ([], "static/js/machine-builds-panel.js", "if (menu) list.scrollTop += ", "if (menu && !list) list.scrollTop += "),
         ([], "static/js/machine-builds-panel.js", "list.scrollTop += Math.max(0, Math.ceil(", "list.scrollTop += (Math.ceil("),
+        # #737 remark 11: the time a build of a group works — said where it is known, of no other build, and written into the row that stands.
+        ([], "static/js/machine-builds-row.js", '    else if (row.phase !== "stopped") build.extra = build.stop = "";\n', ""),
+        ([], "static/js/machine-builds-row.js", 'row.phase === "running" && began !== null', 'row.phase === "running"'),
+        ([], "static/js/machine-builds-row.js", "    else if (last.from !== null) Object.assign(", "    else Object.assign("),
+        ([], "static/js/machine-builds-row.js", "      if (row.build.time) this.clock(row);\n", ""),
+        ([], "static/js/machine-builds-row.js", '{ still: this.html(row, { label: "", title: "", time: "" }),', "{ still: this.html(row),"),
+        ([], "static/js/machine-builds-row.js", "    if (grown.textContent !== time) grown.textContent = time;\n", "    grown.textContent = time;\n"),
+        ([], "static/js/machine-builds-list.js", "map.node.online !== false && ", ""),
+        ([], "static/js/machine-builds-list.js", "time: member ? { began,", "time: true ? { began,"),
+    ],
+    # #737 remark 11: the words of a time, what nobody knows of a day, the strip of a card and what the page asks for it.
+    "test_js_run_strip": [
+        ([], "static/js/run-time.js", '    if (m < 1) return t("runUnderMinute");\n', ""),
+        ([], "static/js/run-time.js", "this.now - from < RunTime.DAY ? this.time(from) : this.day(from)", "this.time(from)"),
+        ([], "static/js/run-time.js", "    if (from !== null && to - from >= RunTime.DAY) return this.stretch(from, to);\n", ""),
+        ([], "static/js/i18n-data.js", "    if (first === last && to - from < 60) return last;\n", ""),
+        # An absence drawn as an empty day: a silence, an answer that did not come, the time before the record.
+        ([], "static/js/run-day.js", "now - this.heard > answer.speaks ? this.heard : null", "null"),
+        ([], "static/js/run-day.js", "const unread = answer && error && !answer.failed ? at : null;", "const unread = null;"),
+        ([], "static/js/run-day.js", "error && !answer.failed ?", "error ?"),
+        ([], "static/js/run-day.js", "const since = Math.min(answer.since ?? now, now);", "const since = Math.min(answer.since ?? 0, now);"),
+        ([], "static/js/run-day.js", 'if (state === "failed") return [this.gap(null, now, "unread")];', 'if (state === "failed") return [this.gap(null, answer?.since ?? now, "unread")];'),
+        ([], "static/js/run-day.js", "start: Math.max(gap.start, since)", "start: gap.start"),
+        ([], "static/js/run-day.js", ".filter((gap) => gap.end > gap.start)", ".filter((gap) => gap.end > gap.start + answer.speaks)"),
+        ([], "static/js/run-day.js", "run.to ?? this.mute ?? this.now", "run.to ?? this.now"),
+        ([], "static/js/run-day.js", "Math.floor(now / 60) * 60 - RunTime.DAY", "now - RunTime.DAY"),
+        ([], "static/js/run-strip.js", "(run.cards ? run.cards.some((card) => on.has(card)) : mine.has(run.cellId))", "mine.has(run.cellId)"),
+        ([], "static/js/run-strip.js", "then = run.former || !row", "then = !row"),
+        ([], "static/js/run-strip.js", "      if (over.length && over.length >= over[0].share.rows) continue;\n", ""),
+        ([], "static/js/run-strip.js", "run.to === null && day.mute === null", "run.to === null"),
+        ([], "static/js/run-strip.js", "if (since === null && !blind) return", "if (!blind) return"),
+        ([], "static/js/run-strip.js", "run.cellId === light.cell && !run.of.another", "run.cellId === light.cell"),
+        ([], "static/js/run-strip.js", "at < 0 && Number.isFinite(by) ? last : at + by", "at + by"),
+        ([], "static/js/run-strip.js", "name = lit?.runs ? [...lit.runs][0].of.name : \"\"", "name = \"\""),
+        ([], "static/js/run-strip.js", "far(near) <= far(run)", "far(near) >= far(run)"),
+        ([], "static/js/run-strips.js", "if (!host || !this.doc?.querySelector(MachineDrawer.BUILDS)) return;", "if (!host) return;"),
+        ([], "static/js/run-strips.js", "this.asked !== wanted && ", ""),
+        ([], "static/js/run-strips.js", "    if (host !== this.host) return;\n", ""),
+        ([], "static/js/run-strips.js", "    if (said.error) this.asked = null;\n", ""),
+        ([], "static/js/run-strips.js", "        if (answer.failed) throw Object.assign(new Error(\"the journal is not read\"), { answer });\n", ""),
+        ([], "static/js/run-strips.js", "...(err?.answer ? { answer: err.answer, at: this.clock.now() } : {}), ", ""),
+        ([], "static/js/run-strips.js", "known = !this.said.error && this.said.answer?.revision === wanted;", "known = this.said.answer?.revision === wanted;"),
+        ([], "static/js/run-strips.js", "event.buttons ? this.pointed : this.under(event)", "this.under(event)"),
+        ([], "static/js/run-strips.js", "if (!event.relatedTarget) this.point(null);", ""),
+        ([], "static/js/run-strips.js", "[this.pointed, this.place]", "[this.pointed]"),
+        ([], "static/js/run-strips.js", "    const from = this.pointed?.group === strip.id ? this.pointed : this.walked;\n", "    const from = this.walked;\n"),
     ],
     # Issue #458: the machine's GPU lanes and group list after removing the old controls.
     "test_js_on_demand": [
+        # #737: the strips of the last day are bound where the list that draws them is.
+        ([], "static/js/on-demand-view.js", "    RUN_STRIPS.bind(this.doc, { node: () => this.node(), patch: () => this.patch() });\n", ""),
+        ([], "static/js/on-demand-view.js", "patch: () => this.patch() }", "patch: () => {} }"),
         ([], "static/js/ui-parts.js", 'Lane.captionKey(this))}>${name}',
          'Lane.captionKey(this))}><button role="checkbox" data-t="machine-card-tick">✓</button>${name}'),
         ([], "static/js/machine-head.js", '      + MachineSide.part("activity",',
@@ -2507,13 +2568,19 @@ BREAKAGES = {
         ([], "static/js/ui-menus.js", "    if (list.popover) list.showPopover?.();\n", ""),
         ([], "static/js/ui-menus.js", '    if (this.doc.querySelector?.("#confirmOverlay:not([hidden])")) return;\n', ""),
         ([], "static/js/ui-menus.js", '    if (target?.closest?.("#confirmOverlay")) return;\n', ""),
+        ([], "static/js/ui-menus.js", '(!(e.detail > 1) || target.closest(".ui-menu-note"))', "true"),
+        ([], "static/js/ui-menus.js", ' || target.closest(".ui-menu-note")', ""),
     ],
     "test_js_polling": [
         ([], "static/js/polling.js", "previous && force !== true &&", "previous &&"),
         ([], "static/js/polling.js", "previous.host === BOARD_VIEW.machine && ", ""),
         ([], "static/js/polling.js", "await ON_DEMAND_PACE.poll(() => this.fetch())", "await this.fetch()"),
-        ([], "static/js/polling.js", "else await refreshOnDemand();", "else void refreshOnDemand();"),
-        ([], "static/js/polling.js", "  if (window.ROUTER_STANDALONE && !MONITOR_PACE.due()) void refreshOnDemand();\n", ""),
+        ([], "static/js/polling.js", "if (!BOARD_VIEW.isMachine) await refreshOnDemand();", "if (!BOARD_VIEW.isMachine) void refreshOnDemand();"),
+        ([], "static/js/polling.js", "if (BOARD_VIEW.isMachine || (window.ROUTER_STANDALONE && !MONITOR_PACE.due())) void", "if (BOARD_VIEW.isMachine) void"),
+        # A machine's page waits for the monitor again, and a beat's failure covers the answer of a press (#772).
+        ([], "static/js/polling.js", "if (BOARD_VIEW.isMachine || (window.ROUTER_STANDALONE && !MONITOR_PACE.due())) void",
+         "if (window.ROUTER_STANDALONE && !MONITOR_PACE.due()) void"),
+        ([], "static/js/polling.js", 'if (!$("toast").classList.contains("show")) toast(words);', "toast(words);"),
     ],
     "check_node_start": [
         ([], "scripts/_js_pins.py", "probe_args(node, harness, path), capture_output=True",
@@ -3080,6 +3147,8 @@ def main():
     guards.extend(["test_js_on_demand_list", "test_js_on_demand", "test_js_ui_parts", "test_js_ui_menus", "test_js_polling"])
     # The rows of the same drawer say their state without a word at the right (#737).
     guards.append("test_js_builds_rows")
+    # And who ran on a card for a day, the time nobody can speak of apart from the time when nobody ran (#737).
+    guards.append("test_js_run_strip")
     # A message to a stopped model of a group, from its field to its end (#746).
     guards.extend(["test_js_on_demand_talk", "test_js_cell_message", "test_js_page_chat"])
     # The Power step of a saved build in each of its states, and the log on its second tab (#676).

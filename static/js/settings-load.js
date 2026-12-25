@@ -3,6 +3,9 @@
 import { t } from "./i18n.js";
 
 export class SettingsLoad {
+  /** The group of the caravan's main settings: unread, it stops every change, and its words say so. Another group stops the changes of its own data. */
+  static MAIN = "admin-state";
+
   /** @param dry what the controller says a load of the file would do: its answer with `dryRun` */
   constructor(dry) { this.dry = dry; }
 
@@ -16,11 +19,20 @@ export class SettingsLoad {
     return client ? t("settingsClientKey", { id: client[1] }) : name;
   }
 
+  /** What is said before the load of a file the caravan did not read and this one does not bring: `left`, the refusal its changes meet, with the group's name. */
+  static staysUnread(left) {
+    return left.part === SettingsLoad.MAIN ? t("settingsStillUnread", left.params) : t("settingsStillUnreadPart", { ...left.params, part: left.part });
+  }
+
+  /** The same after the load. */
+  static stayedUnread(left) {
+    return left.part === SettingsLoad.MAIN ? t("settingsLoadedStillUnread", left.params) : t("settingsLoadedStillUnreadPart", { ...left.params, part: left.part });
+  }
+
   /** What the person is warned of before the load, a sentence each. */
   warnings() {
-    const { stillUnread } = this.dry;
     return [
-      stillUnread ? t("settingsStillUnread", stillUnread.params) : "",
+      ...(this.dry.stillUnread || []).map(SettingsLoad.staysUnread),
       this.emptied.length ? t("settingsEmptied", { list: this.emptied.map(SettingsLoad.secret).join(", ") }) : "",
     ].filter(Boolean);
   }
@@ -34,10 +46,10 @@ export class SettingsLoad {
   /** Whether the file holds accounts or cloud keys under a passphrase. */
   isLocked() { return this.dry.changes.some((change) => change.action === "locked"); }
 
-  /** What a load said `done` to. One that brought no settings document did not end the refusals: that comes first, for "loaded" reads as "over". */
-  static said({ stillUnread, skipped = [] }) {
+  /** What a load said `done` to. One that left a file unread did not end its refusals: that comes first, for "loaded" reads as "over". */
+  static said({ stillUnread = [], skipped = [] }) {
     const left = skipped.length ? t("settingsImportedSkipped", { list: skipped.join(", ") }) : "";
-    if (stillUnread) return [t("settingsLoadedStillUnread", stillUnread.params), left].filter(Boolean).join(" ");
+    if (stillUnread.length) return [...stillUnread.map(SettingsLoad.stayedUnread), left].filter(Boolean).join(" ");
     return left || t("settingsImported");
   }
 }

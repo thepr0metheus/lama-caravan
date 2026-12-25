@@ -1309,8 +1309,9 @@ controller stops it itself (issue #355, `heldBy[].stopping`). An assembly taken 
   states. The group list contains the switch and settings (#458). `POST /api/on-
   demand/group/create|change|switch|delete|add|remove` writes these changes.
 - `POST /api/cell-talk/message` — a message to an assembly of a switched-on on-demand group, stopped or not (issue #746). It waits for its
-  card in one queue with the programs' requests; its number is answered at once. `GET /api/cell-talk/message?id=<number>` says what became of
-  it: it waits, the assembly answers, the answer, or why there is none. `POST /api/cell-talk/message/cancel` takes back one that waits. A
+  card in one queue with the programs' requests; the answer comes at once, with its number: the one its sender gave in `id`, or one drawn for it.
+  `GET /api/cell-talk/message?id=<number>` says what became of it: it waits, the assembly answers, the answer, or why there is none.
+  `POST /api/cell-talk/message/cancel` takes back one that waits, or has not come yet. A
   group's answer counts them apart from the programs' requests, in `queue.page` of the assembly.
 - To move an assembly between groups on one machine, read
   `GET /api/on-demand/groups?hostId=hotel&transfers=1` (replace `hotel` with the machine ID).

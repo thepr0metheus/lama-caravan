@@ -22,11 +22,11 @@ impl<'app> KeyReports<'app> {
         Self { app }
     }
 
-    fn fields_of(&self, account: &Value, account_id: &str) -> super::call::Fields {
+    fn fields_of(&self, account: &Value, account_id: &str) -> Result<super::call::Fields, AppError> {
         let cloud = CloudData::of(self.app);
-        let mut fields = cloud.auth_fields(account, &cloud.secret_entry(account_id));
+        let mut fields = cloud.auth_fields(account, &cloud.opening(account, account_id)?);
         fields.push(("Accept".to_string(), "application/json".to_string()));
-        fields
+        Ok(fields)
     }
 
     fn disabled_words(&self, endpoint: &str) -> Value {
@@ -44,7 +44,7 @@ impl<'app> KeyReports<'app> {
         if account.get("authMode").and_then(Value::as_str) == Some("oauth") {
             SignIn::of(self.app).refresh_token(&account);
         }
-        let fields = self.fields_of(&account, account_id);
+        let fields = self.fields_of(&account, account_id)?;
         let start = self.app.now_whole() - days * 86400;
         let url = format!("{base}/organization/costs?start_time={start}&bucket_width=1d&limit={}", days + 1);
         let catalog = ModelCatalog::of(self.app);
@@ -102,7 +102,7 @@ impl<'app> KeyReports<'app> {
         let said = Coerce::text(account.get("baseUrl"));
         let base = if said.is_empty() { default_base.to_string() } else { said };
         let url = format!("{}{path}", base.trim_end_matches('/'));
-        let fields = self.fields_of(&account, account_id);
+        let fields = self.fields_of(&account, account_id)?;
         let catalog = ModelCatalog::of(self.app);
         let endpoint = format!("{account_id}:{endpoint}");
         if catalog.endpoint_blocked(&endpoint) {

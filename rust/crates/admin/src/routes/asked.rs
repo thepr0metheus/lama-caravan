@@ -52,7 +52,7 @@ impl Asked {
     }
 
     /// The board after a write: the routers' outputs brought in line with what the write changed first, as every read of the board did
-    /// until issue #85. A read writes nothing now; a write is where the outputs follow, and the tick while a board is watched.
+    /// until issue #85. A read writes nothing now; a write is where the outputs follow, and the tick.
     pub fn board_after_write(app: &App) -> Result<Value, AppError> {
         RouterOutputs::follow(app);
         Self::board(app)

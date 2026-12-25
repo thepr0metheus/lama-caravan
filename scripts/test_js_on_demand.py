@@ -30,6 +30,7 @@ const { OnDemand, OnDemandGroup, OnDemandWaits, OnDemandSwap } = await j("on-dem
 const { OnDemandRefusal } = await j("on-demand-cell.js");
 const { BOARD_CLOCK } = await j("board-clock.js");
 const { OnDemandView } = await j("on-demand-view.js");
+const { RUN_STRIPS } = await j("run-strips.js");
 const { RackLegend } = await j("ui-parts.js");
 const { machineHeadOf, machineSideHtml } = await j("topology-nodes.js");
 const t = (key, vars) => I.t(key, vars);
@@ -98,6 +99,7 @@ const page = (over = {}) => {
   const listeners = new Map();
   const doc = {
     addEventListener: (type, fn) => listeners.set(type, fn),
+    querySelector: () => (over.drawer ? {} : null),
     fire: (type, event) => listeners.get(type)(event),
   };
   const log = { writes: [], asks: [], refreshed: 0, redrawn: 0, refuse: over.refuse };
@@ -672,6 +674,18 @@ PINS = [
         "writes": [["/api/on-demand/group/switch", {"groupId": "<group 1>", "on": true}]], "refreshes": 1}''',
      "На странице с записанным ответом переключатель находится в списке групп. При включении цвет меняется только у подписи карты группы. "
      "В обоих состояниях скрыт значок под картой, у переключателя нет знака «!», а внизу группы нет слов. В боковой колонке два раздела."),
+
+    ("the_day_of_the_strips", '',
+     '''await (async () => { const { ask } = RUN_STRIPS, asked = [], patched = [];
+        const opens = async (over) => { const stand = page(over); RUN_STRIPS.host = ""; stand.view.patch = () => patched.push(over.name);
+          stand.doc.fire("builds-open", {}); await settle(); await settle(); };
+        RUN_STRIPS.ask = async (host) => { asked.push(host); return { revision: "", runs: [], gaps: [], since: 900, heard: 990, speaks: 180 }; };
+        try { await opens({ name: "open", drawer: true }); await opens({ name: "no machine", drawer: true, noNode: true }); await opens({ name: "closed" }); }
+        finally { RUN_STRIPS.ask = ask; RUN_STRIPS.host = ""; }
+        return { asked, patched }; })()''',
+     '''{"asked": ["hotel"], "patched": ["open"]}''',
+     "#737: полосы за сутки живут в списке групп. Открыли ящик — страница спросила сутки машины, которую он показывает, и дописала их на месте. "
+     "negative: машины на странице нет или ящик закрыт — вопроса нет"),
 
     ("words_six_languages", '',
      '''await (async () => { const M = await D.allMessages();

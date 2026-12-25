@@ -121,6 +121,13 @@ export class PoolCards {
       || String(account.baseUrl || "").includes("chatgpt.com"));
   }
 
+  // What is said of an account that holds no sign-in and no key. While the caravan has not read its keys' file nobody knows whether this one holds any
+  // (`credentialUnread`, issue #769): "no key yet" would have the person enter again a key that is in the file.
+  static unsigned(account) {
+    if (account.credentialUnread) return t("cloudKeysUnread");
+    return t(PoolCards.subscription(account) ? "poolLoginNeeded" : "cloudNoKeyYet");
+  }
+
   // A step as the windows name it: its account, then its model — "Pool · step · account" is the
   // operator's naming (2026-10-10), and a step without its model is not one.
   stepName(step) {
@@ -225,7 +232,7 @@ export class PoolCards {
       return { look: "serving", text: t("poolServing"), title: row?.reason === "switch" ? t("poolSwitchReached") : "" };
     }
     if (account && !account.hasCredential) {
-      return { look: "login", text: t(PoolCards.subscription(account) ? "poolLoginNeeded" : "cloudNoKeyYet"), title: "" };
+      return { look: "login", text: PoolCards.unsigned(account), title: "" };
     }
     if (!row) return { look: "unknown", text: t(this.runtime.available ? "poolNoRequest" : "poolProxySilent"), title: "" };
     const [key, look] = PoolCards.REASONS[row.reason] || ["poolUnavailable", "unknown"];
@@ -369,7 +376,7 @@ export class PoolCards {
       <div class="pool-loose-title">${escapeHtml(t("poolLooseTitle"))}</div>
       <p class="pool-loose-hint">${t("poolLooseHint", {}, true)}</p>
       ${loose.map((a) => `<div class="pool-loose-row" data-t="pool-loose-account" data-t-id="${escapeHtml(a.id)}">${this.icon(a)}<span class="pool-loose-name">${escapeHtml(a.name || a.id)}</span>`
-        + `<span class="pool-status ${a.hasCredential ? "ready" : "login"}">${escapeHtml(a.hasCredential ? t("cloudConnected") : t(PoolCards.subscription(a) ? "poolLoginNeeded" : "cloudNoKeyYet"))}</span>`
+        + `<span class="pool-status ${a.hasCredential ? "ready" : "login"}">${escapeHtml(a.hasCredential ? t("cloudConnected") : PoolCards.unsigned(a))}</span>`
         + `<button class="icon-action compact" type="button" data-pool-edit-account="${escapeHtml(a.id)}" title="${escapeHtml(t("clTitleEditAccount"))}">${CaravanIcon.html("settings")}</button></div>`).join("")}
     </article>`;
   }

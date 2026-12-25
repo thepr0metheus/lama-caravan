@@ -54,7 +54,7 @@ fn a_model_of_a_silent_machine_refuses_and_serves_again_by_itself() {
 fn the_proxy_is_told_of_a_silence_once() {
     let stand = Stand::measured_pair("silent-once", 1_000.0);
     assert!(stand.app.cells_follow.idle(std::time::Duration::from_secs(10)), "the reports' own write ends");
-    let told = || stand.hands.0.done.lock().unwrap().iter().filter(|said| *said == "publish").count();
+    let told = || stand.hands.publishes();
     stand.proxy(&[]);
     stand.tick();
     let before = told();

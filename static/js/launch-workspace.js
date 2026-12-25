@@ -140,7 +140,8 @@ export class LaunchWorkspace {
     *  build runs on, the same one the engine editor keeps (issue #52), one for all the versions of the engine. It is read from the one store — the
     *  /api/model-notes "runners" rows — by the engine's Permanent ID, never a second copy. Until the owner writes one, the engine's own
     *  description stands there under its own name (issue #143: InferSSD's — what it takes and what to expect), with the press that adds a note. A
-    *  reading not made yet says so and offers nothing to write; a read engine with neither says that none was added, never invented text.
+    *  reading not made yet, or one that failed, says so and offers nothing to write (`EngineNote.unread`: `rows` or the engines' `catalog` is not read;
+    *  `failed` is that of the catalog, issue #772); a read engine with neither says that none was added, never invented text.
     *
     *  It is written here too (issue #279), by the same box the model's texts open (`editPanel`), by an administrator (`editable`): the press names
     *  the engine by its Permanent ID and the field `engineNote`, so the page's one text handler (machine-models.js) answers it as it answers a
@@ -150,10 +151,13 @@ export class LaunchWorkspace {
 
   /** `line`: the part keeps to one line (the build window's, over its tiles, which nothing moves but the person's own press): what is written is
    *  cut there, with the press that shows it whole; `open` is whether it was pressed — the page keeps that (build-id-grid.js `openNote`). */
-  static enginePart(id, rows, notes, { editable = false, line = null } = {}) {
+  static enginePart(id, rows, notes, { editable = false, line = null, catalog = null, failed = false } = {}) {
     const f = LaunchWorkspace.ENGINE_FIELD;
     const part = (state, over) => ({ mark: CaravanIcon.html("note"), word: t(f.word), ...over, attrs: `data-t="machine-build-engine-note" data-t-id="${escapeHtml(id)}" data-t-state="${state}"` });
-    if (!Array.isArray(rows)) return part("reading", { beside: `<span data-t-state="reading">${escapeHtml(t("cwEngineNoteReading"))}</span>` });
+    if (EngineNote.unread(rows, catalog, id)) {
+      const state = (Array.isArray(rows) ? failed : notes?.unread) ? "unread" : "reading";
+      return part(state, { beside: `<span data-t-state="${state}">${escapeHtml(t(state === "unread" ? "cwEngineNoteUnread" : "cwEngineNoteReading"))}</span>` });
+    }
     if (notes && LaunchWorkspace.boxOpen(notes, id, f.id)) {
       const { state, html } = LaunchWorkspace.editPanel(id, { ...notes, limits: { ...(notes.limits || {}), engineNote: notes.limits?.comment } }, f);
       return part(state, { body: html });

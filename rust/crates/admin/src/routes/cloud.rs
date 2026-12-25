@@ -143,7 +143,7 @@ impl CloudRoutes {
 
     fn catalogue(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
         let account_id = Asked::word(h, "id");
-        let data = CloudData::of(app).load();
+        let data = CloudData::of(app).known()?;
         let sources = CloudSources::new(&data, None);
         let owner =
             sources.canonical(&account_id).ok_or_else(|| AppError::with_status(format!("unknown account: {account_id}"), 404))?;
@@ -302,7 +302,7 @@ impl CloudRoutes {
 
     fn key_delete(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         let vault = CloudData::of(app).vault();
-        vault.delete(&Coerce::stripped(body.get("id"))).map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        vault.delete(&Coerce::stripped(body.get("id")))?;
         Asked::send_with_board(app, h, json!({"ok": true}))
     }
 

@@ -379,6 +379,42 @@ PINS = [
      '[true,false,false,true]',
      "negative: клиентов нет — сказано словами и где их создают; ＋ клиента и ＋ подписки в Маршрутизации нет — их добавляют на "
      "главной доске (владелец, 2026-10-12); ＋ пула остаётся: пулы собирают здесь"),
+    # Issue #769: a file of the board's lists that does not read. "No clients yet — add one" over a file with four clients had the person set them up again.
+    ("a_list_nobody_read_is_said_and_not_drawn_empty",
+     'globalThis.__lists = (known, over = {}) => { const left = (file) => ({ error: "the caravan did not read", key: "settingsUnread", known, params: { file, why: "a comma too many" } });'
+     ' st.setTopology({ ...TOPO(), ...over, unreadLists: { clients: left("agent-proxies.json"), pools: left("cloud-providers.json"), keys: left("provider-secrets.json") } }); const [b] = board();'
+     ' const words = (html) => [...html.matchAll(/data-t="unread-list" data-t-id="(\\w+)">([^<]*)</g)].map(([, id, said]) => [id, said === esc(fill(known ? en.listUnreadHeld : en.listUnread, st.topology.unreadLists[id].params))]);'
+     ' return [b.clientsHtml(), b.poolsHtml(), b.modelsHtml()].map((html) => ({ words: words(html), html })); };',
+     r"""(() => { try { const nothing = { proxies: [], pools: [], cloudAccounts: [], nodes: [], routers: [{ id: "router:default", outputs: [] }] };
+       const brief = (columns) => columns.map(({ words, html }) => [words, [...html.matchAll(/data-t="(pb-no-[a-z]+|pb-reader-block)"/g)].map((m) => m[1])]);
+       const [clients, pools, models] = __lists(true).map(({ html }) => html); const under = (html, card) => { const at = html.indexOf('data-t="unread-list"'); return at >= 0 && at < html.indexOf(card); };
+       return { unknown: brief(__lists(false, { ...nothing, reader: null })), empty: brief(__lists(true, nothing)), held: [under(clients, 'data-pb-client="client-hermes"'), under(pools, 'data-pb-pool="std"'), under(models, 'data-pb-account="sub"')] };
+     } finally { delete globalThis.__lists; } })()""",
+     json.dumps({"unknown": [[[["clients", True]], []], [[["pools", True]], []], [[["pools", True], ["keys", True]], []]],
+                 "empty": [[[["clients", True]], ["pb-no-clients"]], [[["pools", True]], ["pb-reader-block", "pb-no-pools"]], [[["pools", True], ["keys", True]], ["pb-no-models"]]],
+                 "held": [True, True, True]}),
+     "файл не прочитан ни разу: в столбце слова о файле, а не «клиентов нет», «пулов нет», «моделей нет», и блок чтения картинок не рисуется; файл испортился на ходу: слова стоят "
+     "над последним прочитанным, карточки на месте; negative: последний прочитанный список и вправду был пуст — так и сказано"),
+    ("what_stands_in_a_file_nobody_read_is_not_guessed",
+     'globalThis.__said = (part, known) => { st.setTopology({ ...TOPO(), ...(part ? { unreadLists: { [part]: { known, params: { file: "x.json", why: "y" } } } } : {}) }); const [b] = board(); b.queue.open = b.clientName.open = true;'
+     ' const html = b.clientsHtml() + b.modelsHtml() + b.modelDetailsHtml("out:mm:small"), drawn = (mark) => html.includes(`data-t="${mark}"`), row = (all) => all.slice(all.indexOf(\'data-pb-key="out:mm:small"\')).split("</div>")[0];'
+     ' return { policy: ["pb-client-name-open", "pb-client-name-panel", "pb-queue-settings", "pb-queue-panel", "pb-queue-side"].map(drawn), unused: row(html).includes(en.pbInNoPool) }; };',
+     '(() => { try { return { clients: __said("clients", false), pools: __said("pools", false), held: __said("clients", true), read: __said() }; } finally { delete globalThis.__said; } })()',
+     json.dumps({"clients": {"policy": [False] * 5, "unused": True}, "pools": {"policy": [True] * 5, "unused": False},
+                 "held": {"policy": [True] * 5, "unused": True}, "read": {"policy": [True] * 5, "unused": True}}),
+     "файл клиентов не прочитан ни разу: имя для провайдеров и очередь моделей записаны в нём, и «свои имена», «сразу · без предела» не рисуются; файл пулов не прочитан: о модели не "
+     "сказано «без пула» (#769); negative: файл испортился на ходу или прочитан — всё на месте"),
+    ("a_page_whose_accounts_nobody_read_is_no_bare_page",
+     'globalThis.__hint = (unreadLists) => { st.setTopology({ ...TOPO(), cloudAccounts: [], pools: [], nodes: [], routers: [{ id: "router:default", outputs: [] }], unreadLists }); const [b] = board();'
+     ' const said = b.dockHtml(); return [en.pbDockStart, en.pbDockEmpty].map((words) => said.includes(esc(words))); };',
+     '(() => { try { const left = (known) => ({ known, params: { file: "x.json", why: "y" } }); return [{ pools: left(false) }, { pools: left(true) }, { clients: left(false) }, undefined].map(__hint); } finally { delete globalThis.__hint; } })()',
+     '[[false,true],[true,false],[true,false],[true,false]]',
+     "машин нет, а файл с подписками не прочитан ни разу: панель не советует подключить первую подписку (#769); negative: файл прочитан, и подписок вправду нет — совет «начните справа» на месте"),
+    ("an_account_whose_key_nobody_read",
+     'globalThis.__row = (credentialUnread) => { st.setTopology({ ...TOPO(), cloudAccounts: TOPO().cloudAccounts.map((a) => ({ ...a, hasCredential: false, ...(credentialUnread ? { credentialUnread } : {}) })) }); const [b] = board(); return b.modelsHtml(); };',
+     '(() => { try { return [true, false].map((unread) => { const h = __row(unread); return [en.cloudKeysUnread, en.poolLoginNeeded, en.cloudNoKeyYet].map((word) => h.includes(esc(word))); }); } finally { delete globalThis.__row; } })()',
+     '[[true,false,false],[false,true,true]]',
+     "ключи не прочитаны: у подписки и у провайдера с ключом сказано «ключи не прочитаны», а не «войдите» и «ключа нет»; negative: файл ключей прочитан, а ключа нет — прежние слова"),
     ("history_toggle",
      '',
      'await (async () => { const [b] = board(); const pool = st.topology.pools.find((p) => p.id === "std"); const card = () => part(b.poolsHtml(), \'data-pb-pool="std"\');'
@@ -2634,6 +2670,14 @@ PINS = [
                    for k in ("pool:old", "model:mm:gone", "account:nope", "host:far", "junk")]]),
      "чип запрета называет запрещённое так, как его зовёт доска: пул и модель — по имени, аккаунт и машина — по имени карточки; negative: ключ, чьего пула, модели "
      "или источника на доске больше нет, — «нет на доске»: он ничего не закрывает, и его снимают в окне (не догадка о том, что это было)"),
+    # Issue #769: the controller has not read a file that says what there is to block. "Gone, it stops nothing, take it off" of a block that is in force.
+    ("a_block_is_not_gone_while_what_there_is_to_block_is_not_known",
+     'st.setTopology({ ...TOPO(), pools: [], cloudAccounts: [], entryModels: null, denyChoices: null, liveCatalog: null, reader: null });',
+     r"""(() => { const [b] = board(); return [...["pool:eco", "model:mm:coder", "account:sub", "host:box", "junk"]
+       .map((k) => { const l = b.denyLabel(k); return [l.name, l.title === en.pbDenyUnread, !!l.gone]; }), b.poolsHtml().includes('data-t="pb-reader-block"')]; })()""",
+     json.dumps([["eco", True, False], ["mm:coder", True, False], ["sub", True, False], ["Box", False, False], ["gone", False, True], False]),
+     "что можно запретить, контроллер не прочёл: чип держит ключ, как он записан, и подсказка говорит «не известно», а не «нет на доске, снимите»; машина известна и названа по имени; "
+     "блок чтения картинок не рисуется — его ответ тоже не известен; negative: ключ, который ничем не бывает, — «нет на доске»"),
     ("deny_window",
      'st.topology.proxies[1].deny = ["pool:eco", "model:mm:coder", "pool:old"];',
      r"""(() => { const [b] = board(); b.denying = { id: "client-bot", query: "" }; const h = b.denyHtml();

@@ -65,7 +65,9 @@ export class UiMenus {
       this.closeAll(!!item.closest(UiMenus.LIST)?.popover);
       return;
     }
-    if (!target?.closest?.(UiMenus.LIST)) this.closeAll();
+    // Where the list came up under the pointer, the second click of a double press on its button falls between two lines or on its edge: it shuts it (#737).
+    const inside = target?.closest?.(UiMenus.LIST) && (!(e.detail > 1) || target.closest(".ui-menu-note"));
+    if (!inside) this.closeAll();
   }
 
   onKey(e) {

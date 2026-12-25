@@ -16,6 +16,10 @@ and a negative pin:
   - on a phone (720 px and down) the actions wrap among themselves at the end of their lines, the brand may wrap, the long name
     under it goes, and the bar does not stick; no page's own style makes it stick again, and no rule of form.css (loaded after
     cards.css) names the bar: its old rule there was dead on the grid and turned the folded bar into a column;
+  - the lists of the bar hang over the page at every width: while one is open the bar has a place its z-index works at (on a
+    phone it is `static`, and five of the six languages lay under the page's buttons, #772) and stands over the tabs at the
+    window's edge too: at 1440 px the «nvidia-smi» tab took the end of three languages. Closed, a phone's bar stays under the
+    page: 235 px high, it would hide the upper tab of a machine's page and the heads of the panels its tabs open;
   - every menu of the bar — whatever a button of the template with `aria-haspopup` opens — hangs from the end of its button,
     toward the page's middle, at every width, and from a logical side: in Arabic the language's opened 45 px off the screen, and
     the two lists of machines hung from their start until issue #120 — at the end of the bar they ran off the window, on the
@@ -191,6 +195,28 @@ class PhoneFit:
             check(own.get("z-index") == "30" and "position" not in own and "top" not in own,
                   f"negative: {name} не держит полосу липкой своим стилем: на телефоне она ушла бы вверх со страницей только там (получено {own})")
 
+    def layer(self):
+        print("списки полосы поверх страницы:")
+        sheets = {"base.css": self.base, "cards.css": self.cards, "topology-board.css": self.board, "machine.css": self.machine, **self.pages}
+        places = [(name, declarations["position"]) for name, sheet in sheets.items() for rules in [sheet.rest] + [rules for _, rules in sheet.blocks]
+                  for selector, declarations in rules if CssRules.subject(selector) == ".topbar" and "position" in declarations]
+        check(places == [("base.css", "sticky"), ("cards.css", "static")],
+              f"закрытая полоса на телефоне лежит под страницей: высотой 235 px она спрятала бы верхнюю вкладку страницы машины и заголовки её "
+              f"панелей (получено {places})")
+        lifted = self.cards.under(self.PHONE, '.topbar:has([aria-expanded="true"])')
+        check(lifted.get("position") == "relative",
+              f"negative: с открытым списком полоса и на телефоне не `static`: там z-index не работает, и список лёг бы под кнопки страницы — "
+              f"нажимался один язык из шести (#772) (получено {lifted})")
+        own = CssRules.px(self.base.at_rest(".topbar").get("z-index"))
+        under = {"доска": self.board.at_rest(f"{self.BOARD} .topology-lanes > section"), "страница машины": self.machine.at_rest(".machine-map-lanes")}
+        layers = {name: CssRules.px(block.get("z-index")) for name, block in under.items()}
+        check(own is not None and all(z is not None and own > z for z in layers.values()),
+              f"слой полосы выше слоёв, из которых сложены доска и страница машины (полоса {own}, под ней {layers})")
+        opened = CssRules.px(self.base.at_rest('.topbar:has([aria-expanded="true"])').get("z-index"))
+        tabs = CssRules.px(self.form.at_rest(".edge-drawer").get("z-index"))
+        check(opened is not None and tabs is not None and opened > tabs,
+              f"пока список открыт, полоса выше и вкладок у края окна: на 1440 px «nvidia-smi» закрывала конец трёх языков (полоса {opened}, вкладки {tabs})")
+
     #: Which side of its button each menu hangs from, and why (issue #277, the owner's «Вариант 3 — Машины у имени машины»):
     #: the two lists of machines stand at the HEAD of the row since #277, so their menus hang from the button's start, toward
     #: the page's middle — at the head there is room to the right at every width the bar stands one line. On a phone the row
@@ -354,7 +380,7 @@ class PhoneFit:
               f"телефонное перенесение не трогает десктоп (получено {rest}, {wide})")
 
     def run(self):
-        for claim in (self.bar, self.menus, self.main_board, self.one_phone, self.machine_page):
+        for claim in (self.bar, self.layer, self.menus, self.main_board, self.one_phone, self.machine_page):
             claim()
 
 

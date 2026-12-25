@@ -178,6 +178,10 @@ class Caravan:
 class Handover:
     """The real controller owns the entry. Only the machine and its admission mark are simulated."""
 
+    #: What its controller starts with. It knows of neither: its tick brings the routers' outputs in line with the machines it has (`BoardWatch::pass`,
+    #: issue #769), and would take the simulated one out of the clients' file 5 s after `mark` wrote it there. A tick a day takes its one pass at the start.
+    ENV = {"CARAVAN_BOARD_TICK": "86400"}
+
     def __init__(self, caravan, machine, program):
         self.machine = machine
         self.program = program
@@ -423,7 +427,7 @@ def main():
         finally:
             caravan.stop()
     with tempfile.TemporaryDirectory(prefix="rust-handover-") as raw:
-        caravan = Caravan(Path(raw).resolve(), program, proxy_program)
+        caravan = Caravan(Path(raw).resolve(), program, proxy_program, Handover.ENV)
         try:
             Handover(caravan, provider, proxy_program).run()
         finally:
@@ -434,7 +438,7 @@ def main():
         folder.mkdir(parents=True)
         with (folder / "writer").open("a") as writer:
             fcntl.flock(writer, fcntl.LOCK_EX)
-            caravan = Caravan(base, program, proxy_program)
+            caravan = Caravan(base, program, proxy_program, Handover.ENV)
             try:
                 Handover(caravan, provider, proxy_program).overtaken(writer)
             finally:

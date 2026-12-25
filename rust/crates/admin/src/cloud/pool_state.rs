@@ -95,7 +95,8 @@ impl PoolDesk<'_> {
         let sources = CloudSources::new(&data, Some(&secrets));
         let state = self.state_file().unwrap_or_else(|| json!({}));
         let readings = state.get("subscriptionUsage").filter(|said| said.is_object()).cloned().unwrap_or_else(|| json!({}));
-        let mut refs = CloudModelRefs::new(&self.proxies().load()?);
+        // The picture: while nothing is known of the clients it says no word of theirs, and the board says why (`UnreadLists`).
+        let mut refs = CloudModelRefs::new(&self.proxies().load_from(&self.proxies().read_payload())?);
         let now = self.app.now();
         let levels = ModelLevels::new(&data);
         let mut out = Vec::new();
@@ -150,7 +151,7 @@ impl PoolDesk<'_> {
         }
         self.cloud().change(|data| {
             let named = Coerce::word(supplied.get(EntryModels::READER_FIELD));
-            if let Some(refusal) = self.cloud().board_names(data).can_write(&named) {
+            if let Some(refusal) = self.cloud().board_names(data)?.can_write(&named) {
                 return Err(AppError::with_status(refusal.error.message, refusal.error.status));
             }
             let said = if named.is_empty() { Value::Null } else { json!(named) };

@@ -3,6 +3,7 @@
 
 use crate::app::App;
 use crate::common::misc::TtlCache;
+use crate::fleet::cell_answer::CellAnswer;
 use crate::fleet::cell_doorway::CellDoorway;
 use crate::fleet::server_cells::ServerCells;
 use crate::store::topology::Topology;
@@ -15,8 +16,8 @@ use std::time::Duration;
 /// What was asked a moment ago, and the histories.
 pub struct RemoteMemory {
     health: TtlCache<String, String>,
-    modalities: TtlCache<String, Option<Value>>,
-    about: TtlCache<String, Value>,
+    modalities: TtlCache<String, CellAnswer<Option<Value>>>,
+    about: TtlCache<String, CellAnswer<Value>>,
     histories: Mutex<Histories>,
 }
 
@@ -237,15 +238,18 @@ impl<'app> RemoteCells<'app> {
         Some(word.chars().take(most).collect())
     }
 
-    /// What a cell says it is on its `/health`, for a cell this controller holds no settings for.
-    pub fn cell_about(&self, way: &CellDoorway) -> Value {
+    /// What a cell, now the process `pid`, says it is on its `/health`, for a cell this controller holds no settings for.
+    pub fn cell_about(&self, way: &CellDoorway, pid: Option<i64>) -> CellAnswer<Value> {
         let key = way.key();
         let now = self.app.now();
-        if let Some(hit) = self.app.remote.about.get(&key, now, Some(30.0)) {
+        if let Some(hit) = CellAnswer::remembered(&self.app.remote.about, &key, pid, now, 30.0) {
             return hit;
         }
+        let answer = self.get(way, "/health", 1000);
+        let well = |status: u16, raw: &[u8]| Coerce::text(Self::health_of_answer(status, raw, "/health").get("status")) == "ok";
+        let said = answer.as_ref().is_ok_and(|(status, raw)| well(*status, raw));
         let mut about = Map::new();
-        if let Ok((status, raw)) = self.get(way, "/health", 1000)
+        if let Ok((status, raw)) = answer
             && status < 400
             && let Ok(body) = serde_json::from_slice::<Value>(&raw)
             && body.is_object()
@@ -279,7 +283,7 @@ impl<'app> RemoteCells<'app> {
                 about.insert("targetLang".to_string(), json!(word));
             }
         }
-        let about = Value::Object(about);
+        let about = CellAnswer { words: Value::Object(about), said, pid };
         self.app.remote.about.put(key, about.clone(), now);
         about
     }
@@ -347,22 +351,27 @@ impl<'app> RemoteCells<'app> {
         self.get(way, &path, 1000).is_ok_and(|(code, _)| (200..300).contains(&code))
     }
 
-    /// The path of a cell's health as it is asked; none where none is said.
-    fn health_at(said: &str) -> Option<String> {
+    /// The path of a cell's health as it is asked; none where none is said, and the cell is not asked.
+    pub fn health_at(said: &str) -> Option<String> {
         let path = Coerce::strip(said);
         (!path.is_empty()).then(|| if path.starts_with('/') { path.to_string() } else { format!("/{path}") })
     }
 
-    /// The input modalities a running llama-server accepts, read from its `/props`; `None` while it says none.
-    pub fn llama_modalities(&self, way: &CellDoorway) -> Option<Value> {
+    /// The input modalities a running llama-server, the process `pid`, accepts, read from its `/props`; no words of a server that says none.
+    pub fn llama_modalities(&self, way: &CellDoorway, pid: Option<i64>) -> CellAnswer<Option<Value>> {
         let key = way.key();
         let now = self.app.now();
-        if let Some(hit) = self.app.remote.modalities.get(&key, now, Some(60.0)) {
+        if let Some(hit) = CellAnswer::remembered(&self.app.remote.modalities, &key, pid, now, 60.0) {
             return hit;
         }
-        let said = self.get(way, "/props", 1500).ok().filter(|(status, _)| *status == 200);
-        let parsed = said.and_then(|(_, raw)| serde_json::from_slice::<Value>(&raw).ok());
-        let mods = parsed.and_then(|props| props.get("modalities").filter(|raw| raw.is_object()).map(Self::only_modalities));
+        let answer = self.get(way, "/props", 1500);
+        // A server that fails at the page has not said: 503 while it loads, 500 of a fault that passes, and 502 is the scout's for a cell it does not
+        // reach. One that has no such page says so for good, by 404 or 501.
+        let said = answer.as_ref().is_ok_and(|(status, _)| *status < 500 || *status == 501);
+        let parsed =
+            answer.ok().filter(|(status, _)| *status == 200).and_then(|(_, raw)| serde_json::from_slice::<Value>(&raw).ok());
+        let words = parsed.and_then(|props| props.get("modalities").filter(|raw| raw.is_object()).map(Self::only_modalities));
+        let mods = CellAnswer { words, said, pid };
         self.app.remote.modalities.put(key, mods.clone(), now);
         mods
     }

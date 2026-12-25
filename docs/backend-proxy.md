@@ -134,6 +134,8 @@ What happens to one `POST /v1/chat/completions` arriving on the entry:
      already ends the same way; `on_demand_failed` — the model did not start; `on_demand_stopped` — a person stopped it while it was loading, and a new
      request starts it again (issue #755). Where the refusal stands for minutes — the model fell twice in a row — the mark has `retryAt`, and the client hears `Retry-After` in
      seconds and «Try again in 10 min.» for «Try again later.». The ordinary refusal of 30 s has no such field.
+     A mark that says `held` cannot change while the clients' file does not read (`Settings::stale`, #769): the group swaps nobody then. The request does not wait
+     its limit for it. It goes to the next ready row of its pool, and with none it is refused at once with the words of settings that do not read.
    - During an engine move (#767), `@engine-move` holds a live output through a restart, even past the ordinary queue deadline.
      If a new model name replaces that output, the request cannot take its former port. The pool can use its next row and the
      ordinary queue limit applies again, counted from the original arrival.
@@ -230,7 +232,7 @@ It is written whenever the board changes and every 5 s besides, so on the NAS it
 The file also carries `subscriptionUsage` — each subscription account's last
 reading of its limit windows — which the controller judges for the rows' switch
 levels, `pools` — the proxy's last choice per pool, every row's reason and
-the last 50 switches (`PoolSteps::snapshot`) — `outputHealth`, `slotTotals`, and `listenHost`, where the
+the last 50 switches (`PoolSteps::snapshot`) — `outputHealth`, `slotTotals`, and `listenHost` with `listenPort`, where the
 entry listens (the board's `PortDoor`). `pid` and `sourceCommit` say which process wrote it, and `counts` how many rows
 of the journal and writes of this file failed: telemetry does not fail a request, but it is not silent.
 
@@ -287,15 +289,21 @@ to a proxy without drain reports waits while active requests remain visible.
 ## `rust/crates/files/src/settings.rs`, `rust/crates/rules/src/route.rs`, `rust/crates/rules/src/policy.rs`
 
 `SettingsFiles::current` hands a request the settings as the files say them now. A file is read again only when its
-stamp (time and size) moved, so a request costs a few `stat` calls instead of a parse, and one reading is shared by
-every request that came during it and never changed. `Policy` reads the policy into integers within their bounds,
+stamp (inode, the time of its last change, of the text or of the rights, and size) moved, so a request costs a few `stat`
+calls instead of a parse, and one reading is shared by every request that came during it and never changed. `Policy` reads the policy into integers within their bounds,
 `stops` keeps the last 100 `stopRequests`. `Route::normalize` defines the route as the proxy reads it (label, port, kind,
 what is denied it, mode, its key, `clientTimeoutSeconds`, its window); a route of kind `service`, and one that does not
-read, is no route. An `agent-proxies.json` that does not read is no empty one: `unread`, and every client hears 503, not
-that its key is wrong.
+read, is no route.
+
+A file that stops reading takes nothing from the clients (#769): what it said last stays in force until it reads again
+(`FollowedFile`), and the log has one line of each. One that was there and is gone is such a file too: renamed for a minute, the clients' file closed the
+entry to everybody. Of a file that has not read once since the start nothing is known. With no
+clients' file every client hears 503 (`unread`), not that its key is wrong; with no pools' or keys' file a name that may mean
+something else hears the same (`Pick::Unsure`). There is no copy on the disk to start from: it would be one more file with the
+clients' keys, and it would let in a client taken out since.
 
 - Owns: the reading of the settings.
-- Key names: `Settings`, `SettingsFiles`, `Documents`, `Policy`, `Route`.
+- Key names: `Settings`, `SettingsFiles`, `SettingsSources`, `FollowedFile`, `Documents`, `Policy`, `Route`.
 
 ## `recorder.rs`, `rust/crates/files/src/journal.rs`
 
@@ -337,7 +345,9 @@ place against the account's `tokenUrl` by `CredentialVault`
 (`rust/crates/files/src/credential_vault.rs`): a lock per account serializes renewals
 across both processes, and the write re-reads the file under a document lock
 and writes it atomically, 0600. The vault is the file's one writer — the
-controller's key writes and restores go through it too. An account carries its
+controller's key writes and restores go through it too. A document that is there and does not read is written by neither:
+what it said last opens the providers, and no token is renewed, for the provider spends the old refresh token when it gives a
+new one (#769). An account carries its
 `accountType` (whether it is a ChatGPT subscription is the account's fact, not
 its address's) and the account whose limits it shares (`usageAccountId`).
 

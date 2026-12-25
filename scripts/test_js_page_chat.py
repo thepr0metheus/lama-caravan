@@ -53,15 +53,15 @@ const STEP = {
   againStarts: [{ ...ON, waits: { reason: "failed", error: "exit 1" } }, { ...holds("c1"), state: "starting", holders: [], next: "c2", since: 988 }],
   none: [{ goes: { card: null, reason: "none" }, cardFit: { takes: [], needMiB: 30720, refused: [{ card: 1, reason: "small", totalMiB: 24576 }] } }, holds("c1")],
 };
-const groupOf = (step, over = {}) => new OnDemandGroup({ id: "g1", hostId: "hotel", on: true, cards: [1], sliceMinutes: 2, waitSeconds: 10, heldBy: [],
+const groupOf = (step, over = {}, now = 1000) => new OnDemandGroup({ id: "g1", hostId: "hotel", on: true, cards: [1], sliceMinutes: 2, waitSeconds: 10, heldBy: [],
   cells: [cell("c1", "Qwen4", { ...ON, mark: "open", queue: { ...QUEUE, running: 1, lastDoneAt: 990 } }), cell("c2", "Qwen3.8", STEP[step][0])],
-  switch: { state: "steady", holders: [], next: null, since: null, lanes: [STEP[step][1]], history: [] }, ...over }, 1000);
+  switch: { state: "steady", holders: [], next: null, since: null, lanes: [STEP[step][1]], history: [] }, ...over }, now);
 
 const ANSWER = { mode: "text-chat", status: 200, text: "Hello! I am Qwen3.8.", ms: { first: 100, total: 600 }, tokens: { read: 20, written: 31 }, speed: { read: 300, written: 96.4 } };
 /** The page of the assembly c2 (and of c1 beside it, when the pin shows that one), its controller scripted by the pin. `step` names the reading
  *  of the group; `running` and `loading` are what the board's own reading says of the assembly: it answers, or its process is on the way. */
-const stand = ({ step = "busy", running = false, loading = false, over = {}, script = {}, vision = null, trial = false } = {}) => {
-  const s = { step, running, loading, over, wire: [], beacons: [], refreshed: 0, clock: 5_000_000, timers: new Map(), held: [], vision, trial };
+const stand = ({ step = "busy", running = false, loading = false, silent = false, meanwhile, over = {}, script = {}, vision = null, trial = false } = {}) => {
+  const s = { step, running, loading, silent, meanwhile, over, now: 1000, wire: [], beacons: [], refreshed: 0, clock: 5_000_000, timers: new Map(), held: [], vision, trial };
   const next = (list) => (list.length > 1 ? list.shift() : list[0]);
   const kindOf = (path, method) => (path === "/api/cell-talk" ? "straight" : path.endsWith("/cancel") ? "cancel" : method === "POST" ? "send" : "ask");
   const DEFAULTS = { send: { id: "m1", state: "waiting", waitedSeconds: 0 }, ask: { state: "waiting", waitedSeconds: 1 }, cancel: { state: "cancelled" }, straight: ANSWER };
@@ -76,7 +76,7 @@ const stand = ({ step = "busy", running = false, loading = false, over = {}, scr
   };
   let timers = 0;
   const messages = new CellMessages({ call, now: () => s.clock, every: (fn) => { s.timers.set(timers += 1, fn); return timers; }, stop: (id) => s.timers.delete(id),
-    beacon: (url, body) => { s.beacons.push([url, body]); return true; } });
+    beacon: (url, body) => { s.beacons.push([url, body]); return true; }, number: () => "m1" });
   s.chat = new CellChat({ call, messages });
   // What the page writes anew is one part of it (the board's own container); the reader's line stands beside it.
   s.doc = new Page("<main></main>"); s.doc.defaultView = new Page();
@@ -85,10 +85,10 @@ const stand = ({ step = "busy", running = false, loading = false, over = {}, scr
   s.doc.placed = (el) => { if (s.doc.brought.length > met) { met = s.doc.brought.length; s.low = 0; } return { top: 600, bottom: el.matches('[role="tablist"]') ? 600 : 900 + (el.matches("[data-cell-chat-wait], [data-cell-chat-send]") ? s.low : 0) }; };
   s.draws = (html) => { s.doc.querySelector("main").innerHTML = html; };
   // The assembly c2's talk, off the reading of this moment; c1 is the group's too, on its card. Off the group (`step` ""), neither has one.
-  const talk = (cellId) => { if (!s.step) return null; const g = groupOf(s.step, s.over); return OnDemandTalk.of(g, g.member(cellId), { running: cellId === "c1" || s.running, loading: s.loading }); };
-  s.chat.bind(s.doc, { format: (n) => n.toFixed(1), talk,
-    // `meanwhile`: what the groups say once they are read again after a message ended.
-    refresh: () => { s.refreshed += 1; if (s.meanwhile && !messages.of("c2")) s.step = s.meanwhile; } });
+  const talk = (cellId) => { if (!s.step) return null; const g = groupOf(s.step, s.over, s.now); return OnDemandTalk.of(g, g.member(cellId), { silent: s.silent, running: cellId === "c1" || s.running, loading: s.loading }); };
+  s.chat.bind(s.doc, { format: (n) => n.toFixed(1), talk, silent: () => s.silent,
+    // `meanwhile`: what the groups say once they are read again after a message ended; `late` — that reading is still on its way; `unread` — it did not come.
+    refresh: async () => { s.refreshed += 1; await s.late; if (s.unread) return false; if (s.meanwhile !== undefined && !messages.of("c2")) s.step = s.meanwhile; return true; } });
   const section = (cellId) => s.chat.html(cellId, { running: cellId === "c1" || s.running, carried: 8, model: cellId + ".gguf", vision: s.vision, trial: s.trial });
   // The Power step's block: its card with the tabs over it, in the one room that scrolls (launch-cell-stage.js).
   const block = (html) => `<input data-elsewhere><div data-build-stage class="launch-stage"><div class="launch-stage-list" data-stage-list><div class="stage-card"><div role="tablist"></div>${html}</div></div></div>`;
@@ -114,6 +114,10 @@ const stand = ({ step = "busy", running = false, loading = false, over = {}, scr
   /** What the talk is made of, from top to bottom, by its hooks. */
   s.order = () => s.hook("cell-chat").children.map((el) => el.getAttribute("data-t") || el.classes[0]);
   s.write = async (text = "2+2?") => { s.doc.type('[data-t="cell-chat-draft"]', text); s.doc.press('[data-t="cell-chat-send"]'); await settle(); return s; };
+  /** The page's next drawing, some seconds later, with what is known by then. */
+  s.later = (now = {}) => { Object.assign(s, now); s.chat.page.mounted(s.doc); return s; };
+  /** What a person whose message came back reads: over the field, why it came back, and the field. */
+  s.told = () => [s.words("cell-chat-over"), s.words("cell-chat-refused"), s.box()?.value ?? null];
   s.beat = async (times = 1) => { for (let i = 0; i < times; i += 1) { s.clock += 1000; for (const fn of [...s.timers.values()]) fn(); await settle(); } return s; };
   s.sent = () => s.wire.filter(([kind]) => kind !== "ask");
   s.voice = () => s.hook("cell-chat-status")?.textContent ?? null;
@@ -170,11 +174,11 @@ PINS = [
      '''await both(async () => { const s = stand(); s.chat.keep("c2", { attachments: [PICTURE] }); s.show(); await s.write("  2+2?  "); const took = s.refreshed; s.step = "noRoom"; s.show(); await s.beat(12);
         return { wire: s.sent(), took, state: s.state(), order: s.order(), log: seen(s.of(".cw-chat-turns")), wait: s.words("cell-chat-wait"), name: s.hook("cell-chat-wait").getAttribute("aria-label"),
           box: s.box(), send: s.hook("cell-chat-send").disabled, pick: s.of("[data-cell-chat-file]").disabled, clear: s.hook("cell-chat-clear") }; })''',
-     json.dumps({"ru": {"wire": [["send", {"cellId": "c2", "mode": "text-chat", "text": "2+2?", "history": [], "attachments": [{"name": "cat.png", "type": "image/png", "data": "UklGRg=="}]}]],
+     json.dumps({"ru": {"wire": [["send", {"cellId": "c2", "mode": "text-chat", "text": "2+2?", "history": [], "attachments": [{"name": "cat.png", "type": "image/png", "data": "UklGRg=="}], "id": "m1"}]],
                         "took": 1, "state": "waiting", "order": ["cw-lead", "cw-chat-turns", "cell-chat-wait", "cell-chat-draft", "cw-chat-foot"], "log": "2+2?",
                         "wait": "Сообщение ждёт очереди · 1 с Отменить Перестановка на GPU 1 · после ответа Qwen4 и 10 с тишины отрезок 2:00 прошёл ответ Qwen4 загрузка ≈25 с",
                         "name": "Сообщение ждёт очереди", "box": {"value": "", "shut": True}, "send": True, "pick": True, "clear": None},
-                 "en": {"wire": [["send", {"cellId": "c2", "mode": "text-chat", "text": "2+2?", "history": [], "attachments": [{"name": "cat.png", "type": "image/png", "data": "UklGRg=="}]}]],
+                 "en": {"wire": [["send", {"cellId": "c2", "mode": "text-chat", "text": "2+2?", "history": [], "attachments": [{"name": "cat.png", "type": "image/png", "data": "UklGRg=="}], "id": "m1"}]],
                         "took": 1, "state": "waiting", "order": ["cw-lead", "cw-chat-turns", "cell-chat-wait", "cell-chat-draft", "cw-chat-foot"], "log": "2+2?",
                         "wait": "The message waits its turn · 1 s Cancel Swap on GPU 1 · after Qwen4 answers and 10 s of quiet slice of 2:00 over Qwen4 answers loading ≈25 s",
                         "name": "The message waits its turn", "box": {"value": "", "shut": True}, "send": True, "pick": True, "clear": None}}, ensure_ascii=False),
@@ -375,6 +379,20 @@ PINS = [
                         "waitsForMemory": ["The message is cancelled. The text is in the field again.", "2+2?"]}}, ensure_ascii=False),
      "отмена разошлась со стартом: страница о нём ещё не знала, перечитала группы — и строка говорит, что модель всё равно встанет, если её процесс уже загружается"),
 
+    ("a_start_seen_seconds_later_is_said_of_a_cancel", "",
+     '''await both(async () => { const cancelled = async () => { const s = stand(); await s.write(); s.later({ step: "starting" }); s.doc.press('[data-t="cell-chat-cancel"]'); await settle(); return s; }; const why = (s) => s.words("cell-chat-refused");
+        const s = await cancelled(); const line = [why(s)]; line.push(why(s.later({ loading: true, now: 1004 }))); line.push(why(s.later({ step: "on", loading: false, running: true, now: 1030 })));
+        // The start of before went with the message; minutes later somebody else writes to the model.
+        const other = await cancelled(); other.later({ step: "busy", now: 1002 }); const later = STEP.starting; STEP.starting = [{ ...later[0], waits: { ...later[0].waits, since: 1200 } }, { ...later[1], since: 1200 }];
+        try { return { line, other: why(other.later({ step: "starting", loading: true, now: 1210 })) }; } finally { STEP.starting = later; } })''',
+     json.dumps({"ru": {"line": ["Сообщение отменено. Текст снова в поле."] + ["Сообщение отменено. Модель уже встаёт на карту и уступит её по правилу. Текст снова в поле."] * 2,
+                        "other": "Сообщение отменено. Текст снова в поле."},
+                 "en": {"line": ["The message is cancelled. The text is in the field again."]
+                        + ["The message is cancelled. The model is already coming onto the card, and gives it up by the group's rule. The text is in the field again."] * 2,
+                        "other": "The message is cancelled. The text is in the field again."}}, ensure_ascii=False),
+     "#772: «Отменить» в первые секунды старта, когда процесса ещё не видно: строка молчала о том, что модель всё равно придёт, хотя это видно через 3,5 с. Теперь слова встают, как только старт виден,"
+     " и больше не уходят; negative: старт, начатый позже отмены, — чужой, и об этом сообщении он ничего не говорит"),
+
     ("written_to_again_after_a_failed_start", "",
      """await both(async () => { const seen = {}; for (const step of ["againClears", "againStarts"]) { const s = stand({ loading: step === "againStarts" }); await s.write(); s.step = step; s.chat.page.mounted(s.doc); const row = s.words("cell-chat-wait");
         s.doc.press('[data-t="cell-chat-cancel"]'); await settle(); seen[step] = [row, s.words("cell-chat-refused")]; } return seen; })""",
@@ -402,9 +420,9 @@ PINS = [
           failed: [{ state: "refused", reason: "failed", error: "exit 1." }, "failed"], none: [{ state: "refused", reason: "failed", error: "No card of the group takes c2" }, "none"],
           limit: [{ state: "refused", reason: "limit", error: "waited", limitSeconds: 3300 }], shortLimit: [{ state: "refused", reason: "limit", error: "waited", limitSeconds: 45 }],
           removed: [{ state: "refused", reason: "removed", error: "x" }], deleted: [{ state: "refused", reason: "deleted", error: "x" }], left: [{ state: "refused", reason: "left", error: "x" }],
-          silent: [{ state: "refused", reason: "silent", error: "the machine m1 does not report" }], cell: [{ state: "refused", reason: "cell", error: "the scout did not answer" }], model: [{ state: "done", answer: { status: 500, error: "image input is not supported" } }],
+          silent: [{ state: "refused", reason: "silent", error: "the machine m1 does not report" }, "busy", { silent: true }], cell: [{ state: "refused", reason: "cell", error: "the scout did not answer" }], model: [{ state: "done", answer: { status: 500, error: "image input is not supported" } }],
           unknown: [{ state: "unknown" }], newer: [{ state: "refused", reason: "eclipse", error: "the sun is out" }], noDoor: [refusal(404, "no such door")] };
-        for (const [name, [end, at]] of Object.entries(ENDS)) { const s = await ends(end, { at }); words[name] = s.words("cell-chat-refused");
+        for (const [name, [end, at, more]] of Object.entries(ENDS)) { const s = await ends(end, { at, ...more }); words[name] = s.words("cell-chat-refused");
           if (s.box().value !== "2+2?" || s.box().shut || s.hook("cell-chat-turn") || s.hook("cell-chat-wait") || s.sent().length !== 1) words[name] = [words[name], s.box(), s.all(), s.sent()]; }
         return words; })''',
      json.dumps({"ru": {"failed": "Модель не запустилась: exit 1. Текст снова в поле.",
@@ -427,6 +445,60 @@ PINS = [
                         "unknown": "The caravan does not remember this message: it was restarted, or the page slept too long. The text is in the field again.",
                         "newer": "The model did not answer: the sun is out. The text is in the field again.", "noDoor": "The controller did not take the message: no such door. The text is in the field again."}}, ensure_ascii=False),
      "Т6 и ловушка 7: у каждого конца свои слова на языке страницы, текст снова в поле, вопроса в истории нет, второй раз страница сама не отправляет"),
+
+    ("why_nobody_could_be_written_to_goes_with_its_cause", "",
+     '''await both(async () => { const nobody = { send: [refusal(409, "the on-demand group g1 is off")], straight: [refusal(409, "c2 is not running on m1: start it first")] };
+        const s = stand({ script: nobody }); let read; s.late = new Promise((done) => { read = done; }); await s.write(); const seen = () => { const [over, why, text] = s.told(); return [over?.split(". ")[0] ?? null, why, text]; };
+        const off = { before: seen() }; s.meanwhile = ""; read(); await settle(); s.later(); off.known = seen(); s.later({ step: "busy" }); off.on = seen(); s.later({ step: "" }); off.offAgain = seen();
+        // Switched off and on between two readings: the page never saw it off. And a reading that did not come says nothing new.
+        const quick = stand({ script: nobody }); quick.meanwhile = "busy"; await quick.write(); const lost = stand({ script: nobody }); lost.unread = true; await lost.write(); lost.later();
+        const silent = await ends({ state: "refused", reason: "silent", error: "x" }, { silent: true }); const dumb = [silent.told()]; dumb.push(silent.later({ silent: false }).told()[1]);
+        // An assembly of no group, sent through the queue by the straight door: there is no group to say that the machine is back.
+        const alone = stand({ step: "", running: true, silent: true, script: { straight: [refusal(409, "it restarts", { key: "cellTalkRestarting" })], ask: [{ state: "refused", reason: "silent", error: "x" }] } });
+        await alone.write(); await alone.beat(); const own = [alone.told()[1]]; own.push(alone.later({ silent: false }).told()[1]);
+        return { off, quick: quick.told()[1], lost: lost.told()[1], dumb, own }; })''',
+     json.dumps({code: {"off": {"before": [stands, nobody, "2+2?"], "known": [None, nobody, "2+2?"], "on": [stands, None, "2+2?"], "offAgain": [None, None, "2+2?"]},
+                        "quick": None, "lost": nobody, "dumb": [[None, silent, "2+2?"], None], "own": [silent, None]}
+                 for code, stands, nobody, silent in (
+                     ("ru", "Модель стоит", "Группу по запросу только что выключили, или сборку убрали из неё. Поставить модель на карту сейчас некому. Текст снова в поле.",
+                      "Машина не на связи, модели на ней сейчас не меняются. Текст снова в поле."),
+                     ("en", "The model is stopped", "The on-demand group was just switched off, or the assembly was taken out of it. Nobody puts the model on a card now. The text is in the field again.",
+                      "The machine does not answer: no model on it changes now. The text is in the field again."))}, ensure_ascii=False),
+     "#772: слова «Поставить модель на карту сейчас некому» стояли рядом с «Напишите ей, и Караван сам поставит её»: отказ говорит о том, что сейчас, и уходит вместе с причиной — группа снова включена, машина"
+     " снова отвечает. Он стоит, пока страница знает только старое чтение групп; ушедший не возвращается; negative: чтение не пришло — слова на месте"),
+
+    ("one_reason_is_said_once", "",
+     '''await both(async () => { const failed = (error, key) => ({ state: "refused", reason: "failed", error, ...(key ? { key } : {}) }); const seen = {};
+        const tail = " — no other assembly leaves the card for it again with these settings: change them, or switch the group off and on";
+        const at = async (end, more) => { const s = await ends(end, more); return s.told(); }; const kept = STEP.failed, busy = STEP.busy;
+        const group = (waits, more = {}) => { STEP.failed = [{ ...kept[0], waits: { reason: "failed", ...waits }, ...more }, kept[1]]; };
+        try { group({ error: "CUDA out of memory" }); const s = await ends(failed("CUDA out of memory"), { at: "failed" }); seen.failed = s.told(); s.chat.clear("c2", s.doc); seen.cleared = s.told();
+          seen.another = await at(failed("the machine refused it"), { at: "failed" }); group({ error: "c2 was stopped while it was loading", stopped: true }); seen.stopped = await at(failed("c2 was stopped while it was loading", "onDemandWhyStopped"), { at: "failed" });
+          group({ error: "CUDA out of memory" }, { place: { card: 1, leaves: [], at: null, why: "failed", alone: false } }); seen.barred = await at(failed("CUDA out of memory" + tail), { at: "failed" });
+          STEP.busy = [{ ...GIVES, waits: { reason: "failed", error: "CUDA out of memory" } }, holds("c1")]; seen.triedAgain = await at(failed("CUDA out of memory"), { at: "busy" }); } finally { STEP.failed = kept; STEP.busy = busy; }
+        seen.none = await at(failed("No card of the group takes c2"), { at: "none" }); return Object.fromEntries(Object.entries(seen).map(([name, [over, why]]) => [name, [over, why]])); })''',
+     json.dumps({"ru": {"failed": [None, "Модель не запустилась: CUDA out of memory. Текст снова в поле."], "cleared": ["Прошлый старт не вышел: CUDA out of memory.", None],
+                        "another": ["Прошлый старт не вышел: CUDA out of memory.", "Модель не запустилась: the machine refused it. Текст снова в поле."],
+                        "stopped": [None, "Модель не запустилась: остановлена, пока загружалась. Текст снова в поле."],
+                        "barred": ["Караван больше не снимает ради неё другие модели. Поменяйте её настройки или выключите и включите группу.", "Модель не запустилась: CUDA out of memory. Текст снова в поле."],
+                        "triedAgain": ["Модель стоит. Напишите ей, и Караван сам поставит её на GPU 1. Сейчас на карте Qwen4. Она закончит свои ответы и уступит карту. Старт ≈25 с.",
+                                       "Модель не запустилась: CUDA out of memory. Текст снова в поле."],
+                        "none": [None, "Модель не помещается на карту: на GPU 1 24 ГиБ, а ей нужно 30 ГиБ. Текст снова в поле."]},
+                 "en": {"failed": [None, "The model did not start: CUDA out of memory. The text is in the field again."], "cleared": ["The last start failed: CUDA out of memory.", None],
+                        "another": ["The last start failed: CUDA out of memory.", "The model did not start: the machine refused it. The text is in the field again."],
+                        "stopped": [None, "The model did not start: stopped while it was loading. The text is in the field again."],
+                        "barred": ["The caravan takes no other model off for it any more. Change its settings, or switch the group off and on.", "The model did not start: CUDA out of memory. The text is in the field again."],
+                        "triedAgain": ["The model is stopped. Write to it, and the caravan puts it on GPU 1 itself. Qwen4 is on the card now. It finishes its answers and gives the card up. A start takes ≈25 s.",
+                                       "The model did not start: CUDA out of memory. The text is in the field again."],
+                        "none": [None, "The model does not fit on the card: GPU 1 has 24 GiB, and it needs 30 GiB. The text is in the field again."]}}, ensure_ascii=False),
+     "#772: причина стояла дважды — над полем «Прошлый старт не вышел: …» и под ним «Модель не запустилась: …». Говорит её строка сообщения, слова над полем — остальное; negative: у группы другая причина — видны обе; строку убрали — причина снова над полем"),
+
+    ("pictures_alone_come_back_as_files", "",
+     '''await both(async () => { const back = async (text) => { const s = stand(); s.chat.keep("c2", { attachments: [PICTURE] }); s.show(); await s.write(text); s.doc.press('[data-t="cell-chat-cancel"]'); await settle(); return [s.words("cell-chat-refused"), s.box().value, s.chat.of("c2").attachments.length]; };
+        return [await back(""), await back("2+2?")]; })''',
+     json.dumps({"ru": [["Сообщение отменено. Файлы снова в поле.", "", 1], ["Сообщение отменено. Текст и файлы снова в поле.", "2+2?", 1]],
+                 "en": [["The message is cancelled. The files are in the field again.", "", 1], ["The message is cancelled. The text and the files are in the field again.", "2+2?", 1]]}, ensure_ascii=False),
+     "#772: отправлены одни картинки, без текста, — «Текст и файлы снова в поле» было неправдой"),
 
     ("a_refusal_does_not_look_like_a_cancel", "",
      '''await (async () => { const look = async (end) => (await ends(end)).hook("cell-chat-refused").classes; return [await look({ state: "refused", reason: "off" }), await look({ state: "unknown" }), await look({ state: "cancelled" })]; })()''',
@@ -486,12 +558,24 @@ PINS = [
      "[true, false, true, true, false, false]", "страницу можно рисовать под курсором разговора, но не посреди слова, которое набирают через метод ввода; поле, которое всё же написали заново, страницу не держит;"
      " negative: чужое поле страница не возвращает"),
 
+    ("a_word_half_made_holds_the_block", "",
+     '''await (async () => { const { MachineModels } = await j("machine-models.js"), { CELL_CHAT } = await j("cell-chat.js"); const doc = new Page("<main></main>"); doc.defaultView = new Page(); CELL_CHAT.page.bind(doc);
+        const block = (words) => `<div data-t="machine-build" data-t-id="c2"><p>${words}</p><textarea data-cell-chat-draft="c2"></textarea></div>`; const main = doc.querySelector("main"), field = () => doc.querySelector("textarea"), words = () => seen(doc.querySelector("p"));
+        main.innerHTML = block("runs"); const build = { rendered: block("runs"), parts: null, carry: null, mounted() {} };
+        const patch = (said) => { MachineModels.prototype.patchBuild.call({ build, map: { plan: null }, buildRailHtml: () => (build.rendered = block(said)) }, main, () => {}); return words(); };
+        const first = field(); doc.fire("compositionstart", { target: first }); const half = [patch("stands"), field() === first]; doc.fire("compositionend", { target: first }); const done = [patch("stands"), field() === first];
+        // The field went with a whole drawing in the middle of a word: nobody tells of its end, and the block does not wait for it for ever.
+        doc.fire("compositionstart", { target: field() }); main.innerHTML = build.rendered; return { half, done, gone: patch("runs") }; })()''',
+     '{"half": ["runs", true], "done": ["stands", false], "gone": "runs"}',
+     "#772: модель ушла с карты, пока человек набирает слово методом ввода: страница писала блок заново и ломала слово. Теперь блок ждёт конца слова, как ждёт его рисунок всей страницы, и рисуется со"
+     " следующим чтением; negative: поле пропало посреди слова — блок не ждёт вечно"),
+
     ("what_was_typed_meanwhile_is_kept", "",
      '''await (async () => { const s = stand({ script: { ask: [{ state: "unknown" }] } }); await s.write("the first"); s.chat.draft("c2", "and the second"); s.chat.keep("c2", { attachments: [{ ...PICTURE, name: "new.png" }] }); await s.beat();
         const t = stand({ script: { ask: [{ state: "unknown" }] } }); t.chat.keep("c2", { attachments: [PICTURE] }); await t.write(""); t.chat.keep("c2", { attachments: [{ ...PICTURE, name: "new.png" }] }); await t.beat();
         return [s.box().value, s.words("cell-chat-refused"), t.box().value, t.chat.of("c2").attachments.map((a) => a.name), t.words("cell-chat-refused")]; })()''',
      '''["the first\\nand the second", "The caravan does not remember this message: it was restarted, or the page slept too long. The text is in the field again.", "", ["cat.png", "new.png"],
-        "The caravan does not remember this message: it was restarted, or the page slept too long. The text and the files are in the field again."]''',
+        "The caravan does not remember this message: it was restarted, or the page slept too long. The files are in the field again."]''',
      "Т4–Т6: возвращённый текст встаёт перед набранным после него, картинки складываются — ничего не потеряно"),
 
     ("the_next_send_takes_the_line_away", "",
@@ -501,13 +585,20 @@ PINS = [
      '''{"line": true, "sent": [null, 2, "2+2?"], "cleared": [null, "2+2?"]}''', "причина стоит до следующей отправки или до «Очистить разговор»; набранное очистка не трогает"),
 
     ("the_controller_did_not_take_it", "",
-     '''await both(async () => { const say = async (err) => { const s = stand({ script: { send: [err] } }); await s.write(); return [s.words("cell-chat-refused"), s.box().value, s.hook("cell-chat-wait"), s.timers.size]; };
+     '''await both(async () => { const say = async (err) => { const s = stand({ script: { send: [err], ask: [{ state: "unknown" }] } }); await s.write(); return [s.words("cell-chat-refused"), s.box().value, s.words("cell-chat-wait"), s.timers.size]; };
         return { full: await say(refusal(503, "32 messages are under way", { key: "pageTalkFull", params: { count: "32" } })), net: await say(new TypeError("Failed to fetch")) }; })''',
      json.dumps({"ru": {"full": ["Контроллер не взял сообщение: Уже ждут или получают ответ сообщений со страниц машин: 32. Отмените одно из них или подождите. Текст снова в поле.", "2+2?", None, 0],
                         "net": ["Контроллер не взял сообщение: Failed to fetch. Текст снова в поле.", "2+2?", None, 0]},
                  "en": {"full": ["The controller did not take the message: Messages from the machines' pages that wait or are answered already: 32. Cancel one of them, or wait. The text is in the field again.", "2+2?", None, 0],
                         "net": ["The controller did not take the message: Failed to fetch. The text is in the field again.", "2+2?", None, 0]}}, ensure_ascii=False),
-     "список сообщений полон (503 pageTalkFull) — слова на языке страницы, сеть пропала — слова браузера; текст снова в поле"),
+     "список сообщений полон (503 pageTalkFull) — слова на языке страницы, сеть пропала и сообщения у контроллера нет — слова браузера; текст снова в поле"),
+
+    ("the_answer_was_lost_and_the_message_waits", "",
+     '''await (async () => { const s = stand({ script: { send: [new TypeError("Failed to fetch")], ask: [{ state: "waiting", waitedSeconds: 3 }, { state: "done", waitedSeconds: 4, answer: ANSWER }] } }); await s.write();
+        const waits = [s.hook("cell-chat-wait")?.getAttribute("data-t-state"), s.hook("cell-chat-refused"), s.box()]; await s.beat(); return { waits, end: seen(s.of(".cw-chat-turns")), sent: s.sent().length, box: s.box() }; })()''',
+     '''{"waits": ["queue", null, {"value": "", "shut": true}],
+        "end": "2+2? Hello! I am Qwen3.8. waited 4 s in the queue \\u00b7 tokens: 31 \\u00b7 writing 96.4 t/s \\u00b7 reading 300.0 t/s \\u00b7 0.6 s", "sent": 1, "box": {"value": "", "shut": false}}''',
+     "ответ на «Отправить» потерялся, а сообщение у контроллера: страница не говорит «не взял» и не возвращает текст, сообщение ждёт и получает ответ, второго никто не отправлял (#772)"),
 
     # ─────────────────────────────── ловушка 4: the language switched
     ("another_language_at_any_moment", "",
@@ -535,7 +626,7 @@ PINS = [
         return { member: (await kinds({ script: { ask: done } }))[0], onItsCard: (await kinds({ step: "on", running: true, script: { ask: done } }))[0], outside: (await kinds({ step: "", running: true }))[0],
           leftTheCard: (await kinds({ step: "", running: true, script: { straight: [gone], ask: done } })), switchedOff: (await kinds({ script: { send: [noQueue] } }))[0],
           neither: await kinds({ step: "", running: true, script: { straight: [gone], send: [noQueue] } }),
-          offAndStands: await kinds({ script: { send: [refusal(409, "the on-demand group g1 is off")], straight: [refusal(409, "c2 is not running on m1: start it first")] } }),
+          offAndStands: await kinds({ meanwhile: "", script: { send: [refusal(409, "the on-demand group g1 is off")], straight: [refusal(409, "c2 is not running on m1: start it first")] } }),
           offAndBroken: (await kinds({ script: { send: [noQueue], straight: [refusal(502, "c2 gave no answer")] } }))[1] }; })()''',
      '''{"member": ["send"], "onItsCard": ["send"], "outside": ["straight"],
         "leftTheCard": [["straight", "send"], null, "2+2? Hello! I am Qwen3.8. waited 9 s in the queue \\u00b7 tokens: 31 \\u00b7 writing 96.4 t/s \\u00b7 reading 300.0 t/s \\u00b7 0.6 s", ""], "switchedOff": ["send", "straight"],
@@ -547,7 +638,7 @@ PINS = [
      " Т10: сборка вне группы пишется прежней ручкой, и отказ стоит в разговоре, как раньше"),
 
     ("nobody_puts_the_model_on_a_card", "",
-     '''await both(async () => { const s = stand({ script: { send: [refusal(409, "the on-demand group g1 is off")], straight: [refusal(409, "c2 is not running on m1: start it first")] } });
+     '''await both(async () => { const s = stand({ meanwhile: "", script: { send: [refusal(409, "the on-demand group g1 is off")], straight: [refusal(409, "c2 is not running on m1: start it first")] } });
         await s.write(); return [s.words("cell-chat-refused"), s.hook("cell-chat-refused")?.dataset.tState, s.box().value, s.hook("cell-chat-turn")]; })''',
      json.dumps({"ru": ["Группу по запросу только что выключили, или сборку убрали из неё. Поставить модель на карту сейчас некому. Текст снова в поле.", "nobody", "2+2?", None],
                  "en": ["The on-demand group was just switched off, or the assembly was taken out of it. Nobody puts the model on a card now. The text is in the field again.", "nobody", "2+2?", None]},
@@ -653,6 +744,14 @@ PINS = [
      '''await (async () => { const s = stand(); const pick = s.of("[data-cell-chat-file]"); globalThis.FileReader = class { readAsDataURL(file) { this.result = `data:${file.type};base64,QQ==`; this.onload(); } }; pick.files = [{ name: "a.png", type: "image/png", size: 1 }]; pick.value = "C:\\\\a.png";
         s.doc.fire("change", { target: pick }); await settle(); return [s.chat.of("c2").attachments.map((a) => a.name), pick.value, s.of("[data-cell-chat-file]") === pick]; })()''',
      '[["a.png"], "", true]', "выбор файла теперь остаётся на странице, поэтому его значение сбрасывается: ту же картинку можно приложить снова"),
+
+    ("a_picture_picked_while_the_page_was_drawn", "",
+     '''await (async () => { globalThis.FileReader = class { readAsDataURL(file) { this.result = `data:${file.type};base64,QQ==`; this.onload(); } }; const s = stand(); const input = () => s.of("[data-cell-chat-file]"), files = () => s.chat.of("c2").attachments.map((a) => a.name);
+        const choose = async (pick, name) => { pick.files = [{ name, type: "image/png", size: 1 }]; s.doc.fire("change", { target: pick }); pick.onchange?.({ target: pick }); await settle(); return [pick === input(), files(), s.doc.querySelectorAll(".cw-attach-thumb").length]; };
+        const pick = input(); s.doc.press("[data-cell-chat-file]"); s.doc.press("[data-cell-chat-file]"); s.drawn(); const under = await choose(pick, "a.png"); s.doc.press("[data-cell-chat-file]"); return [under, await choose(input(), "b.png")]; })()''',
+     '[[false, ["a.png"], 1], [true, ["a.png", "b.png"], 2]]',
+     "#772: пока открыто окно выбора файла, страница рисует разговор заново, и ответ окна приходит полю, которого на странице уже нет: картинка не прикладывалась, и страница молчала."
+     " Теперь прикладывается, один раз, сколько бы раз окно ни открывали; negative: поле на месте — картинка тоже приложена один раз"),
 
     ("a_trial_waits_too", "",
      '''await both(async () => { const s = stand({ trial: true }); const over = s.words("cell-chat-over").split(".")[0]; const lead = seen(s.of(".cw-lead")) === I.t("cwChatTrial"); await s.write(); return [over, lead, s.of("[data-cell-chat-file]"), s.words("cell-chat-wait").split(" · ")[0], s.sent()[0][0]]; })''',

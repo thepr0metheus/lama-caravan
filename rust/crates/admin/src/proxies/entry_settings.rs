@@ -21,14 +21,25 @@ impl PortDoor {
         Some(!(host == "localhost" || host == "::1" || host.starts_with("127.")))
     }
 
+    /// What the proxy wrote last, however long ago.
+    fn said(app: &App) -> Option<Value> {
+        let raw = std::fs::read(&app.paths.agent_proxy_state_file).ok()?;
+        serde_json::from_slice(&raw).ok().filter(Value::is_object)
+    }
+
     /// What the proxy says now; `None` when it says nothing, or stopped saying it.
     pub fn open(app: &App) -> Option<bool> {
-        let raw = std::fs::read(&app.paths.agent_proxy_state_file).ok()?;
-        let payload: Value = serde_json::from_slice(&raw).ok()?;
-        if !payload.is_object() || !ProxyHeartbeat::fresh(payload.get("time"), app.now()) {
+        let said = Self::said(app)?;
+        if !ProxyHeartbeat::fresh(said.get("time"), app.now()) {
             return None;
         }
-        Self::opens(payload.get("listenHost"))
+        Self::opens(said.get("listenHost"))
+    }
+
+    /// The port the proxy listened on when it wrote last.
+    pub fn last_port(app: &App) -> Option<i64> {
+        let said = Self::said(app)?;
+        EntryDoor::clean(Some(&json!({"port": said.get("listenPort")}))).get("port").and_then(Value::as_i64)
     }
 }
 

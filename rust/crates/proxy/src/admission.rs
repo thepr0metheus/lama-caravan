@@ -6,7 +6,7 @@ use crate::proxy::Proxy;
 use crate::queue::Slot;
 use crate::record::RequestRecord;
 use crate::stop::Ending;
-use rules::{LeaveTo, MachineOutput, OnDemandMark, OnDemandState, Policy, QueueLeave};
+use rules::{EntryRefusal, LeaveTo, MachineOutput, OnDemandMark, OnDemandState, Policy, QueueLeave};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -18,6 +18,16 @@ pub struct Admission<'a> {
     leave: QueueLeave,
     places: u32,
     client_timeout: i64,
+}
+
+/// What a request's model says at one turn of its wait.
+struct Turn {
+    /// Its mark: it is an assembly of a group, or moves to another engine.
+    mark: Option<OnDemandMark>,
+    /// Nobody is let in to it now: another has the card, it loads, or its output is gone.
+    held: bool,
+    /// And that cannot change: the file its mark comes by does not read, so there is nothing to wait for (issue #769).
+    stuck: bool,
 }
 
 impl<'a> Admission<'a> {
@@ -72,12 +82,12 @@ impl<'a> Admission<'a> {
 
     /// A vanished output cannot admit a request to its previous port. It also cannot renew an engine move's
     /// unlimited hold: the ordinary queue limit and the next pool row apply, as for a missing group member.
-    fn on_demand_now(proxy: &Proxy, output: &MachineOutput) -> (Option<OnDemandMark>, bool) {
+    fn on_demand_now(proxy: &Proxy, output: &MachineOutput) -> Turn {
         let settings = proxy.settings.current();
         let found = settings.models.output(&output.id).and_then(|output| output.machine.as_ref());
-        let Some(machine) = found else { return (None, true) };
-        let held = machine.on_demand.as_ref().is_some_and(|mark| mark.state == OnDemandState::Held);
-        (machine.on_demand.clone(), held)
+        let mark = found.and_then(|machine| machine.on_demand.clone());
+        let held = found.is_none() || mark.as_ref().is_some_and(|mark| mark.state == OnDemandState::Held);
+        Turn { mark, held, stuck: held && settings.stale }
     }
 
     /// The request's line in the journal and on the board.
@@ -136,7 +146,7 @@ impl<'a> Admission<'a> {
                 self.keep_alive(client, elapsed)?;
             }
             self.tell_board(&leave, seat.position(), started, elapsed_ms);
-            let (turn, held) = Self::on_demand_now(self.proxy, self.output);
+            let Turn { mark: turn, held, stuck } = Self::on_demand_now(self.proxy, self.output);
             if let Some((why, kind)) = turn.as_ref().and_then(OnDemandMark::refusal) {
                 self.note(kind, Some(entry), json!({"queuedMs": elapsed_ms, "error": why}));
                 let left = turn.as_ref().and_then(|mark| mark.after.retry_at).map(|at| (at as f64 - now).ceil());
@@ -151,7 +161,7 @@ impl<'a> Admission<'a> {
                 self.note("admitted", Some(entry), json!({"queuedMs": elapsed_ms}));
                 return Ok((slot, elapsed_ms));
             }
-            if !moving && leave.due(elapsed) {
+            if stuck || (!moving && leave.due(elapsed)) {
                 if leave.to == LeaveTo::Next && way_on() {
                     self.note("queue_yield", Some(entry), json!({"queuedMs": elapsed_ms}));
                     return Err(Ending::Yielded(elapsed_ms));
@@ -160,6 +170,9 @@ impl<'a> Admission<'a> {
                     // Its pool has nowhere to go any more: the limit holds, from the start of the wait.
                     leave = leave.without_way();
                     continue;
+                }
+                if stuck {
+                    return Err(Ending::Refused(EntryRefusal::settings_unreadable()));
                 }
                 self.note("queue_limit", Some(entry), json!({"queuedMs": elapsed_ms}));
                 return Err(Self::limit_reached(&leave));
@@ -249,9 +262,9 @@ mod tests {
         let held = output(&proxy);
         let mut queued = held.clone();
         queued.on_demand = None;
-        assert_eq!(Admission::on_demand_now(&proxy, &queued).0.map(|mark| mark.state), Some(OnDemandState::Held));
+        assert_eq!(Admission::on_demand_now(&proxy, &queued).mark.map(|mark| mark.state), Some(OnDemandState::Held));
         assert!(!Admission::has_room(&proxy, &held, &Policy::read(None)), "negative: no place while another has the card");
-        let now = |proxy: &Proxy| Admission::on_demand_now(proxy, &held).0.map(|mark| mark.state);
+        let now = |proxy: &Proxy| Admission::on_demand_now(proxy, &held).mark.map(|mark| mark.state);
         assert_eq!(now(&proxy), Some(OnDemandState::Held));
         std::thread::sleep(Duration::from_millis(20));
         write(&file, &json!({"group": "g1", "state": "open"}));
@@ -337,6 +350,47 @@ mod tests {
         (ended, taken)
     }
 
+    /// How the wait of a request to `mark`ed `a` ends when the file its mark comes by stops reading `after` it began; its pool has a row ready when `row`.
+    fn wait_as_the_file_breaks(name: &str, mark: &Value, after: Duration, row: bool) -> Result<(), Ending> {
+        let (proxy, file) = proxy(name, mark);
+        let output = output(&proxy);
+        let (record, mut client, _near) = waiting(&proxy);
+        let (limit, to) = (Some(20.0), if row { LeaveTo::Next } else { LeaveTo::Refuse });
+        let admission = Admission::new(&proxy, &record, &output, &Policy::read(None), QueueLeave { after: limit, to, limit });
+        let began = std::time::Instant::now();
+        let ended = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(after);
+                std::fs::write(&file, "{\"routes\": [],}").unwrap();
+            });
+            // The first turn of a request that comes after the break is after it.
+            std::thread::sleep(if after.is_zero() { Duration::from_millis(100) } else { Duration::ZERO });
+            admission.wait(&mut client, &|| row).map(|_| ())
+        });
+        assert!(began.elapsed() < Duration::from_secs(10), "{name}: long before its limit of 20 s");
+        drop(std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()));
+        ended
+    }
+
+    /// Until the file is repaired no mark in it changes: a request that waits for one hears so at once (issue #769), or goes on to the next row of its
+    /// pool. One to the assembly on the card goes in as before.
+    #[test]
+    fn a_request_held_by_a_file_that_does_not_read_is_not_kept_waiting() {
+        let (held, open) = (json!({"group": "g1", "state": "held"}), json!({"group": "g1", "state": "open"}));
+        for (name, after) in [("came-after-the-break", Duration::ZERO), ("waited-before-it", Duration::from_millis(400))] {
+            let Err(Ending::Refused(refusal)) = wait_as_the_file_breaks(name, &held, after, false) else {
+                panic!("{name}: it was let in, or told of another thing");
+            };
+            let words = (refusal.error.status, refusal.error.message.as_str());
+            assert_eq!(words, (503, "The caravan cannot read its settings now. Try again later."), "{name}");
+        }
+        assert!(matches!(wait_as_the_file_breaks("row-ready", &held, Duration::ZERO, true), Err(Ending::Yielded(_))));
+        assert!(wait_as_the_file_breaks("on-the-card", &open, Duration::ZERO, false).is_ok(), "its mark says what is so");
+        let moving = json!({"group": OnDemandMark::MOVE, "state": "held"});
+        let ended = wait_as_the_file_breaks("moving", &moving, Duration::ZERO, false);
+        assert!(matches!(ended, Err(Ending::Refused(_))), "a move's hold has no limit, and is as stuck");
+    }
+
     #[test]
     fn a_request_to_a_held_assembly_waits_its_turn_and_takes_no_place_meanwhile() {
         let held = json!({"group": "g1", "state": "held"});
@@ -415,7 +469,8 @@ mod tests {
     #[test]
     fn an_output_of_no_group_is_none_of_this() {
         let (proxy, file) = proxy("plain", &Value::Null);
-        assert_eq!(Admission::on_demand_now(&proxy, &output(&proxy)), (None, false), "negative: no mark, no hold");
+        let turn = Admission::on_demand_now(&proxy, &output(&proxy));
+        assert_eq!((turn.mark, turn.held, turn.stuck), (None, false, false), "negative: no mark, no hold");
         drop(std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()));
     }
 }

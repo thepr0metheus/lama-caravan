@@ -22,7 +22,7 @@ export class EngineStage {
   /** A saved build's step (`view`: MachineBuild.cellView). */
   static savedHtml(view) {
     const step = view.nodes.engine, { builder: b } = view;
-    const note = step.runner && LaunchWorkspace.enginePart(step.runner, view.engineRows, view.notes, { editable: !!b.admin?.() });
+    const note = step.runner && EngineStage.notePart(view, step.runner);
     return EngineStage.factsHtml(step, { builder: b, via: view.details?.via || "", end: EngineStage.endsHtml(EngineStage.paramsHtml(step.runner)) })
       + StageParts.cardHtml([EngineStage.versionsPart(step, b.host), note, StageChange.part(t("stageChangeEngine"), view)].filter(Boolean), 'data-t="machine-build-engine-card"');
   }
@@ -42,8 +42,14 @@ export class EngineStage {
    *  (BuildIdGrid.hint). */
   static linePart(view) {
     const { builder: b } = view;
-    return EngineStage.shutPart(b) || (b.runner ? LaunchWorkspace.enginePart(b.runner, view.engineRows, view.notes, { editable: !!b.admin?.(), line: { open: b.ids.opened === b.runner } })
+    return EngineStage.shutPart(b) || (b.runner ? EngineStage.notePart(view, b.runner, { open: b.ids.opened === b.runner })
       : EngineStage.saidPart("machine-build-engine-hint", "said", b.ids.hint()));
+  }
+
+  /** The note of the engine `runner` (LaunchWorkspace.enginePart), with what the builder knows of the engines' catalog: an engine only its ID names has its note there. */
+  static notePart(view, runner, line = null) {
+    const { builder: b } = view;
+    return LaunchWorkspace.enginePart(runner, view.engineRows, view.notes, { editable: !!b.admin?.(), line, catalog: b.engineCatalog, failed: b.read === "failed" });
   }
 
   /** The line of a new build's step while nothing can be picked in it: the launch is locked, and how it is unlocked; nobody read which engines are

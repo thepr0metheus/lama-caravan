@@ -6,9 +6,11 @@ mod card_names;
 pub mod changes;
 pub mod nodes;
 pub mod server;
+mod unread;
 pub mod version;
 pub mod watch;
 pub mod windows;
+mod written;
 
 use crate::app::App;
 use crate::board_layout::{ClientOrder, ServerOrder};
@@ -40,33 +42,37 @@ use board_proxy::BoardProxies;
 use nodes::TopologyNodes;
 use rules::{AppError, Coerce, EntryModels, ModelKind, Pool};
 use serde_json::{Map, Value, json};
-use server::TopologyServer;
+use server::{FleetCells, TopologyServer};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
+use unread::UnreadLists;
 use windows::PoolWindows;
+pub use written::WrittenOutputs;
 
 /// What the routers' outputs follow: the engines', the machines' models and the pools', as the board knows them now.
 struct OutputSources {
     engines: Vec<Value>,
     machines: Vec<Value>,
-    pools: Vec<Value>,
+    /// None while nobody has read their file: each router keeps the pools it holds.
+    pools: Option<Vec<Value>>,
     /// The marks of the on-demand groups the machines' outputs carry.
     marks: BTreeMap<String, Value>,
 }
 
 impl OutputSources {
-    fn of(app: &App, server_obj: &Value, hosts: &[Value], pools: &Value) -> Self {
+    fn of(app: &App, server_obj: &Value, hosts: &[Value], pools: Option<&Value>) -> Self {
         let engines = EngineOutputs::of(app).outputs(hosts);
         // An assembly of an on-demand group carries its group's mark (issue #302): what the proxy holds its requests by.
         let marks = OnDemandSwitch::of(app).marks();
         let machines = OnDemandSwitch::marked(&marks, MachineOutputs::outputs(hosts, server_obj, &app.runners));
-        Self { engines, machines, pools: Coerce::list(Some(pools)), marks }
+        Self { engines, machines, pools: pools.map(|pools| Coerce::list(Some(pools))), marks }
     }
 
     /// The routers of `proxy_config` with their outputs rewritten from these, when that changes them; `None` when they say so already.
     fn rewrite(&self, proxy_config: &Value) -> Result<Option<Value>, AppError> {
         let mut routers = Coerce::list(proxy_config.get("routers"));
-        let changed = ProxiesConfig::sync_router_outputs(&mut routers, &self.pools, &self.engines, &self.machines)?;
+        let changed = ProxiesConfig::sync_router_outputs(&mut routers, self.pools.as_deref(), &self.engines, &self.machines)?;
         Ok(changed.then_some(Value::Array(routers)))
     }
 }
@@ -75,16 +81,19 @@ impl OutputSources {
 pub struct RouterOutputs;
 
 impl RouterOutputs {
+    /// The pools the outputs follow; none while nobody has read their file, which is no list without pools (`ProxiesConfig::sync_router_outputs`).
+    fn pools(app: &App) -> Result<Option<Value>, AppError> {
+        CloudData::of(app).known().ok().map(|_| PoolDesk::of(app).state()).transpose()
+    }
+
     /// `proxy_config`'s routers with their outputs as they follow the board now, for a read: nothing is written (issue #85). A write,
     /// a report and the tick of a watched board save them so (`follow`).
-    pub fn shown(
-        app: &App,
-        proxy_config: &mut Value,
-        server_obj: &Value,
-        hosts: &[Value],
-        pools: &Value,
-    ) -> Result<(), AppError> {
-        if let Some(routers) = OutputSources::of(app, server_obj, hosts, pools).rewrite(proxy_config)? {
+    ///
+    /// Pools nobody has read are shown as the routers hold them, and there are none with the clients' file not read either: what the machines run is
+    /// known from their scouts, and is shown all the same (issue #769).
+    pub fn shown(app: &App, proxy_config: &mut Value, server_obj: &Value, hosts: &[Value]) -> Result<(), AppError> {
+        let pools = Self::pools(app)?;
+        if let Some(routers) = OutputSources::of(app, server_obj, hosts, pools.as_ref()).rewrite(proxy_config)? {
             Coerce::put(proxy_config, "routers", routers);
         }
         Ok(())
@@ -93,29 +102,69 @@ impl RouterOutputs {
     /// The routers' outputs rewritten from what the board knows now, and written when they changed. In one change of the document: the
     /// routers rewritten are the file's own in the writers' turn, not a copy read before it — a router saved in the meantime was written
     /// over and lost (issue #107). What they follow is read before the change.
-    pub fn sync(app: &App, server_obj: &Value, hosts: &[Value], pools: &Value) -> Result<(), AppError> {
-        let sources = OutputSources::of(app, server_obj, hosts, pools);
+    pub fn sync(app: &App, cells: &FleetCells, hosts: &[Value], pools: Option<&Value>) -> Result<(), AppError> {
+        let sources = OutputSources::of(app, &cells.state, hosts, pools);
         let config = ProxiesConfig::of(app);
-        config.change(|payload| {
+        let edit = |payload: &mut Value| {
             if let Some(routers) = sources.rewrite(&config.load_from(payload)?)? {
                 Coerce::put(payload, "routers", routers);
             }
-            // Said in the writers' turn: of two writes at once, the marks kept are those of the later one (#755).
-            app.on_demand.wrote(sources.marks);
             Ok(())
-        })
+        };
+        // Said in the writers' turn: of two writes at once, the marks kept are those of the later one (#755), and so are the models that had not said what
+        // they are. And said once the file holds them: a write that was refused counted as made (#769).
+        config.change_then(edit, |()| app.outputs.wrote(sources.marks.clone(), &cells.unsaid, app.now()))
+    }
+
+    /// Whether the clients' file holds the outputs last written, the marks in them too, and would take others: who stops or starts a model by its mark
+    /// waits until it does.
+    pub fn stand(app: &App) -> bool {
+        if app.proxies.look().unread.is_some() {
+            app.outputs.owe(app.now());
+        }
+        app.outputs.stand()
     }
 
     /// The rewrite from the stores alone, written when the outputs changed. A read of the board never writes it (issue #85): it shows
     /// the outputs rewritten (`shown`), and a write that shows the board saves them first (`Asked::send_with_board`), a report that
-    /// changed what its cells do and the controller's start save them on a thread of their own (`follow_soon`), and while a board is
-    /// watched its tick does (`BoardWatch`).
+    /// changed what its cells do and the controller's start save them on a thread of their own (`follow_soon`), and whatever else they are
+    /// made of is followed by a tick once it changed (`BoardWatch::pass`).
+    ///
+    /// One that did not come about is owed, and made good by nobody's help (`watch`): a model started while a file did not read was refused after it was
+    /// repaired, until somebody opened the board (issue #769).
+    ///
+    /// What a model takes it says itself, and one that is silent or loads says nothing: the outputs are written without it, and made again by the tick
+    /// until it has said, after a pause that grows with its silence (`WrittenOutputs::unsaid`).
     pub fn follow(app: &App) {
-        let server = TopologyServer::of(app).state();
+        let cells = TopologyServer::of(app).cells();
         let hosts = FleetReads::of(app).hosts();
-        if let Ok(pools) = PoolDesk::of(app).state() {
-            // A rewrite that fails is tried again on the next report, the next write and the next tick.
-            drop(Self::sync(app, &server, &hosts, &pools));
+        let pools_read = app.cloud_file.look().unread.is_none();
+        let written = Self::pools(app).and_then(|pools| Self::sync(app, &cells, &hosts, pools.as_ref()));
+        match written {
+            // Of a file that does not read its own follower tells the journal, once.
+            Err(_) if app.proxies.look().unread.is_some() => app.outputs.owe(app.now()),
+            Err(why) => app.outputs.failed(app.now(), &why.message),
+            Ok(()) if !pools_read => app.outputs.owe_pools(),
+            Ok(()) => {}
+        }
+    }
+
+    /// The rewrite that is owed, made as soon as the files it goes by read: a look at them a second, on a thread of its own.
+    pub fn watch(app: &Arc<App>) {
+        let app = Arc::clone(app);
+        plumbing::Ticking::in_background("outputs", Duration::from_secs(1), move || Self::make_good(&app));
+    }
+
+    /// One look of `watch`.
+    pub(crate) fn make_good(app: &App) {
+        let pools_read = app.cloud_file.look().unread.is_none();
+        if !pools_read {
+            app.outputs.owe_pools();
+        }
+        // Whether the clients' file reads is asked here too: repaired with nothing to write meanwhile, it may hold the outputs of an hour ago.
+        Self::stand(app);
+        if app.proxies.look().unread.is_none() && app.outputs.due(app.now(), pools_read) {
+            Self::follow(app);
         }
     }
 
@@ -207,11 +256,13 @@ impl<'app> TopologyState<'app> {
 
     /// The whole picture.
     pub fn state(&self, refresh_hosts: bool) -> Result<Value, AppError> {
-        // A board is watched: its tick keeps the scouts' reports and the routers' outputs fresh while one is (`BoardWatch`). A read writes
+        // A board is watched: its tick keeps the scouts' reports fresh while one is, and the routers' outputs always (`BoardWatch`). A read writes
         // nothing itself (issue #85): it pulled every scout and saved the routers' outputs, so each open tab made the fleet report faster.
         if refresh_hosts {
             self.app.board_watch.seen(self.app.now());
         }
+        // Asked before the first of the files is read: one repaired in between is known to the next picture.
+        let known = UnreadLists::all_known(self.app);
         let config = self.app.parse_config()?;
         let proxies_config = ProxiesConfig::of(self.app);
         let reading = proxies_config.read_payload();
@@ -230,12 +281,10 @@ impl<'app> TopologyState<'app> {
         let reads = FleetReads::of(self.app);
         let hosts = self.gated(reads.hosts());
         // The outputs as they follow the board now, what the next write, report or tick saves; a rewrite that fails shows them as stored.
-        if let Ok(pools) = PoolDesk::of(self.app).state() {
-            drop(RouterOutputs::shown(self.app, &mut proxy_config, &server_obj, &hosts, &pools));
-        }
-        let live = CloudData::of(self.app).live_models(proxy_config.get("routers"));
-        board.annotate_consumers(&mut proxies, Some(&live));
-        let cloud_part = self.cloud_part(&proxy_config, &live, &hosts)?;
+        drop(RouterOutputs::shown(self.app, &mut proxy_config, &server_obj, &hosts));
+        let live = known.then(|| CloudData::of(self.app).live_models(proxy_config.get("routers")));
+        board.annotate_consumers(&mut proxies, live.as_ref());
+        let cloud_part = self.cloud_part(&proxy_config, live.as_ref(), &hosts)?;
         board.annotate_tallies(&mut proxies);
         board.annotate_route_windows(&mut proxies, &proxy_config, &server_obj);
         let words = self.board_words(&config);
@@ -267,13 +316,14 @@ impl<'app> TopologyState<'app> {
         Ok(self.stamped(out))
     }
 
-    /// The accounts, the pools and what a client may be offered of them, for the board's answer.
-    fn cloud_part(&self, proxy_config: &Value, live: &EntryModels, hosts: &[Value]) -> Result<Value, AppError> {
+    /// The accounts, the pools and what a client may be offered of them, for the board's answer, and which of the board's lists did not read. `live` is None
+    /// while nobody knows what is offered (`UnreadLists::all_known`): the answer then says so, for a list worked out without a file is another list.
+    fn cloud_part(&self, proxy_config: &Value, live: Option<&EntryModels>, hosts: &[Value]) -> Result<Value, AppError> {
         let cloud = CloudData::of(self.app);
         let desk = PoolDesk::of(self.app);
         let mut cloud_accounts = cloud.accounts_state();
         let mut pools = desk.state()?;
-        let entry_move = EntryMove::of(self.app).state(live);
+        let entry_move = live.and_then(|live| EntryMove::of(self.app).state(live));
         let data = cloud.load();
         self.annotate_pools(&mut pools, proxy_config, &data);
         let health = CloudApi::of(self.app).annotate_topology(
@@ -281,8 +331,8 @@ impl<'app> TopologyState<'app> {
             pools.as_array_mut().map_or(&mut [], Vec::as_mut_slice),
         );
         let runtime = desk.runtime(&pools, &NextRow::of(self.app, proxy_config.get("routers"), hosts));
-        let (entry_names, deny_choices, live_catalog) = Self::entry_reading(Some(live));
-        Ok(json!({
+        let (entry_names, deny_choices, live_catalog) = Self::entry_reading(live);
+        let mut part = json!({
             "cloudAccounts": cloud_accounts,
             "pools": pools,
             "entryModels": entry_names,
@@ -291,14 +341,18 @@ impl<'app> TopologyState<'app> {
             "entryMove": entry_move,
             "poolsRuntime": runtime,
             // The reader block's row (`top.reader`, static/js/reader-block.js), from the reading the rest of this answer reads.
-            "reader": PoolDesk::reader(live),
+            "reader": live.map(PoolDesk::reader),
             "modelLevels": desk.model_levels(),
             "addedModels": desk.added_models(),
             "modelJobs": desk.model_jobs(),
             "boardProviders": ProviderDesk::of(self.app).state(),
             "cloudApiHealth": health,
             "cloudProviderPresets": self.app.presets.public(),
-        }))
+        });
+        if let Some(unread) = UnreadLists::of(self.app) {
+            Coerce::put(&mut part, UnreadLists::PART, unread);
+        }
+        Ok(part)
     }
 
     /// What the operator wrote on the board: who is bound to what, the names, the notes, the order of the cards.

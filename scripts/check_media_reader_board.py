@@ -89,7 +89,7 @@ RUNNER = "rust/crates/rules/tests/contract.rs"
 TOPOLOGY = "rust/crates/admin/src/topology/mod.rs"
 STATE = "rust/crates/admin/src/cloud/pool_state.rs"
 #: Where the board's answer gets the row the block reads, and what that row is built from: the reading the answer reads.
-TOPOLOGY_SAYS = '"reader": PoolDesk::reader(live),'
+TOPOLOGY_SAYS = '"reader": live.map(PoolDesk::reader),'
 STATE_SAYS = "pub fn reader(named: &EntryModels) -> Value {"
 #: The bypass switch (issue #283), said once on each side of the fact: the entry gates the reading by it, the door writes it
 #: only as a boolean, the board's row carries it beside the name and the promise, and the file keeps `false` — a switch off
@@ -494,7 +494,7 @@ def main() -> int:
 
     # 11. the field the block reads has a writer: the board's answer carries `reader`, from the reading it reads.
     if TOPOLOGY_SAYS not in "\n".join(code.get(TOPOLOGY, [])):
-        problems.append(f"{TOPOLOGY}: the board's answer does not carry `reader` from `PoolDesk::reader(live)` — the block "
+        problems.append(f"{TOPOLOGY}: the board's answer does not carry `reader` from `PoolDesk::reader` — the block "
                         "reads `top.reader`, and a field nobody writes is drawn as the reader not named, whatever the "
                         "operator saved")
     if STATE_SAYS not in "\n".join(code.get(STATE, [])):

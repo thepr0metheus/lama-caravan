@@ -8,6 +8,11 @@ export class ShelfGroup {
     this.used = this.activity();
   }
 
+  /** The copy as it stands: its files, whether it is whole and who holds it. How far one on its way has come is not told. */
+  get standing() {
+    return [this.name, this.files, this.complete, this.loading, this.inUse, this.held];
+  }
+
   activity() {
     if (!this.byFile) return this.inUse;
     const flags = this.files.map(file => this.byFile.get(file)?.inUse);

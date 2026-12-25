@@ -60,23 +60,25 @@ impl<'app> CloudApi<'app> {
     pub fn set_account_key(&self, account_id: Option<&Value>, key: Option<&Value>) -> Result<Value, AppError> {
         let account_id = Coerce::stripped(account_id);
         let cloud = CloudData::of(self.app);
-        let account = cloud.account(&account_id).ok_or_else(|| AppError::with_status("unknown account", 404))?;
+        let account = cloud.account_asked(&account_id)?;
         let key = Coerce::stripped(key);
         if key.is_empty() {
             return Err(AppError::new("api key required"));
         }
+        // Before the provider is asked: a key there is nowhere to keep is not tried.
+        cloud.vault().takes_changes()?;
         let result = self.test_account_key(&account, &key);
         if !Coerce::truthy(result.get("ok")) {
             return Ok(json!({"ok": false, "test": result}));
         }
-        cloud.vault().put_api_key(&account_id, &key).map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        cloud.vault().put_api_key(&account_id, &key)?;
         let letters: Vec<char> = key.chars().collect();
         let last4: String = letters.iter().skip(letters.len().saturating_sub(4)).collect();
         Ok(json!({"ok": true, "test": result, "last4": last4}))
     }
 
     pub(super) fn source(&self, account_id: &str) -> Result<Value, AppError> {
-        let data = CloudData::of(self.app).load();
+        let data = CloudData::of(self.app).known()?;
         CloudSources::new(&data, None).source(account_id).ok_or_else(|| AppError::with_status("unknown account", 404))
     }
 
@@ -91,7 +93,7 @@ impl<'app> CloudApi<'app> {
             SignIn::of(self.app).refresh_token(&account);
         }
         let cloud = CloudData::of(self.app);
-        let mut fields = cloud.auth_fields(&account, &cloud.secret_entry(account_id));
+        let mut fields = cloud.auth_fields(&account, &cloud.opening(&account, account_id)?);
         fields.push(("Accept".to_string(), "application/json".to_string()));
         let said = Coerce::text(preset.get("modelsUrl"));
         let url = if said.is_empty() { format!("{}{path}", Self::base_of(&account)) } else { said };

@@ -146,7 +146,7 @@ impl<'app> ProbeVoice<'app> {
     /// `{name, cell}`: the voice the test names, and the cell (its id) whose voice it is, "" for the reference voice.
     fn of_route(&self, route: &Value, model: &str) -> Result<Value, AppError> {
         let cloud = CloudData::of(self.app);
-        let models = cloud.board_names(&cloud.load());
+        let models = cloud.board_names(&cloud.known()?)?;
         let deny = ClientDeny::clean(route.get(ClientDeny::FIELD));
         // absent-ok: a model no pool answers to has no rows.
         let rows = models.pick(&deny, model).map(|pool| pool.rows.clone()).unwrap_or_default();

@@ -17,6 +17,7 @@ import { EntryClients } from "./entry-clients.js";
 import { setTopology, topology } from "./state.js";
 import { topologyProxyActivity, topologyStateHealthClasses } from "./topology-activity.js";
 import { renderTopology } from "./topology-render.js";
+import { UnreadLists } from "./unread-lists.js";
 import { api, copyText, escapeHtml, toast } from "./utils.js";
 
 export class ConsumerCards {
@@ -319,8 +320,14 @@ export class ConsumerCards {
     return res;
   }
 
+  // A client has no other way in. While nobody has read the clients' file, whether the entry is set up is in it: set up here again, it would be another one.
   async entryReady() {
     if (String(topology?.entry?.url || "")) return true;
+    const unread = new UnreadLists(topology);
+    if (unread.isUnknown("clients")) {
+      this.notify(unread.words("clients"));
+      return false;
+    }
     this.notify(t("entryNeedsSetupFirst"));
     const set = await this.access.setupEntry();
     return !!set && !!String(topology?.entry?.url || "");

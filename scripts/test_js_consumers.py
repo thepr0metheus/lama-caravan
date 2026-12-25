@@ -186,6 +186,13 @@ PINS = [
      'await (async () => { const [d, log] = desk(); const r = await d.createOf("open-webui"); return [r, log.calls, log.setups, log.notes.includes(en.entryNeedsSetupFirst)]; })()',
      '[null,[],1,true]',
      "negative: вход выключен — сначала настройка входа, а без неё клиент не делается"),
+    ("plus_over_a_file_nobody_read_sets_no_second_entry",
+     'globalThis.__plus = async (part, known) => { st.setTopology({ ...TOPO(), entry: { url: "" }, unreadLists: { [part]: { known, params: { file: "x.json", why: "a comma too many" } } } }); const [d, log] = desk();'
+     ' const made = [await d.create(), await d.createOf("opencode")]; return [made, log.calls, log.prompts, log.setups, log.notes.map((said) => said === fill(en.listUnread, { file: "x.json", why: "a comma too many" }))]; };',
+     'await (async () => { try { return [await __plus("clients", false), (await __plus("pools", false))[3]]; } finally { delete globalThis.__plus; } })()',
+     '[[[null,null],[],[],0,[true,true]],2]',
+     "файл клиентов не прочитан ни разу: настроен ли вход, записано в нём, поэтому «＋» говорит, что файл не читается, и второго входа не заводит (#769); negative: не читается "
+     "другой файл — про вход известно, он выключен, и открывается его настройка"),
     ("the_last_of_a_kind_stays",
      '',
      '(() => { const [d] = desk(); const has = (h) => h.includes(\'data-consumer-delete="c23009"\'); const others = (...p) => ({ ...TOP, proxies: p });'

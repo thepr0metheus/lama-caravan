@@ -332,8 +332,9 @@ impl<'app> ScoutStart<'app> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fleet::machine_runs::MachineRuns;
     use crate::fleet::server_cells::AssemblyRuns;
-    use crate::tests::{HandClock, PinsHeld, StandIn, TestApp, TestFolder};
+    use crate::tests::{HandClock, PinsHeld, StandIn, StuckDisk, TestApp, TestFolder};
 
     /// Issue #166: a llama.cpp with a part of its model in the machine's memory promised nothing, so the scout weighed nothing — two starts
     /// of one 70B each "fitted" in the same free memory, and the machine's own OOM killer took the scout with the second model still loading.
@@ -1399,6 +1400,47 @@ mod tests {
         assert_eq!(named, 0, "the record says the run gone at once: {}", nodes());
         let slot = app.admin.change(|doc| Topology::of(doc).slot(cell));
         assert_eq!(AssemblyRuns::last_stop(&slot), json!({"state": "known", "at": 1_005}), "and when it was stopped");
+    }
+
+    /// Issue #737: the run a stop ended goes to the journal, and the stop does not wait for the journal's disk, in whose hands the thread of the
+    /// journal stands: as it reads, so the machine's first report finds the journal unread, and as it writes.
+    #[test]
+    fn a_stop_does_not_wait_for_the_disk_of_the_journal() {
+        for writes in [false, true] {
+            let folder = TestFolder::new("start-stop-stuck-disk");
+            let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000));
+            let cell = "c0a1b2c3d";
+            ServerCells::of(&app).fixture_slot("box", cell, Some(&json!({"MODEL_FILE": "m.gguf"})), None, None).unwrap();
+            let row = |path: &str, body: &Value| {
+                let fields = "Content-Type: application/json\r\n".to_string();
+                (path.to_string(), "200 OK".to_string(), fields, body.to_string().into_bytes())
+            };
+            let gone = json!({"host": {"id": "box"}, "controllerUrl": "http://controller.test", "llamaNodes": []});
+            let scout = StandIn::table_whole(vec![
+                row("/api/pairing", &json!({"hostId": "box"})),
+                row("/api/llama-node/stop", &json!({"ok": true})),
+                row("/api/state", &gone),
+            ]);
+            let up = json!([{"id": cell, "running": true, "phase": "running", "pid": 7, "uptimeSec": 60}]);
+            let report = json!({"host": {"id": "box", "name": "box"}, "agentUrl": scout.address(), "llamaNodes": up});
+            let heard = || drop(FleetReads::of(&app).record(&report, false).unwrap());
+            if writes {
+                heard();
+            }
+            let disk = StuckDisk::after(usize::from(writes), &app.journal.runs.disk);
+            std::thread::scope(|scope| {
+                scope.spawn(|| MachineRuns::of(&app, app.now_whole()).work());
+                disk.holds_somebody();
+                if !writes {
+                    heard();
+                }
+                assert_eq!(ScoutStart::of(&app).stop(&json!({"hostId": "box", "cellId": cell})).unwrap()["ok"], json!(true));
+                let nodes = app.admin.change(|doc| Topology::of(doc).hosts()["box"]["llamaNodes"].clone());
+                let named = nodes.as_array().unwrap().iter().filter(|node| node["id"] == cell).count();
+                assert_eq!(named, 0, "the record says the run gone at once: {nodes}");
+                assert!(disk.answers(), "the disk stood all the while, the journal read before: {writes}");
+            });
+        }
     }
 
     #[test]

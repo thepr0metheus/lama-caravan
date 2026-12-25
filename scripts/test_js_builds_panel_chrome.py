@@ -5,6 +5,7 @@ import http.server
 import os
 import tempfile
 import threading
+from itertools import groupby
 from pathlib import Path
 
 from test_js_machine_rack import BoardPage, Chrome, PAGE, ROOT, RackTest
@@ -484,21 +485,30 @@ class PanelTest(RackTest):
         assert c.eval("calls.length===0 && writes.length===0")
 
     def double_press(self, menu, edge):
-        """The list brings a line of the menu under the pointer that opened it. The second click of a double press falls on that line and presses nothing:
-        the menu opens and shuts, as it does where the list stands still."""
+        """The list brings the menu under the pointer that opened it. Where the second click of a double press falls is told by how far over the list's edge
+        the group's head stands: on the line between two items of the menu, on an item, on the button again. It presses nothing: the menu opens and shuts, as
+        where the list stands still. That line is one pixel high, so the head is moved by one pixel at a time, from where its button is only half in sight."""
         c = self.c
-        c.eval(edge)
         c.eval("""window.fell=[];window.asked=0;window.ask=view.ask;view.ask=async()=>{asked++;return false};
-          document.addEventListener("click",e=>fell.push([e.detail,e.target.closest("[data-od-list-press]")?.dataset.odListPress||""]),{capture:true});1""")
-        at = c.eval(f"(r=>[r.x+r.width/2,r.y+r.height/2])(panel().querySelector('{menu} [data-ui-menu-toggle]').getBoundingClientRect())")
-        for count in (1, 2):
-            for kind in ("mousePressed", "mouseReleased"):
-                c.call("Input.dispatchMouseEvent", dict(type=kind, x=at[0], y=at[1], button="left", clickCount=count))
-        c.eval("next()")
-        said = c.eval(f"[fell,asked,!!panel().querySelector('.on-demand-list-panel'),panel().querySelector('{menu} .ui-menu-list').hidden]")
+          document.addEventListener("click",e=>{const at=e.target.closest("[data-od-list-press],[data-ui-menu-toggle],.ui-menu-list");
+            fell.push([e.detail,e.target.matches(".ui-menu-sep")?"between":at?.dataset.odListPress||(at?.matches("button")?"button":at?"list":"")])},{capture:true});1""")
+        seconds = []
+        for rise in range(-12, 140):
+            c.eval(edge)
+            c.eval(f"list().scrollTop+={rise};fell.length=0;next()")
+            at = c.eval(f"(r=>[r.x+r.width/2,r.y+r.height/2])(panel().querySelector('{menu} [data-ui-menu-toggle]').getBoundingClientRect())")
+            if not c.eval(f"!!document.elementFromPoint({at[0]},{at[1]})?.closest('[data-ui-menu-toggle]')"):
+                break  # the head went over the upper edge of the low list: nobody can press its button there
+            for count in (1, 2):
+                for kind in ("mousePressed", "mouseReleased"):
+                    c.call("Input.dispatchMouseEvent", dict(type=kind, x=at[0], y=at[1], button="left", clickCount=count))
+            c.eval("next()")
+            said = c.eval(f"[fell,asked,!!panel().querySelector('.on-demand-list-panel'),panel().querySelector('{menu} .ui-menu-list').hidden]")
+            assert said[1:] == [0, False, True] and [one[0] for one in said[0]] == [1, 2] and said[0][0][1] == "button", (rise, said)
+            seconds.append(said[0][1][1])
         c.eval("view.ask=ask;1")
-        print("Chrome double press at the lower edge", said)
-        assert said == [[[1, ""], [2, "delete"]], 0, False, True], said
+        print("Chrome double press at the lower edge", [(word, len(list(those))) for word, those in groupby(seconds)])
+        assert {"between", "figures", "button"} <= set(seconds), seconds
 
     def screens(self):
         c = self.c

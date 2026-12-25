@@ -109,7 +109,7 @@ export class PoolStep extends PoolTarget {
 
   get accountWord() {
     const { account, reason } = this;
-    if (!account.hasCredential) return { text: t(PoolCards.subscription(account) ? "poolLoginNeeded" : "cloudNoKeyYet"), tone: "warn" };
+    if (!account.hasCredential) return { text: PoolCards.unsigned(account), tone: "warn" };
     // The controller's own word: nobody has read the account's limits yet (docs/pools.md).
     if (reason === "unread") return { text: t("poolUsageUnknown"), tone: "mute" };
     if (!reason || reason === "ready") return this.answers ? PoolStep.answering : null;

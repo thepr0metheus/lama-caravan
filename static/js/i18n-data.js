@@ -256,6 +256,35 @@ export class Dating {
     return when ? this.#format({ dateStyle: "long", timeStyle: "short", ...this.#zone(timeZone) }).format(when) : "";
   }
 
+  /** From one moment to another as the language writes a stretch, what both share said once: `options` are the format's own. */
+  #stretch(from, to, options) {
+    const [a, b] = [this.#when(from), this.#when(to)];
+    return a && b ? this.#format(options).formatRange(a, b) : "";
+  }
+
+  /** From one day to another, «21–24 дек.», the year only when one of them is not of this one (issue #737). */
+  days(from, to, { now = Date.now(), timeZone } = {}) {
+    const other = [from, to].some((at) => this.#otherYear(this.#when(at), now, timeZone));
+    return this.#stretch(from, to, { day: "numeric", month: "short", ...(other ? { year: "numeric" } : {}), ...this.#zone(timeZone) });
+  }
+
+  /** From one whole moment to another, «24 декабря 2026 г., 18:09–18:10» — a hover. */
+  wholeDays(from, to, timeZone) {
+    return this.#stretch(from, to, { dateStyle: "long", timeStyle: "short", ...this.#zone(timeZone) });
+  }
+
+  /** From one hour and minute to another, «18:09–18:10»: each as `time` writes it, so that the hours of a list look alike — `formatRange` puts words of its
+   *  own beside them, «Uhr» in German. A half of the day both have is said once, at the end: «06:09–06:10 PM». Within one minute they are one time. */
+  hours(from, to, timeZone) {
+    const [first, last] = [this.time(from, timeZone), this.time(to, timeZone)];
+    if (first === last && to - from < 60) return last;
+    const [a, b] = [from, to].map((at) => this.#format({ hour: "2-digit", minute: "2-digit", ...this.#zone(timeZone) }).formatToParts(this.#when(at)));
+    const half = (parts) => parts.find(({ type }) => type === "dayPeriod")?.value;
+    const once = half(a) === half(b) && this.date(from, timeZone) === this.date(to, timeZone);
+    const bare = a.filter(({ type }) => type !== "dayPeriod").map(({ value }) => value).join("").trim();
+    return `${once ? bare : first}–${last}`;
+  }
+
   /** Date and time together, the way `toLocaleString()` writes them but in the page's language. */
   dateTime(at, timeZone) {
     const when = this.#when(at);

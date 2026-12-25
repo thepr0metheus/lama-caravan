@@ -54,10 +54,10 @@ export class PollPace {
     }
   }
 
-  // The pace as a page starts with it: the beat, nothing on its way.
+  // The pace as a page starts with it: the beat, and no wait after failures. A reading on its way stays on it — its end alone frees the pace, or the
+  // next one would go beside it (issue #772).
   reset() {
     this.misses = 0;
-    this.inflight = false;
     this.resumeAt = 0;
   }
 }

@@ -20,12 +20,14 @@ KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 class PageController(http.server.ThreadingHTTPServer):
     """The controller one page asks: the page's files, and its answers from `said` (path → answer, or what makes it of the query; «POST path» → what makes
     of a press's body the code and the answer). What `said` has no word for is refused, as a controller without that way would. `asked` — every
-    question of the page in their order: when, its kind and its path."""
+    question of the page in their order: when, its kind and its path. `file` — the page's file where it is not named as its address: a machine's page
+    is index.html."""
 
     daemon_threads = True
 
-    def __init__(self, page, said):
+    def __init__(self, page, said, file=None):
         self.page = page
+        self.file = file or f"{page}.html"
         self.said = {"/health": {"ok": True, "version": "0"}, "/api/auth/me": {"enabled": False}, **said}
         self.asked = []
         super().__init__(("127.0.0.1", 0), PageAnswer)
@@ -48,7 +50,7 @@ class PageAnswer(http.server.BaseHTTPRequestHandler):
             answer = self.server.answer(asked.path, {key: values[0] for key, values in parse_qs(asked.query).items()})
             return self.give(200 if answer else 404, "application/json", json.dumps(answer or {"ok": False}).encode())
         name = asked.path.lstrip("/")
-        file = (STATIC / (f"{name}.html" if name == self.server.page else name)).resolve()
+        file = (STATIC / (self.server.file if name == self.server.page else name)).resolve()
         if STATIC not in file.parents or not file.is_file():
             return self.give(404, "text/plain", b"")
         return self.give(200, KINDS.get(file.suffix, "application/octet-stream"), file.read_bytes())

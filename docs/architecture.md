@@ -174,6 +174,10 @@ for any of them.
 | `state/bench-cache/`, `logs/model-pricing-cache.json`, `logs/aa-scores-cache.json` | controller | controller | HF benchmark, LiteLLM pricing and Artificial Analysis score caches. |
 | `config/start-server.sh` | controller | controller | The controller's own config: its models directory and the defaults every new cell starts from. Rewritten whole by `POST /api/config`. |
 
+`config/agent-proxies.json`, `config/cloud-providers.json`, `secrets/provider-secrets.json` and `state/admin.json` are the settings nothing
+writes over while they are there and do not read (#769): a change is refused, what the first three said last stays in force, and a settings
+file loaded on the System page is the one write over them ([backend-admin.md](backend-admin.md), `store/turn.rs`).
+
 The proxy's program does not start without `CARAVAN_DATA_DIR`. The older places the
 controller's `paths.rs` still names for a controller without it (the checkout's root,
 `~/.local/state/llamacpp-easy-admin/`) therefore serve no running caravan.

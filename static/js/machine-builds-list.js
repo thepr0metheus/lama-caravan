@@ -4,6 +4,7 @@ import { escapeHtml } from "./utils.js";
 import { BuildLimit } from "./build-limit.js";
 import { MachineBuildsRow } from "./machine-builds-row.js";
 import { CellMemory } from "./cell-memory.js";
+import { RunTime } from "./run-time.js";
 import { t } from "./i18n.js";
 
 export class MachineBuildsList {
@@ -64,7 +65,8 @@ export class MachineBuildsList {
   static row(map, server, holder, dashes, member) {
     const id = String(server.cellId);
     const pending = this.waits(map.node);
-    const phase = pending ? "unknown" : this.phase(server, map.cells.get(id));
+    const said = this.phase(server, map.cells.get(id));
+    const phase = pending ? "unknown" : said;
     const words = pending ? t("nodeScoutWaiting") : t(this.STATES[phase]);
     const row = holder ? map.rack.holderRow(holder)
       : !member && phase === "stopped" ? map.rack.configRow(server, dashes, words) : map.rack.standingRow(server, dashes);
@@ -99,7 +101,12 @@ export class MachineBuildsList {
     row.status = row.fill == null ? words : words + " " + row.fill + "%";
     row.title = [words, row.title, row.limit].filter(Boolean).join("\n");
     row.when ??= { words, title: words };
-    return MachineBuildsRow.of(server, map.cells.get(id) || {}, row, member, phase === "stopped" ? map.lastStopOf(server) : null, measured);
+    const last = map.lastStopOf(server);
+    const began = map.node.online !== false && Number(server.startedAt) > 0 ? Number(server.startedAt) : null;
+    // What its machine said of it last, and when it stopped: its place in its group, a silence of the machine included (on-demand-list.js).
+    if (member) Object.assign(row, { heard: said, last });
+    return MachineBuildsRow.of(server, map.cells.get(id) || {}, row, { member, stop: phase === "stopped" ? last : null, measured,
+      time: member ? { began, last, times: new RunTime(map.when) } : null });
   }
 
   static rows(map, holders, dashes) {
@@ -112,10 +119,13 @@ export class MachineBuildsList {
         return server && (server.phase || server.status?.phase) !== "reserved" ? this.row(map, server, holders.get(id), dashes, true) : null;
       },
       cardOf: (index) => map.cardLabel(index),
+      buildOf: (id) => servers.has(id) ? MachineBuildsRow.nameOf(servers.get(id), map.cells.get(id) || {}) : null,
     });
     if (list.groups.length && rows[0]) {
       const label = escapeHtml(t("machineOnDemandTitle"));
-      rows[0].html = `<div class="build-section">${label} <b>${list.groups.length}</b><span>${escapeHtml(t("buildsByCard"))}</span></div>` + rows[0].html;
+      const section = `<div class="build-section">${label} <b>${list.groups.length}</b><span>${escapeHtml(t("buildsByCard"))}</span></div>`;
+      rows[0].html = section + rows[0].html;
+      if (rows[0].live) rows[0].live.still = section + rows[0].live.still;
     }
     const running = [], moving = [], idle = [], reserved = [];
     for (const [id, server] of servers) {

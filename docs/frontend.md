@@ -155,7 +155,7 @@ Poll cadences:
 | `/api/models/rows` | only when the topology's `modelsStamp` differs from the page's — a model downloaded, moved or deleted since the page opened | `model-list.js` `MODEL_LIST.follow()` in `refreshTopology()` |
 | `/api/topology` (start watch) | every 2 s while a remote server is resolving/downloading/loading; stops itself | `remote-cells.js` `startRemoteStartWatch()` |
 | `/api/system-monitor` | 1 s while a monitor runs; feeds `ui.latestSystemMonitor`; on Routing it drives the live stats | `polling.js` `startTopologyMonitor()` / `startSystemMonitor()` |
-| `/api/on-demand/groups` | 5 s, on Routing and a machine's page, after an answer of the monitor; on Routing also while the monitor is late or waits after a failure: every mark of a model there is the groups' (#754) | `polling.js` `refreshOnDemand()` |
+| `/api/on-demand/groups` | 5 s; on a machine's page beside the monitor, whose answer it does not wait for (#772); on Routing after an answer of the monitor, and beside one that is late or waits after a failure: every mark of a model there is the groups' (#754) | `polling.js` `refreshOnDemand()` |
 | `/api/monitor/nvidia-smi` | user-set 1–30 s, only while the drawer tab is hovered/focused | `polling.js` `startMonitor()` |
 | `/api/proxy-daily-stats` | once at boot, then 60 s | `main.js` / `model-meta.js` |
 | `/api/model-pricing` | 24 h | `main.js` |
@@ -165,7 +165,8 @@ Every poll above that can give a reading up (`AbortSignal.timeout`) or ticks by 
 the next waits twice as long as the wait before, 30 s at the most; an answer brings the beat back. One pace to a reading, shared by
 every loop that takes it (`polling.js`): `MONITOR_PACE` (the board's drawer and beat, /engines), `TOPOLOGY_PACE` (the live beat,
 Routing, a machine's page, the start watch), `ON_DEMAND_PACE`. A poll that asks only once its last answer came keeps one request on
-its way and has none.
+its way and has none. A beat of the picture that failed says so (`sayMissed`) only while the page says nothing else: the answer of a press
+stays on the screen, and the next failure says it (issue #772).
 
 How a config save becomes visible: POST responses may carry fresh state, and callers tolerate
 both shapes.
@@ -426,6 +427,10 @@ carries a warning. `DiskPlan` checks every raw row before estimating space. The 
 `DiskOutcome` (disk-outcome.js, #763) says what a check of the space found: whether the model fits, which copies go for it and in which
 order, and which copies do not match the library. The scout orders the copies, the controller says the word on each: the page decides nothing.
 A copy that goes by its turn has no reason beside it. A word the page does not know reads as «no certain answer».
+The answer stays by the button while it is true (#772). The free space moves with every report of the machine, so the page weighs the answer
+against each one (`DiskOutcome.holds`): the figures are of the disk as it is now, and the answer goes when the room that lacks takes other copies,
+when a copy of either folder changes (`ShelfGroup.standing`) or when the selection asks for something else. An assembly a copy stays for is said by
+its name (`CellName.ofMark`), with its machine for one of another machine.
 `ShelfGroup` indexes file facts within one group. A process using any of its files marks that copy as active.
 The group's `inUse` protects a requested copy from deletion even when a different shelf serves the process.
 Only older reports without per-file facts use the group flag for both roles. Keep the focused copy by shelf and name on reorder.
@@ -483,6 +488,8 @@ Run `python3 scripts/test_js_machine_edge_drawers.py` with Chrome: each edge pan
 A machine's page, `/models` and `/system` have no frame since 1.3.699 (the owner, 2026-11-01: variant Р2, "as on /hf").
 On `/machine`, Models, Disk and Assemblies open over the map and builder on the right edge (#491, #671).
 `MachineDrawer` (machine-drawer.js) uses the board monitor's label dimensions. Hover and keyboard focus preview a panel.
+The drawer is as wide as the window without its scrollbar, and Disk and Assemblies count their room by it. `100vw` counts the scrollbar too: where that
+takes place, as on Linux, they stood past the left edge of a narrow window (#772).
 Click, tap, Enter or Space pins it. Press again, click outside, use the close button or press Escape to dismiss it.
 The panel slides out from behind its label for 150 ms, so the label lies over it (`z-index`). When the browser tells a click of the whole tab,
 the press is of the part it began on. A press pins the panel wherever on the label it comes and however early (#750).
@@ -973,12 +980,14 @@ The head of a machine's page — variant В «Карта памяти» of the s
   which text is one table (`MachineModelsChoice.TEXT_MAP`), so the box that opens and the answer that is kept read the same map. A text the page
   has not read offers nothing to write: a box over a text it never read would save over it (`hf-comments.js` states that rule for /hf). What is
   typed waits in `MachineModelsChoice.editing` and every drawing writes it out of there, so a beat of the board that rewrites the stage loses no
-  word; the caret is asked for before the block or the stage is written again and given back after (`LaunchWorkspace.typedIn` / `resume`, read by
+  word. One box is open at a time; the one left for another text, model or engine keeps what was typed in it (text-boxes.js `TextBoxes`, issue #772:
+  the text opened next threw it away and asked nothing) and gives it back when it is opened again, until a Save or a Cancel of its own. The caret is asked for before the block or the stage is written again and given back after (`LaunchWorkspace.typedIn` / `resume`, read by
   both `MachinePanes.replace` and `MachineModels.patchBuild`) — before it, typing in that field stopped at the first beat. «Save» sends what was
   typed once (a save on its way is drawn as itself, `data-t-state="saving"`, its press shut) and the page keeps what the controller answers, not
   what was typed (`POST /api/model-notes`, the one endpoint /models and /hf write the same texts with; one text of each kind for the model,
   whatever its quants); empty words take the text away, and the place is its words and its press again, never a field. A refusal leaves the box
-  with its words and says the controller's reason; Escape or «Cancel» lets the words go. Saved or let go, the keyboard is back on the press that
+  with its words and says the controller's reason, and what was typed after «Save» was pressed stays there too; Escape or «Cancel» lets the words
+  go. Saved or let go, the keyboard is back on the press that
   opened the box. Pinned by `test_js_machine_models.py` and, in a real Chrome, by `test_js_model_card_chrome.py`.
 
   The Engine ID step (issue #748, the owner's choice of 2026-12-22: «Б · И другие версии» for a saved assembly, «2 · Движок и его версии» for a new
@@ -997,7 +1006,10 @@ The head of a machine's page — variant В «Карта памяти» of the s
   there are two or more, and seen, not picked —; the note on the engine (`LaunchWorkspace.enginePart`: the owner's, or the engine's own description
   under its own name, or that none was added), written in the box the model's texts use, by an administrator — it is kept with the engine's entry of the
   catalog, which an engine the registry lacks is read from (`EngineNote.rows`), and a save sends the entry's name back as it is
-  (`EngineStep.writeNote`) —; and how the engine is changed
+  (`EngineStep.writeNote`). A catalog not read is no «not added» (`EngineNote.unread`, issue #772): the note of such an engine then says that it is
+  being read or could not be, and offers nothing to write, for a box opened empty was saved over the owner's note; a save made before the catalog
+  came asks for it first and sends nothing without it, or the engine got its id for a name. A page come back into view asks again for what it
+  could not read —; and how the engine is changed
   (stage-change.js `StageChange`, the Quant step's too: the step hands in the heading, the two switches say the rest). Its words are
   the state's: stopped — release the lock, the assembly opens as a draft; running, starting, stopping, not answering, waiting for a retry, state
   unknown — what has to end first; failed, or a place kept for one — that it is changed in «Settings». «Stop» stands only where the power switch's
@@ -1210,7 +1222,7 @@ port's with no model left as drawn), the band drawn whole only when its tone cha
   engine-step.js `EngineStep`; launch-engine-stage.js `EngineStage`; stage-change.js `StageChange`; version-order.js `VersionOrder`;
   launch-quant-stage.js `QuantStage`; quant-row.js `QuantRow`; quant-file.js `QuantFile`; quant-said.js `QuantSaid`; quant-bars.js `QuantBars`;
   quant-scale.js `QuantScale`; quant-place.js `QuantPlace`, `QUANT_PLACE`;
-  launch-workspace.js `LaunchWorkspace`; model-text.js `ModelText`, `MODEL_TEXT`; launch-command.js `LaunchCommand`; launch-trust.js `LaunchTrust`; launch-cell-stage.js `CellStage`;
+  launch-workspace.js `LaunchWorkspace`; text-boxes.js `TextBox`, `TextBoxes`; model-text.js `ModelText`, `MODEL_TEXT`; launch-command.js `LaunchCommand`; launch-trust.js `LaunchTrust`; launch-cell-stage.js `CellStage`;
   cell-details.js `CellDetails`; cell-details-control.js `CellDetailsControl`, `CELL_DETAILS`; launch-path-state.js `PathPhase`,
   `PowerChecks`, `PlaceEstimate`; runner-offer.js `RunnerOffer`.
 
@@ -1653,8 +1665,9 @@ keeps no answer of its own to repaint from (it was asked from inside the control
 block until #433 took the block away).
 
 A settings file is looked at before it is loaded, and what the controller says of it is `SettingsLoad` (settings-load.js): the groups it replaces,
-and two warnings, in the question and in the panel (#769). A file without the settings document does not end the refusals of unread settings
-(`stillUnread`), and after such a load that comes first, for "loaded" reads as "over". A secret the file has a placeholder for and the caravan no value
+and two warnings, in the question and in the panel (#769). A file that lacks a group the caravan does not read — its main settings, the clients, the
+pools, the keys — does not end the refusals of that group: `stillUnread` names each of them. After such a load that comes first, for "loaded" reads as
+"over". A secret the file has a placeholder for and the caravan no value
 of is empty after the load (`emptied`); the promise that loading keeps the keys counts the others alone.
 
 - Owns: the tab state.
@@ -2761,7 +2774,17 @@ key; the sentence is made at every drawing, so another language says it anew (th
 already says that the model comes all the same, and gives the card up by the rule (`comes`; the groups are read again after every end,
 `reread`, for the page knows of the card some seconds late). It is said of a process on its way and of nothing before it: a start that still
 waits for the card's memory goes with its last message, and one of a model of two cards does until it answers (`revoked`, `pairs.rs`). What
-goes on at the card then is said by the words over the field.
+goes on at the card then is said by the words over the field. The process is seen some seconds after its start began, 3.5 s on the stand, so
+every drawing asks the end what is known by then (`by`, #772); a start begun after the «Cancel», by the controller's clock, is somebody
+else's (`startedBy`).
+
+Two ends say how things are now, not what was: nobody puts the model on a card, and the machine does not answer (`STANDS`). Such a line goes
+once the groups read after the end, or the machine, say otherwise, or it would contradict the words over the field. One reason is said once:
+the words over the field leave out what the line under them says already (`told`), and a failure both know is said by the message's own line.
+A message of pictures alone comes back as files, not as «the text and the files».
+
+The browser's window to choose a file may stand open while the page draws the conversation anew. The choice comes to the input the window was
+opened from, and the document hears nothing of one that has left the page, so the input tells of it itself (`picking`, #772).
 
 Nobody can be written to — the assembly was stopped, or its group switched off — and what is the person's stays with them: the field stands
 while it holds a message that came back, words or files, or while their cursor is in it, under the words that the assembly is not running
@@ -2788,11 +2811,18 @@ the cause, the other only what comes of it, both in English.
 `CellMessages` — a message to an assembly of an on-demand group on the wire, from «Send» to its end (issue #746). It may wait for its card for
 the queue's whole limit, and the proxy before the controller cuts a request after a minute, so the controller keeps the message and the page
 holds its number: `POST /api/cell-talk/message`, then `GET …?id=` once a second until the end, `POST …/cancel` for «Cancel»
-(docs/backend-admin.md has the controller's half). The questions keep the rule of every poll (`PollPace`, #735): one on its way at a time
+(docs/backend-admin.md has the controller's half).
+
+The page draws the number itself and sends it with the message (`number`, issue #772), so it knows it whatever becomes of the answer. An answer lost on
+its way is no «not taken»: the page asks after the message (`post`, `ask`). A controller that knows nothing of it is told to take it back first
+(`look`), for the message may still be on its way, and only then is it said that it was not taken. «Cancel» and a page closed take back a message
+whose answer has not come. Nothing is sent a second time by itself. A controller of before draws a number of its own, and the page takes that one.
+
+The questions keep the rule of every poll (`PollPace`, #735): one on its way at a time
 whatever the number of messages, given up after 4 s, asked less often of a controller that is silent or busy. A tab shown again asks at once
 (`wake`). A page that is left takes its waiting messages back by a beacon (`leave`), or the caravan would change the model for nobody; one the
 browser gives back («Back») asks at once and learns that its message is gone — the end says `left`. A number the controller does not know, or
-an answer of no known state, is `unknown`: nothing is sent a second time by itself. An assembly has one message at a time; another assembly
+an answer of no known state, is `unknown`. An assembly has one message at a time; another assembly
 opened on the same page leaves the message where it is, in the queue.
 
 - Owns: `kept` — an assembly's message under way: its number, its state, how long it has waited by the controller's word.
@@ -2824,7 +2854,8 @@ The page is drawn while the cursor stands in the field (`keeps`, asked by `topol
 its caret, its own scroll and the height it was pulled to (`held`, `resume`). Any other field of the page puts the drawing off until the
 keyboard leaves it. This one may not: the page itself puts the cursor there after every answer, so a drawing put off by it never came, and an
 assembly stopped on another screen stood as one that runs, its «Start» shut, until the person pressed somewhere (issue #746). Only a word an
-input method is still making (`compositionstart`, `compositionend`) puts it off.
+input method is still making (`compositionstart`, `compositionend`) puts it off, and the drawing of the block alone with it (`halfMade`, asked
+by `patchBuild` of machine-models.js, #772): the next reading after the word draws what waited.
 
 A screen reader is told three things, once each, through one live region that stands outside the block (`cell-chat-status`): that the message
 waits, that its model comes onto the card, how it ended. The seconds are in no live region. The keyboard goes from the shut field to the waiting
@@ -4237,6 +4268,29 @@ The next controller answer clears the refusal when it reports null. For an assem
 group» there (`on-demand-cell-enable`), with a line that the group is off unless the refusal says so itself.
 `OnDemandView.talk(cellId)` is what the conversation asks of the group (on-demand-talk.js).
 
+## run-strips.js, run-strip.js, run-day.js, run-time.js
+
+Who ran on the cards of a group for the last day, as a strip under their name in the drawer of assemblies (#737). `RunStrips` (one a page, `RUN_STRIPS`,
+bound by `OnDemandView.bind`)
+holds the day the controller answered (`GET /api/machine-runs`) and what the mouse and the keys light on it. It asks while the drawer is open, and again
+only when the machine's `runsRevision` in the topology is another one than the answer's. An answer with `failed: true` is no answer: the controller has not
+read its journal. The day is hatched up to now beside the runs it names, and is asked for again after 2, 4, 8 … 30 s (`PollPace`). What moves by itself — the segment of a model that works, «now»,
+a silence that lasts — the page counts from the same answer by the controller's clock (`BOARD_CLOCK`).
+
+`RunDay` tells an empty place from a time nobody can speak of. The day begins 24 hours ago to the minute; `runs` are the runs that reach into it, `gaps`
+the times with no word and their reasons: `before` the record began, `unread`, a silence of the `machine` or of the `caravan`, and `mute`, a silence that
+lasts, from the last report to now. A process that was there before a silence and after it ran through it: its segment is whole, and the hatching lies only
+where the runs do not take the whole height.
+
+`RunStrip` is one strip for one moment, made anew with every drawing: its segments and their places, what each says, the sum under it, and what a light
+on it lights. It shows every run on the group's cards, of assemblies of no group and of deleted ones too, by the name of then where the assembly is gone or
+another model stands under it now. The runs of an assembly that works now wear the accent. `aria` makes the strip a slider whose steps are its marks. Time
+goes from the left in every language, as the page is laid out (the owner, 2026-11-07).
+
+`RunTime` says a time in one way for the row and for the strip: `running`, `last`, `stretch`, `lasted`. The row of an assembly of a group says since when it
+works or when it last did, after its author (`MachineBuildsRow.clock`); one that starts, stops, fell or is not heard says nothing. Tests:
+scripts/test_js_run_strip.py, test_js_builds_rows.py and, in a real Chrome, test_js_run_strip_chrome.py.
+
 ## on-demand-list.js
 
 The switch in the group's heading turns it on and off. The word next to it says where it stands. A refused press leaves the switch there and puts
@@ -4254,7 +4308,8 @@ card. A member missing from the machine's list has no pick action. A keyed updat
 
 The «…» of a group is two lines, its figures and its deletion, whatever the group does (#737): an assembly is moved by the drag alone. The menu opens in
 the list, under its heading. Where that is under the list's lower edge, `MachineBuildsPanel` scrolls the list until the menu is in sight whole. That can
-bring a line of the menu under the pointer, so the second click of a double press on «…» shuts the menu and presses nothing.
+bring the menu under the pointer, so the second click of a double press on «…» shuts the menu and presses nothing, on a line of it or between two
+(`UiMenus.onClick`, `OnDemandView.click`).
 
 `OnDemandMember` is one assembly of a group as the list says it: `state` — `card`, `leaving`, `coming`, `waiting`, `failed`, `silent` (its machine is not
 heard: what the last report said of its process is known no more), `stand`, `gone`, the section's order — and `words`, the line under its row
@@ -4270,6 +4325,13 @@ machine with cards: a machine with no group would be a guess. A viewer reads the
 controller one at a time (`listWrite`), their refusals — the switch's apart — stand under the head or the press in the controller's words — the page's own where it
 keyed them (`onDemandCardTaken`) —, and the reading is taken again and the page drawn again after each write. Words: `onDemandList*` and
 `onDemandCardTaken`, six languages (scripts/test_js_on_demand_list.py). Hooks: `on-demand-list-*` (docs/testability.md).
+
+The assemblies of a group stand by what they do (`OnDemandMember.ORDER`), and among the ones that stand the later one stopped the higher it is (#737,
+`LastStop.place`); one that never worked is the last. A machine that falls silent moves no row: each assembly keeps the place it had while the machine was
+heard, which the page remembers (`OnDemandPlaces`, one per page) — the controller says of an assembly of a silent machine that it is silent, and no more. A page
+opened meanwhile goes by the machine's last word of each process. The heading holds the strip of its cards' last day (run-strip.js) under its line, folded too. The strip moves by itself, so
+it is no part of what tells one drawing of the heading from the next (`RackLegend.sumOf`, an item's `live`): it is written into the heading that
+stands, and an open menu stays open. The growing time of an assembly that works goes the same way (`MachineBuildsRow.write`).
 
 `OnDemandJoin` (on-demand-joins.js, issue #763) is one assembly that waits to join the group, or one the group did not take: a row of the group's `joining`
 (docs/http-api.md). It stands under the group's head, before its assemblies. The row says what the machine does meanwhile and that the assembly joins by itself;
@@ -4638,7 +4700,9 @@ between 1900 and ~2181 px (measured on the stand: 2086 px of document on 1900 an
 On the grid, `HeaderFit` measures the compact row too (#693). If the account, the brook and the other actions still do not fit beside
 the brand and title, the actions get the full second row. Each update measures a single row again so the actions can move back.
 Below 1280 px (1430 on the main board) flex layout wraps the groups as needed. On a phone (720 px and down) the actions wrap among
-themselves, the acronym goes and the bar does not stick. Until then a phone drew every page 880–1200 px wide and cut the bar's end off. A flex
+themselves, the acronym goes and the bar does not stick: it is `static` there, and lies under the tabs at the window's edge and the panels they
+open. While a list of it is open the bar is `relative` and stands over the page and those tabs (#772; under a static bar five of the six
+languages lay under the page's buttons). Until the fold a phone drew every page 880–1200 px wide and cut the bar's end off. A flex
 bar keeps only the icons, and `HeaderFit` tells it by its display, not by its columns: Chrome answers the columns of an element that is no grid
 as they were given, `1fr auto 1fr`, and until 2026-11-15 those read as two tracks of 1 px that fit any room — the folded bar kept its words, and
 a machine's page 1101 px wide stood 1447 px wide. A grid's tracks are read as px laid out or not at all. The page's own name in the middle gives way
@@ -5001,6 +5065,27 @@ when it is unknown. `isSubscriptionAccount` is the one test for a ChatGPT subscr
   subscription-resets.js — cloud.js imports them and re-exports `POOL_STEPS` / `POOL_CARDS` under the
   same names, so the page calls them where it always did.
 - Key exports: `renderTopologyCloudProviders`, `renderPoolStepDialog`, `poolsRuntimeKey`, `POOL_CARDS` (re-export), `POOL_STEPS` (re-export), `ACCOUNT_RETURN`, `AccountWindowReturn`, `openCloudPicker`, `openCloudAccountModal`, `finishCloudAccountWindow`, `closeCloudProviderModal`, `cloudAccountWindowState`, `cloudProviderName`, `cloudAccountIconHtml`, `cloudDeleteWords`, `cloudPrice`, `cloudMoney`, `cloudStepSpend`, `saveCloudAccount`, `startCloudOauthLogin`, `pollCloudOauth`, `cancelCloudAccountWindow`, `deleteCloudAccount`, `isSubscriptionAccount`, `codexVersionHtml`, `drawLane`, `drawBoard`.
+
+## unread-lists.js
+
+The clients, the pools with the accounts, and the accounts' keys are each in a file of its own, and a file may not read (#769): a comma too many in it, half
+of it, no right to it. The board's answer names such files (`unreadLists`), and `UnreadLists(top)` is how a page asks: `isUnknown(name)` — nothing is known of
+the list since the caravan started —, `html(...names)`, a line that names the file, the cause and the way out, and `over(name, drawn)`, that line over what is
+drawn of the list, or the line alone while the list is unknown. An empty list is drawn only for a file that says so. The line stands where the list does: over the
+columns of `/routing` (`pool-board.js`), over the clients' and the providers' lanes of the board (`topology-render.js`, `provider-glances.js`); a count
+of an unknown list is «?» (`routers.js`). An account whose key nobody read has words of its own, not "no key yet" (`PoolCards.unsigned`).
+
+What else stands in an unknown file is not drawn by its default (`whenKnown(name, drawn)`): the one name for the providers and the models' queue, both in the
+clients' file, have no button in the heads of `/routing`, no model is said to be in no pool (`PoolReading.poolsUnknown`), and the panel under the columns
+does not say to connect a first account (`PoolBoard.dockHtml`). «＋» over the clients says the same line (`words(name)`) and asks for no entry: whether it is
+set up is in that file (`consumers.js`). What the controller works out of the three files together
+is null in its answer, and is drawn as not known: how many models a client sees, what there is to block — a chip of a block keeps its key as it is written and is
+not said to be gone (`PoolBoard.unfound`) —, and the reader block is not drawn (`reader` null).
+
+- Owns: nothing.
+- Key exports: `UnreadLists`.
+- Pinned by `scripts/test_js_unread_lists.py`; where each page says it, by `test_js_pool_board.py`, `test_js_topology_render.py`,
+  `test_js_provider_glances.py`, `test_js_routers.py` and `test_js_consumers.py`.
 
 ## provider-glances.js
 
@@ -5930,7 +6015,8 @@ token-speed series (`tokenGenSamples`) went with its cells in step 6.9.
 On the machine page `GroupRead` keeps the five-second group interval. With the drawer closed and no operation in progress,
 `GET /api/on-demand/groups` reads ordinary membership. Opening the drawer, dragging or opening the move choices asks for
 `GET /api/on-demand/groups?hostId=…&transfers=1`. While the drawer is open its regular reading is extended too. Concurrent
-requests share a reading where possible. A fresh check follows a write even if the drawer closed. Machine metrics do not wait.
+requests share a reading where possible. A fresh check follows a write even if the drawer closed. Machine metrics do not wait
+for the groups, and the groups do not wait for them: both are asked in one beat (`monitorBeat`, issue #772).
 An ordinary answer without a version leaves transfer support undecided. A successful extended answer without a supported version
 leaves addition and removal available on an older controller and disables moves between groups.
 
@@ -5941,7 +6027,7 @@ until the scout's `lastSeen` advances. If the drawer closes before a delayed rep
 from that report. Reopening the drawer requests the group report again.
 
 - Owns: every timer and inflight guard — `liveRefreshTimer`, `liveRefreshInflight`, `monitorState`, `systemMonitorTimer`, `topologyMonitorTimer`, and the checkout chip's reading (`CHECKOUT_CHIP.reading`).
-- Key exports: `loadState`, `scheduleLiveRefresh`, `refreshRoutingState`, `LIVE_REFRESH_MS`, `CheckoutChip` / `CHECKOUT_CHIP`, `startTopologyMonitor`, `startSystemMonitor`, `bindMonitorDrawer`, `formatTps`, `formatCtxTokens`.
+- Key exports: `loadState`, `scheduleLiveRefresh`, `refreshRoutingState`, `sayMissed`, `LIVE_REFRESH_MS`, `CheckoutChip` / `CHECKOUT_CHIP`, `startTopologyMonitor`, `startSystemMonitor`, `bindMonitorDrawer`, `formatTps`, `formatCtxTokens`.
 
 ## charts.js
 

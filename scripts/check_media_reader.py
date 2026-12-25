@@ -39,7 +39,8 @@ The rule, held here:
    which name is a machine's model and the keys that say which account is signed in. That reading is built once, in
    `CloudData::board_names`, and the save asks the rule from it. A reading of the pools alone answered `media_reader_unknown`
    for every model name on the live board on 2026-11-06, which is a fact about the reading and not about the model — so the
-   guard holds that the reading is not cut down to part of the names, and that no second way of reading them is left. And the
+   guard holds that the reading is not cut down to part of the names, and that no second way of reading them is left. While
+   nobody has read the clients' file or the sign-ins there is no such reading, and the save is refused (#769). And the
    rule asks what the board knows (`EntryModels::known_name`), not what a key can call this second (`pick`): a name the board
    knows and cannot call still has facts to read against, and `pick` is the answer for what a client may call now.
 
@@ -125,7 +126,7 @@ READERS = {
     # Both stand where the reader is read (`pool_state.rs`): the reader is the board's fact, not a pool's edit.
     "rust/crates/admin/src/cloud/pool_state.rs": ("the word the board draws for its reader, and the save's answer asked before the write",
         ["named.wired(&operator, None)", "named.reader()", "answer.word()",
-         "self.cloud().board_names(data).can_write(&named)",
+         "self.cloud().board_names(data)?.can_write(&named)",
          'let named = Coerce::word(supplied.get(EntryModels::READER_FIELD));',
          'if named.is_empty() { Value::Null } else { json!(named) }']),
     # The entry is asked for the request it took: it does not decide the part by itself.
@@ -141,7 +142,8 @@ READERS = {
 #: `unknown` for every model name, which is a fact about the reading and not about the model.
 READING = {
     "rust/crates/admin/src/cloud/data/reading.rs": ("the board's reading, built once",
-        ["pub fn board_names(&self, data: &Value) -> EntryModels",
+        ["pub fn board_names(&self, data: &Value) -> Result<EntryModels, AppError>",
+         "Self::judged_by([self.app.proxies.look(), self.app.secrets_file.look()])?;",
          "let payload = ProxiesConfig::of(self.app).read_payload();",
          'self.read_names(data, payload.get("routers"))',
          "self.read_names(&self.load(), routers)",

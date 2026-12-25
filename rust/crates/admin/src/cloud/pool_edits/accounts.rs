@@ -76,7 +76,7 @@ impl PoolDesk<'_> {
 
     /// The account and model a pool's account row names: the page before 1.3.486 set a level by its pool and step.
     pub fn row_target(&self, pool_id: &str, step_id: &str) -> Result<(String, String), AppError> {
-        let data = self.cloud().load();
+        let data = self.cloud().known()?;
         let pool = Self::pool_of(&data, pool_id)?;
         let row =
             pool.get("steps").and_then(Value::as_array).into_iter().flatten().find(|row| Coerce::text(row.get("id")) == step_id);
@@ -87,9 +87,12 @@ impl PoolDesk<'_> {
         Ok((Coerce::text(row.get("accountId")), Coerce::text(row.get("model"))))
     }
 
-    /// One account and every step that names it deleted, in every pool; what opened it.
+    /// One account and every step that names it deleted, in every pool; what opened it. The two files change together: while the keys do not read, the
+    /// account stays as well.
     pub fn remove_account(&self, account_id: &str) -> Result<Option<Value>, AppError> {
         let account_id = Coerce::strip(account_id).to_string();
+        let vault = self.cloud().vault();
+        vault.takes_changes()?;
         self.cloud().change(|data| {
             let accounts = Coerce::list(data.get("accounts"));
             if accounts.iter().any(|account| account.get("testAliasOf").and_then(Value::as_str) == Some(account_id.as_str())) {
@@ -116,7 +119,7 @@ impl PoolDesk<'_> {
             }
             Ok(())
         })?;
-        self.cloud().vault().delete(&account_id).map_err(|error| AppError::with_status(error.to_string(), 500))
+        Ok(vault.delete(&account_id)?)
     }
 
     /// A labelled routing-test alias of a subscription.

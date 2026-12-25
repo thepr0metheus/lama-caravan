@@ -47,6 +47,11 @@ The claims below hold the rack and builder's layout and the lock they stand in:
     sight, so Tab leaves none under it — and that room is no less than the bar can be, by the sizes the rules themselves give it;
   - the bar's words are two lines at most, three where the bar is narrow, and scroll inside them, so long names push no button away.
 
+  what opens at the window's edge (static/css/machine.css; issue #772, `EdgePanels`)
+  - the list of assemblies, the disk and the words of a refused drop stand inside the window whatever room its scrollbar takes: none of them is
+    measured by `100vw`, which is the window with its scrollbar, and the drawer they hang in is as wide as the window without it;
+  - a tab of that drawer is as wide as its label: one as wide as the drawer would take the presses meant for the page.
+
 Each claim has a positive and a negative pin. A browser is not in CI, so the stylesheets are read from their text
 (scripts/_css_rules.py); the fit itself was measured in headless Chrome at 1600×900, 2000×1125, 1280×800 and 1600×768,
 with nothing picked and with a model picked (changelog.d/2026-11-12-machine-inner-scroll.md), and again on 2026-12-05 at
@@ -276,6 +281,32 @@ class SettingsBar:
         return bad
 
 
+class EdgePanels:
+    """What opens at the window's edge on a machine's page stands inside the window (issue #772).
+
+    `100vw` is the window with its scrollbar. Where the scrollbar takes place, as on Linux or on a Mac told to show it always, a list 42 px narrower than
+    that stood 2 px past the left edge of a window 390 px wide, and the words of a refused drop had their frame cut there."""
+
+    DRAWER = ".machine-drawer"
+    PANELS = (".machine-drawer .machine-builds", ".machine-drawer .edge-panel:has(.disk-shelf)")
+    WINDOW = re.compile(r"\b100[dls]?vw\b")
+
+    @classmethod
+    def problems(cls, css):
+        rest = CssRules.split(css)[0]
+        drawer = declared(rest, cls.DRAWER)
+        bad = [f"`{sel}` is measured by the window with its scrollbar ({name}: {value}): where the scrollbar takes place, it stands past the edge — count from `100%`"
+               for sel, decl in CssRules.rules(css) for name, value in decl.items() if cls.WINDOW.search(value)]
+        if drawer.get("left") != "0":
+            bad.append(f"the drawer is as wide as its tabs, and a panel has nothing to measure its room by: `{cls.DRAWER}` needs left: 0")
+        if drawer.get("justify-items") != "end":
+            bad.append(f"a tab is as wide as the window and takes the presses meant for the page: `{cls.DRAWER}` needs justify-items: end")
+        for sel in cls.PANELS:
+            if "100%" not in declared(rest, sel).get("width", ""):
+                bad.append(f"`{sel}` does not know how much room the window has: its width needs a share of the drawer's (`100%`)")
+        return bad
+
+
 class PowerList:
     """What scrolls in the Power step of a saved assembly (issue #676): the list under its facts alone, so the facts stay in sight over the conversation and the log."""
 
@@ -302,6 +333,13 @@ class PowerList:
 GOOD_LIST = """.launch-stage:has(> .launch-stage-list) { gap: 0; padding: 0; overflow: visible; }
 .launch-stage > .launch-stage-list { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; overflow: auto; isolation: isolate; }
 .launch-stage-list > * { flex: none; }"""
+
+GOOD_EDGE = """html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width: 465px; }
+.machine-drawer { top: 104px; left: 0; justify-items: end; }
+.machine-drawer .edge-panel:has(.disk-shelf) { width: min(760px, calc(100% - 34px - 9px)); }
+.machine-drawer .machine-builds { width: min(var(--machine-builds-width), calc(100% - 34px - 9px)); }
+.on-demand-drop-notice { position: fixed; right: 480px; width: min(400px, calc(100% - 496px)); }
+@media (max-width: 800px) { .on-demand-drop-notice { right: 42px; width: calc(100% - 52px); } }"""
 
 GOOD_BAR = """.launch-stage > .cw-foot { position: sticky; bottom: 0; z-index: 1; }
 .machine-page > .ui-win--page > .ui-win-body:has([data-setting-foot] > *) { scroll-padding-block-end: 60px; }
@@ -488,6 +526,24 @@ def test_power_list():
     check(real == [], "the facts of a saved assembly stay over its conversation and its log" + (f" — {'; '.join(real)}" if real else ""))
 
 
+def test_edge_panels():
+    print("what opens at the window's edge — on samples of its own:")
+    check(EdgePanels.problems(GOOD_EDGE) == [], "every panel is measured by the window without its scrollbar — no remarks")
+    for what, old, new, part in (
+            ("the list of assemblies counts the scrollbar", "calc(100% - 34px - 9px)); }\n.on-demand", "calc(100vw - 42px)); }\n.on-demand", "`.machine-drawer .machine-builds` is measured by the window"),
+            ("its width does, in the page's own word for it", "--machine-builds-width: 465px;", "--machine-builds-width: min(465px, calc(100vw - 42px));", "(--machine-builds-width:"),
+            ("the disk does, by another name of the same", "min(760px, calc(100% - 34px - 9px))", "min(760px, 100dvw - 42px)", ":has(.disk-shelf)` is measured by the window"),
+            ("the words of a refused drop do, on a phone alone", "width: calc(100% - 52px)", "width: calc(100vw - 52px)", "`.on-demand-drop-notice` is measured by the window"),
+            ("a panel knows no end of the window", "min(760px, calc(100% - 34px - 9px))", "760px", "does not know how much room"),
+            ("the drawer is as wide as its tabs", " left: 0;", "", "nothing to measure its room by"),
+            ("a tab lies over the page", " justify-items: end;", "", "takes the presses")):
+        assert old in GOOD_EDGE, old
+        check(any(part in line for line in EdgePanels.problems(GOOD_EDGE.replace(old, new, 1))), f"negative: {what} — named")
+    print("what opens at the window's edge (static/css/machine.css):")
+    real = EdgePanels.problems((ROOT / "static" / "css" / "machine.css").read_text(encoding="utf-8"))
+    check(real == [], "the panels and the words of a refused drop stand inside the window" + (f" — {'; '.join(real)}" if real else ""))
+
+
 def test_on_demand_drop():
     """A drag replaces the assembly rows without changing the group's height (#465)."""
     css = (ROOT / "static" / "css" / "machine.css").read_text(encoding="utf-8")
@@ -522,6 +578,7 @@ def test_on_demand_drop():
 test_fit()
 test_settings_bar()
 test_power_list()
+test_edge_panels()
 test_on_demand_drop()
 print()
 if _fail:

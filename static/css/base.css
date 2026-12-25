@@ -122,6 +122,9 @@ body {
   backdrop-filter: blur(10px);
 }
 
+/* A list of the bar is open: it hangs over the tabs at the window's edge too (.edge-drawer, 28), whose end lay on the languages (#772). */
+.topbar:has([aria-expanded="true"]) { z-index: 30; }
+
 .topbar .actions { justify-self: end; }
 
 .topbar-brand {

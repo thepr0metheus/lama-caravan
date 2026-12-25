@@ -15,10 +15,11 @@ use crate::provider_access::{ProviderAccess, SharedAccess};
 use crate::queue::ModelQueue;
 use crate::recorder::Recorder;
 use crate::subscription_usage::SubscriptionUsage;
-use files::{AtomicFile, Journal, Settings, SettingsFiles, SettingsPaths};
+use files::{AtomicFile, FollowedFile, Journal, Settings, SettingsFiles, SettingsSources};
 use net::KeptConnections;
 use rules::{EffortFit, MachineOutput, Pool};
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -70,19 +71,21 @@ impl Proxy {
     /// A proxy on the given clocks.
     pub fn with_clock(config: ProxyConfig, clock: Arc<dyn Clock>) -> Self {
         let board = Arc::new(Board::default());
-        let access = Arc::new(ProviderAccess::new(config.secrets_file.clone(), config.cert_file.clone(), Arc::clone(&clock)));
+        let followed = |path: &PathBuf| FollowedFile::new(path.clone(), Box::new(Log::line));
+        let secrets = Arc::new(followed(&config.secrets_file));
+        let access = Arc::new(ProviderAccess::new(Arc::clone(&secrets), config.cert_file.clone(), Arc::clone(&clock)));
         let pools = PoolSteps::new(Arc::clone(&clock), Box::new(SharedAccess(Arc::clone(&access))));
         // The file the process before this one left. None yet, or one that does not read, leaves nothing to recall.
         if let Some(left) = std::fs::read(&config.state_file).ok().and_then(|text| serde_json::from_slice(&text).ok()) {
             pools.usage.recall(&left, clock.epoch());
         }
         Self {
-            settings: SettingsFiles::new(SettingsPaths {
-                proxies: config.proxies_file.clone(),
-                cloud: config.cloud_file.clone(),
-                secrets: config.secrets_file.clone(),
-                catalogue: config.catalogue_file.clone(),
-                resets: config.resets_file.clone(),
+            settings: SettingsFiles::new(SettingsSources {
+                proxies: followed(&config.proxies_file),
+                cloud: followed(&config.cloud_file),
+                secrets,
+                catalogue: followed(&config.catalogue_file),
+                resets: followed(&config.resets_file),
             }),
             recorder: Recorder::new(
                 Journal::new(config.journal_folder.clone(), config.journal_keep_days),
@@ -141,6 +144,8 @@ impl Proxy {
             fields.insert(NextRows::FIELD.to_string(), next.snapshot());
             // The file the board reads the proxy's door from: where the ports listen.
             fields.insert("listenHost".to_string(), serde_json::json!(self.config.host));
+            // The entry's port, for a controller that starts while the clients' file does not read: it has no other word of it.
+            fields.insert("listenPort".to_string(), serde_json::json!(self.config.port));
             fields.insert("slotTotals".to_string(), self.places.totals());
         }
         draining.include(&mut state, || self.clock.epoch());
@@ -194,5 +199,28 @@ impl Proxy {
             turns_quiet += 1;
             std::thread::sleep(Self::STATE_TURN);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn the_state_file_says_where_the_entry_listens() {
+        let root = std::env::temp_dir().join(format!("caravan-state-door-{}", std::process::id()));
+        let config = ProxyConfig::from_lookup(|name| match name {
+            "CARAVAN_RUST_ENTRY_PORT" => Some("23998".to_string()),
+            "CARAVAN_DATA_DIR" => Some(root.display().to_string()),
+            _ => None,
+        });
+        let proxy = Proxy::new(config.unwrap());
+        let path = &proxy.config.state_file;
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        proxy.write_state(&mut Draining::before(&proxy.config, || 100.0), &NextRows::default());
+        let said: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!((&said["listenHost"], &said["listenPort"]), (&json!(proxy.config.host), &json!(23_998)));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -65,8 +65,9 @@ impl ReleaseWatch {
                 "a new release is in place ({}): this process starts it in its own place, handed the entry's and the board's sockets open",
                 self.link.display()
             ));
-            Leaving::of(&self.app).save();
-            let error = InPlace::restart(&self.app, program, self.board.as_ref());
+            let way_out = Leaving::of(&self.app);
+            way_out.save();
+            let error = InPlace::restart(&self.app, program, self.board.as_ref(), &way_out);
             Log::line(&format!(
                 "the new release could not start in this process's place ({error}): this process ends and the container's restart starts it"
             ));

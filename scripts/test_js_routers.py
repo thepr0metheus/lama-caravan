@@ -319,6 +319,15 @@ PINS = [
      '(h => [h.includes(`${en.topologyLlamaServersSection} 0`), h.includes("router-output-row"), h.includes(en.rtNoPools), h.includes("router-pool-name")])(m.renderTopologyRouterCard(st.topology.routers[0]))',
      '[true,false,false,false]',
      "пулов нет — карточка так и говорит цифрой «0»; negative: ни строки «пулов нет», ни имён, ни пустого списка"),
+    # Issue #769: "Clients 0 · Pools 0" over files nobody read is a count of nothing that was counted.
+    ("card_of_lists_nobody_read_counts_none",
+     'globalThis.__card = (known, names) => { st.setTopology({ ...st.topology, ...CLOUD(), proxies: [{ id: "client-a", kind: "consumer", label: "Hermes", deny: [] }], routers: [ROUTER({ outputs: [], inputs: [] })], entryModels: ["gpt-5.6-terra"],'
+     ' unreadLists: Object.fromEntries(names.map((name) => [name, { known, params: { file: "x.json", why: "y" } }])) }); const h = m.renderTopologyRouterCard(st.topology.routers[0]);'
+     ' return [h.match(/data-t="board-routing-counts" data-t-state="([\\w-]+)">([^<]*)</)].map((found) => [found[1], found[2]])[0]; };',
+     '(() => { try { return [__card(false, ["clients", "pools"]), __card(false, ["clients"]), __card(true, ["clients", "pools"])]; } finally { delete globalThis.__card; st.setTopology({ ...st.topology, unreadLists: undefined }); } })()',
+     json.dumps([["counted", "Clients ? · Pools ?"], ["counted", "Clients ? · Pools 1"], ["none", "Clients 1 · no outputs"]]),
+     "файл клиентов или пулов не прочитан ни разу: вместо счёта «?», и «нет выходов» не говорится — о маршрутизаторе ничего не известно; negative: файл испортился на ходу — "
+     "последний прочитанный список считается как раньше"),
     ("card_without_outputs_says_so_in_words",
      'st.setTopology({ ...st.topology, pools: [], entryModels: [], routers: [ROUTER({ outputs: [], rules: { default: "", schedule: [], bySource: [] } })],'
      ' proxies: [{ id: "client-a", kind: "consumer", label: "Hermes", deny: [] }] });',

@@ -4513,7 +4513,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`id` is the number `POST /api/cell-talk/message` gave (issue #746). `state` is `waiting` (for the assembly's card), `running` (the\nassembly answers), `done` (`answer` is what `POST /api/cell-talk` answers, a refusal of the cell itself in its `error`), `refused`\n(`reason` and `error`), `cancelled`, or `unknown`: this controller knows no such number, since it started again or the end of the\nmessage is older than it keeps. `waitedSeconds` is how long the message has waited for the card, or waited before it went.\n`reason` is `failed` (the assembly's start failed, or no card of the group takes it), `off` (the group is switched off), `silent` (the assembly's machine has sent no report for three minutes, issue #761: write to another model, or send the message again later), `limit`\n(it waited `limitSeconds`), `removed` (the assembly is in no group any more), `deleted`, `left` (its page asked nothing of it for\n300 s) or `cell` (the cell gave no answer, or cannot take the message); `error` says it in words.\nEach question says the page is still there. The end of a message is kept for an hour, the last 64 of them, 64 MiB together. 400 without `id`."
+        "description": "`id` is the number of the message (issue #746): the page's own, or the one `POST /api/cell-talk/message` gave. `state` is `waiting` (for the assembly's card), `running` (the\nassembly answers), `done` (`answer` is what `POST /api/cell-talk` answers, a refusal of the cell itself in its `error`), `refused`\n(`reason` and `error`), `cancelled` — taken back while it waited, or before it came —, or `unknown`: this controller knows no such number, since it started again or the end of the\nmessage is older than it keeps. `waitedSeconds` is how long the message has waited for the card, or waited before it went.\n`reason` is `failed` (the assembly's start failed, or no card of the group takes it), `off` (the group is switched off), `silent` (the assembly's machine has sent no report for three minutes, issue #761: write to another model, or send the message again later), `limit`\n(it waited `limitSeconds`), `removed` (the assembly is in no group any more), `deleted`, `left` (its page asked nothing of it for\n300 s) or `cell` (the cell gave no answer, or cannot take the message); `error` says it in words.\nEach question says the page is still there. The end of a message is kept for an hour, the last 64 of them, 64 MiB together. 400 without `id`."
       },
       "post": {
         "operationId": "post_api_cell_talk_message",
@@ -4532,6 +4532,11 @@
                   "mode"
                 ],
                 "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^m[A-Za-z0-9_-]{16,64}$",
+                    "description": "The number of the message, drawn at random by its page: whoever knows it reads the answer. Without it the controller draws one."
+                  },
                   "cellId": {
                     "type": "string",
                     "description": "The assembly, one of an on-demand group switched on."
@@ -4545,6 +4550,7 @@
                 "x-caravan-fields-complete": false
               },
               "example": {
+                "id": "mS2b0h3Jq9x1VdLw4",
                 "cellId": "c0a1b2c3e",
                 "mode": "text-chat",
                 "text": "Hello",
@@ -4556,7 +4562,7 @@
         },
         "responses": {
           "200": {
-            "description": "The message is kept, and this is where it stands: `waiting`, or on its way already.",
+            "description": "The message is kept, and this is where it stands: `waiting`, on its way already, or over, where this number came before.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4577,7 +4583,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "During an engine restart this queue also accepts messages outside a group. It accepts a running build if the restart has just finished. The message waits for readiness, or ends with the start refusal, a manual stop or deletion.\nAn assembly in an active group may be stopped (issue #746). The message waits for its card in one queue with the programs' requests, the rule of turns\nof its group brings the assembly, and the message goes to it by the way of `POST /api/cell-talk`. Where the assembly is on its card\nand answers, it goes at once. The answer keeps the assembly on the card until it ends, and is read by the message's number:\n`GET /api/cell-talk/message`. It is no request of a program: the pools and the journal of the entry do not see it.\nThe controller keeps the messages in its memory alone. One is let go when its page asks nothing of it for 300 s, and when it has\nwaited `queueLimitSec` of the proxy's policy, as a program's request (0: no limit).\n400 for a mode the cell does not answer, for a message with nothing in it, and for a file no model reads, before anything waits for\nit; 409 for a cell with no configuration, a switched-off group or a stopped build outside a group with no restart hold; 413 for what is too long; 503 (`pageTalkFull`) while 32 messages, or 64 MiB of them, wait or\nare being answered. Whether a model reads pictures only its running cell says, so that refusal comes by the number: `refused` with `cell` where its\nmachine's report says it reads none, else `done`, the cell's own words in the `error` of its `answer`."
+        "description": "During an engine restart this queue also accepts messages outside a group. It accepts a running build if the restart has just finished. The message waits for readiness, or ends with the start refusal, the silence of the machine (`silent`), a manual stop or deletion.\nAn assembly in an active group may be stopped (issue #746). The message waits for its card in one queue with the programs' requests, the rule of turns\nof its group brings the assembly, and the message goes to it by the way of `POST /api/cell-talk`. Where the assembly is on its card\nand answers, it goes at once. The answer keeps the assembly on the card until it ends, and is read by the message's number:\n`GET /api/cell-talk/message`. It is no request of a program: the pools and the journal of the entry do not see it.\nThe page gives the number in `id` (issue #772), so it can ask after a message whose answer was lost and take it back before that answer. A number\nthat came before is not queued again, whatever stands beside it: the answer says what became of the first one. One taken back before it came is\n`cancelled` and waits for nobody.\nThe controller keeps the messages in its memory alone. One is let go when its page asks nothing of it for 300 s, and when it has\nwaited `queueLimitSec` of the proxy's policy, as a program's request (0: no limit).\n400 for an `id` that is no number of a message, for a mode the cell does not answer, for a message with nothing in it, and for a file no model reads, before anything waits for\nit; 409 for a cell with no configuration, a switched-off group or a stopped build outside a group with no restart hold; 413 for what is too long; 503 (`pageTalkFull`) while 32 messages, or 64 MiB of them, wait or\nare being answered. Whether a model reads pictures only its running cell says, so that refusal comes by the number: `refused` with `cell` where its\nmachine's report says it reads none, else `done`, the cell's own words in the `error` of its `answer`."
       }
     },
     "/api/cell-talk/message/cancel": {
@@ -4611,7 +4617,7 @@
         },
         "responses": {
           "200": {
-            "description": "What became of the message: `cancelled`, or what it was already.",
+            "description": "What became of the message: `cancelled`, also where it has not come yet, or what it was already.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4632,7 +4638,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "A message that waits leaves the queue, and no card changes for it any more (issue #746). One being answered goes on, and an end stays\nwhat it was. A swap of one card the rule has decided already is not undone: the assembly comes up, and gives the card back by the\nrule. A page that closes says it here too (`navigator.sendBeacon`). 400 without `id`."
+        "description": "A message that waits leaves the queue, and no card changes for it any more (issue #746). One being answered goes on, and an end stays\nwhat it was. A swap of one card the rule has decided already is not undone: the assembly comes up, and gives the card back by the\nrule. A page that closes says it here too (`navigator.sendBeacon`).\nA number the controller has not met is kept as taken back (issue #772), for an hour, the last 64 of them: its message waits for nobody when it comes. 400 without `id`."
       }
     },
     "/api/cell-talk/voice": {
@@ -10948,6 +10954,170 @@
         "description": "`inputPer1M` and `outputPer1M` are dollars per million tokens; a negative value\nbecomes 0 and a missing one is 0. The usage statistics use this one global rate to\nestimate what local traffic would have cost in the cloud. Answers `{ok, rate}`; 400\nwhen either is not a number."
       }
     },
+    "/api/machine-runs": {
+      "get": {
+        "operationId": "get_api_machine_runs",
+        "summary": "Which assemblies ran on a machine in the last 24 hours, when and on which card",
+        "tags": [
+          "machines"
+        ],
+        "parameters": [
+          {
+            "name": "hostId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The machine. A machine that never reported returns 404."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The runs of the last 24 hours and the times nothing is known of.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "hostId",
+                    "revision",
+                    "since",
+                    "heard",
+                    "speaks",
+                    "runs",
+                    "gaps",
+                    "failed"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "hostId": {
+                      "type": "string"
+                    },
+                    "revision": {
+                      "type": "string",
+                      "description": "The machine's `runsRevision` in `GET /api/topology` when this answer was read."
+                    },
+                    "since": {
+                      "type": "integer",
+                      "description": "The record holds every run from this moment on. Before it other runs may be missing."
+                    },
+                    "heard": {
+                      "type": "integer",
+                      "description": "The machine's last report. Known after a restart of the controller too, when the board has no `lastSeen` yet."
+                    },
+                    "speaks": {
+                      "type": "integer",
+                      "description": "For how many seconds a report speaks. A machine silent for longer is not heard."
+                    },
+                    "runs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "cellId",
+                          "name",
+                          "cards",
+                          "from",
+                          "to",
+                          "former"
+                        ],
+                        "properties": {
+                          "cellId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "What the assembly was called when the run began."
+                          },
+                          "cards": {
+                            "type": [
+                              "array",
+                              "null"
+                            ],
+                            "items": {
+                              "type": "integer"
+                            },
+                            "description": "The cards the run stood on. An empty list: it worked in the machine's memory. Null: nobody could say."
+                          },
+                          "from": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "description": "When its process began. Null: the process began and ended between two reports."
+                          },
+                          "to": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "description": "When it ended. Null: it goes on, by the machine's last report. `lastStop` of the assembly's row in `GET /api/topology` says the same moment."
+                          },
+                          "former": {
+                            "type": "boolean",
+                            "description": "True: the assembly runs another model since, and is called otherwise. One deleted since is not in the board's rows at all."
+                          }
+                        }
+                      }
+                    },
+                    "gaps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "from",
+                          "to",
+                          "silent"
+                        ],
+                        "properties": {
+                          "from": {
+                            "type": "integer",
+                            "description": "The machine's last report before it."
+                          },
+                          "to": {
+                            "type": "integer",
+                            "description": "The first report after it."
+                          },
+                          "silent": {
+                            "type": "string",
+                            "enum": [
+                              "machine",
+                              "caravan"
+                            ],
+                            "description": "`machine`: the machine did not report. `caravan`: the controller did not run, or did not write down what it heard. Such a time may be shorter than a report speaks."
+                          }
+                        }
+                      }
+                    },
+                    "failed": {
+                      "type": "boolean",
+                      "description": "True: the journal of the runs is not read yet, or does not read. `runs` then holds what this controller heard since it started, `since` is that moment, and nothing is known of the time before it. Ask again after a pause."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin",
+          "viewer"
+        ],
+        "description": "The strip under a card's name is drawn from this answer (issue #737). A run is a process, from its start to its end: a restart is\nanother run, files copied before a start are none, and a start that failed is one once it had a process. The runs that ended come\nfirst, the oldest first, then the ones that go on. A run that ended while the machine was silent ends at the last report before.\nThe journal is the file `state/assembly-runs.jsonl` (`CARAVAN_RUN_JOURNAL`). Ask again when the machine's `runsRevision` in\n`GET /api/topology` is another one: it changes when a run begins or ends, and never by the clock.\nThe answer comes from the controller's memory: it never waits for a disk."
+      }
+    },
     "/api/machines": {
       "get": {
         "operationId": "get_api_machines",
@@ -14971,7 +15141,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`secrets` — boolean; when true the bundle also carries the API keys, the HF token\nand the accounts database, otherwise they are replaced by placeholders or left out,\nand the bundle names which. Answers `{ok, bundle}`. Measured history (token history,\nmonitor samples, logs) is never part of it. 409 `settingsUnread` while the settings\nfile is there and did not read: a bundle with no assembly in it would say there are none."
+        "description": "`secrets` — boolean; when true the bundle also carries the API keys, the HF token\nand the accounts database, otherwise they are replaced by placeholders or left out,\nand the bundle names which. Answers `{ok, bundle}`. Measured history (token history,\nmonitor samples, logs) is never part of it. 409 `settingsUnread` while one of the\nfiles the bundle carries is there and does not read (the settings, the clients, the pools, with `secrets` the keys):\na bundle with no assembly or no client in it would say there are none."
       },
       "post": {
         "operationId": "post_api_settings_export",
@@ -15021,7 +15191,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "Answers `{ok, bundle}`, which holds the controller config, the board state\n(topology, cells, the machines' power-off schedules), the proxy routes, cloud providers and the model\ncatalog. Without `secrets` the route API keys and the HF token become placeholders\n(named in `redacted`) and the accounts database and cloud keys are left out. With\n`secrets` they travel, and `passphrase` locks the accounts database and cloud keys\nwith AES-256-GCM (400 if this host lacks the `cryptography` package). 409\n`settingsUnread` while the settings file is there and did not read."
+        "description": "Answers `{ok, bundle}`, which holds the controller config, the board state\n(topology, cells, the machines' power-off schedules), the proxy routes, cloud providers and the model\ncatalog. Without `secrets` the route API keys and the HF token become placeholders\n(named in `redacted`) and the accounts database and cloud keys are left out. With\n`secrets` they travel, and `passphrase` locks the accounts database and cloud keys\nwith AES-256-GCM (400 if this host lacks the `cryptography` package). 409\n`settingsUnread` while one of the files the bundle carries is there and does not read."
       }
     },
     "/api/settings/import": {
@@ -15076,7 +15246,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`bundle` is an export from this API, `passphrase` unlocks credentials the bundle\ncarries locked, and `dryRun` only lists the changes (`changes`: `replace`, `same`,\n`skip` or `locked` per section) and writes nothing. A real restore first saves the\ncurrent settings to a `backup` file, then overwrites every section the bundle\ncarries and answers `{ok, written, skipped, backup}`. A bad or missing bundle, a\nsection its file cannot take or a wrong passphrase is a 200 answer with `ok: false`\nand `error`, and nothing is written. Both answers add `emptied` when a secret stays\nempty after the restore: the bundle has a placeholder for it and the controller no\nvalue to keep; the names are those of the export's `redacted`. While the settings\nfile is there and did not read, this is the one write over it: the file is kept\nbeside first, as `admin.json.unreadable-<stamp>`, and a file that cannot be kept\nrefuses the restore with nothing written. The refusals of edits end with a restore\nthat brings `admin-state`; one without it leaves them, and both answers say so in\n`stillUnread`, `{error, key, params}`."
+        "description": "`bundle` is an export from this API, `passphrase` unlocks credentials the bundle\ncarries locked, and `dryRun` only lists the changes (`changes`: `replace`, `same`,\n`skip` or `locked` per section) and writes nothing. A real restore first saves the\ncurrent settings to a `backup` file, then overwrites every section the bundle\ncarries and answers `{ok, written, skipped, backup}`. A bad or missing bundle, a\nsection its file cannot take or a wrong passphrase is a 200 answer with `ok: false`\nand `error`, and nothing is written. Both answers add `emptied` when a secret stays\nempty after the restore: the bundle has a placeholder for it and the controller no\nvalue to keep; the names are those of the export's `redacted`. While the file of the\nsettings, of the clients, of the pools or of the keys is there and does not read,\nthis is the one write over it: the file is kept beside first, as\n`<file>.unreadable-<stamp>`, and one that cannot be kept refuses the restore with\nnothing written. The refusals of its edits end with a restore that brings its section;\none without it leaves them, and both answers name each such section in `stillUnread`,\n`[{part, error, key, params}]`: `admin-state`, `agent-proxies`, `cloud-providers`,\n`provider-secrets`."
       }
     },
     "/api/state": {
@@ -15370,7 +15540,7 @@
           "admin",
           "viewer"
         ],
-        "description": "`hosts` are the machines with a scout, `clients` the operator's hand-made records,\nand a machine names the engines it does not offer a new assembly (`engineGate`, #760): engine → `{offered: false, version?}` —\na package added by link that no engine ID names, with the version the package pins (left out where the package does not read);\nthe rule is the same on every machine, and a machine that offers every engine has no such field;\nengine IDs or added engines that do not read are `engineGateError`, in words;\nand `modelsStamp` changes when the model list does. Each cell stands once, on its machine\n(`nodes[].servers`, with `engineId`: the engine ID a saved build is kept on, null where it keeps none); `server` is the controller's own machine — its name, address and cards —\nwith no cells of its own. A cell's row names its card (`gpuName`, #653). At work, a cell is on the cards of its\nprocesses, the ones `gpuIndexes` numbers: the names stand in the order of the numbers, ` + ` between them, and an empty string\nis a cell that works in the machine's memory alone. Any other cell is named by the card its next start goes to: the card of\nits on-demand group, else the one its settings name, both cards where the engine takes every card it sees. Where nobody can\ntell the card, a machine of one card says its name, and a machine of more says an empty string, never the first card. `portsReachable` says whether\nother machines reach the agents' ports (false where they listen on loopback only: a\nport then has no address of its own, `endpoint` is empty; null while the proxy has\nsaid nothing fresh); `entry` is `{url, port, publicUrl}` of the entry for keys;\n`embeddingsCalledAt` is when a client last asked for /v1/embeddings (7 days, 0 for\nnot at all). Each output of a cell or of a machine's model in `routers` says the name\nof its queue (`slotGroup`), the key of the proxy's `slotTotals`; a save of the routers\ndoes not keep it. `poolsRuntime.next` says by each pool's id which of its rows takes the next request, before one comes (#754):\n`{answer, stepId, why, reasons}` — `answer` is `row` (with its `stepId`), `nobody`, or `unknown` with `why`: `proxy_silent` (its state file is\nolder than 15 s), `not_counted` (it has not come to the pool yet) or `limit_unread` (only the provider could say whether the row\n`stepId` serves) —, and `reasons` is the word on every row at that moment, by the row's id: the proxy's own, and two of the controller's,\n`machine_silent` and `no_card`; there is none with `proxy_silent` and `not_counted`. It asks no provider and no machine, and decides nothing. A machine whose scout says how hot its parts are (2.68.0+, #340) has `temperatures` in `nodes[]` and in its record in `hosts[]`:\n`[{sensor, part, tempC}]`, each part of the machine once — `sensor` the scout's stable name for it (`k10temp@0000:00:18.3`, `nvme@nvme0`, `gpu@0`),\n`part` one of `processor`, `card`, `disk`, `memory`, `network`, `board`, `other` —, `[]` where no sensor read; beside `[]`, `temperaturesUnread` says why in the scout's word (#371):\n`no-sensors` (it read and found none), `no-hwmon` (Linux with no `/sys/class/hwmon`), `root-only` (macOS gives its thermometers to root alone, and the scout\nruns without root), `no-reader` (another system); `[]` with no such field is from a scout before the word. A machine\nwhose scout says none has no such field, and a record read from the file has none until the machine's next report. A machine's card has its `history` in `nodes[].gpus[]` (`[at, used MiB,\nload %, watts]`) and a cell its `tpsHistory` in `nodes[].servers[]` (`[at, prompt t/s,\ngenerated t/s]`), the samples of the scouts' reports as the controller's own tick takes\nthem, one a report: a read takes none. A cell that measured no speed has no\n`tpsHistory` at all. The answer is JSON without indentation.\nNothing in it runs with the clock: a machine says when its scout last reported (`lastSeen`),\na cell when its run started (`startedAt`); the page\ncounts the ages. A cell that does not run says when its last run ended (`lastStop`, issue #158):\n`{state: known, at}` — this controller's moment of the first report of its machine that no longer\nnamed the run, heard while the machine reported steadily —, `{state: never}` for one this controller\nmade and heard no run of, `{state: unknown}` for any other: a cell older than the record, a run that\nended while nobody heard, one heard to begin and not to end. While a cell waits for its scout’s configuration to be restored, `startRefusal` says `buildAdoptRefused` and includes an opaque `version` for conditional recovery when available. The private request and reason stay on the controller. Otherwise a cell keeps the last refusal of its start (`startRefusal`, issue #346):\n`{error, key, params, at}` — the refusal's answer as the start was refused (the start rule of an on-demand group: `onDemandStartHeld`,\n`onDemandStartUnsaid`, `onDemandStartGroupOff`, with `{cell, cards, group}`) and this controller's moment of it —, null for none;\na new refusal replaces it, a run of the cell heard to begin erases it, and it outlives a restart of the controller. A cell whose saved build is kept on an engine ID with its own start line (#719) also carries `ownLine` (#721): the block `GET /api/aliases` gives that ID (`refusal`, `modelField`, `roleFields`), worked out at the read — `refusal` says why a start on the line is refused now (`noAdapter`, `unreviewed`), null once it may start, and the board withholds the cell's start by it before any start is asked. It is no history: `startRefusal` keeps the refusal of a start that was asked. Other cells have no such field. A machine where a start of a file of the\nlibrary did not load says it (`loadFailures`, issue #155): `[{file, runner, version, error,\nline, at}]` — the file, its engine by its runner's id (one whose cells are llama.cpp's: llama.cpp's own\nserver, PrismML's fork, a fork added by link), what the engine ran as there — the version of its package\nin use, or the line of llama.cpp's build of before on a machine of no version (#383) —, the cause in\nllama.cpp's words, the log's own line and this controller's moment — the ones that stand alone: of\nwhat the engine runs as there now and of the file as the library lists it. A machine\nwith none has no such field. A machine's node says its inventory of before (#422): `homesBefore`, `[{engine, path}]`,\nthe homes of before its scout says still stand there — `[]` for none, no field from a scout before 2.71.0 —, and\n`cellsWithoutVersion`, `[{cellId, engine}]`, its assemblies whose start names no version of their package (none chosen for\nthe machine, and the one the package pins not installed there whole), and is refused (#424): only where there is one. `stateVersion` is the same while what the answer says is the same (its\nmoment, `time`, aside) and is its `ETag`: a read naming it in `If-None-Match` while nothing\nchanged is answered 304 with no body. A read naming in `since` a version this run said (one\nof its last 16 pictures) is answered with what changed since: `{changesSince, stateVersion,\ntime, nodes, cells, hosts, parts, removedParts, order}` — the machines whose own record\nchanged, without their cells (`nodes`); each machine's cells that changed (`cells`, by\nmachine id; all of them when one has no `cellId`); the scouts' reports that changed\n(`hosts`); every other part of the answer that changed (`parts`) and the parts that went\n(`removedParts`); and the order of what there is (`order.nodes`, `order.cells` by machine —\nnull for cells sent whole —, `order.hosts`): what went is what the order no longer names.\nAnother run's version, one too old or none at all gets the whole picture. Each cell's row carries `peak` (issue #712) where its build has a\npeak kept or its engine is weighed by one: the block `POST /api/cell-ram-plan` gives\n(`{state, checked, ram, cards, warn}`), with the figures the scout read (`ram` and each card of\n`cards`: `mib` and the moment `at`) and no weighing: a row is no start, so it has no\n`needMiB`, `boundMiB`, `freeMiB` or `fit`, and `warn` is false. `state` is `measured`, `stale`\n(the build moved to another engine ID, or its settings changed: shown, decides nothing) or\n`unmeasured` (no run was seen to hold anything: its consumption is unknown, never 0). `ram` of a measured peak carries `calcMiB` too, what the plan of the saved build\ncalculates of the memory, as the cell window says it (the plan's `need.totalMiB`, else its\n`ram.reserveMiB`), so that a page can mark a peak above it: it is worked out for the build's\nmachine, engine ID and settings and kept five minutes, from the machine's report (the key is absent\nuntil the machine has reported since the controller began, where the plan says no figure, and beside\nan old peak). The key\nis absent for a cell with no slot, and for an engine with a rule of its own that never ran.\nA read writes\nnothing: it shows the routers' outputs as they follow the current cells, models and cloud\nblocks, and a write, a machine's report and the controller's tick save them — the tick runs\nevery 5 s while a board was read in the last 30 s, and also pulls the scouts' state between\ntheir heartbeats."
+        "description": "`hosts` are the machines with a scout, `clients` the operator's hand-made records,\nand a machine names the engines it does not offer a new assembly (`engineGate`, #760): engine → `{offered: false, version?}` —\na package added by link that no engine ID names, with the version the package pins (left out where the package does not read);\nthe rule is the same on every machine, and a machine that offers every engine has no such field;\nengine IDs or added engines that do not read are `engineGateError`, in words;\nand `modelsStamp` changes when the model list does. Each cell stands once, on its machine\n(`nodes[].servers`, with `engineId`: the engine ID a saved build is kept on, null where it keeps none); `server` is the controller's own machine — its name, address and cards —\nwith no cells of its own. A cell's row names its card (`gpuName`, #653). At work, a cell is on the cards of its\nprocesses, the ones `gpuIndexes` numbers: the names stand in the order of the numbers, ` + ` between them, and an empty string\nis a cell that works in the machine's memory alone. Any other cell is named by the card its next start goes to: the card of\nits on-demand group, else the one its settings name, both cards where the engine takes every card it sees. Where nobody can\ntell the card, a machine of one card says its name, and a machine of more says an empty string, never the first card. `portsReachable` says whether\nother machines reach the agents' ports (false where they listen on loopback only: a\nport then has no address of its own, `endpoint` is empty; null while the proxy has\nsaid nothing fresh); `entry` is `{url, port, publicUrl}` of the entry for keys;\n`embeddingsCalledAt` is when a client last asked for /v1/embeddings (7 days, 0 for\nnot at all). `unreadLists` is there only while the file of the clients, of the pools or of the accounts' keys does not read (#769), by the list's name\n(`clients`, `pools`, `keys`): `{error, key, params, known}`, the refusal an edit of that list meets, and `known`, whether the answer holds what the file\nsaid last — false since a start that did not read it: the list is then unknown, not empty. An account's row says `credentialUnread` while nobody\nknows whether it has a key. Each output of a cell or of a machine's model in `routers` says the name\nof its queue (`slotGroup`), the key of the proxy's `slotTotals`; a save of the routers\ndoes not keep it. `poolsRuntime.next` says by each pool's id which of its rows takes the next request, before one comes (#754):\n`{answer, stepId, why, reasons}` — `answer` is `row` (with its `stepId`), `nobody`, or `unknown` with `why`: `proxy_silent` (its state file is\nolder than 15 s), `not_counted` (it has not come to the pool yet) or `limit_unread` (only the provider could say whether the row\n`stepId` serves) —, and `reasons` is the word on every row at that moment, by the row's id: the proxy's own, and two of the controller's,\n`machine_silent` and `no_card`; there is none with `proxy_silent` and `not_counted`. It asks no provider and no machine, and decides nothing. A machine whose scout says how hot its parts are (2.68.0+, #340) has `temperatures` in `nodes[]` and in its record in `hosts[]`:\n`[{sensor, part, tempC}]`, each part of the machine once — `sensor` the scout's stable name for it (`k10temp@0000:00:18.3`, `nvme@nvme0`, `gpu@0`),\n`part` one of `processor`, `card`, `disk`, `memory`, `network`, `board`, `other` —, `[]` where no sensor read; beside `[]`, `temperaturesUnread` says why in the scout's word (#371):\n`no-sensors` (it read and found none), `no-hwmon` (Linux with no `/sys/class/hwmon`), `root-only` (macOS gives its thermometers to root alone, and the scout\nruns without root), `no-reader` (another system); `[]` with no such field is from a scout before the word. A machine\nwhose scout says none has no such field, and a record read from the file has none until the machine's next report. A machine's card has its `history` in `nodes[].gpus[]` (`[at, used MiB,\nload %, watts]`) and a cell its `tpsHistory` in `nodes[].servers[]` (`[at, prompt t/s,\ngenerated t/s]`), the samples of the scouts' reports as the controller's own tick takes\nthem, one a report: a read takes none. A cell that measured no speed has no\n`tpsHistory` at all. The answer is JSON without indentation.\nNothing in it runs with the clock: a machine says when its scout last reported (`lastSeen`),\na cell when its run started (`startedAt`); the page\ncounts the ages. A cell that does not run says when its last run ended (`lastStop`, issue #158):\n`{state: known, at}` — this controller's moment of the first report of its machine that no longer\nnamed the run, heard while the machine reported steadily —, `{state: never}` for one this controller\nmade and heard no run of, `{state: unknown}` for any other: a cell older than the record, a run that\nended while nobody heard, one heard to begin and not to end. While a cell waits for its scout’s configuration to be restored, `startRefusal` says `buildAdoptRefused` and includes an opaque `version` for conditional recovery when available. The private request and reason stay on the controller. Otherwise a cell keeps the last refusal of its start (`startRefusal`, issue #346):\n`{error, key, params, at}` — the refusal's answer as the start was refused (the start rule of an on-demand group: `onDemandStartHeld`,\n`onDemandStartUnsaid`, `onDemandStartGroupOff`, with `{cell, cards, group}`) and this controller's moment of it —, null for none;\na new refusal replaces it, a run of the cell heard to begin erases it, and it outlives a restart of the controller. A cell whose saved build is kept on an engine ID with its own start line (#719) also carries `ownLine` (#721): the block `GET /api/aliases` gives that ID (`refusal`, `modelField`, `roleFields`), worked out at the read — `refusal` says why a start on the line is refused now (`noAdapter`, `unreviewed`), null once it may start, and the board withholds the cell's start by it before any start is asked. It is no history: `startRefusal` keeps the refusal of a start that was asked. Other cells have no such field. A machine where a start of a file of the\nlibrary did not load says it (`loadFailures`, issue #155): `[{file, runner, version, error,\nline, at}]` — the file, its engine by its runner's id (one whose cells are llama.cpp's: llama.cpp's own\nserver, PrismML's fork, a fork added by link), what the engine ran as there — the version of its package\nin use, or the line of llama.cpp's build of before on a machine of no version (#383) —, the cause in\nllama.cpp's words, the log's own line and this controller's moment — the ones that stand alone: of\nwhat the engine runs as there now and of the file as the library lists it. A machine\nwith none has no such field. A machine's node says its inventory of before (#422): `homesBefore`, `[{engine, path}]`,\nthe homes of before its scout says still stand there — `[]` for none, no field from a scout before 2.71.0 —, and\n`cellsWithoutVersion`, `[{cellId, engine}]`, its assemblies whose start names no version of their package (none chosen for\nthe machine, and the one the package pins not installed there whole), and is refused (#424): only where there is one. `stateVersion` is the same while what the answer says is the same (its\nmoment, `time`, aside) and is its `ETag`: a read naming it in `If-None-Match` while nothing\nchanged is answered 304 with no body. A read naming in `since` a version this run said (one\nof its last 16 pictures) is answered with what changed since: `{changesSince, stateVersion,\ntime, nodes, cells, hosts, parts, removedParts, order}` — the machines whose own record\nchanged, without their cells (`nodes`); each machine's cells that changed (`cells`, by\nmachine id; all of them when one has no `cellId`); the scouts' reports that changed\n(`hosts`); every other part of the answer that changed (`parts`) and the parts that went\n(`removedParts`); and the order of what there is (`order.nodes`, `order.cells` by machine —\nnull for cells sent whole —, `order.hosts`): what went is what the order no longer names.\nAnother run's version, one too old or none at all gets the whole picture. Each cell's row carries `peak` (issue #712) where its build has a\npeak kept or its engine is weighed by one: the block `POST /api/cell-ram-plan` gives\n(`{state, checked, ram, cards, warn}`), with the figures the scout read (`ram` and each card of\n`cards`: `mib` and the moment `at`) and no weighing: a row is no start, so it has no\n`needMiB`, `boundMiB`, `freeMiB` or `fit`, and `warn` is false. `state` is `measured`, `stale`\n(the build moved to another engine ID, or its settings changed: shown, decides nothing) or\n`unmeasured` (no run was seen to hold anything: its consumption is unknown, never 0). `ram` of a measured peak carries `calcMiB` too, what the plan of the saved build\ncalculates of the memory, as the cell window says it (the plan's `need.totalMiB`, else its\n`ram.reserveMiB`), so that a page can mark a peak above it: it is worked out for the build's\nmachine, engine ID and settings and kept five minutes, from the machine's report (the key is absent\nuntil the machine has reported since the controller began, where the plan says no figure, and beside\nan old peak). The key\nis absent for a cell with no slot, and for an engine with a rule of its own that never ran.\nA read writes\nnothing: it shows the routers' outputs as they follow the current cells, models and cloud\nblocks, and a write, a machine's report and the controller's tick save them — the tick runs\nevery 5 s while a board was read in the last 30 s, and also pulls the scouts' state between\ntheir heartbeats."
       }
     },
     "/api/topology/agent-proxy-bind": {
@@ -15695,7 +15865,7 @@
             "fleetToken": []
           }
         ],
-        "description": "`host` names the machine (`host.id`, or `host.name`) and the rest of the body is\nwhat the scout reports about it: GPUs, compute apps, CPU and RAM, how hot each part is (`temperatures`, 2.68.0+; beside an empty list `temperaturesUnread`, why, #371), engines, llama.cpp\ncells and build versions, the homes of before that still stand on it (`homesBefore`, 2.71.0+, #422:\n`[{engine, path}]`; kept only from a scout that says them). The machine's host record is replaced whole and no client\nrecord is touched. A scout sending `X-Caravan-Autostart-Recovery: 1` receives `autostartRecovery: true` after the report is recorded. `forgetAutostartIds` lists reported ids explicitly deleted or assigned to another machine. A restored cell with `startRefused: null` permits one fresh start query for a pending boot. Answers `{ok, host, cells}`: the record as stored, and the cells\nthe controller keeps for the machine — each configured cell's `id`, `modelPath`\nand the `config` fields its model's name is made of (MODEL_NAME, ALIAS, RUNNER,\nWHISPER_MODEL, MOONSHINE_MODEL, MODEL_FILE; 1.3.629), so the scout's entry lists a\nstopped cell as a model of its machine (scout 2.37). Each cell says `startRefused` too: the words a start of it would be refused in now — by the on-demand groups, else for no version of its engine's package in use on the machine (#424) —, null where it would be let through (issue #355). A cell whose record waits — the request its scout keeps that the controller could not take (`adoptRefused`) — is said too, as that request says it, its start refused by the reason it waits with, until the record is taken; the scout keeps them as the controller's last word, and while the controller does not answer it starts none of the cells it refused, at its machine's boot or by its watchdog, and says why in its report (`autostartRefused`, scout 2.69). While the controller's settings are unread (`settingsUnread`) the answer is `{ok, host}` alone: an empty `cells` would take every cell from the machine, and none leaves its scout what it has. 400 without a host id or with\nthe controller's reserved name."
+        "description": "`host` names the machine (`host.id`, or `host.name`) and the rest of the body is\nwhat the scout reports about it: GPUs, compute apps, CPU and RAM, how hot each part is (`temperatures`, 2.68.0+; beside an empty list `temperaturesUnread`, why, #371), engines, llama.cpp\ncells and build versions, the homes of before that still stand on it (`homesBefore`, 2.71.0+, #422:\n`[{engine, path}]`; kept only from a scout that says them). The machine's host record is replaced whole and no client\nrecord is touched. A scout sending `X-Caravan-Autostart-Recovery: 1` receives `autostartRecovery: true` after the report is recorded. `forgetAutostartIds` lists reported ids explicitly deleted or assigned to another machine. A restored cell with `startRefused: null` permits one fresh start query for a pending boot. Answers `{ok, host, cells}`: the record as stored, and the cells\nthe controller keeps for the machine — each configured cell's `id`, `modelPath`\nand the `config` fields its model's name is made of (MODEL_NAME, ALIAS, RUNNER,\nWHISPER_MODEL, MOONSHINE_MODEL, MODEL_FILE; 1.3.629), so the scout's entry lists a\nstopped cell as a model of its machine (scout 2.37). Each cell says `startRefused` too: the words a start of it would be refused in now — by the on-demand groups, else for no version of its engine's package in use on the machine (#424) —, null where it would be let through (issue #355). A cell whose record waits — the request its scout keeps that the controller could not take (`adoptRefused`) — is said too, as that request says it, its start refused by the reason it waits with, until the record is taken; the scout keeps them as the controller's last word, and while the controller does not answer it starts none of the cells it refused, at its machine's boot or by its watchdog, and says why in its report (`autostartRefused`, scout 2.69). While the controller's settings are unread (`settingsUnread`) the answer is `{ok, host}` alone: an empty `cells` would take every cell from the machine, and none leaves its scout what it has. 400 without a host id or with\nthe controller's reserved name. 503 in the last moment of a controller that ends: the report is not taken, and the next beat says it to the next controller."
       }
     },
     "/api/topology/client-llama/cache-budget": {
@@ -22260,7 +22430,7 @@
           "cellId": {
             "type": "string",
             "pattern": "^c[a-z0-9]{1,16}$",
-            "description": "The assembly it is written to. Absent in `unknown`."
+            "description": "The assembly it is written to. Absent in `unknown`, and in `cancelled` for one taken back before it came."
           },
           "state": {
             "enum": [
@@ -22275,7 +22445,7 @@
           "waitedSeconds": {
             "type": "number",
             "minimum": 0,
-            "description": "How long it has waited for the card, or waited before it went or ended, the time of the answer apart. Absent in `unknown`."
+            "description": "How long it has waited for the card, or waited before it went or ended, the time of the answer apart. Absent where `cellId` is."
           },
           "answer": {
             "type": "object",

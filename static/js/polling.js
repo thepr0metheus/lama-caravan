@@ -54,6 +54,12 @@ export const MONITOR_PACE = new PollPace(MONITOR_BEAT_MS);
 export const TOPOLOGY_PACE = new PollPace(LIVE_REFRESH_MS);
 export const ON_DEMAND_PACE = new PollPace(ON_DEMAND_BEAT_MS);
 
+/** A reading nobody pressed for failed, and the page says so in `words`, where nothing else is being said: the answer of a press stood there for a second
+ *  before the words of a beat took its place (issue #772). The beat goes on, and its next failure says them. */
+export function sayMissed(words) {
+  if (!$("toast").classList.contains("show")) toast(words);
+}
+
 // The board's beat reads the topology alone. It read the header's checkout chip
 // too, from /api/project-git, 17 times in 40 s on the live board (issue #84),
 // though the controller's checkout changes only with a deploy: the chip comes
@@ -66,7 +72,7 @@ export async function refreshLiveState() {
   try {
     await TOPOLOGY_PACE.poll(refreshTopology);
   } catch (err) {
-    toast(err.message);
+    sayMissed(err.message);
   }
 }
 
@@ -117,7 +123,7 @@ export async function refreshRoutingState() {
   try {
     await TOPOLOGY_PACE.poll(refreshTopology);
   } catch (err) {
-    toast(err.message);
+    sayMissed(err.message);
   }
 }
 
@@ -337,14 +343,24 @@ function monitorUrl() {
   return `/api/system-monitor?since=${_monitorSince}${held ? `&hostsSince=${encodeURIComponent(held)}` : ""}`;
 }
 
+// A beat of the monitor, and of the groups with it; `draw` draws what the monitor said. A machine's page asks for its groups beside the monitor (issue #772):
+// after its answer, the heavier one, they came up to 4 s late, and not at all while it did not come. Every mark of Routing is the groups' (issue #754): it draws
+// the two at once, and asks beside a monitor that is late or waits after a failure; the topology's beat draws what came. How often the groups are asked stays
+// their own pace's.
+async function monitorBeat(draw) {
+  if (BOARD_VIEW.isMachine || (window.ROUTER_STANDALONE && !MONITOR_PACE.due())) void refreshOnDemand();
+  await MONITOR_PACE.poll(async () => {
+    // Timeout matters: without it one hung request (e.g. during a service restart) leaves the pace's reading on its way for good and silently kills this poll
+    // loop until the page is reloaded.
+    ui.latestSystemMonitor = mergeMonitor(await api(monitorUrl(), { signal: AbortSignal.timeout(4000) }));
+    if (!BOARD_VIEW.isMachine) await refreshOnDemand();
+    draw();
+  });
+}
+
 export async function refreshSystemMonitor() {
   try {
-    await MONITOR_PACE.poll(async () => {
-      ui.latestSystemMonitor = mergeMonitor(await api(monitorUrl(), { signal: AbortSignal.timeout(4000) }));
-      if (BOARD_VIEW.isMachine) void refreshOnDemand();
-      else await refreshOnDemand();
-      renderSystemMonitor(ui.latestSystemMonitor);
-    });
+    await monitorBeat(() => renderSystemMonitor(ui.latestSystemMonitor));
   } catch (err) {
     const status = $("systemMonitor")?.querySelector(".system-monitor-status");
     if (status) status.textContent = `refresh failed: ${err.message}`;
@@ -443,21 +459,8 @@ export function stopSystemMonitor() {
 
 export async function refreshTopologyMonitor() {
   if (activeView !== "topology" || systemMonitorTimer) return;
-  // Every mark of Routing is the groups' (issue #754): a monitor that is late, or waits after a failure, keeps nobody from them. The topology's beat
-  // draws what came. How often they are asked stays their own pace's.
-  if (window.ROUTER_STANDALONE && !MONITOR_PACE.due()) void refreshOnDemand();
   try {
-    await MONITOR_PACE.poll(async () => {
-      // Timeout matters: without it one hung request (e.g. during a service
-      // restart) leaves the pace's reading on its way for good and silently
-      // kills this poll loop until the page is reloaded.
-      ui.latestSystemMonitor = mergeMonitor(await api(monitorUrl(), { signal: AbortSignal.timeout(4000) }));
-      if (BOARD_VIEW.isMachine) void refreshOnDemand();
-      else await refreshOnDemand();
-      if (topology && !topologyPointerDrag) {
-        refreshTopologyActivityState();
-      }
-    });
+    await monitorBeat(() => { if (topology && !topologyPointerDrag) refreshTopologyActivityState(); });
   } catch (err) {
     // Topology can keep the last telemetry snapshot; the drawer shows monitor errors.
   }

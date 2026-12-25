@@ -152,11 +152,12 @@ PINS = [
     ("an_account_the_pool_passes_over", "",
      '''(async () => { const out = {}; for (const reason of ["reserve", "quota", "payment", "auth_rejected", "model_unavailable", "format_unsupported", "usage_unknown", "something_new"]) out[reason] = (await plan(reason, {}, [TAKES(2, { r1: reason })]))[0];
         out.login = (await plan("credential_missing", { hasCredential: false }, [TAKES(2, { r1: "credential_missing" })]))[0];
-        out.key = (await plan("credential_missing", { hasCredential: false, subscription: false, accountType: "openrouter" }, [TAKES(2, { r1: "credential_missing" })]))[0]; return out; })()''',
+        out.key = (await plan("credential_missing", { hasCredential: false, subscription: false, accountType: "openrouter" }, [TAKES(2, { r1: "credential_missing" })]))[0];
+        out.unread = (await plan("credential_missing", { hasCredential: false, credentialUnread: true }, [TAKES(2, { r1: "credential_missing" })]))[0]; return out; })()''',
      json.dumps({"reserve": "порог остановки достигнут: пул её пропускает", "quota": "лимит исчерпан: пул её пропускает", "payment": "провайдер ждёт оплату: пул её пропускает", "auth_rejected": "вход отклонён: пул её пропускает",
                  "model_unavailable": "модели нет в списке провайдера: пул её пропускает", "format_unsupported": "принимает только чат: пул её пропускает", "usage_unknown": "лимиты не прочитаны: пул её пропускает",
-                 "something_new": "сейчас не берёт запросы: пул её пропускает", "login": "в подписку не вошли: пул её пропускает", "key": "ключа пока нет: пул её пропускает"}, ensure_ascii=False),
-     "Отказ подписки: причина словами и «пул её пропускает»; о слове, которого страница не знает, — «сейчас не берёт запросы»"),
+                 "something_new": "сейчас не берёт запросы: пул её пропускает", "login": "в подписку не вошли: пул её пропускает", "key": "ключа пока нет: пул её пропускает", "unread": "Караван не прочёл ключи: пул её пропускает"}, ensure_ascii=False),
+     "Отказ подписки: причина словами и «пул её пропускает»; о слове, которого страница не знает, — «сейчас не берёт запросы»; файл ключей не прочитан (#769) — о нём и сказано, а не «не вошли»"),
     ("an_account_whose_limits_nobody_read", "", '''(async () => (await rows(page({ accounts: [ACCOUNT("plan", "Plan"), ACCOUNT("key", "Key")], pools: [["pool", "@key/luna", "@plan/sol", "@key/luna"]],
           next: [UNKNOWN("limit_unread", { stepId: "r2", reasons: { r1: "quota", r2: "unread", r3: "ready" } })] }))).map((r) => [r[0], r[3]]))()''',
      json.dumps([["1", "лимит исчерпан: пул её пропускает"], ["2", "лимиты не прочитаны: возьмёт ли запрос, не известно"], ["3", "возьмёт запрос, если строка 2 не ответит"]], ensure_ascii=False),

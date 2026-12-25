@@ -80,17 +80,20 @@ impl ModelCache<'_> {
         let words = match chosen {
             Some(true) => return Ok(()),
             Some(false) => format!(
-                "{}, and no folder is chosen for them on {machine}: open the machine's page, Model disk → SSD cache → Choose…",
+                "{}, and no folder is chosen for them on {machine}: open the “Disk” tab of the machine's page and press “Choose disk”",
                 need.owners()
             ),
             None => format!(
-                "the scout of {machine} does not say {}: update the scout from the ⋯ menu of the machine's page, then choose a folder in Model disk",
+                "the scout of {machine} does not say {}: update the scout from the ⋯ menu of the machine's page, then choose a disk in its “Disk” tab",
                 need.unsaid()
             ),
         };
         let refusal = AppError::with_status(words, 409);
         Err(match (need, chosen) {
             (ShelfNeed::Group(_), Some(false)) => refusal.said("onDemandJoinNoFolder", [("host", machine)]),
+            (ShelfNeed::Runner(engine), Some(false)) => {
+                refusal.said("cellStartNoFolder", [("engine", engine.to_string()), ("host", machine)])
+            }
             _ => refusal,
         })
     }

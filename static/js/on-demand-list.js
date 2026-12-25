@@ -12,7 +12,7 @@ import { OnDemandGroup, OnDemandMembership } from "./on-demand.js";
 import { Button, Menu, Meter, RackLegend, Switch } from "./ui-parts.js";
 import { errorWords, t } from "./i18n.js";
 import { OnDemandJoin } from "./on-demand-joins.js";
-import { OnDemandMember } from "./on-demand-member.js";
+import { OnDemandMember, OnDemandPlaces } from "./on-demand-member.js";
 import { OnDemandNameClock } from "./on-demand-name-clock.js";
 export { OnDemandMember };
 import { escapeHtml } from "./utils.js";
@@ -42,11 +42,14 @@ export class OnDemandList {
    * @param ceilings the page's OnDemandCeilings: where the RAM limit of a build that stands is asked and kept (machine-builds-list.js); none —
    *   only a limit written in the build's settings is said
    * @param nameOf an assembly's id → its name on this page, "" where the page has none: one that waits to join stands under the name it has in the list
+   * @param strips the page's strips of the last day (run-strips.js RunStrips); none — no strip stands under a group's name
+   * @param places the page's memory of where the assemblies stood while their machines were heard (OnDemandPlaces)
    */
   constructor({ groups = [], said = null, node = null, admin = false, panels = new Set(), typed = new Map(), busy = new Set(), words = new Map(),
-                switchRefusal = () => "", blocked = new Set(), openMenu = "", carry = null, refusal = null, ceilings = null, nameOf = () => "" } = {}) {
+                switchRefusal = () => "", blocked = new Set(), openMenu = "", carry = null, refusal = null, ceilings = null, nameOf = () => "",
+                strips = null, places = new OnDemandPlaces() } = {}) {
     Object.assign(this, { groups: Array.isArray(groups) ? groups : [], said, node: node || {}, admin: !!admin, panels, typed, busy, words,
-                          switchRefusal, blocked, openMenu, carry, refusal, ceilings, nameOf });
+                          switchRefusal, blocked, openMenu, carry, refusal, ceilings, nameOf, strips, places });
     this.membership = new OnDemandMembership(this.groups, said?.answer);
     this.reports = new Map();
     for (const group of this.groups) {
@@ -119,19 +122,24 @@ export class OnDemandList {
     return { labelSeries, caption: first ? `${count} · ${first}` : count };
   }
 
-  /** The assemblies of a group in the order they stand in the list (OnDemandMember.ORDER), and in the controller's order within one state. */
-  ordered(group) {
+  /** The assemblies of a group in the order they stand in the list, each with the list's own row of it (`rowOf`; null where there is none): by what each does,
+   *  and among the ones that stand the later one stopped the higher it is (LastStop.place, #737). Else they keep the controller's order. */
+  ordered(group, rowOf = () => null) {
+    const stand = OnDemandMember.ORDER.indexOf("stand");
     return group.cells.filter(cell => !this.membership.repeated.has(cell))
-      .map(cell => new OnDemandMember(group, cell.gone ? cell : this.reports.get(cell.cellId))).sort((a, b) => a.rank - b.rank);
+      .map(cell => new OnDemandMember(group, cell.gone ? cell : this.reports.get(cell.cellId)))
+      .map(member => ({ member, row: member.state === "gone" ? null : rowOf(member.id) })).map(one => ({ ...one, rank: this.places.rank(one.member, one.row?.heard) }))
+      .sort((a, b) => a.rank - b.rank || (a.rank === stand ? (b.row?.last?.place ?? 0) - (a.row?.last?.place ?? 0) : 0));
   }
 
   /** The groups at the top of the drawer (RackLegend rows): per group its head, its assemblies and its foot, then the presses that make a
-   *  group. `rowOf(cellId)` — the list's own row of an assembly, null where the machine lists none; `cardOf(index)` — a card as the lanes name it.
+   *  group. `rowOf(cellId)` — the list's own row of an assembly, null where the machine lists none; `cardOf(index)` — a card as the lanes name it;
+   *  `buildOf(cellId)` — what an assembly is called at its row, `{name, quant}`, null where there is none.
    *  A machine that reported no card says nothing here while nothing is read: no group can share what it does not have. */
-  items({ rowOf = () => null, cardOf = (index) => `GPU ${index}` } = {}) {
+  items({ rowOf = () => null, cardOf = (index) => `GPU ${index}`, buildOf = () => null } = {}) {
     const reading = this.reading;
     if (reading !== "read") return (this.node.gpus || []).length ? [this.noteItem(reading)] : [];
-    const groups = this.groups.flatMap((group) => this.groupItems(group, rowOf, cardOf));
+    const groups = this.groups.flatMap((group) => this.groupItems(group, rowOf, cardOf, buildOf));
     if (!this.admin || this.membership.problem) return groups;
     const free = this.freeCards();
     const pairs = free.flatMap((card, i) => free.slice(i + 1).map((second) => `${card},${second}`));
@@ -139,13 +147,14 @@ export class OnDemandList {
   }
 
   /** The header anchors a frame around the entire section, even when its rows are folded away. */
-  groupItems(group, rowOf, cardOf) {
-    const members = group.unreadable ? [] : this.ordered(group);
+  groupItems(group, rowOf, cardOf, buildOf) {
+    const members = group.unreadable ? [] : this.ordered(group, rowOf);
     const drag = this.carry?.list ? this.carry.at(this.carry.over, this) : this.carry;
     const verdict = this.carriable && !group.unreadable ? drag?.verdict(group) : null;
     const target = verdict && verdict !== "same" ? this.dropItem(group, members.length, verdict, drag) : null;
-    const head = this.headItem(group, cardOf, target);
-    return [head, ...this.joinItems(group), ...members.map(member => this.memberItem(member, rowOf)), this.endItem(group)];
+    const strip = group.unreadable ? null : this.strips?.strip(this.node, group, buildOf) ?? null;
+    const head = this.headItem(group, cardOf, target, strip);
+    return [head, ...this.joinItems(group), ...members.map(({ member, row }) => this.memberItem(member, row)), this.endItem(group)];
   }
 
   /** Those that wait to join the group, and those it did not take. */
@@ -161,8 +170,9 @@ export class OnDemandList {
     return { ...item, itemCls: `on-demand-list-item on-demand-list-item--${kind}`, itemAttrs: [item.itemAttrs, mark].filter(Boolean).join(" ") };
   }
 
-  /** The head of a group and its controls. The key includes the markup so the live patch sees a switch made on another page. */
-  headItem(group, cardOf, target) {
+  /** The head of a group, its controls and the strip of its last day (#737). The key includes the markup so the live patch sees a switch made on another page;
+   *  the strip is no part of it, for it moves every minute, and the head with an open menu stays: what is new is written into it (RackLegend `live`). */
+  headItem(group, cardOf, target, strip = null) {
     const id = escapeHtml(group.id);
     const card = group.cards.map((index) => cardOf(index)).join(", ");
     const color = Meter.classes("ui-lane-c", { series: this.series(group) }, "On-demand group");
@@ -181,11 +191,12 @@ export class OnDemandList {
     const fold = `<button type="button" class="build-fold" data-build-fold="${id}" aria-expanded="true"${unsaid ? ` title="${escapeHtml(unsaid)}"` : ""}>`
       + CaravanIcon.html("down") + CaravanIcon.html("gpu") + cap + `<span data-build-count>${group.cells.length}</span></button>`;
     const top = fold + this.switchHtml(group, card, state, press, busy);
-    const heading = `<div class="on-demand-list-line">${top}${menu?.html() || ""}</div>`;
-    const html = `<div class="on-demand-list-top" data-t="on-demand-list-group" data-t-id="${id}" data-t-state="${state}">`
-      + `${heading}${press && this.panels.has(group.id) ? this.panel(group) : ""}${broken}${words}${notice}${target?.html || ""}</div>`;
+    const html = (dots, day) => `<div class="on-demand-list-top" data-t="on-demand-list-group" data-t-id="${id}" data-t-state="${state}">`
+      + `<div class="on-demand-list-line">${top}${dots}</div>${day}${press && this.panels.has(group.id) ? this.panel(group) : ""}${broken}${words}${notice}${target?.html || ""}</div>`;
+    // Nor does an open menu make another head of this one: whether it is open is the hand's, and stands in the drawing already.
+    const live = strip && { still: html(menu?.contentHtml() || "", ""), write: (el) => strip.write(el.querySelector(".run-strip"), this.strips.light) };
     const key = `od:${group.id}:${group.sliceMinutes}:${group.waitSeconds}:${RackLegend.sum(top + (menu?.contentHtml() || "") + broken + words + notice)}`;
-    return OnDemandList.itemOf(group, "top", { key, html, target });
+    return OnDemandList.itemOf(group, "top", { key, html: html(menu?.html() || "", strip ? strip.html(this.strips.light) : ""), target, ...(live ? { live } : {}) });
   }
 
   /** The group's state in a word and, for an administrator, its switch; nothing for a state nobody said. A refused press leaves the switch where it
@@ -250,12 +261,11 @@ export class OnDemandList {
       + `<div class="on-demand-list-panel-foot">${cancel.html()}${save.html()}</div></form>`;
   }
 
-  /** An assembly of the group: the list's own row of it (`rowOf`) with what it does now in its name — or, for one the machine does not
+  /** An assembly of the group: the list's own row of it (`row`) with what it does now in its name — or, for one the machine does not
    *  list (the fleet no longer has it, or its machine has not reported it), a row of its name that picks nothing. Its key says whether the row is a
    *  running one or one that stands: the two are drawn differently, and the list's live patch writes an item anew only when its key changes. */
-  memberItem(member, rowOf) {
+  memberItem(member, row) {
     const gone = member.state === "gone";
-    const row = gone ? null : rowOf(member.id);
     const look = row ? (row.idle ? "stand" : "run") : gone ? "gone" : "unlisted";
     const base = row || this.plainRow(member, look);
     // The last scout report may still describe the old process. Only the proxy speaks for its own queue.

@@ -10,13 +10,13 @@ import { EngineRowPart } from "./engine-row-part.js";
 import { errorWords, t } from "./i18n.js";
 import { IsolatedWords } from "./isolated-words.js";
 import { runnerRegistry } from "./llama-edit.js";
-import { LIVE_REFRESH_MS, TOPOLOGY_PACE } from "./polling.js";
+import { LIVE_REFRESH_MS, sayMissed, TOPOLOGY_PACE } from "./polling.js";
 import { actOnEngineButton, reserveEngineButton, serveEngineButton } from "./remote-cells.js";
 import { setEngineModelExposed } from "./routers.js";
 import { TOPOLOGY_READINGS, topology } from "./state.js";
 import { TopologyAsk } from "./topology-ask.js";
 import { engineRunnerOf, nodeEngineGroupsHtml } from "./topology-nodes.js";
-import { api, escapeHtml, toast } from "./utils.js";
+import { api, escapeHtml } from "./utils.js";
 
 export class MachineEngines {
   /** A control of the board's drawing. */
@@ -56,7 +56,7 @@ export class MachineEngines {
   // own beat together, and a longer wait after a failure. A beat with no reading of its own draws from what the page holds.
   start() {
     this.timer ??= setInterval(() => {
-      if (!this.doc.hidden) TOPOLOGY_PACE.poll(() => this.read()).then(() => this.sync(), (error) => toast(errorWords(error)));
+      if (!this.doc.hidden) TOPOLOGY_PACE.poll(() => this.read()).then(() => this.sync(), (error) => sayMissed(errorWords(error)));
     }, LIVE_REFRESH_MS);
   }
 

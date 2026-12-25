@@ -1790,6 +1790,9 @@ themselves.
 - `routing-unassigned`
 - `routing-unclaimed`
 
+**run**
+- `run-strip`
+
 **scout**
 - `scout-add-address`
 - `scout-add-connect`
@@ -1916,6 +1919,9 @@ themselves.
 - `tokens-totals`
 - `tokens-window`
 - `tokens-window-sect`
+
+**unread**
+- `unread-list`
 
 **value**
 - `value-combo`
@@ -2252,9 +2258,10 @@ marked, no engine ID), `reading` or `unread`; at the row's end `machine-build-en
 number, `data-t-state` = `own` or `other`), there only for two or more — and `change`, how the engine is changed: its words are
 `machine-build-change-words` (`data-t-state` = `releasable`, `only` — there is nothing to change to, a model of one quant, and no switch —, else the power switch's state) with the same two `machine-build-switch`es, `power` there only
 where its press stops the assembly. Between them stands the note on the engine, `machine-build-engine-note` (`data-t-id` = the engine, `data-t-state` =
-`said`, `default` — the engine's own description, by the word its runner's row names (issue #143, InferSSD's) —, `empty`, `reading`, and `editing` or
-`saving` with its box), the text the engine editor keeps (issue #52), read from the one engine store, never a second copy. It is written here too (issue #279),
-by an administrator: the presses and the box are the model's texts' own — `machine-build-text-add`, `machine-build-text-edit`, `machine-build-text-box` —, each
+`said`, `default` — the engine's own description, by the word its runner's row names (issue #143, InferSSD's) —, `empty`, `reading`, `unread` — the engines'
+list did not come, so nobody can say what the note is, and nothing is offered to write (issue #772) —, and `editing` or `saving` with its box), the text the engine
+editor keeps (issue #52), read from the one engine store, never a second copy. It is written here too (issue #279), by an administrator: the presses and
+the box are the model's texts' own — `machine-build-text-add`, `machine-build-text-edit`, `machine-build-text-box` —, each
 naming the engine and the field `engineNote` (`data-model-text-for`/`data-model-text-field`). The ⋯ at the foot of its path is `cell-details-more`, its menu `cell-details-menu`, its items
 `cell-details-item` (`:boot`, `:copy`, `:detail`, `:note`, `:delete`); the foot's `machine-build-number` is its one number, the record's.
 Memory has no node or duplicate editor. The node pressed, the tab of the Power node and pending input survive polling, each assembly's its own.
@@ -2509,7 +2516,11 @@ An empty on-demand group keeps its header and its empty state. The header `on-de
 (`data-t-id` = the group's id, `data-t-state` = `on`, `off` or `unknown` — the controller did not say, and the card name's hint says so) names its card as the card's lane does, «On demand · GPU 1 · RTX 5090», and for an administrator carries the group's
 `on-demand-list-menu` with `on-demand-list-figures` — which opens `on-demand-list-panel` under the head, its two fields `sliceMinutes` and
 `waitSeconds`, `on-demand-list-cancel` and `on-demand-list-save` — and `on-demand-list-delete`, which asks first; a press the controller refused
-stands under the head in `on-demand-list-refused`, in its words. Since #457 the head contains `on-demand-list-switch` (a native button with
+stands under the head in `on-demand-list-refused`, in its words. Between the head's line and those words stands the strip of the last day (#737):
+`run-strip` (`data-t-id` = the group's id), a `role="slider"` whose steps are its marks: `[data-run-of]` — a run, by its assembly's id, `is-live` while
+the assembly works, `is-lit` under the mouse or the keys — and `[data-run-gap]` — a time nobody can speak of, by its reason: `before` the record
+began, `machine` or `caravan` silent then, `mute` for a silence that lasts, `unread`. Its `aria-valuetext` and the `<b>` under it say the same words.
+The time of an assembly of a group stands after its author in `.build-when` (`is-running` while it grows). Since #457 the head contains `on-demand-list-switch` (a native button with
 `role="switch"` and `aria-checked`). The group switch is the regular way to turn a group on or off (#458). A refused press leaves it where it stood
 and puts `on-demand-list-switch-refused` beside it (#737): an «!» with no words, whose `aria-label` and `title` are the reason; the switch's `title`
 begins with the same reason. It stands until the next press, and goes when the group comes to stand where the refused press asked. The reason is said

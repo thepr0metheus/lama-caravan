@@ -27,6 +27,7 @@ use super::holders::CardHolder;
 pub use super::lane::{Lane, SwapPhase};
 use super::view::GroupView;
 use crate::app::App;
+use crate::topology::RouterOutputs;
 use plumbing::log::Log;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -100,8 +101,6 @@ pub struct OnDemandMemory {
     /// What people write on the machines' pages to the groups' assemblies, and the answers under way to them (issue #746).
     pub(super) pages: std::sync::Arc<super::page_messages::PageMessages>,
     swaps: Mutex<BTreeMap<String, GroupSwap>>,
-    /// The marks the outputs were last written with, whoever wrote them (`wrote`): the switch writes them again only when they change.
-    pub(crate) published: Mutex<BTreeMap<String, Value>>,
     /// When each machine was last asked for its word (`word.rs`).
     pub(super) asked: Mutex<BTreeMap<String, f64>>,
     membership: Mutex<()>,
@@ -132,12 +131,6 @@ impl OnDemandMemory {
         self.swaps.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The outputs are written with these marks: by a pass, by a report that changed what a machine's cells do, or by a save of the board. A pass that
-    /// remembered its own writes alone left a mark of a moment before in the file, and the requests went to a model that was no more (#755).
-    pub(crate) fn wrote(&self, marks: BTreeMap<String, Value>) {
-        *self.published.lock().unwrap_or_else(PoisonError::into_inner) = marks;
-    }
-
     /// The swap of group `id`, as it stands; a group never seen has a steady one.
     pub fn swap_of(&self, id: &str) -> GroupSwap {
         // absent-ok: a group this controller has not passed over yet has no swap under way.
@@ -155,10 +148,6 @@ pub struct OnDemandSwitch<'app> {
 }
 
 impl<'app> OnDemandSwitch<'app> {
-    /// How long a proxy has, after the hold is written, to say the requests that came before it: a request let in just before the
-    /// proxy read the hold is an answer the drain waits for.
-    pub(crate) const HOLD_SEEN: f64 = 1.0;
-
     /// The switch of `app`, with the scout's hands.
     pub fn of(app: &'app App) -> Self {
         Self::with_hands(app, Box::new(ScoutHands { app }))
@@ -212,6 +201,8 @@ impl<'app> OnDemandSwitch<'app> {
             }
         }
         let mut awaited = BTreeSet::new();
+        // Else nobody is asked to come or to go: the requests would go on to the one that left, and wait for the one that came (issue #769).
+        let may = RouterOutputs::stand(self.app);
         // No group, no reading: the proxy's state file is the board's whole picture of the requests, and is read only for a group.
         if !views.is_empty()
             && let Some(demand) = ProxyDemand::of(self.app).read()
@@ -233,7 +224,7 @@ impl<'app> OnDemandSwitch<'app> {
                     continue;
                 };
                 let beside = MachineStarts::of(&views, view, &self.app.on_demand.swaps());
-                self.step(view, &demand, &mut swap, &beside);
+                self.step(view, &demand, &mut swap, &beside, may);
                 if self.needs_word(view, &demand, &swap, &beside) {
                     awaited.insert(view.group.host.clone());
                 }
@@ -245,24 +236,23 @@ impl<'app> OnDemandSwitch<'app> {
         awaited
     }
 
-    /// The marks written to the proxy when they changed since the last write.
-    pub(super) fn publish(&self) {
-        let marks = self.marks();
-        if *self.app.on_demand.published.lock().unwrap_or_else(PoisonError::into_inner) == marks {
-            return;
+    /// The marks written to the proxy when they changed since the last write. One the file did not take `RouterOutputs` makes good.
+    pub(crate) fn publish(&self) {
+        if RouterOutputs::stand(self.app) && !self.app.outputs.marked(&self.marks()) {
+            self.hands.publish();
         }
-        // Before the write: one that comes after it says its own.
-        self.app.on_demand.wrote(marks);
-        self.hands.publish();
     }
 
-    /// One group's pass; `beside` the starts under way on the other groups of its machine.
-    fn step(&self, view: &GroupView, demand: &Demand, swap: &mut GroupSwap, beside: &MachineStarts) {
+    /// One group's pass; `beside` the starts under way on the other groups of its machine. Unless it `may` change what runs, it follows what the machine
+    /// and a person do, and asks nobody to come or to go.
+    fn step(&self, view: &GroupView, demand: &Demand, swap: &mut GroupSwap, beside: &MachineStarts, may: bool) {
         let now = self.app.now();
         swap.keep_to(view, now);
         swap.adopt(view, demand, now);
         self.say_held(view, swap);
-        self.evict(view, demand, swap, now);
+        if may {
+            self.evict(view, demand, swap, now);
+        }
         let on = view.group.on;
         let silent = on && view.silence.is_some();
         let cards: Vec<u32> = swap.lanes.keys().copied().collect();
@@ -270,16 +260,10 @@ impl<'app> OnDemandSwitch<'app> {
             let ours = view.group.cards().contains(&card);
             match swap.lanes.entry(card).or_default().phase.clone() {
                 _ if silent => swap.unheard(card, now),
+                phase if on && !may && phase.asks() => {}
                 SwapPhase::Steady if on => {}
                 SwapPhase::Steady => self.off(view, swap, card, now),
-                SwapPhase::Draining { from, since, .. } if !on => {
-                    let names = from.join(", ");
-                    Log::line(&format!("[on-demand] {}: switched off — {names} gives GPU {card} to none", view.group.id));
-                    // The others leave after the first, one by one (`off`).
-                    let first = from.into_iter().next();
-                    let leaving = first.map_or(SwapPhase::Steady, |from| SwapPhase::Leaving { from, since });
-                    swap.lanes.entry(card).or_default().phase = leaving;
-                }
+                SwapPhase::Draining { from, since, .. } if !on => Self::off_as_it_drains(view, swap, card, from, since),
                 // Another group may have planned a start while this lane was draining.
                 SwapPhase::Draining { .. } if beside.any() => {}
                 SwapPhase::Draining { .. } => self.draining(view, demand, swap, card, beside, now),
@@ -295,7 +279,7 @@ impl<'app> OnDemandSwitch<'app> {
                     swap.close(card);
                     swap.lanes.entry(card).or_default().settle();
                 }
-                SwapPhase::Starting { ref to, asked: true, .. } if swap.revoked(view, card, to, demand) => {
+                SwapPhase::Starting { ref to, asked: true, .. } if may && swap.revoked(view, card, to, demand) => {
                     swap.idle_refused.insert(to.clone());
                     swap.lanes.entry(card).or_default().phase = SwapPhase::Leaving { from: to.clone(), since: now };
                 }
@@ -313,9 +297,17 @@ impl<'app> OnDemandSwitch<'app> {
                 SwapPhase::Leaving { from, since } => self.leaving(view, demand, swap, card, (&from, since), now),
             }
         }
-        if on {
+        if on && may {
             self.plan(view, demand, swap, beside, now);
         }
+    }
+
+    /// The group switched off while `from` end their answers for another: they give the card to none, and leave one by one (`off`).
+    fn off_as_it_drains(view: &GroupView, swap: &mut GroupSwap, card: u32, from: Vec<String>, since: f64) {
+        Log::line(&format!("[on-demand] {}: switched off — {} gives GPU {card} to none", view.group.id, from.join(", ")));
+        let first = from.into_iter().next();
+        let leaving = first.map_or(SwapPhase::Steady, |from| SwapPhase::Leaving { from, since });
+        swap.lanes.entry(card).or_default().phase = leaving;
     }
 
     /// What holds the group's cards apart from its own assemblies, said in the journal when it changes (issue #333).

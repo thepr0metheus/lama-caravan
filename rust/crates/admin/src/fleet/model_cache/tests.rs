@@ -634,22 +634,25 @@ fn a_cell_that_writes_its_files_at_a_start_waits_for_a_folder_and_says_where_to_
     assert_eq!(refused.status, 409);
     assert!(
         refused.message.contains("no folder is chosen for them on gpu-box")
-            && refused.message.contains("Model disk → SSD cache → Choose…"),
+            && refused.message.contains("open the “Disk” tab of the machine's page and press “Choose disk”"),
         "{}",
         refused.message
     );
+    // Issue #772: the page says it in its own language, by the engine and the machine.
+    let said = refused.answer();
+    assert_eq!((&said["key"], &said["params"]), (&json!("cellStartNoFolder"), &json!({"engine": "strata", "host": "gpu-box"})));
     let older =
         ModelCache::refuse_without_work(&json!({"name": "gpu-box", "modelCache": {"keep": 1}}), &ShelfNeed::Runner("strata"))
             .unwrap_err();
     assert!(older.message.contains("update the scout"), "a scout that does not say is no folder: {}", older.message);
     let unknown = ModelCache::refuse_without_work(&json!({}), &ShelfNeed::Runner("strata")).unwrap_err();
     assert!(unknown.message.contains("this machine"), "{}", unknown.message);
-    // The page has words for the place of a group's models alone, and only where the machine says that nobody chose it.
+    // The page has words only where the machine says that nobody chose the place.
     let key =
         |host: &Value, need: &ShelfNeed<'_>| ModelCache::refuse_without_work(host, need).unwrap_err().said.map(|said| said.key);
     let (unchosen, unsaid) = (host(json!({"dir": "/home/u/cache", "chosen": false})), json!({"name": "gpu-box"}));
     assert_eq!(key(&unchosen, &ShelfNeed::Group("g1")), Some("onDemandJoinNoFolder"));
-    assert_eq!((key(&unchosen, &ShelfNeed::Runner("strata")), key(&unsaid, &ShelfNeed::Group("g1"))), (None, None));
+    assert_eq!((key(&unsaid, &ShelfNeed::Runner("strata")), key(&unsaid, &ShelfNeed::Group("g1"))), (None, None));
 }
 
 #[test]

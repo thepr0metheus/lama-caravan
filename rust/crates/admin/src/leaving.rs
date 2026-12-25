@@ -5,23 +5,39 @@
 //! back in every thread and waited for in one of its own.
 
 use crate::app::App;
+use crate::fleet::machine_runs::MachineRuns;
 use crate::monitoring::MonitorSampler;
+use crate::store::run_journal::RunJournal;
 use plumbing::Log;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// The way out of one controller.
 pub struct Leaving<'app> {
     app: &'app App,
+    /// When it began, by the clock that only goes forward.
+    began: f64,
 }
 
 impl<'app> Leaving<'app> {
-    /// The way out of `app`.
+    /// The way out of `app`, which begins here, before anything is written.
     pub fn of(app: &'app App) -> Self {
-        Self { app }
+        Self { app, began: app.clock.monotonic() }
+    }
+
+    /// How long it took till now, for the program started in this one's place (crate::hand_over). None where the journal of runs did not take the last word
+    /// of this very controller: the file may end with the last word of the one before it, or with one of its own that is true no more, and nobody is to
+    /// believe either.
+    pub fn took(&self) -> Option<Duration> {
+        let took = Duration::try_from_secs_f64(self.app.clock.monotonic() - self.began).ok()?;
+        RunJournal::of(self.app).vouches().then_some(took)
     }
 
     /// Everything that waits in memory for a file: the admin document (written whether a change waits or not, when it differs from the
-    /// file: one write a release at most), the sessions' last sights, the monitor's history.
+    /// file), the sessions' last sights, the monitor's history; and last, for it waits for its disk no longer than 3 s, what the journal of
+    /// runs says: when each machine was heard, for what ends before the next controller hears it ended by then (#737). A report that came
+    /// meanwhile is in that journal, so the document goes to its file once more: the next controller counts the deaths of a machine's cells from
+    /// what the document says of them, and would count one of the journal's again.
     pub fn save(&self) {
         self.app.save_admin();
         if let Err(error) = self.app.auth.save_seen() {
@@ -29,6 +45,8 @@ impl<'app> Leaving<'app> {
         }
         self.app.agent_access.save_audit(None);
         MonitorSampler::of(self.app).persist_now();
+        MachineRuns::of(self.app, self.app.now_whole()).leave();
+        self.app.save_admin();
     }
 
     /// Holds SIGTERM back in the calling thread and in every thread it starts from then on: called first, before any other thread
@@ -82,6 +100,7 @@ mod tests {
 
     use super::*;
     use crate::fleet::reports::FleetReads;
+    use os::clock::Clock;
     use serde_json::{Value, json};
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -116,6 +135,21 @@ mod tests {
         assert_eq!(file(&admin)["topology"]["hosts"]["box"]["name"], "Box", "the machine first heard of");
         assert_eq!(file(&auth)["sessions"][0]["lastSeen"], json!(1_030), "the session's last sight");
         assert!(app.paths.monitor_history_file.exists(), "and the monitor's history");
+    }
+
+    /// Issue #737: how long nobody listened begins before the settings are written, whose disk may be slow, and is told by a clock nobody can put back.
+    #[test]
+    fn a_way_out_says_how_long_it_took_once_the_journal_of_runs_took_its_last_word() {
+        let folder = crate::tests::TestFolder::new("leaving-took");
+        let clock = crate::tests::HandClock::at(1_000);
+        let app = crate::tests::TestApp::with_clock(&folder.path, &[], clock.clone());
+        let way_out = Leaving::of(&app);
+        clock.sleep(Duration::from_millis(1_500));
+        assert_eq!(way_out.took(), None, "nobody vouches for anything yet");
+        way_out.save();
+        clock.sleep(Duration::from_millis(250));
+        clock.put(-3_600);
+        assert_eq!(way_out.took(), Some(Duration::from_millis(1_750)));
     }
 
     #[test]

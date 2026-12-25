@@ -7,8 +7,14 @@
 //!
 //! What the program before hands over is one variable, `HandOver::VARIABLE`: the two sockets by number, and the proxies that run. The new
 //! program starts its own proxy on the entry's socket and tells those to leave; they finish what they answer.
+//!
+//! And how long its way out took, where its journal of the assemblies' runs took its last word (issue #737). Nobody listens to the machines from the
+//! one program to the other, and the new one believes that word only where it knows that the time was short (`store/run_journal/memory.rs`
+//! `Known::BELIEVED`). A length, and not two moments: the time of day may be put back meanwhile. What the system takes to load the program is in it for
+//! neither of the two: some thousandths of a second, of a file just read.
 
 use crate::app::App;
+use crate::leaving::Leaving;
 use crate::paths::Environment;
 use crate::proxies::service::Services;
 use os::{Detached, Handed, Signals};
@@ -29,11 +35,16 @@ pub struct HandOver {
     board: Option<RawFd>,
     /// The proxies the program before ran: they answer until this program's proxy runs, and are told to leave then.
     proxies: Vec<u32>,
+    /// How long the way out of the program before took; none where it does not vouch for what its journal of runs says, or says no such thing: the
+    /// releases of before do not.
+    way_out: Option<Duration>,
 }
 
 impl HandOver {
     /// The word a program is handed over by. A program that does not carry it cannot read it (`ProgramReads`).
     pub const VARIABLE: &'static str = "CARAVAN_HAND_OVER";
+    /// The length of the way out in it, in milliseconds.
+    const WAY_OUT: &'static str = "wayOutMs";
 
     /// What the program before handed this one; nothing when the container started it. A value that cannot be read is said, and nothing is
     /// taken from it.
@@ -55,18 +66,31 @@ impl HandOver {
             entry,
             board: number(value.get("board")),
             proxies: proxies.filter_map(|pid| pid.as_u64().and_then(|pid| u32::try_from(pid).ok())).collect(),
+            way_out: value.get(Self::WAY_OUT).and_then(Value::as_u64).map(Duration::from_millis),
         }
     }
 
-    /// What is handed: the entry's socket and its port, the board's socket, the proxies that run.
-    pub fn of_parts(entry: Option<(&TcpListener, u16)>, board: Option<&TcpListener>, proxies: Vec<u32>) -> Self {
-        Self { entry: entry.map(|(socket, port)| (socket.as_raw_fd(), port)), board: board.map(AsRawFd::as_raw_fd), proxies }
+    /// What is handed: the entry's socket and its port, the board's socket, the proxies that run, how long the way out took (`Leaving::took`).
+    pub fn of_parts(
+        entry: Option<(&TcpListener, u16)>,
+        board: Option<&TcpListener>,
+        proxies: Vec<u32>,
+        way_out: Option<Duration>,
+    ) -> Self {
+        let entry = entry.map(|(socket, port)| (socket.as_raw_fd(), port));
+        Self { entry, board: board.map(AsRawFd::as_raw_fd), proxies, way_out }
     }
 
     /// The variable's value.
     pub fn said(&self) -> String {
         let entry = self.entry.map(|(fd, port)| json!({"fd": fd, "port": port}));
-        json!({"entry": entry, "board": self.board, "proxies": self.proxies}).to_string()
+        let way_out = self.way_out.and_then(|took| u64::try_from(took.as_millis()).ok());
+        json!({"entry": entry, "board": self.board, "proxies": self.proxies, Self::WAY_OUT: way_out}).to_string()
+    }
+
+    /// How long the way out of the program before took, where it says so.
+    pub fn way_out(&self) -> Option<Duration> {
+        self.way_out
     }
 
     /// The board's socket, when one was handed and listens on `address`. One that listens elsewhere is closed: the board's address is
@@ -137,12 +161,12 @@ impl InPlace {
         ProgramReads::word(program, HandOver::VARIABLE)
     }
 
-    /// Starts `program` in this process's place, handed the entry's socket, the board's and the proxies that run. Returns only when it
-    /// could not, with why: then nothing was handed, and the container's restart is the way left.
-    pub fn restart(app: &App, program: &Path, board: Option<&TcpListener>) -> std::io::Error {
+    /// Starts `program` in this process's place, handed the entry's socket, the board's, the proxies that run and how long `way_out` took. Returns
+    /// only when it could not, with why: then nothing was handed, and the container's restart is the way left.
+    pub fn restart(app: &App, program: &Path, board: Option<&TcpListener>, way_out: &Leaving<'_>) -> std::io::Error {
         Services::of(app).held_for_hand_over(|entry, proxies| {
             LeftChildren::end_all_but(&proxies);
-            let handed = HandOver::of_parts(entry, board, proxies);
+            let handed = HandOver::of_parts(entry, board, proxies, way_out.took());
             for socket in entry.map(|(socket, _)| socket).into_iter().chain(board) {
                 if let Err(error) = Handed::across_exec(socket) {
                     return error;
@@ -215,12 +239,27 @@ mod tests {
 
     #[test]
     fn what_is_handed_reads_back_as_it_was_said() {
-        let handed = HandOver { entry: Some((7, 23999)), board: Some(6), proxies: vec![101, 102] };
-        assert_eq!(HandOver::of(&env(&handed.said())), handed);
+        let took = Duration::from_micros(1_940_700);
+        let handed = HandOver { entry: Some((7, 23999)), board: Some(6), proxies: vec![101, 102], way_out: Some(took) };
+        let read = HandOver::of(&env(&handed.said()));
+        assert_eq!(read, HandOver { way_out: Some(Duration::from_millis(1_940)), ..handed }, "the way out to the millisecond");
         let none = HandOver::default();
         assert_eq!(HandOver::of(&env(&none.said())), none);
         assert_eq!(HandOver::of(&Environment::of(BTreeMap::new(), PathBuf::from("/"))), none, "the container started it");
         assert_eq!(HandOver::of(&env("{nonsense")), none, "a value that cannot be read hands nothing");
+    }
+
+    /// Issue #737: the last word of the journal of runs is believed by this number alone.
+    #[test]
+    fn a_way_out_nobody_can_read_as_a_length_is_none() {
+        let of = |said: &str| HandOver::of(&env(said)).way_out();
+        assert_eq!(of(r#"{"proxies": [], "wayOutMs": 0}"#), Some(Duration::ZERO));
+        assert_eq!(of(r#"{"proxies": []}"#), None, "a release that says no such thing");
+        for said in ["null", "-1", "1e300", "2.5", "true", "\"900\"", "[900]"] {
+            assert_eq!(of(&format!(r#"{{"wayOutMs": {said}}}"#)), None, "{said}");
+        }
+        let handed = HandOver { way_out: Some(Duration::MAX), ..HandOver::default() };
+        assert_eq!(of(&handed.said()), None, "one that does not fit is not said");
     }
 
     #[test]
@@ -233,6 +272,7 @@ mod tests {
             entry: Some((entry.try_clone().unwrap().into_raw_fd(), port)),
             board: Some(board.try_clone().unwrap().into_raw_fd()),
             proxies: vec![5],
+            way_out: None,
         };
         assert_eq!(handed.take_board(&address).unwrap().local_addr().unwrap().to_string(), address);
         let (taken, taken_port) = handed.take_entry().unwrap();

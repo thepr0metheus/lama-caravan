@@ -464,7 +464,9 @@ export class RackLegend extends Part {
   /**
    * @param rows [{key, name, figure, owner, title, series|kind, idle, on, pick, attrs, mark, when, more, moreAttrs, open, hidden, itemAttrs, itemCls,
    *   call, callAttrs, callInName, under, nameHtml, grip, carried} | {caption, hidden} | {key, note}: words that stand for a group with no
-   *   row, as `empty` does for the whole list | {key, html, itemCls, itemAttrs}: the caller's own markup].
+   *   row, as `empty` does for the whole list | {key, html, itemCls, itemAttrs, live}: the caller's own markup].
+   *   `live` ({still, write}): the parts of that markup that move by themselves, a time that grows. `still` is the markup without them, which tells one
+   *   drawing of the item from the next; `write(el)` writes them into the item drawn already (issue #737).
    *   `callInName`: the on-demand member whose name slot already carries the call. `grip` ({title}): the row may be carried by its grip.
    *   `carried`: the row is being carried now, and stands where it was, faint.
    * @param empty what it says when nothing holds anything
@@ -574,12 +576,17 @@ export class RackLegend extends Part {
     return hash.toString(36);
   }
 
+  /** The sum an item stands under: of what it shows, its live parts apart — they never make it another item. */
+  static sumOf(row) {
+    return RackLegend.sum(row.live?.still ?? RackLegend.head(row));
+  }
+
   static item(row) {
     const plain = RackLegend.plain(row);
     const body = `${RackLegend.head(row)}${plain && row.under ? String(row.under) : ""}`
       + `${plain && row.call !== undefined && !row.callInName ? RackLegend.call(row) : ""}`
       + `${plain && row.more !== undefined ? RackLegend.more(row) : ""}`;
-    const sum = row.html !== undefined ? ` data-legend-sum="${RackLegend.sum(row.html)}"` : "";
+    const sum = row.html !== undefined ? ` data-legend-sum="${RackLegend.sumOf(row)}"` : "";
     return `<div class="ui-legend-item${row.itemCls ? ` ${escapeHtml(row.itemCls)}` : ""}${row.open ? " is-open" : ""}" data-legend-key="${escapeHtml(RackLegend.keyOf(row))}"`
       + `${sum}${Part.extra(row.itemAttrs)}${row.hidden ? " hidden" : ""}>${body}</div>`;
   }

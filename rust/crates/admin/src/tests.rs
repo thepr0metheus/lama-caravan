@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -467,7 +467,8 @@ impl TestApp {
         all.extend(vars.iter().map(|(name, value)| ((*name).to_string(), (*value).to_string())));
         let env = Environment::of(all, folder.join("home"));
         let paths = AdminPaths::from_env(&env, folder.to_path_buf(), true).unwrap();
-        App::new(paths, Outside { clock, commands: Arc::new(SystemCommands), env, handed: HandOver::default() }).unwrap()
+        let handed = HandOver::of(&env);
+        App::new(paths, Outside { clock, commands: Arc::new(SystemCommands), env, handed }).unwrap()
     }
 }
 
@@ -476,6 +477,8 @@ impl TestApp {
 pub struct HandClock {
     millis: AtomicU64,
     step: AtomicU64,
+    /// By how many seconds the time of day was put, on or back.
+    put: AtomicI64,
 }
 
 impl HandClock {
@@ -491,6 +494,11 @@ impl HandClock {
         self.millis.fetch_add(seconds * 1000, Ordering::SeqCst);
     }
 
+    /// Somebody puts the time of day `seconds` on, or back where that is below 0. The side that only goes forward knows nothing of it.
+    pub fn put(&self, seconds: i64) {
+        self.put.fetch_add(seconds, Ordering::SeqCst);
+    }
+
     /// Every look at it from now on takes `seconds`: a wait that counts on the clock ends without waiting.
     pub fn each_look_takes(&self, seconds: u64) {
         self.step.store(seconds * 1000, Ordering::SeqCst);
@@ -499,11 +507,11 @@ impl HandClock {
 
 impl Clock for HandClock {
     fn epoch(&self) -> f64 {
-        self.millis.fetch_add(self.step.load(Ordering::SeqCst), Ordering::SeqCst) as f64 / 1000.0
+        self.monotonic() + self.put.load(Ordering::SeqCst) as f64
     }
 
     fn monotonic(&self) -> f64 {
-        self.epoch()
+        self.millis.fetch_add(self.step.load(Ordering::SeqCst), Ordering::SeqCst) as f64 / 1000.0
     }
 
     fn thread_cpu(&self) -> Option<f64> {
@@ -512,6 +520,78 @@ impl Clock for HandClock {
 
     fn sleep(&self, duration: Duration) {
         self.millis.fetch_add(u64::try_from(duration.as_millis()).unwrap(), Ordering::SeqCst);
+    }
+}
+
+/// A disk in a test's hands: what the test does as a thread comes to read or to write, on that very thread and before the disk answers it. So what comes
+/// «while the disk writes» comes then, and not by luck. The controller's own build has none of this.
+#[derive(Default)]
+pub struct DiskInHand(Mutex<Option<Box<dyn FnMut() + Send>>>);
+
+impl DiskInHand {
+    /// `act` is done each time the disk is asked from now on.
+    pub fn takes(&self, act: impl FnMut() + Send + 'static) {
+        *self.0.lock().unwrap() = Some(Box::new(act));
+    }
+
+    /// A thread has come to the disk.
+    pub fn is_asked(&self) {
+        // Taken out first: what it does may bring somebody to the disk too.
+        let act = self.0.lock().unwrap().take();
+        if let Some(mut act) = act {
+            act();
+            self.0.lock().unwrap().get_or_insert(act);
+        }
+    }
+}
+
+/// A disk that does not answer: whoever asks it stands there until the test's word. It answers by itself after `LIMIT`, so that a test nobody should wait
+/// in ends whichever way the code goes.
+pub struct StuckDisk {
+    came: std::sync::mpsc::Receiver<()>,
+    word: std::sync::mpsc::Sender<()>,
+    late: Arc<AtomicBool>,
+}
+
+impl StuckDisk {
+    /// How long it stands without a word.
+    const LIMIT: Duration = Duration::from_secs(10);
+
+    /// In the place of `disk`, which does what it is asked `first` times more.
+    pub fn after(mut first: usize, disk: &DiskInHand) -> Self {
+        Self::unless(disk, move || {
+            let answers = first > 0;
+            first = first.saturating_sub(1);
+            answers
+        })
+    }
+
+    /// In the place of `disk`, which does what it is asked for as long as `answers` says so.
+    pub fn unless(disk: &DiskInHand, mut answers: impl FnMut() -> bool + Send + 'static) -> Self {
+        let ((comes, came), (word, said)) = (std::sync::mpsc::channel(), std::sync::mpsc::channel());
+        let late = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&late);
+        disk.takes(move || {
+            if answers() {
+                return;
+            }
+            comes.send(()).unwrap_or_default();
+            if said.recv_timeout(Self::LIMIT) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                seen.store(true, Ordering::SeqCst);
+            }
+        });
+        Self { came, word, late }
+    }
+
+    /// Waits till somebody stands there.
+    pub fn holds_somebody(&self) {
+        self.came.recv_timeout(Self::LIMIT).unwrap();
+    }
+
+    /// It answers now and from now on; whether it stood till this word: nobody the test followed waited for it.
+    pub fn answers(self) -> bool {
+        drop(self.word);
+        !self.late.load(Ordering::SeqCst)
     }
 }
 
@@ -741,6 +821,9 @@ fn a_hand_clock_stands_until_it_is_moved() {
     assert_eq!(clock.epoch(), 105.0);
     clock.each_look_takes(1);
     assert_eq!((clock.epoch(), clock.epoch()), (105.0, 106.0));
+    clock.each_look_takes(0);
+    clock.put(-60);
+    assert_eq!((clock.epoch(), clock.monotonic()), (47.0, 107.0), "put back, and nobody can put the other side");
 }
 
 #[cfg(not(feature = "half_two"))]

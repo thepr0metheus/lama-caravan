@@ -33,7 +33,7 @@ impl<'app> CabinetCredits<'app> {
     /// answers, not failures: the board asks for a sign-in, and the breaker counts nothing of either.
     pub fn read(&self, account_id: &str) -> Result<Value, AppError> {
         let account = Cabinet::of(self.app).account(account_id)?;
-        let entry = CloudData::of(self.app).secret_entry(&Coerce::text(account.get("id")));
+        let entry = CloudData::of(self.app).opening(&account, &Coerce::text(account.get("id")))?;
         let cookie = Coerce::text(entry.get("cabinet").and_then(|cabinet| cabinet.get("cookie")));
         if cookie.is_empty() {
             return Ok(json!({"ok": false, "needLogin": true}));

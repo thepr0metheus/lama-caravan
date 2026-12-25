@@ -6,22 +6,41 @@ import { RackLegend } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
 
 export class MachineBuildsRow {
-  static of(server, facts, row, member, stop, measured) {
-    const id = row.tId;
+  /** What a build is called: its model, without the author and the quant that stand beside it. The row in the drawer and the strip of its card say it
+   *  alike (run-strip.js). */
+  static nameOf(server, facts) {
+    const id = String(server.cellId ?? "");
     const repo = String(facts.repo || "").trim() || new LibraryPath(facts.libraryFile).hfRepo();
     const author = /^[^/\s]+\/[^/\s]+$/.test(repo) ? repo.split("/")[0] : "";
     const quant = String(facts.quant || "").trim();
-    const full = String(facts.fullName || row.name || id);
-    let name = [facts.model, facts.listed, facts.name, server.name, id].map(v => String(v || "").trim()).find(Boolean);
+    let name = [facts.model, facts.listed, facts.name, server.name, id].map(v => String(v || "").trim()).find(Boolean) || "";
     if (author && name.startsWith(author + "/")) name = name.slice(author.length + 1);
     if (quant && name.endsWith(" · " + quant)) name = name.slice(0, -quant.length - 3);
+    return { name: name || id, author, quant };
+  }
+
+  /** `stop` — the last stop of a build that stands (LastStop), null for any other. `time` — of a build of a group: when its process began (`began`, null
+   *  while it has none or its machine is not heard), its last stop whatever it does now (`last`) and the page's words of the two (`times`, RunTime). */
+  static of(server, facts, row, { member = false, stop = null, measured = false, time = null } = {}) {
+    const id = row.tId;
+    const { name, author, quant } = this.nameOf(server, facts);
+    const full = String(facts.fullName || row.name || id);
     const dates = stop?.at && Dating.of(stop.lang);
     const date = dates ? dates.dayNum(stop.at, stop) === dates.dayFigures(stop.at, stop.timeZone)
       ? dates.day(stop.at, stop.timeZone) : dates.dayYear(stop.at, stop.timeZone) : "";
     const extra = date ? date + " · " + dates.time(stop.at, stop.timeZone) : !member && measured && row.phase === "running" ? row.where : "";
     row.search = [id, name, author, quant, full].join("\n").toLowerCase();
-    row.build = { name: name || id, full, quant, author, date, extra, stop: stop?.whole() };
+    row.build = { name, full, quant, author, date, extra, stop: stop?.whole(), time };
     return row;
+  }
+
+  /** What a build of a group says of its time beside its author (#737): one that works — since when and for how long, which grows by itself; one that
+   *  stands — when it worked last. One that starts, stops, fell or is not heard says nothing: nobody knows it, or it is not over yet. */
+  static clock(row) {
+    const { build } = row, { began, last, times } = build.time;
+    if (row.phase === "running" && began !== null) Object.assign(build, { extra: times.running(began), stop: times.runningWhole(began), grows: true });
+    else if (row.phase !== "stopped") build.extra = build.stop = "";
+    else if (last.from !== null) Object.assign(build, { extra: times.last(last.from, last.at), stop: times.lastWhole(last.from, last.at) });
   }
 
   static finish(rows) {
@@ -30,6 +49,7 @@ export class MachineBuildsRow {
       if (!row.build) continue;
       const run = row.member?.cell.run;
       if (run && !row.waiting) this.process(row, run);
+      if (row.build.time) this.clock(row);
       const { name, quant, author, date } = row.build;
       const key = JSON.stringify([name, quant, row.phase, row.phase === "running" ? row.figure : date || author]);
       const twin = first.get(key);
@@ -43,6 +63,8 @@ export class MachineBuildsRow {
       if (row.member) row.callInName = null;   // its words line is gone (#737): a call shows in the line every other row has
       row.itemAttrs = [row.itemAttrs, `data-build-id="${escapeHtml(row.tId)}" data-build-search="${escapeHtml(row.search)}"`].filter(Boolean).join(" ");
       row.html = this.html(row);
+      // The time of one that works grows every minute. It is written into the row that stands (#737): drawn anew, the row would leave the hand.
+      if (row.build.grows) row.live = { still: this.html(row, { label: "", title: "", time: "" }), write: (el) => this.write(el, row) };
     }
     return rows;
   }
@@ -73,28 +95,42 @@ export class MachineBuildsRow {
     row.processNote = [saved, run.error].filter(Boolean).join(" · ");
   }
 
+  /** The words of a row that are in no element of its own: its accessible name and its hint. `time` — what stands after its author. */
+  static words(row) {
+    const { name, full, quant, author, extra, stop } = row.build;
+    const label = [full, full.includes(name) ? "" : name, full.includes(quant) ? "" : quant, row.tId, row.status,
+      author, extra, row.figure, stop, row.call?.words, row.processNote].filter(Boolean).join(" · ");
+    return { label, title: [label, row.title].filter(Boolean).join("\n"), time: extra };
+  }
+
   /** At the right of a row stands its size and nothing else (#737): the dot of its mark shows its state, and its hint and its accessible name
    *  say it in words. */
-  static html(row) {
-    const { name, full, quant, author, extra, stop, number } = row.build;
-    const state = row.status;
-    const meta = [author, extra].filter(Boolean).join(" · ");
-    const label = [full, full.includes(name) ? "" : name, full.includes(quant) ? "" : quant, row.tId, state,
-      meta, row.figure, stop, row.call?.words, row.processNote].filter(Boolean).join(" · ");
-    const title = [label, row.title].filter(Boolean).join("\n");
+  static html(row, { label, title, time } = this.words(row)) {
+    const { name, quant, author, extra, number, grows } = row.build;
     const badge = quant ? `<bdi class="build-quant">${escapeHtml(quant)}</bdi>` : "";
     const copy = number ? `<bdi class="build-number">${escapeHtml(number)}</bdi>` : "";
     const detail = row.member ? "" : (row.nameHtml || "") + (row.processNote ? `<span class="build-process-note">${escapeHtml(row.processNote)}</span>` : "");
     const attrs = row.when?.attrs ? " " + row.when.attrs : "";
     const cls = "ui-legend-row build-pick " + RackLegend.lookOf(row) + (row.on ? " is-on" : "") + (row.carried ? " is-carried" : "");
     const fill = row.fill == null ? "" : ` style="--fill: ${Math.max(0, Math.min(100, Number(row.fill) || 0))}%"`;
+    // The two that do not fit one line of a narrow drawer stand on two: the time goes whole under the author (machine.css).
+    const meta = !row.member ? escapeHtml([author, extra].filter(Boolean).join(" · ")) : (author ? `<span class="build-who">${escapeHtml(author)}</span>` : "")
+      + (extra ? `<span class="build-when${grows ? " is-running" : ""}"><time dir="auto">${escapeHtml(time)}</time></span>` : "");
     return `<div class="build-line" data-build-phase="${row.phase}">${RackLegend.grip(row)}`
       + `<button type="button" class="${cls}${fill ? " is-filling" : ""}" ${row.pick}${fill} data-lane-owner="${escapeHtml(row.owner)}"`
       + ` aria-label="${escapeHtml(label)}" title="${escapeHtml(title)}" aria-pressed="${!!row.on}">`
       + `<span class="build-icon">${RackLegend.mark(row)}<i></i></span>`
       + `<span class="build-text"><span class="build-first"><bdi class="build-name">${escapeHtml(name)}</bdi>${badge}${copy}</span>`
-      + `<span class="build-meta"${attrs}>${escapeHtml(meta)}</span></span>`
+      + `<span class="build-meta"${attrs}>${meta}</span></span>`
       + `<span class="build-data"><span class="ui-legend-figure">${escapeHtml(row.figure)}</span></span></button>`
       + detail + (row.under || "") + (row.call && !row.callInName ? RackLegend.call(row) : "") + "</div>";
+  }
+
+  /** Writes the time that grew into the row drawn as `el`, and the words that say it. */
+  static write(el, row) {
+    const { label, title, time } = this.words(row), pick = el.querySelector(".build-pick"), grown = el.querySelector(".build-when time");
+    if (grown.textContent !== time) grown.textContent = time;
+    if (pick.getAttribute("aria-label") !== label) pick.setAttribute("aria-label", label);
+    if (pick.title !== title) pick.title = title;
   }
 }

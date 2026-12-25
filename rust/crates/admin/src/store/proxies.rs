@@ -3,10 +3,11 @@
 //! saved in the meantime: a router saved while a report rewrote the outputs was lost. Nothing is written when a change changed nothing, or
 //! when the file holds its text already: no write and no copy, though a watched board's tick asks every 5 s. Its write is the graph's only
 //! protection: the file is backed up before a write whenever the copy on disk still has graph nodes, and a payload with NO graph does not
-//! overwrite a file that HAS one. The read upgrades the pre-rename schema in place.
+//! overwrite a file that HAS one. The read upgrades the pre-rename schema in place. While the file does not read, what it said last is the
+//! document, and no change of it is taken (`TurnedFile`, issue #769).
 
-use super::reading::Unreadable;
-use super::turn::{TurnedFile, WritersTurn};
+use super::turn::{HeldDocument, TurnedFile, WritersTurn};
+use files::Look;
 use rules::{AppError, Coerce, PythonJson};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -15,14 +16,14 @@ use std::sync::Arc;
 /// What a changed document passes before the file takes it: the controller's rules of the document, which the store does not know
 /// (`ProxiesConfig`).
 pub trait ProxyDoor {
-    /// The document while there is no file, or none that reads.
+    /// The document while there is no file.
     fn empty(&self) -> Value;
 
     /// `payload`, changed from `before` — the file's own —, made fit for the file; a refusal leaves the file as it is.
     fn pass(&self, before: &Value, payload: &mut Value) -> Result<(), AppError>;
 }
 
-/// The proxy document. It is read per call, not held: it is written by the panel AND read by a separate proxy process that watches the file's mtime.
+/// The proxy document. It is written by the panel AND read by a separate proxy process that watches the file.
 pub struct ProxyStore {
     file: TurnedFile,
 }
@@ -51,12 +52,14 @@ impl ProxyStore {
         self.file.turn()
     }
 
-    /// The document as stored, schema-upgraded. `default` when unreadable: a file we cannot parse, or one of the wrong shape, is kept once under `.unreadable-<stamp>`, as the next write would replace it.
-    pub fn payload(&self, default: Value, stamp: &str) -> Value {
-        // A file that does not read shows as none, as it always did; a change refuses it (`TurnedFile::change`).
-        let held = std::fs::read(self.path()).ok();
-        // absent-ok: a look refuses nobody. A file that did not read and is not kept refuses the change that would write over it.
-        self.document(held.as_deref(), default.clone(), stamp).unwrap_or(default)
+    /// The file as those who go by it see it: the document in force, and why the file does not read when it does not.
+    pub fn look(&self) -> Look {
+        self.file.look()
+    }
+
+    /// The document in force, schema-upgraded; `default` when there is none: no file, or one that has not read once (`Look::unknown`).
+    pub fn payload(&self, default: Value) -> Value {
+        self.look().document.map_or(default, |document| Self::upgrade((*document).clone()))
     }
 
     /// One change of the document, whole, in the writers' turn: `edit` is given what the file holds now, not a copy read before, and the
@@ -69,8 +72,19 @@ impl ProxyStore {
         stamp: &str,
         edit: impl FnOnce(&mut Value) -> Result<R, AppError>,
     ) -> Result<R, AppError> {
-        self.file.change(|held| {
-            let before = self.document(held, door.empty(), stamp)?;
+        self.change_then(door, stamp, edit, |_| ())
+    }
+
+    /// The same, and `then` is told in the same turn once the file holds the document (`TurnedFile::change_then`).
+    pub fn change_then<R>(
+        &self,
+        door: &dyn ProxyDoor,
+        stamp: &str,
+        edit: impl FnOnce(&mut Value) -> Result<R, AppError>,
+        then: impl FnOnce(&R),
+    ) -> Result<R, AppError> {
+        let edit = |held: Option<&HeldDocument>| {
+            let before = held.map_or_else(|| door.empty(), |held| Self::upgrade(held.document.clone()));
             let mut payload = before.clone();
             let said = edit(&mut payload)?;
             if payload == before {
@@ -78,37 +92,25 @@ impl ProxyStore {
             }
             door.pass(&before, &mut payload)?;
             Ok((Some(self.text_of(held, &before, payload, stamp)), said))
-        })
-    }
-
-    /// The file replaced by the text `text_of` makes of what it holds, in the writers' turn: a settings import, which brings the file as it
-    /// was exported, past no door and no graph protection. Not written when the file holds that text already.
-    pub fn replace(&self, text_of: impl FnOnce(Option<&[u8]>) -> Result<String, AppError>) -> Result<(), AppError> {
-        self.file.change(|held| Ok((Some(text_of(held)?), ())))
-    }
-
-    /// What `held` says, schema-upgraded; `default` for no file, and for one that does not parse or holds no object — kept beside it, or the
-    /// change is refused.
-    fn document(&self, held: Option<&[u8]>, default: Value, stamp: &str) -> Result<Value, AppError> {
-        let Some(raw) = held else {
-            return Ok(default);
         };
-        match serde_json::from_slice::<Value>(raw) {
-            Ok(document) if document.is_object() => Ok(Self::upgrade(document)),
-            _ => Unreadable::kept_or_refused(self.path(), stamp).map(|()| default),
-        }
+        self.file.change_then(edit, then)
+    }
+
+    /// The file, for a settings import: it brings the document as it was exported, past no door and no graph protection.
+    pub const fn file(&self) -> &TurnedFile {
+        &self.file
     }
 
     /// The text the file takes for `payload` — given back the graph the file has, when it lost its own. The file is kept beside itself first
     /// while it has graph nodes, unless it holds that very text. `before` is what `held` says. Indented, UTF-8 as itself, with a trailing
     /// newline: this document is read by a person during an incident and by `git diff` afterwards.
-    fn text_of(&self, held: Option<&[u8]>, before: &Value, payload: Value, stamp: &str) -> String {
+    fn text_of(&self, held: Option<&HeldDocument>, before: &Value, payload: Value, stamp: &str) -> String {
         let graphed = !Self::graph_nodes(before).is_empty();
         let payload = if graphed { Self::graph_given_back(before, payload) } else { payload };
         let mut text = PythonJson::indented_letters(&payload);
         text.push('\n');
-        if let Some(raw) = held.filter(|held| graphed && *held != text.as_bytes()) {
-            self.back_up(raw, stamp);
+        if let Some(held) = held.filter(|held| graphed && held.text != text) {
+            self.back_up(&held.text, stamp);
         }
         text
     }
@@ -183,7 +185,7 @@ impl ProxyStore {
 
     /// The file as it is, kept beside it under the save's stamp, and the copies past the newest few removed. In silence: this is a safety
     /// net around the write, and a net that can refuse the write is worse than no net.
-    fn back_up(&self, held: &[u8], stamp: &str) {
+    fn back_up(&self, held: &str, stamp: &str) {
         let copy = self.path().with_file_name(format!("{}.json.{}-{stamp}", self.stem(), Self::BACKUP_SUFFIX));
         // In silence, as above.
         drop(std::fs::write(copy, held));
@@ -341,9 +343,9 @@ mod tests {
         });
         let said = heard.recv_timeout(Duration::from_secs(10)).expect("the change inside another waited for itself");
         assert_eq!(said, Ok(Err("agent-proxies.json: a change asked inside another would wait for itself".to_string())));
-        assert_eq!(store.payload(json!({}), "s")["routes"], json!([{"id": "outer"}]), "the outer change is written");
+        assert_eq!(store.payload(json!({}))["routes"], json!([{"id": "outer"}]), "the outer change is written");
         store.change(&Deriving, "s2", |payload| set(&mut payload["routes"], &json!([]))).unwrap();
-        assert_eq!(store.payload(json!({}), "s")["routes"], json!([]), "and the turn is given back for the next one");
+        assert_eq!(store.payload(json!({}))["routes"], json!([]), "and the turn is given back for the next one");
     }
 
     #[test]
@@ -362,9 +364,9 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        assert_eq!(store.payload(json!({}), "s"), two, "a save with no graph left does not overwrite the file that has one");
+        assert_eq!(store.payload(json!({})), two, "a save with no graph left does not overwrite the file that has one");
         store.change(&Deriving, "s3", |payload| set(&mut payload["routers"][0]["graph"], &json!({}))).unwrap();
-        let kept = store.payload(json!({}), "s");
+        let kept = store.payload(json!({}));
         assert_eq!(
             (kept["routers"][0]["graph"].clone(), kept["routers"][1]["graph"].clone()),
             (json!({}), json!({"nodes": [{"id": "n2"}]})),
@@ -372,42 +374,50 @@ mod tests {
         );
     }
 
+    /// A comma too many in the clients' file, and the next change of any client left one client of four: the caravan's own writers change it with no hand (#769).
     #[test]
-    fn a_file_that_does_not_read_is_not_written_over() {
+    fn a_file_that_does_not_read_keeps_the_last_clients_in_force_and_takes_no_change() {
         let folder = TestFolder::new("proxy-store-unread");
         let store = ProxyStore::new(folder.path.join("agent-proxies.json"));
-        // A link to itself: it is there, and it does not read — for root as for anyone.
-        std::os::unix::fs::symlink("agent-proxies.json", store.path()).unwrap();
-        let refused = store.change(&Deriving, "s1", |payload| set(&mut payload["routes"], &json!([{"id": "c1"}])));
-        assert!(refused.unwrap_err().message.contains("does not read"), "the change is refused with its reason");
-        assert!(std::fs::symlink_metadata(store.path()).unwrap().file_type().is_symlink(), "the file is not written over");
-        assert_eq!(store.payload(json!({"empty": true}), "s"), json!({"empty": true}), "negative: a read shows it as none");
+        let change = |stamp| store.change(&Deriving, stamp, |payload| set(&mut payload["routes"], &json!([{"id": "c1"}])));
+        change("s1").unwrap();
+        for broken in ["{\"routes\": [{\"id\": \"c1\"},]}", "{\"routes\": [", "", "[]"] {
+            std::fs::write(store.path(), broken).unwrap();
+            let before = look(&folder.path, &store);
+            let refused = store.change(&Deriving, "s2", |payload| set(&mut payload["routes"], &json!([]))).unwrap_err();
+            assert_eq!((refused.status, refused.said.unwrap().key), (409, files::Unread::KEY), "{broken:?}");
+            assert!(look(&folder.path, &store) == before, "{broken:?}: no byte written and no copy made");
+            assert_eq!(store.payload(json!({}))["routes"], json!([{"id": "c1"}]), "{broken:?}: what the file said last");
+            assert!(store.look().unread.is_some_and(|unread| unread.file == "agent-proxies.json"), "{broken:?}");
+        }
+        std::fs::write(store.path(), "{\"routes\": [{\"id\": \"c2\"}]}").unwrap();
+        assert_eq!(store.payload(json!({}))["routes"], json!([{"id": "c2"}]), "repaired, it is in force with no start");
+        change("s3").unwrap();
+        assert_eq!(store.payload(json!({}))["routes"], json!([{"id": "c1"}]), "and takes changes");
     }
 
     #[test]
-    fn a_file_of_broken_text_that_is_not_kept_is_not_changed() {
-        let folder = TestFolder::new("proxy-store-not-kept");
+    fn a_file_that_has_not_read_once_is_not_an_empty_list() {
+        let folder = TestFolder::new("proxy-store-unknown");
         let store = ProxyStore::new(folder.path.join("agent-proxies.json"));
-        let change = |stamp| store.change(&Deriving, stamp, |payload| set(&mut payload["routes"], &json!([{"id": "c1"}])));
-        std::fs::write(store.path(), "{\"routes\": [").unwrap();
-        folder.takes_no_copy_of("agent-proxies.json", "s");
-        assert_eq!(change("s").unwrap_err().status, 500);
-        assert_eq!(std::fs::read_to_string(store.path()).unwrap(), "{\"routes\": [", "the file is as it was");
-        change("t").unwrap();
-        let kept = std::fs::read_to_string(folder.path.join("agent-proxies.json.unreadable-t")).unwrap();
-        assert_eq!(kept, "{\"routes\": [", "the change goes once the file is kept");
-        assert_eq!(store.payload(json!({}), "t")["routes"], json!([{"id": "c1"}]));
+        assert!(store.look().unknown().is_none(), "negative: no file is a first start");
+        // A link to itself: it is there, and it does not read — for root as for anyone.
+        std::os::unix::fs::symlink("agent-proxies.json", store.path()).unwrap();
+        assert!(store.look().unknown().is_some());
+        let refused = store.change(&Deriving, "s1", |payload| set(&mut payload["routes"], &json!([{"id": "c1"}])));
+        assert_eq!(refused.unwrap_err().status, 409);
+        assert!(std::fs::symlink_metadata(store.path()).unwrap().file_type().is_symlink(), "the file is not written over");
     }
 
     #[test]
     fn an_import_writes_only_a_text_the_file_does_not_hold() {
         let folder = TestFolder::new("proxy-store-replace");
         let store = ProxyStore::new(folder.path.join("agent-proxies.json"));
-        store.replace(|_| Ok("{}\n".to_string())).unwrap();
+        store.file().replace("s", |_| Ok("{}\n".to_string())).unwrap();
         let before = look(&folder.path, &store);
-        store.replace(|held| Ok(String::from_utf8(held.unwrap().to_vec()).unwrap())).unwrap();
+        store.file().replace("s", |held| Ok(format!("{}\n", held.unwrap()))).unwrap();
         assert!(look(&folder.path, &store) == before, "the text the file holds already: no write");
-        store.replace(|_| Ok("{\"routes\": []}\n".to_string())).unwrap();
+        store.file().replace("s", |_| Ok("{\"routes\": []}\n".to_string())).unwrap();
         assert_ne!(look(&folder.path, &store).1, before.1, "negative: another text is written");
     }
 }

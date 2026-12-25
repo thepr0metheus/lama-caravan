@@ -3,12 +3,16 @@
 use super::*;
 use crate::cloud::consumers::ConsumerDesk;
 use crate::cloud::pools::PoolDesk;
+use crate::fleet::engine_outputs::EngineOutputs;
+use crate::fleet::reports::FleetReads;
 use crate::proxies::ops::ProxyStops;
 use crate::tests::{TestApp, TestFolder};
-use crate::topology::RouterOutputs;
+use crate::topology::server::FleetCells;
 use crate::topology::watch::BoardWatch;
+use crate::topology::{RouterOutputs, TopologyState};
 use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// How many routers the board saves at once, and how many changes each writer below makes.
 const ROUTERS: usize = 4;
@@ -79,7 +83,9 @@ fn changes_made_at_once_all_reach_the_file() {
         for at in 0..ROUTERS {
             scope.spawn(move || (0..STEPS).for_each(|step| add_node(config, at, step)));
         }
-        scope.spawn(|| (0..STEPS).for_each(|step| RouterOutputs::sync(&app, &json!({}), &[], &pools(step)).unwrap()));
+        scope.spawn(|| {
+            (0..STEPS).for_each(|step| RouterOutputs::sync(&app, &FleetCells::default(), &[], Some(&pools(step))).unwrap())
+        });
         for at in 0..2 {
             let (desk, stops) = (ConsumerDesk::of(&app), ProxyStops::of(&app));
             scope.spawn(move || {
@@ -114,6 +120,128 @@ fn changes_made_at_once_all_reach_the_file() {
 }
 
 #[test]
+fn the_outputs_are_not_rewritten_out_of_pools_nobody_has_read() {
+    let folder = TestFolder::new("proxies-pools-unread");
+    let port = json!({"id": "r0", "rules": {"default": "cb:proton"}});
+    let app = app_with(&folder, &json!({"routes": [hotel()], "routers": [port], "entry": {"port": 23999}}));
+    let row = json!({"id": "s1", "kind": "account", "accountId": "key", "model": "m1"});
+    let listed = json!({"pools": [{"id": "proton", "name": "Proton", "steps": [row]}]}).to_string();
+    let pools = app.paths.cloud_providers_file.clone();
+    std::fs::create_dir_all(pools.parent().unwrap()).unwrap();
+    std::fs::write(&pools, &listed).unwrap();
+    RouterOutputs::follow(&app);
+    let before = look(&app);
+    // The caravan starts again over a pools' file that does not read.
+    std::fs::write(&pools, listed.replacen('{', "{,", 1)).unwrap();
+    let app = TestApp::over(&folder.path, &[]);
+    RouterOutputs::follow(&app);
+    assert!(look(&app) == before, "the clients' file is not written: its routers hold the pools they held");
+    let shown = TopologyState::of(&app).state(false).unwrap();
+    assert_eq!(ids(&router(&shown, "r0")["outputs"]), ["cb:proton"], "and the board shows them as they are stored");
+    std::fs::write(&pools, r#"{"pools": []}"#).unwrap();
+    RouterOutputs::follow(&app);
+    let stored = ProxiesConfig::of(&app).load().unwrap();
+    assert_eq!(ids(&router(&stored, "r0")["outputs"]), [""; 0], "negative: a file that reads, and holds no pool, takes them off");
+}
+
+/// The one machine reports its one model, of no group; the write this starts is over.
+fn machine_says(app: &App, state: &str) {
+    let model = json!({"id": "m1", "caravan": {"state": state, "copies": []}});
+    let report = json!({"host": {"id": "box", "name": "Box"}, "agentUrl": "http://127.0.0.1:8092", "llamaNodes": [], "entryModels": [model]});
+    FleetReads::of(app).record(&report, false).unwrap();
+    assert!(app.cells_follow.idle(Duration::from_secs(10)), "the report's own write ends");
+}
+
+/// The outputs of the router in the file on the disk, each by its id; the machine's model says whether the proxy refuses its requests as those of a model
+/// that stands still.
+fn filed(app: &App) -> Vec<String> {
+    let file: Value = serde_json::from_slice(&std::fs::read(app.proxies.path()).unwrap()).unwrap();
+    let outputs = router(&file, "r0")["outputs"].as_array().unwrap().clone();
+    let said = |row: &Value| if row["stopped"] == json!(true) { "stopped".to_string() } else { "runs".to_string() };
+    outputs.iter().map(|row| if row["upstreamType"] == "machine" { said(row) } else { Coerce::text(row.get("id")) }).collect()
+}
+
+/// The experiment on !1279: a model started while the clients' file did not read was refused after the file was repaired, for as long as nobody opened the
+/// board. Nobody opens it here, and no report comes after the repair.
+#[test]
+fn a_model_started_while_the_clients_file_does_not_read_is_in_it_once_it_reads() {
+    let folder = TestFolder::new("proxies-started-unread");
+    let app = app_with(&folder, &json!({"routes": [hotel()], "routers": [{"id": "r0"}], "entry": {"port": 23999}}));
+    machine_says(&app, "stopped");
+    assert_eq!(filed(&app), ["stopped"]);
+    let (whole, broken) = (std::fs::read(app.proxies.path()).unwrap(), br#"{"routes": [],}"#);
+    std::fs::write(app.proxies.path(), broken).unwrap();
+    machine_says(&app, "running");
+    RouterOutputs::make_good(&app);
+    assert_eq!(std::fs::read(app.proxies.path()).unwrap(), broken, "nobody writes over a file that does not read");
+    std::fs::write(app.proxies.path(), whole).unwrap();
+    RouterOutputs::make_good(&app);
+    assert_eq!(filed(&app), ["runs"]);
+}
+
+/// The same with the pools' file broken at the start. The clients' file reads, so the model is in it at once, beside the pools its router held; and those
+/// of the repaired file come by themselves too.
+#[test]
+fn a_model_started_while_nobody_has_read_the_pools_is_in_the_clients_file_at_once() {
+    let folder = TestFolder::new("proxies-started-no-pools");
+    let held = ProxiesConfig::pool_output(&json!({"id": "proton", "name": "proton"}));
+    let port = json!({"id": "r0", "outputs": [held], "rules": {"default": "cb:proton"}});
+    let app = app_with(&folder, &json!({"routes": [hotel()], "routers": [port], "entry": {"port": 23999}}));
+    let pools = app.paths.cloud_providers_file.clone();
+    let put = |id: &str| std::fs::write(&pools, json!({"pools": [{"id": id, "name": id, "steps": []}]}).to_string()).unwrap();
+    std::fs::create_dir_all(pools.parent().unwrap()).unwrap();
+    put("proton");
+    machine_says(&app, "stopped");
+    assert_eq!(filed(&app), ["stopped", "cb:proton"]);
+    app.admin.save().unwrap();
+    std::fs::write(&pools, r#"{"pools": [],}"#).unwrap();
+    let app = TestApp::over(&folder.path, &[]);
+    machine_says(&app, "running");
+    assert_eq!(filed(&app), ["runs", "cb:proton"], "the pool stays, though nobody knows of it");
+    let stored = ProxiesConfig::of(&app).load().unwrap();
+    assert_eq!(router(&stored, "r0")["rules"]["default"], "cb:proton", "and the router's requests go to it as before");
+    RouterOutputs::make_good(&app);
+    put("sierra");
+    RouterOutputs::make_good(&app);
+    assert_eq!(filed(&app), ["runs", "cb:sierra"], "the pools of the repaired file");
+}
+
+/// An engine beside the builds moved to another port. Its report says so and no build of the machine changed, so the tick of an open board alone wrote the
+/// port into the file: whether somebody looked at the board decided where the requests went.
+#[test]
+fn an_engine_s_new_port_is_in_the_clients_file_with_no_board_open() {
+    let folder = TestFolder::new("proxies-engine-port");
+    let app = app_with(&folder, &json!({"routers": [{"id": "r0"}]}));
+    let ticks = || {
+        app.admin.save_if_touched();
+        BoardWatch::pass(&app);
+    };
+    let says = |port: u16| {
+        let engine = json!({"kind": "ollama", "label": "Ollama", "state": "ok", "port": port, "models": [{"name": "m1"}]});
+        let host = json!({"id": "box", "name": "Box", "ip": "10.0.0.5"});
+        let report = json!({"host": host, "agentUrl": "http://10.0.0.5:8092", "llamaNodes": [], "engines": [engine]});
+        FleetReads::of(&app).record(&report, false).unwrap();
+        assert!(app.cells_follow.idle(Duration::from_secs(10)), "the report's own write ends");
+        ticks();
+    };
+    says(11434);
+    let (host, kind, model) = (json!("box"), json!("ollama"), json!("m1"));
+    let hosts = FleetReads::of(&app).hosts();
+    EngineOutputs::of(&app).set(&hosts, Some(&host), Some(&kind), Some(&model), true).unwrap();
+    ticks();
+    let port = || {
+        let file: Value = serde_json::from_slice(&std::fs::read(app.proxies.path()).unwrap()).unwrap();
+        router(&file, "r0")["outputs"][0]["upstreamPort"].clone()
+    };
+    assert_eq!(port(), 11434);
+    says(11435);
+    assert_eq!(port(), 11435, "with no board open");
+    let before = look(&app);
+    says(11435);
+    assert!(look(&app) == before, "negative: the same report again writes nothing");
+}
+
+#[test]
 fn writers_that_change_nothing_write_no_byte_and_keep_no_copy() {
     let folder = TestFolder::new("proxies-nothing-to-write");
     let graph = json!({"nodes": [{"id": "n1", "type": "failover"}]});
@@ -122,9 +250,9 @@ fn writers_that_change_nothing_write_no_byte_and_keep_no_copy() {
     let config = ProxiesConfig::of(&app);
     // The file as the controller writes it, its outputs in line with the board.
     config.set_policy(&json!({})).unwrap();
-    RouterOutputs::sync(&app, &json!({}), &[], &pools(0)).unwrap();
+    RouterOutputs::sync(&app, &FleetCells::default(), &[], Some(&pools(0))).unwrap();
     let before = look(&app);
-    RouterOutputs::sync(&app, &json!({}), &[], &pools(0)).unwrap();
+    RouterOutputs::sync(&app, &FleetCells::default(), &[], Some(&pools(0))).unwrap();
     let reading = config.read_payload();
     config.set_routers(&config.load_from(&reading).unwrap()["routers"], ProxyRevisions::of(&reading).get("routers")).unwrap();
     config.set_policy(&json!({})).unwrap();

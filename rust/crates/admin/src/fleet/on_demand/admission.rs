@@ -111,10 +111,7 @@ impl<'doc> Kept<'doc> {
     pub(super) fn machine(&self, host: &str) -> Result<Vec<u32>, AppError> {
         let record = self.section("hosts").and_then(|hosts| hosts.get(host));
         let record = record.ok_or_else(|| AppError::with_status(format!("no machine {host}: its scout never reported"), 404))?;
-        let gpus = record.get("gpus").and_then(Value::as_array).into_iter().flatten();
-        let mut cards: Vec<u32> = gpus.filter_map(|gpu| Coerce::strip(&Coerce::str_of(gpu.get("index"))).parse().ok()).collect();
-        cards.sort_unstable();
-        cards.dedup();
+        let cards = Self::cards_of(record);
         if cards.is_empty() {
             return Err(AppError::with_status(
                 format!("{host} has reported no card: a group shares the cards of its machine"),

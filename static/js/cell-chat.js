@@ -23,42 +23,70 @@ import { api, escapeHtml } from "./utils.js";
 
 /** How a message of a group's queue ended without an answer, as the page says it over the field. What is kept of the end is the controller's own:
  *  its code, its figures, an error's words. The sentence is made at each drawing, in the page's language of that moment — a refusal kept as
- *  words stood in English on a Russian page (issue #703). */
+ *  words stood in English on a Russian page (issue #703) — and by what is known then (`by`): `talk`, what the group says of the assembly, null for one of
+ *  no group. */
 class MessageEnd {
   /** The sentences of an end by its code; one with no code here is a refusal of the model, or of the way to it, and says its own words. */
   static SAYS = {
     cancelled: (end) => [t("cwChatCancelled"), end.comes ? t("cwChatComing") : ""],
     unknown: () => [t("cwChatForgotten")],
-    thrown: (end) => [t("cwChatNotTaken", { error: MessageEnd.error(end) })],
+    thrown: (end) => [t("cwChatNotTaken", { error: end.reason })],
     nobody: () => [t("cwChatNobody")],
-    failed: (end) => [end.unfit ? end.unfit.unfit : t("cwChatNotStarted", { error: MessageEnd.error(end) })],
+    failed: (end) => [end.unfit ? end.unfit.unfit : t("cwChatNotStarted", { error: end.reason })],
     limit: (end) => [t("cwChatWaitOver", { time: OnDemandTalk.bare(MessageEnd.limit(end.limitSeconds)) })],
     off: () => [t("cwChatGroupOff")],
-    silent: () => [t("onDemandTalkSilent")],
+    silent: (end, talk) => (talk?.state === "silent" ? talk.words() : [t("onDemandTalkSilent")]),
     removed: () => [t("cwChatRemoved")],
     deleted: () => [t("cwChatDeleted")],
     left: () => [t("cwChatLeft")],
-    answer: (end) => [t("cwChatNoAnswer", { error: MessageEnd.error(end) })],
+    answer: (end) => [t("cwChatNoAnswer", { error: end.reason })],
   };
 
-  /** What is kept of `end` (CellMessages.send, or a refusal of the door itself). `talk` is what the group says of the assembly now: whether it
-   *  comes onto its card all the same, and, for one no card takes, the figures of it. */
-  static of({ state, reason, answer, error, key, params, limitSeconds }, { files, talk }) {
+  /** The ends that say how things stand, and whether they stand so by what is known now; the others say what was. */
+  static STANDS = {
+    nobody: ({ talk, running }) => !talk && !running,
+    silent: ({ talk, silent }) => silent || talk?.said?.reason === "silent",
+  };
+
+  /** @param said how it ended (CellMessages.send), or a refusal of the door itself
+   *  @param question the message that comes back; `talk` — what the group says as it does: for an assembly no card takes, the figures of it */
+  constructor({ state, reason, answer, error, key, params, limitSeconds }, { question, talk }) {
     const code = state === "refused" || reason === "left" ? reason : state;
-    return { code: Object.hasOwn(MessageEnd.SAYS, code) ? code : "answer", error: answer?.error ?? error, key, params, limitSeconds, files,
-             comes: !!talk?.comes, unfit: talk?.state === "none" ? talk : null };
+    Object.assign(this, { code: Object.hasOwn(MessageEnd.SAYS, code) ? code : "answer", error: answer?.error ?? error, key, params, limitSeconds,
+                          files: !!question.attachments, text: !!question.text, unfit: talk?.state === "none" ? talk : null });
+    this.at = talk?.group.now ?? null;   // the controller's clock as it ended
+    this.comes = false;                  // the model of a cancelled message comes onto its card all the same
+    this.seen = false;                   // the page has seen what this end says of now, or has read the groups since
+    this.by({ talk });
   }
 
-  static error(end) { return end.key || end.error ? OnDemandTalk.bare(errorWords(end)) : t("onDemandTalkWhyUnsaid"); }
+  /** The end by what the page knows now; null — what it said of now is over, and over the field stands what is so instead (#772). A start is seen some seconds
+   *  after it begins: one that went on as the message was cancelled is said once it is seen, and stays said; a later one is somebody else's. */
+  by({ talk, running = false, silent = false }) {
+    if (this.code === "cancelled") this.comes ||= !!talk?.comes && talk.startedBy(this.at);
+    if (this.code === "failed" && talk?.failedBy(this)) this.error = talk.said.error;
+    const stands = MessageEnd.STANDS[this.code]?.({ talk, running, silent });
+    this.seen ||= stands === true;
+    return stands === false && this.seen ? null : this;
+  }
+
+  /** The words of the error, inside a sentence. */
+  get reason() { return this.key || this.error ? OnDemandTalk.bare(errorWords(this)) : t("onDemandTalkWhyUnsaid"); }
 
   /** The queue's limit in whole minutes, as its setting says it; one that is no whole minute, as a clock. */
   static limit(seconds) { return seconds >= 60 && seconds % 60 === 0 ? t("pbQueueMin", { n: String(seconds / 60) }) : QueueTime.left(seconds); }
 
-  static words(end) { return [...MessageEnd.SAYS[end.code](end), t(end.files ? "cwChatBackFiles" : "cwChatBack")].filter(Boolean).join(" "); }
+  /** What of the message is in the field again. */
+  get back() { return t(!this.files ? "cwChatBack" : this.text ? "cwChatBackFiles" : "cwChatBackFilesOnly"); }
 
-  static html(end, k) {
-    return `<p class="cw-chat-ended${end.code === "cancelled" ? "" : " is-bad"}" data-t="${CellChat.HOOKS.ended}" data-t-id="${k}" data-t-state="${end.code}">`
-      + `${escapeHtml(MessageEnd.words(end))}</p>`;
+  /** What this end says of its cause, in the group's own words: they are not said over the field too (OnDemandTalk.html). */
+  told(talk) { return [...MessageEnd.SAYS[this.code](this, talk), talk.failedBy(this) ? talk.lastFailure : ""]; }
+
+  words(talk) { return [...MessageEnd.SAYS[this.code](this, talk), this.back].filter(Boolean).join(" "); }
+
+  html(k, talk) {
+    return `<p class="cw-chat-ended${this.code === "cancelled" ? "" : " is-bad"}" data-t="${CellChat.HOOKS.ended}" data-t-id="${k}" data-t-state="${this.code}">`
+      + `${escapeHtml(this.words(talk))}</p>`;
   }
 }
 
@@ -85,7 +113,8 @@ export class CellChat {
     this.page = new CellChatPage(this);
     this.bound = false;
     this.talk = () => null;          // (cellId) → its OnDemandTalk while it is a member of a switched-on on-demand group (on-demand-view.js)
-    this.refresh = async () => {};   // the groups read again: a message has just changed what they say
+    this.silent = () => false;       // whether the machine of this page does not answer
+    this.refresh = async () => {};   // the groups read again: a message has just changed what they say; false — they were not read
   }
 
   /** True when the window offers a text chat: the runner answers it (its talk modes) and the cell is a chat — an embedding server
@@ -176,19 +205,19 @@ export class CellChat {
   html(cellId, { running = false, carried = 8, format, model = "", vision = null, speaks = false, trial = false, typing = false } = {}) {
     this.heldWith(cellId, model);
     const k0 = String(cellId);
+    const talk = this.talk(k0);
     const v = trial ? false : vision === true || vision === false ? vision : null;
     // The model's promise about pictures, kept with the talk: it gates what may be attached (attach) and is drawn as a fact (issue #179).
-    this.keep(k0, { vision: v });
+    this.keep(k0, { vision: v, end: this.of(k0).end?.by({ talk, running, silent: this.silent() }) ?? null });
     const s = this.of(cellId);
     const k = escapeHtml(k0);
     const H = CellChat.HOOKS;
-    const talk = this.talk(k0);
     const open = running || !!talk;
     const wait = this.waitHtml(k0, talk);
     const state = wait ? "waiting" : !open ? "off" : s.busy ? "busy" : "idle";
     // Over the field: the first thing of a talk that has not begun, and under all that was said of one that has — over a long history nobody at the
     // field would see them.
-    const over = s.busy ? "" : talk?.html() || "";
+    const over = s.busy ? "" : talk?.html(s.end?.told(talk)) || "";
     const turns = s.turns.map((turn) => this.turnHtml(cellId, turn, format)).join("");
     const waiting = s.busy && !wait
       ? `<div class="cw-turn it wait"><span class="topology-spinner" aria-hidden="true"></span> ${escapeHtml(t("cwChatWaiting"))}</div>` : "";
@@ -218,7 +247,7 @@ export class CellChat {
       + ` data-t="${H.view}" data-t-id="${k}" data-t-state="${state}" data-cell-chat-running="${running ? "1" : ""}" data-cell-chat-model="${escapeHtml(s.model || "")}"`
       + ` data-cell-chat-vision="${v === true ? "1" : v === false ? "0" : ""}" data-cell-chat-trial="${trial ? "1" : "0"}" data-cell-chat-speaks="${speaks ? "1" : ""}" data-cell-chat-typing="${cursor ? "1" : ""}">`
       + `${log ? "" : over}${CellChat.leadHtml(s.vision, speaks, trial)}${log}${log ? over : ""}${wait}`
-      + `${s.end ? MessageEnd.html(s.end, k) : ""}${ask}</section>`;
+      + `${s.end ? s.end.html(k, talk) : ""}${ask}</section>`;
   }
 
   /** The conversation that stands in `view` (cell-chat-page.js), as it is now. What the page says of its assembly — it runs, its model — is read
@@ -312,7 +341,7 @@ export class CellChat {
     const end = await asked;
     if (end.queued) this.finish(k, question, end);
     else this.keep(k, { turns: [...this.of(k).turns, CellChat.reply(end)], busy: false });
-    this.page.ended(doc, k, { format, words: this.of(k).end ? MessageEnd.words(this.of(k).end) : "" });
+    this.page.ended(doc, k, { format, words: this.of(k).end?.words(this.talk(k)) ?? "" });
     if (end.queued) this.reread(k, doc);
     return this.of(k);
   }
@@ -361,17 +390,17 @@ export class CellChat {
     }
     this.keep(cellId, { turns: now.turns.filter((turn) => turn !== question), busy: false,
                         draft: [question.text, now.draft].filter(Boolean).join("\n"), attachments: [...(question.attachments || []), ...now.attachments],
-                        end: MessageEnd.of(end, { files: !!question.attachments, talk: this.talk(cellId) }) });
+                        end: new MessageEnd(end, { question, talk: this.talk(cellId) }) });
   }
 
-  /** The groups read again after a message's end. What the page knew of the card is some seconds old: a model that began to come meanwhile is
-   *  said of a cancelled message too, or its start would look like a «Cancel» that did not work. */
+  /** The groups read again after a message's end: what the page knew of them is some seconds old. What they say of the assembly now is newer than the end,
+   *  whether it tells why the message came back or that it is so no more. */
   async reread(cellId, doc) {
-    await this.refresh();
-    const { end } = this.of(cellId);
-    if (!end || end.comes || !this.talk(cellId)?.comes) return;
-    this.keep(cellId, { end: { ...end, comes: true } });
-    this.page.paint(doc, cellId, { newest: false });
+    const { end } = this.of(cellId), comes = end?.comes, read = await this.refresh(), talk = this.talk(cellId);
+    if (!end || this.of(cellId).end !== end) return;
+    if (read !== false && talk) end.seen = true;
+    // The line is written again only where it changes: its place in the room is the person's.
+    if (!end.by({ talk, silent: this.silent() }) || end.comes !== comes) this.page.paint(doc, cellId, { newest: false });
   }
 
   /** Forgets the talk of `cellId` (not while an answer is awaited: it would come into an empty talk). */
@@ -385,9 +414,9 @@ export class CellChat {
 
   /** Once, on the document (the lanes are repainted wholesale): Send and Clear, Enter in the message (Shift+Enter is a new line,
    *  and a word still being composed by an input method is not sent), and what is typed. */
-  bind(doc = globalThis.document, { format, talk = this.talk, refresh = this.refresh } = {}) {
+  bind(doc = globalThis.document, { format, talk = this.talk, silent = this.silent, refresh = this.refresh } = {}) {
     if (this.bound || !doc) return;
-    Object.assign(this, { bound: true, format, talk, refresh });
+    Object.assign(this, { bound: true, format, talk, silent, refresh });
     this.page.bind(doc);
     this.messages.bind(doc);
     this.messages.ticked = (cellId) => this.page.tick(doc, cellId);
@@ -415,8 +444,14 @@ export class CellChat {
     if (clear) return this.clear(clear.dataset.cellChatClear, doc);
     const remove = e.target?.closest?.("[data-cell-chat-attach-remove]");
     if (remove) return this.removeAttach(remove.dataset.cellChatAttachRemove, Number(remove.dataset.attachIndex), doc);
+    const pick = e.target?.closest?.("[data-cell-chat-file]");
+    if (pick) this.picking(pick, doc);
     return null;
   }
+
+  /** The browser's own window to choose a file opens over the page, and the page may draw the conversation anew under it. The choice comes to the input the
+   *  window was opened from, and the document hears nothing of one that is on the page no more (#772). */
+  picking(pick, doc) { pick.onchange = (e) => { if (!pick.isConnected) this.onChange(e, doc); }; }
 
   onKey(e, doc = globalThis.document) {
     const box = e.target?.closest?.("[data-cell-chat-draft]");

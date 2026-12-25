@@ -1,0 +1,31 @@
+/* The strip of the last day under the cards of an on-demand group (run-strip.js, issue #737): who ran on them, from a day ago to now.
+   Every colour, font size and radius is a token of ui.css (scripts/check_ui_tokens.py holds this file to them).
+   Time runs the way the page is laid out: from the left in every language, Arabic too (the owner, 2026-11-07). */
+.run-strip { container: run-strip / inline-size; padding-block-end: 10px; }
+.run-bar { position: relative; height: 12px; border-radius: var(--ui-r1); background: var(--ui-well); overflow: hidden; cursor: crosshair; }
+.run-bar:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 2px; }
+
+/* A run: its place in the day (--at, --wide) and among the ones of the same time (--row of --rows). A run of a second is still one point wide, the last
+   minute of the day included; the line at its end parts it from the one that followed at once. */
+.run-bar i { position: absolute; inset-inline-start: min(var(--at), 100% - 2px); inset-block-start: calc(100% * var(--row) / var(--rows));
+  box-sizing: content-box; width: var(--wide); min-width: 1px; height: calc(100% / var(--rows));
+  border-inline-end: 1px solid var(--ui-well); background: color-mix(in srgb, var(--ui-text) 42%, transparent); }
+.run-bar i.is-live { background: var(--ui-act-strong); }
+.run-bar i.is-lit { z-index: 1; min-width: 3px; background: var(--ui-text); }
+
+/* A time nobody can speak of: hatched, for an empty place says that nobody ran. */
+.run-bar s { position: absolute; inset-block: 0; inset-inline-start: var(--at); width: var(--wide); min-width: 1px; background: var(--ui-hatch); }
+.run-bar s.is-lit { outline: 1px solid var(--ui-text); outline-offset: -1px; }
+
+.run-line { display: flex; justify-content: space-between; gap: var(--ui-s2); margin-block-start: var(--ui-s1); color: var(--ui-muted);
+  font: 450 var(--ui-fs-label)/1.4 var(--ui-font); font-variant-numeric: tabular-nums; }
+.run-line > * { flex: none; }
+.run-line b { flex: 0 1 auto; display: flex; justify-content: center; min-width: 0; color: var(--ui-text); font-weight: 500; white-space: pre; }
+/* Where the words do not fit, the name gives way and never the hours after it; the whole of them is in the hint. */
+.run-line b > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.run-line b > bdi + span { flex: none; }
+/* A strip as narrow as a phone's: the words take a line of their own under the two ends of the day. */
+@container run-strip (max-width: 340px) { .run-line { flex-wrap: wrap; row-gap: 0; } .run-line b { order: 1; flex-basis: 100%; } }
+
+/* A low window gives its height to the list. */
+@media (max-height: 700px) { .run-strip { padding-block-end: var(--ui-s1); } }

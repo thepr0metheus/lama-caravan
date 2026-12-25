@@ -48,7 +48,7 @@ impl PoolRoutes {
         let mut refs = CloudModelRefs::new(&config);
         let cloud = CloudData::of(app);
         let routes: &[Value] = config.get("routes").and_then(Value::as_array).map_or(&[], Vec::as_slice);
-        let clients = cloud.board_names(&cloud.load()).callers(routes, &pool_id);
+        let clients = cloud.board_names(&cloud.known()?)?.callers(routes, &pool_id);
         h.ok(&json!({"ok": true, "refs": refs.of(&pool_id), "held": refs.held(&pool_id), "clients": clients}));
         Ok(())
     }

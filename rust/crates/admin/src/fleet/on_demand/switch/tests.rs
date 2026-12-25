@@ -77,6 +77,11 @@ impl TestHands {
         self.0.done.lock().unwrap().iter().filter(|said| *said != "publish").cloned().collect()
     }
 
+    /// How many times they were told to write the marks.
+    fn publishes(&self) -> usize {
+        self.0.done.lock().unwrap().iter().filter(|said| *said == "publish").count()
+    }
+
     /// How many times the machine was asked for its report.
     fn asked(&self) -> usize {
         *self.0.reports.lock().unwrap()
@@ -243,7 +248,12 @@ impl Stand {
     }
 
     fn tick(&self) {
+        let before = self.hands.publishes();
         OnDemandSwitch::with_hands(&self.app, Box::new(self.hands.clone())).tick();
+        // These hands write no file: the marks they were told to write count as written.
+        if self.hands.publishes() > before {
+            self.app.outputs.wrote(OnDemandSwitch::of(&self.app).marks(), &[], self.app.now());
+        }
     }
 
     fn swap(&self) -> GroupSwap {
@@ -1341,7 +1351,7 @@ fn an_assembly_a_scout_started_past_the_rule_on_a_card_of_a_group_switched_on_ta
     );
     // The test's hands wrote nothing: the switch's own write the marks to the proxy's settings.
     assert!(stand.app.cells_follow.idle(std::time::Duration::from_secs(10)), "the report's own write ends");
-    stand.app.on_demand.published.lock().unwrap().clear();
+    stand.app.outputs.wrote(BTreeMap::new(), &[], stand.app.now());
     OnDemandSwitch::of(&stand.app).publish();
     let config = crate::proxies::config::ProxiesConfig::of(&stand.app).load().unwrap();
     let outputs: Vec<Value> =
@@ -2280,6 +2290,8 @@ mod fallen;
 mod rare;
 #[path = "silent/tests.rs"]
 mod silent;
+#[path = "unwritten/tests.rs"]
+mod unwritten;
 
 #[test]
 fn losing_a_draining_proxys_report_is_not_permission_to_stop_a_resident() {

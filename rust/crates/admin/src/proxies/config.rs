@@ -47,14 +47,15 @@ impl<'app> ProxiesConfig<'app> {
         Self { app }
     }
 
-    /// The document while there is no file, or none that reads.
+    /// The document while there is no file.
     fn empty_document() -> Value {
         json!({"routes": [], "policy": RouterDsl::policy(None), "routers": [], "stopRequests": []})
     }
 
-    /// The document as stored, schema-upgraded.
+    /// The document in force, schema-upgraded: what the file said last while it does not read (`ProxyStore::payload`). Of a file that has not read once
+    /// it is the empty one: who draws it as a list asks `load`, which refuses.
     pub fn read_payload(&self) -> Value {
-        self.app.proxies.payload(Self::empty_document(), &self.app.stamp())
+        self.app.proxies.payload(Self::empty_document())
     }
 
     /// One change of the document, read and written in one turn of its writers: `edit` is given what the file holds now, and the file
@@ -62,6 +63,15 @@ impl<'app> ProxiesConfig<'app> {
     /// `edit` needs of the fleet or of another document is read before the change.
     pub fn change<R>(&self, edit: impl FnOnce(&mut Value) -> Result<R, AppError>) -> Result<R, AppError> {
         self.app.proxies.change(self, &self.app.stamp(), edit)
+    }
+
+    /// The same, and `then` is told in the same turn once the file holds the document (`ProxyStore::change_then`).
+    pub fn change_then<R>(
+        &self,
+        edit: impl FnOnce(&mut Value) -> Result<R, AppError>,
+        then: impl FnOnce(&R),
+    ) -> Result<R, AppError> {
+        self.app.proxies.change_then(self, &self.app.stamp(), edit, then)
     }
 
     /// The same change, made on the document as it reads normalised (`load_from`), which is what the file then takes: where a writer of
@@ -80,9 +90,13 @@ impl<'app> ProxiesConfig<'app> {
         if StaleCopy::is_other(payload.get(name), seen) { Err(StaleCopy::refusal(name)) } else { Ok(()) }
     }
 
-    /// The document, normalised.
+    /// The document in force, normalised. Of a file that has not read once nothing is known: that is the refusal, for "there is no such client" would be
+    /// a guess.
     pub fn load(&self) -> Result<Value, AppError> {
-        self.load_from(&self.read_payload())
+        match self.app.proxies.look().unknown() {
+            Some(unread) => Err(unread.refusal()),
+            None => self.load_from(&self.read_payload()),
+        }
     }
 
     /// A reading, normalised.

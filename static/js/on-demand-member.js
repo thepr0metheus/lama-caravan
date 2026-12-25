@@ -1,6 +1,24 @@
 import { OnDemandGroup, OnDemandWaits } from "./on-demand.js";
 import { t } from "./i18n.js";
 
+/** Where the assemblies of the groups stand in their lists (OnDemandMember.ORDER) while nobody can say what they do (#737). A machine that falls silent moves
+ *  no row: each keeps the place of the last state its machine's word gave it. The page holds it, one for all its groups, for nothing else does: the requests
+ *  that waited are refused at once, and the controller's answer says of every assembly of a silent machine that it is silent, and no more. */
+export class OnDemandPlaces {
+  /** The state its machine's last word of a process makes (`heard`, the phase of its row), on a page that never saw that machine heard. */
+  static HEARD = { running: "card", stopping: "leaving", starting: "coming", resolving: "coming", warming: "coming", loading: "coming", downloading: "coming",
+    stopped: "stand", error: "stand", broken: "stand" };
+
+  constructor() { this.said = new Map(); }   // an assembly in its group (OnDemandMember.lineId) → its last state somebody could say
+
+  /** The place of `member` now. */
+  rank(member, heard) {
+    const { lineId, state, cell } = member, unsaid = state === "silent" || cell.run?.state === "unknown";
+    if (!unsaid) this.said.set(lineId, state);
+    return OnDemandMember.ORDER.indexOf(unsaid ? this.said.get(lineId) ?? OnDemandPlaces.HEARD[heard] ?? state : state);
+  }
+}
+
 /** One assembly of a group as the list says it: what it does now, in one word (`state`) and in its `words`. Read off the
  *  group's answer and the page's clock (OnDemandGroup's `now`), and from nothing else: the words move on the monitor's beat because the clock
  *  does, and the controller's next answer moves it again. */

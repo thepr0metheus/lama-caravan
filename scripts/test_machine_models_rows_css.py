@@ -18,6 +18,11 @@ Read by value from static/css/machine.css:
     does not take its tint (the pick outranks every `:hover` of a row);
   * the keyboard's focus is the press's own ring (`.machine-model-choose:focus-visible`, an outline of 2 px at least), apart from the pick's.
 
+The rows of the list beside it, «Assemblies», say an assembly's state with the dot on its icon alone (#737). A state nobody knows may not look stopped
+(#772: only a test in a real Chrome held it, and CI has none):
+  * the stopped dot is a thin solid ring; the dot of `data-build-phase="unknown"` is a broken one, dotted or dashed, thick enough to be seen as such on
+    10 px (2 px at least), and no rule of the plain dot takes that away.
+
 Each claim has a positive pin and a negative one, on a stylesheet written to break it. The order by name is pinned in
 test_js_machine_models.py.
 
@@ -126,6 +131,36 @@ def problems(css):
     return bad
 
 
+DOT = re.compile(r"\.machine-builds .*(\.build-icon|\[data-build-phase\b.*) i")
+PHASE = re.compile(r'\[data-build-phase="(\w+)"\]')
+
+
+def ring(css, phase):
+    """(px, style) of the ring on the dot of an assembly in this phase, as the cascade weighs every rule at rest about that dot; None for no ring."""
+    spoken = sorted((CssRules.specificity(sel), at, decl["border"]) for at, (sel, decl) in enumerate(at_rest(css))
+                    if DOT.fullmatch(sel) and "border" in decl and phase in (PHASE.findall(sel) or [phase]))
+    said = re.match(r"(\d+(?:\.\d+)?)px (\w+) ", spoken[-1][2]) if spoken else None
+    return said and (float(said.group(1)), said.group(2))
+
+
+def dot_problems(css):
+    stopped, unknown = ring(css, "stopped"), ring(css, "unknown")
+    if not stopped or stopped[1] != "solid":
+        return [f"the dot of an assembly at rest has no solid ring ({stopped}): what an unknown state is told from is gone"]
+    if unknown[1] not in ("dotted", "dashed"):
+        return [f"the dot of an unknown state looks stopped, a ring {unknown[1]} as that one's"]
+    if unknown[0] < 2:
+        return [f"the broken ring of an unknown state is {unknown[0]:g} px: on a dot of 10 px it is not told from a solid one"]
+    return []
+
+
+GOOD_DOT = """
+.machine-builds .build-icon i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--ui-muted); background: var(--ui-well); }
+.machine-builds [data-build-phase="running"] i { background: var(--ui-good); border-color: var(--ui-good); }
+.machine-builds [data-build-phase="unknown"] i { border: 2px dotted var(--ui-muted); }
+"""
+DOT_RULES = [line + "\n" for line in GOOD_DOT.strip().splitlines()]
+
 GOOD = """
 .machine-models-heads, .machine-model { display: grid; padding: 0 var(--ui-s1); }
 .machine-model[hidden] { display: none; }
@@ -172,6 +207,18 @@ def main():
     real = CSS.read_text(encoding="utf-8")
     bad = problems(real)
     check(bad == [], "machine.css: one look for every row, and the model picked alone ringed" + (f" — {'; '.join(bad)}" if bad else ""))
+    print("the dot of an assembly whose state nobody knows:")
+    check(dot_problems(GOOD_DOT) == [], "a broken ring of 2 px beside the thin solid one of a stopped assembly — no remarks")
+    check(dot_problems(GOOD_DOT.replace("2px dotted", "2px dashed")) == [], "a dashed one says the same — no remarks")
+    for what, css in (("no look of its own", "".join(DOT_RULES[:2])),
+                      ("a solid ring", GOOD_DOT.replace("2px dotted", "2px solid")),
+                      ("a broken ring too thin to be seen", GOOD_DOT.replace("2px dotted", "1px dotted")),
+                      ("the plain dot's rule after its own, which takes it away", "".join(DOT_RULES[1:] + DOT_RULES[:1])),
+                      ("the plain dot's rule heavier than its own", GOOD_DOT + ".machine-builds .build-line .build-icon i { border: 1px solid var(--ui-muted); }"),
+                      ("a look only in a window of some width", "".join(DOT_RULES[:2]) + "@media (max-width: 445px) { " + DOT_RULES[2] + "}")):
+        check(dot_problems(css) != [], f"negative: {what} — named")
+    bad = dot_problems(real)
+    check(bad == [], "machine.css: an unknown state does not look stopped" + (f" — {'; '.join(bad)}" if bad else ""))
     print()
     if _fail:
         print(f"FAILED ({len(_fail)}):")

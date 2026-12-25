@@ -292,7 +292,7 @@ export class ModelCacheLine {
     if (!this.drawn) return "-";
     const foreign = this.foreign ? `${this.foreign.files}/${this.foreign.bytes}` : "none";
     const shelves = this.shared ? JSON.stringify([this.facts.disk?.mount, this.facts.disk?.device, this.work?.disk?.mount, this.work?.disk?.device,
-      ...this.shelves.map(([, shelf]) => [shelf.partial, shelf.inventory?.map(({ name, files, complete, loading, inUse, held }) => [name, files, complete, loading, inUse, held])])]) : "";
+      ...this.shelves.map(([, shelf]) => [shelf.partial, shelf.inventory?.map((group) => group.standing)])]) : "";
     const budget = this.budgets ? `b${this.budgetGb ?? "-"}` : "";
     const held = this.switches && this.heldBytes ? "h" : "";
     const work = this.work

@@ -9,6 +9,7 @@ import { OutputCells } from "./output-cells.js";
 import { CardRoom } from "./placement.js";
 import { PoolSteps } from "./pool-step.js";
 import { RackScale } from "./rack-scale.js";
+import { UnreadLists } from "./unread-lists.js";
 
 export class PoolReading {
   /**
@@ -56,6 +57,9 @@ export class PoolReading {
 
   /** Whether the controller hears nothing of the proxy: then it is silent of every pool alike. */
   get silent() { return (this.top?.pools || []).some((pool) => this.next(pool).why === "proxy_silent"); }
+
+  /** Whether nobody has read the pools since the caravan started: no model is then said to be in none of them. */
+  get poolsUnknown() { return new UnreadLists(this.top).isUnknown("pools"); }
 
   /** What the model behind the router's output `out` does; `out` null — there is none any more. */
   state(out) { return this.states.of(out); }

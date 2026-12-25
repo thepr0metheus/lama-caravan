@@ -4,16 +4,18 @@
 
 use super::CloudData;
 use crate::proxies::config::ProxiesConfig;
-use rules::{Credentials, EntryModels, ModelCatalogue};
+use rules::{AppError, Credentials, EntryModels, ModelCatalogue};
 use serde_json::Value;
 
 impl CloudData<'_> {
     /// The names the board has: its pools and the models it knows, with the routers that say which name is a machine's model
     /// and the keys that say which account is signed in. A reading of the pools alone answered `media_reader_unknown` for
-    /// every model name on the live board on 2026-11-06 — a fact about the reading, not about the model.
-    pub fn board_names(&self, data: &Value) -> EntryModels {
+    /// every model name on the live board on 2026-11-06 — a fact about the reading, not about the model. A name is judged by it, so while nothing is
+    /// known of the machines' models or of the sign-ins there is no reading: that is the refusal.
+    pub fn board_names(&self, data: &Value) -> Result<EntryModels, AppError> {
+        Self::judged_by([self.app.proxies.look(), self.app.secrets_file.look()])?;
         let payload = ProxiesConfig::of(self.app).read_payload();
-        self.read_names(data, payload.get("routers"))
+        Ok(self.read_names(data, payload.get("routers")))
     }
 
     /// The models a client calls without a pool, as the board reads them.

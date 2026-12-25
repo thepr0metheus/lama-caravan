@@ -45,7 +45,9 @@ PASSWORD = "conformance-password"
 #: making (issue #714, domain/engine_ids/row_key.rs): 8 random bytes of the system for a row made in the run — kept as a shape, as a token.
 #: answerWithin is what is left of a press's 3 s when a machine is asked for an assembly's copies (issue #763, fleet/on_demand/shelf.rs `Ask`): this
 #: run's clock. That it is sent is compared here, its figures by the tests of on_demand/copies/waits with a clock in the hand.
-VOLATILE = {"time", "stateVersion", "changesSince", "ageSeconds", "ageDays", "lastSeen", "createdAt", "updatedAt", "lastSeenAt", "startedAt", "pid", "sinceEpoch", "since", "uptime", "python", "apiKey", "keyTail", "key", "proxyRevisions", "now", "token", "fleetToken", "firstSeen", "at", "lastCheckedAt", "asOf", "creditAsOf", "backup", "backups", "ms", "tookMs", "lastCheckAt", "computedAt", "settingsPassphrase", "lastSeen", "checkedAt", "free", "freeGb", "totalGb", "total", "projectGit", "changed", "editedAt", "snapshot", "checked", "stoppedAt", "rowId", "answerWithin"}
+#: runsRevision is what changes with the runs of a machine (issue #737, fleet/machine_runs.rs `revision`): it begins with the moment this run's
+#: controller started, and the page only compares it. When it changes is watched by the tests there.
+VOLATILE = {"time", "stateVersion", "changesSince", "ageSeconds", "ageDays", "lastSeen", "createdAt", "updatedAt", "lastSeenAt", "startedAt", "pid", "sinceEpoch", "since", "uptime", "python", "apiKey", "keyTail", "key", "proxyRevisions", "now", "token", "fleetToken", "firstSeen", "at", "lastCheckedAt", "asOf", "creditAsOf", "backup", "backups", "ms", "tookMs", "lastCheckAt", "computedAt", "settingsPassphrase", "lastSeen", "checkedAt", "free", "freeGb", "totalGb", "total", "projectGit", "changed", "editedAt", "snapshot", "checked", "stoppedAt", "rowId", "answerWithin", "runsRevision"}
 #: Paths a sweep does not call: they reach outside (the local network), or were compared in their own scenario.
 SWEEP_SKIPPED = {"/api/topology/client-llama/cache-off", "/api/topology/client-llama/cache-clear", "/scout/install.sh", "/scout/bundle.tar.gz", "/api/fleet/scout-release", "/api/fleet/scout-update", "/api/topology/scout/scan", "/openapi.json", "/api/agent-port", "/api/cloud-accounts/qwen-night"}
 #: What a machine reads of itself at its own moment: the shape must agree, the figures cannot.
@@ -423,7 +425,10 @@ class Comparison:
     @classmethod
     def volatile(cls, key, row):
         """'now' in a part's placement is a rule and its source, not a clock reading; 'key' in a verdict (`may` beside it: a lane of a part,
-        an assembly an on-demand group admits) is the key of a refusal's words, the page's to say them by, not a secret (#504)."""
+        an assembly an on-demand group admits) is the key of a refusal's words, the page's to say them by, not a secret (#504). 'revision' of
+        a machine's runs (`speaks` beside it) is the board's runsRevision (#737); any other revision is the sum of what an answer holds."""
+        if key == "revision":
+            return "speaks" in row
         return key in VOLATILE and not (key == "now" and "fileField" in row) and not (key == "key" and "may" in row)
 
     @classmethod
@@ -767,7 +772,7 @@ class Scenarios:
         self.beat(name, {"host": {"id": "../bad"}})
         self.beat(name, self.report())
         self.beat(name, self.report("india", nodes=[]))
-        for target in ("/api/machines", "/api/topology", "/api/state", "/api/system-monitor?since=1", "/metrics", "/api/topology/client-monitor?hostId=hotel", "/api/topology/client-monitor?hostId=hotel&kind=btop", "/api/topology/client-monitor?hostId=nope", "/api/fleet/llama-update-status?hostId=hotel", "/api/fleet/vllm?hostId=hotel", "/api/fleet/vllm", "/api/fleet/vllm/update-status?hostId=hotel", "/api/topology/client-llama/list-cache?hostId=hotel", "/api/cell-log?cell=c22011&lines=5", "/api/cell-log?cell=x", "/api/cell-log", "/api/port-exclusions", "/api/topology/client-llama/configs?hostId=hotel", "/api/monitor/nvidia-smi", "/api/monitor/nope"):
+        for target in ("/api/machines", "/api/topology", "/api/state", "/api/system-monitor?since=1", "/metrics", "/api/topology/client-monitor?hostId=hotel", "/api/topology/client-monitor?hostId=hotel&kind=btop", "/api/topology/client-monitor?hostId=nope", "/api/fleet/llama-update-status?hostId=hotel", "/api/fleet/vllm?hostId=hotel", "/api/fleet/vllm", "/api/fleet/vllm/update-status?hostId=hotel", "/api/topology/client-llama/list-cache?hostId=hotel", "/api/cell-log?cell=c22011&lines=5", "/api/cell-log?cell=x", "/api/cell-log", "/api/port-exclusions", "/api/topology/client-llama/configs?hostId=hotel", "/api/monitor/nvidia-smi", "/api/monitor/nope", "/api/machine-runs?hostId=hotel", "/api/machine-runs?hostId=nope"):
             self.ask(name, "GET", target)
         hotel = {"hostId": "hotel"}
         cell = self.world.port

@@ -3,6 +3,7 @@ import { OnDemandRefusal, OnDemandStart } from "./on-demand-cell.js";
 import { OnDemandDrop } from "./on-demand-drop.js";
 import { OnDemandCeilings } from "./on-demand-ceilings.js";
 import { OnDemandList, OnDemandMember } from "./on-demand-list.js";
+import { OnDemandPlaces } from "./on-demand-member.js";
 import { OnDemandTalk } from "./on-demand-talk.js";
 import { BOARD_CLOCK } from "./board-clock.js";
 import { BOARD_VIEW } from "./board-view.js";
@@ -11,6 +12,7 @@ import { ACTIVITY_SEEN } from "./topology-activity.js";
 import { appConfirm } from "./dialogs.js";
 import { errorWords, t } from "./i18n.js";
 import { MachineMap } from "./machine-head.js";
+import { RUN_STRIPS } from "./run-strips.js";
 import { topology, ui } from "./state.js";
 import { api } from "./utils.js";
 
@@ -22,12 +24,13 @@ export class OnDemandView {
    *   the move did at once
    * @param name (cellId) → an assembly as the page names it (MACHINE_PICK.shownOf): the question before one leaves its group says it so; none —
    *   the name it answers to at the entry, as the group's answer says it
+   * @param patch () → the machine's page written in place, once the day its strips draw has come (run-strips.js)
    */
   constructor({ doc = document, read = () => ui.latestOnDemand, admin = () => ui.accountRole === "admin",
                  node = () => (topology?.nodes || []).find((one) => String(one.id) === String(BOARD_VIEW.machine)) || null,
                  write = (path, body) => api(path, { method: "POST", body }), ask = (words, opts) => appConfirm(words, opts),
-                 refresh = async () => {}, reread = async () => {}, redraw = () => {}, name = null, facts = () => null } = {}) {
-    Object.assign(this, { doc, read, admin, node, write, ask, refresh, reread, redraw, name, facts });
+                 refresh = async () => {}, reread = async () => {}, redraw = () => {}, name = null, facts = () => null, patch = () => {} } = {}) {
+    Object.assign(this, { doc, read, admin, node, write, ask, refresh, reread, redraw, name, facts, patch });
     this.rowing = false;        // «Switch the group on» of an assembly's page is asked about, or on the wire: it is not sent twice
     // The groups in the list beside the lanes (issue #455), between two drawings of the page: OnDemandList reads them.
     this.panels = new Set();    // the ids of the groups whose panel of figures stands open
@@ -42,6 +45,7 @@ export class OnDemandView {
   bind(doc, deps = {}) {
     Object.assign(this, deps);
     this.doc = doc || this.doc;
+    RUN_STRIPS.bind(this.doc, { node: () => this.node(), patch: () => this.patch() });
     if (this.preview) this.doc.addEventListener("builds-open", () => this.preview());
     this.doc.addEventListener("click", (event) => this.click(event));
     this.doc.addEventListener("submit", (event) => this.submitted(event));
@@ -60,6 +64,9 @@ export class OnDemandView {
    *  for the same reason as `drop`: the ring of imports. */
   get ceilings() { return this._ceilings ??= new OnDemandCeilings({ redraw: () => this.redraw() }); }
 
+  /** Where its assemblies stood while their machine was heard (they stand there while it is silent, #737): made on first use for the same reason. */
+  get places() { return this._places ??= new OnDemandPlaces(); }
+
   /** What the start of assembly `cellId` ("" — the launch being built) of `config` reserves on a card of machine `node` and in its memory,
    *  `{ card, ram }`, from the same asking (OnDemandCeilings.reserve, #574); null for an account that may not ask — the question is an
    *  administrator's — and while nobody has said it. */
@@ -74,7 +81,7 @@ export class OnDemandView {
     return new OnDemandList({ groups: node ? this.groups().forHost(node.id) : [], said: this.read(), node, admin: this.admin(),
                               panels: this.panels, typed: this.typed, busy: this.listBusy, words: this.listWords, carry: this.drop.carry, refusal: this.drop.refusal,
                               switchRefusal: (groupId) => this.switchRefusal(groupId), blocked: this.listBlocked, openMenu, ceilings: this.ceilings,
-                              nameOf: (cellId) => this.name?.(cellId) || "" });
+                              nameOf: (cellId) => this.name?.(cellId) || "", strips: RUN_STRIPS, places: this.places });
   }
 
   /** The line of each assembly of a group in the list, written in place on the monitor's beat (OnDemandList.paint): its slice counts down and its
@@ -115,6 +122,9 @@ export class OnDemandView {
     return new OnDemandStart({ cellId, refusal: OnDemandRefusal.read(node, cellId), off, refused: off ? this.switchRefusal(off.id) : "" }).html();
   }
 
+  /** Whether the machine of this page does not answer. */
+  get silent() { return this.node?.()?.online === false; }
+
   /** What a person who writes to the assembly `cellId` is told (on-demand-talk.js, issue #746); null — it is no member of a switched-on group,
    *  and is written to as any assembly. What it does now is its machine's own word: the group's answer calls one that still loads «on its
    *  card» too, and goes on calling so, some seconds, one that was stopped by hand. It loads through every phase of its start, the one that
@@ -124,7 +134,7 @@ export class OnDemandView {
     const group = this.groupOf(node, cellId);
     if (!group) return null;
     const phase = MachineMap.phase(node.servers?.find((one) => MachineMap.idOf(one) === String(cellId)));
-    return OnDemandTalk.of(group, group.member(cellId), { silent: node.online === false, running: phase === "running", loading: CellMemory.onItsWay(phase) });
+    return OnDemandTalk.of(group, group.member(cellId), { silent: this.silent, running: phase === "running", loading: CellMemory.onItsWay(phase) });
   }
 
   /** Dispatch the group's list controls and the press of an assembly's page. */

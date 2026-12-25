@@ -52,6 +52,8 @@ mod lane;
 mod lanes;
 mod leaving;
 mod marks;
+mod message_end;
+mod message_number;
 mod names;
 mod nowhere;
 mod page_messages;

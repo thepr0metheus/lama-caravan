@@ -255,13 +255,13 @@ fn a_write_that_comes_right_after_the_pass_s_own_is_put_right_too() {
         }
         fn publish(&self) {
             *self.1.lock().unwrap() += 1;
-            self.0.on_demand.wrote(BTreeMap::new());
+            self.0.outputs.wrote(BTreeMap::new(), &[], self.0.now());
         }
         fn report(&self, _: &str) {}
     }
     let stand = Stand::measured_pair("overtaken", 1_000.0);
     assert!(stand.app.cells_follow.idle(std::time::Duration::from_secs(10)), "the reports' own write ends");
-    stand.app.on_demand.wrote(BTreeMap::new());
+    stand.app.outputs.wrote(BTreeMap::new(), &[], stand.app.now());
     let writes = Arc::new(Mutex::new(0));
     let switch = OnDemandSwitch::with_hands(&stand.app, Box::new(Overtaken(&stand.app, Arc::clone(&writes))));
     switch.publish();

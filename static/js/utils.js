@@ -127,8 +127,9 @@ export async function api(path, options = {}) {
   return data;
 }
 
-/** Whether a refused `answer` is the one any change meets while the caravan has not read its settings file (`Unread`, rust/crates/admin/src/store/reading.rs). */
-export function isUnread(answer) { return answer?.key === "settingsUnread"; }
+/** Whether a refused `answer` is the one any change meets while a settings file of the caravan does not read, or was there and is gone (`Unread`,
+ *  rust/crates/files/src/reading.rs). */
+export function isUnread(answer) { return ["settingsUnread", "settingsGone"].includes(answer?.key); }
 
 /** Whether the controller refused a change because of what it holds by now: another hand changed the data, or its work on it is not over. Unread
  *  settings are a 409 as well and say nothing of the data: a page that answers a conflict in words of its own asks this, never the status alone. */

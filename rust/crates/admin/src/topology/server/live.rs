@@ -22,6 +22,8 @@ pub(super) struct LiveHealth {
     pub(super) body: Option<Value>,
     pub(super) phase: String,
     pub(super) word: Option<String>,
+    /// Whether the cell has still to say what it is (`FleetCells::unsaid`): it was asked, and does not answer, loads its model or is not well.
+    pub(super) unsaid: bool,
 }
 
 /// What a live cell's card is drawn from, once it has been asked.
@@ -40,12 +42,16 @@ pub(super) struct LiveFacts {
 }
 
 impl<'app> TopologyServer<'app> {
-    /// One running, starting or failed cell, as its machine reports it.
-    pub(super) fn live_row(&self, row: &LiveRow<'_>, reading: &ServerReading<'_>) -> Value {
+    /// One running, starting or failed cell, as its machine reports it, and whether it has still to say what it is.
+    pub(super) fn live_row(&self, row: &LiveRow<'_>, reading: &ServerReading<'_>) -> (Value, bool) {
         let facts = self.live_facts(row, reading);
         let mut out = self.live_card(row, &facts, reading);
         Coerce::extend(&mut out, &self.live_progress(row, &facts));
-        out
+        // One that fell stands as a parked one does: when its last run ended is its place among the others of its group (issue #737).
+        if let Some(slot) = row.slot.filter(|_| facts.effective == "error") {
+            Coerce::put(&mut out, "lastStop", reading.runs.word(&row.cell, slot));
+        }
+        (out, facts.health.unsaid)
     }
 
     /// What a cell's own health page says, for a cell whose command the operator wrote; the board's word on the rest. Both are
@@ -72,7 +78,10 @@ impl<'app> TopologyServer<'app> {
         } else {
             None
         };
-        LiveHealth { body, phase, word }
+        // A command cell with no health path is not asked: whether it listens is all there is to know of it.
+        let asked = !is_command || RemoteCells::health_at(&path).is_some();
+        let unsaid = asked && word.as_deref().is_some_and(|word| word != "ok");
+        LiveHealth { body, phase, word, unsaid }
     }
 
     /// `(the phase the card says, a note on what a starting cell is doing)`.
@@ -132,18 +141,16 @@ impl<'app> TopologyServer<'app> {
             let said = Coerce::text(node.get("modelPath"));
             if said.is_empty() { slot_model.clone() } else { said }
         };
-        let health = self.live_health(row, is_command, way.as_ref());
+        let mut health = self.live_health(row, is_command, way.as_ref());
         let (effective, note) = Self::live_phase(row, &health, is_command);
-        let mut modalities = if health.word.as_deref() == Some("ok") && !is_command {
-            way.as_ref().and_then(|way| remote.llama_modalities(way))
-        } else {
-            None
-        };
-        if modalities.is_none() {
-            modalities = Some(RemoteCells::normalize_modalities(node.get("modalities")));
-        }
-        let about =
-            way.as_ref().filter(|_| row.running && config.is_empty()).map_or_else(|| json!({}), |way| remote.cell_about(way));
+        let well = way.as_ref().filter(|_| health.word.as_deref() == Some("ok") && !is_command);
+        let pid = node.get("pid").and_then(Value::as_i64);
+        let props = well.map(|way| remote.llama_modalities(way, pid));
+        let about = way.as_ref().filter(|_| row.running && config.is_empty()).map(|way| remote.cell_about(way, pid));
+        health.unsaid |= props.as_ref().is_some_and(|props| !props.said) || about.as_ref().is_some_and(|about| !about.said);
+        let modalities =
+            props.and_then(|props| props.words).or_else(|| Some(RemoteCells::normalize_modalities(node.get("modalities"))));
+        let about = about.map_or_else(|| json!({}), |about| about.words);
         let mut model_name = ModelCheckpoints::display_name(if slot_model.is_empty() { &model_path } else { &slot_model });
         if model_name.is_empty() {
             model_name = Coerce::text(about.get("model"));

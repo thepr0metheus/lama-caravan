@@ -3,7 +3,8 @@
 
 A menu opens by its button and closes by its button again, by Escape (the focus back on its button, and that Escape is the
 menu's — no listener after it sees it), by a click outside it, and when one of its items is chosen; one menu is open at a time.
-Pinned on a document of stand-ins, each claim with its negative: a click inside the open list that is no item keeps it open,
+Pinned on a document of stand-ins, each claim with its negative: a click inside the open list that is no item keeps it open (the second
+click of a double press on the button shuts it: the list may have come up under the pointer, #737),
 Escape with nothing open is nobody's, binding twice listens once. And the cell window stands aside for an open menu
 (card-fold.js, FoldPeek.LAYERS): Escape closes the menu over a window before the window. A list that stands over the page (Menu
 `over`, issue #748) is in the browser's top layer exactly while it is open, and an item chosen there leaves the keyboard on the button.
@@ -73,7 +74,8 @@ const menu = (id) => {
   list.hidden = true;
   const item = new El(`item-${id}`, { cls: ["ui-menu-item"], parent: list });
   const gap = new El(`gap-${id}`, { cls: ["ui-menu-sep"], parent: list });
-  return { box, toggle, list, item, gap };
+  const note = new El(`note-${id}`, { cls: ["ui-menu-note"], parent: list });
+  return { box, toggle, list, item, gap, note };
 };
 const a = menu("a"), b = menu("b");
 const outside = new El("outside", { parent: page });
@@ -81,7 +83,7 @@ const menus = new UiMenus(doc);
 menus.bind();
 menus.bind();
 out.listeners = { click: (listeners.click || []).length, keydown: (listeners.keydown || []).length };
-const click = (target) => listeners.click.forEach((fn) => fn({ target }));
+const click = (target, detail = 1) => listeners.click.forEach((fn) => fn({ target, detail }));
 const key = (k) => { const e = { key: k, stopped: false, stopImmediatePropagation() { this.stopped = true; } }; listeners.keydown.forEach((fn) => fn(e)); return e.stopped; };
 const state = () => ({ a: !a.list.hidden, aExpanded: a.toggle.attrs["aria-expanded"], b: !b.list.hidden, bExpanded: b.toggle.attrs["aria-expanded"] });
 
@@ -89,6 +91,11 @@ click(a.toggle); out.open = state();
 click(a.toggle); out.again = state();
 click(a.toggle); click(b.toggle); out.second = state();
 click(b.gap); out.insideGap = state();
+// A double press on the button whose second click falls on what the first one opened.
+click(b.note, 2); out.doubleNote = state();
+click(b.gap, 2); out.doubleGap = state();
+click(b.toggle); click(b.list, 2); out.doublePadding = state();
+click(b.toggle);
 overlay.hidden = false;
 out.confirm = { escape: key("Escape"), ...state() };
 overlay.hidden = true;
@@ -149,6 +156,8 @@ def main():
     check(got["second"] == {"a": False, "aExpanded": "false", "b": True, "bExpanded": "true"},
           "открыто одно меню за раз: второе закрывает первое")
     check(got["insideGap"]["b"] is True, "negative: щелчок внутри открытого списка мимо пункта (черта) — список остаётся")
+    check([got[key]["b"] for key in ("doubleGap", "doublePadding", "doubleNote")] == [False, False, True],
+          "второй щелчок двойного нажатия на «⋯» попал между строками или на край списка — список закрыт; слово сноски двойным щелчком выделяют")
     check(got["confirm"]["escape"] is False and got["confirm"]["b"] is True and got["confirmClick"]["b"] is True,
           "вопрос, который задали при открытом меню (строку унесли в группу), получает Escape и щелчок, меню под ним остаётся")
     check(got["item"]["b"] is False, "пункт выбран — меню отходит в сторону (сам пункт слушает доска)")

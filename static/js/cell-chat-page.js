@@ -87,6 +87,9 @@ export class CellChatPage {
    *  assembly stopped since stood as one that runs (issue #746). Only a word half made by an input method would be broken by it. */
   keeps(el) { return !!el?.closest?.(CellChatPage.VIEW) && el !== this.making; }
 
+  /** Whether an input method makes a word in `part` of the page now: written anew, the field would break it (#772). The next drawing after the word comes. */
+  halfMade(part) { return !!this.making && part.contains(this.making); }
+
   static atEnd(part) { return !!part && part.scrollHeight - part.scrollTop - part.clientHeight < CellChatPage.NEAR; }
 
   /** Whether the person is down in the room, at the field. A room nobody scrolled is read from its top, however little of it there is. */
@@ -239,7 +242,9 @@ export class CellChatPage {
       this.keepSeen(view);
       if (this.unseen.has(cellId)) {
         this.toNewest(view);
-        this.say(this.unseen.get(cellId) || [...view.querySelectorAll(CellChatPage.ANSWER)].at(-1)?.textContent || "");
+        // Why a message came back may be over by now, and then it is not said: only what stands there is.
+        const part = this.unseen.get(cellId) ? view.querySelector(CellChatPage.WHY) : [...view.querySelectorAll(CellChatPage.ANSWER)].at(-1);
+        this.say(part?.textContent || "");
         this.unseen.delete(cellId);
       }
     }

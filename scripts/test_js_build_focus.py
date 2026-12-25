@@ -168,6 +168,9 @@ class Chrome:
         def hand_over():
             os.dup2(to_chrome, 3)
             os.dup2(from_chrome, 4)
+            # A pipe that has its number already is not copied, and Python shuts what it opened in the program it starts.
+            os.set_inheritable(3, True)
+            os.set_inheritable(4, True)
         self.process = subprocess.Popen(
             [binary, "--headless=new", "--remote-debugging-pipe", f"--user-data-dir={self.profile}", "--no-first-run", "--disable-gpu",
              "--no-default-browser-check", "about:blank"],

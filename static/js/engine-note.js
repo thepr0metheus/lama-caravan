@@ -39,6 +39,18 @@ export class EngineNote {
     return [...rows.map((row) => ({ ...row, name: EngineNote.rowOf(listed, row?.id)?.name })), ...listed.filter((one) => !EngineNote.rowOf(rows, one?.id))];
   }
 
+  /** Whether nobody can say what the note of engine `id` is (issue #772): it has a row in neither of the two lists, and one of them is not read. The note of an
+   *  engine only its ID names is with its entry of the `catalog` alone, and a catalog not read is no «no note»: a box opened empty over a note is saved over
+   *  it. `rows` are the registry's, or the two joined (`rows`). */
+  static unread(rows, catalog, id) {
+    return !Array.isArray(rows) || !(Array.isArray(catalog) || EngineNote.rowOf(rows, id));
+  }
+
+  /** The owner's note of engine `id`, wherever it is kept: "" for none, null while nobody can say (`unread`). */
+  static kept(rows, catalog, id) {
+    return EngineNote.unread(rows, catalog, id) ? null : EngineNote.noteOf(EngineNote.rows(rows, catalog), id) ?? "";
+  }
+
   /** The owner's note of engine `id` from the registry rows (the one store, issue #52), or null when there is none. The rows are the
    *  /api/model-notes "runners" answer with the note joined by Permanent ID; a reading that brought no rows, or a row that states no
    *  note, is absence — null, not an empty text and not a guess. */

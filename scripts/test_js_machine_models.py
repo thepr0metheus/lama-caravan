@@ -1121,7 +1121,7 @@ pin(LaunchWorkspace.jumps({ name: "Zeta-GGUF", sources: ["author/Zeta-GGUF"] }).
   const press = (which, model = "Zeta-GGUF", field = "comment") => ({ dataset: { modelText: which, modelTextFor: model, modelTextField: field } });
   const write = async (model, field, note) => { wrote.push([model, field, note]); return { ok: true, note: note.trim() }; };
   eq(c.textPressed(press("edit"), { write }), true, "the ⟦edit⟧ press is answered, so the page is drawn again");
-  eq(c.editing, { model: "Zeta-GGUF", field: "comment", draft: "мой комментарий", saving: false }, "the box opens with the words the controller keeps");
+  eq({ ...c.editing }, { model: "Zeta-GGUF", field: "comment", draft: "мой комментарий", saving: false }, "the box opens with the words the controller keeps");
   eq(c.textPressed(press("edit"), { write }), false, "the same text again changes nothing");
   eq(c.textPressed(press("edit", "Other"), { write }), true, "another model's ⟦edit⟧ opens a box for that model");
   eq([c.editing.model, c.editing.draft], ["Other", ""], "a model with no comment keeps no words: the box opens empty, and the empty place is still not a field");
@@ -1208,8 +1208,16 @@ pin(LaunchWorkspace.jumps({ name: "Zeta-GGUF", sources: ["author/Zeta-GGUF"] }).
     const catalog = MACHINE_BUILD.engineCatalog;
     MACHINE_BUILD.engineCatalog = [{ id: "lineengine", name: "LineEngine", registered: false, note: "set up by hand" }];
     ec.openText("lineengine", "engineNote");
-    MACHINE_BUILD.engineCatalog = catalog;
     eq(ec.editing.draft, "set up by hand", "the note of an engine only its ID names is opened from its catalog entry");
+    // Not read is no «no note» (issue #772): the box opened empty, and Save put its words over the note nobody had read.
+    ec.closeText();
+    MACHINE_BUILD.engineCatalog = null;
+    eq([ec.openText("lineengine", "engineNote"), ec.editing], [false, null], "an engine only its ID names opens no box while the engines' catalog is not read: nobody knows its note");
+    eq([ec.openText("basalt", "engineNote"), ec.editing.draft], [true, "runs hot"], "and the note of one the registry has a row of is known without the catalog");
+    ec.closeText();
+    ec.engineRows = null;
+    eq([ec.openText("basalt", "engineNote"), ec.editing], [false, null], "with no row read there is no box over any engine's note");
+    MACHINE_BUILD.engineCatalog = catalog;
   }
   // Escape, and the keyboard of a box the page draws again under the operator's hands.
   c.closeText();
@@ -1250,7 +1258,7 @@ pin(LaunchWorkspace.jumps({ name: "Zeta-GGUF", sources: ["author/Zeta-GGUF"] }).
   const write = async (model, field, note) => { wrote.push([model, field, note]); return { ok: true, note: note.trim() }; };
   const press = (which, field) => ({ dataset: { modelText: which, modelTextFor: "Zeta-GGUF", modelTextField: field } });
   eq(c.textPressed(press("edit", "note"), { write }), true, "the description's ⟦edit⟧ is answered");
-  eq(c.editing, { model: "Zeta-GGUF", field: "note", draft: "the note", saving: false },
+  eq({ ...c.editing }, { model: "Zeta-GGUF", field: "note", draft: "the note", saving: false },
      "the box opens with the description the controller keeps, not the comment's words");
   c.typedText({ dataset: { modelTextFor: "Zeta-GGUF", modelTextField: "note" }, value: " новое описание " });
   await c.saveText("Zeta-GGUF", "note", { write, notify: () => {} });
@@ -1265,6 +1273,92 @@ pin(LaunchWorkspace.jumps({ name: "Zeta-GGUF", sources: ["author/Zeta-GGUF"] }).
      "words cleared and sent take the parameters away, as they do on /models, and the description stays");
   eq(c.openText("Zeta-GGUF", "nope"), false, "negative: a text the table does not name opens no box");
   eq(c.editing, null, "and nothing was opened");
+}
+
+{
+  // Words typed into a box and not sent are the person's (issue #772): a text opened over another one threw them away and asked nothing. One box is
+  // open at a time still; the one left waits with its words, whichever text, model or engine it is of, until a Save or a Cancel of its own.
+  const c = choice(), said = [];
+  let answers = [];
+  c.pick("Zeta-GGUF");
+  c.descriptions = { "Zeta-GGUF": "the note" };
+  c.texts = { "Zeta-GGUF": "top_k 20" };
+  c.comments = {};
+  c.engineRows = [{ id: "basalt", icon: "🌋", note: "runs hot" }];
+  const write = (model, field, note) => new Promise((take, refuse) => { answers.push({ note, take: () => take({ ok: true, note: note.trim() }), refuse: () => refuse(new Error("no room")) }); });
+  const at = (field, model) => ({ modelTextFor: model, modelTextField: field });
+  const press = (which, field, model = "Zeta-GGUF") => c.textPressed({ dataset: { modelText: which, ...at(field, model) } }, { write, notify: (words) => said.push(words) });
+  const type = (field, value, model = "Zeta-GGUF") => c.typedText({ dataset: at(field, model), value });
+  const box = () => c.editing && [c.editing.model, c.editing.field, c.editing.draft, c.editing.saving];
+  const settled = async () => { for (let i = 0; i < 6; i += 1) await null; };
+  press("edit", "note");
+  type("note", "набирал пять минут");
+  press("edit", "comment");
+  eq(box(), ["Zeta-GGUF", "comment", "", false], "another text of the model opens over its own words, not over the ones typed for the first");
+  type("comment", "и отзыв");
+  press("edit", "engineNote", "basalt");
+  type("engineNote", "и о движке", "basalt");
+  press("edit", "note", "Other");
+  type("note", "у другой модели", "Other");
+  press("edit", "note");
+  eq(box(), ["Zeta-GGUF", "note", "набирал пять минут", false], "the first box opened again holds what was typed there, not the text kept before");
+  press("edit", "engineNote", "basalt");
+  eq(box(), ["basalt", "engineNote", "и о движке", false], "the engine's note is one of these boxes");
+  press("edit", "note", "Other");
+  eq(box(), ["Other", "note", "у другой модели", false], "and a text of another model is not mistaken for this one's");
+  press("edit", "note");
+  press("cancel", "note");
+  eq([box(), c.descriptions["Zeta-GGUF"]], [null, "the note"], "Cancel lets go of the open box");
+  press("edit", "note");
+  eq(box(), ["Zeta-GGUF", "note", "the note", false], "and of its words for good: the box opens over the kept text again");
+  press("edit", "comment");
+  eq(box(), ["Zeta-GGUF", "comment", "и отзыв", false], "the words of a box that waits are not let go with it");
+  c.descriptions = { "Zeta-GGUF": "written on another page" };
+  press("edit", "note");
+  eq(box(), ["Zeta-GGUF", "note", "written on another page", false], "a box left with nothing typed waits for nobody: it opens over the text as it is now");
+
+  // A save on its way while another text is opened. Refused, its words wait in their box; taken, they are kept and the box is over.
+  type("note", "отправлено и отвергнуто");
+  press("save", "note");
+  press("edit", "comment");
+  answers[0].refuse();
+  await settled();
+  eq([box(), said], [["Zeta-GGUF", "comment", "и отзыв", false], ["no room"]], "a refusal that comes over another box moves nothing there, and is said");
+  press("edit", "note");
+  eq(box(), ["Zeta-GGUF", "note", "отправлено и отвергнуто", false], "the words the caravan refused are in their box, and Save can be pressed again");
+  press("save", "note");
+  press("edit", "comment");
+  press("edit", "note");
+  eq(box(), ["Zeta-GGUF", "note", "отправлено и отвергнуто", true], "a box opened again before the answer still says that its save is on its way");
+  press("save", "note");
+  eq(answers.length, 2, "and the same words are not sent twice");
+  press("edit", "comment");
+  answers[1].take();
+  await settled();
+  eq([box(), c.descriptions["Zeta-GGUF"], said[1]], [["Zeta-GGUF", "comment", "и отзыв", false], "отправлено и отвергнуто", "Saved"], "taken over another box, the words are the kept text");
+  c.descriptions = { "Zeta-GGUF": "written on another page" };
+  press("edit", "note");
+  eq(box(), ["Zeta-GGUF", "note", "written on another page", false], "and the box they were sent from is over: it opens over the text as it is now");
+
+  // What is typed on after Save was pressed is not what was sent.
+  type("note", "первая часть");
+  press("save", "note");
+  type("note", "первая часть и вторая");
+  answers[2].take();
+  await settled();
+  eq([box(), c.descriptions["Zeta-GGUF"]], [["Zeta-GGUF", "note", "первая часть и вторая", false], "первая часть"], "words typed while a save was on its way stay in the box");
+  press("edit", "comment");
+  press("edit", "note");
+  eq(box(), ["Zeta-GGUF", "note", "первая часть и вторая", false], "and wait there as any others");
+  type("note", "written on another page");
+  press("edit", "comment");
+  press("edit", "note");
+  eq(box(), ["Zeta-GGUF", "note", "written on another page", false], "words typed back to the text of before that save are the person's own again: they wait");
+  type("note", "первая часть");
+  press("edit", "comment");
+  c.descriptions = { "Zeta-GGUF": "a later text" };
+  press("edit", "note");
+  eq(box(), ["Zeta-GGUF", "note", "a later text", false], "and the saved ones, left as they are, wait for nobody");
 }
 
 // A saved assembly in the launch block (issue #104, stage 2), drawn as the page draws it: its own path and stage on the node named, its model's
@@ -2126,7 +2220,10 @@ def check_wiring():
                                "issue #180: a press is sent by its kind, because the controller counts the presses of a model"),
                               (main, 'MACHINE_MODELS.bind(document, { read: () => api("/api/model-notes"), redraw: renderTopology, admin: () => ui.accountRole === "admin",',
                                "a mark of an engine ID in the list is an admin's word (issue #720)"),
-                              (main, "if (!document.hidden && BOARD_VIEW.isMachine) MACHINE_MODELS.readTexts()", "a machine's page come back into view reads the marks again, as /hf does"),
+                              (main, 'document.addEventListener("visibilitychange", () => {\n    if (document.hidden || !BOARD_VIEW.isMachine) return;\n    MACHINE_MODELS.readTexts();',
+                               "a machine's page come back into view reads the marks again, as /hf does"),
+                              (main, 'if (MACHINE_BUILD.read === "failed") MACHINE_BUILD.readOnce(true);\n  });',
+                               "and what the launch block could not read of the engines (issue #772): no drawing asks for it a second time"),
                               (main, 'MACHINE_PICK.bind(document, { redraw: renderTopology, notify: toast, openChart: openChartModal,',
                                "a choice of a cell is the map's own listener: the model follows the assembly shown through the builder (MachineBuild.inspect, issue #152)")):
         if needle not in text:

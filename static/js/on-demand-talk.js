@@ -86,9 +86,10 @@ export class OnDemandTalk {
 
   words(sent = false) { return OnDemandTalk.SAYS[this.state](this, sent).filter(Boolean); }
 
-  /** The words over the field: "" where there are none. No live region: they change by themselves, and a reader of the page is not interrupted. */
-  html() {
-    const [head, ...more] = this.words();
+  /** The words over the field: "" where there are none. No live region: they change by themselves, and a reader of the page is not interrupted. `told` — the
+   *  sentences the line right under them says already, why a message came back (cell-chat.js MessageEnd): one reason is not said twice (#772). */
+  html(told = []) {
+    const [head, ...more] = this.words().filter((words) => !told.includes(words));
     if (!head) return "";
     return `<div class="cw-chat-over" id="${escapeHtml(this.id)}" data-t="cell-chat-over" data-t-state="${this.state}"><strong>${escapeHtml(head)}</strong>`
       + `${more.length ? ` <span>${escapeHtml(more.join(" "))}</span>` : ""}</div>`;
@@ -183,6 +184,21 @@ export class OnDemandTalk {
     const { said } = this;
     if (said?.reason === "failed" && said.stopped) return t("onDemandTalkStopped");
     return said?.reason === "failed" ? t("onDemandTalkFailed", { why: OnDemandTalk.bare(said.error) || t("onDemandTalkWhyUnsaid") }) : "";
+  }
+
+  /** Whether a message ended by the very failure the group keeps: a person stopped the load, or the words are the same. The refusal of an assembly nobody
+   *  leaves a card for again adds that to them, in English; the group says it in the page's language (`barred`). */
+  failedBy({ key, error }) {
+    const { said } = this;
+    if (said?.reason !== "failed") return false;
+    return said.stopped ? key === "onDemandWhyStopped" : !!said.error && String(error ?? "").startsWith(said.error);
+  }
+
+  /** Whether the start under way went on already at the moment `at` of the controller's clock; not, where nobody says when it began. */
+  startedBy(at) {
+    const { cell, group } = this, lane = group.laneOf(cell.cellId);
+    const since = Number(cell.waits?.since ?? lane?.holders.find((one) => one.cellId === cell.cellId)?.since);
+    return since > 0 && at !== null && since <= at;
   }
 
   /** Words that go inside a sentence: without the full stop they came with. */

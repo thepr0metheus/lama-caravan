@@ -6,6 +6,7 @@ use super::data::CloudData;
 use crate::app::App;
 use crate::common::cloud_sources::CloudSources;
 use crate::common::window::Windows;
+use files::VaultError;
 use plumbing::http_client::HttpError;
 use rules::{AppError, Coerce};
 use serde_json::{Value, json};
@@ -61,7 +62,10 @@ impl<'app> SubscriptionAuth<'app> {
             cloud.vault().oauth(&Coerce::text(owner.get("id")), (&url, &client), false, self.app.now() as i64, &|url, form| {
                 upstream.renew(url, form)
             });
-        let oauth = oauth.map_err(|error| AppError::with_status(format!("OAuth renewal failed: {error}"), 502))?;
+        let oauth = oauth.map_err(|error| match error {
+            VaultError::Unread(unread) => unread.refusal(),
+            VaultError::Failed(error) => AppError::with_status(format!("OAuth renewal failed: {error}"), 502),
+        })?;
         let token = Coerce::text(oauth.get("accessToken"));
         if token.is_empty() {
             return Err(AppError::new("no OAuth token — log in first"));
@@ -106,7 +110,7 @@ impl<'app> SubscriptionAuth<'app> {
     }
 
     fn source(&self, account_id: &str) -> Result<Value, AppError> {
-        let data = CloudData::of(self.app).load();
+        let data = CloudData::of(self.app).known()?;
         CloudSources::new(&data, None).source(account_id).ok_or_else(|| AppError::with_status("unknown account", 404))
     }
 

@@ -18,8 +18,9 @@ use crate::fleet::cell_words::CellWords;
 use crate::fleet::controller_machine::ControllerMachine;
 use crate::fleet::launch_files::LaunchFiles;
 use crate::fleet::machine_cells::SlotModel;
+use crate::fleet::machine_runs::LastStops;
 use crate::fleet::remote_cells::RemoteCells;
-use crate::fleet::server_cells::{AssemblyRuns, RunEngine, ServerCells};
+use crate::fleet::server_cells::{RunEngine, ServerCells};
 use crate::fleet::set_provenance::SetProvenance;
 use crate::fleet::start_refusal::StartRefusal;
 use crate::models::checkpoints::ModelCheckpoints;
@@ -123,13 +124,19 @@ impl<'app> TopologyServer<'app> {
             "savedCommand": if is_command { self.saved_command(Some(slot), &config) } else { String::new() },
             "bootEnabled": boot_enabled, "bootSupported": boot_supported,
             "pid": null, "lastError": "", "crash": null,
-            // When its last run ended, as this controller heard it (issue #158): the page says it of a stopped assembly.
-            "lastStop": AssemblyRuns::last_stop(slot),
+            // When its last run ended, as this controller heard it (issue #158): the page says it of a stopped assembly, and the strip of its card
+            // shows the same run (`LastStops`, #737).
+            "lastStop": reading.runs.word(cell, slot),
         })
     }
 
     /// The whole answer: the machine of the controller, and every cell.
     pub fn state(&self) -> Value {
+        self.cells().state
+    }
+
+    /// The same, and which of the cells at work have not said what they are.
+    pub fn cells(&self) -> FleetCells {
         // absent-ok: an unreadable config reads as the defaults here: what it would break is said on the page that shows it.
         let config = self.app.parse_config().unwrap_or_default();
         let gpu_read = MachineState::of(self.app).gpu_state();
@@ -147,14 +154,16 @@ impl<'app> TopologyServer<'app> {
                 row
             })
             .collect();
-        json!({
+        let (servers, unsaid) = self.fleet_servers(&config);
+        let state = json!({
             "id": CONTROLLER_HOST_ID,
             "hostname": ControllerMachine::name(&Host::name()),
             "ip": self.app.paths.topology_server_ip,
             "gpus": gpus,
             "gpuError": gpu_error,
-            "llamaServers": self.fleet_servers(&config),
-        })
+            "llamaServers": servers,
+        });
+        FleetCells { state, unsaid }
     }
 
     /// What a machine's cell says of itself as a row to draw; `None` for a cell with nothing to say yet, or a report that names no cell.
@@ -179,10 +188,21 @@ impl<'app> TopologyServer<'app> {
         Some(LiveRow { client, node, slot, config: BuildFields::of_map(config), cell, port, ip, phase, running })
     }
 
+    /// The cells of a machine's report; a report of before names one.
+    fn nodes_of(client: &Value) -> Vec<Value> {
+        match client.get("llamaNodes").and_then(Value::as_array).filter(|nodes| !nodes.is_empty()) {
+            Some(nodes) => nodes.clone(),
+            None => {
+                vec![client.get("llamaNode").filter(|node| Coerce::truthy(Some(*node))).cloned().unwrap_or_else(|| json!({}))]
+            }
+        }
+    }
+
     /// The cells the machines report, then the ones only the board keeps. A kept build on an engine ID with its own line (#721) says the
     /// line as the build window reads it (`ownLine`, `OwnLine::form`): whether its start is refused now and why, at every reading — the
     /// board withholds such a start and says why (the review of !1202, finding 4). The last refused start stays `startRefusal`, history.
-    fn fleet_servers(&self, config: &BuildFields) -> Vec<Value> {
+    /// With them, those at work that have still to say what they are (`FleetCells::unsaid`).
+    fn fleet_servers(&self, config: &BuildFields) -> (Vec<Value>, Vec<String>) {
         let (hosts, slots, lines, starts) = self.app.admin.change(|doc| {
             let (hosts, mut slots) = {
                 let mut topology = Topology::of(doc);
@@ -209,20 +229,20 @@ impl<'app> TopologyServer<'app> {
             fresh_report: &fresh_report,
             quant_words: &ModelCheckpoints::FORMAT_HINTS,
             starts: &starts,
+            runs: &LastStops::of(self.app),
         };
         let mut servers = Vec::new();
+        let mut unsaid = Vec::new();
         let mut live_cells: Vec<String> = Vec::new();
         for client in hosts.values() {
-            let nodes: Vec<Value> = match client.get("llamaNodes").and_then(Value::as_array).filter(|nodes| !nodes.is_empty()) {
-                Some(nodes) => nodes.clone(),
-                None => {
-                    vec![client.get("llamaNode").filter(|node| Coerce::truthy(Some(*node))).cloned().unwrap_or_else(|| json!({}))]
-                }
-            };
-            for node in &nodes {
+            for node in &Self::nodes_of(client) {
                 if let Some(row) = Self::live_row_of(client, node, &slots) {
                     live_cells.push(row.cell.clone());
-                    servers.push(self.live_row(&row, &reading));
+                    let (said, silent) = self.live_row(&row, &reading);
+                    servers.push(said);
+                    if silent {
+                        unsaid.push(format!("{} {}", row.cell, Coerce::str_of(node.get("pid"))));
+                    }
                 }
             }
         }
@@ -239,7 +259,7 @@ impl<'app> TopologyServer<'app> {
                 Coerce::put(row, "ownLine", line.clone());
             }
         }
-        servers
+        (servers, unsaid)
     }
 
     /// Each row of `server_obj` with the cell it repeats, `sameAs`: another cell of its machine that keeps the same assembly (issue #110),
@@ -274,6 +294,16 @@ impl<'app> TopologyServer<'app> {
     }
 }
 
+/// The fleet's cells as one reading found them.
+#[derive(Default)]
+pub struct FleetCells {
+    /// The whole answer (`TopologyServer::state`).
+    pub state: Value,
+    /// The models at work that had not said what they are, each by its run, the cell and its process: it did not answer, was loading or failed. No word of
+    /// the board's: what is made of this reading for good is made again until each has said (`RouterOutputs::sync`).
+    pub unsaid: Vec<String>,
+}
+
 /// What every row of the answer reads.
 struct ServerReading<'read> {
     config: &'read BuildFields,
@@ -283,6 +313,8 @@ struct ServerReading<'read> {
     quant_words: &'read [&'read str],
     /// Where each kept build's start goes.
     starts: &'read StartCards<'read>,
+    /// When each ran last.
+    runs: &'read LastStops,
 }
 
 #[cfg(not(feature = "half_one"))]
@@ -306,7 +338,7 @@ mod tests {
             is_command: false,
             slot_model: String::new(),
             model_path: String::new(),
-            health: LiveHealth { body: None, phase: String::new(), word: None },
+            health: LiveHealth { body: None, phase: String::new(), word: None, unsaid: false },
             effective: "running".to_string(),
             note: "",
             modalities: None,
@@ -334,7 +366,7 @@ mod tests {
             is_command: false,
             slot_model: String::new(),
             model_path: String::new(),
-            health: LiveHealth { body: None, phase: String::new(), word: None },
+            health: LiveHealth { body: None, phase: String::new(), word: None, unsaid: false },
             effective: "running".to_string(),
             note: "",
             modalities: None,
@@ -499,7 +531,12 @@ mod tests {
         let node = json!({"id": "c7d71845e", "port": 22032, "phase": "running", "running": true, "listening": true});
         let slots = Map::new();
         let row = TopologyServer::live_row_of(&client, &node, &slots).unwrap();
-        let health = |phase: &str| LiveHealth { body: None, phase: phase.to_string(), word: Some(phase.to_string()) };
+        let health = |phase: &str| LiveHealth {
+            body: None,
+            phase: phase.to_string(),
+            word: Some(phase.to_string()),
+            unsaid: phase != "ok",
+        };
         assert_eq!(TopologyServer::live_phase(&row, &health("loading"), true).0, "loading");
         assert_eq!(
             TopologyServer::live_phase(&row, &health("broken"), true).0,
@@ -597,6 +634,34 @@ mod tests {
         assert_eq!(said("c22007"), json!({"state": "known", "at": 990}), "stopped then, as heard");
         assert_eq!(said("c22008"), json!({"state": "never"}), "made here, no run heard");
         assert_eq!(said("c22009"), json!({"state": "unknown"}), "negative: a slot older than the record says it does not know");
+    }
+
+    /// Issue #737: one that fell has a live row while its machine tells why, and says when its last run ended too; one that works has no stop.
+    #[test]
+    fn a_fallen_cell_says_when_its_last_run_ended() {
+        let folder = TestFolder::new("live-last-stop");
+        let clock = HandClock::at(1000);
+        let app = TestApp::with_clock(&folder.path, &[], clock.clone());
+        for cell in ["c22007", "c22008"] {
+            let slot = json!({"hostId": "box", "config": {"MODEL_FILE": "m.gguf"}, "runs": {"since": 900}});
+            app.admin.saving(|doc| Topology::of(doc).put_slot(cell, slot));
+        }
+        let node = |cell: &str, pid: i64, uptime: i64| json!({"id": cell, "running": true, "phase": "running", "pid": pid, "uptimeSec": uptime});
+        let fell = json!({"id": "c22007", "running": false, "phase": "error", "lastError": "no memory"});
+        for nodes in [json!([node("c22007", 6, 20), node("c22008", 7, 60)]), json!([fell, node("c22008", 7, 70)])] {
+            clock.pass(10);
+            let report = json!({"host": {"id": "box", "ip": "10.0.0.2"}, "llamaNodes": nodes});
+            crate::fleet::reports::FleetReads::of(&app).record(&report, false).unwrap();
+        }
+        let rows = TopologyServer::of(&app).state()["llamaServers"].clone();
+        let row = |id: &str| rows.as_array().unwrap().iter().find(|row| row["cellId"] == id).unwrap().clone();
+        assert_eq!(row("c22007")["phase"], json!("error"));
+        assert_eq!(row("c22007")["lastStop"], json!({"state": "known", "at": 1020, "from": 990}));
+        assert_eq!(
+            row("c22008").get("lastStop"),
+            None,
+            "negative: what is known of a run before is no word on the one that goes on"
+        );
     }
 
     /// Issue #205: the board's row carries the mark of the last set the cell was launched from, beside its config; a cell that

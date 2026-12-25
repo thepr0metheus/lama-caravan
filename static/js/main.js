@@ -8,6 +8,7 @@ import { COLUMN_HEADS } from "./board-heads.js";
 import { CARD_FOLD, FoldPeek } from "./card-fold.js";
 import { CELL_CHAT } from "./cell-chat.js";
 import { CELL_LOG } from "./cell-log.js";
+import { CellName } from "./cell-name.js";
 import { CELL_SETTINGS } from "./cell-settings.js";
 import { CELL_DETAILS } from "./cell-details-control.js";
 import { UI_MENUS } from "./ui-menus.js";
@@ -205,7 +206,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   CELL_DETAILS.bind(document);
   // A cell window's text chat (cell-chat.js): Send, Clear, Enter in the message, and what is typed; an assembly of a switched-on on-demand group
   // is written to through its group's queue, and what its group says of it is the on-demand screen's (on-demand-view.js, issue #746).
-  CELL_CHAT.bind(document, { format: formatTps, talk: (cellId) => ON_DEMAND.talk(cellId), refresh: () => refreshOnDemand(true) });
+  CELL_CHAT.bind(document, { format: formatTps, talk: (cellId) => ON_DEMAND.talk(cellId), silent: () => ON_DEMAND.silent, refresh: () => refreshOnDemand(true) });
   // A cell window's settings (cell-settings.js): its meanings, read through the one dictionary reader, edited in the cell
   // editor's form itself; the saved-set hand is admin's only, and writes where the builder's sets are kept.
   CELL_SETTINGS.bind(document, { form: CELL_FORM, confirm: appConfirm,
@@ -264,14 +265,19 @@ document.addEventListener("DOMContentLoaded", async () => {
                                   },
                                   opened: () => MACHINE_BUILD.bringPath() });
   // The engine marks are written at /models and /hf too, most likely in another tab: a page come back into view reads them again, as /hf does.
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && BOARD_VIEW.isMachine) MACHINE_MODELS.readTexts(); });
+  // What the block could not read of the engines is asked for again with them (issue #772): a drawing alone never asks a second time.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || !BOARD_VIEW.isMachine) return;
+    MACHINE_MODELS.readTexts();
+    if (MACHINE_BUILD.read === "failed") MACHINE_BUILD.readOnce(true);
+  });
   // Group controls are bound on the document so they survive redraws of the list beside the lanes.
   // An assembly carried into a group or out of one (issue #456, on-demand-drop.js) reads the fleet again after the controller took the move, so
   // the lanes say it at once; the question before a running one leaves its group names it as the page names it.
+  const ownName = (cellId) => MACHINE_PICK.cells.has(cellId) ? MACHINE_PICK.shownOf(cellId) : "";
   ON_DEMAND.bind(document, { preview: () => refreshOnDemand("preview"), selection: () => MACHINE_PICK.cellId,
-                             refresh: () => refreshOnDemand(true), reread: () => refreshTopology().catch(() => {}), redraw: renderTopology,
-                             name: (cellId) => MACHINE_PICK.cells.has(cellId) ? MACHINE_PICK.shownOf(cellId) : "",
-                             facts: (cellId) => MACHINE_PICK.cells.get(cellId) });
+                             refresh: () => refreshOnDemand(true), reread: () => refreshTopology().catch(() => {}), redraw: renderTopology, name: ownName,
+                             facts: (cellId) => MACHINE_PICK.cells.get(cellId), patch: patchMachinePage });
   // The launch builder under the map (machine-build.js): a card put in its place by a press or carried there; the whole launch, no cell yet,
   // chosen on the map under the builder's key, so the map's places, drag and plan lay it as they lay a cell that stands. The sets the
   // controller keeps are read once a page (topology-render.js).
@@ -298,7 +304,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   };
   if (BOARD_VIEW.isMachine) DiskActions.bind(document, {
     disk: () => ModelDisk.of(machinePageNode(), MACHINE_MODELS.picked, ui.accountRole === "admin"),
-    library: () => ({ rows:state.models, artifacts:state.artifacts }), config:launchConfig, refresh:refreshTopology,
+    library: () => ({ rows:state.models, artifacts:state.artifacts }), config:launchConfig, refresh:refreshTopology, name: (mark) => CellName.ofMark(mark, ownName),
     source: (host) => {
       const id = MACHINE_BUILD.inspected;
       const runnerOf = (name) => runnerRegistry().find((row) => row.id === name);

@@ -162,17 +162,16 @@ impl<'app> SignIn<'app> {
         });
         let fields = Coerce::fields(&oauth);
         let vault = CloudData::of(self.app).vault();
-        vault.take_oauth(account_id, fields.clone()).map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        vault.take_oauth(account_id, fields.clone())?;
         Ok(fields)
     }
 
     /// The account a login is for: it must exist, sign in by OAuth and name where.
     fn login_account(&self, account_id: &str) -> Result<Value, AppError> {
-        let account = CloudData::of(self.app).account(account_id);
-        if account.as_ref().is_some_and(|account| Coerce::truthy(account.get("testAliasOf"))) {
+        let account = CloudData::of(self.app).account_asked(account_id)?;
+        if Coerce::truthy(account.get("testAliasOf")) {
             return Err(AppError::new("a test alias uses its original account login"));
         }
-        let account = account.ok_or_else(|| AppError::with_status("unknown account", 404))?;
         if account.get("authMode").and_then(Value::as_str) != Some("oauth") {
             return Err(AppError::new("account authMode is not oauth"));
         }
@@ -245,7 +244,7 @@ impl<'app> SignIn<'app> {
         match renewed {
             Ok(oauth) if !oauth.is_empty() => json!({"ok": true, "oauth": oauth}),
             Ok(_) => Value::Null,
-            Err(error) => json!({"ok": false, "error": error.to_string()}),
+            Err(error) => json!({"ok": false, "error": AppError::from(error).message}),
         }
     }
 
@@ -265,6 +264,8 @@ impl<'app> SignIn<'app> {
         let Some(spec) = spec.filter(|spec| Coerce::truthy(Some(spec))) else {
             return Err(AppError::new("this account's provider has no sign-in by code"));
         };
+        // Before the provider is asked for a code: the tokens it ends with are to be kept.
+        CloudData::of(self.app).vault().takes_changes()?;
         let app = self.app.shared().ok_or_else(|| AppError::with_status("the controller is stopping", 503))?;
         let mut login = DeviceLogin::new(app, account, spec)?;
         let shown = login.begin()?;

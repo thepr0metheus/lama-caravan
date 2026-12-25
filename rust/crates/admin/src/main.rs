@@ -62,6 +62,8 @@ impl Program {
         // First, before any thread starts: a SIGTERM is waited for, and what waits in memory for a file is written before the end
         // (admin leaving.rs).
         let held = Leaving::hold_the_word();
+        // Its forward side counts from here: how long this program took till it listened (admin fleet/listening.rs).
+        let clock = Arc::new(SystemClock::new());
         let env = Environment::of_process();
         let in_container = ContainerPreflight::in_container(env.get("CARAVAN_CONTAINER"));
         // absent-ok: a variable not set is what the check says.
@@ -88,7 +90,7 @@ impl Program {
             Some(socket) => socket,
             None => TcpListener::bind(&address).map_err(|error| format!("{address}: {error}"))?,
         };
-        let outside = Outside { clock: Arc::new(SystemClock::new()), commands: Arc::new(SystemCommands), env, handed };
+        let outside = Outside { clock, commands: Arc::new(SystemCommands), env, handed };
         let app = App::new(paths, outside).map_err(|error| error.to_string())?;
         let routes = AllRoutes::table()?;
         if held {

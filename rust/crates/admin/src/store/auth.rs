@@ -7,9 +7,8 @@
 //! * The last admin cannot be demoted or deleted: there is no other way back in.
 //! * A file that does not read is no empty file: it would read as "no accounts yet", and anyone could make the first one.
 
-use super::reading::Unreadable;
 use super::sqlite::{SqlRow, SqlValue, SqliteFile};
-use files::AtomicFile;
+use files::{AtomicFile, Unreadable};
 use net::{Pbkdf2, Randomness, Sha256};
 use rules::{AppError, Coerce, PythonJson};
 use serde_json::{Map, Value, json};

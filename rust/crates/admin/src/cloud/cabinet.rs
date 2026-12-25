@@ -77,7 +77,7 @@ impl<'app> Cabinet<'app> {
 
     /// The account a cabinet session is for: it must exist, have a cabinet, and be no test alias.
     fn account(&self, account_id: &str) -> Result<Value, AppError> {
-        let account = CloudData::of(self.app).account(account_id).ok_or_else(|| AppError::with_status("unknown account", 404))?;
+        let account = CloudData::of(self.app).account_asked(account_id)?;
         if Coerce::truthy(account.get("testAliasOf")) {
             return Err(AppError::new("a test alias uses its original account's cabinet"));
         }
@@ -92,25 +92,21 @@ impl<'app> Cabinet<'app> {
         let account = self.account(account_id)?;
         let cabinet = self.session_of(cookie_text, source)?;
         let id = Coerce::text(account.get("id"));
-        CloudData::of(self.app)
-            .vault()
-            .take_cabinet(&id, Coerce::fields(&cabinet))
-            .map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        CloudData::of(self.app).vault().take_cabinet(&id, Coerce::fields(&cabinet))?;
         Ok(json!({"ok": true, "email": cabinet.get("email"), "sessionExpiresAt": cabinet.get("sessionExpiresAt")}))
     }
 
     /// The session removed; the account and its API key stay.
     pub fn sign_out(&self, account_id: &str) -> Result<Value, AppError> {
         let account = self.account(account_id)?;
-        CloudData::of(self.app)
-            .vault()
-            .drop_cabinet(&Coerce::text(account.get("id")))
-            .map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        CloudData::of(self.app).vault().drop_cabinet(&Coerce::text(account.get("id")))?;
         Ok(json!({"ok": true}))
     }
 
-    /// A session proved against the provider and shaped for the vault: the cookies, who they belong to, when they end.
+    /// A session proved against the provider and shaped for the vault: the cookies, who they belong to, when they end. One there is nowhere to keep is not
+    /// asked for.
     fn session_of(&self, cookie_text: &str, source: &str) -> Result<Value, AppError> {
+        CloudData::of(self.app).vault().takes_changes()?;
         let cookie = Self::cookie_header(cookie_text)?;
         let probe = self.probe(&cookie).map_err(|error| match error {
             ProbeError::NotSignedIn(words) => AppError::with_status(words, 502),
@@ -255,10 +251,7 @@ impl<'app> Cabinet<'app> {
         let bridge_token =
             Randomness::token_urlsafe(32).ok_or_else(|| AppError::with_status("no randomness for a bridge token", 503))?;
         cabinet.insert("bridgeToken".to_string(), json!(bridge_token));
-        CloudData::of(self.app)
-            .vault()
-            .take_cabinet(&account_id, cabinet.clone())
-            .map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        CloudData::of(self.app).vault().take_cabinet(&account_id, cabinet.clone())?;
         let email = cabinet.get("email").cloned().unwrap_or(Value::Null);
         let mut book = self.app.cabinet_pairings.held.lock().unwrap_or_else(PoisonError::into_inner);
         book.pending.remove(code);
@@ -266,9 +259,12 @@ impl<'app> Cabinet<'app> {
         Ok(json!({"ok": true, "email": email, "account": account_id, "bridgeToken": bridge_token}))
     }
 
-    /// A paired token's refresh: the account it belongs to, its cookies replaced, the token kept.
+    /// A paired token's refresh: the account it belongs to, its cookies replaced, the token kept. While the keys do not read, no token is called unknown:
+    /// the bridge forgets one it is told so of, and the owner pairs again.
     fn refresh(&self, token: &str, cookie_text: &str) -> Result<Value, AppError> {
-        let secrets = CloudData::of(self.app).secrets();
+        let cloud = CloudData::of(self.app);
+        cloud.vault().takes_changes()?;
+        let secrets = cloud.secrets();
         let found = secrets
             .as_object()
             .into_iter()
@@ -281,10 +277,7 @@ impl<'app> Cabinet<'app> {
         self.account(&account_id)?;
         let mut cabinet = Coerce::fields(&self.session_of(cookie_text, "bridge")?);
         cabinet.insert("bridgeToken".to_string(), json!(token));
-        CloudData::of(self.app)
-            .vault()
-            .take_cabinet(&account_id, cabinet.clone())
-            .map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        CloudData::of(self.app).vault().take_cabinet(&account_id, cabinet.clone())?;
         Ok(json!({"ok": true, "email": cabinet.get("email"), "account": account_id}))
     }
 }

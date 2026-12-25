@@ -217,6 +217,12 @@ PINS = [
      'st.setTopology(TOPO({ cloudAccounts: ACCOUNTS().map((a) => a.id === "openai-subscription" ? { ...a, hasCredential: false } : a) })); m.openCloudAccountModal("openai-subscription");',
      '(h => [h.includes(\'data-t-state="signed-out"\'), h.includes(">" + en.cloudNotSignedIn + "<"), h.includes(">" + en.cloudSignInChatgpt + "<")])(m.renderTopologyCloudAccountModal())',
      '[true,true,true]', "подписка без входа: «Вход не выполнен» и кнопка входа — а не «needs key»"),
+    # #769: the keys' file has not read, and nobody knows whether the account holds one.
+    ("window_of_keys_nobody_read",
+     'st.setTopology(TOPO({ cloudAccounts: ACCOUNTS().map((a) => ({ ...a, hasCredential: false, credentialUnread: true })) }));',
+     '(() => { const line = (id) => { m.openCloudAccountModal(id); return (m.renderTopologyCloudAccountModal().match(/data-t="cloud-account-status" data-t-state="[a-z-]+">([^<]*)</) || [])[1]; };'
+     ' return [line("openai-subscription"), line("ollama")]; })()',
+     '["Keys not read","Keys not read"]', "файл ключей не прочитан: окно подписки и окно учётки с ключом говорят «ключи не прочитаны», а не «вход не выполнен» и не «ключа нет»"),
     ("window_says_its_pools", '',
      '(() => { const line = (id) => { m.openCloudAccountModal(id); const h = m.renderTopologyCloudAccountModal(); return (h.match(/data-t="cloud-account-pools">([^<]*)</) || [])[1] || null; };'
      ' return [line("ollama") === fill(en.cloudInPools, { pools: "Work, Night" }), line("openai-subscription") === fill(en.cloudInPools, { pools: "Work" }), line("bare") === en.cloudInNoPool]; })()',

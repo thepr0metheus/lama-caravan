@@ -33,7 +33,7 @@ impl<'app> SubscriptionResetDesk<'app> {
     /// The account, and the one whose limits it spends.
     fn account_of(&self, account_id: &str) -> Result<(Value, String), AppError> {
         let cloud = CloudData::of(self.app);
-        let (data, secrets) = (cloud.load(), cloud.secrets());
+        let (data, secrets) = (cloud.known()?, cloud.secrets());
         let sources = CloudSources::new(&data, Some(&secrets));
         let account = sources.canonical(account_id).filter(|account| CloudSources::is_subscription(account));
         let account = account.ok_or_else(|| AppError::new("an individual ChatGPT subscription is required"))?;

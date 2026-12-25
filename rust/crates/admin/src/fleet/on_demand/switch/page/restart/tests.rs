@@ -85,6 +85,11 @@ impl Page {
         });
     }
 
+    /// The restart's own step says that its machine is silent (`EngineMoves::silence`).
+    fn silenced(&self) {
+        self.stand.app.admin.change(|doc| doc["engineMoves"]["example"]["restarts"][0]["silent"] = json!(true));
+    }
+
     fn send_waiting(&self) {
         for thread in self.desk().pass() {
             thread.join().unwrap();
@@ -168,6 +173,36 @@ fn a_restart_message_finishes_on_failure_stop_deletion_deadline_or_a_page_that_l
         page.heard();
         page.send_waiting();
         assert!(page.machine.asked().is_empty());
+    }
+}
+
+/// Issue #772: the machine of a build in no group is switched off while the engine of the build restarts. The message waited for its limit, or read that
+/// the build was stopped. It says that the machine is silent, as a message to a model of a group does.
+#[test]
+fn a_message_to_a_restarting_build_of_a_silent_machine_says_so() {
+    for up in [true, false] {
+        let page = Page::new(&format!("restart-silent-{up}"));
+        page.moving(if up { "loading" } else { "starting" });
+        page.machine.runs(if up { &[LONE] } else { &[] });
+        page.machine.loading.lock().unwrap().insert(LONE.into());
+        page.heard();
+        let id = page.ask(LONE, "Wait");
+        page.stand.clock.pass(180);
+        assert!(page.desk().pass().is_empty());
+        assert_eq!(page.state(&id), "waiting", "negative: the machine's last report still speaks");
+        page.stand.clock.pass(1);
+        page.silenced();
+        assert!(page.desk().pass().is_empty());
+        let said = page.said(&id);
+        assert_eq!((&said["state"], &said["reason"]), (&json!("refused"), &json!("silent")), "{up}: {said}");
+        assert!(said["error"].as_str().unwrap().contains("the machine hotel does not report"), "{said}");
+        assert_eq!(page.healths(LONE), 0, "nobody asks a build of a silent machine anything");
+        page.heard();
+        page.moving("loading");
+        let again = page.ask(LONE, "Hello");
+        page.stand.clock.pass(100);
+        assert!(page.desk().pass().is_empty());
+        assert_eq!(page.state(&again), "waiting", "negative: the machine is heard again");
     }
 }
 

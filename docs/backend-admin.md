@@ -28,14 +28,14 @@ holds the clock, the machine's tools and the environment, and a test says each.
 | `paths.rs` | Every path and port, read from the environment once. |
 | `routes/` | What the controller answers, by topic: `auth`, `cells`, `cloud`, `fleet`, `health`, `hf`, `models`, `pages`, `pools`, `proxies`, `system`, `topology`. `openapi.json` describes it. |
 | `web/` | The board's server: `server.rs` (listener, sign-in guard), `table.rs` (route tables), `exchange.rs` (one request and its answer), `access.rs` (who may call what), `parsed.rs`, `gzip.rs`, the two pages of the sign-in. |
-| `store/` | The documents on disk: `admin.rs`, `topology.rs`, `cell_ids.rs` (the slots keyed by their cells' ids, moved once by content), `auth.rs` and `auth/`, `proxies.rs`, `cached.rs`, `turn.rs` (the writers' turn of a file: the clients', the pools'), `base.rs`, `sqlite.rs`. |
+| `store/` | The documents on disk: `admin.rs`, `topology.rs`, `cell_ids.rs` (the slots keyed by their cells' ids, moved once by content), `auth.rs` and `auth/`, `proxies.rs`, `cloud.rs` (the pools' file), `turn.rs` (the writers' turn of a file: the clients', the pools'), `reading.rs` (the settings read at a start), `base.rs`, `sqlite.rs`. |
 | `domain/` | What the records are: `runner/` (a runner as an object, one file per family), `client.rs`, `client_proxy.rs`, `host.rs`, `engine.rs`, `driver_outlook.rs`. |
 | `config/` | A cell's launch config: `fields.rs`, `text.rs`, `builder.rs`, `args.rs` and `args/`, `extra.rs`, `shell.rs`, `draft_file.rs`. |
-| `fleet/` | The machines with a scout and their cells: `scout.rs`, `scout_pairing.rs`, `scout_poll.rs`, `scout_scan.rs`, `scout_bundle.rs`, `reports.rs` and `reports/`, `clients.rs`, `server_cells.rs` and `server_cells/`, `start.rs`, `launch.rs`, `launch_files.rs`, `cell_ops.rs`, `cell_outputs.rs`, `cell_assets.rs`, `cell_talk.rs` and `cell_talk/`, `cell_doorway.rs`, `cell_live.rs`, `cell_page.rs`, `both_ways.rs`, `cell_words.rs`, `remote_cells.rs`, `llama_metrics.rs`, `llama_node.rs`, `machine_cells.rs`, `machine_models.rs`, `machine_rows.rs`, `machine_scout.rs`, `controller_machine.rs`, `model_cache.rs` and `model_cache/`, `model_card.rs`, `on_demand.rs` and `on_demand/`, `engine_actions.rs`, `engine_cells.rs`, `engine_outputs.rs`, `gpu_driver.rs`, `host_power.rs`, `host_telemetry.rs`, `default_cells_retired.rs`, `listen_address_retired.rs`, `backups.rs`, `terminal.rs`. |
+| `fleet/` | The machines with a scout and their cells: `scout.rs`, `scout_pairing.rs`, `scout_poll.rs`, `scout_scan.rs`, `scout_bundle.rs`, `reports.rs` and `reports/`, `clients.rs`, `server_cells.rs` and `server_cells/`, `start.rs`, `launch.rs`, `launch_files.rs`, `cell_ops.rs`, `cell_outputs.rs`, `cell_answer.rs`, `cell_assets.rs`, `cell_talk.rs` and `cell_talk/`, `cell_doorway.rs`, `cell_live.rs`, `cell_page.rs`, `both_ways.rs`, `cell_words.rs`, `remote_cells.rs`, `llama_metrics.rs`, `llama_node.rs`, `machine_cells.rs`, `machine_models.rs`, `machine_rows.rs`, `machine_runs.rs`, `machine_scout.rs`, `controller_machine.rs`, `model_cache.rs` and `model_cache/`, `model_card.rs`, `on_demand.rs` and `on_demand/`, `engine_actions.rs`, `engine_cells.rs`, `engine_outputs.rs`, `gpu_driver.rs`, `host_power.rs`, `host_telemetry.rs`, `default_cells_retired.rs`, `listen_address_retired.rs`, `listening.rs`, `backups.rs`, `terminal.rs`. |
 | `models/` | What is on the disk and in the libraries, what the headers say, where models come from: `listing.rs`, `model_list.rs`, `headers.rs`, `gguf_header.rs`, `memory.rs`, `library_headers.rs`, `locator.rs`, `stores.rs` and `stores/`, `store_probe.rs` and `store_probe/`, `moves/`, `gc.rs`, `model_code.rs`, `folder.rs`, `checkpoints.rs`, `model_tables.rs` and `model_tables/`, `walk.rs`, `hf.rs` and `hf/`, `hub.rs`, `downloads.rs` and `downloads/`, `verify.rs` and `verify/`, `staging.rs`, `watch.rs`, `notes.rs`. |
 | `cloud/` | The cloud accounts, their pools and clients: `data.rs`, `presets.rs`, `oauth.rs` and `oauth/`, `api.rs`, `call.rs`, `catalog.rs`, `subscription.rs`, `reports.rs`, `pricing.rs`, `spend.rs`, `usage_stats.rs`, `upstream_errors.rs`, `resets.rs`, `pools.rs`, `pool_edits.rs` and `pool_edits/`, `pool_state.rs`, `pool_ports.rs`, `refs.rs`, `consumers.rs`, `entry_move.rs`, `misses.rs`, `board_providers.rs`. |
 | `proxies/` | The proxy's document and the proxy itself: `config.rs` and `config/`, `dsl.rs` and `dsl/`, `output_refs.rs`, `queues.rs`, `queue_thresholds.rs`, `entry_settings.rs`, `as_consumer.rs`, `ops.rs`, `stats.rs` and `stats/`, `latency.rs`, `token_history.rs`, `service.rs` and `service/`. |
-| `topology/` | The board's picture of the fleet: `mod.rs`, `nodes.rs`, `server.rs` and `server/`, `assignments.rs`, `board_proxy.rs`, `windows.rs`. |
+| `topology/` | The board's picture of the fleet: `mod.rs`, `nodes.rs`, `server.rs` and `server/`, `assignments.rs`, `board_proxy.rs`, `unread.rs` (the lists whose file does not read), `windows.rs`. |
 | `monitoring/` | The system monitor: `sampler.rs`, `machine.rs`, `activity.rs`, `incidents.rs`. |
 | `benchmarks/` | Model quality metadata: `mod.rs`, `quality.rs`, `tables.rs`. |
 | `common/` | The rules the controller reads and the proxy does not need: `account_credit.rs`, `artifacts.rs`, `checkout.rs`, `cloud_file.rs` and `cloud_file/`, `cloud_pools.rs`, `cloud_sources.rs`, `daytime.rs`, `draft.rs`, `entry.rs`, `freshness.rs`, `misc.rs`, `model_jobs.rs`, `model_kinds.rs`, `model_prices.rs`, `window.rs`, `zone.rs`. |
@@ -121,7 +121,7 @@ a crash loses at most the last `WRITE_EVERY`. A settings export writes the docum
 the document in one turn of the writers (`AdminStore::import`), and is not read again after it: the machines' figures, which the file does not keep, stay in memory. Until 2026-11-14 the whole file, 737 KB, was rewritten every
 5 minutes on the NAS's disks for the figures alone (11 times a minute until 2026-11-03).
 
-**A settings file that is there and did not read is left alone** (`store/reading.rs`). A start tells three things apart (`Reading`): there is no
+**A settings file that is there and did not read is left alone** (`store/reading.rs`). A start tells three things apart (`files::Reading`): there is no
 file — a first start; the file read; the file is there and did not read — broken JSON, 0 bytes, no object, or a disk or a right that does not give
 it. A file that is not given is asked for again every 500 ms for 10 s in all; a broken text says the same every time and is not. In the third case
 the caravan runs with an empty document in memory and `app.admin.store().unread()` answers `Unread {file, why}` — the one place that says so. Until
@@ -145,14 +145,66 @@ It is over when a start reads the file, or when a settings file is loaded on the
 file, and it keeps the file beside first (`Unreadable::keep`, `<stem>.json.unreadable-<stamp>`; a file that is not given to read gets that name as a
 second one, `keep_name`), in the writers' turn: of two loads at once the second finds nothing left to keep. What refuses a load refuses it before
 anything is written: a file that cannot be kept, a section its file cannot take (`SettingsBundle::validate`), a passphrase or accounts that do not open
-(`Credentials`). A settings file without `admin-state` brings the rest and ends nothing: the answer says `stillUnread`. The secrets a file made without
+(`Credentials`). A settings file without `admin-state` brings the rest and ends nothing: the answer names it in `stillUnread`. The secrets a file made without
 them leaves empty are named in `emptied`; the token of the settings nobody read is one, for the caravan has no value of it to put back. Until
 2026-12-25 a file that did not read was an empty document, and the first write, within seconds of the start, put that document over every assembly,
 alias and group. A release of before that day still does so: [operations.md](operations.md), "Rollback".
 Owns: `admin_state` (in-memory), `admin.json` on disk.
 Key names: `AdminStore` (`open`, `read`, `change`, `saving`, `save`, `save_if_touched`, `waiting`, `import`), `Store`
-(`keep`, `touched`, `replace`, `unread`), `HostFigures`, `Reading`, `Unread`, `Unreadable` (a file that cannot be used is copied aside before
-anything overwrites it; a change that cannot make the copy is refused), `Topology`.
+(`keep`, `touched`, `replace`, `unread`), `HostFigures`, `FirstReading`, `Topology`; of `rust/crates/files`, `Reading`, `Unread`, `Unreadable` (a file that
+cannot be used is copied aside before anything overwrites it; a load that cannot make the copy is refused).
+
+## `store/turn.rs`, `store/cloud.rs`, `topology/unread.rs`, `topology/written.rs`, `rust/crates/files/src/followed.rs`
+
+**The clients' file, the pools' and the keys' say nothing while they do not read** (#769): `agent-proxies.json`, `cloud-providers.json`,
+`provider-secrets.json`. These are read again and again, not once at a start, so each has a last good document. `FollowedFile` keeps it: one `stat` a look, a
+reading when the stamp moved (the inode, the time of the last change of its text or of its rights, the size), and of a file that does not read the last document it
+said and the cause (`Look {document, unread, number}`). The entry follows the same files by the same class ([backend-proxy.md](backend-proxy.md)). The log has one
+line when a file stops reading and one when it reads again.
+
+- **Nobody writes over it.** The clients and the pools are changed through `TurnedFile::change`: it reads the disk in the writers' turn and refuses before the
+  edit is asked. The keys are changed through `CredentialVault`, which does the same under the document's lock. The refusal is that of an unread
+  `admin.json` with this file's name: 409 `settingsUnread`. A change of two files asks both before its first step: an account stays while its key cannot be taken
+  away (`PoolDesk::remove_account`), and a provider is asked neither for a sign-in nor about a new key there is nowhere to keep (`CredentialVault::takes_changes`).
+- **A file that was there and is gone does not read either** (`FollowedFile::look`, `Unread::gone`): renamed, or on a disk that went away. "There is no file" is a
+  first start only until the program has seen the file, one it wrote itself among them. Taken for a first start, a pools' file renamed for a minute was written
+  anew with the one pool of the next edit, and the clients' file with nobody by a look at the board. Everything below holds for it too, and nothing is
+  made in its place, not even the folder of a lock (`CredentialVault::lock_to_change`). Its words are its own, 409 `settingsGone` with `file` alone: a broken file is
+  repaired, one that is gone is put back, and a caravan started again without it is a first start, whose list is empty. The caravan itself takes none of the three away: the last
+  key taken out leaves the document `{}`. A file that has not read once and is gone stays unknown until it is back or a settings file brings another.
+- **What it said last is in force.** The board draws it and requests go with its keys. A token is not renewed meanwhile: the provider spends the old refresh
+  token when it gives a new one. The access token goes on until its end.
+- **Of a file that has not read once since the start nothing is known** (`Look::unknown`). What would be worked out of it is refused, for "no such client", "no
+  such account" and "the key is revoked" would be guesses: `ProxiesConfig::load`, `CloudData::known`, `CloudData::opening` (a provider is not asked without
+  the key nobody read). The board is drawn and says what it lacks, `unreadLists` of `/api/topology`: by the list's name — `clients`, `pools`, `keys` — the refusal and
+  `known`, whether what is drawn is what the file said last. An account's row says `credentialUnread` then, not that it has no key. What is worked out of the
+  three together is null while one of them is unknown (`UnreadLists::all_known`): what each client sees (`models`, `offer`, `entryModels`), what there is to block
+  (`denyChoices`), the models called straight (`liveCatalog`), the answer of the reader of pictures (`reader`).
+- **The routers keep the pools they hold while nobody has read the pools' file** (`RouterOutputs::pools`). Their outputs follow the pools and are saved in the
+  clients' file: rewritten out of an empty list they lose the pools, and a router whose default is a pool gets a machine's model for it. The board shows them
+  as they are stored. With the clients' file unknown too nothing is stored, and it shows what the machines run, which their scouts say (`RouterOutputs::shown`).
+- **The entry opens all the same** (`Services::proxy_port`), and tells every client that the settings do not read: a client refused a connection hears nothing. Which
+  port it had is in the file nobody read, so it opens where it was — on the port of the proxy that runs, of the socket handed over, of the state written last
+  (`PortDoor::last_port`) — and on `EntryDoor::DEFAULT_PORT` when none of them says. An entry the operator had closed opens too, for as long as the file does not read.
+- **A machine's report writes nothing.** A model renamed on a machine is said in the log, with the pools its former name stays in
+  (`MachineRows::left_behind`), and is not kept for later: those rows are the operator's to change.
+- **The outputs of the routers are written as soon as the file reads**, with no board open and no new report (`RouterOutputs::watch`, `WrittenOutputs`). A write that did
+  not come about is owed: a model started meanwhile was marked as one that stands in the repaired file, and its requests were refused until somebody opened the
+  board. Once a second a tick looks at both files. A clients' file that did not read is brought in line as soon as it does, for a hand may have repaired it with
+  the text of an hour ago; a write that failed for another cause is tried again every 5 s (`AGAIN`), with one line in the log at the first failure and one
+  when it is made. While the pools' file alone does not read, the machines' models, the engines and the marks are written at once, each router keeps
+  the rows of the pools it holds, and those of the repaired file are written once it reads (`Owed::Pools`).
+- **Nobody is stopped or started by a mark the file does not hold** (`RouterOutputs::stand`): the groups and the engines' moves wait, see "On demand".
+- **A build deleted while the pools' file does not read leaves its row in the pools** (`CellOutputs::dropped`): a person takes it out.
+- **The rewrites of a start** (`startup.rs`) are refused with the rest, one line each, and run at the next start.
+- **It is over as soon as the file reads**, with no start, or when a settings file is loaded that has this part: `TurnedFile::replace` and
+  `CredentialVault::replace` are the one write over it and keep it beside first (`Unreadable::kept`). `stillUnread` names every part of the four that a load leaves unread.
+- **An export is refused** while one of the files it carries does not read: a bundle without the clients would say that there are none. The copy made before a load is made
+  all the same and says in the part's place why it is missing (`SettingsBundle::omitted`).
+
+Owns: the last good document of each file, and why it does not read; what the outputs were last written with, and the write that is owed (`App.outputs`).
+Key names: `FollowedFile`, `Look`, `TurnedFile` (`change`, `change_then`, `replace`, `look`, `unread_kept`), `WritersTurn`, `CloudStore`, `UnreadLists`,
+`WrittenOutputs` (`wrote`, `owe`, `stand`, `heard`).
 
 ## `board_layout.rs`
 
@@ -780,7 +832,7 @@ route's own port while it is open, the entry once it is closed (the public name,
 port on the controller's machine); a closed port whose entry is off keeps its port's address.
 The board's proxy rows (`endpoint`, plus `keyTail` — a key's last four characters), the agents'
 cards (`_assignments_at_current_address`) and the topology's `entry` (`{url, port, publicUrl}`) read
-it. `PortDoor` reads the proxy's own word on where its ports listen (`listenHost` in its state file,
+it. `PortDoor` reads the proxy's own word on where its ports listen (`listenHost` and `listenPort` in its state file,
 fresh by `ProxyHeartbeat`): on a loopback address — the NAS, whose ports have no door — only this
 machine reaches them, so `ConsumerAddress(config, host, door=False)` gives an open port no address
 (`""`) and the entry only its public name; the topology hands the door to the board
@@ -1752,11 +1804,11 @@ path, the `contextLength` it serves — each only when known, kept by `normalize
 through `ModelKind.clean_facts`. Until 2026-11-07 a cell that stood still carried `stopped: true` (`STANDING_PHASES`, 1.3.645) and a
 pool passed its row by; a cell is no output now, and a machine's model none of whose copies runs says so by its state. A read of the board shows the outputs
 as they follow the board and saves nothing (issue #85, `topology.RouterOutputs.shown`). They are saved
-(`RouterOutputs.follow`) by a write that shows the board (`Asked.send_with_board`), by the board's tick while one is
-watched (`BoardWatch`), at the controller's start, and by a machine's report — heartbeat or pull — that changed
+(`RouterOutputs.follow`) by a write that shows the board (`Asked.send_with_board`), at the controller's start, by a machine's
+report — heartbeat or pull — that changed
 what its cells do (`fleet_clients.CellsFollow`, 1.3.647): in the background, one rewrite at a time and one more for a
 report that came during it (`scout_poll.Rerun`), so a cell its machine started by itself loses its mark within a
-report. The proxy tells the entry's clients a model's kind from them, and
+report; and by a tick once anything else they are made of has changed (`BoardWatch::pass`, #769). The proxy tells the entry's clients a model's kind from them, and
 counts a cell's window in its pool's; the topology build marks each pool with its `kind`
 (`annotate_pool_kinds`: jobs and a chat's inputs, `{"mixed": true}`, or None) for Routing.
 `save_agent_proxy_config` validates + dedupes routes by port, refuses a NEW port outside the proxy
@@ -1845,7 +1897,7 @@ by itself: of 1000 edits by two hands beside the machines' reports 57 were lost,
 - **A change that changes nothing writes nothing**: the file stays to the byte. A machine reports once a minute, and is asked every 5 s while
   a board is watched; the copy `.bak-machine-rows-<stamp>` is made only before a real write.
 - **A refusal inside a change** — a taken name, a row that is gone — leaves both files to the byte.
-- **A file that is there and does not read** is put aside before it is written over.
+- **A file that is there and does not read** takes no change and stays as it is (above, `store/turn.rs`).
 
 A turn keeps two edits from overwriting each other, not an old page from saving an old pool. So the board says the version of each pool
 (`topology.pools[].revision`, a digest of its rows and settings; nothing of it stands in the file), and the page sends it back. A pool changed since then
@@ -1990,12 +2042,23 @@ Key functions: `Rerun.kick`, `Rerun.idle`.
 ## `topology/watch.rs`
 
 `BoardWatch`: whether a board is being watched — a read of `/api/topology` within `WINDOW` (30 s) — and
-the controller's tick that keeps its picture fresh while one is: every `board_tick` (5 s,
-`CARAVAN_BOARD_TICK`) it pulls each scout's `/api/state` (`FleetReads.refresh_from_scouts`) and saves the
-routers' outputs as they follow the board (`RouterOutputs.follow`). A read only says a board is watched
+the controller's tick, every `board_tick` (5 s, `CARAVAN_BOARD_TICK`). While a board is watched it pulls each scout's
+`/api/state` (`FleetReads.refresh_from_scouts`). A read only says a board is watched
 (`seen`): until issue #85 each read kicked a pull and saved the outputs, so every open tab made the fleet
-report faster, and a read wrote. With no board open the heartbeats, the writes and `CellsFollow` keep the
-record and the outputs as they did.
+report faster, and a read wrote.
+
+The same tick saves the routers' outputs (`RouterOutputs.follow`) when something they are made of has changed since the pass before, watched or
+not (`written::Seen`): the settings file was written (`Store::replacements` — the machines, their engines, the builds), the clients' or the pools' file
+is another (`Look::number`), or the list of the models is (`ModelList::stamp_of`). Until #769 it did so while a board was watched alone: a look at the
+board decided whether the clients' file was written, and an engine that had moved to another port was called at the one before until somebody looked.
+
+It does so too while a model at work has not said what it is (`WrittenOutputs::unsaid`). What a model takes and does (`inputs`, `jobs`, `languages`,
+`maxAudioMs`) it says itself, asked as the outputs are assembled (`TopologyServer::cells`). One that is silent then, loads its model or is not well says
+nothing, and the outputs are written without it. Its later answer changes nothing the tick looks at, so whoever assembles the outputs — the tick, a person's
+change, a group — leaves the mark, and the assembly after its answer takes the mark off. The file is whole meanwhile and nothing is owed: the groups and the
+engines' moves go on. Once each model has said what it is the tick asks nobody. The pause before a silent model is asked again is as long as it has been
+silent, 5 s at the least and 15 min at the most (`written::Silences`), and a change is followed at once, whatever the pause: its machine's scout holds each
+question open until the model answers, five files of it, and asked by every tick a model that hangs took all the files the scout may open.
 Owns: the moment of the last read (`App.board_watch`).
 Key functions: `BoardWatch.seen`, `watched`, `pass`.
 
@@ -2228,7 +2291,9 @@ authoritative vision/audio source, 300s), and `command_cell_health` (HEALTH_PATH
 download/load progress bytes, or, when unset, whether its port listens as its scout sees it on the loopback — `listening`
 of its report; `unknown` when the scout could not read its listeners), and `cell_about` (what a cell
 this controller holds no settings for says it is: engine, model, kinds — and since 1.3.502 its
-`langs`, `maxAudioMs` and `targetLang`, which the entry tells its clients of an ear, 30s). `llama_health` and `command_cell_health`
+`langs`, `maxAudioMs` and `targetLang`, which the entry tells its clients of an ear, 30s). What a cell says it is stands that long, "none" among it, for the
+process that said it; that it did not answer, loads its model or fails at the page (a 5xx, 501 aside), stands 3 s (`CellAnswer`): remembered as
+«says none», one question it was silent to hid its `inputs` for a minute (issue #769). `llama_health` and `command_cell_health`
 ask a build where its start told the machine that it says it is ready (`EngineIds::health_path`, issue #755): at the address of its engine ID's own
 line, else at its runner's. A 401 or 403 on a health path is
 `broken` — "the cell refuses the caravan": a server started with a key of its own, which the
@@ -2359,8 +2424,83 @@ a stop from the board, a crash, a start that failed, a machine that went down �
 `state` running, stopped (with `stoppedAt`, this controller's clock at that report) or lost (it ended while the machine was not
 heard steadily, `HostRecord::liveness`, or while the controller did not run: no moment is made up for it); `since` marks a slot made
 here (`upsert_slot`), whose runs were all this controller's to hear, and a slot adopted from a scout has none. A parked row of the
-topology says it as `lastStop` (`known` with `at`, `never`, `unknown`). A run heard to begin (running or on its way, not failed) also
+topology says its last run by the record of runs (`LastStops`, below), and by the slot where that record knows no run of it, or does not
+know the moment of a later stop of the slot, which is then the last one and has no `from`:
+`lastStop` is `known` with `at` and `from`, `never`, or `unknown`; so says the row of an assembly whose start failed or whose process died
+(issue #737). The slot reckons no end of a process itself: `stoppedAt` is the end the record of runs says. Its own is the end of a start that
+came to no process, which the switch of an on-demand card goes by. A run heard to begin (running or on its way, not failed) also
 erases the slot's last refusal of a start (`StartRefusal::erase`, issue #346): one place for every start, the machine's own watchdog's too.
+
+## `fleet/machine_runs.rs`, `domain/machine_runs.rs`, `domain/run_record.rs`, `domain/run_lines.rs`, `store/run_journal.rs`, `store/json_lines.rs`
+
+Which assembly ran when and on which card (issue #737): the strip of the last day under the cards of an on-demand group, the last run in the row of an
+assembly, and the start a running one counts from. All three read one record, so they cannot say two things of one run.
+
+- **The memory is the owner** (`domain/run_record.rs` `RunRecord`, held by `App.journal.runs`). `FleetReads::record` hands every report to `MachineRuns::follow`, and the
+  report goes on: a stop and a change of models wait for it, so nothing there waits for a disk.
+- **Two locks, never one under the other.** What the document says beside a report — the names and the cards of its cells, the deaths noted at the machine's last
+  report — is copied out of it first and it is let go; the record takes the report under its own lock; then the document takes the report with what the record
+  made of it (`Followed`). Whatever reads both reads them one after the other too.
+  `MachineRuns::day` (`GET /api/machine-runs`), `runsRevision` and the rows of the topology (`LastStops`) read the memory too.
+- **A run is a process** (`domain/machine_runs.rs` `RunReport::changes`): a cell, the number of its process, its start. Another number is another run, however
+  close the two starts; the same number with a start after the last report is another too. The same number that says it began before that report is the
+  process that was there, whether or not anybody was silent between the two, and the run keeps the start it was first heard with. A scout that says no number
+  is told by the start, within the two seconds two reports may differ by; one that says neither, by the cell alone. Files copied before a start are no run.
+- **A death is counted once.** The scout says that a process is gone at once, and counts its death (`crash.count`) at its watchdog's next pass. The run that ended
+  between the two keeps the count it was gone with (`End::uncounted`), and the next larger count has it, as long as every report since names the cell fallen:
+  somebody who stops or starts it by hand has the scout count anew. Deaths beyond that are of starts that began and died between two reports: runs with no
+  known start (`from` null).
+- **Its end** is the report that no longer names it, and no later than the start of the next process of its cell or its card. After a silence longer than a
+  report speaks (`HOST_REPORT_TTL`, 180 s) it ended somewhere in the silence: at the last report before, for the strip, and at no moment for the row. The silence
+  is a line of its own with its owner: the machine's, or the controller's while it has not listened for as long as a report speaks.
+- **The name and the cards** are asked once, as the run begins: its settings may be changed or deleted by its end. The cards are the ones the machine finds the
+  process on, all of them, and the ones its settings name until it does. A run of a cell its scout had before this controller kept a record of it
+  (`KeptCells::adopt_after`) is called by its model's file, and by the record from the first report after there is one.
+- **The journal** is the copy of that memory for the next controller: `state/assembly-runs.jsonl` (`CARAVAN_RUN_JOURNAL`, 0600), one JSON object a line
+  (`RunLine`). A line of a run says all that is known of it under its number — as it begins, as its machine finds it on another card, as it ends —, and the last of
+  them holds: what goes on goes on after a restart with its name, its start and its cards, and nothing of it is asked of the settings anew. The other kinds are
+  a silence; the moment the record begins; when each machine was last heard: at the start, on the way out and every ten minutes, for without it a run that ended
+  while no controller ran would have no end; and the last word of a controller that ends (`left`): whatever it heard is in the lines above.
+- **One thread has the file** (`run-journal`, `fleet/listening.rs`; `RunJournal::pass`). It reads it once, as the controller starts, and writes every second what was said
+  since. A report heard before the file is read is followed at once, and again over what the file says once it is: a run that is in both is one, under the number
+  it had. Until then the answer says `failed`, and a stopped assembly says the word of its slot.
+- **On the way out** what waits goes to the file with the last word after it. Reports are taken while the disk writes; one that came meanwhile goes there the same way,
+  with another last word, until a write in which none came. From then on a report is refused with 503: the next controller asks every machine as it starts
+  (`Listening::begin`). All of that waits for the disk no longer than 3 s; the container gives the whole way out 10 s (Docker's own patience,
+  `deploy/nas/compose.yaml` sets no other). The document is saved before it, and once more after it where a report came meanwhile (`Leaving::save`): the next
+  controller counts the deaths of a cell from what the document says of them.
+- **What nobody heard is said.** The last word says that all its controller heard is above it. It says nothing of what the machines did after it, so the next controller
+  believes it only where the time nobody listened to them is known to be under 3 s (`Known::BELIEVED`). The one who knows is the release before: it hands the next
+  one, with the sockets, how long its way out took (`wayOutMs` in `CARAVAN_HAND_OVER`, `Leaving::took`), from before it wrote the settings to its `exec`, and the next
+  one adds what it did before it listened (`Listening::begin`). Both count by the clock that only goes forward: the time of day may be put back. What the system
+  takes to load the program is in neither. A controller whose own last word is not in the file hands no length: what stands at its end may be the word of the one
+  before it.
+  In every other case the word does not hold: the container was started again, by hand or by itself, the program was killed, the power went, the disk took longer
+  than 3 s, or the release before says no such thing, as after a rollback. Then the first report of each machine has a silence before it, from the machine's last
+  word in the file and however short, and a run it no longer names ended at a moment nobody knows (`RunRecord::misses`). The mark stays on the machine until a
+  report later than that word: an earlier one is of a clock put back, and nothing can be drawn before it. A machine that was silent through the whole of a
+  controller's time is named in its last word: that one vouches for itself alone. The log says which of the two it was, once, as the file is read:
+  `run journal: nobody listened to the machines for 840 ms: the last word of the controller before is believed (believed under 3000 ms)`.
+- **Neither grows without end.** The memory holds the newest 5000 runs that ended and silences, the runs that go on, and the last run of each of the 1000 assemblies
+  that ran last. Lines are added at the end of the file while it holds no more than 5500 in all; then it is written anew from the memory. So it is after a write
+  that failed, for a piece of a line may have been left, and when more than 1000 lines wait for a disk that refuses. Nothing is lost by that: the memory has them
+  all. A file written anew holds what the memory holds and no more: 5000 lines, the last runs older than those, 1000 at the most, the runs that go on and three
+  marks. A file that cannot be written anew takes no line past 5500. A disk that refused is asked again after a minute.
+- **`since`** is where the record is whole from: its beginning; the oldest run left once older ones went; or the line after one that does not read, and it stays
+  there when the file is written anew: its lines stand in the order they were said, the runs that go on among them, so the line after a damaged one is never of an
+  earlier time. Before that moment the strip says «no data», never «nobody ran». A torn last line moves nothing: the power went as it was
+  written, and the next report says again what it said.
+- **`runsRevision`** of a machine in `GET /api/topology` is the `revision` of that answer. It changes when a run begins or ends, when the cards of one are found,
+  after a silence, when an assembly of the machine is called otherwise and once the journal is read; never by the clock. A page asks for the day again only then.
+- **A rollback.** A release from before the journal keeps its stops in the slots and hands no length. So the time it ran is a silence on every machine, whatever it
+  heard. The next one that reads the journal may find a stop in a slot later than all the file knows of its machine (`RunRecord::stopped_since`): the run that went on
+  ended then. The row of an assembly takes the later of the two stops, its slot's and the record's, at every reading (`LastStops::word`): the slot's is the last
+  while the record does not know that moment, and when that run began nobody says. A slot keeps the moment of a start that failed before there was a process, too. The
+  record has no run of it, so a controller killed within ten minutes of it leaves the row that moment with no start, until the next run.
+
+`JsonLines` is the file both journals stand on, this one and the journal of actions (`store/journal.rs`, issue #488): whole lines, its owner's alone, a torn line
+counted and never joined to the next. How long the file grows and what is done with a refusal is each journal's own.
+Owns: `state/assembly-runs.jsonl`; `RunsMemory` in the app.
 
 ## `fleet/cell_outputs.rs`
 
@@ -2525,7 +2665,7 @@ resolves each proxy's *actual*
 upstream through its router's default output (the route's own upstreamPort is a legacy placeholder),
 shows the router outputs as they follow the available providers (`RouterOutputs.shown`; `RouterOutputs.sync`
 saves them once, via a fresh read-modify-write to avoid clobbering concurrent edits, from a write, a report,
-the start and the watched board's tick), and returns servers, nodes, proxies, routers, policy,
+the start and the tick that follows changes), and returns servers, nodes, proxies, routers, policy,
 clients, assignments, aliases, layout and cloud state.
 `apply_topology_assignments` validates and stores agent→proxy assignments; nothing is sent to the
 machine (the scout's apply went with its word about agents — an agent is pointed at its port by hand).
@@ -2594,6 +2734,15 @@ resident never got the card. Now:
   machine may have taken its memory since, or the settings of the next one changed. Too little, and nobody stops: the rule gives the card anew;
 - where one does not stop (`GroupSwap::unstopped`), the next one does not start, the swap rests for 30 s (`PAUSE`), those that stopped come
   back by the ordinary rules, and the one that stayed is asked first the next time.
+
+**While the clients' file does not take the marks nobody swaps** (issue #769). The proxy goes by the marks in `agent-proxies.json`. Broken by a hand, the file kept those of
+before: the group stopped a model whose requests still came to it, started the next one, and that one's requests waited their whole limit. So a pass
+of the groups asks first whether the file holds the outputs last written and would take others (`RouterOutputs::stand`). While it does not, a pass takes
+nobody off a card, starts nobody, and switches off nobody that is idle; the marks in the file are right, and the model on the card answers as before. A
+person's «Start» and «Stop» go to the machine all the same, and their marks are written once the file reads. The same goes for a restart by an engine's
+move (`engine_moves/turn.rs`, `drained`): the build goes on at work until its hold is in the file, and the restart stays in `draining`. A hold the
+file took late counts from the moment it took it (`WrittenOutputs::heard`): until then the proxy let requests in, and those are answers the stop waits for.
+The pools' file holds up nobody: the marks are written without it.
 
 An occupied card is kept for the first in line that can have it, and no assembly starts there without a request meanwhile. It is kept for
 none of these: one that somebody did not stop for (`Place::Stuck`), one the card is too small for whoever leaves (`no-room`), one whose way
@@ -2798,11 +2947,17 @@ Two places still ask a machine under the groups' lock. «Stop it and switch on»
 meanwhile. The switch asks the machines of its own swaps (`hands.rs`).
 Tests: `copies/`, `copies/waits/`, `switch/leaving/`.
 
-## `fleet/on_demand/page_talk.rs`, `fleet/on_demand/page_messages.rs`
+## `fleet/on_demand/page_talk.rs`, `fleet/on_demand/page_messages.rs`, `fleet/on_demand/message_number.rs`, `fleet/on_demand/message_end.rs`
 
 A person writes on a machine's page to an assembly of an on-demand group switched on, and the assembly may be stopped (#746).
-`POST /api/cell-talk/message` keeps the message and answers its number at once; the page then asks by the number what became of it
+`POST /api/cell-talk/message` keeps the message and answers at once; the page then asks by the number what became of it
 (`GET` of the same path), because no request may wait for a card: the proxy of the NAS breaks off one that takes about a minute.
+
+The page gives the number (`id`, `MessageNumber`; issue #772). Until then the controller drew it and said it in the answer, so a page whose
+answer was lost called its message «not taken» while the model came up for it, and a page closed before the answer could not take it back. A number
+known already is not queued again: a message sent twice is one, and whoever sends it hears what became of the first. `cancel` of a number not met yet
+keeps it as taken back (`Kept.taken_back`, the bounds of the ends), and its message waits for nobody when it comes. A message without a number, from a
+page opened before the release, gets one drawn here.
 
 `PageMessages` is the list, in the controller's memory alone: the messages that wait, the answers under way, and the ends kept for their
 pages. What waits and what is being answered is part of the demand the group's rule of turns reads: `Demand::of_cell` is the programs'
@@ -2825,7 +2980,9 @@ answer. If the hold appeared in between, the registration is dropped. The machin
 A running cell outside a group is also accepted if the hold ended between those requests. A stopped cell without a hold still has no queue.
 The queue remembers whether the message came from outside a group, so removal from a group still ends a group message. Outside a group the
 message waits for readiness, with the same cancellation, expiry and queue limit. A failed start ends it with the engine restart's refusal,
-a manual stop or deletion ends it immediately, and an old process still serving after a preflight refusal can answer it.
+a manual stop or deletion ends it immediately, and an old process still serving after a preflight refusal can answer it. A machine silent for three
+minutes ends it with the words a group says (`Silence::of_host`; issue #772): its last report knows nothing of the restart, and a message weighed by it
+waited for its limit, or read that the build had been stopped.
 That the assembly is on its card and that its answer began are one action under the list's lock (`begin`, `take`). A pass writes its
 decision to take an assembly off after it read the requests, and stops the assembly no sooner than the next pass, which reads them again:
 an answer that began in between is waited for, and none begins after. A live talk (`/api/cell-live`) is not counted.
@@ -2872,7 +3029,8 @@ the 101 and its accept (`CellAnswer`; anything else is 502 with the cell's line)
 From then on it passes the bytes both ways, unparsed — the client's masked frames one way, the server's frames the
 other — until a side ends or both are silent for five minutes (`BothWays`, `fleet/both_ways.rs`, which a cell's page passes its
 bytes with too: the bytes each way, and what ended it, go to the log). A plain GET of the path answers what a talk would reach and the cell's answer to its health, so the window
-can tell a door that drops WebSocket from a cell that is down. Admins only (`RouteAccess.ADMIN_GET`): a talk sets the
+can tell a door that drops WebSocket from a cell that is down. The health is asked where the build's run says it (`CellTalk::health_path`, the one
+place the talk asks it by too): an engine ID with a line of its own may name another path than its engine does (issue #772). Admins only (`RouteAccess.ADMIN_GET`): a talk sets the
 model talking, as the voice window's POST does; the session cookie is SameSite=Lax, which a browser does not send with
 a WebSocket another site opens.
 Key classes: `LiveAsk`, `CellAnswer`, `CellLive`.
@@ -3144,12 +3302,14 @@ one-shot migrations (a step that fails says so and the rest go on; the last reti
 `fleet/default_cells_retired.rs`), the built-in clients, the pools' rows of the machines, and the background threads: the first walk of the models folder, the board's first read over the
 journal, the monitor sampler loop (1s cadence), a one-shot bootstrap that recomputes cloud-fallback eligibility
 from current graph connections (writing `agent-proxies.json` only when something changed), the 6-hour threshold
-refresh loop, a minute's giving back of freed memory, the release watch, the GPU driver's watch and the machines'
-power-off schedules (`HostPower::start_thread`); last, moves of models left unfinished go on.
+refresh loop, a minute's giving back of freed memory, the GPU driver's watch and the machines'
+power-off schedules (`HostPower::start_thread`); then moves of models left unfinished go on. Last the controller listens to the machines (`Listening::begin`, `fleet/listening.rs`: the
+journal of the assemblies' runs is told how long nobody did and is read, and every scout is asked for its report), and only then the release watch starts: a
+controller that never listened hands its place to nobody.
 The release watch (`release_watch.rs`): when `CARAVAN_ROOT` is a link and comes to name another folder, the process
 starts the new release in its own place (`InPlace::restart`, `hand_over.rs`): the children the container's restart used to end
 with it are ended (all but the proxies), and `exec` starts the program it was started as, handed the entry's
-socket, the board's and the proxies that run (`CARAVAN_HAND_OVER`). A release whose controller does not carry that
+socket, the board's, the proxies that run and how long the way out took (`CARAVAN_HAND_OVER`). A release whose controller does not carry that
 word is started the old way: the process ends once the proxy's state file shows no request running, ten minutes
 at the most, and the container's restart starts it.
 Owns: thread startup order.

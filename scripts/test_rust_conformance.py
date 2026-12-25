@@ -1052,6 +1052,8 @@ class LateEntry:
     def __init__(self):
         self.port = free_port()
         self.machine = None
+        #: The thread that binds the port; none before the first `open_soon`.
+        self.opening = None
 
     def open_soon(self):
         """Binds the port DELAY seconds from now, the one before let go first."""
@@ -1061,9 +1063,14 @@ class LateEntry:
             time.sleep(self.DELAY)
             self.machine = FakeMachine(port=self.port)
 
-        threading.Thread(target=bind, daemon=True).start()
+        self.opening = threading.Thread(target=bind, daemon=True)
+        self.opening.start()
 
     def heard(self):
+        """The machine that took the request, if one was opened. It answers from the moment it is being made: on a busy computer the whole answer was
+        out before `machine` named it, and the entry read as asked of nothing (jobs 10750 and 17756). So the thread that makes it is waited for."""
+        if self.opening:
+            self.opening.join()
         return [self.machine] if self.machine else []
 
     def close(self):
@@ -1118,6 +1125,13 @@ class Harness:
         env["CARAVAN_ENTRY_FD"] = str(self.door_socket.fileno())
         with open(self.data.folder / "processes.log", "ab") as log:
             return subprocess.Popen([str(self.program)], env=env, stdout=log, stderr=log, cwd=str(self.data.folder), pass_fds=(self.door_socket.fileno(),))
+
+    def start_again(self):
+        """The proxy that runs told to leave, and once it has, another started on the same socket: a request in between waits for it."""
+        old = self.processes[-1]
+        old.send_signal(signal.SIGTERM)
+        old.wait(20)
+        self.processes.append(self.started())
 
     def wait_port(self, port):
         deadline = time.time() + 20
@@ -2000,6 +2014,7 @@ class ListQuestions:
             self.ask_everything()
             self.ask_after_a_change()
             self.ask_with_a_doubt()
+            self.ask_after_a_start()
         finally:
             self.tear_down()
 
@@ -2054,6 +2069,16 @@ class ListQuestions:
             self.compare(f"the list with {name}", "GET", "/v1/models", key)
             self.compare(f"one model with {name}", "GET", "/v1/models/gemma", key)
             self.compare(f"shown with {name}", "POST", self.SHOW, key, b'{"model": "gemma"}')
+
+    def ask_after_a_start(self):
+        """The credentials of the last doubt again, and an entry that starts over them: the one that was running went by what they said before, this one
+        has not read them once and answers for nothing (issue #769)."""
+        key = self.key_of("plain")
+        self.harness.start_again()
+        name = "credentials that have not read since the start"
+        self.compare(f"the list with {name}", "GET", "/v1/models", key)
+        self.compare(f"one model with {name}", "GET", "/v1/models/gemma", key)
+        self.compare(f"shown with {name}", "POST", self.SHOW, key, b'{"model": "gemma"}')
 
 
 def slow_scenarios():
@@ -2237,8 +2262,9 @@ def main():
             harness.compare(scenario)
         if not args.only:
             run_plain_questions(harness)
-            ListQuestions(harness).run()
+            # Before the questions of the lists: the last of them starts the entry again, and a new process says nothing of the requests before it.
             check_state_file(harness)
+            ListQuestions(harness).run()
             check_pool_watch(harness)
             check_a_new_version(harness)
             if whole:

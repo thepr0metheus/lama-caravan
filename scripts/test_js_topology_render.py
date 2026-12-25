@@ -753,7 +753,21 @@ PINS += [
      "Караван отказал в перезагрузке и в выключении своей машины — видны слова отказа, а не «отправлено»; negative: ответа нет вовсе — его машина и вправду уходит, и «отправлено» "
      "верно; о чужой машине обрыв связи — это обрыв"),
 ]
+# #769: the lane of the clients while their file does not read. The entry's address stands among the consumers' cards (consumers.js), and "waiting for clients" under them.
+_CLIENTS_LANE = r"""(() => { const held = [globalThis.__fields, st.topology];
+  const box = () => ({ innerHTML: "", hidden: false, dataset: {}, style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, setAttribute() {}, querySelector: () => null, querySelectorAll: () => [] });
+  const lane = (unreadLists) => { globalThis.__fields = { topologyLlamaServers: box(), topologyProxies: box(), topologyClients: box(), toast: box() };
+    st.setTopology({ proxies: [], clients: [], routers: [], assignments: {}, nodes: [], hosts: [], unreadLists }); m.renderTopology(); const html = globalThis.__fields.topologyClients.innerHTML;
+    return [(html.match(/data-t="unread-list" data-t-id="(\w+)"/) || [])[1] || "", html.includes('<div class="topology-muted">'), m.topologyStructureFingerprint()]; };
+  const left = (known) => ({ clients: { known, params: { file: "agent-proxies.json", why: "a comma too many" } } });
+  const all = [lane(undefined), lane(left(false)), lane(left(true))]; [globalThis.__fields] = held; st.setTopology(held[1]);
+  return { lanes: all.map(([list, waits]) => [list, waits]), drawings: new Set(all.map((one) => one[2])).size }; })()"""
 PINS += [
+    ("clients_nobody_read_are_not_waited_for",
+     '', _CLIENTS_LANE,
+     json.dumps({"lanes": [["", True], ["clients", False], ["clients", True]], "drawings": 3}),
+     "файл клиентов не прочитан: в полосе слова о файле, а не «ждём клиентов»; файл испортился, починился — полоса перерисовывается; negative: файл прочитан — прежние слова; "
+     "последний прочитанный список и вправду был пуст — под словами о файле прежние слова"),
     ("lane_switch_counts_by_board",
      '',
      '[m.laneSwitchCounts({ clients: [{ agents: [1, 2] }, { agents: [3] }], hosts: [{}, {}] }, { isMachine: false }),'

@@ -1,7 +1,9 @@
 //! The services around the controller: systemd's units natively, and the proxy, its child: delivered as a program file, with no rebuild of the image.
 
+use super::entry_settings::PortDoor;
 use super::stats::ProxyStats;
 use crate::app::App;
+use crate::common::entry::EntryDoor;
 use crate::hand_over::{HandOver, ProgramReads};
 use os::{Detached, Handed, LocalTime};
 use plumbing::{Log, NoAnswer, Ran};
@@ -173,8 +175,15 @@ impl<'app> Services<'app> {
         command.spawn()
     }
 
-    /// The port the proxy is to listen on: the entry's, for as long as it is open.
-    fn proxy_port(&self) -> Option<String> {
+    /// The port the proxy is to listen on: the entry's, for as long as it is open. Of a clients' file that has not read once nothing is known. The entry
+    /// is not closed for that: a client refused a connection hears nothing, and the proxy says which file does not read. It opens where it was — on the
+    /// port of the proxy that runs, of the socket handed over, of the state written last — and where a new one opens when none of them says (issue #769).
+    fn proxy_port(&self, held: &KeptChild) -> Option<String> {
+        if self.app.proxies.look().unknown().is_some() {
+            let handed = held.door.as_ref().map(|door| door.port().to_string());
+            let before = || PortDoor::last_port(self.app).unwrap_or(EntryDoor::DEFAULT_PORT).to_string();
+            return held.port.clone().or(handed).or_else(|| Some(before()));
+        }
         let payload = super::config::ProxiesConfig::of(self.app).read_payload();
         let port = Coerce::whole(payload.get("entry").and_then(|entry| entry.get("port")));
         (port != 0).then(|| port.to_string())
@@ -197,7 +206,7 @@ impl<'app> Services<'app> {
         let Some(stamp) = self.startable(&mut held) else {
             return;
         };
-        let port = self.proxy_port();
+        let port = self.proxy_port(&held);
         if held.port != port
             && let Some(mut old) = held.child.take()
         {
@@ -356,6 +365,7 @@ impl<'app> Services<'app> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::{TestApp, TestFolder, put_down};
 
     #[test]
     fn the_kernels_table_says_who_listens() {
@@ -380,5 +390,40 @@ mod tests {
             said,
             json!({"ok": false, "code": -1, "stdout": "", "stderr": "[Errno 2] No such file or directory: 'systemctl'"})
         );
+    }
+
+    /// The entry's port as the clients' file, the state the proxy wrote and the proxy itself say it.
+    #[test]
+    fn the_entry_opens_where_it_was_while_the_clients_file_does_not_read() {
+        let folder = TestFolder::new("entry-port");
+        let app = TestApp::over(&folder.path, &[]);
+        let clients = &app.paths.agent_proxy_config_file;
+        let none = KeptChild::new(HandOver::default());
+        let port = |app: &App, held: &KeptChild| Services::of(app).proxy_port(held);
+        let said = |port: &str| Some(port.to_string());
+        put_down(clients, &json!({"routes": [], "entry": {"port": 23_456}}));
+        assert_eq!(port(&app, &none), said("23456"));
+        std::fs::write(clients, "{").unwrap();
+        assert_eq!(port(&app, &none), said("23456"), "broken on the run: what the file said last");
+        let again = TestApp::over(&folder.path, &[]);
+        assert_eq!(port(&again, &none), said("23999"), "a start, and nothing says where it was: where a new entry opens");
+        for (state, opens) in [(json!({"listenPort": 23_456, "time": 1}), "23456"), (json!({"listenPort": 0}), "23999")] {
+            put_down(&again.paths.agent_proxy_state_file, &state);
+            assert_eq!(port(&again, &none), said(opens), "{state}: what the proxy wrote last, however long ago");
+        }
+        put_down(&again.paths.agent_proxy_state_file, &json!({"listenPort": 23_456}));
+        let mut held = KeptChild::new(HandOver::default());
+        let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+        let handed = socket.local_addr().unwrap().port();
+        held.door = Some(ProxyDoor::handed(socket, handed));
+        assert_eq!(
+            port(&again, &held),
+            said(&handed.to_string()),
+            "the socket the program before handed over comes before the state"
+        );
+        held.port = said("23111");
+        assert_eq!(port(&again, &held), said("23111"), "and the proxy that runs before both: it is not moved");
+        put_down(clients, &json!({"routes": [], "entry": {}}));
+        assert_eq!(port(&again, &held), None, "negative: the file reads again, and the operator closed the entry");
     }
 }

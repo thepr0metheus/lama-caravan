@@ -58,7 +58,7 @@ impl OnDemandSwitch<'_> {
             swap.lanes.entry(card).or_default().settle();
             return;
         };
-        if demand.at < since + Self::HOLD_SEEN || leaving.iter().any(|cell| demand.of_cell(cell).running > 0) {
+        if !self.app.outputs.heard(since, demand.at) || leaving.iter().any(|cell| demand.of_cell(cell).running > 0) {
             return;
         }
         let pair = leaving.iter().chain([&next]).any(|cell| cell.mover.pair.is_some());
@@ -142,7 +142,7 @@ impl OnDemandSwitch<'_> {
         now: f64,
     ) {
         let running = view.cell(from).map(|cell| demand.of_cell(cell).running);
-        if demand.at < since + Self::HOLD_SEEN || running.is_some_and(|running| running > 0) || now < swap.pause_until {
+        if !self.app.outputs.heard(since, demand.at) || running.is_some_and(|running| running > 0) || now < swap.pause_until {
             return;
         }
         let departing = view.cell(from).filter(|c| c.card == Some(card));

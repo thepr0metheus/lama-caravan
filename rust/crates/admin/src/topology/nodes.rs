@@ -12,6 +12,7 @@ use crate::fleet::engine_outputs::EngineOutputs;
 use crate::fleet::host_power::HostPower;
 use crate::fleet::load_failures::LoadFailures;
 use crate::fleet::machine_cells::SlotModel;
+use crate::fleet::machine_runs::MachineRuns;
 use crate::fleet::remote_cells::RemoteCells;
 use crate::models::model_list::ModelList;
 use crate::store::topology::Topology;
@@ -223,6 +224,8 @@ impl<'app> TopologyNodes<'app> {
             "ip": host.get("ip"),
             "role": "host",
             "lastSeen": host.get("lastSeen"),
+            // Another one with every start and end of a run on the machine: the page asks /api/machine-runs again (issue #737).
+            "runsRevision": MachineRuns::revision(self.app, &id),
             "platform": word("platform", json!("")),
             "cpu": cpu,
             "gpus": gpus,

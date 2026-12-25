@@ -49,7 +49,6 @@ in .github/workflows/ci.yml (scripts/check_ci_coverage.py EXEMPT); AGENTS.md say
 Run: python3 scripts/test_js_page_chat_chrome.py [--shots DIR]
 """
 import http.server
-import itertools
 import json
 import re
 import sys
@@ -253,16 +252,15 @@ window.__ready = true;
 
 class Caravan:
     """The controller's doors of a conversation, made up. The test sets what the group says (`scene`) and what becomes of the message; the doors keep
-    what they were asked, and how many questions about messages stood at once."""
-
-    #: A page of the step before takes its message back while the next one opens: no two messages of a run have one number.
-    NUMBERS = itertools.count(1)
+    what they were asked, and how many questions about messages stood at once. The number of a message is its page's, as the real controller takes it
+    (issue #772), and a page of the step before takes back its own alone while the next one opens."""
 
     def __init__(self):
         self.lock = threading.Lock()
         self.scene, self.phase = "busy", "stopped"
         self.message = None          # {"id", "state", "asked", "said"}: the one under way or over
         self.sent, self.cancels, self.straight = [], [], []
+        self.taken_back = set()      # the numbers of messages taken back before they came: they wait for nobody when they do
         self.slow, self.asking, self.most = 0, 0, 0
         self.thinks = 0              # seconds before the straight door answers
         self.refuse_straight = None
@@ -311,11 +309,11 @@ class Caravan:
         group["switch"] = {**lane, "lanes": [lane], "history": []}
         return {"ok": True, "time": now, "phase": self.phase, "groups": [] if self.scene == "alone" else [group]}
 
-    def say(self, number=None):
-        """What the door of a message answers of the one it keeps; of any other it knows nothing."""
+    def say(self, number):
+        """What the door of a message answers of the one it keeps, and of one taken back before it came; of any other it knows nothing."""
         one = self.message
-        if number is not None and (not one or one["id"] != number):
-            return {"ok": True, "id": number, "state": "unknown"}
+        if not one or one["id"] != number:
+            return {"ok": True, "id": number, "state": "cancelled" if number in self.taken_back else "unknown"}
         waited = {"waitedSeconds": round(one.get("waited") or time.time() - one["asked"], 1)}
         return {"ok": True, "id": one["id"], "cellId": CELL, "state": one["state"], **waited, **(one["said"] or {})}
 
@@ -339,10 +337,13 @@ class Caravan:
             if path == "/api/cell-talk/message":
                 self.sent.append(body)
                 now = self.scene == "on"
-                self.message = {"id": f"m{next(self.NUMBERS)}", "state": "running" if now else "waiting", "asked": time.time(), "said": None}
-                return 200, self.say()
+                if body["id"] not in self.taken_back:
+                    self.message = {"id": body["id"], "state": "running" if now else "waiting", "asked": time.time(), "said": None}
+                return 200, self.say(body["id"])
             said = self.say(body["id"])
-            if said["state"] != "unknown":
+            if said["state"] == "unknown":
+                self.taken_back.add(body["id"])
+            else:
                 self.cancels.append(body)
             if said["state"] == "waiting":
                 self.message["state"] = "cancelled"
@@ -474,12 +475,16 @@ class ChatTest:
         else:
             self.page.chrome.key("Enter", 13)
         self.page.until("the message waits", "waits()")
-        # The row stands before the controller has the message, and what the group says of its wait is said after.
+        self.came(had)
+        self.page.ask("read()")
+
+    def came(self, had):
+        """The controller has a message more than `had`: the page shows its row before that, and what the group says of its wait, and what the test says
+        becomes of it, are said after."""
         for _ in range(400):
             if len(self.caravan.sent) > had:
                 break
             time.sleep(.02)
-        self.page.ask("read()")
 
     def waits(self, what, *, strip=False):
         """Everything of a message that waits is before the person's eyes, with nothing scrolled by hand."""
@@ -694,8 +699,10 @@ class HandsTest(ChatTest):
         page.until("the refusal", "ended()")
         self.expect("said once each: the model comes, how it ended", page.ask("spoken") == ["The model is coming onto the card", page.ask("ended()")["text"]], page.ask("spoken"))
         self.now("on", "running")
+        had = len(caravan.sent)
         page.chrome.key("Enter", 13)
         page.until("it is asked again", "turns().length === 1")
+        self.came(had)
         caravan.becomes("done", answer=caravan.answer())
         page.until("the answer", "turns().length === 2")
         self.expect("the answer stands in the same talk and the keyboard in the field", page.ask("turns()")[1][1].startswith("Six times seven is forty-two.") and page.ask("held()") == "cell-chat-draft", (page.ask("turns()"), page.ask("held()")))

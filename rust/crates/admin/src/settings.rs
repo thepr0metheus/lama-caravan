@@ -1,7 +1,7 @@
 //! Every setting the GUI can change, in one file, and back again. One difference, named: the accounts live in a JSON document here (`AuthStore`), so an export carries that document, and an import still takes the old database file.
 
 use crate::app::App;
-use files::{AtomicFile, CredentialVault};
+use files::{AtomicFile, CredentialVault, Look, Unread};
 use net::{Base64Std, Randomness, Scrypt, SealedBytes};
 use os::LocalTime;
 use rules::{AppError, Coerce, PythonJson};
@@ -82,6 +82,8 @@ impl<'app> SettingsBundle<'app> {
     const ADMIN: &'static str = "admin-state";
     const PROXIES: &'static str = "agent-proxies";
     const POOLS: &'static str = "cloud-providers";
+    /// The files nothing is written over while they do not read (issue #769), by the names a bundle calls them.
+    const GUARDED: [&'static str; 4] = [Self::ADMIN, Self::PROXIES, Self::POOLS, Self::SECRETS];
 
     /// The view.
     pub fn of(app: &'app App) -> Self {
@@ -139,13 +141,27 @@ impl<'app> SettingsBundle<'app> {
         (Value::Object(out), hit)
     }
 
-    /// What a file of the settings holds now. The admin file that did not read is known not to be read (`Store::unread`): nothing of it is
-    /// known, and that is no failure of the import that replaces it.
-    fn current(&self, file: &SettingsFile) -> Result<Option<Value>, AppError> {
-        if file.name == Self::ADMIN && self.app.admin.store().unread().is_some() {
-            return Ok(None);
+    /// The file of the settings a bundle calls `name`, while it is there and does not read.
+    fn unread(&self, name: &str) -> Option<Unread> {
+        match name {
+            Self::ADMIN => self.app.admin.store().unread(),
+            Self::PROXIES => self.app.proxies.look().unread,
+            Self::POOLS => self.app.cloud_file.look().unread,
+            Self::SECRETS => self.app.secrets_file.look().unread,
+            _ => None,
         }
-        Self::read_json(&file.path)
+    }
+
+    /// What a file of the settings holds now or, while it does not read, what it said last: a client's key a bundle was made without is carried forward
+    /// from it. The admin file that did not read has said nothing, and that is no failure of the import that replaces it.
+    fn current(&self, file: &SettingsFile) -> Result<Option<Value>, AppError> {
+        let held = |look: Look| look.document.map(|document| (*document).clone());
+        match file.name {
+            Self::PROXIES => Ok(held(self.app.proxies.look())),
+            Self::POOLS => Ok(held(self.app.cloud_file.look())),
+            name if self.unread(name).is_some() => Ok(None),
+            _ => Self::read_json(&file.path),
+        }
     }
 
     fn read_json(path: &Path) -> Result<Option<Value>, AppError> {
@@ -154,15 +170,7 @@ impl<'app> SettingsBundle<'app> {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(Self::unreadable(path, &error.to_string())),
         };
-        Self::parsed(path, Some(&raw))
-    }
-
-    /// What the bytes of the file at `path` say; `None` for no file.
-    fn parsed(path: &Path, raw: Option<&[u8]>) -> Result<Option<Value>, AppError> {
-        let Some(raw) = raw else {
-            return Ok(None);
-        };
-        serde_json::from_slice(raw).map(Some).map_err(|error| Self::unreadable(path, &error.to_string()))
+        serde_json::from_slice(&raw).map(Some).map_err(|error| Self::unreadable(path, &error.to_string()))
     }
 
     fn unreadable(path: &Path, words: &str) -> AppError {
@@ -182,31 +190,36 @@ impl<'app> SettingsBundle<'app> {
             return Ok(Vec::new());
         }
         let mut carried = Vec::new();
-        let secrets = Self::read_json(&self.app.paths.provider_secrets_file)?;
-        if let Some(content) = secrets {
-            files.insert(Self::SECRETS.to_string(), json!({"kind": "json", "content": content}));
-            carried.push(Self::SECRETS.to_string());
-        } else {
-            files.insert(
-                Self::SECRETS.to_string(),
-                json!({"kind": "json", "content": null, "omitted": "not present on this host"}),
-            );
-        }
+        let secrets = match self.app.secrets_file.look() {
+            Look { unread: Some(unread), .. } => Self::omitted(&unread),
+            Look { document: Some(content), .. } => {
+                carried.push(Self::SECRETS.to_string());
+                json!({"kind": "json", "content": *content})
+            }
+            _ => json!({"kind": "json", "content": null, "omitted": "not present on this host"}),
+        };
+        files.insert(Self::SECRETS.to_string(), secrets);
         files.insert(Self::ACCOUNTS.to_string(), json!({"kind": "json", "content": self.app.auth.document()?}));
         carried.push(Self::ACCOUNTS.to_string());
         Ok(carried)
     }
 
-    /// The current settings as one object. Settings that did not read are not exported: a file with no assembly in it would be loaded one day as
-    /// all there was.
+    /// The current settings as one object. Settings that did not read are not exported: a file with no assembly, no client or no pool in it would be
+    /// loaded one day as all there was.
     pub fn export(&self, include_secrets: bool) -> Result<Value, AppError> {
-        match self.app.admin.store().unread() {
+        let mut asked = Self::GUARDED.iter().filter(|name| include_secrets || **name != Self::SECRETS);
+        match asked.find_map(|name| self.unread(name)) {
             Some(unread) => Err(unread.refusal()),
             None => self.bundle(include_secrets),
         }
     }
 
-    /// The settings as one object, with the admin document's absence named while it is unread: an import keeps this before it writes. The admin
+    /// The part of a bundle a file that does not read leaves out, and why.
+    fn omitted(unread: &Unread) -> Value {
+        json!({"kind": "json", "content": null, "omitted": unread.refusal().message})
+    }
+
+    /// The settings as one object, with the absence of a document named while its file does not read: an import keeps this before it writes. The admin
     /// document goes to its file first: a change of the last seconds waits there for its writer's pass (`AdminStore::WRITE_EVERY`), and this
     /// reads the file.
     fn bundle(&self, include_secrets: bool) -> Result<Value, AppError> {
@@ -218,12 +231,11 @@ impl<'app> SettingsBundle<'app> {
                 files.insert(file.name.to_string(), json!({"kind": "text", "content": Self::read_text(&file.path)}));
                 continue;
             }
-            let mut data = self.current(&file)?;
-            if let Some(unread) = self.app.admin.store().unread().filter(|_| file.name == Self::ADMIN) {
-                files
-                    .insert(file.name.to_string(), json!({"kind": "json", "content": null, "omitted": unread.refusal().message}));
+            if let Some(unread) = self.unread(file.name) {
+                files.insert(file.name.to_string(), Self::omitted(&unread));
                 continue;
             }
+            let mut data = self.current(&file)?;
             if !include_secrets && (file.name == Self::ADMIN || file.name == Self::PROXIES) {
                 data = data.map(|data| {
                     let (out, hits) = Self::redacted(file.name, data);

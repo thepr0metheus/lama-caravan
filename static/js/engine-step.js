@@ -47,9 +47,14 @@ export class EngineStep {
   }
   /** The owner's note of engine `runner` written into the engines' catalog, its one store (issue #52, #279). `put` sends an entry and answers with the
    *  whole catalog as the controller keeps it, which this page draws from then on. An entry states the engine's name with its note, so the one it has
-   *  is sent back as it is; an engine with no entry yet is called there as the page calls it. The answer is a text's (machine-models.js `saveText`). */
+   *  is sent back as it is; an engine with no entry yet is called there as the page calls it. A catalog not read says neither, and a name guessed was
+   *  written over the owner's (issue #772): it is asked for first, and where it does not come nothing is sent. The answer is a text's (machine-models.js
+   *  `saveText`). */
   async writeNote(runner, note, put) {
-    const b = this.builder, row = EngineNote.rowOf(b.engineCatalog, runner) || b.row(runner);
+    const b = this.builder;
+    if (!b.engineCatalog) await b.readOnce(true);
+    if (!b.engineCatalog) throw new Error(t("cwEngineNoteNotSaved"));
+    const row = EngineNote.rowOf(b.engineCatalog, runner) || b.row(runner);
     const name = row ? EngineGroups.label(row) : b.engines().find((card) => card.runner === runner)?.named.engine || runner;
     const { engines } = await put({ id: runner, name, note });
     if (Array.isArray(engines)) b.engineCatalog = engines;

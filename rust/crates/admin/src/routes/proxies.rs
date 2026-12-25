@@ -86,7 +86,8 @@ impl ProxyRoutes {
                 |raw| String::from_utf8_lossy(&raw).into_owned(),
             )
         } else {
-            String::new()
+            // No file at a first start, and one that was there and is gone, which is no empty one (#769).
+            app.proxies.look().unread.map_or_else(String::new, |unread| format!("({}: {})", path.display(), unread.why))
         };
         h.ok(&json!({"ok": true, "path": path.to_string_lossy(), "content": content}));
         Ok(())

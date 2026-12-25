@@ -1,3 +1,4 @@
+import { BOARD_CLOCK } from "./board-clock.js";
 import { BoardView } from "./board-view.js";
 import { MACHINE_PICK, MachineHead, MachineMap, MachineSide } from "./machine-head.js";
 import { MachineCpu } from "./machine-cpu.js";
@@ -8,7 +9,7 @@ import { MACHINE_MODELS } from "./machine-models.js";
 import { CellCalls } from "./cell-call.js";
 import { CellOutput } from "./cell-output.js";
 import { nodeTelemetryRowsHtml } from "./charts.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 import { CELL_STOP_HOLD, _reservingCells, topologyHost } from "./remote-cells.js";
 import { EngineGate } from "./engine-gate.js";
 import { state, topology, ui } from "./state.js";
@@ -144,6 +145,8 @@ export class MachineLane {
       cells: MACHINE_PICK.cells, chosen: MACHINE_PICK.cellId, side, plan: MACHINE_PLAN, launch,
       // The groups beside the lanes are drawn from the reading the polling holds, together with the state of the operator's controls.
       groups: ON_DEMAND.list(n),
+      // The runs and the stops of its assemblies are timed by the controller, and so is how long ago they were.
+      when: { lang, now: BOARD_CLOCK.now() * 1000 },
       // What each cell answers now: its server's count and speed, and the requests waiting in its model's queue, by the monitor's rows.
       calls: CellCalls.of(n.servers, { agents: ui.latestSystemMonitor?.latest?.agentProxies?.agents ?? null, pools: topology?.pools,
                                        outputOf: (cellId) => CellOutput.of(cellId), now: Date.now(),

@@ -5,11 +5,11 @@
 use super::AllRoutes;
 use crate::app::App;
 use crate::models::moves::runner::MoveRunner;
-use crate::store::reading::Unread;
 use crate::store::topology::Topology;
 use crate::tests::{HandClock, TestApp, TestFolder};
 use crate::web::access::{Access, RouteAccess};
 use crate::web::{RouteTable, server::ServedOnce};
+use files::Unread;
 use rules::AutostartRecovery;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -280,8 +280,13 @@ fn a_load_that_brings_no_settings_document_says_that_the_refusals_stay() {
     let part = json!({"model-catalog": {"kind": "json", "content": {"endpoints": {}}}, "admin-state": {"kind": "json", "content": null}});
     for dry in [true, false] {
         let said = stand.load(&part, dry);
-        assert_eq!((&said["ok"], &said["stillUnread"]["key"]), (&json!(true), &json!(Unread::KEY)), "dry {dry}: {said}");
-        assert_eq!(said["stillUnread"]["params"]["file"], "admin.json", "dry {dry}: {said}");
+        assert_eq!((&said["ok"], said["stillUnread"].as_array().map(Vec::len)), (&json!(true), Some(1)), "dry {dry}: {said}");
+        let left = &said["stillUnread"][0];
+        assert_eq!(
+            (&left["key"], &left["params"]["file"], &left["part"]),
+            (&json!(Unread::KEY), &json!("admin.json"), &json!("admin-state")),
+            "{said}"
+        );
         stand.untouched("a load of another part leaves the file that did not read");
         assert_eq!(stand.asked("/api/model-notes", json!({})).0, 409, "dry {dry}");
     }

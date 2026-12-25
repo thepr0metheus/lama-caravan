@@ -12,14 +12,25 @@ impl<'app> ProxiesConfig<'app> {
         json!({"id": format!("cb:{id}"), "label": format!("☁ {name}"), "target": format!("pool:{id}"), "upstreamType": "cloud", "providerId": id})
     }
 
-    /// Outputs are AUTO-derived from the available providers; whether anything changed.
+    /// The pools the routers hold: each has the same ones, and one made a moment ago none yet.
+    fn pools_held(routers: &[Value]) -> Vec<Value> {
+        let of_pool = |row: &Value| row.get("upstreamType").and_then(Value::as_str) == Some("cloud");
+        let held =
+            routers.iter().map(|router| Coerce::list(router.get("outputs")).into_iter().filter(of_pool).collect::<Vec<_>>());
+        // absent-ok: with no router no pool is held.
+        held.max_by_key(Vec::len).unwrap_or_default()
+    }
+
+    /// Outputs are AUTO-derived from the available providers; whether anything changed. While nobody has read the `pools` they are those the routers
+    /// hold: out of an empty list the routers would lose them, and one whose default is a pool would get a machine's model for it, all of it saved in
+    /// the clients' file (issue #769).
     pub fn sync_router_outputs(
         routers: &mut [Value],
-        pools: &[Value],
+        pools: Option<&[Value]>,
         engine_outputs: &[Value],
         machine_outputs: &[Value],
     ) -> Result<bool, AppError> {
-        let cloud: Vec<Value> = pools.iter().map(Self::pool_output).collect();
+        let cloud = pools.map_or_else(|| Self::pools_held(routers), |pools| pools.iter().map(Self::pool_output).collect());
         let raw = engine_outputs.iter().cloned().chain(machine_outputs.iter().cloned()).chain(cloud);
         let desired = raw.map(|row| RouterDsl::output(&row)).collect::<Result<Vec<_>, _>>()?;
         let ids: BTreeSet<String> = desired.iter().map(|row| Coerce::text(row.get("id"))).collect();

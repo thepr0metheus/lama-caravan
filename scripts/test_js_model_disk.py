@@ -196,8 +196,8 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
 {
   const unset = draw(FACTS);
   pin(row(unset, "node-cache-work").includes("mdisk-row--bad") && row(unset, "node-cache-work").includes('data-t-state="unset"')
-      && unset.includes("Not chosen: the engines that need it do not start until a folder is chosen") && unset.includes('data-cache-work="h1"') && unset.includes(">Choose…</button>"),
-      "none chosen: the row is red, says the engines that need it do not start, and offers Choose…");
+      && unset.includes("Not chosen: until a folder is chosen, the engines that need it do not start and on-demand groups do not answer") && unset.includes('data-cache-work="h1"') && unset.includes(">Choose…</button>"),
+      "none chosen: the row is red, says the engines that need it do not start and the groups do not answer, and offers Choose…");
   pin(!unset.includes("data-cache-work-remove"), "negative: nothing chosen, nothing to remove");
   pin(unset.includes('data-t="node-cache-work-fast" data-t-id="h1">Choose a folder on an SSD: while it answers, the engine reads its model here at random; on an HDD it stalls.</span>'),
       "none chosen: the moment of choosing says what to choose — a fast disk");
@@ -398,10 +398,10 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
   reset();
   globalThis.__fetchReply[WORK] = { ok: true, result: { ok: true, dir: "/home/u/llama-model-cache", chosen: false, removed: 3, freedBytes: 2 * GB } };
   await ModelCacheLine.removeWork("h1", refresh);
-  eq(asked[0].message, "On Box, the engines' models and what the assemblies made in /mnt/nvme/ssd-cache (2.00 GiB) are deleted, and the engines that need it do not start until a folder is chosen again. The folder itself and anything else in it stay. " + KEEPS,
+  eq(asked[0].message, "On Box, the models of the engines and of on-demand groups and what the assemblies made in /mnt/nvme/ssd-cache (2.00 GiB) are deleted. Until a folder is chosen again, the engines that need it do not start and on-demand groups do not answer. The folder itself and anything else in it stay. " + KEEPS,
      "⟦close⟧ by the SSD cache asks first, naming what goes — the engines' models too — and that the engines that need it stop starting");
   eq(sent(), [{ path: WORK, body: { hostId: "h1", path: "", how: "delete" } }], "yes: the folder is removed");
-  eq(spoken, ["Box has no SSD cache folder: the engines that need it do not start until one is chosen · Freed 2.00 GiB · files deleted: 3"], "and the operator is told the engines wait");
+  eq(spoken, ["Box has no SSD cache folder: until one is chosen, the engines that need it do not start and on-demand groups do not answer · Freed 2.00 GiB · files deleted: 3"], "and the operator is told the engines and the groups wait");
   reset();
   globalThis.__fetchReply[WORK] = KEPT;
   await ModelCacheLine.removeWork("h1", refresh);
@@ -470,6 +470,15 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
       if (key in want && holes(m[key]) !== want[key]) wrong.push(`${lang}.${key}: ${holes(m[key])}`);
     }
   }
+  // #772. The folder keeps the models of on-demand groups too: whoever removes it, or sees that none is chosen, reads what becomes of the groups.
+  const groups = { ru: "групп[аы]? по запросу", en: "on-demand groups", de: "Gruppen nach Bedarf", es: "grupos bajo demanda", ar: "مجموعات عند الطلب", zh: "按请求的组" };
+  const silent = [];
+  for (const lang of langs) {
+    const m = (await import(`../static/js/i18n/${lang}.js`)).default;
+    for (const [key, times] of [["modelDiskWorkRemoveHelp", 2], ["modelDiskWorkRemoveConfirm", 2], ["modelDiskWorkRemoved", 1], ["modelDiskWorkUnset", 1]])
+      if ((m[key].match(new RegExp(groups[lang], "g")) || []).length !== times) silent.push(`${lang}.${key}`);
+  }
+  eq(silent, [], "the groups are named in every language: what is deleted of theirs, and that they answer nobody until a folder is chosen");
   eq(lacking, [], `all ${keys.length} words exist in all ${langs.length} languages`);
   eq(wrong, [], "every language fills the holes the code fills, and no other");
   eq(same, [], "no language is left with the English text");
@@ -725,11 +734,13 @@ eq(sent()[1], {path: "/api/topology/client-llama/cache-work-delete", body: {host
   pin(plan.accepts(yes,plan.request()) && plan.accepts(no,{...plan.request(),needBytes:240*GB}),"both outcomes are typed and match the chosen disk");
   for (const change of [{disk:{...disk,mount:"/elsewhere"}},{missingBytes:null},{possible:false},{removeCount:0},{candidates:[{}]},{candidateBytes:null}])
     pin(!plan.accepts({...yes,...change},plan.request()),"never promise a partial or stale estimate");
-  const actions = new DiskActions({}, {refresh});
-  const outcome = actions.outcome(yes,shelf);
-  pin(outcome.startsWith("⟦done⟧ ") && actions.outcome(no,shelf).startsWith("⟦warn⟧ "), "distinct symbols for a fit and a shortfall");
+  const { DiskOutcome } = await import("../static/js/disk-outcome.js");
+  const names = {"box:c1":"acme/Finch · Q8_0","bay:c2":"Tern <9B> (Bay)","box:c3":"acme/Finch · Q8_0"};
+  const actions = new DiskActions({}, {refresh,name:(mark)=>names[mark]});
+  const said = (answer) => new DiskOutcome(answer,shelf).html(), outcome = said(yes);
+  pin(outcome.startsWith("⟦done⟧ ") && said(no).startsWith("⟦warn⟧ "), "distinct symbols for a fit and a shortfall");
   pin(/^⟦done⟧ <bdi>[^<]*22\.1 GiB[^<]*<\/bdi>/.test(outcome) && outcome.indexOf("Old/q/first") < outcome.indexOf("Old/r/next"),"use scout order, show remaining bytes");
-  pin(actions.outcome(no,shelf).includes("37.9 GiB") && !actions.outcome(no,shelf).includes(en.diskRemoval),"negative estimate promises no removals");
+  pin(said(no).includes("37.9 GiB") && !said(no).includes(en.diskRemoval),"negative estimate promises no removals");
   // #763. Why a copy goes out of its turn, and every copy that does not match the library: what lies there, and what becomes of it.
   {
     const lone = (file,library,word,more={}) => ({shelf:"work",file,bytes:GB,library,word,neededBy:[],inUse:false,...more});
@@ -738,17 +749,20 @@ eq(sent()[1], {path: "/api/topology/client-llama/cache-work-delete", body: {host
       lone("Lost/q/needed","none","needed",{neededBy:["box:c1","bay:c2"]}), lone("Lost/q/moved","none","moved"),
       lone("Lost/q/doubt","none","unknown"), lone("Lost/q/later","none","a word of a later scout"),
       lone("Lost/q/busy","none","goes-first",{inUse:true}), lone("Lost/<q>/odd","none","waits")]};
-    const html = actions.outcome(told,shelf);
+    const html = said(told);
     const rowOf = (file) => html.split("<li>").filter((row) => row.includes(`>${file}<`)).at(-1);
     // Each part keeps its own direction: beside Arabic words a number went to the far end of the line, away from its GiB.
     pin(html.includes(`Old/q/first</bdi> · <bdi>${en.diskWork}</bdi> · <bdi>17.5 GiB</bdi> · <bdi>${en.diskOtherFile}</bdi></li>`),"the reason stands in the row of the copy that goes");
     pin(html.includes(`Old/r/next</bdi> · <bdi>${en.modelCacheHead}</bdi> · <bdi>21.6 GiB</bdi></li>`),"an ordinary copy goes by its turn, with no reason beside it");
     for (const [why,word] of [["partial",en.cacheQuantIncomplete],["gone",en.diskNoFile]])
-      pin(actions.outcome({...yes,candidates:[{...candidates[0],why},candidates[1]]},shelf).includes(`<bdi>17.5 GiB</bdi> · <bdi>${word}</bdi></li>`),`${why}, in words`);
+      pin(said({...yes,candidates:[{...candidates[0],why},candidates[1]]}).includes(`<bdi>17.5 GiB</bdi> · <bdi>${word}</bdi></li>`),`${why}, in words`);
     pin(html.includes(`<bdi>${en.diskUnpaired}</bdi> · <bdi>8</bdi> · <bdi>9 GiB</bdi></summary>`),"how many copies do not match the library, and what they take");
     pin(rowOf("Old/q/first").includes(en.diskOtherFile) && rowOf("Old/q/first").includes(en.diskGoesFirst),"another file in its place");
     pin(rowOf("Lost/q/waits").includes(en.modelCacheHead) && rowOf("Lost/q/waits").includes(en.diskNoFile) && rowOf("Lost/q/waits").includes(en.diskWaits),"no file, and it stays for now");
     pin(rowOf("Lost/q/needed").includes(`${en.diskNeeded}: <bdi dir="ltr">box:c1, bay:c2</bdi>`),"the assemblies it stays for");
+    // #772. A person knows an assembly by its name, not by «machine:number».
+    const named = actions.outcome({answer:{...told,unpaired:[lone("Lost/q/needed","none","needed",{neededBy:["box:c1","bay:c2","box:c3"]})]},held:shelf},shelf).html();
+    pin(named.includes(`${en.diskNeeded}: <bdi dir="ltr">acme/Finch · Q8_0, Tern &lt;9B&gt; (Bay)</bdi>`),"by the names the page knows them by, two of one name said once");
     pin(rowOf("Lost/q/moved").includes(en.diskMoved) && !rowOf("Lost/q/moved").includes(en.diskWaits),"it stays by its namesake");
     pin(["doubt","later"].every((name) => rowOf("Lost/q/"+name).includes(en.diskUnsure)),"a doubt, and a word this page does not know, promise nothing");
     pin(rowOf("Lost/q/busy").includes(en.diskProtected) && !rowOf("Lost/q/busy").includes(en.diskGoesFirst),"a copy in use does not go");
@@ -756,10 +770,10 @@ eq(sent()[1], {path: "/api/topology/client-llama/cache-work-delete", body: {host
     pin(html.includes(`<bdi>${en.diskUntold.replace("{n}","3")}</bdi>`),"the copies nobody could tell of are counted, not left out");
     const begun = html.indexOf(`<bdi>${en.diskAlike.replace("{n}","2")}</bdi>`);
     pin(begun > html.indexOf("Lost/q/busy"),"and under the list, those it may lack: only their beginning was read");
-    const saysNothing = (said) => [en.diskUnpaired,en.diskAlike,en.diskUntold].every((words) => !said.includes(words.split("{n}")[0]));
-    pin(saysNothing(actions.outcome({...told,alike:0,unknown:0,unpaired:[]},shelf)),"nothing to say, nothing said");
+    const saysNothing = (html) => [en.diskUnpaired,en.diskAlike,en.diskUntold].every((words) => !html.includes(words.split("{n}")[0]));
+    pin(saysNothing(said({...told,alike:0,unknown:0,unpaired:[]})),"nothing to say, nothing said");
     pin(saysNothing(outcome),"a scout of before says nothing of them");
-    pin(actions.outcome({...told,unknown:0,unpaired:[]},shelf).includes(en.diskAlike.split("{n}")[0]),"an empty list may lack them too");
+    pin(said({...told,unknown:0,unpaired:[]}).includes(en.diskAlike.split("{n}")[0]),"an empty list may lack them too");
   }
   const input = {value:"/target",isConnected:true};
   actions.shelf = () => shelf;
@@ -809,6 +823,74 @@ eq(sent()[1], {path: "/api/topology/client-llama/cache-work-delete", body: {host
   const partial = {...facts,inventory:[{name:"New/A",files:["New/A/model.tmp"],bytes:1,complete:false}]};
   eq(new DiskPlan({...source,line:ModelCacheLine.of(node(partial))}).request(),null,"unfinished transfer has no confirmed additional bytes");
   eq(new DiskPlan({...source,line:ModelCacheLine.of(node({...facts,copies:{files:[file]}}))}).request(),null,"copies without a ledger prove no ownership");
+  // #772. The free space moves with every report of a machine, and the answer to «Check space» went with it. It stays while it is true: a report that
+  // changes what it says takes it off, and its figures are of the disk as it is now.
+  {
+    const PREVIEW = "/api/topology/client-llama/cache-work", MIB = 2 ** 20, big = "New/B/model.gguf";
+    const copy = (file,bytes,more={}) => ({name:file.slice(0,file.lastIndexOf("/")),files:[file],bytes,complete:true,loading:false,inUse:false,held:false,...more});
+    const first = copy("Old/q/first",candidates[0].bytes), next = copy("Old/r/next",candidates[1].bytes), busy = copy("Live/q/main",5*GB,{inUse:true});
+    const start = {...facts,copies:{files:[...next.files,...busy.files]},inventory:[next,busy],modelsBytes:30*GB,madeBytes:0,
+      work:{dir:"/data/work",chosen:true,disk,inventory:[first],modelsBytes:18*GB,madeBytes:0}};
+    const pick = (main,runner=source.runner) => ({runner,file:main,config:{main},cacheModels:true});
+    const box = () => ({innerHTML:"",textContent:"",classList:{toggle(){}},contains:()=>false,querySelectorAll:()=>[]});
+    // The drawer «Disk» open on a machine's page, and «Check space» pressed. `report` is what the machine's next report changes, `says` what stands by the button.
+    const opened = async (answer, {facts=start,picked=pick(file)} = {}) => {
+      const parts = Object.fromEntries(["disk-check","disk-result","disk-count","disk-volumes","work-inventory"].map((name) => [`[data-${name}]`,box()]));
+      const root = {dataset:{diskHost:"h1"},closest:()=>root,querySelector:(css)=>parts[css]};
+      const now = {facts,picked};
+      const page = new DiskActions({querySelector:()=>root,activeElement:null},{disk:()=>ModelDisk.of(node(now.facts)),source:()=>now.picked,refresh,
+        library:()=>({rows:[...source.rows,{path:big,size:240*GB}],artifacts:[]})});
+      const report = (more) => { now.facts = {...now.facts,...more}; DiskActions.page = page; DiskActions.patch({querySelector:()=>root},ModelDisk.of(node(now.facts))); };
+      reset();globalThis.__fetchReply[PREVIEW] = answer;
+      await page.check();
+      return {page,now,report,says:()=>parts["[data-disk-result]"].innerHTML.split("</strong>")[1]};
+    };
+    const free = (freeBytes,more={}) => ({disk:{...disk,freeBytes,...more},work:{...start.work,disk:{...disk,freeBytes,...more}}});
+    const idle = `⟦info⟧ <bdi>${en.diskPolicy}</bdi>`;
+    const fits = await opened(yes);
+    pin(fits.says().includes("22.1 GiB") && fits.says().includes("Old/q/first"),"the answer of the check stands by the button");
+    fits.report(free(disk.freeBytes-8*MIB));
+    pin(fits.says().includes("22.1 GiB") && fits.says().includes("Old/r/next"),"a report with 8 MiB less leaves the answer where it stands");
+    fits.report(free(disk.freeBytes-2*GB));
+    pin(fits.says().includes("39 GiB") && fits.says().includes("20.1 GiB"),"and its figures are of the disk as it is now");
+    const short = await opened(no,{picked:pick(big)});
+    short.report(free(disk.freeBytes+37*GB));
+    pin(short.says().startsWith("⟦warn⟧ ") && short.says().includes("40 GiB") && short.says().includes("0.9 GiB"),"an answer that it does not fit stays as well, with what lacks now");
+    const room = {...yes,disk:{...disk,device:"d",freeBytes:400*GB},requiredBytes:0,candidates:[],candidateBytes:0,removeCount:0,remainingBytes:200*GB};
+    for (const [why,more,asked=yes,where] of [["these copies make no room any more",free(disk.freeBytes-3*GB)],["fewer copies are enough by now",free(disk.freeBytes+20*GB)],
+      ["nothing has to go any more",free(disk.freeBytes+40*GB)],["it fits by now",free(disk.freeBytes+38*GB),no,{picked:pick(big)}],
+      ["another disk stands at this place",free(disk.freeBytes,{device:"e"}),room,{facts:{...start,...free(disk.freeBytes,{device:"d"})}}],
+      ["a copy of the list is gone",{work:{...start.work,inventory:[],modelsBytes:0}}],["a copy of the list is in use",{work:{...start.work,inventory:[{...first,inUse:true}]}}],
+      ["a copy that was in use is free",{inventory:[next,{...busy,inUse:false}]}]]) {
+      const at = await opened(asked,where);
+      pin(at.says() !== idle,"an answer to take off: "+why);
+      at.report(more);
+      eq(at.says(),idle,"negative: "+why+", and the answer goes");
+    }
+    fits.now.picked = pick(big);
+    fits.page.sync();
+    eq(fits.says(),idle,"negative: another file is picked, and the answer goes");
+    // The scout measures the disk for its answer: a model deleted since the page's last report is counted already.
+    const fresh = await opened({...yes,disk:{...disk,freeBytes:213*GB},requiredBytes:7*GB,candidates:[candidates[0]],candidateBytes:candidates[0].bytes,removeCount:1,remainingBytes:30.5*GB});
+    pin(fresh.says().includes("7 GiB") && fresh.says().includes("30.5 GiB"),"the answer's own reading of the disk is newer than the page's");
+    fresh.report(free(213*GB));
+    pin(fresh.says().includes("30.5 GiB"),"and the report that comes after says the same");
+    // What stands there for an answer goes with its reason, not with the free space.
+    const loading = copy("New/C/model.gguf",GB,{complete:false,loading:true});
+    const refused = await opened({__status:409,error:"a model transfer is in progress"},{facts:{...start,inventory:[next,busy,loading]}});
+    refused.report({...free(disk.freeBytes-GB),inventory:[next,busy,{...loading,bytes:2*GB}]});
+    pin(refused.says().includes(en.diskBusy),"a scout that brings a model is busy for as long as it brings it");
+    refused.report({inventory:[next,busy,{...loading,complete:true,loading:false}]});
+    eq(refused.says(),idle,"negative: the model is here, and the scout is not busy any more");
+    const blind = await opened(yes,{facts:{...start,...free(null)}});
+    blind.report({modelsBytes:31*GB});
+    pin(blind.says().includes(en.diskNoReading) && !sent().length,"a disk nobody measured is asked of nobody, and the page says so for as long as it is");
+    blind.report(free(disk.freeBytes));
+    eq(blind.says(),idle,"negative: the disk is measured, and the reason is gone");
+    const unsized = await opened(yes,{facts:{...start,...free(null)},picked:pick("New/unsized/model.gguf")});
+    unsized.report(free(disk.freeBytes));
+    eq(unsized.says(),idle,"negative: another reason stands in its way by now, and the first one is not said of it");
+  }
 }
 
 for (const why of pass) console.log("  ok  " + why);

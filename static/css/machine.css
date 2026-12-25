@@ -493,16 +493,18 @@
 
 /* Keep the board monitor's label box and panel anchor (#491, #671). A low window shortens the labels.
    The longest translation can grow when the viewport fits the extra height. */
-html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width: min(465px, calc(100vw - 42px)); }
+html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width: 465px; }
 /* «Assemblies» open lies over the end of the lanes: the words of the RAM limits end where it begins (#653). It stands 33 px off the window's edge, by its
    label; the lanes end 38 px off it, and their figures stand after the bar. */
 @media (min-width: 1101px) {
   html:has(#machine-edge-builds[data-open]) .ui-lane-under {
     inset-inline-end: calc(33px + var(--machine-builds-width) - 38px - var(--ui-s3) - var(--metric-width)); }
 }
+/* As wide as the window without its scrollbar: a panel counts its room by the drawer, the tab's 34 px and 9 px of the page beside it. `100vw` counts the
+   scrollbar too: where that takes place, a panel stood past the left edge of a narrow window (#772). A tab keeps the width of its label. */
 .machine-drawer {
   --machine-drawer-top: clamp(104px, 18dvh, 165px);
-  top: var(--machine-drawer-top);
+  top: var(--machine-drawer-top); left: 0; justify-items: end;
 }
 /* All panels hang off the drawer, not off their tab: the tabs stand one under another, and a panel anchored to its own tab would
    start at that tab's height, so the lower one would open lower than the higher. */
@@ -528,7 +530,7 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
 .machine-panel-head { display: flex; align-items: center; justify-content: space-between; flex: none; margin-bottom: var(--ui-s2);
   font: 650 var(--ui-fs-body)/1.3 var(--ui-font); }
 .machine-panel-head button { width: 32px; height: 32px; padding: 0; color: inherit; }
-.machine-drawer .machine-builds { width: min(430px, calc(100vw - 42px)); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+.machine-drawer .machine-builds { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
 .machine-dragging:not(.machine-from-builds) .machine-drawer .machine-builds {
   --start: max(var(--map-bottom, 0px), var(--machine-drawer-top));
   top: calc(var(--start) - var(--machine-drawer-top));
@@ -581,7 +583,7 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
   .machine-build { grid-column: 1; grid-row: 2; border-bottom: 0; align-content: start; }
 }
 /* The model disk drawer (#695). The list grows in the drawer's own scroll area. */
-.machine-drawer .edge-panel:has(.disk-shelf) { width: min(760px, calc(100vw - 42px)); padding: var(--ui-s3); }
+.machine-drawer .edge-panel:has(.disk-shelf) { width: min(760px, calc(100% - 34px - 9px)); padding: var(--ui-s3); }
 .disk-shelf { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-s3); min-width: 0; color: var(--ui-text);
   font: 500 var(--ui-fs-row)/1.45 var(--ui-font); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .disk-shelf :is(button,input,select,summary):focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
@@ -1078,7 +1080,7 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
 
 /* A fixed notice leaves the row under the pointer in place, including in a scrolled list. */
 .on-demand-drop-notice {
-  position: fixed; z-index: 3; top: 35dvh; right: 480px; width: min(400px, calc(100vw - 496px));
+  position: fixed; z-index: 3; top: 35dvh; right: 480px; width: min(400px, calc(100% - 496px));
   max-height: 60dvh; overflow: auto; overscroll-behavior: contain;
   display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--ui-s2);
   padding: var(--ui-s3); border-radius: var(--ui-r2); border: 1px solid var(--ui-bad);
@@ -1091,12 +1093,12 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
 .machine-dragging .on-demand-drop-notice { pointer-events: none; }
 .machine-dragging:has(.on-demand-drop-notice) .machine-drag-tag { visibility: hidden; }
 @media (max-width: 800px) {
-  .on-demand-drop-notice { top: 8px; right: 42px; width: calc(100vw - 52px); max-height: 45dvh; }
+  .on-demand-drop-notice { top: 8px; right: 42px; width: calc(100% - 52px); max-height: 45dvh; }
 }
 
 /* #733. The search field stays outside the scrolling machine list. */
 .machine-drawer .machine-builds {
-  width: var(--machine-builds-width); max-height: min(810px, calc(100dvh - var(--machine-drawer-top) - 16px));
+  width: min(var(--machine-builds-width), calc(100% - 34px - 9px)); max-height: min(810px, calc(100dvh - var(--machine-drawer-top) - 16px));
   padding: var(--ui-s4); background: var(--ui-well); color: var(--ui-text);
 }
 .machine-builds .machine-panel-head { gap: var(--ui-s2); margin-bottom: var(--ui-s2); }
@@ -1166,7 +1168,7 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
 .machine-builds [data-build-phase]:is([data-build-phase="error"],[data-build-phase="failed"],[data-build-phase="broken"]) i { background: var(--ui-bad); }
 /* #737. A row says its state with the dot alone: one nobody knows may not look stopped. */
 .machine-builds [data-build-phase="unknown"] i { border: 2px dotted var(--ui-muted); }
-.machine-builds .build-text { min-width: 0; }
+.machine-builds .build-text { min-width: 0; overflow-x: clip; }
 .machine-builds .build-first { gap: var(--ui-s1); }
 .machine-builds .build-name, .machine-builds .build-meta, .machine-builds .build-data { overflow: hidden; text-overflow: ellipsis; }
 .machine-builds .build-name { font: 600 var(--ui-fs-body)/1.35 var(--ui-font); }
@@ -1175,6 +1177,14 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
   padding-inline: var(--ui-s1); border-radius: var(--ui-r1); }
 .machine-builds .build-number { color: var(--ui-text); background: var(--ui-well); }
 .machine-builds .build-meta { display: block; color: var(--ui-muted); font: 450 var(--ui-fs-label)/1.6 var(--ui-font); }
+/* #737. The author of a build of a group and the time it works. The two that do not fit one line stand on two, the time whole under the author. The point
+   between them belongs to the place before each: at the head of a line that place lies past the edge and is cut off, and no line begins with a point. */
+.machine-builds .build-meta:has(> span) { display: flex; flex-wrap: wrap; margin-inline-start: -13px; }
+.machine-builds .build-meta > span { position: relative; padding-inline-start: 13px; }
+.machine-builds .build-meta > span::before { content: "·"; position: absolute; inset-inline-start: 0; width: 13px; text-align: center; }
+.machine-builds .build-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.machine-builds .build-when { font-variant-numeric: tabular-nums; white-space: normal; }
+.machine-builds .build-when.is-running time { color: var(--ui-text); font-weight: 600; }
 .machine-builds .build-data { text-align: end; max-width: 98px; }
 .machine-builds .build-data .ui-legend-figure { font: 600 var(--ui-fs-body)/1.4 var(--ui-font); color: var(--ui-text); }
 .machine-builds .build-line .on-demand-list-model { display: none; }

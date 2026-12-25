@@ -22,6 +22,7 @@ pub mod health;
 pub mod hf;
 pub mod journal;
 pub mod launch_sets;
+pub mod machine_runs;
 pub mod model_fits;
 pub mod models;
 pub mod on_demand;
@@ -77,6 +78,7 @@ impl AllRoutes {
             engine_installs::EngineInstallRoutes::ROUTES,
             cells::CellRoutes::ROUTES,
             on_demand::OnDemandRoutes::ROUTES,
+            machine_runs::MachineRunRoutes::ROUTES,
             topology::TopologyRoutes::ROUTES,
             pools::PoolRoutes::ROUTES,
             cloud::CloudRoutes::ROUTES,
@@ -90,6 +92,10 @@ impl AllRoutes {
     }
 }
 
+#[cfg(not(feature = "half_one"))]
+#[cfg(test)]
+#[path = "unread_lists/tests.rs"]
+mod unread_lists;
 #[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 #[path = "unread_settings/tests.rs"]

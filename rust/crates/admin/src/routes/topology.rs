@@ -428,20 +428,15 @@ mod tests {
     }
 
     #[test]
-    fn the_routers_outputs_follow_a_write_and_the_tick_of_a_watched_board() {
+    fn the_routers_outputs_follow_a_write_and_the_tick_whether_a_board_is_open_or_not() {
         let folder = TestFolder::new("topology-outputs-follow");
         let clock = HandClock::at(1000);
         let app = TestApp::with_clock(&folder.path, &[], clock.clone());
         let output = outputs_out_of_line(&app);
+        assert!(!app.board_watch.watched(app.now()), "nobody looks at the board");
         crate::topology::watch::BoardWatch::pass(&app);
-        assert_eq!(
-            outputs_on_disk(&app),
-            [output.clone(), "cb:gone".to_string()],
-            "negative: no board watched, the tick leaves the file alone"
-        );
+        assert_eq!(outputs_on_disk(&app), [output.as_str()], "the tick brings the outputs in line, for the file changed");
         assert_eq!(read_with(&app, "").0, 200);
-        crate::topology::watch::BoardWatch::pass(&app);
-        assert_eq!(outputs_on_disk(&app), [output.as_str()], "a board watched, its tick brings the outputs in line");
         let before = files(&folder.path);
         crate::topology::watch::BoardWatch::pass(&app);
         assert!(files(&folder.path) == before, "negative: outputs in line, a pass of the tick writes nothing");

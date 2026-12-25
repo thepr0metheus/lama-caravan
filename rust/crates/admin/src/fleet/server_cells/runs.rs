@@ -8,9 +8,15 @@
 //! board is open, a minute without. Only while the machine was heard steadily (`HostRecord::liveness`): a run that ended while its machine
 //! was silent, or while this controller did not run, ended at a moment nobody heard, and is kept so — never as the moment its machine came
 //! back. A run heard to begin makes the stop before it no answer any more, until the next stop is heard.
+//!
+//! Since issue #737 the controller keeps a record of every run (`fleet/machine_runs.rs`), and the row of an assembly says its last one by it
+//! (`LastStops`). The slot reckons no end of a process by itself: it takes the one that record says. Its own is the end of a start that came to no
+//! process, which is no run there and a failure here; and its word is the row's where the record knows no run of the assembly, or nothing of the
+//! moment of a later stop: a release that keeps no such record heard it.
 
 use super::*;
 use crate::domain::host::HostRecord;
+use crate::domain::run_lines::End;
 use crate::fleet::start_refusal::StartRefusal;
 
 /// What a report says of a cell's run.
@@ -102,8 +108,15 @@ impl AssemblyRuns {
     }
 
     /// What changed between two reports of machine `host` — `previous` the record before, `report` the new one — kept at `now` in the slots of
-    /// its cells. `ttl`: how long a machine may be silent and still be heard steadily.
-    pub fn follow(topology: &mut Topology, host: &str, previous: &Value, report: &Value, now: i64, ttl: i64) {
+    /// its cells. `ttl`: how long a machine may be silent and still be heard steadily. `over`: how the runs that this report no longer names ended,
+    /// by their cells.
+    pub fn follow(
+        topology: &mut Topology,
+        host: &str,
+        (previous, report): (&Value, &Value),
+        (now, ttl): (i64, i64),
+        over: &BTreeMap<String, End>,
+    ) {
         let (before, after) = (Self::heard(previous), Self::heard(report));
         // The stop's moment is this report's while the report before it was heard in time; else it is the moment its machine came back.
         let steady = HostRecord::liveness(previous, now, ttl).0 == "online";
@@ -135,9 +148,10 @@ impl AssemblyRuns {
                 runs.insert("state".to_string(), json!("running"));
                 runs.shift_remove("stoppedAt");
             }
-            if ended && steady {
+            let stopped = over.get(cell).map_or(steady.then_some(now), |end| end.heard.then_some(end.at));
+            if let Some(at) = stopped.filter(|_| ended) {
                 runs.insert("state".to_string(), json!("stopped"));
-                runs.insert("stoppedAt".to_string(), json!(now));
+                runs.insert("stoppedAt".to_string(), json!(at));
             } else if ended {
                 runs.insert("state".to_string(), json!("lost"));
                 runs.shift_remove("stoppedAt");

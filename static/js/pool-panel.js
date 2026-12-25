@@ -57,6 +57,7 @@ export class RowPhrase {
 
   get account() {
     const { step, levels } = this, { account, reason, next } = step;
+    if (account.credentialUnread) return RowPhrase.passed(t("pbWhyKeysUnread"));
     if (!account.hasCredential) return RowPhrase.passed(t(PoolCards.subscription(account) ? "pbWhyNoSignIn" : "pbWhyNoKey"));
     if (step.refused) return RowPhrase.passed(t(RowPhrase.REFUSALS[reason] || "pbWhyDeaf"));
     if (reason === "switch") return t(next ? "pbSayLowNext" : "pbSayLow");

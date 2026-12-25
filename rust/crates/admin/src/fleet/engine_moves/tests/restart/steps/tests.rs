@@ -263,3 +263,67 @@ fn silence_is_the_report_deadline_and_a_return_needs_a_fresh_drain() {
         }
     }
 }
+
+/// The proxy goes by the clients' file: while the restart's hold is not in it the requests still come, and the model they go to is not stopped, whether
+/// the file broke before the hold or after it (issue #769).
+#[test]
+fn a_restart_stops_nobody_until_its_hold_is_in_the_clients_file() {
+    use crate::topology::RouterOutputs;
+    for held_before in [false, true] {
+        let yard = Yard::running(&format!("turn-unwritten-{held_before}"));
+        let (machine, mut seen) = (Machine::new(), BTreeMap::new());
+        let file = yard.app.proxies.path();
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, r#"{"routes": []}"#).unwrap();
+        let mut second = || {
+            yard.clear_demand();
+            yard.step(&machine, &mut seen);
+            yard.job().phase
+        };
+        assert_eq!(second(), "draining", "its turn came");
+        if held_before {
+            assert_eq!(second(), "draining", "its hold is in the file, and the proxy has a second to see it");
+        }
+        std::fs::write(file, r#"{"routes": [],}"#).unwrap();
+        for _ in 0..30 {
+            yard.clock.pass(1);
+            assert_eq!(second(), "draining");
+        }
+        std::fs::write(file, r#"{"routes": []}"#).unwrap();
+        RouterOutputs::make_good(&yard.app);
+        assert_eq!(second(), "draining", "the hold is in the file since this second");
+        yard.clock.pass(1);
+        assert_eq!((second().as_str(), machine.count()), ("stopping", (0, 0)), "nobody was stopped meanwhile");
+        second();
+        assert_eq!(machine.count(), (1, 0), "negative: once the proxy saw the hold the restart goes on");
+    }
+}
+
+/// A model at work that says nothing of itself leaves the outputs without what it takes, and each tick of the watch assembles them anew. The file is whole
+/// all the same, the restart's hold in it: the restart goes on (issue #769).
+#[test]
+fn a_restart_goes_on_while_its_model_says_nothing_of_itself() {
+    use crate::tests::StandIn;
+    use crate::topology::watch::BoardWatch;
+    let silent = StandIn::serving_at_once(|_| Vec::new());
+    let yard = Yard::running("turn-unsaid");
+    yard.app.admin.saving(|doc| {
+        let mut topology = Topology::of(doc);
+        let machine = &mut topology.hosts()["box"];
+        machine["agentUrl"] = json!(silent.address());
+        machine["ip"] = json!("127.0.0.1");
+    });
+    let (machine, mut seen) = (Machine::new(), BTreeMap::new());
+    let mut second = || {
+        yard.clear_demand();
+        BoardWatch::pass(&yard.app);
+        yard.step(&machine, &mut seen);
+        yard.job().phase
+    };
+    assert_eq!([second(), second()], ["draining"; 2], "its hold is in the file, and the proxy has a second to see it");
+    assert!(yard.app.outputs.unsaid(f64::MAX), "the condition of this test: the model was asked, and said nothing");
+    yard.clock.pass(1);
+    assert_eq!((second().as_str(), machine.count()), ("stopping", (0, 0)));
+    second();
+    assert_eq!(machine.count(), (1, 0));
+}

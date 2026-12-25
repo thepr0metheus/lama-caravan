@@ -54,7 +54,8 @@ globalThis.__timers = []; globalThis.setTimeout = (fn, ms) => { globalThis.__tim
 const realFetch = globalThis.fetch;
 globalThis.fetch = (p, o) => { const full = String(p); const base = full.replace(/\?since=\d+$/, ""); if (!(full in globalThis.__fetchReply) && (base in globalThis.__fetchReply)) globalThis.__fetchReply[full] = globalThis.__fetchReply[base]; return realFetch(p, o); };
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/polling.js").href);
-const mkEl = () => ({ textContent: "", innerHTML: "", value: "", listeners: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }, querySelector(sel) { return sel === ".system-monitor-status" ? (this.status ||= mkEl()) : null; } });
+const classes = (on = new Set()) => ({ add: (one) => { on.add(one); }, remove: (one) => { on.delete(one); }, toggle() {}, contains: (one) => on.has(one) });
+const mkEl = () => ({ textContent: "", innerHTML: "", value: "", listeners: {}, dataset: {}, classList: classes(), addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }, querySelector(sel) { return sel === ".system-monitor-status" ? (this.status ||= mkEl()) : null; } });
 const F = () => globalThis.__fields;
 const calls = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c.method, body: c.body === null ? null : JSON.parse(c.body) }));
 const rec = (name) => (...a) => { globalThis.__calls.push([name, a[0] ?? null]); };
@@ -127,6 +128,36 @@ PINS = [
     })()''', '[[[1,0],[1,1],[2,1],[3,1],[3,2],[3,2]],[[1,0],[1,1],true,true,[1,1]],[[1,1],[2,1],[3,1],[4,2]]]',
      "#754: every mark of Routing is the groups' — a monitor that refuses or hangs keeps nobody from them: they are asked from the next beat on, "
      "once in five seconds; negative: with a monitor that answers nothing is asked twice"),
+    ("machine_groups_beside_the_monitor", "", '''await (async()=>{
+      const {BOARD_VIEW:b}=await import(pathToFileURL(process.env.JS_ROOT+"/board-view.js").href);
+      const fetch=globalThis.fetch, clock=Date.now, latest=st.ui.latestOnDemand, monitor="/api/system-monitor", groups="/api/on-demand/groups";
+      const asked=one=>calls().filter(c=>c.path.startsWith(one)).length;
+      const seen=()=>[asked(monitor),asked(groups),!!st.ui.latestOnDemand?.answer];
+      const settled=async()=>{ for (let turn=0; turn<4; turn++) await new Promise(done=>setImmediate(done)); };
+      const said={};
+      try {
+        b.machine="box"; Date.now=()=>__paceNow;
+        for (const name of ["refreshTopologyMonitor","refreshSystemMonitor"]) {
+          const beat=async ms=>{ __paceNow+=ms; void m[name](); await settled(); return seen(); };
+          const opened=reply=>{ reset(); st.ui.latestOnDemand=null; __fetchReply={[monitor]:reply,[groups]:{groups:[]}}; __stubReturns["topology-render.patchMachinePage"]=rec("patched"); };
+          opened(MON({newestSample:0}));
+          let release;
+          const gate=new Promise(done=>{release=done});
+          globalThis.fetch=(url,opts)=>{ const data=fetch(url,opts); return String(url).startsWith(monitor)?gate.then(()=>data):data; };
+          const late=[await beat(0),m.MONITOR_PACE.inflight,named().includes("patched"),await beat(4000)];
+          release(); await settled();
+          globalThis.fetch=fetch;
+          opened({__status:503,error:"busy"});
+          const refused=[await beat(0),await beat(1000),await beat(4000)];
+          opened(MON({newestSample:0}));
+          said[name]=[late,refused,[await beat(0),await beat(1000),await beat(4000)]];
+        }
+        return said;
+      } finally { globalThis.fetch=fetch; Date.now=clock; b.machine=null; st.ui.latestOnDemand=latest; reset(); }
+    })()''', json.dumps({name: [[[1, 1, True], True, True, [1, 1, True]], [[1, 1, True], [1, 1, True], [2, 2, True]], [[1, 1, True], [2, 1, True], [3, 2, True]]]
+                             for name in ("refreshTopologyMonitor", "refreshSystemMonitor")}, separators=(",", ":")),
+     "#772: a machine's page just opened has its groups while the monitor still thinks, and with a monitor that refuses: they waited for its answer, up to 4 s, and were "
+     "left out with it; negative: they are asked once in five seconds, however the monitor does"),
     ("machine_group_pace", "", '''await (async()=>{
       const {BOARD_VIEW:b}=await import(pathToFileURL(process.env.JS_ROOT+"/board-view.js").href);
       const path="/api/on-demand/groups", full=path+"?hostId=box&transfers=1";
@@ -327,6 +358,13 @@ PINS = [
     ("board_beat_refused_toasts", 'globalThis.__stubReturns["topology-render.refreshTopology"] = async () => { throw new Error("down"); };',
      'await (async () => { await m.refreshLiveState(); return [F().toast.textContent, m.TOPOLOGY_PACE.inflight, calls().length]; })()', '["down",false,0]',
      "negative: отказ чтения топологии — тост, сторож снят, git не спрошен"),
+    ("a_beat_refused_covers_no_answer", 'globalThis.__stubReturns["topology-render.refreshTopology"] = async () => { throw new Error("down"); };',
+     'await (async () => { const { toast } = await import(pathToFileURL(process.env.JS_ROOT + "/utils.js").href); const seen = {};'
+     ' for (const beat of ["refreshLiveState", "refreshRoutingState"]) { F().toast.classList.remove("show"); toast("Сохранено"); const read = async () => { globalThis.__paceNow += 60000; await m[beat](); return F().toast.textContent; };'
+     ' const covered = await read(); F().toast.classList.remove("show"); const said = await read(); toast("Удалено"); seen[beat] = [covered, said, F().toast.textContent, F().toast.classList.contains("show")]; } return seen; })()',
+     '{"refreshLiveState":["Сохранено","down","Удалено",true],"refreshRoutingState":["Сохранено","down","Удалено",true]}',
+     "#772: the answer of a press stays on the screen: a reading nobody pressed for said a second later that the connection is down, in its place. It is said by the "
+     "next failure, once the answer had its time; negative: an answer covers the words of the beat at once"),
     ("checkout_chip_heard_on_return", '',
      '(() => { const ear = () => ({ hidden: true, on: {}, addEventListener(t, fn) { (this.on[t] ||= []).push(fn); } }); const doc = ear(), win = ear();'
      ' const chip = new m.CheckoutChip(); let reads = 0; chip.read = () => { reads += 1; }; chip.bind(doc, win);'

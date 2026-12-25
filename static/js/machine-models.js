@@ -7,6 +7,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // MachineMap also imports this module. Ask it for the cell at drawing time, never at module load.
 import { MachineMap } from "./machine-head.js";
 import { MACHINE_BUILD } from "./machine-build.js";
+import { CELL_CHAT } from "./cell-chat.js";
 import { MachineDrag } from "./machine-plan.js";
 import { RoomScroll } from "./room-scroll.js";
 import { lang, t } from "./i18n.js";
@@ -34,6 +35,7 @@ import { FitHands, FitPicker, ModelFits, ModelFitsReading } from "./model-fits.j
 import { EngineNote } from "./engine-note.js";
 import { Button, Pill, Strip } from "./ui-parts.js";
 import { state } from "./state.js";
+import { TextBoxes } from "./text-boxes.js";
 import { escapeHtml, formatCtxTokens } from "./utils.js";
 /**
  * What the owner chose on the models, and the texts on them. `only` is a filter of FILTERS' ("" is all of them), `query` the words
@@ -73,9 +75,10 @@ export class MachineModelsChoice {
     // How long each text may be, as the controller said it (/api/model-notes `limits`): null is a reading that did not say, and a box of that
     // page puts no limit on its field.
     this.limits = null;
-    // The text being written on this page: which model's, which of the three, what is typed, and whether a save of it is on its way. One box
-    // at a time, as on /models (its `noteEdit`); its words wait for the operator where they were typed until a save or Escape lets them go.
+    // The text being written on this page (text-boxes.js TextBox): one box is open at a time, as on /models (its `noteEdit`), and the ones left for
+    // it with words in them wait in `boxes`.
     this.editing = null;
+    this.boxes = new TextBoxes();
     // The registry rows the engines' names and icons are drawn with, read with the texts from /api/model-notes. Null is a reading not made
     // yet; [] is a reading that found nothing — the two are not the same. The marks of the engine IDs are the page's one reading (`fits`).
     this.engineRows = null;
@@ -272,23 +275,21 @@ export class MachineModelsChoice {
     return false;
   }
 
-  /** The box of `model`'s `field` opened with the words kept there. What is typed waits for a Save or a Cancel, and the box is drawn only for
-   *  the model it was opened for, so words never stand in another model's row and coming back to this one finds them again.
-   *
-   *  All three texts are written here (issue #276; issue #186 asked for the comment alone): `TEXT_MAP` names the map each is kept in, and a
-   *  field the table does not name has no map and no box of it is ever drawn. */
+  /** The box of `model`'s `field` opened with the words kept there. What is typed waits for a Save or a Cancel, in the box left for another one
+   *  too (issue #772), and the box is drawn only for the model it was opened for, so words never stand in another model's row. */
   openText(model, field) {
-    if (this.editing?.model === model && this.editing?.field === field) return false;
-    // The engine's note (issue #279) lives once, with its catalog entry (EngineNote.rows), not in a model-text map: the box opens over the owner's
-    // note as kept there, never over the engine's own default description (which is not the owner's to edit until he writes his).
-    if (field === "engineNote") {
-      this.editing = { model, field, draft: EngineNote.noteOf(EngineNote.rows(this.engineRows, MACHINE_BUILD.engineCatalog), model) ?? "", saving: false };
-      return true;
-    }
-    const map = MachineModelsChoice.TEXT_MAP[field];
-    if (!map) return false;
-    this.editing = { model, field, draft: String(this[map]?.[model] ?? ""), saving: false };
+    const kept = this.keptText(model, field);
+    if (kept === null || (this.editing?.model === model && this.editing?.field === field)) return false;
+    this.editing = this.boxes.turn(this.editing, model, field, kept);
     return true;
+  }
+
+  /** The words the controller keeps of `model`'s `field`, "" for none, null where there is no box to open. The engine's note (issue #279) lives
+   *  once, with its catalog entry: it is the owner's, never the engine's own default description. */
+  keptText(model, field) {
+    if (field === "engineNote") return EngineNote.kept(this.engineRows, MACHINE_BUILD.engineCatalog, model);
+    const map = MachineModelsChoice.TEXT_MAP[field];
+    return map ? String(this[map]?.[model] ?? "") : null;
   }
 
   /** The box let go with nothing sent: what was typed goes, what the controller keeps stays. True when there was a box to let go. */
@@ -343,10 +344,10 @@ export class MachineModelsChoice {
         else delete maps[model];
       }
     }
-    if (this.editing === mine) {
-      // The box that sent these words is still the open one: kept, it has nothing left to say; refused, it waits with its words.
-      if (kept === null) mine.saving = false;
-      else this.editing = null;
+    // Kept, the box that sent these words has nothing left to say, the open one or not; refused, it waits with them.
+    if (mine.answered(text, kept)) {
+      this.boxes.over(mine);
+      if (this.editing === mine) this.editing = null;
     }
     this.redraw();
     notify(kept === null ? String(answer?.error || "") : t(kept ? "mdlNoteSaved" : "mdlNoteGone"));
@@ -944,9 +945,8 @@ export class MachineModels {
    *  settings panel or a scrolled grid is not written under the operator for a word of the path, and a stage written again keeps its scroll.
    *  The block's own tag changed — another assembly shown, or the state of the one being built — it is written whole. */
   patchBuild(root, bindCellControls) {
-    if (this.build.carry || this.map.plan?.dragging) return;
-    const old = root?.querySelector?.('[data-t="machine-build"]');
-    if (!old) return;
+    const old = this.build.carry || this.map.plan?.dragging ? null : root?.querySelector?.('[data-t="machine-build"]');
+    if (!old || CELL_CHAT.page.halfMade(old)) return;
     // A box of a model text being typed in (issue #186) is written again with the block or the stage, so its caret is asked for before either
     // is replaced and given back after — the words themselves are not asked: the drawing writes them from the page's draft.
     const doc = root.ownerDocument, typed = LaunchWorkspace.typedIn(doc);

@@ -723,12 +723,12 @@ function cloudStatusHtml(state, acct) {
     const planWord = plan ? ` <span class="cloud-plan" data-t="cloud-account-plan">${escapeHtml(plan.charAt(0).toUpperCase() + plan.slice(1))}</span>` : "";
     return acct?.hasCredential
       ? `<p class="cloud-status good" data-t="cloud-account-status" data-t-state="signed-in">${CaravanIcon.html("done")} ${escapeHtml(acct.oauthEmail ? t("cloudSignedInAs", { email: acct.oauthEmail }) : t("cloudSignedIn"))}${planWord}</p>`
-      : `<p class="cloud-status warn" data-t="cloud-account-status" data-t-state="signed-out">${escapeHtml(t("cloudNotSignedIn"))}</p>`;
+      : `<p class="cloud-status warn" data-t="cloud-account-status" data-t-state="signed-out">${escapeHtml(acct?.credentialUnread ? PoolCards.unsigned(acct) : t("cloudNotSignedIn"))}</p>`;
   }
   if (state === "noKey") return `<p class="cloud-status" data-t="cloud-account-status" data-t-state="no-auth">${escapeHtml(t("cloudNoAuthNeeded"))}</p>`;
   return acct?.hasCredential
     ? `<p class="cloud-status good" data-t="cloud-account-status" data-t-state="key">${CaravanIcon.html("done")} ${escapeHtml(t("cloudKeyShort", { last4: acct.keyLast4 || "" }))}</p>`
-    : `<p class="cloud-status warn" data-t="cloud-account-status" data-t-state="no-key">${escapeHtml(t("cloudNoKeyYet"))}</p>`;
+    : `<p class="cloud-status warn" data-t="cloud-account-status" data-t-state="no-key">${escapeHtml(acct ? PoolCards.unsigned(acct) : t("cloudNoKeyYet"))}</p>`;
 }
 
 // What a key's provider says about it, in its window (KEY_REPORTS). Until 2026-10-12 it stood under

@@ -1,12 +1,12 @@
 //! One persisted document. A document held in memory stands behind a lock, and a change is a closure: nothing can hold it across a call to the network.
 
-use super::reading::{Reading, Unread, Unreadable};
-use files::AtomicFile;
+use super::reading::FirstReading;
+use files::{AtomicFile, Reading, Unread, Unreadable};
 use os::clock::Clock;
 use rules::{AppError, PythonJson};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// The empty object a document starts as.
@@ -44,18 +44,18 @@ pub struct Store {
     /// The file, while it is there and did not read: the document is then the caravan's own, in memory alone, and the file stays as it is,
     /// byte for byte. None of the writers below touches it; `replace` does, once it is kept beside.
     unread: Mutex<Option<Unread>>,
-    #[cfg(test)]
-    replacements: std::sync::atomic::AtomicUsize,
+    /// How often the file was written, by whichever writer.
+    replacements: AtomicUsize,
 }
 
 impl Store {
     /// The store of the file at `path`. A file that does not read is a bad start, not a dead process: the document is empty, and `unread` says so.
     /// `clock` counts the seconds a disk that refuses the file is given.
     pub fn open(path: PathBuf, clock: &dyn Clock) -> Self {
-        let (doc, held, unread) = match Reading::patient(&path, clock) {
+        let (doc, held, unread) = match FirstReading::patient(&path, clock) {
             Reading::Absent => (Document::new(), None, None),
             Reading::Read(doc, text) => (doc, Some(text), None),
-            Reading::Broken(why) | Reading::Refused(why) => (Document::new(), None, Some(Unread::found(&path, why))),
+            Reading::Broken(why) | Reading::Refused(why) => (Document::new(), None, Some(FirstReading::unread(&path, why))),
         };
         Self {
             path,
@@ -64,8 +64,7 @@ impl Store {
             touched: AtomicBool::new(false),
             follower: OnceLock::new(),
             unread: Mutex::new(unread),
-            #[cfg(test)]
-            replacements: std::sync::atomic::AtomicUsize::new(0),
+            replacements: AtomicUsize::new(0),
         }
     }
 
@@ -84,8 +83,7 @@ impl Store {
         self.writer().is_some()
     }
 
-    /// Successful file replacements, including those by competing writers.
-    #[cfg(test)]
+    /// How often the file took another text, those of competing writers among them: another number, and the settings changed.
     pub(crate) fn replacements(&self) -> usize {
         self.replacements.load(Ordering::Relaxed)
     }
@@ -156,7 +154,6 @@ impl Store {
 
     fn write(&self, text: &str) -> std::io::Result<()> {
         AtomicFile::write(&self.path, text.as_bytes())?;
-        #[cfg(test)]
         self.replacements.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
@@ -248,14 +245,13 @@ impl Store {
         let Some(unread) = self.unread() else {
             return Ok(None);
         };
-        let kept = Unreadable::keep(&self.path, stamp).or_else(|_| Unreadable::keep_name(&self.path, stamp));
         let failed = |error: std::io::Error| {
             std::io::Error::new(
                 error.kind(),
                 format!("{} did not read ({}) and is not kept beside: {error}", unread.file, unread.why),
             )
         };
-        kept.map(Some).map_err(failed)
+        Unreadable::kept(&self.path, stamp).map_err(failed)
     }
 
     /// A map under `name`, guaranteed to exist and to have `keys`: what a seed does. In place, and never over a value that is there.

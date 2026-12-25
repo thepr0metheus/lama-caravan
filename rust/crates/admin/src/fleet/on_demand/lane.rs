@@ -46,6 +46,14 @@ pub enum SwapPhase {
     },
 }
 
+impl SwapPhase {
+    /// Whether its next step asks a machine to stop an assembly for another or to start one. A start already asked is only waited for, and one that leaves
+    /// for nobody does so by a person's order.
+    pub(super) const fn asks(&self) -> bool {
+        matches!(self, Self::Draining { .. } | Self::Starting { asked: false, .. })
+    }
+}
+
 /// One card of a group: who has it, and its swap under way (issue #317).
 #[derive(Debug, Clone)]
 pub struct Lane {

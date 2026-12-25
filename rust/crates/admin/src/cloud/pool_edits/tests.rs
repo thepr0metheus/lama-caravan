@@ -31,7 +31,7 @@ fn board() -> (TestFolder, std::sync::Arc<crate::app::App>) {
 }
 
 fn held(app: &crate::app::App) -> Value {
-    app.cloud_file.read(&app.stamp()).map(|v| (*v).clone()).unwrap_or(json!({}))
+    app.cloud_file.look().document.map_or_else(|| json!({}), |document| (*document).clone())
 }
 
 #[test]

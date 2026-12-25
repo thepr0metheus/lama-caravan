@@ -4,6 +4,7 @@ use super::launch_files::LaunchFiles;
 use super::load_failures::LoadFailures;
 use super::machine_models::MachineModels;
 use super::machine_rows::MachineRows;
+use super::machine_runs::MachineRuns;
 use super::model_cache::ModelCacheFacts;
 use super::remote_cells::RemoteCells;
 use super::scout::ScoutCall;
@@ -20,6 +21,7 @@ use crate::models::fits::ModelFits;
 use crate::models::model_list::ModelList;
 use crate::proxies::config::ProxiesConfig;
 use crate::store::admin::AdminStore;
+use crate::store::base::Document;
 use crate::store::topology::Topology;
 use plumbing::log::Log;
 use rules::{AppError, CellId, Coerce};
@@ -115,10 +117,10 @@ impl<'app> FleetReads<'app> {
     /// Stores what a scout says about its machine; `None` for a machine this controller does not hold when `only_known`. In memory: the
     /// file takes the report with the writer's next pass only when it changed what the machine is — a machine first heard of, a cell
     /// that started, a setting — and never for its figures alone (`HostFigures`), which the next report brings again within seconds. A run
-    /// it no longer names, or names first, is kept in its cell's slot (`AssemblyRuns`, issue #158), and so is what a run took to get
-    /// ready (`RunMeasure`, issue #301); a start that failed loading its model file, and what lifts it, in the memory of the loads
-    /// (`LoadFailures`, issue #155) — read against the library's rows as last listed and the version each engine runs as on the
-    /// machine (#383).
+    /// it no longer names, or names first, goes to the record of runs (`MachineRuns`, #737) and is kept in its cell's slot as that record says it
+    /// (`AssemblyRuns`, issue #158); what a run took to get ready is kept in the slot too (`RunMeasure`, issue #301); a start that failed loading
+    /// its model file, and what lifts it, in the memory of the loads (`LoadFailures`, issue #155) — read against the library's rows as last
+    /// listed and the version each engine runs as on the machine (#383).
     pub fn record(&self, payload: &Value, only_known: bool) -> Result<Option<Value>, AppError> {
         let now = self.app.now_whole();
         let ttl = self.app.paths.host_report_ttl;
@@ -126,6 +128,12 @@ impl<'app> FleetReads<'app> {
         let id = Coerce::text(report.get("id"));
         let rows = ModelList::of(self.app).last();
         let loads = LoadFailures::new(&self.app.runners, rows.as_deref().map(Vec::as_slice), now);
+        let known = |doc: &Document| doc.get("topology").and_then(|topology| topology.get("hosts")?.get(&id)).is_some();
+        if only_known && !self.app.admin.read(known) {
+            return Ok(None);
+        }
+        // Before the document takes the report, and not under its lock: the record of runs has one of its own.
+        let followed = MachineRuns::of(self.app, now).follow(&id, &report)?;
         // The table is the program's own text: one that does not read is its defect, said with every report it costs a measurement.
         let fields = AssemblyFields::read(&self.app.runners)
             .inspect_err(|error| Log::line(&format!("[runs] {id}: no run measured: {}", error.message)))
@@ -141,10 +149,11 @@ impl<'app> FleetReads<'app> {
                 Coerce::put(&mut report, "firstSeen", first.clone());
             }
             HostReport::steady(&previous, &mut report);
+            MachineRuns::say_starts(&mut report, &followed);
             self.app.on_demand.heard(&id, &report, now);
             hosts.insert(id.clone(), report.clone());
             MachineSettings::remember(&mut topology, &id, &report);
-            AssemblyRuns::follow(&mut topology, &id, &previous, &report, now, ttl);
+            AssemblyRuns::follow(&mut topology, &id, (&previous, &report), (now, ttl), &followed.ended);
             // What each run goes on (#760), kept before whatever is kept of a run reads it.
             RunEngine::follow(doc, &self.app.runners, &id, (&previous, &report), now);
             let mut topology = Topology::of(doc);
@@ -162,19 +171,24 @@ impl<'app> FleetReads<'app> {
         let Some(previous) = held else {
             return Ok(None);
         };
-        if CellsFollow::changed(&previous, &report)
+        self.told(&id, payload, &previous, &report);
+        Ok(Some(report))
+    }
+
+    /// Whoever goes by a machine's report hears it, once the document holds it and its lock is gone.
+    fn told(&self, id: &str, payload: &Value, previous: &Value, report: &Value) {
+        if CellsFollow::changed(previous, report)
             && let Some(app) = self.app.shared()
         {
             crate::topology::RouterOutputs::follow_soon(&app);
         }
-        if let Err(error) = MachineRows::of(self.app).heard(&previous, &report, &self.hosts()) {
+        if let Err(error) = MachineRows::of(self.app).heard(previous, report, &self.hosts()) {
             Log::line(&format!("[machine-rows] {id}: the pools' rows were not moved to its models: {}", error.message));
         }
-        if let Err(error) = KeptCells::of(self.app).adopt_after(&id, payload.get("autostartRequests"), Some(&previous)) {
+        if let Err(error) = KeptCells::of(self.app).adopt_after(id, payload.get("autostartRequests"), Some(previous)) {
             Log::line(&format!("[cells] {id}: the cells its scout keeps were not read: {}", error.message));
         }
-        ScoutFollow::heard(self.app, &id, &report);
-        Ok(Some(report))
+        ScoutFollow::heard(self.app, id, report);
     }
 
     /// Fresh state pulled from each machine's scout between its heartbeats.

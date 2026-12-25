@@ -11,6 +11,7 @@ import { bindTopologyDragAndDrop } from "./topology-dnd.js";
 import { machineAt } from "./topology-nodes.js";
 import { feedsRouters, topologyProxyOwner } from "./topology-proxies.js";
 import { refreshTopology, renderTopology } from "./topology-render.js";
+import { UnreadLists } from "./unread-lists.js";
 import { $, api, escapeHtml, isStaleCopy, pill, toast } from "./utils.js";
 
 export let topologyOutputsFolded = {};            // "host:<host>" -> bool: rows folded on the canvas servers block
@@ -86,17 +87,17 @@ function _poolMarks(pool) {
 export function renderTopologyRouterCard(router) {
   const clients = (topology?.proxies || []).filter((p) => String(p.kind || "") === "consumer");
   const activity = topologyRouterActivity(router);
-  const pools = topology?.pools || [];
+  const pools = topology?.pools || [], unread = new UnreadLists(topology);
   const outputs = routerOutputsState(router);
   const after = outputs === "counted"
-    ? `${escapeHtml(t("topologyLlamaServersSection"))} ${pools.length}` : escapeHtml(t(ROUTER_OUTPUTS_WORDS[outputs]));
+    ? `${escapeHtml(t("topologyLlamaServersSection"))} ${unread.count("pools", pools.length)}` : escapeHtml(t(ROUTER_OUTPUTS_WORDS[outputs]));
   return `
     <article class="topology-card router-card ${escapeHtml(topologyStateHealthClasses(activity))}" data-router-id="${escapeHtml(router.id)}" data-topology-router="${escapeHtml(router.id)}" data-t="board-routing-card" role="button" tabindex="0" title="${escapeHtml(t("rtTitleOpenRouting"))}">
       <span class="topology-handle input router-input" data-topology-router-input="1" data-router-id="${escapeHtml(router.id)}" title="${escapeHtml(t("rtTitleClientsIn"))}"></span>
       <span class="topology-handle output router-output" data-topology-router-output="1" data-router-id="${escapeHtml(router.id)}" aria-hidden="true"></span>
       <div class="topology-card-head">
         <strong>${escapeHtml(t("topologyRouterTitle"))}</strong>${helpTip("topologyRoutingHelp")}
-        <span class="router-meta${outputs === "counted" ? "" : " no-outputs"}" data-t="board-routing-counts" data-t-state="${outputs}">${escapeHtml(t("topologyClientsSection"))} ${clients.length} · ${after}</span>
+        <span class="router-meta${outputs === "counted" ? "" : " no-outputs"}" data-t="board-routing-counts" data-t-state="${outputs}">${escapeHtml(t("topologyClientsSection"))} ${unread.count("clients", clients.length)} · ${after}</span>
       </div>
     </article>`;
 }
@@ -104,7 +105,8 @@ export function renderTopologyRouterCard(router) {
 // What Routing's card says of its router's outputs — no pool, no model of a machine or of an engine — by the state
 // routerOutputsState names. Until issue #114 the controller kept a router with none with a made-up one, `o1` «llama :8080» on
 // 127.0.0.1:8080; now it keeps none, and the absence is said here, never drawn as a count that reads like any other.
-//   counted — the router has outputs, or does not say what it has (no list, no claim): the pools' count stands;
+//   counted — the router has outputs, or does not say what it has (no list, no claim; so is a router in a file the caravan has not read, unread-lists.js): the
+//             pools' count stands;
 //   nowhere — no outputs, and the entry calls nothing at all now (its list is read, and empty): a request has nowhere to go;
 //   none    — no outputs, and the entry still calls a subscription's own model, or its list was not read: the router alone is
 //             said to have none.
@@ -113,7 +115,7 @@ export function renderTopologyRouterCard(router) {
 // Functions, not a class: a rule with no state, read by this card alone.
 const ROUTER_OUTPUTS_WORDS = { none: "rtNoOutputs", nowhere: "rtNoOutputsNowhere" };
 export function routerOutputsState(router, top = topology) {
-  if (!Array.isArray(router?.outputs) || router.outputs.length) return "counted";
+  if (!Array.isArray(router?.outputs) || router.outputs.length || new UnreadLists(top).isUnknown("clients")) return "counted";
   return Array.isArray(top?.entryModels) && !top.entryModels.length ? "nowhere" : "none";
 }
 

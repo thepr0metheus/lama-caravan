@@ -4683,8 +4683,9 @@ def main():
     lanes_rule = own(".ui-lanes")
     cols = figures_of(lanes_rule)
     narrow_cols = figures_of((re.search(r"\.ui-lanes\s*\{([^}]*)\}", narrow_block) or [None, ""])[1])
-    check("width: min(430px, calc(100vw - 42px))" in frame(".machine-drawer .machine-builds"),
-          "ширина панели сборок ограничена прежними 430 px и доступным местом экрана (#671)")
+    check(len(re.findall(r"--machine-builds-width:\s*465px;", flat)) == 1
+          and re.findall(r"(?m)^\.machine-drawer \.machine-builds\s*\{[^}]*?(?<![\w-])width:\s*([^;]+);", flat) == ["min(var(--machine-builds-width), calc(100% - 34px - 9px))"],
+          "ширина панели сборок названа один раз, 465 px, и ограничена местом экрана рядом со вкладкой (#671, #733, #772)")
     spark = own(".ui-lane-metric-spark")
     spark_svg = own(".ui-lane-metric-spark svg")
     fits = all(col >= len(word) * mono + 4 + 44 for col, word in zip(cols, longest.values())) and all(col >= len(word) * mono for col, word in zip(narrow_cols, longest.values()))

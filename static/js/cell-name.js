@@ -11,7 +11,7 @@ import { CardShare, runnerDeviceCaps, ServedModel } from "./memory.js";
 import { parseModelName } from "./model-meta.js";
 import { ON_DEMAND } from "./on-demand-view.js";
 import { SplitMode } from "./split-mode.js";
-import { state } from "./state.js";
+import { state, topology } from "./state.js";
 
 // Known safetensors format folder names (mirror of _ST_FORMAT_HINTS in
 // rust/crates/admin/src/models/mod.rs) — used to read <Model>/<author>/<FORMAT> paths.
@@ -102,6 +102,15 @@ export class CellName {
   /** The name, else the cell's id: what a place that names every cell says. */
   get title() {
     return this.shown || this.cellId;
+  }
+
+  /** The assembly the controller marks «machine:cellId» in a list over all machines (`ModelGc::owner_of`, rust/crates/admin/src/models/gc.rs), by a name
+   *  a person knows it by (issue #772): `own` (cellId) → as the page shown calls an assembly of its machine, "" for any other — that one is said by what
+   *  it runs and by its machine. A mark no machine has an assembly for stays as it came. */
+  static ofMark(mark, own) {
+    const cellId = mark.slice(mark.lastIndexOf(":") + 1);
+    const node = (topology?.nodes || []).find((one) => one.servers?.some((server) => server.cellId === cellId));
+    return own(cellId) || (node ? `${new CellName(node.servers.find((server) => server.cellId === cellId)).title} (${node.name || node.id})` : mark);
   }
 
   /** The parts of a model's storage signature (issue #16, MachineMap.fullName) as the library's paths give them: the repository

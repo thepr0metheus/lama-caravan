@@ -1,5 +1,6 @@
 //! The messages people write on the machines' pages during group swaps (#746) and engine restarts (#767), as this controller keeps
-//! them: in its memory alone, each by its number. A message waits for its assembly's card beside the programs' requests: the rule of turns
+//! them: in its memory alone, each by its number. The page gives the number (#772), so it can ask after a message whose answer was lost and
+//! take back one that has not come yet. A message waits for its assembly's card beside the programs' requests: the rule of turns
 //! reads it in the demand (`Demand::of_cell`), and no second rule moves a card for it. It holds no thread and no connection while it waits
 //! (the lesson of issue #735): its page asks by the number what became of it, and one whose page asks no more is let go by the desk
 //! (`page_talk.rs`).
@@ -12,60 +13,13 @@
 //! Nothing here outlives the controller's process: a number of before it is `unknown`, and its page gives the words back to whoever wrote them.
 
 use super::demand::OutputDemand;
-use net::Randomness;
+use super::message_end::{MessageEnd, RefusedWhy};
+use super::message_number::MessageNumber;
 use os::clock::Clock;
 use rules::{AppError, Coerce};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-
-/// Why a message got no answer: what its page tells apart.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RefusedWhy {
-    /// Its assembly's start failed, or no card of its group takes it.
-    Failed,
-    /// Its group is switched off.
-    Off,
-    /// Its machine is silent (issue #761).
-    Silent,
-    /// It waited as many seconds as a program's request may.
-    Limit(i64),
-    /// Its assembly is in no group any more.
-    Removed,
-    /// Its assembly is deleted.
-    Deleted,
-    /// Its page asked nothing of it for too long: nobody is there for the answer.
-    Left,
-    /// The assembly was asked and gave no answer, or cannot take the message.
-    Cell,
-}
-
-impl RefusedWhy {
-    /// The word the page reads.
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Failed => "failed",
-            Self::Off => "off",
-            Self::Silent => "silent",
-            Self::Limit(_) => "limit",
-            Self::Removed => "removed",
-            Self::Deleted => "deleted",
-            Self::Left => "left",
-            Self::Cell => "cell",
-        }
-    }
-}
-
-/// How a message ended.
-#[derive(Debug, Clone)]
-pub enum MessageEnd {
-    /// Its assembly answered: what `CellTalk` says of the answer.
-    Answered(Value),
-    /// It got no answer: why, and the words of it.
-    Refused(RefusedWhy, Value),
-    /// Whoever wrote it took it back.
-    Cancelled,
-}
 
 /// Where a message stands.
 enum MessageState {
@@ -125,11 +79,23 @@ pub struct WaitingMessage {
 struct Kept {
     /// By their numbers.
     messages: BTreeMap<String, PageMessage>,
+    /// The numbers taken back before their message came, and when: it waits for nobody when it does.
+    taken_back: BTreeMap<String, f64>,
     /// By the assembly: its answers to the pages under way, and when the last one ended. What waits for it is counted from the messages.
     talks: BTreeMap<String, OutputDemand>,
 }
 
 impl Kept {
+    fn knows(&self, id: &str) -> bool {
+        self.messages.contains_key(id) || self.taken_back.contains_key(id)
+    }
+
+    fn end_waiting(&mut self, id: &str, end: MessageEnd, now: f64) {
+        if self.messages.get(id).is_some_and(PageMessage::waits) {
+            self.end(id, end, now);
+        }
+    }
+
     /// The message `id` is over: its end is kept for its page, and the ends past their bound are let go.
     fn end(&mut self, id: &str, end: MessageEnd, now: f64) {
         if let Some(message) = self.messages.get_mut(id) {
@@ -145,6 +111,11 @@ impl Kept {
         let kept = |at: f64| now - at <= PageMessages::KEPT_SECONDS;
         self.messages.retain(|_, message| message.over().is_none_or(kept));
         self.talks.retain(|_, talks| talks.running > 0 || talks.last_done.is_some_and(kept));
+        self.taken_back.retain(|_, at| kept(*at));
+        while self.taken_back.len() > PageMessages::KEPT_ENDS {
+            let oldest = self.taken_back.iter().min_by(|left, right| left.1.total_cmp(right.1)).map(|(id, _)| id.clone());
+            oldest.and_then(|id| self.taken_back.remove(&id));
+        }
         let ends = self.messages.iter().filter_map(|(id, message)| Some((message.over()?, id.clone(), message.bytes)));
         let mut ends: Vec<(f64, String, usize)> = ends.collect();
         ends.sort_by(|left, right| right.0.total_cmp(&left.0));
@@ -169,7 +140,7 @@ pub struct PageMessages {
 impl PageMessages {
     /// How many messages may wait or be answered at once: one operator with a few pages open, and a bound on the threads of the answers.
     pub const UNDER_WAY: usize = 32;
-    /// How many ends are kept for their pages.
+    /// How many ends are kept for their pages, and how many numbers taken back before their message came.
     pub const KEPT_ENDS: usize = 64;
     /// What the messages under way may take of memory together, and what the ends may: more than one message can be, its pictures and all
     /// (`TalkAsk::MAX_TOTAL`).
@@ -193,17 +164,26 @@ impl PageMessages {
         }
     }
 
+    /// Whether the message `id` came already, or was taken back before it came: there is nothing to queue.
+    pub fn knows(&self, id: &str) -> bool {
+        self.kept().knows(id)
+    }
+
     /// A message to `cell` waits from `now` on: its number. Refused, 503, past the bound of those under way.
     #[cfg(test)]
     pub fn keep(&self, cell: &str, body: Value, now: f64) -> Result<String, AppError> {
-        self.queue(cell, body, now, false)
+        let id = MessageNumber::drawn()?;
+        self.queue(&id, cell, body, now, false)?;
+        Ok(id)
     }
 
-    pub(super) fn queue(&self, cell: &str, body: Value, now: f64, outside: bool) -> Result<String, AppError> {
-        let drawn =
-            Randomness::token_urlsafe(12).ok_or_else(|| AppError::with_status("the system gives no random bytes", 503))?;
-        let (id, bytes) = (format!("m{drawn}"), Self::weight(&body));
+    /// The message `id` waits for `cell` from `now` on, unless it is known already: a copy of it may have come meanwhile.
+    pub(super) fn queue(&self, id: &str, cell: &str, body: Value, now: f64, outside: bool) -> Result<(), AppError> {
+        let bytes = Self::weight(&body);
         let mut kept = self.kept();
+        if kept.knows(id) {
+            return Ok(());
+        }
         let under_way = kept.messages.values().filter(|message| message.over().is_none());
         let (count, held) = under_way.fold((0, 0), |(count, held), message| (count + 1, held + message.bytes));
         if count >= Self::UNDER_WAY || held + bytes > Self::MOST_BYTES {
@@ -213,10 +193,10 @@ impl PageMessages {
         }
         let state = MessageState::Waiting(body);
         kept.messages.insert(
-            id.clone(),
+            id.to_string(),
             PageMessage { outside, cell: cell.to_string(), since: now, waited: None, seen: now, bytes, state },
         );
-        Ok(id)
+        Ok(())
     }
 
     /// The messages that wait, the longest first.
@@ -236,24 +216,31 @@ impl PageMessages {
 
     /// The message `id` ends as `end` says, if it still waits: an answer under way goes on, and an end stays what it was.
     pub fn end_waiting(&self, id: &str, end: MessageEnd, now: f64) {
-        let mut kept = self.kept();
-        if kept.messages.get(id).is_some_and(PageMessage::waits) {
-            kept.end(id, end, now);
-        }
+        self.kept().end_waiting(id, end, now);
     }
 
-    /// The message `id` is taken back, if it still waits. What became of it, either way.
+    /// The message `id` is taken back, if it still waits; one that has not come yet will not wait when it does. Both under one hold of the
+    /// lock, or a message that came between the two would wait on. What became of it, either way.
     pub fn cancel(&self, id: &str, now: f64) -> Value {
-        self.end_waiting(id, MessageEnd::Cancelled, now);
+        let mut kept = self.kept();
+        if kept.knows(id) {
+            kept.end_waiting(id, MessageEnd::Cancelled, now);
+        } else if MessageNumber::is(id) {
+            kept.taken_back.insert(id.to_string(), now);
+            kept.trim(now);
+        }
+        drop(kept);
         self.said(id, now)
     }
 
     /// What became of the message `id`: `{id, cellId, state, waitedSeconds}`, with the `answer` of one that is done, and the `reason` and the
-    /// words of one refused; `{id, state: "unknown"}` for a number this controller does not know. Its page asks, so its page is there.
+    /// words of one refused; `{id, state}` alone for one taken back before it came, `cancelled`, and for a number this controller does not know,
+    /// `unknown`. Its page asks, so its page is there.
     pub fn said(&self, id: &str, now: f64) -> Value {
         let mut kept = self.kept();
+        let never_came = if kept.taken_back.contains_key(id) { "cancelled" } else { "unknown" };
         let Some(message) = kept.messages.get_mut(id) else {
-            return json!({"id": id, "state": "unknown"});
+            return json!({"id": id, "state": never_came});
         };
         message.seen = now;
         let state = match &message.state {

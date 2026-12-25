@@ -4,7 +4,6 @@ use super::both_ways::BothWays;
 use super::cell_doorway::CellDoorway;
 use super::cell_talk::CellTalk;
 use crate::app::App;
-use crate::domain::build_fields::BuildFields;
 use crate::web::Exchange;
 use net::{Base64Std, Sha1};
 use plumbing::log::Log;
@@ -117,11 +116,9 @@ impl<'app> CellLive<'app> {
         let (way, _, config) = self.target(cell)?;
         let talk = CellTalk::of(self.app);
         let runner = talk.runner_of(&config);
-        let health = {
-            let said = runner.health_path(&BuildFields::new());
-            if said.is_empty() { "/health".to_string() } else { said }
-        };
-        let out = match talk.ask(&way, &health, None) {
+        let said = talk.health_path(cell)?;
+        let health = if said.is_empty() { "/health" } else { said.as_str() };
+        let out = match talk.ask(&way, health, None) {
             Ok(answer) => {
                 let error = if answer.status < 400 { String::new() } else { CellTalk::refusal(answer.status, &answer.raw) };
                 json!({"status": answer.status, "error": error, "ms": answer.ms})
@@ -218,6 +215,38 @@ impl<'app> CellLive<'app> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::topology::Topology;
+    use crate::tests::{StandIn, TestApp, TestFolder};
+
+    /// Issue #772: an engine ID of its own line names the address where its builds say that they are ready. The live talk asked the engine's, which such
+    /// a program has not, and the window said that the model does not answer. A build of before is named by its port as well.
+    #[test]
+    fn a_build_is_asked_where_the_line_of_its_engine_id_says_it_is_ready() {
+        let folder = TestFolder::new("cell-live-health");
+        let app = TestApp::over(&folder.path, &[]);
+        let scout = StandIn::serving_at_once(|request| {
+            let path = request.split_whitespace().nth(1).unwrap_or_default();
+            let ready = path == "/api/cell/c23001/ready" || path == "/api/cell/c0a1b2c3e/health";
+            StandIn::answer(if ready { "200 OK" } else { "404 Not Found" }, "", b"{}")
+        });
+        let agent = scout.address().to_string();
+        app.admin.saving(|doc| {
+            let row = |number: &str, place: i64| json!({"number": number, "name": null, "engine": "minicpm-omni", "version": {"kind": "package"}, "place": place});
+            let mut lined = row("E1", 1);
+            lined["launch"] = json!({"command": "{home}/run --port {port} --model {model}", "health": "/ready"});
+            doc.insert("engineIds".to_string(), json!({"next": 3, "ids": [lined, row("E2", 2)]}));
+            let mut topology = Topology::of(doc);
+            for (cell, number) in [("c23001", "E1"), ("c0a1b2c3e", "E2")] {
+                topology.put_slot(cell, json!({"hostId": "box", "engineId": number, "config": {"RUNNER": "minicpm-omni"}}));
+            }
+            let nodes = ["c23001", "c0a1b2c3e"].map(|cell| json!({"id": cell, "running": true, "phase": "running", "pid": 7}));
+            topology.hosts().insert("box".to_string(), json!({"id": "box", "agentUrl": agent, "llamaNodes": nodes}));
+        });
+        for named in ["c23001", "23001", "c0a1b2c3e"] {
+            let said = CellLive::of(&app).check(named).unwrap();
+            assert_eq!((&said["protocol"], &said["health"]["status"]), (&json!("minicpm-omni"), &json!(200)), "{named}: {said}");
+        }
+    }
 
     #[test]
     fn a_head_is_read_as_latin_one_lines() {

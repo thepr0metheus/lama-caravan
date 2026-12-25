@@ -58,7 +58,7 @@ impl PoolDesk<'_> {
                 } else {
                     Self::NEW_NAME.to_string()
                 };
-                self.free_name(data, &wanted)
+                self.free_name(data, &wanted)?
             } else {
                 self.unique(data, &typed, None)?
             };
@@ -82,7 +82,7 @@ impl PoolDesk<'_> {
             let own_name = Coerce::text(source.get("name"));
             let base = if own_name.is_empty() { source_id.clone() } else { own_name };
             let wanted: String = format!("{base} copy").chars().take(Self::NAME_MAX).collect();
-            let name = self.free_name(data, &wanted);
+            let name = self.free_name(data, &wanted)?;
             let mut copy = source.clone();
             Coerce::put(&mut copy, "id", json!(Self::slug(&name, &Self::ids_of(data))));
             Coerce::put(&mut copy, "name", json!(name));
@@ -115,7 +115,7 @@ impl PoolDesk<'_> {
             let has_cable = Coerce::truthy(row.get("accountId")) || Coerce::truthy(row.get("output"));
             Self::insert_row(&mut pool, row, at);
             if has_cable {
-                self.named_after(data, &mut pool, name_after, cabled_before);
+                self.named_after(data, &mut pool, name_after, cabled_before)?;
             }
             Self::put(data, &pool)
         })
@@ -164,7 +164,7 @@ impl PoolDesk<'_> {
                 }
             }
             if Coerce::truthy(Some(&cabled)) {
-                self.named_after(data, &mut pool, name_after, cabled_before);
+                self.named_after(data, &mut pool, name_after, cabled_before)?;
             }
             Self::put(data, &pool)
         })

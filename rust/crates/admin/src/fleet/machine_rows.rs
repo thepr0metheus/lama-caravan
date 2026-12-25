@@ -6,6 +6,7 @@ use super::machine_models::MachineOutputs;
 use super::server_cells::ServerCells;
 use crate::app::App;
 use crate::cloud::data::CloudData;
+use files::Unread;
 use os::LocalTime;
 use plumbing::log::Log;
 use rules::{AppError, CellId, Coerce, PyRepr};
@@ -183,10 +184,7 @@ impl<'app> MachineRows<'app> {
     fn apply(data: &mut Value, mapping: &BTreeMap<String, String>) -> Vec<(String, String, String)> {
         let mut changes = Vec::new();
         for pool in data.get_mut("pools").and_then(Value::as_array_mut).into_iter().flatten() {
-            let shown = {
-                let name = Coerce::text(pool.get("name"));
-                if name.is_empty() { Coerce::text(pool.get("id")) } else { name }
-            };
+            let shown = Self::shown(pool);
             for (old, new) in Self::recable(pool, mapping) {
                 changes.push((shown.clone(), old, new));
             }
@@ -219,6 +217,37 @@ impl<'app> MachineRows<'app> {
         Ok(changes)
     }
 
+    /// The pools in force with a row that names one of the models renamed by `follow`.
+    fn pools_naming(&self, follow: &BTreeMap<String, String>) -> Vec<String> {
+        let data = CloudData::of(self.app).load();
+        let pools = data.get("pools").and_then(Value::as_array).into_iter().flatten();
+        let names = |pool: &&Value| {
+            let steps = pool.get("steps").and_then(Value::as_array).into_iter().flatten();
+            steps.into_iter().any(|step| follow.contains_key(&Coerce::text(step.get("output"))))
+        };
+        pools.filter(names).map(Self::shown).collect()
+    }
+
+    /// A pool as the log names it.
+    fn shown(pool: &Value) -> String {
+        let name = Coerce::text(pool.get("name"));
+        if name.is_empty() { Coerce::text(pool.get("id")) } else { name }
+    }
+
+    /// The line of a model renamed (`renamed`, in words) while the pools' file `unread` does not read: nothing is written over it, and its rows are the
+    /// operator's to name anew. Not kept for later: the machine lists the new name from now on, and its next report says nothing of the former one.
+    fn left_behind(&self, renamed: &str, follow: &BTreeMap<String, String>, unread: &Unread) -> String {
+        let pools = self.pools_naming(follow);
+        let rows = if self.app.cloud_file.look().unknown().is_some() {
+            "which pools name it is not known".to_string()
+        } else if pools.is_empty() {
+            "no pool names it".to_string()
+        } else {
+            format!("the former name stays in the pools {}", pools.join(", "))
+        };
+        format!("[machine-rows] {renamed} — {} does not read ({}): {rows}", unread.file, unread.why)
+    }
+
     /// A machine reported (`report` replaced `previous`): a model renamed takes its rows with it.
     pub fn heard(&self, previous: &Value, report: &Value, hosts: &[Value]) -> Result<Vec<(String, String, String)>, AppError> {
         let host_id = Coerce::text(report.get("id"));
@@ -227,16 +256,21 @@ impl<'app> MachineRows<'app> {
         } else {
             Self::renames(Self::listed(previous).as_ref(), Self::listed(report).as_ref())
         };
+        let unread = self.app.cloud_file.look().unread;
         let mut follow = BTreeMap::new();
         for (old, new) in &renamed {
-            follow.insert(MachineOutputs::output_id(&host_id, old), MachineOutputs::output_id(&host_id, new));
-            Log::line(&format!(
-                "[machine-rows] {host_id}: model {} is now {} — its rows follow",
-                PyRepr::of(old),
-                PyRepr::of(new)
-            ));
+            let (was, is) = (MachineOutputs::output_id(&host_id, old), MachineOutputs::output_id(&host_id, new));
+            let words = format!("{host_id}: model {} is now {}", PyRepr::of(old), PyRepr::of(new));
+            match &unread {
+                Some(unread) => Log::line(&self.left_behind(&words, &BTreeMap::from([(was, is)]), unread)),
+                None => {
+                    Log::line(&format!("[machine-rows] {words} — its rows follow"));
+                    follow.insert(was, is);
+                }
+            }
         }
-        self.run(hosts, &follow, &format!("{host_id} reported"))
+        // A machine reports every minute: that the file does not read was said when it stopped (`FollowedFile`), and nothing is written over it.
+        if unread.is_some() { Ok(Vec::new()) } else { self.run(hosts, &follow, &format!("{host_id} reported")) }
     }
 
     /// A copy of the file as it is before the rewrite, the newest few kept.
@@ -372,6 +406,40 @@ mod tests {
         assert_eq!((cabled(&app), copies(&app)), (vec![mm("one"), mm("two")], 1));
         heard(&at_first, &[("uno", "c5a", 22005), ("two", "c22001", 22001)]);
         assert_eq!(cabled(&app), [mm("uno"), mm("two")], "a model under another name takes its row along");
+    }
+
+    #[test]
+    fn a_model_renamed_while_the_pools_file_does_not_read_leaves_the_file_and_says_whose_rows_stay() {
+        let folder = TestFolder::new("machine-rows-unread");
+        let app = TestApp::over(&folder.path, &[]);
+        let path = &app.paths.cloud_providers_file;
+        let steps = json!([{"id": "r1", "output": MachineOutputs::output_id("h", "one"), "enabled": true}]);
+        let pools = json!([{"id": "p", "name": "Fast", "steps": steps}, {"id": "q", "name": "Slow", "steps": []}]);
+        put_down(path, &json!({"accounts": [], "pools": pools}));
+        assert!(app.cloud_file.look().unread.is_none());
+        std::fs::write(path, "{\"pools\": [").unwrap();
+        let renamed = |app: &App, old: &str| {
+            let (was, is) = (MachineOutputs::output_id("h", old), MachineOutputs::output_id("h", "uno"));
+            let unread = app.cloud_file.look().unread.unwrap();
+            MachineRows::of(app).left_behind("h: renamed", &BTreeMap::from([(was, is)]), &unread)
+        };
+        let of_one = renamed(&app, "one");
+        assert!(of_one.starts_with("[machine-rows] h: renamed — cloud-providers.json does not read (EOF"), "{of_one}");
+        assert!(of_one.ends_with("): the former name stays in the pools Fast"), "{of_one}");
+        assert!(renamed(&app, "two").ends_with("): no pool names it"));
+        let heard = |app: &App| {
+            let (was, now) = (serving(&[("one", "c5a", 22005)]), serving(&[("uno", "c5a", 22005)]));
+            MachineRows::of(app).heard(&was, &now, std::slice::from_ref(&now)).unwrap()
+        };
+        assert_eq!(heard(&app), [], "the report is taken");
+        let again = TestApp::over(&folder.path, &[]);
+        assert!(renamed(&again, "one").ends_with("): which pools name it is not known"), "a start read nothing of it");
+        assert_eq!(heard(&again), []);
+        assert_eq!(
+            (std::fs::read_to_string(path).unwrap().as_str(), copies(&app)),
+            ("{\"pools\": [", 0),
+            "and the file is left alone"
+        );
     }
 
     #[test]

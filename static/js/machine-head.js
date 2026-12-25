@@ -1742,7 +1742,7 @@ export class MachineHead {
    *  taken as a param for the same reason MachineModels takes it: a snapshot shows a pick without writing to the one the page holds. */
   constructor(node, { owners = () => [], age = () => "", reserving = false, oldScout = "", cells = new Map(), chosen = "",
                       side = "", plan = null, library = {}, choice = MACHINE_MODELS, build = MACHINE_BUILD, launch = null, runners = null,
-                      calls = new Map(), groups = null } = {}) {
+                      calls = new Map(), groups = null, when = undefined } = {}) {
     this.node = node || {};
     this.side = String(side || "");
     this.library = library;
@@ -1752,7 +1752,7 @@ export class MachineHead {
     this.runners = runners;
     // The detached memory legend still follows the picked model. The drawer uses the full group reading.
     this.map = new MachineMap(this.node, { owners, cells, chosen, plan, launch, picked: choice?.picked || "", calls, engines: runners?.rows || [],
-                                          groups });
+                                          groups, when });
     this.map.workspace = !!runners;
     this.map.inspected = build?.inspected || "";
     this.band = new MachineBand(this.node, { groups, age, nameOf: (server) => this.map.cellName(server), chosen: this.map.chosen });
@@ -2110,7 +2110,7 @@ export class MachineHeadLive {
         return;
       }
       const head = el.firstElementChild;
-      const sum = row.html === undefined ? null : RackLegend.sum(row.html);
+      const sum = row.html === undefined ? null : RackLegend.sumOf(row);
       if (head && (sum === null || el.dataset.legendSum !== sum)) {
         head.outerHTML = RackLegend.head(row);
         if (sum !== null) el.dataset.legendSum = sum;

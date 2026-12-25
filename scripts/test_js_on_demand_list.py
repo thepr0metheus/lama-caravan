@@ -47,10 +47,12 @@ const I = await j("i18n.js");
 const st = await j("state.js");
 const { OnDemand, OnDemandGroup } = await j("on-demand.js");
 const { OnDemandList, OnDemandMember } = await j("on-demand-list.js");
+const { OnDemandPlaces } = await j("on-demand-member.js");
 const { OnDemandCarry, OnDemandDrop } = await j("on-demand-drop.js");
 const { OnDemandView } = await j("on-demand-view.js");
 const { RackLegend } = await j("ui-parts.js");
 const { CellCall } = await j("cell-call.js");
+const { LastStop } = await j("last-stop.js");
 const { MachineHeadLive } = await j("machine-head.js");
 // The key of the place an assembly is dropped into a group ends with a sum of its markup (`dropItem`): read up to its state.
 const keyOf = (item) => String(item.key).replace(/^(od-drop:[^:]+:[a-z]+|od:[^:]+:\d+:\d+):.*$/, "$1");
@@ -91,7 +93,8 @@ const rowOf = (id) => (id === "c1" ? { name: "Flash-Basalt", figure: "71.9 GB", 
   : id === "c9" ? null : { name: `row ${id}`, figure: "", owner: id, idle: true, t: "on-demand-list-row", tId: id,
                            pick: `data-machine-pick="${id}" data-t="on-demand-list-row" data-t-id="${id}"` });
 const cardOf = (index) => `GPU ${index} · ${Number(index) === 1 ? "RTX 5090" : "RTX 3090"}`;
-const itemsOf = (list) => list.items({ rowOf, cardOf });
+const buildOf = (id) => ({ name: `row ${id}`, quant: "" });
+const itemsOf = (list) => list.items({ rowOf, cardOf, buildOf });
 // One page's clock on a stand: its timeouts are driven by a pin and its controls report their open or held state.
 const clockDoc = () => {
   const doc = { names: [], tasks: [], menu: false, panel: false, drag: false,
@@ -224,7 +227,7 @@ PINS = [
           cell("c5", "Broken", { mark: "failed" }), cell("c1", "Basalt", { mark: "open" }), cell("c6", "Next"),
           cell("c7", "Refused", { waits: { reason: "failed", error: "out of memory" } })];
         const list = listOf([group({ lane, cells })]);
-        const order = list.ordered(list.groups[0]).map((m) => [m.id, m.state]);
+        const order = list.ordered(list.groups[0]).map(({ member: m }) => [m.id, m.state]);
         const draining = membersOf([group({
           lane: { ...LANE, state: "draining", next: "c2", holders: [...LANE.holders, { cellId: "c4", since: 870 }] },
           cells: [
@@ -244,14 +247,61 @@ PINS = [
      '''await (async () => { const silent = { mark: "silent", goes: { card: null, reason: "silent" }, waits: { reason: "silent", machine: "sabre", since: 600 } }, run = (state) => ({ run: { state, card: 1 } });
         const cells = [cell("c3", "Mini", { ...silent, ...run("stopped") }), cell("c4", "Old", { gone: "no such assembly" }), cell("c1", "Basalt", { ...silent, ...run("running") }),
           cell("c6", "Next", { ...silent, ...run("starting") }), cell("c2", "Strata", { ...silent, queue: { waiting: 2, running: 0, waitingSince: 980 } })];
-        const list = listOf([group({ cells })]), rows = () => list.ordered(list.groups[0]).map((m) => [m.id, m.state, m.words]);
-        const one = list.ordered(list.groups[0])[0], en = rows(); await I.setLang("ru");
+        const list = listOf([group({ cells })]), rows = () => list.ordered(list.groups[0]).map(({ member: m }) => [m.id, m.state, m.words]);
+        const one = list.ordered(list.groups[0])[0].member, en = rows(); await I.setLang("ru");
         try { return { en, ru: rows()[0], hover: one.title, look: [OnDemandList.wordsClass(one), one.nameMode()] }; } finally { await I.setLang("en"); } })()''',
      '''{"en": [["c3", "silent", "machine silent"], ["c1", "silent", "machine silent"], ["c6", "silent", "machine silent"], ["c2", "silent", "machine silent"], ["c4", "gone", "gone from the fleet"]],
         "ru": ["c3", "silent", "машина молчит"], "hover": "машина sabre молчит с 00:10: запросы к её моделям сразу получают отказ",
         "look": ["on-demand-list-why--wait", "cycle"]}''',
      "машина молчит (#761): прошлый отчёт говорил «на карте» и «встаёт», но сейчас этого никто не знает — у всех сборок группы одно слово, а подсказка называет машину и с какого часа она молчит. "
      "negative: пропавшая из флота остаётся пропавшей"),
+
+    ("the_last_to_stop_stands_highest", '',
+     '''(() => { const cells = [cell("c3", "Never"), cell("c2", "Early"), cell("c9", "Gone", { gone: "no such assembly" }), cell("c6", "Nobody knows"), cell("c1", "Basalt", { mark: "open" }), cell("c8", "Never too"),
+          cell("c5", "In a silence"), cell("c4", "Late"), cell("c7", "Asked", { queue: { waiting: 2, running: 0, waitingSince: 980 } })];
+        const stops = { c2: { state: "known", at: 500, from: 400 }, c3: { state: "never" }, c4: { state: "known", at: 900 }, c5: { state: "unknown", heard: 700 }, c6: { state: "unknown" }, c7: { state: "known", at: 100 }, c8: { state: "never" } };
+        const list = listOf([group({ cells })]), of = (rowOf) => list.ordered(list.groups[0], rowOf).map(({ member }) => member.id).join(" ");
+        return [of((id) => (id === "c1" ? {} : { last: new LastStop(stops[id]) })), of(() => null)]; })()''',
+     '''["c1 c7 c4 c5 c2 c6 c3 c8 c9", "c1 c7 c3 c2 c6 c8 c5 c4 c9"]''',
+     "#737: среди остановленных чем позже остановилась, тем выше; остановилась при молчании машины — по последнему отчёту; когда — никто не знает — ниже; не работавшие ни разу — внизу, "
+     "в порядке контроллера. negative: порядок состояний прежний (ждущая выше остановленных, пропавшая последняя), и без строк машины порядок контроллера держится"),
+
+    ("a_silence_moves_no_row", '',
+     '''(() => { const did = { c1: "running", c2: "ready", c3: "starting", c4: "stopped", c5: "failed", c6: "stopped", c7: "leaving" };
+        const phases = { running: "running", ready: "running", starting: "warming", stopped: "stopped", failed: "error", leaving: "stopping" };
+        const at = { c4: 500, c5: 600, c6: 700 }, ids = ["c4", "c3", "c6", "c1", "c5", "c7", "c2"];
+        const rowOf = (id) => ({ heard: phases[did[id]], last: new LastStop(at[id] ? { state: "known", at: at[id] } : { state: "never" }) });
+        const of = (over, rows = rowOf) => { const list = listOf([group({ cells: ids.map((id) => cell(id, id, over(id))) })]); return list.ordered(list.groups[0], rows).map(({ member }) => member.id).join(" "); };
+        const said = (id) => ({ run: { state: did[id], card: 1 } }), silent = { waits: { reason: "silent", machine: "sabre", since: 600 }, mark: "silent" };
+        return [of(said), of((id) => ({ ...said(id), ...silent })), of(() => ({ run: { state: "unknown", card: null }, ...silent })), of(() => ({ run: { state: "unknown", card: null } })), of(() => ({ ...silent }), () => null)]; })()''',
+     '''["c1 c2 c7 c3 c6 c5 c4", "c1 c2 c7 c3 c6 c5 c4", "c1 c2 c7 c3 c6 c5 c4", "c1 c2 c7 c3 c6 c5 c4", "c4 c3 c6 c1 c5 c7 c2"]''',
+     "#737: машина замолчала — порядок строк тот же, что по её последнему отчёту: работающие, уходящая, встающая, остановленные по времени; так же и пока о процессах группы ещё никто не сказал. "
+     "negative: машина не говорила о сборках ничего — порядок контроллера"),
+
+    ("a_silence_keeps_the_places_of_before", '',
+     '''(() => { const places = new OnDemandPlaces(), row = (at, heard) => ({ heard, last: new LastStop({ state: "known", at }) });
+        const rows = { c1: row(400, "running"), c2: row(500, "stopped"), c3: row(700, "stopped"), c4: row(600, "stopped") };
+        const of = (over, more = { places }) => { const list = listOf([group({ lane: { state: "steady", holders: [{ cellId: "c1", since: 960 }], next: null, since: null }, cells: Object.keys(rows).map((id) => cell(id, id, over(id))) })], more);
+          return list.ordered(list.groups[0], (id) => rows[id]).map(({ member }) => member.id).join(" "); };
+        const waits = (id) => ({ c1: { mark: "open", card: 0 }, c2: { waits: { reason: "no-room", card: 0 } }, c4: { queue: { waiting: 2, waitingSince: 900, running: 0 } } })[id] || {};
+        const silent = () => ({ waits: { reason: "silent", machine: "sabre", since: 600 }, mark: "silent" });
+        return [of(waits), of(silent), of(silent), of(silent, {}), of(waits), of(() => ({})), of(silent)]; })()''',
+     '''["c1 c2 c4 c3", "c1 c2 c4 c3", "c1 c2 c4 c3", "c1 c3 c4 c2", "c1 c2 c4 c3", "c1 c3 c4 c2", "c1 c3 c4 c2"]''',
+     "#737: машина замолчала — ждавшая места и ждавшая очереди стоят там же, где стояли: ответ контроллера о них больше не говорит, место помнит страница; связь вернулась — порядок снова по делам. "
+     "negative: страница, открытая при молчании, ставит их по последнему отчёту; что ждало раньше и до молчания перестало, места не держит"),
+
+    ("the_head_holds_the_strip", '',
+     '''(() => { const seen = [], light = { cell: "c1" }; let minute = 1;
+        const strips = { light, strip: (node, group, buildOf) => { seen.push([node.id, group.id, buildOf("c1")]); return { html: (lit) => `<STRIP ${minute} ${lit.cell}>`, write: (el, lit) => { el.wrote = [minute, lit.cell]; } }; } };
+        const of = (over = {}) => itemsOf(listOf([group()], { strips, ...over }))[0], first = of(); minute = 2; const second = of(), none = of({ strips: null }), wide = of({ panels: new Set([ID]) }), open = of({ openMenu: ID });
+        const el = { found: "", querySelector: (sel) => { el.found = sel; return el.part = {}; } }; second.live.write(el);
+        const at = (html) => ["on-demand-list-line", "<STRIP", "on-demand-list-panel"].map((part) => html.indexOf(part)).filter((i) => i >= 0);
+        return { seen: seen[0], where: at(wide.html).every((i, n, all) => !n || all[n - 1] < i), one: [first.key === second.key, first.html === second.html, RackLegend.sumOf(first) === RackLegend.sumOf(second)], alike: second.html.replace("<STRIP 2 c1>", "") === none.html,
+          open: [open.key === second.key, open.html === second.html, RackLegend.sumOf(open) === RackLegend.sumOf(second)],
+          wrote: [el.found, el.part.wrote], none: "live" in none, broken: "live" in of({ groups: groupsOf([{ id: "gX", hostId: "hotel", unreadable: "does not read" }]) }) }; })()''',
+     '''{"seen": ["hotel", "g1a2b3c4d", {"name": "row c1", "quant": ""}], "where": true, "one": [true, false, true], "alike": true, "open": [true, false, true], "wrote": [".run-strip", [2, "c1"]], "none": false, "broken": false}''',
+     "#737: полоса стоит в заголовке группы под именем карты и над цифрами; её движение и открытое меню не делают заголовок другим — новое пишется на место, и меню живёт; "
+     "negative: без полос заголовок прежний, у нечитаемой группы полосы нет"),
 
     ("words_en", '',
      '''(() => { const words = (shown, id, now) => said(shown, id, now)[1];
@@ -296,7 +346,7 @@ PINS = [
         });
         const shown = group({ cells: [waiting] });
         const list = listOf([shown]);
-        const member = list.ordered(list.groups[0])[0];
+        const { member } = list.ordered(list.groups[0])[0];
         const row = itemsOf(list)[1];
         const el = lineEl();
         OnDemandList.paint(el, member);

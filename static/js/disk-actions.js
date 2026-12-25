@@ -73,7 +73,7 @@ export class DiskActions {
     if (!shelf?.owner.admin) return null;
     const source = this.deps.source(shelf.line.id);
     if (!source?.file) return null;
-    const key = JSON.stringify([shelf.line.id, shelf.owner.picked, source, shelf.cache]);
+    const key = JSON.stringify([shelf.line.id, shelf.owner.picked, source, shelf.copies]);
     return { shelf, key, source };
   }
 
@@ -101,12 +101,20 @@ export class DiskActions {
   }
 
   // The selection may keep its name while the model table, a size or a
-  // companion changes. Compare the actual request again, without any I/O.
+  // companion changes, and the free space moves with every report. Compare the
+  // actual request again and weigh the answer anew, without any I/O (#772).
   matches(state) {
-    if (this.pending.key !== state?.key) return false;
-    if (!this.pending.settings) return true;
-    const plan = new DiskPlan({ ...this.pending.settings, line: state.shelf.line, ...this.deps.library() });
-    return this.pending.request === JSON.stringify(plan.request());
+    const check = this.pending;
+    if (check.key !== state?.key) return false;
+    if (!check.settings) return true;
+    const plan = new DiskPlan({ ...check.settings, line: state.shelf.line, ...this.deps.library() });
+    return check.asked === DiskActions.asked(plan) && (!check.answer || this.outcome(check, state.shelf).holds);
+  }
+
+  // What a check asks the scout, or why there is nothing to ask.
+  static asked(plan) {
+    const request = plan.request();
+    return JSON.stringify(request || plan.reason);
   }
 
   sync(report = false) {
@@ -126,7 +134,7 @@ export class DiskActions {
     const text = !state ? t("diskPick") : check?.message || t("diskPolicy");
     const target = check?.answer && shelf.sources.length > 1 ? " · " + DiskShelf.label(check.shelf) + " · " + check.answer.disk.mount : "";
     const icon = check?.busy ? "refresh" : check?.message ? "warn" : "info";
-    const body = (state ? `<strong dir="ltr">${esc(state.source.file + target)}</strong>` : "") + (check?.answer ? this.outcome(check.answer, shelf) : DiskShelf.message(icon, text));
+    const body = (state ? `<strong dir="ltr">${esc(state.source.file + target)}</strong>` : "") + (check?.answer ? this.outcome(check, shelf).html() : DiskShelf.message(icon, text));
     if (this.result !== result || this.body !== body) {
       result.innerHTML = body;
       this.result = result;
@@ -137,29 +145,29 @@ export class DiskActions {
     button.textContent = t(check?.failed ? "diskRetry" : "diskCheck");
   }
 
-  outcome(answer, shelf) {
-    return new DiskOutcome(answer, shelf).html();
+  outcome({ answer, held }, shelf) {
+    return new DiskOutcome(answer, shelf, { held, name:this.deps.name });
   }
 
   async check() {
     const state = this.current();
     if (!state || (this.pending?.busy && this.pending.key === state.key)) return;
     const { key, source, shelf } = state;
-    const check = { key, busy:true, message:t("diskChecking") };
+    const check = { key, held:shelf, busy:true, message:t("diskChecking") };
     this.pending = check;
     this.sync(true);
     try {
       const filled = source.launch ? await this.deps.config(source.launch) : source;
       if (check !== this.pending || key !== this.current()?.key) return;
-      const plan = new DiskPlan({ ...source, ...filled, ...this.deps.library(), line:shelf.line });
+      check.settings = { ...source, ...filled };
+      const plan = new DiskPlan({ ...check.settings, ...this.deps.library(), line:shelf.line });
       const request = plan.request();
+      check.asked = DiskActions.asked(plan);
       if (!request || filled?.skipped?.length) {
         check.message = t(request ? "diskUnknownParts" : plan.reason);
         return;
       }
-      check.settings = { ...source, config:filled.config, cacheModels:filled.cacheModels };
       check.shelf = request.shelf;
-      check.request = JSON.stringify(request);
       const answer = await this.send(request);
       if (!plan.accepts(answer, request)) throw new Error(t("diskPartial"));
       check.answer = answer;

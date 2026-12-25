@@ -13,7 +13,7 @@ use crate::domain::aliases::AliasIdsMove;
 use crate::domain::launch_sets_migration::LaunchSetsMigration;
 use crate::fleet::{
     default_cells_retired::DefaultCellsRetired, gpu_driver::DriverWatch, host_power::HostPower, launch_lines::LaunchLines,
-    listen_address_retired::ListenAddressRetired, machine_rows::MachineRows, on_demand::OnDemandGroups,
+    listen_address_retired::ListenAddressRetired, listening::Listening, machine_rows::MachineRows, on_demand::OnDemandGroups,
     on_demand::OnDemandSwitch, remote_cells::RemoteCells, reports::FleetReads,
 };
 use crate::models::model_list::ModelList;
@@ -68,8 +68,11 @@ impl Startup {
         self.migrations();
         self.builtin_clients();
         self.machine_rows();
-        self.background(board);
+        self.background();
         MoveRunner::of(app).resume();
+        // Only then the release watch: a controller that never listened to its machines would vouch for what it did not hear.
+        Listening::begin(app);
+        ReleaseWatch::start(app, board);
         Ok(())
     }
 
@@ -340,7 +343,7 @@ impl Startup {
         }
     }
 
-    fn background(&self, board: Option<TcpListener>) {
+    fn background(&self) {
         let shared = |work: fn(&App)| {
             let app = Arc::clone(&self.app);
             move || work(&app)
@@ -349,6 +352,7 @@ impl Startup {
         // The routers' outputs saved in line with the stores at the start, as the first read of the board did until issue #85: a read
         // writes nothing now, it only shows them so (`RouterOutputs::shown`).
         RouterOutputs::follow_soon(&self.app);
+        RouterOutputs::watch(&self.app);
         // The board's first read counts the clients' calls over the whole journal: seconds over a month of it. Here, not under the operator's first look after a new version.
         Self::thread("board-warm", shared(|app| drop(TopologyState::of(app).state(false))));
         Self::said_if_refused("monitor-sampler", MonitorSampler::start_thread(&self.app));
@@ -358,8 +362,8 @@ impl Startup {
         let app = Arc::clone(&self.app);
         let tick = Duration::from_secs_f64(self.app.paths.history_tick);
         Ticking::in_background("histories", tick, move || RemoteCells::of(&app).sample_reports());
-        // While a board is watched its tick (`board_tick`, 5 s) pulls the scouts' state and brings the routers' outputs in line: a read
-        // writes nothing (issue #85).
+        // While a board is watched its tick (`board_tick`, 5 s) pulls the scouts' state; watched or not, it brings the routers' outputs in line with
+        // what changed: a read writes nothing (issue #85).
         let app = Arc::clone(&self.app);
         let tick = Duration::from_secs_f64(self.app.paths.board_tick);
         Ticking::in_background("board-watch", tick, move || BoardWatch::pass(&app));
@@ -375,11 +379,6 @@ impl Startup {
         Ticking::in_background("admin-save", AdminStore::WRITE_EVERY, move || {
             app.admin.save_if_touched();
         });
-        // Every machine's report at once, rather than at its next heartbeat (a minute, by a scout's default): a record read from the file
-        // holds no figure, and the board says it waits for one until it comes. One pull, on a thread of its own; while a board is watched
-        // its tick pulls again (`BoardWatch`).
-        Self::thread("scouts-pull", shared(FleetReads::refresh_from_scouts));
-        ReleaseWatch::start(&self.app, board);
         Self::said_if_refused("gpu-driver-watch", DriverWatch::start_thread(&self.app));
         Self::said_if_refused("host-power-schedule", HostPower::start_thread(&self.app));
         OnDemandSwitch::watch(&self.app);

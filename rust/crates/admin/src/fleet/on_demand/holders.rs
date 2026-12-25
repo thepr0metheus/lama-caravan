@@ -19,11 +19,14 @@
 //! другой карте или для выключенной группы». Where every fact puts it on the cards of a group switched on alone (`stopping`), the
 //! controller stops it itself (`evict.rs`).
 
-use super::admission::GroupRules;
+use super::OnDemandGroups;
+use super::admission::{GroupRules, Kept};
+use crate::app::App;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::machine_models::MachineOutputs;
 use crate::fleet::server_cells::AssemblyRuns;
 use crate::paths::HostIds;
+use crate::store::base::Document;
 use rules::{AppError, Coerce};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -68,6 +71,30 @@ impl CardHolder {
     }
 }
 
+impl OnDemandGroups<'_> {
+    /// The cards of the machine of `record` a start of the assembly `cell` lands on, its group's placement counted (`GroupRules::lands_on`): what
+    /// the strip of a card goes by until the machine finds the run on one (issue #737).
+    pub(crate) fn lands_on(app: &App, doc: &Document, record: &Value, cell: &str) -> Option<Vec<u32>> {
+        GroupRules::of(app, doc).lands_on(cell, &Kept::cards_of(record))
+    }
+
+    /// The cards a machine's `record` finds the processes of its `node` on (`GroupRules::found_on`).
+    pub(crate) fn found_on(record: &Value, node: &Value) -> Option<Vec<u32>> {
+        GroupRules::found_on(record, node)
+    }
+}
+
+impl Kept<'_> {
+    /// The cards a machine's `record` names, by their numbers; none where it reported no card.
+    pub(super) fn cards_of(record: &Value) -> Vec<u32> {
+        let gpus = record.get("gpus").and_then(Value::as_array).into_iter().flatten();
+        let mut cards: Vec<u32> = gpus.filter_map(|gpu| Coerce::strip(&Coerce::str_of(gpu.get("index"))).parse().ok()).collect();
+        cards.sort_unstable();
+        cards.dedup();
+        cards
+    }
+}
+
 impl GroupRules<'_, '_> {
     /// Readable neighbours on this machine keep their members and cards even while switched off.
     pub(super) fn other_groups<'a>(&'a self, group: &'a OnDemandGroup) -> impl Iterator<Item = &'a OnDemandGroup> {
@@ -92,7 +119,7 @@ impl GroupRules<'_, '_> {
                 continue;
             }
             let slot = self.kept.slot(&cell);
-            let set = slot.and_then(|slot| self.placed(&self.placed_slot(&cell, slot)).on(&machine));
+            let set = self.lands_on(&cell, &machine);
             let found = Self::found_on(record, node);
             let here = self.kept.standing(group, &cell).is_ok();
             // Another group on this machine owns the stop, even when off or after a restart (#734).
@@ -114,6 +141,12 @@ impl GroupRules<'_, '_> {
             holders.push(CardHolder { cell, name, cards, output, barred, stopping });
         }
         holders
+    }
+
+    /// The cards of `machine` a start of the assembly `cell` lands on; none where its settings do not say them, or no slot keeps it.
+    fn lands_on(&self, cell: &str, machine: &[u32]) -> Option<Vec<u32>> {
+        let slot = self.kept.slot(cell)?;
+        self.placed(&self.placed_slot(cell, slot)).on(machine)
     }
 
     /// Why the holder `cell` «`name`» of `cards` of `group` takes no requests (issue #355): the group is on, and the cards it holds are

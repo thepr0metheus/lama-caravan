@@ -34,6 +34,11 @@ export class DiskShelf {
     return values.every(DiskPlan.bytes) ? values.reduce((a, b) => a + b, 0) : null;
   }
 
+  /** The copies of both folders, as each stands: the scout orders them and guards them by it. */
+  get copies() {
+    return this.sources.map(([, source]) => [source.partial, source.inventory?.map((group) => group.standing)]);
+  }
+
   volumes() {
     const sets = [];
     for (const pair of this.sources) {

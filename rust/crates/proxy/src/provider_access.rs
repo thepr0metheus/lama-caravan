@@ -4,7 +4,7 @@
 use crate::clock::Clock;
 use crate::log::Log;
 use crate::pool_steps::UsagePages;
-use files::{AuthField, CredentialVault, Settings};
+use files::{AuthField, CredentialVault, FollowedFile, Settings};
 use net::{Dial, Stream, TlsError, TrustedRoots};
 use rules::{BaseUrl, CloudProvider, Credentials};
 use serde_json::Value;
@@ -31,14 +31,14 @@ impl ProviderAccess {
     /// The most read of either answer.
     const ANSWER_MAX: u64 = 1 << 20;
 
-    /// The access through the document at `secrets`, trusting `cert_file` or the system's certificates.
-    pub fn new(secrets: PathBuf, cert_file: Option<PathBuf>, clock: Arc<dyn Clock>) -> Self {
+    /// The access through the document in `secrets`, trusting `cert_file` or the system's certificates.
+    pub fn new(secrets: Arc<FollowedFile>, cert_file: Option<PathBuf>, clock: Arc<dyn Clock>) -> Self {
         let roots = TrustedRoots::read(cert_file);
         match &roots {
             Ok(roots) => Log::line(&format!("caravan-proxy: {}", roots.said())),
             Err(error) => Log::line(&format!("caravan-proxy: no provider can be reached over TLS: {}", error.0)),
         }
-        Self { vault: CredentialVault::new(secrets), roots, clock }
+        Self { vault: CredentialVault::over(secrets), roots, clock }
     }
 
     /// The certificates a provider's is checked against.

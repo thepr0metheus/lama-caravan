@@ -67,7 +67,7 @@ export class ModelRow {
     const beside = (copies > 1 ? `<span class="pb-copies" title="${escapeHtml(t("pbCopiesTitle", { n: String(copies) }))}">×${copies}</span>` : "")
       + (port ? `<span class="pb-cell-port">:${port}</span>` : "");
     const chips = PoolParts.closedHtml(closed.get(PoolParts.denyKey(key))) + this.queueHtml()
-      + (this.named ? "" : PoolParts.unusedHtml()) + (place && this.room.label ? PoolParts.gpuHtml(this.room.cards) : "")
+      + (this.named || this.reading.poolsUnknown ? "" : PoolParts.unusedHtml()) + (place && this.room.label ? PoolParts.gpuHtml(this.room.cards) : "")
       + (size ? `<span class="pb-model-size" data-t="pb-model-size" title="${escapeHtml(this.room.title)}">${escapeHtml(this.room.words)}</span>` : "");
     return `<div class="pb-model machine" data-look="${look}" data-pb-model data-pb-key="${id}" data-pb-node="model:${id}" data-output="${escapeHtml(String(out.id))}"`
       + ` data-name="${escapeHtml(name)}" data-entry-name="${escapeHtml(page.entryName(key))}" data-t="pb-model" data-t-id="${id}" data-t-state="${look}">${PoolParts.pullHtml("model")}`

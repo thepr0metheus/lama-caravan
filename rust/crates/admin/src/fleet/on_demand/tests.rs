@@ -1100,7 +1100,7 @@ fn a_group_is_not_made_on_a_machine_where_nobody_chose_the_fast_disk_for_its_ass
         "{words}"
     );
     assert!(
-        words.contains("no folder is chosen for them on julia") && words.contains("SSD cache"),
+        words.contains("no folder is chosen for them on julia") && words.contains("press “Choose disk”"),
         "{words}: and where to choose it"
     );
     assert_eq!(groups(&app), json!({}), "no group was made by the request that was refused");

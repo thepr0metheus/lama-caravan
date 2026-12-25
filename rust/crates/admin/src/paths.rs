@@ -152,6 +152,8 @@ pub struct AdminPaths {
     pub incident_log_file: PathBuf,
     /// Who asked the controller to do a thing, and what came of it (`store/journal.rs`, issue #488)
     pub action_journal_file: PathBuf,
+    /// Which assembly ran when and on which card (`store/run_journal.rs`, issue #737)
+    pub run_journal_file: PathBuf,
     /// One manifest per model move.
     pub store_moves_dir: PathBuf,
     /// Header facts of GGUF files in a library.
@@ -274,6 +276,7 @@ impl AdminPaths {
             ),
             incident_log_file: chosen("LLAMA_INCIDENT_LOG", "state/incident-log.jsonl", state.join("incident-log.jsonl")),
             action_journal_file: chosen("CARAVAN_JOURNAL", "state/action-journal.jsonl", state.join("action-journal.jsonl")),
+            run_journal_file: chosen("CARAVAN_RUN_JOURNAL", "state/assembly-runs.jsonl", state.join("assembly-runs.jsonl")),
             store_moves_dir: chosen("CARAVAN_STORE_MOVES_DIR", "state/store-moves", state.join("store-moves")),
             library_meta_file: chosen("CARAVAN_LIBRARY_META", "state/library-meta.json", state.join("library-meta.json")),
             gguf_headers_file: chosen("CARAVAN_GGUF_HEADERS", "state/gguf-headers.json", state.join("gguf-headers.json")),

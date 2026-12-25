@@ -122,6 +122,7 @@ import {
   AGENT_IDLE_HOURS,
   clientIsLive,
 } from "./topology-proxies.js";
+import { UnreadLists } from "./unread-lists.js";
 import { renderUsageStatsModal } from "./usage-stats.js";
 import { $, api, escapeHtml, markPageState, toast } from "./utils.js";
 export let activeView = "topology";  // Classic retired — Topology is the only view
@@ -219,13 +220,12 @@ export function renderTopology() {
                title="${escapeHtml(t("agentIdleTip", { hours: String(AGENT_IDLE_HOURS) }))}"` : ""}
                style="${escapeHtml(topologyAccentStyle(client.id || displayName))}">${card.html}</article>` }));
   });
-  // The consumers of the entry first, under the address they are given (consumers.js); the
-  // client records of the old kind, with their ports, after them.
+  // The consumers of the entry first, under the address they are given (consumers.js), in the clients' file both; the client records of the old kind after them.
   if (clientsEl) {
     const old = clients.length ? sortedLaneCards(laneCards).map((card) => card.html).join("") : "";
     const none = !old && !ConsumerCards.of(topology).length;
-    clientsEl.innerHTML = CONSUMER_CARDS.laneHtml(topology, { others: Boolean(old) }) + (none
-      ? `<article class="topology-card"><div class="topology-muted">${t("topologyClientsWaiting", {}, true)}</div></article>` : old);
+    clientsEl.innerHTML = new UnreadLists(topology).over("clients", CONSUMER_CARDS.laneHtml(topology, { others: Boolean(old) }) + (none
+      ? `<article class="topology-card"><div class="topology-muted">${t("topologyClientsWaiting", {}, true)}</div></article>` : "")) + old;
     CONSUMER_CARDS.bind(clientsEl);
   }
 
@@ -717,11 +717,11 @@ export function topologyStructureParts() {
   const levels = JSON.stringify(topology.modelLevels?.set || {}) + JSON.stringify(topology.addedModels || {});
   // The cloud providers' blocks on the main board, their accounts and their faults (provider-glances.js):
   // a provider put there or taken off, an account added, signed in or tripped redraws them — from
-  // this page or another. Their readings redraw them by themselves.
+  // this page or another; so does a file of these lists that stopped reading or reads again (unread-lists.js). Their readings redraw them by themselves.
   const providers = (topology.cloudAccounts || [])
     .map((a) => `${a.id}:${a.name || ""}:${a.hasCredential ? 1 : 0}:${a.type || ""}:${a.accountType || ""}:${a.testAliasOf || ""}`)
     .join(",") + `|${Object.keys(topology.cloudApiHealth?.endpoints || {}).sort().join(",")}`
-    + `|${(topology.boardProviders || []).map((p) => `${p.kind}=${(p.accounts || []).join("+")}`).join(",")}`;
+    + `|${(topology.boardProviders || []).map((p) => `${p.kind}=${(p.accounts || []).join("+")}`).join(",")}|${JSON.stringify(topology.unreadLists || {})}`;
   // In Routing, the proxy's word on each pool — which row served, why the others did not — is
   // what its rows say; its time is not (it moves with every request).
   const decided = window.ROUTER_STANDALONE

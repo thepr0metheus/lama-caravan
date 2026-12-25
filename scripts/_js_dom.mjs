@@ -261,12 +261,12 @@ export class Page {
   hit(selector) { return this.body.hit(selector); }
   addEventListener(type, heard) { this.listeners.set(type, [...(this.listeners.get(type) || []), heard]); }
   /** An event as the page hears it, after the elements it stands in: what each listener of its kind answered. One an element keeps to itself (`stopPropagation`) goes
-   *  no higher. */
+   *  no higher, and the page hears nothing of an element that stands on it no more. */
   fire(type, event = {}) {
-    const way = [], answers = [];
-    for (let one = event.target; one instanceof El; one = one.parent) way.push(one.heard?.get(type) || []);
+    const way = [], answers = [], { target } = event;
+    for (let one = target; one instanceof El; one = one.parent) way.push(one.heard?.get(type) || []);
     let kept = false;
-    for (const heard of [...way, this.listeners.get(type) || []]) {
+    for (const heard of [...way, (!(target instanceof El) || target.isConnected) && this.listeners.get(type) || []]) {
       if (!kept) answers.push(...heard.map((one) => one({ preventDefault() {}, stopPropagation() { kept = true; }, ...event })));
     }
     return answers;
