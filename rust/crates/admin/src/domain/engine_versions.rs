@@ -3,6 +3,7 @@
 //! (`[[newer]]`); a frozen package names none, for the reason it says. The caravan installs none of them since #715: the words are for
 //! the person who asks an agent to install one (window «Install an engine», #714).
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

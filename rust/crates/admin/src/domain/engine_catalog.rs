@@ -279,6 +279,7 @@ impl EngineCatalog {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 #[path = "engine_catalog_tests.rs"]
 mod tests;

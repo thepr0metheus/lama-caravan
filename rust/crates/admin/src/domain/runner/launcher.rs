@@ -2,6 +2,7 @@
 
 use super::{PackageRefusal, PackageRunner, PackageShelf, Runner};
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

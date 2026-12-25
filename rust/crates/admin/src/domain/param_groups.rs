@@ -218,6 +218,7 @@ impl ParamGroups {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 #[path = "param_groups_tests.rs"]
 mod tests;

@@ -24,6 +24,7 @@ mod finish;
 
 mod rename;
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

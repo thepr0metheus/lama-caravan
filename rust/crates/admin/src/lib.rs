@@ -2,6 +2,10 @@
 
 #![recursion_limit = "512"]
 
+// The `rust` job builds the tests in two halves, one after the other: `scripts/check_test_halves.py`.
+#[cfg(all(feature = "half_one", feature = "half_two"))]
+compile_error!("one half of the tests at a time: with both features almost no test is left");
+
 pub mod app;
 pub mod benchmarks;
 pub mod board_layout;

@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::os::unix::fs::MetadataExt;
 use std::sync::{Mutex, PoisonError};
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

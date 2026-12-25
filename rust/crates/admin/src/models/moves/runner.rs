@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

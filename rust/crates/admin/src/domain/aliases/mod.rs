@@ -52,12 +52,16 @@ pub use value_notes::{ValueNote, ValueNotes};
 pub use values::{BuildValue, BuildValues};
 pub(crate) use values::{TurnedValue, ValueTurn};
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod ids_tests;
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod line_tests;
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod role_tests;
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

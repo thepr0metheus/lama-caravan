@@ -51,6 +51,7 @@ mod shelf;
 
 use shelf::Shelf;
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 pub(super) mod tests;
 

@@ -16,6 +16,7 @@ mod priority;
 mod record;
 mod removal;
 mod restart;
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests;
 mod told;

@@ -10,6 +10,11 @@ publish.workspace = true
 name = "caravan-admin"
 path = "src/main.rs"
 
+[features]
+# The tests in two halves, built in turn. None of them: every test, as a developer runs them.
+half_one = []
+half_two = []
+
 [dependencies]
 emojis.workspace = true
 image-webp.workspace = true

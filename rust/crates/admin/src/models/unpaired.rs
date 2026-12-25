@@ -22,6 +22,7 @@ use std::io::{self, BufReader, Seek};
 use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::Path;
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

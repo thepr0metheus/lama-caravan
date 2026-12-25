@@ -20,6 +20,7 @@ use wire::Percent;
 mod bundles;
 mod local;
 mod quant;
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 mod weights;

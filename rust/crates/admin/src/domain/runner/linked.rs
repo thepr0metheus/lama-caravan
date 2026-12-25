@@ -143,6 +143,7 @@ pub(crate) mod tests {
                           [source.git]\nurl = \"https://example.org/sample.git\"\ntag = \"v1\"\n\
                           commit = \"0123456789abcdef0123456789abcdef01234567\"\n\n[license]\nspdx = \"MIT\"\n";
 
+    #[cfg(not(feature = "half_two"))]
     #[test]
     fn the_same_texts_are_read_once_and_new_ones_again() {
         let memory = LinkedMemory::default();
@@ -156,6 +157,7 @@ pub(crate) mod tests {
         assert!(memory.of(Vec::new()).all().next().is_none(), "none added: none read");
     }
 
+    #[cfg(not(feature = "half_two"))]
     #[test]
     fn a_stored_package_that_does_not_read_is_kept_with_its_refusal() {
         let memory = LinkedMemory::default();
@@ -193,6 +195,7 @@ pub(crate) mod tests {
     /// Issue #322: a package added by link whose cells are llama.cpp's is a runner — the registry finds it by its id, the cell form gets
     /// its row, a start runs its server from its version folder laid out as llama.cpp's tree; a package of no such cells starts
     /// nothing yet, and an engine taken away leaves no runner behind.
+    #[cfg(not(feature = "half_two"))]
     #[test]
     fn a_package_added_by_link_whose_cells_are_llama_cpp_s_is_a_runner_of_its_own() {
         let registry =
@@ -256,6 +259,7 @@ pub(crate) mod tests {
     /// Issue #398: a package added by link that says its start line is a runner of that line — the registry finds it by its id, the
     /// cell form gets its row with the fields its line names, its line runs what its install laid in its version's folder and takes
     /// the operator's words where it says so; the same package with no start line starts nothing, and none is left once it is taken away.
+    #[cfg(not(feature = "half_two"))]
     #[test]
     fn a_package_added_by_link_that_says_its_start_line_starts_by_that_line() {
         let registry =
@@ -296,6 +300,7 @@ pub(crate) mod tests {
     /// Issue #760: a package a link once added may still say `[trial]`, the section the format had while the caravan tried versions. It is
     /// the same engine as without it, whatever the section says: its facts, its row and its line. One letter off, the section is one the
     /// format never knew, and the package does not read.
+    #[cfg(not(feature = "half_two"))]
     #[test]
     fn a_stored_package_that_still_says_a_trial_is_the_same_engine() {
         let engine = |section: &str| {

@@ -1,5 +1,4 @@
 //! `admin.json` keeps persistent settings. Machine figures stay in memory (#105). Ordinary edits wait for the next writer pass.
-
 use super::base::{CommitError, Document, Store};
 use super::cell_ids::SlotsByCell;
 use super::marks::MigrationMarks;
@@ -398,6 +397,7 @@ impl AdminStore {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, reason = "a test may stop where it found something wrong")]

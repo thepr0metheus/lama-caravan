@@ -8,6 +8,7 @@
 //! the three: a Moonshine language's folder was then no folder of the library's walk, and a runner of a closed set of words read no table.
 
 mod disk;
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

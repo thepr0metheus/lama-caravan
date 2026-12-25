@@ -13,6 +13,7 @@ use rules::{Coerce, EntrySocket};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

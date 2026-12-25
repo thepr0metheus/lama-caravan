@@ -14,6 +14,7 @@ use std::path::Path;
 /// A move inside one store: a path renamed in place.
 mod rename;
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

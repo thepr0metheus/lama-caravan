@@ -336,6 +336,7 @@ pub struct LogQuery {
     pub since: String,
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests {
     use super::*;

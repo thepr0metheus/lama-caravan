@@ -698,6 +698,48 @@ BREAKAGES = {
         # A constant of a class has the shape of a property and is not a read of a config.
         ([], AllowedEdits([("static/js/launch-cards.js", "alias?.role === AliasRoles.CONTEXT", "alias?.role === AliasRoles.CTX_SIZE")])),
     ],
+    # The controller's tests are built in two halves (#759). Each breakage is one more way for a test to leave both of them, or to be paid for
+    # twice; the controls are what the guard must let by.
+    "check_test_halves": [
+        # A new file of tests, or a new block, whose module has no mark: it is in both halves.
+        ([], "rust/crates/admin/src/cloud/pool_edits.rs", '#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\nmod tests;\n', "#[cfg(test)]\nmod tests;\n"),
+        ([], "rust/crates/admin/src/fleet/terminal.rs", '#[cfg(not(feature = "half_one"))]\n#[cfg(test)]\nmod tests {\n', "#[cfg(test)]\nmod tests {\n"),
+        # The mark of the other half.
+        ([], "rust/crates/admin/src/fleet/terminal.rs", '#[cfg(not(feature = "half_one"))]\n#[cfg(test)]\nmod tests {\n',
+         '#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\nmod tests {\n'),
+        # Both marks on one module: neither half has it.
+        ([], "rust/crates/admin/src/cloud/pool_edits.rs", '#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\nmod tests;\n',
+         '#[cfg(not(feature = "half_one"))]\n#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\nmod tests;\n'),
+        # The mark in another form, in a misspelt one, under `#[cfg(test)]`, and turned over: then only a build with the feature has the tests.
+        ([], "rust/crates/admin/src/cloud/pool_edits.rs", '#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\nmod tests;\n',
+         '#[cfg(all(test, not(feature = "half_two")))]\nmod tests;\n'),
+        ([], "rust/crates/admin/src/cloud/pool_edits.rs", '#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\nmod tests;\n',
+         '#[cfg(not(feature = "half_tow"))]\n#[cfg(test)]\nmod tests;\n'),
+        ([], "rust/crates/admin/src/cloud/pool_edits.rs", '#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\nmod tests;\n',
+         '#[cfg(test)]\n#[cfg(not(feature = "half_two"))]\nmod tests;\n'),
+        ([], "rust/crates/admin/src/cloud/pool_edits.rs", '#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\nmod tests;\n',
+         '#[cfg(feature = "half_two")]\n#[cfg(test)]\nmod tests;\n'),
+        # A mark inside a module of tests: the file is in the first half, the test only in the second, and no half has both.
+        ([], "rust/crates/admin/src/cloud/pool_edits/tests.rs", "#[test]\n", '#[cfg(not(feature = "half_one"))]\n#[test]\n'),
+        # A mark on the program itself: a half of the tests would be run against another program.
+        ([], "rust/crates/admin/src/cloud/pool_edits.rs", "mod accounts;\n", '#[cfg(not(feature = "half_two"))]\nmod accounts;\n'),
+        # A helper that both halves call: with a mark one half does not compile; a test in it with no mark runs in both.
+        ([], "rust/crates/admin/src/fleet/server_cells.rs", "#[cfg(test)]\nmod fixtures;\n",
+         '#[cfg(not(feature = "half_one"))]\n#[cfg(test)]\nmod fixtures;\n'),
+        ([], "rust/crates/admin/src/domain/runner/linked.rs", '    #[cfg(not(feature = "half_two"))]\n    #[test]\n', "    #[test]\n"),
+        # The list of those helpers names one that is not there.
+        ([], "scripts/check_test_halves.py", "    BOTH = {\n", '    BOTH = {\n        "cloud/pool_edits.rs::fixtures": "gone",\n'),
+        # A file of tests that no `mod` names is never compiled.
+        ([], "rust/crates/admin/src/cloud/pool_edits.rs", '#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\nmod tests;\n', ""),
+        # The features: one is gone, one is on by default, both at once compile.
+        ([], "rust/crates/admin/Cargo.toml", "half_two = []\n", ""),
+        ([], "rust/crates/admin/Cargo.toml", "half_two = []\n", 'half_two = []\ndefault = ["half_two"]\n'),
+        ([], "rust/crates/admin/src/lib.rs", "compile_error!(", "const _: &str = concat!("),
+        # The controls: a new test in a module that has its mark needs no other, and a new module with its mark is let by.
+        ([], AllowedEdits([("rust/crates/admin/src/cloud/pool_edits/tests.rs", "#[test]\n", "#[test]\nfn one_more() {}\n\n#[test]\n")])),
+        ([], AllowedEdits([("rust/crates/admin/src/cloud/pool_edits.rs", "mod accounts;\n",
+                            'mod accounts;\n#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\nmod more_tests {\n}\n')])),
+    ],
     "check_rust_contract": [
         # The same lock asked twice in one statement: the guard of the first is let go only at the statement's end, and the second
         # waits for it — the start of #189 stopped here with its process running and its record never written.
@@ -750,7 +792,7 @@ BREAKAGES = {
     "check_ci_merge": [
         ([], ".gitlab-ci.yml", "    - python3 --version\n", "    - exit 0\n    - python3 --version\n"),
         ([], ".gitlab-ci.yml", "    CARGO_TERM_COLOR: never\n", '    CARGO_TERM_COLOR: never\n    "RUSTFLAGS": "-C debug-assertions=no"\n'),
-        ([], ".gitlab-ci.yml", "      prefix: rust-line-tables-scout-apart-64-parts-light-release\n", "      prefix: rust-line-tables-scout-apart-64-parts\n"),
+        ([], ".gitlab-ci.yml", "      prefix: rust-line-tables-scout-apart-64-parts-two-halves-light-release\n", "      prefix: rust-line-tables-scout-apart-64-parts-light-release\n"),
         ([], ".gitlab-ci.yml", "workflow:\n  rules:\n", "workflow:\n  rules:\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n"),
         ([], ".gitlab-ci.yml", "workflow:\n  rules:\n", "workflow:\n  rules:\n    - when: never\n"),
         ([], ".gitlab-ci.yml", "checks:\n", "checks:\n  rules: [{changes: ['*.py']}]\n"),
@@ -776,7 +818,17 @@ BREAKAGES = {
          '        """Every script told; whether all of them passed."""\n        return True\n'),
         ([], ".gitlab-ci.yml", "    - python3 scripts/ci_checks.py\n", "    - python3 scripts/ci_checks.py || true\n"),
         ([], ".gitlab-ci.yml", "    - MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace "
-         "--config profile.test.package.admin.codegen-units=64\n", ""),
+         "--features admin/half_one --config profile.test.package.admin.codegen-units=64\n", ""),
+        # The controller's program built before its first half (#759): not at all, and with the half beside it.
+        ([], ".gitlab-ci.yml", "    - MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace --no-run --test '*' "
+         "--features admin/half_one --config profile.test.package.admin.codegen-units=64\n", ""),
+        ([], ".gitlab-ci.yml", "--no-run --test '*' --features admin/half_one", "--no-run --features admin/half_one"),
+        # The controller's tests in two halves (#759): the second is not run, the first is run twice, the second is only built, the two at once.
+        ([], ".gitlab-ci.yml", "    - MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked -p admin --lib "
+         "--features half_two --config profile.test.package.admin.codegen-units=64\n", ""),
+        ([], ".gitlab-ci.yml", "-p admin --lib --features half_two", "-p admin --lib --features half_one"),
+        ([], ".gitlab-ci.yml", "-p admin --lib --features half_two", "-p admin --lib --no-run --features half_two"),
+        ([], ".gitlab-ci.yml", "--workspace --features admin/half_one", "--workspace --features admin/half_one,admin/half_two"),
         ([], ".gitlab-ci.yml", ".codegen-units=64\n", ".codegen-units=64 -- --skip admin\n"),
         ([], ".gitlab-ci.yml", "CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo", "CARGO_PROFILE_TEST_DEBUG=0 cargo"),
         # The three settings the tests fit their place's memory by (#759): each of them gone, and the parts back to the compiler's own number.

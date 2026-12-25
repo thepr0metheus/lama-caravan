@@ -162,6 +162,7 @@ impl PageRoutes {
     }
 }
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests {
     use super::PageRoutes;

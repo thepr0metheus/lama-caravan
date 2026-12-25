@@ -8,6 +8,7 @@
 //! is not added.
 
 mod add;
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

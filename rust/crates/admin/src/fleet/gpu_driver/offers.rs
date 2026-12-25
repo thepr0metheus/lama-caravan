@@ -53,6 +53,7 @@ impl DriverOffers {
     }
 }
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, reason = "a test stops where it found something wrong")]

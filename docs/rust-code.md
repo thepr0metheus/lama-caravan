@@ -56,16 +56,47 @@ two settings on:
 | `--config profile.test.package.admin.codegen-units=64` | The compiler has several parts of a crate in memory at once. The controller's are smaller in 64 than in the usual 16 (#759) | the build: 3872 MiB | 3161 MiB |
 | `MALLOC_ARENA_MAX=8` | The C library gives threads heaps of their own, up to 8 for each core, and keeps in each what a test freed (#759) | the controller's tests: 549 MiB | 392 MiB |
 
-The build of the test programs is the job's highest point, and it grows with the controller's code:
-3168 MiB for the code of 2026-12-17 and 3827 MiB for that of 2026-12-24, both in 16 parts. 256 parts,
-`--jobs 2`, `--jobs 4` and a compiler that gives memory back at once each held more than the 64 parts.
+The build of the test programs grows with the controller's code and its tests: 3168 MiB for the code of
+2026-12-17 and 3827 MiB for that of 2026-12-24, both in 16 parts. 256 parts, `--jobs 2`, `--jobs 4` and a
+compiler that gives memory back at once each held more than the 64 parts.
 
-Cache keys use `rust-line-tables-scout-apart-64-parts-light-release` with the same lock and toolchain files. The
-first build under a new key is cold so the archive does not carry both sets of test artifacts, those of
-before #691 and those of the controller in 16 parts, some 680 MiB, nor the scout's old build folder. The
-existing `rust-` cleanup still covers old keys. Compare warm runs separately. Cargo's test-profile time
-covers all compiling targets, not just admin. The container peak at its limit cannot measure memory
-demand: it counts the file cache.
+The controller's tests are built in two halves, never at the same time (#759), by three commands. The first builds
+the program and the tests of the `tests/` folders and runs nothing: left to the second, the program would be compiled
+beside the first half. The second builds and runs the whole workspace with the first half, the third the
+controller's library with the second half. One compiler then holds the program and half of its tests. The most
+memory held, the file cache left out, measured on 2026-12-25 in the trial job of MR !1277:
+
+| The test programs | Memory | Time of the build |
+|---|---|---|
+| with all of the controller's tests | 3463 MiB | 31 s |
+| in two halves, the program beside the first | 3074 MiB | 42 s |
+| in two halves, the program before them | 2529 MiB | 61 s |
+
+In the same job Clippy held 2478 MiB. It reads all of the tests at once, so with the halves it grows the fastest of the
+job's steps. The two release builds held 2869 MiB, then still with the whole optimisation.
+
+The features `half_one` and `half_two` of the `admin` crate each leave out the other half. With neither, as in a
+local build, every test is there; with both, the crate does not compile.
+A module of tests says its half on the line over its `#[cfg(test)]`:
+
+| Folder of `admin/src` | Half | The line |
+|---|---|---|
+| `fleet`, `topology`, `routes` | the second | `#[cfg(not(feature = "half_one"))]` |
+| everything else | the first | `#[cfg(not(feature = "half_two"))]` |
+
+- A new test in a module that is there needs nothing.
+- A new module gets its line from `python3 scripts/check_test_halves.py --fix`. Without the line it is in both
+  halves and its tests run twice: nothing is lost, and the `checks` job names it.
+- A helper that tests of both halves call is built in both. `BOTH` in that script names it, and `--fix` marks its
+  own tests. A helper that is not named there breaks one half: `cargo check -p admin --tests --features half_one`,
+  then the same with `half_two`, shows it before the job does.
+
+Cache keys use `rust-line-tables-scout-apart-64-parts-two-halves-light-release` with the same lock and toolchain
+files. The first build under a new key is cold so the archive does not carry what no build uses again: the test
+artifacts of before #691, those of the controller in 16 parts, some 680 MiB, the program with all of its tests, the
+release programs with the whole optimisation and the scout's old build folder. The existing `rust-` cleanup still covers
+old keys. Compare warm runs separately. Cargo's test-profile time covers all compiling targets, not just admin. The
+container peak at its limit cannot measure memory demand: it counts the file cache.
 
 The job makes its two release builds at the same time, the controller and the proxy in `rust/target`,
 the scout in `rust/target/scout` (#759). Two cargo commands on one build folder wait for each other,
@@ -166,6 +197,7 @@ hierarchy". A runner is a row or a class in `rust/crates/admin/src/domain/runner
 | TLS is named in `net` alone | one opinion on a provider's certificate | guard |
 | Every public name is described | the reason stays with the code | compiler |
 | One compiler: `rust/rust-toolchain.toml` | what CI checked is what runs | guard |
+| A module of the controller's tests says which half of them it is built in | with two marks, or a mark in a form of its own, its tests are in neither half, and both halves pass without them (#759) | guard |
 | A test binary runs under a time limit and ends with the run that started it | two hung tests of an abandoned `cargo test` spun a Mac for three days | runner, guard |
 | A test that asks a reader again after a wait stops asking: `Patience` in `wire` | a test source that waited for ever met a loop with no end | test |
 | A field of a cell's config is read by the name of a string only where it was on 2026-12-15 (`scripts/check_field_names.py`, server and page, #678) | A config was a `Map<String, Value>`: a typing error in a name is no error of the compiler, and no search by type finds who reads a field. The server now reads by `BuildFields` and `Field::NAME` (`domain/build_fields.rs`); its record is empty | guard |

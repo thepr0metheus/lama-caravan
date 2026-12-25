@@ -1,5 +1,6 @@
 //! Value and refusal tests for portable sets, user entries and startup migration.
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod cases {
     use super::super::*;

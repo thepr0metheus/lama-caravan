@@ -1,6 +1,7 @@
 //! The move of the ready aliases onto `u-<uuid>` IDs (#651 step 7): every ID, every value that names one, the copy, the journal, a second
 //! start, and what still reads an alias by the key the dictionary gave it (`AliasMeaning`).
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod cases {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a test may stop where it found something wrong")]

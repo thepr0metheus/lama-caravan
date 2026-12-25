@@ -21,6 +21,7 @@ impl ExpertCells {
     }
 }
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests {
     use super::*;

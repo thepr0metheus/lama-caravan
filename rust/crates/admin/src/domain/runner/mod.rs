@@ -1027,6 +1027,7 @@ impl RunnerRegistry {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod architecture_tests {
     use super::{ModelArchitecture, OwnTextRefusal, RunnerDefaults, RunnerRegistry};
@@ -1044,6 +1045,7 @@ mod architecture_tests {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod command_line_tests {
     use super::{BuildFields, OwnTextRefusal, RunnerDefaults, RunnerRegistry};

@@ -1,3 +1,4 @@
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod cases {
     //! The journal of actions through the whole server (issue #488): the route table, the guard of sessions, the dispatcher that writes

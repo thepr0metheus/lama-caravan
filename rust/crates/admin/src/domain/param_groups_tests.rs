@@ -1,5 +1,6 @@
 //! Value and refusal tests for the operator's parameter groups.
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod cases {
     use super::super::*;

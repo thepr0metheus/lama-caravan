@@ -281,6 +281,7 @@ impl Runner for VllmRunner {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests {
     use crate::domain::build_fields::BuildFields;

@@ -278,6 +278,7 @@ impl AuthStore {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -525,6 +526,7 @@ mod tests {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod from_the_old_file {
     use super::*;

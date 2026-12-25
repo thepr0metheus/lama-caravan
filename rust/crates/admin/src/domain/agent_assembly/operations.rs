@@ -127,6 +127,7 @@ impl AgentOperations {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, reason = "fixed input in a test")]

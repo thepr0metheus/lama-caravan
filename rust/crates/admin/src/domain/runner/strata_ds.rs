@@ -289,6 +289,7 @@ impl Runner for StrataDeepSeekRunner {
 pub(super) const STRATA_RESERVED_FLAGS: &[&str] =
     &["--host", "--port", "--model", "--name", "--family", "--mtp", "--engram", "--meta", "--work", "--strata-home", "--dspark"];
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests {
     use super::*;

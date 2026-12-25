@@ -317,6 +317,7 @@ impl<'app> PoolDesk<'app> {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests {
     use super::*;

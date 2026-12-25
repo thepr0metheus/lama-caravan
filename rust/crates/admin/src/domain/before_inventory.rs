@@ -3,6 +3,7 @@
 //! their package, and is refused in words (#424). The owner reads both on /engines (#430): installs the packages where an assembly has
 //! none in use, and removes the homes. The code of before goes then (#425–#427) — this with it.
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

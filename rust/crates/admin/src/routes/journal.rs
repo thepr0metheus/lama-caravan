@@ -58,6 +58,7 @@ impl JournalRoutes {
     }
 }
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 #[path = "journal_tests.rs"]
 mod tests;

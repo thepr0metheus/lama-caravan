@@ -124,6 +124,7 @@ impl<'app> ModelList<'app> {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests {
     use super::*;

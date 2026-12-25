@@ -12,6 +12,7 @@ use crate::domain::build_fields::Field;
 use crate::domain::engine_ids::EngineIds;
 use std::cell::LazyCell;
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

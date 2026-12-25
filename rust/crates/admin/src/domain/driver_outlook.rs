@@ -155,6 +155,7 @@ impl<'a> BothSaid<'a> for (Option<&'a str>, Option<&'a str>) {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests {
     use super::*;

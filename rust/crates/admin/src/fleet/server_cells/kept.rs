@@ -275,6 +275,7 @@ impl<'app> KeptCells<'app> {
     }
 }
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod waiting_tests {
     #![allow(clippy::unwrap_used, reason = "a test may stop where it found something wrong")]
@@ -302,6 +303,7 @@ mod waiting_tests {
     }
 }
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod adoption_tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "fixed test inputs")]
@@ -354,5 +356,6 @@ mod adoption_tests {
     }
 }
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests;

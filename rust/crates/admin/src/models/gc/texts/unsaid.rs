@@ -4,6 +4,7 @@
 use super::BuildTexts;
 use super::spot::Spot;
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

@@ -23,6 +23,7 @@ mod source;
 mod start;
 mod sum;
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

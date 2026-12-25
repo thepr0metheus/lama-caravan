@@ -198,6 +198,7 @@ impl LaunchSets {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 #[path = "launch_sets_tests.rs"]
 mod tests;

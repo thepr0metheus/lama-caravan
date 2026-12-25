@@ -30,6 +30,7 @@ pub use own_line::OwnLine;
 pub use row_key::RowKey;
 pub use version::EngineIdVersion;
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

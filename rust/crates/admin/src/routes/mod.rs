@@ -31,6 +31,7 @@ pub mod proxies;
 pub mod runner_presets;
 pub mod system;
 pub mod topology;
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod viewer {
     mod tests;
@@ -89,6 +90,7 @@ impl AllRoutes {
     }
 }
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 #[path = "unread_settings/tests.rs"]
 mod unread_settings;

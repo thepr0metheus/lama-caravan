@@ -16,6 +16,7 @@ pub use mount::MountFacts;
 pub use mount::StoreStatus;
 
 mod edit;
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

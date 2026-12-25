@@ -8,6 +8,7 @@ use net::Sha256;
 use rules::Coerce;
 use serde_json::{Value, json};
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

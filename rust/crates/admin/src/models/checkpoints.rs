@@ -352,5 +352,6 @@ impl<'app> ModelCheckpoints<'app> {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 pub(super) mod tests;

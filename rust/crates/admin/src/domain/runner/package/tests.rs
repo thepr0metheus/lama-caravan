@@ -32,6 +32,7 @@ fn catalog_rows() -> Vec<(String, RunnerRow)> {
         .collect()
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_catalog_package_can_bundle_its_icon_outside_launch_assets() {
     let text = format!("{SAMPLE}icon = \"logo.svg\"\n");
@@ -75,6 +76,7 @@ const SAMPLE: &str = "format = 1\n\n[engine]\nid = \"sample\"\n";
 /// field names a file and takes no table of words — is a file of the package's folder, read as `models.table` is: a shelf of the
 /// catalog's folders reads it, and refuses it by the package's file where the folder lacks it or it does not read; a shelf of a test's,
 /// which holds no files, has none.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_table_a_runner_reads_beside_its_package_is_a_file_of_the_package_s_folder() {
     const TABLE: &[u8] = br#"{"name": "Sets", "word_names": "model", "whole": "files", "default": "a",
@@ -101,6 +103,7 @@ fn a_table_a_runner_reads_beside_its_package_is_a_file_of_the_package_s_folder()
 /// own. The second one keeps no copy: each of its rows is the first one's — a reading gives every word of a row a place of its own in
 /// memory, the id among them —, and so is each table of models, the one Strata's runner reads beside its row too, and each name of a cell's
 /// file. Two threads make the two at once, as two tests do.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_second_registry_keeps_no_copy_of_the_words_and_tables_of_its_packages() {
     let registry = || RunnerRegistry::new(&defaults()).unwrap();
@@ -131,6 +134,7 @@ fn a_second_registry_keeps_no_copy_of_the_words_and_tables_of_its_packages() {
 
 /// Issue #759: a text that does not read is refused each time it is asked about, in the same words: a reading that is shared shares its
 /// refusal too.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_table_that_does_not_read_is_refused_each_time() {
     let refusal = || TableAsset::of("[]").map(|table| table.text).unwrap_err();
@@ -138,6 +142,7 @@ fn a_table_that_does_not_read_is_refused_each_time() {
 }
 
 /// The row, the start and the browser must agree on the same reservation.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn migrated_starts_keep_the_launcher_keys_and_cell_labels() {
     let registry = RunnerRegistry::new(&defaults()).unwrap();
@@ -175,6 +180,7 @@ fn migrated_starts_keep_the_launcher_keys_and_cell_labels() {
     assert_eq!(basalt.artifact_label(&BuildFields::new(), &[]), "Basalt", "basalt: fall back to the engine's label");
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn catalog_fixed_memory_is_kept_in_the_row_and_used_by_the_start() {
     let registry = RunnerRegistry::new(&defaults()).unwrap();
@@ -202,6 +208,7 @@ fn catalog_fixed_memory_is_kept_in_the_row_and_used_by_the_start() {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn catalog_ram_is_kept_in_the_row_and_used_by_the_runner() {
     let registry = RunnerRegistry::new(&defaults()).unwrap();
@@ -216,6 +223,7 @@ fn catalog_ram_is_kept_in_the_row_and_used_by_the_runner() {
     assert_eq!(inferssd.ram_plan()["reserveMiB"], 512, "inferssd: browser");
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn llama_settings_select_the_gguf_ram_rule_for_catalog_and_linked_runners() {
     let registry = RunnerRegistry::new(&defaults()).unwrap();
@@ -238,6 +246,7 @@ fn llama_settings_select_the_gguf_ram_rule_for_catalog_and_linked_runners() {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_catalog_s_rows_are_the_frozen_rows_field_for_field() {
     let rows: Map<String, Value> = catalog_rows().into_iter().map(|(id, row)| (id, row.every_field())).collect();
@@ -252,6 +261,7 @@ fn the_catalog_s_rows_are_the_frozen_rows_field_for_field() {
 /// Issue #435: the formats of one weight file are the packages' words — the catalog's basalt declares its pack, a package added by link
 /// one of its own. The program writes no ending but GGUF's: the same catalog with basalt's package declaring another ending has that
 /// ending for a format, and leaves `.basalt` no format at all.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_formats_of_one_weight_file_are_the_packages_words() {
     let registry = RunnerRegistry::new(&defaults()).unwrap();
@@ -279,6 +289,7 @@ fn the_formats_of_one_weight_file_are_the_packages_words() {
     assert_eq!(registry.weight_formats().declared(), ["basalt"], "negative: the package taken away takes its format with it");
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_registry_takes_every_package_of_the_catalog() {
     let registry = RunnerRegistry::new(&defaults()).unwrap();
@@ -288,6 +299,7 @@ fn the_registry_takes_every_package_of_the_catalog() {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_runner_whose_package_the_catalog_lacks_is_refused_by_its_file() {
     let texts: Vec<(&str, &str)> = PackageShelf::BUILT_IN.iter().copied().filter(|(id, _)| *id != "seamless").collect();
@@ -297,6 +309,7 @@ fn a_runner_whose_package_the_catalog_lacks_is_refused_by_its_file() {
 }
 
 /// A speech tab of the editor is taken by the field its package's cells keep their model in (#437: before, by its kind of model).
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_catalog_refuses_a_missing_speech_tab_by_its_model_field() {
     let texts: Vec<(&str, &str)> = PackageShelf::BUILT_IN.iter().copied().filter(|(id, _)| *id != "moonshine").collect();
@@ -306,6 +319,7 @@ fn the_catalog_refuses_a_missing_speech_tab_by_its_model_field() {
     assert!(refusal.detail.contains("MOONSHINE_MODEL"), "{refusal}");
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_package_no_runner_serves_is_refused_by_its_file() {
     let mut texts: Vec<(&str, &str)> = PackageShelf::BUILT_IN.to_vec();
@@ -319,6 +333,7 @@ fn a_package_no_runner_serves_is_refused_by_its_file() {
     );
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn one_package_is_taken_once() {
     let mut shelf = PackageShelf::of(&[("sample", SAMPLE)]).unwrap();
@@ -328,6 +343,7 @@ fn one_package_is_taken_once() {
     assert!(shelf.finish().is_ok(), "negative: a package taken is no package left");
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_package_of_the_catalog_that_does_not_read_refuses_the_shelf_by_its_file_and_place() {
     let broken = "format = 1\n\n[engine]\nid = \"sample\"\n\n[server]\nheath = \"/health\"\n";
@@ -342,6 +358,7 @@ fn a_package_of_the_catalog_that_does_not_read_refuses_the_shelf_by_its_file_and
     );
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_package_that_says_nothing_but_its_id_is_the_default_row() {
     let mut shelf = PackageShelf::of(&[("sample", SAMPLE)]).unwrap();
@@ -351,6 +368,7 @@ fn a_package_that_says_nothing_but_its_id_is_the_default_row() {
     assert_eq!(row.every_field(), base, "what a package does not say is the default row's");
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_package_that_says_a_source_has_a_plan_and_one_that_says_none_has_none() {
     let text = "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.pip]\npackages = [\"sample==1.0\", \"helper==2\"]\n\n\
@@ -371,6 +389,7 @@ fn a_package_that_says_a_source_has_a_plan_and_one_that_says_none_has_none() {
 
 /// A step that downloads through its engine's signed feed says so (`fetches`, #544): to the package's guard and to a person. It runs as
 /// any other step, so the plan does not carry the mark.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_step_that_fetches_through_its_signed_feed_is_a_plain_step_of_the_plan() {
     let text = "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.git]\nurl = \"https://example.org/e.git\"\ntag = \"v1\"\n\
@@ -388,6 +407,7 @@ fn a_step_that_fetches_through_its_signed_feed_is_a_plain_step_of_the_plan() {
 
 /// The first package of the catalog that says a source (#229, part 1): the installer is watched live through the controller on an engine
 /// no machine has. What the controller sends for it is pinned here, so a change of it is a change on purpose.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_moonshine_package_installs_pip_packages_of_exact_versions_into_the_folder_of_its_version() {
     let plans = PackageShelf::built_in().unwrap().plans();
@@ -402,6 +422,7 @@ fn the_moonshine_package_installs_pip_packages_of_exact_versions_into_the_folder
 
 /// Whisper's package (#229): faster-whisper and every package of the venv the machine ran it in before, at the versions there, the engine
 /// first — it names the folder; NVIDIA's cuDNN and cuBLAS among them, where its launcher looks for them.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_whisper_package_installs_the_venv_of_before_at_its_versions_into_the_folder_of_its_version() {
     let plans = PackageShelf::built_in().unwrap().plans();
@@ -427,6 +448,7 @@ fn the_whisper_package_installs_the_venv_of_before_at_its_versions_into_the_fold
 
 /// transcribe.cpp's package (#229): the commit the machine's build of before stands at, which no tag names, by GitHub's archive of it and
 /// its SHA-256; built in the folder of its version — the shared library first, then the binding beside it, and the two held to each other.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_transcribe_package_builds_the_archive_of_its_commit_and_its_binding_in_the_folder_of_its_version() {
     let shelf = PackageShelf::built_in().unwrap();
@@ -464,6 +486,7 @@ fn the_transcribe_package_builds_the_archive_of_its_commit_and_its_binding_in_th
 
 /// SeamlessM4T v2's and NLLB-200's packages (#229): the venv both cells ran in before their packages (~/seamless-venv), at its versions,
 /// transformers first — it names the folders —, and torch at its CUDA 13.0 build from PyPI; each engine in a venv of its own now.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_seamless_and_translate_packages_install_the_venv_of_before_each_into_the_folder_of_its_version() {
     let plans = PackageShelf::built_in().unwrap().plans();
@@ -486,6 +509,7 @@ fn the_seamless_and_translate_packages_install_the_venv_of_before_each_into_the_
 
 /// The voice clone's package (#229): CosyVoice's commit by GitHub's archive of it and its SHA-256, its submodule beside it by its own sum,
 /// and the three engines of the runner each in a venv of its own, package for package as the machine's venvs of before hold them.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_voice_clone_package_installs_cosyvoice_s_commit_and_the_three_engines_venvs() {
     let shelf = PackageShelf::built_in().unwrap();
@@ -525,6 +549,7 @@ fn the_voice_clone_package_installs_cosyvoice_s_commit_and_the_three_engines_ven
     assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the plan reads back as it is written");
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_registry_keeps_the_plans_of_the_catalog_by_the_engine() {
     let registry = RunnerRegistry::new(&defaults()).unwrap();
@@ -538,6 +563,7 @@ fn the_registry_keeps_the_plans_of_the_catalog_by_the_engine() {
 
 /// Basalt's package (#229): the newest release on the owner's word of 2026-11-22, 0.5.5, pinned by GitHub's digest of its archive,
 /// into the folder of its version; its Python and its packages made beside the engine, Pillow 13.0.0 in place of the release's 12.3.0.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_basalt_package_installs_its_pinned_release_into_the_folder_of_its_version() {
     let shelf = PackageShelf::built_in().unwrap();
@@ -613,6 +639,7 @@ fn vllm_omni_pins<'a>(plans: &'a BTreeMap<String, rules::EnginePlan>, id: &str) 
 /// Qwen3-Omni's package (#229), the pattern of the voice engines with a venv: vLLM-Omni and vLLM of one release, 0.30.0, and every
 /// other package of the venv the machine holds at its exact version (#385), into the venv of the version's folder, which its launcher
 /// (the one of vLLM-Omni's three recipes, in the package's folder) runs on.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_qwen3_omni_package_installs_vllm_omni_and_vllm_of_one_release_into_the_venv_of_its_version() {
     let shelf = PackageShelf::built_in().unwrap();
@@ -652,6 +679,7 @@ fn the_qwen3_omni_package_installs_vllm_omni_and_vllm_of_one_release_into_the_ve
 /// The other two recipes of vLLM-Omni (#229), Step-Audio 2 and Qwen3-TTS: a package each, a venv each, of the release the machines run
 /// with every package of it pinned (#385) — Step-Audio 2's with its own package for Token2Wav —, and no file of their own: their cells
 /// run Qwen3-Omni's launcher by its name.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_step_audio2_and_qwen3_tts_packages_install_a_venv_each_and_run_qwen3_omni_s_launcher() {
     let shelf = PackageShelf::built_in().unwrap();
@@ -690,6 +718,7 @@ fn the_step_audio2_and_qwen3_tts_packages_install_a_venv_each_and_run_qwen3_omni
 
 /// MiniCPM-o's package (#229): llama.cpp-omni at the tag the machines run, patched before it is configured, built for every card of
 /// the machine, and the server asked for its usage, which touches no card.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_minicpm_omni_package_builds_its_patched_tag_for_every_card_of_the_machine() {
     let shelf = PackageShelf::built_in().unwrap();
@@ -731,6 +760,7 @@ fn the_minicpm_omni_package_builds_its_patched_tag_for_every_card_of_the_machine
 
 /// GR00T's package (#229): the commit the machines run, from GitHub's archive of it — no tag stands on it —, its own lock installed by
 /// the uv it fetches beside it, in the archive's one top folder, where its launcher finds it.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_gr00t_package_installs_its_lock_in_the_archive_s_top_folder_with_the_uv_it_fetches() {
     let shelf = PackageShelf::built_in().unwrap();
@@ -769,6 +799,7 @@ fn the_gr00t_package_installs_its_lock_in_the_archive_s_top_folder_with_the_uv_i
 
 /// A file the catalog fetches beside a source (`[[fetch]]`) under one name is one file in every package that names it: uv 0.13.0 is
 /// fetched by LFM2.5-Audio's package and GR00T's, and two pins of it could part without a word.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_file_fetched_under_one_name_is_one_file_across_the_catalog() {
     let mut seen: std::collections::BTreeMap<String, (String, String, String)> = std::collections::BTreeMap::new();
@@ -793,6 +824,7 @@ fn a_file_fetched_under_one_name_is_one_file_across_the_catalog() {
 /// PersonaPlex's package (#229): the commit the machines run, from GitHub's archive of it — the repository has no tags —, patched
 /// before anything is installed, then its own Python with the packages that were proven at exact versions and NVIDIA's Moshi without
 /// its stale pins.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_personaplex_package_installs_its_pinned_commit_patched_into_the_venv_of_its_version() {
     let shelf = PackageShelf::built_in().unwrap();
@@ -838,6 +870,7 @@ fn the_personaplex_package_installs_its_pinned_commit_patched_into_the_venv_of_i
 
 /// LFM2.5-Audio's package (#229): the tag the machines run, pinned by the commit its annotated tag points to; the package's own lock
 /// installed by the uv release it was installed with before, fetched beside the source by its SHA-256 and gone once the lock is in.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_lfm_audio_package_installs_its_lock_with_the_uv_it_fetches_beside_its_tag() {
     let shelf = PackageShelf::built_in().unwrap();
@@ -881,6 +914,7 @@ fn the_lfm_audio_package_installs_its_lock_with_the_uv_it_fetches_beside_its_tag
 /// Strata, v0.2.19 (StrataLaunch.KNOWS), whose Terminal is terminal/ of the checkout; DeepSeek's frozen on v0.2.13.1, the last Strata
 /// that runs it, its Terminal the checkout itself. Qwen's compiles its engine after a look at the compiler, and answers no question by
 /// itself; DeepSeek's takes the engine package the feeds keep frozen by its SHA-256, has Strata check and unpack it, and compiles nothing.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn strata_s_packages_install_the_pinned_release_into_the_folders_of_their_versions() {
     let shelf = PackageShelf::built_in().unwrap();
@@ -989,6 +1023,7 @@ fn strata_s_packages_install_the_pinned_release_into_the_folders_of_their_versio
 /// InferSSD's package (#229): the build the machines run since 2026-11-03, v0.1.1 at its pinned commit, into the folder of its version.
 /// The folder is the checkout, and the steps make there what run_inferssd.sh runs: the venv, the CUDA build, the descriptor a cell's
 /// launch reads.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn the_inferssd_package_builds_its_pinned_tag_into_the_folder_of_its_version() {
     let shelf = PackageShelf::built_in().unwrap();
@@ -1026,6 +1061,7 @@ fn the_inferssd_package_builds_its_pinned_tag_into_the_folder_of_its_version() {
 }
 
 /// A file of a package's folder is one of its package's list, and one name is one file: a scout lays every cell's files in one `$HOME`.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_file_of_a_package_s_folder_no_list_names_or_two_folders_hold_refuses_the_catalog() {
     let groups = vec![("one".to_string(), vec!["run_one.sh", "engine_home.sh"]), ("two".to_string(), vec!["run_two.sh"])];
@@ -1050,6 +1086,7 @@ fn jobs_unsaid(shelf: &PackageShelf) -> Vec<String> {
     shelf.facts().into_iter().filter(|(_, facts)| facts.jobs.is_empty()).map(|(id, _)| id).collect()
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn every_package_of_the_catalog_says_what_its_engine_does() {
     assert!(jobs_unsaid(&PackageShelf::built_in().unwrap()).is_empty(), "the catalog");
@@ -1064,6 +1101,7 @@ fn every_package_of_the_catalog_says_what_its_engine_does() {
     assert_eq!(jobs_unsaid(&PackageShelf::of(&planted).unwrap()), ["whisper"], "negative: a package that says no job");
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_package_s_own_words_are_said_in_the_reader_s_language_else_in_english() {
     let text = "format = 1\n\n[engine]\nid = \"sample\"\n\n[words.name]\nen = \"Sample\"\nru = \"Образец\"\n";
@@ -1074,6 +1112,7 @@ fn a_package_s_own_words_are_said_in_the_reader_s_language_else_in_english() {
     assert_eq!(facts.name.json(), serde_json::json!({"en": "Sample", "ru": "Образец"}));
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_linked_package_can_say_its_benefits_limits_requirements_and_field_help() {
     let text = LINKED_FORK.replace(
@@ -1097,6 +1136,7 @@ fn a_linked_package_can_say_its_benefits_limits_requirements_and_field_help() {
 /// A field that excludes others names fields beside it (`excludes` in the format's table, #229): the rule of `[frozen]` and `[[newer]]`
 /// stands only where both are fields of one table. A table whose field excludes no such field, or itself, does not read: the program's
 /// defect, said as such.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_field_of_the_format_excludes_only_another_field_beside_it() {
     let table = |excludes: &str| {
@@ -1115,6 +1155,7 @@ fn a_field_of_the_format_excludes_only_another_field_beside_it() {
 /// A package of the engine's own (#224, #397) says where its server listens, in the head of its line, which always stands (`{host}`):
 /// the caravan knows nothing of where an engine it has never seen listens. And it brings no files of its own (`[assets]`): the controller
 /// hands a scout the catalog's files alone, so its start runs what its install laid in `{home}`.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_package_added_by_link_says_where_its_server_listens_and_brings_no_files_of_its_own() {
     let with = |part: &str| LINKED_FORK.replace("[source.git]", &format!("{part}\n[source.git]"));
@@ -1139,6 +1180,7 @@ fn a_package_added_by_link_says_where_its_server_listens_and_brings_no_files_of_
 
 /// A start line read into the row (`[start]`, #397), every field as the package said it; the rule of the model's folder `picked`, where
 /// it says none. Its one reader builds the line from the row (`StartLine`, #398).
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_package_s_start_line_is_read_into_its_row_as_it_says_it() {
     let text = "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"TTS_ENGINE\"\nchoices = [\"xtts\", \"f5\"]\n\n\
@@ -1157,6 +1199,7 @@ fn a_package_s_start_line_is_read_into_its_row_as_it_says_it() {
 }
 
 /// A frozen package (`[frozen]`, #229) says in its words why it stays on its version: the facts carry them, for the page of engines.
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_frozen_package_s_words_are_its_facts_and_a_package_that_moves_on_has_none() {
     let source =

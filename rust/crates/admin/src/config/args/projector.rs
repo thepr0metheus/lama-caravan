@@ -47,6 +47,7 @@ impl ProjectorSwitch {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, reason = "a test may stop where it found something wrong")]

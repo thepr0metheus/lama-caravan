@@ -5,6 +5,7 @@ use crate::fleet::on_demand::OnDemandGroups;
 use crate::store::auth::AuthStore;
 use plumbing::Log;
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

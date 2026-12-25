@@ -14,6 +14,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 mod copy;
 mod proofs;
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 pub use copy::CheckpointCopy;

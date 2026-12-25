@@ -24,6 +24,7 @@ use spot::Spot;
 mod unsaid;
 use unsaid::Unsaid;
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

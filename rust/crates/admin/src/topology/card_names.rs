@@ -86,6 +86,7 @@ impl<'app> StartCards<'app> {
     }
 }
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests {
     use crate::app::App;

@@ -276,6 +276,7 @@ impl Store {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, reason = "a failed test stops at the violated invariant")]

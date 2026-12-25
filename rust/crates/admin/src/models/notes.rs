@@ -271,6 +271,7 @@ impl<'section, 'runners> ModelEngines<'section, 'runners> {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests {
     use super::*;

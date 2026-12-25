@@ -1,3 +1,4 @@
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod cases {
     use super::super::*;

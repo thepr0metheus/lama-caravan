@@ -68,6 +68,7 @@ mod stopped;
 mod swap;
 mod switch;
 mod switching;
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests;
 mod transfer;

@@ -10,6 +10,7 @@
 //! (`forget_gone`), so a number given again to a new engine ID starts with none.
 
 mod filled;
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

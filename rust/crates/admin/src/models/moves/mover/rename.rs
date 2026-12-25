@@ -5,6 +5,7 @@
 use super::*;
 use crate::models::moves::follow::MoveFollow;
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

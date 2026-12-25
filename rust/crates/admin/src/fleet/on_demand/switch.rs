@@ -357,5 +357,6 @@ impl<'app> OnDemandSwitch<'app> {
     }
 }
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests;

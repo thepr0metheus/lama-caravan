@@ -9,6 +9,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

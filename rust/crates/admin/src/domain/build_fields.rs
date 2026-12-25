@@ -232,6 +232,7 @@ impl<'de> Deserialize<'de> for BuildFields {
 }
 
 mod pack_cards;
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 pub(crate) use pack_cards::PackCards;

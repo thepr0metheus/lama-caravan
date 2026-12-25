@@ -28,6 +28,7 @@ use std::time::Duration;
 use tables::BenchTables;
 use wire::Percent;
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

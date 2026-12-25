@@ -142,6 +142,8 @@ jobs:
           python3 scripts/check_ui_tokens.py
           python3 scripts/check_oop_contract.py
           python3 scripts/check_rust_contract.py
+          # The controller's tests are built in two halves: none of them is in neither (issue #759).
+          python3 scripts/check_test_halves.py
           # THIRD-PARTY-NOTICES.md says what rust/Cargo.lock holds, and the code taken from other projects is marked (issue #233).
           python3 scripts/check_third_party_notices.py
           # The «Model licences» table states every engine's licence; a missing row reads as "no restriction" (issue #232).

@@ -1,5 +1,4 @@
 //! The edits of a pool from the board.
-
 use super::data::CloudData;
 use super::pools::PoolDesk;
 use super::refs::CloudModelRefs;
@@ -395,5 +394,6 @@ impl PoolDesk<'_> {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;

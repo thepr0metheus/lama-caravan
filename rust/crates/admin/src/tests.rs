@@ -706,6 +706,7 @@ impl Drop for StandIn {
 
 /// A stand-in closes when its test lets it go. Each one stayed open to the end of the run before: 489 listening sockets in the one
 /// process of the controller's tests, past what the CI's container lets it open (os error 24, pipelines 3175 and 3177).
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_stand_in_closes_when_its_test_lets_it_go() {
     let stand_in = StandIn::table(Vec::new());
@@ -719,6 +720,7 @@ fn a_stand_in_closes_when_its_test_lets_it_go() {
     assert!(closed, "negative: nothing listens at {at} once the stand-in is gone");
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_stand_in_answers_by_its_table_and_remembers() {
     let stand_in = StandIn::table(vec![("/a".to_string(), "200 OK".to_string(), String::new(), b"yes".to_vec())]);
@@ -730,6 +732,7 @@ fn a_stand_in_answers_by_its_table_and_remembers() {
     assert_eq!(stand_in.targets(), ["/a/b", "/z"]);
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_hand_clock_stands_until_it_is_moved() {
     let clock = HandClock::at(100);
@@ -740,6 +743,7 @@ fn a_hand_clock_stands_until_it_is_moved() {
     assert_eq!((clock.epoch(), clock.epoch()), (105.0, 106.0));
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn an_app_lives_in_its_folder_and_is_told_the_hub() {
     let folder = TestFolder::new("rig");
@@ -750,6 +754,7 @@ fn an_app_lives_in_its_folder_and_is_told_the_hub() {
     assert_eq!(told.hub(), "http://127.0.0.1:9");
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn a_thread_that_holds_the_agents_rights_is_stopped_when_it_asks_for_the_main_document() {
     let folder = TestFolder::new("lock-order");

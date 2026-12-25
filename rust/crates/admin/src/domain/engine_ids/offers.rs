@@ -302,5 +302,6 @@ impl<'a> CommandTarget<'a> {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 pub(super) mod tests;

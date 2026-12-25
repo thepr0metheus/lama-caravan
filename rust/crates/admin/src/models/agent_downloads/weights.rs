@@ -8,6 +8,7 @@
 
 mod plan;
 mod table;
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

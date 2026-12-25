@@ -8,6 +8,7 @@
 
 mod check;
 mod hand;
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests;
 

@@ -186,6 +186,7 @@ impl ModelHeader {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests {
     use super::super::listing::ModelListing;

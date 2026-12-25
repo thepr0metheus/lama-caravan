@@ -16,6 +16,7 @@ use crate::store::topology::Topology;
 use rules::{AliasRole, AppError, Coerce};
 use serde_json::{Value, json};
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests;
 

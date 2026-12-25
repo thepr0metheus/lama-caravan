@@ -189,5 +189,6 @@ impl HubPages {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 pub(crate) mod tests;

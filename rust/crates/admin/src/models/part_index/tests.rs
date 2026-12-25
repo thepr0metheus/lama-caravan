@@ -10,6 +10,7 @@ fn part(masks: Value) -> AliasPart {
     AliasPart::read(Some(&json!({"masks":masks})), &AliasTemplate::List).unwrap().unwrap()
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn part_index_weighs_gguf_once_across_masks_and_cards_and_keeps_the_old_sums() {
     let folder = TestFolder::new("part-gguf");
@@ -46,6 +47,7 @@ fn part_index_weighs_gguf_once_across_masks_and_cards_and_keeps_the_old_sums() {
     assert_eq!(measure(json!(["blk.*.ffn_*_exps*"])), json!({"pieces":2,"bytes":160}));
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn part_index_distinguishes_pack_experts_zero_and_no_match() {
     let folder = TestFolder::new("part-basalt");
@@ -69,6 +71,7 @@ fn part_index_distinguishes_pack_experts_zero_and_no_match() {
     assert_eq!(measure(json!(["missing"])), json!({"pieces":0,"bytes":null}));
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn part_index_rechecks_every_sister_replacement_move_and_incomplete_file() {
     let folder = TestFolder::new("part-split");
@@ -109,6 +112,7 @@ fn part_index_rechecks_every_sister_replacement_move_and_incomplete_file() {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn part_index_library_child_uses_only_current_bounded_private_entries() {
     let folder = TestFolder::new("part-library");
@@ -157,6 +161,7 @@ fn part_index_library_child_uses_only_current_bounded_private_entries() {
     assert_eq!(overflow.size(&part(json!(["*"]))), json!({"pieces":2,"bytes":null}));
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn part_index_never_opens_a_link_or_a_path_outside_the_model_root() {
     let folder = TestFolder::new("part-link");
@@ -177,6 +182,7 @@ fn part_index_never_opens_a_link_or_a_path_outside_the_model_root() {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn part_index_unsupported_and_incomplete_headers_never_report_a_known_empty_search() {
     let folder = TestFolder::new("part-unsupported");
@@ -202,6 +208,7 @@ fn part_index_unsupported_and_incomplete_headers_never_report_a_known_empty_sear
 mod sample;
 pub(crate) use sample::Sample;
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn review_part_alignment_and_truncation() {
     let folder = TestFolder::new("review-part-align");
@@ -224,6 +231,7 @@ fn review_part_alignment_and_truncation() {
     assert_eq!(Sample::measure(&file), json!({"pieces":1,"bytes":128}));
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn review_part_unverified_tensor_is_unknown() {
     let folder = TestFolder::new("review-part-type");
@@ -243,6 +251,7 @@ fn review_part_unverified_tensor_is_unknown() {
     assert_eq!(Sample::measure(&file), json!({"pieces":1,"bytes":36}));
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn review_part_split_metadata_and_physical_files() {
     let folder = TestFolder::new("review-part-split");
@@ -273,6 +282,7 @@ fn review_part_split_metadata_and_physical_files() {
     assert_eq!(Sample::measure(&first), json!({"pieces":2,"bytes":256}));
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn review_part_pack_counts_the_union_locally_and_in_the_library() {
     let folder = TestFolder::new("review-part-basalt");
@@ -297,6 +307,7 @@ fn review_part_pack_counts_the_union_locally_and_in_the_library() {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn review_part_legacy_probe_with_current_stamp_is_refused() {
     let stamp = "a".repeat(64);
@@ -315,6 +326,7 @@ fn review_part_legacy_probe_with_current_stamp_is_refused() {
     assert!(cache.snapshot().is_empty());
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn split_inventory_checks_every_declaration_against_all_names_before_filtering() {
     let folder = TestFolder::new("split-inventory");
@@ -349,6 +361,7 @@ fn split_inventory_checks_every_declaration_against_all_names_before_filtering()
     assert!(PartIndex::library(&PartCache::default(), &[], &answer).is_none());
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn split_inventory_rejects_invalid_count_type_sign_and_duplicate_key() {
     let folder = TestFolder::new("split-bad-count");
@@ -364,6 +377,7 @@ fn split_inventory_rejects_invalid_count_type_sign_and_duplicate_key() {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn split_inventory_rejects_duplicate_names_including_unmatched_tensors() {
     let folder = TestFolder::new("split-duplicate");
@@ -383,6 +397,7 @@ fn split_inventory_rejects_duplicate_names_including_unmatched_tensors() {
     assert_eq!(Sample::measure(&first), unknown);
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn split_inventory_refuses_version_two_even_on_a_cache_hit() {
     let cache = PartCache::default();
@@ -393,6 +408,7 @@ fn split_inventory_refuses_version_two_even_on_a_cache_hit() {
     assert!(PartIndex::library(&cache, &[], &old).is_none());
 }
 
+#[cfg(not(feature = "half_two"))]
 #[test]
 fn split_inventory_numbered_single_does_not_reuse_a_plain_file_stamp() {
     let folder = TestFolder::new("split-single");

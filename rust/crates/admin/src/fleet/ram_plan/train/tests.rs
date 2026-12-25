@@ -648,6 +648,7 @@ fn train_repeat_a_draft_reusing_the_same_ram_file_is_not_a_second_weight() {
     assert_eq!(plan["need"]["draftMiB"], 0);
 }
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 #[path = "ready/tests.rs"]
 mod ready;

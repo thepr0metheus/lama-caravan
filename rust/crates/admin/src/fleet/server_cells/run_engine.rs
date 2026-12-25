@@ -9,6 +9,7 @@
 //! on the new version. The window is short — a start asked here is read back at once (`CellOps::launch`) — and the machine itself refuses to
 //! delete the folder a running process names.
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests;
 

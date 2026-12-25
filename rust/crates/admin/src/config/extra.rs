@@ -242,6 +242,7 @@ pub struct ExtraSaid {
     pub rest: Vec<String>,
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests {
     use super::*;

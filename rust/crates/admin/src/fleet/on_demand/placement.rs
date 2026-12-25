@@ -12,7 +12,6 @@
 //! list says it in each assembly's row (`CardFit::json`). Reading a mover off the document is `GroupRules::mover`. Why one is not moved
 //! is `Fixed`, a code the page says in its six languages and the words a refusal carries (issue #375): an assembly never measured says
 //! «not measured», never «fits».
-
 use super::OnDemandGroups;
 use super::admission::GroupRules;
 use crate::app::App;
@@ -398,6 +397,7 @@ impl OnDemandGroups<'_> {
     }
 }
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,6 +1,7 @@
 //! The values of a build, their translation from its fields, the line from alias commands and its comparison with the line of before
 //! (#650 step 1), on made-up aliases: what each class answers, and where it refuses.
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod cases {
     use super::super::*;

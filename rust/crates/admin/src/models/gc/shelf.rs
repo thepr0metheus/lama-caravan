@@ -14,6 +14,7 @@ use rules::StorePath;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

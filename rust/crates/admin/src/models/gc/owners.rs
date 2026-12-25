@@ -8,6 +8,7 @@ use crate::models::walk::RelPath;
 use rules::StorePath;
 use std::cell::LazyCell;
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

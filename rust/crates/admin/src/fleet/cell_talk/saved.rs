@@ -50,5 +50,6 @@ impl SavedLine {
         self.line
     }
 }
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests;

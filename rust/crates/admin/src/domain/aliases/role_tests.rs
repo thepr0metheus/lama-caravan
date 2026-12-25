@@ -2,6 +2,7 @@
 //! value; a role no alias holds is weighed as an empty field and named, and a write of it is refused in words; a holder renamed, or
 //! the role given to another alias with its values, weighs the same.
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod cases {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a test may stop where it found something wrong")]

@@ -285,6 +285,7 @@ struct ServerReading<'read> {
     starts: &'read StartCards<'read>,
 }
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests {
     use super::live::{LiveFacts, LiveHealth};

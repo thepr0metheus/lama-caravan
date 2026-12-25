@@ -378,6 +378,7 @@ impl CellRamPlan {
     const MIB: f64 = 1024.0 * 1024.0;
 }
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a test may stop where it found something wrong")]

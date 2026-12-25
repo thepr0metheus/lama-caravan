@@ -1,6 +1,7 @@
 //! Which version of an engine's package a start runs on (`EngineUse`, `EnginePins`, and machine-level `EngineChoices::uses` /
 //! `standing` / `standings`), now backed by `EngineIds` (#648 step 1) instead of the retired `engineChoices` document.
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

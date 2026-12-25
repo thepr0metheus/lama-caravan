@@ -6,6 +6,7 @@
 mod asked;
 mod download;
 mod prep;
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

@@ -1,5 +1,4 @@
 //! The controller's parts, made once and handed to every route. A subsystem is a view over this object: `Pools::of(&app)`; what it remembers between calls stands here under its own name.
-
 use crate::benchmarks::quality::BenchMemory;
 use crate::cloud::catalog::{CatalogMemory, ChatModels};
 use crate::cloud::{cabinet::PairingMemory, misses::ClientTallies, oauth::LoginMemory, presets::CloudPresets};
@@ -397,6 +396,7 @@ impl App {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod version_tests {
     use super::App;

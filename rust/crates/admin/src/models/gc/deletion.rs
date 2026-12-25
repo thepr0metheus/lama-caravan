@@ -16,6 +16,7 @@ use crate::fleet::start::ScoutStart;
 use crate::models::walk::{RelPath, Resolved};
 use plumbing::log::Log;
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

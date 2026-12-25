@@ -315,6 +315,7 @@ impl Runner for StrataRunner {
     }
 }
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests {
     use super::*;

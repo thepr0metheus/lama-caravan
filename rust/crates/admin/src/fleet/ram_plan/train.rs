@@ -5,6 +5,7 @@ mod memory;
 mod need;
 mod pack;
 mod parts;
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests;
 

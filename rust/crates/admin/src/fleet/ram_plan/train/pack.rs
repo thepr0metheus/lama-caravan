@@ -315,6 +315,7 @@ impl Train<'_> {
             "modes":modes,"adjustable":!modes.is_empty() && modes!=["auto"],"version":self.version,"engine":self.engine,"partners":choices}))
     }
 }
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod cases {
     use super::*;

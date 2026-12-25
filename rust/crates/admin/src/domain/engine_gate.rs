@@ -7,6 +7,7 @@
 //!
 //! The gate holds new assemblies back and nothing else: a running assembly is never stopped by it, and one saved keeps its start.
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

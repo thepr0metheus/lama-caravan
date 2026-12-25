@@ -8,6 +8,7 @@ use rules::{AppError, Coerce, PyRepr};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
+#[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
 

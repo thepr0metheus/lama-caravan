@@ -79,6 +79,7 @@ impl<'config> LaunchFiles<'config> {
     }
 }
 
+#[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests {
     use super::*;
