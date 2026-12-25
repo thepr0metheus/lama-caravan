@@ -1139,3 +1139,56 @@ fn a_file_whose_assembly_cannot_be_deleted_is_kept() {
     assert!(file.exists());
     assert!(app.admin.change(|doc| Topology::of(doc).has_slot(&id)), "the assembly stays");
 }
+
+/// A build whose settings the controller could not take waits on the board, and all it says is the request its machine keeps (#768): the clean-up read the
+/// slot, found no word in it, and deleted the build's file with no question. Its model, the files of its fields, of its own words and of its values are its;
+/// with an engine ID nobody here knows, so is all that lies beside its model. Settings saved since are the build's words, and the request is not.
+#[test]
+fn a_build_that_waits_on_the_board_needs_the_files_of_its_request() {
+    let (_folder, app) = controller("waits");
+    let (model, sight, extra, table) =
+        ("W/maker/Q4/w.gguf", "S/maker/default/s.gguf", "E/maker/default/e.gguf", "T/maker/default/t.gguf");
+    let (beside, elsewhere) = ("W/maker/Q4/voice.gguf", "W/maker/Q8/w.gguf");
+    for rel in [model, sight, extra, table, beside, elsewhere] {
+        put(&app, rel, b"weights");
+    }
+    let waits = |engine_id: &str| {
+        let config = json!({"RUNNER": "llama-server", "MMPROJ_FILE": sight, "EXTRA_ARGS": format!("--lora /mnt/models/{extra}")});
+        let request = json!({"config": config, "modelPath": model, "values": {"A1": format!("/mnt/models/{table}")}, "engineId": engine_id});
+        topology(&app, &[("box", 1, json!({}))], json!({}));
+        app.admin.saving(|doc| {
+            let slot = doc["topology"]["serverSlots"]["c1"].as_object_mut().unwrap();
+            slot.remove("config");
+            slot.insert("adoptRefused".to_string(), json!({"reason": "no engine id", "at": 1, "request": request}));
+        });
+    };
+    let needed = || {
+        let list = ModelGc::of(&app).list_unused();
+        let rows = list["files"].as_array().unwrap().iter().filter(|row| row["referencedBy"] == json!(["box:c1"]));
+        rows.map(|row| row["path"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    waits("E24");
+    assert_eq!(needed(), [extra, sight, table, beside, model], "its engine ID is gone: what lies beside its model is its too");
+    for rel in [model, sight, extra, table, beside] {
+        assert_eq!(refused(&app, json!([elsewhere, rel])).map(|said| said.0), Some(409), "{rel}");
+    }
+    let left = |from: &str| ModelGc::of(&app).left_behind(from, "Z/maker/Q4", &[]);
+    for from in [model, "W/maker", sight, extra, table] {
+        assert_eq!(left(from), ["box:c1"], "a rename writes into no request a machine keeps: {from}");
+    }
+    assert_eq!(left(elsewhere), Vec::<String>::new(), "negative");
+    waits("");
+    assert_eq!(needed(), [extra, sight, table, model], "an engine the program knows says which files it reads");
+    app.admin.saving(|doc| {
+        doc["topology"]["serverSlots"]["c1"]["config"] = json!({"RUNNER": "llama-server", "MODEL_FILE": elsewhere})
+    });
+    assert_eq!(needed(), [elsewhere], "its settings were saved: the request is a word of before");
+    waits("E24");
+    let said = ModelGc::of(&app).delete(&json!({"files": [model], "withCells": true})).unwrap();
+    assert_eq!(
+        (&said["deleted"], &said["cells"]),
+        (&json!([model]), &json!([{"cellId": "c1", "hostId": "box"}])),
+        "agreed to, it goes with its file"
+    );
+    assert_eq!(needed(), Vec::<String>::new());
+}

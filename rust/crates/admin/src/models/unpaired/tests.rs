@@ -377,6 +377,50 @@ fn a_copy_a_start_reads_stays_whether_or_not_its_build_names_it() {
     }
 }
 
+/// What a program of the operator's takes beside the model nobody here knows (#768): the machine's copy of a file that lay there may be the last one,
+/// and it stays for the build, as the file itself does in the library.
+#[test]
+fn a_copy_of_what_lay_beside_the_model_of_an_own_line_stays() {
+    let shelves = Shelves::new("own-line");
+    let line = json!({"command": "serve --model {model} --port {port}"});
+    let row = json!({"number": "E1", "name": null, "engine": "seer", "version": {"kind": "none"}, "place": 1, "launch": line});
+    shelves.app.admin.saving(|doc| doc.insert("engineIds".to_string(), json!({"next": 2, "ids": [row]})));
+    let beside = ["Lost/maker/Q4/voice.gguf", "Lost/maker/Q4/parts/words.json", "Lost/maker/Q4/parts"];
+    shelves.assemblies(&[("c22001", json!({"RUNNER": "seer", "MODEL_FILE": LOST}))]);
+    for rel in beside.into_iter().chain([LOST]) {
+        assert_eq!(shelves.word(rel), (Unpaired::Needed.word().to_string(), json!(["box:c22001"])), "{rel}");
+    }
+    for rel in ["Lost/maker/Q8/lost-Q8.gguf", "Lost/maker/Q4-old/voice.gguf", "Lost/maker/words.json"] {
+        shelves.is_free(rel, "negative: it lay in no folder of the model's file");
+    }
+    shelves.assemblies(&[("c22001", json!({"RUNNER": "llama-server", "MODEL_FILE": LOST}))]);
+    for rel in beside {
+        shelves.is_free(rel, "negative: an engine the program knows says which files it reads");
+    }
+}
+
+/// A build whose line names the copy of a table in a home folder (#768): the table itself is told by its name, and so is the machine's copy of it when no
+/// library has it. The format was known by the engine ID alone; a row that forgets it takes nothing from the copy, though the line says no folder.
+#[test]
+fn a_copy_of_a_file_its_line_names_elsewhere_stays() {
+    let table = "Lost-table/maker/Q4/Lost-table-Q4.tile";
+    let shelves = Shelves::new("told-by-name");
+    shelves.assemblies(&[("c22001", json!({"RUNNER": "seer", "MODEL_FILE": HELD}))]);
+    for (said, formats) in [
+        ("/home/user/tables/Lost-table-Q4.tile", vec!["tile".to_string()]),
+        ("/home/user/tables/Lost-table-Q4.tile", Vec::new()),
+        ("Lost-table-Q4.tile", Vec::new()),
+    ] {
+        let line = json!({"command": format!("serve --model {{model}} --port {{port}} --ngram-table {said}")});
+        let row =
+            json!({"number": "E1", "name": null, "engine": "seer", "version": {"kind": "none"}, "place": 1, "launch": line});
+        shelves.app.admin.saving(|doc| doc.insert("engineIds".to_string(), json!({"next": 2, "ids": [row]})));
+        shelves.app.runners.id_formats(formats.clone());
+        assert_eq!(shelves.word(table), (Unpaired::Needed.word().to_string(), json!(["box:c22001"])), "{said}, {formats:?}");
+        shelves.is_free("Lost-table/maker/Q8/Lost-table-Q8.tile", "negative: another name");
+    }
+}
+
 /// The look over the libraries takes seconds, and somebody saves an assembly meanwhile: who needs the copy is asked after it.
 #[test]
 fn an_assembly_saved_while_the_libraries_are_read_keeps_the_copy() {

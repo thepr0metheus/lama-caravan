@@ -156,12 +156,19 @@ fn a_command_of_an_alias_that_names_the_folder_needs_the_version() {
 }
 
 /// Only the folder, what is in it and what holds it: a version whose name goes on is another one, and what a run of before said is no start to come. A
-/// folder a variable fills in may be this one.
+/// folder a variable fills in may be this one. A program said by the end of its folder's path alone is no word of the version, though a model's folder is
+/// told so (#768).
 #[test]
 fn another_folder_with_a_like_name_needs_nothing() {
-    for words in
-        ["~/engines/sierra/0.6.0-rc1/x", "~/engines/sierra/0.6.01", "~/my-engines/sierra/0.6.0/x", "serve --version 0.6.0"]
-    {
+    for words in [
+        "~/engines/sierra/0.6.0-rc1/x",
+        "~/engines/sierra/0.6.01",
+        "~/my-engines/sierra/0.6.0/x",
+        "serve --version 0.6.0",
+        "../0.6.0/x --port $PORT",
+        "$BIN/sierra/0.6.0/x --port $PORT",
+        "sierra/0.6.0/x --port $PORT",
+    ] {
         let yard = with_guest("named-not", &typed(words));
         yard.change(GUEST, |slot| slot["lastRun"] = json!({"engine": "E3", "at": 1, "line": format!("{FOLDER}/serve")}));
         assert_eq!(named(&yard, "0.6.0"), json!([]), "{words}");

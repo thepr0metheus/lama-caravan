@@ -93,6 +93,26 @@ fn only_the_assemblies_the_question_named_go_with_the_files() {
     assert_eq!(saved(&app), ["c3"]);
 }
 
+/// Whoever asks with no word of the assemblies is told which of them need the file (#768): the refusal said its path alone, and an agent had to look
+/// for them in the list.
+#[test]
+fn a_refusal_with_no_word_of_the_assemblies_says_who_needs_the_file() {
+    let (_folder, app) = controller("says-who");
+    let names = json!({"MODEL_FILE": "M/a/used.gguf"});
+    let used = put(&app, "M/a/used.gguf", b"u");
+    topology(
+        &app,
+        &[("box", 1, names.clone()), ("gpu", 2, names), ("gpu", 3, json!({"MODEL_FILE": "M/a/other.gguf"}))],
+        json!({}),
+    );
+    for agreed in [json!(null), json!(false)] {
+        let error = ask(&app, &["M/a/used.gguf"], agreed.clone()).unwrap_err();
+        assert_eq!((error.status, StaleCopy::is(&error)), (409, false), "{agreed}: a request, and no page's old question");
+        assert_eq!(error.message, "refusing to delete a referenced model: M/a/used.gguf (needed by box:c1, gpu:c2)", "{agreed}");
+    }
+    assert!(used.exists());
+}
+
 /// The controller's own launch config is refused before anything goes, whichever way the assemblies were agreed to; to a page its question
 /// did not say so, and it reads the list again.
 #[test]
@@ -253,6 +273,76 @@ fn a_file_named_while_its_own_assembly_was_stopping_does_not_go_from_under_the_n
     }
 }
 
+/// One walk of the library serves the whole list (#768): each file had one of its own, and 50 files of a library of 3000 took seconds. What the builds say is read
+/// anew before each file all the same. Here a folder leaves the library while the first file's assembly stops: two files bore the name the other assembly says,
+/// so it tells neither, and the second file goes.
+#[test]
+fn a_list_of_many_files_walks_the_library_once() {
+    let (folder, app) = controller("one-walk");
+    for rel in ["M/a/first.gguf", "M/a/x.gguf", "N/b/x.gguf"] {
+        put(&app, rel, b"m");
+    }
+    let (from, to) = (app.models_dir().join("N"), folder.path.join("N"));
+    let machine = machine_while(&app, move |_| drop(std::fs::rename(&from, &to)));
+    let hosts = json!({"gpu": {"agentUrl": machine.address()}});
+    let says = json!({"RUNNER": "llama-server", "EXTRA_ARGS": "--draft /home/user/x.gguf"});
+    topology(&app, &[("gpu", 1, json!({"MODEL_FILE": "M/a/first.gguf"})), ("box", 2, says)], hosts);
+    let said = ask(&app, &["M/a/first.gguf", "M/a/x.gguf"], json!(["gpu:c1"])).unwrap();
+    assert!(folder.path.join("N/b/x.gguf").exists(), "the folder left in the middle of it");
+    assert_eq!((&said["deleted"], &said["kept"]), (&json!(["M/a/first.gguf", "M/a/x.gguf"]), &json!([])), "{said}");
+}
+
+/// A folder may go in part before the disk refuses the rest, so the library is walked again after a refusal (#768). Here a folder leaves it while the assembly
+/// of a file no disk lets go is being stopped: of two files of one name one is left, and the other assembly says it by the name.
+#[test]
+fn a_library_is_walked_again_after_the_disk_refused() {
+    let (folder, app) = controller("walk-again");
+    for rel in ["M/stuck.gguf/inside", "M/a/x.gguf", "N/b/x.gguf"] {
+        put(&app, rel, b"m");
+    }
+    let (from, to) = (app.models_dir().join("N"), folder.path.join("N"));
+    let machine = machine_while(&app, move |_| drop(std::fs::rename(&from, &to)));
+    let hosts = json!({"gpu": {"agentUrl": machine.address()}});
+    let says = json!({"RUNNER": "llama-server", "EXTRA_ARGS": "--draft /home/user/x.gguf"});
+    topology(&app, &[("gpu", 1, json!({"MODEL_FILE": "M/stuck.gguf"})), ("box", 2, says)], hosts);
+    let said = ask(&app, &["M/stuck.gguf", "M/a/x.gguf"], json!(["gpu:c1"])).unwrap();
+    assert_eq!((&said["deleted"], &said["kept"][0]["path"]), (&json!([]), &json!("M/stuck.gguf")), "{said}");
+    assert_eq!(
+        (&said["kept"][1]["path"], &said["kept"][1]["params"]),
+        (&json!("M/a/x.gguf"), &json!({"cells": "box:c2"})),
+        "{said}"
+    );
+}
+
+/// What goes is taken out of the walk: the last file of a name some assembly says is told by it, whatever went before it in the same list, a file, a folder with
+/// one of that name in it, or the parts of a split model, which bear their name until the last of them is gone.
+#[test]
+fn the_last_file_of_a_name_is_kept_whatever_went_before_it_in_the_list() {
+    let part = |folder: &str, number: usize| format!("{folder}/x-0000{number}-of-00002.gguf");
+    let (one, two, last) = (part("M/a", 1), part("M/a", 2), part("N/b", 1));
+    for (name, list, kept) in [
+        ("a file", vec!["M/a/x.gguf", "N/b/x.gguf"], Some("N/b/x.gguf")),
+        ("a file by another spelling", vec!["M/a/../a/x.gguf", "N/b/x.gguf"], Some("N/b/x.gguf")),
+        ("a folder", vec!["C/a/ckpt", "N/b/x.gguf"], Some("N/b/x.gguf")),
+        ("a part, and the other stays", vec![&one, &last], None),
+        ("both parts", vec![&one, &two, &last], Some(&last)),
+    ] {
+        let (_folder, app) = controller("last-of-a-name");
+        let twin = if name == "a folder" { "C/a/ckpt/x.gguf" } else { "M/a/x.gguf" };
+        for rel in [twin, "N/b/x.gguf", "C/a/ckpt/model.safetensors", "C/a/ckpt/config.json", &one, &two, &last] {
+            put(&app, rel, b"m");
+        }
+        let words = "--draft /home/user/x.gguf --more /home/user/x-00001-of-00002.gguf";
+        topology(&app, &[("box", 1, json!({"RUNNER": "llama-server", "EXTRA_ARGS": words}))], json!({}));
+        let said = ask(&app, &list, json!([])).unwrap();
+        let left: Vec<&Value> = said["kept"].as_array().unwrap().iter().map(|row| &row["path"]).collect();
+        assert_eq!(left, kept.iter().map(|rel| json!(rel)).collect::<Vec<_>>().iter().collect::<Vec<_>>(), "{name}: {said}");
+        for rel in list {
+            assert_eq!(app.models_dir().join(rel).exists(), kept == Some(rel), "{name}: {rel}");
+        }
+    }
+}
+
 /// A file in the folder of an engine's table is a part of the folder's model (#529), and the list shows only the folder. Asked for by its
 /// own path it used to go from under the assembly that names the folder, unasked.
 #[test]
@@ -342,7 +432,7 @@ fn a_link_goes_itself_and_the_file_it_comes_to_stays() {
 #[test]
 fn every_row_of_the_list_names_the_assemblies_its_deletion_takes() {
     let (_folder, app) = controller("rows");
-    for rel in ["M/a/one.gguf", "M/a/big-00001-of-00002.gguf", "M/a/big-00002-of-00002.gguf", "M/a/said.gguf", "M/a/free.gguf"] {
+    for rel in ["M/a/one.gguf", "M/a/big-00001-of-00002.gguf", "M/a/big-00002-of-00002.gguf", "S/a/said.gguf", "M/a/free.gguf"] {
         put(&app, rel, b"m");
     }
     for rel in ["C/a/ckpt/config.json", "C/a/ckpt/model.safetensors", "C/a/ckpt/projector.gguf"] {
@@ -353,7 +443,7 @@ fn every_row_of_the_list_names_the_assemblies_its_deletion_takes() {
         &[
             ("box", 1, json!({"MODEL_FILE": "M/a/one.gguf"})),
             ("box", 2, json!({"MODEL_FILE": "M/a/big-00001-of-00002.gguf", "MMPROJ_FILE": "M/a/one.gguf"})),
-            ("box", 3, json!({"RUNNER": "custom", "CELL_KIND": "command", "COMMAND": "serve --model /models/M/a/said.gguf"})),
+            ("box", 3, json!({"RUNNER": "custom", "CELL_KIND": "command", "COMMAND": "serve --model /models/S/a/said.gguf"})),
             ("box", 4, json!({"MODEL_FILE": "M/a/one.gguf", "MMPROJ_FILE": "C/a/ckpt/projector.gguf"})),
         ],
         json!({}),

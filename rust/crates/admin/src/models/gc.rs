@@ -9,14 +9,16 @@ use crate::common::artifacts::ModelArtifacts;
 use crate::domain::build_fields::BuildFields;
 use crate::domain::host::HostRecord;
 use crate::domain::runner::RunnerRow;
-use crate::fleet::server_cells::ServerCells;
+use crate::fleet::server_cells::{KeptCells, ServerCells};
 use crate::store::base::Document;
 use rules::whole_folder::WholeRule;
 use rules::{AppError, CellId, Coerce, WeightFormats};
 use serde_json::{Map, Value, json};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 /// What follows a rename inside a store: the saved cells' words for their files, and who reads at a place.
 mod rename;
@@ -41,6 +43,14 @@ mod texts;
 
 pub(crate) use texts::{BuildTexts, TextPlace};
 
+/// What a build needs whose start nobody here reads: all of its model's folder (#768).
+mod own_start;
+
+/// What lies in the models folder, for what the words of a build alone do not say (#768).
+mod shelf;
+
+use shelf::Shelf;
+
 #[cfg(test)]
 pub(super) mod tests;
 
@@ -60,6 +70,12 @@ pub struct References {
     said: Vec<(String, BuildTexts)>,
     /// How many saved cells were read for it.
     pub cells: usize,
+    /// The cells whose start nobody here reads (`OwnStart`, #768): what lies beside a file their texts name is theirs too.
+    unread: BTreeSet<String>,
+    /// Those of them whose model lies at the top of the library, in no folder: every file there is beside it.
+    loose: BTreeSet<String>,
+    /// The files and the links of the library: the names that tell one file alone, and the other paths a file goes by (#768).
+    shelf: Rc<Shelf>,
 }
 
 impl References {
@@ -106,26 +122,34 @@ impl<'app> ModelGc<'app> {
 
     /// Every model path a cell refers to right now, as relative paths, with who names it, and the texts a cell may name a file in.
     pub fn references(&self) -> References {
-        let mut found = References::default();
+        self.references_over(Rc::new(Shelf::of(&self.app.models_dir())))
+    }
+
+    /// The same over a walk of the models folder made before: a deletion of many files asks who names each, and walks the folder once (`Deletion`).
+    fn references_over(&self, shelf: Rc<Shelf>) -> References {
+        let mut found = References { shelf, ..References::default() };
         let (config, models_root) = self.launch();
         self.add_declared(&config, References::OWN_CONFIG, &mut found);
-        self.app.admin.read(|doc| {
+        let own_starts = self.app.admin.read(|doc| {
             found.said.extend(
                 self.texts(doc, &json!({"config": config.to_value()})).map(|texts| (References::OWN_CONFIG.to_string(), texts)),
             );
             for (id, slot) in Self::slots(doc) {
                 found.cells += 1;
-                self.add_slot(id, slot, &models_root, &mut found);
-                found.said.extend(self.texts(doc, slot).map(|texts| (Self::owner_of(id, slot), texts)));
+                self.add_slot(id, &slot, &models_root, &mut found);
+                found.said.extend(self.texts(doc, &slot).map(|texts| (Self::owner_of(id, &slot), texts)));
             }
+            self.own_starts(doc, &models_root)
         });
+        self.add_own_starts(own_starts, &mut found);
         found
     }
 
-    /// The saved slots of `doc`, by their ids.
-    fn slots(doc: &Document) -> impl Iterator<Item = (&String, &Value)> {
+    /// The saved slots of `doc`, by their ids. One whose record waits (`KeptCells::waits`) says nothing itself: it stands here as a start of the
+    /// request its machine keeps would read it (#768).
+    fn slots(doc: &Document) -> impl Iterator<Item = (&String, Cow<'_, Value>)> {
         let slots = doc.get("topology").and_then(|topology| topology.get("serverSlots")).and_then(Value::as_object);
-        slots.into_iter().flatten()
+        slots.into_iter().flatten().map(|(id, slot)| (id, KeptCells::as_saved(slot).map_or(Cow::Borrowed(slot), Cow::Owned)))
     }
 
     /// The files a cell's runner declares it reads (`RunnerRow::model_files`), added with who names them. The one place the GC reads that

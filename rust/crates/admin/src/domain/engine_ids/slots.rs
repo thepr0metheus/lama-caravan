@@ -128,6 +128,17 @@ impl EngineIds {
         Ok((engine, version, None))
     }
 
+    /// Whether the program knows which files a start of the build saved in `slot` reads: its engine is one the registry describes, whose row declares them,
+    /// it is no command somebody typed, and its engine ID has no start line of its own. Such a line, as such a command, hands the model to a program of
+    /// the operator's, and that one takes what it likes (#768). Not known either where the ID is gone or the list of them does not read: the next start
+    /// may be any.
+    pub fn reads_are_known(doc: &Document, registry: &RunnerRegistry, slot: &Value) -> bool {
+        Self::slot_target(doc, registry, slot).is_ok_and(|(engine, _, row)| {
+            let is_described = registry.knows(&engine) && !registry.get(&engine).row().free_form_command;
+            is_described && row.is_none_or(|row| row.launch.is_none())
+        })
+    }
+
     /// Resolve a saved slot. Invalid values are refused at start. A reader sees no roles until they are fixed.
     pub fn slot_config(doc: &Document, registry: &RunnerRegistry, slot: &Value) -> BuildFields {
         let mut config = Self::slot_fields(doc, registry, slot);

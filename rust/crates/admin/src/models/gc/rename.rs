@@ -2,6 +2,7 @@
 //! path, read and written by the one reading of a slot's words for its files (`ModelGc::named_paths`); and who reads at a place, which a
 //! rename waits for none of.
 
+use super::texts::Sought;
 use super::*;
 use crate::store::topology::Topology;
 use rules::StorePath;
@@ -50,19 +51,28 @@ impl<'app> ModelGc<'app> {
     }
 
     /// The cells a rename of `from` to `to` would leave with the old path, as "host:cell", once the paths their fields say have followed: those
-    /// that name what lies there, `from` itself or one of `files` in it, in a text (`BuildTexts`, #758), and those whose start still reads
-    /// something there, by the words of its engine's line (`read_by_start`, #762). A rename writes into neither.
+    /// that name what lies there, `from` itself or one of `files` in it, in a text (`BuildTexts`, #758), those whose start still reads
+    /// something there, by the words of its engine's line (`read_by_start`, #762), and those that wait with the request their machine keeps
+    /// (`KeptCells`, #768). A rename writes into none of them.
     pub fn left_behind(&self, from: &str, to: &str, files: &[String]) -> Vec<String> {
         let (_, models_root) = self.launch();
+        let mut shelf = Shelf::of(&self.app.models_dir());
+        files.iter().for_each(|file| shelf.add(file));
+        let sought: Vec<Sought> = [from].into_iter().chain(files.iter().map(String::as_str)).map(Sought::of).collect();
         self.app.admin.read(|doc| {
-            let stays = |slot: &Value| {
-                let mut after = slot.clone();
-                self.follow_slot(&mut after, &models_root, from, to);
+            let there = |path: &String| StorePath::lies_in(path, from);
+            let stays = |slot: &Cow<'_, Value>| {
+                let mut after = Value::clone(slot);
+                // A rename writes into no request a machine keeps: a build that waits says its paths as before.
+                if matches!(slot, Cow::Borrowed(_)) {
+                    self.follow_slot(&mut after, &models_root, from, to);
+                }
                 let settings = BuildFields::of_value(after.get("config").unwrap_or(&Value::Null));
-                self.read_by_start(&settings).iter().any(|path| StorePath::lies_in(path, from))
-                    || self.texts(doc, &after).is_some_and(|texts| texts.name(from) || files.iter().any(|file| texts.name(file)))
+                self.named_paths(&after, &models_root).iter().any(|named| there(&named.rel))
+                    || self.read_by_start(&settings).iter().any(there)
+                    || self.texts(doc, &after).is_some_and(|texts| sought.iter().any(|path| texts.hold(path, &shelf)))
             };
-            Self::slots(doc).filter(|(_, slot)| stays(slot)).map(|(id, slot)| Self::owner_of(id, slot)).collect()
+            Self::slots(doc).filter(|(_, slot)| stays(slot)).map(|(id, slot)| Self::owner_of(id, &slot)).collect()
         })
     }
 
@@ -70,8 +80,9 @@ impl<'app> ModelGc<'app> {
     /// whole that holds it. A rename inside a store waits for none of them: it is refused.
     pub fn holders_in(&self, place: &str) -> Vec<String> {
         let found = self.references();
-        let there = |rel: &String| StorePath::lies_in(rel, place) || StorePath::lies_in(place, rel);
-        // The place itself too: a text that names something at it names it (`BuildTexts::name`).
+        // The place itself says who reads a folder around it, and who names something at it in a text (`Owners`). That folder is not asked for: with it would
+        // come the cells that read its other files (#768).
+        let there = |rel: &String| StorePath::lies_in(rel, place);
         let named: Vec<String> = found.refs.into_iter().filter(there).chain([place.to_string()]).collect();
         self.holders(&named)
     }

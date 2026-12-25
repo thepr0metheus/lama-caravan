@@ -1,5 +1,6 @@
 //! A walk under a folder, as `Path.rglob` makes it: links to folders are not followed.
 
+use rules::StorePath;
 use std::path::{Path, PathBuf};
 
 /// The walks.
@@ -29,6 +30,25 @@ impl Walker {
             let name = entry.file_name().to_string_lossy().into_owned();
             if suffixes.iter().any(|suffix| name.ends_with(suffix.as_ref())) {
                 out.push(path);
+            }
+        }
+    }
+
+    /// Every path under `root` that is no folder, in path order, and whether it is a link: a link to a folder is one of them, and is not gone through.
+    pub fn files(root: &Path) -> Vec<(PathBuf, bool)> {
+        let mut out = Vec::new();
+        Self::files_in(root, &mut out);
+        out.sort();
+        out
+    }
+
+    fn files_in(folder: &Path, out: &mut Vec<(PathBuf, bool)>) {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => Self::files_in(&entry.path(), out),
+                Ok(kind) => out.push((entry.path(), kind.is_symlink())),
+                // Gone since the folder was read.
+                Err(_) => {}
             }
         }
     }
@@ -63,8 +83,13 @@ impl Resolved {
                 _ => break wanted.clone(),
             }
         };
+        Self::by_words(&resolved)
+    }
+
+    /// `path` with its `.` and `..` worked out by its words alone: nothing of it is looked at on the disk.
+    pub fn by_words(path: &Path) -> PathBuf {
         let mut out = PathBuf::new();
-        for part in resolved.components() {
+        for part in path.components() {
             match part {
                 std::path::Component::ParentDir => {
                     out.pop();
@@ -95,6 +120,12 @@ impl RelPath {
     /// `Path(rel).name`.
     pub fn name(rel: &str) -> &str {
         rel.rsplit('/').next().unwrap_or(rel)
+    }
+
+    /// Whether `name` ends as a file's does, in a dot and a word: `x.gguf`, `x.bin`. The name of a model's folder does not, though it may say a number:
+    /// `Q4_K_M`, `4.0bpw`.
+    pub fn ends_as_a_file(name: &str) -> bool {
+        StorePath::ending(name).strip_prefix('.').is_some_and(|word| word.starts_with(char::is_alphabetic))
     }
 
     /// The hub repository a library-relative model path came from: `<model>/<author>/…` on the disk is `<author>/<model>` on the hub.
@@ -146,6 +177,11 @@ mod tests {
             "a link to a folder is not walked; a link to a file and a dead one are found, and the reader looks at them; the upper case is another name"
         );
         assert_eq!(Walker::ending_in(&root.join("nothing-here"), ".gguf"), Vec::<std::path::PathBuf>::new());
+        let files: Vec<(String, bool)> =
+            Walker::files(root).iter().map(|(path, is_link)| (Walker::relative(path, root).unwrap(), *is_link)).collect();
+        let links: Vec<&str> = files.iter().filter(|(_, is_link)| *is_link).map(|(path, _)| path.as_str()).collect();
+        assert_eq!(links, ["dead.gguf", "file-link.gguf", "linked"], "every link, and none is gone through");
+        assert_eq!(files.len(), 3 + 7, "and every file of any ending: no folder, though its name ends as a file's");
     }
 
     #[test]
@@ -176,6 +212,17 @@ mod tests {
         assert_eq!(RelPath::sibling("a/b", "default"), "a/default");
         assert_eq!(RelPath::name("a/b.gguf"), "b.gguf");
     }
+
+    #[test]
+    fn a_name_that_ends_in_a_dot_and_a_word_is_a_file_s() {
+        for file in ["x.gguf", "x-Q4_K_M.gguf", "x.bin", "a.b.X", "4.0bpw.pack"] {
+            assert!(RelPath::ends_as_a_file(file), "{file}");
+        }
+        for folder in ["default", "Q4_K_M", "4.0bpw", "v1.5", "x.", ""] {
+            assert!(!RelPath::ends_as_a_file(folder), "negative: {folder:?}");
+        }
+    }
+
     #[test]
     fn a_walk_by_several_endings_merges_them_in_path_order() {
         let folder = crate::tests::TestFolder::new("walk-any");

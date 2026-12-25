@@ -14,7 +14,14 @@
 use super::*;
 use crate::domain::build_fields::Field;
 use crate::domain::engine_ids::EngineIds;
+use crate::models::walk::RelPath;
 use std::borrow::Cow;
+
+mod spot;
+use spot::Spot;
+
+mod unsaid;
+use unsaid::Unsaid;
 
 #[cfg(test)]
 mod tests;
@@ -24,10 +31,22 @@ mod tests;
 pub(crate) struct BuildTexts {
     /// All of them, each on its own line, as `plain` writes a path; nothing where one of them is `unread`.
     said: String,
+    /// What they say behind a folder nobody says: `..`, a variable, a pattern.
+    unsaid: Unsaid,
     /// One says more steps up than are taken in a text (`STEPS`): it may name any file.
     unread: bool,
     /// What a file is known by when no folder is said before its name: any other word of a text may be a folder's name.
     formats: WeightFormats,
+}
+
+/// A path of the library as the texts are asked for it (`BuildTexts::plain`): every text is asked for each row of a list, and the row is made plain once.
+#[derive(Debug)]
+pub(super) struct Sought(String);
+
+impl Sought {
+    pub(super) fn of(rel: &str) -> Self {
+        Self(BuildTexts::plain(rel))
+    }
 }
 
 /// Where a text of a start is typed: what a person opens to take a path out of it.
@@ -111,63 +130,6 @@ impl<'doc> StartTexts<'doc> {
     }
 }
 
-/// Where a path, or an end of one, stands in a text: what is said before it and after it.
-struct Spot<'said> {
-    before: &'said str,
-    after: &'said str,
-}
-
-impl Spot<'_> {
-    /// What parts a path from the words around it besides a space: a flag's `=`, the marks of a list, the shell's own.
-    const MARKS: &'static str = "=,;:|&()<>{}`";
-    /// What the shell fills in: a variable, a command by either of its two spellings, a pattern.
-    const FILLED: &'static str = "$`)*?[{}";
-
-    fn parts(letter: char) -> bool {
-        letter.is_whitespace() || Self::MARKS.contains(letter)
-    }
-
-    /// Whether a folder is said right before it.
-    fn after_a_folder(&self) -> bool {
-        self.before.ends_with('/')
-    }
-
-    /// Whether the path begins here.
-    fn begins(&self) -> bool {
-        self.before.chars().next_back().is_none_or(Self::parts)
-    }
-
-    /// Whether the path ends here, a slash after its folder aside.
-    fn ends(&self) -> bool {
-        self.after.strip_prefix('/').unwrap_or(self.after).chars().next().is_none_or(Self::parts)
-    }
-
-    /// Whether it lies in a folder nobody says: a variable, a pattern, `.` or `..`.
-    fn in_any_folder(&self) -> bool {
-        let folder = self.before.strip_suffix('/').and_then(|said| said.rsplit(Self::between_folders).next());
-        folder.is_some_and(|folder| folder.ends_with('.') || folder.contains(Self::filled))
-    }
-
-    /// Whether all that lies in it is meant: the next folder, or the file, is a variable, a pattern or `.`.
-    fn holds_any(&self) -> bool {
-        let next = self.after.strip_prefix('/').and_then(|said| said.split(Self::between_folders).next());
-        next.is_some_and(|next| next == "." || next.contains(Self::filled))
-    }
-
-    /// Whether it lies under the root of the machine, a home folder or a variable: `maker/M` is how a repository is called, and no folder.
-    fn under_a_root(&self) -> bool {
-        self.before.rsplit(Self::parts).next().is_some_and(|path| path.starts_with(['/', '~', '$']))
-    }
-
-    fn between_folders(letter: char) -> bool {
-        letter == '/' || letter.is_whitespace()
-    }
-
-    fn filled(letter: char) -> bool {
-        Self::FILLED.contains(letter)
-    }
-}
-
 impl BuildTexts {
     /// The fields an operator types words in.
     const FIELDS: [Field; 4] = [Field::EXTRA_ARGS, Field::COMMAND, Field::ENV, Field::WORKDIR];
@@ -177,17 +139,19 @@ impl BuildTexts {
     /// A step up, as `plain` leaves it.
     const UP: &'static str = "/..";
 
-    /// Of `texts`: those that can name a file, a folder in them or a file's ending. None where no text can, as in most builds: every file of
-    /// the library is asked of each.
+    /// Of `texts`: those that can name a file, a folder in them, a value that may be one, or a file's ending. None where no text can, as in most builds:
+    /// every file of the library is asked of each.
     fn of<'said>(texts: impl IntoIterator<Item = &'said str>, formats: WeightFormats) -> Option<Self> {
         let endings = formats.endings();
-        let may_name = |text: &&str| text.contains('/') || endings.iter().any(|ending| text.contains(ending.as_str()));
+        let is_a_file = |word: &str| RelPath::ends_as_a_file(word) || endings.iter().any(|ending| word.contains(ending.as_str()));
+        let may_name = |text: &&str| text.contains('/') || text.contains(Spot::CLOSED) || text.split(Spot::parts).any(is_a_file);
         let texts: Vec<String> = texts.into_iter().filter(may_name).map(Self::plain).collect();
         if texts.iter().any(|text| text.matches(Self::UP).count() > Self::STEPS) {
-            return Some(Self { said: String::new(), unread: true, formats });
+            return Some(Self { said: String::new(), unsaid: Unsaid::default(), unread: true, formats });
         }
+        let unsaid = Unsaid::of(&texts);
         let said = texts.into_iter().flat_map(Self::stepping_up).collect::<Vec<_>>().join("\n");
-        (!said.is_empty()).then_some(Self { said, unread: false, formats })
+        (!said.is_empty()).then_some(Self { said, unsaid, unread: false, formats })
     }
 
     /// `text`, and the same with one step up more taken in it each time: `/m/M/b/../a` says the folder `/m/M/a` too (#763). Beside the text and not in
@@ -203,7 +167,7 @@ impl BuildTexts {
 
     /// `text`, or a path of the library, as the two are compared: without a shell's quotes and backslashes, one slash between two folders, and
     /// every part of a split model by one name, for a build that names one part reads them all.
-    fn plain(text: &str) -> String {
+    pub(super) fn plain(text: &str) -> String {
         let bare = text.replace(['"', '\'', '\\'], "");
         let mut folders = bare.split('/');
         let first = folders.next();
@@ -224,10 +188,11 @@ impl BuildTexts {
     /// Whether a text names `rel`, a file or a folder of the library: itself, or something in it, under whatever folder; by the end of its
     /// path, where no folder is said before it or one nobody knows; or by a folder that holds it, said to its end. A text that was not read may.
     pub(crate) fn name(&self, rel: &str) -> bool {
-        let rel = Self::plain(rel);
-        let begins = |spot: &Spot, path: &str| spot.begins() && (path.contains('/') || self.formats.walked(path));
-        let itself = |spot: Spot| (spot.after_a_folder() || begins(&spot, &rel)) && (spot.after.starts_with('/') || spot.ends());
-        let by_its_end = |path: &str| self.spots(path).any(|spot| (begins(&spot, path) || spot.in_any_folder()) && spot.ends());
+        self.name_sought(&Sought::of(rel))
+    }
+
+    fn name_sought(&self, sought: &Sought) -> bool {
+        let Sought(rel) = sought;
         let over_it = |folder: &str| {
             self.spots(folder).any(|spot| {
                 (spot.after_a_folder() || spot.begins())
@@ -235,8 +200,76 @@ impl BuildTexts {
                     && (spot.ends() || spot.holds_any())
             })
         };
-        let mut cuts = rel.match_indices('/').map(|(at, slash)| (rel.split_at(at).0, rel.split_at(at + slash.len()).1));
-        self.unread || self.spots(&rel).any(itself) || cuts.any(|(folder, path)| by_its_end(path) || over_it(folder))
+        // A folder stands in no text where the one around it does not.
+        self.unread || self.say(sought) || Self::folders(rel).take_while(|folder| self.said.contains(folder)).any(over_it)
+    }
+
+    /// Whether a text says `rel` itself, or something in it, under whatever folder; or the end of its path, where no folder is said before it or one nobody
+    /// knows.
+    fn say(&self, Sought(rel): &Sought) -> bool {
+        let begins = |spot: &Spot, path: &str| spot.begins() && (path.contains('/') || self.formats.walked(path));
+        let itself = |spot: Spot| (spot.after_a_folder() || begins(&spot, rel)) && (spot.after.starts_with('/') || spot.ends());
+        let by_its_end = |path: &str| self.spots(path).any(|spot| (begins(&spot, path) || spot.in_any_folder()) && spot.ends());
+        self.said_ends(rel).any(|path| by_its_end(path) || path.len() == rel.len() && self.spots(rel).any(itself))
+    }
+
+    /// Whether a text needs `rel` of the library: it names it (`name`), or says the folder it is, or one around it, by the end of the folder's path alone,
+    /// after a place nobody knows — `../Q4`, `$SHELF/maker/Q4` (#768). Every folder of that end may be the one. The place by itself, `..` or `$SHELF`,
+    /// says no name and holds nothing: one build would keep the whole library from the clean-up; and so would a folder of a common name, `default`,
+    /// where a mark after the file said in it were taken for a pattern. A folder is needed for what is said in it as well: it goes whole. No engine's
+    /// version is asked so: a start says `$BIN/llama-server`, and means a program.
+    pub(super) fn hold(&self, sought: &Sought, shelf: &Shelf) -> bool {
+        let Sought(rel) = sought;
+        self.name_sought(sought)
+            || Self::folders(rel).chain([rel.as_str()]).any(|folder| self.unsaid.say_an_end(folder, |_, spot| spot.holds_all()))
+            || self.say_something_in(rel, shelf, |spot| spot.goes_on())
+    }
+
+    /// Whether a text names a file that lies right in a folder around `rel`: a program that is handed the file finds `rel` beside it (`OwnStart`, #768).
+    pub(super) fn name_beside(&self, Sought(rel): &Sought, shelf: &Shelf) -> bool {
+        Self::folders(rel).any(|folder| {
+            let mut said = self.spots(folder).filter(|spot| spot.after_a_folder() || spot.begins());
+            said.any(|spot| spot.holds_a_file()) || self.say_something_in(folder, shelf, |spot| spot.holds_a_file())
+        })
+    }
+
+    /// Whether a text names the file `rel` as a file, by its name or by a pattern in its folder, and not by a folder alone: a program that is handed a link may
+    /// look beside the file it leads to (`OwnStart`, #768). A folder of links is a model of its own.
+    pub(super) fn name_as_a_file(&self, sought: &Sought, shelf: &Shelf) -> bool {
+        self.say(sought) || self.hold(sought, shelf) && self.name_beside(sought, shelf)
+    }
+
+    /// Whether a text says something in `folder`, told by `goes_on`, by an end of the folder's path, and it may lie there (`Shelf::may_have`): any end after a
+    /// folder nobody says. With no folder before it, in the one the start works in, or behind a step up, for the folder left may be a link, a path is told by two
+    /// names or by the file it goes on to: `maker/M` is how a repository is called.
+    fn say_something_in(&self, folder: &str, shelf: &Shelf, goes_on: impl Fn(&Spot) -> bool) -> bool {
+        let lies_there = |end: &str, spot: &Spot| goes_on(spot) && shelf.may_have(folder, end, |place| spot.goes_on_to(place));
+        let is_a_path =
+            |end: &str, spot: &Spot| (spot.begins() || spot.in_any_folder()) && (end.contains('/') || spot.goes_on_to_a_file());
+        let is_said = |end: &str| self.spots(end).any(|spot| is_a_path(end, &spot) && lies_there(end, &spot));
+        self.unsaid.say_an_end(folder, lies_there) || self.said_ends(folder).any(is_said)
+    }
+
+    /// The folders around `rel`, each from the library's root.
+    fn folders(rel: &str) -> impl Iterator<Item = &str> {
+        rel.match_indices('/').map(|(at, _)| rel.split_at(at).0)
+    }
+
+    /// Every end of `path` by whole folders: its last name, its last two, and so on to all of it.
+    pub(super) fn ends(path: &str) -> impl Iterator<Item = &str> {
+        path.rmatch_indices('/').map(|(at, slash)| path.split_at(at + slash.len()).1).chain([path])
+    }
+
+    /// Those that stand in the texts. Most rows of a list stand in none, and one look for the last name tells it: no longer end is there without it.
+    fn said_ends<'path>(&self, path: &'path str) -> impl Iterator<Item = &'path str> {
+        Self::ends(path).take_while(|end| self.said.contains(end))
+    }
+
+    /// Whether a text says the name of the file `rel`, whatever folder is before it: a start may read a copy of it elsewhere on its machine (`Shelf`,
+    /// #768).
+    pub(super) fn say_its_name(&self, Sought(rel): &Sought) -> bool {
+        let name = RelPath::name(rel);
+        RelPath::ends_as_a_file(name) && self.spots(name).any(|spot| (spot.after_a_folder() || spot.begins()) && spot.ends())
     }
 
     /// Every place `path` stands at.
@@ -283,8 +316,11 @@ impl ModelGc<'_> {
         let files = self.app.runners.for_gc(&settings).row().model_files;
         let model = self.app.runners.for_config(&settings).row().model_field;
         let mut beside = Vec::new();
+        let from_a_root = |text: &&str| text.trim_start().starts_with(['/', '~', '$']);
+        // The slot's own word for its model, which a start reads before the field's (`CellOps::scout_start_body`).
+        let model_word = slot.get("model").and_then(Value::as_str).filter(from_a_root);
+        own.extend(model_word.map(|text| (TextPlace::Field(Field::MODEL_FILE.name()), text)));
         for (field, said) in config.as_object().into_iter().flatten() {
-            let from_a_root = |text: &&str| text.trim_start().starts_with(['/', '~']);
             let of_a_model = files.contains(&field.as_str()) || model == Some(field.as_str());
             let text = said.as_str().filter(from_a_root).map(|text| (TextPlace::Field(field), text));
             if of_a_model { &mut own } else { &mut beside }.extend(text);

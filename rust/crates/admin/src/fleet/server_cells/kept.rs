@@ -256,6 +256,16 @@ impl<'app> KeptCells<'app> {
         Self::waits(slot).then(|| slot.get(Self::REFUSED)?.get("request")).flatten()
     }
 
+    /// The slot the request of a record that waits (`waits`) would make: its machine, and what a start reads of a build — its fields, its model, its
+    /// values and its engine ID, as `take` reads them; none for any other slot. Nothing of it is checked: the clean-up asks it which files the build
+    /// needs (`ModelGc`, #768), and a request nobody could take names them all the same.
+    pub fn as_saved(slot: &Value) -> Option<Value> {
+        let request = Self::request(slot)?;
+        let said = [("config", "config"), ("model", "modelPath"), ("values", "values"), ("engineId", "engineId")];
+        let said = said.into_iter().map(|(key, asked)| (key, request.get(asked))).chain([("hostId", slot.get("hostId"))]);
+        Some(said.filter_map(|(key, value)| Some((key.to_string(), value?.clone()))).collect::<Map<_, _>>().into())
+    }
+
     // Old stored reasons can quote arbitrary words of the request. Only a fixed explanation leaves the controller.
     const WAITING: &'static str = "The controller could not restore the scout's saved configuration. Open Settings, select the engine ID and model, enter the alias values and click Apply.";
 

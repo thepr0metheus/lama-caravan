@@ -586,14 +586,42 @@ whatever folder is said before it, because every machine reads the library under
 on its fast disk. Quotes, backslashes, doubled slashes and the number of a part make no difference, nor does a step up (`..`):
 a folder said by one is the folder it leads to (#763). A text of more than 256 steps up is not read, and its cell names every file. Where a text leaves the
 place open — a name without a folder, a folder a variable or a pattern stands for — it names every file it may be: a mark
-too many keeps a file, one too few deletes a live one. A path that differs in one folder is another file and holds nothing.
+too many keeps a file, one too few deletes a live one. A folder said by the end of its path after such a place, `../Q4`,
+`$SHELF/maker/Q4` or `${SHELF}Q4`, is every folder of that end (`BuildTexts::hold`, #768). The place alone, `..` or `$SHELF`, says no name and holds nothing: one build
+would keep the whole library from the clean-up. A step up in the path behind such a place is taken: `$SHELF/maker/x/../Q4` says `$SHELF/maker/Q4` (`Unsaid`).
+A step up out of a folder said by its name is no such place: `x/../Q4` is the `Q4` beside `x`. A file said behind one is looked for in any folder all the
+same, for `x` may be a link. A model that is a folder goes whole, so a build needs it for one file in it, however the folder is said:
+`../voice/model.safetensors`, `$SHELF/maker/voice/model.safetensors`, `maker/voice/model.safetensors` with no folder before it. Of the folders of that end
+it needs those the file may lie in (`Shelf::may_have`): where the walk knows what a folder holds, the file is there or it is not; what a library elsewhere
+holds in a folder is not known, and it may. The file's name with no folder of the model, `$DIR/model.safetensors`, tells none: nearly every checkpoint has
+a file of that name. A path that differs in one folder is another file. It holds a file of the library in one case only:
+the name at its end is borne by that one file (`Shelf::is_told_by_name`, #768). A line may name the copy of a library's file in a home folder, and
+the name is all that says which file was copied. Of two files of one name nobody can say, and neither is held. A link is no second file, nor is
+what lies in a hidden folder, a bin of the deleted for one.
 What a script reads inside itself is not seen, nor a path that says neither its model's folder nor its file. `Owners` (`models/gc/owners.rs`) puts the fields and the texts together, and
 the listing, the deletion with its cells, the libraries' rows, the moves and the renames ask nobody else.
+A library may hold links, and a build may name its model through one. Each file and folder is asked for by every path it goes by (`Shelf::ways`,
+#768): its own, those through the links that lead to it or to a folder around it, and the links that lead to something in it. The links are found by
+one walk of the models folder, by their own words: their targets are not touched, for a disk that does not answer would hold up the page. The links of
+a library on another disk are not known: its rows say none.
+A build whose settings the controller could not take waits on the board (`KeptCells`), and its slot says no word of its files. They are read in the
+request its machine keeps (`KeptCells::as_saved`, #768): its fields, its model, its values and its engine ID. A rename writes into no such request,
+and is refused with the build's name (`left_behind`).
 A cell also names what its start reads and no word of its own says: the start line of an engine's package may hold a file or a
 folder for a field left empty (`{GR00T_BACKBONE=Cosmos-Reason2-2B/nvidia/BF16}` of `gr00t`). The clean-up asks the runner what the
 start asks it (`Runner::model_file_values`, by `ModelGc::read_by_start`); until #762 it read the filled fields alone, and offered to
 delete the backbone of a GR00T build that leaves it to the line. A folder a cell names or reads whole holds every file in it: a
 MiniCPM-o build picks one GGUF of ten and its start takes their folder (`folder_rule = "entry"`), and the other nine were nobody's.
+Which files a program of the operator's reads nobody here knows (`EngineIds::reads_are_known`): a build on an engine ID with a start line of its
+own, one whose engine ID is gone, one of an engine the registry has no row of, a command typed by hand. The program is handed the model and takes
+what it likes from beside it, so such a build needs the whole folder its model's file lies in, with every folder in it (`models/gc/own_start.rs`,
+#768), and the same around each file its texts name by its path or by the end of it (`BuildTexts::name_beside`). The clean-up had offered to delete two files a live
+build read there. One such build does not close the library: a model that is a folder is that folder alone, and one at the library's top has the
+files beside it and no folder there. A model may be read through a link to one file. The program looks beside the path it is handed, or follows the link first and
+looks beside the file, so the build needs both folders (`Shelf::followed`; in its texts `Shelf::links_beside`). A folder of links is a model of its own, and what
+lies beside the files of its links is not the build's. Whether its model is a file or a folder is told by the walk of the models folder, each link on the way followed by its
+words; a place the walk does not know, in a library elsewhere or behind a link that leads out, by its name or the one the link says (`Shelf::is_a_file`).
+The disk is not asked of it: the model may lie behind a link on one that does not answer, and every door of the clean-up asks who needs a file.
 A rename writes into no text and into no line. `left_behind(from, to, files)` says the cells that would keep the old path in one
 after their fields followed, and the rename is refused with their names (`own-words`).
 
@@ -608,14 +636,15 @@ The request: `files`, the paths as the lists say them, and `withCells`, what may
 
 | `withCells` | A file an assembly names |
 |---|---|
-| missing or `false` | refuses the list: 409 |
+| missing or `false` | refuses the list: 409, with the names of the assemblies |
 | `true` | goes with every assembly that names it |
 | a list of `host:cell` — also an empty one | goes with those, which a page's question named. Another one among those that name it refuses the list: 409 with `stale: true`. The page reads its list again and asks again |
 
 The list is checked whole before anything goes. A path outside the models folder, a path that is no weight file and no folder listed as one item,
 a file the controller's own launch config names: each refuses all of it. Then every file goes by itself:
 
-1. Who names it is read again: an assembly may have been saved while the ones before were being stopped.
+1. Who names it is read again: an assembly may have been saved while the ones before were being stopped. What lies in the models folder is not: one walk of
+   it serves the whole list, and the names of what went are taken out of it (`Shelf::forget`, #768). A walk for each file made 50 of them take seconds.
 2. Those assemblies are stopped on their machines. A stop takes up to 40 s, so who names the file is read once more after it: one saved
    meanwhile with this very file is asked about like the rest.
 3. The file goes, with the folders it leaves empty.
@@ -632,8 +661,8 @@ Until #762 the answer of a stop was not read, so a file went from under a server
 word of the files that were gone already.
 
 Owns: —.
-Key functions: `ModelGc::list_unused`, `ModelGc::delete`, `ModelGc::references`, `ModelGc::losing`, `ModelGc::name_copies`, `holders`, `holders_in`, `running_owners`,
-`rename_references`, `left_behind`.
+Key functions: `ModelGc::list_unused`, `ModelGc::delete`, `ModelGc::references`, `ModelGc::own_starts`, `ModelGc::losing`, `ModelGc::name_copies`, `holders`, `holders_in`,
+`running_owners`, `rename_references`, `left_behind`, `Shelf::ways`, `Shelf::is_told_by_name`, `Shelf::may_have`, `Shelf::is_a_file`, `Shelf::forget`.
 
 ## `models/moves/`
 

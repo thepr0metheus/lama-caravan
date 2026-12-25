@@ -56,7 +56,9 @@ impl Agreed {
     /// the list again and asks anew (`StaleCopy::is`).
     fn refusal(&self, rel: &str, against: &str) -> AppError {
         match self {
-            Self::Nobody => AppError::with_status(format!("refusing to delete a referenced model: {rel}"), 409),
+            Self::Nobody => {
+                AppError::with_status(format!("refusing to delete a referenced model: {rel} (needed by {against})"), 409)
+            }
             Self::Everybody => {
                 AppError::with_status(format!("refusing to delete {rel}: {against} names it, no assembly to delete"), 409)
             }
@@ -129,6 +131,8 @@ impl Picked {
 pub(super) struct Deletion<'gc> {
     gc: &'gc ModelGc<'gc>,
     root: PathBuf,
+    /// What lies in the models folder: one walk of it for the whole list, less what went since. The builds are read anew before each file (`stopped_for`).
+    shelf: Rc<Shelf>,
     agreed: Agreed,
     /// How the stop of each assembly went, by "host:cell": whether it ran, or why it did not stop. A machine is asked once, however many of
     /// the files its assembly names.
@@ -150,9 +154,11 @@ impl<'gc> Deletion<'gc> {
         let models_dir = gc.app.models_dir();
         let root = std::fs::canonicalize(&models_dir).unwrap_or(models_dir);
         let picks = Picked::all(gc.app, &root, said)?;
+        let shelf = Rc::new(Shelf::of(&gc.app.models_dir()));
         let mut deletion = Self {
             gc,
             root,
+            shelf,
             agreed,
             stops: BTreeMap::new(),
             asked: picks.len(),
@@ -177,7 +183,7 @@ impl<'gc> Deletion<'gc> {
     }
 
     fn check(&self, picks: &[Picked]) -> Result<(), AppError> {
-        let found = self.gc.references();
+        let found = self.gc.references_over(Rc::clone(&self.shelf));
         let owners = Owners::of(&found);
         for pick in picks {
             if let Some(against) = self.agreed.against(&self.losing(&owners, pick)) {
@@ -194,13 +200,18 @@ impl<'gc> Deletion<'gc> {
             Err(why) => return self.keep(pick, why),
         };
         match pick.remove(&self.root) {
-            Err(error) => return self.keep(pick, AppError::with_status(error.to_string(), 500)),
+            Err(error) => {
+                // A folder may be gone in part.
+                self.shelf = Rc::new(Shelf::of(&self.gc.app.models_dir()));
+                return self.keep(pick, AppError::with_status(error.to_string(), 500));
+            }
             Ok(None) => {}
             Ok(Some(size)) => {
                 self.deleted.push(pick.rel.clone());
                 self.freed += size;
             }
         }
+        Rc::make_mut(&mut self.shelf).forget(&pick.clean);
         who.iter().for_each(|owner| self.forget(owner));
     }
 
@@ -209,7 +220,7 @@ impl<'gc> Deletion<'gc> {
     /// this very file, or one that comes next.
     fn stopped_for(&mut self, pick: &Picked) -> Result<BTreeSet<String>, AppError> {
         loop {
-            let who = self.losing(&Owners::of(&self.gc.references()), pick);
+            let who = self.losing(&Owners::of(&self.gc.references_over(Rc::clone(&self.shelf))), pick);
             if let Some(against) = self.agreed.against(&who) {
                 let named = AppError::with_status(format!("{against} names it since the deletion was asked for"), 409);
                 return Err(named.said("gcKeptNamed", [("cells", against)]));
