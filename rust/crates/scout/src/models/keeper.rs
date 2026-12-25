@@ -88,6 +88,8 @@ impl CacheKeeper {
         clock: Arc<dyn Clock>,
     ) -> Self {
         let shelf = models.shelf;
+        // Before anybody looks for a file: the scout before this one may have ended with a copy aside.
+        models.back_in_place(|_| true);
         Self {
             keep: CacheKeep::new(Arc::clone(state)),
             budget: CacheBudget::new(Arc::clone(state), shelf.budget_key, shelf.budget_default),

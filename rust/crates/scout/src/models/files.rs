@@ -5,6 +5,8 @@ use rules::StorePath;
 use serde_json::json;
 use std::collections::BTreeSet;
 use std::fs;
+use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -51,6 +53,12 @@ impl Resolved {
             }
         }
         out
+    }
+
+    /// Whether one of `pins`, all of them resolved, is `path`, lies in it or holds it.
+    pub(super) fn meets(path: &Path, pins: &BTreeSet<PathBuf>) -> bool {
+        let path = Self::of(path);
+        pins.iter().any(|pin| path.starts_with(pin) || pin.starts_with(&path))
     }
 }
 
@@ -183,15 +191,69 @@ impl DownloadedFiles {
         }
     }
 
-    /// What was written down as `old` is written down as `new`: a copy renamed, still this scout's (issue #216). One writing of the record.
-    pub fn renamed(&self, old: &Path, new: &Path) {
-        if let (Some(old), Some(new)) = (self.key(old), self.key(new)) {
+    /// What is on the record by the name `old` is written down as `new`: a copy renamed, still this scout's (issue #216). One writing of the record.
+    pub fn renamed(&self, old: &str, new: &Path) {
+        if let Some(new) = self.key(new) {
             let _held = self.locked();
             let mut names = self.read();
-            if names.remove(&old) {
+            if names.remove(old) {
                 names.insert(new);
                 self.write(&names);
             }
+        }
+    }
+
+    /// Whether the two paths are one name, spelled in other letters: the disk of a Mac does not tell them apart.
+    pub(super) fn is_one_name(one: &Path, other: &Path) -> bool {
+        let Ok(one) = one.symlink_metadata() else { return false };
+        let Ok(other) = other.symlink_metadata() else { return false };
+        // A file may have two names, a folder has one.
+        (one.dev(), one.ino()) == (other.dev(), other.ino()) && (one.is_dir() || one.nlink() == 1)
+    }
+
+    /// Gives what lies at `from` the free name `to` beside it, and the record with it; false: nothing was renamed. Both names are on the disk before it
+    /// moves, and the one nothing lies at goes off the record after that: a scout that ends in between finds the copy by either (issue #763).
+    pub(super) fn rename(&self, from: &Path, to: &Path) -> bool {
+        let (Some(old), Some(new)) = (self.key(from), self.key(to)) else { return false };
+        let _held = self.locked();
+        let mut names = self.read();
+        let is_there = from.symlink_metadata().is_ok();
+        if !names.contains(&old) || (is_there && !Self::is_free_for(to, from)) {
+            return false;
+        }
+        if is_there {
+            let before = names.clone();
+            names.insert(new);
+            self.write(&names);
+            if !self.is_on_disk(&names) || Self::give_name(from, to).is_err() {
+                self.write(&before);
+                return false;
+            }
+        }
+        names.remove(&old);
+        self.write(&names);
+        is_there
+    }
+
+    /// Whether the record says `names`, and will after the power is cut.
+    fn is_on_disk(&self, names: &BTreeSet<String>) -> bool {
+        self.read() == *names && fs::File::open(self.file()).and_then(|file| file.sync_all()).is_ok()
+    }
+
+    /// Whether nothing lies at `to`, or `from` itself does, by a second name: a renaming was broken off there.
+    fn is_free_for(to: &Path, from: &Path) -> bool {
+        let Ok(there) = to.symlink_metadata() else { return true };
+        // With one name alone, the two are one name in other letters, on a disk that does not tell them apart.
+        from.symlink_metadata().is_ok_and(|here| (here.dev(), here.ino()) == (there.dev(), there.ino()) && here.nlink() > 1)
+    }
+
+    /// `rename(2)`, which would put a file in the place of another: a second name is made only where nothing lies.
+    fn give_name(from: &Path, to: &Path) -> io::Result<()> {
+        match fs::hard_link(from, to) {
+            Ok(()) => fs::remove_file(from),
+            Err(_) if to.symlink_metadata().is_err() => fs::rename(from, to), // a folder has no second name, nor has any file on some disks
+            Err(_) if Self::is_free_for(to, from) => fs::remove_file(from),
+            Err(error) => Err(error),
         }
     }
 
@@ -271,6 +333,11 @@ impl SplitGguf {
 
     /// Every part, the first first, when `path` names the first of several; `path` alone otherwise: a later part named by itself is a file like any other.
     pub fn parts(&self, path: &str) -> Vec<String> {
+        if self.later_part(path) { vec![path.to_string()] } else { self.whole_of(path) }
+    }
+
+    /// Every part of the model `path` is a part of, the first first, whichever of them it is; `path` alone when it is no part.
+    pub fn whole_of(&self, path: &str) -> Vec<String> {
         let (head, name) = path.rsplit_once('/').map_or(("", path), |(head, name)| (head, name));
         let separator = if path.contains('/') { "/" } else { "" };
         let Some(found) = self.part.captures(name) else {
@@ -279,7 +346,7 @@ impl SplitGguf {
         let word = |at: usize| found.get(at).map_or("", |word| word.as_str());
         let (index, count) = (word(2).parse::<u32>(), word(4).parse::<u32>());
         match (index, count) {
-            (Ok(1), Ok(count)) if count >= 2 => {
+            (Ok(index), Ok(count)) if count >= 2 && (1..=count).contains(&index) => {
                 (1..=count).map(|at| format!("{head}{separator}{}-{at:05}{}{}{}", word(1), word(3), word(4), word(5))).collect()
             }
             _ => vec![path.to_string()],

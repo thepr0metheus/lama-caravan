@@ -569,11 +569,13 @@ port a running cell holds is the one its scout leased for this run. Until issue 
 port, every cell was `host:?`, and a running cell on a machine that reports was never found reading — a move and a
 rename went ahead under it.
 How a saved slot names its files is read in one place, `named_paths`: the slot's own `model`, the files its runner
-declares and the path its runner's model field names (any package's field since #437; vLLM's alone before). The folders
+declares and the path its runner's model field names (any package's field since #437; vLLM's alone before). The path is read plain
+(`rules::StorePath::plain`, #763): `./M/x`, `M//x` and `M/a/../x` name the file `M/x`, for a start reads it by each of them and a machine keeps
+its copy under the plain one. A path that leads out of the library, `../x`, names nothing in it. The folders
 of the library its runner's table names for the word its field holds count as named too (`add_slot` by `ModelTables::of`, #437):
 a runner of a closed set of words read no table before, and the folders of its weights looked unused. The GC counts references by it, and a rename inside a store rewrites by it
 (`rename_references`, issue #216): every stopped cell that names something at the old path names it at the new one,
-each field written back as the cell wrote it. `holders_in(place)` asks who reads anything at a place — what lies in it,
+each field written back as the cell wrote it, the path itself plain. `holders_in(place)` asks who reads anything at a place — what lies in it,
 or a folder a cell reads whole that holds it.
 A cell names a file in a text too (`models/gc/texts.rs`, issue #758): in its own words (`EXTRA_ARGS`), in its command with
 its variables and its folder (`COMMAND`, `ENV`, `WORKDIR`), in the value of an alias (the kind «File» among them) and the
@@ -581,7 +583,8 @@ words of that alias's commands, in its engine ID's own line, and in a field that
 or from a home folder there, as the scout takes one. Until then the clean-up read the fields alone and offered to delete the projector of a build that
 named it in its own words. No path is read out of a text: a file is looked for in it by its path inside the library,
 whatever folder is said before it, because every machine reads the library under a folder of its own and may read its copy
-on its fast disk. Quotes, backslashes, doubled slashes and the number of a part make no difference. Where a text leaves the
+on its fast disk. Quotes, backslashes, doubled slashes and the number of a part make no difference, nor does a step up (`..`):
+a folder said by one is the folder it leads to (#763). A text of more than 256 steps up is not read, and its cell names every file. Where a text leaves the
 place open — a name without a folder, a folder a variable or a pattern stands for — it names every file it may be: a mark
 too many keeps a file, one too few deletes a live one. A path that differs in one folder is another file and holds nothing.
 What a script reads inside itself is not seen, nor a path that says neither its model's folder nor its file. `Owners` (`models/gc/owners.rs`) puts the fields and the texts together, and
@@ -1343,22 +1346,71 @@ includes `missing N bytes` after eligible copies.
 
 The word is the controller's (`models/unpaired.rs`), which sees every library and every saved assembly:
 
-- `goes-first`: the copy goes before the ordinary ones.
-- `waits`: it would, but this controller lets no such copy go yet. The machines show it and leave it. One line says which of the two words is
-  given, `MachineCopy::FREE`: `waits` until a person has read the list of the live machine, then `goes-first`.
+- `goes-first`: the copy goes before the ordinary ones. No library has its file and no assembly reads it, or the library has another whole file
+  by its path.
+- `waits`: it would, but the controller lets no such copy go. The machines show it and leave it. No controller says it from this release on. One
+  put back to a release before it does, so the word stays in the protocol and on the page («stays for now»).
 - `needed`: a saved assembly of any machine reads the file, and no library has it by its path. The rule of `models/gc/owners.rs` says who reads
-  what, the same one by which files are deleted on /models.
+  what, the same one by which files are deleted on /models and /hf. It reads the assembly's path plain (`models/gc.rs`, above).
 - `moved`: a file of the same name and size lies in another folder of a library, or of the models folder.
 - `unknown`: the models folder or a library did not answer, is empty, is not the library it was, or could not be read to its end just now; the
-  file is on its way into it; the library's file of that name changed in the last 10 minutes, or does not prove that it is whole. Two kinds of
-  file prove it: a GGUF whose tensors all lie within it, and a safetensors file as long as its header says. A file damaged in the library is no
-  other model, and the copy may be the last whole one. Any other file (a Basalt pack, a JSON, a text) proves nothing, so a copy that differs from
-  it stays.
+  file is on its way into it; its place is a link that leads nowhere, or a folder on the way to it is a link to a disk that is away; no library
+  has the file, and no assembly is saved at all, as after a start whose settings file did not read; the library's
+  file of that name changed in the last 10 minutes, or does not prove that it is whole (below).
+
+The controller knows the assemblies of its settings file and no others. After a return to an old copy of the settings it sees the assemblies of that
+copy alone, and the copies of models the others need may go.
+
+**A file of the library that proves it is whole.** A file damaged there is no other model, and the copy may be the last whole one. Before the word
+`goes-first` the controller opens the file, reads its header and then asks the same opened file when it changed. The memory of headers, by which the
+pages show a model, is not asked: it knows a file by its path, its size and the second it was written at, and another file may have all three. Two
+kinds of file prove it, by the place of each tensor:
+
+- a GGUF, by the rule of llama.cpp's own reader (`GgufHeader::is_whole`). The tensors lie in the order of the list. The first begins where the data
+  begin, each other at the next aligned place after the one before. The file ends with the last one, padded or not. The `fits` of the pages asks
+  less: that each tensor lies within the file;
+- a safetensors file (`SafetensorsHeader::fits`). Its header gives each tensor a type, a shape and two places, the tensors lie one after another
+  whatever their order in the header, and the last ends where the file does.
+
+Any other file (a Basalt pack, a JSON, a text) proves nothing, nor does a GGUF with no tensors, as the first part of a split model may be: a copy
+that differs from it stays. Whether a type and a shape make as many bytes as the tensor has is not asked in a safetensors file. What the weights
+hold is asked in neither.
 
 The copies go in this order: what never came whole and nobody brings or waits for (`models/halfway.rs`), what the library replaced, what it lost,
 and then the longest not run. While there is room, nothing goes. Before a copy goes everything is asked again: no cell, start or group
 names it, it is the file it was, and the controller says the same of it. The journal names the copy, its size and why it went. The first silence
 of the controller ends the questions, and what it said before that holds no more.
+
+**A model in parts goes whole or stays whole** (`models/parts.rs`). An engine opens every part of it or none, so a part that is left alone only takes
+the room. The parts no library has are one unit from the first look to the deletion: those of one folder with one name and one number of parts. All of
+them stay when any part that lies there stays: an assembly needs it, nobody can tell of it, somebody on the machine reads or writes it, it changed, or
+it is not the scout's own. The unit counts with all its bytes in what a start is told and in what a check of the space shows. Its place in the queue is
+by the latest run of any part. A part the library has a file for goes by itself, as any copy of what the library has: the next start brings it again.
+One compared by its first 32 MiB only may still turn out to be another file. Before a part no library has goes, such a part of its model is read to its
+end, whether its own room is needed or not. The same file goes by itself. Another file has its own word, and by that one it goes first or keeps the rest.
+One that could not be read to its end keeps the rest too.
+
+**A copy no library has leaves its name first** (`models/leaving.rs`). Whether an assembly needs it the controller alone can say, and somebody may save
+an assembly while the answer is on its way: the copy it names would go the next moment. So the scout does it in this order:
+
+1. It writes down both names of the copy, and gives the file the second one, in the same folder: `.caravan-leaving-` and its own name.
+2. It asks the controller about the copy once more, by the copy's own path.
+3. When the word is still `goes-first`, it looks again that nobody on the machine needs the copy and that the room is still short. Then it deletes it.
+4. In every other case the copy gets its name back: another word, silence, a deadline, an end of whoever asked for the room.
+
+The border is the moment the controller reads its assemblies for that last answer, and the copy has left its name by then. An assembly saved before it
+keeps the copy. One saved after it names a path where no file lies any more. A folder goes aside whole, and then all its files are asked about: an
+assembly saved between two of those questions finds no folder there. The parts of a model go aside together, and each is asked about. Whether the room
+is still short is asked once for all of them: with one gone the others are of no use.
+
+A start or a group that asks for a copy which stands aside takes its name back at once and waits for nothing. A scout that ended meanwhile gives the
+names back as it starts, before it compares its record with the disk. A file that came under the name meanwhile is not the scout's, and nobody writes
+over it. A copy that is to have its name back stays aside then until that place is free; one that may go goes, and that file stays. All the time it
+stands aside a copy is on the record, counted, and shown by its own name. A scout of a release before knows no such name: it counts the file and never
+offers it to a start, and only a clean-up of the folder deletes it. The next release gives the name back.
+
+What the library has a file for goes from its own place: no assembly is asked about for it, and the next start brings the file again. One look for room
+at a time deletes copies on a machine; the others wait for it, but not while it reads whole files.
 
 A file must have a direct entry in the corresponding download ledger. A copy somebody wrote into since it came (its inode, size or time of
 writing is not that of `modelDownloadSources`) stays. An old folder entry also requires the exact completion marker. Extra files, unexpected
@@ -1367,15 +1419,17 @@ or that nobody can tell of, keeps it; otherwise one lost file makes it lost. A s
 family share those. Only the files of the marker and the marker can be unlinked. The scout removes directories only when empty.
 
 An unfinished file or folder of a scout that ended in the middle of a copy goes first, with no question to the library. The next copy of the same
-model clears its unfinished files before it counts the room. The part of a split model whose other parts never came is an ordinary copy once
-nobody brings it or waits for it.
+model clears its unfinished files before it counts the room. A part of a model whose other parts never came is a copy like any other once nobody
+brings it or waits for it: a part that does not lie there keeps nothing.
 
-Both shelves share one comparison worker. The scout reads whole files in the order they go and stops when enough bytes qualify. It reads none when
+Both shelves share one comparison worker. The scout reads whole files in the order they go and stops when enough bytes qualify. Beside what goes it
+reads only the other parts of a model that goes (above). It reads none when
 all the copies that may go do not make the room together: whoever asks hears that at once. Launch, report and upgrade alone need no comparison. The scout caches up to 4096 results in memory for unchanged local instances, URLs and source versions. It checks
 the open file and its path by device, inode, length, link count and nanosecond change and modification times, before and after the read.
 
 A preview asks about every copy on the disk, also when there is room, and writes nothing down. It names those that would go, each with `why`,
-and the copies found not to match the library, each with its word (`unpaired`). Two counts say what that list leaves out: `alike`, the copies
+and the copies found not to match the library, each with its word (`unpaired`). A part of a model that another part keeps has the word `needed` and
+the assemblies of that one, or else `unknown`: its own word would promise that it goes. Two counts say what that list leaves out: `alike`, the copies
 compared by their first 32 MiB only, which may still differ further on, and `unknown`, those nobody can tell of. A copy is read whole once its
 turn to go comes. A preview for more room than all the copies can give is answered at once, with what is missing (`missingBytes`); one for so
 much less reads every copy that may go. A preview lasts 45 seconds at most, whatever the library does: the entry of the home network ends any

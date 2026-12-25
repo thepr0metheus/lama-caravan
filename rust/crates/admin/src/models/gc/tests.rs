@@ -118,6 +118,56 @@ fn another_spelling_of_a_named_model_is_refused_as_it_is() {
     assert!(model.exists() && part.exists() && folder.exists());
 }
 
+/// The spellings of a path a build starts by as it does by `rel` itself (#763).
+pub(in crate::models) fn spellings(rel: &str) -> [String; 3] {
+    let (first, rest) = rel.split_once('/').unwrap();
+    [format!("./{rel}"), format!("{first}//{rest}"), format!("{first}/none/../{rest}")]
+}
+
+/// Issue #763: a field may write the path of its file with more than its folders in it, and the build starts by it all the same. The file was
+/// nobody's: a page offered to delete it. So were the other parts of its model, what lies in a folder named so, what a start finds beside it,
+/// and the folder of an engine's table.
+#[test]
+fn a_file_is_named_by_whatever_spelling_a_field_writes_its_path_in() {
+    let (_folder, app) = controller("spelled-in-a-field");
+    let table = "Qwen4-35B-A3B-Strata/strata-engine/compact";
+    let beside = format!("{table}/Qwen4-35B-A3B-PLE-Q4.gguf");
+    let parts = ["S/a/s-00001-of-00002.gguf", "S/a/s-00002-of-00002.gguf"];
+    for rel in ["M/a/x.gguf", parts[0], parts[1], "F/a/BF16/model.safetensors", "O/a/Q4/omni.gguf", "O/a/tts/tts.gguf", &beside] {
+        put(&app, rel, b"weights");
+    }
+    let strata = format!("{table}/Qwen4-35B-A3B-Compact.strata");
+    type Build = fn(&str) -> Value;
+    let cases: [(&str, &str, Build); 6] = [
+        ("M/a/x.gguf", "M/a/x.gguf", |path| json!({"MODEL_FILE": path})),
+        ("M/a/x.gguf", "M/a/x.gguf", |path| json!({"MODEL_FILE": "N/n.gguf", "MMPROJ_FILE": path})),
+        (parts[1], parts[0], |path| json!({"MODEL_FILE": path})),
+        ("F/a/BF16", "F/a/BF16", |path| json!({"RUNNER": "vllm", "VLLM_MODEL": path})),
+        ("O/a/tts/tts.gguf", "O/a/Q4/omni.gguf", |path| json!({"RUNNER": "minicpm-omni", "MODEL_FILE": path})),
+        (&beside, &strata, |path| json!({"RUNNER": "strata", "MODEL_FILE": path})),
+    ];
+    for (asked, named, build) in cases {
+        for path in spellings(named).into_iter().chain([named.to_string()]) {
+            topology(&app, &[("box", 1, build(&path))], json!({}));
+            assert_eq!(refused(&app, json!([asked])).map(|said| said.0), Some(409), "{asked}, named {path}");
+            let mut rows = [json!({"path": asked})];
+            ModelGc::of(&app).name_copies(rows.iter_mut());
+            assert_eq!(rows[0]["referencedBy"], json!(["box:c1"]), "{asked}, named {path}");
+        }
+    }
+    for (beside, why) in [
+        ("../M/a/x.gguf", "a path that leads out of the library is none of its files"),
+        ("M/../../M/a/x.gguf", "out of it and back"),
+        ("M/a..b/../x.gguf", "another file"),
+        ("M/a/../x.gguf", "a file of the folder above"),
+        ("m/a/x.gguf", "letters are not touched"),
+    ] {
+        topology(&app, &[("box", 1, json!({"MODEL_FILE": beside}))], json!({}));
+        let who = ModelGc::of(&app).losing(&Owners::of(&ModelGc::of(&app).references()), "M/a/x.gguf");
+        assert!(who.is_empty(), "negative, {beside}: {why}");
+    }
+}
+
 #[test]
 fn only_a_model_can_be_deleted_and_only_when_it_was_asked_for_by_name() {
     let (_folder, app) = controller("kinds");
@@ -906,12 +956,18 @@ fn a_rename_takes_every_path_a_saved_cell_names_there_and_nothing_beside_it() {
                 json!({"RUNNER": "strata-ds", "MODEL_FILE": "N/b/S/s-00001-of-00006.gguf", "STRATA_ENGRAM_FILE": "M/a/Q/engram.gguf"}),
             ),
             ("h", 6, json!({"RUNNER": "vllm", "VLLM_MODEL": "/elsewhere/M/a/Q"})),
+            (
+                "h",
+                7,
+                json!({"MODEL_FILE": "./M/a/Q/y.gguf", "MMPROJ_FILE": "//M//a/Q/p.gguf", "SPEC_DRAFT_MODEL_FILE": "M/b/../a/Q/d.gguf"}),
+            ),
+            ("h", 8, json!({"RUNNER": "vllm", "VLLM_MODEL": format!("{root}//M/a/./Q//")})),
         ],
         json!({}),
     );
     app.admin.saving(|doc| doc["topology"]["serverSlots"]["c4"]["model"] = json!("M/a/Q/x-00001-of-00002.gguf"));
     let gc = ModelGc::of(&app);
-    assert_eq!(gc.rename_references("M/a/Q", "M/a/Q2"), ["h:c1", "h:c2", "h:c3", "h:c4", "h:c5"]);
+    assert_eq!(gc.rename_references("M/a/Q", "M/a/Q2"), ["h:c1", "h:c2", "h:c3", "h:c4", "h:c5", "h:c7", "h:c8"]);
     let slot = |id: &str| app.admin.read(|doc| doc["topology"]["serverSlots"][id].clone());
     assert_eq!(
         slot("c1")["config"],
@@ -937,6 +993,12 @@ fn a_rename_takes_every_path_a_saved_cell_names_there_and_nothing_beside_it() {
         json!("/elsewhere/M/a/Q"),
         "a path elsewhere on the disk is none of the store's"
     );
+    assert_eq!(
+        slot("c7")["config"],
+        json!({"MODEL_FILE": "M/a/Q2/y.gguf", "MMPROJ_FILE": "//M/a/Q2/p.gguf", "SPEC_DRAFT_MODEL_FILE": "M/a/Q2/d.gguf"}),
+        "a path of another spelling follows too, and is written plain (#763)"
+    );
+    assert_eq!(slot("c8")["config"]["VLLM_MODEL"], json!(format!("{root}/M/a/Q2//")));
     let refs: Vec<String> = gc.references().refs.into_iter().filter(|rel| rel.starts_with("M/a/Q/")).collect();
     assert_eq!(refs, Vec::<String>::new(), "nothing names the old place any more");
     assert_eq!(gc.rename_references("M/a/Q", "M/a/Q2"), Vec::<String>::new(), "done twice, the second finds nothing to do");

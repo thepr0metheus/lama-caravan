@@ -20,6 +20,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+#[path = "../leaving/tests.rs"]
+mod leaving_tests;
+#[path = "../parts/tests.rs"]
+mod parts_tests;
+
 const FIRST: &str = "goes-first";
 
 /// A file of the library: its bytes, its mark, and the word on a copy of other bytes.
@@ -44,6 +49,8 @@ struct Said {
     read_as: Option<(bool, Vec<u8>)>,
     /// Done before the question of a copy with this number is answered.
     during: BTreeMap<usize, During>,
+    /// Done once that answer is made, and before anybody hears it.
+    on_its_way: BTreeMap<usize, During>,
     questions: usize,
 }
 
@@ -64,12 +71,22 @@ impl Library {
     fn answer(said: &mut Said, head: &str) -> Vec<u8> {
         let query = head.split_whitespace().nth(1).and_then(|target| target.split_once("path=")).map_or("", |(_, query)| query);
         let (path, copy) = query.split_once("&copyBytes=").map_or((query, None), |(path, bytes)| (path, Some(bytes)));
-        if copy.is_some() {
-            said.questions += 1;
-            if let Some(act) = said.during.remove(&said.questions) {
-                act(said);
-            }
+        if copy.is_none() {
+            return Self::says(said, head, path, copy);
         }
+        said.questions += 1;
+        let number = said.questions;
+        if let Some(act) = said.during.remove(&number) {
+            act(said);
+        }
+        let answer = Self::says(said, head, path, copy);
+        if let Some(act) = said.on_its_way.remove(&number) {
+            act(said);
+        }
+        answer
+    }
+
+    fn says(said: &Said, head: &str, path: &str, copy: Option<&str>) -> Vec<u8> {
         if let Some(instead) = &said.instead {
             return instead.clone();
         }
@@ -126,6 +143,11 @@ impl Library {
     /// Before it answers the question of a copy with this number, counted from here.
     fn before(&self, number: usize, act: impl FnOnce(&mut Said) + Send + 'static) {
         self.change(|said| said.during.insert(said.questions + number, Box::new(act)));
+    }
+
+    /// Once it answered the question of a copy with this number, counted from here, and before anybody hears the answer.
+    fn after(&self, number: usize, act: impl FnOnce(&mut Said) + Send + 'static) {
+        self.change(|said| said.on_its_way.insert(said.questions + number, Box::new(act)));
     }
 
     /// The questions of a copy so far.

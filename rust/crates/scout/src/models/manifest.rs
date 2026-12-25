@@ -1,6 +1,6 @@
 //! A folder ledger entry covers only the exact members of a completed, reproducible
 //! manifest. No recursive deletion: even a new file between checks must survive.
-use super::{ModelFetcher, Resolved, Space, member::Member};
+use super::{ModelFetcher, Space, member::Member};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::fs;
@@ -69,9 +69,8 @@ impl Manifest {
         self.marker.unchanged() && self.dirs.iter().all(|dir| dir.symlink_metadata().is_ok_and(|m| m.is_dir()))
     }
 
-    pub(super) fn unlink(&self, members: &[Member], protected: &impl Fn() -> BTreeSet<PathBuf>) -> bool {
-        let root = Resolved::of(&self.root);
-        let busy = || protected().iter().any(|p| p.starts_with(&root) || root.starts_with(p));
+    /// Deletes these files of it and its marker, as long as nobody needs the model; false: not all of them.
+    pub(super) fn unlink(&self, members: &[Member], busy: &impl Fn() -> bool) -> bool {
         if busy() || !self.unchanged() || fs::remove_file(&self.marker.path).is_err() {
             return false;
         }

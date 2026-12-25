@@ -3,6 +3,7 @@
 use super::fetcher::ModelFetcher;
 use super::files::Resolved;
 use super::keeper::CacheKeeper;
+use super::leaving::Aside;
 use super::uses::ModelUses;
 use crate::errors::AppError;
 use crate::state::ScoutState;
@@ -134,6 +135,8 @@ impl CacheKeeper {
                 {
                     progress += (size as f64 / total as f64).min(1.0);
                 }
+                // One that stands aside for a moment is told by its own name.
+                let file = &Aside::name_of(file).unwrap_or_else(|| file.clone());
                 if let Ok(relative) = file.strip_prefix(&root) {
                     let name = relative.display().to_string();
                     let path = Resolved::of(file);

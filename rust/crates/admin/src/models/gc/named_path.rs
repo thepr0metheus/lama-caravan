@@ -1,12 +1,14 @@
 //! One place a saved slot names a model's path at, read and written back the way the cell wrote it: the clean-up counts by it, and a
 //! rename inside a store rewrites by it (`ModelGc::named_paths`).
 
-use rules::Coerce;
+use rules::{Coerce, StorePath};
 use serde_json::{Value, json};
 
 /// One place a saved slot names a model's path at: the slot's own `model` (`field` none), or a field of its config. `head` and `tail` are
 /// what stands around the path in its words — the leading slashes a reference is read past, the models folder's root before the model
-/// its runner's field names and the slashes after it — so that a path that follows a rename is written back the way the cell wrote it.
+/// its runner's field names and the slashes after it — so that a path that follows a rename is written back the way the cell wrote it. The path
+/// itself is read plain (`StorePath::plain`, #763), here and nowhere else: a build that writes `./M/x` or `M/a/../x` starts by the file `M/x`, and
+/// is asked about by that name.
 pub(super) struct NamedPath {
     pub(super) field: Option<&'static str>,
     head: String,
@@ -15,12 +17,18 @@ pub(super) struct NamedPath {
 }
 
 impl NamedPath {
-    /// A path as a reference is read (`References::add`): the words, their leading slashes aside; none when nothing is left.
+    /// `path`, said with `head` before it and `tail` after it; none when nothing is left of it.
+    fn of(field: Option<&'static str>, head: &str, path: &str, tail: &str) -> Option<Self> {
+        let rel = StorePath::plain(path.trim_start_matches('/'));
+        (!rel.is_empty()).then(|| Self { field, head: head.to_string(), rel, tail: tail.to_string() })
+    }
+
+    /// A path as a reference is read (`References::add`): the words, the slashes at their ends aside.
     pub(super) fn read(field: Option<&'static str>, value: Option<&Value>) -> Option<Self> {
         let said = Coerce::stripped(value);
-        let rel = said.trim_start_matches('/');
-        let head = said.strip_suffix(rel)?;
-        (!rel.is_empty()).then(|| Self { field, head: head.to_string(), rel: rel.to_string(), tail: String::new() })
+        let path = said.trim_matches('/');
+        let (head, tail) = said.split_once(path)?;
+        Self::of(field, head, path, tail)
     }
 
     /// The model a runner's field names (`RunnerRow::model_field`, any package's, #437): a path of the models folder, or a place in it as
@@ -36,8 +44,7 @@ impl NamedPath {
             None if !path.starts_with('/') => ("", path),
             None => return None,
         };
-        let named = Self { field: Some(field), head: head.to_string(), rel: rel.to_string(), tail: tail.to_string() };
-        (!rel.is_empty()).then_some(named)
+        Self::of(Some(field), head, rel, tail)
     }
 
     /// Its words with `rel` for the path.

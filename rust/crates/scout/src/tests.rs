@@ -160,7 +160,10 @@ impl SpaceUnder for HandDisks {
         let (root, space) =
             word.map_or_else(|| (None, Some(Space::of(Self::ROOMY, Self::ROOMY))), |(root, space)| (Some(root), space.clone()));
         let given_back = self.given_back.lock().unwrap();
-        let back = given_back.iter().filter(|(path, _)| root.is_some_and(|root| path.starts_with(root)) && !path.exists());
+        // One that stands aside for its last question holds its room all the same (issue #763).
+        let aside = |path: &Path| path.with_file_name(format!(".caravan-leaving-{}", path.file_name().unwrap().display()));
+        let is_gone = |path: &Path| !path.exists() && !aside(path).exists();
+        let back = given_back.iter().filter(|(path, _)| root.is_some_and(|root| path.starts_with(root)) && is_gone(path));
         let back: u64 = back.map(|(_, bytes)| bytes).sum();
         space.map(|space| Space { free: space.free + back, ..space })
     }

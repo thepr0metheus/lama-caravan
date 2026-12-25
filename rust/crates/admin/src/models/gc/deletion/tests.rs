@@ -271,6 +271,22 @@ fn a_file_of_an_engine_s_table_is_the_assembly_s_that_names_its_folder() {
     assert_eq!((&said["deleted"], &said["cells"]), (&json!([table]), &json!([{"cellId": "c1", "hostId": "box"}])));
 }
 
+/// The same for an assembly that names a file of such a folder in its own words alone, and is asked about the file beside it: the folder is one
+/// model, and goes whole or not at all. Nothing but the folder of the table ties the two files together.
+#[test]
+fn a_file_beside_the_one_said_in_words_is_that_assembly_s_in_a_folder_of_a_table() {
+    let (_folder, app) = controller("table-file-words");
+    let build = "Qwen4-35B-A3B-Strata/strata-engine/compact";
+    let named = format!("{build}/Qwen4-35B-A3B-Compact.strata");
+    let table = format!("{build}/Qwen4-35B-A3B-PLE-Q4.gguf");
+    put(&app, &named, b"build");
+    let file = put(&app, &table, b"GGUF");
+    let words = json!({"RUNNER": "llama-server", "MODEL_FILE": "N/n.gguf", "EXTRA_ARGS": format!("--draft /mnt/models/{named}")});
+    topology(&app, &[("box", 1, words)], json!({}));
+    assert_eq!(refused(&app, json!([table])).map(|said| said.0), Some(409));
+    assert!(file.exists());
+}
+
 /// A folder goes whole, with every file in it: it is the assembly's that names one of them. A checkpoint's folder that also holds the
 /// projector of an assembly was listed as nobody's, and went with the projector.
 #[test]
@@ -337,7 +353,7 @@ fn every_row_of_the_list_names_the_assemblies_its_deletion_takes() {
         &[
             ("box", 1, json!({"MODEL_FILE": "M/a/one.gguf"})),
             ("box", 2, json!({"MODEL_FILE": "M/a/big-00001-of-00002.gguf", "MMPROJ_FILE": "M/a/one.gguf"})),
-            ("box", 3, json!({"RUNNER": "custom", "CUSTOM_CMD": "serve --model /models/M/a/said.gguf"})),
+            ("box", 3, json!({"RUNNER": "custom", "CELL_KIND": "command", "COMMAND": "serve --model /models/M/a/said.gguf"})),
             ("box", 4, json!({"MODEL_FILE": "M/a/one.gguf", "MMPROJ_FILE": "C/a/ckpt/projector.gguf"})),
         ],
         json!({}),
@@ -346,13 +362,15 @@ fn every_row_of_the_list_names_the_assemblies_its_deletion_takes() {
     let found = gc.references();
     let owners = Owners::of(&found);
     let listing = gc.list_unused();
-    let mut named = 0;
+    let mut nobody = Vec::new();
     for row in listing["files"].as_array().unwrap() {
         let rel = Coerce::text(row.get("path"));
         let mut listed: Vec<String> = row["referencedBy"].as_array().unwrap().iter().map(|who| Coerce::text(Some(who))).collect();
         listed.sort();
         assert_eq!(listed, gc.losing(&owners, &rel).into_iter().collect::<Vec<_>>(), "{rel}");
-        named += usize::from(!listed.is_empty());
+        if listed.is_empty() {
+            nobody.push(rel);
+        }
     }
-    assert!(named >= 4, "the rows of this test are named by assemblies: {listing}");
+    assert_eq!(nobody, ["M/a/free.gguf"], "every other row is named by an assembly, in a field or in its words: {listing}");
 }

@@ -72,6 +72,7 @@ fn own_words_name_their_file_however_they_write_its_path() {
         (format!("--mmproj $HOME/llama-model-cache/{SIGHT}"), &[SIGHT]),
         (format!("--mmproj {MODELS_ROOT}/{SIGHT}"), &[SIGHT]),
         (format!("--mmproj /mnt//models/./{}", SIGHT.replace("/maker/", "/./maker//")), &[SIGHT]),
+        (format!("--mmproj {}", SIGHT.replace("/maker/", "/./maker//")), &[SIGHT]),
         (format!("--mmproj /mnt/models/{SIGHT} --lora /mnt/models/{OTHER}"), &[OTHER, SIGHT]),
         (format!("--lora-scaled /mnt/models/{SIGHT}:0.5,/mnt/models/{OTHER}:1"), &[OTHER, SIGHT]),
         (format!("--model-draft /mnt/models/{}", HALVES[0]), &HALVES),
@@ -194,13 +195,50 @@ fn a_folder_said_to_its_end_names_all_that_lies_in_it() {
         }
     }
     assert_eq!(told("Talk-2B-GGUF/maker"), [HALVES[0], HALVES[1], SIGHT], "a path from the library's root");
+    for (up, want) in [
+        ("/mnt/models/Talk-2B-GGUF/maker/..", &[HALVES[0], HALVES[1], SIGHT][..]),
+        ("/mnt/models/Talk-2B-GGUF/maker/Q4_K_M/../..", &[HALVES[0], HALVES[1], SIGHT]),
+        ("/mnt/models/Talk-2B-GGUF/other/../maker/default/", &[SIGHT, FOLDER]),
+        ("Talk-2B-GGUF/other/../maker/default", &[SIGHT, FOLDER]),
+        ("~/models/Talk-2B-GGUF/a/b/../../maker/Q4_K_M/$KIND", &HALVES),
+        ("\"/mnt/my models/Small Talk/old one/../maker\"", &[SPACED]),
+        ("/mnt/models/Small\\ Talk/maker/..", &[SPACED]),
+        ("/mnt/models/Talk-2B/other/../maker/default", &[FOLDER]),
+        ("own/../words --dir /mnt/models/Talk-2B-GGUF/maker/..", &[HALVES[0], HALVES[1], SIGHT]),
+        ("/mnt/models/Talk-2B-GGUF/other/../maker --log ../../own/x", &[HALVES[0], HALVES[1], SIGHT]),
+    ] {
+        assert_eq!(told(up), want, "a step up on the way (#763), and a folder behind it is known by its end too: {up}");
+    }
     let last = json!({"RUNNER": "llama-server", "EXTRA_ARGS": "--models-dir /mnt/models/Talk-2B-GGUF/"});
     assert_eq!(needed_by(&app, last), [HALVES[0], HALVES[1], SIGHT], "the last word of the text");
     for alike in
         ["/mnt/models/Big-Talk-2B-GGUF", "/mnt/models/Talk-2B-GGUF-old", "/mnt/models/Talk-2B-GGUF/other", "maker/Talk-2B-GGUF"]
+            .into_iter()
+            .chain(["/mnt/models/Talk-2B-GGUF/..x", "/mnt/models/Talk-2B-GGUF/x..", "/mnt/models/Talk-2B-GGUF/../other"])
     {
         assert_eq!(told(alike), Vec::<String>::new(), "negative: {alike}");
     }
+}
+
+/// Every step up taken is one more copy of the text, and a saved text is read at every look at the library: one of nothing but steps is not to fill the
+/// memory. So a text of more steps than that is not read, and what it names is not known: its build needs every file (#763).
+#[test]
+fn a_text_of_more_steps_up_than_are_taken_names_every_file() {
+    let (_folder, app) = library("texts-steps");
+    let deep =
+        |steps: usize| format!("--models-dir /mnt/models/Talk-2B-GGUF{}{}/maker/Q4_K_M", "/x".repeat(steps), "/..".repeat(steps));
+    let reads = |words: &str| needed_by(&app, json!({"RUNNER": "llama-server", "EXTRA_ARGS": words}));
+    assert_eq!(reads(&deep(256)), HALVES, "read to its end");
+    let mut every = vec![SIGHT, OTHER, SPACED, HALVES[0], HALVES[1], FOLDER];
+    every.sort_unstable();
+    assert_eq!(reads(&deep(257)), every);
+    let words = deep(5000);
+    let texts = BuildTexts::of(["--top-k 40 --log /a", words.as_str()], app.runners.weight_formats()).unwrap();
+    assert!(texts.said.len() < words.len() * 2, "{} bytes are kept of a text of {}", texts.said.len(), words.len());
+    assert!(
+        texts.name(OTHER) && texts.name("engines/llama-server/b9999"),
+        "a rename and the removal of an engine ask the same texts"
+    );
 }
 
 /// A build that is a command names its files in the command, in its variables, and by the folder it works in.

@@ -42,7 +42,7 @@ mod texts;
 pub(crate) use texts::{BuildTexts, TextPlace};
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// The view.
 pub struct ModelGc<'app> {
@@ -58,6 +58,8 @@ pub struct References {
     pub owners: BTreeMap<String, Vec<String>>,
     /// Who else may name a file: the cells with a text that can, and those texts (#758). What they name is asked by the file (`Owners`).
     said: Vec<(String, BuildTexts)>,
+    /// How many saved cells were read for it.
+    pub cells: usize,
 }
 
 impl References {
@@ -65,13 +67,9 @@ impl References {
     pub(crate) const OWN_CONFIG: &'static str = "legacy";
 
     fn add(&mut self, value: Option<&Value>, owner: &str) {
-        let word = Coerce::stripped(value);
-        let rel = word.trim_start_matches('/');
-        if rel.is_empty() {
-            return;
-        }
-        self.refs.insert(rel.to_string());
-        let owners = self.owners.entry(rel.to_string()).or_default();
+        let Some(NamedPath { rel, .. }) = NamedPath::read(None, value) else { return };
+        self.refs.insert(rel.clone());
+        let owners = self.owners.entry(rel).or_default();
         if !owners.iter().any(|said| said == owner) {
             owners.push(owner.to_string());
         }
@@ -116,6 +114,7 @@ impl<'app> ModelGc<'app> {
                 self.texts(doc, &json!({"config": config.to_value()})).map(|texts| (References::OWN_CONFIG.to_string(), texts)),
             );
             for (id, slot) in Self::slots(doc) {
+                found.cells += 1;
                 self.add_slot(id, slot, &models_root, &mut found);
                 found.said.extend(self.texts(doc, slot).map(|texts| (Self::owner_of(id, slot), texts)));
             }

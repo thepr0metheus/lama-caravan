@@ -7,7 +7,8 @@
 pub enum Unpaired {
     /// It goes before the copies that have their pair, once room is needed.
     GoesFirst,
-    /// It would, but this controller lets no such copy go yet: the machine shows it, and leaves it.
+    /// It would, but the controller lets no such copy go: the machine shows it, and leaves it. This controller says it of none. One of a release
+    /// before it does, so a machine and a page know the word.
     Waits,
     /// It stays: a saved assembly reads it, and no library has the file by its path.
     Needed,

@@ -40,7 +40,7 @@ impl<'found> Owners<'found> {
     /// `who`, and every other cell that names something at `rel`. In a field: what lies there, or a folder around it, which a cell reads whole —
     /// MiniCPM-o's build picks one file of ten, and its start takes their folder (#762). In a text (`BuildTexts`, #758) as much as in a field.
     fn with_others(&self, mut who: Vec<String>, rel: &str) -> Vec<String> {
-        let there = |named: &str| StorePath::lies_in(named, rel) || StorePath::lies_in(rel, named.trim_end_matches('/'));
+        let there = |named: &str| StorePath::lies_in(named, rel) || StorePath::lies_in(rel, named);
         for owner in self.found.owners.iter().filter(|(named, _)| there(named)).flat_map(|(_, who)| who) {
             if !who.contains(owner) {
                 who.push(owner.clone());

@@ -23,6 +23,23 @@ impl StorePath {
         sound.then(|| parts.join("/"))
     }
 
+    /// `raw` with nothing in it that leads nowhere: no empty part, no `.`, no folder it steps out of again. `./M/x`, `M//x` and `M/a/../x` are
+    /// `M/x`: a start reads that file by each of them, and its copy is kept under the plain one (issue #763). Two paths are compared in this form.
+    /// A step above the beginning stays, so what climbs out of a store is no place in it; a root (`/`) stays too. Only a whole part is a step:
+    /// `x..` and `.x` are names, and no letter changes.
+    pub fn plain(raw: &str) -> String {
+        let mut parts: Vec<&str> = Vec::new();
+        for part in raw.split('/') {
+            match part {
+                "" | "." => {}
+                ".." if parts.last().is_some_and(|last| *last != "..") => drop(parts.pop()),
+                part => parts.push(part),
+            }
+        }
+        let root = if raw.starts_with('/') { "/" } else { "" };
+        format!("{root}{}", parts.join("/"))
+    }
+
     /// What follows `place` in `path`: "" for the place itself, "/…" for what lies under it; `None` when `path` lies elsewhere, a name that
     /// only starts the same among it (`Q4_K_M-extra` is not in `Q4_K_M`).
     fn rest<'path>(path: &'path str, place: &str) -> Option<&'path str> {
@@ -79,6 +96,30 @@ mod tests {
             (" / ", None),
         ] {
             assert_eq!(StorePath::clean(raw).as_deref(), want, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn a_path_is_plain_without_what_leads_nowhere_in_it() {
+        for (raw, want) in [
+            ("M/a/x.gguf", "M/a/x.gguf"),
+            ("./M/a/x.gguf", "M/a/x.gguf"),
+            ("M//a///x.gguf", "M/a/x.gguf"),
+            ("M/./a/./x.gguf", "M/a/x.gguf"),
+            ("M/b/../a/x.gguf", "M/a/x.gguf"),
+            ("M/b/c/../../a/x.gguf", "M/a/x.gguf"),
+            ("M/a/Q4/", "M/a/Q4"),
+            ("/mnt//models/M/b/..", "/mnt/models/M"),
+            ("../M/x.gguf", "../M/x.gguf"),
+            ("M/../../x.gguf", "../x.gguf"),
+            ("../../x.gguf", "../../x.gguf"),
+            ("Qwen..x/.hidden/a../..b/...", "Qwen..x/.hidden/a../..b/..."),
+            ("m/A x/ ё.gguf", "m/A x/ ё.gguf"),
+            ("M/..", ""),
+            ("", ""),
+        ] {
+            assert_eq!(StorePath::plain(raw), want, "{raw:?}");
+            assert_eq!(StorePath::plain(want), want, "said twice: {raw:?}");
         }
     }
 

@@ -412,3 +412,29 @@ fn a_first_press_at_a_silent_machine_takes_the_assembly_in() {
     let answer = desk(&case.app).add(&json!({"groupId": case.id, "cellId": LLAMA})).unwrap();
     assert_eq!((cell_ids(&answer), case.kept()), (vec![LLAMA.to_string()], Value::Null));
 }
+
+/// A machine with no folder for the files of groups is not asked for them: whoever pressed hears the Caravan's own refusal at once, and there is no word
+/// to take back.
+#[test]
+fn a_press_asks_nothing_of_a_machine_with_no_folder() {
+    for (ask, press) in ASKS.into_iter().filter(|(ask, _)| ["add", "create"].contains(ask)) {
+        let case = Case::empty(&format!("amid-no-folder-{ask}"));
+        case.scout.shelf(Shelf::Takes);
+        case.app
+            .admin
+            .saving(|doc| Topology::of(doc).hosts().get_mut("hotel").unwrap()["modelCache"] = json!({"work": {"chosen": false}}));
+        assert_eq!(said(&press(&case).unwrap().unwrap_err()).0, "onDemandJoinNoFolder", "{ask}");
+        assert_eq!(case.scout.words(), Vec::<String>::new(), "{ask}");
+    }
+}
+
+/// The wait is gone by the time the machine answered: the pass takes nobody in for it, and the machine keeps nothing.
+#[test]
+fn one_that_waits_no_more_is_taken_in_by_no_pass() {
+    let case = Case::new("amid-waits-no-more");
+    case.scout.shelf(Shelf::Takes);
+    let gone = || drop(case.app.admin.saving(|doc| crate::fleet::on_demand::pending::Pending::take(doc, LLAMA)));
+    amid(&case.scout, || case.pass(), gone);
+    assert_eq!((case.cells(), case.kept()), (Vec::new(), Value::Null));
+    assert_eq!(case.scout.words(), [format!("hold {LLAMA}"), format!("hold {LLAMA}"), format!("let-go {LLAMA}")]);
+}

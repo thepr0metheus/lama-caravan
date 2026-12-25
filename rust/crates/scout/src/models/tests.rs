@@ -33,11 +33,15 @@ const FOREIGN: &str = "org/f/foreign.gguf";
 const NEW: &str = "org/n/q4/n-Q4.gguf";
 const RECORD: &str = ".caravan-downloads.json";
 
+type Files = Box<dyn Fn() -> Vec<String> + Send>;
+
 /// The cells as the keeper asks them, in the test's hand.
 #[derive(Default)]
 struct Cells {
     requested: Mutex<Vec<String>>,
     held: Mutex<Vec<String>>,
+    /// What they hold besides, by the moment they are asked.
+    by_now: Mutex<Option<Files>>,
     live: Mutex<BTreeSet<String>>,
     loading: Mutex<BTreeSet<String>>,
 }
@@ -49,7 +53,9 @@ impl CellsInUse for Cells {
     }
 
     fn named_files(&self) -> Vec<(String, Vec<String>)> {
-        vec![("c30300".into(), self.held.lock().unwrap().clone())]
+        let mut held = self.held.lock().unwrap().clone();
+        held.extend(self.by_now.lock().unwrap().iter().flat_map(|held| held()));
+        vec![("c30300".into(), held)]
     }
 
     fn live_cells(&self) -> BTreeSet<String> {
@@ -886,6 +892,10 @@ fn the_parts_of_a_split_model_are_named_from_its_first() {
     assert_eq!(splits.parts("big-00001-OF-00002.GGUF"), ["big-00001-OF-00002.GGUF", "big-00002-OF-00002.GGUF"]);
     for alone in ["org/big-00002-of-00003.gguf", "org/big-00001-of-00001.gguf", "org/big.gguf"] {
         assert_eq!(splits.parts(alone), [alone], "a later part named by itself is a file like any other");
+    }
+    assert_eq!(splits.whole_of("org/big-00002-of-00003.gguf"), splits.parts("org/big-00001-of-00003.gguf"));
+    for alone in ["org/big-00004-of-00003.gguf", "org/big-00000-of-00003.gguf", "org/big-00001-of-00001.gguf", "org/big.gguf"] {
+        assert_eq!(splits.whole_of(alone), [alone], "it is a part of nothing");
     }
 }
 
@@ -2892,12 +2902,39 @@ fn a_copy_a_running_cell_reads_or_a_name_taken_or_a_start_under_way_keeps_its_pa
         "a copy there already is not written over"
     );
     fs::remove_file(&taken).unwrap();
+    fs::hard_link(&copy, &taken).unwrap();
+    assert_eq!(
+        rig.work.rename_copies(RENAMED_FROM, RENAMED_TO).unwrap_err().status,
+        409,
+        "nor is a second name of the copy itself"
+    );
+    fs::remove_file(&taken).unwrap();
     rig.work_models.downloaded.forget(&taken);
     rig.cells.loading.lock().unwrap().insert("c9".to_string());
     assert_eq!(rig.work.rename_copies(RENAMED_FROM, RENAMED_TO).unwrap_err().status, 409, "not while a start brings its model");
     rig.cells.loading.lock().unwrap().clear();
     assert!(copy.exists(), "nothing moved while it was refused");
     assert_eq!(rig.work.rename_copies(RENAMED_FROM, RENAMED_TO).unwrap()["renamed"], json!([{"from": A, "to": A_RENAMED}]));
+}
+
+/// The library spelled a path anew, and this disk takes the two spellings for one name (issue #763). The name is not taken: the copy itself lies there.
+/// Refused, the copy kept a name no assembly uses any more, and was the first to go.
+#[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "only the disk of a Mac takes names in other letters for one")]
+fn a_copy_follows_a_name_that_differs_in_its_letters_alone() {
+    let (one_sign, two_signs) = ("org/\u{439}/q4/x.gguf", "org/\u{438}\u{306}/q4/x.gguf");
+    for (what, from, to, copy, renamed) in [
+        ("the file", A, "org/a/q4/A-q4.gguf", A, "org/a/q4/A-q4.gguf"),
+        ("its folder", "org/a/q4", "org/a/Q4", A, "org/a/Q4/a-Q4.gguf"),
+        ("a folder over that", "org/a", "Org/a", A, "Org/a/q4/a-Q4.gguf"),
+        ("a letter of one sign written with two", one_sign, two_signs, one_sign, two_signs),
+    ] {
+        let rig = Rig::new("rename-letters");
+        rig.ours(copy, b"copy");
+        let said = rig.keeper.rename_copies(from, to).unwrap();
+        assert_eq!(said, json!({"shelf": "cache", "renamed": [{"from": copy, "to": renamed}]}), "{what}");
+        assert_eq!((rig.left(), rig.written_down()), (vec![renamed.to_string()], vec![renamed.to_string()]), "{what}");
+    }
 }
 
 #[test]

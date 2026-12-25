@@ -4,7 +4,7 @@
 //! cell asks for any more, kept by its place in the log, while the next start copied the same model again under its new name.
 
 use super::fetcher::ModelFetcher;
-use super::files::Resolved;
+use super::files::{DownloadedFiles, Resolved};
 use super::keeper::CacheKeeper;
 use crate::errors::AppError;
 use crate::log::Log;
@@ -37,7 +37,11 @@ impl CacheKeeper {
         }
         let folder = self.models.cache_dir();
         self.refuse_held(&folder, &ours)?;
-        if let Some((_, new)) = ours.iter().find(|(_, new)| folder.join(new).symlink_metadata().is_ok()) {
+        let is_taken = |old: &str, new: &str| {
+            let (from, to) = (folder.join(old), folder.join(new));
+            to.symlink_metadata().is_ok() && !DownloadedFiles::is_one_name(&from, &to)
+        };
+        if let Some((_, new)) = ours.iter().find(|(old, new)| is_taken(old, new)) {
             return Err(AppError::with_status(format!("{new} is in {} already: the copy keeps its path", shelf.named), 409));
         }
         let mut renamed = Vec::new();
@@ -114,12 +118,30 @@ impl CacheKeeper {
             return Ok(false);
         }
         let failed = |error: std::io::Error| AppError::with_status(format!("{old} could not be renamed {new}: {error}"), 500);
+        Self::respell(folder, old, new).map_err(failed)?;
         if let Some(parent) = to.parent() {
             fs::create_dir_all(parent).map_err(failed)?;
         }
         fs::rename(&from, &to).map_err(failed)?;
-        self.models.downloaded.renamed(&from, &to);
+        self.models.downloaded.renamed(old, &to);
         ModelFetcher::parents_left_empty(&from, folder);
         Ok(true)
+    }
+
+    /// Gives the folders on the way to `new`, and the file, its letters, as far as this disk takes them for those of `old` (issue #763). A file that is
+    /// renamed changes no letter of the folders over it.
+    fn respell(folder: &Path, old: &str, new: &str) -> std::io::Result<()> {
+        let mut here = folder.to_path_buf();
+        for (was, is) in Path::new(old).components().zip(Path::new(new).components()) {
+            let (from, to) = (here.join(was), here.join(is));
+            if was != is {
+                if !DownloadedFiles::is_one_name(&from, &to) {
+                    break;
+                }
+                fs::rename(from, &to)?;
+            }
+            here = to;
+        }
+        Ok(())
     }
 }

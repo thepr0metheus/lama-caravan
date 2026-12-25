@@ -13,6 +13,8 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 #[derive(Default)]
 pub(super) struct Reservations {
     plans: Vec<Weak<Plan>>,
+    /// Held by whoever makes room now.
+    turn: Weak<()>,
 }
 
 /// What a start, a group's copies or a copy of a folder needs of a shelf. One whose maker was stopped promises no room and pins no file any
@@ -197,6 +199,8 @@ impl ModelFetcher {
         let wants = wanted.clone();
         let plan = Arc::new(Plan { wanted: wants, disk: self.disks.under(&root), root, protected, due: Mutex::new(due) });
         book.plans.push(Arc::downgrade(&plan));
+        // A copy of these may stand aside to be deleted: it is theirs now.
+        self.back_in_place(|path| Resolved::meets(path, &plan.protected));
         drop(book);
         if !writes.is_empty() {
             let patience = Patience { until, go_on: wanted.go_on() };
@@ -239,6 +243,22 @@ impl ModelFetcher {
             std::thread::sleep(Wanted::LOOK);
         }
         Ok(())
+    }
+
+    /// The turn to make room, one at a time: whoever looked at the shelves while a copy stands aside for another (`leaving.rs`) would miss it, and hear
+    /// that there is no room.
+    pub(super) fn turn(&self, patience: &Patience<'_>) -> Result<Arc<()>, String> {
+        loop {
+            let mut book = self.book.lock().unwrap_or_else(PoisonError::into_inner);
+            if book.turn.strong_count() == 0 {
+                let turn = Arc::new(());
+                book.turn = Arc::downgrade(&turn);
+                return Ok(turn);
+            }
+            drop(book);
+            patience.lasts(self.clock.as_ref())?;
+            std::thread::sleep(Wanted::LOOK);
+        }
     }
 
     fn same_target(&self, path: &Path) -> Result<(), String> {

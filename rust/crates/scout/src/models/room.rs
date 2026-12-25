@@ -3,6 +3,8 @@
 use crate::models::fetcher::ModelFetcher;
 use crate::models::files::Resolved;
 use crate::models::keeper::CacheKeeper;
+use crate::models::leaving::Leaving;
+use crate::models::parts::Model;
 use crate::models::recovery::Candidate;
 use crate::models::reservations::{NoRoom, RoomAsked};
 use crate::models::wanted::Patience;
@@ -16,9 +18,11 @@ use std::sync::PoisonError;
 struct RecoveryPlan<'a> {
     root: PathBuf,
     disk: super::Space,
-    copies: Vec<Candidate<'a>>,
+    models: Vec<Model<'a>>,
     /// The bytes of the copies that stay only until the library answers.
     open: u128,
+    /// The files whose copies were to go and stay after all: a part of a model among them keeps the rest of it.
+    staying: BTreeSet<PathBuf>,
 }
 
 impl RecoveryPlan<'_> {
@@ -106,14 +110,14 @@ impl CacheKeeper {
         .map_err(|no| no.refusal.message)
     }
 
-    /// The copies of these shelves on one disk, but for the `spared`, each asked about once: what the library has for it now.
+    /// The models of these shelves on one disk, but for the `spared` copies, each copy asked about once: what the library has for it now.
     pub(super) fn looked_at<'a>(
         &self,
         shelves: &[&'a Self],
         disk: &super::Space,
         spared: &BTreeSet<PathBuf>,
         patience: &Patience<'_>,
-    ) -> Result<Vec<Candidate<'a>>, String> {
+    ) -> Result<Vec<Model<'a>>, String> {
         let mut seen = BTreeSet::new();
         let mut copies = Vec::new();
         for shelf in shelves {
@@ -146,29 +150,19 @@ impl CacheKeeper {
             patience.lasts(self.models.clock.as_ref())?;
             copies.iter_mut().for_each(Candidate::unsay);
         }
-        Ok(copies)
+        Ok(Model::sorted(copies))
     }
 
-    /// The bytes of those of `copies` that may go: no more room than that is made, whatever their reading says.
-    pub(super) fn most(copies: &[Candidate<'_>], shelves: &[&Self], disk: &super::Space, pins: &BTreeSet<PathBuf>) -> u128 {
-        Self::bytes_of(copies, shelves, disk, pins, |copy| copy.goes().is_some())
-    }
-
-    /// The bytes of those of `copies` that stay only until the library answers.
-    fn open(copies: &[Candidate<'_>], shelves: &[&Self], disk: &super::Space, pins: &BTreeSet<PathBuf>) -> u128 {
-        Self::bytes_of(copies, shelves, disk, pins, Candidate::is_open)
-    }
-
-    /// The bytes of those of `copies` that are `such`, and that nobody needs.
-    fn bytes_of<'a>(
-        copies: &[Candidate<'a>],
-        shelves: &[&Self],
-        disk: &super::Space,
-        pins: &BTreeSet<PathBuf>,
-        such: impl Fn(&Candidate<'a>) -> bool,
-    ) -> u128 {
+    /// The bytes of those of `models` that may go: no more room than that is made, whatever their reading says.
+    pub(super) fn most(models: &[Model<'_>], shelves: &[&Self], disk: &super::Space, pins: &BTreeSet<PathBuf>) -> u128 {
         let safe = Self::pins(shelves, pins);
-        copies.iter().filter(|copy| such(copy) && copy.still_safe(disk, &safe)).map(|copy| u128::from(copy.bytes)).sum()
+        models.iter().filter(|model| model.goes().is_some() && model.still_safe(disk, &safe)).map(Model::bytes).sum()
+    }
+
+    /// The bytes that stay only until the library answers.
+    fn open(models: &[Model<'_>], shelves: &[&Self], disk: &super::Space, pins: &BTreeSet<PathBuf>) -> u128 {
+        let safe = Self::pins(shelves, pins);
+        models.iter().map(|model| model.open(disk, &safe)).sum()
     }
 
     /// The refusal of a copy of `bytes` that lacks `missing` with every copy gone that may go, while the library has yet to answer about `open` bytes
@@ -179,39 +173,30 @@ impl CacheKeeper {
         NoRoom { open: without == 0, ..refused }
     }
 
-    /// Those of `copies` that go for `required` bytes, in the order they go, and those that stay: first goes what never came whole, then what the
-    /// library replaced or lost, and then the longest not run. Each is read to its end before it counts; with nobody to wait for that, as it is.
+    /// Those of `models` that go for `required` bytes, in the order they go, and those that stay. Each copy that goes is read to its end first, and
+    /// so is the rest of its model; what one turns out to be may change which of them go. With nobody to wait for that, they go as they are.
     pub(super) fn going<'a>(
-        mut copies: Vec<Candidate<'a>>,
+        mut models: Vec<Model<'a>>,
         shelves: &[&Self],
         disk: &super::Space,
         pins: &BTreeSet<PathBuf>,
         required: u128,
         read_by: Option<&Patience<'_>>,
-    ) -> Result<(Vec<Candidate<'a>>, Vec<Candidate<'a>>), String> {
-        let order = |copy: &Candidate<'_>| (copy.goes(), copy.last, copy.path.clone());
-        copies.sort_by_key(order);
-        let (mut going, mut staying) = (Vec::new(), Vec::new());
-        let mut bytes = 0u128;
-        for mut copy in copies {
-            if bytes < required && copy.goes().is_some() && copy.still_safe(disk, &Self::pins(shelves, pins)) {
-                if let Some(patience) = read_by {
-                    copy.prove(patience)?;
+    ) -> Result<(Vec<Model<'a>>, Vec<Model<'a>>), String> {
+        loop {
+            let mut bytes = 0u128;
+            let (mut going, mut staying): (Vec<_>, Vec<_>) = models.into_iter().partition(|model| {
+                let goes = bytes < required && model.goes().is_some() && model.still_safe(disk, &Self::pins(shelves, pins));
+                if goes {
+                    bytes += model.bytes();
                 }
-                if copy.goes().is_some() {
-                    bytes += u128::from(copy.bytes);
-                    going.push(copy);
-                    continue;
-                }
+                goes
+            });
+            if !read_by.map_or(Ok(false), |patience| Model::read_on(&mut going, &mut staying, patience))? {
+                return Ok((going, staying));
             }
-            staying.push(copy);
+            models = Model::sorted(going.into_iter().chain(staying).flat_map(Model::into_parts).collect());
         }
-        let current = Self::pins(shelves, pins);
-        let (mut going, taken_up): (Vec<_>, Vec<_>) = going.into_iter().partition(|copy| copy.still_safe(disk, &current));
-        staying.extend(taken_up);
-        // One that turned out another file goes with those the library replaced.
-        going.sort_by_key(order);
-        Ok((going, staying))
     }
 
     /// The files no copy may go of: these, those of the cells and of the groups, and what is still coming of each.
@@ -229,23 +214,28 @@ impl CacheKeeper {
             return Ok(());
         }
         self.models.after_the_stopped(asked.patience)?;
+        let turn = self.models.turn(asked.patience)?;
+        shelves.iter().for_each(|shelf| shelf.models.back_in_place(|_| true));
         let Some(short) = self.models.shortage(asked, free)? else { return Ok(()) };
         let root = self.models.cache_dir();
         let disk = self.models.disks.under(&root).ok_or("model disk unknown")?;
-        let copies = self.looked_at(shelves, &disk, &Self::pins(shelves, &short.pins), asked.patience)?;
+        let models = self.looked_at(shelves, &disk, &Self::pins(shelves, &short.pins), asked.patience)?;
         // Counted before the room is measured anew: a copy that goes for somebody else meanwhile leaves its room.
-        let most = Self::most(&copies, shelves, &disk, &short.pins);
-        let open = Self::open(&copies, shelves, &disk, &short.pins);
+        let most = Self::most(&models, shelves, &disk, &short.pins);
+        let open = Self::open(&models, shelves, &disk, &short.pins);
         let Some(short) = self.models.shortage(asked, free)? else { return Ok(()) };
         if most < short.missing {
             // Not even all of them make the room: nobody waits for their reading to hear it.
-            copies.iter().for_each(Candidate::write_down);
+            models.iter().flat_map(Model::parts).for_each(Candidate::write_down);
             return Err(self.refused(asked.label, short.bytes, short.free, short.missing - most, open));
         }
-        let (copies, staying) = Self::going(copies, shelves, &disk, &short.pins, short.missing, Some(asked.patience))?;
-        copies.iter().chain(&staying).for_each(Candidate::write_down);
+        // They are read to their end for minutes: nobody waits for that.
+        drop(turn);
+        let (models, staying) = Self::going(models, shelves, &disk, &short.pins, short.missing, Some(asked.patience))?;
+        models.iter().chain(&staying).flat_map(Model::parts).for_each(Candidate::write_down);
         let open = Self::open(&staying, shelves, &disk, &short.pins);
-        self.reclaim(asked, free, shelves, RecoveryPlan { root, disk, copies, open })
+        let _turn = self.models.turn(asked.patience)?;
+        self.reclaim(asked, free, shelves, RecoveryPlan { root, disk, models, open, staying: BTreeSet::new() })
     }
 
     fn reclaim(
@@ -255,55 +245,69 @@ impl CacheKeeper {
         shelves: &[&Self],
         mut plan: RecoveryPlan<'_>,
     ) -> Result<(), NoRoom> {
-        let copies = std::mem::take(&mut plan.copies);
-        let mut possible: u128 = copies.iter().map(|copy| u128::from(copy.bytes)).sum();
-        let mut left = copies.into_iter();
-        while let Some(mut copy) = left.next() {
+        let mut left = std::mem::take(&mut plan.models).into_iter();
+        let mut possible: u128 = left.as_slice().iter().map(Model::bytes).sum();
+        while let Some(model) = left.next() {
             let Some(short) = self.models.shortage(asked, free)? else { return Ok(()) };
             if possible < short.missing {
                 break;
             }
+            let weight = model.bytes();
+            let leaving = self.locked(asked, shelves, &plan, |_, protected| Ok(Leaving::of(model, &plan.disk, protected)))?;
+            let Some(mut leaving) = leaving else {
+                possible -= weight;
+                continue;
+            };
             // No network I/O with a reservation or a shelf locked. A concurrent request
             // can claim a file while the controller is answering, so recheck under lock.
-            if !copy.ask_again(asked.patience)? {
+            if !leaving.ask_again(asked.patience)? {
                 // The library fell silent: nothing more goes by its word.
                 plan.open += possible;
                 possible = 0;
                 break;
             }
-            possible -= u128::from(copy.bytes);
-            if copy.goes().is_none() {
-                if copy.is_open() {
-                    plan.open += u128::from(copy.bytes);
+            possible -= weight;
+            if !leaving.goes() {
+                if leaving.is_open() {
+                    plan.open += weight;
                 }
+                plan.staying.extend(leaving.files());
                 continue;
             }
-            let mut book = self.models.book.lock().unwrap_or_else(PoisonError::into_inner);
-            let _guards: Vec<_> = shelves.iter().map(|s| s.busy.lock().unwrap_or_else(PoisonError::into_inner)).collect();
-            plan.check(&self.models, asked.patience)?;
-            let (bytes, pins) = book.need(&self.models, asked)?;
-            let protected = || Self::pins(shelves, &pins);
-            if copy.remove(&plan.disk, &protected, || {
-                let safe = protected();
-                let rest: u128 = left
-                    .as_slice()
-                    .iter()
-                    .filter(|other| other.still_safe(&plan.disk, &safe))
-                    .map(|other| u128::from(other.bytes))
-                    .sum();
-                let now = free().ok_or("model disk free space unknown")?;
-                let need = ModelFetcher::missing(bytes, now);
-                let capacity = rest + u128::from(copy.bytes);
-                if capacity < need {
-                    return Err(self.refused(asked.label, bytes, now, need - capacity, plan.open));
-                }
-                Ok(need > 0)
-            })? {
-                self.forget_figures();
-            }
+            self.locked(asked, shelves, &plan, |bytes, protected| {
+                leaving.remove(&plan.disk, protected, |of_it| {
+                    let safe = protected();
+                    let others = left.as_slice().iter().filter(|other| other.still_safe(&plan.disk, &safe));
+                    let rest: u128 = others.map(Model::bytes).sum();
+                    let now = free().ok_or("model disk free space unknown")?;
+                    let need = ModelFetcher::missing(bytes, now);
+                    let capacity = rest + of_it;
+                    if capacity < need {
+                        return Err(self.refused(asked.label, bytes, now, need - capacity, plan.open));
+                    }
+                    Ok(need > 0)
+                })
+            })?;
+            self.forget_figures();
         }
         let Some(short) = self.models.shortage(asked, free)? else { return Ok(()) };
         let missing = short.missing.saturating_sub(possible);
         Err(self.refused(asked.label, short.bytes, short.free, missing, plan.open))
+    }
+
+    /// Does `act` with the reservations and every shelf locked: it hears the bytes `asked` needs now, and what may not go.
+    fn locked<T>(
+        &self,
+        asked: &RoomAsked<'_>,
+        shelves: &[&Self],
+        plan: &RecoveryPlan<'_>,
+        act: impl FnOnce(u64, &dyn Fn() -> BTreeSet<PathBuf>) -> Result<T, NoRoom>,
+    ) -> Result<T, NoRoom> {
+        let mut book = self.models.book.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guards: Vec<_> = shelves.iter().map(|s| s.busy.lock().unwrap_or_else(PoisonError::into_inner)).collect();
+        plan.check(&self.models, asked.patience)?;
+        let (bytes, mut pins) = book.need(&self.models, asked)?;
+        pins.extend(plan.staying.iter().cloned());
+        act(bytes, &|| Self::pins(shelves, &pins))
     }
 }

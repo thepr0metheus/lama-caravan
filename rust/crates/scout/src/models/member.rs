@@ -55,6 +55,7 @@ impl ModelFetcher {
 }
 
 /// What is known of a copy against the library.
+#[derive(Clone)]
 enum Standing {
     /// The library has the very same bytes: the copy can be brought again.
     Same(LibraryFile),
@@ -69,7 +70,7 @@ enum Standing {
 }
 
 /// A copy without a pair in the library.
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Alone {
     /// The file that lies there under its name; `None`: no library has one.
     pub(super) instead: Option<LibraryFile>,
@@ -132,6 +133,7 @@ impl Goes {
 }
 
 /// One file of a copy, as it lies here.
+#[derive(Clone)]
 pub(super) struct Member {
     pub(super) path: PathBuf,
     local: Value,
@@ -269,5 +271,10 @@ impl Member {
 
     pub(super) fn unchanged(&self) -> bool {
         ModelFetcher::identity(&self.path).as_ref() == Some(&self.local)
+    }
+
+    /// Whether it is the file that one was, by whatever name, and nobody wrote into it since.
+    pub(super) fn is_still(&self, then: &Self) -> bool {
+        !ModelFetcher::rewritten(&then.local, &self.local)
     }
 }

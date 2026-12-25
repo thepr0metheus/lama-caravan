@@ -9,12 +9,14 @@
 )]
 
 use super::super::checkpoints::tests::{Answer, asked, asked_with, put};
+use super::super::gc::tests::spellings;
 use super::super::store_probe::{MARKER_NAME, StoreProbe};
 use super::*;
-use crate::tests::{HandClock, TestApp, TestFolder, basalt_pack, gguf_file};
+use crate::tests::{HandClock, TestApp, TestFolder, basalt_pack};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 use wire::{Headers, Percent};
 
@@ -23,9 +25,9 @@ const LOST: &str = "Lost/maker/Q4/lost-Q4.gguf";
 const HELD: &str = "Held/maker/Q4/held-Q4.gguf";
 const BYTES: usize = 2048;
 
-/// A controller with a model in its models folder and another in a library, an hour after both were written.
+/// A controller with a model in its models folder, which its one assembly reads, and another in a library, an hour after both were written.
 struct Shelves {
-    _folder: TestFolder,
+    folder: TestFolder,
     clock: Arc<HandClock>,
     app: Arc<App>,
     library: PathBuf,
@@ -45,13 +47,24 @@ impl Shelves {
         let library = folder.path.join("library");
         put_whole(&app.models_dir(), HELD);
         put_whole(&library, "Other/maker/Q8/other-Q8.gguf");
-        let shelves = Self { _folder: folder, clock, app, library };
+        let shelves = Self { folder, clock, app, library };
         shelves.marked("lib-a");
         shelves.app.admin.saving(|doc| {
             let row = json!({"id": "lib-a", "name": "NAS", "path": shelves.library.to_string_lossy()});
             doc.insert("modelStores".to_string(), json!([row]));
         });
+        shelves.nobody_reads_another();
         shelves
+    }
+
+    /// Its one assembly reads the model of the models folder.
+    fn nobody_reads_another(&self) {
+        self.assemblies(&[("c22000", json!({"RUNNER": "llama", "MODEL_FILE": HELD}))]);
+    }
+
+    /// The controller started again, its settings file as it is now.
+    fn started_again(&mut self) {
+        self.app = TestApp::with_clock(&self.folder.path, &[], self.clock.clone());
     }
 
     fn marked(&self, id: &str) {
@@ -94,7 +107,7 @@ impl Shelves {
     }
 
     fn is_free(&self, rel: &str, why: &str) {
-        assert_eq!(self.word(rel), (MachineCopy::FREE.word().to_string(), json!([])), "{why}");
+        assert_eq!(self.word(rel), (Unpaired::GoesFirst.word().to_string(), json!([])), "{why}");
     }
 
     fn stays(&self, word: Unpaired, rel: &str, why: &str) {
@@ -104,10 +117,23 @@ impl Shelves {
 
 /// A model file that is all there, of `BYTES`.
 fn put_whole(root: &Path, rel: &str) -> PathBuf {
-    let at = root.join(rel);
-    gguf_file(&at, &[("general.architecture", json!("llama"))], &[("w", 0)], 64);
-    std::fs::File::options().write(true).open(&at).unwrap().set_len(BYTES as u64).unwrap();
+    let (at, whole) = (root.join(rel), gguf(&[(496, 0)], 1984));
+    assert_eq!(whole.len(), BYTES);
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::fs::write(&at, whole).unwrap();
     at
+}
+
+/// A GGUF of tensors of 32-bit numbers — how many, and where they begin among the data — and so many bytes of data.
+fn gguf(tensors: &[(u64, u64)], data: usize) -> Vec<u8> {
+    let mut out = [&b"GGUF"[..], &3_u32.to_le_bytes(), &(tensors.len() as u64).to_le_bytes(), &0_u64.to_le_bytes()].concat();
+    for (numbers, offset) in tensors {
+        let named = [&1_u64.to_le_bytes()[..], b"w"].concat();
+        let shape = [&1_u32.to_le_bytes()[..], &numbers.to_le_bytes(), &0_u32.to_le_bytes()].concat();
+        out.extend([named, shape, offset.to_le_bytes().to_vec()].concat());
+    }
+    out.resize(out.len().next_multiple_of(32) + data, 7);
+    out
 }
 
 #[test]
@@ -120,11 +146,13 @@ fn whoever_asks_for_a_file_alone_is_answered_as_before() {
     assert!(!there.head.contains("X-Caravan-Unpaired"), "{}", there.head);
 }
 
+/// The rule itself (issue #763): a copy goes first when no library has its file and no assembly names it. The word is the one a machine deletes by, so
+/// it is written out here.
 #[test]
-fn a_copy_of_a_file_no_library_has_and_nobody_reads_is_free() {
+fn a_copy_of_a_file_no_library_has_and_nobody_reads_goes_first() {
     let shelves = Shelves::new("free");
-    shelves.assemblies(&[("c22001", json!({"RUNNER": "llama", "MODEL_FILE": HELD}))]);
-    shelves.is_free(LOST, "every library was read, none has it, and no assembly names it");
+    assert_eq!(shelves.word(LOST), ("goes-first".to_string(), json!([])), "every library was read, and none has it");
+    assert_eq!(shelves.beside(HELD).as_deref(), Some("goes-first"), "nor is it kept beside another whole file of its name");
     for unread in ["many", "-1", "1.5"] {
         let parsed = Parsed::of(&format!("/api/models/download?path={LOST}&copyBytes={unread}"));
         let refused = MachineCopy::asked(&shelves.app, &parsed, LOST).err().map(|error| error.status);
@@ -136,14 +164,7 @@ fn a_copy_of_a_file_no_library_has_and_nobody_reads_is_free() {
 #[test]
 fn a_controller_just_started_looks_at_its_libraries_before_it_speaks_of_a_copy() {
     let there = "Other/maker/Q8/other-Q8.gguf";
-    assert_eq!(Shelves::new("just-started").beside(there), Some(MachineCopy::FREE.word().to_string()));
-}
-
-/// The rule deletes the last copy of a model, so it goes out held: the machines show what it would take, and take nothing by it.
-/// Let go by `MachineCopy::FREE` once the list of a live machine was read (issue #763).
-#[test]
-fn for_now_such_copies_wait() {
-    assert_eq!(MachineCopy::FREE, Unpaired::Waits);
+    assert_eq!(Shelves::new("just-started").beside(there), Some(Unpaired::GoesFirst.word().to_string()));
 }
 
 #[test]
@@ -170,6 +191,24 @@ fn a_library_that_cannot_be_read_to_its_end_says_of_no_copy_that_it_is_lost() {
         doubt(&shelves);
         shelves.stays(Unpaired::Unknown, LOST, why);
     }
+}
+
+/// A controller whose settings file does not read starts with none (`Store::open`): no assembly, and no library but the models folder. It cannot say
+/// that nobody needs a copy. Its settings come back out of a backup, and a copy that went does not.
+#[test]
+fn a_controller_that_knows_no_assembly_says_of_no_copy_that_nobody_needs_it() {
+    let mut shelves = Shelves::new("no-assembly");
+    shelves.app.admin.save().unwrap();
+    let settings = shelves.app.admin.store().path().to_path_buf();
+    let whole = std::fs::read(&settings).unwrap();
+    for left in [&whole[..whole.len() / 2], b"", b"[]"] {
+        std::fs::write(&settings, left).unwrap();
+        shelves.started_again();
+        shelves.stays(Unpaired::Unknown, LOST, &format!("{} bytes are left of the settings", left.len()));
+    }
+    std::fs::write(&settings, &whole).unwrap();
+    shelves.started_again();
+    shelves.is_free(LOST, "negative: the same settings, whole");
 }
 
 #[test]
@@ -200,7 +239,7 @@ fn a_file_moved_to_another_folder_is_no_lost_file() {
         shelves.assemblies(&[("c22001", json!({"RUNNER": "llama", "MODEL_FILE": LOST}))]);
         let needed = (Unpaired::Needed.word().to_string(), json!(["box:c22001"]));
         assert_eq!(shelves.word(LOST), needed, "an assembly starts by the old path, and only the copy lies there");
-        shelves.assemblies(&[]);
+        shelves.nobody_reads_another();
         std::fs::create_dir_all(root.join("#recycle")).unwrap();
         std::fs::rename(moved, root.join("#recycle/lost-Q4.gguf")).unwrap();
         shelves.is_free(LOST, "what was deleted into the bin is deleted");
@@ -225,6 +264,75 @@ fn a_copy_an_assembly_reads_stays_and_the_assembly_is_named() {
     assert_eq!(named(words, LOST), stays, "a word of its command");
     let split = json!({"RUNNER": "llama", "MODEL_FILE": "Lost/maker/Q4/big-00001-of-00002.gguf"});
     assert_eq!(named(split, "Lost/maker/Q4/big-00002-of-00002.gguf"), stays, "a part of a model named by its first");
+}
+
+/// Issue #763: an assembly that writes the path another way starts by it, and the machine keeps the copy under the plain one. That copy was
+/// nobody's: it would have gone from under its assembly, and no library had the file.
+#[test]
+fn a_copy_stays_whichever_way_the_assembly_writes_its_path() {
+    let shelves = Shelves::new("spelled");
+    let stays = (Unpaired::Needed.word().to_string(), json!(["box:c22001"]));
+    for path in spellings(LOST) {
+        for config in [
+            json!({"RUNNER": "llama", "MODEL_FILE": path}),
+            json!({"RUNNER": "llama", "MODEL_FILE": HELD, "MMPROJ_FILE": path}),
+            json!({"RUNNER": "llama", "MODEL_FILE": HELD, "EXTRA_ARGS": format!("--lora {path}")}),
+            json!({"RUNNER": "llama", "MODEL_FILE": HELD, "EXTRA_ARGS": format!("--lora=/mnt/models/{path}")}),
+        ] {
+            shelves.assemblies(&[("c22001", config.clone())]);
+            assert_eq!(shelves.word(LOST), stays, "{config}");
+        }
+        shelves.assemblies(&[("c22001", json!({"RUNNER": "llama", "MODEL_FILE": LOST}))]);
+        assert_eq!(shelves.word(&path), stays, "asked by another spelling: {path}");
+    }
+    for beside in [format!("../{LOST}"), LOST.replace("maker", "maker..x")] {
+        shelves.assemblies(&[("c22001", json!({"RUNNER": "llama", "MODEL_FILE": beside}))]);
+        shelves.is_free(LOST, &format!("negative: {beside} is another file"));
+    }
+}
+
+/// Issue #763: a file of the library may be a link to one that lies elsewhere. While the link leads to a file, that file is compared. A link that
+/// leads nowhere just now, or out of the models folder, hides a file that may still be there: the copy may be the last one its assembly starts
+/// by, and stays. So it is where the link is a folder on the way to the file.
+#[test]
+fn a_copy_whose_file_is_a_link_goes_only_by_the_file_the_link_leads_to() {
+    let link = |to: &Path, at: PathBuf| {
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(to, at).unwrap();
+    };
+    let shelves = Shelves::new("links");
+    let far = shelves.library.parent().unwrap().join("another disk");
+    let (there, empty) = (put_whole(&far, "x.gguf"), far.join("nothing mounted"));
+    std::fs::create_dir(&empty).unwrap();
+    let models = shelves.app.models_dir();
+    let named = |rel: &str| shelves.assemblies(&[("c22001", json!({"RUNNER": "llama", "MODEL_FILE": rel}))]);
+
+    link(&shelves.app.models_dir().join(HELD), models.join("Linked/inside.gguf"));
+    assert_eq!(shelves.beside("Linked/inside.gguf"), Some(Unpaired::GoesFirst.word().to_string()), "a whole file, at rest");
+    link(&there, models.join("Linked/outside.gguf"));
+    let refused = shelves.asks("Linked/outside.gguf", BYTES);
+    assert_eq!(
+        (refused.status, refused.body.len()),
+        (403, 0),
+        "no word at all, and the machine leaves the copy: {}",
+        refused.head
+    );
+    link(&empty, shelves.library.join("Linked/mount"));
+    for (root, more) in [(&models, None), (&shelves.library, Some("Linked/mount/x.gguf"))] {
+        link(&far.join("gone.gguf"), root.join("Linked/dead.gguf"));
+        link(&far.join("unmounted"), root.join("Linked/folder"));
+        for rel in ["Linked/dead.gguf", "Linked/folder/x.gguf", "Linked/folder/deep/x.gguf"].into_iter().chain(more) {
+            for who in ["", rel] {
+                named(who);
+                shelves.stays(Unpaired::Unknown, rel, &format!("{rel}, named: {who:?}"));
+            }
+        }
+        std::fs::remove_dir_all(root.join("Linked")).unwrap();
+    }
+    named("");
+    shelves.is_free(LOST, "negative: no link on its way");
+    link(&far, shelves.library.join("Linked"));
+    shelves.is_free("Linked/gone.gguf", "negative: the folder behind the link reads, and has no such file");
 }
 
 /// What a start reads without the build naming it (#762). GR00T's backbone: a build may leave its field empty, and the line of the engine says the
@@ -302,7 +410,7 @@ fn a_library_that_falls_away_takes_back_what_was_said() {
 #[test]
 fn a_file_of_the_library_stands_for_other_bytes_only_once_it_lies_there_whole_and_at_rest() {
     let shelves = Shelves::new("beside");
-    let free = Some(MachineCopy::FREE.word().to_string());
+    let free = Some(Unpaired::GoesFirst.word().to_string());
     let unknown = Some(Unpaired::Unknown.word().to_string());
     assert_eq!(shelves.beside(HELD), free, "an hour old, in the models folder");
     shelves.clock.pass(10);
@@ -329,6 +437,71 @@ fn a_file_of_the_library_stands_for_other_bytes_only_once_it_lies_there_whole_an
     assert_eq!(moved.beside(HELD), free);
 }
 
+/// The pages keep what a header says by the file's path, its bytes and the second it was written at. A file put in its place may have them all: before a copy
+/// goes, the file is read as it lies there now.
+#[test]
+fn a_file_put_in_place_of_a_whole_one_is_read_itself() {
+    let shelves = Shelves::new("read-itself");
+    let at = shelves.app.models_dir().join(HELD);
+    let written = at.metadata().unwrap().modified().unwrap();
+    assert_eq!(shelves.beside(HELD).as_deref(), Some(Unpaired::GoesFirst.word()), "a whole one");
+    std::fs::write(&at, [0; BYTES]).unwrap();
+    std::fs::File::options().write(true).open(&at).unwrap().set_modified(written).unwrap();
+    assert_eq!(shelves.beside(HELD).as_deref(), Some(Unpaired::Unknown.word()), "zeros of the same length and time");
+}
+
+/// A whole file that was put there just now, and a damaged one of long ago: whichever of the two lies there when, no whole file of long ago does.
+#[test]
+fn the_file_that_is_whole_and_the_one_that_is_at_rest_are_one() {
+    let shelves = Shelves::new("one-file");
+    let (at, next) = (shelves.app.models_dir().join(HELD), shelves.folder.path.join("next"));
+    let [fresh, damaged] = ["fresh", "damaged"].map(|name| shelves.folder.path.join(name));
+    std::fs::copy(&at, &fresh).unwrap();
+    std::fs::write(&damaged, [0; BYTES]).unwrap();
+    let now = SystemTime::UNIX_EPOCH + Duration::from_secs_f64(shelves.app.now());
+    std::fs::File::options().write(true).open(&fresh).unwrap().set_modified(now).unwrap();
+    let copy = MachineCopy { app: &shelves.app, rel: HELD.to_string(), bytes: BYTES as u64 };
+    assert_eq!(copy.beside(&at), Unpaired::GoesFirst, "negative: a whole one of long ago");
+    let put = |file: &Path| {
+        std::fs::hard_link(file, &next).unwrap();
+        std::fs::rename(&next, &at).unwrap();
+    };
+    put(&damaged);
+    let asked = AtomicBool::new(false);
+    let wrong = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !asked.load(Ordering::Relaxed) {
+                put(&fresh);
+                put(&damaged);
+            }
+        });
+        let wrong = (0..2000).filter(|_| copy.beside(&at) != Unpaired::Unknown).count();
+        asked.store(true, Ordering::Relaxed);
+        wrong
+    });
+    assert_eq!(wrong, 0, "of 2000 answers");
+}
+
+/// Issue #763: the words of an assembly may say more steps up than are taken in one text. A folder said behind them was nobody's, and its last copy went.
+#[test]
+fn a_copy_stays_for_an_assembly_whose_words_are_not_read_to_their_end() {
+    let shelves = Shelves::new("unread");
+    let words = |steps: usize, folder: &str| {
+        let up = "/..".repeat(steps);
+        shelves.assemblies(&[(
+            "c22001",
+            json!({"RUNNER": "llama", "MODEL_FILE": HELD, "EXTRA_ARGS": format!("--log /a{up} --models-dir /mnt/models/{folder}/x/../maker/Q4")}),
+        )]);
+        shelves.word(LOST)
+    };
+    let stays = (Unpaired::Needed.word().to_string(), json!(["box:c22001"]));
+    for steps in [0, 3, 300, 33_000] {
+        assert_eq!(words(steps, "Lost"), stays, "behind {steps} steps up");
+    }
+    let nobody = (Unpaired::GoesFirst.word().to_string(), json!([]));
+    assert_eq!(words(3, "Other"), nobody, "negative: words that are read, and name another folder");
+}
+
 /// A damaged file of the library is no other model, and the copy may be the last whole one. Another file is one that proves it is all there:
 /// a GGUF by the places of its tensors, a safetensors file by its length. Of any other nobody can tell.
 #[test]
@@ -340,20 +513,28 @@ fn only_a_file_that_proves_it_is_whole_stands_for_a_copy() {
         std::fs::write(at, bytes).unwrap();
         shelves.beside(rel)
     };
-    let (free, unknown) = (Some(MachineCopy::FREE.word().to_string()), Some(Unpaired::Unknown.word().to_string()));
-    let gguf = std::fs::read(shelves.app.models_dir().join(HELD)).unwrap();
+    let (free, unknown) = (Some(Unpaired::GoesFirst.word().to_string()), Some(Unpaired::Unknown.word().to_string()));
+    let whole = std::fs::read(shelves.app.models_dir().join(HELD)).unwrap();
     let tensors = safetensors(1000);
-    assert_eq!(word("Whole/a.gguf", &gguf), free);
+    assert_eq!(word("Whole/a.gguf", &whole), free);
     assert_eq!(word("Whole/a.safetensors", &tensors), free);
-    for cut in [1, 4, 23, 24, 60, 100] {
-        assert_eq!(word(&format!("Cut/{cut}.gguf"), &gguf[..cut]), unknown, "a GGUF cut inside its header, at {cut}");
+    for cut in [1, 4, 23, 24, 60, 100, BYTES - 1] {
+        assert_eq!(word(&format!("Cut/{cut}.gguf"), &whole[..cut]), unknown, "a GGUF cut at {cut} of {BYTES}");
     }
-    assert_eq!(word("Cut/data.gguf", &cut_short()), unknown, "a GGUF whose tensors end past its end");
+    assert_eq!(word("Two/a.gguf", &gguf(&[(1024, 0), (1024, 4096)], 8192)), free, "two tensors, one after another");
+    for (why, bytes) in [
+        ("a GGUF whose tensor lies past its end", gguf(&[(1024, 1 << 20)], 192)),
+        ("two tensors over one place: the bytes of one of them are nowhere", gguf(&[(1024, 0), (1024, 0)], 4096)),
+        ("a place between two tensors that is nobody's", gguf(&[(1024, 0), (1024, 8192)], 12288)),
+        ("a list of tensors that is all zeros", [&whole[..24], &[0; 40], &whole[64..]].concat()),
+    ] {
+        assert_eq!(word("Two/a.gguf", &bytes), unknown, "{why}");
+    }
     for cut in [1, 8, 40, tensors.len() - 1000, tensors.len() - 1] {
         assert_eq!(word(&format!("Cut/{cut}.safetensors"), &tensors[..cut]), unknown, "a safetensors file cut at {cut}");
     }
     let zeroed = |whole: &[u8]| [vec![0; 64], whole[64..].to_vec()].concat();
-    assert_eq!(word("Zeros/a.gguf", &zeroed(&gguf)), unknown, "zeros in place of its beginning, of the same length");
+    assert_eq!(word("Zeros/a.gguf", &zeroed(&whole)), unknown, "zeros in place of its beginning, of the same length");
     assert_eq!(word("Zeros/a.safetensors", &zeroed(&tensors)), unknown);
     for (part, bytes, expected) in
         [(1, &tensors[..], &free), (2, &tensors[..tensors.len() / 2], &unknown), (3, &tensors[..], &free)]
@@ -374,22 +555,4 @@ fn safetensors(data: usize) -> Vec<u8> {
     let table =
         json!({"__metadata__": {"format": "pt"}, "w": {"dtype": "U8", "shape": [data], "data_offsets": [0, data]}}).to_string();
     [(table.len() as u64).to_le_bytes().to_vec(), table.into_bytes(), vec![7; data]].concat()
-}
-
-/// A GGUF whose one tensor lies past the end of the file.
-fn cut_short() -> Vec<u8> {
-    let mut out = b"GGUF".to_vec();
-    let mut number = |value: u64, wide: bool| {
-        if wide { out.extend(value.to_le_bytes()) } else { out.extend((value as u32).to_le_bytes()) }
-    };
-    number(3, false);
-    number(1, true);
-    number(0, true);
-    number(1, true);
-    out.push(b'w');
-    for (value, wide) in [(1, false), (1024, true), (0, false), (1 << 20, true)] {
-        if wide { out.extend((value as u64).to_le_bytes()) } else { out.extend((value as u32).to_le_bytes()) }
-    }
-    out.resize(256, 0);
-    out
 }

@@ -64,7 +64,7 @@
 /* The last tile has no card but a sentence, and with it the reason nobody knows more: both are read whole, on two lines where one is too narrow. */
 .pb-tile.rest > .pb-tile-card { flex-wrap: wrap; justify-content: space-between; gap: 0 10px; height: auto; min-height: 22px; white-space: normal; }
 .pb-tile.rest > .pb-tile-card > em { flex: 0 1 auto; margin-left: 0; }
-.pb-tile-note { margin: 0; padding: 3px 0 5px; color: var(--muted); font-size: 12px; line-height: 1.4; text-align: left; }
+.pb-tile-note { margin: 0; padding: 3px 0 5px; color: var(--muted); font-size: 12px; line-height: 1.4; text-align: left; overflow-wrap: anywhere; }
 .pb-tile-note.warn { padding-bottom: 3px; }
 .pb-tile:focus-visible, .pb-tile-on:focus-visible, .pb-tile .on-demand-list-recovery .ui-btn:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
 

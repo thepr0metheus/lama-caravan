@@ -78,6 +78,14 @@ impl GgufHeader {
         Self { file, buf: Vec::new() }.facts(None).map(|(facts, _)| facts).unwrap_or_default()
     }
 
+    /// Whether the file proves that it is all there: its list reads by the strict rule, and its tensors fill the file (`Tensors::fill`). `FITS` says less, that
+    /// each lies within the file: so do two that share one place, and a list of zeros. By this word the last copy of a model may go (#763).
+    pub fn is_whole(file: &File) -> bool {
+        let read = file.try_clone().ok().and_then(|file| Self { file, buf: Vec::new() }.listed(true).ok());
+        let laid = read.and_then(|said| said.tensors.zip(said.layout.alignment().ok()));
+        laid.is_some_and(|(tensors, alignment)| tensors.fill(alignment))
+    }
+
     fn wanted(key: &str) -> bool {
         Self::WANTED.contains(&key) || Self::SUFFIXES.iter().any(|suffix| key.ends_with(suffix))
     }
@@ -206,13 +214,14 @@ impl GgufHeader {
         Ok(pos)
     }
 
-    fn facts(&mut self, index: Option<&mut PartIndex>) -> Result<(Map<String, Value>, layout::Layout), NoHeader> {
+    /// What the header says. `strict`: a header the format does not allow is none.
+    fn listed(&mut self, strict: bool) -> Result<Listed, NoHeader> {
         self.ensure(24).map_err(|_| NoHeader)?;
         if self.buf.get(..Self::MARK.len()) != Some(Self::MARK) || self.u32_at(4)? < 2 {
             return Err(NoHeader);
         }
         let pairs = self.u64_at(16)?;
-        if index.is_some() && (pairs > Self::LIMIT_KEYS || self.u32_at(4)? > 3) {
+        if strict && (pairs > Self::LIMIT_KEYS || self.u32_at(4)? > 3) {
             return Err(NoHeader);
         }
         let mut meta = Map::new();
@@ -222,7 +231,7 @@ impl GgufHeader {
             let (key, after_key) = self.string_at(pos)?;
             let code = self.u32_at(after_key)?;
             pos = after_key + 4;
-            if layout.read(self, &key, code, pos, index.is_some())? {
+            if layout.read(self, &key, code, pos, strict)? {
                 pos = self.skip_at(code, pos)?;
             } else if Self::wanted(&key) {
                 let kept = if Self::PER_LAYER.iter().any(|suffix| key.ends_with(suffix)) { Self::LAYERS } else { Self::KEPT };
@@ -234,21 +243,27 @@ impl GgufHeader {
             }
         }
         self.ensure(pos)?;
-        if pairs <= Self::LIMIT_KEYS {
-            meta.insert(Self::KEYS.to_string(), json!(pairs));
-            let count = self.u64_at(8)?;
-            let tensors = self.tensors(pos, count, index.is_some(), layout.alignment()?)?;
-            if tensors.as_ref().is_some_and(|tensors| tensors.strata_mtp) {
-                meta.insert(Self::STRATA_PACKED_MTP.to_string(), json!(true));
-            }
-            if let Some(fits) = Self::fits(&tensors) {
-                meta.insert(Self::FITS.to_string(), json!(fits));
-            }
-            if let Some(index) = index {
-                Self::index_tensors(tensors, index)?;
-            } else if let Some(sizes) = Self::scan_sizes(tensors) {
-                meta.insert(Self::PART_SIZES.to_string(), sizes);
-            }
+        if pairs > Self::LIMIT_KEYS {
+            return Ok(Listed { meta, layout, tensors: None });
+        }
+        meta.insert(Self::KEYS.to_string(), json!(pairs));
+        let count = self.u64_at(8)?;
+        let tensors = self.tensors(pos, count, strict, layout.alignment()?)?;
+        Ok(Listed { meta, layout, tensors })
+    }
+
+    fn facts(&mut self, index: Option<&mut PartIndex>) -> Result<(Map<String, Value>, layout::Layout), NoHeader> {
+        let Listed { mut meta, layout, tensors } = self.listed(index.is_some())?;
+        if tensors.as_ref().is_some_and(|tensors| tensors.strata_mtp) {
+            meta.insert(Self::STRATA_PACKED_MTP.to_string(), json!(true));
+        }
+        if let Some(fits) = Self::fits(&tensors) {
+            meta.insert(Self::FITS.to_string(), json!(fits));
+        }
+        if let Some(index) = index {
+            Self::index_tensors(tensors, index)?;
+        } else if let Some(sizes) = Self::scan_sizes(tensors) {
+            meta.insert(Self::PART_SIZES.to_string(), sizes);
         }
         Ok((meta, layout))
     }
@@ -313,11 +328,33 @@ struct Tensor {
     bytes: Option<u64>,
 }
 
+/// What a header says.
+struct Listed {
+    /// The wanted keys, and what is counted of the header itself.
+    meta: Map<String, Value>,
+    /// The keys of the format itself.
+    layout: layout::Layout,
+    /// `None`: there are more keys or tensors than this reader reads.
+    tensors: Option<Tensors>,
+}
+
 /// The tensors of a header and the bytes of data the file holds after the list.
 struct Tensors {
     list: Vec<Tensor>,
     data: u64,
     strata_mtp: bool,
+}
+
+impl Tensors {
+    /// Whether the data are these tensors and nothing else, as llama.cpp's own reader has them: in the order of the list, the first where the data begin and
+    /// each other at the next aligned place after the one before. The file ends with the last one, or with what fills it up to the next such place.
+    fn fill(&self, alignment: u64) -> bool {
+        let end = self.list.iter().try_fold((0, 0), |(_, next), tensor| {
+            let end = tensor.offset.checked_add(tensor.bytes?)?;
+            (tensor.offset == next).then_some((end, end.checked_next_multiple_of(alignment)?))
+        });
+        !self.list.is_empty() && end.is_some_and(|(end, filled)| [end, filled].contains(&self.data))
+    }
 }
 
 #[cfg(test)]
@@ -391,15 +428,20 @@ mod tests {
         assert_eq!(meta.get(GgufHeader::FITS), Some(&json!(true)), "two tensors of 40 bytes in 300 bytes of data");
     }
 
-    /// A file of one key and `tensors` (name, ggml type, values, offset), with `data` bytes after the list; what the reader says of it.
-    fn fits_of(label: &str, tensors: &[(&str, u32, u64, u64)], data: u64) -> Map<String, Value> {
+    /// A file of `tensors` (name, ggml type, values, offset) and `data` bytes after their list, laid by `alignment` where the file is to say one.
+    fn file_of(alignment: Option<u32>, tensors: &[(&str, u32, u64, u64)], data: u64) -> Vec<u8> {
         let mut out = Writer(b"GGUF".to_vec());
         out.u32(3);
         out.u64(tensors.len() as u64);
-        out.u64(1);
+        out.u64(1 + u64::from(alignment.is_some()));
         out.text("general.architecture");
         out.u32(8);
         out.text("llama");
+        if let Some(alignment) = alignment {
+            out.text("general.alignment");
+            out.u32(4);
+            out.u32(alignment);
+        }
         for (name, code, values, offset) in tensors {
             out.text(name);
             out.u32(2);
@@ -408,10 +450,15 @@ mod tests {
             out.u32(*code);
             out.u64(*offset);
         }
-        let length = out.0.len() as u64;
-        out.0.resize((length.div_ceil(32) * 32 + data) as usize, 0);
+        let start = out.0.len().next_multiple_of(alignment.map_or(32, |alignment| alignment as usize));
+        out.0.resize(start + data as usize, 0);
+        out.0
+    }
+
+    /// What the reader says of such a file.
+    fn fits_of(label: &str, tensors: &[(&str, u32, u64, u64)], data: u64) -> Map<String, Value> {
         let path = std::env::temp_dir().join(format!("gguf-fits-{label}-{}.gguf", std::process::id()));
-        std::fs::write(&path, &out.0).unwrap();
+        std::fs::write(&path, file_of(None, tensors, data)).unwrap();
         let meta = GgufHeader::read(&path);
         std::fs::remove_file(&path).unwrap();
         meta
@@ -490,6 +537,51 @@ mod tests {
             (Some(68), Some(6)),
             "Q8_0 two blocks of 34; BF16 2 bytes a value"
         );
+    }
+
+    /// Issue #763: by this word the last copy of a model may go, so it asks for what llama.cpp's own reader asks of a list of tensors. `FITS` says yes to
+    /// most of the files told here as not whole.
+    #[test]
+    fn a_file_is_whole_only_where_its_tensors_fill_it_one_after_another() {
+        let folder = crate::tests::TestFolder::new("gguf-whole");
+        let at = folder.path.join("model.gguf");
+        let is_whole = |bytes: &[u8]| {
+            std::fs::write(&at, bytes).unwrap();
+            GgufHeader::is_whole(&File::open(&at).unwrap())
+        };
+        // 1000 numbers of F16 are 2000 bytes, and 2016 is the next aligned place, 2048 by an alignment of 64; four blocks of Q4_K are 576.
+        let (first, second) = (("a", 1, 1000, 0), ("b", 1, 1000, 2016));
+        for (why, alignment, tensors, data) in [
+            ("the last one padded, as llama.cpp and gguf-py write", None, &[first, second][..], 4032),
+            ("the last one not padded", None, &[first, second], 4016),
+            ("one tensor", None, &[first], 2016),
+            ("of two kinds", None, &[("a", 12, 1024, 0), ("b", 1, 1000, 576)], 2592),
+            ("by an alignment of its own", Some(64), &[first, ("b", 1, 1000, 2048)], 4096),
+        ] {
+            assert!(is_whole(&file_of(alignment, tensors, data)), "{why}");
+        }
+        for (why, alignment, tensors, data) in [
+            ("a byte short", None, &[first, second][..], 4015),
+            ("a byte more than the last one", None, &[first, second], 4017),
+            ("a byte more than its padding", None, &[first, second], 4033),
+            ("two of one place", None, &[("a", 0, 1024, 0), ("b", 0, 1024, 0)], 4096),
+            ("one that begins within another", None, &[("a", 0, 1024, 0), ("b", 0, 1024, 2048)], 6144),
+            ("a place between them that is nobody's", None, &[first, ("b", 1, 1000, 2048)], 4064),
+            ("a place before the first that is nobody's", None, &[("a", 1, 1000, 32)], 2048),
+            ("by another alignment than it says", Some(64), &[first, second], 4032),
+            ("the last one listed first, which llama.cpp refuses", None, &[second, first], 4032),
+            ("a kind nobody sizes here", None, &[first, ("b", 99, 1000, 2016)], 4032),
+            ("a tensor of nothing", None, &[("a", 1, 0, 0)], 0),
+            ("no tensor", None, &[], 0),
+        ] {
+            assert!(!is_whole(&file_of(alignment, tensors, data)), "{why}");
+        }
+        let whole = file_of(None, &[first, second], 4032);
+        let (list, data) = (whole.len() - 4032 - 91, whole.len() - 4032);
+        for cut in 0..=data {
+            assert!(!is_whole(&whole[..cut]), "cut at {cut} of {}", whole.len());
+        }
+        assert!(!is_whole(&[&whole[..list], &vec![0; data - list], &whole[data..]].concat()), "zeros in place of the list");
     }
 
     #[test]

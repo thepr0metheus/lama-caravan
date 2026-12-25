@@ -2,16 +2,17 @@
 //! the copies are put in their order, and once more at the last moment. A copy whose pair lies in the library can be brought again; one the library
 //! replaced or lost goes before those, by the controller's word alone (issue #763). Whatever nobody can tell keeps the copy.
 use super::member::{Alone, Goes, Member};
-use super::reservations::NoRoom;
 use super::{CacheKeeper, ModelFetcher, Patience, Resolved, Space, Walk};
 use crate::log::Log;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub(super) struct Candidate<'a> {
     pub(super) shelf: &'a CacheKeeper,
     pub(super) path: PathBuf,
+    /// Where it lies: `path` itself, unless it stands aside (`leaving.rs`).
+    place: PathBuf,
     pub(super) bytes: u64,
     pub(super) last: Option<i64>,
     /// Its files. None of something unfinished: the library has nothing to say of it.
@@ -20,7 +21,19 @@ pub(super) struct Candidate<'a> {
 }
 
 impl<'a> Candidate<'a> {
+    /// The copy `path`, as it lies under its name.
     pub(super) fn inspect(
+        shelf: &'a CacheKeeper,
+        path: PathBuf,
+        disk: &Space,
+        protected: &BTreeSet<PathBuf>,
+        runs: &BTreeMap<PathBuf, i64>,
+    ) -> Option<Self> {
+        Self::inspect_at(path.clone(), shelf, path, disk, protected, runs)
+    }
+
+    fn inspect_at(
+        place: PathBuf,
         shelf: &'a CacheKeeper,
         path: PathBuf,
         disk: &Space,
@@ -32,31 +45,26 @@ impl<'a> Candidate<'a> {
         let rel = path.strip_prefix(&root).ok()?;
         let halfway = ModelFetcher::is_halfway(rel);
         if !(halfway || ModelFetcher::finished_name(rel))
-            || Resolved::of(&root).join(rel) != fs::canonicalize(&path).ok()?
-            || !models.downloaded.has(&path)
-            || models.is_flying(&path)
-            || models.is_flying(&path.with_extension("tmp"))
-            || Space::same(Some(disk), models.disks.under(&path).as_ref()) != Some(true)
+            || Resolved::of(&root).join(place.strip_prefix(&root).ok()?) != fs::canonicalize(&place).ok()?
+            || !models.downloaded.has(&place)
+            || Space::same(Some(disk), models.disks.under(&place).as_ref()) != Some(true)
             || models.relocation.is_moving()
+            || models.is_wanted(&path, protected)
         {
             return None;
         }
-        let resolved = Resolved::of(&path);
-        if protected.iter().any(|other| resolved.starts_with(other) || other.starts_with(&resolved)) {
-            return None;
-        }
-        let is_folder = path.symlink_metadata().ok()?.is_dir();
+        let is_folder = place.symlink_metadata().ok()?.is_dir();
         let (members, folder) = if halfway {
             (Vec::new(), None)
         } else if is_folder {
-            let (folder, members) = super::manifest::Manifest::read(&path, models, disk)?;
+            let (folder, members) = super::manifest::Manifest::read(&place, models, disk)?;
             (members, Some(folder))
         } else {
-            (vec![Member::new(path.clone())?], None)
+            (vec![Member::new(place.clone())?], None)
         };
         let files: Vec<PathBuf> = match members.is_empty() {
-            true if is_folder => Walk::entries(&path).into_iter().filter(|file| file.is_file()).collect(),
-            true => vec![path.clone()],
+            true if is_folder => Walk::entries(&place).into_iter().filter(|file| file.is_file()).collect(),
+            true => vec![place.clone()],
             false => members.iter().map(|member| member.path.clone()).collect(),
         };
         let bytes = files
@@ -65,8 +73,34 @@ impl<'a> Candidate<'a> {
         if bytes == 0 {
             return None;
         }
-        let last = runs.get(&resolved).copied();
-        Some(Self { shelf, path, bytes, last, members, folder })
+        let last = runs.get(&Resolved::of(&path)).copied();
+        Some(Self { shelf, path, place, bytes, last, members, folder })
+    }
+
+    /// The same copy, read anew where it lies at `place`; `None`: nothing there may go as it.
+    pub(super) fn lying_at(&self, place: PathBuf, disk: &Space, protected: &BTreeSet<PathBuf>) -> Option<Self> {
+        let runs = self.shelf.last_runs(&self.shelf.uses.entries());
+        let now = Self::inspect_at(place, self.shelf, self.path.clone(), disk, protected, &runs)?;
+        let are_the_same = now.members.len() == self.members.len()
+            && now.members.iter().zip(&self.members).all(|(now, then)| now.is_still(then));
+        are_the_same.then_some(now)
+    }
+
+    /// The names of all the parts of its model, its own among them; its own alone when it is no part. Another number of parts under the same name is
+    /// another model: an engine opens the parts of one number.
+    pub(super) fn whole_model(&self) -> Vec<PathBuf> {
+        let Some(path) = self.path.to_str() else { return vec![self.path.clone()] };
+        self.shelf.models.splits.whole_of(path).into_iter().map(PathBuf::from).collect()
+    }
+
+    /// Its file, when it is one finished file.
+    pub(super) fn one_file(&self) -> Option<&Member> {
+        self.members.first().filter(|_| self.folder.is_none())
+    }
+
+    /// Whether it goes whatever becomes of the other parts of its model: what never came whole, and what the library has a file for.
+    pub(super) fn goes_by_itself(&self) -> bool {
+        self.goes().is_some_and(|why| why != Goes::Lost)
     }
 
     /// Why it goes, by what is known of it now; `None`: it stays.
@@ -119,9 +153,11 @@ impl<'a> Candidate<'a> {
         self.members.iter_mut().for_each(|member| member.unsay(models));
     }
 
-    /// Reads to its end what only begins as the library's file does: it goes as the same file, or as another.
-    pub(super) fn prove(&mut self, patience: &Patience<'_>) -> Result<(), String> {
-        self.members.iter_mut().try_for_each(|member| member.prove(&self.shelf.models, patience))
+    /// Reads to its end what only begins as the library's file does: it goes as the same file, or as another. False: there was nothing to read.
+    pub(super) fn prove(&mut self, patience: &Patience<'_>) -> Result<bool, String> {
+        let is_begun = self.members.iter().any(Member::only_begun);
+        self.members.iter_mut().try_for_each(|member| member.prove(&self.shelf.models, patience))?;
+        Ok(is_begun)
     }
 
     /// Writes down what was found of its files: a start does, and an estimate does not.
@@ -133,12 +169,9 @@ impl<'a> Candidate<'a> {
 
     pub(super) fn still_safe(&self, disk: &Space, protected: &BTreeSet<PathBuf>) -> bool {
         let models = &self.shelf.models;
-        let resolved = Resolved::of(&self.path);
-        !protected.iter().any(|other| resolved.starts_with(other) || other.starts_with(&resolved))
-            && !models.is_flying(&self.path)
-            && !models.is_flying(&self.path.with_extension("tmp"))
-            && models.downloaded.has(&self.path)
-            && Space::same(Some(disk), models.disks.under(&self.path).as_ref()) == Some(true)
+        !models.is_wanted(&self.path, protected)
+            && models.downloaded.has(&self.place)
+            && Space::same(Some(disk), models.disks.under(&self.place).as_ref()) == Some(true)
             && !models.relocation.is_moving()
             && self.folder.as_ref().is_none_or(|folder| folder.unchanged())
             && self.members.iter().all(|member| member.unchanged())
@@ -174,44 +207,44 @@ impl<'a> Candidate<'a> {
         format!("[llama-node] {shelf}: {} ({size}) went to make room: {}", self.file(), why.words())
     }
 
-    pub(super) fn remove(
-        &self,
-        disk: &Space,
-        protected: &impl Fn() -> BTreeSet<PathBuf>,
-        still_needed: impl Fn() -> Result<bool, NoRoom>,
-    ) -> Result<bool, NoRoom> {
-        let runs = self.shelf.last_runs(&self.shelf.uses.entries());
-        let Some(now) = Self::inspect(self.shelf, self.path.clone(), disk, &protected(), &runs) else {
-            return Ok(false);
-        };
-        if now.last != self.last || now.bytes != self.bytes || now.folder != self.folder {
-            return Ok(false);
-        }
+    /// Whether it lies where it did, as it was judged, and nobody needs it.
+    pub(super) fn is_as_judged(&self, disk: &Space, protected: &BTreeSet<PathBuf>) -> bool {
+        self.lying_at(self.place.clone(), disk, protected)
+            .is_some_and(|now| now.last == self.last && now.bytes == self.bytes && now.folder == self.folder)
+            && self.still_safe(disk, protected)
+    }
+
+    /// Deletes it: whoever calls saw that it may go, and that its room is needed. False: something of it is left.
+    pub(super) fn remove(&self, why: Goes, protected: &dyn Fn() -> BTreeSet<PathBuf>) -> bool {
         let models = &self.shelf.models;
-        let Some(why) = self.goes() else { return Ok(false) };
-        if !self.still_safe(disk, &protected()) || !still_needed()? || !self.still_safe(disk, &protected()) {
-            return Ok(false);
-        }
         if let Some(folder) = &self.folder {
-            if !folder.unlink(&self.members, &protected) {
-                // After a partial unlink the ledger must never authorise a later recursive replacement.
-                if !self.path.join(ModelFetcher::FOLDER_MARK).is_file() {
+            if !folder.unlink(&self.members, &|| Resolved::meets(&self.path, &protected())) {
+                // After a partial unlink the ledger must never authorise a later recursive replacement. What is left lies under the model's name.
+                if !self.place.join(ModelFetcher::FOLDER_MARK).is_file() {
+                    models.back_in_place(|path| path == self.path);
                     models.downloaded.forget(&self.path);
                     self.shelf.forget_figures();
                 }
-                return Ok(false);
+                return false;
             }
         } else if why == Goes::Halfway {
             if !models.clears(&self.path) {
-                return Ok(false);
+                return false;
             }
-        } else if fs::remove_file(&self.path).is_err() {
-            return Ok(false);
+        } else if fs::remove_file(&self.place).is_err() {
+            return false;
         }
-        models.downloaded.forget(&self.path);
+        models.downloaded.forget(&self.place);
         models.remember_source(&self.path, None);
         self.shelf.forget_figures();
         Log::line(&self.went(why));
-        Ok(true)
+        true
+    }
+}
+
+impl ModelFetcher {
+    /// Whether somebody needs the copy `path`, by the files none of whose copies may go, or brings it now.
+    pub(super) fn is_wanted(&self, path: &Path, protected: &BTreeSet<PathBuf>) -> bool {
+        Resolved::meets(path, protected) || self.is_flying(path) || self.is_flying(&path.with_extension("tmp"))
     }
 }

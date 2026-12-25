@@ -22,8 +22,10 @@ mod tests;
 /// The texts of one build, as a file is looked for in them.
 #[derive(Debug)]
 pub(crate) struct BuildTexts {
-    /// All of them, each on its own line, as `plain` writes a path.
+    /// All of them, each on its own line, as `plain` writes a path; nothing where one of them is `unread`.
     said: String,
+    /// One says more steps up than are taken in a text (`STEPS`): it may name any file.
+    unread: bool,
     /// What a file is known by when no folder is said before its name: any other word of a text may be a folder's name.
     formats: WeightFormats,
 }
@@ -169,14 +171,34 @@ impl Spot<'_> {
 impl BuildTexts {
     /// The fields an operator types words in.
     const FIELDS: [Field; 4] = [Field::EXTRA_ARGS, Field::COMMAND, Field::ENV, Field::WORKDIR];
+    /// The most steps up taken in one text. No command says so many, and each is one more copy of the text (`stepping_up`): a saved text of nothing but
+    /// steps would fill the memory at every look at the library. One with more is not read at all, and its build needs every file (#763).
+    const STEPS: usize = 256;
+    /// A step up, as `plain` leaves it.
+    const UP: &'static str = "/..";
 
     /// Of `texts`: those that can name a file, a folder in them or a file's ending. None where no text can, as in most builds: every file of
     /// the library is asked of each.
     fn of<'said>(texts: impl IntoIterator<Item = &'said str>, formats: WeightFormats) -> Option<Self> {
         let endings = formats.endings();
         let may_name = |text: &&str| text.contains('/') || endings.iter().any(|ending| text.contains(ending.as_str()));
-        let said = texts.into_iter().filter(may_name).map(Self::plain).collect::<Vec<_>>().join("\n");
-        (!said.is_empty()).then_some(Self { said, formats })
+        let texts: Vec<String> = texts.into_iter().filter(may_name).map(Self::plain).collect();
+        if texts.iter().any(|text| text.matches(Self::UP).count() > Self::STEPS) {
+            return Some(Self { said: String::new(), unread: true, formats });
+        }
+        let said = texts.into_iter().flat_map(Self::stepping_up).collect::<Vec<_>>().join("\n");
+        (!said.is_empty()).then_some(Self { said, unread: false, formats })
+    }
+
+    /// `text`, and the same with one step up more taken in it each time: `/m/M/b/../a` says the folder `/m/M/a` too (#763). Beside the text and not in
+    /// place of it: a file said behind a step up is looked for in any folder (`Spot::in_any_folder`), for the folder left may be a link.
+    fn stepping_up(text: String) -> impl Iterator<Item = String> {
+        std::iter::successors(Some(text), |said| {
+            let (before, after) = said.split_once(Self::UP)?;
+            // absent-ok: the first folder of a text has none said above it, and the steps after it are taken all the same.
+            let above = before.rsplit_once('/').map_or("", |(above, _)| above);
+            Some(format!("{above}{after}"))
+        })
     }
 
     /// `text`, or a path of the library, as the two are compared: without a shell's quotes and backslashes, one slash between two folders, and
@@ -200,7 +222,7 @@ impl BuildTexts {
     }
 
     /// Whether a text names `rel`, a file or a folder of the library: itself, or something in it, under whatever folder; by the end of its
-    /// path, where no folder is said before it or one nobody knows; or by a folder that holds it, said to its end.
+    /// path, where no folder is said before it or one nobody knows; or by a folder that holds it, said to its end. A text that was not read may.
     pub(crate) fn name(&self, rel: &str) -> bool {
         let rel = Self::plain(rel);
         let begins = |spot: &Spot, path: &str| spot.begins() && (path.contains('/') || self.formats.walked(path));
@@ -214,7 +236,7 @@ impl BuildTexts {
             })
         };
         let mut cuts = rel.match_indices('/').map(|(at, slash)| (rel.split_at(at).0, rel.split_at(at + slash.len()).1));
-        self.spots(&rel).any(itself) || cuts.any(|(folder, path)| by_its_end(path) || over_it(folder))
+        self.unread || self.spots(&rel).any(itself) || cuts.any(|(folder, path)| by_its_end(path) || over_it(folder))
     }
 
     /// Every place `path` stands at.

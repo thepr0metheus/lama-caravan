@@ -59,7 +59,7 @@ impl StoreProbeChild {
         let mut held = false;
         let mut elsewhere = false;
         for end in std::iter::once("").chain(ModelFolder::PARTIAL) {
-            if !Self::is_absent(&root.join(format!("{rel}{end}")))? {
+            if !Self::is_absent(root, &format!("{rel}{end}"))? {
                 return Ok(FileTrace::Unknown);
             }
         }
@@ -75,11 +75,16 @@ impl StoreProbeChild {
         })
     }
 
-    /// Whether nothing lies at `path`. A place that cannot be looked at is an error, not an empty one.
-    fn is_absent(path: &Path) -> io::Result<bool> {
+    /// Whether nothing lies at `rel` under `root`. A place that cannot be looked at is an error, not an empty one. Nor is it absent behind a folder
+    /// that is a link and does not read, or reads as empty: the disk it leads to may be away just now.
+    fn is_absent(root: &Path, rel: &str) -> io::Result<bool> {
+        let path = root.join(rel);
+        let hides = |at: &Path| at.is_symlink() && !at.read_dir().is_ok_and(|mut inside| inside.next().is_some());
         match path.symlink_metadata() {
             Ok(_) => Ok(false),
-            Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(true),
+            Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                Ok(!path.ancestors().take_while(|at| *at != root).any(hides))
+            }
             Err(error) => Err(error),
         }
     }

@@ -483,9 +483,12 @@ never start a download or reserve or remove files. The scout checks the actual s
 
 The scout counts all missing files of a start or group request, including split weights, projectors and drafts.
 When necessary it frees space automatically. First go copies that never came whole. Then go copies that no longer match the library: the library
-has another file under that name, or none, and no assembly needs the copy. Then go the copies least recently run. For now Caravan only lists the
-copies that do not match the library, and takes none of them. **Check space** says what the library has in their place and the assemblies they
-stay for. The scout checks that the local file is still the download it recorded. Another mark on the library's file does not make it another
+has another whole file under that name, or no file at all, and then no assembly may need the copy. Then go the copies least recently run.
+A copy with no file in the library first gets a hidden name in its folder, `.caravan-leaving-…`, and the scout asks about it one last time: an
+assembly saved meanwhile keeps it. A start that needs it, and a scout that starts again, give the name back. The parts of a model that no library
+has go together or stay together: one that an assembly or a program needs keeps them all.
+**Check space** lists the copies that do not match the library: what it has in their place, what becomes of each, and the assemblies a copy
+stays for. The scout checks that the local file is still the download it recorded. Another mark on the library's file does not make it another
 file: the scout compares the local and remote files byte for byte. This can read the entire file over the network. It only does so for a download
 or an explicit estimate that needs space. A folder qualifies only with a matching completion record and no links or extra entries. The scout
 keeps active and promised files, files it cannot tell of, and engine data. If the library does not answer, or cannot be read to its end, no copy
