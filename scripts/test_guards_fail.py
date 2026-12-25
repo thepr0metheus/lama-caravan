@@ -750,7 +750,7 @@ BREAKAGES = {
     "check_ci_merge": [
         ([], ".gitlab-ci.yml", "    - python3 --version\n", "    - exit 0\n    - python3 --version\n"),
         ([], ".gitlab-ci.yml", "    CARGO_TERM_COLOR: never\n", '    CARGO_TERM_COLOR: never\n    "RUSTFLAGS": "-C debug-assertions=no"\n'),
-        ([], ".gitlab-ci.yml", "      prefix: rust-line-tables-scout-apart-64-parts\n", "      prefix: rust-line-tables-scout-apart\n"),
+        ([], ".gitlab-ci.yml", "      prefix: rust-line-tables-scout-apart-64-parts-light-release\n", "      prefix: rust-line-tables-scout-apart-64-parts\n"),
         ([], ".gitlab-ci.yml", "workflow:\n  rules:\n", "workflow:\n  rules:\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n"),
         ([], ".gitlab-ci.yml", "workflow:\n  rules:\n", "workflow:\n  rules:\n    - when: never\n"),
         ([], ".gitlab-ci.yml", "checks:\n", "checks:\n  rules: [{changes: ['*.py']}]\n"),
@@ -784,7 +784,13 @@ BREAKAGES = {
         ([], ".gitlab-ci.yml", "CARGO_PROFILE_TEST_DEBUG=line-tables-only ", ""),
         ([], ".gitlab-ci.yml", " --config profile.test.package.admin.codegen-units=64", ""),
         ([], ".gitlab-ci.yml", ".codegen-units=64", ".codegen-units=16"),
-        ([], ".gitlab-ci.yml", "    CARGO_TERM_COLOR: never\n", "    CARGO_TERM_COLOR: never\n    CARGO_PROFILE_RELEASE_LTO: off\n"),
+        # The light release builds of the checks (#759): one setting gone, a bare off, which YAML reads as false, the whole optimisation back,
+        # and a third setting of the same profile.
+        ([], ".gitlab-ci.yml", '    CARGO_PROFILE_RELEASE_LTO: "off"\n', ""),
+        ([], ".gitlab-ci.yml", '    CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"\n', ""),
+        ([], ".gitlab-ci.yml", 'CARGO_PROFILE_RELEASE_LTO: "off"', "CARGO_PROFILE_RELEASE_LTO: off"),
+        ([], ".gitlab-ci.yml", 'CARGO_PROFILE_RELEASE_LTO: "off"', 'CARGO_PROFILE_RELEASE_LTO: "fat"'),
+        ([], ".gitlab-ci.yml", "    CARGO_TERM_COLOR: never\n", '    CARGO_TERM_COLOR: never\n    CARGO_PROFILE_RELEASE_OPT_LEVEL: "0"\n'),
         ([], ".gitlab-ci.yml", "    - cd rust\n", "    - cd rust\n    - export CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=false\n"),
         # The two release builds at the same time (#759): one is not built, one that failed passes, one is left running.
         ([], ".gitlab-ci.yml", "      cargo build --locked --release -p proxy -p admin || programs=$?\n", ""),

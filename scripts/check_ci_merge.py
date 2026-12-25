@@ -112,10 +112,14 @@ class MergeChecks:
             yield "mr-report: стартует последним из шести, иначе он ищет доклад раньше, чем доклад написан (#654): в needs — остальные пять"
         yield from self.cargo_problems()
 
+    #: The release builds of `rust` go without the last optimisation (#759): they are for the checks alone. The delivery builds by rust/Cargo.toml,
+    #: whose profile is pinned below as it was.
+    LIGHT = {"CARGO_PROFILE_RELEASE_LTO": '"off"', "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": '"16"'}
+
     def cargo_problems(self):
         rust = self.ci.outline("rust")
-        if rust.scalars.get(("cache", "key", "prefix")) != "rust-line-tables-scout-apart-64-parts":
-            yield "rust: настройкам сборки тестов и отдельной папке сборки скаута нужен свой ключ кэша rust-line-tables-scout-apart-64-parts"
+        if rust.scalars.get(("cache", "key", "prefix")) != "rust-line-tables-scout-apart-64-parts-light-release":
+            yield "rust: настройкам сборки тестов и отдельной папке сборки скаута нужен свой ключ кэша rust-line-tables-scout-apart-64-parts-light-release"
         # Read the raw keys too: quoted names, aliases and duplicate keys can hide a Cargo override.
         block = self.ci.jobs["rust"].text
         variables = []
@@ -127,9 +131,12 @@ class MergeChecks:
                 inside = line.strip() == "variables:"
             elif inside:
                 variables.append(line.strip().split(":")[0])
-        expected = ["CARGO_HOME", "CARGO_INCREMENTAL", "CARGO_TERM_COLOR", "CACHE_COMPRESSION_FORMAT", "CACHE_COMPRESSION_LEVEL"]
+        expected = ["CARGO_HOME", "CARGO_INCREMENTAL", "CARGO_TERM_COLOR", "CACHE_COMPRESSION_FORMAT", "CACHE_COMPRESSION_LEVEL", *self.LIGHT]
         if sorted(variables) != sorted(expected) or rust.scalars.get(("variables", "CARGO_INCREMENTAL")) != '"0"':
             yield f"rust: изменены переменные задания {variables}, нужны {expected} и CARGO_INCREMENTAL=0"
+        light = {name: rust.scalars.get(("variables", name)) for name in self.LIGHT}
+        if light != self.LIGHT:
+            yield f"rust: лёгкая сборка программ — {light}, нужно {self.LIGHT}"
         if self.ci.outline("checks").items.get(("before_script",)) != ["*memory-peak", "python3 --version", "node --version"]:
             yield "checks: изменены команды перед проверками"
         default = self.ci.outline("default").items.get(("before_script",), [])

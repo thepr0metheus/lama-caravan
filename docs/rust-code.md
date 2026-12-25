@@ -45,10 +45,10 @@ substitutes for the MR. The optional manual scout recording is separate from the
    identical IDs and no push pipeline for the merge SHA on main. Stop further merges on a mismatch.
 
 The job's `cargo test --locked --workspace` carries three settings that no other build has, to stay
-inside the 4096 MiB of its place. Local builds, Clippy and the release profile (including fat LTO)
-keep theirs. The full test selection and the default debug assertions stay. `check_ci_merge.py` pins
-the whole line. The most memory held, the file cache left out, measured on 2026-12-24 in a trial job
-of MR !1249, each row with the other two settings on:
+inside the 4096 MiB of its place. Local builds and Clippy keep theirs. The full test selection and
+the default debug assertions stay. `check_ci_merge.py` pins the whole line. The most memory held,
+the file cache left out, measured on 2026-12-24 in a trial job of MR !1249, each row with the other
+two settings on:
 
 | Setting | Why | Without it | With it |
 |---|---|---|---|
@@ -60,7 +60,7 @@ The build of the test programs is the job's highest point, and it grows with the
 3168 MiB for the code of 2026-12-17 and 3827 MiB for that of 2026-12-24, both in 16 parts. 256 parts,
 `--jobs 2`, `--jobs 4` and a compiler that gives memory back at once each held more than the 64 parts.
 
-Cache keys use `rust-line-tables-scout-apart-64-parts` with the same lock and toolchain files. The
+Cache keys use `rust-line-tables-scout-apart-64-parts-light-release` with the same lock and toolchain files. The
 first build under a new key is cold so the archive does not carry both sets of test artifacts, those of
 before #691 and those of the controller in 16 parts, some 680 MiB, nor the scout's old build folder. The
 existing `rust-` cleanup still covers old keys. Compare warm runs separately. Cargo's test-profile time
@@ -72,6 +72,14 @@ the scout in `rust/target/scout` (#759). Two cargo commands on one build folder 
 so the scout's has a folder of its own. It lies inside the cached one, so one record of
 `scripts/ci_rust_cache.py` covers both. The job waits for both and fails if either failed.
 `scripts/test_ci_release_builds.py` runs that step with a stand-in for cargo.
+
+Both release builds of the job go without the last optimisation: `CARGO_PROFILE_RELEASE_LTO: "off"` and
+`CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"` in its variables (#759, the owner, 2026-12-25). In the trial of
+MR !1245 the two took 26 to 49 s so, and 127 to 139 s with the whole optimisation. Their programs are for
+the checks alone. The delivery (`deploy/nas/release_ship.py`) builds with the release profile of
+`rust/Cargo.toml`, fat LTO and one part. So an error that only the whole optimisation shows is seen after
+the delivery and not here; `--back` returns the release before it. `check_ci_merge.py` pins the two
+variables and that profile.
 
 The `checks` job runs the scripts through `scripts/ci_checks.py`: the short ones four at a time,
 `test_guards_fail.py` and `test_public_copy_guards.py` alone. A script therefore writes only into a
