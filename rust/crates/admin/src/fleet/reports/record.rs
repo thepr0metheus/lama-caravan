@@ -217,8 +217,14 @@ impl HostReport {
     /// uptime, two whole seconds of two clocks, and came out a second either side from one report to the next.
     pub const STEADY_SECONDS: i64 = 2;
 
-    /// Each run's start kept as the record before said it (the same cell, the same process), while the two agree within
-    /// `STEADY_SECONDS`: a start that wobbled by a second made a new picture of the board with every report.
+    /// Two starts of one process, told by its number, are one while they are less than this apart: a report of a machine whose model hangs
+    /// is late by as long as its scout waited for that model, and every start reckoned from it is later by as much (#781). No machine gives
+    /// a number out again within a minute.
+    const ONE_PROCESS_SECONDS: i64 = 60;
+
+    /// Each run's start kept as the record before said it, while both mean one start of one cell: a start that wobbled by a second made a
+    /// new picture of the board with every report. Another number is another process, however near its start. Two reports that name no
+    /// process are told apart by the start alone, within `STEADY_SECONDS`: a minute would hide a restart.
     pub fn steady(previous: &Value, report: &mut Value) {
         let before: Vec<Value> = ["llamaNodes", "llamaNode"]
             .iter()
@@ -237,9 +243,11 @@ impl HostReport {
             let Some(at) = node.get("startedAt").and_then(Value::as_i64) else {
                 return;
             };
+            let named = node.get("pid").and_then(Value::as_i64).is_some_and(|pid| pid > 0);
+            let one = |apart: i64| if named { apart < Self::ONE_PROCESS_SECONDS } else { apart <= Self::STEADY_SECONDS };
             let kept =
                 before.iter().filter(|old| same_run(old, node)).find_map(|old| old.get("startedAt").and_then(Value::as_i64));
-            if let Some(kept) = kept.filter(|kept| (kept - at).abs() <= Self::STEADY_SECONDS) {
+            if let Some(kept) = kept.filter(|kept| one((kept - at).abs())) {
                 Coerce::put(node, "startedAt", json!(kept));
             }
         };

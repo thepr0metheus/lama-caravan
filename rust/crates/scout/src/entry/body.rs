@@ -25,6 +25,8 @@ pub struct EntryBody {
 }
 
 impl EntryBody {
+    /// The longest request to a model of this machine the scout holds in its memory: a recording of two hours as 16 kHz WAV.
+    pub const MOST: usize = 256 << 20;
     const LINE: u64 = 1024;
 
     /// A body of at most `limit` bytes.

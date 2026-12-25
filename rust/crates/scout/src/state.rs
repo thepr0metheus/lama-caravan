@@ -4,10 +4,11 @@ use crate::errors::{AppError, OsWords};
 use crate::log::Log;
 use files::AtomicFile;
 use os::clock::Clock;
+use plumbing::Seldom;
 use serde_json::{Map, Value, json};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 #[cfg(test)]
@@ -33,15 +34,45 @@ impl StateDisk for SystemDisk {
     }
 }
 
+/// What the log hears of the saves the disk refuses: the first of a row, and that one was taken after it. A scout with a file or two left has a
+/// save refused and the next one taken, over and over, so no two of these lines stand closer than a minute, and the last of them comes true
+/// with a save later than that.
+#[derive(Debug, Default)]
+struct Refusals {
+    /// Refused since the log heard of a save that was taken.
+    count: u64,
+    /// Whether the last the log heard is that a save was refused.
+    is_told: bool,
+    /// When it heard of either last, on a clock that only goes forward.
+    said_at: Option<f64>,
+}
+
+impl Refusals {
+    /// What the log hears of one more save, on `now` of that clock.
+    fn words(&mut self, outcome: &io::Result<()>, now: f64) -> Option<String> {
+        self.count += u64::from(outcome.is_err());
+        let is_news = outcome.is_err() != self.is_told;
+        if !is_news || self.said_at.is_some_and(|at| now - at < Seldom::EVERY) {
+            return None;
+        }
+        (self.is_told, self.said_at) = (outcome.is_err(), Some(now));
+        Some(match outcome {
+            Err(error) => format!("[state] not saved: {error} — it is kept in memory until a save is taken"),
+            Ok(()) => format!("[state] saved, after {} saves that were refused", std::mem::take(&mut self.count)),
+        })
+    }
+}
+
 /// `state.json` as the document it is: the heartbeat's last outcome, when the scout started, and the `cells` registry the next start
 /// takes back. One lock for all who read or write it, and a save that leaves the old file or the new one.
-#[derive(Debug)]
 pub struct ScoutState {
     path: PathBuf,
+    clock: Arc<dyn Clock>,
     doc: Mutex<Map<String, Value>>,
     /// Whether the file at `path` is this state's to write. One that did not read and could not be put aside is not: it may yet read, and the run keeps its
     /// state in memory alone.
     is_written: bool,
+    refusals: Mutex<Refusals>,
     /// How many times the document was held since the load: how a test says how many readings one decision took (the review's I5 on
     /// 03f2ef762). Two readings of one decision can take the list of one answer and the mark of the next, and nothing but their count
     /// tells them apart without a race of time.
@@ -60,20 +91,20 @@ impl ScoutState {
 
     /// The state at `path`. A missing file is an empty one: a scout's first start. One that does not read is put aside and an empty one begins: a bad state is a
     /// bad start, not a dead scout.
-    pub fn open(path: &Path, clock: &dyn Clock) -> Self {
+    pub fn open(path: &Path, clock: Arc<dyn Clock>) -> Self {
         Self::open_on(&SystemDisk, path, clock)
     }
 
     /// The state a test keeps at `path`, at `now`.
     #[cfg(test)]
     pub fn load(path: &Path, now: u64) -> Self {
-        Self::open(path, crate::tests::HandClock::at(now).as_ref())
+        Self::open(path, crate::tests::HandClock::at(now))
     }
 
-    fn open_on(disk: &dyn StateDisk, path: &Path, clock: &dyn Clock) -> Self {
+    fn open_on(disk: &dyn StateDisk, path: &Path, clock: Arc<dyn Clock>) -> Self {
         // The cells' start requests and keys are in it.
         AtomicFile::narrow(path);
-        let (mut doc, is_written) = match Self::fields(disk, path, clock) {
+        let (mut doc, is_written) = match Self::fields(disk, path, clock.as_ref()) {
             Ok(Some(fields)) => (fields, true),
             Ok(None) => (Map::new(), true),
             Err(why) => (Map::new(), Self::is_put_aside(disk, path, &why)),
@@ -86,8 +117,10 @@ impl ScoutState {
         }
         let state = Self {
             path: path.to_path_buf(),
+            clock,
             doc: Mutex::new(doc),
             is_written,
+            refusals: Mutex::default(),
             #[cfg(test)]
             holds: std::sync::atomic::AtomicUsize::new(0),
         };
@@ -217,13 +250,16 @@ impl ScoutState {
         self.read(|doc| doc.get(key).cloned())
     }
 
-    /// 0600: the cells' start requests and launches are in it, and with them their keys. A disk that refuses is said, and the run goes on.
+    /// 0600: the cells' start requests and launches are in it, and with them their keys. A disk that refuses, or a process with no file left, is said,
+    /// and the run goes on: a save writes the whole document, so the next one that is taken makes good for those that were not.
     fn save(&self, doc: &Map<String, Value>) {
         if !self.is_written {
             return;
         }
-        if let Err(error) = self.write(doc) {
-            Log::line(&format!("[state] not saved: {error}"));
+        let outcome = self.write(doc);
+        let mut refusals = self.refusals.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(words) = refusals.words(&outcome, self.clock.monotonic()) {
+            Log::line(&words);
         }
     }
 

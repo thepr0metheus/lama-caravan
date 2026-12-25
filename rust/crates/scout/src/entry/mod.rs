@@ -8,3 +8,4 @@ pub mod machine_entry;
 pub mod machine_models;
 pub mod request;
 pub mod served;
+pub mod watched;

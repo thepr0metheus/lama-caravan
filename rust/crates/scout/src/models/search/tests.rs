@@ -652,13 +652,16 @@ fn what_is_here_of_the_files_stays_while_the_library_is_asked_about_the_rest() {
 fn a_library_that_does_not_say_what_has_to_come_is_a_silent_one() {
     let nobody = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     let answers = |status: &'static str, body: &'static [u8]| StandIn::serving(move |_| StandIn::answer(status, body));
+    // Held to the end of the test: a server that is let go gives its port back, and the next test's server takes it.
+    let (entry, token) = (answers("502 Bad Gateway", b""), answers("401 Unauthorized", b"{}"));
+    let (nonsense, unlisted) = (answers("200 OK", b"<html>"), answers("200 OK", b"{}"));
     let ways = [
         ("nobody", format!("http://{nobody}")),
-        ("entry", answers("502 Bad Gateway", b"").address().to_string()),
+        ("entry", entry.address().to_string()),
         // It does not know the machine by its token: no word on the file.
-        ("token", answers("401 Unauthorized", b"{}").address().to_string()),
-        ("nonsense", answers("200 OK", b"<html>").address().to_string()),
-        ("no listing", answers("200 OK", b"{}").address().to_string()),
+        ("token", token.address().to_string()),
+        ("nonsense", nonsense.address().to_string()),
+        ("no listing", unlisted.address().to_string()),
     ];
     for (name, address) in ways {
         for (file, hints) in [(FOLDER, A_FOLDER()), (B, json!({}))] {

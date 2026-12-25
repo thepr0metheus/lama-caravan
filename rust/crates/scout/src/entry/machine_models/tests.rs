@@ -147,6 +147,28 @@ fn a_model_loads_until_one_of_its_copies_answers() {
     }
 }
 
+/// Issue #781: the server of each model was asked for its places on the way of every request of the machine, so a request for one model waited two
+/// seconds and more for another that hangs.
+#[test]
+fn a_model_is_found_and_told_of_with_no_word_from_the_server_of_another() {
+    let rig = Rig::new("beside");
+    let beside = StandIn::serving(|_| StandIn::answer("503 Service Unavailable", b"{}"));
+    let other = rig.started_on(beside.address().rsplit(':').next().unwrap().parse().unwrap(), "c0a1b2c3d", "willow");
+    let cell = rig.started("c0a1b2c3e", "gemma");
+    let copies = rig.models.copies("gemma");
+    assert_eq!(copies.iter().map(|copy| (copy.id.as_str(), copy.state)).collect::<Vec<_>>(), [("c0a1b2c3e", "running")]);
+    let alone = rig.models.model("gemma").unwrap();
+    assert_eq!((&alone["id"], &alone["caravan"]["state"]), (&json!("gemma"), &json!("running")));
+    assert_eq!(rig.models.model("no such model"), None);
+    assert_eq!(beside.asked(), Vec::<String>::new(), "the other's server heard nothing of it");
+    let list = rig.models.listing();
+    assert_eq!(list.iter().find(|row| row["id"] == "gemma"), Some(&alone), "the list says the same of it");
+    assert!(!beside.asked().is_empty(), "negative: the list says the places of every model, and asks each");
+    for cell in [other, cell] {
+        cell.process.stop();
+    }
+}
+
 /// The reader's Important 1 on !1236, in the list: a server on its way out answers nobody, and the run ends while its figures are waited for. The
 /// list said it runs and no word of a load: a lamp of a model that answers.
 #[test]

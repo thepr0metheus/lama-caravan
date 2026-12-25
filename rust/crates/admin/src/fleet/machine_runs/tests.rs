@@ -350,6 +350,66 @@ fn a_number_given_out_again_is_another_process() {
     assert_eq!(rig.row("c1")["startedAt"], json!(100_001));
 }
 
+/// Issue #781: a scout that waits for a model that hangs reports late, and the start its report is reckoned to is later by as much.
+#[test]
+fn a_late_report_of_a_young_run_begins_no_other() {
+    let rig = Rig::new("machine-runs-late-report");
+    let journal = |rig: &Rig| {
+        MachineRuns::of(&rig.app, rig.app.now_whole()).work();
+        std::fs::read_to_string(&rig.app.paths.run_journal_file).unwrap()
+    };
+    rig.hears(0, &[("c1", 41, 5, Some(0))]);
+    // What a machine's first report starts in the background, here and now: its first reading of the document makes the sections it reads.
+    crate::topology::RouterOutputs::follow(&rig.app);
+    let (known, said) = (journal(&rig), MachineRuns::revision(&rig.app, "box"));
+    assert!(rig.app.admin.save().unwrap(), "negative: a run that began goes to the file");
+    rig.hears(60, &[("c1", 41, 61, Some(0))]);
+    assert_eq!((rig.runs(), rig.row("c1")["startedAt"].clone()), (vec![ran("c1", -5, None)], json!(99_995)));
+    assert!(!rig.app.admin.save().unwrap(), "4 s late, it says nothing new of the machine");
+    assert_eq!((journal(&rig), MachineRuns::revision(&rig.app, "box")), (known, said), "nor of its runs");
+}
+
+#[test]
+fn a_start_soon_after_another_is_another_run_unless_its_process_is_the_same() {
+    let nobody = |mut said: Value| {
+        said["llamaNodes"][0]["pid"] = Value::Null;
+        said
+    };
+    let first = report(&[("c1", 41, 5, None)]);
+    for (name, seconds, (first, next), runs, why) in [
+        (
+            "another",
+            5,
+            (first.clone(), report(&[("c1", 42, 4, None)])),
+            [ran("c1", -5, Some(1)), ran("c1", 1, None)],
+            "another process, 6 s after the first",
+        ),
+        (
+            "at-once",
+            5,
+            (first.clone(), report(&[("c1", 42, 9, None)])),
+            [ran("c1", -5, Some(5)), ran("c1", -4, None)],
+            "another process, 1 s after the first",
+        ),
+        (
+            "unnamed",
+            60,
+            (nobody(first.clone()), nobody(report(&[("c1", 41, 61, None)]))),
+            [ran("c1", -5, Some(-1)), ran("c1", -1, None)],
+            "a start 4 s after the first, of a process its scout does not name",
+        ),
+    ] {
+        let rig = Rig::new(&format!("machine-runs-soon-{name}"));
+        let reads = FleetReads::of(&rig.app);
+        reads.record(&first, false).unwrap();
+        rig.clock.pass(seconds);
+        reads.record(&next, false).unwrap();
+        assert_eq!(rig.runs(), runs, "{why}");
+        let began = runs[1].1.map(|from| json!(100_000 + from));
+        assert_eq!(Some(rig.row("c1")["startedAt"].clone()), began, "{why}: and its row says when it began");
+    }
+}
+
 /// The scout sees a process gone at once, and counts its death at its watchdog's next pass.
 #[test]
 fn a_death_the_scout_counts_later_is_of_the_run_that_ended() {

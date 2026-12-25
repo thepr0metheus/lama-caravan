@@ -31,10 +31,16 @@ pub struct Copy {
     pub loading: bool,
     /// When its record says it started.
     pub since: Option<Value>,
+}
+
+/// What a copy's server says of its places. It is asked where they are said, in a list, and never on a request's way: a server that hangs is
+/// waited for, and the request may be for another model (issue #781).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Places {
     /// How many requests it takes at once, when it says.
-    pub slots: Option<i64>,
+    slots: Option<i64>,
     /// How many it works on now, when it says.
-    pub busy: Option<i64>,
+    busy: Option<i64>,
 }
 
 /// The copies of one name, by their runners.
@@ -83,7 +89,7 @@ impl MachineModels {
         }
     }
 
-    /// Each cell, sorted by its name. The name from the freshest word first: the start under way or last made here, the record of a cell running since before this scout started, the kept start request, and, for a cell started before names were kept, its model's
+    /// Each cell, sorted by its name, by what this scout knows of it: no server is asked. The name from the freshest word first: the start under way or last made here, the record of a cell running since before this scout started, the kept start request, and, for a cell started before names were kept, its model's
     /// path in the record. A cell the controller keeps that neither runs nor starts is called what its settings call it now: they are what its next start runs. A failed one too (issue #761): a start the machine turned away left it no name of its own, and
     /// called `cell-<id>` it took the pools' rows with it. The runner: what the freshest settings say: the controller's, else the kept start request's, else the record's.
     pub fn cells_now(&self) -> Vec<Copy> {
@@ -94,7 +100,7 @@ impl MachineModels {
         for (id, cell) in self.cells.table.all() {
             let record = self.cells.records.get(&id);
             let request = kept.get(&id).filter(|request| Coerce::truthy(Some(*request)));
-            // Before its state and its places, as in its view (`Cells::view`): its run may end while its server is waited for.
+            // Before its state, as in its view (`Cells::view`): its run may end between the two.
             let loads = self.cells.loading(&cell);
             let state = Self::state(&cell);
             let told = known.get(&id);
@@ -125,10 +131,9 @@ impl MachineModels {
                 (None, None) => Self::runner(Some(&json!({"RUNNER": record.get("cfg").and_then(|config| config.get("runner"))}))),
             };
             let port = cell.port();
-            let (slots, busy) = self.places(port, state);
             let loading = loads && state == "running";
             let since = record.get("startedAt").cloned();
-            found.insert(id.clone(), Copy { id, port, name, runner, state, loading, since, slots, busy });
+            found.insert(id.clone(), Copy { id, port, name, runner, state, loading, since });
         }
         self.add_stopped(&mut found, &kept, &known);
         found.into_values().collect()
@@ -148,8 +153,6 @@ impl MachineModels {
             state: "stopped",
             loading: false,
             since: None,
-            slots: None,
-            busy: None,
         };
         for (id, request) in kept.as_object().into_iter().flatten() {
             if found.contains_key(id) {
@@ -169,17 +172,17 @@ impl MachineModels {
     }
 
     /// A running copy's places; none asked of a copy that does not run.
-    fn places(&self, port: Option<i64>, state: &str) -> (Option<i64>, Option<i64>) {
-        let Some(port) = port.filter(|_| state == "running") else {
-            return (None, None);
+    fn places(&self, copy: &Copy) -> Places {
+        let Some(port) = copy.port.filter(|_| copy.state == "running") else {
+            return Places::default();
         };
         let busy = self.cells.probe.metrics(port).get("requestsProcessing").and_then(Value::as_i64).filter(|busy| *busy >= 0);
-        (self.cells.probe.slots_total(port), busy)
+        Places { slots: self.cells.probe.slots_total(port), busy }
     }
 
     /// The running copies' sum: 0 when none runs, `null` when one of them does not say.
-    fn summed(copies: &[Copy], part: impl Fn(&Copy) -> Option<i64>) -> Option<i64> {
-        copies.iter().filter(|copy| copy.state == "running").map(part).sum()
+    fn summed(copies: &[(Copy, Places)], part: impl Fn(&Places) -> Option<i64>) -> Option<i64> {
+        copies.iter().filter(|(copy, _)| copy.state == "running").map(|(_, places)| part(places)).sum()
     }
 
     /// The models by the id the entry lists them under, each with its copies, in the order of their first cells. Cells of one name on two runners are two models, each called by the name and its runner (`name@runner`), as LM Studio tells a model's variants: a
@@ -220,27 +223,48 @@ impl MachineModels {
     /// The models in OpenAI's shape, each with `caravan`: its state, the best of its copies', its places, and each copy's cell, port (none while it holds none), state and places. `created` is when its first copy started; 0 for one never started.
     /// `loading` beside a state `running` (issue #751): a copy that has not answered yet, and a model none of whose running copies has.
     pub fn listing(&self) -> Vec<Value> {
-        let owner = self.config.text("hostId");
-        self.groups()
-            .into_iter()
-            .map(|(name, copies)| {
-                // absent-ok: a group has a copy; a state outside the list is the last of it.
-                let best = STATES.iter().find(|state| copies.iter().any(|copy| copy.state == **state)).copied().unwrap_or("stopped");
-                let started = copies.iter().filter_map(|copy| copy.since.as_ref().and_then(Value::as_f64)).filter(|since| *since > 0.0).map(|since| since.trunc() as i64).min();
-                let row = |copy: &Copy| json!({"id": copy.id, "port": copy.port, "state": copy.state, "slots": copy.slots, "busy": copy.busy});
-                let rows: Vec<Value> = copies.iter().map(|copy| Self::with_loading(row(copy), copy.loading)).collect();
-                let loading = best == "running" && copies.iter().filter(|copy| copy.state == "running").all(|copy| copy.loading);
-                let said = json!({"state": best, "slots": Self::summed(&copies, |copy| copy.slots), "busy": Self::summed(&copies, |copy| copy.busy), "copies": rows});
-                json!({
-                    "id": name,
-                    "object": "model",
-                    // absent-ok: 0 is what OpenAI's shape says of a model never started.
-                    "created": started.unwrap_or(0),
-                    "owned_by": owner,
-                    "caravan": Self::with_loading(said, loading),
-                })
-            })
-            .collect()
+        self.groups().into_iter().map(|(name, copies)| self.listed(&name, copies)).collect()
+    }
+
+    /// The model the entry lists as `name`, as the list says it; `None`: it lists none so. Only the copies of this one are asked for their places.
+    pub fn model(&self, name: &str) -> Option<Value> {
+        self.groups().into_iter().find(|(id, _)| id == name).map(|(name, copies)| self.listed(&name, copies))
+    }
+
+    fn listed(&self, name: &str, copies: Vec<Copy>) -> Value {
+        let with_places = |copy: Copy| {
+            let places = self.places(&copy);
+            (copy, places)
+        };
+        let copies: Vec<(Copy, Places)> = copies.into_iter().map(with_places).collect();
+        let running = || copies.iter().filter(|(copy, _)| copy.state == "running");
+        // absent-ok: a group has a copy; a state outside the list is the last of it.
+        let best = STATES.iter().find(|state| copies.iter().any(|(copy, _)| copy.state == **state)).copied().unwrap_or("stopped");
+        let started = copies
+            .iter()
+            .filter_map(|(copy, _)| copy.since.as_ref().and_then(Value::as_f64))
+            .filter(|since| *since > 0.0)
+            .map(|since| since.trunc() as i64)
+            .min();
+        let row = |(copy, places): &(Copy, Places)| {
+            let said = json!({"id": copy.id, "port": copy.port, "state": copy.state, "slots": places.slots, "busy": places.busy});
+            Self::with_loading(said, copy.loading)
+        };
+        let loading = best == "running" && running().all(|(copy, _)| copy.loading);
+        let said = json!({
+            "state": best,
+            "slots": Self::summed(&copies, |places| places.slots),
+            "busy": Self::summed(&copies, |places| places.busy),
+            "copies": copies.iter().map(row).collect::<Vec<_>>(),
+        });
+        json!({
+            "id": name,
+            "object": "model",
+            // absent-ok: 0 is what OpenAI's shape says of a model never started.
+            "created": started.unwrap_or(0),
+            "owned_by": self.config.text("hostId"),
+            "caravan": Self::with_loading(said, loading),
+        })
     }
 
     /// The copies of the model the entry lists as `name`; none for a name it does not list.

@@ -1,16 +1,17 @@
 //! The controller's way into one of this machine's cells (`rules::CellDoor`): the request handed to the cell on the loopback as it
-//! came, its head with the fleet token taken out, then every byte both ways until each side has said all it had. A plain answer, a
-//! stream and a WebSocket go through alike, and the scout reads none of them.
+//! came, its head with the fleet token taken out, then every byte both ways (passage.rs) until the cell has said all it had or its asker has
+//! left. A plain answer, a stream and a WebSocket go through alike, and the scout reads none of them.
 //!
 //! Since step 7 of the owner's plan (Papyrus `caravan-scout-port-lease`, 2026-11-08) a cell listens on the loopback alone: this is
 //! how the controller reaches a cell's health, its `/props`, a question of the Talk tab and a live talk, all of which it asked over
 //! the network before.
 
 use crate::cells::Cells;
+use crate::cells::passage::{Passage, Patience};
 use rules::CellDoor;
 use serde_json::{Value, json};
-use std::io::{self, BufReader, Write};
-use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::io::{self, Write};
+use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 use wire::RequestHead;
 
@@ -30,10 +31,10 @@ impl<'cells> Door<'cells> {
         Self { cells }
     }
 
-    /// Hands the request of `head`, its rest still in `reader`, to the cell it names, and passes the bytes on both ways until each
-    /// side has said all it had. `Err` is the scout's own refusal, said before a byte reached a cell: a path that names no cell, no
-    /// such cell, a cell that holds no port, a cell that does not take the connection.
-    pub fn pass(&self, head: &RequestHead, reader: BufReader<TcpStream>, client: &TcpStream) -> Result<(), (Value, u16)> {
+    /// Hands the request of `head` to the cell it names, `came` what came past the head with it, and passes the bytes on both ways to the
+    /// answer's end. `Err` is the scout's own refusal, said before a byte reached a cell: a path that names no cell, no such cell, a cell that
+    /// holds no port, a cell that does not take the connection.
+    pub fn pass(&self, head: &RequestHead, came: &[u8], client: &TcpStream) -> Result<(), (Value, u16)> {
         let (id, path) = CellDoor::read(&head.target)
             .ok_or_else(|| Self::refusal(format!("{} names no cell: {}<cell><path>", head.target, CellDoor::PREFIX), 404))?;
         let cell = self.cells.table.find(&id).ok_or_else(|| Self::refusal(format!("no cell {id} on this machine"), 404))?;
@@ -47,11 +48,13 @@ impl<'cells> Door<'cells> {
         let unreached =
             |error: io::Error| Self::refusal(format!("cell {id} does not take connections on its port: {error}"), 502);
         let mut upstream = TcpStream::connect_timeout(&address, Self::CONNECT).map_err(unreached)?;
-        // What came after the head with it is the request's too: a body's first bytes.
-        let early = reader.buffer().to_vec();
-        upstream.write_all(&Self::head_for_cell(head, &path, port)).map_err(unreached)?;
-        upstream.write_all(&early).map_err(unreached)?;
-        Self::both_ways(reader.into_inner(), client, upstream);
+        // What came past the head is the request's too: a body's first bytes.
+        let mut request = Self::head_for_cell(head, &path, port);
+        request.extend_from_slice(came);
+        // A connection just made has room for the first bytes: one that takes none of them broke.
+        let taken = upstream.set_nonblocking(true).and_then(|()| upstream.write(&request)).map_err(unreached)?;
+        request.drain(..taken);
+        Passage::between(client, &upstream, request, self.cells.clock.as_ref(), Patience::USUAL).run();
         Ok(())
     }
 
@@ -80,38 +83,18 @@ impl<'cells> Door<'cells> {
         out.extend_from_slice(b"\r\n");
         out
     }
-
-    /// The bytes on, both ways, each way in a thread of its own. The client's end is told to the cell as the client said it, so a
-    /// half that is done does not cut the other; the cell's end ends the client's connection whole: its answer, or its WebSocket, is over.
-    fn both_ways(from_client: TcpStream, client: &TcpStream, cell: TcpStream) {
-        let (Ok(mut to_client), Ok(mut from_cell)) = (client.try_clone(), cell.try_clone()) else {
-            // A socket that cannot be shared cannot be passed on: both are closed, and each side sees its connection end.
-            drop(client.shutdown(Shutdown::Both));
-            drop(cell.shutdown(Shutdown::Both));
-            return;
-        };
-        let back = std::thread::Builder::new().name("cell-door".to_string()).spawn(move || {
-            // A side gone mid-copy ends the copy: what is left to do is the end, said below.
-            drop(io::copy(&mut from_cell, &mut to_client));
-            drop(to_client.shutdown(Shutdown::Both));
-        });
-        let mut from_client = from_client;
-        let mut to_cell = cell;
-        let told = io::copy(&mut from_client, &mut to_cell);
-        drop(to_cell.shutdown(if told.is_ok() { Shutdown::Write } else { Shutdown::Both }));
-        match back {
-            // The answer's half ends with the cell's: waited for, so the connection is counted while it lasts (api/answering.rs).
-            Ok(back) => drop(back.join()),
-            Err(_) => drop(to_cell.shutdown(Shutdown::Both)),
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{BufRead, Read};
+    use crate::api::answering::UnderWay;
+    use crate::tests::{NoTools, Soon, TestCells, TestFolder};
+    use net::Closing;
+    use os::clock::{Clock, SystemClock};
+    use std::io::{BufRead, BufReader, Read};
     use std::net::TcpListener;
+    use std::sync::Arc;
 
     fn head_of(raw: &str) -> RequestHead {
         RequestHead::read(&mut BufReader::new(raw.as_bytes())).unwrap()
@@ -166,31 +149,62 @@ mod tests {
         (port, cell)
     }
 
+    /// The door of a machine whose cell `c1` is at `port`, over the connection of one asker: the asker's end of it, and the count of what is
+    /// under way. The connection is answered on a thread of its own and closed at the end, as the scout's server does it.
+    fn asked_of(port: u16, name: &str, question: &str) -> (TcpStream, Arc<UnderWay>) {
+        let folder = TestFolder::new(name);
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
+        let cells = TestCells::with(&folder, "http://127.0.0.1:9", Arc::new(NoTools), clock).cells;
+        cells.table.hold(&cells.table.at("c1"), Some(i64::from(port)));
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mut asker = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        asker.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        asker.write_all(question.as_bytes()).unwrap();
+        let (served, _) = listener.accept().unwrap();
+        let connections = Arc::new(UnderWay::default());
+        let begun = connections.begin();
+        std::thread::spawn(move || {
+            let _begun = begun;
+            let mut reader = BufReader::new(&served);
+            let head = RequestHead::read(&mut reader).unwrap();
+            Door::of(&cells).pass(&head, reader.buffer(), &served).unwrap();
+            Closing::of(&served);
+        });
+        (asker, connections)
+    }
+
     #[test]
     fn bytes_pass_both_ways_and_the_cell_s_end_ends_the_client_s() {
         let (port, cell) = echo_cell();
-        // The scout's side of a client's connection: the head read off it, the body's first bytes still in the reader.
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        client.write_all(b"POST /api/cell/c1/x HTTP/1.1\r\nContent-Length: 5\r\n\r\nhel").unwrap();
-        let (served, _) = listener.accept().unwrap();
-        let mut reader = BufReader::new(served.try_clone().unwrap());
-        let head = RequestHead::read(&mut reader).unwrap();
-        let passing = std::thread::spawn(move || {
-            let mut upstream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-            let early = reader.buffer().to_vec();
-            upstream.write_all(&Door::head_for_cell(&head, "/x", port)).unwrap();
-            upstream.write_all(&early).unwrap();
-            Door::both_ways(reader.into_inner(), &served, upstream);
-        });
-        client.write_all(b"lo").unwrap();
+        // The body's first bytes come with the head, and lie in the reader the head was read by.
+        let question = "POST /api/cell/c1/x HTTP/1.1\r\nContent-Length: 5\r\n\r\nhel";
+        let (mut asker, connections) = asked_of(port, "door-answered", question);
+        asker.write_all(b"lo").unwrap();
         let mut answer = String::new();
-        client.read_to_string(&mut answer).unwrap();
+        asker.read_to_string(&mut answer).unwrap();
         assert!(
             answer.starts_with("HTTP/1.1 200 OK") && answer.ends_with("hello"),
             "the body came whole, its first bytes too: {answer}"
         );
-        passing.join().unwrap();
         assert!(cell.join().unwrap().starts_with("POST /x HTTP/1.1\r\n"));
+        Soon::until("the answered question is under way no more", || connections.now() == 0);
+    }
+
+    /// Issue #781: a model that hangs takes a question and never answers. The board asks it again and again, each time for a second or so, and
+    /// every question it left stayed open here for as long as the model hung: at the end the machine had no files left, and none of its models
+    /// answered.
+    #[test]
+    fn a_question_to_a_silent_cell_ends_soon_after_its_asker_left() {
+        let silent = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = silent.local_addr().unwrap().port();
+        let question = "GET /api/cell/c1/health HTTP/1.1\r\nHost: x\r\n\r\n";
+        let (asker, connections) = asked_of(port, "door-left", question);
+        let (mut at_cell, _) = silent.accept().unwrap();
+        let mut asked = [0u8; 4];
+        at_cell.read_exact(&mut asked).unwrap();
+        assert_eq!((&asked, connections.now()), (b"GET ", 1), "the cell has the question, and says nothing");
+        drop(asker);
+        Soon::until("the question is under way no more", || connections.now() == 0);
+        Soon::until("the cell's side is closed too", || at_cell.write_all(b"HTTP/1.1 200 OK\r\n\r\n").is_err());
     }
 }

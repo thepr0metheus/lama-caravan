@@ -21,7 +21,6 @@ use crate::models::fits::ModelFits;
 use crate::models::model_list::ModelList;
 use crate::proxies::config::ProxiesConfig;
 use crate::store::admin::AdminStore;
-use crate::store::base::Document;
 use crate::store::topology::Topology;
 use plumbing::log::Log;
 use rules::{AppError, CellId, Coerce};
@@ -128,8 +127,13 @@ impl<'app> FleetReads<'app> {
         let id = Coerce::text(report.get("id"));
         let rows = ModelList::of(self.app).last();
         let loads = LoadFailures::new(&self.app.runners, rows.as_deref().map(Vec::as_slice), now);
-        let known = |doc: &Document| doc.get("topology").and_then(|topology| topology.get("hosts")?.get(&id)).is_some();
-        if only_known && !self.app.admin.read(known) {
+        // A start the report says again is as the record before has it, before anybody reads it: to the record of runs the late report of a
+        // young run would name another run (#781).
+        let known = self.app.admin.read(|doc| {
+            let before = doc.get("topology").and_then(|topology| topology.get("hosts")?.get(&id));
+            before.inspect(|before| HostReport::steady(before, &mut report)).is_some()
+        });
+        if only_known && !known {
             return Ok(None);
         }
         // Before the document takes the report, and not under its lock: the record of runs has one of its own.
@@ -148,7 +152,6 @@ impl<'app> FleetReads<'app> {
             if let Some(first) = previous.get("firstSeen").filter(|first| Coerce::truthy(Some(*first))) {
                 Coerce::put(&mut report, "firstSeen", first.clone());
             }
-            HostReport::steady(&previous, &mut report);
             MachineRuns::say_starts(&mut report, &followed);
             self.app.on_demand.heard(&id, &report, now);
             hosts.insert(id.clone(), report.clone());
@@ -400,6 +403,31 @@ mod tests {
         reads.record(&report(6.0, "/a", "running"), false).unwrap();
         let row = reads.hosts().into_iter().find(|row| row["id"] == "box").unwrap();
         assert_eq!((row["state"].clone(), row["cpu"]["loadPct"].clone()), (json!("online"), json!(6.0)), "its first report");
+    }
+
+    /// Issue #781: the first case is a report 59 s late, which a machine whose models hang may send.
+    #[test]
+    fn a_start_is_said_again_as_long_as_it_may_be_the_same() {
+        let of = |pid: Value, start: i64| json!({"id": "c1", "pid": pid, "startedAt": start});
+        for (was, is, apart, again, why) in [
+            (json!(41), json!(41), 59, true, "the same process, less than a minute apart"),
+            (json!(41), json!(41), -59, true, "or as much earlier: the report before was the late one"),
+            (json!(41), json!(41), 60, false, "a minute apart: its number was given out again"),
+            (json!(41), json!(41), -60, false, "a minute earlier: a clock was put right, no report was late"),
+            (json!(41), json!(42), 1, false, "another process, however near its start"),
+            (Value::Null, Value::Null, 2, true, "nobody names the process: the wobble of two clocks"),
+            (Value::Null, Value::Null, 3, false, "nobody names the process, and past the wobble it is a restart"),
+            (json!(0), json!(0), 3, false, "no process has the number 0"),
+            (json!(41), Value::Null, 1, false, "one report names it and the other does not"),
+        ] {
+            let previous = json!({"llamaNodes": [of(was.clone(), 1_000)], "llamaNode": of(was, 1_000)});
+            let start = 1_000 + apart;
+            let mut report = json!({"llamaNodes": [of(is.clone(), start)], "llamaNode": of(is, start)});
+            HostReport::steady(&previous, &mut report);
+            let said = [&report["llamaNodes"][0], &report["llamaNode"]].map(|node| node["startedAt"].clone());
+            let due = json!(if again { 1_000 } else { start });
+            assert_eq!(said, [due.clone(), due], "{why}");
+        }
     }
 
     #[test]

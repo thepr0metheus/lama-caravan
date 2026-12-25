@@ -57,6 +57,15 @@ impl Host {
     }
 }
 
+/// Reading one socket and writing it: which of the two a relay wants, and which of what it wanted can be done.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Ways {
+    /// Its bytes read.
+    pub read: bool,
+    /// Bytes written to it.
+    pub write: bool,
+}
+
 /// Waiting on two sockets at once: a relay reads whichever speaks first.
 pub struct Readiness;
 
@@ -67,20 +76,46 @@ impl Readiness {
         second: &B,
         timeout: std::time::Duration,
     ) -> std::io::Result<(bool, bool)> {
-        let wanted = libc::POLLIN | libc::POLLHUP | libc::POLLERR;
-        let mut fds = [
-            libc::pollfd { fd: first.as_raw_fd(), events: libc::POLLIN, revents: 0 },
-            libc::pollfd { fd: second.as_raw_fd(), events: libc::POLLIN, revents: 0 },
-        ];
-        let millis = libc::c_int::try_from(timeout.as_millis()).unwrap_or(libc::c_int::MAX);
+        let reading = Ways { read: true, write: false };
+        let (one, other) = Self::of_pair((first, reading), (second, reading), Some(timeout))?;
+        Ok((one.read, other.read))
+    }
+
+    /// What can be done of what is wanted of each, after at most `timeout`; with none, whenever something can. A connection that broke can do
+    /// all that is wanted of it: the read or the write then says how it broke. A socket nothing is wanted of is not looked at, a broken one
+    /// neither: it would answer at once each time, and there is nothing to do about it yet.
+    pub fn of_pair<A: std::os::fd::AsRawFd, B: std::os::fd::AsRawFd>(
+        first: (&A, Ways),
+        second: (&B, Ways),
+        timeout: Option<std::time::Duration>,
+    ) -> std::io::Result<(Ways, Ways)> {
+        let mut fds = [Self::asked(first.0.as_raw_fd(), first.1), Self::asked(second.0.as_raw_fd(), second.1)];
+        // -1 is this call's word for no limit.
+        let millis = timeout.map_or(-1, |limit| libc::c_int::try_from(limit.as_millis()).unwrap_or(libc::c_int::MAX));
         // SAFETY: the array is owned by this frame, and its length is passed.
         let answer = unsafe { libc::poll(fds.as_mut_ptr(), 2, millis) };
         if answer < 0 {
             let error = std::io::Error::last_os_error();
-            return if error.kind() == std::io::ErrorKind::Interrupted { Ok((false, false)) } else { Err(error) };
+            let interrupted = error.kind() == std::io::ErrorKind::Interrupted;
+            return if interrupted { Ok((Ways::default(), Ways::default())) } else { Err(error) };
         }
         let [one, other] = fds;
-        Ok((one.revents & wanted != 0, other.revents & wanted != 0))
+        let done = |said: libc::pollfd, wanted: Ways| {
+            let broken = said.revents & (libc::POLLHUP | libc::POLLERR) != 0;
+            Ways {
+                read: wanted.read && (broken || said.revents & libc::POLLIN != 0),
+                write: wanted.write && (broken || said.revents & libc::POLLOUT != 0),
+            }
+        };
+        Ok((done(one, first.1), done(other, second.1)))
+    }
+
+    /// A socket as the system is asked of it. A negative descriptor is passed over: Linux says that a connection has ended to whoever asks
+    /// nothing of it too.
+    fn asked(descriptor: std::os::fd::RawFd, wanted: Ways) -> libc::pollfd {
+        let reading = if wanted.read { libc::POLLIN } else { 0 };
+        let writing = if wanted.write { libc::POLLOUT } else { 0 };
+        libc::pollfd { fd: if wanted == Ways::default() { -1 } else { descriptor }, events: reading | writing, revents: 0 }
     }
 
     /// Whether one socket has something to take, after at most `timeout`: a listening one, a connection waiting.
@@ -95,6 +130,67 @@ impl Readiness {
         }
         let [one] = fds;
         Ok(one.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0)
+    }
+}
+
+/// A connection whose other end may be gone with no goodbye: its machine lost its power, or its cable. Nothing tells of that, and a side that
+/// only waits would wait for good. The system asks such an end by itself, and a connection whose end says nothing to any of the questions
+/// breaks: a wait on it, a read and a write all come back with the error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeepAlive {
+    /// How long a connection is silent before the first question.
+    pub after: std::time::Duration,
+    /// How long until the next one.
+    pub every: std::time::Duration,
+    /// How many are asked with no answer.
+    pub times: u32,
+}
+
+impl KeepAlive {
+    #[cfg(target_os = "macos")]
+    const AFTER: libc::c_int = libc::TCP_KEEPALIVE;
+    #[cfg(not(target_os = "macos"))]
+    const AFTER: libc::c_int = libc::TCP_KEEPIDLE;
+
+    /// Has the system ask after the other end of `socket` so.
+    pub fn set(self, socket: &std::net::TcpStream) -> std::io::Result<()> {
+        let seconds = |time: std::time::Duration| libc::c_int::try_from(time.as_secs()).unwrap_or(libc::c_int::MAX);
+        let times = libc::c_int::try_from(self.times).unwrap_or(libc::c_int::MAX);
+        Self::put(socket, libc::IPPROTO_TCP, Self::AFTER, seconds(self.after))?;
+        Self::put(socket, libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, seconds(self.every))?;
+        Self::put(socket, libc::IPPROTO_TCP, libc::TCP_KEEPCNT, times)?;
+        Self::put(socket, libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1)
+    }
+
+    /// How the system asks after the other end of `socket`; `None`: it does not.
+    pub fn of(socket: &std::net::TcpStream) -> std::io::Result<Option<Self>> {
+        if Self::kept(socket, libc::SOL_SOCKET, libc::SO_KEEPALIVE)? == 0 {
+            return Ok(None);
+        }
+        let seconds =
+            |name| Ok::<_, std::io::Error>(std::time::Duration::from_secs(Self::kept(socket, libc::IPPROTO_TCP, name)?.into()));
+        Ok(Some(Self {
+            after: seconds(Self::AFTER)?,
+            every: seconds(libc::TCP_KEEPINTVL)?,
+            times: Self::kept(socket, libc::IPPROTO_TCP, libc::TCP_KEEPCNT)?,
+        }))
+    }
+
+    fn put(socket: &std::net::TcpStream, level: libc::c_int, name: libc::c_int, value: libc::c_int) -> std::io::Result<()> {
+        use std::os::fd::AsRawFd;
+        let length = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
+        // SAFETY: the descriptor is the socket's, open while it is borrowed; the value is owned by this frame, and its length is passed.
+        let answer = unsafe { libc::setsockopt(socket.as_raw_fd(), level, name, (&raw const value).cast(), length) };
+        if answer == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+    }
+
+    fn kept(socket: &std::net::TcpStream, level: libc::c_int, name: libc::c_int) -> std::io::Result<u32> {
+        use std::os::fd::AsRawFd;
+        let mut value: libc::c_int = 0;
+        let mut length = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
+        // SAFETY: the value and its length are owned by this frame, and the call writes at most that length into it.
+        let answer = unsafe { libc::getsockopt(socket.as_raw_fd(), level, name, (&raw mut value).cast(), &raw mut length) };
+        if answer == 0 { u32::try_from(value).map_err(std::io::Error::other) } else { Err(std::io::Error::last_os_error()) }
     }
 }
 
@@ -848,6 +944,70 @@ mod tests {
         let mut command = std::process::Command::new("sleep");
         command.arg("30");
         assert_eq!(held_by_the_child_alone(command, socket), (true, true), "kept across exec: in the program the child started");
+    }
+
+    #[test]
+    fn a_pair_says_what_can_be_done_of_what_is_wanted_and_a_socket_nothing_is_wanted_of_is_not_waited_on() {
+        use std::io::{Read, Write};
+        let pair = || {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let near = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            (near, listener.accept().unwrap().0)
+        };
+        let ((near, mut far), (other, other_far)) = (pair(), pair());
+        let (none, read, write) = (Ways::default(), Ways { read: true, write: false }, Ways { read: false, write: true });
+        let both = Ways { read: true, write: true };
+        let now = |first, second| {
+            Readiness::of_pair((&near, first), (&other, second), Some(std::time::Duration::from_millis(50))).unwrap()
+        };
+        assert_eq!(now(both, both), (write, write), "there is room to write, and nothing to read");
+        assert_eq!(now(read, read), (none, none));
+        let mut later = far.try_clone().unwrap();
+        let writing = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            later.write_all(b"x").unwrap();
+        });
+        let came = Readiness::of_pair((&near, read), (&other, none), None).unwrap();
+        assert_eq!(came, (read, none), "with no limit it is waited for until it comes");
+        writing.join().unwrap();
+        assert_eq!((now(both, read), now(write, none), now(none, none)), ((both, none), (write, none), (none, none)));
+        near.set_nonblocking(true).unwrap();
+        let mut chunk = vec![7u8; 1 << 20];
+        // What was written moves on to the other end for a moment, and leaves room behind it.
+        let is_full = (0..1_000).any(|_| {
+            while (&near).write(&chunk).is_ok() {}
+            now(write, none) == (none, none)
+        });
+        assert!(is_full, "a socket its other end does not read has no room in the end");
+        far.set_read_timeout(Some(std::time::Duration::from_millis(200))).unwrap();
+        while far.read(&mut chunk).is_ok() {}
+        let room = Readiness::of_pair((&near, write), (&other, none), Some(std::time::Duration::from_secs(20))).unwrap();
+        assert_eq!(room, (write, none), "and has room again once it was read");
+        drop(other_far);
+        let ended = Readiness::of_pair((&near, none), (&other, read), None).unwrap();
+        assert_eq!(ended, (none, read), "an end is something to read");
+        // Ended both ways, it would answer at once whatever is asked of it, and a loop that waits for the other would never rest.
+        other.shutdown(std::net::Shutdown::Write).unwrap();
+        let clock = clock::SystemClock::new();
+        let began = clock::Clock::monotonic(&clock);
+        assert_eq!(now(none, none), (none, none));
+        assert!(
+            clock::Clock::monotonic(&clock) - began > 0.04,
+            "negative: the wait goes to its end where nothing is wanted of it"
+        );
+        // A Mac says nothing of such a socket however it is asked: there only what it is asked tells.
+        assert_eq!([none, read, write].map(|wanted| Readiness::asked(7, wanted).fd), [-1, 7, 7]);
+    }
+
+    #[test]
+    fn the_system_asks_after_the_other_end_as_it_was_told_and_not_before() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let socket = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        assert_eq!(KeepAlive::of(&socket).unwrap(), None);
+        let (after, every) = (std::time::Duration::from_secs(120), std::time::Duration::from_secs(30));
+        let asking = KeepAlive { after, every, times: 6 };
+        asking.set(&socket).unwrap();
+        assert_eq!(KeepAlive::of(&socket).unwrap(), Some(asking));
     }
 
     #[test]

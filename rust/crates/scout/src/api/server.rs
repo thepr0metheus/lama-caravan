@@ -1,6 +1,7 @@
 //! The scout's HTTP surface: which path does what, and who may ask. The scout's page, `/api/pairing`, `/api/health` and `/openapi.json` are open. Everything else stands behind the fleet token when `config.json` has one: the controller sends it as `X-Caravan-Token`, the pairing form may put it in the body. No token configured means open, a trusted LAN. The gate stands BEFORE the routes, so an unknown path without a token is 401, not 404. A path matches whole, query string and all.
 
 use crate::api::handlers::{Handlers, Query};
+use crate::api::reception::{Answer, Reception};
 use crate::api::routes::{RouteKind, RouteRow};
 use crate::api::spec::ApiSpec;
 use crate::cells::door::Door;
@@ -27,9 +28,6 @@ pub struct Api {
 }
 
 impl Api {
-    /// The most a request to the machine's entry may carry: a recording of two hours as 16 kHz WAV. The scout holds it in memory while it goes on.
-    const ENTRY_BODY_MAX: u64 = 256 << 20;
-
     /// The answering of this scout.
     pub fn new(scout: Arc<Scout>) -> Result<Self, AppError> {
         let routes = RouteRow::table()
@@ -42,38 +40,23 @@ impl Api {
         self.routes.iter().find(|route| route.path() == path && route.method() == method).map(RouteRow::kind)
     }
 
-    /// Accepts for good, one thread to a connection. Each is counted from here to its close: a release in place ends this process only
-    /// once none is left (own_release.rs).
-    pub fn serve(self: Arc<Self>, listener: &TcpListener) {
-        loop {
-            match listener.accept() {
-                Ok((stream, peer)) => {
-                    let api = Arc::clone(&self);
-                    let answering = self.scout.answering.connections.begin();
-                    let started = std::thread::Builder::new().name("request".to_string()).spawn(move || {
-                        let _answering = answering;
-                        api.answer_connection(stream, peer);
-                    });
-                    if let Err(error) = started {
-                        Log::line(&format!("a connection not answered: {error}"));
-                    }
-                }
-                Err(error) => Log::line(&format!("accept: {error}")),
-            }
-        }
+    /// Answers what comes to `listener`, for good.
+    pub fn serve(self: Arc<Self>, listener: &TcpListener) -> ! {
+        let reception = Reception::new(Arc::clone(&self.scout.answering.connections), Arc::clone(&self.scout.clock));
+        let answer: Arc<Answer> = Arc::new(move |stream, peer| self.answer_connection(&stream, peer));
+        reception.serve(listener, &answer)
     }
 
-    fn answer_connection(&self, stream: TcpStream, peer: SocketAddr) {
-        let Ok(writer) = stream.try_clone() else {
-            return;
-        };
+    /// One connection, read and written by its one socket. A copy for the one or the other would be a file more, and a scout with a single
+    /// file left would take every connection only to close it, with not a word of that in its log (issue #781).
+    fn answer_connection(&self, stream: &TcpStream, peer: SocketAddr) {
         let mut reader = BufReader::new(stream);
-        let mut client = Client { writer, now: self.scout.clock.epoch() as u64, checked: None };
+        let mut client = Client { writer: stream, now: self.scout.clock.epoch() as u64, checked: None };
         match RequestHead::read(&mut reader) {
             Ok(head) => {
                 Log::line(&format!("{} - \"{} {}\"", peer.ip(), head.method, head.target));
                 if head.target.starts_with(CellDoor::PREFIX) {
-                    self.door(&head, reader, &mut client);
+                    self.door(&head, &reader, &mut client);
                 } else {
                     match head.method.as_str() {
                         "GET" => self.get(&head, &mut client),
@@ -85,17 +68,17 @@ impl Api {
             Err(HeadError::Malformed(words)) => client.json(&json!({"error": words}), 400),
             Err(HeadError::Closed | HeadError::Io(_)) => {}
         }
-        Closing::of(&client.writer);
+        Closing::of(stream);
     }
 
     /// The controller's way into a cell (cells/door.rs), behind the token as the scout's own paths are: any method, the body and the
     /// answer passed on as they come.
-    fn door(&self, head: &RequestHead, reader: BufReader<TcpStream>, client: &mut Client) {
+    fn door(&self, head: &RequestHead, reader: &BufReader<&TcpStream>, client: &mut Client) {
         if !self.token_ok(head, None) {
             client.refuse();
             return;
         }
-        if let Err((payload, status)) = Door::of(&self.scout.cells).pass(head, reader, &client.writer) {
+        if let Err((payload, status)) = Door::of(&self.scout.cells).pass(head, reader.buffer(), client.writer) {
             client.json(&payload, status);
         }
     }
@@ -203,7 +186,7 @@ impl Api {
         }
     }
 
-    fn post(&self, head: &RequestHead, reader: &mut BufReader<TcpStream>, client: &mut Client) {
+    fn post(&self, head: &RequestHead, reader: &mut BufReader<&TcpStream>, client: &mut Client) {
         let target = head.target.as_str();
         if target.starts_with("/v1/") {
             self.entry_request(head, reader, client);
@@ -230,7 +213,7 @@ impl Api {
     }
 
     /// The pairing form may carry the token in the body, so the body is read before the gate on this one path, and a token the scout does not hold yet may pass it.
-    fn pair(&self, head: &RequestHead, reader: &mut BufReader<TcpStream>, client: &mut Client) {
+    fn pair(&self, head: &RequestHead, reader: &mut BufReader<&TcpStream>, client: &mut Client) {
         let body = match Self::read_body(head, reader) {
             Ok(body) => body,
             Err(error) => return client.result(Err(error)),
@@ -245,17 +228,17 @@ impl Api {
         }
     }
 
-    /// A request to the machine's entry: its body read whole, by its length or its chunks, never past the limit, and handed on. A client gone mid-answer ends it.
+    /// A request to the machine's entry: its body read whole, by its length or its chunks, never past the limit, and handed on. A client gone ends it, before its answer or in the middle of it.
     /// It is counted from its head to its answer's last byte: what a release in place waits for, and says it waits for.
-    fn entry_request(&self, head: &RequestHead, reader: &mut BufReader<TcpStream>, client: &mut Client) {
+    fn entry_request(&self, head: &RequestHead, reader: &mut BufReader<&TcpStream>, client: &mut Client) {
         let _passing = self.scout.answering.entry.begin();
         let transfer = head.headers.get("Transfer-Encoding");
         let length = head.headers.get("Content-Length");
         let refused = |words: String| MachineEntry::refusal(&words, "invalid_request_error", None, None);
-        let body = match EntryBody::new(Self::ENTRY_BODY_MAX).read(transfer.as_deref(), length.as_deref(), reader) {
+        let body = match EntryBody::new(EntryBody::MOST as u64).read(transfer.as_deref(), length.as_deref(), reader) {
             Ok(body) => body,
             Err(BodyError::TooLong) => {
-                client.json(&refused(format!("The request body is over {} bytes", Self::ENTRY_BODY_MAX)), 413);
+                client.json(&refused(format!("The request body is over {} bytes", EntryBody::MOST)), 413);
                 return;
             }
             Err(BodyError::Malformed(words)) => {
@@ -264,7 +247,7 @@ impl Api {
             }
             Err(BodyError::Io(_)) => return,
         };
-        match self.scout.entry.forward(head, body) {
+        match self.scout.entry.forward(head, body, client.writer) {
             Forwarded::Refused(payload, status) => client.json(&payload, status),
             Forwarded::Answer(answer, answer_body) => {
                 let mut reply = Reply::new(answer.status);
@@ -283,14 +266,14 @@ impl Api {
 }
 
 /// The client's side of one request. HTTP/1.1 with `Connection: close`: one request to a connection, as `http.server`'s HTTP/1.0 has it.
-struct Client {
-    writer: TcpStream,
+struct Client<'connection> {
+    writer: &'connection TcpStream,
     now: u64,
     checked: Option<String>,
 }
 
-impl Client {
-    fn send_head(&mut self, reply: Reply) -> bool {
+impl Client<'_> {
+    fn send_head(&self, reply: Reply) -> bool {
         let reply = match &self.checked {
             Some(id) => reply.field(ScoutTarget::HEADER, id.as_bytes()),
             None => reply,
@@ -300,18 +283,20 @@ impl Client {
             .field("Date", HttpDate::format(self.now))
             .field("Connection", "close")
             .head();
-        self.writer.write_all(&head).is_ok()
+        let mut writer = self.writer;
+        writer.write_all(&head).is_ok()
     }
 
-    fn json(&mut self, payload: &Value, status: u16) {
+    fn json(&self, payload: &Value, status: u16) {
         // A value of no JSON cannot be: what is written here was made of JSON's own values.
         let text = serde_json::to_string_pretty(payload).unwrap_or_else(|_| "{}".to_string());
         let reply = Reply::new(status)
             .field("Content-Type", "application/json; charset=utf-8")
             .field("Content-Length", text.len().to_string());
         if self.send_head(reply) {
+            let mut writer = self.writer;
             // A client gone has been answered as far as it wanted.
-            drop(self.writer.write_all(text.as_bytes()));
+            drop(writer.write_all(text.as_bytes()));
         }
     }
 
@@ -414,9 +399,9 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let answered = |refusal: AppError| {
             let mut reader = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-            let mut client = Client { writer: listener.accept().unwrap().0, now: 0, checked: None };
-            client.result(Err(refusal));
-            drop(client);
+            let (served, _) = listener.accept().unwrap();
+            Client { writer: &served, now: 0, checked: None }.result(Err(refusal));
+            drop(served);
             let mut said = String::new();
             reader.read_to_string(&mut said).unwrap();
             let (head, body) = said.split_once("\r\n\r\n").unwrap();

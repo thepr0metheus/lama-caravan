@@ -111,7 +111,8 @@ What restarts what:
 - A machine's scout that took a release ends at its first look (every quarter of a second)
   at which no connection is answered — a request through the machine's entry, a stream
   among them, or a call of the controller — and no work of its own runs: a cell on its way
-  up, a build, a move of its model folders. It serves new requests meanwhile, and waits for them too. The connections are
+  up, a build, a move of its model folders. It serves new requests meanwhile, and waits for them too. A model that hangs does
+  not hold it, though the board asks that model again and again: a question to it ends with its asker (2.83.0). The connections are
   waited for ten minutes at the most from the release; past them it cuts what runs and its
   log says what (`[release]`). Its own work, begun after the release came, is waited for to
   its end: nothing would finish it. The service starts the new scout 3 s after the end
@@ -538,6 +539,21 @@ seconds, up to ~20 s on huge prompts).
   listen), and then the card says so and offers Start again. The whole log is on
   that machine: `<modelsBasePath>/llama-server.<port>.log`
   (`command-cell.<port>.log` for command cells), earlier runs kept aside.
+- **A model hangs** — it takes requests and answers none. The other models of its machine
+  go on, and **Stop** on the board ends it (scout 2.83.0, issue #781). A question to it ends
+  with its asker: half a second after the asker left at the scout's door
+  (`/api/cell/<cell><path>`), a second after at the machine's entry (`/v1`), or three when the
+  model hung before the scout had asked it for its names. A long request the model does not read
+  ends so too. While the asker waits, the scout ends nothing: a model
+  may read a long request for more than ten minutes. An asker that is gone with no goodbye, its
+  machine without power, is let go after five minutes. Before 2.83.0 each such question stayed
+  open in the scout. With the board open it had no file left after some ten minutes at the usual
+  limit of 1024, and no model of the machine answered.
+- **A scout's log says `accept: Too many open files`** — its files ended for another reason. It
+  says so once a minute at the most, with the number of the lines it left out, rests a tenth of
+  a second after each refusal and goes on by itself once files are free. What it could not write
+  to its `state.json` meanwhile (`[state] not saved`) is written with the next save.
+  `lsof -p <pid>` on that machine shows what holds the files.
 - **The entry does not answer and `logs/rust-proxy.log` says `cannot bind`** — something
   else holds the entry's port. A new proxy waits 15 s for the port and then ends, and the
   watchdog starts another. Find who holds it, or move the entry on the board.

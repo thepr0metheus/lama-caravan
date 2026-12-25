@@ -160,13 +160,13 @@ fn a_run_that_still_loads_is_waited_for() {
 fn a_run_that_loads_longer_than_a_start_may_take_is_weighed_as_any() {
     let stand = Stand::measured_pair("hung-load", 1_000.0);
     let hung = 45 * 60;
-    stand.says(&[Run(ON, 70, hung - 10, None)], 1_000, 0);
+    stand.says(&[Run(ON, 70, hung - 70, None)], 1_000, 0);
     stand.seconds(2, &WAITS);
     stand.pass(60);
-    stand.says(&[Run(ON, 70, hung - 3, None)], 1_000, 0);
+    stand.says(&[Run(ON, 70, hung - 8, None)], 1_000, 0);
     stand.seconds(1, &WAITS);
     assert_eq!(stand.lane().phase, SwapPhase::Steady);
-    stand.pass(5);
+    stand.pass(10);
     stand.says(&[Run(ON, 70, hung + 3, None)], 1_000, 0);
     stand.seconds(1, &WAITS);
     assert!(matches!(stand.lane().phase, SwapPhase::Draining { ref from, .. } if *from == [ON]), "{:?}", stand.lane());

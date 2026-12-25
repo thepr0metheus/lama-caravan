@@ -6,6 +6,7 @@ pub mod lease;
 pub mod ledger;
 pub mod logs;
 pub mod migration;
+mod passage;
 pub mod peak;
 pub mod probe;
 pub mod reading;

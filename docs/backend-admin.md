@@ -2446,6 +2446,9 @@ assembly, and the start a running one counts from. All three read one record, so
   close the two starts; the same number with a start after the last report is another too. The same number that says it began before that report is the
   process that was there, whether or not anybody was silent between the two, and the run keeps the start it was first heard with. A scout that says no number
   is told by the start, within the two seconds two reports may differ by; one that says neither, by the cell alone. Files copied before a start are no run.
+- **A late report begins no run** (issue #781). A scout waits for a model that hangs before it reports, and every start its report is reckoned to is later by as
+  much. `HostReport::steady` holds a start to the one the report before said, before the record hears it: of one process by its number while the two are less
+  than a minute apart, of one with no number within the two seconds.
 - **A death is counted once.** The scout says that a process is gone at once, and counts its death (`crash.count`) at its watchdog's next pass. The run that ended
   between the two keeps the count it was gone with (`End::uncounted`), and the next larger count has it, as long as every report since names the cell fallen:
   somebody who stops or starts it by hand has the scout count anew. Deaths beyond that are of starts that began and died between two reports: runs with no
@@ -3007,7 +3010,10 @@ the command builders write as `--host` and every cell server of `cells/` binds),
 port of the caravan, its scout's. `CellDoorway::of(app, host, cell)` is the scout's address as its machine reported it
 (`agentUrl`), the fleet token's field, and the cell's name; `url(path)` is `<agentUrl>/api/cell/<cell><path>`, the scout's
 door, which hands the request to the cell on the loopback as it came and every byte after it both ways (the scout's
-`cells/door.rs`). Everything the controller asks a cell goes this way: the health and the `/props` the board's cell rows
+`cells/door.rs`). A question ends with its asker: the door sees that whoever asked has left whatever the cell does, over a long
+request the cell does not read too, and closes the cell's side half a second later (`cells/passage.rs`, issue #781). So nothing
+of the controller's may end its half of such a connection and go on waiting: it is answered only while it takes the answer.
+Everything the controller asks a cell goes this way: the health and the `/props` the board's cell rows
 read (`RemoteCells`), the voice and text questions of the Talk tab (`CellTalk`), and a live talk's WebSocket
 (`CellLive`). A machine that reported no scout address with its port has no way to its cells: a row then says its health is
 not known, never "down". Before, each of these asked `<machine ip>:<the cell's port>` straight over the network, and only

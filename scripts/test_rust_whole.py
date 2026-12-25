@@ -6,9 +6,9 @@ with stand-ins for the other two: what those comparisons cannot see is a seam be
 controller's library to the scout's cache byte for byte, a cell starts, a client's request goes through the entry to it and is written in the journal, and all of it goes away
 again. The card and the cell's server are stand-ins: scripts/test_rust_scout_conformance.py's. Nothing of the machine is touched but its processes.
 
-That is the main story. The others are of groups on demand on a machine with two cards, and all of them are told beside each other, each on a caravan of
-its own (scripts/_whole_stories.py, #759): nearly all of their minutes is waiting. CI tells three beside the main one; a desk's machine, which other
-desks load, one, as before #759.
+That is the main story. The others are of groups on demand on a machine with two cards, and one is of a model that hangs on a machine whose scout may hold few
+files (#781). All of them are told beside each other, each on a caravan of its own (scripts/_whole_stories.py, #759): nearly all of their minutes is waiting. CI
+tells three beside the main one; a desk's machine, which other desks load, one, as before #759.
 
 Run: python3 scripts/test_rust_whole.py [--beside N]    (after `cargo build --release -p proxy -p admin -p scout` in rust/)
 """
@@ -33,6 +33,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _contract import Contract  # noqa: E402
 from _ports import free_port  # noqa: E402
+from _whole_hung_model import HungModel  # noqa: E402
 from _whole_late_report import LateReport  # noqa: E402
 from _whole_own_line import OwnLineInAGroup  # noqa: E402
 from _whole_stories import Stories, Story  # noqa: E402
@@ -63,9 +64,11 @@ class Scout:
     #: The version llama.cpp's package pins: the folder a start names (`engineHome`).
     LLAMA_PIN = tomllib.loads((ROOT / "engines/llama-server/engine.toml").read_text(encoding="utf-8"))["source"]["git"]["tag"]
 
-    def __init__(self, base, program, host_id=None, *, two_cards=False):
+    def __init__(self, base, program, host_id=None, *, two_cards=False, files=None):
         self.base = base
         self.program = program
+        #: How many files it may hold; None: as many as this run may.
+        self.files = files
         self.port = free_port()
         self.stand_ins = StandIns(base / "stand-ins", two_cards=two_cards)
         # It listens where its command says, as llama-server does (`--host`): the controller writes the machine's loopback there, and reaches
@@ -88,6 +91,8 @@ class Scout:
         server = server.replace("                self.wfile.flush()\n", "                self.wfile.flush()\n                while os.path.exists(body.get(\"held\") or \"\"):\n                    time.sleep(0.05)\n", 1)
         if two_cards:
             server = GroupTransfer.instrument(server, base)
+        if files:
+            server = HungModel.instrument(server, base)
         self.stand_ins.write("llama-server", server)
         self.stand_ins.answers_help()
         self.cache = base / "cache"
@@ -119,7 +124,11 @@ class Scout:
         return env
 
     def start(self):
-        self.process = subprocess.Popen([str(self.program), "--config", str(self.config), "--state", str(self.base / "state.json")], cwd=self.base, env=self.env, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True)
+        command = [str(self.program), "--config", str(self.config), "--state", str(self.base / "state.json")]
+        if self.files:
+            # The soft limit, as the unit of a machine has it: what the scout starts may raise it for itself.
+            command = ["/bin/sh", "-c", 'ulimit -S -n "$0" && exec "$@"', str(self.files), *command]
+        self.process = subprocess.Popen(command, cwd=self.base, env=self.env, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True)
 
     def token(self):
         return json.loads(self.config.read_text()).get("controllerToken") or ""
@@ -1143,8 +1152,9 @@ def one_machine(base, found, check, its_cell_runs):
         caravan.stop()
 
 
-def two_card_stand(base, found, check, story):
-    """Lifecycle wrapper only. Whole owns the actors, the story owns the assertions and main checks for leaks."""
+def own_stand(base, found, check, story, **machine_of):
+    """Lifecycle wrapper only: a controller and a machine, `machine_of` what its scout is made with. Whole owns the actors, the story owns the
+    assertions and main checks for leaks."""
     library = base / "controller" / "data" / "models" / MODEL
     library.parent.mkdir(parents=True)
     library.write_bytes(MODEL_BYTES)
@@ -1154,11 +1164,11 @@ def two_card_stand(base, found, check, story):
         caravan.sign_in()
         machine = base / "machine"
         machine.mkdir()
-        scout = Scout(machine, found["scout"], host_id="hotel", two_cards=True)
+        scout = Scout(machine, found["scout"], host_id="hotel", **machine_of)
         try:
             if not until(lambda: listening(scout.port), 15):
-                raise AssertionError("the scout with two cards did not start")
-            Whole(caravan, scout, check).on_two_cards(story)
+                raise AssertionError(f"the scout of {machine_of} did not start")
+            story(Whole(caravan, scout, check))
         finally:
             scout.stop()
     finally:
@@ -1168,15 +1178,16 @@ def two_card_stand(base, found, check, story):
 def told(base, found, beside_at_once):
     """The stories of this test, each on a caravan of its own in a folder of its own under `base`, `beside_at_once` of them beside the main one."""
     def on_two_cards(name, story):
-        return Story(name, base / name, lambda folder, check: two_card_stand(folder, found, check, story))
+        return Story(name, base / name, lambda folder, check: own_stand(folder, found, check, lambda whole: whole.on_two_cards(story), two_cards=True))
 
     def late(enabled):
         return on_two_cards(f"late-{enabled}", lambda whole: LateReport(whole, MODEL, MODEL_BYTES, NAME).run(enabled))
 
+    hung = Story("hung-model", base / "hung-model", lambda folder, check: own_stand(folder, found, check, lambda whole: HungModel(whole, MODEL).run(), files=HungModel.FILES))
     stories = Stories(
         Story("main", base / "main", lambda folder, check: one_machine(folder, found, check, stories.begin)),
         beside=[on_two_cards("own-line", lambda whole: OwnLineInAGroup(whole).run())],
-        later=[on_two_cards("transfer", lambda whole: GroupTransfer(whole, MODEL, MODEL_BYTES, NAME).run()), late(False), late(True)],
+        later=[on_two_cards("transfer", lambda whole: GroupTransfer(whole, MODEL, MODEL_BYTES, NAME).run()), late(False), late(True), hung],
         beside_at_once=beside_at_once)
     return stories
 
@@ -1213,7 +1224,8 @@ def main():
     if failed:
         raise SystemExit(f"rust whole: not passed: {', '.join(failed)}")
     print("rust whole: ok, a machine, a model, a cell and a client's request, in Rust from end to end, and a scout that takes a new release from the board "
-          "and from the controller by itself when it changed, and restarts only once a stream through its entry is answered whole")
+          "and from the controller by itself when it changed, and restarts only once a stream through its entry is answered whole; a model that hangs takes nothing "
+          "from the other models of its machine")
     return 0
 
 

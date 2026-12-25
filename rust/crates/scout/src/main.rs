@@ -72,12 +72,12 @@ fn main() -> ExitCode {
         }
     };
     Log::line(&format!("caravan-scout on {} listening on http://{host}:{port}", Host::short_name()));
-    match Api::new(Arc::clone(&scout)) {
-        Ok(api) => Arc::new(api).serve(&listener),
+    let api = match Api::new(Arc::clone(&scout)) {
+        Ok(api) => Arc::new(api),
         Err(error) => {
             Log::line(&format!("the scout did not start: {error}"));
             return ExitCode::FAILURE;
         }
-    }
-    ExitCode::SUCCESS
+    };
+    api.serve(&listener)
 }

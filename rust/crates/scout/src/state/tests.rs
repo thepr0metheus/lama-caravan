@@ -71,7 +71,7 @@ fn a_state_that_does_not_read_is_kept_beside_and_never_written_over() {
 fn a_disk_that_fails_for_a_moment_is_asked_again() {
     let (folder, path) = written("moment", WHOLE);
     let (disk, clock) = (HandDisk { failures: Cell::new(3), ..HandDisk::default() }, HandClock::at(7));
-    let state = ScoutState::open_on(&disk, &path, clock.as_ref());
+    let state = ScoutState::open_on(&disk, &path, clock.clone());
     assert_eq!(state.get("cells"), Some(json!({"c1": {"port": 22011}})), "the cells are not forgotten for an error that passed");
     assert_eq!(files(&folder), ["state.json"]);
     assert_eq!(clock.monotonic(), 13.0, "three rests of two seconds");
@@ -81,7 +81,7 @@ fn a_disk_that_fails_for_a_moment_is_asked_again() {
 fn a_file_the_disk_never_gives_is_put_aside_after_ten_seconds() {
     let (folder, path) = written("lost", WHOLE);
     let (disk, clock) = (HandDisk { failures: Cell::new(u32::MAX), ..HandDisk::default() }, HandClock::at(7));
-    let state = ScoutState::open_on(&disk, &path, clock.as_ref());
+    let state = ScoutState::open_on(&disk, &path, clock.clone());
     assert_eq!(state.get("cells"), None);
     assert_eq!(clock.monotonic(), 17.0, "tried for so long, and no longer");
     assert_eq!(std::fs::read_to_string(folder.path.join("state.json.unread")).unwrap(), WHOLE, "it may yet read on another day");
@@ -92,8 +92,8 @@ fn a_file_the_disk_never_gives_is_put_aside_after_ten_seconds() {
 fn a_text_that_does_not_read_is_not_waited_for_nor_is_a_file_that_is_not_there() {
     let (folder, path) = written("at-once", "{");
     let (disk, clock) = (HandDisk::default(), HandClock::at(7));
-    ScoutState::open_on(&disk, &path, clock.as_ref());
-    ScoutState::open_on(&disk, &folder.path.join("never.json"), clock.as_ref());
+    ScoutState::open_on(&disk, &path, clock.clone());
+    ScoutState::open_on(&disk, &folder.path.join("never.json"), clock.clone());
     assert_eq!(clock.monotonic(), 7.0);
     assert_eq!(files(&folder), ["state.json.unread"], "a first start has nothing to put aside");
 }
@@ -101,10 +101,64 @@ fn a_text_that_does_not_read_is_not_waited_for_nor_is_a_file_that_is_not_there()
 #[test]
 fn a_file_that_cannot_be_put_aside_is_not_written_over() {
     let (folder, path) = written("fixed", "{");
-    let state = ScoutState::open_on(&HandDisk { is_fixed: true, ..HandDisk::default() }, &path, HandClock::at(7).as_ref());
+    let state = ScoutState::open_on(&HandDisk { is_fixed: true, ..HandDisk::default() }, &path, HandClock::at(7));
     state.change(|doc| doc.insert("cells".into(), json!({"c2": {}})));
     assert_eq!(state.get("cells"), Some(json!({"c2": {}})), "the run has its state all the same");
     assert_eq!((files(&folder), std::fs::read_to_string(&path).unwrap()), (vec!["state.json".to_string()], "{".to_string()));
+}
+
+/// Issue #781: a scout with no file left cannot write its state, and its cells start and stop meanwhile.
+#[test]
+fn what_the_disk_would_not_take_is_in_the_file_with_the_next_save_it_takes() {
+    let (folder, path) = written("refused", WHOLE);
+    let clock = HandClock::at(7);
+    let state = ScoutState::open_on(&SystemDisk, &path, clock.clone());
+    let holds = |key: &str, value: Value| state.change(|doc| drop(doc.insert(key.into(), value)));
+    // A folder in the file's place: every save is refused.
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    holds("cells", json!({"c1": {"port": 22011}, "c2": {"port": 22012}}));
+    holds("stopped", json!(["c3"]));
+    assert!(state.refusals.lock().unwrap().is_told, "the log has it");
+    assert_eq!(state.get("stopped"), Some(json!(["c3"])), "the run knows it all the same");
+    assert_eq!(files(&folder), ["state.json"], "and leaves nothing of a refused save beside the file");
+
+    std::fs::remove_dir(&path).unwrap();
+    clock.pass(60);
+    // The next beat, a minute later at the most, is a save too.
+    holds("heartbeat", json!({"state": "ok"}));
+    let next = ScoutState::load(&path, 8);
+    let known = (next.get("cells"), next.get("stopped"));
+    assert_eq!(known, (Some(json!({"c1": {"port": 22011}, "c2": {"port": 22012}})), Some(json!(["c3"]))));
+    assert!(!state.refusals.lock().unwrap().is_told, "the log has that too");
+}
+
+/// Issue #781: a scout with a file or two left has a save refused and the next one taken, over and over. On a stand its log had eighteen lines of
+/// that in three minutes.
+#[test]
+fn saves_refused_and_taken_by_turns_are_one_line_a_minute_and_the_last_line_is_true() {
+    let refused = || Err(io::Error::from_raw_os_error(24));
+    let said = |outcomes: &dyn Fn(u32) -> io::Result<()>| {
+        let mut refusals = Refusals::default();
+        let heard = |second: u32| refusals.words(&outcomes(second), f64::from(second)).map(|words| (second, words));
+        (0..=300).step_by(5).filter_map(heard).collect::<Vec<_>>()
+    };
+    let lines = |said: &[(u32, String)]| said.iter().map(|(at, words)| (*at, words.contains("not saved"))).collect::<Vec<_>>();
+
+    let by_turns = said(&|second| if second % 10 == 0 { refused() } else { Ok(()) });
+    assert_eq!(lines(&by_turns), [(0, true), (65, false), (130, true), (195, false), (260, true)]);
+    let taken = |refused: u32| format!("[state] saved, after {refused} saves that were refused");
+    assert_eq!((&by_turns[1].1, &by_turns[3].1), (&taken(7), &taken(13)), "each counts from the one before it");
+
+    let once = said(&|second| if second == 100 { refused() } else { Ok(()) });
+    assert_eq!(lines(&once), [(100, true), (160, false)], "the last line is that it is saved");
+
+    let (row, never) = (said(&|_| refused()), said(&|_| Ok(())));
+    assert_eq!(
+        (lines(&row), never),
+        (vec![(0, true)], Vec::new()),
+        "a row of refusals is one line, and saves that are taken are none"
+    );
 }
 
 /// Where the models lie is known to the next scout by the file alone: this run may not know better than the file.
@@ -134,7 +188,7 @@ fn what_the_next_scout_leans_on_changes_only_when_it_is_written_down() {
 #[test]
 fn a_run_that_keeps_its_state_in_memory_alone_can_promise_the_next_one_nothing() {
     let (_folder, path) = written("unsettled", "{");
-    let state = ScoutState::open_on(&HandDisk { is_fixed: true, ..HandDisk::default() }, &path, HandClock::at(7).as_ref());
+    let state = ScoutState::open_on(&HandDisk { is_fixed: true, ..HandDisk::default() }, &path, HandClock::at(7));
     let refused = state.settle(|doc| drop(doc.insert("cacheDir".into(), json!("/mnt/one")))).unwrap_err();
     assert!(refused.message.contains("in memory alone"), "{refused:?}");
     assert_eq!((state.get("cacheDir"), std::fs::read_to_string(&path).unwrap()), (None, "{".to_string()));

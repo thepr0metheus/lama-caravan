@@ -44,7 +44,8 @@ impl<'app> MachineRuns<'app> {
         Self { app, journal: RunJournal::of(app), now }
     }
 
-    /// Follows `report` of machine `host`, and answers what became of the runs it names and of the ones it does not name any more. The document is
+    /// Follows `report` of machine `host`, and answers what became of the runs it names and of the ones it does not name any more. Its starts are
+    /// held to the ones of before already (`HostReport::steady`): a start that a late report puts later is another run here. The document is
     /// asked first and let go: the record of runs has a lock of its own, and neither is ever taken under the other. So this is not to be called
     /// under the document's lock. Refused in the last moment of this controller, once its journal is closed: the next one asks every machine as it starts.
     pub fn follow(&self, host: &str, report: &Value) -> Result<Followed, AppError> {

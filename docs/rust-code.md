@@ -255,14 +255,19 @@ Each run gives its controller an entry port of its own and a range of cell ports
 against other processes (`PortBlock` in `scripts/_ports.py`), so two sessions on one Mac may run
 them at once.
 
-`test_rust_whole.py` tells five stories, each on a caravan of its own, and nearly all of their time is
+`test_rust_whole.py` tells six stories, each on a caravan of its own, and nearly all of their time is
 waiting: a machine's beat, a group's minute, a report that comes late. So they are told beside each
 other (`scripts/_whole_stories.py`, #759). The CI job tells three beside the main one
-(`--beside 3`). A desk's Mac, which other desks load, tells one by default, as before. Three of the
+(`--beside 3`). A desk's Mac, which other desks load, tells one by default, as before. Four of the
 stories wait until the main one has a machine, a model and a running cell: without those none of them
 can pass, and the main one's own words say what is broken. A story that never began counts as not
 passed, whatever the main one came to. The log keeps the order of the stories, and the ends of the
 programs' logs stand with the story that failed.
+
+One of the six is of a model that hangs (`scripts/_whole_hung_model.py`, #781). Its scout may hold 100
+files. Four askers ask that model again and again and leave, and the board's page is open. The model
+beside it must answer all the while, and the board's Stop must stop the one that hangs. Then silent
+connections take every file, and the scout says so once and spends no processor on it.
 
 A comparison sees only what it was asked. So a rule that can lose data has a permanent test beside
 its code, and every such test has been seen to go red on a broken copy of the rule.
