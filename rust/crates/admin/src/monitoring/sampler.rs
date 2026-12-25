@@ -146,12 +146,12 @@ impl<'app> MonitorSampler<'app> {
         let now = self.app.now();
         let payload =
             std::fs::read(&self.app.paths.monitor_history_file).ok().and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
+        let (interval, retention) = (self.app.paths.monitor_sample_interval, self.retention_seconds() as f64);
         let mut book = self.app.monitor.held.lock().unwrap_or_else(PoisonError::into_inner);
         book.last_persist = now;
         let Some(payload) = payload else {
             return;
         };
-        let (interval, retention) = (self.app.paths.monitor_sample_interval, self.retention_seconds() as f64);
         for point in HistoryFile::read(&payload, now, interval, retention) {
             book.history.push_back(Self::slim_sample(&point));
         }

@@ -214,6 +214,7 @@ impl<'app> OnDemandGroups<'app> {
     fn answer(&self, group: &OnDemandGroup) -> Result<Value, AppError> {
         let fields = AssemblyFields::read(&self.app.runners)?;
         let swaps = self.app.on_demand.swaps().clone();
+        let demand = demand::ProxyDemand::of(self.app).read();
         let shown = self.app.admin.read(|doc| {
             let rules = GroupRules::of(self.app, doc);
             let groups = rules.kept.groups();
@@ -223,7 +224,7 @@ impl<'app> OnDemandGroups<'app> {
                 .filter(|other| other.host == group.host && other.id != group.id);
             let views = Self::showing_views(&rules, &fields, neighbours);
             let view = GroupView::of(&rules, &fields, group.clone());
-            self.shown(&rules, &fields, &view, &views, &swaps, false)
+            Self::shown(&rules, &fields, &view, &views, &swaps, demand.as_ref(), false)
         });
         Ok(json!({"ok": true, "group": shown}))
     }

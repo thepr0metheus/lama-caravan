@@ -1,5 +1,66 @@
 //! The same inbound message before, during and after an engine restart (#767).
 use super::*;
+use crate::fleet::engine_moves::EngineMoves;
+
+impl Stand {
+    /// Start the list inside the card check. When the list asks for the messages, the check asks for the document.
+    fn list_during_talk(&self, queued: bool) {
+        const LIMIT: Duration = Duration::from_secs(3);
+        self.proxy(&[]);
+        let app = Arc::clone(&self.app);
+        let (done, finished) = std::sync::mpsc::channel();
+        let talk = std::thread::spawn(move || {
+            let pages = &app.on_demand.pages;
+            let (listing, asked) = std::sync::mpsc::channel();
+            pages.before_demand.set(listing).unwrap();
+            let mut list = None;
+            let open = || {
+                let reader = Arc::clone(&app);
+                list = Some(std::thread::spawn(move || OnDemandGroups::of(&reader).list("").unwrap()));
+                asked.recv_timeout(LIMIT).expect("the list must read the page queue");
+                !EngineMoves::of(&app).held(ON)
+            };
+            if queued {
+                let id = pages.keep(ON, json!({}), app.now()).unwrap();
+                assert!(pages.take(&app.clock, &id, open).is_some());
+            } else {
+                assert!(PageTalk::of(&app).register(ON, open).unwrap().is_some());
+            }
+            assert_eq!(list.unwrap().join().unwrap()["groups"].as_array().unwrap().len(), 1);
+            done.send(()).unwrap();
+        });
+        finished.recv_timeout(LIMIT).expect("group list and page answer must not wait for each other's locks");
+        talk.join().unwrap();
+    }
+}
+
+#[test]
+fn group_list_during_take() {
+    Stand::new("list-take").list_during_talk(true);
+}
+
+#[test]
+fn group_list_during_begin() {
+    Stand::new("list-begin").list_during_talk(false);
+}
+
+#[test]
+fn group_list_reads_the_page_queue_once_for_two_groups() {
+    let (page, _, _) = Page::of_two_cards("list-once");
+    let app = &page.stand.app;
+    let (listing, asked) = std::sync::mpsc::channel();
+    app.on_demand.pages.before_demand.set(listing).unwrap();
+    let list = OnDemandGroups::of(app).list_with_transfers("").unwrap();
+    assert_eq!(list["groups"].as_array().unwrap().len(), 2);
+    assert_eq!(asked.try_iter().count(), 1);
+}
+
+#[test]
+#[should_panic(expected = "PageMessages.kept under admin.json")]
+fn page_queue_under_the_document_is_refused_even_without_a_race() {
+    let stand = Stand::new("page-order");
+    stand.app.admin.saving(|_| stand.app.on_demand.pages.demand());
+}
 
 impl Page {
     fn moving(&self, phase: &str) {

@@ -162,6 +162,8 @@ impl Kept {
 #[derive(Default)]
 pub struct PageMessages {
     kept: Mutex<Kept>,
+    #[cfg(test)]
+    pub(super) before_demand: std::sync::OnceLock<std::sync::mpsc::Sender<()>>,
 }
 
 impl PageMessages {
@@ -176,6 +178,8 @@ impl PageMessages {
     const KEPT_SECONDS: f64 = 3_600.0;
 
     fn kept(&self) -> MutexGuard<'_, Kept> {
+        #[cfg(test)]
+        crate::tests::DocumentHeld::forbid("PageMessages.kept");
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -277,6 +281,10 @@ impl PageMessages {
 
     /// What the pages ask of each assembly: the messages that wait for it, its answers under way, and when the last one ended.
     pub fn demand(&self) -> BTreeMap<String, OutputDemand> {
+        #[cfg(test)]
+        if let Some(listing) = self.before_demand.get() {
+            assert!(listing.send(()).is_ok());
+        }
         let kept = self.kept();
         let mut demand = kept.talks.clone();
         for message in kept.messages.values().filter(|message| message.waits()) {

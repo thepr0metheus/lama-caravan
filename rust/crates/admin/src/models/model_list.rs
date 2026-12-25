@@ -51,6 +51,8 @@ impl<'app> ModelList<'app> {
 
     /// The rows. The first walk is waited for; after it a walk under way leaves the last list to answer.
     pub fn rows(&self) -> Arc<Vec<Value>> {
+        #[cfg(test)]
+        crate::tests::DocumentHeld::forbid("ModelListMemory.walking");
         let memory = &self.app.model_list;
         match self.held() {
             Some((rows, at)) if self.app.now() - at < Self::TTL => rows,

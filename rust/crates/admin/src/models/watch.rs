@@ -279,6 +279,8 @@ impl<'app> ModelWatch<'app> {
     pub fn board_opened(&self) -> Value {
         let now = self.app.now_whole();
         let today = LocalTime::of(now).map_or_else(String::new, |local| local.date());
+        #[cfg(test)]
+        crate::tests::DocumentHeld::forbid("WatchMemory.running");
         let mut running = self.app.watch_memory.running.lock().unwrap_or_else(PoisonError::into_inner);
         let settings = self.settings();
         if settings.get("check") != Some(&json!(true)) {

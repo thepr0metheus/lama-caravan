@@ -109,10 +109,19 @@ impl Store {
         &self.path
     }
 
-    fn locked(&self) -> MutexGuard<'_, Document> {
+    fn locked(&self) -> impl std::ops::DerefMut<Target = Document> + '_ {
         #[cfg(test)]
         crate::tests::RightsHeld::assert_none();
-        self.doc.lock().unwrap_or_else(PoisonError::into_inner)
+        let doc = self.doc.lock().unwrap_or_else(PoisonError::into_inner);
+        #[cfg(test)]
+        let doc = crate::tests::DocumentHeld::new(doc);
+        doc
+    }
+
+    fn writer(&self) -> MutexGuard<'_, Option<String>> {
+        #[cfg(test)]
+        crate::tests::DocumentHeld::forbid("Store.held");
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// A look at the document.
@@ -175,7 +184,7 @@ impl Store {
         shape: impl FnOnce(&mut Document),
         publish: impl FnOnce(&R),
     ) -> Result<R, CommitError> {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = self.writer();
         let mut doc = self.locked();
         let mut candidate = doc.clone();
         let result = edit(&mut candidate).map_err(CommitError::Rejected)?;
@@ -192,7 +201,7 @@ impl Store {
     /// The document on disk as `shaped` makes it of a copy, unless the file holds that very text already; whether it wrote. Indented
     /// because this file is read and hand-edited during incidents. A write that fails leaves the change waiting for the next one.
     pub fn keep(&self, shaped: impl FnOnce(&mut Document)) -> std::io::Result<bool> {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = self.writer();
         let doc = {
             let doc = self.locked();
             self.touched.store(false, Ordering::SeqCst);
@@ -213,7 +222,7 @@ impl Store {
     /// The file replaced by `text`, as a settings import brings it, and the document by what it says, in the writers' turn: no write of
     /// the document as it was can come between the two and undo the import.
     pub fn replace(&self, text: &str) -> std::io::Result<()> {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = self.writer();
         self.write(text)?;
         let (fresh, written) = Self::read_file(&self.path);
         let mut doc = self.locked();

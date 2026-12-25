@@ -122,6 +122,8 @@ impl OnDemandMemory {
 
     /// Serializes the switch's passes with changes to the groups and their membership.
     pub(crate) fn membership(&self) -> MutexGuard<'_, ()> {
+        #[cfg(test)]
+        crate::tests::DocumentHeld::forbid("OnDemandMemory.membership");
         self.membership.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

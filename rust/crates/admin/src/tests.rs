@@ -52,8 +52,45 @@ pub fn put_down(path: &Path, document: &Value) {
 }
 
 thread_local! {
+    static DOCUMENTS: Cell<usize> = const { Cell::new(0) };
     static RIGHTS_HELD: Cell<bool> = const { Cell::new(false) };
     static BEFORE_A_CHANGE: Cell<Option<Box<dyn FnMut() -> bool>>> = const { Cell::new(None) };
+}
+
+/// The document guard itself carries the count, including through publication and unwinding.
+pub struct DocumentHeld<'a>(std::sync::MutexGuard<'a, crate::store::base::Document>);
+
+impl<'a> DocumentHeld<'a> {
+    /// Every door of the settings store goes through Store::locked.
+    pub fn new(doc: std::sync::MutexGuard<'a, crate::store::base::Document>) -> Self {
+        DOCUMENTS.set(DOCUMENTS.get() + 1);
+        Self(doc)
+    }
+
+    /// A thread holding this lock can need the document. Never wait for it inside the document.
+    #[track_caller]
+    pub fn forbid(lock: &str) {
+        assert!(DOCUMENTS.get() == 0, "{lock} under admin.json: take it before the document to avoid deadlock");
+    }
+}
+
+impl std::ops::Deref for DocumentHeld<'_> {
+    type Target = crate::store::base::Document;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for DocumentHeld<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl Drop for DocumentHeld<'_> {
+    fn drop(&mut self) {
+        DOCUMENTS.set(DOCUMENTS.get() - 1);
+    }
 }
 
 /// The order of two locks: `admin.json` first, the agents' rights second. An agent's read of the settings takes them so. A download took them the

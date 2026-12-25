@@ -7,7 +7,7 @@ use super::OnDemandGroups;
 use super::admission::GroupRules;
 use super::beside::MachineStarts;
 use super::course::Goes;
-use super::demand::ProxyDemand;
+use super::demand::Demand;
 use super::switch::{GroupSwap, Lane, OnDemandSwitch, SwapPhase};
 use super::transfer::TransferPlan;
 use super::view::{CellView, GroupView, ReportedRun};
@@ -145,8 +145,13 @@ impl OnDemandSwitch<'_> {
     /// The swaps of the group's cards and each assembly's queue, as the API says them: `(switch, cells)` — `cells` by the cell's id. The
     /// fields of `switch` itself are those of the group's first card, which a group of one card says whole: the screen of #304 reads
     /// them; `lanes` says every card.
-    pub(super) fn said(&self, view: &GroupView, swap: &GroupSwap, beside: &MachineStarts) -> (Value, BTreeMap<String, Value>) {
-        let demand = ProxyDemand::of(self.app).read();
+    fn said(
+        &self,
+        view: &GroupView,
+        swap: &GroupSwap,
+        beside: &MachineStarts,
+        demand: Option<&Demand>,
+    ) -> (Value, BTreeMap<String, Value>) {
         let lanes: Vec<Value> = view
             .group
             .cards()
@@ -164,7 +169,7 @@ impl OnDemandSwitch<'_> {
         rules::Coerce::put(&mut switch, "history", json!(swap.history));
         let now = self.app.now();
         let heard = GroupView::current_report(self.app, view.reported_at, now);
-        let line = Line { view, swap, demand: demand.as_ref(), beside, heard, now };
+        let line = Line { view, swap, demand, beside, heard, now };
         let cells = view.cells.iter().map(|cell| (cell.cell.clone(), Self::cell_said(cell, &line))).collect();
         (switch, cells)
     }
@@ -233,19 +238,19 @@ impl OnDemandGroups<'_> {
     /// there are any (issue #763). And whether the add would take each assembly of its machine outside it, before any transfer (`admits`, issue
     /// #454).
     pub(super) fn shown(
-        &self,
         rules: &GroupRules<'_, '_>,
         fields: &AssemblyFields,
         view: &GroupView,
         views: &[GroupView],
         swaps: &BTreeMap<String, GroupSwap>,
+        demand: Option<&Demand>,
         transfers: bool,
     ) -> Value {
         let group = &view.group;
         let beside = MachineStarts::of(views, view, swaps);
         let empty = GroupSwap::default();
         let swap = swaps.get(&group.id).unwrap_or(&empty);
-        let (switch, said) = OnDemandSwitch::of(self.app).said(view, swap, &beside);
+        let (switch, said) = OnDemandSwitch::of(rules.app).said(view, swap, &beside, demand);
         let cells: Vec<Value> = group
             .cells
             .iter()

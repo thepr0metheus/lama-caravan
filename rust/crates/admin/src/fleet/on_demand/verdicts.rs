@@ -7,6 +7,7 @@
 
 use super::OnDemandGroups;
 use super::admission::{GroupRules, Kept};
+use super::demand::ProxyDemand;
 use super::placement::CardRoom;
 use super::switch::GroupSwap;
 use super::transfer::Admission;
@@ -94,6 +95,8 @@ impl OnDemandGroups<'_> {
     pub(super) fn listing(&self, host: &str, transfers: bool) -> Result<Value, AppError> {
         let fields = AssemblyFields::read(&self.app.runners)?;
         let host = HostIds::canonical(host);
+        // PageMessages::take checks the engine under its lock. Read the queue once, before taking the document it needs.
+        let demand = ProxyDemand::of(self.app).read();
         let groups: Vec<Value> = self.app.admin.read(|doc| {
             let swaps = self.app.on_demand.swaps().clone();
             let rules = GroupRules::of(self.app, doc);
@@ -110,7 +113,7 @@ impl OnDemandGroups<'_> {
                     Ok(group) => views
                         .iter()
                         .find(|view| view.group.id == group.id)
-                        .map(|view| self.shown(&rules, &fields, view, &views, &swaps, transfers)),
+                        .map(|view| Self::shown(&rules, &fields, view, &views, &swaps, demand.as_ref(), transfers)),
                     Err(why) => Some(rules.kept.unread(id, why)),
                 })
                 .collect()
