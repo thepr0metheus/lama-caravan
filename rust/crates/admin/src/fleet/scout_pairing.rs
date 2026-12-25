@@ -2,7 +2,7 @@
 
 use super::gpu_driver::DriverSwitches;
 use super::machine_settings::MachineSettings;
-use super::scout::ScoutAuth;
+use super::scout::{ScoutAuth, ScoutCall};
 use crate::app::App;
 use crate::store::topology::Topology;
 use plumbing::http_client::HttpError;
@@ -165,13 +165,19 @@ impl<'app> ScoutPairing<'app> {
         Ok(info)
     }
 
-    fn post(&self, url: &str, payload: &Value, timeout: u64) -> Result<Value, HttpError> {
+    fn pair(&self, url: &str, payload: &Value) -> Result<Value, HttpError> {
         let mut fields = vec![("Content-Type", "application/json".to_string())];
         fields.extend(ScoutAuth::fields(self.app));
         let raw = self
             .app
             .http
-            .ask("POST", url, &fields, PythonJson::spaced(payload).as_bytes(), Duration::from_secs(timeout))?
+            .ask(
+                "POST",
+                &format!("{url}/api/controller-url"),
+                &fields,
+                PythonJson::spaced(payload).as_bytes(),
+                Duration::from_secs(20),
+            )?
             .text(1 << 20)?;
         if raw.is_empty() {
             return Ok(json!({"ok": true}));
@@ -190,7 +196,7 @@ impl<'app> ScoutPairing<'app> {
             .map_or_else(String::new, |(_, token)| token);
         // Read before the scout is told anything: its first report writes its own settings over them, and a new scout's are the defaults.
         let kept = MachineSettings::of(self.app).kept(&Coerce::text(info.get("hostId")));
-        let answer = self.post(&format!("{url}/api/controller-url"), &json!({"url": controller, "token": token}), 20).map_err(|failure| match &failure {
+        let answer = self.pair(&url, &json!({"url": controller, "token": token})).map_err(|failure| match &failure {
             HttpError::Status(401, _) => AppError::with_status(
                 format!("the scout at {url} is paired with another controller (it holds a different fleet token) — take it off there first, or on that machine run ~/caravan-scout/current/scripts/uninstall.sh, then the command of ＋ Add scout"),
                 409,
@@ -244,19 +250,16 @@ impl<'app> ScoutPairing<'app> {
         }
         let host = self.app.admin.change(|doc| Topology::of(doc).hosts().get(host_id).cloned());
         let host = host.ok_or_else(|| AppError::with_status(format!("host not found: {host_id}"), 404))?;
-        let agent_url = Coerce::text(host.get("agentUrl")).trim_end_matches('/').to_string();
-        let mut unpaired = false;
-        if !agent_url.is_empty() {
-            match self.post(&format!("{agent_url}/api/unpair"), &json!({}), 10) {
-                Ok(_) => unpaired = true,
-                Err(HttpError::Status(404, _)) => {}
-                Err(failure @ HttpError::Status(..)) => {
-                    return Err(AppError::with_status(
-                        format!("the scout of {host_id} refused to let go: {}", Self::words(&failure)),
-                        502,
-                    ));
+        let mut answer = json!({"ok": true, "hostId": host_id, "unpaired": false});
+        if let Ok(scout) = ScoutCall::at(self.app, host_id.to_string(), &host) {
+            match scout.unpair() {
+                Ok(unpaired) => Coerce::put(&mut answer, "unpaired", json!(unpaired)),
+                Err(why) if ScoutCall::wrong_machine(&why) => {
+                    if let Some(other) = why.said.as_ref().and_then(|said| said.params.get("other")) {
+                        Coerce::put(&mut answer, "otherMachine", json!(other));
+                    }
                 }
-                Err(_) => {}
+                Err(why) => return Err(why),
             }
         }
         // Asked for before the record goes: by it the controller's own machine is known, and where its switches are kept.
@@ -265,7 +268,7 @@ impl<'app> ScoutPairing<'app> {
             Topology::of(doc).hosts().shift_remove(host_id);
             switches.forget(doc);
         });
-        Ok(json!({"ok": true, "hostId": host_id, "unpaired": unpaired}))
+        Ok(answer)
     }
 }
 

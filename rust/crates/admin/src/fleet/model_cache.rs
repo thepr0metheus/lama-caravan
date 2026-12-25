@@ -1,7 +1,5 @@
 //! Requests to a machine’s model shelves. Reports live in facts and group reservations in copies.
-use super::machine_models::MachineModels;
-use super::scout::ScoutCall;
-use super::start::ScoutVersion;
+use super::{machine_models::MachineModels, scout::ScoutCall, start::ScoutVersion};
 use crate::app::App;
 use crate::domain::host::HostRecord;
 use crate::store::topology::Topology;
@@ -283,11 +281,15 @@ impl<'app> ModelCache<'app> {
         }
     }
 
+    fn can_choose_disk(scout: &ScoutCall<'_>) -> Result<bool, AppError> {
+        let facts = scout.read_if_known("/api/llama-node/cache", 10)?.unwrap_or(Value::Null);
+        Ok(facts.get("ok") == Some(&Value::Bool(true)) && facts.get("reserveBytes").and_then(Value::as_u64).is_some())
+    }
+
     /// A read-only estimate. Do not call asked or refresh: both persist a new machine record.
     fn preview(&self, host: &str, body: &Value) -> Result<Value, AppError> {
         let scout = ScoutCall::of_host(self.app, host)?;
-        let facts = scout.read("/api/llama-node/cache", 10);
-        if facts.get("ok") != Some(&Value::Bool(true)) || facts.get("reserveBytes").and_then(Value::as_u64).is_none() {
+        if !Self::can_choose_disk(&scout)? {
             return Err(AppError::with_status("model disk preview unavailable", 409));
         }
         let request = json!({"how":"preview", "path":body.get("path"), "shelf":body.get("shelf"),
@@ -298,7 +300,7 @@ impl<'app> ModelCache<'app> {
     /// A joint disk selection or the legacy folder operation.
     pub fn work(&self, host_id: &str, path: Option<&Value>, how: Option<&Value>) -> Result<Value, AppError> {
         let how = if how.and_then(Value::as_str) == Some("disk") {
-            if self.refresh(host_id).get("reserveBytes").is_none() {
+            if !Self::can_choose_disk(&ScoutCall::of_host(self.app, host_id)?)? {
                 return Err(AppError::with_status("update the scout before choosing a model disk", 409));
             }
             "disk"
@@ -383,8 +385,7 @@ impl<'app> ModelCache<'app> {
         let Ok(scout) = ScoutCall::of_host(self.app, host_id) else {
             return Value::Null;
         };
-        let said = scout.read("/api/llama-node/cache", 10);
-        let facts = if Coerce::truthy(said.get("ok")) { ModelCacheFacts::clean(Some(&said)) } else { None };
+        let facts = ModelCacheFacts::read(&scout);
         if let Some(facts) = &facts {
             self.app.admin.saving(|doc| {
                 if let Some(host) = Topology::of(doc).hosts().get_mut(host_id) {

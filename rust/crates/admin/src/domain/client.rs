@@ -13,7 +13,7 @@ impl FleetClient {
     /// The client's id, or a refusal. Slots are addressed as "<hostId>:<port>": a client under the controller's name would write straight into its namespace, and two different cells would land under one key. The comparison ignores case ON PURPOSE: a fleet where two spellings of one name both live is a trap.
     pub fn validate_id(host_id: Option<&Value>) -> Result<String, AppError> {
         let said = if Coerce::truthy(host_id) { Coerce::stripped(host_id) } else { String::new() };
-        let id = Coerce::first_letters(&said, 120).to_string();
+        let id = rules::ScoutTarget::id(&said).to_string();
         if id.is_empty() {
             return Err(AppError::new("host.id is required"));
         }

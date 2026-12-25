@@ -22,7 +22,7 @@ fn nobody_starts_on_the_card_of_an_assembly_that_leaves_before_it_stopped() {
     let (asked, stopping) = mpsc::channel();
     let (let_stop, stopped) = mpsc::channel::<()>();
     let (asked, stopped) = (Mutex::new(asked), Mutex::new(stopped));
-    let scout = StandIn::serving_at_once(move |request| {
+    let scout = StandIn::scout("hotel", move |request| {
         if !request.starts_with("POST /api/llama-node/stop") {
             return StandIn::answer("404 Not Found", "", b"nothing here");
         }

@@ -122,6 +122,9 @@ impl ModelGc<'_> {
     /// `rows` of paths of this disk with who loses something when each goes, `referencedBy`, and who of them reads it now, `readBy`: what a
     /// page names before it deletes. By the rule the deletion itself goes by (`losing`), out of one reading of the saved cells.
     pub fn name_copies<'rows>(&self, rows: impl Iterator<Item = &'rows mut Value>) {
+        if self.app.admin.store().unread().is_some() {
+            return Self::unsay(rows);
+        }
         let found = self.references();
         let owners = Owners::of(&found);
         let running = self.running_owners(owners.all());
@@ -130,6 +133,16 @@ impl ModelGc<'_> {
             let read_by: Vec<&String> = by.intersection(&running).collect();
             Coerce::put(row, "referencedBy", json!(by));
             Coerce::put(row, "readBy", json!(read_by));
+        }
+    }
+
+    /// `rows` of a caravan that did not read its settings (`Store::unread`): who names a file is null, not known, and never nobody, for the cells
+    /// in memory are not the operator's. A page counts for unused what is said to be, `false`.
+    pub(super) fn unsay<'rows>(rows: impl Iterator<Item = &'rows mut Value>) {
+        for row in rows {
+            for word in ["referenced", "referencedBy", "readBy"] {
+                Coerce::put(row, word, Value::Null);
+            }
         }
     }
 

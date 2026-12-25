@@ -10,7 +10,8 @@ What is pinned:
      hint under the field and no words; an empty link asks nothing; an older answer never overwrites a newer one.
   4. EngineOffersWindow: the offers read by POST /api/engine-ids/commands/preview ({number, rowId, from: "offers"}); a ready row has a
      box, checked; a row the ID has already, of no command or refused has none and says why. «Принять» takes the checked rows with the
-     digest; a 409 reads the rows again and says the data changed; «Отклонить все» declines every waiting offer.
+     digest; a 409 reads the rows again and says the data changed, but the 409 of unread settings, which is said as it is; «Отклонить все»
+     declines every waiting offer.
   5. All six dictionaries carry every new key.
 
 Run: python3 scripts/test_js_engine_install.py
@@ -58,7 +59,7 @@ const call = async (path, opts = {}) => {
   if (typeof reply === 'function') return reply(opts.body);
   return reply ?? { ok: true };
 };
-const refusal = (status, message) => Object.assign(new Error(message), { status, data: { error: message } });
+const refusal = (status, message, more = {}) => Object.assign(new Error(message), { status, data: { error: message, ...more } });
 
 let admin = true;
 const ids = new EngineIds({ call, admin: () => admin });
@@ -263,6 +264,24 @@ calls.length = 0;
 await offers.take();
 assert.deepEqual(calls[0][2], { number: 'E34', rowId: 'r-34', from: 'offers', aliases: ['u-1', 'u-9'], digest: 'd-2' }, 'the next press takes what stands ticked, and nothing the person had emptied');
 assert.equal(offers.isOpen, false, 'a take done closes the window');
+
+// Settings that did not read refuse every change with a 409 too: it says nothing of the offers. Its words stand in the window, the rows are not read again and the
+// ticks are the person's.
+const unread = refusal(409, 'Караван не прочёл файл настроек admin.json', { key: 'settingsUnread', params: { file: 'admin.json', why: 'the file is empty' } });
+replies['/api/engine-ids/commands/take'] = replies['/api/engine-ids/offers/decline'] = () => { throw unread; };
+await offers.open('E34');
+offers.toggled({ dataset: { engineOffersAlias: 'u-2' }, checked: false });
+for (const act of ['take', 'decline']) {
+  calls.length = 0;
+  await offers[act]();
+  body = offers.bodyHtml();
+  assert.ok(offers.isOpen && body.includes('alias-refusal') && body.includes(unread.message), `${act}: the refusal is said in the window`);
+  assert.ok(!body.includes('data-t="engine-offers-changed"'), `${act}: and the data is not said to have changed`);
+  assert.ok(!calls.some(([path]) => path === '/api/engine-ids/commands/preview'), `${act}: nothing is read again`);
+  assert.ok(/type="checkbox"[^>]*checked/.test(line('u-1')) && !/type="checkbox"[^>]*checked/.test(line('u-2')), `${act}: the ticks stand`);
+}
+offers.close();
+replies['/api/engine-ids/commands/take'] = replies['/api/engine-ids/offers/decline'] = { ok: true, engineIds: LIST };
 
 await offers.open('E34');
 calls.length = 0;

@@ -282,16 +282,16 @@ pub enum NotTaken {
 }
 
 impl NotTaken {
-    /// The scout says it is busy for now: a cell on its way up, or a job of its own. Asked again later, it may take it.
-    pub fn busy(&self) -> bool {
-        matches!(self, Self::Scout(error) if error.status == 409)
+    /// Busy now, or an unanswered identity question before the hand-out. Never retry a wrong address.
+    pub fn retryable(&self) -> bool {
+        matches!(self, Self::Scout(error) if error.status == 409 || ScoutCall::unanswered(error))
     }
 
     /// The refusal as the board is answered: the controller's own as it is, the scout's as 502 with its words, as before it was told apart.
     pub fn answered(self) -> AppError {
         match self {
             Self::Controller(error) => error,
-            Self::Scout(error) => AppError::with_status(error.message, 502),
+            Self::Scout(error) => AppError { status: 502, ..error },
         }
     }
 

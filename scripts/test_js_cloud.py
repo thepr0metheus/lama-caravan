@@ -269,6 +269,12 @@ PINS = [
      "«＋ подписка» в блоке сразу ведёт к коду входа: учётка сохранена, код запрошен, окно ждёт код; имя — как у блока и плитки, "
      "«ChatGPT subscription 2» рядом с первой (до 1.3.494 — «OpenAI subscription 2»); "
      "«＋ ключ» открывает окно нового ключа; negative: для ключа ничего не сохранено и не запрошено до Save"),
+    # #769: the block's press is not awaited, and a refusal went to nobody: the window stood open and said nothing.
+    ("a_refused_connect_is_said", 'globalThis.__fetchReply["/api/cloud-accounts/save"] = { __status: 409, error: "the settings are not read" };',
+     '''await (async () => { await m.connectAccount("openai-subscription"); await settle();
+       return [toastText(), calls().map((c) => c.path), m.cloudAccountWindowState(st.ui.topologyCloudForm, null) === "waiting"]; })()''',
+     '["the settings are not read",["/api/cloud-accounts/save"],false]',
+     "«＋ подписка» отказано — видны слова отказа, код не запрошен, и окно его не ждёт"),
     ("window_says_plan_and_provider_word",
      '',
      '''(() => { us.subscriptionUsageCache.set("openai-subscription", { data: { ok: true, limits: [], planType: "plus" }, fetchedAt: 1, loading: false });

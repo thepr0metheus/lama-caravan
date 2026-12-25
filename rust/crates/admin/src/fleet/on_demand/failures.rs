@@ -5,7 +5,7 @@ use super::hands::ScoutHands;
 use super::placement::Choice;
 use super::switch::{GroupSwap, OnDemandMemory};
 use super::view::{CellView, GroupView};
-use rules::AfterFailure;
+use rules::{AfterFailure, AppError};
 use std::collections::BTreeMap;
 
 /// How a start came to nothing.
@@ -24,7 +24,7 @@ pub(super) enum Ended {
 /// A failed start or placement. The words stay visible after requests can queue again.
 #[derive(Debug, Clone)]
 pub struct StartFailure {
-    pub(super) words: String,
+    error: AppError,
     /// The second it came to nothing: what was before a build was put on another version says nothing of that one (#760).
     at: i64,
     ended: Ended,
@@ -37,6 +37,11 @@ pub struct StartFailure {
 }
 
 impl StartFailure {
+    /// A message and the group queue use the same key and names when the controller supplied them.
+    pub(super) fn keyed(&self) -> Option<serde_json::Value> {
+        self.error.said.as_ref().map(|_| self.error.answer())
+    }
+
     /// Whether a person stopped it as it loaded.
     pub(super) fn stopped(&self) -> bool {
         self.ended == Ended::Stopped
@@ -61,21 +66,21 @@ impl GroupSwap {
     const FELL_DELAY: f64 = 600.0;
 
     pub(crate) fn record_failure(&mut self, cell: &str, words: String, now: f64) {
-        self.keep_failure(cell, (Ended::Failed, words), None, now);
+        self.keep_failure(cell, (Ended::Failed, AppError::with_status(words, 503)), None, now);
     }
 
     /// The start of `cell` ended so, in these words.
-    pub(super) fn fail(&mut self, view: &GroupView, cell: &str, ended: Ended, words: String, now: f64) {
+    pub(super) fn fail(&mut self, view: &GroupView, cell: &str, ended: Ended, error: AppError, now: f64) {
         let settings = view.cell(cell).map(|cell| cell.settings.clone()).filter(|_| ended == Ended::FellAgain);
-        self.keep_failure(cell, (ended, words), settings, now);
+        self.keep_failure(cell, (ended, error), settings, now);
     }
 
-    fn keep_failure(&mut self, cell: &str, (ended, words): (Ended, String), fell_with: Option<String>, now: f64) {
+    fn keep_failure(&mut self, cell: &str, (ended, error): (Ended, AppError), fell_with: Option<String>, now: f64) {
         let unfit = self.failed.remove(cell).and_then(|before| before.unfit);
         let delay = if fell_with.is_some() { Self::FELL_DELAY } else { Self::RETRY_DELAY };
         self.failed.insert(
             cell.to_string(),
-            StartFailure { words, at: now as i64, ended, retry_at: (now + delay) as i64, fell_with, unfit },
+            StartFailure { error, at: now as i64, ended, retry_at: (now + delay) as i64, fell_with, unfit },
         );
     }
 
@@ -118,10 +123,10 @@ impl GroupSwap {
         let words = if barred {
             format!(
                 "{} — no other assembly leaves the card for it again with these settings: change them, or switch the group off and on",
-                failure.words
+                failure.error.message
             )
         } else {
-            failure.words.clone()
+            failure.error.message.clone()
         };
         let retry_at = (!barred).then_some(failure.retry_at);
         let said = retry_at.filter(|_| failure.ended == Ended::FellAgain);
@@ -150,7 +155,7 @@ impl GroupSwap {
     /// Prefer the switch's refusal. A repeated scout report does not make an older failed run new.
     pub(super) fn failure_words<'a>(&'a self, cell: &'a CellView) -> Option<&'a str> {
         if let Some(failure) = self.failed.get(&cell.cell) {
-            return Some(&failure.words);
+            return Some(&failure.error.message);
         }
         let (words, at) = cell.error.as_ref()?;
         let reset = self.failures_reset_at.max(self.cell_failure_reset_at.get(&cell.cell).copied());
@@ -183,7 +188,7 @@ impl OnDemandMemory {
     pub(crate) fn failures(&self) -> BTreeMap<String, (i64, String)> {
         let kept = self.swaps();
         let failed = kept.values().flat_map(|swap| &swap.failed).filter(|(_, failure)| !failure.stopped());
-        failed.map(|(cell, failure)| (cell.clone(), (failure.at, failure.words.clone()))).collect()
+        failed.map(|(cell, failure)| (cell.clone(), (failure.at, failure.error.message.clone()))).collect()
     }
 
     /// Changing the switch or the card gives all assemblies a fresh start.

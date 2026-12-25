@@ -4,6 +4,7 @@
 // something goes on by itself — a version is deleted, a moved build has not started yet — it is read again on a beat of its own.
 import { EngineAges } from "./engine-ages.js";
 import { PressAnswer } from "./press-answer.js";
+import { isConflict } from "./utils.js";
 
 export class EngineMoves {
   static PATH = "/api/engine-moves";
@@ -99,7 +100,7 @@ export class EngineMoves {
   async refuse(engine, error) {
     const answer = new PressAnswer({ error });
     this.answers.set(engine, answer); this.paint();
-    if (error.status === 409) await this.renew();
+    if (isConflict(error)) await this.renew();
     answer.settle(this.of(engine));
   }
 

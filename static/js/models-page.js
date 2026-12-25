@@ -339,13 +339,12 @@ function draw() {
   // A branch offers its folder while none of its files travel. A folder is a path the listings hold: "(root)" and "·", the tree's words
   // for no folder, never are, and a model's own folder offers none (RenameRule).
   const renameBranch = (trail) => (moves && moves.branch(trail) ? "" : renameOpen(trail, { folder: true }));
-  // What each filter keeps. "Unused" and "newer" are facts of this disk: a
-  // file only a library holds is used by nobody here and compared with
-  // nothing, and a file on its way is not here at all — none of the four
-  // filters speaks for it, so a narrowed list leaves it to the full one.
+  // What each filter keeps. "Unused" and "newer" are facts of this disk: a file only a library holds is used by nobody here and compared with
+  // nothing, and a file on its way is not here at all — none of the four filters speaks for it, so a narrowed list leaves it to the full one.
+  // Unused is what the controller says is (`false`). While it has not read its settings it says neither (null): not known, and never "unused".
   const keeps = {
     moving: (f) => !!(moves && moves.onWay(f.path)),
-    unused: (f) => !f.incoming && !f.libraryOnly && !f.referenced,
+    unused: (f) => !f.incoming && !f.libraryOnly && f.referenced === false,
     used: (f) => !!f.referenced,
     newer: (f) => !f.libraryOnly && differsAt(f.path) === 1,
   };
@@ -364,8 +363,9 @@ function draw() {
   // server's rounding ("159.9 GB") beside the filter's "160 GB".
   const idle = $("mdlUnused");
   const unused = counts.unused;
+  const unsaid = files.some((f) => f.referenced === null);
   idle.textContent = unused.n ? t("mdlUnusedLine", { n: String(unused.n), size: fmtGb(unused.size) })
-    : place && !place.builtin ? "" : t("mdlUnusedNone");
+    : (place && !place.builtin) || unsaid ? "" : t("mdlUnusedNone");
   idle.classList.toggle("warn", !!unused.n);
   // A button that would pick nothing is not offered.
   $("mdlSelectAll").hidden = !unused.n;

@@ -206,6 +206,14 @@ PINS = [
      'true',
      "источник idle — страница сама запускает обновление"),
 
+    # #769: a caravan that has not read its settings refuses what it takes for an edit, and the button said nothing of any refusal.
+    ("refused_refresh_is_said_to_who_pressed", 'globalThis.__fetchReply["/api/benchmarks/page/refresh"] = { __status: 409, error: "the sources are not read now" };',
+     r"""await (async () => { F().toast = { textContent: "", classList: { add() {}, remove() {} } }; const reply = globalThis.__fetchReply["/api/benchmarks/page"]; reply.sources.livebench.state = "idle"; await boot();
+       const itself = F().toast.textContent, press = { target: { closest: (sel) => (sel === '[data-act="refresh"]' ? {} : null) } };
+       await docListeners.click.at(-1)(press); await settle(); return [itself, F().toast.textContent]; })()""",
+     '["","the sources are not read now"]',
+     "«Обновить источники» отказано — слова отказа видны; negative: обновление, которое страница запускает сама при открытии, тоста не пишет"),
+
     ("ready_source_no_refresh", "",
      r"""await (async () => { await boot(); return globalThis.__fetchCalls.some((c) => c.path === "/api/benchmarks/page/refresh"); })()""",
      'false',

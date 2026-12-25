@@ -7,7 +7,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // (hf-repo-view.js). Along the bottom, the selection and the downloads
 // (hf-downloads.js). What is known about repositories lives in hf-catalog.js,
 // benchmarks and the frontier in hf-bench.js, the owner's comment on a model
-// in hf-comments.js, words in hf-text.js.
+// in hf-comments.js, the stars in hf-stars.js, words in hf-text.js.
 //
 // Every click goes through a few containers that never change (delegation),
 // and a container is only rewritten when its markup changed — and never while
@@ -16,7 +16,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // A comment box being typed in is not rewritten either: the container is drawn
 // around it (hf-paint.js).
 import { autoStartOnce, createTour, initTourButtons } from "./onboarding.js";
-import { escapeHtml, markPageState } from "./utils.js";
+import { agreed, answerSaid, escapeHtml, heldMs, markPageState } from "./utils.js";
 import { HeaderMachines } from "./header-machines.js";
 import { HeaderFit } from "./header-fit.js";
 import { HeaderLanguage, PageTheme } from "./header-preferences.js";
@@ -30,6 +30,7 @@ import { ShelfCopy, ShelfWords } from "./model-places.js";
 import { fetchQuestion as stagedQuestion, reportKeyFor, stagedPost } from "./staged-fetch.js";
 import { HfPaint } from "./hf-paint.js";
 import { HfRepoView } from "./hf-repo-view.js";
+import { HfStars } from "./hf-stars.js";
 import { initLanguage } from "./i18n.js";
 import { ModelDeletion } from "./model-deletion.js";
 import { ModelRating } from "./model-rating.js";
@@ -61,6 +62,7 @@ export class HfPage {
     this.dialog = new HfDialog(doc);
     this.bench = new HfBench({ getJson: (url) => this.getJson(url) });
     this.catalog = new HfCatalog(this.bench);
+    this.stars = new HfStars(this.catalog, { post: (url, body) => this.postJson(url, body), drawn: () => this.renderAll(), failed: (error) => this.failed(error) });
     // The owner's comment on a model: one, the one /models shows, in the repository's head and in its download's row.
     this.comments = new HfComments({
       postJson: (url, body) => this.postJson(url, body),
@@ -126,8 +128,7 @@ export class HfPage {
   }
 
   async postJson(url, body) {
-    const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    return response.json();
+    return answerSaid(await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
   }
 
   // ── start ─────────────────────────────────────────────────────────────────
@@ -643,15 +644,10 @@ export class HfPage {
     return false;
   }
 
-  async toggleFavorite(id) {
-    const payload = this.catalog.toggleFavorite(id);
-    this.renderAll();
-    try {
-      await this.postJson("/api/hf/favorites", { favorites: payload });
-    } catch {
-      this.toast(hfT("networkError"));
-    }
-  }
+  toggleFavorite(id) { return this.stars.press(id); }
+
+  /** Why a change was not made: the controller's own words, or that nothing came of the request. */
+  failed(error) { this.toast((error.refused && error.message) || hfT("networkError")); }
 
   async verify(id) {
     const state = this.stateFor(id);
@@ -772,7 +768,7 @@ export class HfPage {
     const value = this.el.tokenInput.value.trim();
     this.el.tokenSave.disabled = true;
     try {
-      this.token = await this.postJson("/api/hf/token", { token: value });
+      this.token = agreed(await this.postJson("/api/hf/token", { token: value }));
       this.tokenEditing = false;
       this.el.tokenInput.value = "";
     } catch (err) {
@@ -786,9 +782,11 @@ export class HfPage {
   async clearToken() {
     if (!(await this.dialog.confirm(hfT("tokenClearTitle"), "", hfT("tokenClearOk"), true))) return;
     try {
-      await this.postJson("/api/hf/token", { token: "" });
-    } catch {
-      this.toast(hfT("networkError"));
+      agreed(await this.postJson("/api/hf/token", { token: "" }));
+    } catch (error) {
+      this.failed(error);
+      // Refused, the token stands as it did, and so does what the page says of it: a caravan with unread settings knows of none.
+      if (error.refused) return;
     }
     await this.loadToken();
   }
@@ -938,7 +936,7 @@ export class HfPage {
     el.textContent = message;
     el.classList.add("show");
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => el.classList.remove("show"), TOAST_MS);
+    this.toastTimer = setTimeout(() => el.classList.remove("show"), heldMs(message, TOAST_MS));
   }
 
   // ── drawing ───────────────────────────────────────────────────────────────

@@ -732,6 +732,27 @@ PINS += [
 _SO_FRESH = ('globalThis.__so = (await import(pathToFileURL(process.env.JS_ROOT + "/server-order.js").href)).SERVER_ORDER;'
              ' Object.assign(globalThis.__so, { held: { order: [], rev: -1 }, shown: null, dragging: null, target: null });')
 _SO_DONE = 'Object.assign(globalThis.__so, { held: { order: [], rev: -1 }, shown: null, dragging: null, target: null });'
+# #769: the machine the caravan itself stands on. Its own reboot kills the request, so an order with no answer reads as given; a refusal was read so too, and the page
+# said «Reboot sent» of a machine nobody rebooted. The board is drawn whole here, and the machine's menu is pressed.
+_POWER = r"""await (async () => { const said = {}, held = [globalThis.__fields, globalThis.__fetchReply, st.topology], press = async (id, path, reply) => {
+    globalThis.__fetchReply = { ...globalThis.__fetchReply, [path]: reply }; const listeners = [], attr = path.endsWith("reboot") ? "data-reboot-host" : "data-poweroff-host";
+    const button = { dataset: {}, getAttribute: (name) => (name === attr ? id : null), addEventListener: (_, fn) => listeners.push(fn) };
+    const box = () => ({ innerHTML: "", hidden: false, dataset: {}, style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, setAttribute() {}, querySelector: () => null,
+      querySelectorAll: (sel) => (sel === `[${attr}]` ? [button] : []) });
+    globalThis.__fields = { topologyLlamaServers: box(), topologyProxies: box(), toast: { textContent: "", classList: { add() {}, remove() {} } } };
+    st.setTopology({ proxies: [], clients: [], routers: [], assignments: {}, nodes: [{ id: "home", controllerMachine: true }, { id: "other" }], hosts: [] });
+    m.renderTopology(); for (const fn of listeners) await fn({ stopPropagation() {} }); return globalThis.__fields.toast.textContent; };
+  const refused = { __status: 409, error: "the caravan did not read its settings" }, cut = () => { throw new TypeError("Failed to fetch"); };
+  for (const path of ["/api/host/reboot", "/api/host/poweroff"]) said[path.slice(10)] = [await press("home", path, refused), await press("home", path, cut), await press("other", path, refused), await press("other", path, cut)];
+  delete globalThis.__stubReturns["dialogs.appConfirmTyped"]; [globalThis.__fields, globalThis.__fetchReply] = held; st.setTopology(held[2]); return said; })()"""
+PINS += [
+    ("a_refused_reboot_of_the_caravans_own_machine_is_no_reboot",
+     'globalThis.__stubReturns = { ...(globalThis.__stubReturns || {}), "dialogs.appConfirmTyped": async () => true };',
+     _POWER, json.dumps({"reboot": ["the caravan did not read its settings", "Reboot sent to home — it will be back in a minute or two", "the caravan did not read its settings", "Failed to fetch"],
+                         "poweroff": ["the caravan did not read its settings", "Power off sent to home — it will not come back on its own", "the caravan did not read its settings", "Failed to fetch"]}),
+     "Караван отказал в перезагрузке и в выключении своей машины — видны слова отказа, а не «отправлено»; negative: ответа нет вовсе — его машина и вправду уходит, и «отправлено» "
+     "верно; о чужой машине обрыв связи — это обрыв"),
+]
 PINS += [
     ("lane_switch_counts_by_board",
      '',

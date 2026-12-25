@@ -193,10 +193,10 @@ fn a_library_that_cannot_be_read_to_its_end_says_of_no_copy_that_it_is_lost() {
     }
 }
 
-/// A controller whose settings file does not read starts with none (`Store::open`): no assembly, and no library but the models folder. It cannot say
-/// that nobody needs a copy. Its settings come back out of a backup, and a copy that went does not.
+/// A controller whose settings file does not read starts with none (`Store::unread`): no assembly, and no library but the models folder. It cannot say
+/// that nobody needs a copy, nor that one may go first, whatever is in its memory by then. Its settings come back out of a backup, and a copy that went does not.
 #[test]
-fn a_controller_that_knows_no_assembly_says_of_no_copy_that_nobody_needs_it() {
+fn a_controller_that_did_not_read_its_settings_says_of_no_copy_that_it_may_go() {
     let mut shelves = Shelves::new("no-assembly");
     shelves.app.admin.save().unwrap();
     let settings = shelves.app.admin.store().path().to_path_buf();
@@ -205,10 +205,25 @@ fn a_controller_that_knows_no_assembly_says_of_no_copy_that_nobody_needs_it() {
         std::fs::write(&settings, left).unwrap();
         shelves.started_again();
         shelves.stays(Unpaired::Unknown, LOST, &format!("{} bytes are left of the settings", left.len()));
+        assert_eq!(shelves.beside(HELD).as_deref(), Some(Unpaired::Unknown.word()), "nor of one beside another file of its name");
+        shelves.nobody_reads_another();
+        shelves.stays(Unpaired::Unknown, LOST, "one assembly in memory is not all there are");
     }
     std::fs::write(&settings, &whole).unwrap();
     shelves.started_again();
     shelves.is_free(LOST, "negative: the same settings, whole");
+    assert_eq!(shelves.beside(HELD).as_deref(), Some(Unpaired::GoesFirst.word()));
+}
+
+/// A caravan of no assembly, its settings read or none kept yet, does not know who needs a copy either: the question is asked by a machine that runs
+/// assemblies, and it was paired with a caravan that had them.
+#[test]
+fn a_controller_of_no_assembly_says_of_no_copy_that_nobody_needs_it() {
+    let shelves = Shelves::new("none-saved");
+    shelves.assemblies(&[]);
+    shelves.stays(Unpaired::Unknown, LOST, "no assembly is saved");
+    shelves.nobody_reads_another();
+    shelves.is_free(LOST, "negative: one is, and it reads another model");
 }
 
 #[test]

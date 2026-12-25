@@ -2,7 +2,7 @@
 // searching and live reports use the already published inventory.
 import { appConfirm } from "./dialogs.js";
 import { t } from "./i18n.js";
-import { api, escapeHtml as esc, toast } from "./utils.js";
+import { api, escapeHtml as esc, isConflict, toast } from "./utils.js";
 import { DiskOutcome } from "./disk-outcome.js";
 import { DiskPlan } from "./disk-plan.js";
 import { DiskShelf } from "./disk-shelf.js";
@@ -163,7 +163,7 @@ export class DiskActions {
       if (!plan.accepts(answer, request)) throw new Error(t("diskPartial"));
       check.answer = answer;
     } catch (err) {
-      check.message = err.status === 409 ? t("diskBusy") : err.message || t("diskPartial");
+      check.message = isConflict(err) ? t("diskBusy") : err.message || t("diskPartial");
       check.failed = true;
     } finally {
       check.busy = false;

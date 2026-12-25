@@ -16,6 +16,9 @@ use crate::store::topology::Topology;
 use rules::{AliasRole, AppError, Coerce};
 use serde_json::{Value, json};
 
+#[cfg(test)]
+mod tests;
+
 /// Why a cell does not start now.
 pub enum NoStart {
     /// The on-demand groups refuse the start (issues #333, #344), or it would run on no version of its engine's package (#424): no path
@@ -102,9 +105,14 @@ impl CellOps<'_> {
     }
 
     /// What a machine hears before it starts a cell by itself: at its boot, or as its watchdog, which says that the cell `fell` (#755). A scout of
-    /// before never says it, and no group is asked whether the cell may come back.
-    pub fn start_asked(&self, host_id: &str, id: &str, fell: bool) -> Value {
-        if fell { self.start_after_fall(host_id, id) } else { self.start_request(host_id, id) }
+    /// before never says it, and no group is asked whether the cell may come back. While the settings are unread (`Store::unread`) nobody can say that
+    /// there is no such cell: of one the memory lacks the answer is no word at all (`Unread::no_word`).
+    pub fn start_asked(&self, host_id: &str, id: &str, fell: bool) -> Result<Value, AppError> {
+        let here = || self.app.admin.read(|doc| Topology::slots_in(doc).is_some_and(|slots| slots.contains_key(id)));
+        if let Some(unread) = self.app.admin.store().unread().filter(|_| !here()) {
+            return Err(unread.no_word());
+        }
+        Ok(if fell { self.start_after_fall(host_id, id) } else { self.start_request(host_id, id) })
     }
 
     /// What a machine asks before it starts a cell by itself, its watchdog or its boot: the request of the cell's settings as they are saved now, for the settings are this controller's (the owner, 2026-11-02).
@@ -210,10 +218,11 @@ impl CellOps<'_> {
         let mut sent = fields.clone();
         AliasRoles::unlay(sent.as_map_mut());
         let config = Value::Object(sent.into_map());
-        let model = {
-            let said = Coerce::stripped(slot.get("model"));
-            if said.is_empty() { Coerce::stripped(Field::MODEL_FILE.in_value(&config)) } else { said }
-        };
+        // The word of the engine's own field, by the one rule of the form and the preview (#772): the record's `model` keeps the one of the
+        // engine the build was on before. A command somebody typed has no such field: its run is called by the record's word.
+        let runner = self.app.runners.for_config(&fields);
+        let is_typed = launch_row.is_none() && runner.row().model_field.is_none();
+        let model = if is_typed { Coerce::stripped(slot.get("model")) } else { runner.model_ref(&fields) };
         if check {
             Self::preflight_slot(self.app, launch_row.as_ref(), &fields, &model)?;
         }

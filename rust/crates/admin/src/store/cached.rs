@@ -1,6 +1,6 @@
 //! Two documents with opposite jobs: what the cloud accounts ARE, and their keys. Both are cached on the file's own (inode, mtime, size): reading them was treated as free, and 502 blocks meant ~500 re-parses of a 99 KB file for ONE request. The key is the file's identity, not a timer: an operator who rotates a key is served the new one on the very next call.
 
-use super::base::Unreadable;
+use super::reading::Unreadable;
 use super::turn::{TurnedFile, WritersTurn};
 use rules::{AppError, PythonJson};
 use serde_json::Value;
@@ -48,7 +48,8 @@ impl CachedJsonStore {
         }
         let parsed = std::fs::read(&self.path).ok().and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
         let Some(parsed) = parsed else {
-            Unreadable::keep(&self.path, stamp);
+            // A look refuses nobody: a copy that fails here is tried again by the change that would write over the file, and refuses it.
+            drop(Unreadable::keep(&self.path, stamp));
             return None;
         };
         let value = Arc::new(parsed);
@@ -88,7 +89,7 @@ impl CloudStore {
         self.file.change(|held| {
             let document = held.and_then(|raw| serde_json::from_slice(raw).ok());
             if held.is_some() && document.is_none() {
-                Unreadable::keep(self.file.path(), stamp);
+                Unreadable::kept_or_refused(self.file.path(), stamp)?;
             }
             let (left, said) = edit(document)?;
             Ok((left.map(|document| Self::text(&document)), said))
@@ -126,6 +127,22 @@ mod tests {
         let kept = std::fs::read_to_string(folder.path.join("cloud-providers.json.unreadable-s")).unwrap();
         assert_eq!(kept, "{\"pools\": [", "what was there is beside the file");
         assert_eq!(*store.read("s").unwrap(), json!({"pools": []}));
+    }
+
+    #[test]
+    fn a_file_that_does_not_read_and_is_not_kept_is_not_changed() {
+        let folder = crate::tests::TestFolder::new("cached-change-not-kept");
+        let path = folder.path.join("cloud-providers.json");
+        let store = CloudStore::new(path.clone(), TurnedFile::new(folder.path.join("agent-proxies.json"), None).turn());
+        let change = |stamp| store.change(stamp, |_| Ok((Some(json!({"pools": []})), ())));
+        std::fs::write(&path, "{\"pools\": [").unwrap();
+        folder.takes_no_copy_of("cloud-providers.json", "s");
+        assert_eq!(change("s").unwrap_err().status, 500);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"pools\": [", "the file is as it was");
+        // Older copies of another text hinder no new one: they did, and the text of today was then written over with no copy at all.
+        change("t").unwrap();
+        let kept = std::fs::read_to_string(folder.path.join("cloud-providers.json.unreadable-t")).unwrap();
+        assert_eq!(kept, "{\"pools\": [");
     }
 
     /// The crate's files under `folder`, tests aside, that say `word`, and how many times each does.

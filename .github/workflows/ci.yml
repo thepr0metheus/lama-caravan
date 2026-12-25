@@ -138,6 +138,7 @@ jobs:
           python3 scripts/test_rust_test_runner.py
           # The scout's frozen answers are re-recorded only by the manual CI job, of the comparison's own program (issue #191).
           python3 scripts/check_scout_rerecord.py
+          python3 scripts/check_scout_target.py
           python3 scripts/check_ui_tokens.py
           python3 scripts/check_oop_contract.py
           python3 scripts/check_rust_contract.py

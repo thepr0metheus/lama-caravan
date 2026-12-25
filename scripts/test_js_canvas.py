@@ -352,6 +352,12 @@ PINS = [
      "бросок держит своё место в памяти, пока сохранение не пришло, и отпускает его после — дом места сервер; "
      "negative: второй бросок того же узла, начатый до ответа на первый, первым ответом не стирается (иначе перерисовка "
      "дёрнула бы узел назад)"),
+    ("a_refused_drop_is_said", 'globalThis.__stubReturns["routers.saveRouters"] = async () => { throw new Error("the caravan did not read its settings file"); };',
+     'await (async () => { const said = []; globalThis.__fields = { ...globalThis.__fields, toast: { classList: cls(), set textContent(v) { said.push(v); }, get textContent() { return said.at(-1) || ""; } } };'
+     ' m.board.pos["rule:q1"] = { x: 1, y: 1 }; m.board.drag = { kind: "node", node: mkEl({ classList: cls(), dataset: { cvNode: "rule:q1" } }), id: "rule:q1" }; m.board.onUp({}); await settle();'
+     ' return [said, "rule:q1" in m.board.pos]; })()',
+     '[["the caravan did not read its settings file"],false]',
+     "Н103: Караван не взял новое место карточки — сказаны слова отказа, и карточка встаёт туда, где она у Каравана, а не молча"),
     ("a_nudged_drop_saves_where_it_ended", '', 'await (async () => { const world = mkEl({ classList: cls() }); const a = mkEl({ classList: cls(), dataset: { cvNode: "rule:q1" }, offsetLeft: 100, offsetTop: 100, offsetWidth: 100, offsetHeight: 40, style: {}, parentElement: world });'
      ' const b = mkEl({ dataset: { cvNode: "rule:w1" }, offsetLeft: 150, offsetTop: 100, offsetWidth: 100, offsetHeight: 40, style: {} }); world.qa = { ".cv-node": [a, b] };'
      ' m.board.pos["rule:q1"] = { x: 100, y: 100 }; m.board.drag = { kind: "node", node: a, id: "rule:q1" }; m.board.onUp({}); await settle();'

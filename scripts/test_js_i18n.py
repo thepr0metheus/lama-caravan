@@ -36,7 +36,7 @@ def _table(code):
     """Every one-string line of a language file — a pin quotes the page's own words, not a copy of them that can drift."""
     import re
     out = {}
-    for key, raw in re.findall(r'^  (\w+): (".*"),$', (ROOT / f"static/js/i18n/{code}.js").read_text(encoding="utf-8"), re.M):
+    for key, raw in re.findall(r'^  "?([\w.-]+)"?: (".*"),$', (ROOT / f"static/js/i18n/{code}.js").read_text(encoding="utf-8"), re.M):
         try:
             out[key] = json.loads(raw)
         except ValueError:
@@ -103,6 +103,45 @@ PINS = [
      '["no such cell","no such cell","gateway said this","said on the wire","a plain word"]',
      "negative: ключа нет в таблицах — та фраза, которой отказали (ни голого ключа, ни пустоты вместо причины); отказ без ключа; бросок api() "
      "без ответа контроллера (страница шлюза); ответ без Error; строка вместо ошибки — всё как было до ключей"),
+    # N103: while the caravan has not read its settings file, a change on any page is refused with this key, and most pages show an error by its
+    # message. The words are put in where the error is made (utils.js api), for all of them at once.
+    ("unread_settings_are_said_by_the_error_itself",
+     'globalThis.__fetchReply["/api/pools/create"] = { __status: 409, error: "the caravan did not read its settings file", key: "settingsUnread", params: { file: "admin.json", why: "the file is empty" } };'
+     ' globalThis.__fetchReply["/api/start"] = { __status: 409, error: "loads with its own Python code", key: "startCodeRefused", params: { model: "M", field: "F" } };',
+     'await (async () => { const { api } = await import(pathToFileURL(process.env.JS_ROOT + "/utils.js").href);'
+     ' const said = async (path) => { try { await api(path, { method: "POST", body: {} }); return "no throw"; } catch (e) { return [e.message, e.status, e.data.key]; } };'
+     ' const r = [await said("/api/pools/create")]; await m.setLang("ru"); r.push(await said("/api/pools/create"), await said("/api/start")); await m.setLang("en"); return r; })()',
+     json.dumps([[en("settingsUnread", file="admin.json", why="the file is empty"), 409, "settingsUnread"],
+                 [ru("settingsUnread", file="admin.json", why="the file is empty"), 409, "settingsUnread"],
+                 [ru("startCodeRefused", model="M", field="F"), 409, "startCodeRefused"]], ensure_ascii=False),
+     "Отказ из-за настроек и другой известный отказ приходят на языке страницы. Код ответа и ключ сохранены."),
+    ("the_same_words_for_both_refusals_inside_and_outside_api", "",
+     """await (async () => {
+       const u = await import(pathToFileURL(process.env.JS_ROOT + "/utils.js").href);
+       const result = [];
+       for (const lang of ["ru", "ar"]) {
+         await m.setLang(lang);
+         for (const [status, key, params] of [[409, "settingsUnread", {file:"admin.json", why:"EOF"}],
+                                               [502, "driverOtherMachine", {host:"Studio", other:"Lab"}]]) {
+           const answer = {error:"wire", key, params};
+           globalThis.__fetchReply["/api/start"] = {__status: status, ...answer};
+           const words = u.refusalSaid(answer);
+           const direct = await u.answerSaid({ok:false, json:async () => answer});
+           let thrown, refused;
+           try { await u.api("/api/start"); } catch (e) { thrown = e; }
+           try { u.agreed(answer); } catch (e) { refused = e; }
+           result.push([words, [direct.error, thrown.message, refused.message].every(text => text === words),
+                        thrown.status, thrown.data.error, thrown.data.key, refused.refused]);
+         }
+       }
+       await m.setLang("en");
+       return result;
+     })()""",
+     json.dumps([[_said(_table(lang), key, params), True, status, "wire", key, True]
+                 for lang in ("ru", "ar") for status, key, params in (
+                     (409, "settingsUnread", {"file": "admin.json", "why": "EOF"}),
+                     (502, "driverOtherMachine", {"host": "Studio", "other": "Lab"}))], ensure_ascii=False),
+     "Отказы #769 и #771 видны на языке страницы через api, answerSaid и agreed. Исходный ответ остаётся в ошибке."),
     ("has_key_only_for_words_the_tables_hold", '',
      '[D.hasKey("en", "startCodeRefused"), D.hasKey("ru", "startCodeRefused"), D.hasKey("ru", "saved"), D.hasKey("en", "noSuchKeyAnywhere"),'
      ' D.hasKey("en", undefined), D.hasKey(undefined, "saved")]',

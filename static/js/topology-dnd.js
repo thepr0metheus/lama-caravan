@@ -779,7 +779,7 @@ export function bindTopologyDragAndDrop() {
   });
   document.querySelectorAll("[data-client-rename]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      editTopologyClientAlias(btn.dataset.clientRename, btn.dataset.clientName);
+      editTopologyClientAlias(btn.dataset.clientRename, btn.dataset.clientName).catch((err) => toast(err.message));
     });
   });
   document.querySelectorAll("[data-topology-route-handle]").forEach((handle) => {

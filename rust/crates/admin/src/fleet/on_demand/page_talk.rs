@@ -219,7 +219,11 @@ impl<'app> PageTalk<'app> {
                 let error = AppError::with_status(words, 503);
                 let swap = self.app.on_demand.swap_of(&view.group.id);
                 // A person stopped it (#755): the page has words of its own for that, and none for what an engine says.
-                let stopped = swap.failed.get(&cell.cell).is_some_and(StartFailure::stopped);
+                let failure = swap.failed.get(&cell.cell);
+                if let Some(answer) = failure.and_then(StartFailure::keyed) {
+                    return Err((RefusedWhy::Failed, answer));
+                }
+                let stopped = failure.is_some_and(StartFailure::stopped);
                 let said = if stopped { error.said("onDemandWhyStopped", std::iter::empty::<(&str, &str)>()) } else { error };
                 return Err((RefusedWhy::Failed, said.answer()));
             }

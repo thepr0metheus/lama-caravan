@@ -60,7 +60,7 @@ impl AgentRun<'_> {
             }
             Ok(answer) => json!({"state": OperationState::FAILED, "reason": Self::refused_by(&answer)}),
             // The scout did not answer usably: what it did is its state's to say, not the controller's to guess.
-            Err(error) if error.status == 502 => {
+            Err(error) if error.status == 502 && !ScoutCall::blocked(&error) => {
                 let reason = json!({"code": "answer_lost", "message": error.message});
                 let op = self.finish(&op, json!({"state": OperationState::RECONCILING, "handedAt": now, "reason": reason}));
                 return self.reconcile(op);
@@ -104,7 +104,7 @@ impl AgentRun<'_> {
     fn reconcile(&self, op: Value) -> Value {
         let host = Self::text(&op, "hostId");
         let cell = Self::text(&op, "cellId");
-        let state = ScoutCall::of_host(self.app, &host).map(|scout| scout.read("/api/state", Self::STATE_SECONDS));
+        let state = ScoutCall::of_host(self.app, &host).and_then(|scout| scout.state(Self::STATE_SECONDS));
         let Some(nodes) = state.ok().and_then(|state| state.get("llamaNodes").filter(|nodes| nodes.is_array()).cloned()) else {
             let reason = json!({"code": "scout_unanswered", "message": "the scout's answer was lost and its state cannot be read now: ask the operation again"});
             return self.finish(&op, json!({"state": OperationState::RECONCILING, "reason": reason}));

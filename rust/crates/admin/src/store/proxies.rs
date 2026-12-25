@@ -5,7 +5,7 @@
 //! protection: the file is backed up before a write whenever the copy on disk still has graph nodes, and a payload with NO graph does not
 //! overwrite a file that HAS one. The read upgrades the pre-rename schema in place.
 
-use super::base::Unreadable;
+use super::reading::Unreadable;
 use super::turn::{TurnedFile, WritersTurn};
 use rules::{AppError, Coerce, PythonJson};
 use serde_json::{Value, json};
@@ -55,7 +55,8 @@ impl ProxyStore {
     pub fn payload(&self, default: Value, stamp: &str) -> Value {
         // A file that does not read shows as none, as it always did; a change refuses it (`TurnedFile::change`).
         let held = std::fs::read(self.path()).ok();
-        self.document(held.as_deref(), default, stamp)
+        // absent-ok: a look refuses nobody. A file that did not read and is not kept refuses the change that would write over it.
+        self.document(held.as_deref(), default.clone(), stamp).unwrap_or(default)
     }
 
     /// One change of the document, whole, in the writers' turn: `edit` is given what the file holds now, not a copy read before, and the
@@ -69,7 +70,7 @@ impl ProxyStore {
         edit: impl FnOnce(&mut Value) -> Result<R, AppError>,
     ) -> Result<R, AppError> {
         self.file.change(|held| {
-            let before = self.document(held, door.empty(), stamp);
+            let before = self.document(held, door.empty(), stamp)?;
             let mut payload = before.clone();
             let said = edit(&mut payload)?;
             if payload == before {
@@ -86,17 +87,15 @@ impl ProxyStore {
         self.file.change(|held| Ok((Some(text_of(held)?), ())))
     }
 
-    /// What `held` says, schema-upgraded; `default` for no file, and for one that does not parse or holds no object — kept beside it.
-    fn document(&self, held: Option<&[u8]>, default: Value, stamp: &str) -> Value {
+    /// What `held` says, schema-upgraded; `default` for no file, and for one that does not parse or holds no object — kept beside it, or the
+    /// change is refused.
+    fn document(&self, held: Option<&[u8]>, default: Value, stamp: &str) -> Result<Value, AppError> {
         let Some(raw) = held else {
-            return default;
+            return Ok(default);
         };
         match serde_json::from_slice::<Value>(raw) {
-            Ok(document) if document.is_object() => Self::upgrade(document),
-            _ => {
-                Unreadable::keep(self.path(), stamp);
-                default
-            }
+            Ok(document) if document.is_object() => Ok(Self::upgrade(document)),
+            _ => Unreadable::kept_or_refused(self.path(), stamp).map(|()| default),
         }
     }
 
@@ -382,6 +381,21 @@ mod tests {
         assert!(refused.unwrap_err().message.contains("does not read"), "the change is refused with its reason");
         assert!(std::fs::symlink_metadata(store.path()).unwrap().file_type().is_symlink(), "the file is not written over");
         assert_eq!(store.payload(json!({"empty": true}), "s"), json!({"empty": true}), "negative: a read shows it as none");
+    }
+
+    #[test]
+    fn a_file_of_broken_text_that_is_not_kept_is_not_changed() {
+        let folder = TestFolder::new("proxy-store-not-kept");
+        let store = ProxyStore::new(folder.path.join("agent-proxies.json"));
+        let change = |stamp| store.change(&Deriving, stamp, |payload| set(&mut payload["routes"], &json!([{"id": "c1"}])));
+        std::fs::write(store.path(), "{\"routes\": [").unwrap();
+        folder.takes_no_copy_of("agent-proxies.json", "s");
+        assert_eq!(change("s").unwrap_err().status, 500);
+        assert_eq!(std::fs::read_to_string(store.path()).unwrap(), "{\"routes\": [", "the file is as it was");
+        change("t").unwrap();
+        let kept = std::fs::read_to_string(folder.path.join("agent-proxies.json.unreadable-t")).unwrap();
+        assert_eq!(kept, "{\"routes\": [", "the change goes once the file is kept");
+        assert_eq!(store.payload(json!({}), "t")["routes"], json!([{"id": "c1"}]));
     }
 
     #[test]

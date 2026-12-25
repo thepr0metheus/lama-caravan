@@ -311,6 +311,7 @@ export class HfCatalog {
     this.repos = new Map();
     this.resultIds = [];
     this.favoriteIds = [];
+    this.keptFavoriteIds = [];   // the list the controller gave or took last: a press it does not take goes back to it
     this.searched = false;
     this.tab = "results";
     this.size = "all";
@@ -335,7 +336,7 @@ export class HfCatalog {
   }
 
   setFavorites(records) {
-    this.favoriteIds = (records || []).filter((r) => r && r.id).map((r) => this.repo(r.id).merge(r).id);
+    this.favoriteIds = this.keptFavoriteIds = (records || []).filter((r) => r && r.id).map((r) => this.repo(r.id).merge(r).id);
   }
 
   isFavorite(id) {

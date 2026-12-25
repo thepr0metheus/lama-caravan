@@ -43,8 +43,9 @@ impl<'app> MachineMeasure<'app> {
     /// once: each step it measured replaces that part's figure, a step it skipped leaves the figure it had.
     pub fn follow(&self, host_id: &str) -> Result<Value, AppError> {
         let scout = ScoutCall::of_host(self.app, host_id)?;
-        let said = scout.read(Self::PATH, Self::TIMEOUT);
+        let (said, checked) = scout.reading(Self::PATH, Self::TIMEOUT);
         if said.get("state").and_then(Value::as_str) == Some("done") {
+            scout.check_legacy(checked)?;
             self.keep(scout.host_id(), &said);
         }
         Ok(json!({"ok": true, "hostId": scout.host_id(), "measure": said, "kept": self.kept(scout.host_id())}))

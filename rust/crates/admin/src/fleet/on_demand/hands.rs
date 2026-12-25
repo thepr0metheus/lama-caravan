@@ -39,9 +39,9 @@ pub enum Readiness {
 /// The switch's hands.
 pub trait CardHands: Send + Sync {
     /// Stops the assembly `cell`; the machine's words where it did not.
-    fn stop(&self, cell: &str) -> Result<(), String>;
+    fn stop(&self, cell: &str) -> Result<(), AppError>;
     /// Starts the assembly `cell`; the machine's words where it refused.
-    fn start(&self, cell: &str) -> Result<(), String>;
+    fn start(&self, cell: &str) -> Result<(), AppError>;
     /// What machine `host` says now of the start of `cell`.
     fn readiness(&self, host: &str, cell: &str) -> Readiness;
     /// The marks written to the proxy: the routers' outputs rewritten.
@@ -122,12 +122,12 @@ impl ScoutHands<'_> {
 }
 
 impl CardHands for ScoutHands<'_> {
-    fn stop(&self, cell: &str) -> Result<(), String> {
-        self.act(cell, "stop").map_err(|why| why.message)
+    fn stop(&self, cell: &str) -> Result<(), AppError> {
+        self.act(cell, "stop")
     }
 
-    fn start(&self, cell: &str) -> Result<(), String> {
-        self.act(cell, "start").map_err(|why| why.message)
+    fn start(&self, cell: &str) -> Result<(), AppError> {
+        self.act(cell, "start")
     }
 
     fn readiness(&self, host: &str, cell: &str) -> Readiness {

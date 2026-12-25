@@ -208,6 +208,38 @@ fn a_folder_in_a_library_that_did_not_mount_is_waited_for_and_not_called_gone() 
     assert!(rig.library_files().is_empty());
 }
 
+/// A move goes on after a restart by itself, and takes its source away once nobody reads it. A caravan that did not read its settings knows of no
+/// assembly: the move waits, whole, and goes on when the settings are there.
+#[test]
+fn a_move_under_way_waits_for_settings_that_did_not_read_and_takes_no_source_meanwhile() {
+    let mut rig = Rig::new("mover-settings-unread");
+    let source = rig.put_local("M/m.gguf", &blob(5000, 1));
+    rig.settings_do_not_read();
+    let seen = Mutex::new(Vec::new());
+    let done = rig.run_watching(rig.job(&[&["M/m.gguf"]]), |job| {
+        if job.status == "waiting" {
+            seen.lock().unwrap().push((job.reason.clone(), source.exists(), rig.library_files()));
+            rig.app.admin.import("{}", "s").unwrap();
+        }
+    });
+    let seen = seen.into_inner().unwrap();
+    assert_eq!(seen.len(), 1, "one wait, for as long as it lasts: {seen:?}");
+    let (reason, kept, copied) = &seen[0];
+    assert!(reason.contains("admin.json"), "the page says why it waits: {reason}");
+    assert!(*kept && copied.is_empty(), "not a byte: {copied:?}");
+    assert_eq!((done.status.as_str(), done.reason.as_str(), source.exists()), ("done", "", false), "and then it goes on");
+}
+
+#[test]
+fn a_move_that_waits_for_the_settings_is_stopped_as_any_other() {
+    let mut rig = Rig::new("mover-settings-stopped");
+    let source = rig.put_local("M/m.gguf", &blob(500, 1));
+    rig.settings_do_not_read();
+    let done = rig.run_stopping(rig.job(&[&["M/m.gguf"]]), |job| job.status == "waiting");
+    assert_eq!((done.status.as_str(), done.items[0].state.as_str(), source.exists()), ("cancelled", "cancelled", true));
+    assert!(rig.library_files().is_empty());
+}
+
 #[test]
 fn an_outage_is_waited_out_however_long_it_takes() {
     let rig = Rig::unmarked("mover-outage");

@@ -143,6 +143,13 @@ On-disk state files are kept forward/backward compatible, so rolling code
 back does not normally require touching `config/agent-proxies.json` /
 `state/agent-proxy-state.json`.
 
+One state is not compatible: an `admin.json` that is there and does not read. The controller
+leaves it alone and refuses edits (#769). A release from before 2026-12-25 takes it for an empty
+file and writes an empty document over it in its first seconds. The delivery script looks at the
+version alone and calls such a start good. After a delivery that shows an empty board look for
+`store: admin.json did not read` in `docker logs`. Repair the file first, and go back
+afterwards if you still have to.
+
 ## Backups & recovery
 
 | What | Where | Created |

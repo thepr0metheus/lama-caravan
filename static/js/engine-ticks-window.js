@@ -9,7 +9,7 @@ import { t } from "./i18n.js";
 import { IsolatedWords } from "./isolated-words.js";
 import { PressAnswer } from "./press-answer.js";
 import { Button } from "./ui-parts.js";
-import { escapeHtml } from "./utils.js";
+import { escapeHtml, isConflict } from "./utils.js";
 
 export class EngineTicksWindow {
   /** `ids`: EngineIds; `words`: EngineMovesWords; `closed`: called with the engine when the window goes, by any way. */
@@ -82,11 +82,11 @@ export class EngineTicksWindow {
     if (!error) return;
     if (!open) { await this.moves.refuse(engine, error); return; }
     const answer = this.answer = new PressAnswer({ error });
-    if (error.status === 409) await this.again(); else this.repaint();
+    if (isConflict(error)) await this.again(); else this.repaint();
     answer.settle(this.ages);
   }
 
-  /** What the window stands on read again: when it opens, after a refusal. Nothing is written meanwhile by what it still shows. False where the window was
+  /** What the window stands on read again: when it opens, after a refusal that speaks of it. Nothing is written meanwhile by what it still shows. False where the window was
    *  opened anew meanwhile, or asked for another list: that reading ends it. */
   async again() {
     const mine = ++this.token;

@@ -103,13 +103,16 @@ fn a_start_under_way_already_is_a_key_for_a_person_and_a_start_for_the_group() {
         let row = |path: &str, status: &str, body: &Value| {
             (path.to_string(), status.to_string(), String::new(), body.to_string().into_bytes())
         };
-        let scout = StandIn::table(vec![row("/api/llama-node/start", "400 Bad Request", &said)]);
+        let scout = StandIn::table(vec![
+            row("/api/pairing", "200 OK", &json!({"hostId":"hotel"})),
+            row("/api/llama-node/start", "400 Bad Request", &said),
+        ]);
         let mut report = stand.said(&[], 30_000, 0, 40.0);
         report["agentUrl"] = json!(scout.address());
         FleetReads::of(&stand.app).record(&report, false).unwrap();
         let person = CellOps::of(&stand.app).action(&json!({"cellId": NEXT, "action": "start", "force": true})).unwrap_err();
         let group = ScoutHands { app: &stand.app }.start(NEXT);
-        (person.message, person.said.map(|said| said.key), group)
+        (person.message, person.said.map(|said| said.key), group.map_err(|why| why.message))
     };
     let words = "startup already in progress for the cell";
     for (phase, key) in [
@@ -241,10 +244,10 @@ fn a_mark_somebody_else_wrote_is_put_right() {
 fn a_write_that_comes_right_after_the_pass_s_own_is_put_right_too() {
     struct Overtaken<'app>(&'app App, Arc<Mutex<usize>>);
     impl CardHands for Overtaken<'_> {
-        fn stop(&self, _: &str) -> Result<(), String> {
+        fn stop(&self, _: &str) -> Result<(), rules::AppError> {
             Ok(())
         }
-        fn start(&self, _: &str) -> Result<(), String> {
+        fn start(&self, _: &str) -> Result<(), rules::AppError> {
             Ok(())
         }
         fn readiness(&self, _: &str, _: &str) -> Readiness {

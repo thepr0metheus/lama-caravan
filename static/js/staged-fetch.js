@@ -8,6 +8,7 @@
 //
 // Kept as functions: pure rules without state — the pages own the state (the button, the dialog, the poller), this module only
 // decides and posts what they hand it. Pinned by scripts/test_js_staged_fetch.py (check_oop_contract.py's whitelist).
+import { agreed } from "./utils.js";
 
 /** The saved watcher report's row for a path, or null: the report keeps its files by repository, then by path. */
 export function freshRowOf(fresh, path) {
@@ -45,8 +46,7 @@ export async function stagedPost(api, toast, t, endpoint, path, btn, busyKey) {
   const was = btn.textContent;
   btn.textContent = t(busyKey);
   try {
-    const res = await api(endpoint, { method: "POST", body: { file: path } });
-    if (res && res.ok === false) throw new Error(res.error || "failed");
+    agreed(await api(endpoint, { method: "POST", body: { file: path } }));
     return true;
   } catch (err) {
     toast(String(err.message || err));

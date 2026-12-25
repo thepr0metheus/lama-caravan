@@ -9,6 +9,7 @@ import { HeaderFit } from "./header-fit.js";
 import { applyLanguage, applyTheme, initLanguage, onLangChange, setupLangSelect, t } from "./i18n.js";
 import { initDialogLlamas } from "./dialog-llamas.js";
 import { appConfirm, appPrompt, settleAppConfirm } from "./dialogs.js";
+import { SettingsLoad } from "./settings-load.js";
 import { setState, state, ui } from "./state.js";
 import {
   bindModelGc,
@@ -172,7 +173,8 @@ async function exportSettings() {
   toast(t("settingsExported"));
 }
 
-function renderSettingsInfo(bundle, preview) {
+/** `load`: what a load of the file would do (`SettingsLoad`); none for a file just made. */
+function renderSettingsInfo(bundle, load) {
   const box = $("settingsBundleInfo");
   if (!box) return;
   const files = Object.entries(bundle?.files || {}).map(([name, f]) => {
@@ -186,17 +188,19 @@ function renderSettingsInfo(bundle, preview) {
   // rather than in documentation nobody reads at the moment of making it.
   const creds = (bundle?.containsCredentials || []).length
     ? `<p class="settings-warn">${CaravanIcon.html("warn")} ${escapeHtml(t("settingsHasCredentials"))}</p>` : "";
-  const red = (bundle?.redacted || []).length
-    ? `<p class="muted">${escapeHtml(t("settingsRedacted", { n: bundle.redacted.length }))}</p>` : "";
+  // Loading keeps the keys the caravan holds, and no others: those it leaves empty are named in a warning of their own.
+  const kept = (bundle?.redacted || []).length - (load?.emptied.length || 0);
+  const red = kept > 0 ? `<p class="muted">${escapeHtml(t("settingsRedacted", { n: kept }))}</p>` : "";
+  const warnings = (load?.warnings() || []).map((words) => `<p class="settings-warn">${CaravanIcon.html("warn")} ${escapeHtml(words)}</p>`).join("");
   // What the file does NOT carry, said out loud: the moment someone reaches for
   // a restore is the moment they need to know it will not bring their API keys
   // or their token history back.
   const exc = Object.entries(bundle?.excluded || {})
     .map(([k, why]) => `<li><code>${escapeHtml(k)}</code> — ${escapeHtml(why)}</li>`).join("");
-  const changes = preview ? `<h3>${escapeHtml(t("settingsWouldChange"))}</h3><ul>${
-    preview.changes.map((c) => `<li><code>${escapeHtml(c.name)}</code> — ${escapeHtml(c.action)}${
+  const changes = load ? `<h3>${escapeHtml(t("settingsWouldChange"))}</h3><ul>${
+    load.dry.changes.map((c) => `<li><code>${escapeHtml(c.name)}</code> — ${escapeHtml(c.action)}${
       c.note ? ` <span class="muted">(${escapeHtml(c.note)})</span>` : ""}</li>`).join("")}</ul>` : "";
-  box.innerHTML = `<ul class="settings-file-list">${files}</ul>${creds}${red}${changes}` +
+  box.innerHTML = `<ul class="settings-file-list">${files}</ul>${creds}${warnings}${red}${changes}` +
     (exc ? `<h3>${escapeHtml(t("settingsNotIncluded"))}</h3><ul class="settings-file-list">${exc}</ul>` : "");
 }
 
@@ -212,28 +216,29 @@ async function importSettings(file) {
   // anything is. A restore is reached for in a hurry, which is exactly when a
   // surprise costs the most.
   const dry = await api("/api/settings/import", { method: "POST", body: { bundle, dryRun: true } });
-  if (!dry?.ok) { toast(dry?.error || t("settingsImportFailed")); return; }
-  renderSettingsInfo(bundle, dry);
-  const willChange = dry.changes.filter((c) => c.action === "replace").map((c) => c.name);
-  const ok = await appConfirm(
-    t("settingsImportConfirm", { n: willChange.length, list: willChange.join(", ") || "—" }),
-    { confirmLabel: t("settingsImport"), scene: "danger" });
-  if (!ok) return;
+  if (!dry?.ok) throw new Error(dry?.error);
+  const load = new SettingsLoad(dry);
+  renderSettingsInfo(bundle, load);
+  if (!(await appConfirm(load.question(), { confirmLabel: t("settingsImport"), scene: "danger" }))) return;
   let passphrase = "";
-  if (dry.changes.some((c) => c.action === "locked")) {
+  if (load.isLocked()) {
     passphrase = await appPrompt(t("settingsPassphrasePrompt"), { password: true }) || "";
     // An empty answer is a decision, not a mistake: the rest of the file still
     // restores and the credentials are reported as skipped.
   }
   const res = await api("/api/settings/import", { method: "POST", body: { bundle, passphrase } });
-  if (!res?.ok) { toast(res?.error || t("settingsImportFailed")); return; }
-  toast((res.skipped || []).length
-    ? t("settingsImportedSkipped", { list: res.skipped.join(", ") })
-    : t("settingsImported"));
+  if (!res?.ok) throw new Error(res?.error);
+  toast(SettingsLoad.said(res));
   refreshAll();
 }
 
 function bindSettingsBundle() {
+  // The page's words say what failed, and the refusal why: a load is refused when the file that did not read cannot be kept beside. That refusal
+  // is an answer of 200, and `importSettings` makes an error of it.
+  const failed = (words) => (err) => {
+    console.warn(err);
+    toast(err?.message ? `${t(words)}: ${err.message}` : t(words));
+  };
   const secrets = $("settingsWithSecrets");
   const warn = () => {
     let el = document.querySelector(".settings-secrets-warn");
@@ -268,13 +273,13 @@ function bindSettingsBundle() {
   secrets?.addEventListener("change", sync);
   sync();
   $("settingsExportBtn")?.addEventListener("click", () => {
-    exportSettings().catch((err) => { console.warn(err); toast(t("settingsExportFailed")); });
+    exportSettings().catch(failed("settingsExportFailed"));
   });
   $("settingsImportBtn")?.addEventListener("click", () => $("settingsImportFile")?.click());
   $("settingsImportFile")?.addEventListener("change", (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";                      // same file can be picked twice
-    if (file) importSettings(file).catch((err) => { console.warn(err); toast(t("settingsImportFailed")); });
+    if (file) importSettings(file).catch(failed("settingsImportFailed"));
   });
 }
 

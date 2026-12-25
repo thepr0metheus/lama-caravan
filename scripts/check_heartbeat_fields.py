@@ -4,11 +4,11 @@
 import re
 import sys
 
-from _rust_source import RustSource
+from _rust_source import RustSource, ScoutReport
 
 
 class ReportFields:
-    REPORT = "scout/src/report.rs"
+    REPORT = ScoutReport.SOURCE
     AUTOSTART = "scout/src/cells/autostart.rs"
     LOCAL_ONLY = {
         "service": "Identifies the service to callers of the scout API. The heartbeat route already identifies the sender as a scout.",
@@ -30,7 +30,7 @@ class ReportFields:
 
     @classmethod
     def public(cls):
-        public = cls.method(cls.REPORT, "public")
+        public = ScoutReport.resolved(cls.method(cls.REPORT, "public"))
         parts = [cls.method(cls.REPORT, name) for name in cls.PARTS.values()]
         autostart = cls.method(cls.AUTOSTART, "facts")
         for delegate in (*cls.PARTS, "out.extend(self.autostart.facts());"):
@@ -60,7 +60,7 @@ class ReportFields:
     @classmethod
     def check(cls):
         public = cls.public()
-        kept = set(RustSource.words(cls.REPORT, "KEPT"))
+        kept = set(ScoutReport.kept())
         local = cls.LOCAL_ONLY.keys()
         missing = public - kept - local
         stale = kept - public

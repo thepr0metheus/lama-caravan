@@ -676,7 +676,7 @@ fn the_board_s_restart_keeps_the_card_through_the_passes_between_its_stop_and_it
     let seen: Arc<Mutex<Vec<String>>> = Arc::default();
     let address: Arc<OnceLock<String>> = Arc::default();
     let (behind, asked, door) = (Arc::clone(&stand), Arc::clone(&seen), Arc::clone(&address));
-    let scout = StandIn::serving_at_once(move |request| {
+    let scout = StandIn::scout("hotel", move |request| {
         let target = request.split_whitespace().nth(1).unwrap_or_default().to_string();
         asked.lock().unwrap().push(target.clone());
         let started = asked.lock().unwrap().iter().any(|path| path == "/api/llama-node/start");

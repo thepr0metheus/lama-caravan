@@ -39,9 +39,10 @@ impl<'app> MachineCopy<'app> {
     }
 
     /// What the copy may do when its bytes are not those of `there`, the library's file of its name. Both questions are asked of the one file opened here, and
-    /// in this order: one written to while it was read is not at rest any more.
+    /// in this order: one written to while it was read is not at rest any more. Of no copy is anything said while the settings are unread.
     pub fn beside(&self, there: &Path) -> Unpaired {
-        let proven = File::open(there).is_ok_and(|file| Self::is_whole(&file, there) && self.is_at_rest(&file));
+        let proven = self.app.admin.store().unread().is_none()
+            && File::open(there).is_ok_and(|file| Self::is_whole(&file, there) && self.is_at_rest(&file));
         if proven { Unpaired::GoesFirst } else { Unpaired::Unknown }
     }
 
@@ -89,9 +90,13 @@ impl<'app> MachineCopy<'app> {
         found
     }
 
-    /// The saved assemblies, of any machine, that lose something when the copy goes: the clean-up's own rule. None where no assembly is saved at all:
-    /// a controller whose settings file does not read starts with none (`Store::open`), and knows neither who needs a copy nor its libraries.
+    /// The saved assemblies, of any machine, that lose something when the copy goes: the clean-up's own rule. None where nobody can tell: the settings
+    /// are unread (`Store::unread`), and neither the assemblies nor the libraries in memory are all there are; or no assembly is saved at all, though a
+    /// machine that asks runs some: a caravan started anew over an empty folder.
     fn needed_by(&self) -> Option<BTreeSet<String>> {
+        if self.app.admin.store().unread().is_some() {
+            return None;
+        }
         let gc = ModelGc::of(self.app);
         let named = gc.references();
         (named.cells > 0).then(|| gc.losing(&Owners::of(&named), &self.rel))

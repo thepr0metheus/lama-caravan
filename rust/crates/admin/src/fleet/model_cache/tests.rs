@@ -109,6 +109,11 @@ impl StandInScout {
                 reader.read_exact(&mut body).unwrap();
                 let mut words = first.split_whitespace();
                 let (method, path) = (words.next().unwrap().to_string(), words.next().unwrap().to_string());
+                if path == "/api/pairing" {
+                    let mut stream = stream;
+                    stream.write_all(ok_with(&json!({"hostId":"box"})).as_bytes()).unwrap();
+                    continue;
+                }
                 let answer = table
                     .iter()
                     .find(|row| row.0 == path)

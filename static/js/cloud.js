@@ -423,7 +423,7 @@ export function pickCloudProvider(type) {
 // key opens the window that asks for it. The same sign-in may be added again: nothing refuses it.
 export async function connectAccount(kind) {
   selectCloudProviderType(kind);
-  if (cloudSignsInByCode(ui.topologyCloudForm)) await startCloudOauthLogin();
+  if (cloudSignsInByCode(ui.topologyCloudForm)) await startCloudOauthLogin().catch((err) => toast(err.message));
 }
 
 export function openCloudAccountModal(accountId) {

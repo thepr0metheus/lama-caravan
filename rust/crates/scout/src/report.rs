@@ -17,7 +17,7 @@ use crate::state::ScoutState;
 use crate::telemetry::Telemetry;
 use os::Host;
 use os::clock::Clock;
-use rules::Coerce;
+use rules::{Coerce, ScoutTarget};
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
@@ -111,6 +111,7 @@ impl Report {
         let version = self.builds.binary_version();
         let mut out = Map::new();
         out.insert("service".to_string(), json!("caravan-scout"));
+        out.insert(ScoutTarget::CHECKS.to_string(), json!(true));
         out.insert("scoutVersion".to_string(), json!(Self::VERSION));
         if let Some(release) = OwnRelease::running() {
             out.insert("scoutCommit".to_string(), json!(release.commit()));
@@ -207,7 +208,8 @@ impl Report {
 
     /// The wire body from a snapshot, so the projection can be pinned without reading a machine.
     pub(crate) fn heartbeat_body(state: &Map<String, Value>, port: &str) -> Value {
-        const KEPT: [&str; 31] = [
+        const KEPT: [&str; 32] = [
+            ScoutTarget::CHECKS,
             "host",
             "gpus",
             "gpuError",

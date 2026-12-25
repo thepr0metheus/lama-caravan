@@ -11,7 +11,7 @@ use crate::log::Log;
 use crate::report::Report;
 use crate::scout::Scout;
 use net::{Closing, Sha256};
-use rules::{CellDoor, Coerce};
+use rules::{CellDoor, Coerce, ScoutTarget};
 use serde_json::{Map, Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -68,7 +68,7 @@ impl Api {
             return;
         };
         let mut reader = BufReader::new(stream);
-        let mut client = Client { writer, now: self.scout.clock.epoch() as u64 };
+        let mut client = Client { writer, now: self.scout.clock.epoch() as u64, checked: None };
         match RequestHead::read(&mut reader) {
             Ok(head) => {
                 Log::line(&format!("{} - \"{} {}\"", peer.ip(), head.method, head.target));
@@ -113,6 +113,22 @@ impl Api {
         Sha256::of(got.as_bytes()) == Sha256::of(expected.as_bytes())
     }
 
+    /// A controller of before, the scout's page and the proxy send no addressee. Check only after the token gate.
+    fn addressed(&self, head: &RequestHead, client: &mut Client) -> bool {
+        let ids = head.headers.all(ScoutTarget::HEADER);
+        if ids.is_empty() {
+            return true;
+        }
+        let id = self.scout.config.text("hostId");
+        let own = Percent::encode(ScoutTarget::id(&id));
+        if ids == [own.as_str()] {
+            client.checked = Some(own);
+            return true;
+        }
+        client.json(&json!({"error":"another machine answers at this address", ScoutTarget::ACTUAL: id}), ScoutTarget::WRONG);
+        false
+    }
+
     fn get(&self, head: &RequestHead, client: &mut Client) {
         let target = head.target.as_str();
         // The machine's entry by OpenAI's API: open like the cells it reaches.
@@ -121,11 +137,18 @@ impl Api {
             client.json(&payload, status);
             return;
         }
-        match self.kind_of(target, "GET") {
+        let kind = self.kind_of(target, "GET");
+        if !matches!(kind, Some(RouteKind::Page | RouteKind::Public)) && !self.token_ok(head, None) {
+            client.refuse();
+            return;
+        }
+        if !self.addressed(head, client) {
+            return;
+        }
+        match kind {
             Some(RouteKind::Page) => client.page(self.page.as_bytes()),
             Some(RouteKind::Public) if target == "/openapi.json" => client.json(&self.spec, 200),
             Some(RouteKind::Public) => self.table_get(target, client),
-            _ if !self.token_ok(head, None) => client.refuse(),
             kind => {
                 let (path, query) = target.split_once('?').unwrap_or((target, ""));
                 if let Some((_, handler)) = Handlers::QUERIES.iter().find(|(said, _)| *said == path) {
@@ -187,14 +210,17 @@ impl Api {
             return;
         }
         if target == "/api/controller-url" {
-            let answer = self.pair(head, reader);
-            client.result(answer);
+            self.pair(head, reader, client);
             return;
         }
         if !self.token_ok(head, None) {
             client.refuse();
             return;
         }
+        if !self.addressed(head, client) {
+            return;
+        }
+        let target = target.strip_suffix(ScoutTarget::MARK).filter(|_| head.headers.has(ScoutTarget::HEADER)).unwrap_or(target);
         let Some((_, handler)) = Handlers::POSTS.iter().find(|(said, _)| *said == target) else {
             client.json(&json!({"error": "not found"}), 404);
             return;
@@ -204,14 +230,19 @@ impl Api {
     }
 
     /// The pairing form may carry the token in the body, so the body is read before the gate on this one path, and a token the scout does not hold yet may pass it.
-    fn pair(&self, head: &RequestHead, reader: &mut BufReader<TcpStream>) -> Result<(Value, u16), AppError> {
-        let body = Self::read_body(head, reader)?;
+    fn pair(&self, head: &RequestHead, reader: &mut BufReader<TcpStream>, client: &mut Client) {
+        let body = match Self::read_body(head, reader) {
+            Ok(body) => body,
+            Err(error) => return client.result(Err(error)),
+        };
         let url = if Coerce::truthy(body.get("url")) { Coerce::text(body.get("url")) } else { String::new() };
         let token = if Coerce::truthy(body.get("token")) { Coerce::text(body.get("token")) } else { String::new() };
         if !self.token_ok(head, Some(&body)) && !self.scout.heartbeat.takes_new_token(&url, &token) {
-            return Err(AppError::with_status("fleet token required (X-Caravan-Token)", 401));
+            return client.refuse();
         }
-        Ok((self.scout.heartbeat.pair(&url, &token)?, 200))
+        if self.addressed(head, client) {
+            client.result(self.scout.heartbeat.pair(&url, &token).map(|said| (said, 200)));
+        }
     }
 
     /// A request to the machine's entry: its body read whole, by its length or its chunks, never past the limit, and handed on. A client gone mid-answer ends it.
@@ -255,10 +286,15 @@ impl Api {
 struct Client {
     writer: TcpStream,
     now: u64,
+    checked: Option<String>,
 }
 
 impl Client {
     fn send_head(&mut self, reply: Reply) -> bool {
+        let reply = match &self.checked {
+            Some(id) => reply.field(ScoutTarget::HEADER, id.as_bytes()),
+            None => reply,
+        };
         let head = reply
             .field("Server", format!("caravan-scout/{}", Report::VERSION))
             .field("Date", HttpDate::format(self.now))
@@ -378,7 +414,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let answered = |refusal: AppError| {
             let mut reader = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-            let mut client = Client { writer: listener.accept().unwrap().0, now: 0 };
+            let mut client = Client { writer: listener.accept().unwrap().0, now: 0, checked: None };
             client.result(Err(refusal));
             drop(client);
             let mut said = String::new();

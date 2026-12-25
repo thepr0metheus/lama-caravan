@@ -6,6 +6,7 @@
 //! know. One assembly waits for one group.
 
 use super::OnDemandGroups;
+use crate::fleet::scout::ScoutCall;
 use crate::store::base::Document;
 use crate::store::topology::Topology;
 use rules::{AppError, Coerce};
@@ -39,6 +40,9 @@ impl Pending {
     pub(super) fn turned_down(doc: &mut Document, cell: &str, group: &str, why: &AppError) -> Option<String> {
         Self::of(doc, cell).filter(|row| row.group() == Some(group))?;
         Self { cell: cell.to_string(), stands: Stands::Refused { group: group.to_string(), why: why.answer() } }.put(doc);
+        if ScoutCall::wrong_machine(why) {
+            return None;
+        }
         Some(format!("[on-demand] {cell} did not join the group {group}: {}", why.message))
     }
 

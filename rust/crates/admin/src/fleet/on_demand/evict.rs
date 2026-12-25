@@ -15,6 +15,7 @@ use super::demand::Demand;
 use super::holders::CardHolder;
 use super::switch::{GroupSwap, OnDemandSwitch};
 use super::view::GroupView;
+use crate::fleet::scout::ScoutCall;
 use plumbing::log::Log;
 
 /// What the switch keeps of an assembly of no group it stops on the group's cards, between its passes.
@@ -52,6 +53,7 @@ impl OnDemandSwitch<'_> {
                 view.group.id,
                 holder.words()
             )),
+            Err(why) if ScoutCall::wrong_machine(&why) => {}
             Err(words) => Log::line(&format!(
                 "[on-demand] {}: {} did not stop: {words} — asked again once its machine reports it there anew",
                 view.group.id,

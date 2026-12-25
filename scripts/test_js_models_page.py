@@ -520,6 +520,15 @@ PINS = [
      "над деревом — одна строка про то, ради чего страница: сколько лежит без дела, предупреждающим тоном; "
      "ничего лишнего нет — обычным. Плиток с цифрами больше нет: свободное место и счёт каждого хранилища "
      "стоят на его собственной строке, а раньше тот же диск отвечал дважды разными словами"),
+    ("who_needs_a_file_is_not_known_while_the_settings_are_unread", '',
+     r"""await (async () => { const unsaid = { referenced: null, referencedBy: null, readBy: null };
+       await boot(FILES().map((f) => ({ ...f, ...unsaid })));
+       const h = tree(), all = ["unused", "used"].map(filterOf), said = [h, ...all, F().mdlUnused.textContent].join("");
+       return [h.includes("qwen-q8.gguf") || h.includes('data-branch="qwen"'), all.map((f) => f.includes('<span class="c"></span>') && f.includes(" disabled")),
+         F().mdlUnused.textContent, F().mdlUnused.classList.has("warn"), F().mdlSelectAll.hidden, h.includes("mdl-used"), /null|NaN|undefined/.test(said)]; })()""",
+     json.dumps([True, [True, True], "", False, True, False, False]),
+     "Караван не прочёл настройки и не знает, кому нужен файл (`referenced: null`): файлы в списке стоят, но ни один не назван ничьим — нет числа у «Не используются», "
+     "нет строки «Неиспользуемых нет», нет кнопки «Выбрать все»; ни null, ни NaN на странице"),
     ("saving_the_models_directory_is_the_pages_business",
      'globalThis.__fetchReply["/api/state"] = { config: { MODEL_FILE: "x.gguf", THREADS: "8" } };'
      ' globalThis.__stubReturns["model-stores.mountStores"] = (root, opts) => { globalThis.__storesOpts = opts; return { stores: [], render() {}, refresh() {}, holds() {} }; };',

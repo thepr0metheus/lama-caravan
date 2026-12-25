@@ -3,12 +3,12 @@
 use super::engine_cells::EngineCellFit;
 use super::on_demand::OnDemandGroups;
 use super::ram_plan::peak::PeakWarning;
+use super::scout::ScoutCall;
 use super::server_cells::{BuildSave, ServerCells};
 use super::set_provenance::SetProvenance;
 use super::start::ScoutStart;
 use crate::app::App;
-use crate::domain::build_fields::BuildFields;
-use crate::domain::build_fields::Field;
+use crate::domain::build_fields::{BuildFields, Field};
 use crate::domain::runner::RunnerDefaults;
 use crate::paths::HostIds;
 use crate::status::StatusDesk;
@@ -59,7 +59,7 @@ impl<'app> CellAutostart<'app> {
         })();
         match result {
             Ok(said) => json!({"cellId": id, "enabled": enabled, "ok": Coerce::truthy(said.get("ok"))}),
-            Err(error) => json!({"cellId": id, "enabled": enabled, "ok": false, "error": error.message}),
+            Err(error) => ScoutCall::failed(json!({"cellId": id, "enabled": enabled}), &error),
         }
     }
 
@@ -273,7 +273,7 @@ impl<'app> CellOps<'app> {
                 }
                 Coerce::put(&mut doc, "autostart", shown);
             }
-            Some(Err(error)) => Coerce::put(&mut doc, "autostart", json!({"ok": false, "error": error.message})),
+            Some(Err(error)) => Coerce::put(&mut doc, "autostart", ScoutCall::failed(json!({}), &error)),
             None => {}
         }
         Ok(doc)

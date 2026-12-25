@@ -1086,14 +1086,17 @@ mod tests {
         );
     }
 
-    /// A rename inside local while the scout has the request (#681). Only paths naming the moved file follow it.
+    /// A rename inside local while the scout has the request (#681). Only paths naming the moved file follow it. The start runs the file of
+    /// the settings, as their preview names it, whatever file the record's own `model` still says (#772); the record then says the one run.
     #[test]
     fn a_late_start_keeps_the_moved_model() {
         use crate::models::moves::mover::{Mover, SharedJob};
         use crate::models::moves::planner::MovePlanner;
         const FROM: &str = "L/a/old.gguf";
         const TO: &str = "L/a/new.gguf";
-        for (model, field, after) in [(FROM, "m.gguf", TO), (FROM, FROM, TO), ("", FROM, "")] {
+        for (model, field, after, runs) in
+            [(FROM, "m.gguf", TO, ["m.gguf", "m.gguf"]), (FROM, FROM, TO, [FROM, TO]), ("", FROM, "", [FROM, TO])]
+        {
             let folder = TestFolder::new("launch-lines-start-rename");
             let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000));
             caravan(&app);
@@ -1129,13 +1132,13 @@ mod tests {
             });
             let start = json!({"cellId": id, "action": "start", "force": true});
             assert_eq!(ops.action(&start).unwrap()["ok"], true);
-            assert_eq!(scout.starts()[0]["modelPath"], FROM);
+            assert_eq!(scout.starts()[0]["modelPath"], runs[0]);
             assert_eq!(slot(&app, id), moved, "the late reply must leave the moved build whole");
-            assert_eq!(ops.start_request("box", id)["request"]["modelPath"], TO);
+            assert_eq!(ops.start_request("box", id)["request"]["modelPath"], runs[1]);
             assert_eq!(ops.action(&start).unwrap()["ok"], true);
-            assert_eq!(scout.starts()[1]["modelPath"], TO);
-            moved["model"] = json!(TO);
-            assert_eq!(slot(&app, id), moved, "an unchanged start fills an empty model and keeps the settings");
+            assert_eq!(scout.starts()[1]["modelPath"], runs[1]);
+            moved["model"] = json!(runs[1]);
+            assert_eq!(slot(&app, id), moved, "an unchanged start writes the model it ran and keeps the settings");
         }
     }
 
@@ -3767,7 +3770,12 @@ mod tests {
                             change();
                         }
                     }
-                    let text = json!({"ok": true, "port": 23001}).to_string();
+                    let text = if first.starts_with("GET /api/pairing ") {
+                        json!({"hostId":"box"})
+                    } else {
+                        json!({"ok": true, "port": 23001})
+                    }
+                    .to_string();
                     let answer = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
                     let mut stream = stream;
                     stream.write_all(answer.as_bytes()).unwrap();

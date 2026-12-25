@@ -10,6 +10,7 @@ use crate::domain::engine_ids::EngineIds;
 use crate::domain::launch_sets::LaunchSets;
 use crate::fleet::server_cells::ServerCells;
 use crate::tests::{HandClock, TestApp, TestFolder};
+use os::clock::SystemClock;
 use serde_json::{Value, json};
 
 #[test]
@@ -704,8 +705,13 @@ fn ready_button_one_time_migration_backup_lang_deleted_stays_deleted_and_command
     std::fs::write(&admin_path, serde_json::to_string_pretty(&legacy_doc).unwrap()).unwrap();
 
     let mint = AliasIdMint::sequential();
-    let store =
-        AdminStore::open_with_aliases(admin_path.clone(), 600, &reopened.runners, "20261211-180000", (AliasesLang::Ru, &mint));
+    let store = AdminStore::open_with_aliases(
+        admin_path.clone(),
+        600,
+        &reopened.runners,
+        ("20261211-180000", &SystemClock::new()),
+        (AliasesLang::Ru, &mint),
+    );
     assert!(
         mig_folder.path.join("admin.json.bak-before-aliases-20261211-180000").is_file(),
         "migration must save side-by-side backup of admin.json"
@@ -799,7 +805,7 @@ fn ready_button_one_time_migration_backup_lang_deleted_stays_deleted_and_command
         en_path,
         600,
         &reopened.runners,
-        "20261211-180500",
+        ("20261211-180500", &SystemClock::new()),
         (AliasesLang::En, &AliasIdMint::sequential()),
     );
     let en_list = en_store.read(|doc| Aliases::list(doc, &reopened.runners)).unwrap();

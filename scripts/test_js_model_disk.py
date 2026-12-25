@@ -743,6 +743,21 @@ eq(sent()[0], {path: "/api/topology/client-llama/cache-work-delete", body: {host
   reset();input.value="/target";
   await actions.choose(input);
   eq(sent(),[{path:"/api/topology/client-llama/cache-work",body:{hostId:"h1",how:"disk",path:"/target"}}],"confirmed selection sends only a mount and explicit disk operation");
+  // The machine answers 409 while its check goes on or once the data moved. Settings that did not read are a 409 of every change: they are said as they are.
+  {
+    const WORK = "/api/topology/client-llama/cache-work";
+    const asks = new DiskActions({}, {library:() => ({rows:source.rows})});
+    asks.current = () => ({key:"k",shelf,source});
+    asks.sync = () => {};
+    const told = async (refusal) => {
+      reset();asks.pending = null;globalThis.__fetchReply[WORK] = {__status:409,...refusal};
+      await asks.check();
+      return [asks.pending.message,asks.pending.failed,sent().length];
+    };
+    eq(await told({error:"another check is under way"}),[en.diskBusy,true,1],"negative: the machine's own 409 says to try later");
+    eq(await told({error:"the caravan did not read its settings file",key:"settingsUnread",params:{file:"admin.json",why:"the file is empty"}}),
+      ["the caravan did not read its settings file",true,1],"a refusal of unread settings names them, and no check that goes on");
+  }
   reset();
   const partial = {...facts,inventory:[{name:"New/A",files:["New/A/model.tmp"],bytes:1,complete:false}]};
   eq(new DiskPlan({...source,line:ModelCacheLine.of(node(partial))}).request(),null,"unfinished transfer has no confirmed additional bytes");

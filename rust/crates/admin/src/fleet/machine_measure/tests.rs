@@ -25,14 +25,14 @@ fn json_answer(status: &str, body: &Value) -> Vec<u8> {
 #[test]
 fn a_start_goes_to_the_scout_and_its_refusal_keeps_its_status_and_words() {
     let busy = json!({"ok": false, "error": "the machine is busy: a request is being answered. Measure it once it is quiet"});
-    let scout = StandIn::serving(move |_| json_answer("409 Conflict", &busy));
+    let scout = StandIn::scout("box", move |_| json_answer("409 Conflict", &busy));
     let (_folder, app) = with_machine("measure-start-refused", scout.address());
     let refused = MachineMeasure::of(&app).start(Some(&json!("box"))).unwrap_err();
     assert_eq!(refused.status, 409, "not now, in the scout's words — not a broken scout");
     assert!(refused.message.contains("the machine is busy: a request is being answered"), "{}", refused.message);
-    assert!(scout.asked()[0].starts_with("POST /api/host/hardware/measure "), "{:?}", scout.asked());
+    assert!(scout.asked()[1].starts_with("POST /api/host/hardware/measure "), "{:?}", scout.asked());
     let running = json!({"ok": true, "state": "running", "startedAt": 100.0, "steps": [{"kind": "memory", "state": "waiting"}]});
-    let scout = StandIn::serving(move |_| json_answer("200 OK", &running));
+    let scout = StandIn::scout("box", move |_| json_answer("200 OK", &running));
     let (_folder, app) = with_machine("measure-start", scout.address());
     let started = MachineMeasure::of(&app).start(Some(&json!("box"))).unwrap();
     assert_eq!((started["hostId"].clone(), started["measure"]["state"].clone()), (json!("box"), json!("running")));
@@ -43,7 +43,7 @@ fn a_start_goes_to_the_scout_and_its_refusal_keeps_its_status_and_words() {
 fn a_measurement_that_ended_is_kept_by_part_and_a_skipped_step_leaves_the_figure_it_had() {
     let said = Arc::new(Mutex::new(json!({"ok": true, "state": "running", "startedAt": 990.0, "steps": []})));
     let answer = Arc::clone(&said);
-    let scout = StandIn::serving(move |_| json_answer("200 OK", &answer.lock().unwrap()));
+    let scout = StandIn::scout("box", move |_| json_answer("200 OK", &answer.lock().unwrap()));
     let (_folder, app) = with_machine("measure-kept", scout.address());
     let measure = MachineMeasure::of(&app);
     assert_eq!(measure.follow("box").unwrap()["kept"], json!({}), "a measurement under way keeps nothing");
@@ -84,7 +84,7 @@ fn a_measurement_that_ended_is_kept_by_part_and_a_skipped_step_leaves_the_figure
 
 #[test]
 fn a_scout_older_than_the_measurement_is_said_not_drawn_as_nothing_measured() {
-    let scout = StandIn::table(Vec::new());
+    let scout = StandIn::scout("box", |_| StandIn::answer("404 Not Found", "", b"{}"));
     let (_folder, app) = with_machine("measure-old-scout", scout.address());
     let followed = MachineMeasure::of(&app).follow("box").unwrap();
     assert_eq!(followed["measure"]["ok"], json!(false));

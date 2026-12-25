@@ -90,7 +90,7 @@ so did `client-labels.json`, the monitor's labels for the clients of the control
 Owns: — (constants; the single source of path truth).
 Key names: `AdminPaths`, `Environment`, `PortRange`, `HostIds`, `CONTROLLER_HOST_ID`.
 
-## `store/admin.rs`, `store/base.rs`, `store/topology.rs`
+## `store/admin.rs`, `store/base.rs`, `store/reading.rs`, `store/topology.rs`
 
 Persistent admin-panel state (`state/admin.json`), the single shared mutable store. `AdminStore` is
 opened once, in `App::new` (loaded from disk, defaults seeded: monitor retention, topology
@@ -120,10 +120,39 @@ A process writes what waits on its way out (`leaving.rs`: a delivery, and a SIGT
 a crash loses at most the last `WRITE_EVERY`. A settings export writes the document first, an import replaces the file and
 the document in one turn of the writers (`AdminStore::import`), and is not read again after it: the machines' figures, which the file does not keep, stay in memory. Until 2026-11-14 the whole file, 737 KB, was rewritten every
 5 minutes on the NAS's disks for the figures alone (11 times a minute until 2026-11-03).
+
+**A settings file that is there and did not read is left alone** (`store/reading.rs`). A start tells three things apart (`Reading`): there is no
+file — a first start; the file read; the file is there and did not read — broken JSON, 0 bytes, no object, or a disk or a right that does not give
+it. A file that is not given is asked for again every 500 ms for 10 s in all; a broken text says the same every time and is not. In the third case
+the caravan runs with an empty document in memory and `app.admin.store().unread()` answers `Unread {file, why}` — the one place that says so. Until
+that is over:
+
+- nothing goes to the disk: `commit` and `keep` change the memory alone, and the moves of a start (`migrate`) neither write nor make a `bak-…` copy;
+- a person's or an agent's edit is refused with 409 (`settingsUnread`: the file, the cause, the two ways out) at the one gate of the requests, right
+  after the role is checked (`Guard::settings_read` in `web/server.rs`). What an edit is says `RouteAccess::edits` (`web/access.rs`): every request
+  but a GET, a machine's, a sign-in and the POSTs named in `NO_EDIT_POST`, so a new route is an edit until somebody names it there;
+- signing in and out, the pages, the machines' reports and the running models go on;
+- a machine hears no list of its builds instead of an empty one (`FleetRoutes::heartbeat`), and a 503 when it asks to start a build the memory lacks
+  (`Unread::no_word`): an empty list, or "no such build", would make its scout forget the build. A scout reads a 503 as a controller that does not
+  answer, and goes by the last word it heard. No build is taken from the starts a scout keeps (`KeptCells::adopt_after`): its record is in the file;
+- of a machine's copy the word is `unknown` (`models/unpaired.rs`), and the lists of files say null for who needs a file (`ModelGc::unsay`), with
+  `ownersUnknown`, why. A page counts for unused only what is said to be, `referenced: false`;
+- a move or a rename of files that was under way waits, whole (`Mover::settings_read`): who reads its source, and what names the path, is in the file.
+  Its stop is no edit of the settings and is let through;
+- nothing goes by a schedule: those of the assemblies and of the machines' power are in the file.
+
+It is over when a start reads the file, or when a settings file is loaded on the System page (`Store::replace`). That load is the one write over the
+file, and it keeps the file beside first (`Unreadable::keep`, `<stem>.json.unreadable-<stamp>`; a file that is not given to read gets that name as a
+second one, `keep_name`), in the writers' turn: of two loads at once the second finds nothing left to keep. What refuses a load refuses it before
+anything is written: a file that cannot be kept, a section its file cannot take (`SettingsBundle::validate`), a passphrase or accounts that do not open
+(`Credentials`). A settings file without `admin-state` brings the rest and ends nothing: the answer says `stillUnread`. The secrets a file made without
+them leaves empty are named in `emptied`; the token of the settings nobody read is one, for the caravan has no value of it to put back. Until
+2026-12-25 a file that did not read was an empty document, and the first write, within seconds of the start, put that document over every assembly,
+alias and group. A release of before that day still does so: [operations.md](operations.md), "Rollback".
 Owns: `admin_state` (in-memory), `admin.json` on disk.
 Key names: `AdminStore` (`open`, `read`, `change`, `saving`, `save`, `save_if_touched`, `waiting`, `import`), `Store`
-(`keep`, `touched`, `replace`), `HostFigures`, `Unreadable` (a file that cannot be used is copied aside once before
-anything overwrites it), `Topology`.
+(`keep`, `touched`, `replace`, `unread`), `HostFigures`, `Reading`, `Unread`, `Unreadable` (a file that cannot be used is copied aside before
+anything overwrites it; a change that cannot make the copy is refused), `Topology`.
 
 ## `board_layout.rs`
 
@@ -870,13 +899,13 @@ The scout reads the facts (`GET /api/host/driver`) and runs the install; the con
 - `MachineDriver` (`machine.rs`) is one machine by its id. First it asks the machine what it says of itself, for two
   seconds: one that is off is refused at once and by name, and one with a scout older than 2.24 or with no NVIDIA card
   is not asked about its packages. A machine that has a driver and names no card did not read them, which is not a
-  machine without cards (`cards: null`). `listed` is the list for the page, from the records: nobody is asked. A look ends
-  within the minute a proxy before the browser waits: the limits of all its questions are 52 s together.
-- Whose answer it is, is compared each time (`MachineDriver::answers`): the address of a machine that is off may be another
-  computer's by now, and every scout listens on one port and takes one token of the fleet, so it would answer and install.
-  The state is refused by its `host.id` before anything is said of the machine. The job is followed by `GET /api/pairing`,
-  the scout's `hostId` alone, and that is the last question before an install. A renamed computer whose scout was installed
-  anew is the same case: two records of one address, and the switches of the former name do nothing.
+  machine without cards (`cards: null`). `listed` is the list for the page, from the records: nobody is asked.
+  A look takes at most 42 seconds of requests, or 52 seconds if both job replies need identity checks.
+  Both totals are below the proxy's 60-second limit.
+- `ScoutCall` checks the machine for the driver as for any order (#771). A fresh state must also name the requested
+  `host.id`. A job read needs an identity question if the answer lacks a matching `X-Caravan-Host`.
+  Each such question has five seconds. Before an install the controller asks only a scout that did not report
+  `checksHostId`. That question keeps the usual ten seconds.
 - `DriverOffers`: at most two rows, a newer version of the installed series (`same`) and the newest of a later series
   (`new`), with the same kind of kernel module (`-open` or not). The series is the first number of the version, not
   of the package's name: once a series ends, Ubuntu's package of it installs the next one under the old name. An epoch of
@@ -898,7 +927,8 @@ The scout reads the facts (`GET /api/host/driver`) and runs the install; the con
   choice. The rule is one for every machine, the controller's own too, where the newest series was installed before.
   `install` is read twice: when the offer is found, and after the look that confirms it, right before the machine is asked.
 - An install of the watcher's is its last one (`lastInstall`) once the machine has the package, not when it began. The watcher
-  asks about the job every 10 s, for an hour at most, and then looks at the packages (`MachineDriver::how`). The job's code
+  asks about the job every 10 s, for an hour at most, and then looks at the packages (`MachineDriver::how`). If another
+  machine answers, the watch ends immediately and leaves `lastInstall` unchanged. The job’s code
   alone is no answer: under Secure Boot the scout's script goes on after an `apt` that failed and ends with the code of its
   last command. The next pass comes an interval after that. A controller that starts anew meanwhile forgets the install, and
   the last one stays the one of before.
@@ -1391,8 +1421,8 @@ The word is the controller's (`models/unpaired.rs`), which sees every library an
   what, the same one by which files are deleted on /models and /hf. It reads the assembly's path plain (`models/gc.rs`, above).
 - `moved`: a file of the same name and size lies in another folder of a library, or of the models folder.
 - `unknown`: the models folder or a library did not answer, is empty, is not the library it was, or could not be read to its end just now; the
-  file is on its way into it; its place is a link that leads nowhere, or a folder on the way to it is a link to a disk that is away; no library
-  has the file, and no assembly is saved at all, as after a start whose settings file did not read; the library's
+  file is on its way into it; its place is a link that leads nowhere, or a folder on the way to it is a link to a disk that is away; the
+  caravan did not read its settings file (`Store::unread`); no library has the file, and no assembly is saved at all; the library's
   file of that name changed in the last 10 minutes, or does not prove that it is whole (below).
 
 The controller knows the assemblies of its settings file and no others. After a return to an old copy of the settings it sees the assemblies of that
@@ -2305,6 +2335,25 @@ Key functions: `client_llama_start`, `client_llama_stop`, `client_monitor`,
 `record_host_report`, `topology_hosts`, `topology_clients`, `refresh_hosts_from_scouts`,
 `topology_client_delete`/`topology_client_agent_delete`, `set_topology_client_alias`; `SCOUT_PAIRING`.
 
+### A request to a known machine (#771)
+
+`ScoutCall` takes the address and the capability `checksHostId` from one host record, then releases the document lock.
+The fleet token is common to every scout. Each request also carries `X-Caravan-Host`, the percent-encoded UTF-8
+record id from the scout's report. A board alias, the display name and the network name never decide identity.
+A scout checks the token first where required. It answers a wrong addressee with HTTP 421 and `scoutHostId`
+before reading the requested data or acting. The controller names both machines by their board names and logs
+a change of answering machine once. A pulled state must also identify its machine before the controller keeps it.
+
+A scout that reports this check needs no preliminary question. Its POST paths carry `?addressed` so an older
+scout that has since taken its address sees an unknown path. On that refusal the controller asks who answered
+and never repeats the order. Without the capability, the controller gives `GET /api/pairing` ten seconds to name
+the expected `hostId` before each POST. An old scout cannot check an address change between the two requests.
+A scout that checked the addressee returns its own `X-Caravan-Host`. Before storing measurements or cache
+figures without that confirmation, the controller asks who answered. An older scout
+may have taken over an address since the last report. Display-only reads have no extra probe. The next report replaces the capability,
+including after a downgrade. If the identity question for a scout update goes unanswered, the next eligible
+report retries the offer under the same limits as a busy scout (120 seconds apart, up to 15 tries).
+
 ## `fleet/scout_pairing.rs`
 
 `ScoutPairing` — the one way a machine joins the fleet as a scout host. The machine only installs
@@ -2319,7 +2368,7 @@ that is not a plain `http(s)://host[:port]` is refused (500, naming the setting)
 scout puts its own paths after it. A scout that took the name and cannot reach it is told to check
 the name, the reverse proxy and the home certificate, not to open a port.
 `disconnect` asks the scout to let go (`/api/unpair`) and forgets the host record — a silent scout's
-machine only forgotten, a refusing scout's kept. Every failure is worded with what to do.
+machine only forgotten, a refusing scout's kept. If another machine answers, only the requested record goes and the answering scout stays paired. The response names it in `otherMachine`. Every failure is worded with what to do.
 `scripts/test_rust_admin_conformance.py` stands a fake scout behind it.
 
 ## `fleet/scout_scan.rs`
@@ -2956,7 +3005,7 @@ takes, `/scout/install.sh` and `/scout/bundle.tar.gz` — the bundle of the kind
 the fleet token
 (`X-Caravan-Token`), `/metrics` on the fleet token as a header or a Bearer token or a session, and a
 session for everything else — a viewer account may call every GET but `ADMIN_GET` (the raw routes
-file, which holds the clients' keys, and a talk with a cell, live or by messages, among them) and log out. The guard that enforces it is
+file, which holds the clients' keys, the settings file with or without its secrets, the text of a script a command names, and a talk with a cell, live or by messages, among them) and log out. The guard that enforces it is
 `Guard` (`web/server.rs`); the document that states it is `routes/openapi.json` (`security` and
 `x-caravan-roles`), and `rust/crates/admin/tests/contract.rs` holds the file to the routes.
 Owns: the open and machine path sets.

@@ -342,6 +342,11 @@ PINS = [
      said([["Basalt: этот итог уже не последний. Караван ничего не записал. Посмотрите на строку ещё раз."], [MOVED + "3 из 3", [BACK, OLD], "good"], [], MOVED + "3 из 3", [], BASALT[0]]),
      "Отказ на нажатие говорит сама строка, а её слова читаются заново; нажали снова — прошлый отказ ушёл сразу, до ответа"),
 
+    ("a_press_and_unread_settings", "", """await (async () => { const v = await Visit.open(); await v.moved("basalt"); v.caravan.refuse["/api/engine-moves/back"] = { error: "x", key: "settingsUnread", params: { file: "admin.json", why: "the file is empty" }, status: 409 };
+        v.caravan.engines = {}; await v.press("back", "basalt"); return [v.words("basalt"), v.line("basalt")?.querySelectorAll(".engine-moves-answer").map((p) => seen(p))]; })()""",
+     said([MOVED + "0 из 3", ["Караван не прочёл файл настроек admin.json: the file is empty. Ничего не изменено. Исправьте файл и перезапустите Караван или загрузите настройки из файла на странице «Система»."]]),
+     "Н103: Караван не прочёл свои настройки и движков не знает. Отказ стоит под строкой: по нему она не читается заново, иначе слова ушли бы вместе с ней"),
+
     ("another_hand_and_a_press", "", """await (async () => { const v = await Visit.open(); await v.moved("basalt"); v.caravan.refuse["/api/engine-moves/back"] = { error: "x", key: "engineMoveOver", params: { engine: "basalt" }, status: 409 };
         const out = [v.words("basalt"), v.counts("E21"), v.counts("E33")]; v.caravan.build("basalt", "north-7b").on = "E33"; await v.press("back", "basalt"); return [...out, v.words("basalt"), v.counts("E21"), v.counts("E33")]; })()""",
      said([MOVED + "0 из 3", "5", "0", "Basalt: 2 сборки переведены на 0.10.0. Запустились: 0 из 2. На 0.8.0 ещё 1. После перевода сменили айдишник: north-7b", "4", "1"]),

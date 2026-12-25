@@ -31,7 +31,8 @@ impl ModelGc<'_> {
             .collect()
     }
 
-    /// The paths a slot names its model by: what a start hands a line as `{model}` (`CellOps::scout_start_body`), and what its runner's own field says.
+    /// The paths a slot names its model by: what its runner's own field says, which a start hands a line as `{model}`
+    /// (`CellOps::scout_start_body`), and the words of its record and of `MODEL_FILE`.
     fn models_of(&self, slot: &Value, models_root: &str) -> Vec<String> {
         let settings = BuildFields::of_value(slot.get("config").unwrap_or(&Value::Null));
         let own = [Some(Field::MODEL_FILE.name()), self.app.runners.for_config(&settings).row().model_field];

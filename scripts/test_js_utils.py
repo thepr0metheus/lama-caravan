@@ -6,8 +6,8 @@ What's pinned by value. `escapeHtml` — all five characters, and non-strings.
 "[object Object]" and restore had been dead on arrival), a string and a Blob
 go through as-is, the JSON header, a failure throws `data.error` or
 statusText, a 401 outside /api/auth/ and not on /login redirects to /login,
-but not on auth paths or on the sign-in page itself. `toast` — text, class, a
-3.2s timer. `copyText` — the clipboard, otherwise textarea+execCommand with
+but not on auth paths or on the sign-in page itself. `toast` — text, class, the time it takes to read the words, 3.2 s at least, and a
+second toast that keeps its own. `copyText` — the clipboard, otherwise textarea+execCommand with
 an honest false. Memory and boolean formats. `positionTooltip` — clamped to
 the window's edges and repositioned under the trigger. `markPageState` — a
 single flag on body: state, details capped at 200 characters, aria-busy only
@@ -110,6 +110,18 @@ PINS = [
      '[true,false,false,false,false]',
      "«вышел» — только authenticated === false в успешном ответе; вошёл, пусто, строка «no» и ответ 503 — не «вышел»: неизвестное не выбрасывает на вход"),
     ("toast", '', '(() => { m.toast("hi"); return [F().toast.textContent, F().toast.classList.has("show"), [...globalThis.__timers]]; })()', '["hi",true,[3200]]', "тост: текст, класс show, снятие через 3.2 с"),
+    # The refusal of a caravan that did not read its settings says which file, why, and the two ways out: some 230 letters (#769).
+    ("toast_is_held_as_long_as_it_is_read", '',
+     '(() => { const held = (...a) => { globalThis.__timers.length = 0; m.toast(...a); return globalThis.__timers[0]; };'
+     ' return [held("a".repeat(53)), held("a".repeat(54)), held("a".repeat(230)), held("请修复该文件并重启商队".repeat(5)), held("a".repeat(5000)), held("kept", "warn", 12000), held(new Error("no").message)]; })()',
+     '[3200,3240,13800,13200,20000,12000,3200]',
+     "слова стоят столько, сколько их читают: до 53 букв — прежние 3,2 с, отказ на 230 букв — 13,8 с, 55 иероглифов — 13,2 с; длиннее 20 с не стоят никакие; своё время вызывающего не короче заданного"),
+    ("toast_after_toast_stays_its_own_time", '',
+     '(() => { const waits = []; const real = [globalThis.setTimeout, globalThis.clearTimeout]; globalThis.setTimeout = (fn, ms) => waits.push({ fn, ms, off: false }); globalThis.clearTimeout = (id) => { if (waits[id - 1]) waits[id - 1].off = true; };'
+     ' m.toast("saved"); m.toast("a".repeat(230)); const due = waits.filter((w) => !w.off); waits.filter((w) => w.ms === 3200 && !w.off).forEach((w) => w.fn()); const still = F().toast.classList.has("show");'
+     ' due.forEach((w) => w.fn()); const gone = F().toast.classList.has("show"); [globalThis.setTimeout, globalThis.clearTimeout] = real; return [due.map((w) => w.ms), still, gone]; })()',
+     '[[13800],true,false]',
+     "слова после слов: время первых не уносит вторые с экрана раньше срока; negative: своё время вышло — слова ушли"),
     ("pill", '', '[m.pill("ok", "good"), m.pill("x")]', '["<span class=\\"pill good\\">ok</span>","<span class=\\"pill \\">x</span>"]', "пилюля с видом; без вида — пустой класс"),
     ("fmt_gb_one_format", '', '[m.fmtGb(150 * 2 ** 30), m.fmtGb(100 * 2 ** 30), m.fmtGb(14.5 * 2 ** 30), m.fmtGb(8 * 2 ** 30), m.fmtGb(0)]', '["150 GB","100 GB","14.5 GB","8.00 GB","0.00 GB"]',
      "гигабайты одним форматом: от 100 — целые, от 10 — одна десятичная, ниже — две; копия жила в странице моделей и понадобилась панели хранилищ — две копии формата разъезжаются"),

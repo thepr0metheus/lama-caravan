@@ -2,16 +2,84 @@
 
 use super::*;
 use crate::fleet::on_demand::OnDemandGroups;
+use crate::store::auth::AuthStore;
+use plumbing::Log;
+
+#[cfg(test)]
+mod tests;
+
+/// The cloud keys and the accounts of a settings file, opened. They are written last, and what is wrong with them is known before the first write.
+#[derive(Default)]
+struct Credentials {
+    keys: Option<Map<String, Value>>,
+    accounts: Option<Map<String, Value>>,
+    /// Those that stay as they are: locked with no passphrase given, or no document.
+    left: Vec<String>,
+}
+
+impl Credentials {
+    /// Those `files` carry. A passphrase that does not open them, and accounts that are no database, are a refusal.
+    fn opened(files: &Map<String, Value>, passphrase: &str) -> Result<Self, AppError> {
+        let mut found = Self::default();
+        for name in [SettingsBundle::SECRETS, SettingsBundle::ACCOUNTS] {
+            let Some(entry) = SettingsBundle::entry_of(files, name) else {
+                continue;
+            };
+            let is_accounts = name == SettingsBundle::ACCOUNTS;
+            let document = match SettingsBundle::opened(entry, passphrase)? {
+                Some(content) if is_accounts && Coerce::text(entry.get("kind")) == "base64" => Some(Self::of_database(&content)?),
+                Some(Value::Object(document)) => Some(document),
+                _ => None,
+            };
+            match document {
+                Some(document) if is_accounts => found.accounts = Some(document),
+                Some(document) => found.keys = Some(document),
+                None => found.left.push(name.to_string()),
+            }
+        }
+        Ok(found)
+    }
+
+    /// The accounts of an older export: its database file as base64.
+    fn of_database(content: &Value) -> Result<Map<String, Value>, AppError> {
+        let raw = content
+            .as_str()
+            .and_then(Base64Std::decode)
+            .ok_or_else(|| AppError::new("the accounts database in this settings file is not base64"))?;
+        AuthStore::of_database(raw)
+    }
+
+    /// Put in the place of those of `app`; the names of those written.
+    fn write(self, app: &App) -> Result<Vec<String>, AppError> {
+        let mut written = Vec::new();
+        if let Some(keys) = self.keys {
+            let vault = CredentialVault::new(app.paths.provider_secrets_file.clone());
+            vault.replace(keys).map_err(|error| AppError::with_status(error.to_string(), 500))?;
+            written.push(SettingsBundle::SECRETS.to_string());
+        }
+        if let Some(accounts) = self.accounts {
+            app.auth.replace_document(accounts)?;
+            written.push(SettingsBundle::ACCOUNTS.to_string());
+        }
+        Ok(written)
+    }
+}
 
 impl<'app> SettingsBundle<'app> {
-    /// Carries a redacted secret forward from what is on disk.
-    pub(super) fn merge_secrets(name: &str, mut incoming: Value, current: &Value) -> Value {
-        if !incoming.is_object() || !current.is_object() {
-            return incoming;
-        }
+    /// `(what the file takes, the secrets that stay empty)`: a redacted secret is carried forward from what is on disk, and one that is not there either
+    /// is named as the export names it (`redacted`).
+    fn merge_secrets(name: &str, mut incoming: Value, current: &Value) -> (Value, Vec<String>) {
+        let mut emptied = Vec::new();
+        let mut kept = |held: Option<&Value>, named: String| {
+            let held = held.filter(|held| Coerce::truthy(Some(*held)));
+            if held.is_none() {
+                emptied.push(named);
+            }
+            held.cloned().unwrap_or_else(|| json!(""))
+        };
         if name == Self::ADMIN {
             if incoming.get("hfToken").and_then(Value::as_str) == Some(Self::REDACTED) {
-                Coerce::put(&mut incoming, "hfToken", current.get("hfToken").cloned().unwrap_or_else(|| json!("")));
+                Coerce::put(&mut incoming, "hfToken", kept(current.get("hfToken"), "admin-state.hfToken".to_string()));
             }
             if incoming.get("monitor").is_none()
                 && let Some(kept) = current.get("monitor")
@@ -32,19 +100,17 @@ impl<'app> SettingsBundle<'app> {
                     continue;
                 }
                 let id = Coerce::stripped(route.get("id"));
-                let key = held
-                    .into_iter()
-                    .flatten()
-                    .find(|row| row.is_object() && !id.is_empty() && Coerce::stripped(row.get("id")) == id)
-                    .and_then(|row| row.get("apiKey").cloned())
-                    .unwrap_or_else(|| json!(""));
+                let mut rows = held.into_iter().flatten().filter(|row| row.is_object() && !id.is_empty());
+                let row = rows.find(|row| Coerce::stripped(row.get("id")) == id);
+                let key = kept(row.and_then(|row| row.get("apiKey")), format!("agent-proxies.routes[{id}].apiKey"));
                 Coerce::put(route, "apiKey", key);
             }
         }
-        incoming
+        (incoming, emptied)
     }
 
-    pub(super) fn validate(bundle: &Value) -> Result<&Map<String, Value>, AppError> {
+    /// The sections of a settings file, each of them something its file can take: the look and the load ask it before anything else.
+    fn validate<'bundle>(&self, bundle: &'bundle Value) -> Result<&'bundle Map<String, Value>, AppError> {
         if !bundle.is_object() {
             return Err(AppError::new("not a settings file"));
         }
@@ -55,17 +121,29 @@ impl<'app> SettingsBundle<'app> {
             let said = rules::PyRepr::of_value(bundle.get("format").unwrap_or(&Value::Null));
             return Err(AppError::new(format!("settings format {said} — this controller reads format {}", Self::FORMAT)));
         }
-        bundle.get("files").and_then(Value::as_object).ok_or_else(|| AppError::new("settings file has no files section"))
+        let files =
+            bundle.get("files").and_then(Value::as_object).ok_or_else(|| AppError::new("settings file has no files section"))?;
+        for file in self.files() {
+            let Some(content) = Self::entry_of(files, file.name).and_then(|entry| entry.get("content")) else {
+                continue;
+            };
+            let (fits, what) =
+                if file.name == Self::CONFIG { (content.is_string(), "a text") } else { (content.is_object(), "a JSON object") };
+            if !fits {
+                return Err(AppError::new(format!("{} in this settings file is not {what}", file.name)));
+            }
+        }
+        Ok(files)
     }
 
-    pub(super) fn entry_of<'bundle>(files: &'bundle Map<String, Value>, name: &str) -> Option<&'bundle Value> {
+    fn entry_of<'bundle>(files: &'bundle Map<String, Value>, name: &str) -> Option<&'bundle Value> {
         files.get(name).filter(|entry| entry.get("content").is_some_and(|content| !content.is_null()))
     }
 
     /// What applying this bundle would change, before anything is written.
     pub fn preview_import(&self, bundle: &Value) -> Result<Value, AppError> {
-        let files = Self::validate(bundle)?;
-        let mut rows = Vec::new();
+        let files = self.validate(bundle)?;
+        let (mut rows, mut emptied) = (Vec::new(), Vec::new());
         for file in self.files() {
             let Some(entry) = Self::entry_of(files, file.name) else {
                 rows.push(json!({"name": file.name, "action": "skip", "note": "not in the file"}));
@@ -74,12 +152,10 @@ impl<'app> SettingsBundle<'app> {
             let same = if file.name == Self::CONFIG {
                 Self::read_text(&file.path).map(Value::String).as_ref() == entry.get("content")
             } else {
-                let current = Self::read_json(&file.path)?;
-                let incoming = Self::merge_secrets(
-                    file.name,
-                    entry.get("content").cloned().unwrap_or(Value::Null),
-                    current.as_ref().unwrap_or(&json!({})),
-                );
+                let current = self.current(&file)?;
+                let content = entry.get("content").cloned().unwrap_or(Value::Null);
+                let (incoming, left) = Self::merge_secrets(file.name, content, current.as_ref().unwrap_or(&json!({})));
+                emptied.extend(left);
                 current.as_ref() == Some(&incoming)
             };
             rows.push(json!({"name": file.name, "action": if same { "same" } else { "replace" }}));
@@ -104,12 +180,24 @@ impl<'app> SettingsBundle<'app> {
                 rows.push(json!({"name": name, "action": "skip", "note": why}));
             }
         }
-        Ok(
-            json!({"changes": rows, "includesSecrets": Coerce::truthy(bundle.get("includesSecrets")), "exportedAt": bundle.get("exportedAt")}),
-        )
+        let answer = json!({"changes": rows, "includesSecrets": Coerce::truthy(bundle.get("includesSecrets")), "exportedAt": bundle.get("exportedAt")});
+        Ok(self.with_what_stays(answer, files, &emptied))
     }
 
-    pub(super) fn write_file(path: &Path, body: &[u8]) -> Result<(), AppError> {
+    /// `answer` with what a load of `files` leaves undone: the secrets that stay empty, and the settings that stay unread when the file brings none of
+    /// them. A caller that hears "loaded" alone takes the refusals for ended.
+    fn with_what_stays(&self, mut answer: Value, files: &Map<String, Value>, emptied: &[String]) -> Value {
+        if !emptied.is_empty() {
+            Coerce::put(&mut answer, "emptied", json!(emptied));
+        }
+        let unread = self.app.admin.store().unread().filter(|_| Self::entry_of(files, Self::ADMIN).is_none());
+        if let Some(unread) = unread {
+            Coerce::put(&mut answer, "stillUnread", unread.refusal().answer());
+        }
+        answer
+    }
+
+    fn write_file(path: &Path, body: &[u8]) -> Result<(), AppError> {
         let failed = |error: std::io::Error| AppError::with_status(format!("{}: {error}", path.display()), 500);
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder).map_err(failed)?;
@@ -117,109 +205,71 @@ impl<'app> SettingsBundle<'app> {
         AtomicFile::write(path, body).map_err(failed)
     }
 
-    /// Writes the bundle's settings over the current ones.
+    /// Writes the bundle's settings over the current ones. What can refuse it by its content refuses it before the first write: half a file loaded is
+    /// neither the settings of before nor those of the file.
     pub fn apply(&self, bundle: &Value, passphrase: &str) -> Result<Value, AppError> {
-        let files = Self::validate(bundle)?;
+        let files = self.validate(bundle)?;
+        let credentials = Credentials::opened(files, passphrase)?;
         let copy = CopyBeforeImport { directory: self.app.paths.settings_backup_dir.clone() };
-        let before = copy.write(&PythonJson::indented(&self.export(true)?), self.app.now())?;
-        let mut written = Vec::new();
-        let mut skipped: Vec<String> = Vec::new();
+        let before = copy.write(&PythonJson::indented(&self.bundle(true)?), self.app.now())?;
+        let stamp = self.app.stamp();
+        if Self::entry_of(files, Self::ADMIN).is_some() {
+            // Before the first write: a file of the settings that did not read and cannot be kept refuses the import with everything as it was.
+            let kept = self.app.admin.store().unread_kept(&stamp);
+            if let Some(kept) = kept.map_err(|error| AppError::with_status(error.to_string(), 500))? {
+                Log::line(&format!(
+                    "settings: the file that did not read is kept as {} before a settings file is loaded over it",
+                    kept.display()
+                ));
+            }
+        }
+        let (mut written, mut emptied) = (Vec::new(), Vec::new());
         for file in self.files() {
-            let Some(entry) = Self::entry_of(files, file.name) else {
-                continue;
-            };
-            if file.name == Self::CONFIG {
-                let text = Coerce::str_of(entry.get("content"));
-                Self::write_file(&file.path, text.as_bytes())?;
-            } else if [Self::PROXIES, Self::POOLS].contains(&file.name) {
+            if let Some(entry) = Self::entry_of(files, file.name) {
+                emptied.extend(self.write_section(&file, entry, &stamp)?);
+                written.push(file.name.to_string());
+            }
+        }
+        let carried = |name: &str| Coerce::truthy(files.get(name).and_then(|entry| entry.get("content")));
+        let mut skipped: Vec<String> =
+            Self::RETIRED.iter().filter(|(name, _)| carried(name)).map(|(name, _)| (*name).to_string()).collect();
+        // No reading of the admin file again after it: an import of its state replaced the document with the file already
+        // (`AdminStore::import`), and one without leaves the document as it was. A second reading took every machine's figures away,
+        // which the file does not keep (issue #105): the board said each one waited for a report.
+        skipped.extend(credentials.left.iter().cloned());
+        written.extend(credentials.write(self.app)?);
+        let answer = json!({"written": written, "skipped": skipped, "backup": before.to_string_lossy()});
+        Ok(self.with_what_stays(answer, files, &emptied))
+    }
+
+    /// One section put into its file, in the turn of the file's writers; the secrets that stay empty in it.
+    fn write_section(&self, file: &SettingsFile, entry: &Value, stamp: &str) -> Result<Vec<String>, AppError> {
+        let content = entry.get("content").cloned().unwrap_or(Value::Null);
+        let mut emptied = Vec::new();
+        let mut merged = |current: &Value| {
+            let (data, left) = Self::merge_secrets(file.name, content.clone(), current);
+            emptied = left;
+            PythonJson::indented(&data)
+        };
+        match file.name {
+            Self::CONFIG => Self::write_file(&file.path, Coerce::str_of(entry.get("content")).as_bytes())?,
+            Self::PROXIES | Self::POOLS => {
                 // In the file's writers' turn (issues #107, #762): a change read before the import and written after it would undo it.
-                let content = entry.get("content").cloned().unwrap_or(Value::Null);
-                let brought = |held: Option<&[u8]>| {
-                    let current = Self::parsed(&file.path, held)?.unwrap_or_else(|| json!({}));
-                    Ok(PythonJson::indented(&Self::merge_secrets(file.name, content, &current)))
-                };
+                let brought = |held: Option<&[u8]>| Ok(merged(&Self::parsed(&file.path, held)?.unwrap_or_else(|| json!({}))));
                 if file.name == Self::POOLS {
                     self.app.cloud_file.replace(brought)?;
                 } else {
                     self.app.proxies.replace(brought)?;
                 }
-            } else {
-                let current = Self::read_json(&file.path)?.unwrap_or_else(|| json!({}));
-                let data = Self::merge_secrets(file.name, entry.get("content").cloned().unwrap_or(Value::Null), &current);
-                if file.name == Self::ADMIN {
-                    // In the admin writers' turn: a pass of its writer between the file's write and its reading would undo the import.
-                    let failed = |error: std::io::Error| AppError::with_status(format!("{}: {error}", file.path.display()), 500);
-                    self.app.admin.import(&PythonJson::indented(&data)).map_err(failed)?;
-                } else {
-                    Self::write_file(&file.path, PythonJson::indented(&data).as_bytes())?;
-                }
             }
-            written.push(file.name.to_string());
-        }
-        for (name, _) in Self::RETIRED {
-            if Coerce::truthy(files.get(name).and_then(|entry| entry.get("content"))) {
-                skipped.push(name.to_string());
+            Self::ADMIN => {
+                // In the admin writers' turn: a pass of its writer between the file's write and its reading would undo the import.
+                let failed = |error: std::io::Error| AppError::with_status(format!("{}: {error}", file.path.display()), 500);
+                let text = merged(&self.current(file)?.unwrap_or_else(|| json!({})));
+                self.app.admin.import(&text, stamp).map_err(failed)?;
             }
+            _ => Self::write_file(&file.path, merged(&self.current(file)?.unwrap_or_else(|| json!({}))).as_bytes())?,
         }
-        // No reading of the admin file again after it: an import of its state replaced the document with the file already
-        // (`AdminStore::import`), and one without leaves the document as it was. A second reading took every machine's figures away,
-        // which the file does not keep (issue #105): the board said each one waited for a report.
-        self.apply_credentials(files, passphrase, &mut written, &mut skipped)?;
-        Ok(json!({"written": written, "skipped": skipped, "backup": before.to_string_lossy()}))
-    }
-
-    pub(super) fn apply_credentials(
-        &self,
-        files: &Map<String, Value>,
-        passphrase: &str,
-        written: &mut Vec<String>,
-        skipped: &mut Vec<String>,
-    ) -> Result<(), AppError> {
-        for name in [Self::SECRETS, Self::ACCOUNTS] {
-            let Some(entry) = Self::entry_of(files, name) else {
-                continue;
-            };
-            let Some(decoded) = Self::opened(entry, passphrase)? else {
-                skipped.push(name.to_string());
-                continue;
-            };
-            let taken = if name == Self::ACCOUNTS {
-                self.apply_accounts(entry, &decoded)?
-            } else {
-                match decoded {
-                    Value::Object(document) => {
-                        let vault = CredentialVault::new(self.app.paths.provider_secrets_file.clone());
-                        vault.replace(document).map_err(|error| AppError::with_status(error.to_string(), 500))?;
-                        true
-                    }
-                    _ => false,
-                }
-            };
-            if taken {
-                written.push(name.to_string());
-            } else {
-                skipped.push(name.to_string());
-            }
-        }
-        Ok(())
-    }
-
-    /// The accounts: a document, or the database file an older export carries as base64.
-    pub(super) fn apply_accounts(&self, entry: &Value, decoded: &Value) -> Result<bool, AppError> {
-        if Coerce::text(entry.get("kind")) == "base64" {
-            let raw = decoded
-                .as_str()
-                .and_then(Base64Std::decode)
-                .ok_or_else(|| AppError::new("the accounts database in this settings file is not base64"))?;
-            self.app.auth.replace_from_database(raw)?;
-            return Ok(true);
-        }
-        match decoded {
-            Value::Object(document) => {
-                self.app.auth.replace_document(document.clone())?;
-                Ok(true)
-            }
-            _ => Ok(false),
-        }
+        Ok(emptied)
     }
 }

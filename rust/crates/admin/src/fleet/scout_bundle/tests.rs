@@ -143,7 +143,7 @@ fn a_kind_of_machine_the_release_carries_no_scout_for_is_told_so() {
     );
     assert_eq!(said["sameScout"], Value::Null, "negative: no bundle to compare with is not the same scout");
     let refused = bundle.update("mini").unwrap_err();
-    assert!(!refused.busy());
+    assert!(!refused.retryable());
     let refused = refused.answered();
     assert_eq!(refused.status, 404);
     assert!(refused.message.contains("no scout for darwin-arm64: it carries one for linux-x86_64"), "{}", refused.message);

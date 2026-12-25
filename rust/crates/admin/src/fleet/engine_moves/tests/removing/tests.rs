@@ -24,7 +24,7 @@ impl Scout {
         let answer = |status: &str, body: &Value| {
             StandIn::answer(status, "Content-Type: application/json\r\n", body.to_string().as_bytes())
         };
-        let stand_in = StandIn::serving_at_once(move |request| {
+        let stand_in = StandIn::scout(&name.to_lowercase(), move |request| {
             let list = || Self::list(name, &mine.lock().unwrap());
             match request.split_whitespace().nth(1).unwrap_or_default() {
                 "/api/engines/uninstall" => {

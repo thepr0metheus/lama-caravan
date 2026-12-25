@@ -45,7 +45,11 @@ impl Line<'_> {
             && let Some(words) = swap.failure_words(cell)
         {
             let mut said = json!({"reason": "failed", "error": words});
-            if swap.failed.get(&cell.cell).is_some_and(StartFailure::stopped) {
+            let failure = swap.failed.get(&cell.cell);
+            if let Some(answer) = failure.and_then(StartFailure::keyed) {
+                Coerce::extend(&mut said, &answer);
+            }
+            if failure.is_some_and(StartFailure::stopped) {
                 Coerce::put(&mut said, "stopped", json!(true));
             }
             if let Some(refusal) = swap.refusal(view, cell, self.now) {

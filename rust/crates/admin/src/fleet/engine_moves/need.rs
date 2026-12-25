@@ -11,7 +11,6 @@ use crate::domain::engine_choices::EnginePins;
 use crate::domain::engine_ids::EngineIds;
 use crate::domain::runner::RunnerRegistry;
 use crate::fleet::cell_ops::CellAutostart;
-use crate::fleet::reports::FleetReads;
 use crate::fleet::scout::ScoutCall;
 use crate::models::gc::TextPlace;
 use crate::paths::HostIds;
@@ -69,7 +68,7 @@ impl VersionNeed {
         let need = || app.admin.read(|doc| Self::of(app, doc, engine, version));
         need()?.held_by_none(engine, version)?;
         // What runs there is not known while the machine does not say it.
-        let said = FleetReads::of(app).said(host).map_err(|why| ScoutCall::silent(app, host, &why))?;
+        let said = ScoutCall::of_host(app, host)?.report()?;
         need()?.none_needs(engine, version)?;
         for (cell, build) in app.admin.read(|doc| Self::kept_starts(app, doc, &said, host, engine, version)) {
             let renewed = CellAutostart::of(app).set(&cell, true);

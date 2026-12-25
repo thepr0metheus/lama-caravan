@@ -16,6 +16,7 @@ use crate::domain::{
 use crate::fleet::server_cells::RunMeasure;
 use crate::models::fits::ModelFitsMove;
 use crate::paths::{CONTROLLER_HOST_ID, HostIds};
+use os::clock::{Clock, SystemClock};
 use plumbing::Log;
 use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
@@ -48,23 +49,22 @@ impl AdminStore {
     const BEFORE_CELL_IDS: &'static str = "bak-before-cell-ids";
 
     /// Opens the document, seeds it and brings it forward; `stamp` names a copy kept before a move.
-    pub fn open(path: PathBuf, monitor_retention: i64, runners: &RunnerRegistry, stamp: &str) -> Self {
-        Self::open_with_aliases(path, monitor_retention, runners, stamp, (AliasesLang::Ru, &AliasIdMint::random()))
+    pub fn open(path: PathBuf, retention: i64, runners: &RunnerRegistry, stamp: &str) -> Self {
+        Self::open_with_aliases(path, retention, runners, (stamp, &SystemClock::new()), (AliasesLang::Ru, &AliasIdMint::random()))
     }
 
-    /// Opens the document with explicit alias migration language (`CARAVAN_ALIASES_LANG`) and ID mint (`#648` step 4).
+    /// Opens the document with explicit alias migration language (`CARAVAN_ALIASES_LANG`) and ID mint (`#648` step 4), by `clock` (`Store::open`).
     pub fn open_with_aliases(
         path: PathBuf,
         monitor_retention: i64,
         runners: &RunnerRegistry,
-        stamp: &str,
+        (stamp, clock): (&str, &dyn Clock),
         aliases: (AliasesLang, &AliasIdMint),
     ) -> Self {
-        let existed = path.is_file();
-        let this = Self { store: Store::open(path), monitor_retention };
+        let this = Self { store: Store::open(path, clock), monitor_retention };
         this.forget_figures();
         let seeded = this.seed();
-        this.migrate(runners, stamp, seeded, existed, aliases);
+        this.migrate(runners, stamp, seeded, this.store.has_file(), aliases);
         this
     }
 
@@ -155,8 +155,8 @@ impl AdminStore {
     }
 
     /// The file and the document replaced by a settings import's `text`, in one turn of the writers (`Store::replace`).
-    pub fn import(&self, text: &str) -> std::io::Result<()> {
-        self.store.replace(text)?;
+    pub fn import(&self, text: &str, stamp: &str) -> std::io::Result<()> {
+        self.store.replace(text, stamp)?;
         self.forget_figures();
         self.seed();
         Ok(())
@@ -416,7 +416,8 @@ mod tests {
     impl CommitCase {
         fn new(name: &str, waiting: bool) -> Self {
             let folder = crate::tests::TestFolder::new(name);
-            let admin = AdminStore { store: Store::open(folder.path.join("admin.json")), monitor_retention: 600 };
+            let admin =
+                AdminStore { store: Store::open(folder.path.join("admin.json"), &SystemClock::new()), monitor_retention: 600 };
             admin.saving(|doc| {
                 doc.insert("version".into(), json!(1));
                 doc.insert("topology".into(), json!({"hosts":{"box":{"id":"box","lastSeen":50,"cpu":{"ncpu":8,"loadPct":25}}}}));
@@ -444,7 +445,7 @@ mod tests {
         }
 
         fn reopened(&self) -> Document {
-            Store::open(self.admin.store().path().to_owned()).read(Clone::clone)
+            Store::open(self.admin.store().path().to_owned(), &SystemClock::new()).read(Clone::clone)
         }
     }
 
@@ -734,5 +735,169 @@ mod tests {
         drop(store);
         let again = AdminStore::open(path, 600, &runners, "20261116-130000");
         assert_eq!(config(&again, "c5"), theirs, "negative: once — a pair the operator sets alike after it is theirs");
+    }
+
+    /// A settings file as a caravan of a machine, an assembly and a key left it, and the ways it does not read.
+    struct UnreadCase {
+        folder: crate::tests::TestFolder,
+        path: PathBuf,
+        runners: RunnerRegistry,
+    }
+
+    impl UnreadCase {
+        fn new(name: &str) -> Self {
+            let folder = crate::tests::TestFolder::new(name);
+            let path = folder.path.join("admin.json");
+            let runners = RunnerRegistry::new(&RunnerDefaults { models_dir: "/m".into(), home: "/h".into() }).unwrap();
+            Self { folder, path, runners }
+        }
+
+        /// What the settings hold: a slot under its port, which a start would move, and beside it what every move of a start looks for.
+        fn whole() -> String {
+            let slot = json!({"id": "box:22001", "hostId": "box", "port": 22001, "config": {"MODEL_FILE": "m.gguf"}});
+            json!({"hfToken": "hf_x", "engineChoices": {}, "topology": {"serverSlots": {"box:22001": slot}}}).to_string()
+        }
+
+        fn broken() -> Vec<(&'static str, String)> {
+            let whole = Self::whole();
+            vec![
+                ("a comma too many", whole.replacen("\"hf_x\",", "\"hf_x\",,", 1)),
+                ("half of it", whole[..whole.len() / 2].to_string()),
+                ("0 bytes", String::new()),
+                ("no object", "[]".to_string()),
+            ]
+        }
+
+        /// A start at the hand clock: a disk that refuses the file costs the test no seconds.
+        fn start(&self) -> AdminStore {
+            let aliases = (AliasesLang::Ru, &AliasIdMint::sequential());
+            let clock = crate::tests::HandClock::at(1_798_000_000);
+            AdminStore::open_with_aliases(self.path.clone(), 600, &self.runners, ("20261225-050000", clock.as_ref()), aliases)
+        }
+
+        fn names(&self) -> Vec<String> {
+            let names = std::fs::read_dir(&self.folder.path).unwrap();
+            let mut names: Vec<String> = names.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+            names.sort();
+            names
+        }
+    }
+
+    #[test]
+    fn a_settings_file_that_did_not_read_is_left_as_it_is_by_every_start_and_every_writer() {
+        let case = UnreadCase::new("admin-unread-untouched");
+        for (what, text) in UnreadCase::broken() {
+            std::fs::write(&case.path, &text).unwrap();
+            for start in ["the first start", "the second start"] {
+                let admin = case.start();
+                let same = || {
+                    assert_eq!(std::fs::read_to_string(&case.path).unwrap(), text, "{what}, {start}");
+                    assert_eq!(case.names(), ["admin.json"], "{what}, {start}: no copy and no other file");
+                };
+                same();
+                let unread = admin.store().unread().unwrap();
+                assert_eq!(unread.file, "admin.json");
+                assert!(!unread.why.is_empty(), "{what}: the cause is said");
+                // What goes on without a person: a machine's report, the writer's pass, a change of the caravan's own, the way out.
+                admin.change(|doc| Topology::of(doc).hosts().insert("box".to_string(), json!({"id": "box", "lastSeen": 5})));
+                admin.saving(|doc| doc.insert("version".into(), json!(1)));
+                assert!(!admin.save_if_touched(), "{what}: nothing is written");
+                assert!(admin.commit(|doc| Ok(doc.insert("version".into(), json!(2))), |_| {}).is_ok());
+                assert!(!admin.save().unwrap(), "{what}: nor on the way out");
+                assert_eq!(admin.read(|doc| doc["version"].clone()), 2, "{what}: the caravan goes on in memory");
+                same();
+            }
+        }
+    }
+
+    #[test]
+    fn a_settings_file_the_disk_does_not_give_is_left_as_it_is_and_reads_whole_once_it_is_given() {
+        use std::os::unix::fs::PermissionsExt;
+        let case = UnreadCase::new("admin-unread-refused");
+        std::fs::write(&case.path, UnreadCase::whole()).unwrap();
+        std::fs::set_permissions(&case.path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads a file of no rights: there the start is an ordinary one, and nothing here is asked of it.
+        if std::fs::read(&case.path).is_err() {
+            let admin = case.start();
+            assert!(admin.store().unread().is_some_and(|unread| unread.why.contains("denied")), "{:?}", admin.store().unread());
+            admin.saving(|doc| doc.insert("version".into(), json!(1)));
+            assert!(!admin.save_if_touched());
+            assert_eq!(case.names(), ["admin.json"]);
+        }
+        std::fs::set_permissions(&case.path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(std::fs::read_to_string(&case.path).unwrap(), UnreadCase::whole());
+        let admin = case.start();
+        assert_eq!(admin.store().unread(), None, "the next start reads it, and nothing is forbidden any more");
+        assert_eq!(admin.read(|doc| doc["hfToken"].clone()), "hf_x");
+        assert!(admin.read(|doc| doc["topology"]["serverSlots"].get("c22001").is_some()), "every assembly is there");
+    }
+
+    #[test]
+    fn no_file_is_a_first_start_and_writes_one() {
+        let case = UnreadCase::new("admin-first-start");
+        let admin = case.start();
+        assert_eq!(admin.store().unread(), None);
+        assert_eq!(case.names(), ["admin.json"], "the seeds are written, and nothing is kept of a file that was not there");
+        assert!(admin.commit(|doc| Ok(doc.insert("version".into(), json!(1))), |_| {}).is_ok());
+        assert_eq!(case.start().read(|doc| doc["version"].clone()), 1);
+    }
+
+    #[test]
+    fn settings_loaded_over_a_file_that_did_not_read_keep_it_beside_and_lift_the_refusals() {
+        let case = UnreadCase::new("admin-unread-import");
+        for (at, (what, text)) in UnreadCase::broken().into_iter().enumerate() {
+            std::fs::write(&case.path, &text).unwrap();
+            let admin = case.start();
+            admin.import(&UnreadCase::whole(), &format!("s{at}")).unwrap();
+            assert_eq!(admin.store().unread(), None, "{what}");
+            let kept = case.folder.path.join(format!("admin.json.unreadable-s{at}"));
+            assert_eq!(std::fs::read_to_string(kept).unwrap(), text, "{what}: the file that did not read is beside");
+            assert_eq!(admin.read(|doc| doc["hfToken"].clone()), "hf_x");
+            admin.saving(|doc| doc.insert("version".into(), json!(at)));
+            assert!(admin.save_if_touched(), "{what}: changes go to the file again");
+        }
+    }
+
+    #[test]
+    fn settings_loaded_over_a_file_not_given_to_read_leave_it_under_a_second_name() {
+        use std::os::unix::fs::PermissionsExt;
+        let case = UnreadCase::new("admin-unread-second-name");
+        let may = |path: &std::path::Path, mode| std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        // Text that is no settings either: root reads it, copies it, and finds the same beside.
+        std::fs::write(&case.path, "nobody may read this").unwrap();
+        may(&case.path, 0o000);
+        let admin = case.start();
+        admin.import(&UnreadCase::whole(), "s").unwrap();
+        assert_eq!(case.names(), ["admin.json", "admin.json.unreadable-s"]);
+        let kept = case.folder.path.join("admin.json.unreadable-s");
+        may(&kept, 0o600);
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "nobody may read this", "it is the very file");
+        let admin = case.start();
+        assert_eq!(admin.store().unread(), None, "what was loaded is given to read, whatever the file before it was");
+        assert_eq!(admin.read(|doc| doc["hfToken"].clone()), "hf_x");
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_kept_refuses_the_load_of_settings_and_a_load_of_no_settings_replaces_nothing() {
+        let case = UnreadCase::new("admin-unread-not-kept");
+        // A folder in the file's place is neither copied nor given a second name, not even by root.
+        std::fs::create_dir(&case.path).unwrap();
+        let admin = case.start();
+        let refused = admin.import(&UnreadCase::whole(), "s").unwrap_err().to_string();
+        assert!(refused.contains("admin.json did not read"), "{refused}");
+        assert!(admin.store().unread().is_some(), "and everything stays refused");
+        assert_eq!(case.names(), ["admin.json"]);
+        std::fs::remove_dir(&case.path).unwrap();
+        std::fs::write(&case.path, "{").unwrap();
+        let admin = case.start();
+        assert!(admin.import("[]", "s").is_err(), "a list is no settings");
+        assert_eq!((std::fs::read_to_string(&case.path).unwrap().as_str(), case.names().len()), ("{", 1));
+        assert!(admin.store().unread().is_some());
+        // Where the write itself would go through, the refusal alone keeps the file: neither a copy nor a second name is free.
+        case.folder.takes_no_copy_of("admin.json", "s");
+        let refused = admin.import(&UnreadCase::whole(), "s").unwrap_err().to_string();
+        assert!(refused.contains("is not kept beside"), "{refused}");
+        assert_eq!(std::fs::read_to_string(&case.path).unwrap(), "{");
+        assert!(admin.store().unread().is_some());
     }
 }

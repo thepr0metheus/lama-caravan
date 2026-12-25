@@ -125,7 +125,9 @@ impl<'app> TopologyServer<'app> {
         let is_command = self.app.runners.for_config(config).row().command_path;
         let remote = RemoteCells::of(self.app);
         let way = CellDoorway::of(self.app, row.client, &row.cell);
-        let slot_model = Coerce::text(row.slot.and_then(|slot| slot.get("model")));
+        // The model as a stopped cell's card says it (`parked_row`): the record's own `model` may be of the engine the build was on before (#772).
+        // absent-ok: a run nobody keeps a record of names none here.
+        let slot_model = row.slot.map(|slot| SlotModel::path(self.app, slot)).unwrap_or_default();
         let model_path = {
             let said = Coerce::text(node.get("modelPath"));
             if said.is_empty() { slot_model.clone() } else { said }

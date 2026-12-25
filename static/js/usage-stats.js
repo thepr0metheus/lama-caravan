@@ -300,34 +300,16 @@ export function openUsageStatsModal() {
   renderTopology();
   fetchUsageStats();
 }
-export async function saveApiPrice(model) {
-  const e = usageStatsApiPriceEdit[model] || {};
+// A price goes to the controller, and the figures are read again by it, which empties what is typed. One the controller did not take is said, and stays typed.
+async function savePrice(path, price, named = {}) {
+  const body = JSON.stringify({ ...named, inputPer1M: Number(price.inputPer1M) || 0, outputPer1M: Number(price.outputPer1M) || 0 });
   try {
-    await api("/api/api-pricing", {
-      method: "POST",
-      body: JSON.stringify({
-        model,
-        inputPer1M: Number(e.inputPer1M) || 0,
-        outputPer1M: Number(e.outputPer1M) || 0,
-      }),
-    });
-  } catch {}
-  delete usageStatsApiPriceEdit[model];
+    await api(path, { method: "POST", body });
+  } catch (err) { toast(err.message); return; }
   await fetchUsageStats();
 }
-export async function saveLocalPricing() {
-  const r = ui.usageStatsRateEdit || (usageStatsData && usageStatsData.rate) || {};
-  try {
-    await api("/api/local-pricing", {
-      method: "POST",
-      body: JSON.stringify({
-        inputPer1M: Number(r.inputPer1M) || 0,
-        outputPer1M: Number(r.outputPer1M) || 0,
-      }),
-    });
-  } catch {}
-  await fetchUsageStats();
-}
+export function saveApiPrice(model) { return savePrice("/api/api-pricing", usageStatsApiPriceEdit[model] || {}, { model }); }
+export function saveLocalPricing() { return savePrice("/api/local-pricing", ui.usageStatsRateEdit || (usageStatsData && usageStatsData.rate) || {}); }
 // Compact money formatter: more precision for sub-dollar amounts.
 export function usMoney(v) {
   const n = Number(v) || 0;

@@ -7,7 +7,7 @@ use crate::domain::build_fields::{BuildFields, Field};
 use crate::domain::runner::{OwnTextRefusal, RunnerDefaults, RunnerRegistry};
 use crate::fleet::{
     gpu_driver::DriverMemory, host_telemetry::TelemetryMemory, machine_scout::MachineScoutMemory, remote_cells::RemoteMemory,
-    scout_follow::ScoutFollow, scout_poll::Rerun,
+    scout::ScoutWarnings, scout_follow::ScoutFollow, scout_poll::Rerun,
 };
 use crate::models::{
     checkpoints::CheckpointConfigs,
@@ -28,14 +28,10 @@ use crate::proxies::{
     latency::LatencyMemory, queue_thresholds::ThresholdMemory, service::ServiceChildren, stats::StatsMemory,
     token_history::TokenHistoryMemory,
 };
+use crate::store::auth::{AuthStore, SessionInfo};
+use crate::store::cached::{CachedJsonStore, CloudStore};
 use crate::store::{
-    admin::AdminStore,
-    agent_access::AgentAccess,
-    auth::{AuthStore, SessionInfo},
-    base::Unreadable,
-    cached::{CachedJsonStore, CloudStore},
-    journal::JournalMemory,
-    proxies::ProxyStore,
+    admin::AdminStore, agent_access::AgentAccess, journal::JournalMemory, proxies::ProxyStore, reading::Unreadable,
 };
 use crate::topology::{server::SlotSizeMemory, version::BoardVersion, watch::BoardWatch};
 use crate::{common::checkout::CheckoutCommit, config::text::ConfigText, hand_over::HandOver, web::Exchange};
@@ -141,6 +137,8 @@ pub struct App {
     pub board_watch: BoardWatch,
     /// The machines' scouts as they follow this controller's release.
     pub scout_follow: ScoutFollow,
+    /// A warning for each change of machine at an address.
+    pub scout_warnings: ScoutWarnings,
     /// The answers of the scout of the controller's machine.
     pub machine_scout: MachineScoutMemory,
     /// What the cells said of themselves.
@@ -191,7 +189,7 @@ impl App {
             paths.admin_state_file.clone(),
             paths.monitor_retention_default,
             &runners,
-            &stamp,
+            (&stamp, clock.as_ref()),
             (env.aliases_lang(), &alias_ids),
         );
         // What the document tells the registry before the first request (#322, #722); a page that reads the fact says if it cannot.
@@ -239,6 +237,7 @@ impl App {
             cells_follow: Rerun::default(),
             board_watch: BoardWatch::default(),
             scout_follow: ScoutFollow::default(),
+            scout_warnings: ScoutWarnings::default(),
             machine_scout: MachineScoutMemory::default(),
             remote: RemoteMemory::default(),
             on_demand: crate::fleet::on_demand::OnDemandMemory::default(),

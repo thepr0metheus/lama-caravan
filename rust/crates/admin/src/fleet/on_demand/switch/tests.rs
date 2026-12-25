@@ -21,6 +21,7 @@ const LAST: &str = "c0a1b2c44";
 #[derive(Default)]
 struct Asked {
     done: Mutex<Vec<String>>,
+    refusal: Mutex<Option<rules::AppError>>,
     starts: Mutex<VecDeque<Result<(), String>>>,
     stops: Mutex<VecDeque<Result<(), String>>>,
     ready: Mutex<Option<Readiness>>,
@@ -35,20 +36,23 @@ struct Asked {
 struct TestHands(Arc<Asked>);
 
 impl CardHands for TestHands {
-    fn stop(&self, cell: &str) -> Result<(), String> {
+    fn stop(&self, cell: &str) -> Result<(), rules::AppError> {
         self.0.done.lock().unwrap().push(format!("stop {cell}"));
-        self.0.stops.lock().unwrap().pop_front().unwrap_or(Ok(()))
+        self.0.stops.lock().unwrap().pop_front().unwrap_or(Ok(())).map_err(rules::AppError::new)
     }
 
-    fn start(&self, cell: &str) -> Result<(), String> {
+    fn start(&self, cell: &str) -> Result<(), rules::AppError> {
         self.0.done.lock().unwrap().push(format!("start {cell}"));
+        if let Some(why) = self.0.refusal.lock().unwrap().take() {
+            return Err(why);
+        }
         let said = self.0.starts.lock().unwrap().pop_front().unwrap_or(Ok(()));
         let mut refused = self.0.refused.lock().unwrap();
         match &said {
             Ok(()) => refused.remove(cell),
             Err(_) => refused.insert(cell.to_string()),
         };
-        said
+        said.map_err(rules::AppError::new)
     }
 
     fn readiness(&self, _host: &str, cell: &str) -> Readiness {
@@ -869,6 +873,20 @@ fn a_group_that_waits_for_nobody_gives_the_card_up_as_the_answer_ends() {
         matches!(stand.lane().phase, SwapPhase::Draining { ref from, .. } if *from == [ON]),
         "negative of the pause: 0 waits for nothing"
     );
+}
+
+#[test]
+fn a_different_machine_cannot_confirm_the_start_it_refused() {
+    let stand = Stand::new("other-start");
+    stand.report_with_card(&[], 10.0, None);
+    stand.proxy(&[(NEXT, Some(990.0), 0, None)]);
+    let why = rules::AppError::with_status("other machine", 502).said("driverOtherMachine", [("other", "Lab")]);
+    *stand.hands.0.refusal.lock().unwrap() = Some(why);
+    *stand.hands.0.ready.lock().unwrap() = Some(Readiness::Ready(None));
+    stand.tick();
+    stand.tick();
+    assert_eq!(stand.mark(NEXT), rules::OnDemandState::Failed("other machine".into()));
+    assert_eq!(stand.hands.looks(), 0);
 }
 
 #[test]

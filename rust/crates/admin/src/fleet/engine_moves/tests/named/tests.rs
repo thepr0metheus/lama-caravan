@@ -227,7 +227,7 @@ fn a_kept_start_that_names_the_folder_is_made_anew_whatever_its_engine() {
     for (place, start) in [("own", typed("bash ~/engines/sierra/0.6.0/serve.sh $PORT")), ("id", by_id)] {
         let yard = with_guest(&format!("named-boot-{place}"), &typed("bash ~/serve.sh $PORT"));
         let answer = |body: &Value| StandIn::answer("200 OK", "Content-Type: application/json\r\n", body.to_string().as_bytes());
-        let stand_in = StandIn::serving_at_once(move |request| match request.split_whitespace().nth(1).unwrap_or_default() {
+        let stand_in = StandIn::scout("box", move |request| match request.split_whitespace().nth(1).unwrap_or_default() {
             "/api/state" => {
                 let kept = json!({GUEST: start, NEW: typed("bash ~/other.sh")});
                 let list = Yard::machine("Box", &["0.6.0", "0.8.0", "0.10.0"])["installedEngines"].clone();
@@ -251,7 +251,7 @@ fn a_kept_start_that_names_the_folder_is_made_anew_whatever_its_engine() {
         EngineInstalls::of(&yard.app).uninstall(&json!({"hostId": "box", "engine": "sierra", "version": "0.6.0"})).unwrap();
         assert_eq!(
             stand_in.targets(),
-            ["/api/state", "/api/llama-node/autostart", "/api/engines/uninstall"],
+            ["/api/state", "/api/pairing", "/api/llama-node/autostart", "/api/pairing", "/api/engines/uninstall"],
             "{place}: the one that names it, once"
         );
     }

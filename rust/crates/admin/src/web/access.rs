@@ -50,8 +50,15 @@ impl RouteAccess {
     ];
     const MACHINE_POST: [&'static str; 1] = ["/api/topology/client-heartbeat"];
     const VIEWER_POST: [&'static str; 1] = ["/api/auth/logout"];
-    const ADMIN_GET: [&'static str; 5] =
-        ["/api/agent-proxies/raw", "/api/aliases/lines", "/api/cell-live", "/api/cell-talk/message", "/api/journal"];
+    const ADMIN_GET: [&'static str; 7] = [
+        "/api/agent-proxies/raw",
+        "/api/aliases/lines",
+        "/api/cell-live",
+        "/api/cell-talk/message",
+        "/api/journal",
+        "/api/script-preview",
+        "/api/settings/export",
+    ];
     const AGENT_ADMIN: [(&'static str, &'static str); 3] =
         [("GET", "/api/auth/agents"), ("POST", "/api/auth/agents"), ("GET", "/api/auth/agent-audit")];
     const AGENT: [(&'static str, &'static str); 34] = [
@@ -90,6 +97,40 @@ impl RouteAccess {
         ("GET", "/api/agent/models/engine-weights"),
         ("POST", "/api/agent/models/engine-weights/download"),
     ];
+    /// The POSTs that edit nothing: the ways out of an account, the settings file taken and loaded, the questions that are a POST because they
+    /// carry a body or start a reading of other sites, and the stop of a move, whose source is where it was but when a restart broke the move off
+    /// while it was putting the source away. They answer while the settings are unread (`edits`).
+    const NO_EDIT_POST: [&'static str; 29] = [
+        "/api/auth/logout",
+        "/api/auth/sessions/revoke",
+        "/api/settings/export",
+        "/api/settings/import",
+        "/api/agent/access-check",
+        "/api/agent/aliases/preview",
+        "/api/agent/aliases/role/preview",
+        "/api/agent/drafts/preview",
+        "/api/agent/launch-sets/preview",
+        "/api/aa-scores",
+        "/api/aliases/basis",
+        "/api/aliases/preview",
+        "/api/aliases/role/preview",
+        "/api/benchmarks/page/refresh",
+        "/api/cell-ram-plan",
+        "/api/cell-talk",
+        "/api/cell-talk/message",
+        "/api/cell-talk/message/cancel",
+        "/api/consumers/probe",
+        "/api/engine-ids/commands/preview",
+        "/api/engine-ids/install-brief",
+        "/api/engine-ids/preview",
+        "/api/engine-moves/preview",
+        "/api/llama-command-preview",
+        "/api/model-stores/moves/cancel",
+        "/api/parse-extra-args",
+        "/api/queue-thresholds/recalc",
+        "/api/topology/scout/scan",
+        "/api/topology/server-cell/same-assembly",
+    ];
     /// The read-only role (`store::auth`): the one this table holds back.
     const VIEWER: &'static str = "viewer";
 
@@ -115,12 +156,20 @@ impl RouteAccess {
         Access::Session
     }
 
-    /// Whether a viewer account may call `method path`: it is read-only, and the raw routes file holds the clients' keys.
+    /// Whether a viewer account may call `method path`: it is read-only, and of the reads `ADMIN_GET` holds back some give keys away — the raw routes file
+    /// the clients', `/api/settings/export` all of them, the accounts too — and `/api/script-preview` the text of a file its caller names.
     pub fn viewer_may(method: &str, path: &str) -> bool {
         if matches!(Self::kind(method, path), Access::Admin | Access::Agent) {
             return false;
         }
         (method == "GET" && !Self::ADMIN_GET.contains(&path)) || (method == "POST" && Self::VIEWER_POST.contains(&path))
+    }
+
+    /// Whether `method path` is a person's or an agent's edit: any request of theirs that is no GET, unless the table names it. A route the table
+    /// does not know yet is an edit. A machine's report and what a caller without an account sends are none.
+    pub fn edits(method: &str, path: &str) -> bool {
+        let theirs = !matches!(Self::kind(method, path), Access::Public | Access::Machine);
+        theirs && method != "GET" && !(method == "POST" && Self::NO_EDIT_POST.contains(&path))
     }
 
     /// Whether an account of `role` may call `method path` once its session is good: a viewer what `viewer_may` lets it, any other
@@ -167,6 +216,34 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_is_every_write_the_table_does_not_name() {
+        for path in RouteAccess::NO_EDIT_POST {
+            assert!(!RouteAccess::edits("POST", path), "{path}");
+            assert!(RouteAccess::edits("DELETE", path), "negative: named for a POST alone, {path}");
+        }
+        for (method, path) in [
+            ("POST", "/api/models/gc"),
+            ("POST", "/api/model-stores/move"),
+            ("POST", "/api/topology/server-cell/save-config"),
+            ("POST", "/api/engine-moves/remove"),
+            ("POST", "/api/agent/drafts/save"),
+            ("DELETE", "/api/model-fits"),
+            ("POST", "/api/some-route-of-tomorrow"),
+        ] {
+            assert!(RouteAccess::edits(method, path), "{method} {path}");
+        }
+        for (method, path) in [
+            ("GET", "/api/topology"),
+            ("GET", "/api/models/unused"),
+            ("POST", "/api/auth/login"),
+            ("POST", "/api/topology/client-heartbeat"),
+            ("GET", "/api/fleet/cell-start"),
+        ] {
+            assert!(!RouteAccess::edits(method, path), "negative: {method} {path}");
+        }
+    }
+
+    #[test]
     fn a_role_may_what_the_table_lets_it() {
         assert!(RouteAccess::role_may("viewer", "GET", "/board"));
         assert!(RouteAccess::role_may("viewer", "POST", "/api/auth/logout"));
@@ -175,5 +252,13 @@ mod tests {
         assert!(!RouteAccess::role_may("viewer", "GET", "/api/cell-talk/message"), "negative: nor another's talk with a model");
         assert!(RouteAccess::role_may("admin", "POST", "/api/aliases/put"));
         assert!(RouteAccess::role_may("admin", "GET", "/api/agent-proxies/raw"));
+        for (method, path) in [("GET", "/api/settings/export"), ("POST", "/api/settings/export"), ("GET", "/api/script-preview")]
+        {
+            assert!(
+                !RouteAccess::role_may("viewer", method, path),
+                "negative: nor takes the settings file or a script's text, {method} {path}"
+            );
+            assert!(RouteAccess::role_may("admin", method, path), "{method} {path}");
+        }
     }
 }

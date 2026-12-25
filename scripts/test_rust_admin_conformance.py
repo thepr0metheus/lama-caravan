@@ -251,6 +251,10 @@ class FakeWorldHandler(BaseHTTPRequestHandler):
             return
         tail = "/models" if path.endswith("/models") and path != "/v1/models" else path
         said = self.server.READS.get(tail)
+        # Four virtual machines share this socket. Discovery still gets the unaddressed reply.
+        machine = self.headers.get("X-Caravan-Host")
+        if path == "/api/pairing" and machine in ("hotel", "india", "kilo", "foxtrot"):
+            said = {**said, "hostId": machine}
         for ending in ("/organization/costs", "/auth/key", "/user/balance"):
             if path.endswith(ending):
                 said = self.server.READS[ending]

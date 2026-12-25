@@ -319,7 +319,7 @@ fn a_promise_survives_on_the_disk_and_starts_the_cell_when_the_model_is_home() {
                 "serverSlots": {"c22001": {"id": "c22001", "values": {}, "hostId": "box", "model": "other/o.gguf", "config": {"MODEL_FILE": "other/o.gguf"}}},
                 "hosts": {"box": crate::tests::PinsHeld::in_record(
                     &rig.app.runners,
-                    json!({"id": "box", "lastSeen": now, "agentUrl": address, "llamaNodes": []}),
+                    json!({"id": "box", "lastSeen": now, "checksHostId":true,"agentUrl": address, "llamaNodes": []}),
                 )},
             }),
         );
@@ -339,6 +339,6 @@ fn a_promise_survives_on_the_disk_and_starts_the_cell_when_the_model_is_home() {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert_eq!(scout.targets().first().map(String::as_str), Some("/api/llama-node/start"), "{:?}", runner.summaries());
+    assert_eq!(scout.targets().first().map(String::as_str), Some("/api/llama-node/start?addressed"), "{:?}", runner.summaries());
     assert!(rig.local.join("K/k.gguf").exists(), "the model was home first");
 }

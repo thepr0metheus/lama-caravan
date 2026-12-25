@@ -177,7 +177,11 @@ impl<'app> LlamaNode<'app> {
     pub fn list_cache(&self, host_id: &str) -> Result<Value, AppError> {
         let result = self.scout(host_id)?.read("/api/llama-node/list-cache", 5);
         if result.get("ok").is_some_and(|said| !Coerce::truthy(Some(said))) {
-            return Ok(json!({"ok": false, "hostId": host_id, "error": Coerce::text(result.get("error")), "models": []}));
+            let mut failed = json!({"ok": false, "hostId": host_id, "error": Coerce::text(result.get("error")), "models": []});
+            if result.get("key").is_some() {
+                Coerce::extend(&mut failed, &result);
+            }
+            return Ok(failed);
         }
         Ok(json!({"ok": true, "hostId": host_id, "models": result.get("models").cloned().unwrap_or_else(|| json!([]))}))
     }

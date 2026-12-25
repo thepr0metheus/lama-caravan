@@ -71,3 +71,27 @@ class RustSource:
                 end += 1
             yield text.count("\n", 0, at) + 1, text[at:end + 1]
             at = text.find(opening, end)
+
+
+class ScoutReport:
+    """The heartbeat table used by both the field guard and the delayed report in the two-card stand."""
+    SOURCE = "scout/src/report.rs"
+
+    @staticmethod
+    def resolved(code):
+        target = (RustSource.CRATES / "rules/src/scout_target.rs").read_text(encoding="utf-8")
+        field = re.search(r'pub const CHECKS: &\'static str = ("[^"]+");', target)
+        if not field:
+            raise SystemExit("cannot read the scout's identity capability")
+        return code.replace("ScoutTarget::CHECKS", field[1])
+
+    @classmethod
+    def kept(cls):
+        code = (RustSource.CRATES / cls.SOURCE).read_text(encoding="utf-8")
+        declared = re.search(r"const KEPT: \[&str; (\d+)\] = \[(.*?)\];", code, re.S)
+        if not declared:
+            raise SystemExit("report.rs declares no KEPT list")
+        names = re.findall(r'"(\w+)"', cls.resolved(declared[2]))
+        if len(names) != int(declared[1]):
+            raise SystemExit(f"cannot read all {declared[1]} heartbeat fields: {names}")
+        return names

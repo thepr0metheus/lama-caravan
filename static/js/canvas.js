@@ -2146,7 +2146,7 @@ export class Board {
       if (at) saveRouters((routers) => {
         const n = (routerById(routers, ui.topologyCanvasRouterId)?.graph?.nodes || []).find((x) => x.id === nid);
         if (n) { n.x = at.x; n.y = at.y; }
-      }).catch(() => {}).finally(() => { if (this.pos[id] === at) delete this.pos[id]; });
+      }).catch((err) => toast(err.message)).finally(() => { if (this.pos[id] === at) delete this.pos[id]; });
     }
   } else if (this.drag.kind === "connect") {
     document.querySelectorAll(".cv-node.cv-drop-ok").forEach((n) => n.classList.remove("cv-drop-ok"));

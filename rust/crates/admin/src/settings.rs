@@ -139,6 +139,15 @@ impl<'app> SettingsBundle<'app> {
         (Value::Object(out), hit)
     }
 
+    /// What a file of the settings holds now. The admin file that did not read is known not to be read (`Store::unread`): nothing of it is
+    /// known, and that is no failure of the import that replaces it.
+    fn current(&self, file: &SettingsFile) -> Result<Option<Value>, AppError> {
+        if file.name == Self::ADMIN && self.app.admin.store().unread().is_some() {
+            return Ok(None);
+        }
+        Self::read_json(&file.path)
+    }
+
     fn read_json(path: &Path) -> Result<Option<Value>, AppError> {
         let raw = match std::fs::read(path) {
             Ok(raw) => raw,
@@ -188,9 +197,19 @@ impl<'app> SettingsBundle<'app> {
         Ok(carried)
     }
 
-    /// The current settings as one object. The admin document goes to its file first: a change of the last seconds waits there for its
-    /// writer's pass (`AdminStore::WRITE_EVERY`), and the export reads the file.
+    /// The current settings as one object. Settings that did not read are not exported: a file with no assembly in it would be loaded one day as
+    /// all there was.
     pub fn export(&self, include_secrets: bool) -> Result<Value, AppError> {
+        match self.app.admin.store().unread() {
+            Some(unread) => Err(unread.refusal()),
+            None => self.bundle(include_secrets),
+        }
+    }
+
+    /// The settings as one object, with the admin document's absence named while it is unread: an import keeps this before it writes. The admin
+    /// document goes to its file first: a change of the last seconds waits there for its writer's pass (`AdminStore::WRITE_EVERY`), and this
+    /// reads the file.
+    fn bundle(&self, include_secrets: bool) -> Result<Value, AppError> {
         self.app.admin.save().map_err(|error| AppError::with_status(format!("the admin state did not save: {error}"), 500))?;
         let mut files = Map::new();
         let mut redacted = Vec::new();
@@ -199,7 +218,12 @@ impl<'app> SettingsBundle<'app> {
                 files.insert(file.name.to_string(), json!({"kind": "text", "content": Self::read_text(&file.path)}));
                 continue;
             }
-            let mut data = Self::read_json(&file.path)?;
+            let mut data = self.current(&file)?;
+            if let Some(unread) = self.app.admin.store().unread().filter(|_| file.name == Self::ADMIN) {
+                files
+                    .insert(file.name.to_string(), json!({"kind": "json", "content": null, "omitted": unread.refusal().message}));
+                continue;
+            }
             if !include_secrets && (file.name == Self::ADMIN || file.name == Self::PROXIES) {
                 data = data.map(|data| {
                     let (out, hits) = Self::redacted(file.name, data);

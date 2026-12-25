@@ -4,7 +4,7 @@ import { appConfirm } from "./dialogs.js";
 import { EngineGroups } from "./engine-groups.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
-import { api, copyText, escapeHtml } from "./utils.js";
+import { api, copyText, escapeHtml, isConflict } from "./utils.js";
 
 // The stores an account may download models to (#364): the right `models.download` is granted per store, so the editor shows which
 // stores it holds and lets the operator change them. The stores offered are the controller's own `resources.stores` — the list it
@@ -348,7 +348,7 @@ export class AgentAccessPanel {
       this.status(t("saved"));
       void this.audit();
     } catch (error) {
-      if (error.status === 409 && body.action !== "create") {
+      if (isConflict(error) && body.action !== "create") {
         this.secret = "";
         await this.load();
         this.status(t("agentConflict"));

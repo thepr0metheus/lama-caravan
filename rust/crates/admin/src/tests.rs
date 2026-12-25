@@ -37,6 +37,15 @@ impl TestFolder {
         std::fs::create_dir_all(&path).unwrap();
         Self { path: std::fs::canonicalize(&path).unwrap() }
     }
+
+    /// Every name a copy of `file` could take beside it under `stamp` (`Unreadable::keep`), given to another file: the copy is not made, and the
+    /// folder goes on taking writes. A sealed folder would refuse the write as well, and nobody would see who kept the file.
+    pub fn takes_no_copy_of(&self, file: &str, stamp: &str) {
+        let first = format!("{file}.unreadable-{stamp}");
+        for name in (1..100).map(|number| format!("{first}-{number}")).chain([first.clone()]) {
+            std::fs::write(self.path.join(name), "another").unwrap();
+        }
+    }
 }
 
 impl Drop for TestFolder {
@@ -556,6 +565,18 @@ impl StandIn {
     /// Serving: `answer` takes the head of a request, as it came, and gives the bytes that go back.
     pub fn serving(answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> Self {
         Self::serve(false, answer)
+    }
+
+    /// A pre-header scout identifies itself before each order. The stand still counts the question.
+    pub fn scout(host: &str, answer: impl Fn(&str) -> Vec<u8> + Send + Sync + 'static) -> Self {
+        let pairing = json!({"hostId": host}).to_string();
+        Self::serving_at_once(move |request| {
+            if request.starts_with("GET /api/pairing ") {
+                Self::answer("200 OK", "", pairing.as_bytes())
+            } else {
+                answer(request)
+            }
+        })
     }
 
     /// Serving as `serving` does, each request read whole and each connection on a thread of its own: an answer that waits — a model that

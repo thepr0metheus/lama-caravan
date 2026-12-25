@@ -336,7 +336,7 @@ const CELL: &str = "c3f9a02b1";
 /// that shelf (`workFolder`), and its model cache refuses them in the scout's own words (`CacheKeeper::group_destination`). It keeps every
 /// request it heard, its body with it.
 fn shelf_scout() -> StandIn {
-    StandIn::serving_at_once(|request| {
+    StandIn::scout("box", |request| {
         let asked: Value =
             request.split_once("\r\n\r\n").and_then(|(_, body)| serde_json::from_str(body).ok()).unwrap_or(Value::Null);
         let (status, said) = if asked["workFolder"] == json!(true) {
@@ -510,7 +510,11 @@ fn a_running_build_on_its_own_line_is_taken_into_a_group_and_keeps_its_card() {
 
     let answer = added(&app, &json!({"groupId": group, "cellId": CELL, "switchOn": true}));
     assert_eq!(answer["group"]["on"], json!(true), "{answer}");
-    assert_eq!(scout.targets(), ["/api/llama-node/cache/work/hold"], "its copies asked of the SSD cache, and nothing stopped");
+    assert_eq!(
+        scout.targets(),
+        ["/api/pairing", "/api/llama-node/cache/work/hold"],
+        "its copies asked of the SSD cache, and nothing stopped"
+    );
     assert_eq!(hold_asked(&scout)["workFolder"], json!(true), "{:?}", scout.asked());
     let start = ScoutStart::of(&app).payload(&start_body(&app)).unwrap();
     assert_eq!(start["workFolder"], json!(true), "its next start from the group reads that shelf: {start}");

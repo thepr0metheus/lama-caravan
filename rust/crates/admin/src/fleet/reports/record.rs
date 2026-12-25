@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::domain::before_inventory::ReportedHomes;
-use rules::{Temperatures, TemperaturesUnread};
+use rules::{ScoutTarget, Temperatures, TemperaturesUnread};
 
 /// `(id, state, [(port, state)])` of a machine's model, as far as a change of it matters.
 /// A model of a machine's entry as a report says it: its name, its state, and each copy by its cell, the port its run holds and its state.
@@ -270,10 +270,8 @@ impl HostReport {
         }
         let object = |key: &str| payload.get(key).filter(|said| said.is_object()).cloned().unwrap_or_else(|| json!({}));
         // The cells the scout starts with its machine, by their names; a scout of before said their ports, which name the cells `c<port>`.
-        let autostart = payload.get("autostart").and_then(Value::as_array).map(|said| {
-            let unique: BTreeSet<String> = said.iter().filter_map(CellId::read).collect();
-            unique
-        });
+        let cells = payload.get("autostart").and_then(Value::as_array);
+        let autostart = cells.map(|said| said.iter().filter_map(CellId::read).collect::<BTreeSet<_>>());
         let telemetry = payload.get("telemetry").filter(|said| said.is_object()).map(|said| {
             let kept: Map<String, Value> = ["watchedSeconds", "idleSeconds", "retentionSeconds"]
                 .iter()
@@ -285,8 +283,7 @@ impl HostReport {
         let record = json!({
             "id": host_id,
             "name": if at("name").is_some_and(|said| Coerce::truthy(Some(said))) { name } else { host_id.clone() },
-            "hostname": Self::cut(at("hostname"), 160),
-            "ip": Self::cut(at("ip"), 80),
+            "hostname": Self::cut(at("hostname"), 160), "ip": Self::cut(at("ip"), 80),
             "agentUrl": Self::cut(payload.get("agentUrl"), 240),
             "gpus": Self::gpus(payload.get("gpus")),
             "gpuError": Self::cut(payload.get("gpuError"), 200),
@@ -335,6 +332,9 @@ impl HostReport {
     /// others, not an empty one: nothing here stands for a release without a name, and a scout that names no platform is one of before
     /// 2026-11-15 (fleet/scout_bundle.rs, RunningScout).
     fn with_release(mut record: Value, payload: &Value) -> Value {
+        if payload.get(ScoutTarget::CHECKS) == Some(&Value::Bool(true)) {
+            Coerce::put(&mut record, ScoutTarget::CHECKS, json!(true));
+        }
         for key in ["scoutCommit", "scoutPlatform"] {
             let word = Self::cut(payload.get(key), 40);
             if !word.is_empty() {
@@ -370,6 +370,7 @@ impl HostReport {
             "llamaUpdate": object("llamaUpdate").unwrap_or_else(|| json!({})),
             "installedEngines": list("installedEngines"),
             "homesBefore": list("homesBefore"),
+            ScoutTarget::CHECKS: state.get(ScoutTarget::CHECKS),
             "scoutVersion": or_empty("scoutVersion", json!("")),
             "scoutCommit": state.get("scoutCommit"),
             "scoutPlatform": state.get("scoutPlatform"),

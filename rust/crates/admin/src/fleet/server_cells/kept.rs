@@ -29,13 +29,13 @@ impl<'app> KeptCells<'app> {
 
     /// The same, `before` the machine's record before this report: another machine's record that waits, which a request of this report
     /// claims, is said in the journal by the report that makes the claim (`claim`), and not again by each report after it that says the
-    /// same: a machine reports every minute.
+    /// same: a machine reports every minute. Nothing is taken while the settings are unread (`Store::unread`): the record of the cell is in them.
     pub fn adopt_after(&self, host_id: &str, requests: Option<&Value>, before: Option<&Value>) -> Result<Vec<String>, AppError> {
         let host_id = Coerce::strip(host_id);
         let Some(requests) = requests.and_then(Value::as_object) else {
             return Ok(Vec::new());
         };
-        if host_id.is_empty() || HostIds::is_controller(host_id) {
+        if host_id.is_empty() || HostIds::is_controller(host_id) || self.app.admin.store().unread().is_some() {
             return Ok(Vec::new());
         }
         let mut kept: Vec<(String, &Value)> = requests

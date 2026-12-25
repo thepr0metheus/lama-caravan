@@ -39,8 +39,9 @@ impl WholeScout {
                 text.len()
             )
         };
-        let answers: Vec<(String, String)> =
+        let mut answers: Vec<(String, String)> =
             answers.iter().map(|(path, status, body)| (path.to_string(), http(status, body))).collect();
+        answers.insert(0, ("/api/pairing".to_string(), http("200 OK", &json!({"hostId":"box"}))));
         let missing = http("404 Not Found", &json!({"error": "no such route"}));
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
@@ -54,7 +55,9 @@ impl WholeScout {
                     answers.iter().find(|(path, _)| target.starts_with(path.as_str())).map_or(&missing, |(_, answer)| answer);
                 // Kept before it is answered: a test that reads the requests once its call came back finds this one there (pipeline
                 // 1979 read none, the answer having come first).
-                kept.lock().unwrap().push(request);
+                if target != "/api/pairing" {
+                    kept.lock().unwrap().push(request);
+                }
                 drop(stream.write_all(answer.as_bytes()));
             }
         });
@@ -422,7 +425,7 @@ fn a_machine_that_refuses_a_removal_is_told_from_a_silent_one() {
     let answer = |status: &str, body: &str| StandIn::answer(status, "Content-Type: application/json\r\n", body.as_bytes());
     let refused = |removal: Vec<u8>| {
         let state = answer("200 OK", &WholeScout::state(&json!({})).to_string());
-        let scout = StandIn::serving_at_once(move |request| {
+        let scout = StandIn::scout("box", move |request| {
             if request.starts_with("POST /api/engines/uninstall ") { removal.clone() } else { state.clone() }
         });
         let (_folder, app) = with_machine("installs-told", scout.address(), "2.80.0");

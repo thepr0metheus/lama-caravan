@@ -80,8 +80,20 @@ PINS = [
     ("toggle_adds_and_posts", '', 'await (async () => { await m.toggleFavorite("CTX"); return [st.state.favFields, calls()]; })()',
      '[["CTX"],[{"path":"/api/config-favorites","body":{"favorites":["CTX"]}}]]', "звезда включена: поле в наборе, набор ушёл на провод"),
     ("toggle_removes", 'st.state.favFields = ["CTX", "FLASH"];', 'await (async () => { await m.toggleFavorite("CTX"); return [st.state.favFields, calls()[0].body.favorites]; })()', '[["FLASH"],["FLASH"]]', "повторная звезда снимает поле"),
-    ("toggle_failure_keeps_local_and_toasts", 'globalThis.__fetchReply["/api/config-favorites"] = { __status: 500, error: "ro-fs" };', 'await (async () => { await m.toggleFavorite("CTX"); return [st.state.favFields, toastText()]; })()', '[["CTX"],"ro-fs"]',
-     "as-is: отказ сервера — локальный набор остаётся изменённым, оператору тост"),
+    # #769: the star stayed lit after a refusal, and the page showed a list the controller does not hold.
+    ("a_refused_star_goes_out", 'st.state.favFields = ["FLASH"]; globalThis.__fetchReply["/api/config-favorites"] = { __status: 409, error: "the settings are not read" };',
+     'await (async () => { const s = F.starOf("CTX", false); const pressed = m.toggleFavorite("CTX"), lit = s.classList.has("is-fav"); await pressed; return [lit, s.classList.has("is-fav"), st.state.favFields, toastText()]; })()',
+     '[true,false,["FLASH"],"the settings are not read"]', "отказ: звезда гаснет, набор снова тот, что у Каравана, оператору — слова отказа"),
+    ("a_refused_order_goes_back", 'st.state.favFields = ["A", "B", "C"]; globalThis.__fetchReply["/api/config-favorites"] = { __status: 409, error: "the settings are not read" };',
+     'await (async () => { await m.reorderFavorites("C", "A", false); return [st.state.favFields, toastText()]; })()',
+     '[["A","B","C"],"the settings are not read"]', "отказ в перестановке: порядок снова прежний, оператору — слова отказа"),
+    ("a_press_made_meanwhile_decides_for_both", "",
+     """await (async () => { const rounds = [], net = globalThis.fetch, answers = []; globalThis.fetch = () => new Promise((done) => answers.push(done));
+       const say = (at, status) => answers[at](new Response(JSON.stringify({ error: "no" }), { status, headers: { "content-type": "application/json" } }));
+       try { for (const second of [200, 409]) { reset(); answers.length = 0; const a = m.toggleFavorite("CTX"), b = m.toggleFavorite("FLASH");
+         say(0, 409); await a; const between = st.state.favFields; say(1, second); await b; rounds.push([between, st.state.favFields]); } } finally { globalThis.fetch = net; } return rounds; })()""",
+     '[[["CTX","FLASH"],["CTX","FLASH"]],[["CTX","FLASH"],[]]]',
+     "звезду нажали ещё раз до ответа: второе нажатие послало обе, и его ответ решает за обе — принято, значит обе; отказано — набор снова прежний"),
     ("toggle_refreshes_panel_and_stars", '', 'await (async () => { const s = F.starOf("CTX", false); await m.toggleFavorite("CTX"); return [s.classList.has("is-fav"), F.mirrors.children.length, F.mirrors.children[0]?.className]; })()',
      '[true,1,"advanced-grid"]', "включение звезды перестраивает панель (сетка зеркал) и зажигает каноническую звезду"),
     ("attach_star_needs_label_row", '', '(() => { const d = mkEl("div"); m.attachFavStar(d, "CTX", ""); const n = d.children.length; d.appendChild(mkEl("div", { className: "label-row" })); m.attachFavStar(d, "CTX", ""); const star = d.querySelector(".label-row").children[0]; return [n, star.className, star.dataset.favField, star.innerHTML, star.type]; })()',

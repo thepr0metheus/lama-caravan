@@ -43,6 +43,8 @@ struct Says {
     hostname: String,
     /// The machine that answers at this address by now, where it is another one.
     taken_by: Option<&'static str>,
+    /// Whether a job reply names the machine that checked the request.
+    checked: bool,
     cards: Value,
     boot: Value,
     facts: Value,
@@ -89,6 +91,7 @@ impl Says {
             scout: "2.80.0",
             hostname: String::new(),
             taken_by: None,
+            checked: false,
             cards,
             boot,
             facts: Self::driver(),
@@ -190,8 +193,14 @@ impl Scout {
                 json("200 OK", &facts)
             }
             "/api/host/driver/install-status" => {
-                let job = mine.lock().unwrap().job_now();
-                job.map_or_else(Vec::new, |job| json("200 OK", &job))
+                let mut said = mine.lock().unwrap();
+                let Some(job) = said.job_now() else { return Vec::new() };
+                if said.checked {
+                    let fields = format!("X-Caravan-Host: {}\r\n", host(&said)["id"].as_str().unwrap());
+                    StandIn::answer("200 OK", &fields, job.to_string().as_bytes())
+                } else {
+                    json("200 OK", &job)
+                }
             }
             "/api/host/driver/install" => {
                 let asked: Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
@@ -464,18 +473,37 @@ fn a_machine_that_hangs_is_left_after_two_seconds() {
 /// limits of all of them are less than that minute together.
 #[test]
 fn a_look_ends_before_a_proxy_gives_it_up() {
-    let stand = DriverStand::new("driver-minute");
-    let alpha = Scout::at(&stand, "Alpha", Says::whole());
-    stand.driver("alpha");
-    let asked = alpha.stand_in.targets();
     let limit = |target: &String| match target.as_str() {
         "/api/state" => FleetReads::STATE_TIMEOUT,
         "/api/host/driver" => MachineDriver::PACKAGES_TIMEOUT,
         "/api/host/driver/install-status" | "/api/pairing" => MachineDriver::JOB_TIMEOUT,
         other => panic!("a question this test knows no limit of: {other}"),
     };
-    let most: u64 = asked.iter().map(limit).sum();
-    assert!(most < 60, "{most} s for {asked:?}");
+    for checked in [true, false] {
+        let stand = DriverStand::new("driver-minute");
+        let alpha = Scout::at(&stand, "Alpha", Says { checked, ..Says::whole() });
+        stand.driver("alpha");
+        let asked = alpha.stand_in.targets();
+        assert_eq!(asked.iter().filter(|path| *path == "/api/pairing").count(), if checked { 0 } else { 2 });
+        let most: u64 = asked.iter().map(limit).sum();
+        assert!(most < 60, "{most} s for {asked:?}");
+    }
+}
+
+/// Check the real pairing call too: counting it as a short question would miss a call still using the longer order timeout.
+#[test]
+fn the_identity_question_after_a_driver_job_uses_the_short_limit() {
+    let stand = DriverStand::new("driver-job-limit");
+    let scout = StandIn::serving_at_once(|request| {
+        if request.starts_with("GET /api/pairing ") {
+            std::thread::sleep(Duration::from_secs(MachineDriver::JOB_TIMEOUT + 1));
+        }
+        StandIn::answer("200 OK", "", br#"{"hostId":"alpha"}"#)
+    });
+    stand.heard("Alpha", scout.address(), &Says::whole());
+    let (status, said) = stand.get(&format!("{JOB}?hostId=alpha"));
+    assert_eq!((status, &said["key"]), (502, &json!("engineMachineSilent")), "{said}");
+    assert_eq!(scout.targets(), ["/api/host/driver/install-status", "/api/pairing"]);
 }
 
 /// After an install and before the restart nvidia-smi reads no card, and a machine with no lspci then names none at all. That is a driver to look at, not

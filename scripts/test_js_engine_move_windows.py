@@ -210,6 +210,12 @@ PINS = [
            "Перевести 1 сборку", "do", None, ["c331a"]]),
      "Кто-то переставил сборку, пока окно открыто: отказ в окне, список прочитан заново, галочки остались у тех, кто не изменился"),
 
+    ("move_and_unread_settings", "", moving() + """v.caravan.refuse["/api/engine-moves/move"] = { error: "x", key: "settingsUnread", params: { file: "admin.json", why: "the file is empty" }, status: 409 }; v.caravan.engines = {}; await v.tick("c332a", false); await v.go();
+        return [v.title, v.win && [v.refusal, v.rows.map(([box, name]) => [box, name]), v.deed]]; })()""",
+     said(["Перевести сборки Basalt", ["Караван не прочёл файл настроек admin.json: the file is empty. Ничего не изменено. Исправьте файл и перезапустите Караван или загрузите настройки из файла на странице «Система».",
+           [["+", "north-7b"], ["+", "harbor-12b c331a"], ["-", "harbor-12b c332a"]], "Перевести 2 сборки"]]),
+     "Н103: Караван не прочёл свои настройки и движков не знает. Окно стоит, говорит почему и помнит галочки: по этому отказу список не читается заново, иначе окно закрылось бы молча"),
+
     ("move_refused_on_an_older_one", "", moving() + """await v.choose("r-E22"); await v.tick("c330a"); v.caravan.refuse["/api/engine-moves/move"] = { error: "x", key: "engineMoveChanged", params: { build: "north-7b" }, status: 409 }; await v.go(); return [v.refusal !== null, v.choices, v.rows[0], v.deed]; })()""",
      said([True, ["0.10.0 · E21 · новая", "0.8.0 · E33", "> 0.6.0 · E22"], ["+", "north-7b", "работает · 0.8.0"], "Перевести 1 сборку"]), "Отказ о сборке: версия, которую выбрал человек, на месте"),
 

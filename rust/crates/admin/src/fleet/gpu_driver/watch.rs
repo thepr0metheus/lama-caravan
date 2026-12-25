@@ -5,6 +5,7 @@ use super::machine::{BegunInstall, InstallStands, MachineDriver};
 use super::offers::DriverOffers;
 use super::switches::DriverSwitches;
 use crate::app::App;
+use crate::fleet::scout::ScoutCall;
 use plumbing::{Log, Ticking};
 use rules::{AppError, Coerce};
 use std::sync::Arc;
@@ -46,6 +47,7 @@ impl<'app> DriverWatch<'app> {
                     Ticking::once("gpu-driver-watch", || match self.look_at(&host_id) {
                         Ok(None) => {}
                         Ok(Some(what)) => Log::line(&format!("[gpu-driver] {host_id}: {what} is installed")),
+                        Err(error) if ScoutCall::wrong_machine(&error) => {}
                         Err(error) => Log::line(&format!("[gpu-driver] {}", error.message)),
                     });
                 });
@@ -88,6 +90,7 @@ impl<'app> DriverWatch<'app> {
             match MachineDriver::of(self.app, host_id)?.how(begun) {
                 Ok(InstallStands::Done(version)) => return Ok(version),
                 Ok(InstallStands::Failed(why)) => return Err(AppError::new(format!("{host_id}: the install {why}"))),
+                Err(error) if ScoutCall::wrong_machine(&error) => return Err(error),
                 Ok(InstallStands::Runs) | Err(_) => clock.sleep(Self::INSTALL_REST),
             }
         }

@@ -56,6 +56,35 @@ export async function signedOutForSure() {
   }
 }
 
+// The words for a refusal that a change on any page may meet, in the reader's language. i18n.js, which has the words, gives this function as it
+// loads: this module knows no language. Most pages show an error by its message, so the words go in where the message is made.
+let wordsOfRefusal = null;
+export function sayRefusals(words) { wordsOfRefusal = words; }
+
+/** The sentence of a refused `answer`: the page's own words, or else the controller's English one. */
+export function refusalSaid(answer) { return (answer?.key && wordsOfRefusal?.(answer)) || answer?.error; }
+
+/** Give the page its message and keep the controller's original answer for callers that act on it. */
+export class ApiRefusal extends Error {
+  constructor(response, data) {
+    super(refusalSaid(data) || response.statusText);
+    this.status = response.status;
+    this.data = data;
+  }
+}
+
+/** The answer of a request a page makes past `api()`: a refusal comes with its sentence said the same way. */
+export async function answerSaid(response) {
+  const answer = await response.json();
+  return response.ok ? answer : { ...answer, error: refusalSaid(answer) };
+}
+
+/** The `answer` of a controller that made the change. One that refused it, which answerSaid gives as an answer too, is an error with its sentence, `refused`. */
+export function agreed(answer) {
+  if (!answer?.ok) throw Object.assign(new Error(refusalSaid(answer) || ""), { refused: true });
+  return answer;
+}
+
 export async function api(path, options = {}) {
   // Serialised here, not at each call site. Three settings calls passed a plain
   // object, so the wire body was the literal text "[object Object]", the server
@@ -93,15 +122,17 @@ export async function api(path, options = {}) {
         && location.pathname !== "/login" && await signedOutForSure()) {
       window.location = "/login";
     }
-    // The refusal's status and its whole answer travel with the error: a caller that can act
-    // on a refusal reads them (isStaleCopy below); every other caller sees the message as before.
-    const err = new Error(data.error || response.statusText);
-    err.status = response.status;
-    err.data = data;
-    throw err;
+    throw new ApiRefusal(response, data);
   }
   return data;
 }
+
+/** Whether a refused `answer` is the one any change meets while the caravan has not read its settings file (`Unread`, rust/crates/admin/src/store/reading.rs). */
+export function isUnread(answer) { return answer?.key === "settingsUnread"; }
+
+/** Whether the controller refused a change because of what it holds by now: another hand changed the data, or its work on it is not over. Unread
+ *  settings are a 409 as well and say nothing of the data: a page that answers a conflict in words of its own asks this, never the status alone. */
+export function isConflict(err) { return err?.status === 409 && !isUnread(err.data); }
 
 // The controller's refusal of a request made from an older picture than the one it holds: 409 and `stale`.
 export function isStale(err) {
@@ -115,12 +146,29 @@ export function isStaleCopy(err) {
   return isStale(err) && !!err.data.topology;
 }
 
+// A person reads about a thousand letters a minute, and a Chinese character stands for some four of them.
+const LETTER_MS = 60;
+const HAN_LETTERS = 4;
+const HELD_MOST_MS = 20000;
+
+/** How long `words` stay on the screen, in ms: `least`, or as long as it takes to read them, twenty seconds at most. A refusal that names the cause and
+ *  the ways out is some 230 letters, and nobody read it in 3.2 s (#769). */
+export function heldMs(words, least) {
+  const said = String(words);
+  const han = said.match(/\p{Script=Han}/gu)?.length ?? 0;
+  return Math.max(least, Math.min(HELD_MOST_MS, LETTER_MS * (said.length + (HAN_LETTERS - 1) * han)));
+}
+
+let hiding = 0;
+
 export function toast(message, icon = "", ms = 3200) {
   const el = $("toast");
   if (icon) CaravanIcon.paint(el, icon, message);
   else el.textContent = message;
   el.classList.add("show");
-  setTimeout(() => el.classList.remove("show"), ms);
+  // The words before these had a time of their own: it would take these away with them.
+  clearTimeout(hiding);
+  hiding = setTimeout(() => el.classList.remove("show"), heldMs(message, ms));
 }
 
 // Gigabytes the way the pages print them: whole numbers from 100 GB up, one

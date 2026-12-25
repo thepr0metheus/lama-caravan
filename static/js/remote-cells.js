@@ -942,11 +942,9 @@ async function saveRouteModel({ hostId, agentId, role, modelName, auto }) {
   } catch (e) { toast(String(e)); }
 }
 
-// Let go of a machine: when its scout answers, it forgets this controller and
-// stops reporting; either way the machine's record goes. The dialog says which
-// of the two will happen — a silent scout can only be forgotten here, and
-// comes back with its next report if it returns still paired. The cells
-// running there keep running: stopping them is a decision of its own.
+// Only this machine's scout may forget the controller. With no answer or another
+// machine at the address, only the record goes. A still-paired machine can return
+// with its next report. Its cells keep running.
 export async function disconnectScout(hostId) {
   const host = topologyHost(hostId);
   const name = host?.name || hostId;
@@ -959,7 +957,8 @@ export async function disconnectScout(hostId) {
   if (!(await appConfirmTyped(question, name, { confirmLabel: t("nodeDisconnectScout"), detail: name }))) return;
   try {
     const res = await api("/api/topology/scout/disconnect", { method: "POST", body: JSON.stringify({ hostId }) });
-    toast(res?.unpaired ? t("scoutDisconnected", { name }) : t("scoutForgottenSilent", { name }));
+    if (res?.otherMachine) toast(t("scoutForgottenOther", { name, other: res.otherMachine }));
+    else toast(res?.unpaired ? t("scoutDisconnected", { name }) : t("scoutForgottenSilent", { name }));
     refreshTopology().catch(() => {});
   } catch (e) { toast(String(e)); }
 }

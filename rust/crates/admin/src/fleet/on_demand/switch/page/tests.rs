@@ -129,13 +129,13 @@ impl Machine {
 struct MachineHands<'page>(&'page Page);
 
 impl CardHands for MachineHands<'_> {
-    fn stop(&self, cell: &str) -> Result<(), String> {
+    fn stop(&self, cell: &str) -> Result<(), rules::AppError> {
         self.0.stand.hands.stop(cell)?;
         self.0.machine.nodes.lock().unwrap().retain(|node| node["id"] != cell);
         self.0.heard();
         Ok(())
     }
-    fn start(&self, cell: &str) -> Result<(), String> {
+    fn start(&self, cell: &str) -> Result<(), rules::AppError> {
         self.0.stand.hands.start(cell)
     }
     fn readiness(&self, host: &str, cell: &str) -> Readiness {
@@ -733,6 +733,20 @@ fn an_answer_under_way_is_not_taken_back() {
     page.machine.go();
     assert_eq!(page.over_with(&id)["state"], "done");
     assert_eq!(page.desk().cancel(&json!({"id": id})).unwrap()["state"], "done");
+}
+
+#[test]
+fn a_group_message_and_the_queue_name_both_machines_in_the_page_language() {
+    let page = Page::new("other-machine");
+    let why =
+        rules::AppError::with_status("other machine", 502).said("driverOtherMachine", [("host", "Studio"), ("other", "Lab")]);
+    *page.stand.hands.0.refusal.lock().unwrap() = Some(why);
+    let id = page.ask(NEXT, "Hello");
+    page.until("it is over", |page| page.state(&id) != "waiting");
+    for said in [page.said(&id), page.row(NEXT)["waits"].clone()] {
+        assert_eq!(said["key"], "driverOtherMachine", "{said}");
+        assert_eq!(said["params"], json!({"host":"Studio","other":"Lab"}));
+    }
 }
 
 /// Requirement 6: each way a message gets no answer is said by its reason and in words.

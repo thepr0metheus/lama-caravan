@@ -124,15 +124,22 @@ impl ScoutStart<'_> {
         if command.is_empty() {
             return Err(AppError::new("launch.command expanded to an empty command"));
         }
+        // The place its line names (`AdapterAssets::model_word`): a folder's name ends in no slash.
+        let model_path = model_path.trim_end_matches('/');
         let located = cell.located(model_path);
         let found = CellCommand::of(self.app).model_paths(&located, Some(&ModelList::locations(self.app, true)));
         let hints: Map<String, Value> = found.iter().filter_map(|(_, at)| at.hint().map(|hint| (at.rel.clone(), hint))).collect();
         Coerce::put(payload, "cellKind", json!("command"));
-        let model_files: Vec<String> = if model_path.is_empty() { Vec::new() } else { vec![model_path.to_string()] };
+        let runner = self.app.runners.for_config(&cell.sent);
+        // The scout brings the model the line names by `{model}`. For a line that names none it brings the file of a field of files, as before, and
+        // no word of another field (#772): a size of whisper's or a repository is no file, and the start would end looking for it. Which fields
+        // hold files is the clean-up's rule, `MODEL_FILE` among them where the engine's package names none.
+        let files = self.app.runners.for_gc(&cell.sent).row().model_files;
+        let is_brought = launch.uses_model() || runner.row().model_field.is_some_and(|field| files.contains(&field));
+        let model_files: Vec<&str> = [model_path].into_iter().filter(|path| is_brought && !path.is_empty()).collect();
         Coerce::put(payload, "modelFiles", json!(model_files));
         Coerce::put(payload, "command", json!(command));
         Coerce::put(payload, "shellLine", json!(shell_line));
-        let runner = self.app.runners.for_config(&cell.sent);
         Coerce::put(payload, "healthPath", json!(OwnLine::health_path(Some(row), runner, &cell.sent)));
         if !env.is_empty() {
             Coerce::put(payload, "env", Value::Object(env));

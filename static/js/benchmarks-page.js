@@ -18,7 +18,7 @@ import { BenchCostBars, BenchScatter, ScatterMath } from "./bench-charts.js";
 import { HeaderMachines } from "./header-machines.js";
 import { HeaderFit } from "./header-fit.js";
 import { applyLanguage, applyTheme, initLanguage, onLangChange, setupLangSelect, t } from "./i18n.js";
-import { api, escapeHtml, fillVersionChipFromHealth, markPageState } from "./utils.js";
+import { api, escapeHtml, fillVersionChipFromHealth, markPageState, toast } from "./utils.js";
 
 //: How often the page looks again while the sources are reading, and how long it keeps looking.
 const POLL_MS = 4000;
@@ -69,10 +69,13 @@ export class BenchmarksPage {
     return Object.values(sources).some((s) => s.state === "loading");
   }
 
-  async refresh() {
+  // The sources read anew: by the button (`pressed`), whose refusal is said to who pressed it, or by the page itself, which goes on with what is kept.
+  async refresh({ pressed = false } = {}) {
     try {
       await this.getJson("/api/benchmarks/page/refresh", { method: "POST", body: {} });
-    } catch (_) { /* the poll below reads the states as they are */ }
+    } catch (err) {
+      if (pressed) toast(err.message);
+    }
     this.pollWhileLoading();
   }
 
@@ -320,7 +323,7 @@ export class BenchmarksPage {
         return;
       }
       if (target.closest('[data-act="refresh"]')) {
-        this.refresh();
+        this.refresh({ pressed: true });
         return;
       }
       const point = target.closest('[data-t="bench-scatter-point"]');

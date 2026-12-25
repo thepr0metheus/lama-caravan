@@ -181,6 +181,7 @@ impl<'server> Connection<'server> {
         if !Guard::allows(self.app, exchange, &path, &method)? {
             return Ok(());
         }
+        Guard::settings_read(self.app, exchange, &path, &method)?;
         // A POST's body is read before the path is looked up: a bad body on an unknown path is its own answer. And before the turn at
         // the intake: a client that left behind a body it sent is seen gone only once the body is read.
         let body = if method == "POST" { Some(exchange.read_body()?) } else { None };
@@ -236,6 +237,18 @@ impl<'server> Connection<'server> {
 struct Guard;
 
 impl Guard {
+    /// The one gate of a caravan that did not read its settings (`Store::unread`), after the caller is known: an edit is refused whole, before
+    /// its body is read. The document in memory is empty then: an edit would be lost with the next start, and a deletion would find no assembly that
+    /// needs the file.
+    fn settings_read(app: &App, exchange: &mut Exchange<'_>, path: &str, method: &str) -> Result<(), AppError> {
+        let unread = if RouteAccess::edits(method, path) { app.admin.store().unread() } else { None };
+        let Some(unread) = unread else {
+            return Ok(());
+        };
+        exchange.close = true;
+        Err(unread.refusal())
+    }
+
     fn allows(app: &App, exchange: &mut Exchange<'_>, path: &str, method: &str) -> Result<bool, AppError> {
         let first_run = !app.auth.enabled()?;
         let kind = RouteAccess::kind(method, path);

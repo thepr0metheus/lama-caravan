@@ -467,9 +467,9 @@ export function renderTopology() {
         toast(res?.ok ? t("hostRebootIssued").replace("{host}", hostId)
                       : (res?.result?.error || t("hostRebootFailed")));
       } catch (err) {
-        // The controller rebooting itself kills this very request — a transport
-        // error here is the expected shape of success, not a failure to report.
-        toast(isCtrl ? t("hostRebootIssued").replace("{host}", hostId) : err.message);
+        // The controller rebooting itself kills this very request: with no answer of its own (`err.data`) that is
+        // the expected shape of success. An answer is its refusal, and nothing reboots.
+        toast(isCtrl && !err.data ? t("hostRebootIssued").replace("{host}", hostId) : err.message);
       }
     });
   });
@@ -495,9 +495,9 @@ export function renderTopology() {
         toast(res?.ok ? t("hostPowerOffIssued").replace("{host}", hostId)
                       : (res?.result?.error || t("hostPowerOffFailed")));
       } catch (err) {
-        // Powering off the controller kills this very request — a transport
-        // error is the expected shape of success here, exactly as for reboot.
-        toast(isCtrl ? t("hostPowerOffIssued").replace("{host}", hostId) : err.message);
+        // Powering off the controller kills this very request: no answer is
+        // the expected shape of success here, exactly as for reboot, and an answer is a refusal.
+        toast(isCtrl && !err.data ? t("hostPowerOffIssued").replace("{host}", hostId) : err.message);
       }
     });
   });

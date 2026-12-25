@@ -149,6 +149,24 @@ fn an_install_whose_end_is_not_heard_is_left_after_an_hour() {
     assert_eq!(stand.app.now_whole(), 1_003_600);
 }
 
+/// A different scout answering the last look is a refusal, not a silence to wait out.
+#[test]
+fn a_different_machine_cannot_confirm_an_install_or_keep_the_watcher_waiting() {
+    let stand = DriverStand::new("driver-watch-other");
+    let alpha = Scout::at(&stand, "Alpha", Says { held_from: 3, ends_after: Some(0), ..Says::whole() });
+    stand.switch("alpha", true, true);
+    std::thread::scope(|scope| {
+        let held = alpha.hold.lock().unwrap();
+        scope.spawn(|| DriverWatch::of(&stand.app).pass());
+        alpha.wait_for_looks(3);
+        alpha.say(|says| says.taken_by = Some("Bravo"));
+        drop(held);
+    });
+    assert_eq!(alpha.installs(), ["nvidia-driver-700-open"]);
+    assert_eq!(stand.switches("alpha")["lastInstall"], Value::Null);
+    assert_eq!(stand.app.now_whole(), 1_000_000, "the refusal ends the watch immediately");
+}
+
 /// A machine leaves the caravan while its install is followed: it is asked no more, and nothing is written of it.
 #[test]
 fn a_machine_that_leaves_during_its_install_is_followed_no_more() {
@@ -167,7 +185,7 @@ fn a_machine_that_leaves_during_its_install_is_followed_no_more() {
         drop(held);
     });
     assert_eq!(stand.kept(), json!({"hosts": {}}));
-    assert_eq!(stand.app.now_whole(), 1_000_010, "it was looked up once more, and that was all");
+    assert_eq!(stand.app.now_whole(), 1_000_000, "the other machine answered, so no retry was needed");
 }
 
 /// A machine that refuses an install has none: what runs there already was begun by somebody else.

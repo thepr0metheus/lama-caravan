@@ -11,7 +11,7 @@ import { EngineIdLabel } from "./engine-id-label.js";
 import { t } from "./i18n.js";
 import { IsolatedWords } from "./isolated-words.js";
 import { Button } from "./ui-parts.js";
-import { escapeHtml } from "./utils.js";
+import { escapeHtml, isConflict } from "./utils.js";
 
 export class EngineOffersWindow {
   static PREVIEW = "/api/engine-ids/commands/preview";
@@ -85,10 +85,10 @@ export class EngineOffersWindow {
     return this.after(await this.ids.write("offers/decline", { number: this.number, rowId: this.rowId }));
   }
 
-  /** A write done closes the window; a 409 reads the rows again and says the data changed; another refusal stays in the window. */
+  /** A write done closes the window; a conflict reads the rows again and says the data changed; another refusal stays in the window. */
   async after(written) {
     if (written.done) { this.win.close(); return; }
-    if (written.error?.status === 409) {
+    if (isConflict(written.error)) {
       this.moved = true;
       await this.read(new Map(this.rows.filter((row) => this.chosen.has(row.alias)).map((row) => [row.alias, JSON.stringify(row.source)])));
       return;

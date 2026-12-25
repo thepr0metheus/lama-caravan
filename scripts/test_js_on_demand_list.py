@@ -830,6 +830,31 @@ PINS = [
      '''[[1, []], [], ["c10000001"], 0]''',
      "#733: перенос между группами спрашивает один раз, до ответа и после отмены нет записи и смены состава"),
 
+    ("test_transfer_and_unread_settings", '',
+     r'''await (async () => {
+       const cellId = "c10000001", fromGroupId = "g10000001", toGroupId = "g20000002";
+       const expected = { hostId: NODE.id, from: { cards: [0], on: true, cellIds: [cellId] },
+         to: { cards: [1], on: true, cellIds: [] }, runningCard: 0, revision: "rev-test-6" };
+       const source = group({ id: fromGroupId, cards: [0], cells: [cell(cellId, "Qwen")], switch: null, transfers: [] });
+       source.cells[0].run = {state:"ready", card:0, revision:expected.revision};
+       const target = group({ id: toGroupId, cells: [], switch: null, transfers: [{ cellId, fromGroupId, may: true, error: null, key: null, params: null, expected }] });
+       const fail = Object.assign(new Error("in English"), { status: 409, data: { error: "in English", key: "settingsUnread", params: { file: "admin.json", why: "the file is empty" } } });
+       const out = [];
+       for (const reads of [true, false]) {
+         const { view, log } = viewOf({ shown: [source, target], fail });
+         const snapshot = { answer: { ...answer([source, target]), transferVersion: 1 } };
+         view.read = () => snapshot; view.refresh = async () => reads;
+         const place = { groupId: toGroupId, way: "in" };
+         view.drop.take(cellId, { group: "holds" }); view.drop.hover(place);
+         const sent = view.drop.drop(place); view.drop.end();
+         out.push([await sent, log.writes.map(([path]) => path), view.drop.refusal?.words ?? ""]);
+       }
+       return out;
+     })()''',
+     json.dumps([[False, ["/api/on-demand/group/transfer"], "The caravan did not read its settings file admin.json: the file is empty. Nothing was changed. Repair the file and restart the caravan, "
+                  "or load the settings from a file on the System page."]] * 2, ensure_ascii=False),
+     "Н103: перенос между группами Караван не взял, потому что не прочёл свои настройки: сказаны слова отказа, а не «итог неизвестен» и не молчание"),
+
     ("test_stopped_confirmation", '',
      r'''await (async () => {
        const run = async (way) => {

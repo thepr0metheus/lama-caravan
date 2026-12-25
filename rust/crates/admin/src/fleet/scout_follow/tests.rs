@@ -201,9 +201,32 @@ fn menu_rig(name: &str, status: &str, body: &[u8]) -> (crate::tests::TestFolder,
         crate::tests::StandIn::table(vec![("/api/scout/update".to_string(), status.to_string(), String::new(), body.to_vec())]);
     let address = scout.address().to_string();
     app.admin.saving(|doc| {
-        doc.insert("topology".to_string(), json!({"hosts": {"box": {"id": "box", "agentUrl": address, "scoutCommit": OLD}}}));
+        doc.insert(
+            "topology".to_string(),
+            json!({"hosts": {"box": {"id": "box", "agentUrl": address, "checksHostId":true, "scoutCommit": OLD}}}),
+        );
     });
     (folder, app, scout)
+}
+
+#[test]
+fn a_legacy_probe_that_got_no_answer_does_not_end_the_release_round() {
+    let (_folder, app, scout) = menu_rig("probe", "200 OK", br#"{"ok":true}"#);
+    app.admin.change(|doc| doc["topology"]["hosts"][HOST]["checksHostId"] = json!(false));
+    let first = ScoutFollow::by_hand(&app, HOST).unwrap();
+    assert!(first["waiting"].is_object());
+    assert_eq!(scout.targets(), ["/api/pairing"]);
+    let ready =
+        crate::tests::StandIn::serving_at_once(|_| crate::tests::StandIn::answer("200 OK", "", br#"{"hostId":"box","ok":true}"#));
+    app.admin.change(|doc| doc["topology"]["hosts"][HOST]["agentUrl"] = json!(ready.address()));
+    let at = |seconds| app.scout_follow.step(HOST, Some(NEW), true, OLD, || None, NOW + seconds);
+    assert_eq!(at(1.0), Follow::Wait);
+    assert_eq!(at(ScoutFollow::RETRY_SEC), Follow::Hand(Change::ByHand));
+    let second = ScoutBundle::of(&app).update(HOST);
+    assert!(second.is_ok());
+    ScoutFollow::told(&app, HOST, NEW, &second);
+    assert_eq!(ready.targets(), ["/api/pairing", "/api/scout/update"]);
+    assert_eq!(at(500.0), Follow::Settled);
 }
 
 #[test]
@@ -218,7 +241,7 @@ fn the_menu_hands_a_busy_scout_to_the_cycle_and_says_its_other_refusals_as_befor
         (said["waiting"]["retrySec"].as_f64(), said["waiting"]["tries"].as_u64()),
         (Some(ScoutFollow::RETRY_SEC), Some(15))
     );
-    assert_eq!(scout.targets(), ["/api/scout/update"], "the scout was asked once");
+    assert_eq!(scout.targets(), ["/api/scout/update?addressed"], "the scout was asked once");
     let at = |seconds: f64| app.scout_follow.step(HOST, Some(NEW), false, OLD, || None, 1000.0 + seconds);
     assert_eq!(at(1.0), Follow::Wait, "the reports took it over: left alone a while");
     assert_eq!(

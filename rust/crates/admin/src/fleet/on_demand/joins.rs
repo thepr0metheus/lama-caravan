@@ -13,6 +13,7 @@ use super::transfer::Admission;
 use super::turns::Turn;
 use crate::app::App;
 use crate::domain::on_demand::OnDemandGroup;
+use crate::fleet::scout::ScoutCall;
 use crate::store::base::Document;
 use plumbing::log::Log;
 use rules::{AppError, GroupCopies};
@@ -177,7 +178,7 @@ impl OnDemandGroups<'_> {
             Ok(Next::Over)
         });
         drop(self.waiting(turn, &held));
-        if let Some(why) = refusal {
+        if let Some(why) = refusal.filter(|why| !ScoutCall::wrong_machine(why)) {
             Log::line(&format!("[on-demand] {cell} stays in the group {}, though {}", asked.id, why.message));
         }
     }

@@ -24,6 +24,7 @@ use crate::app::App;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::cell_ops::CellOps;
 use crate::fleet::model_cache::ModelCache;
+use crate::fleet::scout::ScoutCall;
 use crate::fleet::server_cells::BuildRead;
 use crate::fleet::start::ScoutStart;
 use crate::store::base::Document;
@@ -257,6 +258,11 @@ impl OnDemandGroups<'_> {
             return Self::row(cell, None, Some(format!("the on-demand group {} of {host} holds it", group.id)));
         }
         let said = ModelCache::of(self.app).let_work_go(host, cell);
+        if said.get("key").is_some() {
+            let mut row = Self::row(cell, None, None);
+            rules::Coerce::extend(&mut row, &said);
+            return row;
+        }
         // The shelf answers a word taken back with `{held}`; whatever else comes back is a machine that was not there to be told.
         Self::row(cell, said.get("held").is_some().then_some(said), None)
     }
@@ -288,6 +294,8 @@ impl OnDemandGroups<'_> {
         match ModelCache::of(self.app).hold_work(&group.host, request, ask.within, ask.limit) {
             Ok(answer) if answer.get(GroupCopies::CHECKING).is_some() => Held::Checking(answer),
             Ok(answer) => Held::Taken(answer),
+            // A different machine refused the order. It cannot vouch for the shelf or take the assembly.
+            Err(words) if ScoutCall::wrong_machine(&words) => Held::Refused(words),
             // The shelf's own 409: its disk and its limit answered for themselves. Whatever else came is a machine that said nothing of
             // its disk — and the copies of an assembly nobody could ask about come at its first start, as they always did.
             Err(words) if words.status == 409 => Held::Refused(words),

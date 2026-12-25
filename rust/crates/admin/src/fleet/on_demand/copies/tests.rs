@@ -58,7 +58,7 @@ impl SlowScout {
     fn of(app: &App, host: &str) -> Self {
         let heard = Arc::new((Mutex::new(Heard::default()), Condvar::new()));
         let hears = Arc::clone(&heard);
-        let scout = StandIn::serving_at_once(move |request| {
+        let scout = StandIn::scout(host, move |request| {
             let path = request.split_whitespace().nth(1).unwrap_or_default();
             let Some(word) = ["hold", "let-go", "stop"].into_iter().find(|word| path.ends_with(word)) else {
                 return StandIn::answer("404 Not Found", "", b"nothing here");

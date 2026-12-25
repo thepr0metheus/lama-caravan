@@ -6,7 +6,6 @@ use super::memory::Asking;
 use super::offers::DriverOffers;
 use super::switches::DriverSwitches;
 use crate::app::App;
-use crate::domain::client::FleetClient;
 use crate::domain::driver_outlook::DriverOutlook;
 use crate::domain::host::HostRecord;
 use crate::fleet::reports::FleetReads;
@@ -26,7 +25,7 @@ impl<'app> MachineDriver<'app> {
     const SCOUT: [u32; 3] = [2, 24, 0];
     /// A look at the packages, and the one a scout takes itself before it installs: about a second, and a minute and a half by its tools' own limits. With the
     /// short questions beside it a look ends within the minute a proxy before the browser waits, so a page hears of a slow machine from here: the limits of
-    /// all its questions are 52 s together (`a_look_ends_before_a_proxy_gives_it_up`).
+    /// all its questions are 42 s together, or 52 s with two identity checks (`a_look_ends_before_a_proxy_gives_it_up`).
     pub(crate) const PACKAGES_TIMEOUT: u64 = 30;
     /// Each of the short questions: the install, and which machine answers.
     pub(crate) const JOB_TIMEOUT: u64 = 5;
@@ -70,27 +69,10 @@ impl<'app> MachineDriver<'app> {
         self.app.admin.read(|doc| HostRecord::shown_name(doc, self.scout.host_id()))
     }
 
-    /// Refuses what another machine answered, `said` being the id its scout names itself by. An address is whose it is now: the one of a machine that is off
-    /// may be given to the next computer, and every scout listens on one port and takes one token of the fleet, so it would answer and act for this one.
-    fn answers(&self, said: Result<String, AppError>) -> Result<(), AppError> {
-        let host = self.scout.host_id();
-        let other = said.map_err(|why| ScoutCall::silent(self.app, host, &why.message))?;
-        if other == host {
-            return Ok(());
-        }
-        let [name, other] = self.app.admin.read(|doc| [host, &other].map(|id| HostRecord::shown_name(doc, id)));
-        let words = format!("{name}: another machine answers at its address: {other}");
-        Err(AppError::with_status(words, 502).said("driverOtherMachine", [("host", name), ("other", other)]))
-    }
-
     /// What the machine says of itself now, in two seconds or not at all: one that is off is said so at once, and one with an older scout or without a card is
     /// not asked about its packages.
     fn heard(&self) -> Result<Value, AppError> {
-        let reads = FleetReads::of(self.app);
-        let silent = |why: String| ScoutCall::silent(self.app, self.scout.host_id(), &why);
-        let said = reads.said_at(self.scout.agent_url()).map_err(silent)?;
-        self.answers(HostRecord::reported_id(&said))?;
-        let said = reads.kept(said).map_err(silent)?;
+        let said = self.scout.report()?;
         let have = Coerce::text(said.get("scoutVersion"));
         if ScoutVersion::older(&have, &Self::SCOUT) {
             let (name, need) = (self.name(), Self::SCOUT.map(|part| part.to_string()).join("."));
@@ -126,7 +108,7 @@ impl<'app> MachineDriver<'app> {
         let now = self.app.now();
         let said = self.heard()?;
         let before = self.job()?;
-        let facts = self.scout.read_or_silent("/api/host/driver", Self::PACKAGES_TIMEOUT)?;
+        let (facts, _) = self.scout.read_or_silent("/api/host/driver", Self::PACKAGES_TIMEOUT)?;
         let job = self.job()?;
         let mut look = DriverReading::decided(&facts);
         let list = |key: &str| Coerce::list(facts.get(key));
@@ -147,12 +129,10 @@ impl<'app> MachineDriver<'app> {
         Coerce::truthy(job.get("running"))
     }
 
-    /// The install on the machine as its scout tells it, its lines too: the one that runs, or the last. Which machine answers is asked after it: what was read
-    /// till then is this one's, and an install asked for next goes to it.
+    /// The current or last install, including its lines. A reply without the scout's identity needs a separate check.
     pub fn job(&self) -> Result<Value, AppError> {
-        let job = self.scout.read_or_silent("/api/host/driver/install-status", Self::JOB_TIMEOUT)?;
-        let who = self.scout.read_or_silent("/api/pairing", Self::JOB_TIMEOUT)?;
-        self.answers(FleetClient::validate_id(who.get("hostId")))?;
+        let (job, checked) = self.scout.read_or_silent("/api/host/driver/install-status", Self::JOB_TIMEOUT)?;
+        self.scout.check_legacy_within(checked, Self::JOB_TIMEOUT)?;
         Ok(job)
     }
 

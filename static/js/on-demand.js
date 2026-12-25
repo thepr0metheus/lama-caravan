@@ -9,7 +9,7 @@
 //
 // The page reads the proxy's `waitingSince` against its clock, as the model queue does. The clock comes in as `now` so the tests
 // can check the words without a wall clock (scripts/test_js_on_demand.py).
-import { Counting, Dating } from "./i18n-data.js";
+import { Counting, Dating, hasKey } from "./i18n-data.js";
 import { lang, t } from "./i18n.js";
 import { QueueTime } from "./model-queue.js";
 import { escapeHtml } from "./utils.js";
@@ -28,7 +28,11 @@ export class OnDemandWaits {
 
   // An unmeasured or changed assembly has no estimate. Use the key that says so.
   static TABLE = {
-    failed: (w) => w.stopped ? { key: "onDemandWhyStopped", vars: {} } : w.error ? { key: "onDemandWhyFailed", vars: { why: String(w.error) } } : { key: "onDemandFailedTitlePlain" },
+    failed: (w) => {
+      if (w.stopped) return { key: "onDemandWhyStopped", vars: {} };
+      if (hasKey(lang, w.key)) return { key: w.key, vars: w.params };
+      return w.error ? { key: "onDemandWhyFailed", vars: { why: String(w.error) } } : { key: "onDemandFailedTitlePlain" };
+    },
     starting: (w) => OnDemandWaits.said(w.expectSeconds, "onDemandWhyStarting", "onDemandWhyStartingNoTime"),
     // What they give the card up for is said by the row of its own reason.
     draining: (w, names) => {

@@ -7,9 +7,10 @@ import { CaravanIcon } from "./caravan-icons.js";
 // of the classic view went with its cells in step 6.9, and its own llama.cpp
 // build with #428 and #433: llama.cpp on a machine is its package on /engines.)
 import { AgentAccessPanel } from "./agent-access-panel.js";
-import { appConfirm, settleAppConfirm } from "./dialogs.js";
-import { helpTip, lang, t } from "./i18n.js";
+import { settleAppConfirm } from "./dialogs.js";
+import { errorWords, helpTip, lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
+import { FleetToken } from "./fleet-token.js";
 import { DialogDeletion } from "./model-deletion.js";
 import { setState, state, ui } from "./state.js";
 import { EngineGroups } from "./engine-groups.js";
@@ -48,15 +49,15 @@ export function renderSectionTips() {
 // ── Models-disk GC modal ─────────────────────────────────────────────────────
 
 export async function openModelGcModal() {
-  const overlay = $("modelGcOverlay");
-  overlay.hidden = false;
+  $("modelGcOverlay").hidden = false;
   $("modelGcList").innerHTML = `<span class="muted">…</span>`;
-  $("modelGcSummary").textContent = "";
-  $("modelGcSelected").textContent = "";
+  for (const id of ["modelGcSummary", "modelGcSelected"]) $(id).textContent = "";
+  $("modelGcSelectAll").hidden = true;   // offered with a list to select from
   try {
     const data = await api("/api/models/unused");
-    const unused = (data.files || []).filter((f) => !f.referenced)
-      .sort((a, b) => b.sizeBytes - a.sizeBytes);
+    // A controller that has not read its settings does not know who needs a file: it says why, and calls none unused.
+    if (data.ownersUnknown) throw new Error(errorWords(data.ownersUnknown));
+    const unused = (data.files || []).filter((f) => f.referenced === false).sort((a, b) => b.sizeBytes - a.sizeBytes);
     $("modelGcSummary").textContent = t("gcSummary", {
       path: data.path, count: String(data.unusedCount), gb: String(data.unusedGb) });
     if (!unused.length) {
@@ -69,11 +70,11 @@ export async function openModelGcModal() {
         <span class="model-gc-name" title="${escapeHtml(f.path)}">${escapeHtml(f.path)}</span>
         <span class="model-gc-meta">${f.sizeGb} GB · ${f.ageDays}d</span>
       </label>`).join("");
+    $("modelGcSelectAll").hidden = false;
     const updateSel = () => {
       const picked = [...document.querySelectorAll("[data-gc-file]:checked")];
       const gb = picked.reduce((a, el) => a + Number(el.dataset.gcSize), 0) / 2 ** 30;
-      $("modelGcSelected").textContent = picked.length
-        ? `${picked.length} · ${gb.toFixed(1)} GB` : "";
+      $("modelGcSelected").textContent = picked.length ? `${picked.length} · ${gb.toFixed(1)} GB` : "";
     };
     $("modelGcList").addEventListener("change", updateSel);
   } catch (err) {
@@ -219,15 +220,9 @@ export function renderSecurity(sec) {
       refreshSecurity();
     } catch (err) { toast(err.message); }
   });
-  $("authShowToken").addEventListener("click", async () => {
-    const res = await api("/api/auth/fleet-token", { method: "POST", body: JSON.stringify({}) });
-    $("authTokenOut").innerHTML = `<code class="auth-token">${escapeHtml(res.fleetToken)}</code>`;
-  });
-  $("authRegenToken").addEventListener("click", async () => {
-    if (!(await appConfirm(t("authRegenConfirm"), { confirmLabel: t("authRegenToken") }))) return;
-    const res = await api("/api/auth/fleet-token", { method: "POST", body: JSON.stringify({ regenerate: true }) });
-    $("authTokenOut").innerHTML = `<code class="auth-token">${escapeHtml(res.fleetToken)}</code> · ${escapeHtml(t("authRegenDone"))}`;
-  });
+  const token = new FleetToken();
+  $("authShowToken").addEventListener("click", () => token.show());
+  $("authRegenToken").addEventListener("click", () => token.renew());
 }
 
 // The Controller card: what this host runs (admin/proxy services, cells),
@@ -658,10 +653,12 @@ export function openRepairUserServiceModal() {
   $("confirmDelete").classList.add("danger");
   ui.pendingConfirm = async () => {
     closeConfirmModal();
-    const data = await api("/api/repair/user-service", { method: "POST", body: JSON.stringify({}) });
-    setState(data.state);
-    renderSystemSections();
-    toast(t("repairComplete"));
+    try {
+      const data = await api("/api/repair/user-service", { method: "POST", body: JSON.stringify({}) });
+      setState(data.state);
+      renderSystemSections();
+      toast(t("repairComplete"));
+    } catch (err) { toast(err.message); }
   };
   $("confirmOverlay").hidden = false;
 }

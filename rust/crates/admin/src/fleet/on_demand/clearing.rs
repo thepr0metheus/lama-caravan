@@ -90,6 +90,7 @@ impl OnDemandGroups<'_> {
         let words = match ScoutStart::of(self.app).stop(&json!({"hostId": host, "cellId": cell})) {
             Ok(said) if Coerce::truthy(said.get("ok")) => return Ok(json!({"sent": true, "hostId": host, "ok": true})),
             Ok(said) => ScoutHands::refusal(&said),
+            Err(error) if crate::fleet::scout::ScoutCall::wrong_machine(&error) => return Err(error),
             Err(error) => error.message,
         };
         let message = format!("{cell} did not stop on {host}: {words} — the on-demand group {id} is left as it was");

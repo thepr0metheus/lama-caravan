@@ -8,7 +8,8 @@ impl AuthStore {
             Ok(raw) => match serde_json::from_slice(&raw) {
                 Ok(Value::Object(fields)) => Ok(fields),
                 _ => {
-                    Unreadable::keep(path, stamp);
+                    // With a copy or without one, the accounts are refused below and nobody writes over the file.
+                    drop(Unreadable::keep(path, stamp));
                     Err(format!("{} is no accounts document", path.display()))
                 }
             },

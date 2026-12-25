@@ -62,6 +62,13 @@ impl Rig {
         Self { folder, app, clock, local, lib, saves: Mutex::new(Vec::new()) }
     }
 
+    /// The caravan started again over a settings file that is there and does not read.
+    pub fn settings_do_not_read(&mut self) {
+        std::fs::write(&self.app.paths.admin_state_file, "{").unwrap();
+        self.app = TestApp::with_clock(&self.folder.path, &[], Arc::<HandClock>::clone(&self.clock));
+        assert!(self.app.admin.store().unread().is_some());
+    }
+
     /// The library carries the mark of `id`.
     pub fn set_mark(&self, id: &str) {
         std::fs::write(self.mark(), json!({"id": id, "name": "NAS"}).to_string()).unwrap();

@@ -8,9 +8,10 @@ use super::hands::Readiness;
 use super::switch::{GroupSwap, OnDemandSwitch, SwapPhase};
 use super::view::{CellView, GroupView};
 use crate::fleet::reports::FleetReads;
+use crate::fleet::scout::ScoutCall;
 use plumbing::log::Log;
 use rules::on_demand::RoomShortage;
-use rules::{Coerce, ScopeBound};
+use rules::{AppError, Coerce, ScopeBound};
 use serde_json::json;
 
 /// Why a start is not asked yet, in words.
@@ -52,13 +53,17 @@ impl OnDemandSwitch<'_> {
         }
         match self.hands.start(&to) {
             Ok(()) => {}
-            Err(words) if words.contains("VRAM") && Self::retry_vram(swap, card, now, false) => return,
+            // An identity refusal proves there was no start. The other machine's state cannot confirm it.
+            Err(why) if ScoutCall::wrong_machine(&why) => {
+                return self.end_start(view, swap, card, &to, (Ended::Failed, why), now);
+            }
+            Err(words) if words.message.contains("VRAM") && Self::retry_vram(swap, card, now, false) => return,
             // A machine that has a run of it already made another start of it, a moment before (#755): that one is waited for. Its words are English,
             // and one of before says nothing else.
             Err(words) => match self.hands.readiness(&view.group.host, &to) {
                 Readiness::Ready(_) | Readiness::NotYet => {}
                 said => {
-                    self.failed(view, swap, card, &to, (Ended::Failed, words), now);
+                    self.failed(view, swap, card, &to, (Ended::Failed, words.message), now);
                     // A machine that is silent refused nothing.
                     return swap.bar(view, &to, || said != Readiness::Silent);
                 }
@@ -234,8 +239,20 @@ impl OnDemandSwitch<'_> {
         now: f64,
     ) {
         Log::line(&format!("[on-demand] {}: {to} did not start on GPU {card}: {words}", view.group.id));
+        self.end_start(view, swap, card, to, (ended, AppError::with_status(words, 503)), now);
+    }
+
+    fn end_start(
+        &self,
+        view: &GroupView,
+        swap: &mut GroupSwap,
+        card: u32,
+        to: &str,
+        (ended, error): (Ended, AppError),
+        now: f64,
+    ) {
         if !swap.lanes.entry(card).or_default().adopted() {
-            swap.note(card, json!({"to": to, "failedAt": now, "error": words}));
+            swap.note(card, json!({"to": to, "failedAt": now, "error": error.message}));
             swap.close(card);
         }
         let lane = swap.lanes.entry(card).or_default();
@@ -249,7 +266,7 @@ impl OnDemandSwitch<'_> {
         if idle || matches!(ended, Ended::Stopped | Ended::FellAgain) {
             swap.idle_refused.insert(to.to_string());
         }
-        swap.fail(view, to, ended, words, now);
+        swap.fail(view, to, ended, error, now);
         swap.settled_at = now;
     }
 }

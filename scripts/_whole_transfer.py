@@ -35,7 +35,11 @@ class GroupTransfer:
 
     def commands(self):
         lines = (self.machine / "scout.log").read_text(errors="replace").splitlines()
-        return [op for line in lines for op in ("stop", "start") if f'"POST /api/llama-node/{op}"' in line]
+        # The scout in this stand advertises checksHostId. A bare order would still work here and be unsafe at a reused address.
+        orders = ("stop", "start")
+        for line in lines:
+            self.require(not any(f'"POST /api/llama-node/{op}"' in line for op in orders), line)
+        return [op for line in lines for op in orders if f'"POST /api/llama-node/{op}?addressed"' in line]
 
     def group(self, op, **params):
         status, response, _ = self.w.ask("POST", "/api/on-demand/group/" + op, params)

@@ -929,6 +929,22 @@ PINS = [
                  "phrase": "Box B"},
                 ensure_ascii=False),
      'positive: скаут молчит — диалог говорит «забыть» и сколько он молчит и тоже просит вписать имя машины, а тост — что забыта, скаут не ответил'),
+    ('other_machine_in_the_page_language',
+     'globalThis.__fetchReply["/api/engines/start"] = { __status: 502, error: "raw controller error",'
+     ' key: "driverOtherMachine", params: {host:"Studio",other:"Lab"} };',
+     'await (async () => { const i = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href); const shown = [];'
+     ' for (const lang of ["ar","de","es","ru","zh","en"]) { await i.setLang(lang);'
+     ' await rc.serveEngine("h2", "lmstudio", "LM Studio", "Studio", "start"); shown.push(toastText()); } return shown; })()',
+     json.dumps([_said(_table(code), "driverOtherMachine", {"host": "Studio", "other": "Lab"})
+                 for code in ("ar", "de", "es", "ru", "zh", "en")], ensure_ascii=False),
+     'отказ при пуске через err.message называет обе машины на языке страницы'),
+    ('disconnect_another_scout_keeps_its_controller',
+     'globalThis.__stubReturns["dialogs.appConfirmTyped"] = async () => true;'
+     ' st.topology.hosts = [{ id: "h2", name: "Studio", state: "online" }];'
+     ' globalThis.__fetchReply["/api/topology/scout/disconnect"] = { ok: true, hostId: "h2", unpaired: false, otherMachine: "Lab" };',
+     'await (async () => { await rc.disconnectScout("h2"); return toastText(); })()',
+     json.dumps(en("scoutForgottenOther", name="Studio", other="Lab")),
+     'убрана только запись, другая машина осталась привязана'),
     ('disconnect_declined',
      'globalThis.__stubReturns["dialogs.appConfirmTyped"] = async () => false; st.topology.hosts = [{ id: "h2", name: "Box B", state: "online" }];',
      'await (async () => { await rc.disconnectScout("h2"); return { calls: calls(), toast: toastText() }; })()',

@@ -323,7 +323,7 @@ impl ModelGc<'_> {
         let model = self.app.runners.for_config(&settings).row().model_field;
         let mut beside = Vec::new();
         let from_a_root = |text: &&str| text.trim_start().starts_with(['/', '~', '$']);
-        // The slot's own word for its model, which a start reads before the field's (`CellOps::scout_start_body`).
+        // The slot's own word for its model: a start reads the field's (#772), and a request its machine kept from before may read this one.
         let model_word = slot.get("model").and_then(Value::as_str).filter(from_a_root);
         own.extend(model_word.map(|text| (place(Field::MODEL_FILE.name()), text)));
         for (field, said) in config.as_object().into_iter().flatten() {

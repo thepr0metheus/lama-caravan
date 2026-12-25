@@ -5,7 +5,7 @@ import { Dating } from "./i18n-data.js";
 import { InPlace } from "./in-place.js";
 import { topology } from "./state.js";
 import { openRestoreBuildModal } from "./system-panels.js";
-import { $, api, escapeHtml } from "./utils.js";
+import { $, api, escapeHtml, toast } from "./utils.js";
 
 /**
  * One row per machine whose fresh llama.cpp build crashes its cells. The
@@ -76,11 +76,11 @@ export class LlamaSuspectBanner {
       { hostId: row.hostId, name: row.name, version: row.llamaBinaryVersion || "" });
   }
 
-  // The machine remembers it for this build; its next build starts clean.
+  // The machine remembers it for this build; its next build starts clean. One that was not taken is said, and the row is back with the board's next reading.
   dismiss(row, el, topo) {
     this.forget(row, el, topo);
     api("/api/fleet/llama-suspect-dismiss", { method: "POST", body: JSON.stringify({ hostId: row.hostId }) })
-      .catch(() => {});
+      .catch((err) => { this.done.delete(row.key); toast(err.message); });
   }
 
   forget(row, el, topo) {

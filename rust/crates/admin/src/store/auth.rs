@@ -7,7 +7,7 @@
 //! * The last admin cannot be demoted or deleted: there is no other way back in.
 //! * A file that does not read is no empty file: it would read as "no accounts yet", and anyone could make the first one.
 
-use super::base::Unreadable;
+use super::reading::Unreadable;
 use super::sqlite::{SqlRow, SqlValue, SqliteFile};
 use files::AtomicFile;
 use net::{Pbkdf2, Randomness, Sha256};
@@ -141,10 +141,10 @@ impl AuthStore {
         Ok(())
     }
 
-    /// The accounts of an older settings export: the database file it carries.
-    pub fn replace_from_database(&self, raw: Vec<u8>) -> Result<(), AppError> {
+    /// The accounts of an older settings export, of the database file it carries. Nothing is replaced yet: a file that is no database is told first.
+    pub fn of_database(raw: Vec<u8>) -> Result<Map<String, Value>, AppError> {
         let file = SqliteFile::of_bytes(raw).map_err(AppError::new)?;
-        self.replace_document(Self::from_file(&file).map_err(AppError::new)?)
+        Self::from_file(&file).map_err(AppError::new)
     }
 
     /// Whether any account exists: what "sign-in is on" means.

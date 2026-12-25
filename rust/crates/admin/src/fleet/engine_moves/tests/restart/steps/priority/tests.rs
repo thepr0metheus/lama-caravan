@@ -15,6 +15,7 @@ impl Yard {
             )
         };
         let scout = StandIn::table_whole(vec![
+            row("/api/pairing", json!({"hostId":"box"})),
             row("/api/llama-node/stop", json!({"ok":ok})),
             row(
                 "/api/state",
@@ -23,7 +24,7 @@ impl Yard {
         ]);
         self.app.admin.saving(|doc| Topology::of(doc).hosts()["box"]["agentUrl"] = json!(scout.address()));
         let reply = CellOps::of(&self.app).action(&json!({"cellId":NIGHT,"action":"stop"})).unwrap();
-        assert_eq!(scout.targets()[0], "/api/llama-node/stop");
+        assert_eq!(scout.targets()[1], "/api/llama-node/stop");
         reply
     }
 }

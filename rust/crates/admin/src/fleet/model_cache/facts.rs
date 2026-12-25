@@ -8,6 +8,17 @@ pub struct ModelCacheFacts;
 impl ModelCacheFacts {
     pub(super) const FOLDERS: usize = 8;
 
+    /// Only a cache confirmed to be this machine's can replace the last report.
+    pub(super) fn read(scout: &ScoutCall<'_>) -> Option<Value> {
+        let (said, checked) = scout.reading("/api/llama-node/cache", 10);
+        if !Coerce::truthy(said.get("ok")) {
+            return None;
+        }
+        let facts = Self::clean(Some(&said))?;
+        scout.check_legacy(checked).ok()?;
+        Some(facts)
+    }
+
     /// The block as the record keeps it; `None` for a scout that keeps no cache.
     pub fn clean(raw: Option<&Value>) -> Option<Value> {
         let raw = raw.filter(|raw| raw.is_object())?;

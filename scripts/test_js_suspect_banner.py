@@ -156,6 +156,12 @@ PINS = [
      "await (async () => { banner.render(el, { hostSuspects: [HOST, { ...HOST, hostId: 'box-b', name: 'Box B' }] }); press(buttons()[3]); await settle(); return [wire(), rowsOn()]; })()",
      json.dumps([[["/api/fleet/llama-suspect-dismiss", "POST", "{\"hostId\":\"box-b\"}"]], ["box-a"]]),
      "«Скрыть» у машины — её скауту через контроллер, для этой сборки, и только её; строка уходит сразу, строка другой машины остаётся"),
+    ("a_dismissal_not_taken",
+     "globalThis.__fetchReply['/api/fleet/llama-suspect-dismiss'] = { __status: 409, error: 'in English', key: 'settingsUnread', params: { file: 'admin.json', why: 'the file is empty' } };",
+     "await (async () => { const said = { classList: { add() {}, remove() {} }, textContent: '' }, find = document.getElementById; document.getElementById = (id) => (id === 'toast' ? said : find.call(document, id)); "
+     "try { banner.render(el, { hostSuspects: [HOST, box('box-b')] }); press(buttons()[1]); const gone = rowsOn(); await settle(); banner.render(el, { hostSuspects: [HOST, box('box-b')] }); return [gone, rowsOn(), said.textContent]; } finally { document.getElementById = find; } })()",
+     json.dumps([["box-b"], ["box-a", "box-b"], en("settingsUnread", file="admin.json", why="the file is empty")]),
+     "Н103: «Скрыть» Караван не взял — сказаны слова отказа, и со следующим опросом строка снова на месте: машина о ней не забыла"),
     ("a_new_crash_shows_again",
      "",
      "(() => { banner.render(el, { hostSuspects: [HOST] }); press(buttons()[1]); const gone = el.hidden; banner.render(el, { hostSuspects: [HOST] }); const still = el.hidden; banner.render(el, { hostSuspects: [{ ...HOST, lastSeenAt: HOST.lastSeenAt + 60 }] }); return [gone, still, el.hidden, rowsOn()]; })()",

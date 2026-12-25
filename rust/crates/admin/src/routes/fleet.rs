@@ -185,7 +185,7 @@ impl FleetRoutes {
             h.ok(&json!({"ok": true, "request": null}));
             return Ok(());
         };
-        let answer = CellOps::of(app).start_asked(&host, &id, h.parsed.param_or("fell", "") == "1");
+        let answer = CellOps::of(app).start_asked(&host, &id, h.parsed.param_or("fell", "") == "1")?;
         let supported = h.field_or_empty(rules::AutostartRecovery::HEADER) == "1";
         h.ok(&rules::AutostartRecovery::for_scout(answer, supported));
         Ok(())
@@ -199,6 +199,11 @@ impl FleetRoutes {
 
     fn heartbeat(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         let host = FleetReads::of(app).record(&body, false)?.unwrap_or(Value::Null);
+        if app.admin.store().unread().is_some() {
+            // An empty list of its builds would take every one from the machine; no list leaves them as they are.
+            h.ok(&json!({"ok": true, "host": host}));
+            return Ok(());
+        }
         let id = Coerce::text(host.get("id"));
         let recovery = h.field_or_empty(rules::AutostartRecovery::HEADER) == "1";
         let (slots, forget) = app.admin.change(|doc| {

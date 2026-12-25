@@ -22,12 +22,22 @@ export async function toggleFavorite(field, pfx = "") {
   const cur = getFavFields().slice();
   const i = cur.indexOf(field);
   if (i >= 0) cur.splice(i, 1); else cur.push(field);
-  if (state) state.favFields = cur;
-  refreshFavoritesPanel(pfx);
-  updateStarStates(pfx);
+  await saveFavorites(cur, pfx);
+}
+
+// The list drawn at once and sent whole. One the controller did not take is drawn back as it has it: a star that stays lit after a refusal says that it is kept.
+// A press made since then sent this one along, and the answer to that press decides for both.
+async function saveFavorites(next, pfx) {
+  const held = state || {};
+  held.favKept ??= getFavFields();
+  held.favFields = next;
+  const draw = () => { refreshFavoritesPanel(pfx); updateStarStates(pfx); };
+  draw();
   try {
-    await api("/api/config-favorites", { method: "POST", body: JSON.stringify({ favorites: cur }) });
+    await api("/api/config-favorites", { method: "POST", body: JSON.stringify({ favorites: next }) });
+    held.favKept = next;
   } catch (err) {
+    if (held.favFields === next) { held.favFields = held.favKept; draw(); }
     toast(err.message);
   }
 }
@@ -170,13 +180,7 @@ export async function reorderFavorites(sourceField, targetField, insertAfter, pf
   cur.splice(si, 1);
   const ti = cur.indexOf(targetField);
   cur.splice(ti + (insertAfter ? 1 : 0), 0, sourceField);
-  if (state) state.favFields = cur;
-  refreshFavoritesPanel(pfx);
-  try {
-    await api("/api/config-favorites", { method: "POST", body: JSON.stringify({ favorites: cur }) });
-  } catch (err) {
-    toast(err.message);
-  }
+  await saveFavorites(cur, pfx);
 }
 
 // Copy canonical values into the mirrors (called when the Favorites tab opens).

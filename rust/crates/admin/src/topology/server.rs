@@ -364,6 +364,30 @@ mod tests {
         assert_eq!(said(None), Value::Null, "negative: a cell no build keeps");
     }
 
+    /// Issue #772: the record's `model` may be of the engine the build was on before, a file of llama.cpp beside the settings of vLLM. The
+    /// card of a run names the model of the engine the build is on, as the card of a stopped one does.
+    #[test]
+    fn a_running_cell_names_the_model_of_its_engine_as_a_parked_one_does() {
+        let folder = TestFolder::new("row-engine-model");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+        app.admin.saving(|doc| {
+            let mut topology = Topology::of(doc);
+            let node = json!({"id": "c22007", "port": 22007, "phase": "running", "running": true});
+            topology.hosts().insert("box".to_string(), json!({"id": "box", "ip": "127.0.0.1", "llamaNodes": [node]}));
+            let config = json!({"RUNNER": "vllm", "VLLM_MODEL": "maker/Second", "MODEL_FILE": ""});
+            for id in ["c22007", "c22008"] {
+                topology.put_slot(id, json!({"hostId": "box", "model": "maker/first.gguf", "config": config}));
+            }
+        });
+        let rows = TopologyServer::of(&app).state()["llamaServers"].clone();
+        let said = |id: &str, word: &str| rows.as_array().unwrap().iter().find(|row| row["cellId"] == id).unwrap()[word].clone();
+        assert_eq!((said("c22007", "id"), said("c22008", "id")), (json!("remote:c22007"), json!("slot:c22008")), "one runs");
+        for word in ["model", "modelPath"] {
+            assert_eq!(said("c22007", word), said("c22008", word), "{word}: {rows}");
+        }
+        assert_eq!(said("c22007", "modelPath"), json!("maker/Second"), "not the file of the engine before: {rows}");
+    }
+
     /// Issue #516, the whole way: what a scout of 2.74 says a running cell maps of each of its model files reaches the machine's
     /// record through its list of kept fields (`HostReport::node`), and the cell's row of `/api/topology` says it, file by file. A
     /// scout before 2.74 says no list, and the row says null — not an empty list, which would read as a cell that maps nothing; the

@@ -506,6 +506,7 @@ fn a_start_kept_for_a_boot_is_made_anew_for_a_moved_build() {
     let row = |path: &str, body: &Value| (path.to_string(), "200 OK".to_string(), String::new(), body.to_string().into_bytes());
     let scout = StandIn::table_whole(vec![
         row("/api/state", &state),
+        row("/api/pairing", &json!({"hostId":"box"})),
         row("/api/llama-node/autostart", &json!({"ok": true, "autostart": [DAY]})),
     ]);
     yard.app.admin.saving(|doc| {
@@ -514,11 +515,15 @@ fn a_start_kept_for_a_boot_is_made_anew_for_a_moved_build() {
         Coerce::put(&mut topology.hosts()["box"], "autostart", json!([DAY]));
     });
     yard.moved(&[NIGHT, DAY]);
-    assert_eq!(scout.targets(), ["/api/state", "/api/llama-node/autostart"], "the one build it starts at its boot");
+    assert_eq!(
+        scout.targets(),
+        ["/api/state", "/api/pairing", "/api/llama-node/autostart"],
+        "the one build it starts at its boot"
+    );
     let sent = scout.asked().pop().unwrap();
     assert!(sent.contains(DAY) && sent.contains("engines/sierra/0.10.0"), "{sent}");
     yard.moves().back(&json!({"engine": "sierra", "at": 5_000})).unwrap();
-    assert_eq!(scout.targets().len(), 4, "asked again: {:?}", scout.targets());
+    assert_eq!(scout.targets().len(), 6, "asked again: {:?}", scout.targets());
     let sent = scout.asked().pop().unwrap();
     assert!(sent.contains(DAY) && sent.contains("engines/sierra/0.8.0"), "{sent}");
 }

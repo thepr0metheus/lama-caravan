@@ -24,7 +24,7 @@ the counting over. The filters by clicks: size and capability chips (pressed
 state, a click beside a chip does nothing), the name mask, the order and its
 direction, the tabs. The list row: active, favorite, name, format, capability
 icons, downloads, likes, size, age, files on disk, the score. The star saves
-the favorites and does not select; a failed save is a toast. The pointer held
+the favorites and does not select; a save that failed or was refused is a toast and puts the star back. The pointer held
 over the list holds its redraw until release. A container is rewritten only
 when its markup changed, and the focused control gets its focus back.
 
@@ -574,8 +574,15 @@ PINS = [
         await fire(node(e.list, {}), "click");
         return [first, calls(), page.catalog.favoriteIds, doc.els.hfToast.textContent, doc.els.hfToast.classList.contains("show"), page.activeId]; })()""",
      J([[[["POST", "/api/hf/favorites", {"favorites": [{"id": Q, "downloads": 250000, "likes": 420, "createdAt": "2026-05-01T00:00:00.000Z", "tags": ["gguf"]}]}]], [Q], None, True, "⟦favorite⟧ Favorites <em>1</em>", True],
-        [["POST", "/api/hf/favorites", {"favorites": []}]], [], "network error", True, None]),
-     "звезда в строке: избранное уходит на сервер целиком (новое первым), строку не выбирает; сбой сохранения — тост «network error», звезда остаётся снятой (as-is); клик по списку мимо строки — ничего"),
+        [["POST", "/api/hf/favorites", {"favorites": []}]], [Q], "network error", True, None]),
+     "звезда в строке: избранное уходит на сервер целиком (новое первым), строку не выбирает; сбой сохранения — тост «network error», звезда горит, как было до нажатия; клик по списку мимо строки — ничего"),
+
+    # The page has a message of its own, and the same rule of how long it stays as every other (`heldMs`, #769).
+    ("a_refusal_is_held_until_it_is_read", "",
+     r"""await (async () => { await boot(); const real = globalThis.setTimeout; const held = []; globalThis.setTimeout = (fn, ms) => { held.push(ms); return 0; };
+        page.toast("Saved"); page.toast("a".repeat(230)); globalThis.setTimeout = real; return held; })()""",
+     J([4000, 13800]),
+     "короткие слова стоят 4 с, как раньше, а отказ на 230 букв — 13,8 с: столько его читают"),
 
     ("held_pointer_holds_the_list", "",
      r"""await (async () => { await boot(); const e = page.el; page.catalog.setResults(REPOS()); page.renderList(); const w0 = e.list.writes;
@@ -805,6 +812,57 @@ PINS = [
      "страница сама следит за заданиями сервера: после старта в очереди таймер на 10000 мс; когда он сработал, страница спросила список заданий, "
      "подхватила чужое задание x1 (запущено не с этой страницы) и стала опрашивать его (600 мс); сверка осталась и сама ставит следующую"),
 
+    ("a_refusal_any_change_may_meet_is_said_in_the_page_s_words", "",
+     r"""await (async () => { const { sayRefusals } = await import(pathToFileURL(process.env.JS_ROOT + "/utils.js").href);
+        sayRefusals((said) => (said.key === "settingsUnread" ? `words of ${said.params.file}` : ""));
+        await boot({}); const said = [];
+        for (const reply of [{ __status: 409, ok: false, error: "the caravan did not read", key: "settingsUnread", params: { file: "admin.json" } }, { __status: 409, ok: false, error: "busy" }]) {
+          replies["/api/hf/verify"] = reply; await page.verify(G); await settle(); said.push(doc.els.hfToast.textContent); }
+        sayRefusals(null); return said; })()""",
+     J(["words of admin.json", "busy"]),
+     "Н103: страница /hf спрашивает сама, мимо api(), и отказ непрочитанных настроек говорит теми же словами языка; negative: прочий отказ — фразой контроллера"),
+
+    ("a_star_the_controller_did_not_keep_goes_back", "",
+     r"""await (async () => { const { sayRefusals } = await import(pathToFileURL(process.env.JS_ROOT + "/utils.js").href);
+        sayRefusals((said) => (said.key === "settingsUnread" ? `words of ${said.params.file}` : ""));
+        const unread = { __status: 409, error: "the caravan did not read", key: "settingsUnread", params: { file: "admin.json" } };
+        const stars = [{ id: "a/first" }, { id: G }, { id: "z/last" }], out = [];
+        const star = (id) => fire(node(node(page.el.list, { repo: id }), { act: "star" }), "click");
+        const lit = (id) => page.el.list.innerHTML.includes(`class="hfp-star is-on" data-act="star" data-t="hf-star" data-t-id="${id}"`);
+        const said = () => { const words = doc.els.hfToast?.textContent || ""; if (doc.els.hfToast) doc.els.hfToast.textContent = ""; return words; };
+        await boot({ "/api/hf/favorites": { ok: true, favorites: stars }, [SEARCH("m")]: { ok: true, repos: REPOS() } });
+        page.el.searchInput.value = "m"; await page.search(); await settle();
+        for (const reply of [unread, { __status: 403, error: "read-only account" }]) for (const id of [Q, G]) {
+          replies["/api/hf/favorites"] = reply; await star(id); await settle(); out.push([page.catalog.favoriteIds, lit(id), said()]); }
+        // A later press sends the whole list, this one's star with it: its own answer decides for both.
+        for (const [id, reply] of [[G, { ok: true }], ["a/first", unread]]) {
+          const open = gate("/api/hf/favorites"); await star(id); gates.delete("/api/hf/favorites"); replies["/api/hf/favorites"] = reply; await star(Q); await settle();
+          replies["/api/hf/favorites"] = unread; open(); await settle(); out.push([page.catalog.favoriteIds, lit(Q), said()]); }
+        sayRefusals(null); return out; })()""",
+     J([[["a/first", G, "z/last"], False, "words of admin.json"], [["a/first", G, "z/last"], True, "words of admin.json"],
+        [["a/first", G, "z/last"], False, "read-only account"], [["a/first", G, "z/last"], True, "read-only account"],
+        [[Q, "a/first", "z/last"], True, "words of admin.json"], [[Q, "a/first", "z/last"], True, "words of admin.json"]]),
+     "Н103: Караван не взял избранное — звезда, которую зажгли, гаснет, а которую сняли, горит на прежнем месте списка; страница говорит слова отказа. "
+     "Две звезды подряд: вторую Караван взял — список её, с обоими нажатиями; не взял ни одной — список прежний"),
+
+    ("a_token_the_controller_refused_stays_where_it_was", "",
+     r"""await (async () => { const { sayRefusals } = await import(pathToFileURL(process.env.JS_ROOT + "/utils.js").href);
+        sayRefusals((said) => (said.key === "settingsUnread" ? `words of ${said.params.file}` : ""));
+        const unread = { __status: 409, error: "the caravan did not read", key: "settingsUnread", params: { file: "admin.json" } };
+        await boot({ "/api/hf/token": { ok: true, set: true, masked: "the old one" } }); const e = page.el;
+        const look = () => [(e.tokenStatus.innerHTML || e.tokenStatus.textContent), e.tokenText.textContent, page.tokenEditing, e.tokenInput.value, doc.els.hfToast?.textContent || ""];
+        await fire(e.tokenBtn, "click"); answers = [true]; await fire(e.tokenEdit, "click"); e.tokenInput.value = " typed "; replies["/api/hf/token"] = unread;
+        await fire(e.tokenSave, "click"); await settle(); const refusedSave = look();
+        replies["/api/hf/token"] = { ok: true, set: true, masked: "the new one" }; await fire(e.tokenSave, "click"); await settle(); const saved = look();
+        // The list of the settings in memory is empty meanwhile: read again, it would say that there is no token.
+        replies["/api/hf/token"] = () => (globalThis.__fetchCalls.at(-1).method === "POST" ? unread : { ok: true, set: false });
+        doc.els.hfToast.textContent = ""; answers = [true]; await fire(e.tokenClear, "click"); await settle(); const refusedClear = look();
+        sayRefusals(null); return { refusedSave, saved, refusedClear }; })()""",
+     J({"refusedSave": ["⟦active⟧ set", "Set: the old one", True, " typed ", "words of admin.json"], "saved": ["⟦active⟧ set", "Set: the new one", False, "", "words of admin.json"],
+        "refusedClear": ["⟦active⟧ set", "Set: the new one", False, "", "words of admin.json"]}),
+     "Н103: Караван не взял токен — введённое остаётся в поле, правка открыта, сказаны слова отказа; принял — поле чистое. Не убрал токен — слова отказа, "
+     "и страница по-прежнему говорит, что токен есть"),
+
     ("verify_polls_by_bytes", "",
      r"""await (async () => { await boot({ [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: { ok: true, localNames: ["g-Q8_0.gguf"], localFiles: {} } }); const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle(); globalThis.__fetchCalls.length = 0;
         replies["/api/hf/verify"] = { ok: true, jobId: "v1" }; replies["/api/hf/verify?job=v1"] = { ok: true, job: { done: false, bytesDone: 50, totalBytes: 200, files: { "g-Q8_0.gguf": { state: "running" } } } };
@@ -914,6 +972,16 @@ PINS = [
          [{"file": "gemma-4-12B-it-GGUF/bartowski/Q8_0/g-Q8_0.gguf"}, {"file": "gemma-4-12B-it-GGUF/bartowski/Q4_K_M/g-Q4_K_M.gguf"}]],
         [True, [{"file": "g-Q8_0.gguf"}], "g-Q8_0.gguf: not in the last freshness report — run a check first"]]),
       "«fetch new» на /hf (issue #266): пустой список — ничего; вопрос тот же, что на /models, размер — из сведений репозитория (хранит прежнюю — не опасный, не хранит — опасный), «нет» — только чтение отчёта, ни одной посылки; посылка идёт ключом отчёта сторожа (путь на диске, не путь на HF), принято — кнопка занята, задание подхватывает опрос дока; отказ — тост и кнопка возвращена; строка из двух файлов — вопрос называет оба и качает оба; отчёт файла не знает — посылка его путём, сервер отказывает своими словами, тост"),
+
+    ("fetch_new_and_unread_settings", "",
+     r"""await (async () => { const FRESH = "/api/models/freshness", STAGED = "/api/models/staged/download";
+         await boot({ [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: { ok: true, localNames: ["g-Q8_0.gguf"], localFiles: { "g-Q8_0.gguf": { size: 12 * GB - 5, mtime: 1788790379 } } },
+           [FRESH]: { ok: true, watch: { keepPrev: true }, repos: {} }, [STAGED]: { error: "in English", key: "settingsUnread", params: { file: "admin.json", why: "the file is empty" } } });
+         const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle(); globalThis.__fetchCalls.length = 0;
+         answers = [true]; const b = node(e.repo, { act: "fetch-new", paths: JSON.stringify(["g-Q8_0.gguf", "g-Q4_K_M.gguf"]) }); await fire(b, "click");
+         return [doc.els.hfToast?.textContent || "", b.disabled, calls().map(([m, p]) => `${m} ${p}`)]; })()""",
+     J(["in English", False, ["GET /api/models/freshness", "POST /api/models/staged/download"]]),
+      "Н103: в отказе о непрочитанных настройках нет поля `ok`. Страница не принимает его за согласие: говорит слова, отпускает кнопку и второй файл не просит"),
 
     ("token_popover", "",
      r"""await (async () => { await boot(); const e = page.el;

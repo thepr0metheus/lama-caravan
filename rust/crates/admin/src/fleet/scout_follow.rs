@@ -6,11 +6,12 @@
 //! program under another commit is not handed, a restart would bring nothing. A machine whose release is not kept here to compare with is
 //! handed the new one. A release that does not say what its scout is, one built before the script said it, is handed from the ⋯ menu alone.
 //!
-//! A scout busy for now refuses with 409, a cell on its way up or a job of its own (own_release.rs): it is asked again at a report RETRY_SEC
+//! A busy scout (409) or one that did not answer the identity question is asked again at a report RETRY_SEC
 //! later, TRIES times at the most in one run of this controller. Any other refusal is said once, in the log, and left to the ⋯ menu. The menu's
 //! press is the same cycle by hand (the owner, 2026-11-08: the menu, with the cycle): a busy scout is asked again just so, instead of refused.
 //! `CARAVAN_SCOUT_FOLLOW=off` turns off what the controller does by itself; the menu still works.
 
+use super::scout::ScoutCall;
 use super::scout_bundle::{BundleFacts, NotTaken, RunningScout, ScoutBundle};
 use crate::app::App;
 use plumbing::log::Log;
@@ -172,10 +173,11 @@ impl ScoutFollow {
         let mut machines = self.lock();
         let handing = machines.get_mut(host_id).filter(|handing| handing.release == release)?;
         handing.in_flight = false;
-        let again = said.as_ref().err().is_some_and(NotTaken::busy) && handing.tries < Self::TRIES;
+        let again = said.as_ref().err().is_some_and(NotTaken::retryable) && handing.tries < Self::TRIES;
         handing.settled = !again;
         Some(match said {
             Ok(said) => format!("{host_id} took {release}: {}, and its next report names it", Self::restarts(said)),
+            Err(NotTaken::Scout(why)) if ScoutCall::wrong_machine(why) => return None,
             Err(refusal) if again => format!(
                 "{host_id} does not take {release} now ({}): asked again at a report {} s on, try {} of {}",
                 refusal.words(),
@@ -230,7 +232,7 @@ impl ScoutFollow {
         }
     }
 
-    /// The ⋯ menu's Update the scout. The scout takes the release now; one busy for now is not refused: the reports take it over, asked again
+    /// The ⋯ menu's Update the scout. The scout takes the release now; one busy or silent at the identity check is not refused: the reports take it over, asked again
     /// RETRY_SEC apart, TRIES times, and the answer says so (`waiting`). Its other refusals are the board's as before.
     pub fn by_hand(app: &App, host_id: &str) -> Result<Value, AppError> {
         let bundle = ScoutBundle::of(app);
@@ -250,7 +252,7 @@ impl ScoutFollow {
         }
         match said {
             Ok(said) => Ok(said),
-            Err(refusal) if refusal.busy() => {
+            Err(refusal) if refusal.retryable() => {
                 let waiting = json!({"words": refusal.words(), "retrySec": Self::RETRY_SEC, "tries": Self::TRIES});
                 Ok(json!({"ok": true, "commit": release, "restarting": false, "waiting": waiting}))
             }

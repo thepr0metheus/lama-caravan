@@ -162,7 +162,9 @@ impl<'app> HostPower<'app> {
         }
         for (host_id, at) in firing {
             Log::line(&format!("[host-power-schedule] {host_id}: poweroff at {at}"));
-            if let Err(error) = self.act(&json!({"hostId": host_id}), "poweroff") {
+            if let Err(error) = self.act(&json!({"hostId": host_id}), "poweroff")
+                && !ScoutCall::wrong_machine(&error)
+            {
                 Log::line(&format!("[host-power-schedule] {host_id}: poweroff failed: {}", error.message));
             }
         }
@@ -216,7 +218,9 @@ mod tests {
             let ok = ("/api/host/poweroff".to_string(), "200 OK".to_string(), String::new(), br#"{"ok": true}"#.to_vec());
             let scout = StandIn::table_whole(vec![ok]);
             app.admin.change(|doc| {
-                Topology::of(doc).hosts().insert("hotel".to_string(), json!({"id": "hotel", "agentUrl": scout.address()}));
+                Topology::of(doc)
+                    .hosts()
+                    .insert("hotel".to_string(), json!({"id": "hotel", "agentUrl": scout.address(), "checksHostId": true}));
             });
             Self { folder, app, clock, scout }
         }
@@ -238,7 +242,7 @@ mod tests {
         /// How many times the machine was asked to power off so far: it is asked nothing else.
         fn asked(&self) -> usize {
             let targets = self.scout.targets();
-            assert!(targets.iter().all(|target| target == "/api/host/poweroff"), "{targets:?}");
+            assert!(targets.iter().all(|target| target == "/api/host/poweroff?addressed"), "{targets:?}");
             targets.len()
         }
 
@@ -278,6 +282,31 @@ mod tests {
         assert!(hotel.app.admin.save().unwrap());
         let next = TestApp::over(&hotel.folder.path, &[]);
         assert_eq!(Hotel::kept(&next), Hotel::kept(&hotel.app));
+    }
+
+    #[test]
+    fn a_schedule_cannot_power_off_the_machine_that_took_the_address() {
+        for checks in [false, true] {
+            let hotel = Hotel::new("host-power-other");
+            hotel.save(true, 1, true);
+            let other = StandIn::table_whole(vec![
+                ("/api/pairing".into(), "200 OK".into(), String::new(), br#"{"hostId":"other"}"#.to_vec()),
+                (
+                    "/api/host/poweroff".into(),
+                    "421 Misdirected Request".into(),
+                    String::new(),
+                    br#"{"scoutHostId":"other"}"#.to_vec(),
+                ),
+            ]);
+            hotel.app.admin.change(|doc| {
+                Topology::of(doc)
+                    .hosts()
+                    .insert("hotel".into(), json!({"id":"hotel","agentUrl":other.address(),"checksHostId":checks}));
+            });
+            assert_eq!(hotel.asked_after(1), 0);
+            assert_eq!(other.targets(), [if checks { "/api/host/poweroff?addressed" } else { "/api/pairing" }]);
+            assert!(other.asked().iter().all(|head| head.lines().any(|line| line == "X-Caravan-Host: hotel")));
+        }
     }
 
     #[test]

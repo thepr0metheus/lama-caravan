@@ -111,6 +111,28 @@ fn a_file_renamed_on_the_models_disk_takes_its_folder_away_once_it_is_empty() {
     assert_eq!(done.followed, json!({"cells": [], "copies": []}), "nobody named it, and no machine keeps a cache");
 }
 
+/// A rename goes on after a restart by itself. A caravan that did not read its settings cannot take the names along: the path stays what the settings
+/// call it until they are read, and then the two change together.
+#[test]
+fn a_rename_waits_for_settings_that_did_not_read_and_takes_what_names_the_path_along() {
+    let mut rig = library("rename-settings-unread");
+    stopped_cells(&rig);
+    let job = planned(&rig, LIBRARY, FROM, TO);
+    rig.settings_do_not_read();
+    let waited = std::sync::Mutex::new(Vec::new());
+    let done = rig.run_watching(job, |job| {
+        if job.status == "waiting" {
+            waited.lock().unwrap().push((rig.lib.join(FROM).exists(), rig.lib.join(TO).exists()));
+            rig.app.admin.import("{}", "s").unwrap();
+            stopped_cells(&rig);
+        }
+    });
+    assert_eq!(waited.into_inner().unwrap(), [(true, false)], "the old path, and one wait");
+    assert_eq!(done.items[0].state, "done", "{:?}", done.items[0]);
+    assert_eq!(slot(&rig, "c1")["config"]["MODEL_FILE"], json!("M/a/UD-IQ4_XS-3/x-00001-of-00002.gguf"));
+    assert_eq!(done.followed["cells"], json!(["box:c1"]));
+}
+
 #[test]
 fn a_rename_found_done_after_a_restart_does_what_follows_again_and_ends_done() {
     let rig = library("rename-restart");

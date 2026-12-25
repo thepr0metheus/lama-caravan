@@ -38,7 +38,7 @@ fn c9(file: &str) -> Value {
 
 /// How many stops it was asked for.
 fn stops(machine: &StandIn) -> usize {
-    machine.targets().iter().filter(|target| target.ends_with("/stop")).count()
+    machine.targets().iter().filter(|target| target.ends_with("/stop?addressed")).count()
 }
 
 fn ask(app: &App, files: &[&str], cells: Value) -> Result<Value, AppError> {
@@ -146,7 +146,7 @@ fn an_assembly_that_did_not_stop_keeps_its_files_and_the_others_go() {
             ("box", 1, json!({"MODEL_FILE": "M/a/model.gguf", "MMPROJ_FILE": "M/a/sight.gguf"})),
             ("gpu", 2, json!({"MODEL_FILE": "M/a/other.gguf"})),
         ],
-        json!({"box": {"agentUrl": refuses.address()}, "gpu": {"agentUrl": stopping.address()}}),
+        json!({"box": {"checksHostId":true,"agentUrl": refuses.address()}, "gpu": {"checksHostId":true,"agentUrl": stopping.address()}}),
     );
     let said = ask(&app, &["M/a/model.gguf", "M/a/sight.gguf", "M/a/other.gguf", "M/a/free.gguf"], json!(true)).unwrap();
     assert_eq!(said["ok"], json!(false), "not all of what was asked: {said}");
@@ -174,7 +174,11 @@ fn an_assembly_that_did_not_stop_keeps_its_files_and_the_others_go() {
 fn a_machine_that_does_not_answer_keeps_the_file_of_its_assembly() {
     let (_folder, app) = controller("silent-machine");
     let file = put(&app, "M/m.gguf", b"m");
-    topology(&app, &[("box", 1, json!({"MODEL_FILE": "M/m.gguf"}))], json!({"box": {"agentUrl": "http://127.0.0.1:1"}}));
+    topology(
+        &app,
+        &[("box", 1, json!({"MODEL_FILE": "M/m.gguf"}))],
+        json!({"box": {"checksHostId":true,"agentUrl": "http://127.0.0.1:1"}}),
+    );
     let said = ask(&app, &["M/m.gguf"], json!(["box:c1"])).unwrap();
     assert_eq!((&said["ok"], &said["deleted"], &said["cells"]), (&json!(false), &json!([]), &json!([])));
     assert!(said["kept"][0]["error"].as_str().unwrap().contains("box unreachable"), "{said}");
@@ -197,7 +201,7 @@ fn an_assembly_stopped_for_a_file_that_stays_is_said_and_kept() {
         topology(
             &app,
             &[("box", 1, names.clone()), ("gpu", 2, names)],
-            json!({"box": {"agentUrl": stopping.address()}, "gpu": {"agentUrl": refuses.address()}}),
+            json!({"box": {"checksHostId":true,"agentUrl": stopping.address()}, "gpu": {"checksHostId":true,"agentUrl": refuses.address()}}),
         );
         let said = ask(&app, &["M/m.gguf"], json!(true)).unwrap();
         assert_eq!((&said["stopped"], &said["cells"]), (&stopped, &json!([])), "{answer}");
@@ -235,7 +239,11 @@ fn a_file_named_while_an_assembly_was_stopping_stays() {
         slots.shift_remove("c1");
         slots.insert("c9".to_string(), c9("M/second.gguf"));
     });
-    topology(&app, &[("box", 1, json!({"MODEL_FILE": "M/first.gguf"}))], json!({"box": {"agentUrl": machine.address()}}));
+    topology(
+        &app,
+        &[("box", 1, json!({"MODEL_FILE": "M/first.gguf"}))],
+        json!({"box": {"checksHostId":true,"agentUrl": machine.address()}}),
+    );
     let said = ask(&app, &["M/first.gguf", "M/second.gguf"], json!(["box:c1"])).unwrap();
     assert_eq!((&said["deleted"], &said["ok"]), (&json!(["M/first.gguf"]), &json!(false)));
     let kept = &said["kept"][0];
@@ -256,7 +264,11 @@ fn a_file_named_while_its_own_assembly_was_stopping_does_not_go_from_under_the_n
         let machine = machine_while(&app, |slots| {
             slots.insert("c9".to_string(), c9("M/m.gguf"));
         });
-        topology(&app, &[("box", 1, json!({"MODEL_FILE": "M/m.gguf"}))], json!({"box": {"agentUrl": machine.address()}}));
+        topology(
+            &app,
+            &[("box", 1, json!({"MODEL_FILE": "M/m.gguf"}))],
+            json!({"box": {"checksHostId":true,"agentUrl": machine.address()}}),
+        );
         let said = ask(&app, &["M/m.gguf"], agreed.clone()).unwrap();
         assert_eq!((&said["ok"], file.exists()), (&json!(goes), !goes), "{agreed}: {said}");
         let (c1, c9) = (json!({"cellId": "c1", "hostId": "box"}), json!({"cellId": "c9", "hostId": "gpu"}));
@@ -284,7 +296,7 @@ fn a_list_of_many_files_walks_the_library_once() {
     }
     let (from, to) = (app.models_dir().join("N"), folder.path.join("N"));
     let machine = machine_while(&app, move |_| drop(std::fs::rename(&from, &to)));
-    let hosts = json!({"gpu": {"agentUrl": machine.address()}});
+    let hosts = json!({"gpu": {"checksHostId":true,"agentUrl": machine.address()}});
     let says = json!({"RUNNER": "llama-server", "EXTRA_ARGS": "--draft /home/user/x.gguf"});
     topology(&app, &[("gpu", 1, json!({"MODEL_FILE": "M/a/first.gguf"})), ("box", 2, says)], hosts);
     let said = ask(&app, &["M/a/first.gguf", "M/a/x.gguf"], json!(["gpu:c1"])).unwrap();
@@ -302,7 +314,7 @@ fn a_library_is_walked_again_after_the_disk_refused() {
     }
     let (from, to) = (app.models_dir().join("N"), folder.path.join("N"));
     let machine = machine_while(&app, move |_| drop(std::fs::rename(&from, &to)));
-    let hosts = json!({"gpu": {"agentUrl": machine.address()}});
+    let hosts = json!({"gpu": {"checksHostId":true,"agentUrl": machine.address()}});
     let says = json!({"RUNNER": "llama-server", "EXTRA_ARGS": "--draft /home/user/x.gguf"});
     topology(&app, &[("gpu", 1, json!({"MODEL_FILE": "M/stuck.gguf"})), ("box", 2, says)], hosts);
     let said = ask(&app, &["M/stuck.gguf", "M/a/x.gguf"], json!(["gpu:c1"])).unwrap();

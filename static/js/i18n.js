@@ -3,7 +3,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { AliasRoles } from "./alias-roles.js";
 import { option } from "./form.js";
 import { LANG_KEY, LANGS, hasKey, loadLanguage, messages, storedLanguage, translate } from "./i18n-data.js";
-import { $, escapeHtml } from "./utils.js";
+import { $, escapeHtml, sayRefusals } from "./utils.js";
 import { HeaderLanguage, PageTheme } from "./header-preferences.js";
 import { TitleWords } from "./title-words.js";
 import { fieldWords } from "./engine-words.js";
@@ -37,6 +37,9 @@ export function errorWords(error) {
   if (params.inputAlias) return `${params.inputAlias} · ${words}`;
   return params.keepGroup ? `${words} ${t("trainKeep", { group: params.keepGroup })}` : words;
 }
+
+// A page printing err.message and a page reading the answer directly use the same dictionary.
+sayRefusals(errorWords);
 
 // What a page wants repainted after its language changes, beyond the
 // attribute pass that applyLanguage() does everywhere.

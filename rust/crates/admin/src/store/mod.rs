@@ -9,6 +9,7 @@ pub mod cell_ids;
 pub mod journal;
 pub mod marks;
 pub mod proxies;
+pub mod reading;
 pub mod sqlite;
 pub mod topology;
 pub mod turn;

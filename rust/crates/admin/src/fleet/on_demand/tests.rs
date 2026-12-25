@@ -1519,7 +1519,7 @@ fn scout_of_hotel(app: &App, stop: Value, state: Option<Value>, nodes: Value, ap
     let row = |path: &str, body: &Value| {
         (path.to_string(), "200 OK".to_string(), "Content-Type: application/json\r\n".to_string(), body.to_string().into_bytes())
     };
-    let mut rows = vec![row("/api/llama-node/stop", &stop)];
+    let mut rows = vec![row("/api/pairing", &json!({"hostId":"hotel"})), row("/api/llama-node/stop", &stop)];
     rows.extend(state.iter().map(|state| row("/api/state", state)));
     let scout = StandIn::table_whole(rows);
     let mut said = hotel(nodes, apps);
@@ -1560,8 +1560,12 @@ fn an_assembly_outside_a_group_is_stopped_and_the_group_switched_on_by_one_reque
         json!([]),
         "the machine's word, read at the stop: nothing outside the group holds the card"
     );
-    assert_eq!(scout.targets(), ["/api/llama-node/stop", "/api/state"], "the stop, then the machine's state at once");
-    assert!(scout.asked()[0].contains(&format!(r#""cellId": "{OTHER}""#)), "the stop named it: {}", scout.asked()[0]);
+    assert_eq!(
+        scout.targets(),
+        ["/api/pairing", "/api/llama-node/stop", "/api/state"],
+        "the stop, then the machine's state at once"
+    );
+    assert!(scout.asked()[1].contains(&format!(r#""cellId": "{OTHER}""#)), "the stop named it: {}", scout.asked()[1]);
     let slot = app.admin.read(|doc| doc["topology"]["serverSlots"][OTHER].clone());
     assert_eq!(AssemblyRuns::last_stop(&slot), json!({"state": "known", "at": 1_000}), "its stop is kept with it, heard at once");
 }
@@ -1596,7 +1600,7 @@ fn a_switch_that_would_stay_refused_stops_nothing_and_a_stop_refused_switches_no
         (502, format!("{OTHER} did not stop on hotel: {words} — the on-demand group {id} is left as it was"))
     );
     assert_eq!(said(&error), ("onDemandStopFailed".to_string(), json!({"cell": OTHER, "group": id, "error": words})));
-    assert_eq!(scout.targets(), ["/api/llama-node/stop"], "negative: a stop refused reads nothing more");
+    assert_eq!(scout.targets(), ["/api/pairing", "/api/llama-node/stop"], "negative: a stop refused reads nothing more");
     let kept = desk(&app).list("hotel").unwrap()["groups"][0].clone();
     assert_eq!(
         (kept["on"].clone(), kept["heldBy"][0]["cellId"].clone()),
@@ -1660,12 +1664,12 @@ fn after_the_stop_the_group_goes_by_its_scout_s_word_and_by_what_came_onto_the_c
         error.message
     );
     assert_eq!((error.status, said(&error).0), (409, "onDemandCardsHeld".to_string()), "the page says what holds it now");
-    assert_eq!(scout.targets(), ["/api/llama-node/stop", "/api/state"]);
+    assert_eq!(scout.targets(), ["/api/pairing", "/api/llama-node/stop", "/api/state"]);
     assert_eq!(desk(&app).list("hotel").unwrap()["groups"][0]["on"], json!(false));
     let scout = scout_of_hotel(&app, json!({"ok": true}), None, json!([running(OTHER, 41)]), json!([]));
     let switched = stop_and_on().unwrap();
     assert_eq!((switched["group"]["on"].clone(), switched["stopped"]["sent"].clone()), (json!(true), json!(true)));
-    assert_eq!(scout.targets(), ["/api/llama-node/stop", "/api/state"], "its state asked, and not said");
+    assert_eq!(scout.targets(), ["/api/pairing", "/api/llama-node/stop", "/api/state"], "its state asked, and not said");
     assert_eq!(switched["group"]["heldBy"][0]["cellId"], json!(OTHER), "the record not read again still names it");
     report(&app, json!([]), json!([]));
     assert_eq!(desk(&app).list("hotel").unwrap()["groups"][0]["heldBy"], json!([]), "and the machine's next report does not");

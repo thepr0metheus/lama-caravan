@@ -15,7 +15,7 @@ impl ApiSpec {
     const FORM: &'static str = "multipart/form-data";
     const STREAM: &'static str = "text/event-stream";
     const SCHEME: &'static str = "fleetToken";
-    const ABOUT: &'static str = "The API of caravan-scout, the sidecar of a machine in a LAMA CARAVAN fleet: the controller drives the machine's cells, engines and llama.cpp build through it. Written from the table the scout answers by, so a path is here exactly when the scout answers it. Types of fields and the shapes of answers are not described yet.";
+    const ABOUT: &'static str = "The API of caravan-scout, the sidecar of a machine in a LAMA CARAVAN fleet: the controller drives the machine's cells, engines and llama.cpp build through it. Written from the table the scout answers by, so a path is here exactly when the scout answers it. A report with checksHostId=true promises to check the optional X-Caravan-Host on scout API calls after authentication. Use the report's host.id (first 120 characters), percent-encoded UTF-8 with uppercase hex. A mismatch returns 421 with scoutHostId and error before the handler runs. For POST to such a scout append ?addressed with the header so an older scout at the same address sees an unknown path. Requests without the header keep their original paths. Types of fields and the shapes of answers are not described yet.";
     const SECURITY: &'static str = "The fleet token the controller hands a scout when the operator adds it on the board (`controllerToken` in config.json), sent as X-Caravan-Token. A scout that holds none is open, as a trusted LAN is; the page, /api/pairing, /api/health, this document and the machine's entry (/v1) are open either way.";
 
     /// The description of these rows.

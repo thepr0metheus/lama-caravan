@@ -31,6 +31,10 @@ pub mod proxies;
 pub mod runner_presets;
 pub mod system;
 pub mod topology;
+#[cfg(test)]
+mod viewer {
+    mod tests;
+}
 pub(crate) mod weight_endings;
 
 use crate::web::RouteTable;
@@ -84,3 +88,7 @@ impl AllRoutes {
         Ok(table)
     }
 }
+
+#[cfg(test)]
+#[path = "unread_settings/tests.rs"]
+mod unread_settings;

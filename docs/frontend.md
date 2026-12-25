@@ -308,18 +308,26 @@ See "State model" above. 66 lines; read them.
 ## utils.js
 
 DOM/format/HTTP helpers with zero app-state and **zero i18n** dependencies: `$` (getElementById),
-`escapeHtml`, `api()` (fetch wrapper that throws `data.error` on non-OK; a 401 sends the page to
+`escapeHtml`, `api()` (fetch wrapper that throws `ApiRefusal` on non-OK JSON replies; a 401 sends the page to
 `/login` only after `signedOutForSure()` — a plain GET of `/api/auth/me` that says `authenticated:
 false` — so one 401 that the server meant as "try again" does not throw the owner out), `toast`,
 `pill`, byte/MiB formatters, tooltip positioning. The /hf modules import from it (`escapeHtml`,
 `markPageState`) — keep it i18n-free so the HF page never pulls the translations module. The toast
 (`#toast`, form.css) stands over every layer of the board and takes no clicks (1.3.625): without a
 layer it was drawn under an open dialog and under a cell's window, and a refusal's words were read
-dimmed (`scripts/test_toast_css.py`). `isStale(error)` reads the controller's refusal of a request made from an older
+dimmed (`scripts/test_toast_css.py`). It stays for as long as its words take to read, 3.2 s at least and 20 s at most
+(`heldMs`, #769: a refusal that names the cause and the ways out is some 230 letters), and one that comes after another keeps
+its own time; the toast of /hf goes by the same rule. `isStale(error)` reads the controller's refusal of a request made from an older
 picture of what it keeps (409 with `stale`); `isStaleCopy` asks for the board of now beside it as well, which the routers' save draws.
+When i18n.js loads, it registers `errorWords` through `sayRefusals`. For each known key, `refusalSaid` uses the current language.
+Other refusals keep the controller's sentence. `ApiRefusal`, `answerSaid` and `agreed` all use this function, including for
+`driverOtherMachine` and `settingsUnread`. The error thrown by `api()` keeps the HTTP status and the original data.
+Unread settings have status 409, as a conflict does. A page that answers a conflict in words of its own — another hand changed the data, a check is not over — asks
+`isConflict(err)`, never the status alone: the refusal of unread settings says nothing of the data. What `answerSaid` gives back of a refused change is an
+answer as well: `agreed(answer)` makes an error of it, so that a page does not take it for a change made.
 
-- Owns: nothing mutable.
-- Key exports: `$`, `escapeHtml`, `api`, `toast`, `pill`, `isStale`, `isStaleCopy`, `formatMemoryMiB`, `formatSizeGb` (here since 1.3.634, from memory.js,
+- Owns: the function that translates refusals, supplied once by i18n.js.
+- Key exports: `$`, `escapeHtml`, `api`, `ApiRefusal`, `answerSaid`, `agreed`, `refusalSaid`, `sayRefusals`, `toast`, `heldMs`, `pill`, `isUnread`, `isConflict`, `isStale`, `isStaleCopy`, `formatMemoryMiB`, `formatSizeGb` (here since 1.3.634, from memory.js,
   which still re-exports it: the start rules that moved to placement.js write their bar's note with it), `bindTooltips`.
 
 ## ui-parts.js / ui.css
@@ -1635,7 +1643,7 @@ language it speaks by then (`initLanguage(code)`, i18n.js), for its tour changes
 - Pinned by `scripts/test_js_model_deletion.py`; how each page hands its rows over, by `test_js_models_page.py`, `test_js_system_panels.py` and
   `test_js_hf_page.py`. How the controller deletes: `docs/backend-admin.md`, «How a model's file goes».
 
-## system-page.js
+## system-page.js / settings-load.js
 
 `/system` page entry: tabs over the Controller / vLLM / GPU driver / Security / Settings file /
 Diagnostics panels (the former System modal) plus a hero strip with the numbers an operator checks
@@ -1644,8 +1652,13 @@ page: it asks the vLLM section again on each refresh and on a change of language
 keeps no answer of its own to repaint from (it was asked from inside the controller's llama.cpp
 block until #433 took the block away).
 
+A settings file is looked at before it is loaded, and what the controller says of it is `SettingsLoad` (settings-load.js): the groups it replaces,
+and two warnings, in the question and in the panel (#769). A file without the settings document does not end the refusals of unread settings
+(`stillUnread`), and after such a load that comes first, for "loaded" reads as "over". A secret the file has a placeholder for and the caravan no value
+of is empty after the load (`emptied`); the promise that loading keeps the keys counts the others alone.
+
 - Owns: the tab state.
-- Key exports: none (page entry).
+- Key exports: none (page entry); `SettingsLoad`.
 
 **Launch form**
 
@@ -3293,7 +3306,8 @@ reported.
 Starred launch-form fields: a global set persisted server-side via `/api/config-favorites`.
 Canonical inputs stay in their home tabs (they are what `readConfigForm`/preview read); the
 Favorites tab shows lightweight proxy controls that two-way-sync with the canonical input by
-dispatching its events. Drag-to-reorder included.
+dispatching its events. Drag-to-reorder included. A list the controller refuses goes back to the last one it took, star and
+order, and the refusal is said; a press made meanwhile sent both, and its answer decides for both (#769).
 
 - Owns: the favorites set (module-local, server-persisted).
 - Key exports: `getFavFields`, `toggleFavorite`, `attachFavStar`, `renderFavoriteMirror`, `refreshFavoritesPanel`, `wireFavoriteDnd`.
@@ -5837,7 +5851,7 @@ error, and "—" for a duration it never had, not "0ms".
 - Owns: `historyRows`, `historyEventRows`, `historyTab`, `historyCurrentDate`, the filter values.
 - Key exports: `openRequestHistory`, `closeRequestHistory`, `loadRequestHistory`, `renderHistoryTable`, `openHistoryDetailPopup`.
 
-## system-panels.js
+## system-panels.js / fleet-token.js
 
 The System page's sections: section tips, project git branch (an image build has none: the chip
 names its commit, `projectGit.baked` — it read "git: docker"), Known Problems, controller info,
@@ -5852,6 +5866,7 @@ machine's venv of before through its scout (`/api/fleet/vllm*`). A machine that 
 vLLM's package whole gets one line instead — the version its assemblies start on — and a link to
 /engines, where its versions are chosen and deleted (#229; an agent installs them, #714); a machine still on its venv of
 before gets the line that vLLM comes from its package now under the old block.
+The machines' token is `FleetToken` (fleet-token.js): a press shows it, or makes a new one after a question.
 
 - Owns: nothing mutable.
 - Key exports: `renderControllerInfo`, `loadDriverPanel`, `loadVllmPanel`, `pollVllmUpdate`, `openRestoreBuildModal`, `renderKnownProblems`, `renderProjectGitBranch`.
@@ -6145,7 +6160,7 @@ before. Pinned by `test_js_river_frogs.py`: only what can break unseen; how they
 - Pinned by `scripts/test_js_river.py`, `scripts/test_js_river_minnow.py`, `scripts/test_js_river_trout.py` and
   `scripts/test_js_river_frogs.py`.
 
-## hf-page.js / hf-dialog.js / hf-catalog.js / hf-bench.js / hf-repo-view.js / hf-downloads.js / hf-comments.js / hf-paint.js / hf-text.js / hf-tour.js
+## hf-page.js / hf-dialog.js / hf-catalog.js / hf-stars.js / hf-bench.js / hf-repo-view.js / hf-downloads.js / hf-comments.js / hf-paint.js / hf-text.js / hf-tour.js
 
 The HuggingFace browser at `/hf`, as classes. Two columns and a dock: on the left the search, its
 filters, the HF token and the list with two tabs (results, ★ favorites); on the right the
@@ -6229,6 +6244,8 @@ repository; along the bottom the selection plan and the downloads. The header is
   whole is never "chosen", so it marks no companions. The page keeps the selection to the same rule at every repaint of the
   repository on show (`pruneSelection`, `HfDownloads.unpickWhere`): a file that landed since it was ticked, or that a verify found the
   same, leaves it. Files in a running job are not covered: the job's files are out of the selection, the box on them is not shut.
+- **hf-stars.js** — `HfStars`: a star pressed is drawn at once and the whole list goes to the controller. What the controller did not take is drawn as it
+  has it (`keptFavoriteIds`, hf-catalog.js), and the page says why; a star pressed since then decides for both.
 - **hf-comments.js** — `HfComments`: the owner's own comment on a model, written where the model is looked at
   and where it downloads (the owner, 2026-11-08: "while I look at a model or while it downloads, I want to write my
   own comment about it right there"). It is the comment /models shows — `modelComments` in the admin document,

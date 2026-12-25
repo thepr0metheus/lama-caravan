@@ -289,7 +289,7 @@ impl<'app> ModelGc<'app> {
         Value::Object(row)
     }
 
-    /// Every GGUF and model folder under the models folder, flagged referenced or unused.
+    /// Every GGUF and model folder under the models folder, flagged referenced or unused; neither while the settings are unread (`unsay`).
     pub fn list_unused(&self) -> Value {
         let models_dir = self.app.models_dir();
         if !models_dir.is_dir() {
@@ -329,6 +329,10 @@ impl<'app> ModelGc<'app> {
             .map(|row| Coerce::i64_or_zero(row.get("sizeBytes")))
             .collect();
         let unused_bytes: i64 = unused.iter().sum();
+        if let Some(unread) = self.app.admin.store().unread() {
+            Self::unsay(files.iter_mut());
+            return json!({"ok": true, "path": models_dir.to_string_lossy(), "files": files, "unusedCount": null, "unusedGb": null, "ownersUnknown": unread.refusal().answer()});
+        }
         json!({"ok": true, "path": models_dir.to_string_lossy(), "files": files, "unusedCount": unused.len(), "unusedGb": Coerce::rounded(unused_bytes as f64 / 1_073_741_824.0, 1)})
     }
 

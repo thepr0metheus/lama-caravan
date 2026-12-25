@@ -89,7 +89,19 @@ impl<'app> Mover<'app> {
         Ok(true)
     }
 
+    /// Waits while the settings are unread (`Store::unread`). A move goes on after a restart by itself, and both who reads its source and the names a
+    /// rename takes along are in the settings: nothing is copied, renamed or removed until they are there.
+    pub(super) fn settings_read(&self) -> Result<(), Stop> {
+        let unread = || self.app.admin.store().unread();
+        unread().map_or(Ok(()), |found| self.wait_for(&found.refusal().message, || unread().is_none()))
+    }
+
     pub(super) fn wait(&self, detail: &str) -> Result<(), Stop> {
+        self.wait_for(detail, || self.library_answers())
+    }
+
+    /// The job waits, for the reason `detail`, until `over` says that it is over.
+    fn wait_for(&self, detail: &str, over: impl Fn() -> bool) -> Result<(), Stop> {
         self.edit(|job| {
             job.status = "waiting".to_string();
             job.reason = detail.to_string();
@@ -99,7 +111,7 @@ impl<'app> Mover<'app> {
                 self.check_cancel()?;
                 std::thread::sleep(Self::BEAT);
             }
-            if self.library_answers() {
+            if over() {
                 break;
             }
         }

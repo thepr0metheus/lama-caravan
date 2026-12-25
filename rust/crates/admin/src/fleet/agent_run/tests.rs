@@ -17,6 +17,7 @@ const MODEL: &str = "m/q.gguf";
 /// What the scout of the stand does and has done: how it answers a start, whether it says its state, the nodes it says, and how many
 /// starts and stops it took.
 struct ScoutBook {
+    host: &'static str,
     start: &'static str,
     state: bool,
     nodes: Vec<Value>,
@@ -38,6 +39,7 @@ impl FakeScout {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         let book = Arc::new(Mutex::new(ScoutBook {
+            host: "box",
             start: "ok",
             state: true,
             nodes: Vec::new(),
@@ -101,8 +103,10 @@ impl FakeScout {
                 book.stops += 1;
                 book.nodes.retain(|node| node["id"] != body["cellId"]);
                 Some(json!({"ok": true}))
+            } else if line.starts_with("GET /api/pairing") {
+                Some(json!({"hostId":book.host}))
             } else if line.starts_with("GET /api/state") {
-                book.state.then(|| json!({"llamaNodes": book.nodes}))
+                book.state.then(|| json!({"host":{"id":book.host},"llamaNodes": book.nodes}))
             } else {
                 Some(json!({"error": "no such path"}))
             };
@@ -375,6 +379,18 @@ fn a_parallel_request_with_the_same_key_starts_once_and_one_with_another_key_is_
 }
 
 #[test]
+fn another_machine_never_gets_a_start_or_confirms_one_by_its_state() {
+    let stand = Stand::new("agent-run-other");
+    let (_, token) = stand.agent(start_grants());
+    let (draft, revision) = stand.draft(&token, json!(["GPU-a"]));
+    stand.scout.book().host = "other";
+    let (_, refused) = stand.post(&token, "/api/agent/cells/start", start(&draft, revision, "k"));
+    assert_eq!(refused["operation"]["state"], "failed", "{refused}");
+    assert_eq!(refused["operation"]["reason"]["code"], "start_refused");
+    assert_eq!(stand.scout.book().starts, 0);
+}
+
+#[test]
 fn a_lost_answer_is_reconciled_with_the_scout_s_state_and_never_started_twice() {
     let stand = Stand::new("agent-run-lost");
     let (_, token) = stand.agent(start_grants());
@@ -389,6 +405,10 @@ fn a_lost_answer_is_reconciled_with_the_scout_s_state_and_never_started_twice() 
     assert_eq!(lost["operation"]["state"], "reconciling", "negative: a lost answer is no failure and no success");
     assert_eq!(lost["operation"]["reason"]["code"], "scout_unanswered");
     stand.scout.book().state = true;
+    stand.scout.book().host = "other";
+    let (_, foreign) = stand.post(&token, "/api/agent/cells/start", start(&draft, revision, "k"));
+    assert_eq!(foreign["operation"]["state"], "reconciling", "another machine cannot confirm a lost start");
+    stand.scout.book().host = "box";
     let (_, retried) = stand.post(&token, "/api/agent/cells/start", start(&draft, revision, "k"));
     assert_eq!(retried["operation"]["id"], lost["operation"]["id"]);
     assert_eq!(retried["operation"]["state"], "handed", "the scout's state says the cell is on its way: {retried}");

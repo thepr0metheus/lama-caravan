@@ -59,7 +59,7 @@ impl ModelCache<'_> {
         match ScoutCall::of_host(self.app, host_id) {
             Ok(call) => match call.post("/api/llama-node/cache/work/let-go", &json!({"cellId": id}), 60) {
                 Ok(answer) => answer,
-                Err(failure) => said(&failure.message),
+                Err(failure) => ScoutCall::failed(json!({"hostId":host_id, "cellId":id}), &failure),
             },
             Err(failure) => said(&failure.message),
         }

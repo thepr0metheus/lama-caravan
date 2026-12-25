@@ -192,6 +192,7 @@ BREAKAGES = {
          '  if (kind === "safetensors" && runnerRegistry().some((row) => artifact.declaredBy(row))) return { ok: false };'),
     ],
     "check_heartbeat_fields": [
+        ([], "rust/crates/scout/src/report.rs", "ScoutTarget::CHECKS,", ""),
         ([], "rust/crates/scout/src/report.rs",
          'out.insert("service".to_string(), json!("caravan-scout"));',
          'out.insert("service".to_string(), json!("caravan-scout"));\n        out.insert("newPublicField".to_string(), json!(true));'),
@@ -1227,7 +1228,7 @@ BREAKAGES = {
          ' data-t="header-quants"'),
         # The /hf modules ask their own table, not the shared one.
         ([], "static/js/hf-page.js",
-         'this.toast(hfT("networkError"));', 'this.toast(hfT("networkErrorNeverDefined"));'),
+         'error.message) || hfT("networkError"));', 'error.message) || hfT("networkErrorNeverDefined"));'),
         # A language of the /hf table left in English: the key is there, so only
         # the translation rule can see it.
         ([], "static/js/hf-text.js",
@@ -1583,6 +1584,11 @@ BREAKAGES = {
         [], "rust/crates/scout/install.sh",
         'grep "Status: active" >/dev/null', 'grep -q "Status: active"'),
     # The board's words about installing a scout against the installer (issue #108). Each breakage is a way they part again.
+    "check_scout_target": [
+        ([], "rust/crates/admin/src/fleet/scout.rs", "fields.push((ScoutTarget::HEADER, Percent::encode(&self.host_id)));", ""),
+        ([], "rust/crates/admin/src/fleet/host_power.rs", "let result = ScoutCall::of_host", 'let url = host.get("agentUrl"); let result = ScoutCall::of_host'),
+        ([], "rust/crates/admin/src/fleet/scout_pairing.rs", "match scout.unpair()", 'self.app.http.ask("POST", url, &[], &[], timeout)?; match scout.unpair()'),
+    ],
     "check_scout_install_words": [
         # The release's table takes a third kind of machine and the words do not name it: the next platform landing without its words.
         ([], "contract/scout_platforms.json",

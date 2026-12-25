@@ -6,7 +6,7 @@ use super::machine_models::MachineModels;
 use super::machine_rows::MachineRows;
 use super::model_cache::ModelCacheFacts;
 use super::remote_cells::RemoteCells;
-use super::scout::ScoutAuth;
+use super::scout::ScoutCall;
 use super::scout_follow::ScoutFollow;
 use super::server_cells::{AssemblyRuns, KeptCells, PeakKeep, RunEngine, RunMeasure, ServerCells};
 use crate::app::App;
@@ -25,7 +25,6 @@ use plumbing::log::Log;
 use rules::{AppError, CellId, Coerce};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Duration;
 
 mod cards_read;
 mod expert_cells;
@@ -181,10 +180,10 @@ impl<'app> FleetReads<'app> {
     /// Fresh state pulled from each machine's scout between its heartbeats.
     pub fn refresh_from_scouts(app: &App) {
         let reads = FleetReads::of(app);
-        let hosts: Vec<Value> = app.admin.change(|doc| Topology::of(doc).hosts().values().cloned().collect());
-        for host in hosts {
+        let hosts: Vec<String> = app.admin.change(|doc| Topology::of(doc).hosts().keys().cloned().collect());
+        for id in hosts {
             // A scout that does not answer, or sends something unreadable, waits for its next beat.
-            drop(reads.pulled(&host));
+            drop(reads.pull(&id));
         }
     }
 
@@ -192,51 +191,26 @@ impl<'app> FleetReads<'app> {
     /// change its scout confirmed, the controller goes by the machine's word at once, not at its next beat a minute away (issue #459, a
     /// stop: `ScoutStart::stop`). Why it was not, in words: the record stays as it was, and the machine's next report says the rest.
     pub fn pull(&self, host_id: &str) -> Result<(), String> {
-        self.said(host_id).map(drop)
+        ScoutCall::of_host(self.app, host_id).and_then(|call| self.said(&call)).map(drop).map_err(|why| why.message)
     }
 
-    /// The same, and what its scout said, as its heartbeat says it: the start requests it keeps for its boot are in no record (#760).
-    pub(crate) fn said(&self, host_id: &str) -> Result<Value, String> {
-        let record = self.app.admin.change(|doc| Topology::of(doc).hosts().get(host_id).cloned());
-        let record = record.ok_or_else(|| format!("no machine {host_id} reported"))?;
-        self.pulled(&record)
+    /// Keep only the report of the intended machine. Even a pre-header scout names itself in its state.
+    pub(super) fn said(&self, call: &ScoutCall<'_>) -> Result<Value, AppError> {
+        let state = call.state(Self::STATE_TIMEOUT)?;
+        if !state.is_object() || Coerce::stripped(state.get("controllerUrl")).is_empty() {
+            return Err(AppError::new("its scout's state names no controller"));
+        }
+        let said = HostReport::of_state(&state, call.agent_url(), self.app.now_whole());
+        match self.record(&said, true)? {
+            Some(_) => Ok(said),
+            None => Err(AppError::new("its scout says a machine this controller does not hold")),
+        }
     }
 
     /// The same where nothing hangs on it (`after`: «the stop», «the start»): that the machine did not answer is said in the journal.
     pub fn pull_after(&self, host_id: &str, after: &str) {
         if let Err(why) = self.pull(host_id) {
             Log::line(&format!("[reports] {host_id}: not read after {after}: {why} — its next report says it"));
-        }
-    }
-
-    /// The state of the scout at the address the machine's `record` names, kept as its report: the one way a pull is made.
-    fn pulled(&self, record: &Value) -> Result<Value, String> {
-        self.kept(self.said_at(&Coerce::stripped(record.get("agentUrl")))?)
-    }
-
-    /// What the scout at `agent_url` says of its machine now, in `STATE_TIMEOUT` or not at all, as its heartbeat says it. Nothing is kept yet: an address may be
-    /// another machine's by now, and which one answered is in the answer (`HostRecord::reported_id`).
-    pub(crate) fn said_at(&self, agent_url: &str) -> Result<Value, String> {
-        let agent_url = agent_url.trim_end_matches('/');
-        if agent_url.is_empty() {
-            return Err("its scout reported no address".to_string());
-        }
-        let fields = ScoutAuth::fields(self.app);
-        let url = format!("{agent_url}/api/state");
-        let most = Duration::from_secs(Self::STATE_TIMEOUT);
-        let state = self.app.http.json("GET", &url, &fields, &[], most).map_err(|error| error.to_string())?;
-        if !state.is_object() || Coerce::stripped(state.get("controllerUrl")).is_empty() {
-            return Err("its scout's state names no controller".to_string());
-        }
-        Ok(HostReport::of_state(&state, agent_url, self.app.now_whole()))
-    }
-
-    /// `said` by a scout, kept as the report of the machine it names.
-    pub(crate) fn kept(&self, said: Value) -> Result<Value, String> {
-        match self.record(&said, true) {
-            Ok(Some(_)) => Ok(said),
-            Ok(None) => Err("its scout says a machine this controller does not hold".to_string()),
-            Err(error) => Err(error.message),
         }
     }
 

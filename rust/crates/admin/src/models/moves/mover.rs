@@ -105,7 +105,7 @@ impl<'app> Mover<'app> {
     /// The whole job.
     pub fn run(&self) {
         let cancelled = self.locked().cancel;
-        let mut result = if cancelled { Err(Stop::Cancelled) } else { Ok(()) };
+        let mut result = if cancelled { Err(Stop::Cancelled) } else { self.settings_read() };
         if result.is_ok() {
             self.edit(|job| {
                 job.status = "running".to_string();

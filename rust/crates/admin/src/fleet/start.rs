@@ -1362,7 +1362,11 @@ mod tests {
                     body.to_string().into_bytes(),
                 )
             };
-            let scout = StandIn::table_whole(vec![row("/api/llama-node/stop", &stop), row("/api/state", &state)]);
+            let scout = StandIn::table_whole(vec![
+                row("/api/pairing", &json!({"hostId":"box"})),
+                row("/api/llama-node/stop", &stop),
+                row("/api/state", &state),
+            ]);
             let report = json!({"host": {"id": "box", "name": "box"}, "agentUrl": scout.address(), "llamaNodes": up});
             FleetReads::of(&app).record(&report, false).unwrap();
             scout
@@ -1373,19 +1377,23 @@ mod tests {
 
         let refused = scout(json!({"ok": false, "error": "not killing it"}), gone.clone());
         assert_eq!(stop()["ok"], json!(false));
-        assert_eq!(refused.targets(), ["/api/llama-node/stop"], "negative: a stop refused reads nothing more");
+        assert_eq!(refused.targets(), ["/api/pairing", "/api/llama-node/stop"], "negative: a stop refused reads nothing more");
         assert_eq!(nodes()[0]["id"], json!(cell), "and the record names the run as before");
 
         let unnamed = scout(json!({"ok": true}), json!({"host": {"id": "box", "name": "box"}, "llamaNodes": []}));
         assert_eq!(stop()["ok"], json!(true));
-        assert_eq!(unnamed.targets(), ["/api/llama-node/stop", "/api/state"]);
+        assert_eq!(unnamed.targets(), ["/api/pairing", "/api/llama-node/stop", "/api/state"]);
         assert_eq!(nodes()[0]["id"], json!(cell), "negative: a state that names no controller is no report");
         assert_eq!(FleetReads::of(&app).pull("box"), Err("its scout's state names no controller".to_string()));
 
         clock.pass(5);
         let confirmed = scout(json!({"ok": true}), gone);
         assert_eq!(stop(), json!({"ok": true, "hostId": "box", "result": {"ok": true}}), "the stop answers as it always did");
-        assert_eq!(confirmed.targets(), ["/api/llama-node/stop", "/api/state"], "the stop, then the machine's state");
+        assert_eq!(
+            confirmed.targets(),
+            ["/api/pairing", "/api/llama-node/stop", "/api/state"],
+            "the stop, then the machine's state"
+        );
         let named = nodes().as_array().unwrap().iter().filter(|node| node["id"] == cell).count();
         assert_eq!(named, 0, "the record says the run gone at once: {}", nodes());
         let slot = app.admin.change(|doc| Topology::of(doc).slot(cell));

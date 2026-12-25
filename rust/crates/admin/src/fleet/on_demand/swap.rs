@@ -14,6 +14,7 @@
 use super::beside::MachineStarts;
 use super::switch::{GroupSwap, OnDemandSwitch, SwapPhase};
 use super::view::{CellView, GroupView};
+use crate::fleet::scout::ScoutCall;
 use plumbing::log::Log;
 use rules::on_demand::Room;
 use rules::{Coerce, ScopeBound};
@@ -102,10 +103,12 @@ impl OnDemandSwitch<'_> {
         swap: &mut GroupSwap,
         card: u32,
         (gone, cell, to): (&[String], &str, &str),
-        words: &str,
+        words: &rules::AppError,
         now: f64,
     ) {
-        Log::line(&format!("[on-demand] {}: {cell} did not stop for {to}: {words} — GPU {card} stays its", view.group.id));
+        if !ScoutCall::wrong_machine(words) {
+            Log::line(&format!("[on-demand] {}: {cell} did not stop for {to}: {words} — GPU {card} stays its", view.group.id));
+        }
         swap.unstopped.insert(cell.to_string(), view.cell(cell).and_then(|cell| cell.pid));
         if !gone.is_empty() {
             let error = format!("{cell} did not stop: {words}");
@@ -154,9 +157,11 @@ impl OnDemandSwitch<'_> {
         }
         if transfer != Some(false) {
             if let Err(words) = self.hands.stop(from) {
-                Log::line(&format!("[on-demand] {}: {from} did not stop on GPU {card}: {words}", view.group.id));
+                if !ScoutCall::wrong_machine(&words) {
+                    Log::line(&format!("[on-demand] {}: {from} did not stop on GPU {card}: {words}", view.group.id));
+                }
                 if transfer.is_some() {
-                    swap.note(card, json!({"from":from,"stopAskedAt":now,"error":words}));
+                    swap.note(card, json!({"from":from,"stopAskedAt":now,"error":words.message}));
                 }
                 swap.pause_until = now + Self::PAUSE;
                 return;

@@ -139,6 +139,10 @@ SILENT_WORDS = "The machine does not answer: no model on it changes now."
 NOTHING = {"seen": "", "why": None, "presses": [], "on": None}
 
 PINS = [
+    ("wrong_machine", '',
+     '''OnDemandWaits.words({ reason: "failed", error: "other machine", key: "driverOtherMachine", params: { host: "Studio", other: "Lab" } })''',
+     '{"key":"driverOtherMachine","vars":{"host":"Studio","other":"Lab"}}',
+     "группа передаёт для перевода причину отказа и оба имени"),
     ("wait_reasons", '',
      '''(() => { const names = (id) => ({ c1: "Flash-Basalt", c2: "Mini-Q4" })[id] || "?";
         const w = (reason, over = {}) => OnDemandWaits.words({ reason, ...over }, names);

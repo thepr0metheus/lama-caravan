@@ -8,9 +8,12 @@ state in words and in `data-t-state`: `allowed`, `none-allowed` (no library allo
 controller names none) and `unread` (the answer has no `resources.stores`): four states, not one empty place. A box changed goes
 to the controller as `set-grants` with the account's whole grants — every other grant as it was, `models.download` on exactly the
 boxes checked, by the field the controller reads, `target.storeId`. The add-grant form offers the same libraries for `storeId`.
+A 409 means that another hand changed the account, and the panel reads it again — but not the refusal of settings that did not read
+(`settingsUnread`): it is said as it is.
 
 Run: python3 scripts/test_js_agent_access_panel.py
 """
+import json
 import sys
 from pathlib import Path
 
@@ -99,6 +102,25 @@ PINS = [
      r"""[panel.entries("storeId"), panel.list("storeId", panel.entries("storeId")).includes('id="agent-storeId-choices"')]""",
      '[[{"id":"local","label":"local"},{"id":"lib-1","label":"NAS"}],true]',
      "форма нового гранта предлагает для storeId те же resources.stores"),
+
+    ("a_refusal_of_unread_settings_is_no_other_hand_s_change", "",
+     r"""await (async () => {
+        const unread = { __status: 409, error: "the caravan did not read its settings file", key: "settingsUnread", params: { file: "admin.json", why: "the file is empty" } };
+        const moved = { __status: 409, error: "agent account changed: read the current revision" };
+        const list = { ok: true, accounts: panel.accounts, actions: panel.actions, resources: panel.resources };
+        const said = [];
+        for (const refusal of [unread, moved]) for (const act of [{ action: "set-grants", grants: [] }, { action: "issue", expiresAt: 5 }, { action: "revoke" }]) {
+          let words = ""; panel.status = (text) => { words = text; };
+          globalThis.__fetchCalls = []; globalThis.__fetchReply["/api/auth/agents"] = ({ method }) => (method === "POST" ? refusal : list);
+          panel.secret = "shown once"; await panel.save({ id: "ag1", revision: 3, ...act }); await settle();
+          said.push([words, globalThis.__fetchCalls.some((c) => c.path === "/api/auth/agents" && c.method === "GET"), panel.secret]);
+        }
+        return said; })()""",
+     json.dumps([["The caravan did not read its settings file admin.json: the file is empty. Nothing was changed. Repair the file and restart the "
+                  "caravan, or load the settings from a file on the System page.", False, "shown once"]] * 3
+                + [["The account changed. Check its current state and try again.", True, ""]] * 3),
+     "Н103: права, новый ключ и отзыв при непрочитанных настройках — страница говорит причину отказа, а не «запись изменилась»; ключ на экране "
+     "остаётся, список не перечитан; negative: чужая правка (409 без ключа) говорится и читается заново, как раньше"),
 ]
 
 

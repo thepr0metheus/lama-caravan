@@ -1,5 +1,6 @@
 // The POST confirms membership only. A later GET owns the process state and all new admission decisions.
 import { errorWords, t } from "./i18n.js";
+import { isUnread } from "./utils.js";
 
 export class OnDemandTransfer {
   constructor(view, move, body) {
@@ -52,7 +53,7 @@ export class OnDemandTransfer {
       result = await this.view.write("/api/on-demand/group/transfer", this.body);
       if (result?.committed === false) refusal = errorWords(result);
     } catch (error) {
-      if (error?.data?.committed === false || [401, 403].includes(error?.status)) refusal = errorWords(error);
+      if (error?.data?.committed === false || isUnread(error?.data) || [401, 403].includes(error?.status)) refusal = errorWords(error);
     }
     const saved = this.committed(result);
     if (saved) this.apply(result);

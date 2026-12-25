@@ -232,6 +232,23 @@ try {
   document.getElementById = keepGet;
 }
 out.saved_failed = [appliedAfterFail, toastEl.textContent];
+// The two prices of the statistics' window: one the controller did not take is said and stays typed in its field, one it took is read again with the figures.
+out.prices = {};
+document.getElementById = (id) => (id === "toast" ? toastEl : keepGet.call(document, id));
+for (const [name, path, save] of [["api", "/api/api-pricing", () => m.saveApiPrice("gpt-x")], ["local", "/api/local-pricing", () => m.saveLocalPricing()]]) {
+  const typed = () => [m.usageStatsApiPriceEdit["gpt-x"]?.inputPer1M ?? null, st.ui.usageStatsRateEdit?.inputPer1M ?? null];
+  const read = () => globalThis.__fetchCalls.filter((c) => c.path.startsWith("/api/usage-stats?")).length;
+  m.usageStatsApiPriceEdit["gpt-x"] = { inputPer1M: 3 }; st.ui.usageStatsRateEdit = { inputPer1M: 4 };
+  const said = [];
+  for (const reply of [{ __status: 409, error: "in English", key: "settingsUnread", params: { file: "admin.json", why: "the file is empty" } }, { ok: true }]) {
+    globalThis.__fetchReply[path] = reply; toastEl.textContent = "";
+    const before = read();
+    await save();
+    said.push([toastEl.textContent, read() - before, typed()]);
+  }
+  out.prices[name] = said;
+}
+document.getElementById = keepGet;
 // перетаскивание: флаг снимается на ЛЮБОМ отпускании, отложенная перерисовка случается один раз
 const listeners = {};
 globalThis.window.addEventListener = (type, fn) => { (listeners[type] ||= []).push(fn); };
@@ -611,6 +628,11 @@ applied, sent_body, method = got["saved"]
 check(applied == [{"pools": ["after"]}] and sent_body == {"poolId": "work", "stepId": "sub", "level": "stop", "windowSeconds": 18000, "pct": 30}
       and method == "POST",
       f"отпустили — ушёл POST с пулом, шагом, порогом ручки, окном и процентом, доска нарисована из ответа сервера (получено {got['saved']})")
+for name in ("api", "local"):
+    refused, taken = got["prices"][name]
+    check(refused[0].startswith("The caravan did not read its settings file admin.json: the file is empty.") and refused[1:] == [0, [3, 4]],
+          f"Н103: цену ({name}) Караван не взял — сказаны слова отказа, введённое осталось в поле, цифры не перечитаны (получено {refused})")
+    check(taken == ["", 1, [None, None]], f"negative: взял — слов нет, цифры перечитаны, поле снова показывает цену Каравана (получено {taken})")
 check(got["saved_failed"][0] == [] and got["saved_failed"][1].startswith("The level was not saved: "),
       f"negative: сохранение не удалось — сказано, ответа нет и доска не подменена (получено {got['saved_failed']})")
 check(got["drag"] == [True, False, 1, 0, 0],

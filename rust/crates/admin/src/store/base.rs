@@ -1,7 +1,8 @@
 //! One persisted document. A document held in memory stands behind a lock, and a change is a closure: nothing can hold it across a call to the network.
 
+use super::reading::{Reading, Unread, Unreadable};
 use files::AtomicFile;
-use os::LocalTime;
+use os::clock::Clock;
 use rules::{AppError, PythonJson};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -17,32 +18,6 @@ pub type Document = Map<String, Value>;
 pub trait Follower: Send + Sync {
     /// The document as a change left it, read under its lock. Quick, and with no other lock a writer of the document may hold.
     fn saw(&self, doc: &Document);
-}
-
-/// A file we cannot USE, copied aside once before anything overwrites it.
-pub struct Unreadable;
-
-impl Unreadable {
-    /// `<stem>.json.unreadable-<stamp>` beside it, with the file's own permissions: one of these documents holds the API keys. Once, not once per read: a caravan that keeps failing on the same file must not fill the folder. Failures are kept quiet on purpose: this is a net around a read, and a net that can refuse the read is worse than no net.
-    pub fn keep(path: &Path, stamp: &str) {
-        let (Some(parent), Some(stem)) = (path.parent(), path.file_stem().map(|stem| stem.to_string_lossy().into_owned())) else {
-            return;
-        };
-        let start = format!("{stem}.json.unreadable-");
-        // absent-ok: a folder that does not list has no copy to find, and the copy below fails the same way, in silence.
-        let there = std::fs::read_dir(parent)
-            .map(|names| names.flatten().any(|name| name.file_name().to_string_lossy().starts_with(&start)))
-            .unwrap_or(false);
-        if !there {
-            // In silence, as the comment above says.
-            drop(std::fs::copy(path, parent.join(format!("{start}{stamp}"))));
-        }
-    }
-
-    /// `%Y%m%d-%H%M%S` of the local time.
-    pub fn stamp(epoch: i64) -> String {
-        LocalTime::of(epoch).map_or_else(|| epoch.to_string(), |local| local.compact())
-    }
 }
 
 /// Both failures precede publication. Only the caller knows how to describe a failed write to its client.
@@ -66,36 +41,47 @@ pub struct Store {
     touched: AtomicBool,
     /// What is told each change, under the lock (`follow`); none for a store nothing follows.
     follower: OnceLock<Arc<dyn Follower>>,
+    /// The file, while it is there and did not read: the document is then the caravan's own, in memory alone, and the file stays as it is,
+    /// byte for byte. None of the writers below touches it; `replace` does, once it is kept beside.
+    unread: Mutex<Option<Unread>>,
     #[cfg(test)]
     replacements: std::sync::atomic::AtomicUsize,
 }
 
 impl Store {
-    /// The file's contents, or empty for a missing file AND for an unreadable one: a corrupt document is a bad start, not a dead process. A
-    /// file that holds no object reads as empty too. With the text it holds, when it holds one.
-    fn read_file(path: &Path) -> (Document, Option<String>) {
-        let Ok(raw) = std::fs::read(path) else {
-            return (Document::new(), None);
+    /// The store of the file at `path`. A file that does not read is a bad start, not a dead process: the document is empty, and `unread` says so.
+    /// `clock` counts the seconds a disk that refuses the file is given.
+    pub fn open(path: PathBuf, clock: &dyn Clock) -> Self {
+        let (doc, held, unread) = match Reading::patient(&path, clock) {
+            Reading::Absent => (Document::new(), None, None),
+            Reading::Read(doc, text) => (doc, Some(text), None),
+            Reading::Broken(why) | Reading::Refused(why) => (Document::new(), None, Some(Unread::found(&path, why))),
         };
-        let doc = match serde_json::from_slice(&raw) {
-            Ok(Value::Object(fields)) => fields,
-            _ => Document::new(),
-        };
-        (doc, String::from_utf8(raw).ok())
-    }
-
-    /// The store of the file at `path`.
-    pub fn open(path: PathBuf) -> Self {
-        let (doc, held) = Self::read_file(&path);
         Self {
             path,
             doc: Mutex::new(doc),
             held: Mutex::new(held),
             touched: AtomicBool::new(false),
             follower: OnceLock::new(),
+            unread: Mutex::new(unread),
             #[cfg(test)]
             replacements: std::sync::atomic::AtomicUsize::new(0),
         }
+    }
+
+    /// The file, when it is there and did not read: which one and why. None for a file that read, and for no file at all. The one place that says
+    /// so. While it stands the lists in memory are not the operator's, and neither "nobody needs it" nor "there is no such assembly" follows from
+    /// them. It goes with a start that reads the file, or with a settings file loaded over it (`replace`).
+    pub fn unread(&self) -> Option<Unread> {
+        #[cfg(test)]
+        crate::tests::DocumentHeld::forbid("Store.unread");
+        self.unread.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Whether the file holds a document this store read or wrote. No at a first start, and no while the file is unread: nothing of before a
+    /// migration is there to be copied beside it.
+    pub fn has_file(&self) -> bool {
+        self.writer().is_some()
     }
 
     /// Successful file replacements, including those by competing writers.
@@ -178,6 +164,7 @@ impl Store {
     /// Serialize with keep and replace (held before doc). Keep readers and edits out until local publication ends.
     /// No callback may re-enter the store or call the network. After rename, publish must be infallible.
     /// The follower sees the published document under the lock, before `publish`, as it sees every change (#735).
+    /// While the file is unread the change lives in memory alone, as every other one does.
     pub fn commit<R>(
         &self,
         edit: impl FnOnce(&mut Document) -> Result<R, AppError>,
@@ -185,21 +172,26 @@ impl Store {
         publish: impl FnOnce(&R),
     ) -> Result<R, CommitError> {
         let mut held = self.writer();
+        // Asked before the document's lock, under which no other one is taken: it changes in this very turn alone.
+        let unread = self.unread().is_some();
         let mut doc = self.locked();
         let mut candidate = doc.clone();
         let result = edit(&mut candidate).map_err(CommitError::Rejected)?;
-        let text = Self::text(candidate.clone(), shape);
-        self.write(&text).map_err(CommitError::Write)?;
+        if !unread {
+            let text = Self::text(candidate.clone(), shape);
+            self.write(&text).map_err(CommitError::Write)?;
+            *held = Some(text);
+        }
         *doc = candidate;
         self.tell(&doc);
-        *held = Some(text);
         self.touched.store(false, Ordering::SeqCst);
         publish(&result);
         Ok(result)
     }
 
     /// The document on disk as `shaped` makes it of a copy, unless the file holds that very text already; whether it wrote. Indented
-    /// because this file is read and hand-edited during incidents. A write that fails leaves the change waiting for the next one.
+    /// because this file is read and hand-edited during incidents. A write that fails leaves the change waiting for the next one. A file that is
+    /// there and did not read takes nothing: what it holds may be every setting there is, and the next start reads it again.
     pub fn keep(&self, shaped: impl FnOnce(&mut Document)) -> std::io::Result<bool> {
         let mut held = self.writer();
         let doc = {
@@ -207,6 +199,9 @@ impl Store {
             self.touched.store(false, Ordering::SeqCst);
             doc.clone()
         };
+        if self.unread().is_some() {
+            return Ok(false);
+        }
         let text = Self::text(doc, shaped);
         if held.as_deref() == Some(text.as_str()) {
             return Ok(false);
@@ -220,17 +215,47 @@ impl Store {
     }
 
     /// The file replaced by `text`, as a settings import brings it, and the document by what it says, in the writers' turn: no write of
-    /// the document as it was can come between the two and undo the import.
-    pub fn replace(&self, text: &str) -> std::io::Result<()> {
+    /// the document as it was can come between the two and undo the import. The one way over a file that did not read: it is kept beside under
+    /// `stamp` first, and a file that cannot be kept refuses the import. `text` that is no document replaces nothing.
+    pub fn replace(&self, text: &str, stamp: &str) -> std::io::Result<()> {
+        let Reading::Read(fresh, written) = Reading::said(text.as_bytes().to_vec()) else {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "what is loaded holds no JSON object"));
+        };
         let mut held = self.writer();
+        self.kept_in_turn(stamp)?;
         self.write(text)?;
-        let (fresh, written) = Self::read_file(&self.path);
         let mut doc = self.locked();
         *doc = fresh;
         self.tell(&doc);
         drop(doc);
-        *held = written;
+        *held = Some(written);
+        *self.unread.lock().unwrap_or_else(PoisonError::into_inner) = None;
         Ok(())
+    }
+
+    /// The file that did not read, kept beside itself; nothing to do while there is none. Asked before an import writes its first file, so that a
+    /// refusal leaves every setting as it was. It waits for the writers' turn: by then another import may have written its own over the file, and what
+    /// is there reads.
+    pub fn unread_kept(&self, stamp: &str) -> std::io::Result<Option<PathBuf>> {
+        let turn = self.writer();
+        let kept = self.kept_in_turn(stamp);
+        drop(turn);
+        kept
+    }
+
+    /// The same for `replace`, which has the turn.
+    fn kept_in_turn(&self, stamp: &str) -> std::io::Result<Option<PathBuf>> {
+        let Some(unread) = self.unread() else {
+            return Ok(None);
+        };
+        let kept = Unreadable::keep(&self.path, stamp).or_else(|_| Unreadable::keep_name(&self.path, stamp));
+        let failed = |error: std::io::Error| {
+            std::io::Error::new(
+                error.kind(),
+                format!("{} did not read ({}) and is not kept beside: {error}", unread.file, unread.why),
+            )
+        };
+        kept.map(Some).map_err(failed)
     }
 
     /// A map under `name`, guaranteed to exist and to have `keys`: what a seed does. In place, and never over a value that is there.
@@ -257,14 +282,40 @@ mod tests {
 
     use super::*;
     use crate::tests::TestFolder;
+    use os::clock::SystemClock;
     use serde_json::json;
     use std::sync::{Barrier, TryLockError};
     use std::thread;
 
+    /// Two settings files loaded at once over a file that did not read. The second waits for the writers' turn, and by then the first has written its own
+    /// over it: there is nothing left to keep beside.
+    #[test]
+    fn a_load_that_waited_for_another_keeps_no_copy_of_what_the_other_brought() {
+        let folder = TestFolder::new("store-two-loads");
+        let path = folder.path.join("state.json");
+        std::fs::write(&path, "{").unwrap();
+        let store = Store::open(path.clone(), &SystemClock::new());
+        let turn = store.held.lock().unwrap();
+        thread::scope(|scope| {
+            let second = scope.spawn(|| store.unread_kept("second"));
+            thread::sleep(std::time::Duration::from_millis(100));
+            // The first load, as `replace` does it with the turn in its hands.
+            Unreadable::keep(&path, "first").unwrap();
+            std::fs::write(&path, "{}").unwrap();
+            *store.unread.lock().unwrap() = None;
+            drop(turn);
+            assert_eq!(second.join().unwrap().unwrap(), None, "nothing to keep");
+        });
+        let beside = std::fs::read_dir(&folder.path).unwrap().map(|one| one.unwrap().file_name().into_string().unwrap());
+        let mut names: Vec<String> = beside.collect();
+        names.sort();
+        assert_eq!(names, ["state.json", "state.json.unreadable-first"], "the file that did not read, once");
+    }
+
     #[test]
     fn transfer_commit_serializes_writers() {
         let folder = TestFolder::new("store-commit-writers");
-        let store = Store::open(folder.path.join("state.json"));
+        let store = Store::open(folder.path.join("state.json"), &SystemClock::new());
         let before = json!({"left":1,"right":1});
         let after = json!({"left":2,"right":2});
         let imported = json!({"left":3,"right":3});
@@ -272,7 +323,7 @@ mod tests {
             let editing = Barrier::new(2);
             let publishing = Barrier::new(2);
             let released = Barrier::new(2);
-            store.replace(&before.to_string()).unwrap();
+            store.replace(&before.to_string(), "s").unwrap();
             store.change(|doc| doc.insert("right".into(), json!(0)));
             let replacements = store.replacements.load(Ordering::Relaxed);
             thread::scope(|scope| {
@@ -289,7 +340,7 @@ mod tests {
                     let pending = store.touched();
                     released.wait();
                     if replace {
-                        store.replace(&imported.to_string()).unwrap();
+                        store.replace(&imported.to_string(), "s").unwrap();
                     } else {
                         assert!(!store.keep(|_| {}).unwrap());
                     }
@@ -326,7 +377,7 @@ mod tests {
     #[test]
     fn transfer_commit_includes_edits_after_a_background_snapshot() {
         let folder = TestFolder::new("store-commit-snapshot");
-        let store = Store::open(folder.path.join("state.json"));
+        let store = Store::open(folder.path.join("state.json"), &SystemClock::new());
         store.change(|doc| doc.insert("before".into(), json!(1)));
         let copied = Barrier::new(2);
         let resume = Barrier::new(2);
@@ -365,8 +416,8 @@ mod tests {
     #[test]
     fn transfer_commit_readers_and_later_edits_wait_for_publication() {
         let folder = TestFolder::new("store-commit-readers");
-        let store = Store::open(folder.path.join("state.json"));
-        store.replace(r#"{"left":1,"right":1}"#).unwrap();
+        let store = Store::open(folder.path.join("state.json"), &SystemClock::new());
+        store.replace(r#"{"left":1,"right":1}"#, "s").unwrap();
         let ready = Barrier::new(3);
         let start = Barrier::new(3);
         let published = AtomicBool::new(false);
@@ -408,7 +459,7 @@ mod tests {
         assert!(store.touched());
         assert_eq!(Value::Object(store.read(Clone::clone)), json!({"left":2,"right":2,"later":3}));
         assert!(store.keep(|_| {}).unwrap());
-        assert_eq!(Store::open(store.path().to_owned()).read(Clone::clone), store.read(Clone::clone));
+        assert_eq!(Store::open(store.path().to_owned(), &SystemClock::new()).read(Clone::clone), store.read(Clone::clone));
     }
 
     /// Issue #735 with #734: a follower of the document (the names of the cells' pages, fleet/cell_page.rs) is told every document the
@@ -422,7 +473,7 @@ mod tests {
             }
         }
         let folder = TestFolder::new("store-commit-follower");
-        let store = Store::open(folder.path.join("state.json"));
+        let store = Store::open(folder.path.join("state.json"), &SystemClock::new());
         let seen = Arc::new(Seen(Mutex::new(Vec::new())));
         store.follow(Arc::clone(&seen) as Arc<dyn Follower>);
         let committed = store.commit(
@@ -451,8 +502,8 @@ mod tests {
     #[test]
     fn transfer_commit_rejection_keeps_the_last_text_and_skips_shaping() {
         let folder = TestFolder::new("store-commit-rejected");
-        let store = Store::open(folder.path.join("state.json"));
-        store.replace(r#"{"before":1}"#).unwrap();
+        let store = Store::open(folder.path.join("state.json"), &SystemClock::new());
+        store.replace(r#"{"before":1}"#, "s").unwrap();
         let replacements = store.replacements.load(Ordering::Relaxed);
         let (mut shaped, mut published) = (false, false);
         let failure = store.commit(
