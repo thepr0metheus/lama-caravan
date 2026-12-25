@@ -3,17 +3,134 @@
 use crate::errors::AppError;
 use crate::http_client::{HttpAnswer, HttpError};
 use crate::log::Log;
-use crate::models::fetcher::{Fetch, ModelFetcher};
+use crate::models::beside::Coming;
+use crate::models::fetch::Fetch;
+use crate::models::fetcher::ModelFetcher;
 use crate::models::files::{OneSpaceJson, Resolved};
-use crate::models::reservations::NoRoom;
+use crate::models::last_copy::Round;
+use crate::models::pair::{Asked, Given};
+use crate::models::reservations::{NoRoom, Plan};
 use crate::models::shared::CopyTurn;
 use crate::models::wanted::Wanted;
 use rules::{Coerce, GroupCopies};
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use wire::Percent;
+
+/// What the listing of a model folder here says of it, written into it as it came.
+#[derive(Debug)]
+pub(super) enum Built {
+    /// All it names lies there.
+    Whole(Value),
+    /// Something it names does not: a copy or a deletion was broken off there, and no engine has a model in it.
+    Broken,
+    /// There is none, or none that reads: what lies there is known by itself alone.
+    Unlisted,
+}
+
+/// A model folder on its way here: its files are written into `part`, which takes the name `local` once all of them came. A folder that is completed where it lies is its own `part`.
+pub(super) struct FolderCopy<'a> {
+    models: &'a ModelFetcher,
+    raw: &'a str,
+    local: PathBuf,
+    part: PathBuf,
+    listing: &'a Value,
+    /// Its room, for as long as it comes.
+    _room: Arc<Plan>,
+}
+
+impl<'a> FolderCopy<'a> {
+    pub(super) fn begun(
+        models: &'a ModelFetcher,
+        raw: &'a str,
+        local: &Path,
+        part: PathBuf,
+        listing: &'a Value,
+        wanted: &Wanted,
+    ) -> Result<Self, AppError> {
+        let room = models.reserve(&[raw.to_string()], &models.folder_writes(&part, listing)?, raw, wanted)?;
+        fs::create_dir_all(&part).map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        // Marked before it is on the record: an unfinished folder there that nobody writes goes when room is needed (`Goes::Halfway`).
+        models.flying(&part, true);
+        models.downloaded.add(&part);
+        Ok(Self { models, raw, local: local.to_path_buf(), part, listing, _room: room })
+    }
+
+    fn listed(&self, field: &str) -> &'a [Value] {
+        // absent-ok: a listing without the field was refused where it came (`is_listing`).
+        self.listing.get(field).and_then(Value::as_array).map_or(&[], Vec::as_slice)
+    }
+
+    /// Each file it does not hold yet, then the links and the mark. One that nobody needs any more ends at the file it is at (`Writer`), and what came
+    /// whole stays: whoever needs the folder goes on from there.
+    pub(super) fn brought(&self, turn: &CopyTurn<'_>, fetch: &Fetch) -> Result<(), AppError> {
+        let (raw, part, files) = (self.raw, &self.part, self.listed("files"));
+        let raw_name = ModelFetcher::name_of(Path::new(raw));
+        for (at, item) in files.iter().enumerate() {
+            let rel = Coerce::text(item.get("path"));
+            let target = ModelFetcher::inside(part, &rel)?;
+            let size = item.get("size").and_then(Value::as_u64);
+            if target.metadata().is_ok_and(|meta| meta.is_file() && Some(meta.len()) == size) {
+                continue;
+            }
+            ModelFetcher::made_parent(&target)?;
+            let label = format!("{raw_name}/{rel} ({}/{})", at + 1, files.len());
+            let writer = turn.writer(self.models, &self.local, &fetch.wanted);
+            let name = format!("{raw}/{rel}");
+            // What lies in a folder that is completed where it is may be the last of its model.
+            if self.part == self.local && ModelFetcher::holds_a_model(&target) {
+                let hint = Some(json!({"size": size}));
+                self.models.brought_over(Coming { raw: &name, label, writer }, &Fetch { hint, ..fetch.clone() })?;
+                continue;
+            }
+            let temporary = target.with_file_name(format!("{}.tmp", ModelFetcher::name_of(&target)));
+            self.models.download(&name, &target, &temporary, &label, &writer, false)?;
+        }
+        for item in self.listed("links") {
+            self.models.made_link(raw, part, item, fetch)?;
+        }
+        let mark = OneSpaceJson::text(self.listing).map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        let at = part.join(ModelFetcher::FOLDER_MARK);
+        fs::write(&at, mark).map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        self.models.remaining(&at, 0);
+        Ok(())
+    }
+
+    /// Gives it its name, in place of the folder this scout had there.
+    pub(super) fn named(&self) -> Result<(), AppError> {
+        let (local, record) = (&self.local, &self.models.downloaded);
+        if self.part != *local {
+            self.models.takes_its_name(&self.part, local)?;
+        }
+        // What is on its listing is the folder's from now on. Any other file that came by itself is on the record by itself still.
+        let listed: BTreeSet<PathBuf> =
+            self.listed("files").iter().map(|file| local.join(Coerce::text(file.get("path")))).collect();
+        record.forget_under(local, |path| listed.contains(path));
+        self.models.remember_source(local, None);
+        let (files, links) = (self.listed("files").len(), self.listed("links").len());
+        let bytes = Coerce::text(self.listing.get("size"));
+        Log::line(&format!("[llama-node] folder complete: {} — {files} files, {links} links, {bytes} bytes", self.raw));
+        Ok(())
+    }
+
+    /// Takes away what came, which is not to be a model.
+    pub(super) fn taken_away(&self) {
+        // What cannot be removed goes when room is needed, as any unfinished folder does.
+        if fs::remove_dir_all(&self.part).is_ok() {
+            self.models.downloaded.forget(&self.part);
+        }
+    }
+}
+
+impl Drop for FolderCopy<'_> {
+    fn drop(&mut self) {
+        self.models.flying(&self.part, false);
+    }
+}
 
 impl ModelFetcher {
     /// Written last into a folder this scout rebuilt: its listing, so that a folder without it is one whose fetch did not finish. The keeper names such a
@@ -21,43 +138,58 @@ impl ModelFetcher {
     pub(crate) const FOLDER_MARK: &'static str = ".caravan-folder.json";
 
     /// Its listing, then each file through the download a file takes, then each link inside it. The files land in `<folder>.part`, and the folder takes its name only when everything is in place: a fetch
-    /// cut short is resumed, and never read as a model. A folder this scout did not download is never replaced.
+    /// cut short is resumed, and never read as a model. A folder that lies here and is not whole is completed where it is, and nothing of it is deleted. One this scout did not download is not written into.
     pub fn ensure_folder(&self, raw: &str, fetch: &Fetch) -> Result<PathBuf, AppError> {
         let lock = self.copy_lock(raw);
         let turn = lock.join(fetch)?;
         let local = self.cache_dir().join(raw);
         let one_here = fetch.use_cache || turn.one_came();
-        if one_here && local.join(Self::FOLDER_MARK).is_file() && self.folder_is_current(raw, &local, &fetch.wanted) {
+        if one_here && self.is_here_as_listed(raw, &local, &fetch.wanted) {
             return Ok(local);
         }
-        // Whose the folder there is, is asked before a byte is fetched. A folder of files this scout fetched one by one, another cell's start of the same model, is completed where it is.
-        let whole = self.downloaded.has(&local);
-        let is_link = local.symlink_metadata().is_ok_and(|meta| meta.file_type().is_symlink());
-        let completed_here = !whole && local.is_dir() && !is_link && self.downloaded.foreign_in(&local).is_empty();
-        if (local.exists() || is_link) && !(whole || completed_here) {
-            return Err(Self::not_ours(&local));
-        }
+        // Whose the folder there is, is asked before a byte is fetched.
+        let part = self.written_into(&local)?;
         let listing = self.folder_listing(raw, &fetch.wanted)?;
-        let part = if completed_here { local.clone() } else { local.with_file_name(format!("{}.part", Self::name_of(&local))) };
-        let _plan = self.reserve(&[raw.to_string()], &self.folder_writes(&part, &listing)?, raw, &fetch.wanted)?;
-        fs::create_dir_all(&part).map_err(|error| AppError::with_status(error.to_string(), 500))?;
-        // Marked before it is on the record: an unfinished folder there that nobody writes goes when room is needed (`Goes::Halfway`).
-        self.flying(&part, true);
-        self.downloaded.add(&part);
-        let filled = self.fill_folder(raw, &local, &part, &listing, &turn, &fetch.wanted);
-        self.flying(&part, false);
-        filled
+        let folder = FolderCopy::begun(self, raw, &local, part, &listing, &fetch.wanted)?;
+        folder.brought(&turn, fetch)?;
+        folder.named()?;
+        turn.came_whole();
+        Ok(folder.local.clone())
     }
 
-    /// Whether the folder here is what the controller lists now: its listing was written into it when it was built. A controller that does not answer has nothing to say against a whole copy: a machine
-    /// that starts its cells at boot may come up first.
-    fn folder_is_current(&self, raw: &str, local: &Path, wanted: &Wanted) -> bool {
+    /// Where the files of the folder `local` are written: into it, when it is there and all of it is this scout's, on the record as a folder or file by file, and beside it else.
+    fn written_into(&self, local: &Path) -> Result<PathBuf, AppError> {
+        let Some(there) = Self::folder_place(local)? else { return Ok(Self::part_of(local)) };
+        if self.downloaded.has(local) || (there.is_dir() && self.downloaded.foreign_in(local).is_empty()) {
+            return Ok(if there.is_dir() { local.to_path_buf() } else { Self::part_of(local) });
+        }
+        Err(Self::not_ours(local))
+    }
+
+    /// What the listing in the folder at `local` says of it.
+    pub(super) fn built_by(local: &Path) -> Built {
+        let listing = fs::read(local.join(Self::FOLDER_MARK)).ok().and_then(|text| serde_json::from_slice::<Value>(&text).ok());
+        let Some(listing) = listing.filter(Self::is_listing) else { return Built::Unlisted };
+        let mut names = ["files", "links"].iter().filter_map(|field| listing.get(field)?.as_array()).flatten();
+        // By its name alone: a file a person wrote into is there.
+        let lies =
+            |item: &Value| Self::inside(local, &Coerce::text(item.get("path"))).is_ok_and(|path| path.symlink_metadata().is_ok());
+        if names.all(lies) { Built::Whole(listing) } else { Built::Broken }
+    }
+
+    /// Whether two listings are of the same files and links.
+    pub(super) fn lists_the_same(one: &Value, other: &Value) -> bool {
+        ["files", "links"].iter().all(|field| one.get(field) == other.get(field))
+    }
+
+    /// Whether the folder lies here whole, and is what the controller lists now: its listing was written into it when it was built. A controller that does not answer has nothing to say against a whole
+    /// copy: a machine that starts its cells at boot may come up first.
+    fn is_here_as_listed(&self, raw: &str, local: &Path, wanted: &Wanted) -> bool {
+        let Built::Whole(built) = Self::built_by(local) else { return false };
         let Ok(now) = self.folder_listing(raw, wanted) else {
             return true;
         };
-        let built =
-            fs::read_to_string(local.join(Self::FOLDER_MARK)).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok());
-        let same = built.is_some_and(|built| built.get("files") == now.get("files") && built.get("links") == now.get("links"));
+        let same = Self::lists_the_same(&built, &now);
         if !same {
             Log::line(&format!("[llama-node] {raw}: the folder here is not what the controller lists — bringing it again"));
         }
@@ -75,59 +207,6 @@ impl ModelFetcher {
             .said(GroupCopies::NOT_OURS, [("file", at)])
     }
 
-    /// Each file it does not hold yet, then the links and the mark. One that nobody needs any more ends at the file it is at (`Writer`), and what came
-    /// whole stays: whoever needs the folder goes on from there.
-    fn fill_folder(
-        &self,
-        raw: &str,
-        local: &Path,
-        part: &Path,
-        listing: &Value,
-        turn: &CopyTurn<'_>,
-        wanted: &Wanted,
-    ) -> Result<PathBuf, AppError> {
-        let empty = Vec::new();
-        let files = listing.get("files").and_then(Value::as_array).unwrap_or(&empty);
-        let links = listing.get("links").and_then(Value::as_array).unwrap_or(&empty);
-        let raw_name = Self::name_of(Path::new(raw));
-        for (at, item) in files.iter().enumerate() {
-            let rel = Coerce::text(item.get("path"));
-            let target = Self::inside(part, &rel)?;
-            let size = item.get("size").and_then(Value::as_u64);
-            if target.metadata().is_ok_and(|meta| meta.is_file() && Some(meta.len()) == size) {
-                continue;
-            }
-            Self::made_parent(&target)?;
-            let label = format!("{raw_name}/{rel} ({}/{})", at + 1, files.len());
-            let temporary = target.with_file_name(format!("{}.tmp", Self::name_of(&target)));
-            self.download(&format!("{raw}/{rel}"), &target, &temporary, &label, &turn.writer(self, local, wanted), false)?;
-        }
-        for item in links {
-            Self::made_link(raw, part, item)?;
-        }
-        let mark = OneSpaceJson::text(listing).map_err(|error| AppError::with_status(error.to_string(), 500))?;
-        fs::write(part.join(Self::FOLDER_MARK), mark).map_err(|error| AppError::with_status(error.to_string(), 500))?;
-        self.remaining(&part.join(Self::FOLDER_MARK), 0);
-        if part != local {
-            let is_link = local.symlink_metadata().is_ok_and(|meta| meta.file_type().is_symlink());
-            if local.exists() || is_link {
-                if !self.downloaded.has(local) {
-                    return Err(Self::not_ours(local));
-                }
-                fs::remove_dir_all(local).map_err(|error| AppError::with_status(error.to_string(), 500))?;
-            }
-            fs::rename(part, local).map_err(|error| AppError::with_status(error.to_string(), 500))?;
-            self.downloaded.add(local);
-            self.downloaded.forget(part);
-        }
-        self.downloaded.forget_under(local);
-        self.remember_source(local, None);
-        turn.came_whole();
-        let bytes = Coerce::text(listing.get("size"));
-        Log::line(&format!("[llama-node] folder complete: {raw} — {} files, {} links, {bytes} bytes", files.len(), links.len()));
-        Ok(local.to_path_buf())
-    }
-
     fn made_parent(path: &Path) -> Result<(), AppError> {
         match path.parent() {
             Some(parent) => fs::create_dir_all(parent).map_err(|error| AppError::with_status(error.to_string(), 500)),
@@ -135,7 +214,7 @@ impl ModelFetcher {
         }
     }
 
-    fn made_link(raw: &str, part: &Path, item: &Value) -> Result<(), AppError> {
+    fn made_link(&self, raw: &str, part: &Path, item: &Value, fetch: &Fetch) -> Result<(), AppError> {
         let rel = Coerce::text(item.get("path"));
         let at = Self::inside(part, &rel)?;
         let target = Coerce::text(item.get("target"));
@@ -148,19 +227,48 @@ impl ModelFetcher {
         let beside = Path::new(&rel).parent().unwrap_or(Path::new("")).join(&target);
         Self::inside(part, &beside.to_string_lossy())?;
         Self::made_parent(&at)?;
-        if at.symlink_metadata().is_ok() {
+        if let Ok(meta) = at.symlink_metadata() {
+            if meta.is_file() && meta.len() != 0 {
+                let name = format!("{raw}/{rel}");
+                let named = self.cache_dir().join(&name);
+                let round = Round::new(self, Self::START_ASKS, fetch.wanted.go_on());
+                if let Err(why) = round.replacement(&Asked { named: &named, lies: &at, bytes: meta.len() }) {
+                    fetch.wanted.check()?;
+                    fetch.told.hears(&self.one_copy_words(&name, None, why, &round));
+                    return Ok(());
+                }
+            }
             fs::remove_file(&at).map_err(|error| AppError::with_status(error.to_string(), 500))?;
         }
         std::os::unix::fs::symlink(&target, &at).map_err(|error| AppError::with_status(error.to_string(), 500))
     }
 
+    /// The controller's answer to the question for a model folder's listing.
+    fn listing_answer(&self, raw: &str, go_on: &dyn Fn() -> bool) -> Result<Result<Value, HttpError>, AppError> {
+        const TIMEOUT: Duration = Duration::from_secs(60);
+        let url = format!("{}/api/models/folder?path={}", self.controller(raw)?, Percent::encode_path(raw));
+        Ok(self.http.get_in_turns(&url, &self.token_fields(), Wanted::turns(TIMEOUT, go_on)).and_then(HttpAnswer::json))
+    }
+
+    /// The library's listing of the model folder this cache keeps at `path`, or what came in place of one. A folder it hands to no machine is one it cannot give
+    /// again.
+    pub(super) fn folder_there(&self, path: &Path, go_on: &dyn Fn() -> bool) -> Result<Value, Given> {
+        let raw = path.strip_prefix(self.cache_dir()).ok().and_then(Path::to_str).ok_or(Given::NoWord)?;
+        match self.listing_answer(raw, go_on).map_err(|_| Given::NoWord)? {
+            Ok(listing) => Some(listing).filter(Self::is_listing).ok_or(Given::NoWord),
+            Err(HttpError::Status(403 | 409 | 413, _)) => Err(Given::Nothing),
+            Err(error) => Err(Given::failed(&error)),
+        }
+    }
+
+    fn is_listing(said: &Value) -> bool {
+        ["files", "links"].iter().all(|field| said.get(field).is_some_and(Value::is_array))
+    }
+
     /// The controller's listing of a model folder: `{files, links, size}`. Where it has no such folder, or hands it to no machine, it will say so again;
     /// whatever else comes in place of a listing is no word on the folder.
     pub(super) fn folder_listing(&self, raw: &str, wanted: &Wanted) -> Result<Value, NoRoom> {
-        const TIMEOUT: Duration = Duration::from_secs(60);
-        let url = format!("{}/api/models/folder?path={}", self.controller(raw)?, Percent::encode_path(raw));
-        let answer = self.http.get_in_turns(&url, &self.token_fields(), Wanted::turns(TIMEOUT, wanted.go_on()));
-        let listing = answer.and_then(HttpAnswer::json).map_err(|error| {
+        let listing = self.listing_answer(raw, wanted.go_on())?.map_err(|error| {
             let (why, key) = match error {
                 HttpError::Status(404, _) => ("HTTP 404".to_string(), Some(GroupCopies::NOT_IN_LIBRARY)),
                 HttpError::Status(status, _) => {
@@ -174,8 +282,7 @@ impl ModelFetcher {
                 None => refused,
             }
         })?;
-        let is_listing = listing.get("files").is_some_and(Value::is_array) && listing.get("links").is_some_and(Value::is_array);
-        if !is_listing {
+        if !Self::is_listing(&listing) {
             return Err(NoRoom::unsaid(format!("the controller's listing of {raw} is not a folder listing")));
         }
         Ok(listing)
@@ -197,12 +304,8 @@ impl ModelFetcher {
 
 impl ModelFetcher {
     /// Charge only missing members, under the same names that the writer will use.
-    pub(super) fn folder_writes(
-        &self,
-        part: &Path,
-        listing: &Value,
-    ) -> Result<std::collections::BTreeMap<String, u64>, AppError> {
-        let mut writes = std::collections::BTreeMap::new();
+    pub(super) fn folder_writes(&self, part: &Path, listing: &Value) -> Result<BTreeMap<String, u64>, AppError> {
+        let mut writes = BTreeMap::new();
         for item in listing.get("files").and_then(Value::as_array).into_iter().flatten() {
             let target = Self::inside(part, &Coerce::text(item.get("path")))?;
             let size = item.get("size").and_then(Value::as_u64).ok_or_else(|| AppError::new("folder member size unknown"))?;
@@ -222,17 +325,10 @@ impl ModelFetcher {
         wanted: &Wanted,
     ) -> Result<std::collections::BTreeMap<String, u64>, NoRoom> {
         let local = self.cache_dir().join(raw);
-        if use_cache && local.join(Self::FOLDER_MARK).is_file() && self.folder_is_current(raw, &local, wanted) {
+        if use_cache && self.is_here_as_listed(raw, &local, wanted) {
             return Ok(Default::default());
         }
-        let here = !self.downloaded.has(&local)
-            && local.is_dir()
-            && !local.is_symlink()
-            && self.downloaded.foreign_in(&local).is_empty();
-        if local.exists() && !here && !self.downloaded.has(&local) {
-            return Err(Self::not_ours(&local).into());
-        }
-        let part = if here { local } else { local.with_file_name(format!("{}.part", Self::name_of(&local))) };
+        let part = self.written_into(&local)?;
         Ok(self.folder_writes(&part, &self.folder_listing(raw, wanted)?)?)
     }
 }

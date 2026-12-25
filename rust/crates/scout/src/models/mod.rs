@@ -1,25 +1,33 @@
 //! The model cache on this machine: files downloaded from the controller, verified, and purged.
 
+mod beside;
 mod cache_move;
 pub mod cache_off;
 mod choice;
 mod cleanup;
+mod clearing;
 mod comparison;
+mod contents;
 mod copy;
 pub mod engine_data;
+mod fetch;
 pub mod fetcher;
 pub mod files;
 mod folder;
+mod folder_name;
 pub mod folders;
 mod foreign;
 mod halfway;
 mod held;
 mod inventory;
 pub mod keeper;
+mod last_copy;
 mod leaving;
+mod library_folder;
 pub mod library_look;
 mod manifest;
 mod member;
+mod own_copy;
 pub mod pace;
 mod pair;
 mod parts;
@@ -44,7 +52,8 @@ mod written;
 
 pub use cache_off::CacheOff;
 pub use engine_data::EngineData;
-pub use fetcher::{Fetch, ModelFetcher, Progress, RoomMaker};
+pub use fetch::Fetch;
+pub use fetcher::{ModelFetcher, Progress, RoomMaker};
 pub use files::{DownloadedFiles, Resolved, SplitGguf, Walk};
 pub use folders::Folders;
 pub use keeper::{CacheKeeper, CellsInUse};

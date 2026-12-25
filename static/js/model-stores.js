@@ -534,7 +534,8 @@ export class StoresPanel {
           if (await appConfirm(t("storeNotMountConfirm", { path }), { title: t("storesTitle"), confirmLabel: t("storeAdd") })) await this.add(btn, true);
           return;
         }
-        throw new Error(res.error || "failed");
+        // A folder where a machine keeps its copies is no library, and no word of the operator makes it one: Caravan would delete the library's files as copies.
+        throw new Error(res.code === "copies" ? t("storeHoldsCopies", { path }) : res.error || "failed");
       }
       this.adding = false;
       if (input) input.value = "";

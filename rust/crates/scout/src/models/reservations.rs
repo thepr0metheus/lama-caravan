@@ -32,6 +32,11 @@ impl Plan {
     fn files(&self) -> BTreeSet<PathBuf> {
         self.due.lock().unwrap_or_else(PoisonError::into_inner).keys().cloned().collect()
     }
+
+    /// The files none of whose copies may go while these plans stand.
+    fn protected_by(plans: &[Arc<Self>]) -> BTreeSet<PathBuf> {
+        plans.iter().flat_map(|plan| plan.protected.iter().cloned()).collect()
+    }
 }
 
 impl Reservations {
@@ -55,13 +60,18 @@ impl Reservations {
         self.at_work().iter().any(|plan| !plan.wanted.still())
     }
 
+    /// The files none of whose copies may go: those of everybody who still wants them.
+    pub(super) fn protected(&mut self) -> BTreeSet<PathBuf> {
+        Plan::protected_by(&self.active())
+    }
+
     /// What `asked` needs of the disk under `models` now, with those made before it: those made after it wait for it. And the files none of
     /// whose copies may go for it: every plan's.
     pub(super) fn need(&mut self, models: &ModelFetcher, asked: &RoomAsked<'_>) -> Result<(u64, BTreeSet<PathBuf>), String> {
         let root = models.cache_dir();
         let disk = models.disks.under(&root);
         let plans = self.active();
-        let mut protected: BTreeSet<PathBuf> = plans.iter().flat_map(|plan| plan.protected.iter().cloned()).collect();
+        let mut protected = Plan::protected_by(&plans);
         let mut due = BTreeMap::<PathBuf, u64>::new();
         // A write of no plan comes after every one.
         let before = plans.iter().position(|plan| asked.what.is_of(plan)).map_or(plans.len(), |own| own + 1);
@@ -231,7 +241,7 @@ impl ModelFetcher {
     /// Whether a start that stands, or an on-demand group's copies on their way, names the file or the folder `path`.
     pub(super) fn needed(&self, path: &Path) -> bool {
         let mut book = self.book.lock().unwrap_or_else(PoisonError::into_inner);
-        book.active().iter().any(|plan| plan.protected.contains(path))
+        book.protected().contains(path)
     }
 
     /// A stopped start's unfinished file goes in a moment (`Grace`): its room is waited for, so that no whole copy goes in its place.

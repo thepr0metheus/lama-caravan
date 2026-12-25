@@ -1351,7 +1351,8 @@ Without this field keep the legacy controls and do not offer a joint selection.
 capability and sends `{how: "disk", path: mount}` to `POST /api/llama-node/cache/work`.
 The mount must exist. The scout keeps both current folders already there. For a new location it uses
 `caravan/llama-model-cache` and `caravan/engine-model-cache` under the mount. The selection switches
-destinations together and leaves files where they are. It refuses when busy or when it would leave group copies behind.
+destinations together and leaves files where they are. It refuses when busy or when it would leave group copies behind. A scout of 2.82
+refuses too when a folder it leaves holds a copy that a clearing would leave there (#770, «What a scout deletes by itself» below).
 Manual folder operations keep their existing semantics. The old count and budget requests remain readable and
 writable for compatibility. On a scout with `reserveBytes` they cause no eviction. The legacy `waiting`
 flag stays true during relocation and when the shelf has no qualifying launch history.
@@ -1541,6 +1542,95 @@ promises no room and pins no file, and whoever needs room
 waits up to 5 seconds for its unfinished file to go before any whole copy does. Room is read again at each step, first
 come first served: a start is never refused for the files of one that came after it.
 
+**What a scout deletes by itself, the library can bring again** (`models/last_copy.rs`, scout 2.82). Making room has the rules above: a copy no
+library has may go there when the controller says so. Everywhere else a copy goes only when the library has its file, and one function answers that
+for every way (`Round::stands`). It first asks about every file of the copy, one byte of `GET /api/models/download` with `copyBytes` and `pairOnly`:
+
+| What it hears | What becomes of the copy |
+|---|---|
+| A file of the same size at rest, and `X-Caravan-Pieces` is what the copy's own pieces come to | It goes: it is that file, and a start brings it again |
+| A file of the same size at rest, and other pieces | It stays, `other`: one of the two is damaged, or it is another version |
+| A file of another size at rest, with the word `goes-first` or with `X-Caravan-Settled` | It goes: another whole file took its place in the library |
+| A shorter file with `X-Caravan-Settled` whose bytes are the beginning of the copy | It stays, `other`: the file there was cut short |
+| A file of another size with neither, or one with nothing in it | It stays, `other`: nobody can tell that it is whole |
+| `X-Caravan-At-Rest: no` | It stays, `written`: the file was written into less than ten minutes ago, and may be written still |
+| 404 | It stays, `none`. With `unpaired: unknown` in the body it stays `unknown`: a library did not answer when it was last looked at, or the controller's settings are unread |
+| Silence, any other refusal, a file of the same size with no pieces said, no time left to ask | It stays, `unknown` |
+
+The parts of one model go together or stay together, and so do the files of a folder, by the worst word on one of them. What never came whole goes
+with no question. After the first silence nothing more is asked. A controller whose settings are unread (`Store::unread`) does not know all of its
+libraries: it says no more of a file than `unpaired: unknown`, and every copy stays.
+
+**The same length says little.** Room for a file is often taken before its bytes come, and a share may lose some of them. So the controller reads eight
+pieces of 64 KiB of its file, the beginning, the end and six places in equal steps between them, and says their SHA-256 in one answer
+(`rules/src/pieces.rs`; a file under 512 KiB is read whole). The scout reads the same places of its copy. A clearing of 160 confirmed files takes 160 comparisons and
+160 short checks of the marks. A hole of a seventh of the file or more is always seen; a shorter one between two pieces is not. The controller opens the file once, reads it,
+and only then asks how long it has lain so (`MachineCopy::heads`): a file that is written into meanwhile, or changed for another under its name, says
+nothing for itself. A controller of before says no pieces, and no copy goes by it: update the controller before the scouts.
+
+**Before deletion**, Clear and a stop check each model again just before taking the shelf lock. A folder change must leave everything in place if
+one model cannot go. It checks all the files before locking the shelf and deciding whether the folder can be left. Each check asks for the first
+byte at the same URL without `copyBytes`. A changed length or `X-Caravan-Source`, a missing answer or a missed deadline keeps the model
+(`unknown`). Both rounds share 25 seconds. A change after the last answer cannot be seen.
+
+**A small file with no header** cannot prove itself whole. `X-Caravan-Settled: yes` is the controller's word on it (`MachineCopy::reads_as_whole`): its
+name does not end with `.gguf` or `.safetensors`, it does not begin as a GGUF, it has 64 MiB at the most, a `.json` reads to its end, and it has lain as
+it is for ten minutes. A bigger file with no header is weights, and half of them look like the whole: a copy that differs from one stays, and a person
+deletes it when the library's file is the one to have. Half of a small file looks like the whole too, and only the machine has something to hold it
+against. So a scout reads such a file, when it is shorter than the copy, up to the first byte that differs from the copy (`ModelFetcher::is_cut`). None
+differs: the file is the beginning of the copy, it was cut short in the library, and the copy stays. One differs: it is another version, and authors do
+make them shorter. Two things nobody can tell this way: a new version that was cut short itself, and an honest one that only lost its end. Making room
+reads none of these words: no such copy goes for the room of another model.
+
+**A folder of copies that is the library's own** (`models/library_folder.rs`, `rules/src/copies_probe.rs`). The controller may run on the machine, or a
+share with the library may be mounted there, and somebody may have named that folder for the copies. The library then «has» every copy, for it is the same
+file. So before the first copy of a press goes, the scout finds out how its folder stands. A library's mark in the folder or above it says enough. The
+controller's folder of models has no mark: there the scout puts an empty file of a random name into its folder, asks the controller about that name and
+takes the file away. A library that sees it is that folder, or holds it. Then nothing goes, `itself`. Nobody can say it in time: nothing goes, `unknown`.
+The folder of copies may also hold the library; the copies in it are copies then, and go by the table. Neither of the two is taken when a person names
+the folder for copies (409, `modelFolderIsLibrary`), and «delete the files the scout did not download» is refused in both, and while nobody can say
+(`modelFolderUnasked`): there those files are the models of the library. The other way round the controller refuses to add a folder with a scout's
+record `.caravan-downloads.json` in it, above it or below it as a library, with `force` too (`copies`).
+
+| When | What the scout does |
+|---|---|
+| "Clear", and the cache turned off | It asks for 25 seconds at the most, then it deletes. `kept` in its answer names the models that stay, each with its `pair` |
+| A folder removed, or another one chosen without its files | It asks for as long. One copy that would stay keeps the folder and every copy in it: 409, the key `modelFolderKeepsCopies`, the names in `params` under the reason they stay for. Nobody looks into a folder the scout has left, so it leaves no copy there. A folder that is the library's own may be left: its files stay in it, go off the scout's record, and `kept` names them |
+| A disk chosen for both folders | Nothing is deleted, but the folders are left: it refuses as above |
+| A folder moved with its files | Nobody is asked: the files go along. The old ones go only when `state.json` has the new folder, and the disk has `state.json`. When it cannot be written, the new copies are taken back, the old folder stays and `moveError` says why |
+| The stop of an assembly that keeps no copies | It answers at once. The questions and the deletion go on a thread of their own, and before a file goes the scout looks again who needs it. When the scout is restarted meanwhile, the copy stays, and goes in its turn when room is needed |
+| A start that failed in words that call its file damaged | It deletes the copy, to bring it anew, only when the library has every part of it that lies here |
+| The scout's own start | It deletes no copy. It used to delete what none of the cells it took back held, and a cell that ran and was not on the record lost its files. The processes nobody owns are ended as before |
+| A person deletes one model of the SSD cache | The copy goes, the last one too: they named it. The window asks first what the library has (`GET /api/llama-node/cache/work/pair`, 5 seconds) and says when it is the last |
+
+**A model folder is whole while everything its listing names lies in it** (`ModelFetcher::built_by`), whoever wrote into one of the files since. A scout
+that ends in the middle of a deletion leaves a folder with a part of its files: the listing goes last, so the next start sees what is missing, brings it
+into the folder and deletes nothing. A folder that came whole and waits for its name (`<folder>.part`) is the model too, and is asked about by the
+model's own name. When it takes the name, the folder that had it steps aside first (`.<folder>.caravan.tmp`) and goes last; a scout that starts gives the
+name when it is free.
+
+`modelCache` of such a scout says `keepsLastCopies: true`. One of before deletes any copy in all these cases, and the pages say so there.
+
+**A start and a copy that is not the library's file** (`models/own_copy.rs`). The file in the library may be cut short or still be on its way there,
+and then the copy on the machine is the last whole one. A start that finds a whole copy decides once, before it looks for room:
+
+- the copy has the size the start names, and the assembly keeps its copies: it is read, and nobody is asked. Of a folder the list is asked, and
+  the same list ends it;
+- the library's file stands for the copy by the table above, and so does every file of the model: the new files come beside the copy, the controller is
+  asked once more, and they take its place together, the first part last. A start that is stopped on the way leaves the copy;
+- else the start reads the copy that is here. The first line of the run's log says why. Only where the library has another file that has lain there for ten minutes does it say how to have that one: delete the copy. A person who followed that while the library is silent, or while its file is being written, could lose the last copy, and in a folder of the library its own file.
+  The scout writes it there before the process starts, marked `[caravan-scout]`, and into its own journal too. No reason of a crash is read from
+  such a line. The questions take 10 seconds at the most, so a silent library does not hold a start that has its model.
+
+A link in a listing may replace a nonempty file only by the same rule. A file and a folder with the same name cannot stand for each other.
+The start refuses the change before downloading and asks the operator to move the copy somewhere safe.
+
+**A record of the scout that does not read.** `state.json` names the cells that run, the copies held for groups and the folders chosen. A disk that
+does not give the file is asked again for up to 10 seconds. A file that is not read then, or whose text is broken, gets another name beside it
+(`state.json.unread`, `state.json.unread-2`, …), and the scout begins with an empty record. When the file cannot be renamed it stays as it is, and the
+scout writes no record until its next start. The folders of the copies are in that record alone, so a change of one is taken only when it is written down
+(`ScoutState::settle`), and refused in words when it is not. `uninstall.sh` leaves `state.json` when it did not see every cell stop, and says how to remove it.
+
 `ModelCacheFacts.clean` keeps it on the machine's record: the setting `keep`, what the scout holds
 (`managedBytes`), the files of the cache folder that it did not download (`foreign`: `files`, `bytes` and
 the eight biggest `folders`), the disk (`disk`: `totalBytes`, `freeBytes`), and since scout 2.49 which library
@@ -1584,7 +1674,9 @@ report. `topology_nodes` gives each node its `modelCache` (`static/js/model-cach
 For legacy clients `budgetBytes` and `budgetMaxBytes` retain the previous validation rules.
 `off(host, off, library)` → `POST /api/topology/client-llama/cache-off` (the owner, 2026-11-02: no copies on this machine's disk; a model is read where
 `library` lies there, a start that cannot read it so is refused in words, and a cell started there is not mapped, as any read over the network) and
-`clear(host)` → `POST /api/topology/client-llama/cache-clear` (the copies go, but for what a running cell holds).
+`clear(host)` → `POST /api/topology/client-llama/cache-clear` (the copies the library has go, but for what a running cell holds; `result.kept` names the others).
+`pair_of_quant(host, name)` → `GET /api/topology/client-llama/cache-work-pair` (what the library has of one model of the SSD cache, as the machine's scout finds it
+out for the window that deletes the copy; `look` is null from a scout of before 2.82, which asked nobody).
 `look_at_library(host, path)` → `GET /api/topology/client-llama/cache-library` (issue #119: the folder looked at by the scout's
 `GET /api/llama-node/cache/library` before the board's last question — there or not, the library's mark, how many models; `look` is
 null from a scout older than the look, which `ScoutCall::read_if_known` tells from a failure by its 404. The scout reads no package: the
@@ -1592,7 +1684,8 @@ ask tells it the formats of one weight file the packages declare, `formats` by c
 `budget(host, bytes)` → `POST /api/topology/client-llama/cache-budget` (a whole number of bytes, or None to
 take it off; legacy preference) and `move(host, path)` → `POST /api/topology/client-llama/cache-dir`
 (the scout deletes what it downloaded into the folder it leaves — this controller's copies, which a start
-brings into the new folder — and refuses while a cell is bringing its model; 300 s for a long deletion).
+brings into the new folder — and refuses while a cell is bringing its model, and when a copy there is not known to be in the
+library: that refusal keeps its 409 and its key on the way to the page, `ScoutCall::post`; 300 s for a long deletion).
 A path renamed inside a store (`models/moves/`, issue #216) is followed on every machine that reports a cache:
 `rename_copies(from, to)` → `POST /api/llama-node/cache/rename` (scout 2.55.0), and the scout renames its copies on both
 shelves with their records; a scout older than that, one whose shelf refuses (a running cell reads the copy, the new path

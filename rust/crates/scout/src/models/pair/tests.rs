@@ -8,7 +8,7 @@ use crate::models::member::Goes;
 use crate::models::recovery::Candidate;
 use crate::models::reservations::Plan;
 use crate::models::{CacheKeeper, Caller, Fetch, ModelFetcher, Resolved, Wanted};
-use crate::tests::{Soon, StandIn};
+use crate::tests::{HandClock, Soon, StandIn, pieces_of};
 use os::clock::Clock;
 use rules::Unpaired;
 use serde_json::{Value, json};
@@ -20,19 +20,35 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+#[path = "../last_copy/place/tests.rs"]
+mod last_copy_place_tests;
+#[path = "../last_copy/tests.rs"]
+mod last_copy_tests;
+#[path = "../last_copy/ways/tests.rs"]
+mod last_copy_ways_tests;
 #[path = "../leaving/tests.rs"]
 mod leaving_tests;
+#[path = "../library_folder/tests.rs"]
+mod library_folder_tests;
+#[path = "../own_copy/tests.rs"]
+mod own_copy_tests;
 #[path = "../parts/tests.rs"]
 mod parts_tests;
 
 const FIRST: &str = "goes-first";
 
-/// A file of the library: its bytes, its mark, and the word on a copy of other bytes.
-#[derive(Clone)]
+/// A file of the library: its bytes, its mark, and the word on a copy of other bytes. A controller of before says no word at all.
+#[derive(Clone, Default)]
 struct File {
     bytes: Vec<u8>,
     mark: String,
     word: Option<&'static str>,
+    /// Whether the controller says that it lies there as it is for good, though it has no header to prove itself whole by.
+    settled: bool,
+    /// Whether it was written there a moment ago.
+    written: bool,
+    /// Whether a piece of it does not read.
+    unread: bool,
 }
 
 type During = Box<dyn FnOnce(&mut Said) + Send>;
@@ -52,6 +68,12 @@ struct Said {
     /// Done once that answer is made, and before anybody hears it.
     on_its_way: BTreeMap<usize, During>,
     questions: usize,
+    /// The folders it lists, each as it says them.
+    listings: BTreeMap<String, Value>,
+    /// The paths it answers with an error of its own.
+    broken: BTreeSet<String>,
+    /// How many seconds of this clock each answer takes it.
+    slow: Option<(Arc<HandClock>, u64)>,
 }
 
 /// The controller with its library.
@@ -70,7 +92,17 @@ impl Library {
 
     fn answer(said: &mut Said, head: &str) -> Vec<u8> {
         let query = head.split_whitespace().nth(1).and_then(|target| target.split_once("path=")).map_or("", |(_, query)| query);
-        let (path, copy) = query.split_once("&copyBytes=").map_or((query, None), |(path, bytes)| (path, Some(bytes)));
+        if let Some((clock, seconds)) = &said.slow {
+            clock.pass(*seconds);
+        }
+        if head.starts_with("GET /api/models/folder?") && said.instead.is_none() {
+            return match said.listings.get(query) {
+                Some(listing) => StandIn::answer("200 OK", listing.to_string().as_bytes()),
+                None => StandIn::answer("404 Not Found", b""),
+            };
+        }
+        let asked = query.strip_suffix("&pairOnly=1").unwrap_or(query);
+        let (path, copy) = asked.split_once("&copyBytes=").map_or((asked, None), |(path, bytes)| (path, Some(bytes)));
         if copy.is_none() {
             return Self::says(said, head, path, copy);
         }
@@ -93,6 +125,9 @@ impl Library {
         if let Some((_, answer)) = said.read_as.as_ref().filter(|(part, _)| copy.is_none() && *part == head.contains("Range:")) {
             return answer.clone();
         }
+        if said.broken.contains(path) {
+            return StandIn::answer("500 Internal Server Error", b"");
+        }
         let Some(file) = said.files.get(path) else {
             return match (copy, said.lost.get(path)) {
                 (Some(_), Some((word, by))) => {
@@ -102,9 +137,23 @@ impl Library {
                 _ => StandIn::answer("404 Not Found", b""),
             };
         };
-        let word = file.word.filter(|_| copy.is_some()).map(|word| format!("X-Caravan-Unpaired: {word}\r\n")).unwrap_or_default();
+        let mut said = String::new();
+        if let Some((copy, word)) = copy.zip(file.word) {
+            let mut says = |field: &str, word: &str| said.push_str(&format!("{field}: {word}\r\n"));
+            says("X-Caravan-Unpaired", word);
+            says("X-Caravan-At-Rest", if file.written { "no" } else { "yes" });
+            if file.settled {
+                says("X-Caravan-Settled", "yes");
+            }
+            if copy == file.bytes.len().to_string() && !file.written && !file.unread {
+                says("X-Caravan-Pieces", &pieces_of(&file.bytes));
+            }
+        }
         let range = head.split("Range: bytes=").nth(1).and_then(|said| said.split("\r\n").next()?.split_once('-'));
         let all = file.bytes.len();
+        if all == 0 && range.is_some() {
+            return StandIn::answer("416 Range Not Satisfiable\r\nContent-Range: bytes */0", b"");
+        }
         let (status, from, end) = match range {
             Some((from, to)) => {
                 let (from, to) = (from.parse::<usize>().unwrap(), to.parse::<usize>().unwrap_or(all).min(all - 1));
@@ -113,7 +162,7 @@ impl Library {
             None => ("200 OK".to_string(), 0, all),
         };
         let mut out = format!(
-            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nX-Caravan-Source: {}\r\n{word}Connection: close\r\n\r\n",
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nX-Caravan-Source: {}\r\n{said}Connection: close\r\n\r\n",
             end - from,
             file.mark
         )
@@ -128,7 +177,7 @@ impl Library {
 
     /// It has the file `path` of these bytes, under this mark; a copy of other bytes may go.
     fn has(&self, path: &str, bytes: &[u8], mark: &str) {
-        let file = File { bytes: bytes.to_vec(), mark: mark.to_string(), word: Some(FIRST) };
+        let file = File { bytes: bytes.to_vec(), mark: mark.to_string(), word: Some(FIRST), ..File::default() };
         self.change(|said| said.files.insert(path.to_string(), file));
     }
 
@@ -159,7 +208,7 @@ impl Library {
     fn copies(&self) -> BTreeMap<String, String> {
         let said = |head: String| {
             let (path, bytes) = head.split_whitespace().nth(1)?.split_once("path=")?.1.split_once("&copyBytes=")?;
-            Some((path.to_string(), bytes.to_string()))
+            Some((path.to_string(), bytes.split('&').next()?.to_string()))
         };
         self.controller.asked().into_iter().filter_map(said).collect()
     }
@@ -226,6 +275,15 @@ impl Machine {
     /// The file is known to be the library's under this mark.
     fn marked(&self, path: &Path, mark: &str) {
         self.rig.models.remember_source(path, ModelFetcher::identity(path).map(|local| (mark.to_string(), local)));
+    }
+
+    /// The same machine with its scout started again: it knows what it wrote down, and the disk is as full as before.
+    fn restarted(self) -> Self {
+        let Self { rig: Rig { folder, .. }, library } = self;
+        let rig = Rig::from_folder(folder, || false, Arc::new(|_, _| {})).with_controller(&library.controller);
+        rig.disks.has(&rig.cache, Some(disk_at("/data", ModelFetcher::LEFT_FREE)));
+        rig.models.downloaded.paths().iter().for_each(|path| rig.disks.gives_back(path, ModelFetcher::size_of(path)));
+        Self { rig, library }
     }
 
     /// A machine with one copy that is a folder of two files, as the library has it.
@@ -481,12 +539,7 @@ fn a_copy_with_no_mark_gets_one_by_a_start_and_its_next_look_reads_nothing_whole
     assert!(machine.needs(8).is_err());
     assert_eq!(machine.marks(), BTreeMap::from([(A.to_string(), "one".to_string())]));
     assert_eq!(machine.library.read_whole(), 2);
-    let Machine { rig, library } = machine;
-    let Rig { folder, .. } = rig;
-    let rig = Rig::from_folder(folder, || false, Arc::new(|_, _| {})).with_controller(&library.controller);
-    rig.disks.has(&rig.cache, Some(disk_at("/data", ModelFetcher::LEFT_FREE)));
-    rig.disks.gives_back(&path, 4);
-    let machine = Machine { rig, library };
+    let machine = machine.restarted();
     machine.needs(4).unwrap();
     assert!(!path.exists());
     assert_eq!(machine.library.read_whole(), 2, "a scout started again goes by the mark");
@@ -556,7 +609,8 @@ fn what_changed_since_the_first_question_keeps_the_copy() {
         }),
         (A, "a library fell away", |said| drop(said.lost.insert(A.into(), (Unpaired::Unknown.word(), Vec::new())))),
         (A, "the file came back", |said| {
-            said.files.insert(A.into(), File { bytes: b"lost".to_vec(), mark: "new".into(), word: Some(FIRST) });
+            said.files
+                .insert(A.into(), File { bytes: b"lost".to_vec(), mark: "new".into(), word: Some(FIRST), ..File::default() });
         }),
         (A, "the library is silent", |said| said.instead = Some(Vec::new())),
         (B, "the file changed again", |said| said.files.get_mut(B).unwrap().mark = "three".into()),
@@ -983,13 +1037,8 @@ fn a_folder_brought_again_starts_with_no_marks() {
     machine.rig.models.remember_source(&old, ModelFetcher::identity(&old).map(|local| ("one".to_string(), local)));
     let beside = machine.brought(&format!("{FOLDER}-2.gguf"), b"same", "one", None);
     let listing = json!({"path": FOLDER, "files": [{"path": "weights.bin", "size": 5}], "links": [], "size": 5});
-    let folder = StandIn::serving(move |head| {
-        if head.contains("/api/models/folder?") {
-            return StandIn::answer("200 OK", listing.to_string().as_bytes());
-        }
-        StandIn::answer("200 OK", b"DATA!")
-    });
-    machine.rig.config.set("controllerUrl", json!(folder.address()));
+    machine.library.change(|said| said.listings.insert(FOLDER.to_string(), listing));
+    machine.library.has(&weights, b"DATA!", "two");
     machine.rig.disks.has(&machine.rig.cache, Some(disk_at("/data", 100 << 30)));
     let asks = Fetch { hint: Some(json!({"dir": true})), use_cache: true, ..Fetch::default() };
     machine.rig.models.ensure(FOLDER, &asks).unwrap();

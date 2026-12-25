@@ -5,7 +5,6 @@ use crate::domain::host::HostRecord;
 use crate::store::topology::Topology;
 use rules::{AppError, Coerce, StorePath};
 use serde_json::{Map, Value, json};
-use wire::Percent;
 
 #[cfg(test)]
 mod tests;
@@ -13,6 +12,8 @@ mod tests;
 /// The scout's word on its model cache, and the shape the machine's record keeps of it.
 mod copies;
 mod facts;
+/// What the board asks a machine before its last question.
+mod looks;
 
 /// Where the machines keep copies of the library's files and what their cells made there, read off the record (issue #252).
 mod shelves;
@@ -346,22 +347,6 @@ impl<'app> ModelCache<'app> {
             asked.insert("fromFolder".to_string(), json!(said));
         }
         self.asked(host_id, "/api/llama-node/cache/off", &Value::Object(asked), 300)
-    }
-
-    /// A folder of the machine looked at by its scout before the operator names it the library (issue #119): `{ok, hostId, look}`, `look`
-    /// as the scout said it, or null from a scout older than the look — a folder nobody looked at, not one that is not there. The scout
-    /// reads no package: it is told the formats of one weight file the packages declare (#435), and counts by them.
-    pub fn look_at_library(&self, host_id: &str, path: &str) -> Result<Value, AppError> {
-        let scout = ScoutCall::of_host(self.app, host_id)?;
-        let path = Coerce::strip(path);
-        if path.is_empty() {
-            return Err(AppError::new("path is required: the folder to look at"));
-        }
-        let formats = self.app.runners.weight_formats().declared().join(",");
-        let asked = format!("/api/llama-node/cache/library?path={}&formats={}", Percent::encode(path), Percent::encode(&formats));
-        // The scout gives up on a folder after 5 s, a share that does not answer: what is over that is the way to it.
-        let look = scout.read_if_known(&asked, 15)?;
-        Ok(json!({"ok": true, "hostId": scout.host_id(), "look": look}))
     }
 
     /// The copies in the machine's cache deleted, but for what a running cell holds, and its figures as they are then.

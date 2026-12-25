@@ -1,6 +1,7 @@
 import { CaravanIcon } from "./caravan-icons.js";
 // Language + theme: t(), applyLanguage/applyTheme, the language dropdown.
 import { AliasRoles } from "./alias-roles.js";
+import { CopyReasons } from "./copy-reasons.js";
 import { option } from "./form.js";
 import { LANG_KEY, LANGS, hasKey, loadLanguage, messages, storedLanguage, translate } from "./i18n-data.js";
 import { $, escapeHtml, sayRefusals } from "./utils.js";
@@ -24,8 +25,14 @@ export function errorWords(error) {
   // No words for the key, or no key at all: the sentence the controller said in English, which is all any page showed before an answer
   // carried a key. An Error first (api() puts the answer's `error` there), then a bare answer read from the wire.
   // A role the refusal names by its ID (#650) is said by its name in the reader's language.
-  if (!said || !hasKey(lang, said.key)) return String(error?.message ?? said?.error ?? error);
+  const asItCame = () => String(error?.message ?? said?.error ?? error);
+  if (!said || !hasKey(lang, said.key)) return asItCame();
   const params = { ...AliasRoles.namedIn(said.params, t) };
+  if (said.key === CopyReasons.FOLDER_KEEPS) {
+    params.why = CopyReasons.said(said.params, t);
+    // The machine names its models for a reason this page has no sentence for: they stand in the machine's own.
+    if (!params.why) return asItCame();
+  }
   if (said.key.startsWith("train")) {
     if (params.kind === "projector") params.kind = t("partProjector");
     if (params.kind === "draft") params.kind = t("partDraft");

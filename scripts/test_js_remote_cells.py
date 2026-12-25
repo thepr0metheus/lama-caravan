@@ -178,8 +178,17 @@ CACHE_PANEL = (
     'list: { innerHTML: "" } }; globalThis.__panel = panel; '
     'F({ llamaRemoteEditTitle: { textContent: "" }, "tr-purgeCache": panel.btn, '
     '"tr-purgeCacheNote": panel.note, "tr-purgeCacheStatus": panel.status, "tr-cacheList": panel.list }); ')
+# The form's clearing of machine h1 over a scout that says what it says of the last copies (`rule`), and its answer; the confirm keeps what it was asked with.
+def purge_pin(rule, result):
+    return (CACHE_PANEL + 'st.setTopology({ ...st.topology, nodes: [{ id: "h1", role: "host", modelCache: ' + json.dumps(rule) + ', servers: [] }] }); ' + OPEN_FORM
+            + ' globalThis.__asked = []; globalThis.__stubReturns["dialogs.appConfirm"] = async (words) => { globalThis.__asked.push(words); return true; };'
+            ' globalThis.__fetchReply["/api/topology/client-llama/purge-cache"] = { ok: true, result: ' + json.dumps(result) + ' };')
+
+
+STAYED = [{"name": "c-Q4", "sizeBytes": 4_000_000_000, "pair": "none"}, {"name": "d-Q4", "sizeBytes": 2_500_000_000, "pair": "unknown"}]
 PURGED = "⟦done⟧ " + en("topologyPurgeCacheDone") + ": " + en("topologyPurgeCacheResult", n=3, gb="12.34")
 PURGED_RU = "⟦done⟧ " + ru("topologyPurgeCacheDone") + ": " + ru("topologyPurgeCacheResult", n=3, gb="12.34")
+REFUSED_RU = ru("modelFolderKeepsCopies", why=ru("modelCopiesNone", models="c-Q4"))
 # A stop pressed over the board's own reports, one a step: [what the card uses, MiB, the cell's row, true for the same report read once more];
 # the last one is said again by every later report. The first is what the board holds when the stop is pressed. The answer: at which reading the
 # word "stopping" went, "held" while it is still there. The rows are the scout's: a process has a pid and the moment it began, a start that has
@@ -1466,13 +1475,51 @@ PINS = [
      'sent: calls().filter((c) => c.path.includes("purge-cache")).map((c) => c.body) }; })()',
      json.dumps({"status": PURGED, "note": "kept", "toast": PURGED, "sent": ['{"hostId":"h1"}']}, ensure_ascii=False),
      'positive: after a purge the status line (not the note) says the result in the page\'s words — no «file(s)» and «GB freed» written in the code'),
+    ('purge_window_and_answer_name_what_stays',
+     purge_pin({"keep": 1, "keepsLastCopies": True}, {"removed": 2, "freedBytes": 8_000_000_000, "kept": STAYED})
+     + ' globalThis.__fetchReply["/api/topology/client-llama/list-cache?hostId=h1"] = { ok: true, models: [{ path: "a/c.gguf", sizeBytes: 4000000000 }, { path: "b/d.gguf", sizeBytes: 2500000000 }] };',
+     'await (async () => { await rc.purgeRemoteModelCache(); return { asked: globalThis.__asked, status: __panel.status.innerHTML, toast: toastText(), '
+     'list: ["c.gguf", "d.gguf", "6.50"].map((said) => __panel.list.innerHTML.includes(said)), marked: [...rc.CELL_FORM.cachedModels], purging: rc.CELL_FORM.purging }; })()',
+     json.dumps({"asked": [en("topologyPurgeCacheConfirm", host="h1", last=en("modelLastCopiesStay"))],
+                 "status": "⟦done⟧ " + en("topologyPurgeCacheDone") + ": " + en("topologyPurgeCacheResult", n=2, gb="8.00") + ". "
+                 + en("modelCopiesStayed", why=en("modelCopiesNone", models="c-Q4 (4.00 GB)") + " " + en("modelCopiesUnknown", models="d-Q4 (2.50 GB)")),
+                 "toast": "⟦done⟧ " + en("topologyPurgeCacheDone") + ": " + en("topologyPurgeCacheResult", n=2, gb="8.00") + ". "
+                 + en("modelCopiesStayed", why=en("modelCopiesNone", models="c-Q4 (4.00 GB)") + " " + en("modelCopiesUnknown", models="d-Q4 (2.50 GB)")),
+                 "list": [True, True, True], "marked": ["a/c.gguf", "b/d.gguf"], "purging": False}, ensure_ascii=False),
+     'positive: the window says what becomes of the copies the library lacks; the answer names them by the reason; the list is read again and holds them — it was drawn '
+     'as empty whatever stayed'),
+    ('purge_window_over_a_scout_of_before_promises_nothing',
+     purge_pin({"keep": 1}, {"removed": 3, "freedBytes": 12_340_000_000}),
+     'await (async () => { await rc.purgeRemoteModelCache(); return { asked: globalThis.__asked, status: __panel.status.innerHTML, empty: __panel.list.innerHTML.includes(' + json.dumps(en("cacheEmpty")) + ') }; })()',
+     json.dumps({"asked": [en("topologyPurgeCacheConfirm", host="h1", last=en("modelLastCopiesGo"))], "status": PURGED, "empty": True}, ensure_ascii=False),
+     'negative: a scout that does not say that it keeps the last copies — the window says that it deletes them too; and the list is empty because the scout said so'),
+    ('purge_answer_that_comes_late_is_not_written_over_another_machine',
+     purge_pin({"keep": 1, "keepsLastCopies": True}, {"removed": 1, "freedBytes": 1_000_000_000, "kept": STAYED})
+     + ' const answer = globalThis.__fetchReply["/api/topology/client-llama/purge-cache"];'
+     ' globalThis.__fetchReply["/api/topology/client-llama/purge-cache"] = () => { rc.CELL_FORM.held.hostId = "h2"; __panel.status.innerHTML = "of h2"; __panel.list.innerHTML = "list of h2"; return answer; };',
+     'await (async () => { await rc.purgeRemoteModelCache(); return { status: __panel.status.innerHTML, list: __panel.list.innerHTML, said: toastText().includes("c-Q4"), purging: rc.CELL_FORM.purging, '
+     'lists: calls().filter((c) => c.path.includes("list-cache") && c.path.endsWith("h2")).length }; })()',
+     json.dumps({"status": "of h2", "list": "list of h2", "said": True, "purging": False, "lists": 0}, ensure_ascii=False),
+     'negative: the library is asked first, and by the answer the form may hold a cell of another machine — its panel is left alone, the toast says it'),
+    ('a_list_the_scout_did_not_give_is_no_empty_cache',
+     purge_pin({"keep": 1, "keepsLastCopies": True}, {"removed": 0, "freedBytes": 0, "kept": STAYED})
+     + ' globalThis.__fetchReply["/api/topology/client-llama/list-cache?hostId=h1"] = { ok: false, hostId: "h1", error: "h1 unreachable", models: [] };',
+     'await (async () => { await rc.purgeRemoteModelCache(); return __panel.list.innerHTML; })()',
+     json.dumps(""),
+     'negative: the scout could not say what it holds — the panel is left empty, and does not say that the cache is'),
+    ('cached_models_of_another_machine_are_not_drawn',
+     CACHE_PANEL + 'globalThis.__fetchReply["/api/topology/client-llama/list-cache?hostId=h1"] = () => { rc.CELL_FORM.held.hostId = "h2"; __panel.list.innerHTML = "list of h2"; '
+     'return { ok: true, models: [{ path: "a/x.gguf", sizeBytes: 1000000000 }] }; }; ' + OPEN_FORM,
+     'await (async () => { const { setTimeout: wait } = await import("node:timers/promises"); await wait(60); return [__panel.list.innerHTML, rc.CELL_FORM.cachedModels.size]; })()',
+     json.dumps(["list of h2", 0]),
+     'negative: the list of a machine the form has left is neither drawn nor marked in the form that holds another'),
     ('purge_status_is_cleared_when_the_form_opens',
      CACHE_PANEL + '__panel.status.textContent = "an earlier purge"; ' + OPEN_FORM,
      '__panel.status.textContent',
      json.dumps(""),
      'positive: the result of an earlier purge belongs to the host it ran on: the form that opens next does not show it'),
     ('cache_total_line_is_said_in_the_pages_words',
-     CACHE_PANEL + 'globalThis.__fetchReply["/api/topology/client-llama/list-cache?hostId=h1"] = { models: [{ path: "a/x.gguf", sizeBytes: 1000000000 }, { path: "b/y.gguf", sizeBytes: 2500000000 }] }; ' + OPEN_FORM,
+     CACHE_PANEL + 'globalThis.__fetchReply["/api/topology/client-llama/list-cache?hostId=h1"] = { ok: true, models: [{ path: "a/x.gguf", sizeBytes: 1000000000 }, { path: "b/y.gguf", sizeBytes: 2500000000 }] }; ' + OPEN_FORM,
      'await (async () => { const { setTimeout: wait } = await import("node:timers/promises"); await wait(60); return __panel.list.innerHTML.includes(' + json.dumps(en("cacheTotal", n=2, gb="3.50")) + '); })()',
      json.dumps(True),
      'positive: the cache list\'s total line is the page\'s own words with the count and the size filled in'),
@@ -1482,8 +1529,14 @@ PINS = [
      json.dumps({"status": PURGED_RU, "toast": PURGED_RU}, ensure_ascii=False),
      'positive: on a Russian page the result of a purge is said in Russian — the words of the result are a key of the table, '
      'not English written in the code'),
+    ('purge_refusal_has_no_english_error_prefix',
+     CACHE_PANEL + OPEN_FORM + ' globalThis.__fetchReply["/api/topology/client-llama/purge-cache"] = '
+     '{ __status: 409, key: "modelFolderKeepsCopies", params: { none: "c-Q4" }, error: "the folder stays" };',
+     'await (async () => { ' + IN_RUSSIAN.replace("{BODY}", '(await rc.purgeRemoteModelCache(), [__panel.status.innerHTML, toastText()])') + ' })()',
+     json.dumps(["⟦warn⟧ " + REFUSED_RU, REFUSED_RU], ensure_ascii=False),
+     'both lines show the translated refusal and the model name without the JavaScript error type'),
     ('cache_total_line_is_said_in_russian_on_a_russian_page',
-     CACHE_PANEL + 'globalThis.__fetchReply["/api/topology/client-llama/list-cache?hostId=h1"] = { models: [{ path: "a/x.gguf", sizeBytes: 1000000000 }, { path: "b/y.gguf", sizeBytes: 2500000000 }] }; ',
+     CACHE_PANEL + 'globalThis.__fetchReply["/api/topology/client-llama/list-cache?hostId=h1"] = { ok: true, models: [{ path: "a/x.gguf", sizeBytes: 1000000000 }, { path: "b/y.gguf", sizeBytes: 2500000000 }] }; ',
      'await (async () => { ' + IN_RUSSIAN.replace("{BODY}", '(' + OPEN_FORM.replace("try {", "(() => { try {").replace("catch (e) {}", "catch (e) {} })()") + ', await (await import("node:timers/promises")).setTimeout(60), __panel.list.innerHTML.includes(' + json.dumps(ru("cacheTotal", n=2, gb="3.50"), ensure_ascii=False) + '))') + ' })()',
      json.dumps(True),
      'positive: on a Russian page the total under the list of cached files is said in Russian'),

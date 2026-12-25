@@ -2,7 +2,7 @@
 
 use super::{A, Rig};
 use crate::models::shared::SharedCopy;
-use crate::models::{Fetch, Progress, Wanted};
+use crate::models::{Fetch, Progress};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -75,10 +75,7 @@ fn a_cell_restarted_during_a_shared_copy_gets_its_current_progress_before_it_can
         cell: cell.to_string(),
         use_cache: true,
         label: "part (3/10)".to_string(),
-        hint: None,
-        plan: None,
-        whole: None,
-        wanted: Wanted::default(),
+        ..Fetch::default()
     };
     let (old, joined, first, second) = thread::scope(|scope| {
         let first = scope.spawn(|| rig.models.ensure(A, &request("stopped")));

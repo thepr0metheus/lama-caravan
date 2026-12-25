@@ -64,7 +64,8 @@ fn a_file_is_wanted_exactly_where_the_command_has_its_placeholder() {
 
 #[test]
 fn the_paths_go_where_the_placeholders_stand() {
-    let files = Fetched { model: "/c/m.gguf".to_string(), mmproj: "/c/p.gguf".to_string(), spec: "/c/d.gguf".to_string() };
+    let files =
+        Fetched { model: "/c/m.gguf".to_string(), mmproj: "/c/p.gguf".to_string(), spec: "/c/d.gguf".to_string(), said: vec![] };
     let args = sent(&["-m", SentArgs::MODEL, "--mmproj", SentArgs::PROJECTOR, "--model-draft", SentArgs::DRAFT, "--port", "1"]);
     assert_eq!(
         args.resolved(&files).unwrap(),
@@ -444,7 +445,7 @@ fn a_failed_group_start_cannot_remove_another_assembly_s_copy() {
         name: String::new(),
         runner: String::new(),
     };
-    let fetched = Fetched { model: copy.display().to_string(), mmproj: String::new(), spec: String::new() };
+    let fetched = Fetched { model: copy.display().to_string(), mmproj: String::new(), spec: String::new(), said: vec![] };
     let error = json!({"ok": false, "error": "unexpected end of file"});
     let log = rig.folder.path.join("failed.log");
     assert!(matches!(launch.after_corruption(&fetched, &error, &log), Some(None)));

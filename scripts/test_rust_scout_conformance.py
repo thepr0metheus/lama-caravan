@@ -13,6 +13,7 @@ Run: python3 scripts/test_rust_scout_conformance.py [--write]
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -244,9 +245,11 @@ class FakeController:
         controller = self
 
         class Handler(BaseHTTPRequestHandler):
-            def reply(self, status, payload):
+            def reply(self, status, payload, fields=None):
                 body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
                 self.send_response(status)
+                for key, value in (fields or {}).items():
+                    self.send_header(key, value)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -256,6 +259,15 @@ class FakeController:
                 asked = urllib.parse.parse_qs(parsed.query)
                 if parsed.path == "/api/models/download":
                     name = asked.get("path", [""])[0]
+                    if "copyBytes" in asked or self.headers.get("Range") == "bytes=0-0":
+                        # The library and the scout have separate folders. No probe of the scout's is in this library.
+                        if name not in controller.FILES:
+                            return self.reply(404, {"error": "no such file", "unpaired": "goes-first"})
+                        data = controller.FILES[name]
+                        # All the stand's files fit in one piece.
+                        fields = {"Content-Range": f"bytes 0-0/{len(data)}", "X-Caravan-Source": name,
+                                  "X-Caravan-At-Rest": "yes", "X-Caravan-Pieces": hashlib.sha256(data).hexdigest()}
+                        return self.reply(206, data[:1], fields)
                     if not self.headers.get("Range"):
                         controller.downloads.append(name)
                     return self.reply(200, controller.FILES[name]) if name in controller.FILES else self.reply(404, {"error": "no such file"})
@@ -684,7 +696,12 @@ class Scenario:
         self.record.add("its files", sorted(path.name for path in (self.home / "cache" / "dl").iterdir()))
         self.record.add("what the view says of them", {key: node.get(key) for key in ("modelBytes", "modelPath", "mmprojPath")})
         self.step("purge at a stop", "POST", "/api/llama-node/stop", {"cellId": self.cell_id})
-        self.record.add("what is left", sorted(path.name for path in (self.home / "cache" / "dl").iterdir()) if (self.home / "cache" / "dl").exists() else [])
+        # A stop now returns while the scout is still asking about the copies it can release.
+        deadline = time.monotonic() + 15
+        folder = self.home / "cache" / "dl"
+        while any(path.name != "model.gguf" for path in folder.glob("*")) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.record.add("what is left", sorted(path.name for path in folder.glob("*")))
         self.step("a file the controller lacks", "POST", "/api/llama-node/start", {**payload, "modelPath": "dl/none.gguf"})
         node = self.wait_cell(lambda node: bool(node) and node.get("phase") == "error", "failed")
         self.record.add("its error", node.get("lastError", "").split(":")[0])

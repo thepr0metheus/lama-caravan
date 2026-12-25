@@ -11,7 +11,8 @@
 # What stays, because it is expensive to make and the scout did not own it
 # alone: the llama.cpp build (~/llama.cpp), the model cache
 # (~/llama-model-cache), the engines installed from the controller's /engines
-# (~/engines: each in the folder of its version).
+# (~/engines: each in the folder of its version). And state.json, when a cell
+# may still run: it is the one record of such a cell.
 # The end of the output names each, with the command that removes it.
 #
 # On the controller the machine's node says its scout went silent; remove it
@@ -38,13 +39,14 @@ PORT="${PORT:-8092}"
 # ── 1. stop the cells, through the scout itself ──────────────────────────────
 # With a fleet token configured the scout asks for it; it is read from the
 # config file here and sent as a header, never printed.
+ALL_STOPPED=""
 if ! curl -fsS -o /dev/null "http://127.0.0.1:${PORT}/api/health" 2>/dev/null; then
   warn "the scout does not answer on :${PORT} — its cells, if any, are left as they are"
 elif ! have python3; then
   warn "no python3 here to ask the scout to stop its cells — its cells, if any, are left as they are"
 else
   info "Stopping the scout's cells..."
-  python3 - "$INSTALL_DIR/config.json" "$PORT" <<'PYEOF' || warn "could not stop the cells — see above"
+  if python3 - "$INSTALL_DIR/config.json" "$PORT" <<'PYEOF'
 import json, sys, urllib.request
 path, port = sys.argv[1], sys.argv[2]
 try:
@@ -59,8 +61,15 @@ req = urllib.request.Request(f"http://127.0.0.1:{port}/api/llama-node/stop", dat
 with urllib.request.urlopen(req, timeout=60) as resp:
     body = json.loads(resp.read().decode("utf-8") or "{}")
 results = body.get("results", [body])
-print(f"  stopped: {sum(1 for r in results if r.get('ok'))} of {len(results)}")
+stopped = sum(1 for r in results if r.get("ok"))
+print(f"  stopped: {stopped} of {len(results)}")
+sys.exit(stopped != len(results))
 PYEOF
+  then
+    ALL_STOPPED=yes
+  else
+    warn "not every cell was stopped — see above"
+  fi
 fi
 
 # ── 2. the service ────────────────────────────────────────────────────────────
@@ -84,11 +93,18 @@ if on_linux; then
 fi
 
 # ── 3. the scout's own files ─────────────────────────────────────────────────
-rm -rf "$INSTALL_DIR/config.json" "$INSTALL_DIR/config.tmp" "$INSTALL_DIR/state.json" \
+rm -rf "$INSTALL_DIR/config.json" "$INSTALL_DIR/config.tmp" \
        "$INSTALL_DIR/state.tmp" "$INSTALL_DIR/var" "$INSTALL_DIR/llama-node-configs" \
        "$INSTALL_DIR/caravan-scout.log" "$INSTALL_DIR/caravan-scout.err.log" "$INSTALL_DIR/engine-logs" \
        "$INSTALL_DIR/library-view" "$INSTALL_DIR/cell-logs"
-info "config, state, cell artifacts and logs removed"
+info "config, cell artifacts and logs removed"
+if [[ -n "$ALL_STOPPED" ]]; then
+  # With the copies of it that did not read once (state.json.unread).
+  rm -f "$INSTALL_DIR/state.json" "$INSTALL_DIR/state.json.unread"*
+  info "state removed"
+elif [[ -f "$INSTALL_DIR/state.json" ]]; then
+  warn "state.json stays: it names the cells that may still run here, and a scout installed here again takes them up by it"
+fi
 
 echo ""
 info "━━━ caravan-scout is off this machine ━━━"
@@ -96,6 +112,7 @@ echo "  Left in place — remove what you no longer need:"
 [[ -d "${HOME}/llama.cpp" ]] && echo "    llama.cpp build : rm -rf ~/llama.cpp"
 [[ -d "${HOME}/llama-model-cache" ]] && echo "    model cache     : rm -rf ~/llama-model-cache"
 [[ -d "${HOME}/engines" ]] && echo "    engines         : rm -rf ~/engines"
+[[ -f "$INSTALL_DIR/state.json" ]] && echo "    record of cells : rm $INSTALL_DIR/state.json"
 echo ""
 # Last, for this script stands inside it.
 rm -rf "$INSTALL_DIR/releases" "$INSTALL_DIR/current"

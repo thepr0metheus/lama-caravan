@@ -32,9 +32,6 @@ impl GroupCopies {
 
     /// What a page says a machine's refusal by, read off the body it answered with. `None` of any other refusal, and of one of a scout of before.
     pub fn said(refusal: &Value) -> Option<Said> {
-        let named = refusal.get("key")?.as_str()?;
-        let key = Self::KEYS.into_iter().find(|key| *key == named)?;
-        let params = refusal.get("params")?.as_object()?.iter();
-        Some(Said { key, params: params.filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_string()))).collect() })
+        Said::read(refusal, &Self::KEYS)
     }
 }

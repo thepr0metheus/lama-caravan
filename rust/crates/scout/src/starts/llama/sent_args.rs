@@ -11,6 +11,8 @@ pub(crate) struct Fetched {
     pub(crate) model: String,
     pub(crate) mmproj: String,
     pub(crate) spec: String,
+    /// What a person is to read of them first in the log of the run.
+    pub(crate) said: Vec<String>,
 }
 
 /// The `args` of a start's payload: everything after the binary, with a placeholder where a path of this machine goes (variant 2: the controller is the single command builder). Which of a cell's files

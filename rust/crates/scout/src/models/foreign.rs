@@ -5,6 +5,7 @@ use crate::errors::AppError;
 use crate::log::{Log, Thousands};
 use crate::models::fetcher::ModelFetcher;
 use crate::models::files::{Resolved, Walk};
+use crate::models::folder::Built;
 use crate::models::keeper::CacheKeeper;
 use rules::Coerce;
 use serde_json::{Value, json};
@@ -44,25 +45,36 @@ impl CacheKeeper {
         found
     }
 
-    /// Deletes the foreign files: only when the figure the operator was shown is still the figure (409 otherwise: something came or went since he looked), and never what a cell holds or is starting on.
+    /// The foreign files, when they are as many bytes as the operator was shown (409 otherwise: something came or went since then).
+    fn foreign_as_shown(&self, expect: i64) -> Result<Vec<(PathBuf, u64)>, AppError> {
+        let found = self.foreign_files();
+        let total: u64 = found.iter().map(|(_, size)| *size).sum();
+        if u64::try_from(expect).ok() == Some(total) {
+            return Ok(found);
+        }
+        Err(AppError::with_status(
+            format!(
+                "the cache changed since it was shown: {} bytes of files this scout did not download, not {} — nothing was deleted",
+                Thousands::of(total as i64),
+                Thousands::of(expect)
+            ),
+            409,
+        ))
+    }
+
+    /// Deletes the foreign files: only when the figure the operator was shown is still the figure, never what a cell holds or is starting on, and never in a folder of the library: there they are the
+    /// models themselves, and a press of this button once was all it took to delete them (409).
     pub fn delete_foreign(&self, expect_bytes: Option<&Value>) -> Result<Value, AppError> {
         self.models.relocation.refuse_while_moving()?;
         let expect = expect_bytes
             .and_then(Coerce::int)
             .ok_or_else(|| AppError::new("expectBytes is required: the size the operator was shown"))?;
-        let found = self.foreign_files();
-        let total: u64 = found.iter().map(|(_, size)| *size).sum();
-        if u64::try_from(expect).ok() != Some(total) {
-            return Err(AppError::with_status(
-                format!(
-                    "the cache changed since it was shown: {} bytes of files this scout did not download, not {} — nothing was deleted",
-                    Thousands::of(total as i64),
-                    Thousands::of(expect)
-                ),
-                409,
-            ));
+        // Asked before the lock, and only when there is something to delete.
+        if !self.foreign_as_shown(expect)?.is_empty() {
+            self.models.refuse_to_clear_a_library()?;
         }
         let _one_at_a_time = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = self.foreign_as_shown(expect)?;
         let protected = self.protected();
         let (mut removed, mut freed) = (0u64, 0u64);
         for (path, size) in &found {
@@ -128,7 +140,7 @@ impl CacheKeeper {
                 let rel = rel.to_string_lossy().into_owned();
                 if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
                     // A folder brought as a model answers by its own name and is not walked into: its files carry no name a cell would use.
-                    if path.join(ModelFetcher::FOLDER_MARK).is_file() {
+                    if matches!(ModelFetcher::built_by(&path), Built::Whole(_)) {
                         found.insert(rel);
                     } else {
                         todo.push(path);

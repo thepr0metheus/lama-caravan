@@ -286,6 +286,28 @@ impl<'app> StoreRegistry<'app> {
         if Locations::usable(StoreStatus::judge(store, &look, 0).state) { FileTrace::of(&look) } else { FileTrace::Unknown }
     }
 
+    /// Whether the file `name`, which a machine put into its folder of copies for a moment, lies anywhere in `store`. `None`: the store does not say. A library that did not answer when it was last looked
+    /// at is not waited for.
+    pub fn sees(&self, store: &ModelStore, name: &str) -> Option<bool> {
+        let is_silent = |(path, status, _): &(String, StoreStatus, f64)| *path == store.path && !Locations::usable(status.state);
+        if !store.builtin && self.cache().get(&store.id).is_some_and(is_silent) {
+            return None;
+        }
+        let look = self.memory().probe.sees(&store.path, name);
+        look.get("sees").and_then(Value::as_bool).filter(|_| Locations::usable(StoreStatus::judge(store, &look, 0).state))
+    }
+
+    /// Whether every one of them answered when it was last looked at, and was listed to its end: a file that is found in none of them then is in none.
+    pub fn all_were_read(&self) -> bool {
+        let stores = self.stores();
+        let cache = self.cache();
+        let is_whole = |status: &StoreStatus| {
+            Locations::usable(status.state)
+                && ["entriesMore", "dirsMore"].iter().all(|more| Coerce::i64_or_zero(status.measured.get(*more)) == 0)
+        };
+        stores.iter().all(|store| cache.get(&store.id).is_some_and(|(path, status, _)| *path == store.path && is_whole(status)))
+    }
+
     /// Measures what is stale on a thread of its own: one at a time.
     fn refresh_behind(&self) {
         let now = self.app.now();

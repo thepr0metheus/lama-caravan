@@ -3,11 +3,12 @@
 use super::fetcher::ModelFetcher;
 use super::files::Resolved;
 use super::keeper::CacheKeeper;
+use super::last_copy::{Pair, Round};
 use super::leaving::Aside;
 use super::uses::ModelUses;
 use crate::errors::AppError;
 use crate::state::ScoutState;
-use rules::StorePath;
+use rules::{KeptCopies, StorePath};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
@@ -67,6 +68,9 @@ struct CachedQuant {
 }
 
 impl CacheKeeper {
+    /// How long the library is asked about the quant of a window, in seconds: a person waits for it to open.
+    const WINDOW_ASKS: f64 = 5.0;
+
     /// Stable relative group names; the library is model / author / quant / files. Older, shallower layouts keep their parent as a group.
     fn quant_name(relative: &Path) -> Option<String> {
         let parts: Vec<_> = relative.components().collect();
@@ -167,6 +171,21 @@ impl CacheKeeper {
         self.cells.called(&ids)
     }
 
+    fn no_such_quant() -> AppError {
+        AppError::with_status("this quant is no longer in the cache; refresh it", 409)
+    }
+
+    /// What the library has for the quant `name`, by the worst of its files, for the window that is about to delete it: `{name, pair}`, the words of `KeptCopies`.
+    /// The last copy of a model goes by a person's word, and they are told first that it is the last. `pair` is null where nothing of it came whole: there is no
+    /// copy to lose.
+    pub fn pair_of_quant(&self, name: &str) -> Result<Value, AppError> {
+        let quant = self.quant_files().remove(name).ok_or_else(Self::no_such_quant)?;
+        let copies: Vec<PathBuf> = quant.files.into_iter().filter(|file| ModelFetcher::holds_a_model(file)).collect();
+        let pairs = Round::new(&self.models, Self::WINDOW_ASKS, &|| true).pairs(copies.clone());
+        let pair = copies.iter().map(|copy| pairs.of(&self.models, copy)).max();
+        Ok(json!({"name": name, KeptCopies::PAIR: pair.map(Pair::word)}))
+    }
+
     /// Delete exactly the quant and file snapshot the operator confirmed. Rechecked on the machine; live readers, a start bringing this very
     /// quant, stale snapshots and arbitrary paths are refused. A start bringing a DIFFERENT model does not refuse this one (issue #261): the
     /// guard is per quant — the files a live cell holds or brings — and not a blanket over every start on the machine.
@@ -178,7 +197,7 @@ impl CacheKeeper {
             .work_inventory()
             .into_iter()
             .find(|row| row.get("name").and_then(Value::as_str) == Some(name))
-            .ok_or_else(|| AppError::with_status("this quant is no longer in the cache; refresh it", 409))?;
+            .ok_or_else(Self::no_such_quant)?;
         if row.get("held") == Some(&Value::Bool(true)) {
             return Err(AppError::with_status(
                 "this quant belongs to an on-demand group; remove its assemblies from the group first",

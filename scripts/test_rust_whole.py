@@ -530,7 +530,7 @@ class Whole:
         self.check.that(until(portless, 15), f"a stopped cell still holds a port on the board: {self.boards_cell()}")
 
     def cache_turned_off(self):
-        """The cache turned off from the board: the copies go, a model is read where the library lies on the machine, and one that is not there is refused, not brought."""
+        """The cache turned off from the board: a fresh copy stays, a model is read where the library lies on the machine, and one that is not there is refused, not brought."""
         where = {"hostId": self.host}
         said = lambda: (self.ask("POST", "/api/topology/client-llama/cache-keep", {**where, "keep": 1})[1].get("modelCache") or {})  # noqa: E731
         self.check.that(said().get("off") is False, f"a scout that can says so: {said()}")
@@ -541,11 +541,18 @@ class Whole:
         self.check.that(status == 502 and "must be a folder" in str(answer), f"a library that is not there: {status} {answer}")
         self.check.that(copied.exists() and said().get("off") is False, "a refusal changed something")
         (library / MODEL).parent.mkdir(parents=True)
-        (library / MODEL).write_bytes((self.caravan.base / "data" / "models" / MODEL).read_bytes())
+        original = self.caravan.base / "data" / "models" / MODEL
+        (library / MODEL).write_bytes(original.read_bytes())
+        # Backdating the file changes ctime now. The controller checks both clocks. The scout scenario
+        # exercises the other case, a controller that confirms the file has been at rest for ten minutes.
+        old = time.time() - 11 * 60
+        os.utime(original, (old, old))
         status, answer, _ = self.ask("POST", "/api/topology/client-llama/cache-off", {**where, "off": True, "library": str(library)})
         self.check.that(status == 200 and answer.get("result", {}).get("off") is True, f"turning it off: {status} {answer}")
         self.check.that((answer.get("modelCache") or {}).get("library") == str(library), f"the board does not read the library: {answer.get('modelCache')}")
-        self.check.that(not copied.exists(), "the copy stayed after the cache was turned off")
+        self.fresh_copy(copied, answer)
+        # Start with no copy to prove the assembly reads the mounted library.
+        copied.unlink(missing_ok=True)
         start = self.start_direct("a start with the cache off")
         self.check.that(self.ran(), f"it did not run: {self.scouts_cell()}")
         self.check.that(not copied.exists(), "the cache is off, and the model was copied here")
@@ -567,8 +574,13 @@ class Whole:
         status, answer, _ = self.ask("POST", "/api/topology/client-llama/cache-off", {**where, "off": False, "library": str(other)})
         self.check.that(status == 200 and (answer.get("modelCache") or {}).get("library") == str(other) and (answer.get("modelCache") or {}).get("off") is False, f"the library named with the cache on: {status} {answer}")
 
+    def fresh_copy(self, copied, answer):
+        kept = answer.get("result", {}).get("kept", [])
+        self.check.that(copied.is_file() and copied.read_bytes() == MODEL_BYTES and any(row.get("pair") == "written" for row in kept),
+                        f"the copy of a file just written must stay: {answer}")
+
     def cache_cleared(self):
-        """Clear from the board: what the scout brought goes, what the library has stays."""
+        """A running cell holds its copy. After the stop the file's age keeps it."""
         self.start_direct("a start with the cache on again")
         self.check.that(self.ran(), f"it did not run: {self.scouts_cell()}")
         copied = self.scout.cache / MODEL
@@ -578,14 +590,16 @@ class Whole:
         self.stop_direct()
         self.check.that(until(lambda: not listening(self.cell), 15), "it still holds the port")
         status, answer, _ = self.ask("POST", "/api/topology/client-llama/cache-clear", {"hostId": self.host})
-        self.check.that(status == 200 and not copied.exists() and answer.get("result", {}).get("removed", 0) >= 1, f"the clearing: {status} {answer}")
+        self.check.that(status == 200, f"the clearing: {status} {answer}")
+        self.fresh_copy(copied, answer)
         self.check.that((self.caravan.base / "data" / "models" / MODEL).exists(), "the library's file went with the copy")
 
     def through_the_controller(self):
         """The cache off by the long way, which is the default (the owner, 2026-11-02): no folder is mounted on the machine, nothing lands on its disk, and a program reads the controller's bytes from a file that is on no disk. Only where the machine has FUSE: elsewhere the step says it was not tried."""
         where = {"hostId": self.host}
         copied = self.scout.cache / MODEL
-        self.check.that(not copied.exists(), "the clearing left the copy")
+        # The controller's file is fresh. Set the protected copy aside for this start.
+        copied.unlink(missing_ok=True)
         said = self.ask("POST", "/api/topology/client-llama/cache-keep", {**where, "keep": 1})[1].get("modelCache") or {}
         if not said.get("canThrough"):
             self.check.say("rust whole: no FUSE on this machine, the way through the controller was not tried")

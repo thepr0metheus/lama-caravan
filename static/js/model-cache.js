@@ -6,6 +6,7 @@ import { RackGauge } from "./rack-gauge.js";
 import { CaravanIcon } from "./caravan-icons.js";
 import { appConfirm, appConfirmChoice, appConfirmFields, appPrompt } from "./dialogs.js";
 import { t } from "./i18n.js";
+import { LastCopy } from "./last-copy.js";
 import { LibraryFolder } from "./library-folder.js";
 import { topology, ui } from "./state.js";
 import { api, escapeHtml, fmtGb, fmtSpace, toast } from "./utils.js";
@@ -474,10 +475,10 @@ export class ModelCacheLine {
 
   /** What the files of the folder a move leaves become: "move" — they go with it — or "delete"; null when the operator stepped back. Asked only when there is something there: an empty
    *  folder has nothing to carry, and is asked nothing. */
-  static async carry({ title, detail, size, confirmLabel, line }) {
+  static async carry({ title, detail, size, confirmLabel, line, facts = line?.facts }) {
     if (line?.shared && !Number.isSafeInteger(size)) { toast(t("diskPartial")); return null; }
     if (!(size > 0)) return "delete";
-    return appConfirmChoice(t("modelDiskCarryQuestion", { size: line ? line.size(size) : MachineSize.pageBytes(size) }), {
+    return appConfirmChoice(t("modelDiskCarryQuestion", { size: line ? line.size(size) : MachineSize.pageBytes(size), last: LastCopy.before(facts, "modelLastCopiesKeepOld") }), {
       title, detail, confirmLabel, choice: "move", choiceLabel: t("modelDiskCarryWhat"),
       choices: [{ value: "move", label: t("modelDiskCarryMove") }, { value: "delete", label: t("modelDiskCarryDelete") }],
     });
@@ -507,7 +508,8 @@ export class ModelCacheLine {
   static async removeFolder(hostId, refresh) {
     const line = ModelCacheLine.of(ModelCacheLine.nodeOf(hostId));
     if (!line.cacheChosen) return;
-    const asked = await appConfirm(t("modelDiskCacheRemoveConfirm", { host: line.name, folder: line.folder, dir: line.ownFolder || "?", size: line.size(line.heldBytes) }),
+    const asked = await appConfirm(t("modelDiskCacheRemoveConfirm", { host: line.name, folder: line.folder, dir: line.ownFolder || "?", size: line.size(line.heldBytes),
+                                                                      last: LastCopy.before(line.facts, "modelLastCopiesKeepFolder") }),
       { title: t("modelDiskCacheRemoveTitle"), confirmLabel: t("modelDiskRemove") });
     if (!asked) return;
     await ModelCacheLine.sendFolder(line, "/api/topology/client-llama/cache-dir", { hostId, path: "", how: "delete" }, t("modelCacheMoved", { host: line.name, dir: line.ownFolder || "?" }), refresh);
@@ -531,7 +533,7 @@ export class ModelCacheLine {
   static async removeWork(hostId, refresh) {
     const line = ModelCacheLine.of(ModelCacheLine.nodeOf(hostId));
     if (!line.work?.chosen) return;
-    const asked = await appConfirm(t("modelDiskWorkRemoveConfirm", { host: line.name, folder: line.work.dir, size: line.size(line.workBytes) }),
+    const asked = await appConfirm(t("modelDiskWorkRemoveConfirm", { host: line.name, folder: line.work.dir, size: line.size(line.workBytes), last: LastCopy.before(line.facts, "modelLastCopiesKeepFolder") }),
       { title: t("modelDiskWorkRemoveTitle"), confirmLabel: t("modelDiskRemove") });
     if (!asked) return;
     await ModelCacheLine.sendFolder(line, "/api/topology/client-llama/cache-work", { hostId, path: "", how: "delete" }, t("modelDiskWorkRemoved", { host: line.name }), refresh);
@@ -551,29 +553,26 @@ export class ModelCacheLine {
     await ModelCacheLine.sendFolder(line, "/api/topology/client-llama/engine-data", { hostId, dirs }, t("modelDiskEngineDataSet", { host: line.name }), refresh);
   }
 
-  /** A folder's change sent, what the scout did said, the page drawn again; a refusal said in the scout's words. */
+  /** A folder's change sent, what the scout did said, with the files of the library that stay in the folder it left, the page drawn again; a refusal said in the page's words
+   *  — a folder that keeps the last copies of models — or in the scout's. */
   static async sendFolder(line, path, body, done, refresh) {
     try {
-      const answer = await api(path, { method: "POST", body: JSON.stringify(body) });
-      toast(ModelCacheLine.changedWords(answer?.result || {}, done, line));
-    } catch (err) {
-      toast(err.message);
-    }
+      const result = (await api(path, { method: "POST", body: JSON.stringify(body) }))?.result || {};
+      LastCopy.say(ModelCacheLine.changedWords(result, done, line), result, (bytes) => line.size(bytes));
+    } catch (err) { toast(err.message); }
     await refresh();
   }
 
-  /** "Clear" was pressed: ask, naming how much goes and that the library keeps the models, and delete only after a yes. */
+  /** "Clear" was pressed: ask, naming how much goes and what becomes of the copies the library lacks, delete only after a yes, and name what stayed. */
   static async clear(hostId, refresh) {
     const line = ModelCacheLine.of(ModelCacheLine.nodeOf(hostId));
-    const asked = await appConfirm(t("modelCacheClearConfirm", { host: line.name, size: line.size(line.heldBytes) }),
+    const asked = await appConfirm(t("modelCacheClearConfirm", { host: line.name, size: line.size(line.heldBytes), last: LastCopy.before(line.facts, "modelLastCopiesStay") }),
       { title: t("modelCacheClearTitle"), confirmLabel: t("modelCacheClear") });
     if (!asked) return;
     try {
-      const answer = await api("/api/topology/client-llama/cache-clear", { method: "POST", body: JSON.stringify({ hostId }) });
-      toast(ModelCacheLine.freedWords(answer?.result, line));
-    } catch (err) {
-      toast(err.message);
-    }
+      const result = (await api("/api/topology/client-llama/cache-clear", { method: "POST", body: JSON.stringify({ hostId }) }))?.result;
+      LastCopy.say(ModelCacheLine.freedWords(result, line), result, (bytes) => line.size(bytes));
+    } catch (err) { toast(err.message); }
     await refresh();
   }
 
@@ -585,7 +584,7 @@ export class ModelCacheLine {
     const named = line.canThrough ? { path: "", seen: null } : await ModelCacheLine.libraryFor(line);
     if (!named) return;
     const library = named.path;
-    const costs = t(library ? "modelCacheOffConfirm" : "modelCacheOffConfirmThrough", { host: line.name, size: line.size(line.heldBytes) });
+    const costs = t(library ? "modelCacheOffConfirm" : "modelCacheOffConfirmThrough", { host: line.name, size: line.size(line.heldBytes), last: LastCopy.before(line.facts, "modelLastCopiesStay") });
     const asked = await appConfirm(named.seen ? `${named.seen.words}\n\n${costs}` : costs,
       { title: t("modelCacheOffTitle"), ...(library ? { detail: library } : {}), confirmLabel: t("modelCacheTurnOff") });
     if (!asked) return;
@@ -593,10 +592,8 @@ export class ModelCacheLine {
       const answer = await api("/api/topology/client-llama/cache-off", { method: "POST", body: JSON.stringify({ hostId, off: true, library }) });
       const result = answer?.result || {};
       const said = library ? t("modelCacheIsOff", { host: line.name, library: result.library || library }) : t("modelCacheIsOffThrough", { host: line.name });
-      toast(`${said} · ${ModelCacheLine.freedWords(result, line)}`);
-    } catch (err) {
-      toast(err.message);
-    }
+      LastCopy.say(`${said} · ${ModelCacheLine.freedWords(result, line)}`, result, (bytes) => line.size(bytes));
+    } catch (err) { toast(err.message); }
     await refresh();
   }
 
@@ -671,7 +668,7 @@ export class ModelCacheLine {
     }
     const moves = !!answer.dir && answer.dir !== line.folder;
     const how = moves
-      ? await ModelCacheLine.carry({ title: t("modelCacheDirTitle"), detail: `${line.folder} → ${answer.dir}`, size: line.heldBytes ?? 0, confirmLabel: t("modelCacheDirMove") })
+      ? await ModelCacheLine.carry({ facts: line.facts, title: t("modelCacheDirTitle"), detail: `${line.folder} → ${answer.dir}`, size: line.heldBytes ?? 0, confirmLabel: t("modelCacheDirMove") })
       : null;
     if (moves && !how) return;
     const send = (path, body) => api(path, { method: "POST", body: JSON.stringify({ hostId, ...body }) });
@@ -681,9 +678,7 @@ export class ModelCacheLine {
       await send("/api/topology/client-llama/cache-off", { off: false });
       const on = t("modelCacheIsOn", { host: line.name });
       toast(moved ? ModelCacheLine.changedWords(moved, on) : on);
-    } catch (err) {
-      toast(err.message);
-    }
+    } catch (err) { toast(err.message); }
     await refresh();
   }
 
@@ -701,19 +696,19 @@ export class ModelCacheLine {
       const answer = await api("/api/topology/client-llama/cache-delete-foreign",
         { method: "POST", body: JSON.stringify({ hostId, expectBytes: foreign.bytes }) });
       toast(ModelCacheLine.freedWords(answer?.result, line));
-    } catch (err) {
-      toast(err.message);
-    }
+    } catch (err) { toast(err.message); }
     await refresh();
   }
 
-  /** A quant's exact snapshot is confirmed; the scout checks it again before any file goes. */
+  /** A quant's exact snapshot is confirmed; the scout checks it again before any file goes. The window says first what the library has of it: a person may delete the last copy of a model, but not
+   *  without knowing it. */
   static async deleteWorkQuant(hostId, name, refresh) {
     const line = ModelCacheLine.of(ModelCacheLine.nodeOf(hostId));
     const row = line.workInventory?.find((item) => item.name === name);
     if (!line.canDelete(row)) return;
     const snapshot = JSON.stringify([line.work.dir, line.work.disk?.mount, line.work.disk?.device, row]);
-    const asked = await appConfirm(t("cacheQuantDeleteConfirm", { name, size: line.size(row.bytes) }),
+    const last = LastCopy.ofOne(await LastCopy.look(hostId, name), LastCopy.elsewhere(topology?.nodes, hostId, row));
+    const asked = await appConfirm(t("cacheQuantDeleteConfirm", { name, size: line.size(row.bytes), last }).trim(),
       { title: t("cacheQuantDeleteTitle"), detail: row.files.join("\n"), confirmLabel: t("deleteAction") });
     if (!asked) return;
     const now = ModelCacheLine.of(ModelCacheLine.nodeOf(hostId));
@@ -749,7 +744,9 @@ export class ModelCacheLine {
         const button = event.target.closest?.("[data-work-quant-delete]");
         if (!button || button.disabled) return;
         event.stopPropagation();
-        ModelCacheLine.deleteWorkQuant(list.dataset.workInventory, button.dataset.workQuantDelete, refresh);
+        // The library is asked before the window opens: a second press meanwhile would open a second one.
+        button.disabled = true;
+        ModelCacheLine.deleteWorkQuant(list.dataset.workInventory, button.dataset.workQuantDelete, refresh).finally(() => { button.disabled = false; });
       };
     });
     root?.querySelectorAll("[data-cache-keep]").forEach((box) => {

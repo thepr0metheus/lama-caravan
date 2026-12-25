@@ -2458,6 +2458,47 @@ value, the example placeholder, `needed` and `check` of the dialog's gate; it re
 - Owns: nothing mutable.
 - Key exports: `LibraryFolder`.
 
+## last-copy.js
+
+`LastCopy` — what a page says of the last copy of a model, before copies are deleted on a machine and after. The windows used to promise that the
+library keeps the models; it was said over copies no library had. A scout of 2.82 deletes by itself only what the library has and says so in its
+report, `modelCache.keepsLastCopies` (docs/backend-admin.md, «What a scout deletes by itself»). `before(facts, key)` is the one sentence of a window:
+`key` where the scout says that word, else that this scout is an old one and does not check — a page promises nothing a scout did not. The four
+sentences differ, for what happens differs: a clearing and the cache turned off leave such copies on the disk (`modelLastCopiesStay`), a folder is
+refused whole (`modelLastCopiesKeepFolder`, and `modelLastCopiesKeepOld` where the files may go along).
+
+After the press the names come in the answer. `stayed(result, size)` lists `kept` by its reason (copy-reasons.js), eight names at the most for each,
+each with its size as the caller writes sizes; `after` puts them after the line of the clearing, `say` in the toast. A refusal needs nothing of its own:
+`api()` says it by its key (utils.js `refusalSaid`), and the page shows that message. Three keys belong here: the folder that keeps such copies
+(`modelFolderKeepsCopies`), a folder that is the library's own (`modelFolderIsLibrary`), and one nobody could tell this of (`modelFolderUnasked`).
+
+A person may delete the last copy of a model, for they name it, and the window says what it is before the press. `look(hostId, name)` asks the machine what the
+library has of it (`GET /api/topology/client-llama/cache-work-pair`): `there`, one of the reasons a copy stays for, or null when nothing of the copy came whole. A scout of before and
+a machine that does not answer are `unknown`, never `there`. The page's own list of the library is not asked: it leaves out tables, notes and a library that is off, and
+would call a copy the last one that is not. `elsewhere(nodes, hostId, row)` names another machine only when its SSD cache reports a complete model of the same name
+with exactly the same files and both reports give the same size for each file in `fileFacts`. The ordinary model cache lists paths without sizes, even on this
+machine. A matching name or path without a confirmed copy gives `null`, so `ofOne(pair, places)` warns that this may be the last copy. It says this is the last
+known copy only when the library lacks it (`none`, `itself`, `other`) and no other place reported a matching name or path.
+
+Pinned by `test_js_last_copy.py`; the windows by `test_js_model_cache.py`, `test_js_model_disk.py` and `test_js_remote_cells.py`.
+
+- Owns: nothing mutable.
+- Key exports: `LastCopy`.
+
+## copy-reasons.js
+
+`CopyReasons` — why a copy of a model stays on a machine, in the reader's language: a sentence for each word a machine says it by (`rules/src/kept_copies.rs`),
+the worst first: `none` (the library has no such file), `itself` (it is the library's own file), `other` (another file has its name there, or a part of it),
+`written` (the file there was written less than ten minutes ago), `unknown` (the caravan could not find out). `KEYS` gives the key of each, `word(pair)` the word
+as this page knows it — one it does not know is `unknown` — and `said(names, t)` the sentences for the words that have names.
+
+Two places read them: the line after a clearing (last-copy.js), and the refusal to leave a folder. Its params are those words with their names, and i18n.js
+`errorWords` puts the sentences into `{why}` of `modelFolderKeepsCopies`; a refusal whose words are all new to this page is shown in the machine's own. So the
+module imports nothing: i18n.js reads it, and hands it `t`. The words are held to the rules by `test_js_last_copy.py`, which reads them out of the Rust source.
+
+- Owns: nothing mutable.
+- Key exports: `CopyReasons`.
+
 ## voice-talk.js
 
 The voice window (1.3.606): talk to a running cell by voice or by text from its card. `TalkCell` is
@@ -3804,7 +3845,7 @@ reader, one reading for both cards.
   and sends the size the window named (`expectBytes`, taken before the window opened): the scout deletes
   only if the files are still that size. A machine whose scout reports no `modelCache` (older than 2.34)
   has no such line. A scout that says `off` (the owner, 2026-11-02: clear it, and turn it off) gets two more buttons: **Clear** (`node-cache-clear`,
-  while the cache holds something; the window names how much goes, then `.../cache-clear`) and **Turn off…** (`node-cache-off`; issue #119: a machine that
+  while the cache holds something; the window names how much goes and what becomes of the copies the library lacks, then `.../cache-clear`, and the toast names what stayed: last-copy.js) and **Turn off…** (`node-cache-off`; issue #119: a machine that
   cannot read a model through the controller and knows no library is told so first, and only «Name the folder…» goes on; then where the library lies on that
   machine — `library-folder.js`: a library the machine knows stands in the box as a value, the placeholder is an example for its system, Next is off while
   the box is empty — looked at by its scout (`.../cache-library`) before a window that says what the scout found, what a start will cost and what goes,
@@ -3873,7 +3914,8 @@ reader, one reading for both cards.
   refuse_without_work`); `node-cache-work-set` chooses or changes it, `node-cache-work-remove` and `node-cache-dir-remove`
   remove a chosen folder. A change asks first the folder, then — when the old folder holds something — whether the files
   go with it or are deleted (`appConfirmChoice`); the actions live in `ModelCacheLine` (moveFolder, removeFolder,
-  chooseWork, removeWork), so the board's card asks the same. A move under way (`node-cache-moving`) and the words of one
+  chooseWork, removeWork), so the board's card asks the same. Where files are to be deleted the window says that a copy the library lacks keeps the folder,
+  and the refusal names it (last-copy.js). A move under way (`node-cache-moving`) and the words of one
   that failed (`node-cache-move-error`) come from the scout's report; the bar and a move's progress are patched in place
   (`ModelDisk.patch`, from the render's live patch), never redrawn. The SSD cache is a shelf of its own (the owner,
   2026-11-03: the engines' models stay there after a stop, up to a limit he changes): its row says what its models take, with
@@ -4712,7 +4754,9 @@ with it. It has no known exception now. The model-cache panel was the last: its 
 parts with keys (the words before the path, `<code>`, the words after) and what `purgeRemoteModelCache`
 writes goes to a status line of its own (`tr-purgeCacheStatus`, cleared when the form opens), so the
 note is never rewritten and every number is said by a key with `{n}` and `{gb}` (`topologyPurgeCacheResult`,
-`cacheTotal`).
+`cacheTotal`). What stays is named there and in the toast (last-copy.js), and the list of copies is read again after the
+clearing (`listRemoteCache`), as when the form opens: it was drawn as empty whatever stayed. The machine asks the library
+first, for up to half a minute, so an answer that comes when the form holds a cell of another machine writes nothing there.
 
 An optional toggle (`optionalToggleFields`) reads back as stated only while it is marked in
 `dirtyOptionalToggles` (form.js `readConfigForm`); since 1.3.625 the config that fills the form sets

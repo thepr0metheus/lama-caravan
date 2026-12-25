@@ -40,7 +40,25 @@ impl<'app> StoreRegistry<'app> {
         let new_id = format!("lib-{}", bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
         let base = root.rsplit('/').next().filter(|word| !word.is_empty()).unwrap_or(&root).to_string();
         let label = if Coerce::strip(name).is_empty() { base } else { Coerce::strip(name).to_string() };
-        let answer = self.memory().probe.claim(&root, &new_id, &label, force);
+        let answer = self.claimed(&root, &new_id, &label, force)?;
+        let mark = answer.get("marker").cloned().unwrap_or_else(|| json!({}));
+        let store_id = if Coerce::truthy(mark.get("id")) { Coerce::text(mark.get("id")) } else { new_id };
+        let mut rows = self.saved();
+        if rows.iter().any(|row| Coerce::str_of(row.get("id")) == store_id) {
+            return Err(StoreRefused::refused(format!("this library is already on the list (id {store_id})"), "duplicate", 409));
+        }
+        let name = if Coerce::truthy(mark.get("name")) { Coerce::text(mark.get("name")) } else { label };
+        rows.push(json!({"id": store_id, "name": name, "path": root}));
+        self.put_saved(rows);
+        self.cache().remove(&store_id);
+        let mut out = ModelStore { id: store_id, name, path: root, role: "library", builtin: false }.to_json();
+        out.insert("adopted".to_string(), json!(Coerce::truthy(answer.get("adopted"))));
+        Ok(Value::Object(out))
+    }
+
+    /// The folder `root` marked as a library, or found marked: what the probe answered; or why it is none.
+    fn claimed(&self, root: &str, new_id: &str, label: &str, force: bool) -> Result<Value, StoreRefused> {
+        let answer = self.memory().probe.claim(root, new_id, label, force);
         let error_of = |answer: &Value, otherwise: &str| {
             if Coerce::truthy(answer.get("error")) { Coerce::text(answer.get("error")) } else { otherwise.to_string() }
         };
@@ -55,37 +73,30 @@ impl<'app> StoreRegistry<'app> {
             return Err(StoreRefused::refused(format!("no directory at {root}"), "missing", 404));
         }
         match Coerce::text(answer.get("refused")).as_str() {
-            "" => {}
-            "not-a-mount" => {
-                return Err(StoreRefused::refused(
+            "" => Ok(answer),
+            "not-a-mount" => Err(StoreRefused::refused(
+                format!(
+                    "{root} is not a mount point and carries no library mark: if the share did not mount, this is an empty local folder, and marking it would make the local disk pose as the library"
+                ),
+                "not-a-mount",
+                409,
+            )),
+            "copies" => {
+                let folder = Coerce::text(answer.get("folder"));
+                Err(StoreRefused::refused(
                     format!(
-                        "{root} is not a mount point and carries no library mark: if the share did not mount, this is an empty local folder, and marking it would make the local disk pose as the library"
+                        "{root} is no library: a machine keeps its copies of models in {folder}, and would delete the library's files as copies. Choose another folder for the copies on that machine first"
                     ),
-                    "not-a-mount",
+                    "copies",
                     409,
-                ));
+                ))
             }
-            refused => {
-                return Err(StoreRefused::refused(
-                    format!("cannot write the library mark into {root}: {}", error_of(&answer, refused)),
-                    refused,
-                    409,
-                ));
-            }
+            refused => Err(StoreRefused::refused(
+                format!("cannot write the library mark into {root}: {}", error_of(&answer, refused)),
+                refused,
+                409,
+            )),
         }
-        let mark = answer.get("marker").cloned().unwrap_or_else(|| json!({}));
-        let store_id = if Coerce::truthy(mark.get("id")) { Coerce::text(mark.get("id")) } else { new_id };
-        let mut rows = self.saved();
-        if rows.iter().any(|row| Coerce::str_of(row.get("id")) == store_id) {
-            return Err(StoreRefused::refused(format!("this library is already on the list (id {store_id})"), "duplicate", 409));
-        }
-        let name = if Coerce::truthy(mark.get("name")) { Coerce::text(mark.get("name")) } else { label };
-        rows.push(json!({"id": store_id, "name": name, "path": root}));
-        self.put_saved(rows);
-        self.cache().remove(&store_id);
-        let mut out = ModelStore { id: store_id, name, path: root, role: "library", builtin: false }.to_json();
-        out.insert("adopted".to_string(), json!(Coerce::truthy(answer.get("adopted"))));
-        Ok(Value::Object(out))
     }
 
     /// Points a library at another path on THIS host: the share moved, or its mount point did.

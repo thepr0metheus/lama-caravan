@@ -3,7 +3,8 @@
 use crate::errors::AppError;
 use crate::http_client::{HttpAnswer, HttpError, InTurns};
 use crate::log::Log;
-use crate::models::fetcher::{Fetch, ModelFetcher, Whole};
+use crate::models::fetch::{Fetch, Whole};
+use crate::models::fetcher::ModelFetcher;
 use crate::models::pace::{CopyPace, RetryDelays, WrittenPages};
 use crate::models::reservations::NoRoom;
 use crate::models::shared::Writer;
@@ -88,15 +89,17 @@ impl ModelFetcher {
         let wanted = &caller.wanted;
         let _pins = self.reserve(&pins, &BTreeMap::new(), "start", wanted)?;
         let planned = self.planned_files(files, &hint_of)?;
-        // The whole, and each file's place in it, known before the first byte: a size the controller hinted, else one on this disk, else one the controller says.
+        let own = std::sync::Arc::new(self.own_copies(files, hints, use_cache, wanted));
+        own.tell(caller)?;
+        // The whole, and each file's place in it, known before the first byte: of a whole copy here what the start reads in the end, a size the controller hinted, else one on this disk, else one it says.
         let mut sizes: Vec<u64> = Vec::with_capacity(planned.len());
         for raw in &planned {
-            sizes.push(self.plan_size(raw, hint_of(raw).as_ref(), wanted));
+            sizes.push(own.bytes_of(raw).unwrap_or_else(|| self.plan_size(raw, hint_of(raw).as_ref(), wanted)));
         }
         let weights: BTreeMap<String, u64> = planned.iter().cloned().zip(sizes.iter().copied()).collect();
         let whole =
             sizes.iter().try_fold(0u64, |sum, n| sum.checked_add(*n)).ok_or_else(|| AppError::new("model sizes overflow"))?;
-        let _plan = self.room_for_start(files, hints, use_cache, &weights, wanted)?;
+        let _plan = self.room_for_start(files, hints, use_cache, &weights, wanted, &own)?;
         let mut before = 0u64;
         let mut places: BTreeMap<String, Whole> = BTreeMap::new();
         for (raw, size) in planned.iter().zip(sizes.iter()) {
@@ -106,8 +109,7 @@ impl ModelFetcher {
         let plan = std::sync::Arc::new(places);
         wanted.check()?;
         (self.report)(&caller.cell, Self::whole_report(0, whole));
-        // Fetch as the start asks: each named file (its `ensure` brings every part of a split one). The plan rides along so each file's copy
-        // says its place in the WHOLE volume, not its own bytes alone (issue #262).
+        // Fetch as the start asks: each named file (its `ensure` brings every part of a split one). The plan rides along so each file's copy says its place in the WHOLE volume, not its own bytes alone (issue #262).
         let count = files.len();
         let mut results = Vec::with_capacity(count);
         for (at, raw) in files.iter().enumerate() {
@@ -122,6 +124,8 @@ impl ModelFetcher {
                 plan: Some(std::sync::Arc::clone(&plan)),
                 whole: None,
                 wanted: wanted.clone(),
+                told: caller.told.clone(),
+                own: Some(std::sync::Arc::clone(&own)),
             };
             results.push(self.ensure(raw, &fetch)?.display().to_string());
         }
@@ -192,23 +196,26 @@ impl ModelFetcher {
         writer: &Writer<'_>,
         record: bool,
     ) -> Result<PathBuf, AppError> {
-        let url = format!("{}/api/models/download?path={}", self.controller(raw)?, Percent::encode_path(raw));
         self.flying(temporary, true);
-        let done = self.fetched(&url, local, temporary, label, writer, record);
+        let done = self
+            .brought(raw, local, temporary, label, writer, record)
+            .and_then(|source| self.named(local, temporary, source, record));
         self.flying(temporary, false);
-        done
+        done.map(|()| local.to_path_buf())
     }
 
-    /// Transient errors, a controller restarting during a deploy, are tried again with a rest between, for as long as anybody needs the file.
-    fn fetched(
+    /// Its bytes into `temporary`, and the mark the library knows it by. Transient errors, a controller restarting during a deploy, are tried again with a rest
+    /// between, for as long as anybody needs the file.
+    pub(super) fn brought(
         &self,
-        url: &str,
+        raw: &str,
         local: &Path,
         temporary: &Path,
         label: &str,
         writer: &Writer<'_>,
         record: bool,
-    ) -> Result<PathBuf, AppError> {
+    ) -> Result<Option<String>, AppError> {
+        let url = &format!("{}/api/models/download?path={}", self.controller(raw)?, Percent::encode_path(raw));
         let tries = RetryDelays::ALL.len() + 1;
         let mut last = String::from("no attempts made");
         // What the file weighs, from the first answer: only this start's tries go on from what they left. A temporary file found from before may be of another file under the same name.
@@ -220,14 +227,7 @@ impl ModelFetcher {
             match self.copied(url, local, temporary, label, writer, &mut whole) {
                 Ok((done, source)) => {
                     Log::line(&format!("[llama-node] download complete: {label} — {done} bytes"));
-                    fs::rename(temporary, local)
-                        .map_err(|error| AppError::with_status(format!("model download failed: {error}"), 500))?;
-                    if record {
-                        self.downloaded.add(local);
-                        self.remember_source(local, source.zip(Self::identity(local)));
-                        self.downloaded.forget(temporary);
-                    }
-                    return Ok(local.to_path_buf());
+                    return Ok(source);
                 }
                 Err(words) => last = words,
             }
@@ -257,6 +257,17 @@ impl ModelFetcher {
             return Err(Wanted::stopped());
         }
         Err(AppError::with_status(format!("model download failed: {last}"), 500))
+    }
+
+    /// Gives the file that came into `temporary` its name; `source`: the mark the library knows it by.
+    pub(super) fn named(&self, local: &Path, temporary: &Path, source: Option<String>, record: bool) -> Result<(), AppError> {
+        fs::rename(temporary, local).map_err(|error| AppError::with_status(format!("model download failed: {error}"), 500))?;
+        if record {
+            self.downloaded.add(local);
+            self.remember_source(local, source.zip(Self::identity(local)));
+            self.downloaded.forget(temporary);
+        }
+        Ok(())
     }
 
     fn say_the_next_try(&self, label: &str, attempt: usize, why: &str, rest: u64, writer: &Writer<'_>) {

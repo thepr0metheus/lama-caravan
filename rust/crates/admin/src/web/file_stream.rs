@@ -3,6 +3,7 @@
 
 use super::Exchange;
 use rules::{AppError, ByteRange};
+use std::fs::{File, Metadata};
 use std::io::{Read, Seek};
 use std::path::Path;
 
@@ -33,13 +34,19 @@ impl FileStream {
         }
     }
 
-    /// The file at `target`, named `name` for the asker, into the answer: 200 whole, 206 for a part, 416 past its end, with the field `more`
-    /// beside its own. A client gone ends the answer; a file that comes short of what its head said ends the connection, and the log says so.
-    pub fn send(h: &mut Exchange<'_>, target: &Path, name: &str, more: Option<(&'static str, String)>) -> Result<(), AppError> {
+    /// The open `file`, which lies at `target` as `lies` says, into the answer: 200 whole, 206 for a part, 416 past its end, with the fields `more` beside its own. What they say of it and what is
+    /// sent are of one file, whatever takes its name meanwhile. A client gone ends the answer; a file that comes short of what its head said ends the connection, and the log says so.
+    pub fn send(
+        h: &mut Exchange<'_>,
+        mut file: File,
+        lies: &Metadata,
+        target: &Path,
+        more: Vec<(&'static str, String)>,
+    ) -> Result<(), AppError> {
         use std::os::unix::fs::MetadataExt;
-        let mut file = std::fs::File::open(target).map_err(|error| AppError::with_status(error.to_string(), 500))?;
-        let meta = file.metadata().map_err(|error| AppError::with_status(error.to_string(), 500))?;
-        let whole = meta.len();
+        // absent-ok: a file that was opened has a name.
+        let name = target.file_name().unwrap_or_default().to_string_lossy();
+        let (meta, whole) = (lies, lies.len());
         // A validator for this open file, not a digest of a multi-gigabyte body.
         let mut digest = net::Sha256::new();
         digest.update(

@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing, reason = "a test may stop where it found something wrong")]
 
 use crate::cells::Cells;
+use crate::cells::logs::CellLogs;
 use crate::commands::{Commands, NoAnswer, Ran};
 use crate::errors::AppError;
 use crate::starts::StartRequest;
@@ -11,6 +12,7 @@ use crate::tests::{HandClock, StandIn, TestCells, TestFolder};
 use os::clock::Clock;
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -407,4 +409,37 @@ fn a_refused_start_leaves_the_crash_before_it_said() {
     }
     assert_eq!(rig.start(&rig.asks(Kind::Own)).unwrap()["ok"], true);
     assert_eq!(cell.facts().crash, None, "taken");
+}
+
+/// The library has lost the model since the last run. Whoever opens the log of the run that reads the copy here is told so first; a run whose model came from the library has nothing of
+/// the kind there.
+#[test]
+fn a_run_from_the_machine_s_own_copy_says_so_at_the_head_of_its_log() {
+    for (kind, name) in [(Kind::Own, CellLogs::COMMAND), (Kind::Llama, CellLogs::LLAMA)] {
+        let lost = Arc::new(AtomicBool::new(false));
+        let is_lost = Arc::clone(&lost);
+        let rig = TurnRig::with_controller(&format!("own-copy-{name}"), move |head| {
+            if is_lost.load(Ordering::SeqCst) { StandIn::answer("404 Not Found", b"") } else { TurnRig::model(head) }
+        });
+        let mut asked = rig.asks(kind);
+        asked["modelFiles"] = json!([MODEL]);
+        let log_of_run = |count: usize| {
+            assert_eq!(rig.start(&asked).unwrap()["ok"], true, "{kind:?}");
+            assert_eq!(rig.settled()["phase"], "running", "{kind:?}: {}", rig.settled());
+            assert_eq!(rig.runs(count), count, "{kind:?}");
+            std::fs::read_to_string(rig.cells().logs.named(name, CELL)).unwrap()
+        };
+        let first = log_of_run(1);
+        assert!(!first.contains("the copy here"), "{kind:?}: its model came from the library: {first}");
+        lost.store(true, Ordering::SeqCst);
+        rig.cells().stop(Some(CELL));
+        let second = log_of_run(2);
+        let head = second.lines().next().unwrap_or_default();
+        assert!(head.starts_with(&format!("[caravan-scout] {MODEL}: ")), "{kind:?}: {second}");
+        let copy = rig.path("cache").join(MODEL).display().to_string();
+        for words in ["the library does not have all of it", "the assembly runs from the copy here", &copy] {
+            assert!(head.contains(words), "{kind:?}: «{words}» is not in {head}");
+        }
+        assert!(!head.contains("delete"), "{kind:?}: it is the last copy: {head}");
+    }
 }

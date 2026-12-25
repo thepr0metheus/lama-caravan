@@ -23,6 +23,19 @@ impl Unpaired {
     pub const COPY_BYTES: &'static str = "copyBytes";
     /// The field of the head of an answer with a file: what a copy of other bytes than the file's may do.
     pub const HEAD: &'static str = "X-Caravan-Unpaired";
+    /// Beside it, of any file: `YES` when it has lain in the library as it is for long enough, `NO` when it was written a while ago and may be written still. A controller of before does not say it.
+    pub const AT_REST: &'static str = "X-Caravan-At-Rest";
+    /// Beside it, `YES` alone, of a small file that has no header to prove itself whole by: as far as can be told it is whole, and it lies at rest. A start brings such a file in place of a copy of
+    /// another length, and a clearing lets the copy go, but not when the file is only the beginning of the copy: it was cut short then, and the machine alone can see that. Making room does not go by
+    /// it.
+    pub const SETTLED: &'static str = "X-Caravan-Settled";
+    /// The word of both.
+    pub const YES: &'static str = "yes";
+    /// The other one.
+    pub const NO: &'static str = "no";
+    /// The parameter, with any value, of whoever asks only whether the copy has its pair: a copy that no library has a file for stays then, and nobody has to find out what may become of it. That
+    /// takes a controller seconds, for it reads every library to its end. One of before does not know the parameter, and answers as ever.
+    pub const PAIR_ONLY: &'static str = "pairOnly";
     /// The field of the body of an answer without one: what the copy may do.
     pub const FIELD: &'static str = "unpaired";
     /// The field beside it: the assemblies the copy stays for, each "host:cell".

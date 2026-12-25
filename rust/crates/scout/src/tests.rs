@@ -9,14 +9,16 @@
 )]
 
 use crate::commands::{Commands, NoAnswer, Ran};
-use crate::models::{Space, SpaceUnder};
+use crate::models::{Space, SpaceUnder, Walk};
+use net::Sha256;
 use os::clock::Clock;
+use rules::{CopiesProbe, Pieces, Unpaired};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Duration;
 
 /// A folder of a test's own, gone when the test ends, whichever way it ends.
@@ -178,14 +180,105 @@ impl Commands for NoTools {
     }
 }
 
+/// The door of a server of a test's own, open until this goes. A listener nobody closes is a file the test program holds to its end. One run of
+/// these tests makes several hundred servers, and in GitLab's container that was more files than a program may hold (issue #770).
+struct Door {
+    at: SocketAddr,
+    shut: Arc<AtomicBool>,
+}
+
+impl Door {
+    /// Open: each connection goes to `take`, one after another, on a thread of the door's own.
+    fn open(listener: TcpListener, mut take: impl FnMut(TcpStream) + Send + 'static) -> Self {
+        let (at, shut) = (listener.local_addr().unwrap(), Arc::new(AtomicBool::new(false)));
+        let seen = Arc::clone(&shut);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                if seen.load(Ordering::SeqCst) {
+                    break;
+                }
+                take(stream);
+            }
+        });
+        Self { at, shut }
+    }
+
+    fn address(&self) -> String {
+        format!("http://{}", self.at)
+    }
+}
+
+impl Drop for Door {
+    /// The thread waits for a connection: this one tells it to look, and it goes with its listener.
+    fn drop(&mut self) {
+        self.shut.store(true, Ordering::SeqCst);
+        drop(TcpStream::connect(self.at));
+    }
+}
+
 /// An HTTP server that answers what the test says: one request on a connection, the answer's bytes as they are, and then it closes. So an answer can be cut
-/// anywhere. It stands in for the controller.
+/// anywhere. It stands in for the controller, for as long as the test holds it.
 pub struct StandIn {
     address: String,
     heads: Arc<Mutex<Vec<String>>>,
+    probes: Arc<Mutex<Probes>>,
+    _door: Door,
+}
+
+/// What a made-up controller says of the file a scout puts into its folder of copies for a moment (`CopiesProbe`): that no library sees it, until a test says another. It is answered for every test
+/// alike, and counted by itself.
+#[derive(Default)]
+struct Probes {
+    /// The folder of its library, when that lies on this disk.
+    library: Option<PathBuf>,
+    /// Whether it says that nobody can tell.
+    is_unsure: bool,
+    heard: usize,
+}
+
+impl Probes {
+    /// The answer; `None`: another question.
+    fn answer(&mut self, head: &str) -> Option<Vec<u8>> {
+        let query = head.split_whitespace().nth(1)?.strip_prefix("/api/models/download?path=")?;
+        let name = query.split('&').next().filter(|name| CopiesProbe::is(name))?;
+        self.heard += 1;
+        let is_seen = self
+            .library
+            .as_ref()
+            .is_some_and(|library| Walk::entries(library).iter().any(|path| path.file_name().is_some_and(|found| found == name)));
+        let mut above = self.library.iter().flat_map(|library| library.ancestors().skip(1));
+        let holds = if above.any(|above| above.join(name).is_file()) { ", \"holdsLibrary\": true" } else { "" };
+        let word = match (self.is_unsure, is_seen) {
+            (true, _) => Unpaired::Unknown,
+            (false, true) => Unpaired::Moved,
+            (false, false) => Unpaired::GoesFirst,
+        };
+        let body = format!("{{\"ok\": false, \"error\": \"no library has it\", \"unpaired\": \"{}\"{holds}}}", word.word());
+        Some(StandIn::answer("404 Not Found", body.as_bytes()))
+    }
+}
+
+/// What a controller says of the pieces of a file of these bytes.
+pub fn pieces_of(bytes: &[u8]) -> String {
+    let read = |piece: &mut [u8], from: u64| {
+        let from = from as usize;
+        piece.copy_from_slice(&bytes[from..from + piece.len()]);
+        Ok::<(), ()>(())
+    };
+    Pieces::of(bytes.len() as u64, read, Sha256::of).unwrap()
 }
 
 impl StandIn {
+    /// The answer of a controller whose library has the file of a copy, of these bytes, at rest and all of it.
+    pub fn has(bytes: &[u8]) -> Vec<u8> {
+        let head = format!(
+            "206 Partial Content\r\nX-Caravan-Source: one\r\nX-Caravan-At-Rest: yes\r\nX-Caravan-Pieces: {}\r\nContent-Range: bytes 0-0/{}",
+            pieces_of(bytes),
+            bytes.len()
+        );
+        Self::answer(&head, &bytes[..1])
+    }
+
     /// Serving: `answer` takes the head of a request, as it came, and gives the bytes that go back.
     pub fn serving(answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> Self {
         Self::on(TcpListener::bind("127.0.0.1:0").unwrap(), answer)
@@ -193,20 +286,42 @@ impl StandIn {
 
     /// The same on a port the test took itself.
     pub fn on(listener: TcpListener, answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> Self {
-        let address = format!("http://{}", listener.local_addr().unwrap());
-        let heads = Arc::new(Mutex::new(Vec::new()));
-        let kept = Arc::clone(&heads);
+        let (heads, probes) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Probes::default())));
+        let (kept, probed) = (Arc::clone(&heads), Arc::clone(&probes));
+        // The answers of the test are made one after another, on a thread of their own: what a scout does while it waits for one may ask about its folder.
+        let (to_answer, asked) = mpsc::channel::<(TcpStream, String)>();
         std::thread::spawn(move || {
-            for mut stream in listener.incoming().flatten() {
-                let mut head = vec![0u8; 16 * 1024];
-                let read = stream.read(&mut head).unwrap_or(0);
-                let head = String::from_utf8_lossy(&head[..read]).into_owned();
+            for (mut stream, head) in asked {
                 kept.lock().unwrap().push(head.clone());
-                let bytes = answer(&head);
-                drop(stream.write_all(&bytes));
+                drop(stream.write_all(&answer(&head)));
             }
         });
-        Self { address, heads }
+        let door = Door::open(listener, move |mut stream| {
+            let mut head = vec![0u8; 16 * 1024];
+            let read = stream.read(&mut head).unwrap_or(0);
+            let head = String::from_utf8_lossy(&head[..read]).into_owned();
+            let said = probed.lock().unwrap().answer(&head);
+            match said {
+                Some(said) => drop(stream.write_all(&said)),
+                None => drop(to_answer.send((stream, head))),
+            }
+        });
+        Self { address: door.address(), heads, probes, _door: door }
+    }
+
+    /// The models of its library lie in `folder` on this disk.
+    pub fn has_its_library_in(&self, folder: &Path) {
+        self.probes.lock().unwrap().library = Some(folder.to_path_buf());
+    }
+
+    /// It cannot tell whether the folder of the copies is a library's.
+    pub fn is_unsure_of_the_folder(&self) {
+        self.probes.lock().unwrap().is_unsure = true;
+    }
+
+    /// How often it was asked about the folder of the copies.
+    pub fn probed(&self) -> usize {
+        self.probes.lock().unwrap().heard
     }
 
     /// A whole answer's bytes.
@@ -221,7 +336,7 @@ impl StandIn {
         &self.address
     }
 
-    /// The head of each request so far, in their order.
+    /// The head of each request so far, in their order, but for the questions about the folder of the copies.
     pub fn asked(&self) -> Vec<String> {
         self.heads.lock().unwrap().clone()
     }
@@ -258,10 +373,11 @@ impl Soon {
 
 /// A controller whose files come only as far as the test lets them, each request on a thread of its own: a copy, or a comparison, stays under
 /// way for as long as the test needs it there. A file the test does not hold comes whole at once, and a question for a few bytes of one is always
-/// answered.
+/// answered: about a copy too, that the file is whole and lies there for good.
 pub struct HeldController {
     address: String,
     gate: Arc<(Mutex<HeldFiles>, Condvar)>,
+    _door: Door,
 }
 
 #[derive(Default)]
@@ -291,17 +407,14 @@ impl HeldController {
     /// Serving these files.
     pub fn of(files: &[(&str, &[u8])]) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = format!("http://{}", listener.local_addr().unwrap());
         let files = files.iter().map(|(path, bytes)| ((*path).to_string(), bytes.to_vec())).collect();
         let gate = Arc::new((Mutex::new(HeldFiles { files, ..HeldFiles::default() }), Condvar::new()));
         let shared = Arc::clone(&gate);
-        std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                let gate = Arc::clone(&shared);
-                std::thread::spawn(move || Self::answer(stream, &gate));
-            }
+        let door = Door::open(listener, move |stream| {
+            let gate = Arc::clone(&shared);
+            std::thread::spawn(move || Self::answer(stream, &gate));
         });
-        Self { address, gate }
+        Self { address: door.address(), gate, _door: door }
     }
 
     /// The same, with the model folder `path` of this listing.
@@ -395,6 +508,9 @@ impl HeldController {
         let mut said = vec![0u8; 16 * 1024];
         let read = stream.read(&mut said).unwrap_or(0);
         let head = String::from_utf8_lossy(&said[..read]).into_owned();
+        if let Some(said) = Probes::default().answer(&head) {
+            return drop(stream.write_all(&said));
+        }
         gate.0.lock().unwrap().heads.push(head.clone());
         let listing = head.split_whitespace().nth(1).and_then(|target| target.strip_prefix("/api/models/folder?path="));
         if let Some(path) = listing {
@@ -415,8 +531,15 @@ impl HeldController {
             Some(from) => format!("206 Partial Content\r\nContent-Range: bytes {from}-{}/{}", end - 1, file.len()),
             None => "200 OK".to_string(),
         };
+        let settled = match head.split("&copyBytes=").nth(1).and_then(|said| said.split(['&', ' ']).next()) {
+            Some(copy) if copy == file.len().to_string() => {
+                format!("X-Caravan-At-Rest: yes\r\n{}: {}\r\n", Pieces::HEAD, pieces_of(&file))
+            }
+            Some(_) => "X-Caravan-At-Rest: yes\r\nX-Caravan-Settled: yes\r\n".to_string(),
+            None => String::new(),
+        };
         let mut next = format!(
-            "HTTP/1.1 {words}\r\nContent-Length: {}\r\nX-Caravan-Source: revision\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 {words}\r\nContent-Length: {}\r\nX-Caravan-Source: revision\r\n{settled}Connection: close\r\n\r\n",
             end - at
         )
         .into_bytes();

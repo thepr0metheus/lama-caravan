@@ -12,7 +12,7 @@ use crate::models::space::Space;
 use crate::models::uses::{CacheBudget, CacheKeep, ModelUses};
 use crate::state::ScoutState;
 use os::clock::Clock;
-use rules::Coerce;
+use rules::{Coerce, KeptCopies};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -88,8 +88,9 @@ impl CacheKeeper {
         clock: Arc<dyn Clock>,
     ) -> Self {
         let shelf = models.shelf;
-        // Before anybody looks for a file: the scout before this one may have ended with a copy aside.
+        // Before anybody looks for a file: the scout before this one may have ended with a copy aside, or with a folder that had yet to get its name.
         models.back_in_place(|_| true);
+        models.give_whole_folders_their_names();
         Self {
             keep: CacheKeep::new(Arc::clone(state)),
             budget: CacheBudget::new(Arc::clone(state), shelf.budget_key, shelf.budget_default),
@@ -191,7 +192,7 @@ impl CacheKeeper {
         self.figures().get("budgetMaxBytes").and_then(Value::as_u64)
     }
 
-    /// Whether `what` can be in `folder`: it is made, and written in.
+    /// Whether `what` can be in `folder`: it is made, and written in. Asked only once nothing else refuses: a refused move left an empty folder on the disk it named (2026-11-03).
     pub(super) fn can_write_in(folder: &Path, what: &str) -> Result<(), AppError> {
         let probe = folder.join(".caravan-write-probe");
         fs::create_dir_all(folder).and_then(|()| fs::File::create_new(&probe)).and_then(|_| fs::remove_file(&probe)).map_err(
@@ -215,7 +216,7 @@ impl CacheKeeper {
     }
 
     /// The cache turned off or on (the owner, 2026-11-02). Off, a model comes through the controller; `library` names a folder of this machine to read it from instead, which must be there. What this scout
-    /// downloaded goes, but for what a running cell holds. Not while a start is bringing its files: they would land in a cache that is going.
+    /// downloaded goes, but for what a running cell holds and what the library cannot bring again. Not while a start is bringing its files: they would land in a cache that is going.
     /// `fromFolder` is the way chosen without a folder to name (#245, where a controller gives a machine its setting back and does not know where its library lies here): the models are to be read from the
     /// machine's folder, and the scout looks for the mount that carries the mark. Asked the long way, or not asked at all, no folder named is the long way, as it always was.
     pub fn set_off(&self, off: &Value, library: &Value, from_folder: &Value) -> Result<Value, AppError> {
@@ -242,16 +243,21 @@ impl CacheKeeper {
                 409,
             ));
         }
-        let _one_at_a_time = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
-        self.models.relocation.refuse_while_moving()?;
-        self.refuse_while_loading("the cache does not turn off")?;
-        self.models.off.set(true, named.as_deref());
-        self.models.off.choose(named.is_some() || from_folder);
+        {
+            let _one_at_a_time = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
+            self.models.relocation.refuse_while_moving()?;
+            self.refuse_while_loading("the cache does not turn off")?;
+            self.models.off.set(true, named.as_deref());
+            self.models.off.choose(named.is_some() || from_folder);
+        }
+        // The switch first: no start brings a new copy here while the library is asked about the old ones.
         let cleared = self.clear_unheld();
         self.prune_empty();
         self.forget_figures();
         let library = named.map(|path| path.display().to_string());
-        Ok(json!({"off": true, "library": library, "removed": cleared.get("removed"), "freedBytes": cleared.get("freedBytes")}))
+        Ok(
+            json!({"off": true, "library": library, "removed": cleared.get("removed"), "freedBytes": cleared.get("freedBytes"), KeptCopies::FIELD: cleared.get(KeptCopies::FIELD)}),
+        )
     }
 
     /// Figures `measure` takes, reused for a few seconds: the heartbeat and the controller's polls both ask. A keeper measures one way only: the cache's figures, or the other shelf's.
@@ -293,6 +299,7 @@ impl CacheKeeper {
         let mut out = Map::new();
         out.insert("inventory".to_string(), json!(self.work_inventory()));
         out.insert("reserveBytes".to_string(), json!(ModelFetcher::LEFT_FREE));
+        out.insert(KeptCopies::RULE.to_string(), json!(true));
         out.insert("keep".to_string(), json!(self.keep.value()));
         out.insert("budgetBytes".to_string(), json!(self.budget.value()));
         out.insert("dir".to_string(), json!(self.models.cache_dir().display().to_string()));

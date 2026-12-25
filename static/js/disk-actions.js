@@ -6,6 +6,7 @@ import { api, escapeHtml as esc, isConflict, toast } from "./utils.js";
 import { DiskOutcome } from "./disk-outcome.js";
 import { DiskPlan } from "./disk-plan.js";
 import { DiskShelf } from "./disk-shelf.js";
+import { LastCopy } from "./last-copy.js";
 
 export class DiskActions {
   static page = null;
@@ -205,7 +206,8 @@ export class DiskActions {
     const shelf = this.shelf();
     if (!shelf?.owner.admin || !path.startsWith("/")) return;
     const hostId = shelf.line.id;
-    if (!await appConfirm(t("diskConfirm", { path, host:shelf.line.name }), {title:t("diskChoose")})) return;
+    const last = LastCopy.before(shelf.line.facts, "modelLastCopiesKeepFolder");
+    if (!await appConfirm(t("diskConfirm", { path, host:shelf.line.name, last }), {title:t("diskChoose")})) return;
     const now = this.shelf();
     if (!now?.owner.admin || now.line.id !== hostId || !input.isConnected) return;
     this.pending = null;

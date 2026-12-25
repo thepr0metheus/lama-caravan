@@ -209,6 +209,9 @@
   margin-top: 5px; text-align: right;
 }
 
+/* A refusal can name a model without a single break in its name. */
+#tr-purgeCacheStatus, #toast { overflow-wrap: anywhere; }
+
 .backup-save-current {
   position: sticky;
   top: 0;
@@ -413,7 +416,7 @@
   pointer-events: none;
   right: 20px;
   bottom: 20px;
-  max-width: 420px;
+  max-width: min(420px, 100% - 40px);
   padding: 12px 14px;
   border-radius: 8px;
   background: #172026;

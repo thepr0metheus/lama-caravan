@@ -6,7 +6,7 @@ use os::LocalTime;
 use regex::{Regex, RegexBuilder};
 use serde_json::{Value, json};
 use std::fs;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -91,6 +91,8 @@ impl CellLog {
     const VIEW_BYTES: u64 = 512 * 1024;
     const KEPT_RUNS: usize = 15;
     const REASON_CHARS: usize = 300;
+    /// The mark of the scout's own lines at the head of a run's log (`RunLog`): no process wrote them, and no process died of them.
+    const SCOUT: &'static str = "[caravan-scout]";
     /// Actionable patterns the board can classify into friendly messages. Not level-filtered on purpose: nothing benign says "corrupted or incomplete", and
     /// the corrupted download's repair reads this very answer.
     const PRIORITY: [&'static str; 15] = [
@@ -240,7 +242,8 @@ impl CellLog {
             .iter()
             .copied()
             .filter(|line| {
-                !(patterns.debugger_noise.is_match(line)
+                !(line.starts_with(Self::SCOUT)
+                    || patterns.debugger_noise.is_match(line)
                     || patterns.library_footers.is_match(line)
                     || patterns.progress_noise.is_match(line))
             })
@@ -276,8 +279,9 @@ impl CellLog {
         tail.last().map_or_else(String::new, |line| Self::first_letters(line))
     }
 
-    /// The file this run writes to, opened fresh: its folder made first, and the previous run's log kept aside. `None` without a path.
-    pub fn open_new(&self, now: i64) -> std::io::Result<Option<fs::File>> {
+    /// The file this run writes to, opened fresh: its folder made first, and the previous run's log kept aside. `first`: what the scout has to say of the run, a line each, before its
+    /// process says a word. `None` without a path.
+    pub fn open_new(&self, now: i64, first: &[String]) -> std::io::Result<Option<fs::File>> {
         let Some(path) = &self.path else {
             return Ok(None);
         };
@@ -285,7 +289,11 @@ impl CellLog {
             fs::create_dir_all(folder)?;
         }
         self.rotate(now);
-        fs::File::create(path).map(Some)
+        let mut file = fs::File::create(path)?;
+        for words in first {
+            writeln!(file, "{} {words}", Self::SCOUT)?;
+        }
+        Ok(Some(file))
     }
 
     /// The previous run's log moved aside instead of truncated: a start wipes the log of a crash otherwise. The newest 15 are kept; logging never blocks a start.
@@ -411,10 +419,23 @@ mod tests {
         );
     }
 
+    /// The scout's own words stand before those of the process, and a process that died without a word did not die of them.
+    #[test]
+    fn what_the_scout_says_at_the_head_of_a_log_is_no_reason_of_a_death() {
+        let (log, folder) = log_of("head", "");
+        let mut file = log.open_new(1_700_000_000, &["the copy here failed no check".to_string()]).unwrap().unwrap();
+        assert_eq!(log.lines(None), ["[caravan-scout] the copy here failed no check"]);
+        assert_eq!(log.crash_reason(), "", "nobody knows why it died");
+        file.write_all(b"its last words\n").unwrap();
+        assert_eq!(log.lines(None), ["[caravan-scout] the copy here failed no check", "its last words"]);
+        assert_eq!(log.crash_reason(), "its last words");
+        fs::remove_dir_all(folder).unwrap();
+    }
+
     #[test]
     fn a_new_run_keeps_the_last_one_aside() {
         let (log, folder) = log_of("rotate", "the crash");
-        drop(log.open_new(1_700_000_000).unwrap());
+        drop(log.open_new(1_700_000_000, &[]).unwrap());
         let names: Vec<String> = log.runs().iter().map(|row| row["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(names.len(), 2, "{names:?}");
         let kept = names.iter().find(|name| name.as_str() != "llama-server.log").unwrap();

@@ -4,16 +4,18 @@ use crate::config::ScoutConfig;
 use crate::errors::AppError;
 use crate::http_client::HttpClient;
 use crate::log::Log;
+use crate::models::beside::Coming;
 use crate::models::cache_off::CacheOff;
+use crate::models::fetch::Fetch;
 use crate::models::files::{DownloadedFiles, Resolved, SplitGguf};
 use crate::models::folders::Folders;
+use crate::models::own_copy::Own;
 use crate::models::relocate::Relocation;
 use crate::models::reservations::{NoRoom, RoomAsked};
 use crate::models::shared::SharedCopy;
 use crate::models::shelf::{Shelf, ShelfParts};
 use crate::models::space::SpaceUnder;
 use crate::models::view::LibraryView;
-use crate::models::wanted::Wanted;
 use os::clock::Clock;
 use rules::Coerce;
 use serde_json::{Map, Value};
@@ -29,31 +31,6 @@ pub type Progress = Arc<dyn Fn(&str, Map<String, Value>) + Send + Sync>;
 
 /// Makes room for whoever asks; the second argument reads what the disk has free. Room now, or the words of why there is none.
 pub type RoomMaker = Arc<dyn Fn(&RoomAsked<'_>, &dyn Fn() -> Option<u64>) -> Result<(), NoRoom> + Send + Sync>;
-
-/// Where one file sits in the whole copy of a start: the bytes of the plan's files before it, and the whole plan's bytes. The cell's bar counts
-/// the whole volume it must bring (every part, the projector, the draft), not the file it is on (issue #262).
-pub type Whole = (u64, u64);
-
-/// What one fetch is asked.
-#[derive(Debug, Clone, Default)]
-pub struct Fetch {
-    /// Whether its progress is the cell's.
-    pub report: bool,
-    /// The short name shown during the copy; its file's name when empty.
-    pub label: String,
-    /// Whether a copy here is good enough.
-    pub use_cache: bool,
-    /// The cell it is for.
-    pub cell: String,
-    /// Where the controller reads it.
-    pub hint: Option<Value>,
-    /// The whole copy of this start, by the path of each of its files: (bytes before it, whole bytes). A fetch of one file outside a start carries none.
-    pub plan: Option<std::sync::Arc<BTreeMap<String, Whole>>>,
-    /// This file's own place in the whole copy, resolved from `plan` by the file's path.
-    pub whole: Option<Whole>,
-    /// Whether whoever asked still wants it.
-    pub wanted: Wanted,
-}
 
 /// A shelf of copies: the model cache, or the SSD cache (shelf.rs).
 pub struct ModelFetcher {
@@ -150,8 +127,8 @@ impl ModelFetcher {
     }
 
     /// The cache is from now on in `folder`.
-    pub fn choose_folder(&self, folder: &Path) {
-        self.folders.cache.set(folder);
+    pub fn choose_folder(&self, folder: &Path) -> Result<(), AppError> {
+        self.folders.cache.set(folder)
     }
 
     /// The folder of the cells' scratch folders: `.cells` in the shelf's folder, hidden, so that a folder the operator chose keeps his own files apart from the scout's. A cell keeps what it makes from
@@ -275,14 +252,26 @@ impl ModelFetcher {
         Some(path)
     }
 
-    /// A local path to the model file. The hint's file when this machine has it; an absolute path that exists; a copy here when `use_cache`; else a fresh copy from the controller, over a file this scout
-    /// downloaded and never over another. The first part of a
+    /// A local path to the model file. The hint's file when this machine has it; an absolute path that exists; the whole copy here, unless the library's file takes its place (`own_copy.rs`); else a
+    /// fresh copy from the controller, over a file this scout downloaded and never over another. The first part of a
     /// split GGUF brings the other parts: into the cache beside it, or found beside it where it is read in place, refused when one is missing.
     pub fn ensure(&self, raw: &str, fetch: &Fetch) -> Result<PathBuf, AppError> {
         // Asked before the first byte: a start that asks for parts the split does not have is refused whole.
         let parts = self.splits.brought(raw, fetch.hint.as_ref())?;
+        let own = fetch.own.clone().unwrap_or_else(|| Arc::new(self.own_copy(raw, fetch)));
+        match own.of(raw) {
+            Some(Own::GivesWay(gives)) => self.renew(raw, gives, fetch),
+            Some(Own::Stays) => self.ensure_parts(raw, &parts, &Fetch { use_cache: true, hint: None, ..fetch.clone() }),
+            None => self.ensure_parts(raw, &parts, fetch),
+        }
+    }
+
+    /// Every part of it, the first by the hint.
+    fn ensure_parts(&self, raw: &str, parts: &[String], fetch: &Fetch) -> Result<PathBuf, AppError> {
         let renewed = self.renewed(raw, fetch.hint.as_ref());
         let first = self.ensure_file(raw, fetch)?;
+        // Where the library's first part did not take the place of the one here, the parts beside it stay with it.
+        let renewed = renewed && !self.renewed(raw, fetch.hint.as_ref());
         let (_, rest) = parts.split_at(1.min(parts.len()));
         if rest.is_empty() || first.is_dir() {
             return Ok(first);
@@ -307,8 +296,7 @@ impl ModelFetcher {
         }
         let count = rest.len() + 1;
         for (at, part) in rest.iter().enumerate() {
-            let name = Path::new(part).file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-            let label = format!("{name} ({}/{count})", at + 2);
+            let label = fetch.label_of(part, at + 1, count);
             self.ensure_file(part, &Fetch { label, hint: None, use_cache: fetch.use_cache && !renewed, ..fetch.clone() })?;
         }
         Ok(first)
@@ -344,38 +332,41 @@ impl ModelFetcher {
         let whole = fetch.plan.as_ref().and_then(|plan| plan.get(raw)).copied();
         let turn = lock.join(&Fetch { whole, ..fetch.clone() })?;
         fetch.wanted.check()?;
-        if (fetch.use_cache || turn.one_came()) && local.exists() {
-            let Some((here, there)) = self.copy_differs(&local, fetch.hint.as_ref()) else {
-                return Ok(local);
-            };
-            Log::line(&format!(
-                "[llama-node] {raw}: the copy here is not the controller's file ({here} bytes, not {there}) — bringing it again"
-            ));
+        if (fetch.hint.is_some() || !fetch.use_cache) && local.is_dir() {
+            return Err(Self::different_kind(&local));
+        }
+        let differs = self.copy_differs(&local, fetch.hint.as_ref());
+        if (fetch.use_cache || turn.one_came()) && local.exists() && differs.is_none() {
+            return Ok(local);
         }
         // Whose the file there is, is asked before a byte is fetched: a copy would take its name and a place on this scout's record, and the next clean-up would take the file.
         if local.symlink_metadata().is_ok() && !self.downloaded.has(&local) {
             return Err(Self::not_ours(&local));
         }
         self.controller(raw)?;
-        let label = if fetch.label.is_empty() {
-            Path::new(raw).file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned())
-        } else {
-            fetch.label.clone()
-        };
+        let (label, writer) = (fetch.label_of(raw, 0, 1), turn.writer(self, &local, &fetch.wanted));
+        if self.is_copy(&local) {
+            if self.brought_over(Coming { raw, label, writer }, fetch)? {
+                turn.came_whole();
+            }
+            return Ok(local);
+        }
         if let Some(parent) = local.parent() {
             fs::create_dir_all(parent).map_err(|error| AppError::with_status(error.to_string(), 500))?;
         }
-        let [mut temporary, hidden, _] = Self::halfway_names(&local);
-        if temporary.symlink_metadata().is_ok() {
-            // A stale name alone says nothing about ownership. Keep it and use a fresh sibling.
-            temporary = hidden;
-            if temporary.symlink_metadata().is_ok() {
-                return Err(Self::not_ours(&temporary));
-            }
-        }
-        let done = self.download(raw, &local, &temporary, &label, &turn.writer(self, &local, &fetch.wanted), true)?;
+        let temporary = self.free_halfway(&local)?;
+        let done = self.download(raw, &local, &temporary, &label, &writer, true)?;
         turn.came_whole();
         Ok(done)
+    }
+
+    /// The name `local` is written by until it is whole. A stale name alone says nothing about ownership: it is kept, and a fresh sibling used.
+    pub(super) fn free_halfway(&self, local: &Path) -> Result<PathBuf, AppError> {
+        let [plain, hidden, _] = Self::halfway_names(local);
+        if plain.symlink_metadata().is_err() {
+            return Ok(plain);
+        }
+        if hidden.symlink_metadata().is_err() { Ok(hidden) } else { Err(Self::not_ours(&hidden)) }
     }
 
     /// The controller's address, or the refusal that names what could not be fetched without it.

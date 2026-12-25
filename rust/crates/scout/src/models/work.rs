@@ -3,6 +3,7 @@
 //! or deletes them, as he says; and the models stay there after a stop, up to a size he chooses, so that the disk is not written again at every start.
 
 use super::cache_move::Carry;
+use super::clearing::Clearing;
 use super::relocate::FileMove;
 use crate::errors::AppError;
 use crate::log::{Log, Thousands};
@@ -11,59 +12,64 @@ use crate::models::files::Resolved;
 use crate::models::keeper::CacheKeeper;
 use crate::models::space::Space;
 use os::Disk;
-use rules::Coerce;
+use rules::{Coerce, KeptCopies};
 use serde_json::{Map, Value, json};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 
 impl CacheKeeper {
     /// The folder moved to the folder `raw` names, or forgotten when it names none: then a cell that needs the SSD cache does not start. `how`, "move": the copies and what the stopped cells made go with it, on a
-    /// thread of their own (relocate.rs); "delete", and always when the folder is forgotten: they are deleted — a copy is the controller's file, and a start makes the rest again. Not while a cell is
-    /// bringing its model, nor while one that runs keeps its files there: it reads and writes there, and they would outlive the move unseen (409, the cells named).
+    /// thread of their own (relocate.rs); "delete", and always when the folder is forgotten: they are deleted, and a start brings its model again and makes the rest. Not while a cell is bringing its
+    /// model, nor while one that runs keeps its files there: it reads and writes there, and they would outlive the move unseen (409, the cells named).
     pub fn set_work(&self, raw: &Value, how: &Value) -> Result<Value, AppError> {
         let carry = Carry::of(how)?;
         let text = Coerce::stripped(Some(raw).filter(|raw| Coerce::truthy(Some(*raw))));
         let chosen = if text.is_empty() { None } else { Some(self.work_folder_of(&text)?) };
-        let now = self.models.folders.work.value();
-        let named = self.models.shelf.named;
-        if chosen.is_none() && now.is_none() {
-            return Err(AppError::new(format!("no folder is chosen for {named}: name the folder it is to be")));
-        }
-        if chosen.is_some() && chosen.as_deref().map(Resolved::of) == now.as_deref().map(Resolved::of) {
-            return Err(AppError::new(format!("{named} is in {text} already")));
-        }
-        let _one_at_a_time = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
-        self.models.relocation.refuse_while_moving()?;
-        self.refuse_while_loading(&format!("{named} does not move"))?;
-        let live = self.cells.live_cells();
-        let keeping: std::collections::BTreeSet<String> =
-            live.iter().filter(|cell| !self.models.scratches_of(cell).is_empty()).cloned().collect();
-        let mut busy = self.cells.called(&keeping);
-        if busy.is_empty() && self.cells.held_files().iter().any(|file| self.models.in_cache(Path::new(file))) {
-            busy.push("a cell that reads its model there".to_string());
-        }
-        if !busy.is_empty() {
-            let words = format!("{named} does not move while a cell keeps its files there: {} — stop it first", busy.join(", "));
-            return Err(AppError::with_status(words, 409));
-        }
+        // Nobody waits for the controller to hear a refusal that needs no word of it.
+        self.refuse_to_move_work(chosen.as_deref())?;
+        let until = self.models.asked_until();
         if let Some(new) = &chosen {
+            self.models.refuse_a_library(new, "the folder of the SSD cache", until)?;
+        }
+        match (carry, &chosen) {
+            (Carry::Move, Some(new)) => self.take_work_along(new),
+            _ => self.leave_work_folder(chosen.as_deref(), until),
+        }
+    }
+
+    fn take_work_along(&self, new: &Path) -> Result<Value, AppError> {
+        let _one_at_a_time = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
+        self.refuse_to_move_work(Some(new))?;
+        Self::can_write_in(new, self.models.shelf.named)?;
+        let (models, target) = (Arc::clone(&self.models), new.to_path_buf());
+        let switch = Box::new(move || models.folders.work.set(&target));
+        let files = FileMove { from: self.models.cache_dir(), to: new.to_path_buf(), names: self.own_names() };
+        self.models.start_move(files, switch)
+    }
+
+    /// The SSD cache put into the folder `chosen`, or into none, and what it holds in this one deleted. The folder stays, and all of it, while it holds a model the library cannot bring again (409, the
+    /// models named).
+    fn leave_work_folder(&self, chosen: Option<&Path>, until: f64) -> Result<Value, AppError> {
+        let clearing = self.models.emptying(until);
+        let _one_at_a_time = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
+        self.refuse_to_move_work(chosen)?;
+        Clearing::refuse_to_leave(std::slice::from_ref(&clearing))?;
+        self.models.folders.work.can_change()?;
+        let named = self.models.shelf.named;
+        if let Some(new) = chosen {
             Self::can_write_in(new, named)?;
         }
         let old = self.models.cache_dir();
-        if let (Carry::Move, Some(new)) = (carry, chosen.clone()) {
-            let (models, target) = (Arc::clone(&self.models), new.clone());
-            let switch = Box::new(move || models.folders.work.set(&target));
-            let files = FileMove { from: old, to: new, names: self.own_names() };
-            return self.models.start_move(files, switch);
-        }
-        let result = Self::with_made(&self.models.clear(), self.models.clear_scratches(&live));
+        let made = self.models.clear_scratches(&self.cells.live_cells());
+        let result = Self::with_made(&clearing.left(), made);
         // The scout's own folders go when nothing else lies in them; the folder the operator named stays, with whatever else he keeps there.
         drop(fs::remove_dir(self.models.scratch_root()));
         drop(fs::remove_file(self.models.downloaded.file()));
-        match &chosen {
-            Some(folder) => self.models.folders.work.set(folder),
-            None => self.models.folders.work.forget(),
+        match chosen {
+            Some(folder) => self.models.folders.work.set(folder)?,
+            None => self.models.folders.work.forget()?,
         }
         self.forget_figures();
         let new = self.models.cache_dir();
@@ -77,8 +83,33 @@ impl CacheKeeper {
             Thousands::of(freed)
         ));
         Ok(
-            json!({"dir": new.display().to_string(), "chosen": chosen.is_some(), "removed": result.get("removed"), "freedBytes": freed}),
+            json!({"dir": new.display().to_string(), "chosen": chosen.is_some(), "removed": result.get("removed"), "freedBytes": freed, KeptCopies::FIELD: result.get(KeptCopies::FIELD)}),
         )
+    }
+
+    /// Refuses to put the SSD cache into the folder `chosen`, or into none, for what is known here: it is there already, or a cell needs it where it is.
+    fn refuse_to_move_work(&self, chosen: Option<&Path>) -> Result<(), AppError> {
+        let now = self.models.folders.work.value();
+        let named = self.models.shelf.named;
+        if chosen.is_none() && now.is_none() {
+            return Err(AppError::new(format!("no folder is chosen for {named}: name the folder it is to be")));
+        }
+        if let Some(new) = chosen.filter(|new| now.as_deref().map(Resolved::of) == Some(Resolved::of(new))) {
+            return Err(AppError::new(format!("{named} is in {} already", new.display())));
+        }
+        self.models.relocation.refuse_while_moving()?;
+        self.refuse_while_loading(&format!("{named} does not move"))?;
+        let live = self.cells.live_cells();
+        let keeping: BTreeSet<String> = live.iter().filter(|cell| !self.models.scratches_of(cell).is_empty()).cloned().collect();
+        let mut busy = self.cells.called(&keeping);
+        if busy.is_empty() && self.cells.held_files().iter().any(|file| self.models.in_cache(Path::new(file))) {
+            busy.push("a cell that reads its model there".to_string());
+        }
+        if !busy.is_empty() {
+            let words = format!("{named} does not move while a cell keeps its files there: {} — stop it first", busy.join(", "));
+            return Err(AppError::with_status(words, 409));
+        }
+        Ok(())
     }
 
     /// The folder `text` names, if this shelf may lie there: an absolute path out of the model cache's folder, whose count would take its files for files the scout did not download.

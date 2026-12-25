@@ -534,10 +534,11 @@ fn breaks_off(head: &str) -> Vec<u8> {
 #[test]
 fn a_library_that_does_not_answer_is_no_full_shelf() {
     let nobody = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let (entry, breaks) = (StandIn::serving(|_| StandIn::answer("502 Bad Gateway", b"")), StandIn::serving(breaks_off));
     let ways = [
         ("nobody", format!("http://{nobody}")),
-        ("entry", StandIn::serving(|_| StandIn::answer("502 Bad Gateway", b"")).address().to_string()),
-        ("breaks", StandIn::serving(breaks_off).address().to_string()),
+        ("entry", entry.address().to_string()),
+        ("breaks", breaks.address().to_string()),
     ];
     for (name, address) in ways {
         let full = FullDisk::new(&format!("search-{name}"));
@@ -775,7 +776,11 @@ fn a_folder_on_the_move_is_a_refusal_with_a_key() {
     let (over, is_over) = std::sync::mpsc::channel::<()>();
     let elsewhere = full.rig.folder.path.join("elsewhere");
     let files = FileMove { from: full.work.clone(), to: elsewhere.clone(), names: Vec::new() };
-    full.rig.work_models.start_move(files, Box::new(move || assert!(is_over.recv().is_err()))).unwrap();
+    let until_it_is_over = Box::new(move || {
+        assert!(is_over.recv().is_err());
+        Ok(())
+    });
+    full.rig.work_models.start_move(files, until_it_is_over).unwrap();
     let refusal = full.asks(B, Some(0.0)).unwrap_err();
     drop(over);
     let words = format!("the SSD cache is moving to {}: try again when it is done", elsewhere.display());
@@ -792,10 +797,11 @@ fn a_folder_on_the_move_is_a_refusal_with_a_key() {
 #[test]
 fn a_model_too_large_for_the_disk_is_refused_at_once_whatever_the_library_does() {
     let nobody = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let (entry, breaks) = (StandIn::serving(|_| StandIn::answer("502 Bad Gateway", b"")), StandIn::serving(breaks_off));
     let ways = [
         ("nobody", format!("http://{nobody}")),
-        ("entry", StandIn::serving(|_| StandIn::answer("502 Bad Gateway", b"")).address().to_string()),
-        ("breaks", StandIn::serving(breaks_off).address().to_string()),
+        ("entry", entry.address().to_string()),
+        ("breaks", breaks.address().to_string()),
     ];
     for (name, address) in ways {
         // The old copies give 5000 bytes each. One byte more than all of them, and there is nothing to wait for.

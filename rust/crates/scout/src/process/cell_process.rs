@@ -4,7 +4,7 @@
 use crate::cells::ledger::Promises;
 use crate::process::held::{Held, Inner};
 use crate::process::host::HostProcesses;
-use crate::process::launcher::{LaunchFiles, Launcher, Stopping};
+use crate::process::launcher::{LaunchFiles, Launcher, RunLog, Stopping};
 use crate::process::log::{CellLog, LogPatterns};
 use crate::process::scope::MemoryScope;
 use os::Signals;
@@ -127,7 +127,7 @@ impl CellProcess {
         binary: &str,
         args: &[String],
         config: Map<String, Value>,
-        log_path: Option<PathBuf>,
+        log: Option<RunLog>,
         extra: &Map<String, Value>,
         sizing: &ScopeSizing,
         others: Promises,
@@ -148,7 +148,7 @@ impl CellProcess {
         }
         let mut argv = vec![binary.display().to_string()];
         argv.extend(args.iter().cloned());
-        self.launch_locked(&mut inner, argv, config, log_path, extra, sizing, others)
+        self.launch_locked(&mut inner, argv, config, log, extra, sizing, others)
     }
 
     /// Launches a command cell through bash: `line` is a whole shell line that sets `$PORT` and `exec`s the real process, so that the tracked pid is the server itself.
@@ -157,7 +157,7 @@ impl CellProcess {
         &self,
         line: &str,
         config: Map<String, Value>,
-        log_path: Option<PathBuf>,
+        log: Option<RunLog>,
         extra: &Map<String, Value>,
         sizing: &ScopeSizing,
         others: Promises,
@@ -169,7 +169,7 @@ impl CellProcess {
         }
         inner.held = Held::Nothing;
         let argv = vec!["bash".to_string(), "-lc".to_string(), line.to_string()];
-        self.launch_locked(&mut inner, argv, config, log_path, extra, sizing, others)
+        self.launch_locked(&mut inner, argv, config, log, extra, sizing, others)
     }
 
     #[allow(clippy::too_many_arguments, reason = "one launch holding its lock: all of these are that launch's own")]
@@ -178,21 +178,15 @@ impl CellProcess {
         inner: &mut Inner,
         argv: Vec<String>,
         mut config: Map<String, Value>,
-        log_path: Option<PathBuf>,
+        log: Option<RunLog>,
         extra: &Map<String, Value>,
         sizing: &ScopeSizing,
         others: Promises,
     ) -> Value {
         let bound = self.bound(others);
-        match Launcher::new(&self.parts).spawned(
-            &argv,
-            (&self.cell, config.get("port")),
-            extra,
-            log_path.as_deref(),
-            sizing,
-            &bound,
-        ) {
+        match Launcher::new(&self.parts).spawned(&argv, (&self.cell, config.get("port")), extra, log.as_ref(), sizing, &bound) {
             Ok(child) => {
+                let log_path = log.map(|log| log.path);
                 let spec = Launcher::spec_of(&argv, extra, log_path.as_deref(), sizing);
                 config.insert("cmd".to_string(), json!(argv));
                 self.launched(inner, child, config, spec, log_path)
@@ -232,7 +226,8 @@ impl CellProcess {
         if argv.is_empty() {
             return json!({"ok": false, "error": "no launch to repeat — it was started before this scout kept one"});
         }
-        let log_path = Some(Coerce::text(spec.get("log"))).filter(|path| !path.is_empty()).map(PathBuf::from);
+        let log =
+            Some(Coerce::text(spec.get("log"))).filter(|path| !path.is_empty()).map(|path| RunLog::new(Path::new(&path), vec![]));
         // absent-ok: a launch of no extra environment has the scout's own.
         let extra = spec.get("extraEnv").and_then(Value::as_object).cloned().unwrap_or_default();
         // The sizing of the launch being repeated, read back from what that launch kept: its need as it was weighed then, and
@@ -252,15 +247,14 @@ impl CellProcess {
             inner.last_error.clone_from(&words);
             return json!({"ok": false, "error": words});
         }
-        match Launcher::new(&self.parts).spawned(&argv, (&self.cell, port.as_ref()), &extra, log_path.as_deref(), &sizing, &bound)
-        {
+        match Launcher::new(&self.parts).spawned(&argv, (&self.cell, port.as_ref()), &extra, log.as_ref(), &sizing, &bound) {
             Ok(child) => {
                 let pid = child.id();
                 inner.held = Held::Child(child);
                 inner.started_at = self.now();
                 inner.launched_at = Some(self.parts.clock.epoch());
                 inner.last_error = String::new();
-                inner.log_path = log_path;
+                inner.log_path = log.map(|log| log.path);
                 inner.exit_info = None;
                 json!({"ok": true, "pid": pid})
             }

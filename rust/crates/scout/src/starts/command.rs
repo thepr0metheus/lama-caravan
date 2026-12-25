@@ -8,7 +8,8 @@ use crate::cells::table::Cell;
 use crate::errors::AppError;
 use crate::log::Log;
 use crate::models::cache_off::LibraryFinder;
-use crate::models::{CacheKeeper, ModelFetcher};
+use crate::models::{CacheKeeper, Caller, ModelFetcher};
+use crate::process::RunLog;
 use crate::starts::StartRequest;
 use crate::starts::assets::{AdapterAssetsSpec, CellAssets};
 use crate::starts::models_root::ModelsRoot;
@@ -161,8 +162,8 @@ impl CommandLaunch {
     /// Each model file where this machine reads it: in place, in the cache, or downloaded now. Without the download the failure was quiet: the cell came up on its port and said "model file not found" only in its own log.
     /// The progress is the WHOLE volume the start brings, as a llama cell's is (issue #262): a Strata cell is a command cell, and its bar used to
     /// say each file's own size, falling back at every part's turn.
-    fn fetch(&self) -> Result<Vec<String>, AppError> {
-        self.models.fetch_all(&self.files, self.cache_models, &self.cells.table.caller(&self.cell), self.hints.as_ref())
+    fn fetch(&self, caller: &Caller) -> Result<Vec<String>, AppError> {
+        self.models.fetch_all(&self.files, self.cache_models, caller, self.hints.as_ref())
     }
 
     /// The controller owns the cell servers: its current copy is picked up before the launcher this command names runs. Never fatal.
@@ -247,7 +248,8 @@ impl CommandLaunch {
             Log::line(&format!("[llama-node] {id} start cancelled — the cell was stopped before it began"));
             return;
         }
-        let Some(held) = self.cells.goes_on(&self.cell, self.fetch()) else { return };
+        let caller = self.cells.table.caller(&self.cell);
+        let Some(held) = self.cells.goes_on(&self.cell, self.fetch(&caller)) else { return };
         let model_abs = held.first().cloned().unwrap_or_default(); // absent-ok: a command of no model files reads none.
         let mut runtime = Map::new();
         runtime.insert("modelPath".to_string(), json!(model_abs));
@@ -281,7 +283,7 @@ impl CommandLaunch {
         let result = self.cell.process.start_command(
             &self.shell_line,
             runtime.clone(),
-            Some(log_path.clone()),
+            Some(RunLog::new(&log_path, caller.told.lines())),
             &environment,
             &self.sizing,
             self.cells.promises_of_others(&self.id),

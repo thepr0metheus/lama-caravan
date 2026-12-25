@@ -6,7 +6,7 @@ use crate::domain::host::HostRecord;
 use crate::store::topology::Topology;
 use plumbing::http_client::HttpError;
 use plumbing::log::Log;
-use rules::{AppError, Coerce, GroupCopies, PythonJson, ScoutTarget};
+use rules::{AppError, Coerce, GroupCopies, KeptCopies, PythonJson, ScoutTarget};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -254,9 +254,14 @@ impl<'app> ScoutCall<'app> {
         }
     }
 
-    /// Calls the scout; a failure is a legible refusal.
+    /// Calls the scout; a failure is a legible refusal. A folder that is not left for the copies of models in it is no failure of the machine: that refusal keeps its status, and names them.
     pub fn post(&self, path: &str, payload: &Value, timeout: u64) -> Result<Value, AppError> {
         self.sent(path, payload, timeout, |failure| {
+            if let HttpError::Status(status, body) = &failure
+                && let Some(said) = serde_json::from_str(body).ok().as_ref().and_then(KeptCopies::said)
+            {
+                return AppError { message: self.words_of(&failure), status: *status, said: Some(said) };
+            }
             let refused = AppError::with_status(self.words_of(&failure), 502);
             match UnderWay::key(&failure) {
                 Some(key) => refused.said(key, std::iter::empty::<(&str, &str)>()),

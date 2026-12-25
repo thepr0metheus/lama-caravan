@@ -231,9 +231,10 @@ fn a_process_made_while_a_stop_looked_for_one_is_stopped_too() {
         assert_ne!(stopped["detail"], "not running", "{kind:?}: it ran, and the stop says so");
         assert_eq!((rig.phase(), rig.cells().table.ports().len()), (None, 0), "{kind:?}: the cell is gone, and its port is free");
         assert!(rig.cells().records.get(CELL).is_empty(), "{kind:?}: no run is on the record");
-        assert_eq!(
-            rig.folder.path.join("cache").join(MODEL).exists(),
-            keeps,
+        // The stop is answered before the library is asked whether it can bring the file again.
+        let file = rig.folder.path.join("cache").join(MODEL);
+        assert!(
+            if keeps { file.exists() } else { Soon::comes(|| !file.exists()) },
             "{kind:?}: its file goes as after any stop of a run"
         );
     }

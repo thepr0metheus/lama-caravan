@@ -3,9 +3,10 @@
 
 use crate::errors::AppError;
 use crate::http_client::Turns;
+use crate::log::Log;
 use os::clock::Clock;
 use std::cell::Cell;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 /// Whether whoever asked for the work still wants it. A start wants its files while its cell stands (`CellTable::caller`); the copies of an
@@ -58,19 +59,43 @@ impl std::fmt::Debug for Wanted {
     }
 }
 
-/// For whom files are brought: the cell whose card shows the copy, and whether it still wants them.
+/// What whoever asked for files is told of them, a line each: a start puts the lines at the head of its cell's log, where the machine's page shows them.
+#[derive(Debug, Clone, Default)]
+pub struct Told(Arc<Mutex<Vec<String>>>);
+
+impl Told {
+    /// One line more. The scout's journal says it too.
+    pub(super) fn hears(&self, words: &str) {
+        Log::line(&format!("[llama-node] {words}"));
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).push(words.to_string());
+    }
+
+    /// The lines, in the order they were said.
+    pub fn lines(&self) -> Vec<String> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+/// For whom files are brought: the cell whose card shows the copy, whether it still wants them, and what it is told of them.
 #[derive(Debug, Clone)]
 pub struct Caller {
     /// The cell, by its name.
     pub cell: String,
     /// Whether it still wants them.
     pub wanted: Wanted,
+    /// What was said of them so far.
+    pub told: Told,
 }
 
 impl Caller {
+    /// The cell `cell`, that wants its files for as long as `wanted` says, and was told nothing yet.
+    pub fn new(cell: &str, wanted: Wanted) -> Self {
+        Self { cell: cell.to_string(), wanted, told: Told::default() }
+    }
+
     /// Files no stop of `cell` ends: the copies its on-demand group asked for.
     pub fn always(cell: &str) -> Self {
-        Self { cell: cell.to_string(), wanted: Wanted::default() }
+        Self::new(cell, Wanted::default())
     }
 }
 

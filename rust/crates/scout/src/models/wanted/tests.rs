@@ -32,7 +32,7 @@ impl Start {
             looked.fetch_add(1, Ordering::SeqCst);
             stands
         });
-        Self { stands, looks, caller: Caller { cell: cell.to_string(), wanted } }
+        Self { stands, looks, caller: Caller::new(cell, wanted) }
     }
 
     fn falls(&self) {

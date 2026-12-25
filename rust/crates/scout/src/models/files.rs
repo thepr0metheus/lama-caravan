@@ -1,7 +1,7 @@
 //! What is this scout's in its cache, and what files a model is.
 
 use regex::{Regex, RegexBuilder};
-use rules::StorePath;
+use rules::{KeptCopies, StorePath};
 use serde_json::json;
 use std::collections::BTreeSet;
 use std::fs;
@@ -120,7 +120,7 @@ pub struct DownloadedFiles {
 }
 
 impl DownloadedFiles {
-    const NAME: &'static str = ".caravan-downloads.json";
+    const NAME: &'static str = KeptCopies::RECORD;
 
     /// The record of the folder `cache_dir` says, each time it is asked: the setting can change.
     pub fn new(cache_dir: Arc<dyn Fn() -> PathBuf + Send + Sync>) -> Self {
@@ -248,7 +248,7 @@ impl DownloadedFiles {
     }
 
     /// `rename(2)`, which would put a file in the place of another: a second name is made only where nothing lies.
-    fn give_name(from: &Path, to: &Path) -> io::Result<()> {
+    pub(super) fn give_name(from: &Path, to: &Path) -> io::Result<()> {
         match fs::hard_link(from, to) {
             Ok(()) => fs::remove_file(from),
             Err(_) if to.symlink_metadata().is_err() => fs::rename(from, to), // a folder has no second name, nor has any file on some disks
@@ -282,13 +282,14 @@ impl DownloadedFiles {
             .collect()
     }
 
-    /// Forgets what is written down inside `folder`: the files a folder, now written down as a whole, holds.
-    pub fn forget_under(&self, folder: &Path) {
+    /// Forgets what is written down inside `folder` and `is_of` it: its own files, now that the folder is written down as a whole.
+    pub fn forget_under(&self, folder: &Path, is_of: impl Fn(&Path) -> bool) {
         if let Some(key) = self.key(folder) {
             let _held = self.locked();
             let names = self.read();
-            let kept: BTreeSet<String> =
-                names.iter().filter(|name| **name == key || !StorePath::lies_in(name, &key)).cloned().collect();
+            let base = (self.cache_dir)();
+            let stays = |name: &&String| **name == key || !StorePath::lies_in(name, &key) || !is_of(&base.join(name.as_str()));
+            let kept: BTreeSet<String> = names.iter().filter(stays).cloned().collect();
             if kept != names {
                 self.write(&kept);
             }

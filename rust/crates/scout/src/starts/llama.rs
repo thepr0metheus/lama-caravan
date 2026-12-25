@@ -8,6 +8,7 @@ use crate::errors::AppError;
 use crate::log::Log;
 use crate::models::fetcher::ModelFetcher;
 use crate::paths::ScoutPaths;
+use crate::process::RunLog;
 use crate::runtimes::llama_servers::LlamaServers;
 use crate::starts::StartRequest;
 use crate::starts::artifacts::{CellArtifacts, LaunchWords};
@@ -152,7 +153,7 @@ impl LlamaLaunch {
         let caller = self.cells.table.caller(&self.cell);
         let (model, mmproj, spec) =
             models.download_all(&self.model, &self.mmproj, &self.spec, use_cache, &caller, self.hints.as_ref())?;
-        Ok(Fetched { model, mmproj, spec })
+        Ok(Fetched { model, mmproj, spec, said: caller.told.lines() })
     }
 
     /// The Prism runtime, when this is a Prism cell of no version named: the server's path. Its download reports as the model's would.
@@ -241,7 +242,7 @@ impl LlamaLaunch {
             &self.binary,
             &args,
             runtime.clone(),
-            Some(log_path.to_path_buf()),
+            Some(RunLog::new(log_path, files.said.clone())),
             &self.environment,
             &sizing,
             promised,

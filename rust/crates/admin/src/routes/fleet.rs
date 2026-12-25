@@ -25,6 +25,9 @@ use plumbing::Log;
 use rules::{AppError, Coerce};
 use serde_json::{Value, json};
 
+/// What the board asks a machine before its last question.
+mod looks;
+
 /// The routes.
 pub struct FleetRoutes;
 
@@ -40,6 +43,7 @@ impl FleetRoutes {
             ("/api/topology/client-llama/configs", Self::configs),
             ("/api/topology/client-llama/list-cache", Self::list_cache),
             ("/api/topology/client-llama/cache-library", Self::cache_library),
+            ("/api/topology/client-llama/cache-work-pair", Self::cache_work_pair),
             ("/api/cell-log", Self::cell_log),
             ("/api/fleet/cell-start", Self::cell_start),
             ("/scout/install.sh", Self::scout_installer),
@@ -277,11 +281,6 @@ impl FleetRoutes {
 
     fn cache_off(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         h.ok(&ModelCache::of(app).off(&Coerce::text(body.get("hostId")), body.get("off"), body.get("library"), None)?);
-        Ok(())
-    }
-
-    fn cache_library(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
-        h.ok(&ModelCache::of(app).look_at_library(&Asked::word(h, "hostId"), &Asked::word(h, "path"))?);
         Ok(())
     }
 

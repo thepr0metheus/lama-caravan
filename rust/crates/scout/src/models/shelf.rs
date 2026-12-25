@@ -31,6 +31,8 @@ pub struct Shelf {
     pub when_full: &'static str,
     /// What the operator can do when a copy would take it over its budget, said after a refusal.
     pub when_over: &'static str,
+    /// Where a person deletes one copy of it, said after "delete this copy": the pages have a button for that on the SSD cache alone.
+    pub(super) one_goes: &'static str,
     /// The key of its budget in `state.json`.
     pub budget_key: &'static str,
     /// The budget it keeps until the operator chooses one; `None`: the last models by count.
@@ -71,6 +73,7 @@ impl Shelf {
         named: "the model cache",
         when_full: "Move the cache to a bigger folder, or turn it off.",
         when_over: "Raise the cache's budget on the machine's page (Model disk).",
+        one_goes: "on this machine",
         budget_key: "cacheBudgetBytes",
         budget_default: None,
         uses_key: "modelUse",
@@ -91,6 +94,7 @@ impl Shelf {
         named: "the SSD cache",
         when_full: "Choose a bigger disk for it on the machine's page (Model disk → SSD cache), or stop a cell that uses it.",
         when_over: "Raise its limit on the machine's page (Model disk → SSD cache), or stop a cell that uses it.",
+        one_goes: "on the machine's page (Disk → Delete)",
         budget_key: "workBudgetBytes",
         budget_default: Some(300 << 30),
         uses_key: "workModelUse",

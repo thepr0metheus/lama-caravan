@@ -15,6 +15,7 @@ mod tests;
 
 pub use cell_process::{CellProcess, ProcessParts};
 pub use host::{CellScope, HostProcesses};
+pub use launcher::RunLog;
 pub use log::{CellLog, FileTimes, LogPatterns};
 pub use mapped_files::MappedFiles;
 pub use own_memory::OwnMemory;

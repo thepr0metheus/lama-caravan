@@ -4,10 +4,12 @@ use crate::common::artifacts::ModelArtifacts;
 use os::Disk;
 use rules::{Coerce, PythonJson, TableFolders, WeightFormats};
 use serde_json::{Map, Value, json};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+mod claim;
+mod copies;
 mod headers;
 mod trace;
 use std::time::Duration;
@@ -74,6 +76,11 @@ impl StoreProbe {
     /// What became of the file `rel` of `bytes`, by one look over the whole folder now (`models/unpaired.rs`).
     pub fn trace(&self, root: &str, rel: &str, bytes: u64) -> Value {
         self.run(FileTrace::COMMAND, root, json!({"rel": rel, "bytes": bytes}))
+    }
+
+    /// Whether a file of that name lies anywhere in the folder (`copies.rs`).
+    pub fn sees(&self, root: &str, name: &str) -> Value {
+        self.run(StoreProbeChild::SEES, root, json!({"name": name}))
     }
 
     /// The file a folder of a test says what a look at it comes to in.
@@ -245,6 +252,9 @@ impl StoreProbeChild {
         if command == FileTrace::COMMAND {
             return Ok(self.trace(found));
         }
+        if command == Self::SEES {
+            return self.sees(found);
+        }
         let (total, free) = Disk::usage(root).ok_or_else(|| format!("OSError: no figures for {}", self.root))?;
         let mut doc = json!({"ok": true, "exists": true, "mounted": mounted, "marker": found, "free": free, "total": total, "writable": Disk::writable(root)});
         if Coerce::truthy(self.args.get("list"))
@@ -253,30 +263,6 @@ impl StoreProbeChild {
             fields.extend(self.listing());
         }
         Ok(doc)
-    }
-
-    fn claim(&self, found: Option<Value>, mounted: bool) -> Value {
-        if let Some(found) = found {
-            return json!({"ok": true, "exists": true, "adopted": true, "marker": found});
-        }
-        if !mounted && !Coerce::truthy(self.args.get("force")) {
-            return json!({"ok": true, "exists": true, "refused": "not-a-mount"});
-        }
-        let doc = json!({"id": self.args.get("id"), "name": Coerce::text(self.args.get("name")), "role": "library", "createdAt": self.now, "tool": "lama-caravan"});
-        let mark = self.mark_path();
-        let temporary = mark.with_file_name(format!("{MARKER_NAME}.tmp"));
-        let text = PythonJson::indented(&doc) + "\n";
-        let written = std::fs::File::create(&temporary).and_then(|mut file| {
-            use std::io::Write;
-            file.write_all(text.as_bytes())?;
-            file.sync_all()
-        });
-        if let Err(error) = written.and_then(|()| std::fs::rename(&temporary, &mark)) {
-            return json!({"ok": true, "exists": true, "refused": "not-writable", "error": error.to_string()});
-        }
-        // A library's mark is what everyone reads: it stays readable by them.
-        drop(std::fs::set_permissions(&mark, std::fs::Permissions::from_mode(0o644)));
-        json!({"ok": true, "exists": true, "adopted": false, "marker": doc})
     }
 
     fn listing(&self) -> Map<String, Value> {

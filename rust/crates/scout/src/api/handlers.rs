@@ -58,7 +58,7 @@ impl Handlers {
     ];
 
     /// The GETs asked with a query.
-    pub const QUERIES: [(&'static str, QueryHandler); 3] = [
+    pub const QUERIES: [(&'static str, QueryHandler); 4] = [
         ("/api/llama-node/log", |scout, query| {
             Ok(scout.cells.log(
                 query.get("cell").map(String::as_str),
@@ -70,6 +70,10 @@ impl Handlers {
         ("/api/llama-node/cache/library", |scout, query| {
             let said = |key: &str| query.get(key).map(String::as_str);
             Ok(Self::ok_with(&scout.cells.keeper.look_at_library(said("path"), said("formats"))?))
+        }),
+        ("/api/llama-node/cache/work/pair", |scout, query| {
+            let name = query.get("name").filter(|name| !name.is_empty()).ok_or_else(|| AppError::new("name is required"))?;
+            Ok(Self::ok_with(&scout.cells.work_keeper.pair_of_quant(name)?))
         }),
     ];
 

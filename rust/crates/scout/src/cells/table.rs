@@ -229,7 +229,7 @@ impl CellTable {
     /// A start of `cell`, as the shelves know whoever they bring files for: it wants them while the cell is still THE cell of its name.
     pub(crate) fn caller(self: &Arc<Self>, cell: &Arc<Cell>) -> Caller {
         let (table, held) = (Arc::clone(self), Arc::clone(cell));
-        Caller { cell: cell.id.clone(), wanted: Wanted::while_it(move || table.holds(&held.id, &held)) }
+        Caller::new(&cell.id, Wanted::while_it(move || table.holds(&held.id, &held)))
     }
 
     /// A port for `cell`'s run, from `lease`'s range: the lowest no other cell of the table holds, no other cell's record names (`recorded`) and nothing listens on, one the system keeps connections on

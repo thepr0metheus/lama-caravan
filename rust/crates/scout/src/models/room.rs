@@ -1,18 +1,22 @@
 //! What a shelf gives back: the room a copy needs, and what the cells made from models it no longer keeps. The other half of `CacheKeeper`.
 
+use crate::log::Log;
 use crate::models::fetcher::ModelFetcher;
 use crate::models::files::Resolved;
 use crate::models::keeper::CacheKeeper;
 use crate::models::leaving::Leaving;
+use crate::models::library_folder::Stands;
+use crate::models::member::Goes;
 use crate::models::parts::Model;
 use crate::models::recovery::Candidate;
 use crate::models::reservations::{NoRoom, RoomAsked};
 use crate::models::wanted::Patience;
 
+use rules::KeptCopies;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::PoisonError;
+use std::sync::{Arc, PoisonError};
 
 /// Where room is being made: the folder and the disk it was planned for.
 struct RecoveryPlan<'a> {
@@ -45,9 +49,14 @@ impl CacheKeeper {
     pub(super) fn with_made(cleared: &Value, made: (u64, u64)) -> Value {
         // absent-ok: a clearing says the two together.
         let count = |key: &str| cleared.get(key).and_then(Value::as_u64).unwrap_or(0);
-        // absent-ok: an answer that names no model freed nothing worth a name.
-        let models = cleared.get("models").cloned().unwrap_or_else(|| json!([]));
-        json!({"removed": count("removed") + made.0, "freedBytes": count("freedBytes") + made.1, "models": models})
+        // absent-ok: an answer that names no model freed nothing worth a name, and left nothing that is.
+        let named = |key: &str| cleared.get(key).cloned().unwrap_or_else(|| json!([]));
+        json!({
+            "removed": count("removed") + made.0,
+            "freedBytes": count("freedBytes") + made.1,
+            "models": named("models"),
+            KeptCopies::FIELD: named(KeptCopies::FIELD),
+        })
     }
 
     /// The manual foreign-file guard retains all legacy exclusions: files of starting or running cells and processes, then the shelf's remembered models newest first, as many as fit in its budget (or the last `keep` without one);
@@ -76,17 +85,38 @@ impl CacheKeeper {
         out
     }
 
-    /// The operator's Clear, and the cache going off: every copy and everything made from one goes, but for what a cell that is starting or running uses.
+    /// The operator's Clear, and the cache going off: every copy the library can bring again and everything made from one goes, but for what a cell that is
+    /// starting or running uses. The answer names the models that stay because it cannot.
     pub fn clear_unheld(&self) -> Value {
-        let cleared = self.models.purge(&self.cells.held_files());
+        // Asked before the lock: nobody else waits while the library thinks.
+        let cleared = self.models.purging(&self.cells.held_files()).one_by_one(self);
+        let _one_at_a_time = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
         let result = Self::with_made(&cleared, self.models.clear_scratches(&self.cells.live_cells()));
         self.forget_figures();
         result
     }
 
+    /// Lets go of `files`, the models of an assembly that keeps no copies, once it is stopped. The library is asked about them first, and a stop does not wait for
+    /// its word: they go on a thread of their own. Where that never comes to its end — the scout is restarted — they stay on the record like any other copy, and go
+    /// when room is needed.
+    pub fn release(self: &Arc<Self>, files: Vec<String>) {
+        let keeper = Arc::clone(self);
+        let begun = std::thread::Builder::new().name("release".to_string()).spawn(move || keeper.released(&files));
+        if let Err(error) = begun {
+            Log::line(&format!("[llama-node] a stopped cell's models stay: nothing could ask the library about them ({error})"));
+        }
+    }
+
+    /// What `release` does: of these files, those go that the library can bring again and nobody wants. An assembly that began to start meanwhile may have found its
+    /// model here, so who wants what is looked at again with the reservations locked, as before every copy that goes for room.
+    pub(super) fn released(&self, files: &[String]) -> Value {
+        let released = self.models.releasing(files).one_by_one(self);
+        self.forget_figures();
+        released
+    }
+
     /// Connect the shelves in stable lock order. Weak references leave ownership with Cells.
-    pub fn pair(cache: &std::sync::Arc<Self>, work: &std::sync::Arc<Self>) {
-        use std::sync::Arc;
+    pub fn pair(cache: &Arc<Self>, work: &Arc<Self>) {
         for target in [cache, work] {
             let (cache, work, owner) = (Arc::downgrade(cache), Arc::downgrade(work), Arc::downgrade(target));
             target.models.room_comes_from(Arc::new(move |asked, free| {
@@ -150,7 +180,25 @@ impl CacheKeeper {
             patience.lasts(self.models.clock.as_ref())?;
             copies.iter_mut().for_each(Candidate::unsay);
         }
+        for shelf in shelves {
+            shelf.spares_a_library(&mut copies, patience);
+        }
         Ok(Model::sorted(copies))
+    }
+
+    /// Takes out of `copies` those of this shelf when its folder is a library's or lies in one: they are the library's own files, whatever the record says. Where nobody can tell, they stay until somebody can.
+    fn spares_a_library(&self, copies: &mut Vec<Candidate<'_>>, patience: &Patience<'_>) {
+        let is_ours = |copy: &Candidate<'_>| std::ptr::eq(copy.shelf, self);
+        let models = &self.models;
+        // What never came whole is nobody's model, and is no reason to ask.
+        if !copies.iter().any(|copy| is_ours(copy) && copy.goes().is_some_and(|why| why != Goes::Halfway)) {
+            return;
+        }
+        match models.stands(&models.cache_dir(), &|| patience.lasts(models.clock.as_ref()).is_ok()) {
+            Stands::Apart | Stands::HoldsLibrary => {}
+            Stands::InLibrary => copies.retain(|copy| !is_ours(copy) || copy.goes() == Some(Goes::Halfway)),
+            Stands::Unsaid => copies.iter_mut().filter(|copy| is_ours(copy)).for_each(Candidate::unsay),
+        }
     }
 
     /// The bytes of those of `models` that may go: no more room than that is made, whatever their reading says.

@@ -14,6 +14,16 @@ pub struct Said {
     pub params: BTreeMap<String, String>,
 }
 
+impl Said {
+    /// What a refusal of another program of the caravan is said by, read off the body it answered with. `None`: it carries none of these `keys`.
+    pub fn read(refusal: &Value, keys: &[&'static str]) -> Option<Self> {
+        let named = refusal.get("key")?.as_str()?;
+        let key = keys.iter().find(|key| **key == named)?;
+        let params = refusal.get("params")?.as_object()?.iter();
+        Some(Self { key, params: params.filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_string()))).collect() })
+    }
+}
+
 /// One failure a request is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppError {

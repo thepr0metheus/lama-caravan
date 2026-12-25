@@ -1,6 +1,7 @@
 //! A scout's word on its model cache, cleaned for the machine's record: what the record keeps, and what a scout that says less is answered for by nothing.
 
 use super::*;
+use rules::KeptCopies;
 
 /// A scout's word on its model cache, cleaned for the machine's record.
 pub struct ModelCacheFacts;
@@ -52,7 +53,7 @@ impl ModelCacheFacts {
         if let Some(off) = raw.get("off").and_then(Value::as_bool) {
             Coerce::put(&mut out, "off", json!(off));
         }
-        for said in ["through", "canThrough", "dirChosen"] {
+        for said in ["through", "canThrough", "dirChosen", KeptCopies::RULE] {
             if let Some(word) = raw.get(said).and_then(Value::as_bool) {
                 Coerce::put(&mut out, said, json!(word));
             }

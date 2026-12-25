@@ -4,6 +4,7 @@
 //! Nothing is promised to the group and nothing comes before an ask hears that there is room: a controller that asks no more leaves nothing behind.
 
 use super::held::{Arrival, Asked, Came, HeldCopies, Room};
+use super::own_copy::OwnCopies;
 use super::pace::RetryDelays;
 use super::reservations::NoRoom;
 use super::{CacheKeeper, Wanted};
@@ -89,7 +90,8 @@ impl CacheKeeper {
         asked: &Asked,
         seconds: f64,
     ) -> Result<Came<'a>, AppError> {
-        let is_here = self.models.written_here(&asked.files, asked.hints.as_ref(), true)?.is_empty();
+        let unasked = OwnCopies::default();
+        let is_here = self.models.written_here(&asked.files, asked.hints.as_ref(), true, &unasked)?.is_empty();
         let mut arrivals = self.arrivals();
         match arrivals.get(cell) {
             // A controller of before waits for it on a thread of its own.

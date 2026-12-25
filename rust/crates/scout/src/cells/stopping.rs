@@ -1,11 +1,10 @@
-//! Stopping cells: a stopped cell leaves the table and the registry, and the model cache loses what no running cell holds, unless the cell keeps its models cached. A stop that could not verify must not erase the
+//! Stopping cells: a stopped cell leaves the table and the registry, and the model cache loses those of its models that no running cell holds and the library can bring again, unless the cell keeps its models cached. A stop that could not verify must not erase the
 //! registry entry: that would turn a recoverable cell into a genuinely unowned process.
 
 use crate::cells::Cells;
 use crate::cells::records::CellRecords;
 use crate::cells::table::Cell;
 use crate::log::Log;
-use crate::models::CellsInUse;
 use crate::process::{CellScope, HostProcesses};
 use os::Signals;
 use rules::Coerce;
@@ -63,10 +62,9 @@ impl Cells {
                 self.models.clear_scratch(id);
             }
         }
-        // Once, after the stopped cells are dropped, keeping what a running cell holds: a model still served by another cell is not evicted.
+        // Once, after the stopped cells are dropped: a model still served by another cell is not let go of. The answer does not wait for the library's word on them.
         if !own.is_empty() {
-            let files: Vec<String> = own.iter().map(|path| path.display().to_string()).collect();
-            self.models.release(&files, &self.table.held_files());
+            self.keeper.release(own.iter().map(|path| path.display().to_string()).collect());
         }
         match results.len() {
             1 => results.pop().unwrap_or(Value::Null),
@@ -186,3 +184,6 @@ impl Cells {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

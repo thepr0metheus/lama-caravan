@@ -59,7 +59,7 @@ pub struct Report {
 
 impl Report {
     /// The version this scout reports: the floor a controller checks what it can ask against. It stands still, a release is named by its commit.
-    pub const VERSION: &'static str = "2.81.0";
+    pub const VERSION: &'static str = "2.82.0";
     const DEFAULT_PORT: i64 = 8092;
 
     /// How hot each part of the machine is (2.68.0, #340): every sensor that reads, each part once; `[]` where none reads, and then
@@ -433,6 +433,6 @@ mod tests {
         let body = Report::heartbeat_body(state.as_object().unwrap(), "8092");
         assert_eq!(body.get("installedEngines"), Some(&json!([])));
         assert!(body.get("engineInstall").is_none() && body.get("engineTrial").is_none(), "neither job: {body}");
-        assert_eq!(Report::VERSION, "2.81.0", "the scout that installs nothing and tries nothing");
+        assert_eq!(Report::VERSION, "2.82.0", "the scout that keeps the copies its library lacks");
     }
 }

@@ -51,8 +51,13 @@ const en = (await import("../static/js/i18n/en.js")).default;
 (await import("../static/js/board-view.js")).BOARD_VIEW.machine = "h1";
 const asked = [], prompted = [], choiceAsked = [], refreshes = [];
 let answer = true, typed = null, chosen = "move";
+const say = (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (_, name) => (vars[name] === undefined ? `{${name}}` : vars[name]));
+const { CopyReasons } = await import("../static/js/copy-reasons.js");
+// As i18n.js does when it loads: a refusal is said by its key where the page has words for it, else in the words it came with.
+(await import("../static/js/utils.js")).sayRefusals(({ key, params, error }) =>
+  (en[key] ? say(key, key === CopyReasons.FOLDER_KEEPS ? { why: CopyReasons.said(params, say) } : params) : error));
 globalThis.__stubReturns = {
-  "i18n.t": (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (_, name) => (vars[name] === undefined ? `{${name}}` : vars[name])),
+  "i18n.t": say,
   "dialogs.appConfirm": async (message, opts) => { asked.push({ message, opts }); return answer; },
   "dialogs.appPrompt": async (message, opts) => { prompted.push({ message, opts }); return typed; },
   "dialogs.appConfirmChoice": async (message, opts) => { choiceAsked.push({ message, opts }); return chosen; },
@@ -328,16 +333,31 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
 // ── the clicks ──
 {
   const DIR = "/api/topology/client-llama/cache-dir", WORK = "/api/topology/client-llama/cache-work";
-  const chosenCache = { ...FACTS, dir: "/mnt/hdd/cache", dirChosen: true, managedBytes: 30 * GB };
+  const chosenCache = { ...FACTS, dir: "/mnt/hdd/cache", dirChosen: true, managedBytes: 30 * GB, keepsLastCopies: true };
+  // A copy the library lacks keeps the folder it is in: the window says so before the press, and the answer names it (a scout of 2.82).
+  const KEEPS = "If the library does not have one of the copies, the folder and all its files stay, and Caravan names that copy.";
+  const OLD_SCOUT = "The scout of this machine is an old one: when it deletes, it does not check whether the library has the copies. Update the scout first.";
+  const KEPT = { __status: 409, error: "h1: stays", key: "modelFolderKeepsCopies", params: { none: "a-Q4" } };
+  const KEPT_WORDS = "The folder stays, and nothing was deleted. The library does not have the file: a-Q4. Move the folder together with its files.";
   st.setTopology({ nodes: [node(chosenCache)] });
   reset();
   globalThis.__fetchReply[DIR] = { ok: true, result: { ok: true, dir: "/home/u/llama-model-cache", removed: 4, freedBytes: 30 * GB } };
   await ModelCacheLine.removeFolder("h1", refresh);
   eq([asked[0].message, asked[0].opts.title, asked[0].opts.confirmLabel],
-     ["On Box, the model cache goes back to /home/u/llama-model-cache, and what Caravan downloaded into /mnt/hdd/cache (30.0 GiB) is deleted. The library keeps the models: an assembly brings its model again when it starts.",
+     [`On Box, the model cache goes back to /home/u/llama-model-cache, and what Caravan downloaded into /mnt/hdd/cache (30.0 GiB) is deleted. ${KEEPS} An assembly brings its model again when it starts.`,
       "Remove this folder of the model cache?", "Remove"], "⟦close⟧ asks first, naming where the cache goes back to and what goes");
   eq(sent(), [{ path: DIR, body: { hostId: "h1", path: "", how: "delete" } }], "yes: the folder is removed, its files deleted");
   eq(spoken, ["The model cache of Box is in /home/u/llama-model-cache now · Freed 30.0 GiB · files deleted: 4"], "and the operator is told");
+  reset();
+  globalThis.__fetchReply[DIR] = KEPT;
+  await ModelCacheLine.removeFolder("h1", refresh);
+  eq([spoken, refreshes.length], [[KEPT_WORDS], 1], "a folder with a copy the library lacks stays: said in the page's words, the copy named");
+  reset();
+  st.setTopology({ nodes: [node({ ...chosenCache, keepsLastCopies: undefined })] });
+  answer = false;
+  await ModelCacheLine.removeFolder("h1", refresh);
+  pin(asked[0].message.includes(`is deleted. ${OLD_SCOUT} An assembly`), "negative: a scout of before deletes any copy, and the window says that");
+  st.setTopology({ nodes: [node(chosenCache)] });
   reset();
   answer = false;
   await ModelCacheLine.removeFolder("h1", refresh);
@@ -358,14 +378,15 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
   eq(sent(), [{ path: WORK, body: { hostId: "h1", path: "/mnt/nvme/ssd-cache", how: "delete" } }], "the folder goes to the controller, trimmed");
   eq(spoken, ["The SSD cache on Box goes to /mnt/nvme/ssd-cache"], "and the operator is told where it goes — and nothing of a deletion that did not happen");
 
-  const setWork = { ...FACTS, work: { dir: "/mnt/nvme/ssd-cache", chosen: true, bytes: 2 * GB } };
+  const setWork = { ...FACTS, keepsLastCopies: true, work: { dir: "/mnt/nvme/ssd-cache", chosen: true, bytes: 2 * GB } };
   st.setTopology({ nodes: [node(setWork)] });
   reset();
   typed = "/mnt/fast/ssd-cache";
   globalThis.__fetchReply[WORK] = { ok: true, result: { ok: true, moving: true, dir: "/mnt/fast/ssd-cache", totalBytes: 2 * GB, files: 3 } };
   await ModelCacheLine.chooseWork("h1", refresh);
   eq([prompted[0].opts.value, choiceAsked[0].message, choiceAsked[0].opts.title, choiceAsked[0].opts.detail],
-     ["/mnt/nvme/ssd-cache", "The old folder holds 2.00 GiB of Caravan's files. Move them to the new folder, or delete them?", "Move the SSD cache?", "/mnt/nvme/ssd-cache → /mnt/fast/ssd-cache"],
+     ["/mnt/nvme/ssd-cache", "The old folder holds 2.00 GiB of Caravan's files. Move them to the new folder, or delete them? Deleting works only when the library has every copy. "
+      + "Otherwise the cache stays in the old folder, and Caravan names the copies the library does not have.", "Move the SSD cache?", "/mnt/nvme/ssd-cache → /mnt/fast/ssd-cache"],
      "Change…: the present folder in the box, then whether the files go with it");
   eq(sent()[0].body, { hostId: "h1", path: "/mnt/fast/ssd-cache", how: "move" }, "moving them is sent");
   eq(spoken, ["Moving 2.00 GiB to /mnt/fast/ssd-cache: the page shows how far it is"], "a move under way is said as one");
@@ -377,10 +398,14 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
   reset();
   globalThis.__fetchReply[WORK] = { ok: true, result: { ok: true, dir: "/home/u/llama-model-cache", chosen: false, removed: 3, freedBytes: 2 * GB } };
   await ModelCacheLine.removeWork("h1", refresh);
-  eq(asked[0].message, "On Box, the engines' models and what the assemblies made in /mnt/nvme/ssd-cache (2.00 GiB) are deleted, and the engines that need it do not start until a folder is chosen again. The folder itself and anything else in it stay.",
+  eq(asked[0].message, "On Box, the engines' models and what the assemblies made in /mnt/nvme/ssd-cache (2.00 GiB) are deleted, and the engines that need it do not start until a folder is chosen again. The folder itself and anything else in it stay. " + KEEPS,
      "⟦close⟧ by the SSD cache asks first, naming what goes — the engines' models too — and that the engines that need it stop starting");
   eq(sent(), [{ path: WORK, body: { hostId: "h1", path: "", how: "delete" } }], "yes: the folder is removed");
   eq(spoken, ["Box has no SSD cache folder: the engines that need it do not start until one is chosen · Freed 2.00 GiB · files deleted: 3"], "and the operator is told the engines wait");
+  reset();
+  globalThis.__fetchReply[WORK] = KEPT;
+  await ModelCacheLine.removeWork("h1", refresh);
+  eq([spoken, refreshes.length], [[KEPT_WORDS], 1], "a copy the library lacks keeps the SSD cache's folder as well");
   reset();
   st.setTopology({ nodes: [node(FACTS)] });
   await ModelCacheLine.removeWork("h1", refresh);
@@ -431,10 +456,10 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
 {
   const langs = JSON.parse(process.env.LANGS), keys = JSON.parse(process.env.KEYS);
   const holes = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
-  const want = { modelDiskWorkPrompt: "host", modelDiskWorkSet: "dir,host", modelDiskWorkRemoveConfirm: "folder,host,size", modelDiskWorkRemoved: "host",
+  const want = { modelDiskWorkPrompt: "host", modelDiskWorkSet: "dir,host", modelDiskWorkRemoveConfirm: "folder,host,last,size", modelDiskWorkRemoved: "host",
                  modelDiskWorkShort: "free,room", modelDiskWorkModels: "size", modelDiskWorkUsed: "size", modelDiskWorkDiskFree: "free,total", modelDiskWorkOutside: "size", modelCacheLimitMax: "size",
                  modelDiskWorkLimitSet: "host,size", modelDiskWorkFast: "", modelDiskWorkHdd: "", modelDiskWorkWear: "",
-                 modelDiskCacheRemoveHelp: "dir", modelDiskCacheRemoveConfirm: "dir,folder,host,size", modelDiskCarryQuestion: "size", modelDiskMoveStarted: "dir,size",
+                 modelDiskCacheRemoveHelp: "dir", modelDiskCacheRemoveConfirm: "dir,folder,host,last,size", modelDiskCarryQuestion: "last,size", modelDiskMoveStarted: "dir,size",
                  modelDiskMoving: "done,to,total,what", modelDiskMoveFailed: "words" };
   const lacking = [], wrong = [], same = [];
   for (const lang of langs) {
@@ -511,10 +536,12 @@ pin(absent.includes(en.cacheQuantUnknown), "missing inventory is unknown, not an
 reset(); st.setTopology({nodes: [inventoryNode]});
 answer = false;
 await ModelCacheLine.deleteWorkQuant("inventory-host", quant.name, refresh);
-eq(sent(), [], "declining cached quant deletion sends nothing");
-answer = true;
+const LOOK = {path: `/api/topology/client-llama/cache-work-pair?hostId=inventory-host&name=${encodeURIComponent(quant.name)}`, body: null};
+eq(sent(), [LOOK], "declining cached quant deletion sends nothing but the question that came before it");
+reset(); answer = true;
 await ModelCacheLine.deleteWorkQuant("inventory-host", quant.name, refresh);
-eq(sent()[0], {path: "/api/topology/client-llama/cache-work-delete", body: {hostId: "inventory-host", name: quant.name, expectBytes: quant.bytes, expectFiles: quant.files}}, "confirmed deletion sends exactly the displayed snapshot");
+eq(sent()[0], LOOK, "the machine says first what the library has of it");
+eq(sent()[1], {path: "/api/topology/client-llama/cache-work-delete", body: {hostId: "inventory-host", name: quant.name, expectBytes: quant.bytes, expectFiles: quant.files}}, "confirmed deletion sends exactly the displayed snapshot");
 // ── the engine's own data folders (issue #258): shown and weighed, never touched ──
 {
   const mtp = { dir: "/home/u/Strata-data/mtp", exists: true, bytes: 6.5 * GB, files: 12 };
@@ -743,6 +770,26 @@ eq(sent()[0], {path: "/api/topology/client-llama/cache-work-delete", body: {host
   reset();input.value="/target";
   await actions.choose(input);
   eq(sent(),[{path:"/api/topology/client-llama/cache-work",body:{hostId:"h1",how:"disk",path:"/target"}}],"confirmed selection sends only a mount and explicit disk operation");
+  {
+    // A folder with a copy the library lacks is not left for another disk either: the window says so first, and the answer names the copy.
+    const DISK = "/api/topology/client-llama/cache-work";
+    const last = asked.at(-1).message, keeps = say("modelLastCopiesKeepFolder"), old = say("modelLastCopiesGo");
+    eq([last.includes(old), last.includes(keeps)], [true, false], "the window over a scout of before promises nothing");
+    actions.shelf = () => ({...shelf, line:ModelCacheLine.of(node({...facts,keepsLastCopies:true}))});
+    const refused = async (key, params) => {
+      reset(); answer = true; input.value = "/target";
+      globalThis.__fetchReply[DISK] = { __status: 409, error: "h1: stays", key, params };
+      await actions.choose(input);
+      return spoken.at(-1);
+    };
+    eq(await refused("modelFolderKeepsCopies", { none: "a-Q4", unknown: "b-Q4" }),
+       "The folder stays, and nothing was deleted. The library does not have the file: a-Q4. Caravan could not tell whether the library has the file: b-Q4. Move the folder together with its files.",
+       "the choice of a disk that is refused names the models, by the reason");
+    pin(asked.at(-1).message.includes(keeps), "and the window said before the press that such a copy keeps the folder");
+    eq(await refused("modelFolderIsLibrary", { folder: "/target/caravan" }), say("modelFolderIsLibrary", { folder: "/target/caravan" }), "a disk whose folder for models is the library's is refused in the page's words");
+    delete globalThis.__fetchReply[DISK];
+    actions.shelf = () => shelf;
+  }
   // The machine answers 409 while its check goes on or once the data moved. Settings that did not read are a 409 of every change: they are said as they are.
   {
     const WORK = "/api/topology/client-llama/cache-work";
@@ -756,7 +803,7 @@ eq(sent()[0], {path: "/api/topology/client-llama/cache-work-delete", body: {host
     };
     eq(await told({error:"another check is under way"}),[en.diskBusy,true,1],"negative: the machine's own 409 says to try later");
     eq(await told({error:"the caravan did not read its settings file",key:"settingsUnread",params:{file:"admin.json",why:"the file is empty"}}),
-      ["the caravan did not read its settings file",true,1],"a refusal of unread settings names them, and no check that goes on");
+      [say("settingsUnread",{file:"admin.json",why:"the file is empty"}),true,1],"a refusal of unread settings names them, and no check that goes on");
   }
   reset();
   const partial = {...facts,inventory:[{name:"New/A",files:["New/A/model.tmp"],bytes:1,complete:false}]};

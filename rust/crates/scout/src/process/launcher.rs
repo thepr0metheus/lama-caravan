@@ -12,6 +12,22 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// The log of a run about to start.
+#[derive(Debug, Clone)]
+pub struct RunLog {
+    /// Where it is written.
+    pub(super) path: PathBuf,
+    /// What the scout has to say of the run, a line each.
+    pub(super) first: Vec<String>,
+}
+
+impl RunLog {
+    /// A log at `path`, with these words of the scout at its head.
+    pub fn new(path: &Path, first: Vec<String>) -> Self {
+        Self { path: path.to_path_buf(), first }
+    }
+}
+
 /// A launch.
 pub(super) struct Launcher<'a> {
     parts: &'a ProcessParts,
@@ -32,14 +48,16 @@ impl<'a> Launcher<'a> {
         argv: &[String],
         mark: (&str, Option<&Value>),
         extra: &Map<String, Value>,
-        log_path: Option<&Path>,
+        log: Option<&RunLog>,
         sizing: &ScopeSizing,
         bound: &ScopeBound,
     ) -> Result<Child, String> {
         let wrapped = self.parts.scope.wrap(argv, sizing, bound);
         let (program, rest) = wrapped.split_first().ok_or_else(|| "nothing to run".to_string())?;
-        let log = CellLog::new(log_path.map(Path::to_path_buf), Arc::clone(&self.parts.patterns))
-            .open_new(self.parts.clock.epoch() as i64)
+        // absent-ok: a run of no log has nowhere to say it.
+        let first = log.map_or(&[][..], |log| log.first.as_slice());
+        let log = CellLog::new(log.map(|log| log.path.clone()), Arc::clone(&self.parts.patterns))
+            .open_new(self.parts.clock.epoch() as i64, first)
             .map_err(|error| error.to_string())?;
         let (cell, port) = mark;
         let mut command = Command::new(program);

@@ -346,7 +346,7 @@ mod tests {
     #[test]
     fn every_row_has_its_handler_and_every_handler_its_row() {
         let rows = RouteRow::table().unwrap();
-        assert_eq!(rows.len(), 65);
+        assert_eq!(rows.len(), 66);
         let of = |kinds: &[RouteKind]| -> BTreeSet<String> {
             rows.iter().filter(|row| kinds.contains(&row.kind())).map(RouteRow::path).collect()
         };

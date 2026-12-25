@@ -269,6 +269,11 @@ PINS = [
      'await clickAdd(root); await settle(); return [calls().length, globalThis.__confirms.length, globalThis.__fields.toast.textContent, globalThis.__input.value]; })()',
      '[1,0,"the two are nested","/home/x/llama.cpp/models/nas"]',
      'negative: любой другой отказ — тост с причиной и без вопроса: переспрашивать можно только там, где решает оператор; набранный путь остаётся для правки'),
+    ("a_folder_of_a_machines_copies_is_no_library", '',
+     'await (async () => { const { root } = await mount(); globalThis.__input.value = "/mnt/copies"; globalThis.__fetchReply["/api/model-stores/add"] = { ok: false, code: "copies", error: "/mnt/copies is no library" }; '
+     'await clickAdd(root); await settle(); return [calls().length, globalThis.__confirms.length, globalThis.__fields.toast.textContent, globalThis.__input.value]; })()',
+     json.dumps([1, 0, en("storeHoldsCopies", path="/mnt/copies"), "/mnt/copies"], ensure_ascii=False),
+     'negative: папка, где машина держит свои копии, — не библиотека: отказ словами страницы, без вопроса «всё равно добавить», ведь Караван удалял бы её файлы как копии'),
     ("remove_asks_then_posts", '',
      'await (async () => { const { root } = await mount(); globalThis.__fetchReply["/api/model-stores/remove"] = { ok: true, removed: "lib-a" }; globalThis.__fetchReply["/api/model-stores?force=1"] = { ok: true, stores: STORES().slice(0, 1) }; '
      'const rm = { dataset: { storeRemove: "lib-a" }, disabled: false }; await clickRemove(root, rm); await settle(); return [globalThis.__confirms[0], calls(), (root.innerHTML.match(/data-t="models-store"/g) || []).length]; })()',

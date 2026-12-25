@@ -2,8 +2,10 @@
 
 use crate::errors::AppError;
 use crate::log::Log;
+use crate::models::ModelFetcher;
 use crate::models::files::Resolved;
 use crate::models::keeper::CacheKeeper;
+use crate::models::last_copy::Pair;
 use crate::models::uses::ModelUses;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -79,7 +81,14 @@ impl CacheKeeper {
         Ok(locked)
     }
 
-    /// Removes a failed start's own copies only when every file can be replaced without touching another assembly.
+    /// These copies, with the parts that lie here beside each: a start that goes on once these are gone writes over them all.
+    fn with_their_parts(&self, paths: &[PathBuf]) -> Vec<PathBuf> {
+        let parts = paths.iter().flat_map(|path| self.models.splits.whole_of(&path.to_string_lossy())).map(PathBuf::from);
+        parts.filter(|path| path.exists()).collect()
+    }
+
+    /// Removes a failed start's own copies only when the library can bring them again and every file can be replaced without touching another assembly. An engine may call a file damaged that
+    /// is not, and then the copy here may be the last whole one.
     pub(crate) fn remove_damaged_copies(&self, failed: &str, paths: &[PathBuf]) -> Result<(), AppError> {
         if let Some(other) = paths.iter().find(|path| !self.models.downloaded.has(path)) {
             return Err(AppError::with_status(
@@ -90,7 +99,22 @@ impl CacheKeeper {
                 409,
             ));
         }
+        // The library is not asked about a copy that another assembly keeps here whatever it says. Nothing is locked while it is asked, so that is looked at once more after.
+        drop(self.guard_corruption_repair(failed, paths)?);
+        let copies = self.with_their_parts(paths);
+        let pairs = self.models.pairs_of(copies.clone(), ModelFetcher::ASKED_FOR);
         let _guard = self.guard_corruption_repair(failed, paths)?;
+        let said = copies.iter().map(|path| (path, pairs.of(&self.models, path)));
+        if let Some((last, why)) = said.into_iter().find(|(_, pair)| *pair != Pair::There) {
+            return Err(AppError::with_status(
+                format!(
+                    "the model file looks damaged: {} — {}, and this may be its last copy; it was left in place",
+                    last.display(),
+                    why.words()
+                ),
+                409,
+            ));
+        }
         Log::line("[llama-node] corruption detected in cached file(s), deleting and retrying…");
         for path in paths {
             match fs::remove_file(path) {

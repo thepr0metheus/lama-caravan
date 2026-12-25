@@ -11,6 +11,7 @@ use crate::domain::weight_endings::WeightEndings;
 use crate::models::moves::follow::MoveFollow;
 use crate::routes::weight_endings::WeightEndingRoutes;
 use crate::tests::{HandClock, TestApp, TestFolder};
+use rules::KeptCopies;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -246,6 +247,34 @@ fn a_bare_folder_is_refused_with_no_mark_written_and_a_confirmed_one_is_marked()
     let mark: Value = serde_json::from_slice(&std::fs::read(PathBuf::from(&root).join(MARKER_NAME)).unwrap()).unwrap();
     assert_eq!((&mark["id"], &mark["name"], &mark["role"]), (&json!(id), &json!("NAS library"), &json!("library")));
     assert_eq!(stand.saved_stores(), json!([{"id": id, "name": "NAS library", "path": root}]));
+}
+
+/// A machine deletes copies of models. A library told in the folder where it keeps them would lose its files to the first clearing there, whatever the operator agreed to.
+#[test]
+fn a_folder_where_a_machine_keeps_its_copies_is_no_library() {
+    for (at, what) in [("nas", "that very folder"), ("", "a folder in it"), ("nas/box/cache", "a folder that holds it")] {
+        for is_marked in [false, true] {
+            let stand = Stand::new("copies");
+            let root = stand.dir("nas");
+            let copies = stand.dir(at);
+            std::fs::write(PathBuf::from(&copies).join(KeptCopies::RECORD), r#"["org/a-Q4.gguf"]"#).unwrap();
+            let mark = PathBuf::from(&root).join(MARKER_NAME);
+            if is_marked {
+                std::fs::write(&mark, r#"{"id": "lib-a", "name": "NAS"}"#).unwrap();
+            }
+            for force in [false, true] {
+                let no = stand.registry().add(&root, "NAS", force).unwrap_err();
+                assert!(no.error.message.contains(copies.trim_end_matches('/')), "{what}: {}", no.error.message);
+                assert_eq!(refused(Err(no)), ("copies".to_string(), 409), "{what}, marked: {is_marked}, force: {force}");
+            }
+            assert_eq!((mark.exists(), stand.saved_stores()), (is_marked, Value::Null), "{what}: nothing was written");
+        }
+    }
+    // Nobody keeps copies in a folder that lies in the share's bin.
+    let stand = Stand::new("copies-thrown-away");
+    let root = stand.dir("nas");
+    std::fs::write(PathBuf::from(stand.dir("nas/#recycle/cache")).join(KeptCopies::RECORD), r#"["org/a-Q4.gguf"]"#).unwrap();
+    assert_eq!(stand.added(&root, "NAS", true)["name"], json!("NAS"));
 }
 
 #[test]

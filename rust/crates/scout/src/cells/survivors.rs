@@ -209,9 +209,6 @@ impl Cells {
         for pid in pids.iter().filter(|pid| Signals::alive(**pid)) {
             drop(Signals::kill(*pid));
         }
-        if keep.is_empty() {
-            self.models.purge(&[]);
-        }
     }
 }
 
@@ -220,18 +217,19 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a test may stop where it found something wrong")]
 
     use crate::cells::{Cells, CellsParts};
-    use crate::commands::Commands;
+    use crate::commands::{Commands, NoAnswer, Ran};
     use crate::config::ScoutConfig;
     use crate::http_client::HttpClient;
     use crate::machine::Machine;
     use crate::models::files::SplitGguf;
     use crate::paths::ScoutPaths;
-    use crate::process::LogPatterns;
+    use crate::process::{HostProcesses, LogPatterns};
     use crate::state::ScoutState;
-    use crate::tests::{HandClock, HandDisks, NoTools, TestFolder};
+    use crate::tests::{HandClock, HandDisks, NoTools, StandIn, TestFolder};
     use os::clock::Clock;
     use serde_json::{Value, json};
     use std::sync::Arc;
+    use std::time::Duration;
 
     const CELL: &str = "c7d71845e";
     const BOOTED: i64 = 1_700_000_000;
@@ -239,6 +237,17 @@ mod tests {
     /// A machine of the test's own that says it booted at `booted` (none: it does not say), whose state remembers one run of a cell started at
     /// `started` — Hermes loading its model, the log's last line — and that runs no process at all: the run's process is gone.
     fn machine(name: &str, booted: Option<i64>, started: i64) -> (TestFolder, Arc<Cells>) {
+        machine_with(name, booted, started, Arc::new(NoTools), "")
+    }
+
+    /// The same machine with these tools on it, and with the controller at this address.
+    fn machine_with(
+        name: &str,
+        booted: Option<i64>,
+        started: i64,
+        commands: Arc<dyn Commands>,
+        controller: &str,
+    ) -> (TestFolder, Arc<Cells>) {
         let folder = TestFolder::new(&format!("survivors-{name}"));
         std::fs::create_dir_all(folder.path.join("proc")).unwrap();
         if let Some(booted) = booted {
@@ -249,10 +258,10 @@ mod tests {
         let record = json!({"id": CELL, "port": 22011, "kind": "llama", "pid": 4_194_000, "marker": "/nowhere/llama-server",
                             "log": log, "startedAt": started});
         std::fs::write(folder.path.join("state.json"), json!({"cells": {CELL: record}}).to_string()).unwrap();
-        std::fs::write(folder.path.join("config.json"), json!({"modelsBasePath": folder.path.join("cache")}).to_string())
-            .unwrap();
+        let settings = json!({"modelsBasePath": folder.path.join("cache"), "controllerUrl": controller});
+        std::fs::write(folder.path.join("config.json"), settings.to_string()).unwrap();
         let config = Arc::new(ScoutConfig::load(&folder.path.join("config.json")).unwrap());
-        let (commands, clock): (Arc<dyn Commands>, Arc<dyn Clock>) = (Arc::new(NoTools), HandClock::at(1_700_003_600));
+        let clock: Arc<dyn Clock> = HandClock::at(1_700_003_600);
         let paths = ScoutPaths {
             root: folder.path.clone(),
             server_cells: folder.path.join("server-cells"),
@@ -305,5 +314,45 @@ mod tests {
         let (_folder, cells) = machine("no-boot", None, BOOTED + 600);
         cells.adopt_survivors();
         assert_eq!(view(&cells), None, "negative: a machine that does not say when it booted claims no failure");
+    }
+
+    /// A `pgrep` that finds one process of a run.
+    struct Finds(i64);
+
+    impl Commands for Finds {
+        fn run(&self, argv: &[&str], _timeout: Duration) -> Result<Ran, NoAnswer> {
+            if argv.first() != Some(&"pgrep") {
+                return Err(NoAnswer::NotFound);
+            }
+            Ok(Ran { code: Some(0), stdout: format!("{}\n", self.0), stderr: String::new() })
+        }
+    }
+
+    /// One run the disk refused to write down is enough: its process is a stray to the next scout, which holds no cell and so knows of no model that
+    /// is needed. It deleted every copy of the machine then. The library has these, and that is no reason for it either.
+    #[test]
+    fn a_scout_that_finds_strays_and_no_cell_of_its_own_ends_them_and_deletes_no_copy() {
+        let mut stray = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+        let pid = i64::from(stray.id());
+        let library = StandIn::serving(|_| StandIn::has(b"GGUF"));
+        let (folder, cells) = machine_with("strays", None, BOOTED, Arc::new(Finds(pid)), library.address());
+        let marks = folder.path.join("proc").join(pid.to_string());
+        std::fs::create_dir_all(&marks).unwrap();
+        std::fs::write(marks.join("environ"), format!("{}=c1\0", HostProcesses::CELL_ENV)).unwrap();
+        let copies = ["org/a/a.gguf", "org/b/b.gguf"].map(|rel| folder.path.join("cache").join(rel));
+        for copy in &copies {
+            std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+            std::fs::write(copy, b"GGUF").unwrap();
+            cells.models.downloaded.add(copy);
+        }
+        cells.adopt_survivors();
+        assert!(!stray.wait().unwrap().success(), "nobody holds it: it is ended as before");
+        assert_eq!(copies.each_ref().map(|copy| copy.exists()), [true, true], "a copy goes when room is needed, and not before");
+        assert!(library.asked().is_empty(), "nobody asks about copies that are not to go");
+        assert_eq!(
+            cells.keeper.clear_unheld()["removed"],
+            2,
+            "negative: the library has them, and a person who clears the place takes them"
+        );
     }
 }

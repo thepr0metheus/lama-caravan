@@ -43,7 +43,7 @@ impl<'a> Candidate<'a> {
         let models = &shelf.models;
         let root = models.cache_dir();
         let rel = path.strip_prefix(&root).ok()?;
-        let halfway = ModelFetcher::is_halfway(rel);
+        let halfway = ModelFetcher::is_unfinished(&path);
         if !(halfway || ModelFetcher::finished_name(rel))
             || Resolved::of(&root).join(place.strip_prefix(&root).ok()?) != fs::canonicalize(&place).ok()?
             || !models.downloaded.has(&place)

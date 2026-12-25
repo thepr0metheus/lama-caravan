@@ -2,7 +2,8 @@
 //! be stopped while another start or an on-demand group waits, and one that nobody needs ends (issue #763).
 
 use crate::errors::AppError;
-use crate::models::fetcher::{Fetch, ModelFetcher, Progress, Whole};
+use crate::models::fetch::{Fetch, Whole};
+use crate::models::fetcher::{ModelFetcher, Progress};
 use crate::models::files::Resolved;
 use crate::models::wanted::{Caller, Grace, Wanted};
 use serde_json::{Map, Value, json};
@@ -47,6 +48,11 @@ impl SharedCopy {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// How many copies of it came whole since this scout began.
+    pub(super) fn finished(&self) -> u64 {
+        self.inner().finished
+    }
+
     /// Subscribe BEFORE waiting for the writer: a caller waiting on a busy file must see its current bytes, size, file and speed immediately.
     /// A start stopped while it waits leaves, and the copy goes on for the others.
     pub(super) fn join(&self, fetch: &Fetch) -> Result<CopyTurn<'_>, AppError> {
@@ -55,7 +61,7 @@ impl SharedCopy {
         let key = state.joined;
         let mut turn = CopyTurn { copy: self, key, writes: false, before: state.finished };
         if fetch.report {
-            let caller = Caller { cell: fetch.cell.clone(), wanted: fetch.wanted.clone() };
+            let caller = Caller::new(&fetch.cell, fetch.wanted.clone());
             if let Some(snapshot) = &state.snapshot {
                 (self.report)(&caller.cell, Self::whole_words(snapshot.clone(), fetch.whole));
             }
@@ -114,7 +120,7 @@ pub(super) struct CopyTurn<'a> {
 impl<'a> CopyTurn<'a> {
     /// Whether a copy of the file came whole while this start waited for its turn: it is as new as one this start would make.
     pub(super) fn one_came(&self) -> bool {
-        self.copy.inner().finished != self.before
+        self.copy.finished() != self.before
     }
 
     /// The copy this turn made is whole, and has its name.

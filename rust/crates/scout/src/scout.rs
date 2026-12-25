@@ -106,7 +106,7 @@ impl Foundations {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
         let commands: Arc<dyn Commands> = Arc::new(SystemCommands);
         let config = Arc::new(ScoutConfig::load(config_path)?);
-        let state = Arc::new(ScoutState::load(state_path, clock.epoch() as i64));
+        let state = Arc::new(ScoutState::open(state_path, clock.as_ref()));
         // Before anything reads `hostId`: the id that stays across renames.
         let identity = Arc::new(HostIdentity::new(Arc::clone(&config), Arc::clone(&state)));
         identity.settle();

@@ -2824,6 +2824,12 @@ and `data-tone="checking"`; a folder that is not there keeps the dialog open wit
 (`data-tone="refused"`). A machine whose scout knows no library and cannot read a model through the controller opens
 no prompt at all: a confirm says so first, and only its confirm button ("Name the folder…") leads to the prompt.
 
+## Deleting one model of the SSD cache: the machine is asked first
+
+The button of a row (`data-work-quant-delete`) opens no window at once. The page asks the machine's scout what the library has of the model
+(`GET /api/topology/client-llama/cache-work-pair`), for up to ten seconds, and the button is `disabled` meanwhile. Then the shared confirm says it:
+the library keeps a copy, another machine has one, this is the last one, or the caravan does not know. `confirm-accept` deletes the copy in every case.
+
 ## A rename inside one place: a prompt that sends it and keeps a refusal
 
 `models-rename-open` — the ✎ beside a name on /models (`data-t-id` = the path; `data-rename-store` = the place it lies in,

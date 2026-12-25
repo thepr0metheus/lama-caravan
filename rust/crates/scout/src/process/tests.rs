@@ -61,6 +61,32 @@ fn a_process_on_its_way_down_is_read_at_once_and_runs_until_it_is_gone_and_a_sta
     assert_eq!(process.status().get("running"), Some(&json!(false)));
 }
 
+/// What the scout has to say of a run stands in its log before the first word of its process, and that writes on after it.
+#[test]
+fn the_scout_s_words_stand_before_those_of_the_run() {
+    let folder = TestFolder::new("process-log-head");
+    let path = folder.path.join("command-cell.c3f9a2b1.log");
+    let process = process();
+    let log = RunLog::new(&path, vec!["one".to_string(), "two".to_string()]);
+    let started = process.start_command(
+        "echo three; exec sleep 30",
+        Map::new(),
+        Some(log),
+        &Map::new(),
+        &ScopeSizing::default(),
+        Promises::NONE,
+    );
+    assert_eq!(started.get("ok"), Some(&json!(true)), "{started}");
+    let text = || std::fs::read_to_string(&path).unwrap();
+    let limit = Instant::now() + Duration::from_secs(20);
+    while !text().contains("three") {
+        assert!(Instant::now() < limit, "it never wrote: {}", text());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(process.stop().get("ok"), Some(&json!(true)));
+    assert_eq!(text(), "[caravan-scout] one\n[caravan-scout] two\nthree\n");
+}
+
 #[test]
 fn a_cell_is_this_scout_s_when_it_says_so_or_says_nothing_of_whose() {
     let folder = TestFolder::new("process-home");

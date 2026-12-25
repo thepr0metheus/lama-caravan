@@ -1,5 +1,6 @@
 //! The folders the board chose for this machine: where the model cache is, and where the cells keep what they make from their models.
 
+use crate::errors::AppError;
 use crate::state::ScoutState;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -18,14 +19,19 @@ impl ChosenFolder {
         raw.as_str().filter(|path| path.starts_with('/')).map(PathBuf::from)
     }
 
-    /// Chooses `path`.
-    pub fn set(&self, path: &Path) {
-        self.state.change(|doc| doc.insert(self.key.to_string(), json!(path.display().to_string())));
+    /// Chooses `path`. Refused when that cannot be written down: the next scout would look for its models in the folder of before.
+    pub fn set(&self, path: &Path) -> Result<(), AppError> {
+        self.state.settle(|doc| drop(doc.insert(self.key.to_string(), json!(path.display().to_string()))))
     }
 
-    /// Forgets the choice: the folder is where it lies by itself again.
-    pub fn forget(&self) {
-        self.state.change(|doc| doc.remove(self.key));
+    /// Forgets the choice: the folder is where it lies by itself again. Refused as a choice is.
+    pub fn forget(&self) -> Result<(), AppError> {
+        self.state.settle(|doc| drop(doc.remove(self.key)))
+    }
+
+    /// Whether a choice can be written down now: asked before anything is done for its sake.
+    pub fn can_change(&self) -> Result<(), AppError> {
+        self.state.settle(|_| {})
     }
 }
 
@@ -49,10 +55,10 @@ impl Folders {
 }
 
 impl Folders {
-    pub(super) fn choose(&self, cache: &Path, work: &Path) {
-        self.cache.state.change(|doc| {
+    pub(super) fn choose(&self, cache: &Path, work: &Path) -> Result<(), AppError> {
+        self.cache.state.settle(|doc| {
             doc.insert(self.cache.key.into(), json!(cache));
             doc.insert(self.work.key.into(), json!(work));
-        });
+        })
     }
 }

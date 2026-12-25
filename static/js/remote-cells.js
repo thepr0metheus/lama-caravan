@@ -28,6 +28,7 @@ import {
   syncToggleLabel,
 } from "./form.js";
 import { errorWords, t } from "./i18n.js";
+import { LastCopy } from "./last-copy.js";
 import { saveRouters } from "./routers.js";
 import {
   applyConfigToForm,
@@ -1493,36 +1494,7 @@ export function fillCellForm(hostId, gpuName, clientGpus, cellId = "") {
   if (purgeStatus) purgeStatus.textContent = "";
 
   // 5: fetch cached model list from remote host asynchronously
-  const cacheListEl = $("tr-cacheList");
-  if (cacheListEl) cacheListEl.innerHTML = `<span class="topology-muted" style="font-size:11px">${t("cacheListing")}</span>`;
-  api(`/api/topology/client-llama/list-cache?hostId=${encodeURIComponent(hostId)}`)
-    .then((res) => {
-      if (res?.models?.length) {
-        CELL_FORM.cachedModels = new Set(res.models.map((m) => m.path));
-        renderModelSelects("tr-"); // re-render with ✓ cached labels
-      }
-      if (cacheListEl) {
-        const models = res?.models || [];
-        if (!models.length) {
-          cacheListEl.innerHTML = `<span class="topology-muted" style="font-size:11px">${t("cacheEmpty")}</span>`;
-        } else {
-          const totalGb = models.reduce((s, m) => s + (m.sizeBytes || 0), 0) / 1e9;
-          cacheListEl.innerHTML = `<div class="tr-cache-list">${
-            models.map((m) => {
-              const gb = ((m.sizeBytes || 0) / 1e9).toFixed(2);
-              const name = (m.path || "").split("/").pop();
-              return `<div class="tr-cache-item" title="${escapeHtml(m.path || "")}">
-                <span class="tr-cache-name">${escapeHtml(name)}</span>
-                <span class="tr-cache-size">${gb} GB</span>
-              </div>`;
-            }).join("")
-          }<div class="tr-cache-total">${escapeHtml(t("cacheTotal", { n: models.length, gb: totalGb.toFixed(2) }))}</div></div>`;
-        }
-      }
-    })
-    .catch(() => {
-      if (cacheListEl) cacheListEl.innerHTML = "";
-    }); // non-fatal — old route-agents won't have this endpoint
+  listRemoteCache(hostId);
 
   const remTitleEl = $("llamaRemoteEditTitle");
   if (remTitleEl) {
@@ -1606,35 +1578,63 @@ export async function submitRemoteLlamaStart({ confirmed = false, recovery = nul
   return saved;
 }
 
+/** The size of a copy as this panel writes it. */
+const cacheGb = (bytes) => ((bytes || 0) / 1e9).toFixed(2);
+
+/** The copies of models on machine `hostId` into the panel, as its scout lists them, and their ✓ into the form's list of models. A scout too old to list them leaves the panel empty. */
+async function listRemoteCache(hostId) {
+  const cacheListEl = $("tr-cacheList");
+  const write = (html) => { if (cacheListEl && CELL_FORM.held.hostId === hostId) cacheListEl.innerHTML = html; };
+  const line = (words) => write(`<span class="topology-muted" style="font-size:11px">${words}</span>`);
+  line(t("cacheListing"));
+  const answer = await api(`/api/topology/client-llama/list-cache?hostId=${encodeURIComponent(hostId)}`).catch(() => null);
+  if (CELL_FORM.held.hostId !== hostId) return;
+  if (answer?.ok !== true) { write(""); return; }   // the scout could not be asked: that is no empty cache
+  const models = answer.models || [];
+  if (models.length || CELL_FORM.cachedModels.size) {
+    CELL_FORM.cachedModels = new Set(models.map((m) => m.path));
+    renderModelSelects("tr-"); // re-render with ✓ cached labels
+  }
+  if (!models.length) { line(t("cacheEmpty")); return; }
+  const total = cacheGb(models.reduce((sum, m) => sum + (m.sizeBytes || 0), 0));
+  write(`<div class="tr-cache-list">${
+    models.map((m) => {
+      const name = (m.path || "").split("/").pop();
+      return `<div class="tr-cache-item" title="${escapeHtml(m.path || "")}">
+                <span class="tr-cache-name">${escapeHtml(name)}</span>
+                <span class="tr-cache-size">${cacheGb(m.sizeBytes)} GB</span>
+              </div>`;
+    }).join("")
+  }<div class="tr-cache-total">${escapeHtml(t("cacheTotal", { n: models.length, gb: total }))}</div></div>`);
+}
+
 export async function purgeRemoteModelCache() {
-  if (!CELL_FORM.held.hostId) return;
-  if (!(await appConfirm(t("topologyPurgeCacheConfirm", { host: CELL_FORM.held.hostId })))) return;
+  const { hostId } = CELL_FORM.held;
+  if (!hostId) return;
+  const facts = (topology?.nodes || []).find((node) => String(node.id) === String(hostId))?.modelCache;
+  if (!(await appConfirm(t("topologyPurgeCacheConfirm", { host: hostId, last: LastCopy.before(facts, "modelLastCopiesStay") })))) return;
   const btn = $("tr-purgeCache");
   const info = $("tr-purgeCacheStatus");
-
+  // The scout asks the library about every copy first, and that may take half a minute: by then the form may hold a cell of another machine, whose panel is not the place of this answer.
+  const isHere = () => CELL_FORM.held.hostId === hostId;
   // Block Apply (the purging flag refuses it with its own words) and show indeterminate progress while purging
   CELL_FORM.purging = true;
   if (btn) { btn.disabled = true; btn.textContent = t("topologyPurgeCacheProgress"); }
   if (info) info.innerHTML = `<span class="topology-spinner" aria-hidden="true"></span> ${escapeHtml(t("topologyPurgeCacheDeleting"))}`;
 
   try {
-    const res = await api("/api/topology/client-llama/purge-cache", {
-      method: "POST",
-      body: JSON.stringify({ hostId: CELL_FORM.held.hostId }),
-    });
-    const r = res?.result || {};
-    const freedGb = (Number(r.freedBytes || 0) / 1e9).toFixed(2);
-    const msg = `${t("topologyPurgeCacheDone")}: ${t("topologyPurgeCacheResult", { n: r.removed || 0, gb: freedGb })}`;
-    if (info) CaravanIcon.paint(info, "done", msg);
-    toast(msg, "done");
-    // Refresh cache list to show it's now empty
-    const cacheListEl = $("tr-cacheList");
-    if (cacheListEl) cacheListEl.innerHTML = `<span class="topology-muted" style="font-size:11px">${t("cacheEmpty")}</span>`;
-    CELL_FORM.cachedModels = new Set();
-    renderModelSelects("tr-");
+    const res = await api("/api/topology/client-llama/purge-cache", { method: "POST", body: JSON.stringify({ hostId }) });
+    const result = res?.result || {};
+    const words = `${t("topologyPurgeCacheDone")}: ${t("topologyPurgeCacheResult", { n: result.removed || 0, gb: cacheGb(result.freedBytes) })}`;
+    const size = (bytes) => `${cacheGb(bytes)} GB`;
+    if (info && isHere()) CaravanIcon.paint(info, "done", LastCopy.after(words, result, size));
+    LastCopy.say(words, result, size, "done");
+    // What the library lacks stays, and so does what a running cell reads: the list is the scout's word, not an empty one.
+    if (isHere()) await listRemoteCache(hostId);
   } catch (e) {
-    if (info) CaravanIcon.paint(info, "warn", String(e));
-    toast(String(e));
+    const words = errorWords(e);
+    if (info && isHere()) CaravanIcon.paint(info, "warn", words);
+    toast(words);
   } finally {
     CELL_FORM.purging = false;
     if (btn) { btn.disabled = false; btn.textContent = t("topologyPurgeCacheBtn"); }

@@ -1,7 +1,8 @@
 //! A folder of the scout's moved with its files. The owner, 2026-11-03: "when the path is moved, the files move with it; when the folder is removed, they go — let me either delete or move". A move copies
-//! each of the scout's own files into the new folder under a name of its own and gives it its name when it is whole; only when every one is there does the setting turn to the new folder, and then the
-//! old files go. A move that fails on the way takes its copies back and leaves the old folder as it was. It runs on a thread of its own, as a cache of a hundred GB takes many minutes to an HDD, and the
-//! board reads how far it is in the cache's report, while the cache refuses what would change its files under it.
+//! each of the scout's own files into the new folder under a name of its own and gives it its name when it is whole; only when every one is there does the setting turn to the new folder, and only when
+//! that is written down do the old files go: the next scout looks for its models where the setting says (#770). A move that fails on the way takes its copies back and leaves the old folder as it was. It
+//! runs on a thread of its own, as a cache of a hundred GB takes many minutes to an HDD, and the board reads how far it is in the cache's report, while the cache refuses what would change its files
+//! under it.
 
 use crate::errors::AppError;
 use crate::log::{Log, Thousands};
@@ -13,6 +14,7 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Write};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -24,6 +26,9 @@ struct Moving {
     done: u64,
     total: u64,
 }
+
+/// Turns the setting to the new folder, or says why it could not be written down.
+pub(super) type Switch = Box<dyn FnOnce() -> Result<(), AppError> + Send>;
 
 /// The moves of this scout's folders: one at a time, how far the one under way is, why the last one failed, and how many have ended, so that figures measured before one are measured again.
 #[derive(Debug, Default)]
@@ -99,7 +104,9 @@ impl Relocation {
 
 impl ModelFetcher {
     /// A move of this shelf's files started (`FileMove::start`): the new folder's disk must keep beside them what the machine still writes, as this shelf's disks say what it has.
-    pub(super) fn start_move(&self, files: FileMove, switch: Box<dyn FnOnce() + Send>) -> Result<Value, AppError> {
+    pub(super) fn start_move(&self, files: FileMove, switch: Switch) -> Result<Value, AppError> {
+        // Nobody waits an hour for the files to hear that.
+        self.folders.cache.can_change()?;
         files.start(self.shelf, &self.relocation, Self::LEFT_FREE, self.disks.as_ref(), switch)
     }
 }
@@ -115,7 +122,6 @@ pub struct FileMove {
 }
 
 impl FileMove {
-    const PART: &'static str = ".caravan-move";
     const CHUNK: usize = 8 << 20;
 
     /// The bytes it copies: what each file takes, a link nothing.
@@ -153,13 +159,13 @@ impl FileMove {
 
     /// The move started on a thread of its own: the files copied, then `switch` turns the setting, then the old files go. `relocation` holds how far it is; a disk that cannot take it, or a file the
     /// new folder already holds, refuses it before anything is written. `left`: what the new folder's disk must still have free when the files are in, as `disks` say what it has.
-    pub fn start(
+    fn start(
         self,
         moved: &'static Shelf,
         relocation: &Arc<Relocation>,
         left: u64,
         disks: &dyn SpaceUnder,
-        switch: Box<dyn FnOnce() + Send>,
+        switch: Switch,
     ) -> Result<Value, AppError> {
         let total = self.bytes();
         self.refuse_what_cannot_go(total, left, disks)?;
@@ -168,10 +174,16 @@ impl FileMove {
             json!({"moving": true, "dir": self.to.display().to_string(), "totalBytes": total, "files": self.names.len()});
         let keeps = Arc::clone(relocation);
         let spawned = std::thread::Builder::new().name("folder-move".to_string()).spawn(move || {
-            let copied = self.copy(&|bytes| keeps.advance(bytes));
-            let error = copied.err();
+            let error = self
+                .copy(&|bytes| keeps.advance(bytes))
+                .and_then(|made| {
+                    switch().map_err(|refused| {
+                        made.take_back();
+                        refused.message
+                    })
+                })
+                .err();
             if error.is_none() {
-                switch();
                 self.remove_old();
             }
             Log::line(&format!(
@@ -193,53 +205,15 @@ impl FileMove {
     }
 
     /// Every file copied; on a failure the copies made go, and the words say which file and why.
-    fn copy(&self, advance: &dyn Fn(u64)) -> Result<(), String> {
-        let mut made = Vec::new();
+    fn copy(&self, advance: &dyn Fn(u64)) -> Result<Made, String> {
+        let mut made = Made::default();
         for name in &self.names {
-            let target = self.to.join(name);
-            if let Err(error) = Self::copy_one(&self.from.join(name), &target, advance) {
-                made.push(target);
-                for copy in &made {
-                    drop(fs::remove_file(copy));
-                    drop(fs::remove_file(Self::part_of(copy)));
-                }
-                Self::prune(&self.to, &self.names);
+            if let Err(error) = made.copy_one(&self.from.join(name), &self.to.join(name), advance) {
+                made.take_back();
                 return Err(format!("{name}: {}", crate::errors::OsWords::of(&error)));
             }
-            made.push(target);
         }
-        Ok(())
-    }
-
-    fn part_of(target: &Path) -> PathBuf {
-        // absent-ok: every name a move copies ends in a file's name.
-        let mut name = target.file_name().map(std::ffi::OsStr::to_os_string).unwrap_or_default();
-        name.push(Self::PART);
-        target.with_file_name(name)
-    }
-
-    /// One file copied under a name of its own and given its name when whole; a link made again as the link it is.
-    fn copy_one(source: &Path, target: &Path, advance: &dyn Fn(u64)) -> std::io::Result<()> {
-        if let Some(folder) = target.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        if fs::symlink_metadata(source)?.file_type().is_symlink() {
-            return std::os::unix::fs::symlink(fs::read_link(source)?, target);
-        }
-        let part = Self::part_of(target);
-        let mut input = fs::File::open(source)?;
-        let mut output = fs::File::create(&part)?;
-        let mut buffer = vec![0u8; Self::CHUNK];
-        loop {
-            let read = input.read(&mut buffer)?;
-            let Some(chunk) = buffer.get(..read).filter(|chunk| !chunk.is_empty()) else {
-                break;
-            };
-            output.write_all(chunk)?;
-            advance(read as u64);
-        }
-        output.sync_all()?;
-        fs::rename(&part, target)
+        Ok(made)
     }
 
     /// The old files removed, and the folders they leave empty.
@@ -272,28 +246,70 @@ impl FileMove {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a test stops where it found something wrong")]
+/// Only entries created by this move, in creation order. A later occupant of the same name is not ours.
+#[derive(Debug, Default)]
+struct Made(Vec<(PathBuf, u64, u64)>);
 
-    use super::*;
+impl Made {
+    fn remember(&mut self, path: &Path, meta: &fs::Metadata) {
+        self.0.push((path.to_path_buf(), meta.dev(), meta.ino()));
+    }
 
-    #[test]
-    fn one_move_at_a_time_and_the_board_hears_how_far_and_why_the_last_failed() {
-        let relocation = Relocation::default();
-        assert!(relocation.refuse_while_moving().is_ok() && relocation.facts().is_empty());
-        relocation.begin(&Shelf::WORK, Path::new("/mnt/hdd"), 100).unwrap();
-        relocation.advance(40);
-        assert_eq!(relocation.facts()["moving"], json!({"what": "work", "to": "/mnt/hdd", "doneBytes": 40, "totalBytes": 100}));
-        let refused = relocation.begin(&Shelf::CACHE, Path::new("/x"), 1).unwrap_err();
-        assert_eq!(refused.status, 409);
-        assert!(refused.message.contains("the SSD cache is moving to /mnt/hdd"), "{}", refused.message);
-        assert_eq!(relocation.under_way().as_deref(), Some("the SSD cache is moving to /mnt/hdd"), "what a restart would cut");
-        relocation.end(Some("x: no space".to_string()));
-        assert_eq!(relocation.under_way(), None, "negative: a move that ended is under way no more, a failed one too");
-        assert_eq!(Value::Object(relocation.facts()), json!({"moveError": "x: no space"}));
-        assert_eq!(relocation.ended(), 1);
-        relocation.begin(&Shelf::CACHE, Path::new("/y"), 1).unwrap();
-        assert!(relocation.facts().get("moveError").is_none(), "a new move forgets the last one's failure");
+    fn take_back(self) {
+        for (path, device, number) in self.0.into_iter().rev() {
+            let Ok(now) = path.symlink_metadata() else { continue };
+            if (now.dev(), now.ino()) == (device, number) {
+                drop(if now.is_dir() { fs::remove_dir(path) } else { fs::remove_file(path) });
+            }
+        }
+    }
+
+    /// Keep a partial copy visible to foreign_files after an interrupted move. A name is ours only after exclusive creation.
+    fn temporary(target: &Path) -> std::io::Result<(PathBuf, fs::File)> {
+        for number in 0..100 {
+            let suffix = if number == 0 { "caravan-move".to_string() } else { format!("caravan-move-{number}") };
+            let path = target.with_added_extension(suffix);
+            match fs::File::create_new(&path) {
+                Ok(file) => return Ok((path, file)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Err(std::io::ErrorKind::AlreadyExists.into())
+    }
+
+    /// One file copied under a name of its own and given its name when whole; a link made again as the link it is.
+    fn copy_one(&mut self, source: &Path, target: &Path, advance: &dyn Fn(u64)) -> std::io::Result<()> {
+        let missing: Vec<_> = target.ancestors().skip(1).take_while(|folder| !folder.exists()).collect();
+        for folder in missing.into_iter().rev() {
+            fs::create_dir(folder)?;
+            self.remember(folder, &folder.symlink_metadata()?);
+        }
+        if fs::symlink_metadata(source)?.file_type().is_symlink() {
+            std::os::unix::fs::symlink(fs::read_link(source)?, target)?;
+            self.remember(target, &target.symlink_metadata()?);
+            return Ok(());
+        }
+        let mut input = fs::File::open(source)?;
+        let (part, mut output) = Self::temporary(target)?;
+        self.remember(&part, &output.metadata()?);
+        let mut buffer = vec![0u8; FileMove::CHUNK];
+        loop {
+            let read = input.read(&mut buffer)?;
+            let Some(chunk) = buffer.get(..read).filter(|chunk| !chunk.is_empty()) else {
+                break;
+            };
+            output.write_all(chunk)?;
+            advance(read as u64);
+        }
+        output.sync_all()?;
+        super::files::DownloadedFiles::give_name(&part, target)?;
+        if let Some((path, _, _)) = self.0.last_mut() {
+            *path = target.to_path_buf();
+        }
+        Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

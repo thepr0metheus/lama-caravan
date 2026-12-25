@@ -6,8 +6,10 @@
 
 use crate::errors::AppError;
 use crate::log::Log;
-use crate::models::fetcher::{Fetch, ModelFetcher};
+use crate::models::fetch::Fetch;
+use crate::models::fetcher::ModelFetcher;
 use crate::models::held::Asked;
+use crate::models::own_copy::{Own, OwnCopies};
 use crate::models::reservations::NoRoom;
 use crate::models::wanted::Wanted;
 use serde_json::Value;
@@ -62,17 +64,29 @@ impl ModelFetcher {
     }
 
     /// The files of a start this shelf writes, each part of a split file once, in the order the start brings them. It follows the start's own
-    /// decisions (`ensure`, `ensure_file`): a file read with no copy here is read with every part beside it; a copy here at the weight its hint
+    /// decisions (`ensure`, `ensure_file`): a whole copy here stays, or all of its model is written (`own`); a file read with no copy here is read with every
+    /// part beside it; a copy here at the weight its hint
     /// says is kept by a start that keeps copies (`use_cache`), and so are the parts beside such a first part, unless that first part is
     /// another file now (`renewed`); a start that keeps no copies writes every file again.
-    pub(super) fn written_here(&self, files: &[String], hints: Option<&Value>, use_cache: bool) -> Result<Vec<String>, AppError> {
+    pub(super) fn written_here(
+        &self,
+        files: &[String],
+        hints: Option<&Value>,
+        use_cache: bool,
+        own: &OwnCopies,
+    ) -> Result<Vec<String>, AppError> {
         let hint_of = |raw: &str| hints.filter(|hints| hints.is_object()).and_then(|hints| hints.get(raw)).cloned();
         let mut written: Vec<String> = Vec::new();
         for raw in files {
             let hint = hint_of(raw);
             // Asked first, as `ensure` asks it: a start that names parts the split does not have is refused whole.
             let parts = self.splits.brought(raw, hint.as_ref())?;
-            if self.without_copy(raw, hint.as_ref()).is_some() {
+            let gives_way = match own.of(raw) {
+                Some(Own::Stays) => continue,
+                Some(Own::GivesWay(_)) => true,
+                None => false,
+            };
+            if !gives_way && self.without_copy(raw, hint.as_ref()).is_some() {
                 continue;
             }
             if hint.as_ref().and_then(|v| v.get("dir")).and_then(Value::as_bool) == Some(true) {
@@ -82,7 +96,11 @@ impl ModelFetcher {
             let renewed = self.renewed(raw, hint.as_ref());
             for (at, part) in parts.into_iter().enumerate() {
                 let local = self.cache_dir().join(&part);
+                if local.is_dir() {
+                    return Err(Self::different_kind(&local));
+                }
                 let kept = use_cache
+                    && !gives_way
                     && (at == 0 || !renewed)
                     && local.exists()
                     && self.copy_differs(&local, hint_of(&part).as_ref()).is_none();
@@ -105,11 +123,12 @@ impl ModelFetcher {
         use_cache: bool,
         plan: &BTreeMap<String, u64>,
         wanted: &Wanted,
+        own: &OwnCopies,
     ) -> Result<std::sync::Arc<super::reservations::Plan>, AppError> {
-        let written = self.written_here(files, hints, use_cache)?;
+        let written = self.written_here(files, hints, use_cache, own)?;
         // absent-ok: a size nobody said, which is refused as one.
         let planned = |name: &str| Ok(plan.get(name).copied().unwrap_or(0));
-        let weights = self.write_sizes(&written, hints, use_cache, wanted, planned)?;
+        let weights = self.write_sizes(&written, hints, use_cache, wanted, own, planned)?;
         self.reserve(files, &weights, &Self::copy_called(&written), wanted)
             .map_err(|error| AppError::with_status(format!("model download failed: {error}"), 500))
     }
@@ -127,29 +146,37 @@ impl ModelFetcher {
         size: impl Fn(&str, Option<&Value>) -> Result<u64, NoRoom>,
     ) -> Result<BTreeMap<String, u64>, NoRoom> {
         let hints = asked.hints.as_ref();
-        let written = self.written_here(&asked.files, hints, true)?;
-        self.write_sizes(&written, hints, true, wanted, |name| size(name, asked.hint_of(name).as_ref()))
+        let own = self.own_copies(&asked.files, hints, true, wanted);
+        let written = self.written_here(&asked.files, hints, true, &own)?;
+        self.write_sizes(&written, hints, true, wanted, &own, |name| size(name, asked.hint_of(name).as_ref()))
     }
 
-    /// Each file a copy of these writes, and its bytes. `size` — those of one file, 0 for one nobody knows the size of.
+    /// Each file a copy of these writes, and its bytes: the library said those of a model that takes the place of a whole copy (`own`). `size` — those of any
+    /// other file, 0 for one nobody knows the size of.
     pub(super) fn write_sizes(
         &self,
         written: &[String],
         hints: Option<&Value>,
         use_cache: bool,
         wanted: &Wanted,
+        own: &OwnCopies,
         size: impl Fn(&str) -> Result<u64, NoRoom>,
     ) -> Result<BTreeMap<String, u64>, NoRoom> {
         let mut weights = BTreeMap::new();
         for name in written {
-            if hints.and_then(|map| map.get(name)).and_then(|hint| hint.get("dir")).and_then(Value::as_bool) == Some(true) {
+            if let Some(Own::GivesWay(gives)) = own.of(name)
+                && let Some(listing) = gives.listing()
+            {
+                weights.extend(self.folder_writes(&Self::part_of(&self.cache_dir().join(name)), listing)?);
+            } else if hints.and_then(|map| map.get(name)).and_then(|hint| hint.get("dir")).and_then(Value::as_bool) == Some(true)
+            {
                 weights.extend(self.plan_folder(name, use_cache, wanted)?);
             } else {
                 let path = self.cache_dir().join(name);
                 if path.symlink_metadata().is_ok() && !self.downloaded.has(&path) {
                     return Err(Self::not_ours(&path).into());
                 }
-                let bytes = size(name)?;
+                let bytes = own.bytes_of(name).map_or_else(|| size(name), Ok)?;
                 if bytes == 0 {
                     return Err(Self::no_size(name).into());
                 }

@@ -14,6 +14,7 @@ use super::super::store_probe::{MARKER_NAME, StoreProbe};
 use super::*;
 use crate::tests::{HandClock, TestApp, TestFolder, basalt_pack};
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -100,10 +101,25 @@ impl Shelves {
 
     /// The word for a copy whose name a library has a file of.
     fn beside(&self, rel: &str) -> Option<String> {
-        let answer = self.asks(rel, BYTES);
+        self.says(rel, BYTES, "X-Caravan-Unpaired")
+    }
+
+    /// What the head of the answer says by `field` of a copy of so many bytes, of a file a library has.
+    fn says(&self, rel: &str, bytes: usize, field: &str) -> Option<String> {
+        let answer = self.asks(rel, bytes);
         assert_eq!(answer.status, 206, "{rel}: {}", answer.head);
-        let line = answer.head.lines().find_map(|line| line.strip_prefix("X-Caravan-Unpaired: "));
-        line.map(str::to_string)
+        said_by(&answer, field)
+    }
+
+    /// Whether the controller says that the library's file lies there for good, though it has no header to prove itself whole by.
+    fn is_settled(&self, rel: &str) -> bool {
+        self.asks(rel, BYTES).head.lines().any(|line| line.starts_with("X-Caravan-Settled: "))
+    }
+
+    /// The file `rel` of the models folder was written so many seconds ago.
+    fn written_ago(&self, rel: &str, seconds: u64) {
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs_f64(self.app.now()) - Duration::from_secs(seconds);
+        std::fs::File::options().write(true).open(self.app.models_dir().join(rel)).unwrap().set_modified(at).unwrap();
     }
 
     fn is_free(&self, rel: &str, why: &str) {
@@ -113,6 +129,11 @@ impl Shelves {
     fn stays(&self, word: Unpaired, rel: &str, why: &str) {
         assert_eq!(self.word(rel).0, word.word(), "{why}");
     }
+}
+
+/// What the head of an answer says by `field`.
+fn said_by(answer: &Answer, field: &str) -> Option<String> {
+    answer.head.lines().find_map(|line| line.strip_prefix(field)?.strip_prefix(": ")).map(str::to_string)
 }
 
 /// A model file that is all there, of `BYTES`.
@@ -213,6 +234,46 @@ fn a_controller_that_did_not_read_its_settings_says_of_no_copy_that_it_may_go() 
     shelves.started_again();
     shelves.is_free(LOST, "negative: the same settings, whole");
     assert_eq!(shelves.beside(HELD).as_deref(), Some(Unpaired::GoesFirst.word()));
+}
+
+/// Nor does it say how the file of a library lies, or that no library has one: the library a copy came from may be one it does not know of now. Whoever clears a place keeps every copy then.
+#[test]
+fn a_controller_that_did_not_read_its_settings_lets_no_copy_go_by_its_pair() {
+    let mut shelves = Shelves::new("unread-pair");
+    let table = "Held/maker/Q4/table.txt";
+    std::fs::write(shelves.app.models_dir().join(table), b"words").unwrap();
+    let says = |shelves: &Shelves| {
+        let of_files = [HELD, table].map(|rel| {
+            let answer = shelves.asks(rel, BYTES);
+            // Its mark is said to whoever asks for the file, of a copy or not.
+            let said = answer.head.lines().filter_map(|line| line.strip_prefix("X-Caravan-"));
+            said.filter(|said| !said.starts_with("Source: ")).map(str::to_string).collect::<Vec<_>>()
+        });
+        let probe = CopiesProbe::named("0f3a");
+        let of_none = [format!("{LOST}&copyBytes={BYTES}&pairOnly=1"), format!("{probe}&copyBytes=0")].map(|copy| {
+            let answer = asked(&shelves.app, &format!("?path={copy}"));
+            serde_json::from_slice::<Value>(&answer.body).unwrap()["unpaired"].clone()
+        });
+        (of_files, of_none)
+    };
+    shelves.app.admin.save().unwrap();
+    let settings = shelves.app.admin.store().path().to_path_buf();
+    let whole = std::fs::read(&settings).unwrap();
+    std::fs::write(&settings, b"").unwrap();
+    shelves.started_again();
+    let nothing = vec!["Unpaired: unknown".to_string()];
+    assert_eq!(says(&shelves), ([nothing.clone(), nothing], [json!("unknown"), json!("unknown")]));
+
+    std::fs::write(&settings, whole).unwrap();
+    shelves.started_again();
+    let ([held, small], of_none) = says(&shelves);
+    assert!(held.iter().any(|said| said.starts_with("Pieces: ")), "negative: the same settings, whole: {held:?}");
+    assert!(small.contains(&"Settled: yes".to_string()), "negative: {small:?}");
+    assert_eq!(
+        of_none,
+        [Value::Null, json!("goes-first")],
+        "negative: no library has the one, and the other lies on that machine alone"
+    );
 }
 
 /// A caravan of no assembly, its settings read or none kept yet, does not know who needs a copy either: the question is asked by a machine that runs
@@ -473,13 +534,9 @@ fn a_file_of_the_library_stands_for_other_bytes_only_once_it_lies_there_whole_an
     let unknown = Some(Unpaired::Unknown.word().to_string());
     assert_eq!(shelves.beside(HELD), free, "an hour old, in the models folder");
     shelves.clock.pass(10);
-    let touched = |rel: &str, seconds: u64| {
-        let at = SystemTime::UNIX_EPOCH + Duration::from_secs_f64(shelves.app.now()) - Duration::from_secs(seconds);
-        std::fs::File::options().write(true).open(shelves.app.models_dir().join(rel)).unwrap().set_modified(at).unwrap();
-    };
-    touched(HELD, 599);
+    shelves.written_ago(HELD, 599);
     assert_eq!(shelves.beside(HELD), unknown, "it may still be on its way into the library");
-    touched(HELD, 601);
+    shelves.written_ago(HELD, 601);
     assert_eq!(shelves.beside(HELD), free);
     std::fs::File::options()
         .write(true)
@@ -496,6 +553,56 @@ fn a_file_of_the_library_stands_for_other_bytes_only_once_it_lies_there_whole_an
     assert_eq!(moved.beside(HELD), free);
 }
 
+/// The settings of a model, its table of words, a small pack: nothing in such a file says how long it should be. A start takes it for another version of the
+/// machine's once it lies there as it is, and is not to be told so of weights that are cut short, whatever their name.
+#[test]
+fn a_small_file_without_a_header_is_settled_once_it_lies_at_rest() {
+    let shelves = Shelves::new("settled");
+    let whole = std::fs::read(shelves.app.models_dir().join(HELD)).unwrap();
+    let cases: [(&str, &[u8], bool, &str); 10] = [
+        ("config.json", br#"{"layers": 4}"#, true, "it reads to its end"),
+        ("cut.json", br#"{"layers": 4, "#, false, "it is cut short"),
+        ("two.json", br#"{"layers": 4} {"#, false, "something is written after its end"),
+        ("empty.json", b"", false, "it has just been made"),
+        ("merges.txt", b"a b\nb c\n", true, "a table of words"),
+        ("empty.txt", b"", false, "it has just been made"),
+        ("small.strata", b"a pack", true, "a pack of an engine"),
+        ("cut.gguf", b"GG", false, "a model has a header to prove itself by"),
+        ("cut.safetensors", b"weights", false, "so have these weights"),
+        ("renamed.bin", &whole[..BYTES / 2], false, "the first half of a model under another name"),
+    ];
+    for (name, bytes, settled, why) in cases {
+        let rel = format!("Notes/maker/BF16/{name}");
+        let at = shelves.app.models_dir().join(&rel);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(&at, bytes).unwrap();
+        assert_eq!(shelves.is_settled(&rel), settled, "{name}: {why}");
+    }
+    let note = "Notes/maker/BF16/merges.txt";
+    let alone = asked(&shelves.app, &format!("?path={note}"));
+    assert!(!alone.head.contains("X-Caravan-Settled"), "nobody asked about a copy: {}", alone.head);
+    assert_eq!(shelves.beside(note).as_deref(), Some(Unpaired::Unknown.word()), "making room is told what it was told before");
+    assert!(!shelves.is_settled(HELD), "a whole model has a word of its own");
+
+    shelves.clock.pass(10);
+    shelves.written_ago(note, 599);
+    assert!(!shelves.is_settled(note), "it may still be written there");
+    shelves.written_ago(note, 601);
+    assert!(shelves.is_settled(note));
+}
+
+/// What is bigger than a note is weights: with no header, nobody can tell half of them from the whole.
+#[test]
+fn a_big_file_without_a_header_is_never_settled() {
+    let shelves = Shelves::new("settled-big");
+    let rel = "Notes/maker/BF16/weights.bin";
+    let file = put(&shelves.app.models_dir(), rel, 1, b'w');
+    for (bytes, settled) in [(64 << 20, true), ((64 << 20) + 1, false)] {
+        std::fs::File::options().write(true).open(&file).unwrap().set_len(bytes).unwrap();
+        assert_eq!(shelves.is_settled(rel), settled, "{bytes} bytes");
+    }
+}
+
 /// The pages keep what a header says by the file's path, its bytes and the second it was written at. A file put in its place may have them all: before a copy
 /// goes, the file is read as it lies there now.
 #[test]
@@ -509,36 +616,178 @@ fn a_file_put_in_place_of_a_whole_one_is_read_itself() {
     assert_eq!(shelves.beside(HELD).as_deref(), Some(Unpaired::Unknown.word()), "zeros of the same length and time");
 }
 
-/// A whole file that was put there just now, and a damaged one of long ago: whichever of the two lies there when, no whole file of long ago does.
+/// Two files change places under one name, and an answer is of one of them: its word, its digest and its bytes. A whole file that was put there just now, and a damaged one of long ago: whichever
+/// of the two lies there when, no whole file of long ago does.
 #[test]
-fn the_file_that_is_whole_and_the_one_that_is_at_rest_are_one() {
+fn an_answer_is_of_one_file_whatever_takes_its_name_meanwhile() {
     let shelves = Shelves::new("one-file");
     let (at, next) = (shelves.app.models_dir().join(HELD), shelves.folder.path.join("next"));
-    let [fresh, damaged] = ["fresh", "damaged"].map(|name| shelves.folder.path.join(name));
+    let [whole, fresh, damaged] = ["whole", "fresh", "damaged"].map(|name| shelves.folder.path.join(name));
+    std::fs::copy(&at, &whole).unwrap();
     std::fs::copy(&at, &fresh).unwrap();
     std::fs::write(&damaged, [0; BYTES]).unwrap();
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs_f64(shelves.app.now());
     std::fs::File::options().write(true).open(&fresh).unwrap().set_modified(now).unwrap();
-    let copy = MachineCopy { app: &shelves.app, rel: HELD.to_string(), bytes: BYTES as u64 };
-    assert_eq!(copy.beside(&at), Unpaired::GoesFirst, "negative: a whole one of long ago");
+    let digests = [&whole, &damaged].map(|file| Sha256::of(&std::fs::read(file).unwrap()));
+    // A file of its own each time: one that has two names is told by the other of them on a Mac.
     let put = |file: &Path| {
-        std::fs::hard_link(file, &next).unwrap();
+        std::fs::copy(file, &next).unwrap();
+        let written = file.metadata().unwrap().modified().unwrap();
+        std::fs::File::options().write(true).open(&next).unwrap().set_modified(written).unwrap();
         std::fs::rename(&next, &at).unwrap();
     };
-    put(&damaged);
-    let asked = AtomicBool::new(false);
-    let wrong = std::thread::scope(|scope| {
-        scope.spawn(|| {
-            while !asked.load(Ordering::Relaxed) {
-                put(&fresh);
-                put(&damaged);
+    for (other, name) in [(&fresh, "a whole one of just now"), (&whole, "a whole one of long ago")] {
+        put(&damaged);
+        let asked = AtomicBool::new(false);
+        let answers: Vec<Answer> = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !asked.load(Ordering::Relaxed) {
+                    put(other);
+                    put(&damaged);
+                }
+            });
+            let (mut answers, mut were_sent) = (Vec::new(), [false; 2]);
+            while answers.len() < 500 || were_sent != [true; 2] {
+                assert!(answers.len() < 5_000, "{name}: one of the two never lay there");
+                let answer = shelves.asks(HELD, BYTES);
+                were_sent[usize::from(answer.body == b"G")] = true;
+                answers.push(answer);
             }
+            asked.store(true, Ordering::Relaxed);
+            answers
         });
-        let wrong = (0..2000).filter(|_| copy.beside(&at) != Unpaired::Unknown).count();
-        asked.store(true, Ordering::Relaxed);
-        wrong
+        for answer in &answers {
+            // The one byte that was sent tells which of the two it is.
+            let is_model = answer.body == b"G";
+            let is_old = other == &whole || !is_model;
+            let digest = if is_model { &digests[0] } else { &digests[1] };
+            assert_eq!(said_by(answer, "X-Caravan-Pieces").as_ref(), is_old.then_some(digest), "{name}: {}", answer.head);
+            let word = if is_old && is_model { Unpaired::GoesFirst } else { Unpaired::Unknown };
+            assert_eq!(said_by(answer, "X-Caravan-Unpaired").as_deref(), Some(word.word()), "{name}: {}", answer.head);
+        }
+    }
+}
+
+/// Whoever clears a place holds a copy as long as the library's file, and asks whether the two are one file. Room for a file is often taken before its bytes come, and a disk may lose some.
+#[test]
+fn a_file_as_long_as_the_copy_says_the_digest_of_its_pieces_once_it_lies_at_rest() {
+    let shelves = Shelves::new("pieces");
+    let rel = "Big/maker/BF16/weights.bin";
+    let bytes: Vec<u8> = (0..1_048_583_u32).map(|at| (at % 251) as u8).collect();
+    let at = shelves.app.models_dir().join(rel);
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::fs::write(&at, &bytes).unwrap();
+    // Where the pieces lie is written out: a scout of another release reads the same places of its copy.
+    let places = [0, 140_435, 280_870, 421_305, 561_741, 702_176, 842_611, 983_047];
+    let pieces: Vec<u8> = places.iter().flat_map(|from| bytes[*from..*from + 65536].to_vec()).collect();
+    let digest = Some(Sha256::of(&pieces));
+    let says = |copy: usize| (shelves.says(rel, copy, "X-Caravan-Pieces"), shelves.says(rel, copy, "X-Caravan-At-Rest"));
+    assert_eq!(says(bytes.len()), (digest.clone(), Some("yes".to_string())));
+    for copy in [bytes.len() - 1, bytes.len() + 1, 0] {
+        assert_eq!(says(copy), (None, Some("yes".to_string())), "a copy of {copy} bytes is no copy of this file");
+    }
+    let whole = std::fs::read(shelves.app.models_dir().join(HELD)).unwrap();
+    assert_eq!(shelves.says(HELD, BYTES, "X-Caravan-Pieces"), Some(Sha256::of(&whole)), "a short file is read whole");
+    let alone = asked(&shelves.app, &format!("?path={HELD}"));
+    for field in ["X-Caravan-Pieces", "X-Caravan-At-Rest"] {
+        assert!(!alone.head.contains(field), "nobody asked about a copy: {}", alone.head);
+    }
+
+    shelves.clock.pass(10);
+    shelves.written_ago(rel, 599);
+    assert_eq!(says(bytes.len()), (None, Some("no".to_string())), "it may still be written there");
+    shelves.written_ago(rel, 601);
+    assert_eq!(says(bytes.len()), (digest, Some("yes".to_string())));
+}
+
+/// A copy with no pair stays, whoever clears the place, and it is all one to them what may become of it: the libraries are not read to their end for that. Where one of them did not answer when it
+/// was last looked at, nobody can say that it has no such file.
+#[test]
+fn who_asks_for_the_pair_alone_hears_at_once_that_there_is_none() {
+    let shelves = Shelves::new("pair-only");
+    let says = |rel: &str| {
+        let answer = asked(&shelves.app, &format!("?path={rel}&copyBytes={BYTES}&pairOnly=1"));
+        assert_eq!(answer.status, 404, "{}", answer.head);
+        let body: Value = serde_json::from_slice(&answer.body).unwrap();
+        (body["ok"].clone(), body["unpaired"].clone(), body["neededBy"].clone())
+    };
+    let is_none = (json!(false), Value::Null, Value::Null);
+    let is_untold = (json!(false), json!("unknown"), Value::Null);
+    assert_eq!(says(LOST), is_none);
+    let answers_so = |answer: Value| std::fs::write(shelves.library.join(StoreProbe::SAYS), answer.to_string()).unwrap();
+    answers_so(json!({"ok": false, "timeout": true, "error": "no answer in 8 s"}));
+    assert_eq!(shelves.word(LOST).0, "unknown", "who looks for room has the library read this very moment");
+    assert_eq!(says(LOST), is_none, "it answered a moment ago");
+    let listed = |more: u64| json!({"ok": true, "exists": true, "writable": true, "marker": {"id": "lib-a"}, "entries": [], "entriesMore": more});
+    for (answer, said, why) in [
+        (json!({"ok": false, "timeout": true, "error": "no answer in 8 s"}), &is_untold, "it did not answer"),
+        (listed(3), &is_untold, "it has files nobody listed"),
+        (listed(0), &is_none, "negative: it was listed to its end"),
+    ] {
+        answers_so(answer);
+        StoreRegistry::of(&shelves.app).forget_every();
+        assert_eq!(says(LOST), *said, "{why}");
+    }
+    let there = shelves.asks(HELD, BYTES).head;
+    let pair = asked_with(&shelves.app, &format!("?path={HELD}&copyBytes={BYTES}&pairOnly=1"), {
+        let mut fields = Headers::new();
+        fields.push("Range", "bytes=0-0");
+        fields
     });
-    assert_eq!(wrong, 0, "of 2000 answers");
+    assert_eq!(pair.head, there, "a file that is there is answered as ever");
+}
+
+/// A machine puts a file of a name nobody else has into its folder of copies and asks about it. Wherever a library of this controller has that file, the copies of that machine are the library's own
+/// files; the models folder has no mark to tell it by.
+#[test]
+fn a_folder_of_copies_is_known_by_a_file_that_was_put_into_it() {
+    let shelves = Shelves::new("probe");
+    let name = CopiesProbe::named("0f3a");
+    let says = || {
+        let answer = asked(&shelves.app, &format!("?path={name}&copyBytes=0"));
+        if answer.status != 404 {
+            return answer.status.to_string();
+        }
+        let body: Value = serde_json::from_slice(&answer.body).unwrap();
+        let word = body["unpaired"].as_str().unwrap();
+        if body["holdsLibrary"] == json!(true) { format!("{word}, and holds it") } else { word.to_string() }
+    };
+    let models = shelves.app.models_dir();
+    let put_at = |folder: PathBuf| {
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join(&name);
+        std::fs::write(&file, b"").unwrap();
+        let said = says();
+        std::fs::remove_file(file).unwrap();
+        said
+    };
+    assert_eq!(says(), "goes-first", "it lies on that machine alone");
+    assert_eq!(put_at(models.clone()), "200", "the models folder is the folder of the copies");
+    for (folder, what) in [
+        (models.join("copies/of/box"), "under the models folder"),
+        (shelves.library.clone(), "at the top of a library"),
+        (shelves.library.join("copies"), "in a library"),
+    ] {
+        assert_eq!(put_at(folder), "moved", "{what}");
+    }
+    assert_eq!(put_at(models.join(".cache/copies")), "goes-first", "a library has nothing in a folder that is hidden");
+    for above in models.ancestors().skip(1).take(2) {
+        assert_eq!(put_at(above.to_path_buf()), "goes-first, and holds it", "the models folder lies in the folder of the copies");
+    }
+    shelves.assemblies(&[]);
+    assert_eq!(says(), "goes-first", "no assembly is asked about");
+
+    let closed = models.join("closed");
+    std::fs::create_dir_all(&closed).unwrap();
+    std::fs::set_permissions(&closed, PermissionsExt::from_mode(0o000)).unwrap();
+    assert_eq!(says(), "goes-first", "what this controller may not read it gives to nobody");
+    std::fs::set_permissions(&closed, PermissionsExt::from_mode(0o755)).unwrap();
+
+    let is_silent = json!({"ok": false, "timeout": true, "error": "no answer in 8 s"}).to_string();
+    std::fs::write(shelves.library.join(StoreProbe::SAYS), &is_silent).unwrap();
+    assert_eq!(says(), "goes-first", "a library has its mark, and that machine sees it by itself");
+    std::fs::write(models.join(StoreProbe::SAYS), &is_silent).unwrap();
+    assert_eq!(says(), "unknown", "the models folder has none");
 }
 
 /// Issue #763: the words of an assembly may say more steps up than are taken in one text. A folder said behind them was nobody's, and its last copy went.

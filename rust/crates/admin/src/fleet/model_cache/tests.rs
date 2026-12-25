@@ -309,6 +309,33 @@ fn a_deletion_the_scout_refuses_comes_back_in_its_words_and_nothing_is_asked_or_
     assert_eq!(record_of(&app), before);
 }
 
+/// A folder that is not left for the last copies of models in it is no failure of the machine: the page names them in its own language, and the files can go along.
+#[test]
+fn a_folder_that_keeps_copies_is_refused_by_their_names() {
+    const WORK: &str = "/api/llama-node/cache/work";
+    let words = "the folder stays, and nothing was deleted";
+    let refusal = |key: &str| {
+        let body = json!({"error": words, "key": key, "params": {"models": "x-Q4, +2"}}).to_string();
+        format!("HTTP/1.1 409 Conflict\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+    };
+    let left = |key: &str| {
+        let (_folder, app, scout) = machine("move-keeps", vec![(MOVE, refusal(key)), (WORK, refusal(key))]);
+        let (cache, before, delete) = (ModelCache::of(&app), record_of(&app), json!("delete"));
+        let answers = [cache.move_to("box", None, Some(&delete)), cache.work("box", None, Some(&delete))];
+        assert_eq!(scout.calls().len(), 2, "no figures are asked after a refusal");
+        assert_eq!(record_of(&app), before);
+        answers.map(|answer| answer.unwrap_err())
+    };
+    for refused in left("modelFolderKeepsCopies") {
+        assert_eq!((refused.status, refused.message), (409, format!("box: {words}")));
+        let said = refused.said.unwrap();
+        assert_eq!((said.key, said.params["models"].as_str()), ("modelFolderKeepsCopies", "x-Q4, +2"));
+    }
+    for refused in left("aWordOfALaterScout") {
+        assert_eq!((refused.status, refused.said), (502, None), "no page has words for that one");
+    }
+}
+
 #[test]
 fn the_budget_goes_in_bytes_and_null_takes_it_off() {
     let (_folder, app, scout) = machine("budget", vec![(BUDGET, ok_with(&json!({"ok": true}))), (FIGURES, ok_with(&figures(1)))]);
@@ -434,6 +461,14 @@ fn the_way_a_machine_reads_with_its_cache_off_reaches_the_board_only_as_it_is_sa
         ModelCacheFacts::clean(Some(&base)).unwrap().get("canThrough").is_none(),
         "an older scout says nothing of it: the board offers it no way it may refuse"
     );
+}
+
+/// What a page promises before the button is pressed is true of the machine's own scout.
+#[test]
+fn a_scout_that_keeps_the_last_copies_says_so_and_one_of_before_is_not_answered_for() {
+    let kept = |said: Value| ModelCacheFacts::clean(Some(&said)).unwrap().get("keepsLastCopies").cloned();
+    assert_eq!(kept(json!({"keep": 1, "keepsLastCopies": true})), Some(json!(true)));
+    assert_eq!(kept(json!({"keep": 1})), None);
 }
 
 #[test]
@@ -743,6 +778,28 @@ fn a_scout_that_refuses_the_copy_says_why_in_its_own_words() {
         json!([{"hostId": "box", "name": "vendor/model/Q4_K_M", "ok": false, "why": "box: this quant is in use; stop its cells before deleting it"}]),
         "the scout's own words, with the machine's name so a fleet's answers can be told apart"
     );
+}
+
+/// Before a copy is deleted by hand the page says whether it is the last: the machine asks the library about it by the rule its own clearing goes by.
+#[test]
+fn the_window_of_a_deletion_is_told_what_the_library_has() {
+    const PAIR: &str = "/api/llama-node/cache/work/pair?name=vendor%2Fmy%20model%2FQ4";
+    let said = json!({"ok": true, "name": "vendor/my model/Q4", "pair": "none"});
+    let (_folder, app, scout) = machine("pair", vec![(PAIR, ok_with(&said))]);
+    let cache = ModelCache::of(&app);
+    let got = cache.pair_of_quant(" box ", " vendor/my model/Q4 ").unwrap();
+    assert_eq!(got, json!({"ok": true, "hostId": "box", "look": said}));
+    assert_eq!(scout.calls(), [("GET".to_string(), PAIR.to_string(), Value::Null)]);
+    assert_eq!(cache.pair_of_quant("box", "  ").unwrap_err().status, 400);
+    assert_eq!(scout.calls().len(), 1, "a question of nothing goes to nobody");
+
+    let (_folder, app, _scout) = machine("pair-before", Vec::new());
+    let got = ModelCache::of(&app).pair_of_quant("box", "vendor/my model/Q4").unwrap();
+    assert_eq!(got["look"], Value::Null, "a scout of before asked nobody: that is not «the library has none»");
+
+    let (_folder, app, _scout) = machine("pair-gone", vec![(PAIR, refused_with("409 Conflict", "no longer in the cache"))]);
+    let refused = ModelCache::of(&app).pair_of_quant("box", "vendor/my model/Q4").unwrap_err();
+    assert_eq!((refused.status, refused.message.as_str()), (502, "box: no longer in the cache"));
 }
 
 /// The look as the scout is asked it: the folder, and the formats of one weight file the catalog's packages declare (#435).

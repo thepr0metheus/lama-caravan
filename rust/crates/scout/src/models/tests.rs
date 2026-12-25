@@ -14,10 +14,13 @@ use crate::http_client::HttpClient;
 use crate::models::reservations::{RoomAsked, RoomFor};
 use crate::models::uses::ModelUses;
 use crate::state::ScoutState;
-use crate::tests::{HandClock, HandDisks, Soon, StandIn, TestFolder};
+use crate::tests::{HandClock, HandDisks, Soon, StandIn, TestFolder, pieces_of};
+use net::Sha256;
+use rules::Pieces;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -73,13 +76,13 @@ impl CellsInUse for Cells {
 }
 
 /// A scout's two shelves in a folder of their own: the cache, and the SSD cache.
-struct Rig {
+pub(super) struct Rig {
     folder: TestFolder,
     cache: PathBuf,
     config: Arc<ScoutConfig>,
     state: Arc<ScoutState>,
     models: Arc<ModelFetcher>,
-    keeper: Arc<CacheKeeper>,
+    pub(super) keeper: Arc<CacheKeeper>,
     work_models: Arc<ModelFetcher>,
     work: Arc<CacheKeeper>,
     cells: Arc<Cells>,
@@ -88,7 +91,7 @@ struct Rig {
 }
 
 impl Rig {
-    fn new(name: &str) -> Self {
+    pub(super) fn new(name: &str) -> Self {
         Self::with_view(name, || false)
     }
 
@@ -211,6 +214,49 @@ impl Rig {
         self.config.set("controllerUrl", json!(controller.address()));
         self
     }
+
+    /// The library has every file that lies on the two shelves, by the name it has there, for as long as the test holds it.
+    #[must_use]
+    fn has_a_whole_library(&self) -> StandIn {
+        let shelves = [Arc::clone(&self.models), Arc::clone(&self.work_models)];
+        let controller = StandIn::serving(move |head| {
+            let target = head.split_whitespace().nth(1).unwrap_or_default();
+            let asked = target.split_once("path=").and_then(|(_, query)| query.split('&').next()).unwrap_or_default();
+            let here = shelves.iter().map(|models| models.cache_dir().join(asked)).find(|path| path.exists());
+            let Some(path) = here else { return StandIn::answer("404 Not Found", b"") };
+            if target.starts_with("/api/models/folder?") {
+                let files = Walk::files_with_sizes(&path);
+                let files: Vec<Value> =
+                    files.iter().map(|(file, size)| json!({"path": file.strip_prefix(&path).unwrap(), "size": size})).collect();
+                return StandIn::answer("200 OK", json!({"files": files, "links": []}).to_string().as_bytes());
+            }
+            let (file, bytes) = (fs::File::open(&path).unwrap(), fs::metadata(&path).unwrap().len());
+            let pieces = Pieces::of(bytes, |piece, from| file.read_exact_at(piece, from), Sha256::of).unwrap();
+            let said = format!("X-Caravan-Source: one\r\nX-Caravan-At-Rest: yes\r\n{}: {pieces}", Pieces::HEAD);
+            StandIn::answer(&format!("206 Partial Content\r\n{said}\r\nContent-Range: bytes 0-0/{bytes}"), b"x")
+        });
+        self.config.set("controllerUrl", json!(controller.address()));
+        controller
+    }
+
+    /// What `work` comes to with such a library, and the controller of before again.
+    fn with_a_whole_library(&self, work: impl FnOnce() -> Value) -> Value {
+        let before = self.config.text("controllerUrl");
+        let _library = self.has_a_whole_library();
+        let done = work();
+        self.config.set("controllerUrl", json!(before));
+        done
+    }
+
+    /// A clearing of the cache.
+    fn purge(&self, keep: &[String]) -> Value {
+        self.with_a_whole_library(|| self.models.purging(keep).done(ModelFetcher::resolved_all(keep)))
+    }
+
+    /// A clearing of all that this scout downloaded into the cache's folder.
+    fn emptied(&self) -> Value {
+        self.with_a_whole_library(|| self.models.emptying(self.models.asked_until()).done(BTreeSet::new()))
+    }
 }
 
 fn sorted(mut names: Vec<&str>) -> Vec<&str> {
@@ -222,13 +268,21 @@ fn removed(result: &Value) -> (&Value, &Value) {
     (&result["removed"], &result["freedBytes"])
 }
 
-/// A controller with these files at `/api/models/download?path=…`.
+/// What a controller says to a question about a copy when its own file, of these bytes, is whole and lies there for good.
+fn whole_there(bytes: &[u8]) -> Vec<u8> {
+    let said = format!("X-Caravan-Unpaired: goes-first\r\nX-Caravan-At-Rest: yes\r\nX-Caravan-Pieces: {}", pieces_of(bytes));
+    let length = bytes.len();
+    StandIn::answer(&format!("206 Partial Content\r\nX-Caravan-Source: one\r\n{said}\r\nContent-Range: bytes 0-0/{length}"), b"G")
+}
+
+/// A controller with these files at `/api/models/download?path=…`, all of them whole.
 fn controller_of(files: &[(&'static str, &'static [u8])]) -> StandIn {
     let files: BTreeMap<String, Vec<u8>> = files.iter().map(|(rel, bytes)| ((*rel).to_string(), bytes.to_vec())).collect();
     StandIn::serving(move |head| {
         let target = head.split_whitespace().nth(1).unwrap_or_default();
         let asked = target.split_once("path=").and_then(|(_, query)| query.split('&').next()).unwrap_or_default();
         match files.get(asked) {
+            Some(bytes) if target.contains("copyBytes=") => whole_there(bytes),
             Some(bytes) => StandIn::answer("200 OK", bytes),
             None => StandIn::answer("404 Not Found", b"nothing here"),
         }
@@ -264,7 +318,7 @@ fn a_purge_takes_what_this_scout_downloaded_and_only_that() {
     rig.put("notes.json", &[b'x'; 2]);
     let library = rig.put("lib/library.gguf", &[b'x'; 9]);
     let copying = rig.put("lib/copying.tmp", &[b'x'; 4]);
-    let result = rig.models.purge(&[kept.to_string_lossy().into_owned()]);
+    let result = rig.purge(&[kept.to_string_lossy().into_owned()]);
     assert_eq!(removed(&result), (&json!(3), &json!(15)));
     assert!(kept.exists() && !projector.exists());
     assert!(
@@ -274,7 +328,7 @@ fn a_purge_takes_what_this_scout_downloaded_and_only_that() {
     assert!(rig.cache.join("notes.json").exists());
     assert!(!rig.cache.join("org/other").exists() && !rig.cache.join("org/c").exists(), "the folders it emptied go");
     assert_eq!(rig.written_down(), [A], "what went is off the record");
-    let result = rig.models.purge(&[]);
+    let result = rig.purge(&[]);
     assert_eq!(removed(&result), (&json!(1), &json!(10)));
     assert!(!rig.cache.join(RECORD).exists(), "nothing downloaded: no bookkeeping file either");
     assert!(rig.cache.is_dir() && library.exists());
@@ -284,7 +338,7 @@ fn a_purge_takes_what_this_scout_downloaded_and_only_that() {
 fn the_last_file_of_the_cache_goes_and_the_folder_stays_for_the_next_download() {
     let rig = Rig::new("purge-last");
     rig.ours("m.gguf", b"x");
-    assert_eq!(removed(&rig.models.purge(&[])), (&json!(1), &json!(1)));
+    assert_eq!(removed(&rig.purge(&[])), (&json!(1), &json!(1)));
     assert!(rig.cache.is_dir());
     assert_eq!(fs::read_dir(&rig.cache).unwrap().count(), 0);
 }
@@ -292,7 +346,7 @@ fn the_last_file_of_the_cache_goes_and_the_folder_stays_for_the_next_download() 
 #[test]
 fn a_purge_of_a_cache_that_is_not_there_finds_nothing() {
     let rig = Rig::new("purge-none");
-    assert_eq!(removed(&rig.models.purge(&[])), (&json!(0), &json!(0)));
+    assert_eq!(removed(&rig.purge(&[])), (&json!(0), &json!(0)));
 }
 
 #[test]
@@ -304,12 +358,12 @@ fn a_purge_takes_a_folder_whole_and_leaves_one_that_holds_a_kept_path() {
     rig.put("whisper/x/blob", &[b'x'; 3]);
     rig.models.downloaded.add(&seam);
     rig.models.downloaded.add(&whisper);
-    let result = rig.models.purge(&[whisper.join("blob").to_string_lossy().into_owned()]);
+    let result = rig.purge(&[whisper.join("blob").to_string_lossy().into_owned()]);
     assert_eq!(removed(&result), (&json!(1), &json!(8)), "the folder is one entry, its every file in the bytes");
     assert!(!rig.cache.join("seam").exists(), "and its emptied parent goes");
     assert!(whisper.join("blob").exists(), "a kept file inside a folder keeps the folder");
     assert_eq!(rig.written_down(), ["whisper/x"]);
-    let result = rig.models.purge(&[whisper.to_string_lossy().into_owned()]);
+    let result = rig.purge(&[whisper.to_string_lossy().into_owned()]);
     assert_eq!(removed(&result), (&json!(0), &json!(0)), "the folder kept by its own name");
     assert!(whisper.join("blob").exists());
 }
@@ -324,13 +378,13 @@ fn a_purge_leaves_what_is_being_written_until_it_is_over() {
     rig.models.flying(&live, true);
     rig.models.flying(&part, true);
     assert!(rig.models.is_flying(&live));
-    assert_eq!(removed(&rig.models.purge(&[])), (&json!(0), &json!(0)));
-    assert_eq!(removed(&rig.models.clear()), (&json!(0), &json!(0)), "a clearing either");
+    assert_eq!(removed(&rig.purge(&[])), (&json!(0), &json!(0)));
+    assert_eq!(removed(&rig.emptied()), (&json!(0), &json!(0)), "a clearing either");
     assert!(live.exists() && part.join("a.bin").exists());
     assert_eq!(rig.written_down(), ["org/a/live.tmp", "seam/FP32.part"]);
     rig.models.flying(&live, false);
     rig.models.flying(&part, false);
-    assert_eq!(removed(&rig.models.purge(&[])), (&json!(2), &json!(5)), "when it ends or fails it goes with the next purge");
+    assert_eq!(removed(&rig.purge(&[])), (&json!(2), &json!(5)), "when it ends or fails it goes with the next purge");
     assert!(!live.exists() && !part.exists());
 }
 
@@ -341,10 +395,10 @@ fn a_purge_takes_models_and_their_temporary_files_and_a_clearing_takes_every_kin
     rig.ours("m.gguf", &[b'x'; 2]);
     rig.ours("m.tmp", &[b'x'; 1]);
     rig.put("foreign.gguf", b"f");
-    let result = rig.models.purge(&[]);
+    let result = rig.purge(&[]);
     assert_eq!(removed(&result), (&json!(2), &json!(3)));
     assert!(rig.cache.join("w/ggml-base.bin").exists(), "not of those kinds");
-    let result = rig.models.clear();
+    let result = rig.emptied();
     assert_eq!(removed(&result), (&json!(1), &json!(11)), "the cache is moving: everything of this scout's");
     assert!(rig.cache.join("foreign.gguf").exists(), "and nothing of anyone else's");
 }
@@ -362,14 +416,14 @@ fn a_purge_names_the_models_it_deleted_and_what_each_took() {
     rig.put("fold/whisper/weights.bin", &[b'x'; 20]);
     rig.models.downloaded.add(&rig.cache.join("fold/whisper"));
     assert_eq!(
-        rig.models.purge(&[]).get("models").cloned(),
+        rig.purge(&[]).get("models").cloned(),
         Some(json!([
             {"name": "qwen-Q8", "sizeBytes": 100},
-            {"name": "whisper", "sizeBytes": 20},
+            {"name": "fold/whisper", "sizeBytes": 20},
             {"name": "qwen-Q4", "sizeBytes": 15},
             {"name": "mmproj-qwen", "sizeBytes": 3},
         ])),
-        "the parts of a set and a copy under way are one model with their bytes together, a folder model is its own name, and the biggest comes first"
+        "the parts of a set and a copy under way are one model with their bytes together, a folder model is its place, for its own name may be a format alone, and the biggest comes first"
     );
 }
 
@@ -381,7 +435,7 @@ fn a_cleaning_names_its_models_in_the_journal_and_cuts_a_long_list() {
         rig.ours_of(&format!("org/m{at:02}/m{at:02}-Q4.gguf"), at << 30);
     }
     rig.ours("org/tiny/tiny.gguf", &[b'x'; 640]);
-    let result = rig.models.purge(&[]);
+    let result = rig.purge(&[]);
     assert_eq!(result["removed"], json!(11), "every file went");
     let (freed, models) = (result["freedBytes"].as_u64().unwrap(), result["models"].as_array().unwrap().clone());
     assert_eq!(models.len(), 11, "and every model of them is answered");
@@ -409,7 +463,7 @@ fn a_link_out_of_the_cache_is_written_nowhere_and_what_it_points_at_stays() {
     std::os::unix::fs::symlink(&target, &link).unwrap();
     rig.models.downloaded.add(&link);
     assert_eq!(rig.written_down(), Vec::<String>::new(), "it comes to a path outside the cache: nothing there is this scout's");
-    assert_eq!(removed(&rig.models.purge(&[])), (&json!(0), &json!(0)));
+    assert_eq!(removed(&rig.purge(&[])), (&json!(0), &json!(0)));
     assert!(link.is_symlink() && target.exists());
 }
 
@@ -421,7 +475,7 @@ fn a_dead_link_on_the_record_goes_as_a_link() {
     std::os::unix::fs::symlink("nowhere.gguf", &link).unwrap();
     rig.models.downloaded.add(&link);
     assert_eq!(rig.written_down(), ["m.gguf"]);
-    assert_eq!(rig.models.purge(&[])["removed"], json!(1));
+    assert_eq!(rig.purge(&[])["removed"], json!(1));
     assert!(!link.is_symlink());
 }
 
@@ -435,13 +489,14 @@ fn a_link_to_a_folder_in_the_cache_is_not_walked_and_what_is_behind_it_stays() {
     std::os::unix::fs::symlink(&library, rig.cache.join("shelf")).unwrap();
     assert_eq!(rig.keeper.foreign_files(), Vec::<(PathBuf, u64)>::new());
     assert_eq!(rig.keeper.delete_foreign(Some(&json!(0))).unwrap(), json!({"removed": 0, "freedBytes": 0}));
-    rig.models.clear();
+    rig.emptied();
     assert!(rig.cache.join("shelf").is_symlink() && library.join("big.gguf").exists());
 }
 
 #[test]
 fn a_foreign_link_to_a_file_is_measured_as_a_link_and_goes_as_a_link() {
     let rig = Rig::new("foreign-link-file");
+    let _library = rig.has_a_whole_library();
     let target = rig.folder.path.join("elsewhere.gguf");
     fs::write(&target, [b'x'; 7]).unwrap();
     fs::create_dir_all(&rig.cache).unwrap();
@@ -459,7 +514,7 @@ fn a_record_that_does_not_read_names_nothing_and_nothing_goes() {
     let rig = Rig::new("record-broken");
     let file = rig.ours(A, b"x");
     fs::write(rig.cache.join(RECORD), "not json").unwrap();
-    assert_eq!(removed(&rig.models.purge(&[])), (&json!(0), &json!(0)), "what it does not name stays, the safe way to be wrong");
+    assert_eq!(removed(&rig.purge(&[])), (&json!(0), &json!(0)), "what it does not name stays, the safe way to be wrong");
     assert!(file.exists());
 }
 
@@ -468,7 +523,7 @@ fn an_entry_of_the_record_whose_file_is_gone_is_forgotten() {
     let rig = Rig::new("record-gone");
     let file = rig.ours(A, b"x");
     fs::remove_file(&file).unwrap();
-    assert_eq!(removed(&rig.models.purge(&[])), (&json!(0), &json!(0)));
+    assert_eq!(removed(&rig.purge(&[])), (&json!(0), &json!(0)));
     assert_eq!(rig.written_down(), Vec::<String>::new());
 }
 
@@ -479,20 +534,23 @@ fn a_release_takes_the_named_files_and_nothing_else() {
     let stale = rig.ours("org/other/stale.gguf", &[b'x'; 7]);
     let library = rig.put("lib/library.gguf", &[b'x'; 9]);
     let text = |path: &Path| path.to_string_lossy().into_owned();
+    let released = |files: &[&Path]| {
+        let files: Vec<String> = files.iter().map(|path| text(path)).collect();
+        rig.with_a_whole_library(|| rig.keeper.released(&files))
+    };
     assert_eq!(
-        removed(&rig.models.release(&[], &[])),
+        removed(&released(&[])),
         (&json!(0), &json!(0)),
         "a cell of an engine has nothing to let go of: one such stop erased 92 GB"
     );
     assert!(model.exists() && stale.exists());
-    let result = rig.models.release(&[text(&library)], &[]);
-    assert_eq!(removed(&result), (&json!(0), &json!(0)), "named, and not this scout's");
+    assert_eq!(removed(&released(&[&library])), (&json!(0), &json!(0)), "named, and not this scout's");
     assert!(library.exists());
-    let result = rig.models.release(&[text(&model)], &[text(&model)]);
-    assert_eq!(removed(&result), (&json!(0), &json!(0)), "named, and a running cell holds it");
+    rig.cells.held.lock().unwrap().push(text(&model));
+    assert_eq!(removed(&released(&[&model])), (&json!(0), &json!(0)), "named, and a running cell holds it");
     assert!(model.exists());
-    let result = rig.models.release(&[text(&model), text(&projector)], &[]);
-    assert_eq!(removed(&result), (&json!(2), &json!(15)));
+    rig.cells.held.lock().unwrap().clear();
+    assert_eq!(removed(&released(&[&model, &projector])), (&json!(2), &json!(15)));
     assert!(!model.exists() && !projector.exists());
     assert!(draft.exists() && stale.exists() && library.exists(), "the other models of the cache are not this stop's");
 }
@@ -520,7 +578,7 @@ fn the_record_holds_what_is_inside_the_cache_and_a_folder_holds_its_files() {
         assert_eq!(DownloadedFiles::covers(&names, rel), covered, "{rel}: under a folder means under it");
     }
     record.add(&rig.cache.join("a"));
-    record.forget_under(&rig.cache.join("a"));
+    record.forget_under(&rig.cache.join("a"), |_| true);
     assert_eq!(rig.written_down(), ["a"], "the folder now holds its files itself");
     record.forget(&rig.cache.join("a"));
     assert!(!rig.cache.join(RECORD).exists());
@@ -692,7 +750,10 @@ fn a_missing_absolute_path_is_fetched_to_that_very_path_as_it_always_was() {
 
 #[test]
 fn a_length_the_answer_does_not_keep_is_no_copy_and_the_old_copy_stands() {
-    let controller = StandIn::serving(|_| b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nshort".to_vec());
+    let controller = StandIn::serving(|head| match head.contains("copyBytes=") {
+        true => whole_there(&[b'n'; 100]),
+        false => b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nshort".to_vec(),
+    });
     let rig = Rig::new("copy-old").with_controller(&controller);
     let old = rig.ours(A, b"GGUF old copy");
     let refused = rig.models.ensure(A, &Fetch::default()).err().unwrap();
@@ -706,16 +767,19 @@ fn a_new_copy_replaces_the_old_only_when_it_is_whole() {
     let cache_old = Arc::new(Mutex::new(Vec::new()));
     let (seen, path) = (Arc::clone(&cache_old), Arc::new(Mutex::new(PathBuf::new())));
     let at = Arc::clone(&path);
-    let controller = StandIn::serving(move |_| {
+    let controller = StandIn::serving(move |head| {
+        if head.contains("copyBytes=") {
+            return whole_there(b"GGUF a new copy");
+        }
         seen.lock().unwrap().push(fs::read(&*at.lock().unwrap()).unwrap());
-        StandIn::answer("200 OK", b"GGUF new copy")
+        StandIn::answer("200 OK", b"GGUF a new copy")
     });
     let rig = Rig::new("copy-swap").with_controller(&controller);
     let old = rig.ours(A, b"GGUF old copy");
     *path.lock().unwrap() = old.clone();
     rig.models.ensure(A, &Fetch::default()).unwrap();
     assert_eq!(cache_old.lock().unwrap().as_slice(), [b"GGUF old copy".to_vec()], "while it comes the old copy is whole");
-    assert_eq!(fs::read(&old).unwrap(), b"GGUF new copy");
+    assert_eq!(fs::read(&old).unwrap(), b"GGUF a new copy");
 }
 
 #[test]
@@ -760,7 +824,7 @@ fn a_fresh_copy_never_takes_the_place_of_a_file_this_scout_did_not_download() {
     assert_eq!(controller.targets().len(), 0, "asked before a byte is fetched");
     assert_eq!(rig.written_down(), Vec::<String>::new(), "and it is not on the record");
     assert_eq!(rig.models.ensure(A, &fetch()).unwrap(), local, "a start that keeps a cache reads it as it is");
-    rig.models.purge(&[]);
+    rig.purge(&[]);
     assert_eq!(fs::read(&local).unwrap(), b"somebody's", "and a clean-up leaves it");
 }
 
@@ -824,7 +888,7 @@ fn a_file_read_in_place_is_not_written_down_and_so_never_deleted() {
     assert_eq!(rig.models.ensure(A, &hinted(4)).unwrap(), model);
     assert_eq!(controller.targets().len(), 0);
     assert_eq!(rig.written_down(), Vec::<String>::new());
-    assert_eq!(removed(&rig.models.purge(&[])), (&json!(0), &json!(0)));
+    assert_eq!(removed(&rig.purge(&[])), (&json!(0), &json!(0)));
     assert!(model.exists());
     // Another file at that path: not read, and not touched.
     assert_eq!(rig.models.ensure(A, &hinted(999)).unwrap(), rig.cache.join(A));
@@ -994,6 +1058,7 @@ fn folder_controller(listing: Value, files: &[(&'static str, &'static [u8])]) ->
         }
         let asked = target.split_once("path=").and_then(|(_, query)| query.split('&').next()).unwrap_or_default();
         match files.get(asked) {
+            Some(bytes) if target.contains("copyBytes=") => whole_there(bytes),
             Some(bytes) => StandIn::answer("200 OK", bytes),
             None => StandIn::answer("404 Not Found", b"nothing here"),
         }
@@ -1088,7 +1153,8 @@ fn a_folder_the_controller_lists_otherwise_is_brought_again_and_one_nobody_can_a
     );
     let mark: Value = serde_json::from_slice(&fs::read(local.join(".caravan-folder.json")).unwrap()).unwrap();
     assert_eq!(mark["files"], changed["files"]);
-    let gone = rig.with_controller(&StandIn::serving(|_| StandIn::answer("502 Bad Gateway", b"down")));
+    let down = StandIn::serving(|_| StandIn::answer("502 Bad Gateway", b"down"));
+    let gone = rig.with_controller(&down);
     assert_eq!(
         gone.models.ensure(WHOLE, &folder_fetch()).unwrap(),
         local,
@@ -1205,7 +1271,8 @@ fn a_folder_on_the_record_is_replaced_whole_when_a_new_one_is_ready() {
     let controller = folder_controller(listing(), &FILES);
     let rig = Rig::new("folder-replace").with_controller(&controller);
     let local = rig.cache.join(WHOLE);
-    let stale = rig.put(&format!("{WHOLE}/stale.bin"), b"old");
+    rig.put(&format!("{WHOLE}/config.json"), b"{}");
+    let stale = rig.put(&format!("{WHOLE}/old/empty.txt"), b"");
     rig.models.downloaded.add(&local);
     rig.models.ensure(WHOLE, &folder_fetch()).unwrap();
     assert!(!stale.exists(), "the old folder went");
@@ -1225,16 +1292,20 @@ fn the_record_is_asked_again_at_the_moment_of_the_swap() {
         if target.starts_with("/api/models/folder?") {
             return StandIn::answer("200 OK", &said);
         }
+        let asked = target.split_once("path=").and_then(|(_, query)| query.split('&').next()).unwrap();
+        if target.contains("copyBytes=") {
+            return whole_there(&files[asked]);
+        }
         // While the files come, the folder there stops being this scout's.
         let models = holder.lock().unwrap().clone().unwrap();
         models.downloaded.forget(&place.lock().unwrap());
-        StandIn::answer("200 OK", &files[target.split_once("path=").unwrap().1])
+        StandIn::answer("200 OK", &files[asked])
     });
     let scout = Rig::new("folder-swap").with_controller(&controller);
     *rig.lock().unwrap() = Some(Arc::clone(&scout.models));
     let there = scout.cache.join(WHOLE);
     *local.lock().unwrap() = there.clone();
-    let kept = scout.put(&format!("{WHOLE}/mine.bin"), b"keep");
+    let kept = scout.put(&format!("{WHOLE}/config.json"), b"keep");
     scout.models.downloaded.add(&there);
     assert_eq!(scout.models.ensure(WHOLE, &folder_fetch()).err().unwrap().status, 409);
     assert_eq!(fs::read(&kept).unwrap(), b"keep");
@@ -1533,7 +1604,7 @@ fn the_cache_names_the_copies_a_start_of_this_machine_would_read() {
     rig.put("org/a/q4/a-Q4.gguf.tmp", b"z");
     rig.put("org/a/q4/a-Q4.log", b"w");
     rig.put(".cells/22001/scratch.bin", b"s");
-    rig.put(&format!("{FOLDER}/.caravan-folder.json"), b"{}");
+    rig.put(&format!("{FOLDER}/.caravan-folder.json"), br#"{"files": [{"path": "weights.bin", "size": 1}], "links": []}"#);
     rig.put(&format!("{FOLDER}/weights.bin"), b"m");
     rig.put("fold/half.part/weights.bin", b"p");
     assert_eq!(rig.keeper.copies(), (vec![FOLDER.to_string(), A.to_string(), FOREIGN.to_string()], false));
@@ -1554,6 +1625,7 @@ fn the_cache_names_the_copies_a_start_of_this_machine_would_read() {
 #[test]
 fn foreign_files_go_only_with_the_figure_the_operator_was_shown() {
     let rig = Rig::shelf("foreign-delete");
+    let _library = rig.has_a_whole_library();
     let foreign = rig.cache.join(FOREIGN);
     for bad in [None, Some(json!("many")), Some(Value::Null), Some(json!([9]))] {
         let refused = rig.keeper.delete_foreign(bad.as_ref()).err().unwrap();
@@ -1596,6 +1668,7 @@ fn foreign_files_go_only_with_the_figure_the_operator_was_shown() {
 #[test]
 fn a_deletion_of_foreign_files_prunes_empty_folders_but_not_the_hidden_ones() {
     let rig = Rig::new("foreign-prune");
+    let _library = rig.has_a_whole_library();
     let scratch = rig.put(".cells/22001/x", b"1");
     fs::create_dir_all(rig.cache.join(".cells/c22002")).unwrap();
     rig.put("org/zz/lonely.gguf", &[b'x'; 4]);
@@ -1630,10 +1703,11 @@ fn the_cache_moves_with_only_what_this_scout_downloaded_going() {
     rig.ours("w/ggml-base.bin", &[b'x'; 11]);
     let hdd = rig.folder.path.join("hdd/models");
     rig.cells.held.lock().unwrap().push(rig.cache.join(C).to_string_lossy().into_owned());
+    let _library = rig.has_a_whole_library();
     let result = rig.keeper.move_to(&json!(hdd.to_string_lossy()), &Value::Null).unwrap();
     assert_eq!(
         result,
-        json!({"dir": hdd.to_string_lossy(), "removed": 8, "freedBytes": 133}),
+        json!({"dir": hdd.to_string_lossy(), "removed": 8, "freedBytes": 133, "kept": []}),
         "every kind, and the folder model whole"
     );
     assert_eq!(rig.left(), [FOREIGN], "the file this scout did not download stays in the old folder");
@@ -1650,6 +1724,7 @@ fn a_move_that_is_refused_deletes_nothing_and_the_cache_stays() {
     let before = rig.left();
     let blocker = rig.folder.path.join("a-file");
     fs::write(&blocker, b"x").unwrap();
+    let _library = rig.has_a_whole_library();
     let text = |path: &Path| json!(path.to_string_lossy());
     for (path, words) in [
         (json!(""), "lies in its own folder already"),
@@ -1693,6 +1768,7 @@ fn the_cache_turned_off_takes_what_is_this_scout_s_but_for_what_a_cell_holds() {
     let library = rig.folder.path.join("library");
     fs::create_dir_all(&library).unwrap();
     rig.cells.held.lock().unwrap().push(rig.cache.join(C).to_string_lossy().into_owned());
+    let _library = rig.has_a_whole_library();
     let result = rig.keeper.set_off(&json!(true), &json!(library.to_string_lossy()), &Value::Null).unwrap();
     assert_eq!((&result["off"], &result["removed"]), (&json!(true), &json!(6)));
     assert_eq!(rig.left(), sorted(vec![C, FOREIGN]));
@@ -1820,6 +1896,7 @@ fn what_the_cells_made_is_counted_and_goes_with_clear_and_with_the_cache_going_o
     let (idle, running) = (made(&rig, "c22001", 100), made(&rig, "c22002", 200));
     assert_eq!(rig.keeper.facts()["managedBytes"], 310, "what the board says the cache holds is what lies in it");
     rig.cells.live.lock().unwrap().insert("c22002".to_string());
+    let _library = rig.has_a_whole_library();
     let cleared = rig.keeper.clear_unheld();
     assert!(!idle.exists(), "made from a model that went");
     assert!(running.exists(), "a running cell writes there");
@@ -1985,15 +2062,17 @@ fn a_start_asks_room_for_what_it_writes_here_and_each_copy_still_asks_for_its_ow
 /// (`ensure`): the parts beside it weigh in the whole, though they lie here.
 #[test]
 fn a_first_part_that_is_another_file_now_weighs_its_parts_again() {
-    let rig = Rig::new("start-renewed");
+    let controller = controller_of(&[(S1, b"the first"), (S2, b"second 8")]);
+    let rig = Rig::new("start-renewed").with_controller(&controller);
     work_of(&rig, "work");
     let (first, second) = (copy_on(&rig.work_models, S1, 7), copy_on(&rig.work_models, S2, 8));
+    fs::write(&second, b"second 8").unwrap();
     let asked = rooms_asked(&rig.work_models, |label| Err(format!("no room for {label}")));
     rig.work_models.fetch_all(&[S1.to_string()], true, &Caller::always("c50205"), Some(&json!({ S1: {"size": 9} }))).unwrap_err();
     assert_eq!(
         *asked.lock().unwrap(),
         [(17, "the copy of 2 files (s-00001-of-00002.gguf and the rest)".to_string())],
-        "9 bytes of the new first part, and the 8 of the part beside it that comes again"
+        "9 bytes of the new first part, and 8 of the part beside it, which comes with it"
     );
     assert_eq!(
         (first.metadata().unwrap().len(), second.metadata().unwrap().len()),
@@ -2006,7 +2085,8 @@ fn a_first_part_that_is_another_file_now_weighs_its_parts_again() {
 /// here, the library while the cache is off —, and a start that keeps no copies asks room for the copy it writes over the one here.
 #[test]
 fn a_start_asks_no_room_for_what_it_reads_where_it_lies_and_room_for_what_it_writes_again() {
-    let rig = Rig::new("start-no-copy");
+    let controller = controller_of(&[(B, b"ten bytes.")]);
+    let rig = Rig::new("start-no-copy").with_controller(&controller);
     let library = rig.folder.path.join("library");
     fs::create_dir_all(library.join("org/a/q4")).unwrap();
     fs::write(library.join(A), b"GGUF").unwrap();
@@ -2021,10 +2101,11 @@ fn a_start_asks_no_room_for_what_it_reads_where_it_lies_and_room_for_what_it_wri
         [rig.cache.join(B).display().to_string()]
     );
     assert!(asked.lock().unwrap().is_empty(), "a file read where it lies and a copy kept here ask no room: {asked:?}");
+    rig.put(B, &[b'x'; 11]);
     let refused = rig.models.fetch_all(&[B.to_string()], false, &Caller::always("c50203"), Some(&kept)).unwrap_err();
     assert_eq!(*asked.lock().unwrap(), [(10, "b-Q4.gguf".to_string())], "a start that keeps no copies writes this one again");
     assert_eq!(refused.message, "model download failed: no room for b-Q4.gguf");
-    assert_eq!(fs::read(rig.cache.join(B)).unwrap(), [b'x'; 10], "and the copy here is as it was");
+    assert_eq!(fs::read(rig.cache.join(B)).unwrap(), [b'x'; 11], "and the copy here is as it was");
     rig.models.off.set(true, Some(&library));
     rig.models.off.choose(true);
     assert_eq!(
@@ -2246,6 +2327,7 @@ fn each_shelf_keeps_what_its_cells_make_in_its_own_folder() {
     let new = made_on(&rig.work_models, "c22009", 10);
     let copy = copy_on(&rig.work_models, B, 20);
     fs::write(work.join("operator.txt"), b"his").unwrap();
+    let _library = rig.has_a_whole_library();
     let back = rig.work.set_work(&json!(""), &Value::Null).unwrap();
     assert_eq!((&back["chosen"], &back["removed"], &back["freedBytes"]), (&json!(false), &json!(2), &json!(30)));
     assert!(!new.exists() && !work.join(".cells").exists(), "the scout's own folder goes when it is empty");
@@ -2333,6 +2415,7 @@ fn the_cache_cleared_or_turned_off_leaves_the_ssd_cache_alone() {
     let work = work_of(&rig, "ssd");
     let (stopped, copy) = (made_on(&rig.work_models, "c1", 10), copy_on(&rig.work_models, B, 20));
     rig.ours(A, &[b'x'; 5]);
+    let _library = rig.has_a_whole_library();
     let cleared = rig.keeper.clear_unheld();
     assert_eq!(cleared["freedBytes"], 5, "only the cache's copy");
     assert!(stopped.exists() && copy.exists(), "Clear is the cache's: the SSD cache's models and what its cells made stay");
@@ -2551,6 +2634,7 @@ fn a_cache_removed_goes_back_to_its_own_folder_and_its_files_go() {
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(&file, [b'a'; 10]).unwrap();
     rig.models.downloaded.add(&file);
+    let _library = rig.has_a_whole_library();
     let back = rig.keeper.move_to(&json!(""), &json!("delete")).unwrap();
     assert_eq!(back["freedBytes"], 10);
     assert_eq!(rig.models.cache_dir(), rig.cache, "the folder the config names, as before anything was chosen");
@@ -2603,9 +2687,11 @@ fn a_move_that_fails_on_the_way_takes_its_copies_back_and_says_why() {
         relocate::FileMove { from: from.clone(), to: to.clone(), names: vec!["x/one.bin".to_string(), "x/two.bin".to_string()] };
     let switched = Arc::new(Mutex::new(false));
     let flag = Arc::clone(&switched);
-    files
-        .start(&Shelf::CACHE, &rig.models.relocation, 0, rig.disks.as_ref(), Box::new(move || *flag.lock().unwrap() = true))
-        .unwrap();
+    let switch = Box::new(move || {
+        *flag.lock().unwrap() = true;
+        Ok(())
+    });
+    rig.models.start_move(files, switch).unwrap();
     moved(&rig);
     assert!(!*switched.lock().unwrap(), "the setting stays");
     assert!(from.join("x/one.bin").exists(), "the old file stays");
@@ -3178,7 +3264,7 @@ fn a_shelf_that_cannot_take_the_copies_refuses_in_its_own_words_before_a_byte_an
     rig.disks.has_free(&work, 1 << 30);
     let refused = rig
         .work
-        .hold_and_bring("c30303", &[B.to_string()], Some(&json!({ B: { "size": 40i64 << 30 } })), None)
+        .hold_and_bring("c30303", &[A.to_string()], Some(&json!({ A: { "size": 40i64 << 30 } })), None)
         .expect_err("a shelf with no place for a copy says so at the add, not at a start");
     assert_eq!(refused.status, 409);
     assert!(refused.message.starts_with("no room for the copies of c30303"), "{refused}");
@@ -3345,6 +3431,7 @@ fn disk_at(mount: &str, free: u64) -> Space {
 #[test]
 fn model_disk_selects_both_folders_together_and_never_moves_old_files() {
     let rig = Rig::new("disk-choice");
+    let _library = rig.has_a_whole_library();
     let old = rig.ours(A, b"mine");
     let disk = rig.folder.path.join("new");
     fs::create_dir_all(&disk).unwrap();

@@ -1017,3 +1017,4 @@
 {"key": "machine · GET /api/gpu-driver?hostId=nobody", "said": {"status": 404, "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "json": {"error": "no scout has reported for host nobody"}}}
 {"key": "settings · POST /api/gpu-driver/auto #4", "said": {"status": 200, "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "json": {"check": true, "install": true, "lastCheckAt": "<volatile>", "lastInstall": null}}}
 {"key": "settings · POST /api/gpu-driver/auto #5", "said": {"status": 404, "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "json": {"error": "no scout has reported for host nobody"}}}
+{"key": "sweep · GET /api/topology/client-llama/cache-work-pair", "said": {"status": 400, "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "json": {"error": "hostId is required"}}}

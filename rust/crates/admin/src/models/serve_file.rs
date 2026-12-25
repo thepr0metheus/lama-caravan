@@ -5,9 +5,10 @@
 use super::checkpoints::ModelCheckpoints;
 use super::model_list::ModelList;
 use super::unpaired::MachineCopy;
-use super::walk::{RelPath, Resolved};
+use super::walk::Resolved;
 use crate::web::{Exchange, FileStream};
-use rules::{AppError, Coerce, Unpaired};
+use rules::{AppError, Coerce, CopiesProbe};
+use std::fs::File;
 use std::path::PathBuf;
 
 impl ModelCheckpoints<'_> {
@@ -35,16 +36,25 @@ impl ModelCheckpoints<'_> {
             return Ok(());
         }
         let copy = MachineCopy::asked(self.app, &h.parsed, &rel)?;
-        let Some(target) = Some(target).filter(|target| target.is_file()).or_else(|| self.in_a_library(&rel, copy.is_some()))
-        else {
+        // The libraries' lists name no file that lies there for a moment: they are read through for it.
+        let wait = copy.is_some() && !CopiesProbe::is(&rel);
+        let Some(target) = Some(target).filter(|target| target.is_file()).or_else(|| self.in_a_library(&rel, wait)) else {
             match copy {
                 Some(copy) => h.send_json(&copy.alone(), 404),
                 None => empty_answer(h, 404),
             }
             return Ok(());
         };
-        let name = RelPath::name(&target.to_string_lossy()).to_string();
-        let word = copy.map(|copy| (Unpaired::HEAD, copy.beside(&target).word().to_string()));
-        FileStream::send(h, &target, &name, word)
+        // Opened once: what is said of the file and what is sent of it are of the same one.
+        let opened = File::open(&target).and_then(|file| {
+            let (lies, said) = match copy {
+                Some(copy) => copy.heads(&file, &target)?,
+                // absent-ok: who asks for the file alone is told nothing of a copy.
+                None => (file.metadata()?, Vec::new()),
+            };
+            Ok((file, lies, said))
+        });
+        let (file, lies, said) = opened.map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        FileStream::send(h, file, &lies, &target, said)
     }
 }

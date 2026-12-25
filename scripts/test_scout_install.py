@@ -4,7 +4,7 @@
 The script is meant for `curl ... | bash` on a real machine: here its system commands are stand-ins (`uname`, `systemctl`, `loginctl`, `launchctl`), its
 download comes from a local server and the program in the bundle is a small script. Pinned: what lands where, what the service runs, that a bundle that is not
 the one named or a program that does not run leaves nothing behind, that a machine that ran a scout before keeps its pairing, that a download cut short runs
-nothing, and that what was installed can be taken off again. A release carries a bundle for each kind of machine (contract/scout_platforms.json): a Linux
+nothing, and that what was installed can be taken off again, with the record of the cells left where they may still run. A release carries a bundle for each kind of machine (contract/scout_platforms.json): a Linux
 machine takes its own, a Mac with Apple Silicon its own, as a launchd agent with nothing else installed, and another machine is refused before anything.
 It installs no engine, on a machine with an NVIDIA card too (#420): llama.cpp and whisper, which it installed before, are packages of the controller's
 /engines, and their options of before still run and say they do nothing.
@@ -79,6 +79,10 @@ class Server:
                 self.send_header("Content-Length", str(len(body or b"")))
                 self.end_headers()
                 self.wfile.write(body or b"")
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                self.do_GET()
 
             def log_message(self, *_):
                 pass
@@ -224,6 +228,12 @@ class Scene:
 
     def install(self, args=(), more=None):
         return self.machine.run(self.script, args, more)
+
+    def installed(self):
+        """The machine with its scout installed, and the controller gone."""
+        self.install()
+        self.server.stop()
+        return self.machine
 
 
 def a_new_machine(base):
@@ -434,19 +444,55 @@ def taken_off_a_mac(machine):
     check("a Mac taken off: the agent's file and the scout's folder are gone", (machine.agent.exists(), machine.scout_home.exists()), (False, False))
 
 
-def taken_off(machine):
-    """uninstall.sh of the release: the service and the program go, what is expensive to make stays."""
-    (machine.home / "llama.cpp").mkdir()
-    (machine.scout_home / "state.json").write_text("{}")
+#: The cells of a scout as its record names them: a program of theirs runs on when nobody stopped it.
+RECORD = '{"cells": {"c22001": {"pid": 4242}}}'
+
+
+def scout_that_stops(*stopped):
+    """A scout that answers, and says of each of its cells whether it stopped."""
+    results = [{"ok": ok} for ok in stopped]
+    return Server({"/api/health": b"{}", "/api/llama-node/stop": json.dumps({"ok": True, "results": results}).encode()})
+
+
+def uninstalled(machine, scout=None):
+    """uninstall.sh of the release run beside this `scout`; with none, nobody answers on the port of its config."""
+    port = scout.port if scout else free_port()
+    (machine.scout_home / "config.json").write_text(json.dumps({"listenPort": port}, indent=2))
     script = machine.scout_home / "current/scripts/uninstall.sh"
+    done = subprocess.run([shutil.which("bash"), str(script)], capture_output=True, text=True, env=machine.environment(), cwd=machine.base, timeout=120)
+    if scout:
+        scout.stop()
+    return done
+
+
+def taken_off(machine):
+    """uninstall.sh of the release: the cells are stopped, the service and the program go, what is expensive to make stays."""
+    (machine.home / "llama.cpp").mkdir()
+    # A state that did not read once is the scout's own too, and the keys of the cells are in it.
+    for name in ("state.json", "state.json.unread", "state.json.unread-2"):
+        (machine.scout_home / name).write_text(RECORD)
     # What a running scout writes beside its config: an engine's log (2026-11-02: this folder stayed behind on a real machine).
     (machine.scout_home / "engine-logs").mkdir(exist_ok=True)
     (machine.scout_home / "engine-logs" / "ollama.log").write_text("a line", encoding="utf-8")
-    done = subprocess.run(["bash", str(script)], capture_output=True, text=True, env=machine.environment(), cwd=machine.base, timeout=120)
+    done = uninstalled(machine, scout_that_stops(True, True))
     check("taken off: it ends well", (done.returncode, done.stderr.strip()), (0, ""))
     check("taken off: the service is gone", machine.unit.exists(), False)
     check("taken off: the scout's folder is gone", machine.scout_home.exists(), False)
     check("taken off: llama.cpp stays and is named", ((machine.home / "llama.cpp").is_dir(), "rm -rf ~/llama.cpp" in done.stdout), (True, True))
+
+
+def taken_off_while_cells_may_run(base):
+    """A cell nobody stopped runs on without the scout, and state.json is the one record of it: a scout installed here again knows the cell by it. So it stays, and is named."""
+    for name, scout, mac in (("silent", None, False), ("one-stays", scout_that_stops(True, False), False), ("no-python", scout_that_stops(True), True)):
+        machine = Scene(base, f"off-{name}", mac=mac).installed()
+        (machine.scout_home / "state.json").write_text(RECORD)
+        if mac:
+            (machine.bin / "python3").unlink()
+        done = uninstalled(machine, scout)
+        check(f"cells may run ({name}): it ends well", done.returncode, 0)
+        left = {path.name: path.is_file() and path.read_text() for path in machine.scout_home.glob("*")}
+        check(f"cells may run ({name}): their record stays as it was, and nothing else", left, {"state.json": RECORD})
+        check(f"cells may run ({name}): it is named with the command that removes it", f"rm {machine.scout_home}/state.json" in done.stdout, True)
 
 
 def main():
@@ -470,6 +516,7 @@ def main():
         a_machine_with_a_card(base)
         taken_off(machine)
         taken_off_a_mac(mac)
+        taken_off_while_cells_may_run(base)
     if FAILED:
         print(f"scout install: FAILED, {len(FAILED)}")
         return 1
