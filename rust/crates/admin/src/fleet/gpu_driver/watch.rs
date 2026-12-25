@@ -1,7 +1,7 @@
 //! The watcher of the drivers: every six hours it looks at each machine whose switch says so, and installs a newer version of the driver it has where the
 //! second switch says so too (`DriverSwitches`).
 
-use super::machine::MachineDriver;
+use super::machine::{BegunInstall, InstallStands, MachineDriver};
 use super::offers::DriverOffers;
 use super::switches::DriverSwitches;
 use crate::app::App;
@@ -17,6 +17,10 @@ pub struct DriverWatch<'app> {
 
 impl<'app> DriverWatch<'app> {
     const INTERVAL_DEFAULT: i64 = 6 * 3600;
+    /// Between two questions about an install that runs.
+    const INSTALL_REST: Duration = Duration::from_secs(10);
+    /// How long the end of an install is waited for, in seconds: one that builds its kernel module takes minutes.
+    const INSTALL_MOST: f64 = 3600.0;
 
     /// The watcher of `app`.
     pub fn of(app: &'app App) -> Self {
@@ -34,16 +38,14 @@ impl<'app> DriverWatch<'app> {
     }
 
     /// One pass: every machine on a thread of its own, so that one that is off or slow holds up no other. A machine that was not looked at keeps the time of
-    /// its last look, and is asked again at the next pass.
+    /// its last look, and is asked again at the next pass. An install the pass began is followed to its end, and the next pass comes an interval after that.
     pub fn pass(&self) {
         std::thread::scope(|scope| {
             for host_id in DriverSwitches::watched(self.app) {
                 scope.spawn(move || {
                     Ticking::once("gpu-driver-watch", || match self.look_at(&host_id) {
                         Ok(None) => {}
-                        Ok(Some(what)) => {
-                            Log::line(&format!("[gpu-driver] {host_id}: {what} installs, by the machine's own switch"))
-                        }
+                        Ok(Some(what)) => Log::line(&format!("[gpu-driver] {host_id}: {what} is installed")),
                         Err(error) => Log::line(&format!("[gpu-driver] {}", error.message)),
                     });
                 });
@@ -51,8 +53,9 @@ impl<'app> DriverWatch<'app> {
         });
     }
 
-    /// One machine looked at: the driver it began to install, if any. Only a newer version of the series it has is installed with nobody asked. A new series,
-    /// a machine with no driver and one whose series is not known wait for a person (`DriverOffers::SAME`).
+    /// One machine looked at: the driver it installed for it, if any. Only a newer version of the series it has is installed with nobody asked. A new series,
+    /// a machine with no driver and one whose series is not known wait for a person (`DriverOffers::SAME`). An install is the machine's last one once the
+    /// machine says it has the package: one that was begun may fail.
     fn look_at(&self, host_id: &str) -> Result<Option<String>, AppError> {
         let driver = MachineDriver::of(self.app, host_id)?;
         let look = driver.status(true)?;
@@ -64,9 +67,31 @@ impl<'app> DriverWatch<'app> {
             return Ok(None);
         };
         let (package, version) = (Coerce::text(offer.get("package")), Coerce::text(offer.get("version")));
-        driver.update(&package, &version)?;
+        let standing = driver.offered(&package, &version)?;
+        // That took one more look at the machine, a second long, and on a slow one most of a minute: a person may have turned the switch off meanwhile.
+        if !switches.installs() {
+            return Ok(None);
+        }
+        let begun = standing.install()?;
+        Log::line(&format!("[gpu-driver] {host_id}: {package} {version} installs, by the machine's own switch"));
+        let version = self.end_of(host_id, &begun)?;
         switches.installed(&package, &version, self.app.now_whole());
         Ok(Some(format!("{package} {version}")))
+    }
+
+    /// The version machine `host_id` has once the install `begun` is over. A machine that does not answer for a while may still install, so that is no end. The
+    /// machine is looked up each time: one that left the caravan is asked no more, and one with a new address is asked there.
+    fn end_of(&self, host_id: &str, begun: &BegunInstall) -> Result<String, AppError> {
+        let clock = &self.app.clock;
+        let until = clock.monotonic() + Self::INSTALL_MOST;
+        while clock.monotonic() < until {
+            match MachineDriver::of(self.app, host_id)?.how(begun) {
+                Ok(InstallStands::Done(version)) => return Ok(version),
+                Ok(InstallStands::Failed(why)) => return Err(AppError::new(format!("{host_id}: the install {why}"))),
+                Ok(InstallStands::Runs) | Err(_) => clock.sleep(Self::INSTALL_REST),
+            }
+        }
+        Err(AppError::new(format!("{host_id}: the end of the install was not heard in an hour")))
     }
 
     /// Seconds to the first pass after a start: the time since the last look counts across restarts, or a controller redeployed daily would never look. Of

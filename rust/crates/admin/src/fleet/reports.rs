@@ -105,6 +105,9 @@ pub struct FleetReads<'app> {
 }
 
 impl<'app> FleetReads<'app> {
+    /// How long a machine is waited for, in seconds, when it is asked what it says of itself.
+    pub(crate) const STATE_TIMEOUT: u64 = 2;
+
     /// The reads of `app`.
     pub fn of(app: &'app App) -> Self {
         Self { app }
@@ -211,7 +214,7 @@ impl<'app> FleetReads<'app> {
         self.kept(self.said_at(&Coerce::stripped(record.get("agentUrl")))?)
     }
 
-    /// What the scout at `agent_url` says of its machine now, in two seconds or not at all, as its heartbeat says it. Nothing is kept yet: an address may be
+    /// What the scout at `agent_url` says of its machine now, in `STATE_TIMEOUT` or not at all, as its heartbeat says it. Nothing is kept yet: an address may be
     /// another machine's by now, and which one answered is in the answer (`HostRecord::reported_id`).
     pub(crate) fn said_at(&self, agent_url: &str) -> Result<Value, String> {
         let agent_url = agent_url.trim_end_matches('/');
@@ -220,7 +223,8 @@ impl<'app> FleetReads<'app> {
         }
         let fields = ScoutAuth::fields(self.app);
         let url = format!("{agent_url}/api/state");
-        let state = self.app.http.json("GET", &url, &fields, &[], Duration::from_secs(2)).map_err(|error| error.to_string())?;
+        let most = Duration::from_secs(Self::STATE_TIMEOUT);
+        let state = self.app.http.json("GET", &url, &fields, &[], most).map_err(|error| error.to_string())?;
         if !state.is_object() || Coerce::stripped(state.get("controllerUrl")).is_empty() {
             return Err("its scout's state names no controller".to_string());
         }

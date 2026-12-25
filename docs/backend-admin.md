@@ -171,7 +171,9 @@ a timing pad on unknown users, per-IP lockout after 5 failures); sessions are ra
 as SHA-256 hashes with a TTL; the last sight the panel lists is kept in memory and written with the accounts' next write, on the
 controller's way out (`save_seen`; once in 10 minutes until 2026-11-14, once a minute until 2026-11-03, the whole file for every open
 board), or once one of them is a day ahead of what the file holds of that session (`SIGHT_LAG`, #768: a controller that lost its
-power forgot them all, and a sign-in in use would have read as one nobody came by). There is no command line any more: `POST /api/auth/users`
+power forgot them all, and a sign-in in use would have read as one nobody came by). So a plain request writes the file too, and a
+settings import holds the document's lock over both the file and the memory (`replace_document`): a request in between would put
+the accounts of before over the imported ones. There is no command line any more: `POST /api/auth/users`
 (the System page's Security panel) makes an account, changes its role or its password, and deletes it,
 and `POST /api/auth/fleet-token` gives or regenerates the token. The panel lists a session
 under the first 12 characters of its hash and ends one by exactly that id: an empty
@@ -868,7 +870,8 @@ The scout reads the facts (`GET /api/host/driver`) and runs the install; the con
 - `MachineDriver` (`machine.rs`) is one machine by its id. First it asks the machine what it says of itself, for two
   seconds: one that is off is refused at once and by name, and one with a scout older than 2.24 or with no NVIDIA card
   is not asked about its packages. A machine that has a driver and names no card did not read them, which is not a
-  machine without cards (`cards: null`). `listed` is the list for the page, from the records: nobody is asked.
+  machine without cards (`cards: null`). `listed` is the list for the page, from the records: nobody is asked. A look ends
+  within the minute a proxy before the browser waits: the limits of all its questions are 52 s together.
 - Whose answer it is, is compared each time (`MachineDriver::answers`): the address of a machine that is off may be another
   computer's by now, and every scout listens on one port and takes one token of the fleet, so it would answer and install.
   The state is refused by its `host.id` before anything is said of the machine. The job is followed by `GET /api/pairing`,
@@ -876,9 +879,11 @@ The scout reads the facts (`GET /api/host/driver`) and runs the install; the con
   anew is the same case: two records of one address, and the switches of the former name do nothing.
 - `DriverOffers`: at most two rows, a newer version of the installed series (`same`) and the newest of a later series
   (`new`), with the same kind of kernel module (`-open` or not). The series is the first number of the version, not
-  of the package's name: once a series ends, Ubuntu's package of it installs the next one under the old name.
+  of the package's name: once a series ends, Ubuntu's package of it installs the next one under the old name. An epoch of
+  Debian's before the version (`1:`) is no part of it.
 - An install puts on the machine the version that the request names, and only when it is still offered: the machine is looked
-  at anew first. One request at a time asks a machine (`DriverMemory::asking`), and its scout runs one install at a time,
+  at anew first (`MachineDriver::offered`), and only the `StandingOffer` that comes of it installs. One request at a time asks
+  a machine (`DriverMemory::asking`), and its scout runs one install at a time,
   so two presses are one install. One thing stays outside: the scout gives `apt` the package's name alone, so lists that
   are refreshed on the machine in the second between the look and `apt-get install` give the version of that second.
 - `DriverMemory` keeps a look for two minutes, each machine's apart. A look during which an install ran, began or ended
@@ -886,11 +891,17 @@ The scout reads the facts (`GET /api/host/driver`) and runs the install; the con
 - `DriverSwitches` (`switches.rs`): `check` and `install` of each machine, its last check and its last install by the
   watcher. `admin.json` keeps them in `gpuDriverAuto`: the controller's own machine's as the two words of before, every
   other's under `gpuDriverAuto.hosts.<id>`. A release of before writes the two words and leaves `hosts`. The switches of
-  a machine that is removed go with it.
+  a machine that is removed go with it, the controller's own machine's too: of its section `hosts` alone stays.
 - `DriverWatch` (`watch.rs`) looks every six hours (`LLAMA_DRIVER_WATCH_SECONDS`) at each machine whose `check` is on,
   each on a thread of its own, so one that is off or slow holds up no other. By itself it installs only the `same`
   offer: after an install no model starts anew on the machine until a person restarts it, and a new series is a person's
   choice. The rule is one for every machine, the controller's own too, where the newest series was installed before.
+  `install` is read twice: when the offer is found, and after the look that confirms it, right before the machine is asked.
+- An install of the watcher's is its last one (`lastInstall`) once the machine has the package, not when it began. The watcher
+  asks about the job every 10 s, for an hour at most, and then looks at the packages (`MachineDriver::how`). The job's code
+  alone is no answer: under Secure Boot the scout's script goes on after an `apt` that failed and ends with the code of its
+  last command. The next pass comes an interval after that. A controller that starts anew meanwhile forgets the install, and
+  the last one stays the one of before.
 
 `GpuDriver` is the controller's own machine through `MachineScout`: what a request with no `hostId` asks, as before #768.
 Owns: the looks and the requests under way (`App::driver`), `gpuDriverAuto` of the settings.

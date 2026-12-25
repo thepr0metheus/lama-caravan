@@ -95,4 +95,12 @@ mod tests {
             assert_eq!(SignInDevice::of(line), Value::Null, "{line:?}");
         }
     }
+
+    /// A browser writes its device with the capital letters of the table. A program's own line may name a system in small ones: that is no browser's word.
+    #[test]
+    fn a_device_in_small_letters_is_no_browser_s_word() {
+        for line in ["okhttp/4.12 (linux; android 15)", "my-agent/1.0 (windows)", "something (macintosh)"] {
+            assert_eq!(SignInDevice::of(line), Value::Null, "{line:?}");
+        }
+    }
 }

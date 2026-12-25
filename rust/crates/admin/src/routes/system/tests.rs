@@ -9,6 +9,7 @@ mod other_machine;
 mod watcher;
 
 use crate::app::App;
+use crate::fleet::gpu_driver::{DriverWatch, MachineDriver};
 use crate::fleet::reports::FleetReads;
 use crate::routes::AllRoutes;
 use crate::tests::{HandClock, StandIn, TestApp, TestFolder};
@@ -23,6 +24,18 @@ const UPDATE: &str = "/api/gpu-driver/update";
 const JOB: &str = "/api/gpu-driver/update-status";
 const AUTO: &str = "/api/gpu-driver/auto";
 
+/// How an install of a made-up machine ends.
+enum Ends {
+    /// With code 0, and the package is there.
+    Well,
+    /// With this code, and the machine has the driver of before. That may be 0: under Secure Boot the scout's script goes on after an `apt` that failed.
+    Badly(i64),
+    /// The package is there, and the scout started anew: it remembers no install.
+    Forgotten,
+    /// The machine has the driver of before, and a person began another install at once: that one runs.
+    Replaced,
+}
+
 /// What a made-up machine says of itself, its driver and its install.
 struct Says {
     scout: &'static str,
@@ -34,11 +47,17 @@ struct Says {
     boot: Value,
     facts: Value,
     job: Value,
-    /// An install ends before its request is answered: as quick as a package that is there already.
-    ends_at_once: bool,
+    /// How many questions about an install hear it run before it ends. None of them: it ends before its request is answered, as quick as a package that is
+    /// there already. `None`: it ends when the test says so.
+    ends_after: Option<usize>,
+    ends: Ends,
+    /// How many questions about an install that runs get no answer at all.
+    silent: usize,
     installs: Vec<String>,
     /// How many times its packages were read.
     looks: usize,
+    /// The look at its packages from which on they wait for the test (`Scout::hold`).
+    held_from: usize,
 }
 
 impl Says {
@@ -74,9 +93,12 @@ impl Says {
             boot,
             facts: Self::driver(),
             job: Self::idle(),
-            ends_at_once: false,
+            ends_after: None,
+            ends: Ends::Well,
+            silent: 0,
             installs: Vec::new(),
             looks: 0,
+            held_from: 1,
         }
     }
 
@@ -84,9 +106,45 @@ impl Says {
     fn installed(&mut self, package: &str) {
         let taken = self.facts["available"].as_array().unwrap().iter().find(|row| row["package"] == package).cloned().unwrap();
         self.facts["installed"] = json!([taken]);
+        self.ended(0);
+    }
+
+    fn ended(&mut self, code: i64) {
         self.job["running"] = json!(false);
         self.job["done"] = json!(true);
-        self.job["rc"] = json!(0);
+        self.job["rc"] = json!(code);
+    }
+
+    fn started(at: i64, package: &str) -> Value {
+        json!({"running": true, "startedAt": at, "tag": format!("driver:{package}"), "done": false, "rc": null, "error": "", "lines": ["Reading package lists..."]})
+    }
+
+    /// The install that runs is over, in this machine's way.
+    fn over(&mut self) {
+        let package = self.installs.last().cloned().unwrap();
+        match self.ends {
+            Ends::Well => self.installed(&package),
+            Ends::Badly(code) => self.ended(code),
+            Ends::Forgotten => {
+                self.installed(&package);
+                self.job = Self::idle();
+            }
+            Ends::Replaced => self.job = Self::started(2_000, &package),
+        }
+    }
+
+    /// The install as the scout tells it to who asks now; nothing while the machine is silent. Each question brings one that runs nearer its end.
+    fn job_now(&mut self) -> Option<Value> {
+        if self.job["running"] == true && self.silent > 0 {
+            self.silent -= 1;
+            return None;
+        }
+        match self.ends_after.filter(|_| self.job["running"] == true) {
+            Some(0) => self.over(),
+            Some(left) => self.ends_after = Some(left - 1),
+            None => {}
+        }
+        Some(self.job.clone())
     }
 }
 
@@ -94,7 +152,7 @@ impl Says {
 struct Scout {
     stand_in: StandIn,
     says: Arc<Mutex<Says>>,
-    /// While the test holds this, a look at the packages does not end.
+    /// While the test holds this, a look at the packages does not end (`Says::held_from`).
     hold: Arc<Mutex<()>>,
 }
 
@@ -124,12 +182,17 @@ impl Scout {
             "/api/host/driver" => {
                 let mut said = mine.lock().unwrap();
                 said.looks += 1;
-                let facts = said.facts.clone();
+                let (facts, waits) = (said.facts.clone(), said.looks >= said.held_from);
                 drop(said);
-                drop(held.lock().unwrap());
+                if waits {
+                    drop(held.lock().unwrap());
+                }
                 json("200 OK", &facts)
             }
-            "/api/host/driver/install-status" => json("200 OK", &mine.lock().unwrap().job),
+            "/api/host/driver/install-status" => {
+                let job = mine.lock().unwrap().job_now();
+                job.map_or_else(Vec::new, |job| json("200 OK", &job))
+            }
             "/api/host/driver/install" => {
                 let asked: Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
                 let package = asked["package"].as_str().unwrap().to_string();
@@ -137,11 +200,11 @@ impl Scout {
                 if said.job["running"] == true {
                     return json("409 Conflict", &json!({"error": "a driver install is already running"}));
                 }
-                said.job = json!({"running": true, "startedAt": 1_000, "tag": format!("driver:{package}"), "done": false, "rc": null, "error": "", "lines": ["Reading package lists..."]});
-                said.installs.push(package.clone());
+                said.job = Says::started(1_000, &package);
+                said.installs.push(package);
                 let answer = said.job.clone();
-                if said.ends_at_once {
-                    said.installed(&package);
+                if said.ends_after == Some(0) {
+                    said.over();
                 }
                 json("200 OK", &answer)
             }
@@ -285,6 +348,19 @@ fn the_machines_are_listed_with_their_cards_and_nobody_is_asked() {
     assert_eq!(stand.call(&stand.viewer, "GET", MACHINES, None).0, 200, "who may only look, looks");
 }
 
+/// The page asks for the list again and again. It changes nothing, so the writer has nothing to print and compare the whole of the settings for (#735).
+#[test]
+fn a_look_at_the_list_leaves_the_writer_nothing_to_do() {
+    let stand = DriverStand::new("driver-machines-read");
+    let _alpha = Scout::at(&stand, "Alpha", Says::whole());
+    let _home = Scout::at(&stand, "Home", Says { hostname: stand.app.hostname(), ..Says::whole() });
+    stand.app.admin.save().unwrap();
+    assert!(!stand.app.admin.waiting());
+    let (status, said) = stand.get(MACHINES);
+    assert_eq!((status, said["machines"].as_array().unwrap().len()), (200, 2), "{said}");
+    assert!(!stand.app.admin.waiting(), "the list was read and marked the settings changed");
+}
+
 #[test]
 fn a_chosen_machine_says_its_driver_through_its_own_scout() {
     let stand = DriverStand::new("driver-chosen");
@@ -384,6 +460,24 @@ fn a_machine_that_hangs_is_left_after_two_seconds() {
     assert!(from.elapsed() < Duration::from_secs(20), "it took {:?}", from.elapsed());
 }
 
+/// A proxy before the browser waits a minute, and then answers in the server's place and names no machine. A look asks its questions one after another: the
+/// limits of all of them are less than that minute together.
+#[test]
+fn a_look_ends_before_a_proxy_gives_it_up() {
+    let stand = DriverStand::new("driver-minute");
+    let alpha = Scout::at(&stand, "Alpha", Says::whole());
+    stand.driver("alpha");
+    let asked = alpha.stand_in.targets();
+    let limit = |target: &String| match target.as_str() {
+        "/api/state" => FleetReads::STATE_TIMEOUT,
+        "/api/host/driver" => MachineDriver::PACKAGES_TIMEOUT,
+        "/api/host/driver/install-status" | "/api/pairing" => MachineDriver::JOB_TIMEOUT,
+        other => panic!("a question this test knows no limit of: {other}"),
+    };
+    let most: u64 = asked.iter().map(limit).sum();
+    assert!(most < 60, "{most} s for {asked:?}");
+}
+
 /// After an install and before the restart nvidia-smi reads no card, and a machine with no lspci then names none at all. That is a driver to look at, not
 /// a machine without cards.
 #[test]
@@ -459,7 +553,7 @@ fn a_version_that_moved_on_since_the_page_looked_is_refused_and_not_swapped() {
 #[test]
 fn two_presses_are_one_install() {
     let stand = DriverStand::new("driver-twice");
-    let alpha = Scout::at(&stand, "Alpha", Says { ends_at_once: true, ..Says::whole() });
+    let alpha = Scout::at(&stand, "Alpha", Says { ends_after: Some(0), ..Says::whole() });
     let press = || stand.update("alpha", "nvidia-driver-700-open", "700.20.02-0ubuntu1");
     let (first, second) = std::thread::scope(|scope| {
         let held = alpha.hold.lock().unwrap();
@@ -654,4 +748,24 @@ fn the_switches_of_a_machine_that_leaves_go_with_it() {
     assert_eq!(stand.kept(), json!({"hosts": {"bravo": {"check": true, "install": false}}}));
     stand.heard("Alpha", alpha.stand_in.address(), &alpha.says.lock().unwrap());
     assert_eq!(stand.switches("alpha")["install"], false);
+}
+
+/// The controller's own machine is no exception, though its switches are kept apart from the others'. The watcher installs nothing on it when it is back.
+#[test]
+fn the_switches_of_the_controller_s_own_machine_go_with_it_too() {
+    let stand = DriverStand::new("driver-switches-own-left");
+    let home = Scout::at(&stand, "Home", Says { hostname: stand.app.hostname(), ..Says::whole() });
+    let _alpha = Scout::at(&stand, "Alpha", Says::whole());
+    let last = json!({"package": "nvidia-driver-700-open", "version": "700.10.01-0ubuntu1", "at": 4});
+    let alpha = json!({"check": false, "install": false, "lastCheckAt": 7});
+    let kept = json!({"check": true, "install": true, "lastCheckAt": 5, "lastInstall": last, "hosts": {"alpha": alpha}});
+    stand.app.admin.saving(|doc| drop(doc.insert("gpuDriverAuto".to_string(), kept)));
+    assert_eq!(stand.switches("home")["install"], true);
+    let (status, said) = stand.call(&stand.admin, "POST", "/api/topology/scout/disconnect", Some(&json!({"hostId": "home"})));
+    assert_eq!(status, 200, "{said}");
+    assert_eq!(stand.kept(), json!({"hosts": {"alpha": alpha}}), "negative: the others' stay");
+    stand.heard("Home", home.stand_in.address(), &home.says.lock().unwrap());
+    assert_eq!(stand.switches("home"), json!({"check": false, "install": false, "lastCheckAt": 0, "lastInstall": null}));
+    DriverWatch::of(&stand.app).pass();
+    assert_eq!((home.looks(), home.installs()), (0, Vec::new()));
 }

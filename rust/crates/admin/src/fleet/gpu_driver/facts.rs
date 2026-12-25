@@ -16,9 +16,10 @@ impl DriverReading {
         if numbers.is_empty() { vec![0] } else { numbers }
     }
 
-    /// Just the driver's own version, without the Debian revision.
+    /// Just the driver's own version, without what Debian puts around it: an epoch before it (`1:`) and a revision after it.
     pub(super) fn driver_key(text: &str) -> Vec<u64> {
-        Self::version_key(text.split('-').next().unwrap_or(text))
+        let own = text.split_once(':').map_or(text, |(_, after)| after);
+        Self::version_key(own.split('-').next().unwrap_or(own))
     }
 
     /// The newest candidate of the same flavor as what is installed.
@@ -122,6 +123,18 @@ mod tests {
         assert_eq!(decided["rebootForDriver"], true);
         assert_eq!(decided["updateAvailable"], true);
         assert_eq!(decided["rebootRequired"], true);
+    }
+
+    /// Debian's epoch is a number of the packaging: nvidia-smi says the version that runs without it.
+    #[test]
+    fn an_epoch_is_no_part_of_the_driver_s_version() {
+        assert_eq!(DriverReading::driver_key("1:700.20.02-0ubuntu1"), vec![700, 20, 2]);
+        let with = |installed: &str| {
+            let facts = json!({"running": "700.10.01", "installed": [{"version": installed, "package": "p"}], "available": []});
+            DriverReading::decided(&facts)["rebootForDriver"].clone()
+        };
+        assert_eq!(with("1:700.20.02-0ubuntu1"), true);
+        assert_eq!(with("1:700.10.01-0ubuntu1"), false, "negative: what is installed runs");
     }
 
     #[test]

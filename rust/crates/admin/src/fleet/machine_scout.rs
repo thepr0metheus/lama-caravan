@@ -33,7 +33,7 @@ impl<'app> MachineScout<'app> {
     /// The id of the scout on this controller's machine; empty for none.
     pub fn host_id(&self) -> String {
         let here = ControllerMachine::of(self.app);
-        self.app.admin.change(|doc| here.host_id(Topology::of(doc).hosts().values()))
+        self.app.admin.read(|doc| here.host_id(Topology::hosts_in(doc).into_iter().flat_map(|hosts| hosts.values())))
     }
 
     /// The host record of this controller's machine: what its scout last reported.

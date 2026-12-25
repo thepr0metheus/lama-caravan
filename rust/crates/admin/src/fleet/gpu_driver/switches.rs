@@ -75,7 +75,7 @@ impl<'app> DriverSwitches<'app> {
         self.write(&json!({"lastCheckAt": now}));
     }
 
-    /// `version` of `package` was put on its way there, at `now`.
+    /// The machine said at `now` that it has `version` of `package`, installed with nobody asked.
     pub(super) fn installed(&self, package: &str, version: &str, now: i64) {
         self.write(&json!({"lastInstall": {"package": package, "version": version, "at": now}}));
     }
@@ -110,11 +110,18 @@ impl<'app> DriverSwitches<'app> {
         })
     }
 
-    /// The switches of a machine that leaves the caravan go with it: one that comes back has both off, as any other new one.
-    pub fn forget(doc: &mut Document, host_id: &str) {
-        let section = doc.get_mut(Self::SECTION);
-        if let Some(hosts) = section.and_then(|section| section.get_mut(Self::HOSTS)).and_then(Value::as_object_mut) {
-            hosts.shift_remove(host_id);
+    /// The switches of a machine that leaves the caravan go with it, the controller's own too: one that comes back has both off, as any other new one. The
+    /// others' stay.
+    pub fn forget(&self, doc: &mut Document) {
+        let Some(section) = doc.get_mut(Self::SECTION).and_then(Value::as_object_mut) else {
+            return;
+        };
+        let Some(id) = &self.host else {
+            section.retain(|word, _| word == Self::HOSTS);
+            return;
+        };
+        if let Some(hosts) = section.get_mut(Self::HOSTS).and_then(Value::as_object_mut) {
+            hosts.shift_remove(id);
         }
     }
 }

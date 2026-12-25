@@ -2,7 +2,6 @@
 //! address of a machine that is off answers as soon as another computer has it: what is said and done there is that one's.
 
 use super::*;
-use crate::fleet::gpu_driver::DriverWatch;
 
 impl DriverStand {
     /// Machine Alpha as its last report left it: at the address where the scout of `other` answers.
@@ -104,7 +103,7 @@ fn the_watcher_installs_nothing_on_the_machine_that_answers_there() {
 #[test]
 fn the_switches_of_a_computer_s_former_name_do_nothing() {
     let stand = DriverStand::new("driver-other-renamed");
-    let bravo = Scout::at(&stand, "Bravo", Says { ends_at_once: true, ..Says::whole() });
+    let bravo = Scout::at(&stand, "Bravo", Says { ends_after: Some(0), ..Says::whole() });
     stand.alpha_was_at(&bravo);
     stand.switch("alpha", true, true);
     DriverWatch::of(&stand.app).pass();

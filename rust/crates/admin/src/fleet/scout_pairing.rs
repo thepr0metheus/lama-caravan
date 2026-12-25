@@ -259,9 +259,11 @@ impl<'app> ScoutPairing<'app> {
                 Err(_) => {}
             }
         }
+        // Asked for before the record goes: by it the controller's own machine is known, and where its switches are kept.
+        let switches = DriverSwitches::of(self.app, host_id);
         self.app.admin.saving(|doc| {
             Topology::of(doc).hosts().shift_remove(host_id);
-            DriverSwitches::forget(doc, host_id);
+            switches.forget(doc);
         });
         Ok(json!({"ok": true, "hostId": host_id, "unpaired": unpaired}))
     }

@@ -8652,7 +8652,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`hostId` names the machine (#768); without it the controller's own is meant. `check` and `install` are read\ntogether, so an omitted one means off, and `install` turns `check` on too. Answers the saved switches of\nthat machine `{check, install, lastCheckAt, lastInstall}` (`DriverSwitches`); the switches of the others stay\nas they are. The watcher looks every 6 hours at each machine whose `check` is on. By itself it installs only\nthe `same` offer, a newer version of the series the machine has: a new series, and a machine with no driver,\nwait for a person. 404 for a machine nobody reported. The switches of a machine that is removed\n(`POST /api/topology/scout/disconnect`) go with it."
+        "description": "`hostId` names the machine (#768); without it the controller's own is meant. `check` and `install` are read\ntogether, so an omitted one means off, and `install` turns `check` on too. Answers the saved switches of\nthat machine `{check, install, lastCheckAt, lastInstall}` (`DriverSwitches`); the switches of the others stay\nas they are. The watcher looks every 6 hours at each machine whose `check` is on. By itself it installs only\nthe `same` offer, a newer version of the series the machine has: a new series, and a machine with no driver,\nwait for a person. It reads `install` once more right before it asks the machine, so one turned off during the\nlook is heard. 404 for a machine nobody reported. The switches of a machine that is removed\n(`POST /api/topology/scout/disconnect`) go with it."
       }
     },
     "/api/gpu-driver/machines": {
@@ -22339,7 +22339,7 @@
                 }
               }
             ],
-            "description": "What it last installed by itself; null for nothing. An install a person pressed is not here."
+            "description": "What it last installed by itself, kept once the machine says it has the package: `version` is the one it has, `at` is when that was heard. An install that runs or failed is not here, nor one a person pressed. Null for nothing."
           }
         },
         "description": "The two switches of a machine's driver, both off until a person turns them on (#768)."

@@ -130,10 +130,13 @@ impl AuthStore {
         self.with(|doc| Ok(Value::Object(doc.clone())))
     }
 
-    /// The accounts of a settings import. Whoever was signed in by the sessions it replaces is out, and a store that did not read before reads now.
+    /// The accounts of a settings import. Whoever was signed in by the sessions it replaces is out, and a store that did not read before reads now. The file
+    /// and the memory change under one lock: a request that writes in between would put the accounts of before over the file (#768).
     pub fn replace_document(&self, document: Map<String, Value>) -> Result<(), AppError> {
+        let mut held = self.locked();
         self.keep(&document).map_err(|error| AppError::with_status(error.to_string(), 500))?;
-        *self.locked() = Ok(document);
+        *held = Ok(document);
+        drop(held);
         self.login_fails.lock().unwrap_or_else(PoisonError::into_inner).clear();
         Ok(())
     }
@@ -407,6 +410,43 @@ mod tests {
         let after = open().list_sessions("", 7 * day + 13 * hour).unwrap();
         let is_old = |ua: &str| after.iter().find(|row| row["ua"] == ua).unwrap()["old"].clone();
         assert_eq!((is_old("phone"), is_old("page")), (json!(false), json!(false)), "both came by a day ago: {after:?}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A settings import brings other accounts, and a request is under way in the same moment. Each writes the file: the request puts a day of sights there
+    /// (`keep_a_day`). One that came between the import's file and its memory put the accounts of before over the imported ones, and a restart brought back
+    /// them and their passwords (#768).
+    #[test]
+    fn a_request_under_way_puts_no_accounts_of_before_over_an_import() {
+        let root = folder("import");
+        let store = AuthStore::open(&root.join("auth.db"), "s");
+        store.create_user("before", "password1", "", 1).unwrap();
+        let names = |rows: &[Value]| rows.iter().map(|row| Coerce::text(row.get("username"))).collect::<Vec<_>>();
+        let on_disk = || {
+            let doc: Value = serde_json::from_slice(&std::fs::read(root.join("auth.json")).unwrap()).unwrap();
+            names(doc["users"].as_array().unwrap())
+        };
+        let mut imported = AuthStore::empty();
+        let row =
+            json!({"id": 1, "username": "imported", "salt": "00", "hash": "00", "iters": 1, "createdAt": 1, "role": "admin"});
+        imported.insert("users".to_string(), json!([row]));
+        std::thread::scope(|scope| {
+            let store = &store;
+            let under_way = store.changing(|_| {
+                scope.spawn(move || store.replace_document(imported).unwrap());
+                // The import is given its time to come in between. It waits for the request, so the time runs out.
+                for _ in 0..60 {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    if on_disk() == ["imported"] {
+                        break;
+                    }
+                }
+                Ok(())
+            });
+            under_way.unwrap();
+        });
+        assert_eq!(names(&store.list_users().unwrap()), ["imported"]);
+        assert_eq!(on_disk(), ["imported"], "what a restart reads");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

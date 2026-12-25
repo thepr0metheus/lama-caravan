@@ -117,6 +117,33 @@ mod tests {
         assert_eq!(offers(&had, &available[..1]), said(&[("new", "700-open", "710.05.01-0ubuntu1")]));
     }
 
+    /// The package of a series that ended installs the next one, and that series has a package of its own name beside it. The machine keeps to the package it
+    /// has: another one is a person's choice, though it brings the same version.
+    #[test]
+    fn a_newer_version_is_offered_under_the_name_of_the_installed_package() {
+        let had = [row("nvidia-driver-700-open", "710.05.01-0ubuntu1")];
+        let available =
+            [row("nvidia-driver-710-open", "710.06.00-0ubuntu1"), row("nvidia-driver-700-open", "710.06.00-0ubuntu1")];
+        assert_eq!(offers(&had, &available), said(&[("same", "700-open", "710.06.00-0ubuntu1")]));
+        assert_eq!(offers(&had, &available[..1]), said(&[]), "negative: the other package alone is no newer version of this one");
+    }
+
+    /// An epoch before the version (`1:`) is Debian's number and stands before every version of the package alike. Taken for the series, it made one series of
+    /// all of them, and the watcher took the next one by itself.
+    #[test]
+    fn an_epoch_before_the_version_is_no_series() {
+        let had = [row("nvidia-driver-700-open", "1:700.10.01-0ubuntu1")];
+        let newer = row("nvidia-driver-700-open", "1:700.20.02-0ubuntu1");
+        let next = [row("nvidia-driver-710-open", "1:710.05.01-0ubuntu1"), row("nvidia-driver-700-open", "1:710.05.01-0ubuntu1")];
+        assert_eq!(
+            offers(&had, &next[1..]),
+            said(&[("new", "700-open", "1:710.05.01-0ubuntu1")]),
+            "the old name, the next series"
+        );
+        assert_eq!(offers(&had, &next), said(&[("new", "710-open", "1:710.05.01-0ubuntu1")]), "the package of its own name");
+        assert_eq!(offers(&had, &[newer]), said(&[("same", "700-open", "1:700.20.02-0ubuntu1")]));
+    }
+
     #[test]
     fn a_machine_with_no_driver_is_offered_the_newest_as_a_new_series() {
         let available = [row("nvidia-driver-710", "710.05.01-0ubuntu1"), row("nvidia-driver-710-open", "710.05.01-0ubuntu1")];

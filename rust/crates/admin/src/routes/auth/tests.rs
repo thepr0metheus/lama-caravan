@@ -186,6 +186,20 @@ fn the_old_sign_ins_named_are_closed_but_for_one_that_came_back() {
     assert_eq!(stand.call("GET", OVERVIEW, &left, None).0, 401, "the closed one is out");
 }
 
+/// Whoever closes a sign-in means it for good: a device that was lost comes in by it no more, after the controller starts anew too.
+#[test]
+fn a_closed_old_sign_in_stays_closed_after_a_restart() {
+    let mut stand = SignIns::new("sign-ins-closed-restart");
+    let left = stand.sign_in(SignIns::OPERATOR, PHONE);
+    stand.clock.pass(8 * DAY);
+    let own = stand.sign_in(SignIns::OPERATOR, MAC);
+    let (status, said) = stand.call("POST", CLOSE, &own, Some(&json!({"old": [SignIns::id(&left)]})));
+    assert_eq!((status, &said["revoked"]), (200, &json!(1)), "{said}");
+    stand.app = TestApp::with_clock(&stand.folder.path, &[], stand.clock.clone());
+    assert_eq!(stand.call("GET", OVERVIEW, &left, None).0, 401);
+    assert_eq!(stand.listed(&own).len(), 1, "negative: the one that was not closed is in");
+}
+
 #[test]
 fn a_list_of_old_sign_ins_that_is_no_list_closes_nothing() {
     let stand = SignIns::new("sign-ins-close-odd");

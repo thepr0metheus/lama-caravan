@@ -376,6 +376,7 @@ fn a_deleted_agent_is_out_at_once_and_its_journal_stays() {
     assert_eq!(stand.check_access(&token, read.clone()).0, 200);
     let before = stand.journal(&id);
 
+    stand.clock.pass(50);
     let (status, said, _) = stand.delete(&id, 3);
     assert_eq!(status, 200, "{said}");
     assert_eq!(said["ok"], true);
@@ -389,6 +390,7 @@ fn a_deleted_agent_is_out_at_once_and_its_journal_stays() {
         (&event["action"], &event["actor"], &event["operationId"]),
         (&json!("delete"), &json!("operator"), &said["operationId"])
     );
+    assert_eq!(event["at"], 1_050, "the moment it was deleted");
     assert_eq!(event["target"], json!({"agentId": id, "name": "Codex", "grants": [read]}));
     assert!(!json!(after).to_string().contains(&token), "negative: no token in the journal");
 
