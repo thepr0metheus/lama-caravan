@@ -12,6 +12,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 mod audit_query;
 mod call;
+mod ending;
 mod retired_grants;
 mod rights;
 pub use audit_query::AuditQuery;
@@ -298,21 +299,6 @@ impl AgentAccess {
             let account = Self::account(row, now);
             let operation = doc.management(actor, action, id, now, json!({"agentId": id}))?;
             Ok(json!({"ok": true, "account": account, "token": token, "operationId": operation}))
-        })
-    }
-
-    /// Ends access for the current token. The account's ID survives a later issue.
-    pub fn revoke(&self, actor: &str, id: &str, revision: u64, now: i64) -> Result<Value, AppError> {
-        self.change(|doc| {
-            let row = doc.changing_account(id, revision)?;
-            let fields = row.as_object_mut().ok_or_else(Self::unavailable)?;
-            if fields.remove("credential").is_none() {
-                return Err(AppError::with_status("agent account has no token", 409));
-            }
-            row["revokedAt"] = json!(now);
-            let account = Self::account(row, now);
-            let operation = doc.management(actor, "revoke", id, now, json!({"agentId": id}))?;
-            Ok(json!({"ok": true, "account": account, "operationId": operation}))
         })
     }
 

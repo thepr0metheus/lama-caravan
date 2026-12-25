@@ -3244,7 +3244,7 @@
       },
       "post": {
         "operationId": "post_api_auth_agents",
-        "summary": "Create an agent account, manage its token or grant permissions",
+        "summary": "Create or delete an agent account, manage its token or grant permissions",
         "tags": [
           "auth"
         ],
@@ -3264,7 +3264,8 @@
                       "create",
                       "issue",
                       "revoke",
-                      "set-grants"
+                      "set-grants",
+                      "delete"
                     ]
                   },
                   "name": {
@@ -3331,7 +3332,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "Creates an account or changes the token or permissions. `create` takes `name`. `issue`, `revoke` and `set-grants` take the account `id` and current `revision`. `issue` also takes a future `expiresAt` in Unix seconds. It returns the new token once. `set-grants` takes the full `grants` list. An empty list removes access. Each successful change returns `{ok, account, operationId}`. An old revision gives 409."
+        "description": "Creates an account or changes the token or permissions. `create` takes `name`. `issue`, `revoke`, `set-grants` and `delete` take the account `id` and current `revision`. `issue` also takes a future `expiresAt` in Unix seconds. It returns the new token once. `set-grants` takes the full `grants` list. An empty list removes access. `delete` removes the account with its token and permissions (#768): the token stops at once, the events of the account stay in the journal, and the event of the deletion keeps its name and the permissions it had. Each successful change returns `{ok, account, operationId}`, and `delete` returns `{ok, operationId}`. An old revision gives 409 and changes nothing; an account that is not there gives 404."
       }
     },
     "/api/auth/fleet-token": {
@@ -3497,11 +3498,67 @@
         ],
         "responses": {
           "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
+            "description": "The answer.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "enabled",
+                    "user",
+                    "role",
+                    "users",
+                    "sessions",
+                    "fleetTokenSet"
+                  ],
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "user": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string"
+                    },
+                    "users": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "username",
+                          "createdAt",
+                          "role"
+                        ],
+                        "properties": {
+                          "username": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "integer"
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "admin",
+                              "viewer"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "sessions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SignIn"
+                      }
+                    },
+                    "fleetTokenSet": {
+                      "type": "boolean"
+                    }
+                  }
                 }
               }
             }
@@ -3519,42 +3576,71 @@
           "admin",
           "viewer"
         ],
-        "description": "Answers `{enabled, user, role, users, sessions, fleetTokenSet}`: `users` are\n`{username, createdAt, role}` and `sessions` are `{id, username, createdAt,\nlastSeen, ip, ua}`, where the short `id` is what `POST /api/auth/sessions/revoke`\ntakes. The token itself is never included. 503 when the sign-in store does not answer."
+        "description": "Answers `{enabled, user, role, users, sessions, fleetTokenSet}`: `users` are\n`{username, createdAt, role}` and `sessions` are `{id, username, createdAt,\nlastSeen, ip, ua, device, current, old}` (`SignIn`), last seen first. The short `id` is what\n`POST /api/auth/sessions/revoke` takes. `current` marks the sign-in this request came\nfrom, `device` names what made each one (null when its browser names none), and `old` one\nnobody came by for 7 days (#768). The token itself is never included. 503 when the\nsign-in store does not answer."
       }
     },
     "/api/auth/sessions/revoke": {
       "post": {
         "operationId": "post_api_auth_sessions_revoke",
-        "summary": "End one session by its id, or every session except the caller's own",
+        "summary": "End one session by its id, the old ones a page showed, or all but the caller's own",
         "tags": [
           "auth"
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
+                "required": [],
                 "properties": {
+                  "old": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The ids of the sign-ins the page showed as `old`."
+                  },
                   "others": {
-                    "description": "Not described yet: the shape of this value is level 2 of the API description."
+                    "type": "boolean",
+                    "description": "Every session but the caller's own."
                   },
                   "id": {
-                    "description": "Not described yet: the shape of this value is level 2 of the API description."
+                    "type": "string",
+                    "description": "One session, by its id in `GET /api/auth/overview`."
                   }
-                },
-                "description": "The fields the handler reads. Not described yet: the shape of this value is level 2 of the API description."
+                }
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
+            "description": "The answer.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "revoked": {
+                      "type": "integer",
+                      "description": "How many ended. Not said for `id`."
+                    },
+                    "kept": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The ids that stay, for `old` alone: somebody came by them since the page looked."
+                    }
+                  }
                 }
               }
             }
@@ -3571,7 +3657,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "Body: `id` (from `GET /api/auth/overview`) for one session, or `others: true` for\nall the rest. Answers `{ok}`, or `{ok, revoked}` with the count for `others`; 400\nwithout an `id`, 404 when no session is listed under exactly that `id` (the start\nof one does not name it). Nothing is ended in either case."
+        "description": "Body: `id` (from `GET /api/auth/overview`) for one session, `old` for the old ones a page\nshowed, or `others: true` for all the rest. `old` is the list of their ids (#768): each that is\nstill old is ended, and one somebody came by since the page looked stays. Answers `{ok}` for\n`id`, `{ok, revoked}` with the count for `others`, and `{ok, revoked, kept}` for `old`, where\n`kept` are the ids that stay; an id that names no session any more is in neither. 400 without\nan `id` and for an `old` that is no list of ids, 404 when no session is listed under exactly that\n`id` (the start of one does not name it): nothing is ended then."
       }
     },
     "/api/auth/setup": {
@@ -3674,7 +3760,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`action` is `create` (the default), `set-role`, `delete` or `set-password`, acting\non `username` with `password` (8 characters at least) and `role` (`admin` or\n`viewer`). `create` answers `{ok, username, role}` and the others `{ok}`; deleting\nan account also ends its sessions. 404 for an unknown user, 409 for a name already\ntaken, 400 for demoting the last admin, deleting the last user, a short password or\nan unknown action."
+        "description": "`action` is `create` (the default), `set-role`, `delete` or `set-password`, acting\non `username` with `password` (8 characters at least) and `role` (`admin` or\n`viewer`). `create` answers `{ok, username, role}` and the others `{ok}`; deleting\nan account also ends its sessions. 404 for an unknown user, 409 for a name already\ntaken, 400 for demoting or deleting the last admin, deleting the last user, a short\npassword or an unknown action."
       }
     },
     "/api/benchmarks/page": {
@@ -8861,17 +8947,17 @@
     "/api/gpu-driver": {
       "get": {
         "operationId": "get_api_gpu_driver",
-        "summary": "NVIDIA driver state of the controller's machine: running, installed, available",
+        "summary": "NVIDIA driver of a machine: running, installed, offered, and what its next boot loads",
         "tags": [
           "gpu-driver"
         ],
         "responses": {
           "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
+            "description": "The answer.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
+                  "$ref": "#/components/schemas/DriverState"
                 }
               }
             }
@@ -8889,36 +8975,64 @@
           "admin",
           "viewer"
         ],
-        "description": "Read by the scout on that machine (`GET /api/host/driver` there, scout 2.24+) and\ndecided here. Answers `{ok, hostId, running, installed, available, updateAvailable,\nrebootRequired, secureBoot, moduleRejected, ...}` from a copy kept for 2 minutes.\n`running` is the version in the kernel and `installed` the newest driver package;\n`rebootRequired` covers both a driver switch waiting for a reboot and the OS's own\npending reboot. `moduleRejected` means Secure Boot kept an installed driver from\nloading. 409 when the machine has no scout, 502 when its scout does not answer."
+        "description": "`hostId` names the machine (#768); without it the controller's own is meant. Read by the scout on that\nmachine (`GET /api/host/driver` there, scout 2.24+) and decided here. Answers `{ok, hostId, running,\ninstalled, available, updateAvailable, rebootRequired, secureBoot, moduleRejected, auto, checkedAt,\n...}` from a copy kept for 2 minutes, or from a new look with `force=1`. `running` is the version in the\nkernel and `installed` the newest driver package; `rebootRequired` covers both a driver switch waiting\nfor a reboot and the OS's own pending reboot. `moduleRejected` means Secure Boot kept an installed\ndriver from loading. `auto` is the machine's two switches (`DriverSwitches`).\n\nWith `hostId` the answer also says `name`, `cards`, `offers`, `nextBoot` and `job`. `cards` are the names\nof the NVIDIA cards, null when the machine has a driver and names no card: they were not read. `offers`\n(`DriverOffer`) are what may be put in place of the driver: at most one of each `kind`, only newer ones, and\nonly with the same kind of kernel module (`-open` or not); `[]` for nothing newer in the package lists\nthe machine has, which nobody refreshes for this question. `nextBoot` is `{kernel, kernelRunning,\nsecureBoot, module, warnings}`: `module` is `{version, signer}` of the driver's module for that kernel,\nnull when it has none, and `warnings` are the machine's `driverWarnings` of `GET /api/topology`; null for\na machine with no driver. The scout reads it once a minute. `job` is `DriverJob`. What is read during an\ninstall is not kept.\n\nWith `hostId`: 404 for a machine nobody reported; 502 with key `engineMachineSilent` (`{host}`) when it does\nnot answer in 2 seconds, and with `driverOtherMachine` (`{host, other}`) when another machine answers at its\naddress: that one's driver is not shown for it; 409 with `driverScoutOld` (`{host, have, need}`) for a scout older than 2.24, and with\n`driverNoCards` (`{host}`) for a machine with no NVIDIA card. Without it: 409 when the controller's machine\nhas no scout, 502 when its scout does not answer.",
+        "parameters": [
+          {
+            "name": "hostId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The machine, by its id. Without it, or with an empty one, the controller's own machine is meant."
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Look at the machine now, not at the copy kept."
+          }
+        ]
       }
     },
     "/api/gpu-driver/auto": {
       "post": {
         "operationId": "post_api_gpu_driver_auto",
-        "summary": "Turn the GPU driver watcher's checking and automatic installing on or off",
+        "summary": "Turn a machine's switches of the GPU driver watcher on or off",
         "tags": [
           "gpu-driver"
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {},
-                "description": "The fields the handler reads by name; it also passes the body on, so it may read more. Not described yet: the shape of this value is level 2 of the API description.",
-                "x-caravan-fields-complete": false
+                "required": [],
+                "properties": {
+                  "hostId": {
+                    "type": "string",
+                    "description": "The machine; without it the controller's own is meant."
+                  },
+                  "check": {
+                    "type": "boolean"
+                  },
+                  "install": {
+                    "type": "boolean"
+                  }
+                }
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
+            "description": "The answer.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
+                  "$ref": "#/components/schemas/DriverSwitches"
                 }
               }
             }
@@ -8935,69 +9049,39 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`check` and `install` are read together, so an omitted one means off, and `install`\nturns `check` on too. Answers the saved settings `{check, install, lastCheckAt,\nlastInstall}`."
+        "description": "`hostId` names the machine (#768); without it the controller's own is meant. `check` and `install` are read\ntogether, so an omitted one means off, and `install` turns `check` on too. Answers the saved switches of\nthat machine `{check, install, lastCheckAt, lastInstall}` (`DriverSwitches`); the switches of the others stay\nas they are. The watcher looks every 6 hours at each machine whose `check` is on. By itself it installs only\nthe `same` offer, a newer version of the series the machine has: a new series, and a machine with no driver,\nwait for a person. 404 for a machine nobody reported. The switches of a machine that is removed\n(`POST /api/topology/scout/disconnect`) go with it."
       }
     },
-    "/api/gpu-driver/update": {
-      "post": {
-        "operationId": "post_api_gpu_driver_update",
-        "summary": "Install a GPU driver package on the controller's machine as a background job",
-        "tags": [
-          "gpu-driver"
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {},
-                "description": "The fields the handler reads by name; it also passes the body on, so it may read more. Not described yet: the shape of this value is level 2 of the API description.",
-                "x-caravan-fields-complete": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-caravan-roles": [
-          "admin"
-        ],
-        "description": "The scout on that machine installs it (`POST /api/host/driver/install` there, scout\n2.24+). `package` must be a name such as `nvidia-driver-610-open` (400 for another\nshape, before anything leaves). Under Secure Boot the matching signed kernel modules\nare installed with it, and the running driver changes only after a reboot. Answers\nthe job's state, which `GET /api/gpu-driver/update-status` follows. 409 when the\nmachine has no scout; 502 with the scout's words when it refuses — a package apt\ndoes not list, an install already running — or does not answer."
-      }
-    },
-    "/api/gpu-driver/update-status": {
+    "/api/gpu-driver/machines": {
       "get": {
-        "operationId": "get_api_gpu_driver_update_status",
-        "summary": "The driver install job on the controller's machine, as its scout tells it",
+        "operationId": "get_api_gpu_driver_machines",
+        "summary": "The machines whose NVIDIA driver can be asked for, with their cards and switches",
         "tags": [
           "gpu-driver"
         ],
         "responses": {
           "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
+            "description": "The answer.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "ok",
+                    "machines"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "machines": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DriverMachine"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -9015,7 +9099,133 @@
           "admin",
           "viewer"
         ],
-        "description": "Answers the scout's job record `{running, done, rc, error, startedAt, tag, lines}` (the\nlast 200 lines), or `{ok: false, error}` when the machine has no scout or it does not\nanswer."
+        "description": "Answers `{ok, machines}` (#768): every machine with a scout, in the board's order, `{hostId, name, online,\nwaiting, cards, auto}` (`DriverMachine`). It is what the controller has from their reports: no machine is asked,\nso one that is off holds up no page. `GET /api/gpu-driver?hostId=` asks one."
+      }
+    },
+    "/api/gpu-driver/update": {
+      "post": {
+        "operationId": "post_api_gpu_driver_update",
+        "summary": "Install a GPU driver package on a machine as a background job",
+        "tags": [
+          "gpu-driver"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "package"
+                ],
+                "properties": {
+                  "hostId": {
+                    "type": "string",
+                    "description": "The machine; without it the controller's own is meant."
+                  },
+                  "package": {
+                    "type": "string",
+                    "description": "`nvidia-driver-<series>[-open]`."
+                  },
+                  "version": {
+                    "type": "string",
+                    "description": "The version that was offered with it. Required with `hostId`, and not read without."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverJob"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ],
+        "description": "The scout on the machine installs it (`POST /api/host/driver/install` there, scout 2.24+). `package` must be\na name such as `nvidia-driver-610-open` (400 for another shape, before anything leaves). Under Secure Boot the\nmatching signed kernel modules are installed with it, and the running driver changes only after a reboot, which\na person does. Answers the job's state, which `GET /api/gpu-driver/update-status` follows.\n\nWith `hostId` (#768) the machine is looked at anew, and only one of its `offers` is installed, with exactly the\n`version` the request names (400 without one). 409 with key `driverOfferGone` (`{host, package, version}`) when\nit is not offered any more: nothing is installed in its place. 409 with `driverInstallRuns` (`{host}`) while an\ninstall runs there or another request is asking for one, so two presses are one install. The refusals of\n`GET /api/gpu-driver` come first: a machine that is silent, has an older scout or no card, or whose address\nanother machine has, and nothing is installed on that one. 502 with the scout's words when it refuses. Only an administrator installs.\n\nWithout it the controller's own machine is meant, and what apt has for `package` is installed: 409 when that\nmachine has no scout; 502 with the scout's words when it refuses — a package apt does not list, an install\nalready running — or does not answer."
+      }
+    },
+    "/api/gpu-driver/update-status": {
+      "get": {
+        "operationId": "get_api_gpu_driver_update_status",
+        "summary": "The driver install job on a machine, as its scout tells it",
+        "tags": [
+          "gpu-driver"
+        ],
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DriverJob"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "ok",
+                        "error"
+                      ],
+                      "properties": {
+                        "ok": {
+                          "type": "boolean",
+                          "description": "False."
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      },
+                      "description": "The controller's own machine, asked for by no name, has no scout or it does not answer."
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin",
+          "viewer"
+        ],
+        "description": "Answers the scout's job record `{running, done, rc, error, startedAt, tag, lines}` (the last 200 lines).\n`hostId` names the machine (#768): 404 for one nobody reported, 502 with key `engineMachineSilent` when it does\nnot answer, and with `driverOtherMachine` when another machine answers at its address. Without it the controller's own is meant, and the answer is `{ok: false, error}` when that machine\nhas no scout or it does not answer.",
+        "parameters": [
+          {
+            "name": "hostId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The machine, by its id. Without it, or with an empty one, the controller's own machine is meant."
+          }
+        ]
       }
     },
     "/api/health": {
@@ -17157,7 +17367,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`hostId` is required. A silent scout (or one older than 2.1) cannot be told, so the\nmachine is forgotten all the same (`unpaired: false`) and comes back with its next\nheartbeat if it still holds the controller's address; clients and cells are not\ntouched. Answers `{ok, hostId, unpaired}`; 404 for an unknown machine, 502 when the\nscout refuses."
+        "description": "`hostId` is required. A silent scout (or one older than 2.1) cannot be told, so the\nmachine is forgotten all the same (`unpaired: false`) and comes back with its next\nheartbeat if it still holds the controller's address; clients and cells are not\ntouched. The switches of its driver (`POST /api/gpu-driver/auto`) go with it. Answers `{ok, hostId, unpaired}`; 404 for an unknown machine, 502 when the\nscout refuses."
       }
     },
     "/api/topology/scout/scan": {
@@ -22548,6 +22758,507 @@
             "description": "With the reason `limit` alone: how long a message may wait."
           }
         }
+      },
+      "DriverOffer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "package",
+          "version"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "same",
+              "new"
+            ],
+            "description": "`same`: a newer version of the series the machine has. `new`: a later series."
+          },
+          "package": {
+            "type": "string",
+            "description": "An Ubuntu driver package, `nvidia-driver-<series>[-open]`."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version `apt` on the machine has for the package."
+          }
+        },
+        "description": "One driver a machine is offered in place of the one it has (#768)."
+      },
+      "DriverSwitches": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "check",
+          "install",
+          "lastCheckAt",
+          "lastInstall"
+        ],
+        "properties": {
+          "check": {
+            "type": "boolean",
+            "description": "The controller looks by itself for a newer driver."
+          },
+          "install": {
+            "type": "boolean",
+            "description": "It installs by itself a newer version of the series the machine has. Never on without `check`."
+          },
+          "lastCheckAt": {
+            "type": "integer",
+            "description": "When it last looked, Unix time in seconds; 0 for never."
+          },
+          "lastInstall": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "package",
+                  "version",
+                  "at"
+                ],
+                "properties": {
+                  "package": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "integer"
+                  }
+                }
+              }
+            ],
+            "description": "What it last installed by itself; null for nothing. An install a person pressed is not here."
+          }
+        },
+        "description": "The two switches of a machine's driver, both off until a person turns them on (#768)."
+      },
+      "DriverJob": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "running",
+          "startedAt",
+          "tag",
+          "done",
+          "rc",
+          "error"
+        ],
+        "properties": {
+          "running": {
+            "type": "boolean"
+          },
+          "startedAt": {
+            "type": "integer",
+            "description": "Unix time in seconds; 0 when nothing was installed since the scout's start."
+          },
+          "tag": {
+            "type": "string",
+            "description": "`driver:<package>`."
+          },
+          "done": {
+            "type": "boolean"
+          },
+          "rc": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The last 200 lines it wrote. Not in `job` of `GET /api/gpu-driver`."
+          }
+        },
+        "description": "The driver install that runs on a machine, or the last one, as its scout says it (#768)."
+      },
+      "DriverMachine": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "hostId",
+          "name",
+          "online",
+          "waiting",
+          "cards",
+          "auto"
+        ],
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "What the board calls the machine."
+          },
+          "online": {
+            "type": "boolean",
+            "description": "Its last report is fresh."
+          },
+          "waiting": {
+            "type": "boolean",
+            "description": "Its first report since the controller's start is awaited."
+          },
+          "cards": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of its NVIDIA cards; `[]` for a machine with none; null when it has a driver and names no card: they were not read."
+          },
+          "auto": {
+            "$ref": "#/components/schemas/DriverSwitches"
+          }
+        },
+        "description": "One machine in the list of `GET /api/gpu-driver/machines` (#768)."
+      },
+      "SignIn": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "username",
+          "createdAt",
+          "lastSeen",
+          "ip",
+          "ua",
+          "device",
+          "current",
+          "old"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "What `POST /api/auth/sessions/revoke` takes."
+          },
+          "username": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "integer"
+          },
+          "lastSeen": {
+            "type": "integer",
+            "description": "The last request under it. A page that is open asks by itself."
+          },
+          "ip": {
+            "type": "string"
+          },
+          "ua": {
+            "type": "string",
+            "description": "The beginning of the browser's own line, 60 letters at most."
+          },
+          "device": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "name"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "browser",
+                      "script"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              }
+            ],
+            "description": "What made the sign-in, by the browser's own word (#768): `browser` with `iPhone`, `iPad`, `Android`, `Windows`, `Mac`, `Chromebook` or `Linux`, `script` with `Python`, `curl`, `Wget`, `Go` or `Node.js`; null when its line names none of these. An iPad that asks for desktop pages calls itself a Mac."
+          },
+          "current": {
+            "type": "boolean",
+            "description": "The request came from this one."
+          },
+          "old": {
+            "type": "boolean",
+            "description": "Nobody came by it for 7 days."
+          }
+        },
+        "description": "One live sign-in of a person."
+      },
+      "DriverPackage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "package",
+          "version"
+        ],
+        "properties": {
+          "package": {
+            "type": "string",
+            "description": "An Ubuntu driver package, `nvidia-driver-<series>[-open]`."
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "description": "One driver package as `dpkg` or `apt` on a machine names it."
+      },
+      "DriverNextBoot": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kernel",
+          "kernelRunning",
+          "secureBoot",
+          "module",
+          "warnings"
+        ],
+        "properties": {
+          "kernel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The kernel it loads; null when the scout could not read it."
+          },
+          "kernelRunning": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secureBoot": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "module": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "version",
+                  "signer"
+                ],
+                "properties": {
+                  "version": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "signer": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "The driver's module for that kernel, and who signed it; null when the kernel has none."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "nextBootNoDriver",
+                    "rebootForDriver"
+                  ]
+                }
+              }
+            },
+            "description": "What stands against it, the machine's `driverWarnings` of `GET /api/topology`. `nextBootNoDriver` has `reason` (`missing`, `unsigned` or `untrusted-key`), `kernel` and `package`; `rebootForDriver` has `loaded` and `installed`."
+          }
+        },
+        "description": "What the next boot of a machine loads for its card (#768)."
+      },
+      "DriverState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "hostId",
+          "running",
+          "runningError",
+          "installed",
+          "installedAll",
+          "available",
+          "newest",
+          "updateAvailable",
+          "rebootRequired",
+          "rebootForDriver",
+          "rebootPending",
+          "rebootPendingPackages",
+          "secureBoot",
+          "signedModules",
+          "signedModulesInstalled",
+          "moduleRejected",
+          "auto",
+          "checkedAt"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "What the board calls the machine. Only with `hostId`."
+          },
+          "cards": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of its NVIDIA cards; null when it has a driver and names no card: they were not read. Only with `hostId`."
+          },
+          "running": {
+            "type": "string",
+            "description": "The version in the kernel; empty when none answers."
+          },
+          "runningError": {
+            "type": "string",
+            "description": "Why none answers, in the words of `nvidia-smi`."
+          },
+          "installed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DriverPackage"
+              }
+            ],
+            "description": "The newest driver package installed; null for none."
+          },
+          "installedAll": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverPackage"
+            }
+          },
+          "offers": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "$ref": "#/components/schemas/DriverOffer"
+            },
+            "description": "What may be put in place of the driver, the installed series first. Only with `hostId`."
+          },
+          "available": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "$ref": "#/components/schemas/DriverPackage"
+            },
+            "description": "What `apt` on the machine lists, newest first, whether it may be installed or not: `offers` says that."
+          },
+          "newest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DriverPackage"
+              }
+            ],
+            "description": "The newest of `available`, of whichever series."
+          },
+          "updateAvailable": {
+            "type": "boolean",
+            "description": "`newest` is newer than `installed`, or nothing is installed."
+          },
+          "nextBoot": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DriverNextBoot"
+              }
+            ],
+            "description": "Null for a machine with no driver. Only with `hostId`."
+          },
+          "rebootRequired": {
+            "type": "boolean",
+            "description": "`rebootForDriver` or `rebootPending`."
+          },
+          "rebootForDriver": {
+            "type": "boolean",
+            "description": "The driver in the kernel is not the one installed: a restart is what is left."
+          },
+          "rebootPending": {
+            "type": "boolean",
+            "description": "The system itself asks for a restart."
+          },
+          "rebootPendingPackages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "secureBoot": {
+            "type": "boolean"
+          },
+          "signedModules": {
+            "type": "string",
+            "description": "The package of the signed modules for the running kernel."
+          },
+          "signedModulesInstalled": {
+            "type": "boolean"
+          },
+          "moduleRejected": {
+            "type": "boolean",
+            "description": "Secure Boot kept the installed driver from loading: `runningError` says what to install."
+          },
+          "auto": {
+            "$ref": "#/components/schemas/DriverSwitches"
+          },
+          "job": {
+            "$ref": "#/components/schemas/DriverJob"
+          },
+          "checkedAt": {
+            "type": "integer",
+            "description": "When the machine was looked at, Unix time in seconds: up to 2 minutes ago without `force`."
+          }
+        },
+        "description": "The NVIDIA driver of a machine. `name`, `cards`, `offers`, `nextBoot` and `job` are said of a machine named by `hostId` (#768)."
       }
     },
     "responses": {

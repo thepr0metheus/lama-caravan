@@ -122,7 +122,8 @@ impl AuthRoutes {
 
     fn overview(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
         let (user, role, _) = Self::who(app, h)?;
-        h.ok(&json!({"enabled": app.auth.enabled()?, "user": user, "role": role, "users": app.auth.list_users()?, "sessions": app.auth.list_sessions(app.now_whole())?, "fleetTokenSet": !app.auth.fleet_token()?.is_empty()}));
+        let sessions = app.auth.list_sessions(&h.cookie(AuthStore::SESSION_COOKIE), app.now_whole())?;
+        h.ok(&json!({"enabled": app.auth.enabled()?, "user": user, "role": role, "users": app.auth.list_users()?, "sessions": sessions, "fleetTokenSet": !app.auth.fleet_token()?.is_empty()}));
         Ok(())
     }
 
@@ -152,7 +153,21 @@ impl AuthRoutes {
         Ok(())
     }
 
+    /// The ids `old` lists: the sign-ins a page showed as old.
+    fn named(old: &Value) -> Result<Vec<String>, AppError> {
+        let ids: Option<Vec<String>> =
+            old.as_array().and_then(|list| list.iter().map(|id| Some(id.as_str()?.to_string())).collect());
+        ids.ok_or_else(|| AppError::new("old is the list of ids of the sign-ins shown as old"))
+    }
+
+    /// `{old: [ids]}`: the old sign-ins a page showed, but for those somebody came by since (#768); `{others: true}`: every one but the caller's; `{id}`:
+    /// that one.
     fn revoke(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        if let Some(old) = body.get("old") {
+            let (revoked, kept) = app.auth.revoke_old_sessions(&Self::named(old)?, app.now_whole())?;
+            h.ok(&json!({"ok": true, "revoked": revoked, "kept": kept}));
+            return Ok(());
+        }
         if Coerce::truthy(body.get("others")) {
             let token = h.cookie(AuthStore::SESSION_COOKIE);
             h.ok(&json!({"ok": true, "revoked": app.auth.revoke_other_sessions(&token)?}));
@@ -173,3 +188,6 @@ impl AuthRoutes {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

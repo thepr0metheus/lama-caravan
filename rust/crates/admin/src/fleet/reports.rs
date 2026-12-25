@@ -12,7 +12,6 @@ use super::scout_follow::ScoutFollow;
 use super::server_cells::{AssemblyRuns, KeptCells, PeakKeep, RunEngine, RunMeasure, ServerCells};
 use crate::app::App;
 use crate::domain::assembly::AssemblyFields;
-use crate::domain::client::FleetClient;
 use crate::domain::driver_outlook::DriverOutlook;
 use crate::domain::engine::EngineReport;
 use crate::domain::host::HostRecord;
@@ -213,7 +212,13 @@ impl<'app> FleetReads<'app> {
 
     /// The state of the scout at the address the machine's `record` names, kept as its report: the one way a pull is made.
     fn pulled(&self, record: &Value) -> Result<Value, String> {
-        let agent_url = Coerce::stripped(record.get("agentUrl")).trim_end_matches('/').to_string();
+        self.kept(self.said_at(&Coerce::stripped(record.get("agentUrl")))?)
+    }
+
+    /// What the scout at `agent_url` says of its machine now, in two seconds or not at all, as its heartbeat says it. Nothing is kept yet: an address may be
+    /// another machine's by now, and which one answered is in the answer (`HostRecord::reported_id`).
+    pub(crate) fn said_at(&self, agent_url: &str) -> Result<Value, String> {
+        let agent_url = agent_url.trim_end_matches('/');
         if agent_url.is_empty() {
             return Err("its scout reported no address".to_string());
         }
@@ -223,7 +228,11 @@ impl<'app> FleetReads<'app> {
         if !state.is_object() || Coerce::stripped(state.get("controllerUrl")).is_empty() {
             return Err("its scout's state names no controller".to_string());
         }
-        let said = HostReport::of_state(&state, &agent_url, self.app.now_whole());
+        Ok(HostReport::of_state(&state, agent_url, self.app.now_whole()))
+    }
+
+    /// `said` by a scout, kept as the report of the machine it names.
+    pub(crate) fn kept(&self, said: Value) -> Result<Value, String> {
         match self.record(&said, true) {
             Ok(Some(_)) => Ok(said),
             Ok(None) => Err("its scout says a machine this controller does not hold".to_string()),

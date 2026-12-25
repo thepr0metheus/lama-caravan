@@ -168,13 +168,17 @@ Then every route needs a session except the login and setup pages, the auth boot
 the machine endpoints (heartbeats, `/metrics`), which take the **fleet token** — a shared machine
 secret scouts carry in their config. Passwords are PBKDF2 (per-user salt, constant-time compare with
 a timing pad on unknown users, per-IP lockout after 5 failures); sessions are random tokens stored
-as SHA-256 hashes with a TTL; the last sight the panel lists is kept in memory and written with the accounts' next write, or on the
+as SHA-256 hashes with a TTL; the last sight the panel lists is kept in memory and written with the accounts' next write, on the
 controller's way out (`save_seen`; once in 10 minutes until 2026-11-14, once a minute until 2026-11-03, the whole file for every open
-board). There is no command line any more: `POST /api/auth/users`
+board), or once one of them is a day ahead of what the file holds of that session (`SIGHT_LAG`, #768: a controller that lost its
+power forgot them all, and a sign-in in use would have read as one nobody came by). There is no command line any more: `POST /api/auth/users`
 (the System page's Security panel) makes an account, changes its role or its password, and deletes it,
 and `POST /api/auth/fleet-token` gives or regenerates the token. The panel lists a session
 under the first 12 characters of its hash and ends one by exactly that id: an empty
-or partial id ends nothing (400 / 404). A request whose session cannot be read because the store
+or partial id ends nothing (400 / 404). Each row says whether the request came from it, the device it was made on (`SignInDevice`,
+`store/auth/device.rs`: the browser's own word, read from the whole line the file keeps; `null` where the line names none) and
+whether it is old, 7 days without a visit; `revoke_old_sessions` ends the old ones a page named, but for those somebody came by
+since (#768). A request whose session cannot be read because the store
 does not answer is NOT a request from nobody: the answer is 503 — never 401,
 which every page takes for a sign-out (2026-10-17: a poll answered 401 with a good cookie while the
 NAS was busy, and the board threw the owner to `/login`). A cookie that is missing or does not
@@ -182,7 +186,7 @@ parse, a token the store does not know or has expired stay no session.
 Owns: `state/auth.json`, the login failures.
 Key names: `AuthStore` (`enabled`, `create_user`, `set_role`, `set_password`, `delete_user`, `list_users`,
 `verify_login`, `create_session`, `validate_session`, `delete_session`, `list_sessions`,
-`revoke_session`, `revoke_other_sessions`, `fleet_token`, `fleet_token_ensure`, `fleet_token_regenerate`,
+`revoke_session`, `revoke_old_sessions`, `revoke_other_sessions`, `fleet_token`, `fleet_token_ensure`, `fleet_token_regenerate`,
 `fleet_token_verify`, `cookie_header`).
 
 ## `config/builder.rs`, `config/args.rs`, `config/extra.rs`, `config/fields.rs`, `config/text.rs`
@@ -883,8 +887,7 @@ Key names: `EntrySettings` (`read`, `write`), `entry_settings`, `ConsumerAddress
 
 `MachineScout` — the scout on the controller's own machine, which does there what the controller
 once did itself: powering the machine (`fleet/host_power.rs`, the reserved id `controller`), its GPU
-driver (`fleet/gpu_driver.rs`: the scout reads the facts — `GET /api/host/driver` — and runs the install;
-the controller decides what to offer, the two reboot reasons and the watcher's schedule), the
+driver when a request names no machine (`fleet/gpu_driver.rs`, below), the
 monitor's GPU reading (the scout's second-by-second telemetry), the list of its cards (`gpu_state`:
 the scout's last report, `host()`, with `gpuError` — nvidia-smi's words when it named no card,
 scout 2.25+), the busiest processes and the nvidia-smi and btop snapshots (`monitoring/`; a btop
@@ -899,6 +902,44 @@ words (`fleet/scout.rs`). After a read of a path fails, that path is not asked a
 paths and answers the others. Needs scout 2.24+ for the driver, the processes and btop.
 Owns: the per-path failure pause.
 Key names: `MachineScout` (`host_id`, `host`, `scout`, `read`, `post`, `NO_SCOUT`), `machine_scout`.
+
+## `fleet/gpu_driver.rs`, `fleet/gpu_driver/`
+
+The NVIDIA driver of any machine of the fleet (#768; until then only of the controller's own, which has no card).
+The scout reads the facts (`GET /api/host/driver`) and runs the install; the controller decides what they mean
+(`facts.rs`: the two reboot reasons, a module Secure Boot refused) and what is offered (`offers.rs`).
+
+- `MachineDriver` (`machine.rs`) is one machine by its id. First it asks the machine what it says of itself, for two
+  seconds: one that is off is refused at once and by name, and one with a scout older than 2.24 or with no NVIDIA card
+  is not asked about its packages. A machine that has a driver and names no card did not read them, which is not a
+  machine without cards (`cards: null`). `listed` is the list for the page, from the records: nobody is asked.
+- Whose answer it is, is compared each time (`MachineDriver::answers`): the address of a machine that is off may be another
+  computer's by now, and every scout listens on one port and takes one token of the fleet, so it would answer and install.
+  The state is refused by its `host.id` before anything is said of the machine. The job is followed by `GET /api/pairing`,
+  the scout's `hostId` alone, and that is the last question before an install. A renamed computer whose scout was installed
+  anew is the same case: two records of one address, and the switches of the former name do nothing.
+- `DriverOffers`: at most two rows, a newer version of the installed series (`same`) and the newest of a later series
+  (`new`), with the same kind of kernel module (`-open` or not). The series is the first number of the version, not
+  of the package's name: once a series ends, Ubuntu's package of it installs the next one under the old name.
+- An install puts on the machine the version that the request names, and only when it is still offered: the machine is looked
+  at anew first. One request at a time asks a machine (`DriverMemory::asking`), and its scout runs one install at a time,
+  so two presses are one install. One thing stays outside: the scout gives `apt` the package's name alone, so lists that
+  are refreshed on the machine in the second between the look and `apt-get install` give the version of that second.
+- `DriverMemory` keeps a look for two minutes, each machine's apart. A look during which an install ran, began or ended
+  is not kept: its packages are of neither side.
+- `DriverSwitches` (`switches.rs`): `check` and `install` of each machine, its last check and its last install by the
+  watcher. `admin.json` keeps them in `gpuDriverAuto`: the controller's own machine's as the two words of before, every
+  other's under `gpuDriverAuto.hosts.<id>`. A release of before writes the two words and leaves `hosts`. The switches of
+  a machine that is removed go with it.
+- `DriverWatch` (`watch.rs`) looks every six hours (`LLAMA_DRIVER_WATCH_SECONDS`) at each machine whose `check` is on,
+  each on a thread of its own, so one that is off or slow holds up no other. By itself it installs only the `same`
+  offer: after an install no model starts anew on the machine until a person restarts it, and a new series is a person's
+  choice. The rule is one for every machine, the controller's own too, where the newest series was installed before.
+
+`GpuDriver` is the controller's own machine through `MachineScout`: what a request with no `hostId` asks, as before #768.
+Owns: the looks and the requests under way (`App::driver`), `gpuDriverAuto` of the settings.
+Key names: `MachineDriver`, `DriverOffers`, `DriverReading`, `DriverMemory`, `DriverSwitches`, `DriverWatch`, `GpuDriver`;
+`DriverOutlook::next_boot` (`domain/driver_outlook.rs`) is what the next boot loads.
 
 ## `proxies/service/ports.rs`
 

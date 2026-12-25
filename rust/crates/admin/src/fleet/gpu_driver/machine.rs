@@ -1,0 +1,193 @@
+//! The driver of one machine of the fleet, by its id (#768): read and installed through its scout. A machine that cannot answer is refused in words that
+//! say which one it is and what stands in the way, each refusal with a key for the page's languages.
+
+use super::facts::DriverReading;
+use super::offers::DriverOffers;
+use super::switches::DriverSwitches;
+use crate::app::App;
+use crate::domain::client::FleetClient;
+use crate::domain::driver_outlook::DriverOutlook;
+use crate::domain::host::HostRecord;
+use crate::fleet::reports::FleetReads;
+use crate::fleet::scout::ScoutCall;
+use crate::fleet::start::ScoutVersion;
+use rules::{AppError, Coerce, PyRepr};
+use serde_json::{Value, json};
+
+/// The driver of one machine.
+pub struct MachineDriver<'app> {
+    app: &'app App,
+    scout: ScoutCall<'app>,
+}
+
+impl<'app> MachineDriver<'app> {
+    /// The scout that first answered for a driver.
+    const SCOUT: [u32; 3] = [2, 24, 0];
+    /// A look at the packages, and the one a scout takes itself before it installs: about a second, and a minute and a half by its tools' own limits. With the
+    /// short questions beside it a look ends within the minute a proxy before the browser waits, so a page hears of a slow machine from here.
+    const PACKAGES_TIMEOUT: u64 = 40;
+    const JOB_TIMEOUT: u64 = 5;
+    /// What a scout says of its install beside the lines, which are the answer of `job` alone.
+    const JOB_FIELDS: [&'static str; 6] = ["running", "startedAt", "tag", "done", "rc", "error"];
+
+    /// The driver of machine `host_id` of `app`; 404 for a machine no scout reported.
+    pub fn of(app: &'app App, host_id: &str) -> Result<Self, AppError> {
+        Ok(Self { app, scout: ScoutCall::of_host(app, host_id)? })
+    }
+
+    /// Every machine with a scout, in the board's order: `[{hostId, name, online, waiting, cards, auto}]`, by what the records say. Nobody is asked, so a machine
+    /// that is off holds up no page.
+    pub fn listed(app: &App) -> Vec<Value> {
+        let hosts = FleetReads::of(app).hosts();
+        let with_scout = hosts.iter().filter(|row| Coerce::truthy(row.get("agentUrl")));
+        with_scout
+            .map(|row| {
+                let brief = HostRecord::brief(row);
+                let auto = DriverSwitches::of(app, &Coerce::text(brief.get("id"))).said();
+                json!({"hostId": brief.get("id"), "name": brief.get("name"), "online": brief.get("online"), "waiting": brief.get("waiting"), "cards": Self::cards(row), "auto": auto})
+            })
+            .collect()
+    }
+
+    /// The switches of the machine's driver.
+    pub fn switches(&self) -> DriverSwitches<'app> {
+        DriverSwitches::of(self.app, self.scout.host_id())
+    }
+
+    /// The names of the NVIDIA cards `said` lists: by `nvidia-smi`, and by `lspci` where no driver answers. `None` for a machine that has a driver and names no
+    /// card: they were not read, and that is no machine without one.
+    fn cards(said: &Value) -> Option<Vec<String>> {
+        let names: Vec<String> =
+            said.get("gpus").and_then(Value::as_array).into_iter().flatten().map(|card| Coerce::text(card.get("name"))).collect();
+        let has_driver = said.get("driver").is_some_and(Value::is_object);
+        (!names.is_empty() || !has_driver).then_some(names)
+    }
+
+    fn name(&self) -> String {
+        self.app.admin.read(|doc| HostRecord::shown_name(doc, self.scout.host_id()))
+    }
+
+    /// Refuses what another machine answered, `said` being the id its scout names itself by. An address is whose it is now: the one of a machine that is off
+    /// may be given to the next computer, and every scout listens on one port and takes one token of the fleet, so it would answer and act for this one.
+    fn answers(&self, said: Result<String, AppError>) -> Result<(), AppError> {
+        let host = self.scout.host_id();
+        let other = said.map_err(|why| ScoutCall::silent(self.app, host, &why.message))?;
+        if other == host {
+            return Ok(());
+        }
+        let [name, other] = self.app.admin.read(|doc| [host, &other].map(|id| HostRecord::shown_name(doc, id)));
+        let words = format!("{name}: another machine answers at its address: {other}");
+        Err(AppError::with_status(words, 502).said("driverOtherMachine", [("host", name), ("other", other)]))
+    }
+
+    /// What the machine says of itself now, in two seconds or not at all: one that is off is said so at once, and one with an older scout or without a card is
+    /// not asked about its packages.
+    fn heard(&self) -> Result<Value, AppError> {
+        let reads = FleetReads::of(self.app);
+        let silent = |why: String| ScoutCall::silent(self.app, self.scout.host_id(), &why);
+        let said = reads.said_at(self.scout.agent_url()).map_err(silent)?;
+        self.answers(HostRecord::reported_id(&said))?;
+        let said = reads.kept(said).map_err(silent)?;
+        let have = Coerce::text(said.get("scoutVersion"));
+        if ScoutVersion::older(&have, &Self::SCOUT) {
+            let (name, need) = (self.name(), Self::SCOUT.map(|part| part.to_string()).join("."));
+            let words = format!("{name}: its scout {have} does not read the driver — update the scout to {need}");
+            return Err(
+                AppError::with_status(words, 409).said("driverScoutOld", [("host", name), ("have", have), ("need", need)])
+            );
+        }
+        if Self::cards(&said).is_some_and(|cards| cards.is_empty()) {
+            let name = self.name();
+            let words = format!("{name} has no NVIDIA card: there is no driver to read or install");
+            return Err(AppError::with_status(words, 409).said("driverNoCards", [("host", name)]));
+        }
+        Ok(said)
+    }
+
+    /// The driver as it was looked at in the last two minutes, or now when `force` asks so.
+    pub fn status(&self, force: bool) -> Result<Value, AppError> {
+        let kept = if force { None } else { self.app.driver.look(self.scout.host_id(), self.app.now()) };
+        let mut look = match kept {
+            Some(look) => look,
+            None => self.look()?,
+        };
+        // A machine may be called otherwise since the look was kept, and its switches turned.
+        Coerce::put(&mut look, "name", json!(self.name()));
+        Coerce::put(&mut look, "auto", self.switches().said());
+        Ok(look)
+    }
+
+    /// A look at the machine now: its driver, what it is offered, what its next boot loads, and its install. Kept for the pages that ask next, unless an
+    /// install ran while the packages were read, or began or ended meanwhile: they are then of neither side.
+    fn look(&self) -> Result<Value, AppError> {
+        let now = self.app.now();
+        let said = self.heard()?;
+        let before = self.job()?;
+        let facts = self.scout.read_or_silent("/api/host/driver", Self::PACKAGES_TIMEOUT)?;
+        let job = self.job()?;
+        let mut look = DriverReading::decided(&facts);
+        let list = |key: &str| Coerce::list(facts.get(key));
+        let outlook = DriverOutlook::new(said.get("driver").unwrap_or(&Value::Null)); // absent-ok: a machine with no driver says none, and so does the outlook
+        let of_job = Self::JOB_FIELDS.map(|field| (field.to_string(), job.get(field).cloned().unwrap_or(Value::Null))); // absent-ok: not said is `null`
+        let more = json!({
+            "hostId": self.scout.host_id(), "cards": Self::cards(&said), "offers": DriverOffers::of(&list("installed"), &list("available")),
+            "nextBoot": outlook.next_boot(), "job": Value::Object(of_job.into_iter().collect()), "checkedAt": now as i64,
+        });
+        Coerce::extend(&mut look, &more);
+        if !Self::runs(&job) && before == job {
+            self.app.driver.keep(self.scout.host_id(), now, &look);
+        }
+        Ok(look)
+    }
+
+    fn runs(job: &Value) -> bool {
+        Coerce::truthy(job.get("running"))
+    }
+
+    /// The install on the machine as its scout tells it, its lines too: the one that runs, or the last. Which machine answers is asked after it: what was read
+    /// till then is this one's, and an install asked for next goes to it.
+    pub fn job(&self) -> Result<Value, AppError> {
+        let job = self.scout.read_or_silent("/api/host/driver/install-status", Self::JOB_TIMEOUT)?;
+        let who = self.scout.read_or_silent("/api/pairing", Self::JOB_TIMEOUT)?;
+        self.answers(FleetClient::validate_id(who.get("hostId")))?;
+        Ok(job)
+    }
+
+    /// `version` of `package` installed as a job of the machine's: what a page offered and a person pressed, or nothing. The machine is looked at anew first, so
+    /// a version that moved on since the page looked is refused and never swapped for another; and one request at a time asks a machine, so two presses are
+    /// one install. The scout installs what `apt` has for the package at that moment, and it reads no new lists for it.
+    pub fn update(&self, package: &str, version: &str) -> Result<Value, AppError> {
+        let (package, version) = (Coerce::strip(package), Coerce::strip(version));
+        if !DriverReading::is_package(package) {
+            return Err(AppError::new(format!("not a driver package: {}", PyRepr::of(package))));
+        }
+        if version.is_empty() {
+            return Err(AppError::new("version is required: the one that was offered"));
+        }
+        let Some(_asking) = self.app.driver.asking(self.scout.host_id()) else {
+            return Err(self.under_way());
+        };
+        let look = self.look()?;
+        if look.get("job").is_some_and(Self::runs) {
+            return Err(self.under_way());
+        }
+        let is_it =
+            |offer: &Value| offer.get("package") == Some(&json!(package)) && offer.get("version") == Some(&json!(version));
+        if !look.get("offers").and_then(Value::as_array).into_iter().flatten().any(is_it) {
+            let name = self.name();
+            let words = format!("{name}: {package} {version} is not offered any more: look at the driver again");
+            let said = [("host", name.as_str()), ("package", package), ("version", version)];
+            return Err(AppError::with_status(words, 409).said("driverOfferGone", said));
+        }
+        let asked = self.scout.post_or_silent("/api/host/driver/install", &json!({"package": package}), Self::PACKAGES_TIMEOUT);
+        self.app.driver.forget();
+        // The scout says 409 for one thing: an install it has begun already, whoever asked for it.
+        asked.map_err(|refused| if refused.status == 409 { self.under_way() } else { refused })
+    }
+
+    fn under_way(&self) -> AppError {
+        let name = self.name();
+        AppError::with_status(format!("{name} installs a driver already: wait for it to end"), 409)
+            .said("driverInstallRuns", [("host", name)])
+    }
+}

@@ -1,5 +1,6 @@
 //! Who is signed in: a login, its session, and the fleet's token.
 
+use super::device::SignInDevice;
 use super::*;
 
 impl AuthStore {
@@ -69,7 +70,7 @@ impl AuthStore {
     }
 
     /// Who a token is; none for a token that is no live session. Its last sight is kept in memory, where the sessions' list reads it: the
-    /// file takes it with the accounts' next write, or on the controller's way out (`save_seen`).
+    /// file takes it with the accounts' next write, on the controller's way out (`save_seen`), or once it lags a day (`SIGHT_LAG`).
     pub fn validate_session(&self, token: &str, now: f64) -> Result<Option<SessionInfo>, AppError> {
         if token.is_empty() {
             return Ok(None);
@@ -92,6 +93,7 @@ impl AuthStore {
             });
             if found.is_some() {
                 self.seen(doc, &hash, now.trunc() as i64);
+                self.keep_a_day(doc, &hash, now.trunc() as i64);
             }
             Ok(found)
         })
@@ -107,6 +109,28 @@ impl AuthStore {
             session["lastSeen"] = json!(at);
             self.unsaved_seen.store(true, Ordering::SeqCst);
         }
+    }
+
+    /// The sessions' last sights to the file, once the one of `hash` at `at` is a day ahead of it (#768). The day is each session's own: beside a page
+    /// that stands open, one used once in six days would else be told old after the power went. A request is not refused for a file that did not take
+    /// them: that is said in the log, and tried again a day later or on the way out.
+    fn keep_a_day(&self, doc: &Map<String, Value>, hash: &str, at: i64) {
+        if self.kept_sights().get(hash).is_some_and(|kept| at - kept < Self::SIGHT_LAG) {
+            return;
+        }
+        if let Err(error) = self.keep(doc) {
+            plumbing::Log::line(&format!("auth: the sessions' last sights not saved: {error}"));
+        }
+    }
+
+    /// The last sight of each session of `doc`, by its token's hash.
+    pub(super) fn sights(doc: &Map<String, Value>) -> HashMap<String, i64> {
+        let of = |row: &Value| Some((row.get("tokenHash")?.as_str()?.to_string(), row.get("lastSeen")?.as_i64()?));
+        Self::rows(doc, "sessions").filter_map(of).collect()
+    }
+
+    pub(super) fn kept_sights(&self) -> MutexGuard<'_, HashMap<String, i64>> {
+        self.kept_sights.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The sessions' last sights to the file, when one came since the file was last written; whether it wrote. What the controller does on
@@ -133,8 +157,20 @@ impl AuthStore {
         })
     }
 
-    /// The live sessions, last seen first, under the id the panel lists a session by.
-    pub fn list_sessions(&self, now: i64) -> Result<Vec<Value>, AppError> {
+    /// The id the lists call a session by: the beginning of its token's hash.
+    fn listed_id(row: &Value) -> String {
+        Coerce::first_letters(&Coerce::text(row.get("tokenHash")), Self::SESSION_ID_LENGTH).to_string()
+    }
+
+    /// Whether nobody came by this session for a week (`OLD_AFTER`). One whose last sight is not said is not known to be old.
+    fn is_old(row: &Value, now: i64) -> bool {
+        row.get("lastSeen").and_then(Value::as_i64).is_some_and(|seen| now - seen >= Self::OLD_AFTER)
+    }
+
+    /// The live sessions, last seen first, under the id the panel lists a session by. Each says whether it is the one of the token `current`, what made
+    /// it (`SignInDevice`), and whether it is old (`is_old`): the page draws these, and closes by the last (`revoke_old_sessions`).
+    pub fn list_sessions(&self, current: &str, now: i64) -> Result<Vec<Value>, AppError> {
+        let own = Self::hash_of(current);
         self.with(|doc| {
             let mut live: Vec<&Value> = Self::rows(doc, "sessions").filter(|row| row.get("expiresAt").and_then(Value::as_i64).is_some_and(|until| until >= now)).collect();
             // absent-ok: a session nobody saw stands last.
@@ -144,11 +180,30 @@ impl AuthStore {
                 .into_iter()
                 .filter_map(|row| {
                     let name = name_of(row.get("userId").and_then(Value::as_i64))?;
-                    let hash = Coerce::text(row.get("tokenHash"));
-                    let ua = Coerce::text(row.get("ua"));
-                    Some(json!({"id": Coerce::first_letters(&hash, Self::SESSION_ID_LENGTH), "username": name, "createdAt": row.get("createdAt"), "lastSeen": row.get("lastSeen"), "ip": Coerce::text(row.get("ip")), "ua": Coerce::first_letters(&ua, 60)}))
+                    let line = Coerce::text(row.get("ua"));
+                    let mine = own.is_some() && row.get("tokenHash").and_then(Value::as_str) == own.as_deref();
+                    Some(json!({"id": Self::listed_id(row), "username": name, "createdAt": row.get("createdAt"), "lastSeen": row.get("lastSeen"), "ip": Coerce::text(row.get("ip")), "ua": Coerce::first_letters(&line, 60), "device": SignInDevice::of(&line), "current": mine, "old": Self::is_old(row, now)}))
                 })
                 .collect())
+        })
+    }
+
+    /// The hash a token is kept by; none for no token.
+    fn hash_of(token: &str) -> Option<String> {
+        (!token.is_empty()).then(|| Sha256::of(token.as_bytes()))
+    }
+
+    /// Ends the sessions of `named`, the ids a page showed as old, that are old still (#768): how many went, and the ids of those that stay, because
+    /// somebody came by them since the page looked. An id that names no session any more is neither.
+    pub fn revoke_old_sessions(&self, named: &[String], now: i64) -> Result<(usize, Vec<String>), AppError> {
+        self.changing(|doc| {
+            let Some(sessions) = Self::rows_mut(doc, "sessions") else {
+                return Ok((0, Vec::new()));
+            };
+            let before = sessions.len();
+            sessions.retain(|row| !(Self::is_old(row, now) && named.contains(&Self::listed_id(row))));
+            let stay: Vec<String> = sessions.iter().map(Self::listed_id).collect();
+            Ok((before - sessions.len(), named.iter().filter(|id| stay.contains(id)).cloned().collect()))
         })
     }
 
@@ -173,9 +228,7 @@ impl AuthStore {
         }
         self.changing(|doc| {
             let sessions = Self::rows_mut(doc, "sessions").ok_or_else(|| AppError::with_status("session not found", 404))?;
-            let at = sessions
-                .iter()
-                .position(|row| Coerce::first_letters(&Coerce::text(row.get("tokenHash")), Self::SESSION_ID_LENGTH) == short_id);
+            let at = sessions.iter().position(|row| Self::listed_id(row) == short_id);
             let Some(at) = at else {
                 return Err(AppError::with_status("session not found", 404));
             };

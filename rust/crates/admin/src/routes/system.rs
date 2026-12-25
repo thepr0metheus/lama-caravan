@@ -5,7 +5,7 @@ use crate::app::App;
 use crate::benchmarks::Benchmarks;
 use crate::benchmarks::quality::{OpenLeaderboard, QualityIndex};
 use crate::domain::build_fields::BuildFields;
-use crate::fleet::gpu_driver::GpuDriver;
+use crate::fleet::gpu_driver::{DriverSwitches, GpuDriver, MachineDriver};
 use crate::fleet::host_telemetry::HostTelemetry;
 use crate::fleet::launch::LaunchScript;
 use crate::metrics::MetricsText;
@@ -38,6 +38,7 @@ impl SystemRoutes {
             ("/api/controller-info", Self::controller_info),
             ("/metrics", Self::metrics),
             ("/api/gpu-driver", Self::gpu_driver),
+            ("/api/gpu-driver/machines", Self::gpu_driver_machines),
             ("/api/gpu-driver/update-status", Self::gpu_driver_update_status),
             ("/openapi.json", Self::openapi),
             ("/api/packages", Self::packages),
@@ -108,13 +109,28 @@ impl SystemRoutes {
         Ok(())
     }
 
+    /// The driver of the machine `hostId` names (#768); of the controller's own where none is named, as before it.
     fn gpu_driver(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
-        h.ok(&GpuDriver::of(app).status(GpuDriver::STATUS_TTL)?);
+        let force = h.parsed.flag("force", false);
+        let answer = match h.parsed.param("hostId") {
+            Some(host) => MachineDriver::of(app, &host)?.status(force)?,
+            None => GpuDriver::of(app).status(force)?,
+        };
+        h.ok(&answer);
+        Ok(())
+    }
+
+    fn gpu_driver_machines(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
+        h.ok(&json!({"ok": true, "machines": MachineDriver::listed(app)}));
         Ok(())
     }
 
     fn gpu_driver_update_status(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
-        h.ok(&GpuDriver::of(app).update_status());
+        let answer = match h.parsed.param("hostId") {
+            Some(host) => MachineDriver::of(app, &host)?.job()?,
+            None => GpuDriver::of(app).update_status(),
+        };
+        h.ok(&answer);
         Ok(())
     }
 
@@ -221,13 +237,24 @@ impl SystemRoutes {
         Ok(())
     }
 
+    /// On the machine `hostId` names, the `version` of `package` that was offered (#768); on the controller's own where none is named, the package.
     fn gpu_driver_update(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        h.ok(&GpuDriver::of(app).update(&Coerce::text(body.get("package")))?);
+        let word = |key: &str| Coerce::text(body.get(key));
+        let answer = match body.get("hostId") {
+            Some(_) => MachineDriver::of(app, &word("hostId"))?.update(&word("package"), &word("version"))?,
+            None => GpuDriver::of(app).update(&word("package"))?,
+        };
+        h.ok(&answer);
         Ok(())
     }
 
+    /// The switches of the machine `hostId` names (#768); of the controller's own where none is named.
     fn gpu_driver_auto(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        h.ok(&GpuDriver::of(app).set_auto_settings(&body));
+        let switches = match body.get("hostId") {
+            Some(host) => MachineDriver::of(app, &Coerce::text(Some(host)))?.switches(),
+            None => DriverSwitches::own(app),
+        };
+        h.ok(&switches.set(&body));
         Ok(())
     }
 
@@ -275,3 +302,6 @@ impl SystemRoutes {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

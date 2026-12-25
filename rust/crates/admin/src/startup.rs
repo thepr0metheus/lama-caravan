@@ -12,7 +12,7 @@ use crate::data_tree::DataTree;
 use crate::domain::aliases::AliasIdsMove;
 use crate::domain::launch_sets_migration::LaunchSetsMigration;
 use crate::fleet::{
-    cell_schedule::CellSchedule, default_cells_retired::DefaultCellsRetired, gpu_driver::GpuDriver, launch_lines::LaunchLines,
+    cell_schedule::CellSchedule, default_cells_retired::DefaultCellsRetired, gpu_driver::DriverWatch, launch_lines::LaunchLines,
     listen_address_retired::ListenAddressRetired, machine_rows::MachineRows, on_demand::OnDemandGroups,
     on_demand::OnDemandSwitch, remote_cells::RemoteCells, reports::FleetReads,
 };
@@ -380,7 +380,7 @@ impl Startup {
         // its tick pulls again (`BoardWatch`).
         Self::thread("scouts-pull", shared(FleetReads::refresh_from_scouts));
         ReleaseWatch::start(&self.app, board);
-        Self::said_if_refused("gpu-driver-watch", GpuDriver::start_thread(&self.app));
+        Self::said_if_refused("gpu-driver-watch", DriverWatch::start_thread(&self.app));
         Self::said_if_refused("cell-schedule", CellSchedule::start_thread(&self.app));
         OnDemandSwitch::watch(&self.app);
         crate::fleet::engine_moves::EngineMoves::watch(&self.app);

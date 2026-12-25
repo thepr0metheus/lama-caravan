@@ -341,3 +341,138 @@ fn agent_access_refuses_unknown_fields_duplicates_and_stale_writes_without_chang
     assert_eq!(stand.rights(&id, 2, json!([])).0, 409);
     assert_eq!(stand.check_access(&token, valid).0, 200);
 }
+
+impl AgentStand {
+    fn delete(&self, id: &str, revision: u64) -> (u16, Value, String) {
+        self.change(json!({"action": "delete", "id": id, "revision": revision}))
+    }
+
+    fn accounts(&self) -> Vec<String> {
+        let said = self.call("GET", ACCOUNTS, &[("Cookie", &self.admin)], None).1;
+        said["accounts"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap().to_string()).collect()
+    }
+
+    /// What the journal says of the account `id`, newest first.
+    fn journal(&self, id: &str) -> Vec<Value> {
+        let said = self.call("GET", &format!("{AUDIT}?agentId={id}"), &[("Cookie", &self.admin)], None).1;
+        said["events"].as_array().unwrap().clone()
+    }
+
+    /// The controller started anew over the same files, the way a release starts it.
+    fn started_anew(&mut self) {
+        self.app.agent_access.save_audit(None);
+        self.app = TestApp::with_clock(&self.folder.path, &[], self.clock.clone());
+    }
+}
+
+/// The record goes with its token and its rights in one write, and what it did stays (#768): the journal names it, for nothing else does now.
+#[test]
+fn a_deleted_agent_is_out_at_once_and_its_journal_stays() {
+    let mut stand = AgentStand::new("agent-access-delete");
+    let (id, other) = (stand.create("Codex"), stand.create("Claude Code"));
+    let ((token, _), (kept, _)) = (stand.issue(&id, 1, 2_000), stand.issue(&other, 1, 2_000));
+    let read = AgentGrantCase::param("tabChat");
+    assert_eq!(stand.rights(&id, 2, json!([read])).0, 200);
+    assert_eq!(stand.check_access(&token, read.clone()).0, 200);
+    let before = stand.journal(&id);
+
+    let (status, said, _) = stand.delete(&id, 3);
+    assert_eq!(status, 200, "{said}");
+    assert_eq!(said["ok"], true);
+    assert_eq!(stand.identify(&token).0, 401, "its token is refused from the next request on");
+    assert_eq!(stand.check_access(&token, read.clone()).0, 401);
+    assert_eq!((stand.accounts(), stand.identify(&kept).0), (vec![other.clone()], 200), "the other one is as it was");
+    let after = stand.journal(&id);
+    assert_eq!(after[1..], before[..], "nothing the account did is lost");
+    let event = &after[0];
+    assert_eq!(
+        (&event["action"], &event["actor"], &event["operationId"]),
+        (&json!("delete"), &json!("operator"), &said["operationId"])
+    );
+    assert_eq!(event["target"], json!({"agentId": id, "name": "Codex", "grants": [read]}));
+    assert!(!json!(after).to_string().contains(&token), "negative: no token in the journal");
+
+    stand.started_anew();
+    assert_eq!((stand.accounts(), stand.identify(&kept).0), (vec![other], 200), "the file reads whole after it");
+    assert_eq!((stand.identify(&token).0, stand.journal(&id)), (401, after));
+    let again = stand.create("Codex");
+    assert_ne!(again, id, "the name is free again, and it is another account");
+    assert_eq!((stand.identify(&token).0, stand.journal(&again).len()), (401, 1));
+}
+
+/// An account another administrator changed since the page read it is not deleted on the strength of what the page showed.
+#[test]
+fn an_agent_is_deleted_only_at_the_revision_its_page_showed() {
+    let stand = AgentStand::new("agent-access-delete-stale");
+    let id = stand.create("agent");
+    let (token, _) = stand.issue(&id, 1, 2_000);
+    let before = stand.journal(&id);
+    for (revision, status) in [(1, 409), (3, 409)] {
+        assert_eq!(stand.delete(&id, revision).0, status, "revision {revision}");
+    }
+    assert_eq!(stand.change(json!({"action": "delete", "id": id})).0, 400, "no revision said");
+    assert_eq!(stand.delete("nobody", 1).0, 404);
+    assert_eq!((stand.identify(&token).0, stand.accounts()), (200, vec![id.clone()]), "negative: the account is as it was");
+    assert_eq!(stand.journal(&id), before);
+    assert_eq!(stand.delete(&id, 2).0, 200);
+    assert_eq!(stand.delete(&id, 2).0, 404, "a second press finds nothing to delete");
+}
+
+#[test]
+fn only_an_administrator_deletes_an_agent() {
+    let stand = AgentStand::new("agent-access-delete-who");
+    let id = stand.create("agent");
+    let (token, _) = stand.issue(&id, 1, 2_000);
+    let ask = json!({"action": "delete", "id": id, "revision": 2});
+    assert_eq!(stand.call("POST", ACCOUNTS, &[("Cookie", &stand.viewer)], Some(ask.clone())).0, 403);
+    assert_eq!(stand.call("POST", ACCOUNTS, &[], Some(ask.clone())).0, 401);
+    assert_eq!(
+        stand.call("POST", ACCOUNTS, &[("Authorization", &format!("Bearer {token}"))], Some(ask)).0,
+        401,
+        "nor the agent itself"
+    );
+    assert_eq!((stand.identify(&token).0, stand.accounts()), (200, vec![id]));
+}
+
+/// A request that is under way holds the rights to its end, and the delete waits for it: the work of an agent is never cut in two. The next request
+/// under the same token finds no account, though it was let in before the delete.
+#[test]
+fn a_delete_waits_for_the_request_under_way_and_the_next_one_finds_nobody() {
+    let stand = AgentStand::new("agent-access-delete-meanwhile");
+    let id = stand.create("agent");
+    let (token, _) = stand.issue(&id, 1, 2_000);
+    let agent = stand.app.agent_access.identify(&format!("Bearer {token}"), 1_000).unwrap().unwrap();
+    let (tell, hear) = std::sync::mpsc::channel();
+    let delete = || tell.send(stand.delete(&id, 2).0).unwrap();
+    std::thread::scope(|scope| {
+        let worked = stand.app.agent_access.with_current(&agent, 1_000, |_| {
+            scope.spawn(delete);
+            assert!(hear.recv_timeout(std::time::Duration::from_millis(300)).is_err(), "the delete does not go past the request");
+            Ok("done")
+        });
+        assert_eq!(worked.unwrap(), Some("done"));
+        assert_eq!(hear.recv_timeout(std::time::Duration::from_secs(20)).unwrap(), 200);
+    });
+    assert_eq!(stand.app.agent_access.with_current(&agent, 1_000, |_| Ok("done")).unwrap(), None);
+}
+
+/// A write the disk refuses leaves the account and its token whole. The last account goes as any other does: a file with no account is no broken one.
+#[test]
+fn a_delete_the_disk_did_not_take_leaves_the_agent_as_it_was() {
+    let mut stand = AgentStand::new("agent-access-delete-disk");
+    let id = stand.create("agent");
+    let (token, _) = stand.issue(&id, 1, 2_000);
+    let path = stand.app.paths.auth_db.with_file_name("agent-access.json");
+    let aside = stand.folder.path.join("aside.json");
+    std::fs::rename(&path, &aside).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    assert_eq!(stand.delete(&id, 2).0, 503);
+    assert_eq!((stand.identify(&token).0, stand.accounts()), (200, vec![id.clone()]));
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::rename(&aside, &path).unwrap();
+    assert_eq!(stand.delete(&id, 2).0, 200);
+    let journal = stand.journal(&id);
+    stand.started_anew();
+    assert_eq!((stand.accounts(), stand.journal(&id)), (Vec::new(), journal));
+    stand.create("another");
+}

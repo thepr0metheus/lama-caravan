@@ -259,8 +259,7 @@ impl HostReport {
     pub fn of(payload: &Value, now: i64) -> Result<Value, AppError> {
         let host = payload.get("host").filter(|host| host.is_object());
         let at = |key: &str| host.and_then(|host| host.get(key));
-        let named = at("id").filter(|said| Coerce::truthy(Some(*said))).or_else(|| at("name"));
-        let host_id = FleetClient::validate_id(named)?;
+        let host_id = HostRecord::reported_id(payload)?;
         let raw_nodes = payload.get("llamaNodes").and_then(Value::as_array);
         let read = |raw: &Value| Self::started(Self::node(raw), now);
         let mut nodes: Vec<Value> = raw_nodes.into_iter().flatten().filter(|node| node.is_object()).map(read).collect();

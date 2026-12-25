@@ -50,6 +50,18 @@ and stays as it was.
 - Passwords: PBKDF2-HMAC-SHA256, 200k iterations, per-user salt.
 - Sessions: HttpOnly SameSite=Lax cookie, 30-day TTL, revocable from the
   Security panel; 5 failed logins from one IP → 60 s lockout.
+- The list of sign-ins (`GET /api/auth/overview`) marks the one the request came
+  from, names the device of each by its browser's own word, and says which are
+  old: nobody came by for 7 days (#768). `POST /api/auth/sessions/revoke` with
+  `old` closes the ones a page showed as old, but for those somebody came by
+  since. The last visit is kept in memory, and the file takes it with the next
+  write of the accounts, when the controller stops, and once it is a day ahead
+  of what the file holds of that sign-in: a controller that lost its power
+  forgets a day of visits at most, and tells no sign-in old for it that was
+  used in the last six days.
+- The last admin is neither demoted nor deleted, whoever else has an account:
+  there is no other way back in (#768; the deletion was refused only for the
+  last account of all before).
 - The IP is the sender's (`rust/crates/rules/src/client_address.rs`): behind a proxy on
   this same host — the DSM's nginx on the NAS, which connects from 127.0.0.1 — the
   address that proxy names (the last `X-Forwarded-For` entry, which it appended,
@@ -62,10 +74,11 @@ and stays as it was.
 
 An administrator manages accounts in System → Security → Agent accounts. They can
 create an account, issue a token with an expiration time, replace it, revoke it,
-and grant or remove permissions for named resources. The screen uses
+grant or remove permissions for named resources, and delete the account. The screen uses
 `GET /api/auth/agents` and `POST /api/auth/agents`. A write uses the account's
 current revision. The `issue` action replaces the current token.
 The `revoke` action ends it. The `set-grants` action replaces the account's grant list.
+The `delete` action removes the account with its token and rights; what it did stays in the journal (#768).
 
 The controller returns a new token once, with `Cache-Control: no-store`. Use it
 over HTTPS in the `Authorization: Bearer` header for `GET /api/agent/me`. That route

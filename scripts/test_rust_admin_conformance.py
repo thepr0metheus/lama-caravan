@@ -580,8 +580,12 @@ class Scenarios:
         self.ask(name, "POST", "/api/auth/users", {"action": "set-role", "username": "nobody", "role": "admin"})
         self.ask(name, "POST", "/api/auth/users", {"action": "set-password", "username": "viewer", "password": "short"})
         self.ask(name, "POST", "/api/auth/users", {"action": "delete", "username": "nobody"})
+        # The one administrator there is stays, though a viewer is there beside them (#768).
+        self.ask(name, "POST", "/api/auth/users", {"action": "delete", "username": "owner"})
         self.ask(name, "POST", "/api/auth/sessions/revoke", {"id": ""})
         self.ask(name, "POST", "/api/auth/sessions/revoke", {"id": "nothing"})
+        self.ask(name, "POST", "/api/auth/sessions/revoke", {"old": ["nothing"]})
+        self.ask(name, "POST", "/api/auth/sessions/revoke", {"old": "nothing"})
         self.ask(name, "POST", "/api/auth/sessions/revoke", {"others": True})
         self.ask(name, "GET", "/api/auth/overview")
         held, self.program.cookie = self.program.cookie, ""
@@ -861,7 +865,8 @@ class Scenarios:
         self.beat(name, report)
         # What the sweep heard of this machine, that it has no scout, is remembered ten seconds (MachineScout::FAIL_PAUSE): what comes next is the scout's own word.
         time.sleep(10.5)
-        for target in ("/api/monitor/nvidia-smi", "/api/monitor/btop", "/api/gpu-driver", "/api/gpu-driver/update-status", "/api/state", "/api/controller-info", "/api/topology", "/metrics"):
+        # The list of the machines whose driver can be asked for says each one's cards and switches from its report (#768); one nobody reported is refused.
+        for target in ("/api/monitor/nvidia-smi", "/api/monitor/btop", "/api/gpu-driver", "/api/gpu-driver/machines", "/api/gpu-driver?hostId=nobody", "/api/gpu-driver/update-status", "/api/state", "/api/controller-info", "/api/topology", "/metrics"):
             self.ask(name, "GET", target)
         self.ask(name, "POST", "/api/gpu-driver/update", {"package": "nvidia-driver-570"})
         for target in ("/api/cell-assets", "/api/cell-assets/file", "/api/cell-assets/file?name=nope", "/api/cell-assets/file?name=../x", "/api/cell-assets/file?name=transformers_server.py"):
@@ -1023,6 +1028,8 @@ class Scenarios:
             ("/api/system-monitor/settings", {"retentionSeconds": 5}), ("/api/system-monitor/settings", {"retentionSeconds": "x"}),
             ("/api/aa-scores", {"models": ["openai/gpt-5.5", "claude-opus-4-8", " ", 5], "fetch": False}), ("/api/aa-scores", {"models": "x"}),
             ("/api/gpu-driver/auto", {"check": True}), ("/api/gpu-driver/auto", {"install": True}), ("/api/gpu-driver/auto", {}), ("/api/gpu-driver/update", {"package": "bad package!"}),
+            # A machine's own switches are kept apart from the two above, which are the controller's own machine's (#768).
+            ("/api/gpu-driver/auto", {"hostId": "hotel", "install": True}), ("/api/gpu-driver/auto", {"hostId": "nobody", "check": True}),
             ("/api/config", {"config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf", "CTX_SIZE": "4096"}}),
             ("/api/config", {"config": {"PORT": "8080", "MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf", "CTX_SIZE": "4096"}}),
             ("/api/repair/user-service", {}),

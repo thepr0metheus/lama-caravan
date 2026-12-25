@@ -1,8 +1,9 @@
 //! A machine with a scout, as the controller keeps it. A scout's report is the whole of its host record: the scout owns it and may replace it. A client is the operator's record in its own section, which no report touches. A machine that is both is two records under one id.
 
+use super::client::FleetClient;
 use crate::store::base::Document;
 use crate::store::topology::Topology;
-use rules::Coerce;
+use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
 use std::net::IpAddr;
 
@@ -81,6 +82,12 @@ impl HostRecord {
         let record = Topology::hosts_in(doc).and_then(|hosts| hosts.get(host_id));
         let reported = Coerce::text(record.and_then(|record| record.get("name")));
         if reported.is_empty() { host_id.to_string() } else { reported }
+    }
+
+    /// The id of the machine `report` is of, or a refusal: the one its scout names itself by, else its name. Its record is kept under it.
+    pub fn reported_id(report: &Value) -> Result<String, AppError> {
+        let at = |key: &str| report.get("host").and_then(|host| host.get(key));
+        FleetClient::validate_id(at("id").filter(|said| Coerce::truthy(Some(*said))).or_else(|| at("name")))
     }
 
     /// The name a person gave machine `id` on the board, of `topology.clientAliases`; none where nobody named it, spaces alone included.

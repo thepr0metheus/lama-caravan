@@ -1,5 +1,6 @@
 //! Adding a machine's scout from the board, and letting it go.
 
+use super::gpu_driver::DriverSwitches;
 use super::machine_settings::MachineSettings;
 use super::scout::ScoutAuth;
 use crate::app::App;
@@ -260,6 +261,7 @@ impl<'app> ScoutPairing<'app> {
         }
         self.app.admin.saving(|doc| {
             Topology::of(doc).hosts().shift_remove(host_id);
+            DriverSwitches::forget(doc, host_id);
         });
         Ok(json!({"ok": true, "hostId": host_id, "unpaired": unpaired}))
     }

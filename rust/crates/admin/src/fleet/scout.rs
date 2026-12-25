@@ -180,6 +180,29 @@ impl<'app> ScoutCall<'app> {
         }
     }
 
+    /// A failure in words for a page: a machine that does not answer is said with its key (`silent`), and what its scout said against the request is in the
+    /// scout's own words. That is 502 but for a 409, «not now»: a scout's own 401 would read as the board's session lost.
+    fn silent_or_refused(&self, failure: &HttpError) -> AppError {
+        let status = match failure {
+            HttpError::Status(409, _) => 409,
+            HttpError::Status(..) => 502,
+            HttpError::Io(_) if !failure.is_silence() => 502,
+            HttpError::Io(_) | HttpError::BadAddress(_) => return Self::silent(self.app, &self.host_id, &failure.to_string()),
+        };
+        let name = self.app.admin.read(|doc| HostRecord::shown_name(doc, &self.host_id));
+        AppError::with_status(format!("{name}: {}", Self::reason(failure)), status)
+    }
+
+    /// Asks the scout for something; a failure is a refusal a page has words for (`silent_or_refused`).
+    pub fn read_or_silent(&self, path: &str, timeout: u64) -> Result<Value, AppError> {
+        self.got(path, timeout).map_err(|failure| self.silent_or_refused(&failure))
+    }
+
+    /// Asks the scout to act; a failure is a refusal a page has words for (`silent_or_refused`).
+    pub fn post_or_silent(&self, path: &str, payload: &Value, timeout: u64) -> Result<Value, AppError> {
+        self.sent(path, payload, timeout).map_err(|failure| self.silent_or_refused(&failure))
+    }
+
     /// The machine it stands on.
     pub fn host_id(&self) -> &str {
         &self.host_id

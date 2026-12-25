@@ -3,7 +3,7 @@
 use super::{AgentRun, RunAsk};
 use crate::app::App;
 use crate::routes::AllRoutes;
-use crate::store::agent_access::AgentRequest;
+use crate::store::agent_access::{AgentIdentity, AgentRequest};
 use crate::store::topology::Topology;
 use crate::tests::{HandClock, PinsHeld, TestApp, TestFolder};
 use crate::web::{RouteTable, server::ServedOnce};
@@ -191,15 +191,28 @@ impl Stand {
         (id, token)
     }
 
-    fn regrant(&self, id: &str, grants: Value) {
-        let revision = self.call("GET", "/api/auth/agents", &[("Cookie", self.admin.as_str())], None).1["accounts"]
+    fn revision(&self, id: &str) -> Value {
+        self.call("GET", "/api/auth/agents", &[("Cookie", self.admin.as_str())], None).1["accounts"]
             .as_array()
             .unwrap()
             .iter()
             .find(|account| account["id"] == id)
             .unwrap()["revision"]
-            .clone();
-        self.admin(json!({"action": "set-grants", "id": id, "revision": revision, "grants": grants}));
+            .clone()
+    }
+
+    fn regrant(&self, id: &str, grants: Value) {
+        self.admin(json!({"action": "set-grants", "id": id, "revision": self.revision(id), "grants": grants}));
+    }
+
+    /// The start `ask` of `agent` accepted by `run`, and not handed to the scout yet: its row.
+    fn accepted(&self, run: &AgentRun<'_>, agent: &AgentIdentity, ask: &RunAsk) -> Value {
+        let view = run.view();
+        let accepted = self
+            .app
+            .admin
+            .saving(|doc| self.app.agent_access.with_current(agent, 1_000, |call| Ok(run.accept(doc, call, ask, &view, 1_000))));
+        accepted.unwrap().unwrap().unwrap_or_else(|said| panic!("{said:?}")).0
     }
 
     fn post(&self, token: &str, path: &str, body: Value) -> (u16, Value) {
@@ -426,23 +439,31 @@ fn a_stale_plan_a_withdrawn_right_and_a_foreign_card_are_refused_in_words() {
     // The right withdrawn between the acceptance and the handing: the operation ends refused, and nothing reaches the scout.
     let agent = stand.app.agent_access.identify(&format!("Bearer {token}"), 1_000).unwrap().unwrap();
     let run = AgentRun::of(&stand.app, "localhost");
-    let ask = RunAsk::start(&start(&draft, revision, "e")).unwrap();
-    let view = run.view();
-    let accepted = stand
-        .app
-        .admin
-        .saving(|doc| stand.app.agent_access.with_current(&agent, 1_000, |call| Ok(run.accept(doc, call, &ask, &view, 1_000))));
-    let (op, _) = accepted.unwrap().unwrap().unwrap_or_else(|said| panic!("{said:?}"));
+    let op = stand.accepted(&run, &agent, &RunAsk::start(&start(&draft, revision, "e")).unwrap());
     stand.regrant(&id, json!([placement("drafts.prepare", json!(["GPU-a"]))]));
     let refused = run.recheck(&agent, op);
     assert_eq!((refused["state"].clone(), refused["reason"]["code"].clone()), (json!("refused"), json!("insufficient_scope")));
     assert_eq!(stand.scout.book().starts, 0);
     let (status, _) = stand.operation(&token, refused["id"].as_str().unwrap());
     assert_eq!(status, 403, "negative: an operation whose right is withdrawn is not read either");
-    let current =
-        stand.call("GET", "/api/auth/agents", &[("Cookie", stand.admin.as_str())], None).1["accounts"][0]["revision"].clone();
-    stand.admin(json!({"action": "revoke", "id": id, "revision": current}));
+    stand.admin(json!({"action": "revoke", "id": id, "revision": stand.revision(&id)}));
     assert_eq!(stand.post(&token, "/api/agent/cells/start", start(&draft, revision, "f")).0, 401, "negative: a revoked token");
+}
+
+/// The agent deleted between the acceptance and the handing (#768): the operation ends refused, and nothing reaches the scout.
+#[test]
+fn an_accepted_start_of_an_agent_deleted_since_does_not_go() {
+    let stand = Stand::new("agent-run-deleted");
+    let (id, token) = stand.agent(start_grants());
+    let (draft, revision) = stand.draft(&token, json!(["GPU-a"]));
+    let agent = stand.app.agent_access.identify(&format!("Bearer {token}"), 1_000).unwrap().unwrap();
+    let run = AgentRun::of(&stand.app, "localhost");
+    let op = stand.accepted(&run, &agent, &RunAsk::start(&start(&draft, revision, "e")).unwrap());
+    stand.admin(json!({"action": "delete", "id": id, "revision": stand.revision(&id)}));
+    let refused = run.recheck(&agent, op);
+    assert_eq!((&refused["state"], &refused["reason"]["code"]), (&json!("refused"), &json!("token_not_current")), "{refused}");
+    assert_eq!(stand.post(&token, "/api/agent/cells/start", start(&draft, revision, "f")).0, 401);
+    assert_eq!(stand.scout.book().starts, 0);
 }
 
 #[test]

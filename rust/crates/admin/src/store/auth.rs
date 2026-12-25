@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+mod device;
+
 mod document;
 
 mod sessions;
@@ -43,9 +45,12 @@ pub struct AuthStore {
     path: PathBuf,
     doc: Mutex<Result<Map<String, Value>, String>>,
     login_fails: Mutex<HashMap<String, (i64, f64)>>,
-    /// Whether a session's last sight came that the file does not hold: it is kept in memory, and written with the accounts' next write
-    /// or on the way out (`save_seen`). Once in ten minutes it rewrote the file for every open board, on the NAS's disks (issue #105).
+    /// Whether a session's last sight came that the file does not hold: it is kept in memory, and written with the accounts' next write,
+    /// on the way out (`save_seen`), or once it is a day ahead of the file (`SIGHT_LAG`). Once in ten minutes it rewrote the file for every
+    /// open board, on the NAS's disks (issue #105).
     unsaved_seen: AtomicBool,
+    /// The last sight of each session, by its token's hash, as it was when the file was last written, or refused to be.
+    kept_sights: Mutex<HashMap<String, i64>>,
 }
 
 impl AuthStore {
@@ -57,6 +62,11 @@ impl AuthStore {
     const MAX_FAILS: i64 = 5;
     const LOCKOUT_SECONDS: f64 = 60.0;
     const SESSION_ID_LENGTH: usize = 12;
+    /// A sign-in nobody came by for this long is old (#768): the page puts it apart, and one button closes them all.
+    const OLD_AFTER: i64 = 7 * 24 * 3600;
+    /// How far the file may lag behind a session's last sight. A controller that ends with no word, the power gone, loses that much of it: a
+    /// sign-in used in the last six days is never told old for it (#768).
+    const SIGHT_LAG: i64 = 24 * 3600;
     /// The cookie's name.
     pub const SESSION_COOKIE: &'static str = "caravan_session";
     const UNAVAILABLE: &'static str = "the sign-in store did not answer, try again in a moment";
@@ -68,7 +78,15 @@ impl AuthStore {
         if let Err(error) = &doc {
             plumbing::Log::line(&format!("auth: the accounts did not read, every request is answered 503: {error}"));
         }
-        Self { path, doc: Mutex::new(doc), login_fails: Mutex::new(HashMap::new()), unsaved_seen: AtomicBool::new(false) }
+        // absent-ok: accounts that did not read hold no sight, and answer nobody.
+        let kept = doc.as_ref().map_or_else(|_| HashMap::new(), Self::sights);
+        Self {
+            path,
+            doc: Mutex::new(doc),
+            login_fails: Mutex::new(HashMap::new()),
+            unsaved_seen: AtomicBool::new(false),
+            kept_sights: Mutex::new(kept),
+        }
     }
 
     fn locked(&self) -> MutexGuard<'_, Result<Map<String, Value>, String>> {
@@ -86,10 +104,17 @@ impl AuthStore {
     fn changing<R>(&self, work: impl FnOnce(&mut Map<String, Value>) -> Result<R, AppError>) -> Result<R, AppError> {
         self.with(|doc| {
             let out = work(doc)?;
-            Self::write(&self.path, doc).map_err(|error| AppError::with_status(error.to_string(), 500))?;
-            self.unsaved_seen.store(false, Ordering::SeqCst);
+            self.keep(doc).map_err(|error| AppError::with_status(error.to_string(), 500))?;
             Ok(out)
         })
+    }
+
+    /// The document to its file, every last sight so far with it. A file that refuses it is not asked again for a day of sights (`keep_a_day`).
+    fn keep(&self, doc: &Map<String, Value>) -> std::io::Result<()> {
+        *self.kept_sights() = Self::sights(doc);
+        Self::write(&self.path, doc)?;
+        self.unsaved_seen.store(false, Ordering::SeqCst);
+        Ok(())
     }
 
     fn rows<'doc>(doc: &'doc Map<String, Value>, name: &str) -> impl Iterator<Item = &'doc Value> {
@@ -107,9 +132,8 @@ impl AuthStore {
 
     /// The accounts of a settings import. Whoever was signed in by the sessions it replaces is out, and a store that did not read before reads now.
     pub fn replace_document(&self, document: Map<String, Value>) -> Result<(), AppError> {
-        Self::write(&self.path, &document).map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        self.keep(&document).map_err(|error| AppError::with_status(error.to_string(), 500))?;
         *self.locked() = Ok(document);
-        self.unsaved_seen.store(false, Ordering::SeqCst);
         self.login_fails.lock().unwrap_or_else(PoisonError::into_inner).clear();
         Ok(())
     }
@@ -161,17 +185,17 @@ impl AuthStore {
         Ok(json!({"username": username, "role": role}))
     }
 
+    /// How many admins there are beside `username`: without one there is no way back in.
+    fn other_admins(doc: &Map<String, Value>, username: &str) -> usize {
+        let word = |row: &Value, key: &str| Coerce::text(row.get(key));
+        Self::rows(doc, "users").filter(|row| word(row, "role") == "admin" && word(row, "username") != username).count()
+    }
+
     /// Changes a role. The last admin cannot be demoted.
     pub fn set_role(&self, username: &str, role: &str) -> Result<(), AppError> {
         let role = Self::word_role(role)?;
         self.changing(|doc| {
-            let other_admins = Self::rows(doc, "users")
-                .filter(|row| {
-                    row.get("role").and_then(Value::as_str) == Some("admin")
-                        && row.get("username").and_then(Value::as_str) != Some(username)
-                })
-                .count();
-            if role == "viewer" && other_admins == 0 {
+            if role == "viewer" && Self::other_admins(doc, username) == 0 {
                 return Err(AppError::new("cannot demote the last admin"));
             }
             let found = Self::rows_mut(doc, "users")
@@ -207,7 +231,7 @@ impl AuthStore {
         })
     }
 
-    /// Deletes an account and its sessions. The last one stays: the UI offers no "disable auth".
+    /// Deletes an account and its sessions. The last one stays: the UI offers no "disable auth". So does the last admin, whoever else is there.
     pub fn delete_user(&self, username: &str) -> Result<(), AppError> {
         self.changing(|doc| {
             let Some(id) = Self::rows(doc, "users")
@@ -218,6 +242,9 @@ impl AuthStore {
             };
             if Self::rows(doc, "users").count() <= 1 {
                 return Err(AppError::new("cannot delete the last user — disable auth is not supported from the UI"));
+            }
+            if Self::other_admins(doc, username) == 0 {
+                return Err(AppError::new("cannot delete the last admin"));
             }
             if let Some(sessions) = Self::rows_mut(doc, "sessions") {
                 sessions.retain(|row| row.get("userId").and_then(Value::as_i64) != Some(id));
@@ -285,7 +312,7 @@ mod tests {
         let end = 100.0 + AuthStore::SESSION_TTL as f64;
         assert!(store.validate_session(&token, end).unwrap().is_some());
         assert!(store.validate_session(&token, end + 1.0).unwrap().is_none(), "negative: and not a second past it");
-        let listed = store.list_sessions(100).unwrap();
+        let listed = store.list_sessions("", 100).unwrap();
         assert_eq!(listed.first().and_then(|row| row.get("id")).and_then(Value::as_str).map(str::len), Some(12));
         store.delete_session(&token).unwrap();
         assert_eq!(store.validate_session(&token, 100.0).unwrap(), None);
@@ -301,26 +328,104 @@ mod tests {
         let token = store.create_session(id, "ip", "ua", 100).unwrap();
         let file = || std::fs::read(root.join("auth.json")).unwrap();
         let on_disk = || -> Value { serde_json::from_slice(&file()).unwrap() };
-        let seen = || store.list_sessions(100).unwrap().first().and_then(|row| row.get("lastSeen")).cloned();
+        let seen = || store.list_sessions("", 100).unwrap().first().and_then(|row| row.get("lastSeen")).cloned();
         let before = file();
         assert!(!store.save_seen().unwrap(), "negative: no sight yet, nothing to write");
-        for at in [700.0, 4_000.5, 90_000.0] {
+        for at in [700.0, 4_000.5, 80_000.0] {
             assert!(store.validate_session(&token, at).unwrap().is_some());
         }
         assert_eq!(
             (seen(), file() == before),
-            (Some(json!(90_000)), true),
+            (Some(json!(80_000)), true),
             "the list reads the last sight; the file is not written"
         );
         assert!(store.save_seen().unwrap(), "on the way out, it is");
-        assert_eq!(on_disk()["sessions"][0]["lastSeen"], json!(90_000));
+        assert_eq!(on_disk()["sessions"][0]["lastSeen"], json!(80_000));
         assert!(!store.save_seen().unwrap(), "negative: once");
-        assert!(store.validate_session(&token, 90_010.0).unwrap().is_some());
+        assert!(store.validate_session(&token, 80_010.0).unwrap().is_some());
         store.set_role("me", "admin").unwrap();
-        assert_eq!(on_disk()["sessions"][0]["lastSeen"], json!(90_010), "a write of the accounts takes the sight with it");
+        assert_eq!(on_disk()["sessions"][0]["lastSeen"], json!(80_010), "a write of the accounts takes the sight with it");
         assert!(!store.save_seen().unwrap(), "negative: and nothing waits after it");
-        assert!(store.validate_session("other", 90_020.0).unwrap().is_none());
+        assert!(store.validate_session("other", 80_020.0).unwrap().is_none());
         assert!(!store.save_seen().unwrap(), "negative: a token that is no session is no sight");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A controller whose power went writes nothing on its way out (#768). What the file holds then is a day old at most, and the next controller reads it:
+    /// a sign-in whose page stood open until that moment is not one nobody came by for a week.
+    #[test]
+    fn the_file_is_a_day_behind_the_last_sights_at_most() {
+        let root = folder("lag");
+        let open = || AuthStore::open(&root.join("auth.db"), "s");
+        let store = open();
+        store.create_user("me", "password1", "", 1).unwrap();
+        let day = 24 * 3600;
+        let token = store.create_session(1, "ip", "ua", 1_000).unwrap();
+        let on_disk = || -> i64 {
+            let doc: Value = serde_json::from_slice(&std::fs::read(root.join("auth.json")).unwrap()).unwrap();
+            doc["sessions"][0]["lastSeen"].as_i64().unwrap()
+        };
+        let come = |store: &AuthStore, at: i64| assert!(store.validate_session(&token, at as f64).unwrap().is_some());
+        come(&store, 1_000 + day - 1);
+        assert_eq!(on_disk(), 1_000, "negative: within the day the file is not written");
+        come(&store, 1_000 + day);
+        assert_eq!(on_disk(), 1_000 + day, "a day ahead of it, it is");
+        let next = open();
+        come(&next, 1_000 + 2 * day - 1);
+        assert_eq!(on_disk(), 1_000 + day, "negative: a controller started over the file counts from what the file holds");
+        for hour in 0..10 * 24 {
+            come(&next, 1_000 + 2 * day + hour * 3600);
+        }
+        let last = 1_000 + 2 * day + (10 * 24 - 1) * 3600;
+        assert!(last - on_disk() < day, "{} s behind", last - on_disk());
+        let after = open().list_sessions("", last + 60).unwrap();
+        assert_eq!(after[0]["old"], false, "the power went a minute ago, and the page was open");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The lag is each sign-in's own. A phone that comes by once in six days came yesterday, while a page elsewhere stood open all along; then the power went.
+    /// The phone is in use: told old, it would be closed by the button with the rest.
+    #[test]
+    fn a_sign_in_that_comes_by_rarely_is_a_day_ahead_of_the_file_at_most_too() {
+        let root = folder("lag-rare");
+        let open = || AuthStore::open(&root.join("auth.db"), "s");
+        let store = open();
+        store.create_user("me", "password1", "", 1).unwrap();
+        let (hour, day) = (3_600, 24 * 3_600);
+        let (page, phone) =
+            (store.create_session(1, "ip", "page", 0).unwrap(), store.create_session(1, "ip", "phone", 0).unwrap());
+        let come = |token: &str, at: i64| assert!(store.validate_session(token, at as f64).unwrap().is_some());
+        for hours in 1..=6 * 24 {
+            come(&page, hours * hour);
+        }
+        come(&phone, 6 * day + 12 * hour);
+        let file = || std::fs::read(root.join("auth.json")).unwrap();
+        let kept = file();
+        come(&phone, 6 * day + 13 * hour);
+        come(&page, 6 * day + 13 * hour);
+        assert_eq!(file(), kept, "negative: within the day of its last write the file is not written again");
+        let after = open().list_sessions("", 7 * day + 13 * hour).unwrap();
+        let is_old = |ua: &str| after.iter().find(|row| row["ua"] == ua).unwrap()["old"].clone();
+        assert_eq!((is_old("phone"), is_old("page")), (json!(false), json!(false)), "both came by a day ago: {after:?}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A disk that takes no more is no reason to turn a person out: the request is answered, and the sights go to the file on the way out.
+    #[test]
+    fn a_sight_the_disk_did_not_take_refuses_nobody() {
+        let root = folder("lag-disk");
+        let store = AuthStore::open(&root.join("auth.db"), "s");
+        store.create_user("me", "password1", "", 1).unwrap();
+        let token = store.create_session(1, "ip", "ua", 1_000).unwrap();
+        let (file, aside) = (root.join("auth.json"), root.join("aside.json"));
+        std::fs::rename(&file, &aside).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(store.validate_session(&token, 200_000.0).unwrap().is_some());
+        std::fs::remove_dir(&file).unwrap();
+        assert!(store.validate_session(&token, 200_001.0).unwrap().is_some());
+        assert!(!file.exists(), "negative: a file that refused is not tried at every request");
+        assert!(store.save_seen().unwrap());
+        assert!(file.exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -332,6 +437,12 @@ mod tests {
         assert_eq!(store.set_role("me", "viewer").unwrap_err().message, "cannot demote the last admin");
         assert_eq!(store.delete_user("me").unwrap_err().status, 400);
         store.create_user("two", "password2", "viewer", 1).unwrap();
+        let refused = store.delete_user("me").unwrap_err();
+        assert_eq!(
+            (refused.status, refused.message.as_str()),
+            (400, "cannot delete the last admin"),
+            "a viewer is no way back in"
+        );
         assert!(store.set_role("two", "admin").is_ok());
         assert!(store.delete_user("two").is_ok());
         assert_eq!(store.delete_user("nobody").unwrap_err().status, 404);
@@ -399,7 +510,7 @@ mod from_the_old_file {
         assert_eq!(store.verify_login("user-39", "password-39", "", 1.0).unwrap().0, 42);
         assert_eq!(store.verify_login("old-admin", "other", "", 1.0).unwrap_err().status, 401);
         assert_eq!(store.fleet_token().unwrap(), "caravan-test-token");
-        let sessions = store.list_sessions(100).unwrap();
+        let sessions = store.list_sessions("", 100).unwrap();
         assert_eq!(sessions.len(), 31);
         assert!(sessions.iter().any(|row| row.get("ua").and_then(Value::as_str) == Some(&"x".repeat(60))));
         assert!(root.join("auth.json").exists());

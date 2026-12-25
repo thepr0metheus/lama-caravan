@@ -134,7 +134,8 @@ impl AgentAccessRoutes {
                 let grants = body.get("grants").ok_or_else(|| AppError::new("grants is required"))?;
                 app.agent_access.set_grants(&session.user, id, revision, grants, now)?
             }
-            _ => return Err(AppError::new("action must be create, issue, revoke or set-grants")),
+            "delete" => app.agent_access.delete(&session.user, id, revision, now)?,
+            _ => return Err(AppError::new("action must be create, issue, revoke, set-grants or delete")),
         };
         h.ok(&result);
         Ok(())

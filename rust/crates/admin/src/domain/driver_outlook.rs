@@ -103,6 +103,21 @@ impl DriverOutlook {
             .then_some("untrusted-key")
     }
 
+    /// What the next boot loads (#768): its kernel, the driver's module for it, the version and who signed it, and the warnings that stand against it.
+    /// `null` for a machine that says nothing of its driver. The scout reads these once a minute, so an install shows here within that minute.
+    pub fn next_boot(&self) -> Value {
+        if self.facts.is_null() {
+            return Value::Null;
+        }
+        let fact = |key: &str| self.facts.get(key).cloned().unwrap_or(Value::Null); // absent-ok: `clean` writes every one of these
+        let module = self.facts.get("nextModule").filter(|module| !module.is_null());
+        json!({
+            "kernel": fact("kernelNext"), "kernelRunning": fact("kernelRunning"), "secureBoot": fact("secureBoot"),
+            "module": module.map(|module| json!({"version": module.get("version"), "signer": module.get("signer")})),
+            "warnings": self.warnings(),
+        })
+    }
+
     /// What the board says before it happens.
     pub fn warnings(&self) -> Vec<Value> {
         let mut out = Vec::new();
@@ -176,6 +191,23 @@ mod tests {
             &json!({"kernelRunning": "6.8", "kernelNext": "6.9", "secureBoot": false, "nextModule": {"path": "/m", "signer": ""}}),
         );
         assert!(off.warnings().is_empty());
+    }
+
+    /// The card that will not come back is said by the missing module, and a machine with no driver by nothing at all: a page draws neither as good.
+    #[test]
+    fn the_next_boot_is_said_with_what_stands_against_it() {
+        let facts = json!({"kernelRunning": "6.8.0-45", "kernelNext": "6.8.0-47", "secureBoot": true, "package": "nvidia-driver-570-open",
+            "nextModule": {"path": "/m", "version": "570.1", "signer": "Canonical"}});
+        let good = DriverOutlook::new(&facts).next_boot();
+        assert_eq!(
+            good,
+            json!({"kernel": "6.8.0-47", "kernelRunning": "6.8.0-45", "secureBoot": true, "module": {"version": "570.1", "signer": "Canonical"}, "warnings": []})
+        );
+        let mut without = facts;
+        without["nextModule"] = Value::Null;
+        let bad = DriverOutlook::new(&without).next_boot();
+        assert_eq!((&bad["module"], &bad["warnings"][0]["reason"]), (&Value::Null, &json!("missing")));
+        assert_eq!(DriverOutlook::new(&Value::Null).next_boot(), Value::Null);
     }
 
     #[test]
