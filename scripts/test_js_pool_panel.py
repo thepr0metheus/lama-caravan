@@ -129,15 +129,14 @@ PINS = [
      json.dumps([["остановлена, но следующий запрос возьмёт она", "остановлена: встанет ли сама, не известно"]] * 2, ensure_ascii=False), "Группы не прочитаны: встанет ли остановленная — не известно, но следующего назвал сервер"),
     ("groups_nobody_read_and_the_pool_passes", "", '''says({}, null, {}, { said: null, next: [TAKES(2, { r1: "stopped" })] })''', json.dumps(["остановлена: пул её пропускает"], ensure_ascii=False),
      "Группы не прочитаны, а сервер строку пропускает: причина — остановлена"),
-    ("rows_that_are_gone_or_shut", "",
+    ("rows_that_are_gone_or_switched_off", "",
      '''(async () => { const w = page({ machines: [machine({ a: { word: "running", mem: { 1: 9 } } })], groups: [], accounts: [ACCOUNT("key", "Key")],
-          pools: [["pool", "ghost", "@nobody/sol", OFF("a"), OFF("@key/luna"), "a", "@key/luna"]], next: [NOBODY({ r1: "output_missing", r2: "credential_missing", r3: "disabled", r4: "disabled", r5: "closed", r6: "closed" })],
-          schedules: Object.fromEntries(["out:mm:a", "acc:key/luna"].map((key, i) => [key, { enabled: true, windows: [], open: false, opensAt: i ? NOW + 46560 : null }])) });
-        const shut = await rows(w); w.top.modelSchedules = null; w.draw(); return [shut.map((r) => [r[1], r[2], r[3].replace(/ до .*?\\d\\d:\\d\\d/, " до часа")]), (await phrases(w)).slice(2, 4)]; })()''',
-     json.dumps([[["gone", "mm:ghost такой модели нет", "сборку удалили: пул её пропускает"], ["gone", "sol аккаунта больше нет", "аккаунт удалили: пул её пропускает"],
-                  *[["closed", name, f"закрыта{till}: пул её пропускает"] for name, till in (("a GPU 1", ""), ("luna Key", " до часа"), ("a GPU 1", ""), ("luna Key", " до часа"))]],
-                 ["исключена: пул её пропускает", "исключена: пул её пропускает"]], ensure_ascii=False),
-     "Удалённая, закрытая по расписанию и исключённая строка: причина и «пул её пропускает»"),
+          pools: [["pool", "ghost", "@nobody/sol", OFF("a"), OFF("@key/luna"), "a", "@key/luna"]], next: [NOBODY({ r1: "output_missing", r2: "credential_missing", r3: "disabled", r4: "disabled", r5: "closed", r6: "closed" })] });
+        return (await rows(w)).map((r) => [r[1], r[2], r[3]]); })()''',
+     json.dumps([["gone", "mm:ghost такой модели нет", "сборку удалили: пул её пропускает"], ["gone", "sol аккаунта больше нет", "аккаунт удалили: пул её пропускает"],
+                 ["disabled", "a GPU 1", "исключена: пул её пропускает"], ["disabled", "luna Key", "исключена: пул её пропускает"],
+                 ["live", "a GPU 1", "сейчас не берёт запросы: пул её пропускает"], ["closed", "luna Key", "сейчас не берёт запросы: пул её пропускает"]], ensure_ascii=False),
+     "Удалённая и исключённая строка: причина и «пул её пропускает»; незнакомое слово — так прокси прежней версии зовёт модель, закрытую по расписанию (#766), — «сейчас не берёт запросы»"),
 
     # ── a pool: the rows of an account
     ("an_account_s_row", "", '''plan("ready")''', json.dumps(["возьмёт следующий запрос", "возьмёт запрос, если строка 2 не ответит"], ensure_ascii=False), "Строка аккаунта: возьмёт — или возьмёт, если другая не ответит"),
@@ -322,9 +321,6 @@ PINS = [
      "Модель на две карты: карты и память — вместе, соседи — с обеих"),
     ("a_model_of_a_group_whose_card_nobody_knows", "", '''(async () => (await tell({}, { cardFit: null, lastRun: { state: "unmeasured" }, goes: null }, { cards: [0, 1] })).at(-1))()''',
      json.dumps({"Карта": "не известно", "Займёт": "не измеряли", "Загрузка": "не измеряли"}, ensure_ascii=False), "Группа на двух картах, и куда встанет модель, никто не сказал: так и сказано, соседей не называем"),
-    ("a_model_closed_by_its_schedule", "",
-     '''(async () => { const w = alone({ word: "running", mem: { 1: 9000 } }, { mark: "open", card: 1 }, {}, { schedules: { "out:mm:a": { enabled: true, windows: [], open: false, opensAt: NOW + 46560 } } }); return /^закрыта до .*\\d\\d:\\d\\d$/.test((await model(w)).at(-1)["Расписание"]); })()''',
-     "true", "Закрыта по расписанию: до какого часа"),
     ("copies_hold_together", "", '''(async () => (await tell({ word: "running", cells: { "c-1": { mem: { 1: 9000 } }, "c-2": { mem: { 1: 9000 } } } }, null)).at(-1)["Занимает"])()''', '"17,6 из 31,8 ГиБ"', "Память копий — вместе"),
     ("a_straight_row_tells_its_model", "", '''(async () => { const w = await pick(OWNER({ requests: [ask("live:mm:north", "north")], catalog: [{ id: "north", pool: "live:mm:north", output: "mm:north" }] }), "direct:live:mm:north"); return [state(w), told(w)]; })()''',
      json.dumps(["direct", ["live", "Живая: отвечает сразу"]], ensure_ascii=False), "Строка «Напрямую» рассказывает о своей модели теми же словами"),

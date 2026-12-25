@@ -78,7 +78,8 @@ impl<'app> DefaultCellsRetired<'app> {
     const MARK: &'static str = "defaultFor";
     /// Where the slots that went are kept, as they were, in the topology section.
     const RECORD: &'static str = "defaultCellsRetired";
-    /// What on a slot is the operator's own: a default cell that carries any of it is not given back by a preset.
+    /// What on a slot is the operator's own: a default cell that carries any of it is not given back by a preset. No code reads `schedule`
+    /// since #766: in a record of before it is still the hand of the operator who set it.
     const OPERATORS: [&'static str; 3] = ["note", "schedule", "commandHistory"];
 
     /// The retirement over `app`.

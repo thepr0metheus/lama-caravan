@@ -390,6 +390,41 @@ mod tests {
     }
 
     #[test]
+    fn settings_with_the_schedules_of_a_release_of_before_go_in_and_out_and_nobody_reads_them() {
+        let folder = TestFolder::new("settings-file-of-before");
+        let app = TestApp::over(&folder.path, &[]);
+        // What a release before #766 kept: the hours of a model beside the pools, the hours of an assembly in its record.
+        let models = json!({"acc:key/two": {"enabled": true, "windows": [{"days": [], "from": "09:00", "to": "18:00"}]}});
+        let slot = json!({"hostId": "alpha", "config": {"CTX_SIZE": "8192"}, "schedState": "off", "schedFetch": "2026-12-25 22:00",
+            "schedule": {"enabled": true, "start": "22:00", "stop": "08:00", "days": []}});
+        let pools =
+            json!([{"id": "p", "name": "P", "steps": [{"id": "r", "accountId": "key", "model": "two", "enabled": true}]}]);
+        let account =
+            json!({"id": "key", "type": "openai", "name": "Key", "baseUrl": "https://key.test/v1", "authMode": "apiKey"});
+        let mut bundle = SettingsBundle::of(&app).export(false).unwrap();
+        bundle["files"]["cloud-providers"]["content"] =
+            json!({"accounts": [account], "pools": pools, "migrations": [], "schedules": models});
+        bundle["files"]["admin-state"]["content"]["topology"]["serverSlots"] = json!({"c1": slot});
+        let desk = SettingsBundle::of(&app);
+        let told = desk.preview_import(&bundle).unwrap();
+        let says =
+            |name: &str| told["changes"].as_array().unwrap().iter().find(|row| row["name"] == name).unwrap()["action"].clone();
+        assert_eq!((says("cloud-providers"), says("admin-state")), (json!("replace"), json!("replace")));
+        assert_eq!(desk.apply(&bundle, "").unwrap()["written"], json!(["admin-state", "cloud-providers"]));
+        let read = crate::cloud::data::CloudData::of(&app).load();
+        assert_eq!((&read["pools"], read.get("schedules")), (&pools, None), "the pools are read, the hours beside them are not");
+        let kept = app.admin.change(|doc| crate::store::topology::Topology::of(doc).slot("c1"));
+        assert_eq!(
+            kept, slot,
+            "the assembly's record stands as it was brought: nobody reads its hours, and nobody takes them out"
+        );
+        let again = desk.export(false).unwrap();
+        for name in ["cloud-providers", "admin-state"] {
+            assert_eq!(again["files"][name], bundle["files"][name], "{name}: and it goes out again as it came");
+        }
+    }
+
+    #[test]
     fn the_copy_before_an_import_is_nobody_else_s() {
         let folder = std::env::temp_dir().join(format!("settings-copy-{}", std::process::id()));
         let copy = CopyBeforeImport { directory: folder.join("settings-backups") };

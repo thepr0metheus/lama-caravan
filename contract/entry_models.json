@@ -1076,7 +1076,7 @@
   {
    "wanted": "on-schedule",
    "picked": "live:mm:j",
-   "why": "the pool decides by the schedule",
+   "why": "a file of before still closes it by a schedule, which nobody reads",
    "pool": "live:mm:j"
   },
   {

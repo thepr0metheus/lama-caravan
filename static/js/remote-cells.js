@@ -1277,7 +1277,7 @@ export function renderNvidiaSmiSourceButtons() {
 }
 
 // ── Remote llama server — the cell editor's form (tr- prefix) ──
-// The board's row of the kept cell the form `pfx` holds — its saved config, schedule, phase, saved command and history; null for
+// The board's row of the kept cell the form `pfx` holds — its saved config, phase, saved command and history; null for
 // a cell not made yet, one the board keeps no record of, and a form of no cell (only the tr- form edits cells).
 export function formCell(pfx) {
   if (pfx !== "tr-" || !CELL_FORM.held.cellId) return null;
@@ -1301,79 +1301,6 @@ export function formOnControllerMachine(pfx) {
 // The config this form was opened on, null for a form that has none: a projector and a draft it names beside its model are the build's own (form.js drawModelPickers).
 export function formConfigOf(pfx) {
   return pfx === "tr-" ? CELL_FORM.openedOn : null;
-}
-
-// ── Per-cell schedule panel (right rail of the cell editor) ──────────────────
-const SCHED_DAY_KEYS = ["dayMo", "dayTu", "dayWe", "dayTh", "dayFr", "daySa", "daySu"];
-let _schedSaveTimer = 0;
-const _schedWired = new Set();
-let _schedCtx = { pfx: "tr", cellId: "" };
-
-function _schedRead(pfx) {
-  const days = [...document.querySelectorAll(`#${pfx}-schedDays [data-day]`)]
-    .filter((b) => b.classList.contains("on"))
-    .map((b) => Number(b.dataset.day));
-  return {
-    enabled: $(`${pfx}-schedEnabled`).checked,
-    start: $(`${pfx}-schedStart`).value || "22:00",
-    stop: $(`${pfx}-schedStop`).value || "08:00",
-    days,
-  };
-}
-
-function _schedQueueSave() {
-  const { pfx, cellId } = _schedCtx;
-  clearTimeout(_schedSaveTimer);
-  _schedSaveTimer = setTimeout(async () => {
-    try {
-      const res = await api("/api/topology/server-cell/schedule", {
-        method: "POST",
-        body: JSON.stringify({ cellId, schedule: _schedRead(pfx) }),
-      });
-      const sc = res.schedule || {};
-      $(`${pfx}-schedStatus`).textContent = sc.enabled
-        ? t("schedSaved", { start: sc.start, stop: sc.stop })
-        : t("schedOff");
-      refreshTopology().catch(() => {});
-    } catch (e) { toast(String(e)); }
-  }, 450);
-}
-
-export function renderSchedulePanel(pfx, cellId, schedule) {
-  const panel = $(`${pfx}-schedulePanel`);
-  if (!panel) return;
-  // The panel only makes sense for a saved cell (the slot exists): a cell not made yet has no id to keep a schedule by.
-  panel.hidden = !cellId;
-  if (!cellId) return;
-  _schedCtx = { pfx, cellId: String(cellId) };
-  const sc = schedule || {};
-  $(`${pfx}-schedEnabled`).checked = !!sc.enabled;
-  $(`${pfx}-schedStart`).value = sc.start || "22:00";
-  $(`${pfx}-schedStop`).value = sc.stop || "08:00";
-  const daysOn = new Set((sc.days || []).map(Number));
-  $(`${pfx}-schedDays`).innerHTML = SCHED_DAY_KEYS.map((k, i) =>
-    `<button type="button" class="sched-day${daysOn.size === 0 || daysOn.has(i) ? " on" : ""}${daysOn.size === 0 ? " implicit" : ""}" data-day="${i}" data-i18n="${k}">${escapeHtml(t(k))}</button>`).join("");
-  $(`${pfx}-schedStatus`).textContent = sc.enabled ? t("schedSaved", { start: sc.start, stop: sc.stop }) : "";
-  if (!_schedWired.has(pfx)) {
-    _schedWired.add(pfx);
-    $(`${pfx}-schedEnabled`).addEventListener("change", _schedQueueSave);
-    $(`${pfx}-schedStart`).addEventListener("change", _schedQueueSave);
-    $(`${pfx}-schedStop`).addEventListener("change", _schedQueueSave);
-    $(`${pfx}-schedDays`).addEventListener("click", (ev) => {
-      const b = ev.target.closest("[data-day]");
-      if (!b) return;
-      // The first click on the "implicitly every day" state locks in an
-      // explicit choice of one day.
-      const implicit = $(`${pfx}-schedDays`).querySelector(".implicit");
-      if (implicit) {
-        document.querySelectorAll(`#${pfx}-schedDays [data-day]`).forEach((x) => x.classList.remove("on", "implicit"));
-        b.classList.add("on");
-      } else {
-        b.classList.toggle("on");
-      }
-      _schedQueueSave();
-    });
-  }
 }
 
 // Scheduled poweroff editor for a host. Built from JS as a one-off overlay
@@ -1473,7 +1400,7 @@ export function cellFormTitle(host, cell, existing) {
 }
 
 /** Fills the cell editor's form for a machine and a cell ("" — a cell not made yet): the machine's figures, the saved
- *  config over the defaults, the selects, the previews, the schedule, the backups. Shows no screen of its own (issue #195):
+ *  config over the defaults, the selects, the previews, the backups. Shows no screen of its own (issue #195):
  *  the editor's node stands where `CellForm.mount` places it — the Settings tab of the cell's block. */
 export function fillCellForm(hostId, gpuName, clientGpus, cellId = "") {
   CELL_FORM.held.hostId = hostId;
@@ -1528,9 +1455,8 @@ export function fillCellForm(hostId, gpuName, clientGpus, cellId = "") {
     CELL_FORM.wired = true;
   }
 
-  // The kept cell's row on the board: what it saved, and its schedule. None for a cell not made yet.
+  // The kept cell's row on the board: what it saved. None for a cell not made yet.
   const slot = formCell("tr-");
-  renderSchedulePanel("tr", CELL_FORM.held.cellId, slot?.schedule);
 
   // Populate model dropdowns (same models as the controller since admin serves them)
   CELL_FORM.cachedModels = new Set(); // reset until the async fetch arrives

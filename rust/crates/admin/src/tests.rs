@@ -45,6 +45,12 @@ impl Drop for TestFolder {
     }
 }
 
+/// A file as it stood before the test: written past the controller, with the folder it lies in.
+pub fn put_down(path: &Path, document: &Value) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, document.to_string()).unwrap();
+}
+
 thread_local! {
     static RIGHTS_HELD: Cell<bool> = const { Cell::new(false) };
     static BEFORE_A_CHANGE: Cell<Option<Box<dyn FnMut() -> bool>>> = const { Cell::new(None) };

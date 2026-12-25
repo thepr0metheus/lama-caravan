@@ -8,9 +8,12 @@ use crate::common::daytime::Daytime;
 use crate::paths::HostIds;
 use crate::store::topology::Topology;
 use os::LocalTime;
+use plumbing::Ticking;
 use plumbing::log::Log;
 use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
+use std::sync::Arc;
+use std::time::Duration;
 
 /// The power of the machines with a scout.
 pub struct HostPower<'app> {
@@ -19,6 +22,10 @@ pub struct HostPower<'app> {
 
 impl<'app> HostPower<'app> {
     const ACTIONS: [&'static str; 2] = ["reboot", "poweroff"];
+    /// The board settles after a start of the controller before the schedules are first looked at.
+    const SETTLES: Duration = Duration::from_secs(20);
+    /// How often they are looked at: a machine goes off within its minute or the two after it (`tick`).
+    const LOOKS: Duration = Duration::from_secs(60);
 
     /// The power of `app`.
     pub fn of(app: &'app App) -> Self {
@@ -160,11 +167,27 @@ impl<'app> HostPower<'app> {
             }
         }
     }
+
+    /// The thread that looks at the schedules, for as long as the controller lives.
+    pub fn start_thread(app: &Arc<App>) -> std::io::Result<()> {
+        Self::watch(app, Self::SETTLES, Self::LOOKS)
+    }
+
+    fn watch(app: &Arc<App>, settles: Duration, looks: Duration) -> std::io::Result<()> {
+        let app = Arc::clone(app);
+        std::thread::Builder::new().name("host-power-schedule".to_string()).spawn(move || {
+            std::thread::sleep(settles);
+            Ticking::forever("host-power-schedule", looks, || HostPower::of(&app).tick());
+        })?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::{HandClock, StandIn, TestApp, TestFolder};
+    use std::time::Instant;
 
     #[test]
     fn a_schedule_reads_with_its_defaults() {
@@ -172,5 +195,106 @@ mod tests {
         assert_eq!(schedule, json!({"enabled": true, "at": "03:00", "daily": true}));
         assert!(HostPower::normalized(&json!(5)).is_err());
         assert_eq!(HostPower::minutes("03:10"), 190);
+    }
+
+    /// The machine `hotel`, its scout a stand-in that is asked to power off and does nothing, and the controller's clock in the test's hand.
+    struct Hotel {
+        folder: TestFolder,
+        app: Arc<App>,
+        clock: Arc<HandClock>,
+        scout: StandIn,
+    }
+
+    impl Hotel {
+        /// 08:00 in Greenwich: in no zone is that the last half hour of a day, so what is a few minutes on is the same day here.
+        const START: i64 = 1_800_000_000;
+
+        fn new(name: &str) -> Self {
+            let folder = TestFolder::new(name);
+            let clock = HandClock::at(Self::START.unsigned_abs());
+            let app = TestApp::with_clock(&folder.path, &[], clock.clone());
+            let ok = ("/api/host/poweroff".to_string(), "200 OK".to_string(), String::new(), br#"{"ok": true}"#.to_vec());
+            let scout = StandIn::table_whole(vec![ok]);
+            app.admin.change(|doc| {
+                Topology::of(doc).hosts().insert("hotel".to_string(), json!({"id": "hotel", "agentUrl": scout.address()}));
+            });
+            Self { folder, app, clock, scout }
+        }
+
+        /// The schedule saved as the machine's menu saves it, for `minutes` past the start.
+        fn save(&self, enabled: bool, minutes: i64, daily: bool) {
+            let at = LocalTime::of(Self::START + minutes * 60).unwrap();
+            let schedule = json!({"enabled": enabled, "at": format!("{:02}:{:02}", at.hour, at.minute), "daily": daily});
+            HostPower::of(&self.app).set_schedule(&json!({"hostId": "hotel", "schedule": schedule})).unwrap();
+        }
+
+        /// How many times the machine was asked to power off once `minutes` more have passed and the schedules were looked at.
+        fn asked_after(&self, minutes: u64) -> usize {
+            self.clock.pass(minutes * 60);
+            HostPower::of(&self.app).tick();
+            self.asked()
+        }
+
+        /// How many times the machine was asked to power off so far: it is asked nothing else.
+        fn asked(&self) -> usize {
+            let targets = self.scout.targets();
+            assert!(targets.iter().all(|target| target == "/api/host/poweroff"), "{targets:?}");
+            targets.len()
+        }
+
+        /// How many times the machine was asked once the thread had it asked `times` times, or in ten seconds.
+        fn asked_by_the_thread(&self, times: usize) -> usize {
+            let start = Instant::now();
+            while self.asked() < times && start.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            self.asked()
+        }
+
+        fn kept(app: &App) -> Value {
+            HostPower::of(app).schedules().get("hotel").cloned().unwrap()
+        }
+    }
+
+    #[test]
+    fn a_machine_goes_off_at_its_minute_every_day_or_once_and_one_switched_off_does_not() {
+        const DAY: u64 = 24 * 60;
+        let hotel = Hotel::new("host-power-fires");
+        hotel.save(true, 5, true);
+        assert_eq!(hotel.asked_after(4), 0, "a minute before");
+        assert_eq!(hotel.asked_after(1), 1, "in its minute");
+        assert_eq!(hotel.asked_after(1), 1, "once a day");
+        assert_eq!(hotel.asked_after(DAY - 1), 2, "and the next day again");
+        hotel.save(true, 10, false);
+        assert_eq!(
+            (hotel.asked_after(5), &Hotel::kept(&hotel.app)["enabled"]),
+            (3, &json!(false)),
+            "one of a single day switches itself off"
+        );
+        assert_eq!(hotel.asked_after(DAY), 3, "and does not come again");
+        hotel.save(false, 15, true);
+        assert_eq!(hotel.asked_after(5), 3, "one switched off fires nothing");
+        // Saved: another controller over the same folder reads what the first one kept.
+        assert!(hotel.app.admin.save().unwrap());
+        let next = TestApp::over(&hotel.folder.path, &[]);
+        assert_eq!(Hotel::kept(&next), Hotel::kept(&hotel.app));
+    }
+
+    #[test]
+    fn the_schedules_are_looked_at_by_a_thread_of_their_own() {
+        let due = |name: &str, looks: Duration| {
+            let hotel = Hotel::new(name);
+            hotel.save(true, 1, true);
+            hotel.clock.pass(60);
+            HostPower::watch(&hotel.app, Duration::ZERO, looks).unwrap();
+            hotel
+        };
+        // The next look is an hour away: the one that fires is the first, right after the board settled.
+        assert_eq!(due("host-power-first-look", Duration::from_secs(3600)).asked_by_the_thread(1), 1);
+        // And it looks again: the next day's minute is seen by a look after the first.
+        let hotel = due("host-power-looks", Duration::from_millis(100));
+        assert_eq!(hotel.asked_by_the_thread(1), 1);
+        hotel.clock.pass(24 * 60 * 60);
+        assert_eq!(hotel.asked_by_the_thread(2), 2);
     }
 }

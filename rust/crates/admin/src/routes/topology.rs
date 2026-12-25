@@ -93,7 +93,9 @@ impl TopologyRoutes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::{HandClock, OneAnswer, TestApp, TestFolder};
+    use crate::fleet::host_power::HostPower;
+    use crate::store::topology::Topology;
+    use crate::tests::{HandClock, OneAnswer, TestApp, TestFolder, put_down};
     use std::collections::BTreeMap;
 
     /// The answer of the route table's own GET of `/api/topology`, as the server calls it.
@@ -217,13 +219,33 @@ mod tests {
             (json!(900), true),
             "the run's start: the report's moment less its uptime"
         );
-        assert!(picture["modelSchedules"].get("now").is_none(), "negative: the schedules carry no running clock");
         let reported = &picture["hosts"][0]["llamaNodes"][0];
         assert_eq!(
             (reported["startedAt"].clone(), reported.get("uptimeSec").is_none()),
             (json!(900), true),
             "negative: the report the board carries keeps the start too, not the uptime that moved with every report"
         );
+    }
+
+    #[test]
+    fn the_picture_says_no_hours_of_a_model_or_a_cell_and_those_of_the_machine_s_power_as_before() {
+        let folder = TestFolder::new("topology-no-schedules");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+        crate::fleet::reports::FleetReads::of(&app).record(&box_report(2048, 100), false).unwrap();
+        // What a release before #766 left in its two files: a cell that runs, one that stands, and a model, each with its hours.
+        let slot =
+            json!({"hostId": "box", "config": {}, "schedule": {"enabled": true, "start": "22:00", "stop": "08:00", "days": []}});
+        app.admin.saving(|doc| ["c1", "c2"].map(|id| Topology::of(doc).put_slot(id, slot.clone())));
+        let shut = json!({"acc:key/two": {"enabled": true, "windows": [{"days": [], "from": "09:00", "to": "18:00"}]}});
+        put_down(&app.paths.cloud_providers_file, &json!({"accounts": [], "pools": [], "schedules": shut}));
+        HostPower::of(&app).set_schedule(&json!({"hostId": "box", "schedule": {"enabled": true, "at": "03:00"}})).unwrap();
+        let picture: Value = serde_json::from_str(&read_with(&app, "").2).unwrap();
+        assert_eq!(picture.get("modelSchedules"), None);
+        let node = &picture["nodes"][0];
+        let cells = node["servers"].as_array().unwrap();
+        let hours: Vec<(&Value, Option<&Value>)> = cells.iter().map(|cell| (&cell["cellId"], cell.get("schedule"))).collect();
+        assert_eq!(hours, [(&json!("c1"), None), (&json!("c2"), None)]);
+        assert_eq!(node["powerSchedule"]["at"], json!("03:00"), "negative: the hour the machine goes off at is said as before");
     }
 
     #[test]

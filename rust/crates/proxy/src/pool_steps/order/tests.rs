@@ -62,7 +62,7 @@ fn a_row_that_turns_a_request_away_is_passed_over() {
         ("wired to nothing", json!({"id": "r1"}), "r2", "not_connected"),
         ("a model that is gone", named("nothing-here"), "r2", "output_missing"),
         ("a key's account", on_account("r1", "key", "m"), "r1 r2", "ready"),
-        ("closed by its schedule", on_account("r1", "key", "closed"), "r2", "closed"),
+        ("closed at every hour by a schedule of a file of before", on_account("r1", "key", "shut"), "r1 r2", "ready"),
         ("an account with no key", on_account("r1", "out", "m"), "r2", "credential_missing"),
         ("a model its provider does not list", on_account("r1", "listed", "m"), "r2", "model_unavailable"),
     ];

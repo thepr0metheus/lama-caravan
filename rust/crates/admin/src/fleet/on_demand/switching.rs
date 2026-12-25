@@ -143,12 +143,12 @@ impl OnDemandGroups<'_> {
     }
 
     /// Whether the assembly `cell` of `slot` may start now: the rules of the groups switched on and off (`GroupRules::lets_start`). A
-    /// refusal is said in the journal too: a start a schedule asked for is refused where nobody reads its answer.
+    /// refusal is said in the journal too: a start no person asked for is refused where nobody reads its answer.
     pub fn lets_start(&self, cell: &str, slot: &Value) -> Result<(), AppError> {
         let said = self.app.admin.read(|doc| GroupRules::of(self.app, doc).lets_start(cell, slot));
         if let Err(error) = &said {
             Log::line(&format!("[on-demand] the start of {cell} is refused: {}", error.message));
-            // Every start the controller asks passes here — the board's, a schedule's, an agent's, the group's own — so the record is
+            // Every start the controller asks passes here — the board's, an agent's, the group's own — so the record is
             // kept in this one place: the assembly's row says it after the popup line is gone (issue #346).
             let now = self.app.now_whole();
             self.app.admin.saving(|doc| {

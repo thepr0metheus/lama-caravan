@@ -93,8 +93,8 @@ globalThis.__stubReturns = {
 };
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/pool-board.js").href);
-// The controller's clock as the page counts it (board-clock.js): the schedules say no moment of their own since issue #85, and a pin
-// that draws one at its own moment sets the clock; each pin starts on the page's own clock.
+// The controller's clock as the page counts it (board-clock.js): a pin that draws at its own moment sets the clock; each pin starts
+// on the page's own clock.
 const { BOARD_CLOCK } = await import(pathToFileURL(process.env.JS_ROOT + "/board-clock.js").href);
 const { PoolCards } = await import(pathToFileURL(process.env.JS_ROOT + "/pools.js").href);
 // The reader block is read as the module reads it: the key, the hooks and the body are said there and nowhere else, so a pin
@@ -458,11 +458,11 @@ PINS = [
      'st.topology.pools[0].steps[0].switchReached = { resetAt: 1700000000, windowSeconds: 18000, remainingPct: 25, reservePct: 30 };',
      r"""(() => { const [b] = board(); const card = part(b.modelsHtml(), 'data-pb-account="sub"'); const row = (m) => item(card, '<div class="pb-model', `data-pb-key="acc:sub/${m}"`);
        const inc = (h, marks) => marks.map((x) => h.indexOf(x)).every((x, i, all) => x > 0 && (i === 0 || x > all[i - 1]));
-       return [inc(row("gpt-sol"), ["pb-model-name", 'data-t="pb-model-switch"', 'data-t="pb-model-level"', "pb-sched"]),
-         inc(row("gpt-astra"), ["pb-model-name", "pb-sched", "pb-use none", "pb-model-remove"]), row("gpt-sol").includes('<span class="pb-chips">'),
+       return [inc(row("gpt-sol"), ["pb-model-name", 'data-t="pb-model-switch"', 'data-t="pb-model-level"']),
+         inc(row("gpt-astra"), ["pb-model-name", "pb-use none", "pb-model-remove"]), row("gpt-sol").includes('<span class="pb-chips">'),
          row("gpt-sol").includes("pb-use none") || row("gpt-sol").includes("pb-model-remove")]; })()""",
      r'''[true,true,true,false]''',
-     "метки модели — справа от имени, по порядку: «switch…», «↓ yielding», ⏱, «in no pool», ✕; negative: у модели, которую называет пул, нет ни «in no pool», ни ✕"),
+     "метки модели — справа от имени, по порядку: «switch…», «↓ yielding», «in no pool», ✕; negative: у модели, которую называет пул, нет ни «in no pool», ни ✕"),
     ("pool_head_order",
      'st.topology.pools[0].kind = { jobs: ["llm"], inputs: [], languages: [] };',
      r"""(() => { const [b] = board(); const head = part(b.poolsHtml(), 'data-pb-pool="std"', "</header>"); const at = (x) => head.indexOf(x);
@@ -1503,33 +1503,15 @@ PINS = [
      '(() => { const [b] = board(); const [a, c, o] = st.topology.pools[0].steps; return [b.rowName(a), b.rowName(c), b.rowName(o), b.rowName(st.topology.pools[1].steps[1])]; })()',
      '["gpt-sol · ChatGPT","Coder","not connected","mm:lost"]',
      "строка в вопросах и в истории — модель с аккаунтом, модель машины по имени (без порта), «без каната»; пропавший выход — его id"),
-    # ── when a model is open (1.3.498): its ⏱ beside its name, a pool's row of a model closed now ──
-    ("schedule_chip_on_each_model",
-     'const NOW = Date.UTC(2026, 9, 12, 8, 0) / 1000; BOARD_CLOCK.hear(NOW); st.setTopology({ ...st.topology, modelSchedules: { zone: { name: "UTC", known: true, offsetMinutes: 0 }, models: { "acc:sub/gpt-sol": { enabled: true, windows: [], open: true, until: NOW + 3600, opensAt: null }, "out:mm:coder": { enabled: true, windows: [], open: false, until: null, opensAt: NOW + 11 * 3600 } } } });',
-     '(() => { const [b] = board(); const h = b.html(st.topology);'
-     ' const row = (key) => item(h, \'<div class="pb-model\', `data-pb-key="${key}"`);'
-     ' const state = (key) => (row(key).match(/data-t="pb-model-schedule" data-t-id="[^"]*" data-t-state="([^"]*)"/) || [])[1];'
-     ' return [state("acc:sub/gpt-sol"), state("out:mm:coder"), state("acc:sub/gpt-astra"),'
-     ' /<span class="pb-model-head"><span class="pb-model-grab"[^>]*>⟦grip⟧<\\/span><span class="pb-model-name"[^>]*><code>gpt-sol<\\/code><\\/span><span class="pb-chips"><span class="pb-chip"[^>]*>[^<]*<\\/span><button class="pb-sched open"/.test(row("acc:sub/gpt-sol"))]; })()',
-     '["open","closed","none",true]',
-     "⏱ у каждой модели правой колонки, среди меток справа от имени, после метки «switch…»: у модели аккаунта и у ячейки машины; без расписания — тихий ⏱; "
-     "перед именем — ручка модели (1.3.503)"),
-    ("chip_opens_the_window_escape_closes",
-     'const NOW = Date.UTC(2026, 9, 12, 8, 0) / 1000; BOARD_CLOCK.hear(NOW); st.setTopology({ ...st.topology, modelSchedules: { zone: { name: "UTC", known: true, offsetMinutes: 0 }, models: { "acc:sub/gpt-sol": { enabled: true, windows: [], open: true, until: NOW + 3600, opensAt: null }, "out:mm:coder": { enabled: true, windows: [], open: false, until: null, opensAt: NOW + 11 * 3600 } } } });',
-     'await (async () => { const [b] = board(); await b.click({ target: node({ "data-ms-open": "acc:sub/gpt-sol", "data-ms-title": "gpt-sol" }), stopPropagation() {} });'
-     ' const h = b.inner(); await b.click({ target: node({ "data-ms-add": "" }, node({ "data-ms": "" })), stopPropagation() {} });'
-     ' const windows = b.schedule.form.windows.length; b.key({ key: "Escape", preventDefault() {}, target: node({}) });'
-     ' return [h.includes(\'data-t="pb-schedule" data-t-id="acc:sub/gpt-sol"\'), windows, b.schedule.form]; })()',
-     '[true,1,null]',
-     "щелчок по ⏱ открывает окно этой модели поверх Маршрутизации, кнопки окна ведёт само окно, Escape закрывает его"),
-    ("painting_holds_the_board",
-     'const NOW = Date.UTC(2026, 9, 12, 8, 0) / 1000; BOARD_CLOCK.hear(NOW); st.setTopology({ ...st.topology, modelSchedules: { zone: { name: "UTC", known: true, offsetMinutes: 0 }, models: { "acc:sub/gpt-sol": { enabled: true, windows: [], open: true, until: NOW + 3600, opensAt: null }, "out:mm:coder": { enabled: true, windows: [], open: false, until: null, opensAt: NOW + 11 * 3600 } } } });',
-     '(() => { const [b] = board(); const el = { innerHTML: "old" }; b.root = { querySelector: (s) => (s === "[data-pb-root]" ? el : null) };'
-     ' b.schedule.open("acc:sub/gpt-sol", "gpt-sol"); el.innerHTML = "old"; b.pending = false;'
-     ' b.schedule.painting = { open: true, mask: new Uint8Array(10080) }; b.redraw(); const held = [el.innerHTML, b.busy, b.pending];'
-     ' b.schedule.release(); b.settled(); return [held, el.innerHTML.includes(\'data-t="pb-schedule"\'), b.pending]; })()',
-     '[["old",true,true],true,false]',
-     "пока указатель рисует часы, доска не перерисовывается; отпустил — окно нарисовано заново, отложенная перерисовка случилась"),
+    # ── a model has no schedule (issue #766): the picture of a release before still told the hours it was open in ──
+    ("no_model_has_a_schedule",
+     'st.setTopology({ ...st.topology, modelSchedules: { zone: { name: "UTC", known: true, offsetMinutes: 0 }, models: { "acc:sub/gpt-sol": { enabled: true, windows: [], open: true, until: 5000, opensAt: null }, "out:mm:coder": { enabled: true, windows: [], open: false, until: null, opensAt: 9000 } } } });',
+     '(() => { const [b] = board(); const h = b.html(st.topology); const row = (key) => item(h, \'<div class="pb-model\', `data-pb-key="${key}"`);'
+     ' const marks = (key) => [...row(key).split("</div>")[0].matchAll(/data-t="(pb-model-[\\w-]+)"/g)].map((x) => x[1]);'
+     ' return [marks("acc:sub/gpt-sol"), marks("acc:sub/gpt-astra"), marks("out:mm:coder"), h.includes("⟦schedule⟧"),'
+     ' /<span class="pb-model-head"><span class="pb-model-grab"[^>]*>⟦grip⟧<\\/span><span class="pb-model-name"[^>]*><code>gpt-sol<\\/code><\\/span><span class="pb-chips"><span class="pb-chip"[^>]*>[^<]*<\\/span><\\/span>/.test(row("acc:sub/gpt-sol"))]; })()',
+     '[["pb-model-grab","pb-model-switch"],["pb-model-grab","pb-model-unused","pb-model-remove"],["pb-model-grab"],false,true]',
+     "значка расписания нет ни у модели аккаунта, ни у модели машины, даже когда картина доски прислала часы, как прежняя версия; перед именем — ручка модели (1.3.503)"),
     # ── 1.3.503: where the cables go (the owner, 2026-10-12) ──
     ("click_is_not_a_cable",
      '',

@@ -189,8 +189,7 @@ both shapes.
   would bring the port back.
 - An edit of a pool (`/api/pools/…`) goes the same way by `PoolEdits` (pool-edits.js, issue #762): with the version of the pool
   it was made from, one at a time, and once more on the board a 409 brings. Where it can be made no more, the toast
-  `staleCopyNotSaved` says that nothing was saved. The window of a model's hours says the hours it was opened over
-  (`was`, model-schedule.js).
+  `staleCopyNotSaved` says that nothing was saved.
 
 Standalone Routing init (`main.js` `initRouterStandalonePage()`), in order: `refreshTopology()` →
 `renderTopology()` → `startTopologyMonitor()` → `scheduleLiveRefresh(LIVE_REFRESH_MS, refreshRoutingState)`.
@@ -2583,7 +2582,7 @@ the window, the line and the full card cannot disagree.
 
 - **The head**: the line's own name (`CellRow.shownName`), :port, what the model is (its jobs,
   runner, quantization, parameters, file size), the machine's address that copies itself, where
-  the model is placed (split mode, cards, autostart, schedule), ⋯ and ✕.
+  the model is placed (split mode, cards, autostart), ⋯ and ✕.
 - **The band**: the state in a few words, coloured by its tone (`CellWindow.STATES`: good, busy,
   idle, bad), its second line — a running cell says whether it answers and its speed — and ONE
   main button: Stop while the
@@ -4813,8 +4812,8 @@ so the fields, the runner tabs and the command previews come along; that is why 
 The form's parts are found under the node itself (llama-edit.js `_cellEditorRoot`), not under its current host — the runner tabs,
 the static tips and the running-cell beam work wherever the editor stands.
 
-A cell is keyed by its id across the module (2026-11-08): `cellServiceAction(cellId, action)`, `deleteServerSlot(cellId)`,
-`renderSchedulePanel(pfx, cellId, schedule)`; a cell's buttons carry `data-cell-id` and are read by `CellButton`. The port
+A cell is keyed by its id across the module (2026-11-08): `cellServiceAction(cellId, action)`, `deleteServerSlot(cellId)`;
+a cell's buttons carry `data-cell-id` and are read by `CellButton`. The port
 picker, its swap, the exclusions and the scan went with the port a cell held whether it ran or not, and so did the board's own
 "starting" record of a machine and its stop of every cell (`submitLlamaStop`).
 
@@ -5139,8 +5138,8 @@ reading and works out nothing of its own; `POOL_BOARD` is the page's one board, 
   (`stopsOf`); when the window resets is in the meter's hover and under the bars of the strip) and a model is a line of 24px:
   its name, and at the right the marks that are news — its switch level ("switch 20% (7d)", `switchChipHtml`; none
   when the switch is not above the stop), a chip when its pool has stepped aside ("↓ yielding") or stopped it ("■ stopped";
-  `levelTagHtml`, from the proxy's last word on the row: the stop first; the long word in its hover), its ⏱ (a chip while
-  a schedule is on, a tool while there is none), "in no pool" when none uses it, and ✕; its handle ⠿ stands in the line's
+  `levelTagHtml`, from the proxy's last word on the row: the stop first; the long word in its hover),
+  "in no pool" when none uses it, and ✕; its handle ⠿ stands in the line's
   left edge. The pools that use a model are its strip's route. Each machine: a monitor, its name (its address in the hover)
   and under it the count of its models by what they do, then a tile for each of its video cards with the models that belong to it, and last the tile of
   the models that do not come up by themselves (pool-tiles.js, issue #754: the owner's choice of 2026-12-22, «Плитки карт»). Each model
@@ -5317,12 +5316,6 @@ and the pool's row that serves it — or, for a model called straight, the clien
 to the model. Such a cable is drawn while it carries one, pinned or not. The board asks the monitor each time it was read
 (`ACTIVITY_SEEN`, topology-activity.js; `paintFlow`) and draws the cables anew only when the picture changed.
 
-Each model of the right column has a ⏱ beside its name (`schedule`, model-schedule.js): quiet while
-the model has no schedule or one switched off, "until 19:00" while one is open, "closed until 19:00"
-while one is closed. A pool's row of a model closed now says so before the
-word of its state (`PoolStep.word`). While the pointer paints the schedule's hours, the
-board is not drawn anew either.
-
 - Owns: `POOL_BOARD` — what the operator opened (`expanded`, `history`, `picking` — the
   account whose "＋ model" is open and what is typed, `tests` — the clients whose tests are open, `denying` — the client
   whose refusals' window is open and what is typed, `moveKept` — the twins the move's window keeps), the catalogues read,
@@ -5390,7 +5383,7 @@ the tile says it by its name in the words of the machine page's row (`OnDemandJo
 A pool's row (issue #754). `PoolSteps` joins a pool's rows with the controller's answer who takes the pool's next request (`poolsRuntime.next`,
 docs/pools.md: a row, nobody, or not known); the page works none of it out, and «not known» marks no row. `PoolStep` decides what the row says: the
 triangle (`next`), the mark, the card it stands on (its machine too where the page has several), and a word only where these leave something unsaid
-(`word`) — a request of the pool that waits here, a schedule that holds the model closed, a load that the next request would wait for, a state that is
+(`word`) — a request of the pool that waits here, a load that the next request would wait for, a state that is
 neither live nor parked. One that does not start says nothing but its red mark (#737). `PoolTarget` is the same without a row: a model of «Напрямую».
 
 `PoolCard` draws the pool, `StraightBlock` «Напрямую», `ProxyLine` the line over the pools while the proxy is silent: then nobody knows who answers and
@@ -5434,38 +5427,6 @@ is held by `scripts/test_js_routing_chrome.py`, in four windows and six language
 
 - Owns: `PoolLive` — the markup of each part as it was written.
 - Key exports: `PoolReading`, `PoolLive`, `PoolParts`.
-
-## model-schedule.js
-
-When a model is open (1.3.498; the owner, 2026-10-12, Papyrus scheme caravan-model-schedule): the ⏱ on
-each model of Routing's right column and the window it opens over the board. The window has a
-switch, a week of hours painted with the pointer — an hour open, part open or closed; a press on an
-open hour closes it and every hour the pointer passes, a press on a closed one opens them — and the
-same hours as windows with exact times, each with its days. The hours are the caravan's own: the zone
-the controller names (`modelSchedules.zone`) by name, or by its offset when this browser does not know
-the name, and UTC said as not known when the controller does not know its zone (`ScheduleClock`).
-What a model is now — open until…, closed until… — is the controller's word (`modelSchedules.models`),
-never worked out on the page. Save is held back while a schedule switched on has no window; a cell's
-window says that its server is not started or stopped by the schedule yet (step 1). Save posts
-`POST /api/models/schedule` with the hours the window was opened over (`was`, issue #762) and the board is drawn from the
-answer; a refusal is said in the controller's words, and the window keeps what was edited. Where another window has painted
-this model's hours meanwhile, nothing is saved: the toast says so (`staleCopyNotSaved`) and the window shows the hours there
-are — two weeks painted over one another cannot be made one.
-
-- Owns: the window's draft (`form`) and the stroke being painted (`painting`).
-- Key exports: `ModelScheduleEditor` (`chipHtml`, `closedWord`, `open`, `html`, `click`, `change`, `press`,
-  `over`, `release`, `save`), `ScheduleClock`.
-
-## week-windows.js
-
-The browser's twin of `rust/crates/rules/src/model_schedules.rs`: a window's days and times read as minutes of the
-week (`runs`, `mask`) by the same rule, held to one table of cases with the server
-(scripts/test_week_windows.py). The week the window paints is written back as windows one way for one
-week (`fromMask`): an open stretch of a day or less is one window, overnight if it crosses midnight, a
-longer one is cut at its midnights, and stretches with the same times are one window of their days.
-
-- Owns: nothing mutable.
-- Key exports: `WeekWindows` (`runs`, `mask`, `share`, `paint`, `fromMask`, `minutes`, `hhmm`).
 
 ## pools.js
 

@@ -157,7 +157,7 @@ export class ServerLine {
     const { brokenBlockHtml, brokenText, errorBlockHtml } = this.card.errors;
     const { cellHostId, isBroken, isError, isReserved, isWarming, phase, retryWait, running } = this.card.life;
     const { cellId, picks, s } = this.card;
-    const { crash, crashChip, diskNewerChip, libraryChip, mods, schedChip, staleModelChip, staleSrcChip } = this.card.chips;
+    const { crash, crashChip, diskNewerChip, libraryChip, mods, staleModelChip, staleSrcChip } = this.card.chips;
     const { fullName, nameAttr, shownName } = this.card.label;
     const failedLine = CardFold.cellFailed(settle);
     // The line breathes while the cell answers a request, and a speed it only holds is the last one: one rule (cell-speed.js), also for the live patch.
@@ -237,7 +237,7 @@ export class ServerLine {
               del: canDelete ? `data-node-slot-del="${escapeHtml(cellId)}" data-cell-id="${escapeHtml(cellId)}"${nameAttr}` : "",
               delTitle: delWhy },
       overview: { notice: isError ? errorBlockHtml : isBroken ? brokenBlockHtml : "", facts,
-                  alerts: `${diskNewerChip}${staleModelChip}${staleSrcChip}${libraryChip}${crashChip}${memory.squeezeChip()}${schedChip}`,
+                  alerts: `${diskNewerChip}${staleModelChip}${staleSrcChip}${libraryChip}${crashChip}${memory.squeezeChip()}`,
                   slots: running ? topologyRuntimePanelHtml(topologyServerGroup(s)) : "",
                   empty: isReserved ? t("cwOverviewNoModel") : "" },
       settings: () => CELL_SETTINGS.html(cellId),

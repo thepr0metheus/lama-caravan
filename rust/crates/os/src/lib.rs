@@ -683,20 +683,6 @@ impl LocalTime {
         (!answer.is_null()).then_some(parts)
     }
 
-    /// The epoch of `minute` minutes after Monday 00:00 of the week `epoch` stands in, on the zone's clock. Wall-clock arithmetic: the C
-    /// library carries the minutes over the days, and over a clock's change.
-    pub fn epoch_of_week_minute(epoch: i64, minute: i64) -> Option<i64> {
-        let mut parts = Self::parts_of(epoch)?;
-        parts.tm_mday -= (parts.tm_wday + 6) % 7;
-        parts.tm_hour = 0;
-        parts.tm_min = i32::try_from(minute).ok()?;
-        parts.tm_sec = 0;
-        parts.tm_isdst = -1;
-        // SAFETY: the pointer is to a value owned by this frame; mktime keeps nothing.
-        let answer = unsafe { libc::mktime(&raw mut parts) };
-        (answer != -1).then_some(answer)
-    }
-
     /// `epoch` seconds on the local clock; `None` when the system cannot place them.
     pub fn of(epoch: i64) -> Option<Self> {
         let parts = Self::parts_of(epoch)?;
@@ -770,20 +756,8 @@ mod tests {
         let moment = LocalTime::of(1_781_524_800).unwrap();
         assert_eq!((moment.year, moment.month), (2026, 6));
         assert!((14..=16).contains(&moment.day), "{moment:?}");
+        assert_eq!(moment.weekday, (moment.day + 6) % 7, "the 15th is a Monday, the first day of the week: {moment:?}");
         assert!(moment.hour < 24 && moment.minute < 60 && moment.second < 60, "{moment:?}");
-    }
-
-    #[test]
-    fn a_week_s_minute_lands_on_its_own_clock() {
-        let now = 1_793_000_000;
-        let here = LocalTime::of(now).unwrap();
-        let minute = i64::from(here.weekday) * 1440 + i64::from(here.hour) * 60 + i64::from(here.minute);
-        let back = LocalTime::epoch_of_week_minute(now, minute).unwrap();
-        assert_eq!(back, now - i64::from(here.second));
-        let monday = LocalTime::of(LocalTime::epoch_of_week_minute(now, 0).unwrap()).unwrap();
-        assert_eq!((monday.weekday, monday.hour, monday.minute), (0, 0, 0));
-        let next = LocalTime::of(LocalTime::epoch_of_week_minute(now, 7 * 1440 + 90).unwrap()).unwrap();
-        assert_eq!((next.weekday, next.hour, next.minute), (0, 1, 30));
     }
 
     #[test]

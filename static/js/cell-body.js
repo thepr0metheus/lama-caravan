@@ -17,7 +17,7 @@ export class CellBody {
     } = card.make;
     const { _runnerRow, deviceChip, isCpuCell, memBadge } = card.place;
     const { cellId, named, s } = card;
-    const { chips, crashChip, diskNewerChip, libraryChip, parsed, schedChip, staleModelChip, staleSrcChip, trainedChip } = card.chips;
+    const { chips, crashChip, diskNewerChip, libraryChip, parsed, staleModelChip, staleSrcChip, trainedChip } = card.chips;
     const { detailAttrs } = card.label;
     const { isBroken, isConfiguredCell, isDeleting, isError, isNewReserved, isReserved, isStopped, isStopping, running, statusRow } = card.life;
     // The model as the engine names it, verbatim — "google/gemma-4-e4b", not a
@@ -28,7 +28,7 @@ export class CellBody {
       <div class="node-model-ident">
         <strong class="node-model-name" title="${escapeHtml(engineModelName)}"><span>${escapeHtml(engineModelName)}</span></strong>
       </div>
-      ${statusRow || `<div class="node-model-row2"><span class="model-chips">${CellChips.jobs(_runner, s.cellMeta, _scfg) || CellChips.engineJobs(engineModel)}${CellChips.runnerChip(_runner)}${memBadge}${engineModel?.params ? mbadge("size", `${CaravanIcon.html("size")} ${escapeHtml(engineModel.params)}`) : ""}${engineModel?.quant ? mbadge("quant", `${CaravanIcon.html("quant")} ${escapeHtml(engineModel.quant)}`) : ""}${running && engineModel?.contextLength ? mbadge("ctx", `${CaravanIcon.html("context-window")} ${escapeHtml(formatCtxTokens(Number(engineModel.contextLength)))}`) : ""}${schedChip}${staleSrcChip}${crashChip}</span></div>`}
+      ${statusRow || `<div class="node-model-row2"><span class="model-chips">${CellChips.jobs(_runner, s.cellMeta, _scfg) || CellChips.engineJobs(engineModel)}${CellChips.runnerChip(_runner)}${memBadge}${engineModel?.params ? mbadge("size", `${CaravanIcon.html("size")} ${escapeHtml(engineModel.params)}`) : ""}${engineModel?.quant ? mbadge("quant", `${CaravanIcon.html("quant")} ${escapeHtml(engineModel.quant)}`) : ""}${running && engineModel?.contextLength ? mbadge("ctx", `${CaravanIcon.html("context-window")} ${escapeHtml(formatCtxTokens(Number(engineModel.contextLength)))}`) : ""}${staleSrcChip}${crashChip}</span></div>`}
     </div>` : "";
     const modelBlock = s.model ? `
     <div class="node-model-block" role="button" tabindex="0"
@@ -46,14 +46,14 @@ export class CellBody {
                WHERE it computes, how MUCH it takes, then the file's own facts, and
                warnings last. Two cards of the same kind now read in the same
                order, which is what makes a board scannable at all. */""}
-      ${statusRow || (CellChips.jobs(_runner, s.cellMeta, _scfg) || deviceChip || memBadge || chips || schedChip || diskNewerChip || staleModelChip || libraryChip || crashChip ? `<div class="node-model-row2"><span class="model-chips">${CellChips.jobs(_runner, s.cellMeta, _scfg)}${CellChips.runnerChip(_runner)}${deviceChip}${memBadge}${chips}${schedChip}${diskNewerChip}${staleModelChip}${libraryChip}${crashChip}</span></div>` : "")}
+      ${statusRow || (CellChips.jobs(_runner, s.cellMeta, _scfg) || deviceChip || memBadge || chips || diskNewerChip || staleModelChip || libraryChip || crashChip ? `<div class="node-model-row2"><span class="model-chips">${CellChips.jobs(_runner, s.cellMeta, _scfg)}${CellChips.runnerChip(_runner)}${deviceChip}${memBadge}${chips}${diskNewerChip}${staleModelChip}${libraryChip}${crashChip}</span></div>` : "")}
     </div>` : "";
     const emptyCellBlock = isReserved ? `
     <div class="node-model-block node-model-block-empty">
       <div class="node-model-ident">
         ${topologyModelIcon()}
         <strong class="node-model-name"><span>${escapeHtml(cellId)}</span></strong>
-        <span class="node-reserved-tag">${escapeHtml(t("topologyReservedCellLabel"))}</span>${schedChip}
+        <span class="node-reserved-tag">${escapeHtml(t("topologyReservedCellLabel"))}</span>
       </div>
       ${statusRow}
     </div>` : "";
@@ -66,7 +66,7 @@ export class CellBody {
       <div class="node-model-ident">
         <strong class="node-model-name" title="${escapeHtml(cmdText)}"><span>${escapeHtml(cmdText || t("commandCellFallback"))}</span></strong>
       </div>
-      ${statusRow || `<div class="node-model-row2"><span class="model-chips">${CellChips.jobs("custom", s.cellMeta, _scfg)}${CellChips.runnerChip("custom")}${deviceChip}${memBadge}${_scfg.HEALTH_PATH ? mbadge("cmd", `${CaravanIcon.html("health")} ${escapeHtml(_scfg.HEALTH_PATH)}`) : ""}${schedChip}${staleSrcChip}${crashChip}</span></div>`}
+      ${statusRow || `<div class="node-model-row2"><span class="model-chips">${CellChips.jobs("custom", s.cellMeta, _scfg)}${CellChips.runnerChip("custom")}${deviceChip}${memBadge}${_scfg.HEALTH_PATH ? mbadge("cmd", `${CaravanIcon.html("health")} ${escapeHtml(_scfg.HEALTH_PATH)}`) : ""}${staleSrcChip}${crashChip}</span></div>`}
     </div>` : "";
     const vllmBlock = (isVllmCell && !s.model) ? `
     <div class="node-model-block" role="button" tabindex="0"
@@ -74,7 +74,7 @@ export class CellBody {
       <div class="node-model-ident">
         <strong class="node-model-name" title="${escapeHtml(vllmModel || vllmName)}${vllmAlias ? escapeHtml(` · served as ${vllmAlias}`) : ""}"><span>${escapeHtml(vllmName)}</span></strong>
       </div>
-      ${statusRow || `<div class="node-model-row2"><span class="model-chips">${CellChips.jobs(BoardEngines.VLLM, s.cellMeta, _scfg)}${CellChips.runnerChip(BoardEngines.VLLM)}${deviceChip}${memBadge}${vllmFmt ? mbadge("quant", `${CaravanIcon.html("quant")} ${escapeHtml(vllmFmt)}`) : ""}${s.vllmStats ? mbadge("cmd", `${CaravanIcon.html("active")} ${s.vllmStats.requestsRunning}${s.vllmStats.requestsWaiting ? ` ${CaravanIcon.html("queue")}` + s.vllmStats.requestsWaiting : ""}`, "running / queued requests") : ""}${s.vllmStats && s.vllmStats.genTps != null ? mbadge("bench", `${formatTps(s.vllmStats.genTps)} t/s`) : ""}${mbadge("cmd", `${CaravanIcon.html("health")} /v1/models`)}${_scfg.MAX_MODEL_LEN ? mbadge("ctx", `${CaravanIcon.html("context-window")} ${escapeHtml(formatCtxTokens(Number(_scfg.MAX_MODEL_LEN)))}`) : ""}${schedChip}${staleSrcChip}${crashChip}</span></div>`}
+      ${statusRow || `<div class="node-model-row2"><span class="model-chips">${CellChips.jobs(BoardEngines.VLLM, s.cellMeta, _scfg)}${CellChips.runnerChip(BoardEngines.VLLM)}${deviceChip}${memBadge}${vllmFmt ? mbadge("quant", `${CaravanIcon.html("quant")} ${escapeHtml(vllmFmt)}`) : ""}${s.vllmStats ? mbadge("cmd", `${CaravanIcon.html("active")} ${s.vllmStats.requestsRunning}${s.vllmStats.requestsWaiting ? ` ${CaravanIcon.html("queue")}` + s.vllmStats.requestsWaiting : ""}`, "running / queued requests") : ""}${s.vllmStats && s.vllmStats.genTps != null ? mbadge("bench", `${formatTps(s.vllmStats.genTps)} t/s`) : ""}${mbadge("cmd", `${CaravanIcon.html("health")} /v1/models`)}${_scfg.MAX_MODEL_LEN ? mbadge("ctx", `${CaravanIcon.html("context-window")} ${escapeHtml(formatCtxTokens(Number(_scfg.MAX_MODEL_LEN)))}`) : ""}${staleSrcChip}${crashChip}</span></div>`}
     </div>` : "";
     // A cell of a runner whose package keeps a table of models (CellName: whisper's size, Moonshine's language, NLLB's checkpoint, the voice
     // clone's engine): the row its field names, titled by the table's name and the word; its health check is the one its registry row
@@ -85,7 +85,7 @@ export class CellBody {
       <div class="node-model-ident">
         <strong class="node-model-name" title="${escapeHtml(`${named.table.name} ${named.tableWord}`)}"><span>${escapeHtml(named.tableName)}</span></strong>
       </div>
-      ${statusRow || `<div class="node-model-row2"><span class="model-chips">${CellChips.jobs(_runner, s.cellMeta, _scfg)}${CellChips.runnerChip(_runner)}${deviceChip}${memBadge}${_runnerRow.health ? mbadge("cmd", `${CaravanIcon.html("health")} ${escapeHtml(_runnerRow.health)}`) : ""}${schedChip}${staleSrcChip}${crashChip}</span></div>`}
+      ${statusRow || `<div class="node-model-row2"><span class="model-chips">${CellChips.jobs(_runner, s.cellMeta, _scfg)}${CellChips.runnerChip(_runner)}${deviceChip}${memBadge}${_runnerRow.health ? mbadge("cmd", `${CaravanIcon.html("health")} ${escapeHtml(_runnerRow.health)}`) : ""}${staleSrcChip}${crashChip}</span></div>`}
     </div>` : "";
     const bodyBlock = engineBlock || modelBlock || vllmBlock || tableBlock || commandBlock || emptyCellBlock;
     // No model/command block to host the status (e.g. a bare stopped server) —

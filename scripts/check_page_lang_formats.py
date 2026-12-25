@@ -9,10 +9,11 @@ an English page in a Russian browser the other way round: every page asked `new 
 i18n-data.js; this guard keeps it there. Any `toLocaleString(` / `toLocaleDateString(` / `toLocaleTimeString(`
 or `Intl.*Format` outside i18n-data.js is the defect back, and reds this check.
 
-A few Intl reads are TECHNICAL, not display: they probe whether the browser knows a time zone, or read a
-moment's numeric parts in a fixed locale so the code can compute with them. They write nothing to the
-page, so the page's language is not theirs to speak. Each is a line of ALLOWED with its reason; a line
-that stops being technical is a lie, so the list holds only what the code really does.
+An Intl read may be TECHNICAL, not display: it probes whether the browser knows a time zone, or reads a
+moment's numeric parts in a fixed locale so the code can compute with them. It writes nothing to the
+page, so the page's language is not its to speak. Such a read is a line of ALLOWED with its reason; a line
+that stops being technical is a lie, so the list holds only what the code really does. The page has none
+now: the last one left with the models' schedules (issue #766).
 
 The negative self-test lives in test_guards_fail.py (check_page_lang_formats): a figure or a moment put
 back on the browser's locale must turn this red.
@@ -31,13 +32,7 @@ BANNED = re.compile(r"\.toLocaleString\(|\.toLocaleDateString\(|\.toLocaleTimeSt
 
 #: Technical Intl reads, by file and the marker of the line, each with its reason. Display formatting is
 #: never allowed here — only a read that computes or probes and writes nothing to the page.
-ALLOWED = {
-    "model-schedule.js": [
-        ('new Intl.DateTimeFormat("en-US"',
-         "ScheduleClock.frame/parts: probes whether the browser knows the controller's zone, and reads a moment's numeric parts in a fixed "
-         "locale to compute the caravan's wall clock; en-US is deliberate (the weekday names feed an indexOf), nothing is written to the page"),
-    ],
-}
+ALLOWED: dict[str, list[tuple[str, str]]] = {}
 
 
 def problems(text_by_file):

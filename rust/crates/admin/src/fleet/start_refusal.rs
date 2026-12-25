@@ -5,8 +5,8 @@
 //! The record is the refusal's own answer — `{error, key, params}` as `AppError::answer` says it, the key and its params where the refusal
 //! carries them — and `at`, the controller's moment of the refusal. It lives in the assembly's slot, in the admin document, beside its
 //! config as `setProvenance` and `runs` do: it outlives a restart of the controller, and there is one per assembly, never a list. A new
-//! refusal replaces it; a run of the assembly heard to begin erases it (`AssemblyRuns::follow`) — whoever started it, the board, a
-//! schedule, the group's switch or the machine's own watchdog; and the assembly deleted takes it along. Switching the group off does not
+//! refusal replaces it; a run of the assembly heard to begin erases it (`AssemblyRuns::follow`) — whoever started it, the board, the
+//! group's switch or the machine's own watchdog; and the assembly deleted takes it along. Switching the group off does not
 //! erase it: the record says what was refused and when, and the page reads the group's state beside it.
 
 use rules::{AppError, Coerce};

@@ -1,10 +1,9 @@
 //! The reader door's bypass switch (issue #283): written only when the body names it as a boolean, so a cut cannot reset it.
 use super::*;
-use crate::cloud::schedules::ModelScheduleDesk;
 use crate::common::stale_copy::StaleCopy;
 use crate::fleet::machine_models::MachineOutputs;
 use crate::fleet::machine_rows::MachineRows;
-use crate::tests::{TestApp, TestFolder};
+use crate::tests::{TestApp, TestFolder, put_down};
 use std::collections::BTreeMap;
 use std::os::unix::fs::MetadataExt;
 use std::sync::Mutex;
@@ -29,12 +28,6 @@ fn board() -> (TestFolder, std::sync::Arc<crate::app::App>) {
     put_down(&app.paths.cloud_providers_file, &document);
     put_down(&app.paths.provider_secrets_file, &json!({"chatgpt-subscription": "key"}));
     (folder, app)
-}
-
-/// A file as it stood before the test: written past the controller.
-fn put_down(path: &std::path::Path, document: &Value) {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, document.to_string()).unwrap();
 }
 
 fn held(app: &crate::app::App) -> Value {
@@ -126,7 +119,7 @@ fn sorted_as(step: usize) -> [&'static str; 3] {
     [["r1", "r2", "r3"], ["r3", "r1", "r2"], ["r2", "r3", "r1"]][step % 3]
 }
 
-/// The second hand's edit `step` of `eco` and its models, and whether the file holds it: a row more, a name, a level, a schedule.
+/// The second hand's edit `step` of `eco` and its models, and whether the file holds it: a row more, a name, a level, a model's jobs.
 fn second_hand(app: &crate::app::App, step: usize) -> bool {
     let (desk, model) = (PoolDesk::of(app), format!("m{step}"));
     match step % 4 {
@@ -145,10 +138,8 @@ fn second_hand(app: &crate::app::App, step: usize) -> bool {
             desk.model_levels()["set"]["sub"][&model]["switchAt"]["18000"] == json!(pct)
         }
         _ => {
-            let schedule = json!({"enabled": true, "windows": [{"days": [], "from": "09:00", "to": "18:00"}]});
-            let key = format!("acc:key/{model}");
-            ModelScheduleDesk::of(app).set(&json!(key), &schedule, None).unwrap();
-            held(app)["schedules"].get(&key).is_some()
+            desk.set_jobs("key", Some(&json!(model)), Some(&json!(["tts"]))).unwrap();
+            held(app)["modelJobs"]["key"][&model] == json!(["tts"])
         }
     }
 }
@@ -232,8 +223,6 @@ fn an_edit_that_changes_nothing_writes_nothing_and_a_report_with_nothing_new_kee
         desk.set_jobs("key", Some(&two), Some(&json!(["llm"]))).unwrap();
         desk.add_model("key", Some(&two)).unwrap();
         desk.set_reader(&json!({"reader": null})).unwrap();
-        let schedule = json!({"enabled": true, "windows": [{"days": [], "from": "09:00", "to": "18:00"}]});
-        ModelScheduleDesk::of(&app).set(&json!("acc:key/two"), &schedule, None).unwrap();
         MachineRows::of(&app).heard(&serving("one"), &serving(served), &[serving(served)]).unwrap();
     };
     every_edit("one");
@@ -332,7 +321,7 @@ fn of_two_pools_deleted_at_once_each_onto_the_other_one_stays_with_the_cables() 
     }
 }
 
-// What a page was shown (issue #762): a save made from an older pool, order or schedule than the stored one is refused, and says so.
+// What a page was shown (issue #762): a save made from an older pool or order than the stored one is refused, and says so.
 
 /// The version of pool `id` as the board says it.
 fn shown(app: &crate::app::App, id: &str) -> Value {
@@ -451,27 +440,62 @@ fn an_order_is_made_from_the_order_the_page_drew() {
     assert!(!StaleCopy::is(&refusal) && refusal.status == 409, "negative: a list that is not the pools is refused as before");
 }
 
+// A file of a release before #766: the hours its models were open in stand under `schedules`. Nobody reads them now, and every edit of the
+// file is what it is over a file without them.
+
 #[test]
-fn a_schedule_is_painted_over_the_hours_the_page_drew() {
-    let folder = TestFolder::new("pools-stale-schedule");
+fn an_account_is_renamed_and_deleted_over_a_file_of_before_as_over_any_other() {
+    let folder = TestFolder::new("pools-file-of-before");
     let app = two_pools(&folder);
-    let hours = |from: &str, on: bool| json!({"enabled": on, "windows": [{"days": [], "from": from, "to": "18:00"}]});
-    let set = |schedule: Value, was: Option<&Value>| ModelScheduleDesk::of(&app).set(&json!("acc:key/two"), &schedule, was);
-    set(hours("09:00", true), Some(&Value::Null)).unwrap();
-    // What the board says of a schedule has more in it than the schedule: whether the model is open now, and until when.
-    let shown = || ModelScheduleDesk::of(&app).state()["models"]["acc:key/two"].clone();
-    let seen = shown();
-    set(hours("10:00", true), Some(&seen)).unwrap();
-    let before = look(&app);
-    for old in [&seen, &Value::Null] {
-        let refusal = set(hours("11:00", true), Some(old)).unwrap_err();
-        assert!(StaleCopy::is(&refusal), "{refusal:?}");
-        assert!(refusal.message.starts_with("the hours of acc:key/two changed since"), "{}", refusal.message);
+    let mut document = held(&app);
+    let of_both = |said: Value| json!({"key": said, "sub": said});
+    document["levels"] = of_both(json!({"two": {"stopAt": {"18000": 20}, "switchAt": {"18000": 30}}}));
+    document["addedModels"] = of_both(json!(["two"]));
+    document["modelJobs"] = of_both(json!({"two": ["llm"]}));
+    let sub_s = json!({"id": "r2", "accountId": "sub", "model": "two", "enabled": true});
+    document["pools"][1]["steps"].as_array_mut().unwrap().push(sub_s);
+    put_down(&app.paths.cloud_providers_file, &document);
+    let the_same_names = || {
+        for (id, name) in [("std", "Std"), ("eco", "Eco")] {
+            PoolDesk::of(&app).save_pool(&json!({"id": id, "name": name}), None).unwrap();
+        }
+    };
+    // The pools as a save lays them out, so that what is compared below is what the schedules do and nothing else.
+    the_same_names();
+    let document = held(&app);
+    let shut = json!({"enabled": true, "windows": [{"days": [], "from": "09:00", "to": "18:00"}]});
+    let mut before = document.clone();
+    for key in
+        ["acc:key/two".to_string(), "acc:sub/two".to_string(), format!("out:{}", MachineOutputs::output_id("alpha", "one"))]
+    {
+        before["schedules"][key] = shut.clone();
     }
-    assert!(look(&app) == before, "a refusal writes nothing");
-    set(hours("11:00", false), None).unwrap();
-    assert_eq!(shown()["windows"][0]["from"], json!("11:00"), "a script that names no hours of before is obeyed");
-    // One that was never there and one switched off with no hours say the same.
-    set(json!({"enabled": false, "windows": []}), Some(&shown())).unwrap();
-    set(hours("12:00", true), Some(&Value::Null)).unwrap();
+    put_down(&app.paths.cloud_providers_file, &before);
+    let kept = ["pools", "levels", "addedModels", "modelJobs"];
+    let said = |file: &Value| kept.map(|key| file[key].clone());
+
+    // A save that changes nothing writes nothing: the file of before stays to the byte.
+    let as_it_was = look(&app);
+    the_same_names();
+    assert!(look(&app) == as_it_was, "the file of before is not rewritten for its schedules' sake");
+
+    CloudData::of(&app).upsert_account(&json!({"id": "key", "name": "Key 2"}), 1_800_000_000).unwrap();
+    let renamed = held(&app);
+    let names: Vec<&Value> = renamed["accounts"].as_array().unwrap().iter().map(|account| &account["name"]).collect();
+    assert_eq!(names, [&json!("Sub"), &json!("Key 2")]);
+    assert_eq!(said(&renamed), said(&document), "a renamed account keeps its rows and what is said of its models");
+    assert_eq!(renamed.get("schedules"), None, "and the file written has no schedules");
+
+    put_down(&app.paths.cloud_providers_file, &before);
+    PoolDesk::of(&app).remove_account("key").unwrap();
+    let left = held(&app);
+    let ids_of = |rows: &Value| rows.as_array().unwrap().iter().map(|row| row["id"].clone()).collect::<Vec<_>>();
+    assert_eq!(ids_of(&left["accounts"]), [json!("sub")]);
+    assert_eq!(ids_of(&left["pools"][0]["steps"]), [json!("r1")], "its rows go from every pool, the machine's row stays");
+    assert_eq!(left["pools"][1]["steps"], json!([document["pools"][1]["steps"][1]]), "and so does another account's");
+    let only_sub_s = |key: &str| json!({"sub": document[key]["sub"]});
+    for key in ["levels", "addedModels", "modelJobs"] {
+        assert_eq!(left[key], only_sub_s(key), "{key}: what was said of its models goes, of another account's stays");
+    }
+    assert_eq!(left.get("schedules"), None, "and the file written has no schedules");
 }

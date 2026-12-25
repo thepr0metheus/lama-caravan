@@ -1,4 +1,4 @@
-//! Routing's pools, the providers on the board, the model's clock.
+//! Routing's pools and the providers on the board.
 
 use super::asked::Asked;
 use crate::app::App;
@@ -7,7 +7,6 @@ use crate::cloud::data::CloudData;
 use crate::cloud::entry_move::EntryMove;
 use crate::cloud::pools::PoolDesk;
 use crate::cloud::refs::CloudModelRefs;
-use crate::cloud::schedules::ModelScheduleDesk;
 use crate::proxies::config::ProxiesConfig;
 use crate::web::{Exchange, Routes};
 use rules::{AppError, Coerce};
@@ -21,7 +20,6 @@ impl PoolRoutes {
     pub const ROUTES: Routes = Routes {
         get: &[("/api/pools/refs", Self::refs)],
         post: &[
-            ("/api/models/schedule", Self::model_schedule),
             ("/api/pools/level", Self::level),
             ("/api/pools/model-jobs", Self::model_jobs),
             ("/api/pools/create", Self::create),
@@ -53,16 +51,6 @@ impl PoolRoutes {
         let clients = cloud.board_names(&cloud.load()).callers(routes, &pool_id);
         h.ok(&json!({"ok": true, "refs": refs.of(&pool_id), "held": refs.held(&pool_id), "clients": clients}));
         Ok(())
-    }
-
-    fn model_schedule(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        let key = body.get("model").cloned().unwrap_or(Value::Null);
-        let schedule = body.get("schedule").unwrap_or(&Value::Null);
-        let saved = ModelScheduleDesk::of(app).set(&key, schedule, body.get("was"));
-        let Some(said) = Asked::saved_or_stale(app, h, saved)? else {
-            return Ok(());
-        };
-        Asked::send_with_board(app, h, json!({"ok": true, "model": key, "schedule": said}))
     }
 
     fn level(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
@@ -233,9 +221,7 @@ mod tests {
             topology["pools"].as_array().unwrap().iter().map(|pool| pool["id"].clone()).collect()
         };
         let turned = |topology: &Value| order(topology).into_iter().rev().collect::<Vec<_>>();
-        let hours = |from: &str| json!({"enabled": true, "windows": [{"days": [], "from": from, "to": "18:00"}]});
-        let painted = |topology: &Value| topology["modelSchedules"]["models"]["acc:key/one"].clone();
-        let edits: [Door<'_>; 5] = [
+        let edits: [Door<'_>; 4] = [
             ("/api/pools/save", &|seen| json!({"pool": {"id": "std", "name": "Std 2"}, "revision": std_of(seen)["revision"]})),
             (
                 "/api/pools/connect-row",
@@ -243,14 +229,12 @@ mod tests {
             ),
             ("/api/pools/remove-step", &|seen| json!({"poolId": "std", "stepId": "r2", "revision": std_of(seen)["revision"]})),
             ("/api/pools/order", &|seen| json!({"ids": turned(seen), "was": order(seen)})),
-            ("/api/models/schedule", &|seen| json!({"model": "acc:key/one", "schedule": hours("09:00"), "was": painted(seen)})),
         ];
         for (at, (door, body)) in edits.into_iter().enumerate() {
             let old = Asked::board(&app).unwrap();
             // Another window meanwhile, with no version said, as a script says none.
             ask("/api/pools/save", json!({"pool": {"id": "std", "contextLength": 8192 + at}}));
             ask("/api/pools/order", json!({"ids": turned(&old)}));
-            ask("/api/models/schedule", json!({"model": "acc:key/one", "schedule": hours(&format!("1{at}:00"))}));
             let (status, said) = ask(door, body(&old));
             assert_eq!((status, &said["stale"]), (409, &json!(true)), "{door}: {}", said["error"]);
             assert_eq!(
@@ -268,6 +252,5 @@ mod tests {
             (&json!("Std 2"), vec![&json!("four")]),
             "every edit made again is in the file"
         );
-        assert_eq!(painted(&last)["windows"][0]["from"], json!("09:00"));
     }
 }

@@ -51,8 +51,6 @@ export class RowPhrase {
     if (step.open) return RowPhrase.passed(t("poolNotConnected"));
     if (reading.silent) return t("pbSayMute");
     if (step.gone) return RowPhrase.passed(t(step.cloud ? "pbWhyAccountGone" : "pbWhyCellGone"));
-    const shut = reading.shut(step.key);
-    if (shut) return RowPhrase.passed(shut);
     if (step.row.enabled === false) return RowPhrase.passed(t("pbWhyDisabled"));
     return step.cloud ? this.account : this.model;
   }

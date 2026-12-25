@@ -6,7 +6,6 @@ use super::machine_models::MachineOutputs;
 use super::server_cells::ServerCells;
 use crate::app::App;
 use crate::cloud::data::CloudData;
-use crate::common::cloud_file::{ModelKey, ModelSchedules};
 use os::LocalTime;
 use plumbing::log::Log;
 use rules::{AppError, CellId, Coerce, PyRepr};
@@ -16,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The cells of each model a machine lists, by name: their ids.
 pub type Listed = BTreeMap<String, Vec<String>>;
 
-/// The rows of the pools, and the schedules, that name a machine's cells, re-cabled to its models.
+/// The rows of the pools that name a machine's cells, re-cabled to its models.
 pub struct MachineRows<'app> {
     app: &'app App,
 }
@@ -159,12 +158,6 @@ impl<'app> MachineRows<'app> {
                 named.insert(Coerce::text(step.get("output")));
             }
         }
-        let stored = ModelSchedules::new(data).stored();
-        for key in stored.as_object().into_iter().flatten().map(|(key, _)| key) {
-            if let Some(output) = key.strip_prefix(ModelKey::OUTPUT) {
-                named.insert(output.to_string());
-            }
-        }
         let (mut mapping, mut labels) = (BTreeMap::new(), BTreeMap::new());
         for output in named {
             let Some(found) = Self::is_cell_output(&output).and_then(|cell| owners.get(&cell)) else {
@@ -186,7 +179,7 @@ impl<'app> MachineRows<'app> {
         (mapping, labels)
     }
 
-    /// Each row and each schedule `mapping` names, under its new name; what changed.
+    /// Each row `mapping` names, under its new name; what changed.
     fn apply(data: &mut Value, mapping: &BTreeMap<String, String>) -> Vec<(String, String, String)> {
         let mut changes = Vec::new();
         for pool in data.get_mut("pools").and_then(Value::as_array_mut).into_iter().flatten() {
@@ -198,27 +191,11 @@ impl<'app> MachineRows<'app> {
                 changes.push((shown.clone(), old, new));
             }
         }
-        let mut schedules = ModelSchedules::new(data);
-        let mut moved = false;
-        for (old, new) in mapping {
-            if schedules.of(&ModelKey::output(old)).is_none() {
-                continue;
-            }
-            if schedules.of(&ModelKey::output(new)).is_some() {
-                Log::line(&format!("[machine-rows] the schedule of {old} stays: {new} has one"));
-                continue;
-            }
-            moved = schedules.follow(old, new) || moved;
-        }
-        if moved {
-            Coerce::put(data, "schedules", schedules.stored());
-            changes.push((String::new(), "schedules".to_string(), String::new()));
-        }
         changes
     }
 
     /// One change of the file: what `follow` names, then every cell a machine lists a model of. The copy beside it is made only when a row
-    /// or a schedule moved: a report that brings nothing new writes nothing.
+    /// moved: a report that brings nothing new writes nothing.
     pub fn run(
         &self,
         hosts: &[Value],
@@ -236,13 +213,8 @@ impl<'app> MachineRows<'app> {
             Ok((changes, labels))
         })?;
         for (pool, old, new) in &changes {
-            let said = if pool.is_empty() {
-                "schedules moved with their cells' models".to_string()
-            } else {
-                let label = labels.get(new).map_or_else(String::new, |label| format!(" ({label})"));
-                format!("pool {}: {old} → {new}{label}", PyRepr::of(pool))
-            };
-            Log::line(&format!("[machine-rows] {why}: {said}"));
+            let label = labels.get(new).map_or_else(String::new, |label| format!(" ({label})"));
+            Log::line(&format!("[machine-rows] {why}: pool {}: {old} → {new}{label}", PyRepr::of(pool)));
         }
         Ok(changes)
     }
@@ -304,6 +276,7 @@ impl<'app> MachineRows<'app> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::{TestApp, TestFolder, put_down};
 
     fn host() -> Value {
         json!({"id": "h", "agentUrl": "http://a:1", "entryModels": [
@@ -354,5 +327,71 @@ mod tests {
         let moved = MachineRows::recable(&mut pool, &mapping);
         assert_eq!(moved, [("srv:5".to_string(), "mm:x".to_string())]);
         assert_eq!(pool["steps"], json!([{"id": "a", "output": "mm:x", "enabled": true}, {"id": "c", "output": "srv:6"}]));
+    }
+
+    /// The machine `h` with these models, each of one cell at a port: name, cell, port.
+    fn serving(models: &[(&str, &str, i64)]) -> Value {
+        let listed: Vec<Value> =
+            models.iter().map(|(name, cell, port)| json!({"id": name, "copies": [{"id": cell, "port": port}]})).collect();
+        json!({"id": "h", "agentUrl": "http://a:1", "entryModels": listed})
+    }
+
+    /// The outputs of the rows of the only pool, as the file holds them.
+    fn cabled(app: &App) -> Vec<Value> {
+        let steps = CloudData::of(app).load()["pools"][0]["steps"].clone();
+        steps.as_array().unwrap().iter().map(|step| step["output"].clone()).collect()
+    }
+
+    /// The copies kept beside the pools' file.
+    fn copies(app: &App) -> usize {
+        let folder = app.paths.cloud_providers_file.parent().unwrap();
+        let names = std::fs::read_dir(folder).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned());
+        names.filter(|name| name.contains(MachineRows::BACKUP)).count()
+    }
+
+    #[test]
+    fn a_row_follows_its_cell_to_another_port_and_to_another_name() {
+        let folder = TestFolder::new("machine-rows-follow");
+        let app = TestApp::over(&folder.path, &[]);
+        let mm = |name: &str| json!(MachineOutputs::output_id("h", name));
+        let steps =
+            json!([{"id": "r1", "output": mm("one"), "enabled": true}, {"id": "r2", "output": "srv:22001", "enabled": true}]);
+        put_down(&app.paths.cloud_providers_file, &json!({"accounts": [], "pools": [{"id": "p", "steps": steps}]}));
+        let heard = |was: &[(&str, &str, i64)], now: &[(&str, &str, i64)]| {
+            let report = serving(now);
+            MachineRows::of(&app).heard(&serving(was), &report, std::slice::from_ref(&report)).unwrap()
+        };
+        let (at_first, moved) =
+            ([("one", "c5a", 22005), ("two", "c22001", 22001)], [("one", "c5a", 22009), ("two", "c22001", 22010)]);
+        // Both cells hold other ports now: a row names the model, and one of before that named a port finds the cell it was.
+        heard(&at_first, &moved);
+        assert_eq!(cabled(&app), [mm("one"), mm("two")]);
+        assert_eq!(copies(&app), 1);
+        assert_eq!(heard(&moved, &at_first), [], "a port alone moves no row");
+        assert_eq!((cabled(&app), copies(&app)), (vec![mm("one"), mm("two")], 1));
+        heard(&at_first, &[("uno", "c5a", 22005), ("two", "c22001", 22001)]);
+        assert_eq!(cabled(&app), [mm("uno"), mm("two")], "a model under another name takes its row along");
+    }
+
+    #[test]
+    fn the_schedules_of_a_file_of_before_move_nothing_and_keep_no_copy() {
+        let folder = TestFolder::new("machine-rows-file-of-before");
+        let app = TestApp::over(&folder.path, &[]);
+        let hours = json!({"enabled": true, "windows": []});
+        // No row names the machine: only the hours of its models do, by the model and by a port.
+        let mut schedules = serde_json::Map::new();
+        for output in [MachineOutputs::output_id("h", "one"), "srv:22001".to_string()] {
+            schedules.insert(format!("out:{output}"), hours.clone());
+        }
+        let file = json!({"accounts": [], "pools": [{"id": "p", "steps": [{"id": "r1"}]}], "schedules": schedules});
+        put_down(&app.paths.cloud_providers_file, &file);
+        let (was, now) = (
+            serving(&[("one", "c5a", 22005), ("two", "c22001", 22001)]),
+            serving(&[("uno", "c5a", 22005), ("two", "c22001", 22001)]),
+        );
+        assert_eq!(MachineRows::of(&app).heard(&was, &now, std::slice::from_ref(&now)).unwrap(), []);
+        let stands = std::fs::read_to_string(&app.paths.cloud_providers_file).unwrap();
+        assert_eq!(stands, file.to_string(), "the file stays to the byte");
+        assert_eq!(copies(&app), 0);
     }
 }

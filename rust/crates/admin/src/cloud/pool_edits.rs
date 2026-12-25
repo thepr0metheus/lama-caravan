@@ -3,7 +3,7 @@
 use super::data::CloudData;
 use super::pools::PoolDesk;
 use super::refs::CloudModelRefs;
-use crate::common::cloud_file::{AccountModelJobs, AddedModels, ModelLevels, ModelSchedules, UsageLevels};
+use crate::common::cloud_file::{AccountModelJobs, AddedModels, ModelLevels, UsageLevels};
 use crate::common::cloud_pools::CloudPools;
 use crate::common::cloud_sources::CloudSources;
 use crate::common::stale_copy::StaleCopy;

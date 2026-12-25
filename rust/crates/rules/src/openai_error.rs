@@ -240,29 +240,6 @@ impl OpenAiError {
         }
     }
 
-    /// `OpenAIError.closed`: every row of the model is closed by its schedule. `opens` is that time in the caravan's zone with its offset,
-    /// "" when no window opens.
-    pub fn closed(model: &str, opens: &str, retry_after: u64) -> Self {
-        if opens.is_empty() {
-            return Self::coded(
-                503,
-                format!("The model `{model}` is closed by its schedule, and no window of it opens."),
-                "model_unavailable",
-            );
-        }
-        Self {
-            retry_after: Some(retry_after),
-            ..Self::coded(
-                503,
-                format!(
-                    "The model `{model}` is closed by its schedule until {opens}. Try again in {}.",
-                    Self::duration(retry_after)
-                ),
-                "model_unavailable",
-            )
-        }
-    }
-
     /// `seconds` in words a person reads at a glance: 45 s, 12 min, 3 h 20 min.
     pub fn duration(seconds: u64) -> String {
         let seconds = seconds.max(1);

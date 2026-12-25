@@ -1,7 +1,7 @@
 //! The last set a cell was launched from (issue #205, the owner's variant B of 2026-11-20): the cell record's metadata beside
 //! its config — `{id, name, takenAt}` — never a launch field. A config's fields are what the engine runs: the command, the ENV
 //! and the assembly rule (`contract/assembly.json`) read them, and a mark among them would be a setting — two saves of one
-//! assembly from two sets would read as two assemblies. Beside the config, as `cacheModels` and `schedule` are, it is none of
+//! assembly from two sets would read as two assemblies. Beside the config, as `cacheModels` and `note` are, it is none of
 //! those: it names where the launch was taken from, and nothing runs with it.
 //!
 //! Only the last set is kept (the owner's word): a launch from another set overwrites the mark; a launch not from a set keeps

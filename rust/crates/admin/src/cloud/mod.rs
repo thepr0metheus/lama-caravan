@@ -20,7 +20,6 @@ pub mod pricing;
 pub mod refs;
 pub mod reports;
 pub mod resets;
-pub mod schedules;
 pub mod spend;
 pub mod subscription;
 pub mod upstream_errors;

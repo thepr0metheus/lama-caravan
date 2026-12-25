@@ -56,9 +56,6 @@ export class PoolCards {
     output_missing: ["poolOutputMissing", "missing"],
     not_connected: ["poolNotConnected", "open"],
     tried: ["poolTried", "reserve"],
-    // A row of a model its schedule closes now (model-schedule.js): Routing says until when
-    // from the controller's word of the moment; this is the proxy's, for a page without it.
-    closed: ["poolClosed", "closed"],
   };
 
 

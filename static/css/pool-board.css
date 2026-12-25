@@ -260,10 +260,10 @@
 /* Models, as the mockup the owner approved draws them (2026-10-14: "you made the right part so well — I do not see it carried
    over to the Models column"): a card is a head — the name, and at the right what it says of itself —, for a subscription one
    line of meters (usage-stats.js, subscriptionMetersHtml), and a line of 24px for each model, set 8px in from the card's edge with
-   its socket on the edge. What is news stands on the line; the tools — the ＋ in the head, a model's ✕ and handle, its ⏱ while it
-   has no schedule — are quiet until the card or the line is pointed at. The ＋ and the handle have room of their own (the head's
-   free middle, the line's padding); the ⏱ and the ✕ take theirs at the left of the line's marks, which stay where they are: at
-   rest a long name keeps the room they would have held. */
+   its socket on the edge. What is news stands on the line; the tools — the ＋ in the head, a model's ✕ and handle — are quiet until
+   the card or the line is pointed at. The ＋ and the handle have room of their own (the head's free middle, the line's padding);
+   the ✕ takes its own at the left of the line's marks, which stay where they are: at rest a long name keeps the room it would
+   have held. */
 .pb-src { padding: 12px 12px 8px; }
 .pb-src-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 20px; margin: 0 0 8px; }
 .pb-src-head b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; }
@@ -372,49 +372,6 @@
 /* Beside a row the cable is carried to (issue #43): a line at the edge the new row would stand. */
 .pb .pb-row.pb-drop-before { box-shadow: inset 0 2px 0 var(--accent); }
 .pb .pb-row.pb-drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
-
-/* A model's ⏱ (model-schedule.js): a chip like the others while it has a schedule that is on — open (green) or closed now (amber), with
-   its time —; while it has none, or one switched off, the model is open at any time and the ⏱ is a tool: quiet until the row is pointed at. */
-.pb .pb-sched {
-  flex: none; min-height: 0; height: 18px; padding: 0 7px; border: 0; border-radius: 9px; background: color-mix(in srgb, var(--line) 55%, var(--panel));
-  color: var(--muted); font-size: 10.5px; line-height: 18px; white-space: nowrap; cursor: pointer;
-}
-.pb .pb-sched.none, .pb .pb-sched.off { width: 0; margin-left: -6px; padding: 0; overflow: hidden; background: transparent; opacity: 0; }
-.pb-model:hover .pb-sched, .pb-model:focus-within .pb-sched, .pb .pb-sched:focus-visible { width: auto; margin-left: 0; padding: 0 4px; opacity: 1; }
-@media (hover: none) { .pb .pb-sched { width: auto; margin-left: 0; padding: 0 4px; opacity: 1; } }
-.pb .pb-sched.open { background: color-mix(in srgb, var(--good, #22c55e) 14%, transparent); color: var(--good, #22c55e); }
-.pb .pb-sched.closed { background: color-mix(in srgb, var(--warn, #f59e0b) 14%, transparent); color: var(--warn, #f59e0b); }
-
-/* The schedule's window: a week of hours painted with the pointer, and the same hours as windows. */
-.ms-box { width: min(820px, 100%); }
-.ms-switch { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; font-weight: 600; }
-.ms-zone, .ms-hint, .ms-note, .ms-empty { margin: 4px 0; color: var(--muted); }
-.ms-now { margin: 4px 0; color: var(--text); }
-.ms-zone.bad, .ms-note.bad { color: var(--bad); }
-.ms-grid { display: grid; grid-template-columns: 36px repeat(24, minmax(12px, 1fr)); gap: 2px; margin: 8px 0 4px; user-select: none; touch-action: none; }
-.ms-grid.off { opacity: .5; }
-.ms-hour { font-size: 9px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
-.ms-day { align-self: center; font-size: 11px; color: var(--muted); }
-.ms-cell { height: 18px; border-radius: 3px; background: color-mix(in srgb, var(--line) 55%, transparent); cursor: pointer; }
-.ms-cell.full { background: var(--accent); }
-.ms-cell.part { background: linear-gradient(90deg, var(--accent) 50%, color-mix(in srgb, var(--line) 55%, transparent) 50%); }
-.ms-cell.now { box-shadow: inset 0 0 0 2px var(--warn, #f59e0b); }
-.ms-windows { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.ms-window { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.ms-days { display: flex; flex-wrap: wrap; gap: 2px; }
-.pb .ms-daybtn {
-  min-height: 0; height: 24px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: none;
-  color: var(--muted); font-size: 11px; cursor: pointer;
-}
-.pb .ms-daybtn.on { color: var(--text); background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
-.pb .ms-time { min-height: 0; height: 28px; width: 96px; padding: 0 6px; font-size: 12px; }
-.pb .ms-add { margin: 6px 0 0; }
-.pb .ms-save:disabled { opacity: .5; cursor: not-allowed; }
-.ms-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-@media (max-width: 640px) {
-  .ms-grid { grid-template-columns: 28px repeat(24, minmax(8px, 1fr)); }
-  .ms-hour { font-size: 8px; }
-}
 
 /* ── 1.3.503: where the cables go (the owner, 2026-10-12) ─────────────────────────────────────── */
 

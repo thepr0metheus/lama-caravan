@@ -118,7 +118,7 @@ export class ModelPanel {
 
   // ── the facts, each `[its name's key, markup, class]` ───────────────
 
-  get facts() { return [this.card, this.memory, this.load, this.beside, this.shut, this.yields].filter(Boolean); }
+  get facts() { return [this.card, this.memory, this.load, this.beside, this.yields].filter(Boolean); }
 
   get card() {
     const { cards, group, state } = this;
@@ -148,11 +148,6 @@ export class ModelPanel {
     if (!cards.length || !ModelPanel.COMES.includes(look)) return null;
     const there = machine.outs.filter((out) => out !== this.out && reading.state(out).stands && reading.room(out).cards.some((card) => mine.includes(card)));
     return [cards.length > 1 ? "pbFactOnMany" : "pbFactOn", there.map((out) => `<bdi dir="ltr">${escapeHtml(reading.cells.name(out))}</bdi>`).join(", ") || escapeHtml(t("pbFactNobody")), "names"];
-  }
-
-  get shut() {
-    const words = this.reading.shut(PoolParts.key({ output: this.out.id }));
-    return words ? ["pbFactShut", escapeHtml(words)] : null;
   }
 
   /** When a live model of a group gives its card up: the group's own two figures, once there is somebody to give it to. */

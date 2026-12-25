@@ -4,7 +4,6 @@
 use super::machine_rows::MachineRows;
 use crate::app::App;
 use crate::cloud::data::CloudData;
-use crate::common::cloud_file::{ModelKey, ModelSchedules};
 use crate::store::topology::Topology;
 use plumbing::log::Log;
 use rules::{AppError, Coerce};
@@ -59,48 +58,25 @@ impl<'app> CellOutputs<'app> {
         changed
     }
 
-    /// One change of the cloud file: the rows and the schedules together.
-    fn cloud(
-        &self,
-        rename: Rename<'_>,
-        schedules_change: &dyn Fn(&mut ModelSchedules) -> bool,
-    ) -> Result<(Vec<String>, bool), AppError> {
-        CloudData::of(self.app).change(|data| {
-            let pools = Self::rows(data, rename);
-            let mut schedules = ModelSchedules::new(data);
-            let changed = schedules_change(&mut schedules);
-            if !pools.is_empty() || changed {
-                Coerce::put(data, "schedules", schedules.stored());
-            }
-            Ok((pools, changed))
-        })
-    }
-
     /// Each file followed on its own, one after the other and never one inside the other: a failure of one is said, and the other still
     /// follows.
-    fn follow(
-        &self,
-        what: &str,
-        routers: &dyn Fn() -> Result<bool, AppError>,
-        rename: Rename<'_>,
-        schedules: &dyn Fn(&mut ModelSchedules) -> bool,
-    ) -> Value {
+    fn follow(&self, what: &str, routers: &dyn Fn() -> Result<bool, AppError>, rename: Rename<'_>) -> Value {
         let mut failures = Vec::new();
         let routers_moved = routers().unwrap_or_else(|error| {
             failures.push(format!("routers: {}", error.message));
             false
         });
-        let (pools, schedule) = self.cloud(rename, schedules).unwrap_or_else(|error| {
-            failures.push(format!("pools and schedules: {}", error.message));
-            (Vec::new(), false)
+        let pools = CloudData::of(self.app).change(|data| Ok(Self::rows(data, rename))).unwrap_or_else(|error| {
+            failures.push(format!("pools: {}", error.message));
+            Vec::new()
         });
         for failure in &failures {
             Log::line(&format!("[cell-outputs] {what}: did not follow — {failure}"));
         }
-        json!({"routers": routers_moved, "pools": pools, "schedule": schedule, "notFollowed": failures})
+        json!({"routers": routers_moved, "pools": pools, "notFollowed": failures})
     }
 
-    /// Cell `id` of machine `host_id` was deleted: with its model's only copy the model's cable goes from the pools and schedules.
+    /// Cell `id` of machine `host_id` was deleted: with its model's only copy the model's cable goes from the pools.
     pub fn dropped(&self, id: &str, host_id: Option<&str>) -> Value {
         let mut gone = Vec::new();
         if let Some(host_id) = host_id.filter(|host_id| !host_id.is_empty()) {
@@ -110,23 +86,18 @@ impl<'app> CellOutputs<'app> {
             }
         }
         if gone.is_empty() {
-            return json!({"routers": false, "pools": [], "schedule": false, "notFollowed": []});
+            return json!({"routers": false, "pools": [], "notFollowed": []});
         }
         let rename = |output: &str| if gone.iter().any(|name| name == output) { None } else { Some(output.to_string()) };
-        let schedules = |kept: &mut ModelSchedules| {
-            let mut changed = false;
-            for name in &gone {
-                changed = kept.forget(&ModelKey::output(name)) || changed;
-            }
-            changed
-        };
-        self.follow(&format!("{} deleted", gone.join(", ")), &|| Ok(false), &rename, &schedules)
+        self.follow(&format!("{} deleted", gone.join(", ")), &|| Ok(false), &rename)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fleet::machine_models::MachineOutputs;
+    use crate::tests::{TestApp, TestFolder, put_down};
 
     #[test]
     fn a_row_follows_its_cell_or_loses_its_cable() {
@@ -144,5 +115,34 @@ mod tests {
         assert_eq!(data["pools"][0]["steps"][0]["output"], "mm:z");
         assert_eq!(data["pools"][0]["steps"][1], json!({"id": "b"}));
         assert_eq!(data["pools"][1]["steps"][0]["output"], "mm:c");
+    }
+
+    #[test]
+    fn a_deleted_cell_takes_the_cable_of_the_model_it_alone_served() {
+        let folder = TestFolder::new("cell-outputs-dropped");
+        let app = TestApp::over(&folder.path, &[]);
+        let copy = |id: &str| json!({"id": id, "port": null});
+        let models = json!([{"id": "one", "copies": [copy("c1")]}, {"id": "two", "copies": [copy("c2"), copy("c3")]}]);
+        app.admin.change(|doc| {
+            Topology::of(doc)
+                .hosts()
+                .insert("h".to_string(), json!({"id": "h", "agentUrl": "http://a:1", "entryModels": models}));
+        });
+        let mm = |name: &str| MachineOutputs::output_id("h", name);
+        let row = |id: &str, name: &str| json!({"id": id, "output": mm(name), "enabled": true});
+        // The hours the model was open in, as a release before #766 kept them: they go with nothing and stop nothing.
+        let mut file =
+            json!({"accounts": [], "pools": [{"id": "p", "name": "P", "steps": [row("r1", "one"), row("r2", "two")]}]});
+        file["schedules"][format!("out:{}", mm("one"))] = json!({"enabled": true, "windows": []});
+        put_down(&app.paths.cloud_providers_file, &file);
+        let dropped = |id: &str| CellOutputs::of(&app).dropped(id, Some("h"));
+        assert_eq!(
+            dropped("c2"),
+            json!({"routers": false, "pools": [], "notFollowed": []}),
+            "another copy still serves the model"
+        );
+        assert_eq!(dropped("c1"), json!({"routers": false, "pools": ["P"], "notFollowed": []}));
+        let steps = CloudData::of(&app).load()["pools"][0]["steps"].clone();
+        assert_eq!(steps, json!([{"id": "r1", "enabled": true}, row("r2", "two")]));
     }
 }

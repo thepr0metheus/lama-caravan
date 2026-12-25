@@ -91,7 +91,6 @@ class Editor:
         'id="tr-llamaFields"': "поля llama.cpp",
         'id="tr-dynamicFields"': "вкладки движка",
         'id="tr-cacheModels"': "кэш модели на диске",
-        'id="tr-schedulePanel"': "расписание",
         'id="tr-backups"': "бэкапы",
         'id="tr-cacheList"': "список кэша моделей",
         'id="tr-purgeCache"': "чистка кэша моделей",

@@ -81,9 +81,6 @@ One client, drawn on `/routing` — the same graph serves a port of the older ki
 ```
 
 Nodes used: **queue** (admission + priorities), **schedule** (time windows),
-and since v1.1 the cells themselves can carry start/stop windows (the cell
-editor's Schedule panel) — so the night model literally turns itself on.
-Also:
 **request-size** fork, **failover** spill. Every edit hot-reloads in ~2 s.
 
 ## What the numbers say

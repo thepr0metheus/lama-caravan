@@ -13,7 +13,6 @@ use crate::cloud_pools::{CloudPools, Pool, PoolRow, RowWork};
 use crate::coerce::Coerce;
 use crate::entry_refusal::EntryRefusal;
 use crate::model_kind::{ModelKind, RowKind};
-use crate::model_schedules::ModelSchedules;
 use crate::on_demand::OnDemandMark;
 use crate::router_outputs::{MachineOutput, RouterOutput, RouterOutputs};
 use crate::usage_limits::ModelLevels;
@@ -74,7 +73,6 @@ pub struct EntryModels {
     catalogue: ModelCatalogue,
     credentials: Credentials,
     levels: ModelLevels,
-    schedules: ModelSchedules,
     /// The reader the board names for the parts no pool's rows can take. `None` is the absence of the operator's decision,
     /// said as an absence — not a reader with an empty name. This is a fact of the board, not of a pool: the parts come from
     /// a request, and the request's pool only says which row was asked to read.
@@ -112,7 +110,6 @@ impl EntryModels {
             catalogue,
             credentials: credentials.clone(),
             levels: ModelLevels::read(file.get("levels")),
-            schedules: ModelSchedules::read(file.get("schedules")),
             reader: (!named.is_empty()).then_some(named),
             reader_bypass: file.get(Self::READER_BYPASS_FIELD).and_then(Value::as_bool).unwrap_or(true),
         };
@@ -225,11 +222,6 @@ impl EntryModels {
     /// The levels of the subscriptions' models.
     pub fn levels(&self) -> &ModelLevels {
         &self.levels
-    }
-
-    /// When each model is open.
-    pub fn schedules(&self) -> &ModelSchedules {
-        &self.schedules
     }
 
     /// The providers' lists of their models.

@@ -30,9 +30,7 @@ use admin::models::notes::ModelNotes;
 use admin::models::verify::CheckpointLayout;
 use admin::routes::AllRoutes;
 use files::AtomicFile;
-use rules::{
-    AliasRole, AskedWindow, Coerce, DraftPart, KvCache, LlamaMemory, LlamaRoleFields, MachineOutput, Policy, WeekWindows,
-};
+use rules::{AliasRole, AskedWindow, Coerce, DraftPart, KvCache, LlamaMemory, LlamaRoleFields, MachineOutput, Policy};
 use serde_core::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -776,16 +774,6 @@ fn what_a_start_says_of_speculation_and_its_draft() {
             "cpuMoe": words.iter().any(|word| word == "--spec-draft-cpu-moe"),
         });
         assert_eq!(start, row["start"], "{}", row["why"]);
-    }
-}
-
-#[test]
-fn the_open_minutes_of_a_week() {
-    let data = table("week_windows");
-    for row in rows(&data, "cases") {
-        let runs: Vec<Value> =
-            WeekWindows::clean(Some(&row["windows"])).runs().into_iter().map(|(from, to)| json!([from, to])).collect();
-        assert_eq!(json!(runs), row["runs"], "{}", row["why"]);
     }
 }
 

@@ -53,7 +53,6 @@ import { PoolReveal } from "./pool-reveal.js";
 import { PoolCard, ProxyLine, StraightBlock } from "./pool-rows.js";
 import { MachineTiles } from "./pool-tiles.js";
 import { ReaderBlock } from "./reader-block.js";
-import { ModelScheduleEditor } from "./model-schedule.js";
 import { JOB_LABELS, JOB_MARKS } from "./model-jobs.js";
 import { ModelPanel } from "./model-panel.js";
 import { ModelQueue } from "./model-queue.js";
@@ -133,8 +132,6 @@ export class PoolBoard {
     // The pool's own doors — its deletion with what holds it, its order, its name — are the
     // pool cards' (pools.js): one way to do each, for both pages.
     this._actions = null;
-    // When each model is open: its ⏱ and the window that sets it (model-schedule.js).
-    this._schedule = null;
     // The models' queue: its two settings, one for every model (model-queue-settings.js).
     this._queue = null;
     this._clientName = null;
@@ -149,7 +146,7 @@ export class PoolBoard {
   // ── the board's own helpers: made the first time they are asked for ─────────────────────────────
   // `POOL_BOARD` is built while pool-board.js evaluates, and every class below belongs to a module of the import ring that leads
   // back into pool-board.js. A `new X()` in the constructor read that class at the moment the ring was entered; a page that enters
-  // the ring from the other side — booting `pool-dock.js`, `server-order.js`, `model-schedule.js` first — has not finished reading
+  // the ring from the other side — booting `pool-dock.js` or `server-order.js` first — has not finished reading
   // the class it is told to build, and the whole page dies at "Cannot access 'PoolDock' before initialization". That is the trap
   // that killed the board on 2026-11-20 (93d2bcae), and it is what `scripts/test_js_boot.py` boots every module for. Made once on
   // first use and then kept: each of these holds what the page wrote into it — the order of the cards, which window is open — so
@@ -159,7 +156,6 @@ export class PoolBoard {
   get actions() {
     return this._actions ??= new PoolCards({ call: this.call, notify: this.notify, confirm: this.confirm, apply: (top) => this.applied(top), read: () => this.know(topology) });
   }
-  get schedule() { return this._schedule ??= new ModelScheduleEditor({ call: this.call, notify: this.notify, apply: (top) => this.applied(top), redraw: () => this.redraw() }); }
   get queue() { return this._queue ??= new ModelQueueSettings({ call: this.call, notify: this.notify }); }
   get clientName() { return this._clientName ??= new ClientNameSettings({ call: this.call, notify: this.notify }); }
   get live() { return this._live ??= new PoolLive(); }
@@ -172,7 +168,7 @@ export class PoolBoard {
   // the page must not be drawn anew: the drawing would drop what the pointer holds
   // (topology-render.js, topologyInteractionActive).
   get busy() {
-    return !!this.drag || !!this.carry?.busy || !!this.cardCarry?.busy || !!switchDrag.active || !!this.schedule.painting;
+    return !!this.drag || !!this.carry?.busy || !!this.cardCarry?.busy || !!switchDrag.active;
   }
 
   // The controller's answer → the page, which knows at once what it says, and draws itself anew: now, or once nothing is held or typed, by the newest it knows then.
@@ -314,7 +310,7 @@ export class PoolBoard {
   reading() {
     return new PoolReading({ top: this.top, router: this.router(), machines: this.machines(), said: this.onDemand(), now: this.controllerNow(),
       queues: this.queues(), uses: PoolBoard.uses(this.top?.pools || []), closed: PoolBoard.closedBy(ConsumerCards.of(this.top)),
-      flow: this.flowNow(), shut: (key) => this.schedule.closedWord(key) });
+      flow: this.flowNow() });
   }
 
   // The parts of the columns that change while a person looks at them, by their marks (`data-pb-live`, pool-live.js), each with what draws it: a drawing
@@ -382,14 +378,13 @@ export class PoolBoard {
   }
 
   inner() {
-    this.schedule.set(this.top);
     return `<div class="pb-cols" data-pb-cols>
       <section class="pb-col" data-t="pb-clients">${this.clientsHtml()}</section>
       <section class="pb-col" data-pb-pools-drop data-pb-drop-hint="${escapeHtml(t("pbDropNewPool"))}" data-t="pb-pools">${this.poolsHtml()}</section>
       <section class="pb-col" data-t="pb-models">${this.modelsHtml()}</section>
       <svg class="pb-cables" data-pb-cables data-t="pb-cables" aria-hidden="true"></svg>
       <svg class="pb-cables pb-live-layer" data-pb-live-layer aria-hidden="true"></svg>
-    </div>${this.live.keep(PoolDock.LIVE, this.dockHtml())}${this.probeHtml()}${this.schedule.html()}${this.chooserHtml()}${this.denyHtml()}${this.moveHtml()}`;
+    </div>${this.live.keep(PoolDock.LIVE, this.dockHtml())}${this.probeHtml()}${this.chooserHtml()}${this.denyHtml()}${this.moveHtml()}`;
   }
 
   head(title, button) {
@@ -985,7 +980,7 @@ export class PoolBoard {
 
   // A machine is its video cards, each with the models that stand or start there (pool-tiles.js, issue #754).
   machineHtml(group, reading) {
-    const page = { switches: this.switches, chip: (key, name) => this.schedule.chipHtml(key, name), entryName: (key) => this.entryNameOf(key) };
+    const page = { switches: this.switches, entryName: (key) => this.entryNameOf(key) };
     return new MachineTiles({ group, reading, page, open: this.expanded.has(MachineTiles.live(group)) }).html();
   }
 
@@ -1149,7 +1144,7 @@ export class PoolBoard {
   }
 
   // A model on an account's card: a line — its name, and at the right the marks that are news: where its pool goes on to the
-  // next row (its switch level), that the pool has stepped aside or stopped it, its schedule, that no pool uses it. What
+  // next row (its switch level), that the pool has stepped aside or stopped it, that no pool uses it. What
   // it is for (the pools that use it), and its two levels on the bars, stand in the strip. The ✕ takes it off the card while no
   // pool uses it; its handle stands in the row's left edge, and both show when the row is pointed at.
   accountModelHtml(account, model, uses, closed = new Map()) {
@@ -1161,7 +1156,7 @@ export class PoolBoard {
     const remove = free ? `<button class="pb-tool del pb-model-remove" type="button" data-pb-model-remove data-t="pb-model-remove"`
       + ` title="${escapeHtml(t("pbModelRemove", { model }))}" aria-label="${escapeHtml(t("pbModelRemove", { model }))}">${CaravanIcon.html("delete")}</button>` : "";
     const marks = PoolBoard.workChipHtml(this.workOf(account.id, model)) + PoolBoard.switchChipHtml(this.levelsOf(account.id, model))
-      + PoolBoard.levelTagHtml(step) + this.schedule.chipHtml(key, model) + PoolParts.closedHtml(closed.get(PoolParts.denyKey(key)))
+      + PoolBoard.levelTagHtml(step) + PoolParts.closedHtml(closed.get(PoolParts.denyKey(key)))
       + (free ? PoolParts.unusedHtml() : "") + remove;
     // The proxy's measured speed, a quiet line under the name; no measure — no line (issue #30).
     const speed = modelSpeedHtml(model);
@@ -1276,7 +1271,6 @@ export class PoolBoard {
   paintLive() {
     if (!this.root?.querySelectorAll || !this.top || this.busy) return 0;
     if (topology) this.know(topology);
-    this.schedule.set(this.top);
     const reading = this.reading(), painted = this.live.paint(this.root, this.parts(reading));
     if (!painted) return this.paintDock(reading);
     this.ring(this.flowing);
@@ -1828,7 +1822,7 @@ export class PoolBoard {
       // A pool's field let go: the drawing that waited for it lands (`typing`) once the focus has
       // moved on — to another of them, and it waits on.
       container.addEventListener("focusout", (event) => {
-        if (!event.target.closest?.("[data-pb-pool-name],[data-pb-pool-window],[data-ms-from],[data-ms-to],[data-pb-work],[data-pb-queue-field],[data-pb-client-name]")) return;
+        if (!event.target.closest?.("[data-pb-pool-name],[data-pb-pool-window],[data-pb-work],[data-pb-queue-field],[data-pb-client-name]")) return;
         (this.win?.setTimeout?.bind(this.win) || setTimeout)(() => this.settled(), 0);
       });
       // A model of the list is pressed with the search field keeping the focus: the page's drawing
@@ -1841,12 +1835,7 @@ export class PoolBoard {
       // A column scrolls on its own, and a cable runs from dot to dot: the dots moved, so the cables are drawn again,
       // once a frame however many scroll events come.
       container.addEventListener("scroll", (event) => { if (event.target?.matches?.("[data-pb-scroll]")) this.scrolled(event.target); }, { capture: true, passive: true });
-      // A stroke over the schedule's hours: each hour the pointer passes, until it lets go anywhere.
-      container.addEventListener("pointerover", (event) => {
-        this.schedule.over(event);
-        this.hover(event);
-      });
-      this.win?.addEventListener?.("pointerup", () => { if (this.schedule.release()) this.settled(); });
+      container.addEventListener("pointerover", (event) => this.hover(event));
       READING_LANDED.add(() => this.redraw());
       // The monitor read: the cables that carry a request now run their drops (pool-flow.js), and every part that reads otherwise is written over.
       ACTIVITY_SEEN.add(() => { this.paintFlow(); this.paintLive(); });
@@ -1910,7 +1899,7 @@ export class PoolBoard {
   // it too: drawn anew, its list would close under the pointer. The page's drawing waits for any
   // field already (topology-render.js).
   typing() {
-    return !!this.doc?.activeElement?.matches?.("[data-pb-pool-name],[data-pb-pool-window],[data-ms-from],[data-ms-to],[data-pb-work],[data-pb-queue-field],[data-pb-client-name]");
+    return !!this.doc?.activeElement?.matches?.("[data-pb-pool-name],[data-pb-pool-window],[data-pb-work],[data-pb-queue-field],[data-pb-client-name]");
   }
 
   // A field is typed in and holds what nobody has been told of: the answer to another edit, drawn now, would take it away. One that has been sent, by Enter or
@@ -1956,13 +1945,11 @@ export class PoolBoard {
       + "[data-pb-queue-open],[data-pb-client-name-open],[data-pb-deny-open],[data-pb-deny-close],[data-pb-move-delete],[data-pb-move-keep],"
       + "[data-pb-more],[data-od-list-press],[data-pb-cable],[data-api-retry],[data-upstream-fold],[data-sub-banner-fold],"
       + "[data-pb-add-model],[data-pb-pick-model],[data-pb-pick-close],[data-pb-model-remove],"
-      + "[data-pb-choose],[data-pb-choose-close],[data-pb-bypass],"
-      + "[data-ms-open],[data-ms-close],[data-ms-save],[data-ms-add],[data-ms-remove],[data-ms-day]");
+      + "[data-pb-choose],[data-pb-choose-close],[data-pb-bypass]");
     // The window of a client's refusals closes on a click beside its box, as on "Done".
     if (!el && this.denying && event.target.matches?.("[data-pb-deny]")) return this.closeDeny();
     if (!el) return closed || this.pin(event) || null;
     event.stopPropagation?.();
-    if (el.hasAttribute("data-ms-open") || el.closest("[data-ms]")) return this.schedule.click(el);
     if (el.hasAttribute("data-pb-choose")) return this.choose(el.dataset.pbChoose);
     // The reader's bypass switch (issue #283): the board's fact flips, the name stays; the entry gates the reading by the
     // same fact the block draws, so what a client gets and what the toggle says cannot part.
@@ -2045,10 +2032,6 @@ export class PoolBoard {
       event.preventDefault?.();
       return this.closeProbe();
     }
-    if (this.schedule.form && event.key === "Escape") {
-      event.preventDefault?.();
-      return this.schedule.close();
-    }
     // In the chooser's search Enter picks the first place it finds that can be picked, and Escape
     // closes it.
     if (this.chooser && event.target.closest?.("[data-pb-choose-query]")) {
@@ -2122,7 +2105,6 @@ export class PoolBoard {
   }
 
   async change(event) {
-    if (event.target.closest?.("[data-ms]")) return this.schedule.change(event.target);
     const queueField = event.target.closest?.("[data-pb-queue-field]");
     if (queueField) return this.savePolicy(this.queue, queueField);
     const nameField = event.target.closest?.("[data-pb-client-name]");
@@ -2366,7 +2348,6 @@ export class PoolBoard {
   // once it travels; one that stays is a click, and `click` opens the chooser. A press on a level's
   // handle holds the board still until it is let go (usage-stats.js, switchDrag).
   press(event) {
-    if (this.schedule.press(event)) return;
     if (event.target.closest?.("[data-level-account]")) {
       switchDrag.begin(() => this.settled());
       switchDrag.deferred = true;

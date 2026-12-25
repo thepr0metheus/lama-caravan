@@ -3,12 +3,12 @@
 
 The owner, 2026-10-14, to the Models column of 1.3.540: "you made the right part so well — I do not see that carried over". The mockup:
 a card is a head (the name, and at the right what the card says of itself), one line of meters, and a line of 24px for each model; what is
-news stands on the line, and the tools — the "＋ model" in the head, a model's ✕ and its ⏱ while it has no schedule — are quiet until the card
+news stands on the line, and the tools — the "＋ model" in the head and a model's ✕ — are quiet until the card
 or the line is pointed at (the calm board of 1.3.531). The browser is not in CI, so this snapshot reads static/css/pool-board.css and
 names a stylesheet in which
 
   - a quiet tool is not quiet: no `opacity: 0` at rest, or no way to see it — by the pointer, by the keyboard, or where there is no pointer;
-  - the ⏱ or the ✕ keeps room at rest (`width: 0` is what lets a long name keep the room the tool would have held), or does not take it
+  - the ✕ keeps room at rest (`width: 0` is what lets a long name keep the room the tool would have held), or does not take it
     when it shows;
   - the "＋ model" cannot be reached on a card with no model: that card shows it at rest (`.empty`);
   - the line is not 24px high, or it has hairlines between lines again (the old card's `border-top`);
@@ -57,8 +57,6 @@ class ModelsCss:
         ("the ＋ in the card's head", (".pb-add-model",),
          (".pb-src:hover .pb-add-model", ".pb-src:focus-within .pb-add-model", ".pb-src.empty .pb-add-model", ".pb-add-model:focus-visible"),
          ".pb-add-model", False),
-        ("a model's ⏱ without a schedule", (".pb .pb-sched.none", ".pb .pb-sched.off"),
-         (".pb-model:hover .pb-sched", ".pb-model:focus-within .pb-sched", ".pb .pb-sched:focus-visible"), ".pb .pb-sched", True),
         ("a model's ✕", (".pb .pb-model-remove",),
          (".pb-model:hover .pb-model-remove", ".pb-model:focus-within .pb-model-remove", ".pb .pb-model-remove:focus-visible"), ".pb .pb-model-remove", True),
     )
@@ -227,10 +225,6 @@ GOOD_CSS = """
 .pb .pb-model-remove { flex: none; width: 0; margin-left: -6px; padding: 0; overflow: hidden; opacity: 0; }
 .pb-model:hover .pb-model-remove, .pb-model:focus-within .pb-model-remove, .pb .pb-model-remove:focus-visible { width: auto; margin-left: 0; padding: 0 4px; opacity: 1; }
 @media (hover: none) { .pb .pb-model-remove { width: auto; margin-left: 0; padding: 0 4px; opacity: 1; } }
-.pb .pb-sched { flex: none; height: 18px; padding: 0 7px; }
-.pb .pb-sched.none, .pb .pb-sched.off { width: 0; margin-left: -6px; padding: 0; overflow: hidden; opacity: 0; }
-.pb-model:hover .pb-sched, .pb-model:focus-within .pb-sched, .pb .pb-sched:focus-visible { width: auto; margin-left: 0; padding: 0 4px; opacity: 1; }
-@media (hover: none) { .pb .pb-sched { width: auto; margin-left: 0; padding: 0 4px; opacity: 1; } }
 .pb-dock-levels .sub-usage-panel { margin: 0; }
 .pb-card-grip { position: absolute; left: 0; top: 10px; width: 12px; height: 26px; touch-action: none; }
 .pb-client > .pb-key { margin-left: auto; }
@@ -262,7 +256,7 @@ def swapped(css, old, new):
 
 def test_the_rule():
     print("the rule, on its own samples:")
-    check(ModelsCss.problems(GOOD_CSS) == [], "sample: a quiet add button, ✕ and ⏱ that take room only when shown, a 24px line, a socket on the edge, no wrap: no remarks")
+    check(ModelsCss.problems(GOOD_CSS) == [], "sample: a quiet add button, a ✕ that takes room only when shown, a 24px line, a socket on the edge, no wrap: no remarks")
     loud = swapped(GOOD_CSS, ".pb-add-model { flex: none; opacity: 0;", ".pb-add-model { flex: none; opacity: 1;")
     check(ModelsCss.problems(loud) == ["the ＋ in the card's head is not quiet at rest: .pb-add-model has opacity '1', not 0"],
           "negative: the ＋ model is always lit — named")
@@ -281,10 +275,6 @@ def test_the_rule():
     stuck = swapped(GOOD_CSS, "{ width: auto; margin-left: 0; padding: 0 4px; opacity: 1; }\n@media (hover: none) { .pb .pb-model-remove", "{ opacity: 1; }\n@media (hover: none) { .pb .pb-model-remove")
     check(any(p.startswith("a model's ✕ takes no room at") for p in ModelsCss.problems(stuck)),
           "negative: the ✕ shown but at width 0 — invisible — named")
-    sched_loud = swapped(GOOD_CSS, ".pb .pb-sched.none, .pb .pb-sched.off { width: 0; margin-left: -6px; padding: 0; overflow: hidden; opacity: 0; }",
-                         ".pb .pb-sched.none, .pb .pb-sched.off { width: 0; margin-left: -6px; padding: 0; overflow: hidden; opacity: .45; }")
-    check(len(ModelsCss.problems(sched_loud)) == 2 and all("a model's ⏱ without a schedule is not quiet at rest" in p for p in ModelsCss.problems(sched_loud)),
-          "negative: the ⏱ of a model with no schedule is dim, not quiet — named for both of its states, none and off")
     tall = swapped(GOOD_CSS, "height: 24px; margin: 0 -4px 2px;", "height: 34px; margin: 0 -4px 2px;")
     check(ModelsCss.problems(tall) == ["a model's line is '34px' high, not 24px"], "negative: a line of 34px — named")
     hairline = swapped(GOOD_CSS, "border-radius: 7px; }", "border-radius: 7px; border-top: 1px solid #333; }")

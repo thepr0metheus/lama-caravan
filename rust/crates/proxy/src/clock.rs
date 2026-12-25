@@ -1,31 +1,7 @@
 //! The clocks, as parameters, and where one request's time went.
 
-use os::LocalTime;
-use rules::WallClock;
 use serde_json::{Value, json};
 use std::sync::Arc;
-
-/// The zone schedules are read in: the one this process keeps time in, `TZ` or the machine's own.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct SystemZone;
-
-impl WallClock for SystemZone {
-    fn minute_of_week(&self, epoch: f64) -> i64 {
-        // absent-ok: the C library places every moment of this century; none here would read as Monday's first minute.
-        LocalTime::of(epoch as i64).map_or(0, |at| i64::from(at.weekday) * 1440 + i64::from(at.hour) * 60 + i64::from(at.minute))
-    }
-
-    fn epoch_of_week_minute(&self, epoch: f64, minute: i64) -> i64 {
-        LocalTime::epoch_of_week_minute(epoch as i64, minute).unwrap_or(epoch as i64)
-    }
-
-    fn text(&self, epoch: i64) -> String {
-        LocalTime::of(epoch).map_or_else(String::new, |at| {
-            let (sign, offset) = if at.offset_minutes >= 0 { ('+', at.offset_minutes) } else { ('-', -at.offset_minutes) };
-            format!("{} {:02}:{:02} UTC{sign}{:02}:{:02}", at.date(), at.hour, at.minute, offset / 60, offset % 60)
-        })
-    }
-}
 
 pub use os::clock::{Clock, SystemClock};
 

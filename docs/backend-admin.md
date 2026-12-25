@@ -31,9 +31,9 @@ holds the clock, the machine's tools and the environment, and a test says each.
 | `store/` | The documents on disk: `admin.rs`, `topology.rs`, `cell_ids.rs` (the slots keyed by their cells' ids, moved once by content), `auth.rs` and `auth/`, `proxies.rs`, `cached.rs`, `turn.rs` (the writers' turn of a file: the clients', the pools'), `base.rs`, `sqlite.rs`. |
 | `domain/` | What the records are: `runner/` (a runner as an object, one file per family), `client.rs`, `client_proxy.rs`, `host.rs`, `engine.rs`, `driver_outlook.rs`. |
 | `config/` | A cell's launch config: `fields.rs`, `text.rs`, `builder.rs`, `args.rs` and `args/`, `extra.rs`, `shell.rs`, `draft_file.rs`. |
-| `fleet/` | The machines with a scout and their cells: `scout.rs`, `scout_pairing.rs`, `scout_poll.rs`, `scout_scan.rs`, `scout_bundle.rs`, `reports.rs` and `reports/`, `clients.rs`, `server_cells.rs` and `server_cells/`, `start.rs`, `launch.rs`, `launch_files.rs`, `cell_ops.rs`, `cell_outputs.rs`, `cell_schedule.rs`, `cell_assets.rs`, `cell_talk.rs` and `cell_talk/`, `cell_doorway.rs`, `cell_live.rs`, `cell_page.rs`, `both_ways.rs`, `cell_words.rs`, `remote_cells.rs`, `llama_metrics.rs`, `llama_node.rs`, `machine_cells.rs`, `machine_models.rs`, `machine_rows.rs`, `machine_scout.rs`, `controller_machine.rs`, `model_cache.rs` and `model_cache/`, `model_card.rs`, `on_demand.rs` and `on_demand/`, `engine_actions.rs`, `engine_cells.rs`, `engine_outputs.rs`, `gpu_driver.rs`, `host_power.rs`, `host_telemetry.rs`, `default_cells_retired.rs`, `listen_address_retired.rs`, `backups.rs`, `terminal.rs`. |
+| `fleet/` | The machines with a scout and their cells: `scout.rs`, `scout_pairing.rs`, `scout_poll.rs`, `scout_scan.rs`, `scout_bundle.rs`, `reports.rs` and `reports/`, `clients.rs`, `server_cells.rs` and `server_cells/`, `start.rs`, `launch.rs`, `launch_files.rs`, `cell_ops.rs`, `cell_outputs.rs`, `cell_assets.rs`, `cell_talk.rs` and `cell_talk/`, `cell_doorway.rs`, `cell_live.rs`, `cell_page.rs`, `both_ways.rs`, `cell_words.rs`, `remote_cells.rs`, `llama_metrics.rs`, `llama_node.rs`, `machine_cells.rs`, `machine_models.rs`, `machine_rows.rs`, `machine_scout.rs`, `controller_machine.rs`, `model_cache.rs` and `model_cache/`, `model_card.rs`, `on_demand.rs` and `on_demand/`, `engine_actions.rs`, `engine_cells.rs`, `engine_outputs.rs`, `gpu_driver.rs`, `host_power.rs`, `host_telemetry.rs`, `default_cells_retired.rs`, `listen_address_retired.rs`, `backups.rs`, `terminal.rs`. |
 | `models/` | What is on the disk and in the libraries, what the headers say, where models come from: `listing.rs`, `model_list.rs`, `headers.rs`, `gguf_header.rs`, `memory.rs`, `library_headers.rs`, `locator.rs`, `stores.rs` and `stores/`, `store_probe.rs` and `store_probe/`, `moves/`, `gc.rs`, `model_code.rs`, `folder.rs`, `checkpoints.rs`, `model_tables.rs` and `model_tables/`, `walk.rs`, `hf.rs` and `hf/`, `hub.rs`, `downloads.rs` and `downloads/`, `verify.rs` and `verify/`, `staging.rs`, `watch.rs`, `notes.rs`. |
-| `cloud/` | The cloud accounts, their pools and clients: `data.rs`, `presets.rs`, `oauth.rs` and `oauth/`, `api.rs`, `call.rs`, `catalog.rs`, `subscription.rs`, `reports.rs`, `pricing.rs`, `spend.rs`, `usage_stats.rs`, `upstream_errors.rs`, `resets.rs`, `pools.rs`, `pool_edits.rs` and `pool_edits/`, `pool_state.rs`, `pool_ports.rs`, `refs.rs`, `schedules.rs`, `consumers.rs`, `entry_move.rs`, `misses.rs`, `board_providers.rs`. |
+| `cloud/` | The cloud accounts, their pools and clients: `data.rs`, `presets.rs`, `oauth.rs` and `oauth/`, `api.rs`, `call.rs`, `catalog.rs`, `subscription.rs`, `reports.rs`, `pricing.rs`, `spend.rs`, `usage_stats.rs`, `upstream_errors.rs`, `resets.rs`, `pools.rs`, `pool_edits.rs` and `pool_edits/`, `pool_state.rs`, `pool_ports.rs`, `refs.rs`, `consumers.rs`, `entry_move.rs`, `misses.rs`, `board_providers.rs`. |
 | `proxies/` | The proxy's document and the proxy itself: `config.rs` and `config/`, `dsl.rs` and `dsl/`, `output_refs.rs`, `queues.rs`, `queue_thresholds.rs`, `entry_settings.rs`, `as_consumer.rs`, `ops.rs`, `stats.rs` and `stats/`, `latency.rs`, `token_history.rs`, `service.rs` and `service/`. |
 | `topology/` | The board's picture of the fleet: `mod.rs`, `nodes.rs`, `server.rs` and `server/`, `assignments.rs`, `board_proxy.rs`, `windows.rs`. |
 | `monitoring/` | The system monitor: `sampler.rs`, `machine.rs`, `activity.rs`, `incidents.rs`. |
@@ -1274,7 +1274,7 @@ Key functions: `MachineModels.clean`, `MachineOutputs.output_id`, `entry_address
 
 Step 3 of the owner's plan (1.3.655): the pools' rows name a machine's models, not
 its cells' ports. `MachineRows.run(hosts)` — at the controller's start and on each
-machine's report (`record_host_report`, `heard`) — moves every row and schedule
+machine's report (`record_host_report`, `heard`) — moves every row
 naming a cell whose port one machine's entry lists to that machine's model
 (`mm:<hash>`); two rows of one pool that come to name one model merge into the
 first, switched on when either was (`recable`); a port no machine lists, or two
@@ -1689,14 +1689,15 @@ provider (`oauth.SignOut`); it answers how that went. `cloud_accounts_state` tel
 accounts that is (`signOutOnDelete`), whether an account is a subscription, and the steps of the
 pools that name it (`usedIn`) — what its deletion takes.
 The keys the file keeps beside accounts and pools — the models' levels, Routing's added models,
-the board's providers, the models' schedules, what the operator said key models do — are one table, `CloudFileKeys`
+the board's providers, what the operator said key models do — are one table, `CloudFileKeys`
 (common/misc.rs), read and written by this module and read by the proxy: until
-1.3.498 three lists named them, and a key one of them lacked was dropped by the next save.
+1.3.498 three lists named them, and a key one of them lacked was dropped by the next save. A key that is not in
+the table is not read and does not outlive the next change of the file: so go the models' `schedules` of a file written before #766.
 
 ### How the pools' file is written (#762)
 
-`cloud-providers.json` holds the accounts, the pools, the levels, the schedules and the board's reader. `CloudData::change` is its one door: the file
-is read, changed and written in one turn of its writers. Everybody takes it: the edits of Routing, the accounts, the schedules, a machine's report that
+`cloud-providers.json` holds the accounts, the pools, the levels and the board's reader. `CloudData::change` is its one door: the file
+is read, changed and written in one turn of its writers. Everybody takes it: the edits of Routing, the accounts, a machine's report that
 renames a model (`fleet/machine_rows.rs`, `fleet/cell_outputs.rs`), the rewrites at the controller's start and a settings import
 (`CloudStore::replace`). There is no other way to write the file: `CloudStore` keeps its path to itself. Until then every writer read, changed and wrote
 by itself: of 1000 edits by two hands beside the machines' reports 57 were lost, and 41 of 510 reports. Everyone was answered «saved».
@@ -1714,7 +1715,7 @@ by itself: of 1000 edits by two hands beside the machines' reports 57 were lost,
 
 A turn keeps two edits from overwriting each other, not an old page from saving an old pool. So the board says the version of each pool
 (`topology.pools[].revision`, a digest of its rows and settings; nothing of it stands in the file), and the page sends it back. A pool changed since then
-answers 409 `{error, stale: true, topology}`, and the page makes its edit again on that board. The order of the pools and a model's hours have no version:
+answers 409 `{error, stale: true, topology}`, and the page makes its edit again on that board. The order of the pools has no version:
 the page sends what it drew (`was`). A request that says neither — a script's, an agent's — goes through as before.
 
 What the machines do is not in the version. A model that starts or stops, a group switched off, a machine that falls silent and is heard again (#761)
@@ -2008,7 +2009,7 @@ it back. A subscription's, an Anthropic key's and a DeepSeek key's models take n
 says it), a word not offered is refused, and neither touches the file. `model_jobs()` is what Routing's
 strip draws (`offered`, `set`, `fixed` by account), `said_jobs()` the store the board reads its pools'
 kinds with (`annotate_pool_kinds`), by the rule the entry reads them (`cloud_auth.load_pool_kind`);
-`remove_account` forgets an account's words with its levels and schedules.
+`remove_account` forgets an account's words with its levels.
 Owns: nothing in memory; the pools live in `cloud-providers.json`.
 Key names: `PoolDesk` (`create`, `add_step`, `add_row`, `connect_row`, `remove_step`, `save_pool`, `set_level`,
 `set_jobs`, `model_jobs`, `said_jobs`, `order`, `arrange`, `default_named`, `delete`, `remove_account`, `state`,
@@ -2182,9 +2183,9 @@ Owns: the `serverSlots` records inside admin state.
 Key functions: `server_slot_key`, `next_server_cell_port`, `used_server_cell_ports`,
 `assert_server_cell_port_available`, `upsert_server_slot`, `reserve_server_cell`,
 `move_server_cell`, `delete_server_slot`, `refuse_controller_host`, `reassign_server_slot_port`
-(fleet-wide free check). Every name of a cell — the routers' references, the pools' rows, its
-schedule — follows it on a port move, a swap and a start on another port (`move_server_cell`), and a
-deleted cell's rows lose their cable and its schedule goes (`fleet/cell_outputs.rs`).
+(fleet-wide free check). Every name of a cell — the routers' references, the pools' rows —
+follows it on a port move, a swap and a start on another port (`move_server_cell`), and a
+deleted cell's rows lose their cable (`fleet/cell_outputs.rs`).
 
 `KeptCells` (1.3.504, `fleet/server_cells/kept.rs`) makes a slot of each cell a scout keeps that the controller lacks. A stopped cell
 is drawn from its slot alone — the scout drops a stopped cell from its report — and a controller that
@@ -2230,52 +2231,17 @@ erases the slot's last refusal of a start (`StartRefusal::erase`, issue #346): o
 ## `fleet/cell_outputs.rs`
 
 What a deleted cell takes with it. Until 2026-11-07 a machine's cell was named by its output id, `srv:<port>`, in the routers'
-outputs, the pools' rows and the models' schedules, and `CellOutputs` followed a cell that moved to another port or swapped
+outputs and the pools' rows, and `CellOutputs` followed a cell that moved to another port or swapped
 ports with another (`move`, `swap`, 1.3.499). A cell has a port only while it runs since then (Papyrus `caravan-scout-port-lease`,
 steps 2–3): it is no output, there is nothing to move or swap, and the port picker is gone. A pool's row names the machine's
 model (`mm:<hash>`) instead; a row of before that named `srv:<port>` names the cell `c<port>`, and `MachineRows` cables it to that
 cell's model (`fleet/machine_rows.rs`).
-`dropped(id, host_id)` — a cell deleted — takes the rows and the schedule of its machine's model when it was that model's only
+`dropped(id, host_id)` — a cell deleted — takes the rows of its machine's model when it was that model's only
 copy (1.3.655, `MachineRows.sole_model`): a row still naming the model would wait for a model that is gone. Each file is followed
 on its own; one that cannot be written is named in the answer (`notFollowed`) and in the log. An engine's model (`eng:<id>`) is
 named by its machine, engine and model, and is not followed.
 Owns: nothing in memory.
 Key names: `CellOutputs` (`dropped`).
-
-## `cloud/schedules.rs`
-
-When each model is open (1.3.498, step 1 of the Papyrus scheme caravan-model-schedule; the owner,
-2026-10-12: the schedule is the model's, not a pool's or a set's). `ModelScheduleDesk.set(key,
-{enabled, windows}, was)` — `was` is the schedule the page drew, and other hours by now are refused with 409 (#762) — is the door Routing's ⏱ calls (`POST /api/models/schedule`): the key is the
-Routing's — `acc:<account>/<model>`, `out:mm:<hash>` (a machine's model) or `out:eng:<id>` (`ModelKey`; an `out:srv:<port>`
-of before names an output no longer there); the windows are
-read strictly (`WeekWindows.parse`, rust/crates/rules/src/model_schedules.rs: what is wrong with which window,
-400); an unknown account is 404, and a schedule switched on with no window is 400 — it would close
-the model for good. The schedules live in `cloud-providers.json` under `schedules` (`ModelSchedules`,
-rust/crates/rules/src/model_schedules.rs), where the proxy reads them with each pool and passes over the
-row of a model closed now. A cell's schedule goes with the cell's other names (`fleet/cell_outputs.rs`);
-`PoolDesk.remove_account` forgets an account's models' schedules,
-and a model taken out of Routing keeps its own, as its levels. `state()` is the board's
-`modelSchedules`: the caravan's zone (`CaravanZone`, common/zone.rs — TZ, else the
-machine's zone, else UTC said as not known), the moment, and each model's schedule with what it says
-now (`open`, `until`, `opensAt`). Step 1 starts and stops no server: that is still `fleet/cell_schedule.rs`'s
-older window on a slot, until the scheduler of step 3 takes it over.
-Owns: nothing in memory; the schedules live in `cloud-providers.json`.
-Key names: `ModelScheduleDesk` (`set`, `state`).
-
-## `fleet/cell_schedule.rs`
-
-Per-cell start/stop schedule. A slot may carry `schedule = {enabled, start "HH:MM", stop "HH:MM",
-days [0..6]}` (empty days = daily); a background tick (1/min, started at the controller's start) acts only on
-window **edges** — so a manual stop inside a window sticks until the next window opens
-(`schedState` on the slot remembers the last applied edge). Start/stop go through the same
-`server_cell_action` path the buttons use. The same tick also brings a model home before its window
-opens (`PREFETCH_MIN` minutes, once per window — the window it was done for is remembered on the
-slot), so a scheduled cell starts from this disk instead of reading over the network; the cell is
-NOT started then, and a disk with no room simply keeps the model where it is.
-Owns: the scheduler thread, `schedState` and `schedFetch` on slots.
-Key functions: `normalize_schedule`, `set_cell_schedule`, `in_window`, `minutes_to_window`,
-`prefetch_tick`, `scheduler_tick`, `start_scheduler_thread`.
 
 ## `fleet/clients.rs`, `fleet/reports.rs`, `fleet/reports/`, `fleet/scout.rs`, `fleet/start.rs`, `fleet/llama_node.rs`, `fleet/backups.rs`
 
@@ -2554,7 +2520,7 @@ the mark stayed `held`, and a request waited for as long as the pool's patience 
 Silence is no failure of a model: it writes down no failed start and forgets none, and the minutes of it do not count against a start under way
 (`GroupSwap::unheard`). The machine's next report puts the marks back, with nobody's help. A group switched off says that it is off, as ever.
 
-**A start or a restart past the group** (`by_hand.rs`): the board's button, a schedule, an agent. `cell_ops/starts.rs` tells the group
+**A start or a restart past the group** (`by_hand.rs`): the board's button, an agent. `cell_ops/starts.rs` tells the group
 before the stop, and until a report names the new run the assembly is on its way onto its card (`CellView::coming`). So a restarted
 assembly keeps its card, and the one that waits waits for it by the ordinary rule. It ends too where the machine refuses the start, or where a
 report of 10 s after it names neither a run nor a start. Each such start has a mark of its own: of two asked in the same second the machine takes one,
@@ -2890,12 +2856,10 @@ the set's id and name), kept beside the cell's config and stamped with the momen
 save that names none keeps the mark already there (issue #205, `fleet/set_provenance.rs`). `server_cell_action` forwards start/restart (from the saved slot config;
 command cells must have a COMMAND, llama cells a model), stop, and enable/disable (the scout's
 autostart) to the scout; the controller's own host id is refused — it runs no cells since step 6.8.
-`bring_home` brings a scheduled cell's model home from a library before its window opens, when there
-is room; when there is not, the cell reads it where it lies — the move planner's `no-room` refusal
-IS that answer. `script_preview` shows a script a command names, from this machine's home.
+`script_preview` shows a script a command names, from this machine's home.
 Owns: —.
 Key functions: `client_server_slot_add`, `client_server_slot_delete`, `server_cell_save_config`,
-`server_cell_action`, `bring_home`, `script_preview`; `CellAutostart` (`CELL_AUTOSTART`: `forget`, `moved`).
+`server_cell_action`, `script_preview`; `CellAutostart` (`CELL_AUTOSTART`: `forget`, `moved`).
 
 ## `fleet/set_provenance.rs`
 
@@ -2914,7 +2878,7 @@ Key functions: `SetProvenance::asked`, `SetProvenance::kept`.
 The last refusal of an assembly's start (issue #346): the refusal's own answer `{error, key, params}` (`AppError::answer`) and `at`,
 the controller's moment, kept in the assembly's slot as `startRefusal` — in the admin document, so it outlives a restart, and one per
 assembly, never a list. Before it the refusal of an on-demand group's start rule lived in one popup line, and the row of the assembly
-had no reason to show. `OnDemandGroups::lets_start` keeps it — every start the controller asks passes there: the board's, a schedule's,
+had no reason to show. `OnDemandGroups::lets_start` keeps it — every start the controller asks passes there: the board's,
 an agent's, the group's own; a new refusal replaces it; a run heard to begin erases it (`AssemblyRuns::follow`); the slot deleted takes
 it along. Switching the group off does not erase it: the record says what was refused and when, the page reads the group beside it.
 The board's server rows say it as `startRefusal`, null for none.
@@ -2931,7 +2895,7 @@ maker's numbers, offered by the launch builder as the model's own set (the maker
 slot and no port until a launch of them is started. A step of the start's migrations looks at each marked slot once: one the
 preset gives back whole — its config is the numbers of its folder the cells were made of (`MadeOf`: the table as commit
 8ce68ebad left it, kept as history since #651 says the table in flags) with at most a file, the names the pass
-gave it, no note, schedule or command history — goes, kept as it was under `topology.defaultCellsRetired` (`at`,
+gave it, no note, no hours of a release before #766, no command history — goes, kept as it was under `topology.defaultCellsRetired` (`at`,
 `slots` by key) and its cables taken away as a deletion takes them (`CellOutputs::dropped`); one that holds more is the
 operator's cell now and only loses the mark. `cacheModels` is not the operator's here: a start asks it again, and the
 record keeps it. No code makes the mark any more, so the step finds nothing after the first start.
@@ -3027,8 +2991,8 @@ one-shot migrations (a step that fails says so and the rest go on; the last reti
 `fleet/default_cells_retired.rs`), the built-in clients, the pools' rows of the machines, and the background threads: the first walk of the models folder, the board's first read over the
 journal, the monitor sampler loop (1s cadence), a one-shot bootstrap that recomputes cloud-fallback eligibility
 from current graph connections (writing `agent-proxies.json` only when something changed), the 6-hour threshold
-refresh loop, a minute's giving back of freed memory, the release watch, the GPU driver's watch and the cells'
-schedule; last, moves of models left unfinished go on.
+refresh loop, a minute's giving back of freed memory, the release watch, the GPU driver's watch and the machines'
+power-off schedules (`HostPower::start_thread`); last, moves of models left unfinished go on.
 The release watch (`release_watch.rs`): when `CARAVAN_ROOT` is a link and comes to name another folder, the process
 starts the new release in its own place (`InPlace::restart`, `hand_over.rs`): the children the container's restart used to end
 with it are ended (all but the proxies), and `exec` starts the program it was started as, handed the entry's

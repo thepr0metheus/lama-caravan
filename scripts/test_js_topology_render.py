@@ -624,16 +624,6 @@ PINS += [
      "уровень модели, у аккаунта добавлена или убрана модель (2026-10-12), прокси выбрал другую строку; negative: время решения прокси меняется с "
      "каждым запросом — не структура; вызовы клиента за три дня тоже растут с каждым запросом — их читает закреплённый путь, а не перестройка "
      "страницы; на главной доске решение прокси не перестраивает страницу"),
-    # 1.3.498: a model opening or closing by its schedule changes its ⏱ and its rows' pills.
-    ("fingerprint_follows_model_schedules",
-     'st.setTopology({ ...st.topology, modelSchedules: { zone: { name: "UTC", known: true, offsetMinutes: 0 }, now: 1,'
-     ' models: { "acc:a/m": { enabled: true, windows: [], open: true, until: 100, opensAt: null } } } });',
-     '(() => { const fp = () => m.topologyStructureFingerprint(); const moved = (change) => { const before = fp(); change(); return fp() !== before; };'
-     ' const ms = st.topology.modelSchedules; return [moved(() => { ms.models["acc:a/m"] = { ...ms.models["acc:a/m"], open: false, until: null, opensAt: 200 }; }),'
-     ' moved(() => { ms.zone = { ...ms.zone, name: "Asia/Tbilisi" }; }), moved(() => { ms.now = 2; })]; })()',
-     '[true,true,false]',
-     "доска перерисовывается, когда модель закрылась или открылась и когда сменилась зона каравана; "
-     "negative: миг «сейчас» меняется с каждым опросом — не структура"),
     ("fingerprint_follows_a_clients_errors",
      'st.setTopology({ ...st.topology, proxies: [{ port: 23001, kind: "consumer", set: "chat" }] });',
      '(() => { const fp = () => m.topologyStructureFingerprint(); const moved = (change) => { const before = fp(); change(); return fp() !== before; };'

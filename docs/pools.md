@@ -198,8 +198,8 @@ start. The column also lists each machine's cells, the stopped ones no row names
 button. A machine's head says how many of its cells are in which state ("3 running · 5 stopped").
 A model's card is a line — its name and, at the right, what is news: what a key's model does (its marks, or "?" while
 nobody said it), its switch level ("switch 20% (7d)"),
-a chip when its pool has stepped aside ("↓ yielding") or stopped it ("■ stopped"), its ⏱ while a schedule is on,
-"in no pool" when none uses it; its ⠿, ✕ and a quiet ⏱ show when the line is pointed at. The pools that use it are its
+a chip when its pool has stepped aside ("↓ yielding") or stopped it ("■ stopped"),
+"in no pool" when none uses it; its ⠿ and ✕ show when the line is pointed at. The pools that use it are its
 route in the strip. An account's card in Routing sets nothing of the account up (the owner, 2026-10-12): it says the
 account's state, its limits once — the provider's word when a limit is reached, and each window as one small
 bar with what is left, a red tick where a model of the card stops (when the window resets: in the bar's hover
@@ -224,31 +224,18 @@ switches at 10% on each window — what a subscription spent to its end before a
 would otherwise have cost. A level dragged to 0 is lifted, and a lifted level is kept as a choice.
 Dragging the stop past the switch takes the switch along; the switch rests on the stop.
 
-## When a model is open: its schedule
+## A model has no schedule (#766)
 
-Each model in Routing's right column has a ⏱ beside its name (the owner, 2026-10-12, Papyrus
-scheme caravan-model-schedule): a click opens a window with a switch, a week of hours painted with
-the pointer, as the schedule node of the old router canvas had them, and the same hours as windows with exact
-times. A window is days of the week and a time from–to; one that runs past midnight belongs to the
-day it starts on (Friday 22:00–08:00 is Friday night), and from equal to to is a whole day. The
-hours are the caravan's own — the zone the controller runs in, named in the window — not the
-browser's. While a schedule is on and none of its windows is open, the model is **closed**: the ⏱
-says until when, and so does every pool's row of it. A schedule switched off keeps its windows, and
-the model is open at any time; a model with no schedule is open at any time, as before 1.3.498.
-
-A schedule is the model's, the same in every pool whose row names it — a model of an account
-(`acc:<account>/<model>`) or a machine's model (`out:mm:<id>`). A pool needs no schedule of its
-own: it passes over the row of a model closed now and takes its next row (below). A pool whose every
-row is closed answers 503 with the time the first of them opens. Step 1 of the scheme: a cell's
-server is not started or stopped by its schedule yet — the pools keep to it, and the window says so
-on a cell. A cell that changes its port takes its schedule along, as it takes its rows (below); a
-cell deleted takes it away; an account deleted takes its models'. A model taken off the column keeps
-its schedule, as its levels.
+From 1.3.498 to 2026-12-25 a model could be closed by hours: a ⏱ beside its name in Routing, its hours under `schedules` in
+`cloud-providers.json`, and the reason `closed` on a pool's row. All of it is gone, and a pool does not look at the clock. A file of
+a release before may still hold `schedules`. It opens as any other, nobody reads that key, and the first change of the file leaves
+it out. A proxy of a release before keeps to the hours it finds in the file until it is replaced, and the board says of a row it
+calls `closed` what it says of any reason it does not know: the row is unavailable.
 
 ## The rules the proxy keeps
 
 The proxy chooses per request (`rust/crates/proxy/src/pool_steps/mod.rs`). A row is passed by when it is switched
-off or open, or when its model is closed by its schedule (no connection is tried); a subscription's or key's row when its account has no sign-in or key, cannot speak a
+off or open (no connection is tried); a subscription's or key's row when its account has no sign-in or key, cannot speak a
 Responses request (an OpenAI-compatible key provider speaks chat only), is asked for anything but a
 chat while it is a subscription (a recording, a text to embed: 1.3.501 — a pool of subscriptions alone
 answers such a request 400, not a wait), rests after the provider
@@ -267,11 +254,10 @@ limit (429, 402, 401), a connect error, a 5xx. A client's own error (4xx) is rel
 response already streaming never changes rows; with no next row able to take the request, the client
 gets the last row's own error. At most 16 rows are tried for one request. With no row fitting, the
 proxy answers itself — 429 when every row is held by a limit or switched off by the operator, 503
-otherwise — and names each row's reason and the earliest reset or opening; a pool with no row says
+otherwise — and names each row's reason and the earliest reset; a pool with no row says
 "add one". A client of the entry gets the same status in OpenAI's shape, with a `Retry-After` until
-the earliest reset or opening and without the rows and accounts behind the pool
-(`rust/crates/rules/src/openai_error.rs`). A pool whose every row is closed by its schedule tells the client
-when it opens: "The model `Chat` is closed by its schedule until 2026-10-17 19:00 UTC+04:00". A Responses
+the earliest reset and without the rows and accounts behind the pool
+(`rust/crates/rules/src/openai_error.rs`). A Responses
 request that refers to an earlier response (`previous_response_id`) is refused with 400 before a row is
 chosen when the pool has more than one row: the conversation lives with one account.
 
@@ -292,7 +278,7 @@ file, docs/backend-proxy.md) and leaves nothing behind — no model wakes, no sw
 |---|---|
 | a row that serves or that a request waits for: its model is on the card, comes onto it, stands in its group, is busy for as long as requests wait for a busy model | that row |
 | a row that turns it away at once: its start failed and its group does not try again yet, its group is switched off, its group does not hear its machine, no copy of it runs, no card of its group takes it | the next row |
-| a row that does not serve: switched off, open, closed by its schedule, its limit at the stop level or spent, no sign-in, refused by its provider a moment ago | the next row |
+| a row that does not serve: switched off, open, its limit at the stop level or spent, no sign-in, refused by its provider a moment ago | the next row |
 | a model outside every group whose machine is silent: the request tries it in vain and goes on, after 10 s at the most where nobody answers at the address and after 15 s where the machine is up and its scout does not run | the next row |
 | a subscription whose limit was never read | not known, unless a row before it serves |
 | a proxy silent for more than 15 s | not known |
@@ -315,14 +301,13 @@ was named:
 
 ## The file
 
-`cloud-providers.json` keeps `accounts`, `pools`, `levels`, `schedules` and the board-wide `reader` (a model name or null) — every key beside the
+`cloud-providers.json` keeps `accounts`, `pools`, `levels` and the board-wide `reader` (a model name or null) — every key beside the
 accounts and pools named in one table for its readers and writers (`CloudFileKeys`, `rust/crates/admin/src/common/misc.rs`:
 until 1.3.498 three lists named them, and a key one list lacked was dropped by the next save). A pool is `id`, `name`, `steps` (the
 rows, kept under their old name: each `id` and `enabled`, and `accountId` with `model`, or `output`,
 or neither for an open row), `contextAuto` and an optional `contextLength`. `levels` keeps the models'
 pairs by account and model: `{"<accountId>": {"<model>": {"stopAt": {"<seconds>": pct}, "switchAt":
-{…}}}}`. `schedules` keeps them by model key: `{"<key>": {"enabled": bool, "windows": [{"days":
-[0..6], "from": "HH:MM", "to": "HH:MM"}]}}`, Monday 0, no days every day. A pool's id is its first name's slug; a row's id is its account's (`-2`, `-3` for the same
+{…}}}}`. A pool's id is its first name's slug; a row's id is its account's (`-2`, `-3` for the same
 account again), or `r1`, `r2`… for a row made open. What is blocked for a client is `deny` on its route in
 `agent-proxies.json` (`pool:<id>`, `model:<place>`, `account:<id>`, `host:<hostId>`); a route written before 1.3.675 kept `set`,
 `pool` or `models`, which the controller drops once at its start (operations.md, "What a client sees"). Credentials stay in
@@ -349,12 +334,11 @@ cell's window (1.3.655).
 Step 3 of the owner's plan (Papyrus caravan-scout-openai, 2026-10-26): the rows name the machines' models,
 not their cells' ports (`rust/crates/admin/src/fleet/machine_rows.rs`). At the controller's start and on each machine's
 report, a row cabled to a cell whose port one machine's entry lists moves to that machine's model; two rows
-of one pool that come to name one model — its two copies — become one, switched on when either was; a
-schedule kept for the cell moves with it. A row whose port no machine lists (a machine with no entry, a
+of one pool that come to name one model — its two copies — become one, switched on when either was. A row whose port no machine lists (a machine with no entry, a
 scout older than 2.37) or two machines list stays on the port. The file is copied before each rewrite
 (`cloud-providers.json.bak-machine-rows-<stamp>`, the newest 10 kept) and the log names each row moved. A
 renamed model is followed: a model the entry no longer lists whose every port now carries one other name
-is the same cells under another name — its rows and schedule move to it. A model gone with its cells, or
+is the same cells under another name — its rows move to it. A model gone with its cells, or
 split between two names, is followed nowhere, and its row says its model is gone.
 
 A machine's model goes through its machine's entry, and when the entry does not take the request — the
@@ -389,7 +373,7 @@ under a document lock. Controller and proxy use the same renewal implementation.
 the file's one writer (`scripts/check_oauth_owner.py`).
 
 Admin APIs: `POST /api/pools/create`, `/api/pools/add-row`, `/api/pools/connect-row`,
-`/api/pools/remove-step`, `/api/pools/save`, `/api/pools/level`, `/api/models/schedule`, `/api/pools/delete`,
+`/api/pools/remove-step`, `/api/pools/save`, `/api/pools/level`, `/api/pools/delete`,
 `/api/board/reader`, `/api/consumers/deny`, `/api/entry-move/seen`, `GET /api/pools/refs` and `GET /api/cloud-accounts/catalogue`; see
 [HTTP API](http-api.md) for fields and errors. Two hands on one pool: the board says the pool's `revision`, an edit sends it back, and a pool changed in between
 answers 409 with the board as it is now (#762; backend-admin.md, «How the pools' file is written»). A pool has no port of its own since 1.3.487: every

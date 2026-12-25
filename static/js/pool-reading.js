@@ -1,6 +1,6 @@
 // What one drawing of Routing reads, each thing once and one way for everybody who draws (issue #754): the machines and what their scouts say of the
 // models, what each model does (model-state.js) and how much of a card it holds (model-room.js), the models' queues and the requests that run, who takes
-// a pool's next request (pool-step.js), which pools name a model, who is blocked for it, when it is closed, and the measure of the bars. The page makes
+// a pool's next request (pool-step.js), which pools name a model, who is blocked for it, and the measure of the bars. The page makes
 // a new one for every drawing and for every beat of the monitor, and hands it to the tiles, to the pools' rows and to the panel below: two parts of the
 // page that show one model read one word of it.
 import { ModelRoom } from "./model-room.js";
@@ -21,10 +21,9 @@ export class PoolReading {
    * @param uses a model's key → the names of the pools whose rows name it
    * @param closed a refusal's key → the names of the clients whose refusal it is
    * @param flow the cables a request runs through now (PoolFlow.of)
-   * @param shut a model's key → the words that its schedule holds it closed now, or null (ModelScheduleEditor.closedWord)
    */
-  constructor({ top, router, machines = [], said = null, now = null, queues = new Map(), uses = new Map(), closed = new Map(), flow = { active: new Set() }, shut = () => null }) {
-    Object.assign(this, { top, machines, now, queues, uses, closed, flow, shut });
+  constructor({ top, router, machines = [], said = null, now = null, queues = new Map(), uses = new Map(), closed = new Map(), flow = { active: new Set() } }) {
+    Object.assign(this, { top, machines, now, queues, uses, closed, flow });
     this.cells = new OutputCells(top, router);
     this.states = new ModelStates({ cells: this.cells, said, now, waiting: (key) => queues.get(key)?.waiting.length > 0 });
     this.rooms = new Map();

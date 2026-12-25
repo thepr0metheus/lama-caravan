@@ -2,7 +2,7 @@
 
 > **Purpose.** LAMA CARAVAN routes AI agents' token traffic between local
 > llama.cpp servers and cloud providers: one OpenAI-compatible entry where every
-> client has a key of its own, pools of rows tried in order (queues, schedules,
+> client has a key of its own, pools of rows tried in order (queues,
 > limits), remote server cells on machines via caravan-scout, an HF model browser,
 > and usage/spend accounting. The "why" in detail: see README → *Why LAMA
 > CARAVAN*.
@@ -100,7 +100,7 @@ its watchdog, runs the one-shot migrations, makes the built-in clients (opening 
 entry when it is off) and starts the background threads: the first walk of the models
 folder and the first read of the board, the monitor sampler (1 s loop), a one-shot
 cloud-fallback bootstrap, the queue-thresholds refresher (6 h loop), the watch of the
-release link, the GPU driver's watch and the cells' schedule. Only then does it listen,
+release link, the GPU driver's watch and the machines' power-off schedules. Only then does it listen,
 one thread to a connection, with the route tables of `rust/crates/admin/src/routes/`; it works on 8 requests at once
 and keeps 256 connections at most (`web/admission.rs`, issue #735).
 

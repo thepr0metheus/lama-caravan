@@ -3,7 +3,6 @@
 use crate::admission::Admission;
 use crate::board::Board;
 use crate::captions::Captions;
-use crate::clock::SystemZone;
 use crate::clock::{Clock, SystemClock};
 use crate::config::ProxyConfig;
 use crate::drain::Drain;
@@ -72,7 +71,7 @@ impl Proxy {
     pub fn with_clock(config: ProxyConfig, clock: Arc<dyn Clock>) -> Self {
         let board = Arc::new(Board::default());
         let access = Arc::new(ProviderAccess::new(config.secrets_file.clone(), config.cert_file.clone(), Arc::clone(&clock)));
-        let pools = PoolSteps::new(Arc::clone(&clock), Arc::new(SystemZone), Box::new(SharedAccess(Arc::clone(&access))));
+        let pools = PoolSteps::new(Arc::clone(&clock), Box::new(SharedAccess(Arc::clone(&access))));
         // The file the process before this one left. None yet, or one that does not read, leaves nothing to recall.
         if let Some(left) = std::fs::read(&config.state_file).ok().and_then(|text| serde_json::from_slice(&text).ok()) {
             pools.usage.recall(&left, clock.epoch());

@@ -368,10 +368,8 @@ Which step of a pool serves a request, chosen at admission; a stream never
 changes its step (the code says "row", the journal's fields "step"). `PoolSteps::resolve` walks the
 pool's steps in order and answers the first one fit now, or the pool's own
 refusal. Nothing picks a step by hand: the order is the only one (the
-operator, 2026-10-11). A step is not fit while it is switched off, while
-its model is closed by its schedule (reason `closed` with `opensAt`, the
-epoch it opens: `ModelSchedules`, `rust/crates/rules/src/model_schedules.rs`, read in
-the caravan's zone; no connection is tried), without a sign-in or key, unable to take a Responses request (a key provider
+operator, 2026-10-11). A step is not fit while it is switched off (no connection is
+tried), without a sign-in or key, unable to take a Responses request (a key provider
 other than OpenAI's speaks chat only), a subscription asked for anything but a chat (a recording to
 transcribe, a text to embed — `format_unsupported`, 1.3.501; a pool all of whose steps are so is 400
 `unsupported`, the caller's to fix), resting after its provider refused it
@@ -400,10 +398,9 @@ enabled: the conversation lives with one account. A confirmed saved reset
 Each choice is kept per pool with every step's reason (`snapshot`, into the
 state file), and a change of step is a `pool_switch` event in the journal (the
 last 50 are kept). A `PoolRefusal`'s Retry-After is the
-first moment a step is fit again — a limit's reset or a schedule's opening; one
-whose every step is `closed` is `closed`, with `opens_at` and `opens_text` (the
-time in the caravan's zone with its offset), and the entry's dialect tells the
-client so (`OpenAiError::closed`).
+first moment a step is fit again: a limit's reset. No step is closed by hours:
+the models' schedules left with #766, and `schedules` in a pools file of before
+is not read.
 
 - Owns: the choices, rests, tried readings and the switch journal.
 - Key names: `PoolSteps` (`resolve`, `can_go_on`, `failed`, `snapshot`), `RowChoice`, `MachineRow`, `CloudRow`, `PoolRefusal`
@@ -418,7 +415,7 @@ lit cable are `PoolSteps`'s word about its last choice, and a choice is made whe
 An edit sends no request, so the word stayed with the step that served before, which was no
 longer the one that would serve next. `PoolWatch` looks every second at the settings
 (`SettingsFiles::current`, a few stats unless a file changed); when they moved it reads every pool as a request reads it
-(the pool, the models' levels, their schedules) and decides again, with
+(the pool, the models' levels) and decides again, with
 `PoolSteps::resolve`, each pool whose reading is not the one last decided by: a pool carried,
 switched off or added, a level moved. The state file is rewritten after such a pass and the board
 takes the word at its next poll (a second for the proxy, then the board's 1.5–5 s). The first look

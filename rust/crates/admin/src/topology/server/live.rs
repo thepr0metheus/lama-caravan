@@ -230,7 +230,6 @@ impl<'app> TopologyServer<'app> {
             "requestsProcessing": node.get("requestsProcessing"),
             "noMetrics": node.get("noMetrics") == Some(&json!(true)),
             "metricsNext": slot.is_some() && runner.row().llama_config && LlamaArgs::metrics_on(config),
-            "schedule": kept_list("schedule"),
             "ctxMax": ctx_max,
             "ctxServed": Self::positive_int(node.get("ctxMax")),
             "ctxTrained": facts.trained,

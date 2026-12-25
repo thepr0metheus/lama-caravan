@@ -2,7 +2,6 @@
 
 use super::limits::Limits;
 use super::{Blocked, PoolQuestion, PoolSteps};
-use files::Settings;
 use rules::{
     Carried, CloudProvider, MachineOutput, PoolRow, Reader, RequestKind, ResponsesPassthrough, RowKind, RowWork, Verdict, Wired,
 };
@@ -109,12 +108,6 @@ impl PoolSteps {
     /// The providers a Responses request may go to as it is: the subscription speaks it, and so does api.openai.com. The rest take chat requests only.
     const RESPONSES_TYPES: [&'static str; 1] = ["openai"];
 
-    /// When a row's model opens, while its schedule closes it: `None` while it may serve. A closed model is not asked at all: no connection is
-    /// tried, no account spent.
-    fn closed_until(&self, settings: &Settings, key: &str, now: f64) -> Option<Option<i64>> {
-        settings.models.schedules().closed(key, now, self.zone.as_ref())
-    }
-
     fn output_row(&self, ask: &PoolQuestion<'_>, step: &PoolRow, output: &str, asked: &Asked<'_>) -> RowState {
         let now = asked.now;
         let mut said = Map::new();
@@ -124,9 +117,6 @@ impl PoolSteps {
         let row = RowState::of(step, said);
         if !step.enabled {
             return row.unfit("disabled");
-        }
-        if let Some(opens_at) = self.closed_until(ask.settings, &format!("out:{output}"), now) {
-            return row.then("opensAt", json!(opens_at)).unfit("closed");
         }
         if ask.excluded.contains(&format!("row:{}", step.id)) {
             return row.unfit("tried");
@@ -172,9 +162,6 @@ impl PoolSteps {
         let row = RowState::of(step, said);
         if !step.enabled {
             return row.unfit("disabled");
-        }
-        if let Some(opens_at) = self.closed_until(ask.settings, &format!("acc:{account}/{model}"), now) {
-            return row.then("opensAt", json!(opens_at)).unfit("closed");
         }
         if ask.excluded.contains(&format!("row:{}", step.id)) {
             return row.unfit("tried");

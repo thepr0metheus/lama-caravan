@@ -11,7 +11,6 @@ pub mod cell_live;
 pub mod cell_ops;
 pub mod cell_outputs;
 pub mod cell_page;
-pub mod cell_schedule;
 pub mod cell_talk;
 pub mod cell_words;
 pub mod clients;

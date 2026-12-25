@@ -1,10 +1,10 @@
 //! Which row of a pool serves a request, chosen at admission.
 //!
 //! The first row that is fit now serves, always: the pool goes back up the chain as soon as an earlier row is fit again. A row is not fit while
-//! it is switched off, while its model is closed by its schedule, while its account has no sign-in or its provider no longer lists the model,
-//! while one of its limit windows is down to the stop level, and for a while after its provider refused it for its limit, its money or its
-//! sign-in. Below its switch level a row is fit but gives way. A local model with every place taken gives way to a later ready row at once,
-//! or after the patience every model shares.
+//! it is switched off, while its account has no sign-in or its provider no longer lists the model, while one of its limit windows is down to
+//! the stop level, and for a while after its provider refused it for its limit, its money or its sign-in. Below its switch level a row is
+//! fit but gives way. A local model with every place taken gives way to a later ready row at once, or after the patience every model
+//! shares.
 
 use crate::clock::Clock;
 use crate::output_health::OutputHealth;
@@ -13,7 +13,7 @@ use files::Settings;
 use limits::Limits;
 pub use order::RowsOrder;
 use rows::RowState;
-use rules::{CloudProvider, Coerce, MachineOutput, Pool, PoolRefusal, QueueLeave, RowWork, WallClock};
+use rules::{CloudProvider, Coerce, MachineOutput, Pool, PoolRefusal, QueueLeave, RowWork};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -117,7 +117,6 @@ pub trait UsagePages: Send + Sync {
 /// The pools' state: fresh limit readings, refusals and a bounded journal of switches. The controller edits the chain and draws the decisions.
 pub struct PoolSteps {
     clock: Arc<dyn Clock>,
-    zone: Arc<dyn WallClock + Send + Sync>,
     pages: Box<dyn UsagePages>,
     /// What each account's answers said of its windows.
     pub usage: SubscriptionUsage,
@@ -129,11 +128,10 @@ pub struct PoolSteps {
 impl PoolSteps {
     const EVENTS_KEPT: usize = 50;
 
-    /// The pools' state on these clocks.
-    pub fn new(clock: Arc<dyn Clock>, zone: Arc<dyn WallClock + Send + Sync>, pages: Box<dyn UsagePages>) -> Self {
+    /// The pools' state on this clock.
+    pub fn new(clock: Arc<dyn Clock>, pages: Box<dyn UsagePages>) -> Self {
         Self {
             clock,
-            zone,
             pages,
             usage: SubscriptionUsage::default(),
             health: OutputHealth::default(),
@@ -167,7 +165,7 @@ impl PoolSteps {
         let event = self.remember(ask.pool, &rows, chosen.map(|row| row.step_id.as_str()), now);
         let Some(chosen) = chosen else {
             let said: Vec<Value> = rows.iter().map(RowState::as_json).collect();
-            return (RowChoice::Refused(PoolRefusal::of_rows(ask.pool, &said, now, ask.path, self.zone.as_ref())), event);
+            return (RowChoice::Refused(PoolRefusal::of_rows(ask.pool, &said, now, ask.path)), event);
         };
         let choice = match (&chosen.target, &chosen.provider) {
             (Some(output), _) => {

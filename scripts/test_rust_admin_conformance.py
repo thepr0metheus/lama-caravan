@@ -789,9 +789,10 @@ class Scenarios:
             ("/api/topology/server-cell/same-assembly", {"hostId": "", "config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf"}}),
             ("/api/topology/server-cell/save-config", {"values": {}, "cellId": "<cell>", "config": {"MODEL_FILE": "../../x.gguf"}}),
             ("/api/topology/server-cell/action", {"cellId": "<cell>", "action": "start"}), ("/api/topology/server-cell/action", {"cellId": "<cell>", "action": "stop"}), ("/api/topology/server-cell/action", {"cellId": "<cell>", "action": "restart"}), ("/api/topology/server-cell/action", {"cellId": "<cell>", "action": "enable"}), ("/api/topology/server-cell/action", {"cellId": "<cell>", "action": "disable"}), ("/api/topology/server-cell/action", {"cellId": "<cell>", "action": "nope"}), ("/api/topology/server-cell/action", {"cellId": "c9999", "action": "start"}),
-            ("/api/topology/server-cell/schedule", {"cellId": "<cell>", "schedule": {"enabled": True, "from": "08:00", "to": "20:00", "days": [0, 1, 2]}}), ("/api/topology/server-cell/schedule", {"cellId": "<cell>", "schedule": {"enabled": False}}), ("/api/topology/server-cell/schedule", {"cellId": "c9999", "schedule": {}}),
             # The port's controls are gone with the port: a cell holds one only while it runs.
             ("/api/topology/server-cell/reassign-port", {"cellId": "<cell>", "newPort": 22021}), ("/api/topology/server-cell/swap-port", {"cellId": "<cell>", "targetPort": 22030}),
+            # So is the clock that started and stopped a cell (#766): the door answers as an address nobody knows, whatever it is sent.
+            ("/api/topology/server-cell/schedule", {"cellId": "<cell>", "schedule": {"enabled": True, "start": "08:00", "stop": "20:00", "days": [0, 1, 2]}}),
         ):
             body = json.loads(json.dumps({**hotel, **extra}).replace('"<cell>"', json.dumps(new_cell)))
             answer = self.ask(name, "POST", path, body)
@@ -957,7 +958,8 @@ class Scenarios:
             # The board's reader door: a key's model that says nothing of its inputs, a name the caravan does not know, the
             # absence named, and a body that names nothing. Each answer carries the board, and the board carries `reader`.
             ("/api/board/reader", {"reader": "gpt-x"}), ("/api/board/reader", {"reader": "nope"}), ("/api/board/reader", {"reader": None}), ("/api/board/reader", {}),
-            ("/api/models/schedule", {"model": "acc:key1/gpt-x", "schedule": {"enabled": True, "windows": [{"days": [], "from": "00:00", "to": "00:00"}]}}), ("/api/models/schedule", {"model": "out:srv:22021", "schedule": {"enabled": False, "windows": []}}), ("/api/models/schedule", {"model": "acc:key1/gpt-x", "schedule": {"enabled": True, "windows": "x"}}), ("/api/models/schedule", {"model": "gpt-x", "schedule": {"enabled": True}}), ("/api/models/schedule", {"model": "gpt-x", "schedule": None}), ("/api/models/schedule", {"model": "", "schedule": {}}), ("/api/models/schedule", {"model": "acc:key1/gpt-x", "schedule": {"enabled": False, "windows": []}, "was": None}),
+            # The hours a model was open in are gone (#766): the door answers as an address nobody knows, whatever it is sent.
+            ("/api/models/schedule", {"model": "acc:key1/gpt-x", "schedule": {"enabled": True, "windows": [{"days": [], "from": "00:00", "to": "00:00"}]}}),
             ("/api/local-pricing", {"inputPer1M": 1.5, "outputPer1M": "2"}), ("/api/local-pricing", {"inputPer1M": "x"}), ("/api/api-pricing", {"model": "gpt-x", "inputPer1M": 3, "outputPer1M": 4}), ("/api/api-pricing", {"model": "gpt-y", "inputPer1M": 0}), ("/api/api-pricing", {}),
             ("/api/consumers/create", {"name": "Hermes"}), ("/api/consumers/create", {"name": "Hermes"}), ("/api/consumers/create", {"name": ""}), ("/api/consumers/create", {"name": "Built", "kind": "opencode"}),
             ("/api/consumers/deny", {"routeId": "<hermes>", "deny": ["pool:x"]}), ("/api/consumers/deny", {"routeId": "<hermes>", "deny": []}), ("/api/consumers/deny", {"routeId": "client-nope0000", "deny": []}), ("/api/consumers/deny", {"routeId": "<hermes>", "deny": "x"}), ("/api/consumers/key", {"routeId": "<hermes>"}), ("/api/consumers/key", {"routeId": "client-nope0000"}), ("/api/consumers/key", {"port": 23001}), ("/api/consumers/key", {"routeId": "a b"}),

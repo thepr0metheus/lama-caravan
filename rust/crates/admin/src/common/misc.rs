@@ -103,11 +103,10 @@ pub enum Shape {
 impl CloudFileKeys {
     /// The board's reader is named by the rule (`EntryModels::READER_FIELD`), so the table that writes the key and the
     /// reading that reads it say one word.
-    const KEPT: [(&'static str, Shape); 7] = [
+    const KEPT: [(&'static str, Shape); 6] = [
         ("levels", Shape::Map),
         ("addedModels", Shape::Map),
         ("boardProviders", Shape::List),
-        ("schedules", Shape::Map),
         ("modelJobs", Shape::Map),
         (rules::EntryModels::READER_FIELD, Shape::Word),
         (rules::EntryModels::READER_BYPASS_FIELD, Shape::Flag),
@@ -337,7 +336,7 @@ mod tests {
     #[test]
     fn a_cloud_file_keeps_only_what_has_its_shape() {
         let kept = CloudFileKeys::read(Some(
-            &json!({"levels": {"a": 1}, "addedModels": {}, "boardProviders": {"x": 1}, "schedules": [1], "other": 1, "reader": "gpt-6-luna"}),
+            &json!({"levels": {"a": 1}, "addedModels": {}, "boardProviders": {"x": 1}, "modelJobs": [1], "other": 1, "reader": "gpt-6-luna"}),
         ));
         assert_eq!(Value::Object(kept), json!({"levels": {"a": 1}, "reader": "gpt-6-luna"}));
         // A reader named as an empty string is not a value: it is the operator not having named anything, and keeping it

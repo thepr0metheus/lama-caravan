@@ -82,7 +82,7 @@ What that gives you in practice:
   needs nothing installed — see [Deployment model](#deployment-model-a-scout-only-where-there-is-hardware-to-share).
 - **Eleven runners, one lifecycle.** An assembly is not just llama.cpp — pick the
   engine per assembly, and they all share the same cards, health checks,
-  start/stop/schedule machinery and memory math:
+  start/stop machinery and memory math:
   - 🦙 **llama.cpp** — GGUF; a model split across several cards and RAM, each card's share set by a handle on a map
     that places the model as llama.cpp's own fitting will; MTP speculative decoding, KV-cache control
   - 🌱 **PrismML** — the PrismML llama.cpp fork for Bonsai GGUF (PQ2_0/PTQ1_0), run from an installed version of
@@ -129,7 +129,7 @@ What that gives you in practice:
   - 🔄 **NLLB** — text translation (NLLB-200), the same card and lifecycle as
     every other assembly. Download the checkpoint in `/hf`; NLLB opens it offline
   - 🛠️ **Custom command** — any process that listens on `127.0.0.1:$PORT` becomes a
-    managed assembly: health-checked, logged, scheduled, restarted (the scout reaches an assembly on its machine's loopback; the
+    managed assembly: health-checked, logged, restarted (the scout reaches an assembly on its machine's loopback; the
     network sees one port of the machine, the scout's)
 - **🦜 Voice clone is a runner.** XTTS-v2, CosyVoice2 or F5-TTS, the engine picked on its tab: a text read out in
   a voice taken from a few seconds of a sample, through OpenAI's `POST /v1/audio/speech` — the board's 🎙 window
@@ -164,9 +164,9 @@ What that gives you in practice:
   has one systemd user unit.
 
 A concrete day with it: your coding agents hammer a local Qwen on the desktop
-GPU all night on a schedule window; in the morning the schedule flips them to
-a subscription provider while the GPU serves a bigger model for a research
-agent; one agent with confidential data stays pinned to the local route; a
+GPU all night; in the morning the GPU serves a bigger model for a research
+agent, and their pool goes on to its next row, a subscription provider; one
+agent with confidential data stays pinned to the local route; a
 transcribe.cpp assembly turns Russian speech into cased, punctuated text
 (GigaAM-v3) while a CosyVoice assembly answers in a cloned voice — a
 voice-translation app on the LAN finds both by the engine self-ID their
@@ -980,7 +980,7 @@ once no request passes through it, ten minutes at the most.
   `7990`) inside either block; assemblies are scout-managed processes on
   the machines with a scout, the controller's own machine included (they
   survive scout restarts).
-- Per-assembly schedule windows (start/stop by time of day and weekday) and autostart.
+- Per-assembly autostart.
   If the controller has lost a build, the scout reports its saved settings and asks once for a fresh start after recovery.
   A deletion marker blocks recovery. Older deletions and markers lost in a rollback cannot be distinguished from missing data,
   so the scout's copy can bring those builds back.

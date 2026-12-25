@@ -48,7 +48,7 @@ export class TileCard {
 
 /** A local model as its row says it, on a card's tile and among those that stand on none. */
 export class ModelRow {
-  /** @param page what is the page's own: `chip(key, name)` the model's ⏱, `entryName(key)` the name the entry knows it by */
+  /** @param page what is the page's own: `entryName(key)` the name the entry knows it by */
   constructor(out, reading, page) {
     const key = ModelQueue.outputKey(out.id);
     Object.assign(this, { out, key, reading, page, state: reading.state(out), room: reading.room(out), queue: reading.queues.get(key) || null });
@@ -66,7 +66,7 @@ export class ModelRow {
     const copies = cells.copies(out), port = PoolParts.enginePort(out);
     const beside = (copies > 1 ? `<span class="pb-copies" title="${escapeHtml(t("pbCopiesTitle", { n: String(copies) }))}">×${copies}</span>` : "")
       + (port ? `<span class="pb-cell-port">:${port}</span>` : "");
-    const chips = page.chip(key, PoolParts.outLabel(out, cells)) + PoolParts.closedHtml(closed.get(PoolParts.denyKey(key))) + this.queueHtml()
+    const chips = PoolParts.closedHtml(closed.get(PoolParts.denyKey(key))) + this.queueHtml()
       + (this.named ? "" : PoolParts.unusedHtml()) + (place && this.room.label ? PoolParts.gpuHtml(this.room.cards) : "")
       + (size ? `<span class="pb-model-size" data-t="pb-model-size" title="${escapeHtml(this.room.title)}">${escapeHtml(this.room.words)}</span>` : "");
     return `<div class="pb-model machine" data-look="${look}" data-pb-model data-pb-key="${id}" data-pb-node="model:${id}" data-output="${escapeHtml(String(out.id))}"`
@@ -164,7 +164,7 @@ export class MachineTiles {
   /**
    * @param group the machine as the column names it, with its outputs (routers.js localOutputGroups)
    * @param reading what this drawing of the page reads (PoolReading)
-   * @param page what is the page's own: `switches` the groups' presses (GroupSwitches), `chip`, `entryName` (ModelRow)
+   * @param page what is the page's own: `switches` the groups' presses (GroupSwitches), `entryName` (ModelRow)
    * @param open whether every model of the last tile is shown
    */
   constructor({ group, reading, page, open = false }) {

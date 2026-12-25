@@ -13,7 +13,6 @@ use crate::fleet::build_line::{BuildLine, LineAliases, ValuesPreview};
 use crate::fleet::cell_assets::CellAssets;
 use crate::fleet::cell_live::CellLive;
 use crate::fleet::cell_ops::CellOps;
-use crate::fleet::cell_schedule::CellSchedule;
 use crate::fleet::cell_talk::CellTalk;
 use crate::fleet::launch::LaunchScript;
 use crate::fleet::launch_lines::LaunchLines;
@@ -48,7 +47,6 @@ impl CellRoutes {
             ("/api/topology/server-slot/delete", Self::slot_delete),
             ("/api/topology/server-slot/note", Self::slot_note),
             ("/api/topology/server-cell/action", Self::action),
-            ("/api/topology/server-cell/schedule", Self::schedule),
             ("/api/topology/server-cell/save-config", Self::save_config),
             ("/api/topology/server-cell/same-assembly", Self::same_assembly),
             ("/api/topology/server-cell/forget-peak", Self::forget_peak),
@@ -139,11 +137,6 @@ impl CellRoutes {
 
     fn action(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         h.ok(&CellOps::of(app).action(&body)?);
-        Ok(())
-    }
-
-    fn schedule(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        h.ok(&CellSchedule::set(app, &body)?);
         Ok(())
     }
 

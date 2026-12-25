@@ -49,7 +49,7 @@ impl PoolWatch {
         pool.id.clone()
     }
 
-    /// All a pool's choice is made by that does not change by itself: its rows, what each account is, and the levels and schedules of the file.
+    /// All a pool's choice is made by that does not change by itself: its rows, what each account is, and the levels of the file.
     fn reading(settings: &Settings, pool: &Pool) -> String {
         let models = &settings.models;
         let accounts: Vec<_> = pool
@@ -67,7 +67,7 @@ impl PoolWatch {
                 RowWork::Output(_) | RowWork::Open => None,
             })
             .collect();
-        format!("{pool:?} {accounts:?} {:?} {:?}", models.levels(), models.schedules())
+        format!("{pool:?} {accounts:?} {:?}", models.levels())
     }
 
     /// Looks every turn until a new version comes: the state file is the new one's from then.

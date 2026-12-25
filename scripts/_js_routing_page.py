@@ -58,10 +58,9 @@ const NOBODY = (reasons = {}) => ({ answer: "nobody", reasons });
 const UNKNOWN = (why, more = {}) => ({ answer: "unknown", why, ...more });
 
 // `next` — the answers in the order of `pools`; the pools are p0, p1, …
-const page = ({ machines = [], groups = [], said, pools = [], next = [], accounts = [], schedules = null, catalog = [], admin = true, requests = [], proxies = [], refuse = null, now = NOW } = {}) => {
+const page = ({ machines = [], groups = [], said, pools = [], next = [], accounts = [], catalog = [], admin = true, requests = [], proxies = [], refuse = null, now = NOW } = {}) => {
   const answers = (list) => Object.fromEntries(list.map((answer, i) => ["p" + i, answer]));
   const top = { nodes: machines.map((m) => m.node), routers: [{ id: "router:default", outputs: machines.flatMap((m) => m.outs) }], cloudAccounts: accounts, proxies, liveCatalog: catalog,
-    ...(schedules ? { modelSchedules: { zone: { name: "UTC", known: true, offsetMinutes: 0 }, models: schedules } } : {}),
     pools: pools.map(([name, ...rows], i) => ({ id: "p" + i, name, steps: rows.map(step) })), poolsRuntime: { available: true, pools: {}, events: [], next: answers(next) } };
   st.setTopology(top);
   st.ui.accountRole = admin ? "admin" : "viewer";

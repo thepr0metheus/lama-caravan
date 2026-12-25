@@ -465,8 +465,6 @@ jobs:
           # What a delivery says of its scout: the content the controller hands a release by (fleet/scout_follow.rs).
           python3 scripts/test_release_ship_scout.py
           python3 scripts/check_container_answers.py
-          python3 scripts/test_week_windows.py
-          python3 scripts/test_js_model_schedule.py
           python3 scripts/test_js_consumers.py
           python3 scripts/check_ci_coverage.py
           # The scripts that need the Rust programs run where the programs are, never as a quiet pass (issue #370).

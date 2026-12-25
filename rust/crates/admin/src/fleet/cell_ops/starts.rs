@@ -164,7 +164,7 @@ impl CellOps<'_> {
     /// (`OnDemandGroups::lets_start`) and by the version of its package in use on the machine (`ScoutStart::cell_on_a_version`,
     /// #424) — both before its settings are read, so that a cell its settings cannot start is still refused, and its machine starts nothing
     /// of before in its place —, then the body its settings make (`scout_start_body`). Every start of a cell
-    /// takes its body here — the board's button, the switch, a schedule (`action`), and the start its machine asks for before its
+    /// takes its body here — the board's button and the switch (`action`), and the start its machine asks for before its
     /// watchdog's restart and at its boot (`start_request`) —, so no path of a start passes by the cards of a group switched on: a
     /// new path that builds its body anywhere else is the bug of #344 again. An autostart turned on starts nothing, and is no start.
     pub(super) fn start_body(&self, host_id: &str, id: &str, slot: &Value) -> Result<Value, NoStart> {

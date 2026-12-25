@@ -262,12 +262,6 @@ export class Dating {
     return when ? this.#format({ year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
                                  ...this.#zone(timeZone) }).format(when) : "";
   }
-
-  /** A weekday's name in the page's language, «пн». */
-  weekday(at, timeZone) {
-    const when = this.#when(at);
-    return when ? this.#format({ weekday: "short", ...this.#zone(timeZone) }).format(when) : "";
-  }
 }
 
 /** One string in language `code`: its own, else English, else the key itself. Its counts are

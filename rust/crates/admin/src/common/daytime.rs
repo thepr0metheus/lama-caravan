@@ -15,7 +15,7 @@ impl Daytime {
     }
 
     /// The same of a text.
-    pub fn of_text(raw: &str) -> Result<String, AppError> {
+    fn of_text(raw: &str) -> Result<String, AppError> {
         let digits = |text: &str| text.chars().all(|letter| letter.is_ascii_digit());
         let shape = raw
             .split_once(':')

@@ -7,19 +7,14 @@ use super::server_cells::{BuildSave, ServerCells};
 use super::set_provenance::SetProvenance;
 use super::start::ScoutStart;
 use crate::app::App;
-use crate::config::builder::CellCommand;
 use crate::domain::build_fields::BuildFields;
 use crate::domain::build_fields::Field;
 use crate::domain::runner::RunnerDefaults;
-use crate::models::locator::Locations;
-use crate::models::moves::runner::MoveRunner;
-use crate::models::stores::StoreRegistry;
 use crate::paths::HostIds;
 use crate::status::StatusDesk;
 use crate::store::topology::Topology;
 use rules::{AppError, CellId, Coerce};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 mod starts;
@@ -282,27 +277,6 @@ impl<'app> CellOps<'app> {
             None => {}
         }
         Ok(doc)
-    }
-
-    /// A scheduled cell's model brought home from the library it sits in, before its window opens, when there is room for it; the move's word.
-    pub fn bring_home(&self, config: &Value, locations: &Locations) -> Option<Value> {
-        let found = CellCommand::of(self.app).model_paths(&BuildFields::of_value(config), Some(locations));
-        let mut by_store: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for (_, at) in found.iter().filter(|(_, at)| at.in_library()) {
-            if let Some(store) = &at.store {
-                by_store.entry(store.id.clone()).or_default().push(at.rel.clone());
-            }
-        }
-        let mut started = None;
-        for (store_id, mut rels) in by_store {
-            rels.sort();
-            let paths: Vec<Value> = rels.iter().map(|rel| json!(rel)).collect();
-            match MoveRunner::of(self.app).start(&paths, StoreRegistry::LOCAL_ID, Some(&store_id), Some(&json!({})), None) {
-                Ok(job) => started = Some(job),
-                Err(_) => return None,
-            }
-        }
-        started
     }
 
     /// What the board's buttons ask: start, stop, restart, enable, disable — of the cell `cellId` names.

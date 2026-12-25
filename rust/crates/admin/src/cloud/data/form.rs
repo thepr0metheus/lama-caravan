@@ -116,4 +116,16 @@ mod tests {
         assert!(data.get("addedModels").is_none());
         assert!(data.get("sets").is_none());
     }
+
+    #[test]
+    fn a_file_of_before_opens_whole_and_its_models_schedules_are_not_read() {
+        let mut file =
+            json!({"accounts": [{"id": "a"}], "pools": [{"id": "p", "steps": []}], "migrations": [], "levels": {"a": {"m": {}}}});
+        let without = CloudData::parse(Some(&file));
+        // What a release before #766 kept of a model: the hours it was open in.
+        file["schedules"] = json!({"acc:a/m": {"enabled": true, "windows": [{"days": [], "from": "09:00", "to": "18:00"}]}});
+        let data = CloudData::parse(Some(&file));
+        assert_eq!(data, without, "all the rest of the file is read as if they were not there");
+        assert_eq!(CloudData::filed(&data).get("schedules"), None, "and the next write leaves them out");
+    }
 }

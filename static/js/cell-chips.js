@@ -11,7 +11,7 @@ import { _modelBenchKey, fetchServerBenchIfNeeded, serverBenchCache } from "./mo
 import { formatCtxTokens } from "./polling.js";
 import { escapeHtml } from "./utils.js";
 
-/** The chips of a cell's model block: window, trained length, bench, language, schedule, crash, stale and disk marks, the library. */
+/** The chips of a cell's model block: window, trained length, bench, language, crash, stale and disk marks, the library. */
 export class CellChips {
   // The chip and the assembly details use the same names and registry marks.
   static runnerLabel(runnerId) {
@@ -128,11 +128,6 @@ export class CellChips {
       ctxChip,
       benchChip,
     ].filter(Boolean).join("");
-    // Schedule chip: the cell is started/stopped by a time window.
-    const schedChip = (s.schedule && s.schedule.enabled)
-      ? mbadge("sched", `${CaravanIcon.html("schedule")} ${escapeHtml(s.schedule.start)}–${escapeHtml(s.schedule.stop)}`,
-               t("schedChipTitle"))
-      : "";
     // The running process is older than the cell server the controller ships. The
     // file next to it is already current — a restart is what picks it up — so no
     // other chip on this card can show the gap. Command cells only: a llama or
@@ -203,6 +198,6 @@ export class CellChips {
                `${t("mdlInLibrary", { name: libName })}\n${t("cellLaunchFilesLine", { files: CellChips.roleNames(libRoles) })}`,
                "cell-model-in-library")
       : "";
-    Object.assign(this, { chips, crash, crashChip, diskNewerChip, libraryChip, mods, parsed, schedChip, staleModelChip, staleSrcChip, trainedChip });
+    Object.assign(this, { chips, crash, crashChip, diskNewerChip, libraryChip, mods, parsed, staleModelChip, staleSrcChip, trainedChip });
   }
 }

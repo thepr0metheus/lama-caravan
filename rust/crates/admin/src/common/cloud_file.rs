@@ -1,21 +1,15 @@
-//! What the file keeps beside its accounts and pools, each as the controller reads and writes it: levels of the subscription models, models added to Routing's right column, what the operator said a key's model does, and when each model is open.
+//! What the file keeps beside its accounts and pools, each as the controller reads and writes it: levels of the subscription models, models added to Routing's right column, and what the operator said a key's model does.
 
-use super::daytime::Daytime;
 use super::model_jobs::ModelJobs;
-use rules::{AppError, Coerce, PoolRow, PyRepr};
+use rules::Coerce;
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 mod levels;
 pub use levels::AccountModelJobs;
 pub use levels::AddedModels;
 pub use levels::ModelLevels;
 pub use levels::UsageLevels;
-
-mod schedules;
-pub use schedules::ModelKey;
-pub use schedules::ModelSchedules;
-pub use schedules::WeekWindows;
 
 /// `str(value or "").strip()`.
 struct Word;
@@ -61,48 +55,5 @@ mod tests {
         assert_eq!(jobs.of("a", "m"), Some(vec!["llm", "tts"]));
         assert_eq!(jobs.put("a", "m", &[]), None);
         assert_eq!(AccountModelJobs::unknown(&[json!("llm"), json!("x"), json!(1)]), [json!("x"), json!(1)]);
-    }
-
-    #[test]
-    fn a_window_says_what_is_wrong_with_it() {
-        assert_eq!(
-            WeekWindows::parse(Some(&json!([{"from": "9:00", "to": "10:00", "days": [1, 1, 0]}]))).unwrap(),
-            [json!({"days": [0, 1], "from": "09:00", "to": "10:00"})]
-        );
-        assert_eq!(
-            WeekWindows::parse(Some(&json!([{"from": "9:00"}]))).unwrap_err().message,
-            "window 1: `to` is required, as HH:MM"
-        );
-        assert_eq!(
-            WeekWindows::parse(Some(&json!([{"from": "9:00", "to": "1:00", "days": [9]}]))).unwrap_err().message,
-            "window 1: days must be numbers 0..6 (Monday is 0), got 9"
-        );
-        assert_eq!(WeekWindows::parse(Some(&json!("x"))).unwrap_err().message, "windows must be a list");
-        assert_eq!(
-            WeekWindows::clean(Some(
-                &json!([{"from": "x", "to": "y"}, {"from": "1:00", "to": "2:00", "days": [0, 1, 2, 3, 4, 5, 6]}])
-            )),
-            [json!({"days": [], "from": "01:00", "to": "02:00"})]
-        );
-    }
-
-    #[test]
-    fn a_models_key_reads_back() {
-        assert_eq!(ModelKey::parse("acc:a/m"), Some(("account", "a".to_string(), "m".to_string())));
-        assert_eq!(ModelKey::parse("out:srv:h:1"), Some(("output", "srv:h:1".to_string(), String::new())));
-        assert_eq!(ModelKey::parse("acc:a"), None);
-        assert_eq!(ModelKey::parse("x"), None);
-        assert_eq!(ModelKey::of_row(&json!({"kind": "open"})), "");
-    }
-
-    #[test]
-    fn a_schedule_follows_its_cell() {
-        let mut schedules =
-            ModelSchedules::new(&json!({"schedules": {"out:srv:h:1": {"enabled": true, "windows": []}, "nonsense": {}}}));
-        assert!(schedules.follow("srv:h:1", "srv:h:2"));
-        assert!(schedules.of("out:srv:h:2").is_some());
-        assert!(schedules.swap("srv:h:2", "srv:h:3"));
-        assert!(schedules.of("out:srv:h:3").is_some());
-        assert!(!schedules.swap("srv:h:8", "srv:h:9"));
     }
 }

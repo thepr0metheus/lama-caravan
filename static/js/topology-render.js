@@ -714,10 +714,7 @@ export function topologyStructureParts() {
   // The levels of the subscription models: their handles stand on Routing's models. Which
   // models stand there is the accounts' added models (pool-board.js): one added or taken off — from
   // this page or another — redraws the column.
-  // The models' schedules and what each says now (model-schedule.js): a model opening or closing
-  // changes its ⏱ and its rows' pills, so the board is drawn anew when it does.
-  const levels = JSON.stringify(topology.modelLevels?.set || {}) + JSON.stringify(topology.addedModels || {})
-    + JSON.stringify(topology.modelSchedules?.models || {}) + String(topology.modelSchedules?.zone?.name || "");
+  const levels = JSON.stringify(topology.modelLevels?.set || {}) + JSON.stringify(topology.addedModels || {});
   // The cloud providers' blocks on the main board, their accounts and their faults (provider-glances.js):
   // a provider put there or taken off, an account added, signed in or tripped redraws them — from
   // this page or another. Their readings redraw them by themselves.

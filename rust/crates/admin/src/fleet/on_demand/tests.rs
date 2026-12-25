@@ -669,7 +669,7 @@ fn the_controller_stops_an_assembly_of_no_group_only_on_the_cards_of_a_group_swi
     assert_eq!(rows()[0]["barred"], Value::Null, "and it takes requests as ever");
 }
 
-/// While a group is on, no assembly of no group starts on its cards: a start, a restart, a schedule's start alike — and `force`, which
+/// While a group is on, no assembly of no group starts on its cards: a start and a restart alike — and `force`, which
 /// passes a start the memory would refuse, does not pass this. The refusal names the card and the group, in the page's language too.
 #[test]
 fn while_a_group_is_on_no_assembly_of_no_group_starts_on_its_cards() {

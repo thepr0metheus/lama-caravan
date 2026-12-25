@@ -17,7 +17,7 @@ from _js_routing_page import PREAMBLE
 # How a pin reads the column: a model's row from left to right, a tile, the count under the machine's name.
 READERS = r"""
 const row = (el) => [el.hit(".pb-mark").getAttribute("aria-label"), text(el.hit(".pb-model-name")), text(el.hit(".pb-chips"))];
-// The tile's own buttons: a model's ⏱ is its row's.
+// The tile's own buttons, not its rows'.
 const tile = (el) => { const notes = all(el, "pb-tile-note").map(text), buttons = el.querySelectorAll("button").filter((one) => !one.closest(".pb-model")).map(text), rows = all(el, "pb-model").map(row);
   return { name: el.getAttribute("aria-label"), heads: all(el, "pb-tile-card").map(text), ...(notes.length ? { notes } : {}), ...(buttons.length ? { buttons } : {}), rows }; };
 const count = (w, at = 0) => text(all(host(w, at), "pb-machine-cells")[0]);
@@ -378,10 +378,10 @@ PINS = [
 
     ("the_keyboard_outlives_a_drawing_of_the_whole_page", "",
      '''(() => { const w = OWNER({ groups: [SMALL(), BIG({ on: false }, { north: { mark: "off", card: null } })] }), doc = w.root.doc, out = [];
-        for (const hook of ['[data-t="pb-more"]', '[data-t="on-demand-list-switch"]', '[data-t-id="out:mm:north"] [data-ms-open]', '[data-pb-card-grip]']) {
+        for (const hook of ['[data-t="pb-more"]', '[data-t="on-demand-list-switch"]', '[data-pb-card-grip]']) {
           const was = host(w).hit(hook); was.focus(); w.board.redraw(); const now = host(w).hit(hook); out.push([was !== now, doc.activeElement === now]); }
         return out; })()''',
-     '''[[true, true], [true, true], [true, true], [true, true]]''',
+     '''[[true, true], [true, true], [true, true]]''',
      "Страницу рисуют заново, пока клавиатура стоит на кнопке плитки: она остаётся на той же кнопке"),
 
     ("the_role_comes_later_than_the_page", "",

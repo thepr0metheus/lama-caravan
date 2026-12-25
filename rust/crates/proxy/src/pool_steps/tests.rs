@@ -30,20 +30,6 @@ impl Clock for HandClock {
     }
 }
 
-struct UtcZone;
-
-impl WallClock for UtcZone {
-    fn minute_of_week(&self, epoch: f64) -> i64 {
-        (epoch as i64 / 60 + 3 * 24 * 60).rem_euclid(7 * 24 * 60)
-    }
-    fn epoch_of_week_minute(&self, epoch: f64, minute: i64) -> i64 {
-        epoch as i64 / 60 / (7 * 24 * 60) * (7 * 24 * 60) * 60 + (minute - 3 * 24 * 60) * 60
-    }
-    fn text(&self, epoch: i64) -> String {
-        format!("at {epoch}")
-    }
-}
-
 /// The usage page, with what it says now and how many times it was asked.
 #[derive(Default)]
 pub(super) struct Page {
@@ -120,14 +106,16 @@ impl Stand {
         let switched_off = marked("switched-off", true, json!({"group": "g2", "state": "off", "why": "the group is off"}));
         let mut fallen = output("fallen", false);
         fallen["copyPorts"] = json!([]);
+        // A file of before issue #766 may still say when its models are open: this one closes a model of each kind at every hour.
+        let shut = json!({"enabled": true, "windows": []});
         let proxies = json!({"routes": [], "policy": policy, "routers": [{"id": "router:default",
             "outputs": [output("free", false), output("full", false), output("still", true), seer, quiet, unsaid, parked, on_card, failing,
-                switched_off, fallen]}]});
+                switched_off, fallen, output("shut", false)]}]});
         let cloud = json!({
             "accounts": [account("key", "custom"), account("other", "custom"), account("out", "custom"), account("listed", "custom"),
                          account("api", "openai"), account("sub", "openai-subscription")],
             "pools": [{"id": "p", "name": "the pool", "steps": rows}],
-            "schedules": {"acc:key/closed": {"enabled": true, "windows": []}},
+            "schedules": {"acc:key/shut": shut, "out:mm:shut": shut},
             "levels": {"sub": {"levelled": {"stopAt": {"18000": 5}, "switchAt": {"18000": 30}}, "plain": {"stopAt": {}, "switchAt": {}}}},
         });
         let key = json!({"apiKey": "a"});
@@ -146,8 +134,7 @@ impl Stand {
         let clock = Arc::new(HandClock::default());
         clock.set(NOW);
         let page = Arc::new(Page::default());
-        let steps =
-            PoolSteps::new(Arc::clone(&clock) as Arc<dyn Clock>, Arc::new(UtcZone), Box::new(SharedPage(Arc::clone(&page))));
+        let steps = PoolSteps::new(Arc::clone(&clock) as Arc<dyn Clock>, Box::new(SharedPage(Arc::clone(&page))));
         let pool = CloudPools::read(&cloud).all()[0].clone();
         Self { clock, page, steps, settings, pool, busy: Vec::new(), reads: false }
     }
@@ -214,9 +201,8 @@ impl Stand {
 
 #[test]
 fn each_row_that_cannot_serve_says_why() {
-    let cases: [(Value, &[&str], &str, &str); 12] = [
+    let cases: [(Value, &[&str], &str, &str); 11] = [
         (json!({"id": "r", "accountId": "key", "model": "m", "enabled": false}), &[], "disabled", "refused 429"),
-        (on_account("r", "key", "closed"), &[], "closed", "refused 503"),
         (on_account("r", "key", "m"), &["row:r"], "tried", "refused 503"),
         (on_account("r", "out", "m"), &[], "credential_missing", "refused 503"),
         (on_account("r", "nobody", "m"), &[], "credential_missing", "refused 503"),
@@ -325,11 +311,12 @@ fn a_silent_chat_is_not_read_for_even_when_the_board_s_reader_reads() {
 }
 
 #[test]
-fn a_closed_row_says_when_it_opens_and_is_asked_nothing() {
-    let stand = Stand::new(json!([on_account("r", "key", "closed")]));
-    assert_eq!(stand.first_reason(&[]), "closed");
-    assert!(stand.rows_said()[0].as_object().unwrap().contains_key("opensAt"));
-    assert_eq!(stand.page.asked.load(Ordering::SeqCst), 0);
+fn a_schedule_left_in_a_file_of_before_closes_no_model() {
+    for row in [on_account("r", "key", "shut"), on_machine("r", "shut")] {
+        let stand = Stand::new(json!([row]));
+        assert_eq!(stand.first_reason(&[]), "ready", "{row}");
+        assert_eq!(stand.served(&[]), "r", "{row}");
+    }
 }
 
 #[test]

@@ -18,7 +18,6 @@ use crate::cloud::data::CloudData;
 use crate::cloud::entry_move::EntryMove;
 use crate::cloud::next_row::NextRow;
 use crate::cloud::pools::PoolDesk;
-use crate::cloud::schedules::ModelScheduleDesk;
 use crate::common::cloud_file::AccountModelJobs;
 use crate::domain::build_fields::BuildFields;
 use crate::domain::engine_gate::EngineGate;
@@ -296,7 +295,6 @@ impl<'app> TopologyState<'app> {
             "modelLevels": desk.model_levels(),
             "addedModels": desk.added_models(),
             "modelJobs": desk.model_jobs(),
-            "modelSchedules": ModelScheduleDesk::of(self.app).state(),
             "boardProviders": ProviderDesk::of(self.app).state(),
             "cloudApiHealth": health,
             "cloudProviderPresets": self.app.presets.public(),

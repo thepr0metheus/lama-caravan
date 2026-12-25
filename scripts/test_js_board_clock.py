@@ -2,7 +2,7 @@
 """Actual board-clock.js and topology-ask.js: the controller's clock as the page counts it, and the board's read that asks with the
 version it holds, by value (issue #85, stage 3).
 
-The board's picture says no ages any more (a report's age, a cell's uptime, the schedules' moment moved it every second): it says times,
+The board's picture says no ages any more (a report's age, a cell's uptime moved it every second): it says times,
 and the page counts ages from the controller's clock, heard with each picture. And the page reads the picture naming the version it holds;
 the controller answers 304 while nothing changed, and the page keeps its copy. What is pinned, on the real modules:
   - the clock: the controller's moment heard runs on the page's own clock; an age from a moment; no moment is "never" (null), not 0;

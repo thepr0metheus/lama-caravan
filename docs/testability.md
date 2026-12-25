@@ -1610,7 +1610,6 @@ themselves.
 - `pb-model-grab`
 - `pb-model-level`
 - `pb-model-remove`
-- `pb-model-schedule`
 - `pb-model-size`
 - `pb-model-switch`
 - `pb-model-unused`
@@ -1670,18 +1669,6 @@ themselves.
 - `pb-row-next`
 - `pb-row-remove`
 - `pb-row-word`
-- `pb-schedule`
-- `pb-schedule-add`
-- `pb-schedule-cell-note`
-- `pb-schedule-close`
-- `pb-schedule-enabled`
-- `pb-schedule-grid`
-- `pb-schedule-needs-window`
-- `pb-schedule-no-windows`
-- `pb-schedule-now`
-- `pb-schedule-save`
-- `pb-schedule-window`
-- `pb-schedule-zone`
 - `pb-settings`
 - `pb-settings-panel`
 - `pb-swap`
@@ -2083,7 +2070,7 @@ each level at which a model of the card stops. On a model's line: `pb-model-work
 Anthropic key's model, whose type says it; in the model's strip `pb-dock-work` holds its "What it does"
 select, in the same two states), `pb-model-switch` (its switch level),
 `pb-model-level` (its pool has stepped aside, `data-t-state` = `reserve`, or stopped it, `stop`),
-`pb-model-schedule`, `pb-model-unused`. `pb-add-model` stands in the card's head and is quiet until the
+`pb-model-unused`. `pb-add-model` stands in the card's head and is quiet until the
 card is pointed at (a card with no model shows it at rest): it opens `pb-picker` in its place: type into
 `pb-pick-query`, then press a `pb-pick-model` (`data-t-id` = the model) or `pb-pick-typed` (the
 typed id, offered when the search finds nothing); `pb-pick-note` says what the list holds when

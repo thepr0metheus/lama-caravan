@@ -143,9 +143,8 @@ PINS = [
 
     ("a_request_waits", "",
      '''(() => { const at = (requests, word = "stopped", over = {}) => rows(ONE({ a: { word }, b: {} }, [cell("a", { lastRun: RUN(1, 31666, 24.8) }), cell("b")], {}, { pools: [["pool", "a", "b"], ["other", "a"]], next: [TAKES(1), TAKES(1)], requests, ...over })).map((r) => r[4]);
-        return [at([ask("p0/r1", "a", QUEUED(2994))]), at([ask("p0/r1", "a", QUEUED(2994)), ask("p0/r1", "b", QUEUED(59))]), at([ask("p0/r1", "a", QUEUED(null))]), at([ask("p1/r1", "a", QUEUED(2994))]), at([ask("p0/r1", "a", QUEUED(2994))], "starting"),
-          at([ask("p0/r1", "a", QUEUED(2994))], "stopped", { schedules: { "out:mm:a": { enabled: true, windows: [], open: false, until: null, opensAt: null } } })]; })()''',
-     json.dumps([["ждёт · ещё 49:54", ""], ["ждут 2 · ещё 59 с", ""], ["ждёт в очереди", ""], ["загрузка ≈25 с", ""], ["ждёт · ещё 49:54", ""], ["ждёт · ещё 49:54", ""]], ensure_ascii=False),
+        return [at([ask("p0/r1", "a", QUEUED(2994))]), at([ask("p0/r1", "a", QUEUED(2994)), ask("p0/r1", "b", QUEUED(59))]), at([ask("p0/r1", "a", QUEUED(null))]), at([ask("p1/r1", "a", QUEUED(2994))]), at([ask("p0/r1", "a", QUEUED(2994))], "starting")]; })()''',
+     json.dumps([["ждёт · ещё 49:54", ""], ["ждут 2 · ещё 59 с", ""], ["ждёт в очереди", ""], ["загрузка ≈25 с", ""], ["ждёт · ещё 49:54", ""]], ensure_ascii=False),
      "Запрос этого пула ждёт модель: сколько ещё, сколько их, без срока; ждёт запрос другого пула — здесь слов о нём нет; ожидание важнее слова «стартует»"),
 
     ("answers_while_a_request_of_this_pool_is_answered", "",
@@ -211,11 +210,10 @@ PINS = [
      '''(() => { const w = OWNER({ pools: [["pool", OFF("north"), OFF("@plan/sol"), OFF(""), "south"]], next: [TAKES(4, { r1: "disabled", r2: "disabled" })] }); return rows(w).map((r, i) => [r[0], r[4], line(w, "pool", i + 1).getAttribute("data-t-state")]); })()''',
      '''[["1", "Исключён", "disabled"], ["2", "Исключён", "disabled"], ["3", "", "open"], ["▶4", "загрузка ≈25 с", "held"]]''', "Строку выключили: слово «Исключён» остаётся, треугольник её пропускает"),
 
-    ("closed_by_its_schedule", "",
-     '''(() => { const shut = (opensAt) => ({ enabled: true, windows: [], open: false, until: null, opensAt }), at = (schedules) => rows(OWNER({ schedules, next: [TAKES(3, { r3: "closed" }), NOBODY(), TAKES(2, { r1: "closed" })] }), "first pool")[0][4];
-        const w = OWNER({ schedules: { "acc:plan/sol": shut(null) }, next: [NOBODY({ r3: "closed" })] });
-        return [at({ "out:mm:north": shut(null) }), at({ "out:mm:north": shut(NOW + 3600) }).split(" ").slice(0, 2).join(" "), at({ "out:mm:north": { ...shut(null), enabled: false } }), at({ "out:mm:north": { ...shut(null), open: true, until: NOW + 3600 } }), rows(w, "agents")[2][4], line(OWNER({ schedules: { "out:mm:north": shut(null) } }), "first pool", 1).getAttribute("data-t-state")]; })()''',
-     '''["закрыта", "закрыта до", "", "", "закрыта", "closed"]''', "Модель закрыта расписанием — слова прежние: «закрыта до …», у подписки тоже; расписание выключено или сейчас открыто — слов нет"),
+    ("a_word_of_an_older_proxy", "",
+     '''(() => { const w = OWNER({ next: [NOBODY({ r3: "closed" }), NOBODY(), TAKES(3, { r1: "closed" })] }); return [rows(w, "agents")[2], rows(w, "first pool")[0], ["agents", "first pool"].map((name, i) => line(w, name, i ? 1 : 3).getAttribute("data-t-state"))]; })()''',
+     json.dumps([["3", "облако", "sol", "Plan", "Недоступен"], ["1", "живая", "north", "GPU 1", ""], ["closed", "live"]], ensure_ascii=False),
+     "Прокси прежней версии ещё говорит «closed» — закрыта по расписанию (#766): у подписки слово незнакомой причины, у живой модели слов нет, часов нет нигде"),
 
     # ── what is said aloud
     ("a_screen_reader_hears_each_thing_once", "",

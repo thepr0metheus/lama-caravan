@@ -69,7 +69,7 @@ export class PoolStep extends PoolTarget {
   };
 
   /** The looks of the proxy's words on an account's row (PoolCards.REASONS) that a person can do something about. */
-  static AMISS = ["reserve", "stop", "login", "closed", "off-cell", "missing"];
+  static AMISS = ["reserve", "stop", "login", "off-cell", "missing"];
 
   /** The controller's words on a row a request may go to (docs/pools.md): every other one is why the pool passes the row over. */
   static FIT = ["ready", "busy", "switch", "probe", "unread"];
@@ -85,7 +85,6 @@ export class PoolStep extends PoolTarget {
   get look() {
     if (this.open) return "open";
     if (this.gone) return "gone";
-    if (this.reading.shut(this.key)) return "closed";
     if (this.row.enabled === false) return "disabled";
     if (this.cloud) return this.account.hasCredential ? this.reason || "ready" : "login";
     return this.state.look;
@@ -101,9 +100,8 @@ export class PoolStep extends PoolTarget {
    *  has to look at it, `wait` — a request of this pool waits here, `mute` — a fact. */
   get word() {
     if (this.open) return null;
-    const { reading, key, steps, row } = this, waits = reading.queues.get(key)?.rowWait(steps.pool.id, row.id), shut = reading.shut(key);
+    const { reading, key, steps, row } = this, waits = reading.queues.get(key)?.rowWait(steps.pool.id, row.id);
     if (waits) return { text: waits, tone: "wait" };
-    if (shut) return { text: shut, tone: "warn" };
     if (this.gone) return null;
     if (row.enabled === false) return { text: t("poolDisabled"), tone: "mute" };
     return this.cloud ? this.accountWord : this.modelWord;

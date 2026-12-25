@@ -342,6 +342,9 @@ class FakeMachine:
     def answer_key_ok(self, handler, call):
         self.answer_whole_ok(handler, call)
 
+    def answer_key_of_hours(self, handler, call):
+        self.answer_whole_ok(handler, call)
+
     def answer_key_stream(self, handler, call):
         self.answer_stream_ok(handler, call)
 
@@ -847,8 +850,7 @@ class Data:
             one("key-keeps", account_row("r1", "keeps-it", "key-keeps")),
             one("key-drops", account_row("r1", "drops-it", "key-drops")),
             one("key-not-listed", account_row("r1", "no-such-model", "not-on-its-list"), account_row("r2", "fake-provider", "key-ok")),
-            one("key-closed", account_row("r1", "fake-provider", "closed-model"), account_row("r2", "fake-provider", "key-ok")),
-            one("key-closed-only", account_row("r1", "fake-provider", "closed-model")),
+            one("key-hours", account_row("r1", "fake-provider", "key-of-hours"), account_row("r2", "fake-provider", "key-ok")),
             one("anthropic", account_row("r1", "anthropic-key", "anth-ok")),
             one("anthropic-cut", account_row("r1", "anthropic-key", "anth-cut")),
             one("openai-responses", account_row("r1", "openai-key", "key-ok")),
@@ -876,7 +878,8 @@ class Data:
         pools += [one("over-tls", account_row("r1", "over-tls", "key-ok")), one("over-tls-streams", account_row("r1", "over-tls", "key-stream")),
                   one("over-tls-keeps", account_row("r1", "over-tls-kept", "key-keeps")), one("over-tls-a-stranger", account_row("r1", "tls-stranger", "key-ok")),
                   one("over-tls-another-name", account_row("r1", "tls-another-name", "key-ok")), one("plain-keeps", account_row("r1", "plain-kept", "key-keeps"))]
-        cloud = {"accounts": accounts, "pools": pools, "schedules": {"acc:fake-provider/closed-model": {"enabled": True, "windows": []}},
+        # `schedules` is what a release before #766 kept: the hours a model was open in, and this one was closed all week. Nobody reads it now.
+        cloud = {"accounts": accounts, "pools": pools, "schedules": {"acc:fake-provider/key-of-hours": {"enabled": True, "windows": []}},
                  "levels": {"sub-giving-way": {"sub-giving-way": {"stopAt": {"18000": 5}, "switchAt": {"18000": 30}}}},
                  # The board's reader (docs/vision-describe.md, "The reading"): it reads only for a request that carries a picture.
                  "reader": "eyes"}
@@ -1807,8 +1810,7 @@ def scenarios():
         Scenario("a-provider-that-does-not-answer-goes-on", "key dead", check=no_provider_word),
         Scenario("a-provider-that-does-not-answer-with-no-row-left", "key dead only", check=no_provider_word),
         Scenario("a-model-its-provider-no-longer-lists", "key not listed"),
-        Scenario("a-model-closed-by-its-schedule-is-passed-over", "key closed"),
-        Scenario("a-model-closed-with-no-row-left", "key closed only"),
+        Scenario("a-schedule-in-a-file-of-before-closes-no-model", "key hours"),
         KeptConnection("a-provider-s-connection-is-kept", "key keeps", check=the_second_came_on_a_kept_connection),
         # What only some providers take.
         Scenario("responses-to-a-key-that-speaks-it", "openai responses", path="/v1/responses"),

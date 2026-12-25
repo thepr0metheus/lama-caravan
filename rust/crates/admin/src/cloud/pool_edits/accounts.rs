@@ -108,9 +108,6 @@ impl PoolDesk<'_> {
             let mut added = AddedModels::new(data);
             added.forget_account(&account_id);
             Coerce::put(data, "addedModels", added.stored());
-            let mut schedules = ModelSchedules::new(data);
-            schedules.forget_account(&account_id);
-            Coerce::put(data, "schedules", schedules.stored());
             let mut said = AccountModelJobs::new(data);
             said.forget_account(&account_id);
             Coerce::put(data, "modelJobs", said.stored());

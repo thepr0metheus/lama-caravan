@@ -5,11 +5,10 @@
 use rules::{
     AnthropicToChat, AnthropicUsage, Carried, ChatLevers, ChatToAnthropic, ChatToResponses, ChunkFold, ClientAddress, ClientDeny,
     Credentials, EffortFit, EngineHome, EngineHomeFacts, EntryModels, EntryRefusal, Keepalive, KeyEntry, KeyMiss, MayRead,
-    MediaAnswer, MediaParts, MediaReader, ModelCatalogue, ModelKind, ModelLevels, ModelSchedules, OpenAiDialect, OpenAiError,
-    Part, Pick, Picture, Policy, Pool, QueueLeave, Reader, Reading, RequestFields, RequestJson, RequestKind, RequestSummary,
-    ResponseSummary, ResponsesPassthrough, ResponsesTally, ResponsesToChat, Route, RowKind, ScoutPlatform, Source, StreamFold,
-    StreamTranslator, Told, UpstreamFailure, UpstreamType, UsageReserve, UsageWindow, UsageWords, Verdict, WallClock,
-    WeekWindows, Wired,
+    MediaAnswer, MediaParts, MediaReader, ModelCatalogue, ModelKind, ModelLevels, OpenAiDialect, OpenAiError, Part, Pick,
+    Picture, Policy, Pool, QueueLeave, Reader, Reading, RequestFields, RequestJson, RequestKind, RequestSummary, ResponseSummary,
+    ResponsesPassthrough, ResponsesTally, ResponsesToChat, Route, RowKind, ScoutPlatform, Source, StreamFold, StreamTranslator,
+    Told, UpstreamFailure, UpstreamType, UsageReserve, UsageWindow, UsageWords, Verdict, Wired,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -840,32 +839,6 @@ fn levers_said_to_a_model_that_does_not_take_them() {
     assert_eq!(ChatLevers::nearest_effort("low", &["odd"]), None);
 }
 
-/// The clock the schedule's table is written on: UTC, with Monday 1970-01-05 at epoch 345600.
-struct UtcClock;
-
-impl UtcClock {
-    const MONDAY: i64 = 345_600;
-    const WEEK: i64 = 7 * 1440 * 60;
-
-    fn week_start(epoch: f64) -> i64 {
-        Self::MONDAY + (epoch as i64 - Self::MONDAY).div_euclid(Self::WEEK) * Self::WEEK
-    }
-}
-
-impl WallClock for UtcClock {
-    fn minute_of_week(&self, epoch: f64) -> i64 {
-        (epoch as i64 - Self::week_start(epoch)).div_euclid(60)
-    }
-
-    fn epoch_of_week_minute(&self, epoch: f64, minute: i64) -> i64 {
-        Self::week_start(epoch) + minute * 60
-    }
-
-    fn text(&self, epoch: i64) -> String {
-        format!("at {epoch}")
-    }
-}
-
 fn windows_of(raw: &Value) -> Vec<UsageWindow> {
     raw.as_array()
         .unwrap()
@@ -910,21 +883,6 @@ fn usage_windows_and_levels() {
             (UsageReserve::normalize(Some(&row["stop"])), UsageReserve::normalize(Some(&row["switch"]))),
             "{row}"
         );
-    }
-}
-
-#[test]
-fn schedules() {
-    let data = table("limits");
-    for row in rows(&data, "schedule") {
-        let said = WeekWindows::clean(Some(&row["windows"])).state(row["now"].as_f64().unwrap(), &UtcClock);
-        assert_eq!((json!(said.open), json!(said.opens_at)), (row["open"].clone(), row["opensAt"].clone()), "{row}");
-    }
-    let schedules = ModelSchedules::read(Some(&data["schedules_document"]));
-    for row in rows(&data, "closed") {
-        let closed = schedules.closed(row["key"].as_str().unwrap(), row["now"].as_f64().unwrap(), &UtcClock);
-        let got = closed.map_or(Value::Null, |opens_at| json!({"opensAt": opens_at}));
-        assert_eq!(got, row["closed"], "{row}");
     }
 }
 
@@ -1012,7 +970,6 @@ fn pool_refusal() {
                 row["steps"].as_array().unwrap(),
                 row["now"].as_f64().unwrap(),
                 row["path"].as_str().unwrap(),
-                &UtcClock,
             )
         };
         assert_eq!(json!(refusal.status), row["status"], "{row}");

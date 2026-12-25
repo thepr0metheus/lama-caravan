@@ -143,7 +143,7 @@ class World:
         "failed": {"stopped": True, "copyPorts": [], **marked("failed", why="no room on GPU 0")},
         "group-off": {"stopped": True, "copyPorts": [], **marked("off", why="the group is off")},
         "machine-silent": {"stopped": True, "copyPorts": [], **SILENT},
-        "stopped": {"stopped": True, "copyPorts": []}, "no-copy": {"copyPorts": []}, "closed-model": {},
+        "stopped": {"stopped": True, "copyPorts": []}, "no-copy": {"copyPorts": []}, "model-of-hours": {},
         "parked": {"stopped": True, "copyPorts": [], **marked("held")}, "busy": {},
         "parked-now": {"stopped": True, "copyPorts": [], **marked("held")}, "busy-now": {},
         "falls-silent": {"stopped": True, "copyPorts": [], **marked("held")},
@@ -153,7 +153,7 @@ class World:
     ROWS = {"switched-off": {"output": "mm:switched-off-2", "enabled": False}, "no-cable": {}, "model-gone": {"output": "mm:nothing-here"},
             "account-gone": {"accountId": "nobody", "model": "m"}}
     #: The accounts of a key, and what a request finds there.
-    KEYS = ("key", "signed-out", "not-listed", "closed-account", "refused-429", "refused-401", "refused-402", "no-handshake")
+    KEYS = ("key", "signed-out", "not-listed", "account-of-hours", "refused-429", "refused-401", "refused-402", "no-handshake")
     #: The subscriptions, by what their page says is used (`Providers.USED`).
     SUBSCRIPTIONS = ("plenty", "switch", "stop", "spent", "reset")
 
@@ -206,9 +206,10 @@ class World:
                   {"id": "last-resort", "name": "pool last-resort", "steps": [{"id": "r1", "accountId": "switch", "model": "switch-1"}, {"id": "r2", "output": "mm:failed-1"}]},
                   {"id": "came-back", "name": "pool came-back", "steps": [{"id": "r1", "output": "mm:down-1"}]}]
         levels = {id_: {f"{id_}-1": {"stopAt": {"18000": 5}, "switchAt": {"18000": 30}}} for id_ in ("plenty", "switch", "stop")}
+        # A file of a release before #766: it kept the hours a model was open in, and these two were closed all week. Nobody reads them now.
         closed = {"enabled": True, "windows": []}
         self.write("config/cloud-providers.json", {"accounts": accounts, "pools": pools, "levels": levels,
-                                                   "schedules": {"acc:closed-account/closed-account-1": closed, "out:mm:closed-model-1": closed}})
+                                                   "schedules": {"acc:account-of-hours/account-of-hours-1": closed, "out:mm:model-of-hours-1": closed}})
         self.write("state/model-catalog.json", {"accounts": {"not-listed": {"models": [{"id": "another"}]}}})
         secrets = {id_: {"apiKey": f"a-key-of-{id_}"} for id_ in self.KEYS if id_ != "signed-out"}
         signed = lambda claim: {"oauth": {"accessToken": Data.token_for(claim), "refreshToken": "r", "expiresAt": int(time.time()) + 90_000}}
@@ -295,8 +296,8 @@ class Checks:
     #: State of the first row → the row that must take the next request.
     SURE = {"live": "r1", "on-card": "r1", "says-no-copies": "r1", "speech": "r1", "failed": "r2", "group-off": "r2", "machine-silent": "r2", "stopped": "r2",
             "no-copy": "r2",
-            "closed-model": "r2", "switched-off": "r2", "no-cable": "r2", "model-gone": "r2", "account-gone": "r2", "key": "r1", "signed-out": "r2",
-            "not-listed": "r2", "closed-account": "r2", "nobody": "nobody"}
+            "model-of-hours": "r1", "switched-off": "r2", "no-cable": "r2", "model-gone": "r2", "account-gone": "r2", "key": "r1", "signed-out": "r2",
+            "not-listed": "r2", "account-of-hours": "r1", "nobody": "nobody"}
     #: The same of a subscription, once its page was read.
     READ = {"plenty": "r1", "switch": "r2", "stop": "r2", "spent": "r2", "last-resort": "r1"}
 

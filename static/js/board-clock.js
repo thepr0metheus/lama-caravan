@@ -1,5 +1,5 @@
 // The controller's clock as the page counts it (issue #85, stage 3). The board's picture says no ages any more — a scout's report
-// age, a cell's uptime, the schedules' moment ran with the clock and made a new picture every second, which no page could be told
+// age, a cell's uptime ran with the clock and made a new picture every second, which no page could be told
 // "nothing changed" about — it says times (`lastSeen`, `startedAt`), and the page counts the ages from this clock. The clock is the
 // controller's, heard with each picture (its `time`), and runs on the page's own clock between them: a page whose clock is off by
 // minutes still says what the controller would.

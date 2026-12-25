@@ -1,4 +1,4 @@
-//! The starts and the restarts asked past the switch (issue #751): the board's button, a schedule, an agent. The switch reads the machine
+//! The starts and the restarts asked past the switch (issue #751): the board's button, an agent. The switch reads the machine
 //! by its reports, and between the stop and the start of a restart none names a run on the card — the rule gave the card to the one that
 //! waited, and one of the two had no memory left (0 answers of 8 on the stand). From before the stop until a report names the new run, the
 //! assembly is on its way onto its card (`CellView::coming`).

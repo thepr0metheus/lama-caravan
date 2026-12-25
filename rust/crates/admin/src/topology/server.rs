@@ -108,7 +108,6 @@ impl<'app> TopologyServer<'app> {
             "ctxMax": self.slot_ctx_max(&config, trained), "ctxServed": null, "ctxTrained": trained,
             "modelSizeBytes": Self::file_of(&model_path, reading.models_dir, reading.locations, self.app),
             "promptTps": null, "genTps": null, "requestsProcessing": null, "vllmStats": null,
-            "schedule": slot.get("schedule").filter(|said| Coerce::truthy(Some(*said))),
             "slotConfig": config,
             // The values of a build on values by alias ID, as kept (#651 step 5): the build form edits and saves them. Null for a build
             // on its fields.
