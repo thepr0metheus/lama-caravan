@@ -1183,6 +1183,10 @@ class Harness:
     def compare(self, scenario):
         side = self.run_through(scenario, self.door())
         self.check_who_answered(scenario, side)
+        # A retry can even go to the same model with another effort. Its answer is not known yet (#773).
+        for row in side.rows:
+            if row["event"] == "upstream_started" and any(row["item"].get(key) is not None for key in ("status", "response")):
+                self.failures.append(f"{scenario.name}: the previous answer is still on the next attempt")
         said = side.compared()
         kept, now = self.keep(scenario.name, {part: value for part, value in said.items() if part not in scenario.skipped()})
         if kept is FrozenAnswers.NOTHING:

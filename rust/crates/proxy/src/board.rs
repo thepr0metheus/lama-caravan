@@ -72,12 +72,21 @@ impl Board {
         let Value::Object(patch) = patch else {
             return;
         };
+        self.edit_active(route_id, id, |item| {
+            if let Value::Object(fields) = item {
+                fields.extend(patch);
+            }
+        });
+    }
+
+    /// Change the running record in place, without a gap in the snapshots a draining proxy hands over.
+    pub(crate) fn edit_active(&self, route_id: &str, id: &str, edit: impl FnOnce(&mut Value)) {
         {
             let mut state = self.lock();
             let row = state.agents.entry(route_id.to_string()).or_default();
             let found = row.active.iter_mut().find(|item| item.get("id").and_then(Value::as_str) == Some(id));
-            if let Some(Value::Object(item)) = found {
-                item.extend(patch);
+            if let Some(item) = found {
+                edit(item);
             }
         }
         self.touched();

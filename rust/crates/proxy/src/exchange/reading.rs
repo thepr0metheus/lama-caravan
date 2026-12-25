@@ -88,7 +88,7 @@ impl Exchange<'_> {
     }
 
     /// What the reader read so far, on the board's running record.
-    fn say_reading(&self) {
+    pub(super) fn say_reading(&self) {
         if let Some(read) = &self.facts.reading {
             self.update(read.fields());
         }

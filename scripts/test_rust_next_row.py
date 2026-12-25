@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 
 from _ports import free_port
-from test_rust_conformance import KEY, Binary, Client, Data, FakeMachine
+from test_rust_conformance import KEY, Binary, Client, Data, FakeMachine, a_picture
 
 #: The least a request waits for a machine whose entry refuses, seconds: its row is given up after it (`EntryWait::PATIENCE`).
 GIVEN_UP = 14
@@ -49,7 +49,8 @@ class Providers(FakeMachine):
     """The machine and every provider: each model answers but the ones named to refuse, and an account's page says what is left of it."""
 
     USED = {"plenty": 5, "switch": 85, "stop": 96, "spent": 100, "reset": 100}
-    REFUSALS = {"no-copy-1": (503, b'{"error":{"message":"not running","type":"server_error","code":"model_not_running"}}'),
+    REFUSALS = {"picture-1": (502, b'{"error":"try another"}'), "third-1": (502, b'{"error":"try another"}'), "cloud-1": (502, b'{"error":"try another"}'),
+                "no-copy-1": (503, b'{"error":{"message":"not running","type":"server_error","code":"model_not_running"}}'),
                 "refused-429-1": (429, b'{"error":{"message":"a limit"}}'), "refused-401-1": (401, b'{"error":{"message":"who are you"}}'),
                 "refused-402-1": (402, b'{"error":{"message":"no money"}}')}
 
@@ -147,7 +148,7 @@ class World:
         "parked": {"stopped": True, "copyPorts": [], **marked("held")}, "busy": {},
         "parked-now": {"stopped": True, "copyPorts": [], **marked("held")}, "busy-now": {},
         "falls-silent": {"stopped": True, "copyPorts": [], **marked("held")},
-        "down": {}, "machine-off": {}, "moves": {},
+        "down": {}, "machine-off": {}, "moves": {}, "picture": {"inputs": ["text"]},
     }
     #: State of the first row → the row, where no output or account of its own makes it.
     ROWS = {"switched-off": {"output": "mm:switched-off-2", "enabled": False}, "no-cable": {}, "model-gone": {"output": "mm:nothing-here"},
@@ -171,6 +172,9 @@ class World:
             self.outputs[f"{state}-1"] = {"copyPorts": [port], "upstreamPort": port, **said}
         for state in (*self.MACHINE, *self.ROWS, *self.KEYS, *self.SUBSCRIPTIONS, "silent"):
             self.outputs[f"{state}-2"] = {"jobs": ["asr"]} if state == "speech" else {}
+        self.outputs["eyes"] = {"inputs": ["text", "image"]}
+        self.outputs["picture-2"] = {"inputs": ["text"]}
+        self.outputs.update({"cloud-1": {}, "third-1": {}, "third-2": dict(self.MACHINE["parked"]), "third-3": marked("open")})
         self.wait_for_a_busy_model = 60
         #: The row of the pool `silent` that goes first: an edit of it makes the watch of the pools decide it again.
         self.silent_first = True
@@ -205,10 +209,12 @@ class World:
         pools += [{"id": "nobody", "name": "pool nobody", "steps": [{"id": "r1", "output": "mm:group-off-1"}, {"id": "r2"}]},
                   {"id": "last-resort", "name": "pool last-resort", "steps": [{"id": "r1", "accountId": "switch", "model": "switch-1"}, {"id": "r2", "output": "mm:failed-1"}]},
                   {"id": "came-back", "name": "pool came-back", "steps": [{"id": "r1", "output": "mm:down-1"}]}]
+        pools += [{"id": "third", "name": "pool third", "steps": [{"id": f"r{i}", "output": f"mm:third-{i}"} for i in (1, 2, 3)]},
+                  {"id": "cloud", "name": "pool cloud", "steps": [{"id": "r1", "output": "mm:cloud-1"}, {"id": "r2", "accountId": "key", "model": "cloud-2"}]}]
         levels = {id_: {f"{id_}-1": {"stopAt": {"18000": 5}, "switchAt": {"18000": 30}}} for id_ in ("plenty", "switch", "stop")}
         # A file of a release before #766: it kept the hours a model was open in, and these two were closed all week. Nobody reads them now.
         closed = {"enabled": True, "windows": []}
-        self.write("config/cloud-providers.json", {"accounts": accounts, "pools": pools, "levels": levels,
+        self.write("config/cloud-providers.json", {"reader": "eyes", "accounts": accounts, "pools": pools, "levels": levels,
                                                    "schedules": {"acc:account-of-hours/account-of-hours-1": closed, "out:mm:model-of-hours-1": closed}})
         self.write("state/model-catalog.json", {"accounts": {"not-listed": {"models": [{"id": "another"}]}}})
         secrets = {id_: {"apiKey": f"a-key-of-{id_}"} for id_ in self.KEYS if id_ != "signed-out"}
@@ -280,6 +286,8 @@ class World:
         before = len(self.providers.models(models))
         path, kind = "/v1/chat/completions", "application/json"
         body = json.dumps({"model": f"pool {pool}", "messages": [{"role": "user", "content": "hi"}]}).encode()
+        if pool == "picture":
+            body = a_picture("pool picture", "UmVk")
         if pool == "speech":
             path, kind = "/v1/audio/transcriptions", "multipart/form-data; boundary=x"
             body = f'--x\r\nContent-Disposition: form-data; name="model"\r\n\r\npool {pool}\r\n--x\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\n\r\nRIFF\r\n--x--\r\n'.encode()
@@ -327,6 +335,77 @@ class Checks:
         open_()
         asking.join(20)
         return served[0] if served else "no answer"
+
+    def on_row(self, pool, number, phase):
+        item = {}
+
+        def found(state):
+            items = [item for agent in state.get("agents", {}).values() for item in agent["active"] if item.get("cloudPoolId") == pool]
+            if len(items) == 1 and items[0].get("poolStepId") == f"r{number}" and items[0]["phase"] == phase:
+                item.update(items[0])
+            return item
+
+        self.world.until(found, f"{pool} on row {number}")
+        admitted = phase == "upstream" and item["upstreamType"] == "machine"
+        self.hold(f"{pool} row {number}: wrong slot", bool(item.get("slotAt")) == admitted)
+        stale = {key: item[key] for key in ("status", "response") if item.get(key) is not None}
+        self.hold(f"{pool} row {number} still carries {stale}", not stale)
+        return item
+
+    def retry(self, pool):
+        """A 502 after admission. Look while the next row waits, before its own admission can hide the previous slot (#773)."""
+        world = self.world
+        waits = pool == "third"
+        if not waits:
+            world.providers.held.add(f"{pool}-2")
+            world.providers.release.clear()
+        answers = []
+        asking = threading.Thread(target=lambda: answers.append(world.ask(pool)))
+        asking.start()
+
+        try:
+            second = self.on_row(pool, 2, "queued" if waits else "upstream")
+            if pool == "picture":
+                reading = tuple(second.get(key) for key in ("readerName", "readerPictures", "readerKept"))
+                self.hold(f"the second text model lost the reading: {reading}", reading == ("eyes", 1, 0))
+            elif pool == "cloud":
+                self.hold("the cloud still occupies the first machine",
+                          second["routedOutputId"] == "cb:cloud" and second["providerId"] == "cloud" and second["upstreamType"] == "cloud"
+                          and second["cloudAccountId"] == "key" and not any(second.get(key) for key in ("upstream", "upstreamHost", "upstreamPort")))
+            else:
+                # A queue yields only to a row ready when the request came. Its card goes away before the hand-off.
+                world.outputs["third-3"].update(world.MACHINE["parked"])
+                world.write_outputs()
+                third = self.on_row(pool, 3, "queued")
+                self.hold("the same request waits only at the third model after yielding",
+                          second["id"] == third["id"] and second["startedAt"] == third["startedAt"]
+                          and second["routedOutputId"] == "mm:third-2" and third["routedOutputId"] == "mm:third-3"
+                          and second["queue"]["since"] < third["queue"]["since"])
+        finally:
+            if not waits:
+                world.providers.release.set()
+            else:
+                for model in ("third-2", "third-3"):
+                    world.outputs[model].update(stopped=False, copyPorts=[world.providers.port], **marked("open"))
+                world.write_outputs()
+            asking.join(20)
+        self.hold(f"{pool}: the answer after retry: {answers}", answers == (["r3"] if waits else ["r2"]))
+        events = [r for r in world.journal() if r.get("requestId") == second["id"]]
+        self.hold(f"{pool}: the first model did not refuse after admission",
+                  any(r["event"] == "upstream_started" and r["item"].get("slotAt") and r["item"]["routedOutputId"] == f"mm:{pool}-1" for r in events)
+                  and any(r["event"] == "pool_retry" and r.get("status") == 502 for r in events))
+        if pool == "picture":
+            self.hold("two text models share one reading", world.providers.models("eyes") == ["eyes"])
+        if waits:
+            self.hold("the second row did not yield", any(r["event"] == "queue_yield" for r in events))
+
+    def retries(self):
+        world = self.world
+        world.wait_for_a_busy_model = 3
+        world.write_outputs()
+        self.retry("third")
+        self.retry("cloud")
+        self.retry("picture")
 
     def machine_falls_silent(self):
         """A request waits for a model off its card as its machine falls silent: it goes on by itself, and the next one is told."""
@@ -468,6 +547,7 @@ class Checks:
         self.compare("its machine is switched off", "r2", pool="machine-off")
         self.quiet()
         self.machine_comes_back()
+        self.retries()
         self.new_version()
 
 

@@ -11,7 +11,7 @@ use crate::stop::Ending;
 use crate::upstream::Answer;
 use crate::watch::Watch;
 use files::Settings;
-use rules::{EntryRefusal, MachineOutput, OpenAiDialect, Pool, PoolRefusal, Reading, Told, UpstreamFailure};
+use rules::{Coerce, EntryRefusal, MachineOutput, OpenAiDialect, Pool, PoolRefusal, Reading, Told, UpstreamFailure};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -203,7 +203,6 @@ impl<'a> Exchange<'a> {
         // A pool's route is admitted at once, and the wait is the leg's: `prepMs` holds the model's queue.
         self.clock.queue_entered();
         self.clock.admitted();
-        self.update(json!({"phase": "received", "queue": {"queuedMs": 0, "preempted": ""}}));
         let mut walk = Walk::default();
         loop {
             // Each leg starts from the pool's route: what a failed leg said of itself is no part of the next.
@@ -212,7 +211,17 @@ impl<'a> Exchange<'a> {
             self.upstream_error_text.clear();
             self.facts.effort = None;
             self.facts.reasoning_sent = None;
-            self.update(json!({"reasoning": {"asked": self.record.summary.get("reasoning"), "sent": null}, "effort": null}));
+            // Replace the whole record: a patch would keep the previous machine's slot and response (#773).
+            let mut active = self.record.active_json();
+            Coerce::extend(
+                &mut active,
+                &json!({
+                    "phase": "received", "queue": {"queuedMs": 0, "preempted": ""},
+                    "reasoning": {"asked": self.record.summary.get("reasoning"), "sent": null}, "effort": null,
+                }),
+            );
+            self.proxy.board.edit_active(&self.record.route.id, &self.record.id, |item| *item = active);
+            self.say_reading();
             let next = match self.choose(&walk) {
                 RowChoice::Refused(refusal) => self.pool_refused(&refusal)?,
                 RowChoice::Machine(row) => self.machine_leg(row, &mut walk)?,

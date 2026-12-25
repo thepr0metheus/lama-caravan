@@ -79,6 +79,8 @@ class Scout:
         # Asked to, it says its version and goes, as llama-server does (`quick_reports`).
         self.says_version = base / "says-version"
         server = server.replace('if "--help" in argv:', f'if "--version" in argv and os.path.exists({str(self.says_version)!r}):\n    print("version: 1 (stand-in)")\n    sys.exit(0)\nif "--help" in argv:', 1)
+        # Only the named copy refuses, so the next row gets the same request and can answer it.
+        server = server.replace("        seen = {", '        if body.get("failPort") == port: return self.reply(502, {"error": "unavailable"})\n        seen = {')
         # Asked to, it pauses after each piece of a stream.
         server = server.replace("                self.wfile.flush()\n", "                self.wfile.flush()\n                time.sleep(float(body.get(\"pause\") or 0))\n", 1)
         # Asked to, it goes no further than the first piece of a stream while the file named lies there: a long answer, which a scout handed
@@ -433,6 +435,34 @@ class Whole:
             # The removal stops the assembly, and the controller reads the machine after it: the next story makes its group on this card.
             self.group_goes(group, other)
 
+    def a_retry_starts_the_next_assembly(self):
+        """After a 502, the next assembly still needs the card. Counting the first one's slot as its own would leave it stopped (#773)."""
+        with self.scout.quick_reports():
+            group, other = self.a_group_of_two()
+            self.on_scout("POST", "/api/heartbeat", {})
+
+            def shown():
+                groups = self.ask("GET", f"/api/on-demand/groups?hostId={self.host}")[1]["groups"]
+                return next(row for row in groups if row["id"] == group)
+
+            outputs = {cell["cellId"]: cell["output"] for cell in shown()["cells"]}
+            pool = self.ask("POST", "/api/pools/create", {"name": "fallback", "target": {"output": outputs[self.board_id]}})[1]["pool"]
+            pool = self.ask("POST", "/api/pools/add-row", {"poolId": pool["id"], "target": {"output": outputs[other]}})[1]["pool"]
+            state = self.caravan.base / "data/state/agent-proxy-state.json"
+
+            def both_rows():
+                rows = json.loads(state.read_text())["nextRows"].get(pool["id"], {})
+                return rows.get("order") == [step["id"] for step in pool["steps"]]
+
+            self.check.that(until(both_rows, 15), "the proxy did not see both rows")
+            chat = {"model": pool["name"], "messages": [{"role": "user", "content": "hi"}], "failPort": self.cell}
+            status, said, _ = self.ask("POST", "/v1/chat/completions", chat, port=self.entry, headers={"Authorization": f"Bearer {self.key}"})
+            starts = shown()["switch"]["history"]
+            self.check.that(status == 200 and said.get("path") == "/v1/chat/completions" and starts and starts[-1]["to"] == other,
+                            f"the retry did not start the second assembly: {status} {said} {starts}")
+            self.ask("POST", "/api/pools/delete", {"id": pool["id"]})
+            self.group_goes(group, other)
+
     def both_assemblies_answer_on_one_card(self):
         """The card holds both requested assemblies of its group (issue #468). The second waits to start during the first one's
         stream. The stream reaches its end, both assemblies answer, and the controller records the second start without a stop.
@@ -774,7 +804,7 @@ class Whole:
 
     def run(self, its_cell_runs):
         """The steps in their order. `its_cell_runs` is told once a machine is paired, a model came to it and a cell ran."""
-        for step in (self.pair, self.model_comes, self.start_cell, its_cell_runs, self.a_fast_disk_for_the_groups, self.measured_in_a_group, self.one_copy_of_an_assembly, self.through_the_scout_s_door, self.places_reach_the_board, self.through_the_entry, self.a_page_writes_to_a_stopped_assembly, self.both_assemblies_answer_on_one_card, self.stop_cell, self.cache_turned_off, self.cache_cleared, self.through_the_controller, self.what_a_cell_left_goes_with_its_stop, self.comes_back_with_what_was_saved, self.a_machine_that_was_off_starts_what_was_saved, self.a_mark_outlives_its_model, self.cannot_replace_itself, self.a_cell_to_keep, self.let_go, self.a_new_scout_finds_its_cells):
+        for step in (self.pair, self.model_comes, self.start_cell, its_cell_runs, self.a_fast_disk_for_the_groups, self.measured_in_a_group, self.one_copy_of_an_assembly, self.through_the_scout_s_door, self.places_reach_the_board, self.through_the_entry, self.a_page_writes_to_a_stopped_assembly, self.both_assemblies_answer_on_one_card, self.a_retry_starts_the_next_assembly, self.stop_cell, self.cache_turned_off, self.cache_cleared, self.through_the_controller, self.what_a_cell_left_goes_with_its_stop, self.comes_back_with_what_was_saved, self.a_machine_that_was_off_starts_what_was_saved, self.a_mark_outlives_its_model, self.cannot_replace_itself, self.a_cell_to_keep, self.let_go, self.a_new_scout_finds_its_cells):
             step()
             if self.check.failed:
                 return
