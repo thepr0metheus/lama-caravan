@@ -1042,7 +1042,8 @@ BREAKAGES = {
     # Every package of the engines' catalog passes the format (issue #221): one table for the program and the guard, its cases holding the
     # two alike. Each breakage is a package the format must refuse, or the guard parting from its table, its document or the build.
     "check_engine_packages": [
-        ([], "engines/gr00t/engine.toml", "[start]\n", '[trial]\ncontext_field = "CTX_SIZE"\nparallel_field = "PARALLEL"\n[start]\n'),
+        # A section the format never knew, one letter off the one it skips (#760).
+        ([], "engines/gr00t/engine.toml", "[start]\n", '[trials]\ncontext_field = "CTX_SIZE"\nparallel_field = "PARALLEL"\n[start]\n'),
         # Prose of a catalog package with only the English fallback.
         ([], "engines/whisper/engine.toml", 'en = "whisper"\n',
          'en = "whisper"\n\n[words.about]\nen = "Speech recognition"\n'),
@@ -1619,16 +1620,15 @@ BREAKAGES = {
         ([], "rust/crates/admin/src/fleet/build_line.rs", "runner.own_command(config)", "runner.command(config)"),
         ([], "rust/crates/admin/src/fleet/launch/preview.rs", "runner.own_command(config)", "runner.command(config)"),
         ([], "rust/crates/admin/src/fleet/build_line.rs", "let values = BuildValues::for_start(body)?;", "let values = FieldsToValues::new(records, id, row).translate(config);"),
-        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let line = BuildLine::of(self.app);", "let line = LaunchScript::of(self.app).write_controller(config);"),
-        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let line = BuildLine::of(self.app);", "let line = LaunchScript::legacy_embedding(slot);"),
-        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let line = BuildLine::of(self.app);", "let line = LlamaRoleFields::words(config);"),
+        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let command = BuildLine::of(self.app).command(body, &run)?;", "let command = LaunchScript::of(self.app).write_controller(config);"),
+        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let command = BuildLine::of(self.app).command(body, &run)?;", "let command = LlamaRoleFields::words(config);"),
         ([], "rust/crates/admin/src/fleet/launch/preview.rs", "let runner = self.app.runners.for_config(config);", "let runner = self.local_command(config, None);"),
         ([], "rust/crates/admin/src/routes/cells.rs", "let app = self.app;", "let app = self.app; LlamaArgs::build(config, paths, headers);"),
         ([], "rust/crates/admin/src/fleet/build_line.rs", "let aliases = self.aliases()?;", "let aliases = script.before_script(config, None);"),
-        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let line = BuildLine::of(self.app);", "let line = LlamaArgs::build_laid(config, paths, headers, own);"),
-        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let line = BuildLine::of(self.app);", "let line = script.local_laid(config, None);"),
-        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let line = BuildLine::of(self.app);", "let line = script.command_cell_laid(config);"),
-        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let line = BuildLine::of(self.app);", "let line = script.render_laid(config, None);"),
+        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let command = BuildLine::of(self.app).command(body, &run)?;", "let command = LlamaArgs::build_laid(config, paths, headers, own);"),
+        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let command = BuildLine::of(self.app).command(body, &run)?;", "let command = script.local_laid(config, None);"),
+        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let command = BuildLine::of(self.app).command(body, &run)?;", "let command = script.command_cell_laid(config);"),
+        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let command = BuildLine::of(self.app).command(body, &run)?;", "let command = script.render_laid(config, None);"),
     ],
     "check_llama_flags": [
         ([], "rust/crates/rules/src/lib.rs",

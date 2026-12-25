@@ -27,7 +27,8 @@ fn a_preview_says_what_each_build_loses_and_repeats_and_writes_nothing() {
     day["running"] = json!(true);
     day["same"] = json!({"cellId": NEW, "name": "New shift", "stands": true});
     let dawn = build(DAWN, "Dawn shift", Yard::seen("E3", "0.6.0"));
-    assert_eq!(said, json!({"ok": true, "engine": "sierra", "to": Yard::seen("E2", "0.10.0"), "builds": [night, day, dawn]}));
+    let to = Yard::seen("E2", "0.10.0");
+    assert_eq!(said, json!({"ok": true, "engine": "sierra", "to": to, "takesSettings": true, "builds": [night, day, dawn]}));
     assert_eq!(yard.text(), before);
     assert_eq!(yard.writes(), writes);
 }
@@ -293,7 +294,8 @@ fn what_the_old_line_never_wrote_begins_to_act_on_a_version_whose_line_writes_it
 }
 
 /// On a version whose line names no `{commands}` a build loses every setting that acts now. The window names each, and the move remembers them for the way back
-/// as it does any other. A build without settings goes there as it is.
+/// as it does any other. A build without settings goes there as it is. Why they are lost is said of the version and not of a setting: the command it has there
+/// is written by nothing (#760).
 #[test]
 fn a_version_whose_line_writes_no_setting_takes_none_of_them() {
     let yard = Yard::new("moves-to-a-bare-line");
@@ -303,6 +305,8 @@ fn a_version_whose_line_writes_no_setting_takes_none_of_them() {
     yard.change(DAWN, |slot| slot["values"] = json!({}));
     let lost = |alias: &str, name: &str, value: &str| json!({"alias": alias, "name": name, "value": value, "known": false});
     let said = plan(&yard);
+    let commands = yard.app.admin.read(|doc| doc["paramEntries"]["u-ctx"]["commands"].clone());
+    assert_eq!((&said["takesSettings"], &commands["E2"]), (&json!(false), &json!({"words": ["--context", "{v}"]})));
     let of = |cell: &str| {
         let row = said["builds"].as_array().unwrap().iter().find(|row| row["cellId"] == cell).unwrap();
         (row["lost"].clone(), row["refused"].clone())
@@ -360,17 +364,18 @@ fn a_line_that_writes_no_setting_is_seen_on_an_engine_of_the_registry_too() {
         let said = yard.moves().preview(&json!({"engine": "basalt", "to": Yard::seen("E5", "0.9.0")})).unwrap();
         let row = said["builds"].as_array().unwrap().iter().find(|row| row["cellId"] == GUEST).unwrap().clone();
         assert_eq!(row["refused"], Value::Null);
-        (row["lost"].clone(), row["woken"].clone())
+        (said["takesSettings"].clone(), row["lost"].clone(), row["woken"].clone())
     };
     let bare = |at: usize| {
         let line = json!("{home}/serve --port {port} --model {model}");
         yard.app.admin.saving(|doc| doc["engineIds"]["ids"][at]["launch"]["command"] = line);
     };
-    assert_eq!(turns(), (json!([]), json!([])), "negative: both lines write it");
+    assert_eq!(turns(), (json!(true), json!([]), json!([])), "negative: both lines write it");
     bare(4);
-    assert_eq!(turns(), (json!([{"alias": "u-ctx", "name": "Window", "value": "8192", "known": false}]), json!([])));
+    let lost = json!([{"alias": "u-ctx", "name": "Window", "value": "8192", "known": false}]);
+    assert_eq!(turns(), (json!(false), lost, json!([])));
     bare(3);
-    assert_eq!(turns(), (json!([]), json!([])), "neither line writes it: nothing is lost and nothing begins");
+    assert_eq!(turns(), (json!(false), json!([]), json!([])), "neither line writes it: nothing is lost and nothing begins");
     let builds = json!([{"cellId": GUEST, "rowId": Yard::key("E4"), "lost": [], "woken": [], "same": null}]);
     yard.moves().go(&json!({"engine": "basalt", "to": Yard::seen("E5", "0.9.0"), "newest": "0.9.0", "builds": builds})).unwrap();
     let slot = yard.slot(GUEST);

@@ -187,8 +187,8 @@ jobs:
           python3 scripts/test_js_weight_endings.py
           # The «Icon» field of an engine (issue #723, step 3): its ways, the address where it is asked for, no box the browser checks by itself, both ceilings in six languages.
           python3 scripts/test_js_engine_icon_field.py
-          # Whether a new assembly is offered a version of an engine, by the trial of it (issue #223).
-          python3 scripts/test_js_engine_trial_gate.py
+          # Which engines a new assembly is not offered: a package added by link that no engine ID names (issues #223, #760).
+          python3 scripts/test_js_engine_gate.py
           python3 scripts/test_rust_conformance.py
           # Whom the caravan names for a pool's next request, against whom the request reaches (issue #754).
           python3 scripts/test_rust_next_row.py

@@ -169,12 +169,16 @@ class PackageFormat:
 
     def __init__(self, table, config_fields, jobs):
         self.root, self.version = table, table["format"]
+        #: Разделы, которые формат когда-то знал: сохранённый пакет ещё может их говорить.
+        self.skipped = set(table["skipped"])
         self.vocabulary = {"config-field": set(config_fields), "job": set(jobs)}
 
     def check(self, doc, expected_id):
         said = doc.get("format")
         if isinstance(said, int) and not isinstance(said, bool) and said != self.version:
             raise Refusal("format", "format", f"караван читает формат {self.version}, а не {said}")
+        # Такой раздел пропускается, что бы в нём ни стояло: из-за него нет отказа, и ничего из него не берётся. Повторяет PackageSchema::check.
+        doc = {name: part for name, part in doc.items() if name not in self.skipped}
         self.table(self.root, doc, "")
         self.bindings(doc)
         self.declarations(doc)
@@ -188,8 +192,6 @@ class PackageFormat:
         start = doc.get("start", {})
         head = start.get("command", "")
         own = bool(head) and "{commands}" not in head
-        if "trial" in doc and not own:
-            raise Refusal("trial", "start", "нужна собственная строка запуска")
         bindings = {}
         for section, key, rule, wants, required in [
             ("memory", "share_field", "rule", "share", False),
@@ -206,7 +208,6 @@ class PackageFormat:
                 bindings[at] = table[key]
             elif applies and required:
                 raise Refusal(at, "required", "обновите пакет")
-        bindings.update((f"trial.{key}", field) for key, field in doc.get("trial", {}).items())
         seen = set()
         for at, field in bindings.items():
             if field in seen:

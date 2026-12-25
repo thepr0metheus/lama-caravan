@@ -3,6 +3,7 @@
 // it deletes a version, so nothing here is what holds one.
 import { EngineAges } from "./engine-ages.js";
 import { EngineMovesWords } from "./engine-moves-words.js";
+import { FormFields } from "./form-fields.js";
 import { t } from "./i18n.js";
 import { IsolatedPhrase, IsolatedWords } from "./isolated-words.js";
 import { escapeHtml } from "./utils.js";
@@ -12,8 +13,8 @@ export class EngineVersionNeed {
    *  builds left it and have nowhere else to start yet. */
   static STATES = ["absent", "free", "partial", "left"];
 
-  /** Where the path of a folder is typed, by the kind of the place the controller says. */
-  static PLACES = { field: "engineNamedField", value: "engineNamedValue", line: "engineNamedLine", command: "engineNamedCommand" };
+  /** Where the path of a folder is typed, by the kind of the place the controller says; `unshown` — in a field that the build's form has no input for. */
+  static PLACES = { field: "engineNamedField", unshown: "engineNamedFieldUnshown", value: "engineNamedValue", line: "engineNamedLine", command: "engineNamedCommand" };
 
   /** How a folder that is not whole stands, by the scout's word. */
   static FOLDERS = { installing: "enginesInstallInstalling", failed: "enginesInstallFailed", interrupted: "enginesInstallInterrupted", unreadable: "enginesInstallUnreadable" };
@@ -46,9 +47,21 @@ export class EngineVersionNeed {
   /** Who names the folder, each with where the path is typed: a build in a field or a setting of its own, an engine ID in its launch command or in the
    *  command of a setting. A caravan put back to the release before, under a page that is open still, says no places, and all such builds at once. */
   namers(one) {
-    const place = ({ kind, name }) => new IsolatedPhrase(EngineVersionNeed.PLACES[kind], { name });
     return one.named.flatMap(({ number, builds, places }) => (number ? [number] : builds.map((build) => EngineMovesWords.build(this.ages, build)))
-      .map((who) => (places ? new IsolatedPhrase("engineNamedWho", { who, places: places.map(place) }) : who)));
+      .map((who) => (places ? new IsolatedPhrase("engineNamedWho", { who, places: EngineVersionNeed.places(places, builds) }) : who)));
+  }
+
+  /** The places as the sentence lists them; last a field the form of the build does not show: its words are a clause of their own. */
+  static places(places, builds) {
+    const unshown = places.filter((place) => EngineVersionNeed.unshown(place, builds)), rest = places.filter((place) => !unshown.includes(place));
+    const said = (kind, { name }) => new IsolatedPhrase(EngineVersionNeed.PLACES[kind], { name });
+    return [...rest.map((place) => said(place.kind, place)), ...unshown.map((place) => said("unshown", place))];
+  }
+
+  /** Whether the path stands in a field that the form of its build shows nobody: the engine's form has no input for it, or the build, on an engine ID whose builds start
+   *  from their settings, keeps it no more (`kept`, the controller's). A caravan of the release before says neither, and nothing is claimed of its fields. */
+  static unshown({ kind, name, kept }, [build]) {
+    return kind === "field" && (kept === false || (!!build?.engine && !FormFields.of(build.engine).shows(name)));
   }
 
   /** How the folders of version `one` that are not whole stand, each way said once. */

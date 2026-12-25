@@ -296,8 +296,8 @@ impl EngineIds {
         Ok(Self::rows(doc, registry)?.into_iter().find(|row| row.number == number))
     }
 
-    /// The engines an engine ID names: somebody set them up for assemblies, whether or not the program's code describes them. The trial
-    /// gate offers them as engines of the program's (#721, #760).
+    /// The engines an engine ID names: somebody set them up for assemblies, whether or not the program's code describes them. The gate of
+    /// new assemblies (`EngineGate`) holds none of them back (#721, #760).
     pub fn named_engines(doc: &Document, registry: &RunnerRegistry) -> Result<BTreeSet<String>, AppError> {
         Ok(Self::rows(doc, registry)?.into_iter().filter_map(|row| row.engine).collect())
     }

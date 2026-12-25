@@ -154,11 +154,6 @@ impl Runner for StrataRunner {
         true
     }
 
-    /// Required limits and switches for a version trial, independent of owner aliases.
-    fn trial_roles(&self) -> &'static [rules::AliasRole] {
-        &[AliasRole::Context]
-    }
-
     fn command_service(&self, config: &BuildFields) -> Result<ServiceText, AppError> {
         self.service(config)
     }

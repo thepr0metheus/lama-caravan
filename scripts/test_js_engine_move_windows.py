@@ -70,6 +70,15 @@ PINS = [
            [["×", "quartz-9b", "t0002", "У айдишника E35 ждут команды от агента. Сначала примите или отклоните их."], ["-", "quartz-20b", "22.12", "после перевода станет такой же, как c300a"]], "Отметьте сборки (выкл)"]),
      "Причины, по которым сборку смотрит человек: значение не берут, команды нет, такая же уже есть, станет такой же, перевести нельзя. Что человек видел, уходит в запись"),
 
+    # The setting has a command there, and the start line of the version writes no command: one reason, said once, whatever the setting is.
+    ("move_to_a_line_that_takes_no_settings", "", moving("basalt", """(c) => { c.bareLines = ["E21"]; const lost = (name) => ({ alias: name, name, value: "17", known: false });
+        c.lost["north-7b"] = [lost("Ступень"), lost("Слои")]; c.build("basalt", "c331a").name = "opal-3b"; c.lost["opal-3b"] = [lost("Слои")]; }""")
+     + """const out = [v.rows, v.notes[0]]; await v.tick("c330a"); await v.choose("r-E22"); out.push(v.rows.map((row) => row.slice(3))); await v.choose("r-E21"); await v.go(); return [...out, v.calls.at(-1)[1].builds[0].lost]; })()""",
+     said([[["-", "north-7b", "работает · 0.8.0", "строка запуска 0.10.0 не берёт настроек, сборка потеряет: Ступень и Слои"], ["-", "opal-3b", "работает · 0.8.0", "строка запуска 0.10.0 не берёт настроек, сборка потеряет: Слои"],
+            ["+", "harbor-12b", "работает · 0.8.0"]], "У отмеченных сборок настройки переедут все.",
+           [["у 0.6.0 нет команды для настройки «Ступень»", "у 0.6.0 нет команды для настройки «Слои»"], ["у 0.6.0 нет команды для настройки «Слои»"], [], [], []], ["Ступень", "Слои"]]),
+     "У версии своя строка запуска, и настроек она не пишет: причина одна на сборку и названа по имени, все потери стоят в ней. negative: у версии с обычной строкой причина своя у каждой настройки"),
+
     ("move_says_what_begins_to_act", "", moving("basalt", """(c) => { c.woken["north-7b"] = [{ alias: "a", name: "Ступень", value: "17" }, { alias: "b", name: "Быстрый путь", value: false }]; }""")
      + """const out = [v.rows[0], v.win.querySelectorAll(".engine-ticks-why.is-soft").length, v.all, v.notes[1], v.deed]; await v.go(); return [...out, v.calls.at(-1)[1].builds[0]]; })()""",
      said([["+", "north-7b", "работает · 0.8.0", "на 0.10.0 начнёт действовать настройка «Ступень» со значением «17»", "на 0.10.0 начнёт действовать настройка «Быстрый путь» со значением «выкл»"], 2,
@@ -456,6 +465,15 @@ PINS = [
             ["+", "v0.2.19 E6, E60", "—", "папки на alpha-pc нет, уйдут только айдишники"]], "Удалить 1 версию", "+", "Удалить 2 версии · 840 МиБ"]),
      "Папку называют путём — отметить нельзя, названы сборка и айдишник, и у каждого место пути; папка не целая — без галочки, но можно; у версии два айдишника — уйдут оба"),
 
+    # What a build says in a field that its form has no input for: nobody finds the field there, so the window says it.
+    ("remove_named_in_a_field_nobody_sees", "", removing("strata", """(c) => { c.engines.polystrata.registry = { start: { fields: ["CTX_SIZE"], extra: false } };
+        const field = (name, kept = true) => ({ kind: "field", name, kept }), named = (name, engine, ...places) => ({ number: null, builds: [{ cellId: `c-${name}`, name, engine }], places });
+        c.engines.strata.versions.find((one) => one.version === "v0.2.28").named = [named("gale", "llama-server", field("ENV"), field("EXTRA_ARGS")), named("dune", "polystrata", field("EXTRA_ARGS")),
+          named("mesa", "polystrata", field("ENV"), { kind: "value", name: "Шаблон" }), named("opal", "llama-server", field("CHAT_TEMPLATE_FILE", false)), named("quartz", "custom", field("COMMAND"))]; }""") + "return v.rows[0][3]; })()",
+     said("её папку называют gale (поле EXTRA_ARGS и поле ENV, которого нет в форме сборки), dune (поле EXTRA_ARGS, которого нет в форме сборки), mesa (поле ENV и настройка «Шаблон»), "
+          "opal (поле CHAT_TEMPLATE_FILE, которого нет в форме сборки) и quartz (поле COMMAND): сначала уберите путь"),
+     "Путь стоит в поле, которого форма сборки не показывает: у движка нет такого поля или сборка на настройках его не хранит. Окно так и говорит. negative: поле в форме есть — о нём ни слова больше"),
+
     ("remove_named_place_by_place", "", """await (async () => { const { EngineAges } = await j("engine-ages.js"), { EngineVersionNeed } = await j("engine-version-need.js"), place = (kind, name = null) => ({ kind, name }), said = [];
         const build = { cellId: "c310a", name: "<b>dune</b>", hostId: "alpha", running: false }, one = { version: "0.2.28", ids: [], folders: [{ hostId: "alpha", name: "alpha-pc", bytes: 1 }], builds: [], runs: [], left: [],
           named: [{ number: null, builds: [build], places: [place("value", "Шаблон чата"), place("field", "ENV")] }, { number: "E31", builds: [build], places: [place("line"), place("command", "Плагин")] }] };
@@ -465,11 +483,14 @@ PINS = [
      "Путь стоит в значении настройки, в поле, в строке запуска и в команде настройки: каждое место названо своими словами, имена стоят отдельно и разметкой не становятся"),
 
     ("the_release_before", "", """await (async () => { const build = (cellId, name) => ({ cellId, name, hostId: "alpha", running: false }), v = await Visit.open({ before: (c) => {
-          const preview = c.preview.bind(c); c.preview = (asked) => { const said = preview(asked); for (const one of said.builds) delete one.woken; return said; };
+          c.bareLines = ["E35"]; c.lost["quartz-9b"] = [{ alias: "a", name: "Слои", value: "4", known: false }];
+          const preview = c.preview.bind(c); c.preview = (asked) => { const { takesSettings, ...said } = preview(asked); for (const one of said.builds) delete one.woken; return said; };
           c.engines.strata.versions.find((one) => one.version === "v0.2.28").named = [{ number: null, builds: [build("c310a", "dune-8b"), build("c311a", "gale-9b")] }, { number: "E31", builds: [] }]; } }), out = [v.lines.length];
-        await v.press("open", "basalt"); out.push(v.rows, v.deed); await v.go(); out.push(v.calls.at(-1)[0]); await v.press("remove", "strata"); return [...out, v.rows[0]]; })()""",
-     said([3, BASALT_ROWS, "Перевести 3 сборки", "engine-moves/move", ["×", "v0.2.28 E7", "1,8 ГиБ", "её папку называют dune-8b, gale-9b и E31: сначала уберите путь"]]),
-     "Караван вернули на прежний выпуск, а страница открыта: он не говорит ни о настройках, которые начнут действовать, ни о месте пути. Полоса и окна работают, как на нём"),
+        await v.press("open", "basalt"); out.push(v.rows, v.deed); await v.go(); out.push(v.calls.at(-1)[0]); await v.press("remove", "strata"); out.push(v.rows[0]);
+        await v.shut(); await v.press("open", "ik-llama-cpp"); return [...out, v.rows[0]]; })()""",
+     said([3, BASALT_ROWS, "Перевести 3 сборки", "engine-moves/move", ["×", "v0.2.28 E7", "1,8 ГиБ", "её папку называют dune-8b, gale-9b и E31: сначала уберите путь"],
+           ["-", "quartz-9b", "t0002", "у 23.12 нет команды для настройки «Слои»"]]),
+     "Караван вернули на прежний выпуск, а страница открыта: он не говорит ни о настройках, которые начнут действовать, ни о месте пути, ни о том, берёт ли строка запуска настройки. Полоса и окна работают, как на нём"),
 
     ("remove_opened_anew", "", removing("strata") + "await v.tick('v0.2.24', false); const out = [v.deed]; await v.shut(); await v.press('remove', 'strata'); return [...out, v.rows.map((row) => row[0]), v.deed]; })()",
      said(["Удалить 2 версии · 1,8 ГиБ", ["+", "+", "+"], "Удалить 3 версии · 2,6 ГиБ"]), "Галочку сняли, окно закрыли и открыли снова: оно решает само, как в первый раз"),

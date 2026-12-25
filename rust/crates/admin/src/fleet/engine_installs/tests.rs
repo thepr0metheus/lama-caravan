@@ -181,9 +181,9 @@ fn a_removal_asks_a_scout_that_removes_versions_and_keeps_its_refusal() {
     );
 }
 
-/// What every machine installed is its scout's word, and a scout that does not say is not known. A scout of before 2.80.0 still reports
-/// its install job (`engineInstall`): #715 keeps the rest of its report and not that, and the machine's row says no job. No copy on the
-/// NAS is made by a scout since #715 either: a row says none, and a trial is the one thing a scout's version is said for.
+/// What every machine installed is its scout's word, and a scout that does not say is not known. An older scout still reports two jobs the
+/// caravan has no more — an install (`engineInstall`, before 2.80.0, #715) and a version's trial (`engineTrial`, before 2.81.0, #760): the
+/// rest of its report is kept and not those, and the machine's row says no job, no trial, and no copy on the NAS.
 #[test]
 fn what_every_machine_installed_is_its_scouts_word_and_a_scout_that_does_not_say_is_not_known() {
     let folder = TestFolder::new("installs-listed");
@@ -191,7 +191,8 @@ fn what_every_machine_installed_is_its_scouts_word_and_a_scout_that_does_not_say
     let row = json!({"engine": "sample", "version": "v1", "state": "installed", "path": "/p", "sizeBytes": 1});
     let new = HostReport::of(
         &json!({"host": {"id": "box"}, "scoutVersion": "2.79.0", "installedEngines": [row],
-                "engineInstall": {"running": false, "tag": "sample@v1"}}),
+                "engineInstall": {"running": false, "tag": "sample@v1"},
+                "engineTrial": {"running": true, "tag": "sample@v1", "verdict": null}}),
         100,
     )
     .unwrap();
@@ -200,6 +201,7 @@ fn what_every_machine_installed_is_its_scouts_word_and_a_scout_that_does_not_say
     assert_eq!(new["installedEngines"], InstalledEngines::clean(Some(&json!([row]))));
     assert_eq!(new["scoutVersion"], json!("2.79.0"), "the rest of the report is kept");
     assert!(new.get("engineInstall").is_none(), "the install job is kept no more: {new}");
+    assert!(new.get("engineTrial").is_none(), "nor is the trial of a version: {new}");
     app.admin.change(|doc| {
         Topology::of(doc).hosts().insert("box".to_string(), new.clone());
         Topology::of(doc).hosts().insert("old".to_string(), old.clone());
@@ -211,15 +213,21 @@ fn what_every_machine_installed_is_its_scouts_word_and_a_scout_that_does_not_say
     assert_eq!(by_id("old")["installed"], Value::Null);
     assert!(by_id("box").get("job").is_none(), "no install job is said: {}", by_id("box"));
     assert!(by_id("box").get("copies").is_none(), "no copy on the NAS is said: {}", by_id("box"));
-    let needs = answer["needs"].as_object().map(|needs| needs.keys().cloned().collect::<Vec<_>>());
-    assert_eq!(needs, Some(vec!["trials".to_string()]), "{answer}");
+    for gone in ["tries", "trial", "trials"] {
+        assert!(by_id("box").get(gone).is_none(), "no trial is said ({gone}): {}", by_id("box"));
+    }
+    assert!(answer.get("needs").is_none(), "and no scout is asked for one: {answer}");
     let pulled = HostReport::of_state(
-        &json!({"host": {"id": "box"}, "installedEngines": [row], "engineInstall": {"running": true}}),
+        &json!({"host": {"id": "box"}, "installedEngines": [row], "engineInstall": {"running": true},
+                "engineTrial": {"running": true, "tag": "sample@v1"}}),
         "http://x",
         1,
     );
     assert_eq!(pulled["installedEngines"], json!([row]), "a pull says what a beat says");
-    assert!(pulled.get("engineInstall").is_none(), "and keeps no install job either");
+    assert!(
+        pulled.get("engineInstall").is_none() && pulled.get("engineTrial").is_none(),
+        "and keeps no job of the two: {pulled}"
+    );
 }
 
 /// What every machine's assemblies start on is said beside its installs (#306), and a version is chosen through the controller's own word.

@@ -5,13 +5,11 @@
 //! version, a cell on it — comes back in its words, with its status.
 
 use super::engine_moves::VersionNeed;
-use super::engine_trials::EngineTrialRuns;
 use super::reports::FleetReads;
 use super::scout::ScoutCall;
 use super::start::ScoutVersion;
 use crate::app::App;
 use crate::domain::engine_choices::{EngineChoices, EnginePins};
-use crate::domain::engine_trials::EngineTrials;
 use crate::domain::host::HostRecord;
 use crate::domain::installed_engines::InstalledEngines;
 use crate::store::topology::Topology;
@@ -51,11 +49,6 @@ impl<'app> EngineInstalls<'app> {
         Ok(scout)
     }
 
-    /// Whether the scout of `version` is `need` or newer, by its word: a version nothing said is no knowledge of it.
-    fn at_least(version: &str, need: [u32; 3]) -> bool {
-        ScoutVersion::of(version).is_some_and(|parts| parts.as_slice() >= need.as_slice())
-    }
-
     /// A scout's version in the words a scout says it: `2.56.0`.
     fn word([major, minor, patch]: [u32; 3]) -> String {
         format!("{major}.{minor}.{patch}")
@@ -87,47 +80,42 @@ impl<'app> EngineInstalls<'app> {
     }
 
     /// What every machine with a scout has installed, in the board's order: `installed` is its scout's word, `null` when it says none —
-    /// not known, which is not "nothing installed". What its scout can do for an engine is said beside: `cells`, whether its kind runs
-    /// assemblies (a scout of a Mac reports alone); `tries`, whether it runs a version's trial (`EngineTrialRuns::SCOUT` or newer, on a kind
-    /// that runs assemblies, #223); `trial` the trial it runs or ran last. `needs` says that version, so that the page says why a machine
-    /// cannot run one. No copy on the NAS is said since #715: no scout installs from one. `uses` says, of each engine the machine's list names or a version is chosen for (#306), what its assemblies start on
-    /// there (`EngineUse::json`).
+    /// not known, which is not "nothing installed". `cells` says whether its kind runs assemblies (a scout of a Mac reports alone). No copy
+    /// on the NAS is said since #715: no scout installs from one. No trial of a version is said since #760: the caravan runs none. `uses`
+    /// says, of each engine the machine's list names or a version is chosen for (#306), what its assemblies start on there
+    /// (`EngineUse::json`).
     pub fn installed(&self) -> Result<Value, AppError> {
         let hosts = FleetReads::of(self.app).hosts();
-        let said: Vec<(String, Value, Value)> = self.app.admin.read(|doc| {
+        let said: Vec<(String, Value)> = self.app.admin.read(|doc| {
             let pins = EnginePins::of(doc, &self.app.runners)?;
             hosts
                 .iter()
                 .map(|host| {
                     let id = Coerce::text(host.get("id"));
                     let uses = EngineChoices::uses(doc, &pins, &id, host)?;
-                    Ok((HostRecord::shown_name(doc, &id), uses, EngineTrials::of_host(doc, &id)?))
+                    Ok((HostRecord::shown_name(doc, &id), uses))
                 })
                 .collect::<Result<_, AppError>>()
         })?;
         let machines: Vec<Value> = hosts
             .iter()
             .zip(said)
-            .map(|(host, (name, uses, trials))| {
+            .map(|(host, (name, uses))| {
                 let id = Coerce::text(host.get("id"));
-                let version = Coerce::text(host.get("scoutVersion"));
                 let platform = ScoutPlatform::read(&Coerce::text(host.get("scoutPlatform"))).unwrap_or(ScoutPlatform::UNSAID);
                 json!({
                     "hostId": id,
                     "name": name,
                     "online": host.get("state").and_then(Value::as_str) == Some("online"),
-                    "scoutVersion": version,
+                    "scoutVersion": Coerce::text(host.get("scoutVersion")),
                     "platform": platform.word(),
                     "cells": platform.runs_cells(),
-                    "tries": platform.runs_cells() && Self::at_least(&version, EngineTrialRuns::SCOUT),
                     "installed": host.get("installedEngines").cloned().unwrap_or(Value::Null),
-                    "trial": host.get("engineTrial").cloned().unwrap_or(Value::Null),
-                    "trials": trials,
                     "uses": uses,
                 })
             })
             .collect();
-        Ok(json!({"ok": true, "machines": machines, "needs": {"trials": Self::word(EngineTrialRuns::SCOUT)}}))
+        Ok(json!({"ok": true, "machines": machines}))
     }
 }
 

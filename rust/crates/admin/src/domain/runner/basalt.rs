@@ -111,10 +111,6 @@ impl Runner for BasaltRunner {
         self.package.starts_from_commands()
     }
 
-    /// Required limits and switches for a version trial, independent of owner aliases.
-    fn trial_roles(&self) -> &'static [rules::AliasRole] {
-        &[AliasRole::Context, AliasRole::Parallel]
-    }
     /// The launcher with the cell's port, and the pack after the commands, where the launcher reads it: held to the pack's bounds as the
     /// line of fields is. What the start weighs of the experts stays the caravan's (`BUDGET_ENV`).
     fn command_service(&self, config: &BuildFields) -> Result<ServiceText, AppError> {

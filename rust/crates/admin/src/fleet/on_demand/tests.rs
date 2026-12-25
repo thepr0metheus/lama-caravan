@@ -789,6 +789,28 @@ fn a_group_switched_on_takes_no_card_an_assembly_of_no_group_holds_by_a_change_o
     assert_eq!(desk(&app).list("").unwrap()["groups"][0]["heldBy"][0]["cards"], json!([0]));
 }
 
+/// Issue #760: assemblies alone hold the cards of a group. The trial of a version held them too (#361), and a machine's record of before may
+/// still say one: on a card of the group, or with no word of which card.
+#[test]
+fn a_trial_a_machine_s_record_still_says_holds_no_card_of_a_group() {
+    let (_folder, app) = controller("old-trial");
+    let id = made(&app, json!([1]), &[])["id"].as_str().unwrap().to_string();
+    let switch = |on: bool| desk(&app).switch(&json!({"groupId": id, "on": on}));
+    let tried = |on: Value| {
+        let trial = json!({"running": true, "tag": "basalt@0.5.5", "on": on});
+        app.admin.saving(|doc| Topology::of(doc).hosts()["hotel"]["engineTrial"] = trial);
+    };
+    for on in [json!({"card": 1}), Value::Null] {
+        tried(on);
+        assert_eq!(switch(true).unwrap()["group"]["on"], json!(true));
+        switch(false).unwrap();
+    }
+    assembly(&app, "hotel", OTHER, json!({"MODEL_FILE": "a/b.gguf", "DEVICE": "CUDA1"}));
+    report(&app, json!([running(OTHER, 41)]), json!([]));
+    tried(json!({"card": 0}));
+    assert_eq!(said(&switch(true).unwrap_err()).0, "onDemandCardsHeld", "negative: an assembly of no group holds them as before");
+}
+
 /// A group kept before issue #333 says no switch: at the switch's first pass it is switched by what holds its cards, as #333 made a group
 /// then — on where they are free or its own assembly is on them, off where an assembly of no group holds them —, and not off as a group
 /// made since issue #460 is: read off, it would stop its own assembly. Once: the document is not written again.
@@ -816,14 +838,14 @@ fn a_group_kept_before_the_switch_is_switched_by_what_holds_its_cards() {
     assert_eq!(desk(&app).settle_unswitched(), (vec![], vec![]), "negative: once settled, nothing more");
 }
 
-/// Issue #361: the journal's line of the groups settled off says what holds each one's cards, in the words of its refusal — an assembly
-/// or a trial of an engine —, and never that an assembly holds the cards a trial does.
+/// Issue #361: the journal's line of the groups settled off says what holds each one's cards, in the words of its refusal, in the order of
+/// the groups.
 #[test]
 fn the_line_of_groups_settled_off_says_what_holds_their_cards() {
     let (on, off) = (vec!["g00000001".to_string()], vec!["g00000002".to_string(), "g00000003".to_string()]);
     let why = vec![
         "the on-demand group g00000002 cannot take its cards: GPU 1: c0a1b2c3d «sierra-other» — an assembly outside the group holds them; stop it, then try again".to_string(),
-        "the on-demand group g00000003 cannot take its cards: GPU 0: the trial of basalt@0.5.5 runs on this machine, and its scout does not say on which card; it ends by its own limits in 15 min at most once it starts — wait for its end, then try again".to_string(),
+        "the on-demand group g00000003 cannot take its cards: GPU 0: c0a1b2c4e «basalt-other» — an assembly outside the group holds them; stop it, then try again".to_string(),
     ];
     let line = OnDemandGroups::settled_line(&on, &off, &why).unwrap();
     assert_eq!(

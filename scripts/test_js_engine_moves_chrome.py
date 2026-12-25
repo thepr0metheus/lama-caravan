@@ -59,7 +59,8 @@ WORLD = """(() => {
 
 LONG = "gale-07-a-name-as-long-as-people-give-them_with_no_place_to_break_it_anywhere_Q4_K_M"
 #: A line of every kind: a move two builds of which did not start, one of a part of the builds, builds on an old version — one of them its group would put on no card —,
-#: commands that wait, a version that goes, one its machine did not let go and says why, and an engine put away.
+#: commands that wait, a version that goes, one its machine did not let go and says why, and an engine put away. In the windows behind them: a start line that takes
+#: no setting of a build, and a folder named in a field that the build's form does not have.
 EVERY_KIND = """
   go("basalt", "0.10.0", "E21"); caravan.start("basalt", { only: ["north-7b"] });
   for (const at of [1, 2]) Object.assign(caravan.engines.basalt.last.builds[at], { state: "failed", why: { error: "exit 1" } });
@@ -79,6 +80,9 @@ EVERY_KIND = """
     return plan;
   };
   go("ik-llama-cpp", "2026-12-23-5d6e7f8", "E35", ["quartz-20b"]); caravan.start("ik-llama-cpp");
+  caravan.bareLines = ["E35"]; caravan.lost["quartz-9b"] = ["KV cache type", "Context size", "Parallel requests"].map((name) => ({ alias: name, name, value: "17", known: true }));
+  caravan.engines.basalt.versions.push(version("0.5.0", [["E42"]], 290352540, { named: [{ number: null, builds: [{ cellId: "c-opal", name: "%s", engine: "llama-server" }],
+    places: [{ kind: "field", name: "CHAT_TEMPLATE_FILE", kept: false }] }] }));
   caravan.arrives("llama-server", "v1.1.2", ["E37", 78], 671088640); caravan.build("llama-server", "gale-07").name = "%s"; caravan.grouped = ["gale-01"]; caravan.nowhere = ["gale-02"];
   for (const name of ["%s", "gale-31"]) caravan.lost[name] = [{ alias: "cache-type", name: "KV cache type", value: "q8_0", known: false }];
   caravan.engines.prism.versions[0].bytes = 290352540; caravan.remove({ engine: "prism", versions: [{ version: "prism-b10743-adfffbe" }] });
@@ -86,7 +90,7 @@ EVERY_KIND = """
   caravan.removed("strata", { error: "alpha-pc: running", key: "engineMachineRefused", params: { host: "alpha-pc", why: "Strata v0.2.24 is running from this folder: stop its cells first (mesa-120b, pid 40404)" } });
   caravan.arrives("unsloth", "b13600-mix-1a2b3c4", ["E40", 72, { offers: 3 }], 472315660);
   caravan.engines.transcribe.versions[1].ids = [{ number: "E41", rowId: "r-E41", commands: 0, name: null, offers: 0, refusal: null }]; caravan.engines.transcribe.hidden = "v0.5.2";
-""" % (LONG, LONG)
+""" % (LONG, LONG, LONG)
 
 #: What the test reads off the page. `strip`, `win` — what stands out of its place, in words; `faint` — words that read too weakly on their ground; `turned` —
 #: sentences read against their language: with an Arabic letter in it one is read from the right, and so is a day, which the language itself marks so (U+200F).
@@ -140,6 +144,11 @@ window.eye = {
   faint(home) {
     return eye.all(`${home} :is(p, bdi, button, h2, h3, h4, label, legend, small, code, pre, mark, b, a, span, select)`).filter((el) => [...el.childNodes].some((one) => one.nodeType === 3 && one.data.trim()) && el.checkVisibility())
       .map((el) => [eye.said(el), eye.contrast(el)]).filter(([, got]) => got < 4.5).map(([what, got]) => `«${what}» ${got.toFixed(1)}`);
+  },
+  // Whether a reason in the open window says the sentence `key` of the dictionary, whatever stands in the places of its names.
+  async says(key) {
+    const { t } = await import("/js/i18n.js"), pieces = t(key).split(/\{\w+\}/).map((piece) => piece.trim()).filter(Boolean);
+    return eye.all(".engine-ticks-why", document.querySelector("dialog")).some((one) => pieces.every((piece) => one.innerText.includes(piece)));
   },
   turned: (home) => eye.all(`${home} :is(p, h2, bdi, .ui-btn, .engine-ticks-side, .engine-ticks-why, .engine-move-stands)`).filter((el) => /[\u0600-\u06ff\u200f]/.test(el.innerText) !== (getComputedStyle(el).direction === "rtl")).map(eye.said),
   // What the page wrote last is painted, and `__stood` has it.
@@ -230,8 +239,10 @@ class Eye(Walk):
 
     WINDOWS = ((1440, 900), (930, 900), (640, 800), (340, 700))
     SAYS = f"the strip and its two windows at {len(WINDOWS)} widths in {len(LANGUAGES)} languages and in both themes"
-    #: Both windows: the engine whose line opens each, and the button there.
-    OPEN = {"move": ("llama-server", "open"), "remove": ("strata", "remove"), "restart": ("basalt", "remove")}
+    #: Both windows, each as often as it has another thing to say: the engine whose line opens it, and the button there.
+    OPEN = {"move": ("llama-server", "open"), "line": ("ik-llama-cpp", "rest"), "remove": ("strata", "remove"), "restart": ("basalt", "remove")}
+    #: The reason a window has to say, by its key in the dictionary: a start line that takes no settings, a field the build's form does not have.
+    REASONS = {"line": "engineMoveWinNoSettings", "restart": "engineNamedFieldUnshown"}
 
     def run(self):
         person = self.person(EVERY_KIND, 6)
@@ -281,6 +292,8 @@ class Eye(Walk):
             person.wait("document.querySelectorAll('.engine-ticks-notes p').length")
             if name == "restart":
                 self.expect(f"{where}, one restart button per old process", person.read("eye.all('[data-t=engine-restart]').length"), 2)
+            if name in self.REASONS:
+                self.expect(f"{where}, the window «{name}»: its reason is said in the words of the language", person.read(f"eye.says({json.dumps(self.REASONS[name])})"), True)
             self.expect(f"{where}, the window «{name}»", person.read("eye.win()"), [])
             self.expect(f"{where}, the window «{name}»: sentences read against their language", person.read("eye.turned('dialog')"), [])
             self.shoot(person, name, language, width)

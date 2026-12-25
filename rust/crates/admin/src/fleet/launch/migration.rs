@@ -9,27 +9,9 @@ use crate::models::locator::Locations;
 use crate::models::store_probe::MARKER_NAME;
 use files::AtomicFile;
 use rules::LlamaTree;
-use serde_json::Value;
 use std::os::unix::fs::PermissionsExt;
 
 impl LaunchScript<'_> {
-    /// The only historical evidence a trial can ask for (#313, #315). A refusal or unreadable switch proves neither job.
-    pub(crate) fn legacy_embedding(slot: &Value) -> Option<bool> {
-        if slot.get("valuesRefused").is_some_and(|why| !why.is_null()) {
-            return None;
-        }
-        match Field::ENABLE_EMBEDDINGS.in_value(slot.get("config")?) {
-            None => Some(false),
-            Some(Value::Bool(enabled)) => Some(*enabled),
-            Some(raw) if raw.is_string() || raw.is_number() => match Coerce::stripped(Some(raw)).to_lowercase().as_str() {
-                "1" | "true" | "on" | "yes" => Some(true),
-                "" | "0" | "false" | "off" | "no" => Some(false),
-                _ => None,
-            },
-            Some(_) => None,
-        }
-    }
-
     /// POST /api/config writes the whole controller file even when only the models folder changed.
     pub(crate) fn write_controller(&self, config: &BuildFields) -> Result<(), AppError> {
         let app = self.app;

@@ -55,9 +55,6 @@ EXEMPT_ARRAYS = {
     "rust/crates/rules/src/model_kind.rs": {
         "SUBSCRIPTION_INPUTS": "a plan's choice: two words of the vocabulary, not the vocabulary"
     },
-    "rust/crates/admin/src/domain/comments/comment.rs": {
-        "OWN": "the fields a kept comment may hold (issue #226): its `text` is the comment's words, no part's modality"
-    },
 }
 
 #: Files that name a modality word as a string. They put a part into another API's shape, or read a content type: none of

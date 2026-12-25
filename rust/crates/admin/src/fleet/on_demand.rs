@@ -71,7 +71,6 @@ mod switching;
 #[cfg(test)]
 mod tests;
 mod transfer;
-mod trials;
 mod turns;
 mod verdicts;
 mod view;

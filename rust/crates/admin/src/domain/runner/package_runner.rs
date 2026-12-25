@@ -293,8 +293,8 @@ mod tests {
         let fork = "format = 1\n\n[engine]\nid = \"sample\"\n\n[cell]\nllama_config = true\n";
         let registry = registry_with(&[("sample", fork)]).unwrap();
         assert_eq!(
-            registry.get("sample").version_exec("/v"),
-            Some("exec /v/build/bin/llama-server".to_string()),
+            registry.get("sample").server_binary(""),
+            Some("$CARAVAN_ENGINE_HOME/build/bin/llama-server".to_string()),
             "a fork's tree"
         );
         assert_eq!(registry.get("sample").row().min_scout, Some(LlamaForkRunner::RUNS_FORKS), "held to the scout that runs it");

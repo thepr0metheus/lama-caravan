@@ -50,12 +50,6 @@ impl RunMeasure {
         raw.and_then(RunReady::read).map(|ready| ready.json())
     }
 
-    /// Whether a run of the assembly of `slot` was measured ready, its settings those of now or not: its model is one the caravan saw
-    /// work (#313).
-    pub fn got_ready(slot: &Value) -> bool {
-        Self::kept(slot).is_some()
-    }
-
     /// The last run of the assembly of `slot` measured ready, its settings those of now or not; none where no run of it is kept.
     pub fn kept(slot: &Value) -> Option<RunReady> {
         slot.get(Self::FIELD).and_then(RunReady::read)

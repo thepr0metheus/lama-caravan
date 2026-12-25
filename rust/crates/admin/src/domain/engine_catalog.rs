@@ -1,7 +1,5 @@
 //! Engine groups describe the dictionary; only RunnerRegistry supplies executable integrations.
 
-use super::comments::CommentFeeds;
-use super::comments::subject::SubjectKind;
 use super::engine_adds::EngineAdds;
 use super::engine_icon::{EngineIcon, EngineIcons, IconGiven};
 use super::engine_versions::VersionOffer;
@@ -77,21 +75,6 @@ impl EngineCatalog {
         Ok(())
     }
 
-    /// An engine's permanent id as the catalog keeps it, or the catalog's refusal of it: the one rule an engine's comments are keyed by
-    /// (issue #226), so a feed and a catalog row can never name one engine two ways.
-    pub fn identity(id: &str) -> Result<String, AppError> {
-        Self::id(id)?;
-        Ok(id.to_string())
-    }
-
-    /// Whether the caravan knows engine `id` now: a registered runner, a package added by link (#224), or a group of the catalog (issue
-    /// #226). A group taken out of the catalog, or a package out of the caravan, is known no longer; what is kept about it by its id — its
-    /// comments — stays all the same, and is read again when it comes back under that id.
-    pub fn knows(doc: &Document, registry: &RunnerRegistry, id: &str) -> Result<bool, AppError> {
-        let linked = EngineAdds::linked(doc, registry)?;
-        Ok(registry.knows(id) || linked.get(id).is_some() || Self::stored(doc)?.groups.contains_key(id))
-    }
-
     /// The note a put states (issue #52): `None` when the body states none — a rename keeps what is kept; `Some("")` when it takes the
     /// note away; the cleaned text otherwise. Anything but text is a refusal, not a guess.
     fn note(value: Option<&Value>) -> Result<Option<String>, AppError> {
@@ -130,21 +113,9 @@ impl EngineCatalog {
         registry.get(id).takes_extra_args()
     }
 
-    /// Every integration, including one without dictionary carriers, and every user group — each row with the number of comments the
-    /// owner left about that engine (#339), so the board's list draws its mark of comments from the request that draws the row. A row
-    /// whose feed of comments does not read says why instead of a number; the other rows keep theirs.
+    /// Every integration, including one without dictionary carriers, and every user group.
     pub fn list(doc: &Document, registry: &RunnerRegistry) -> Result<Value, AppError> {
-        let mut rows = Self::rows(doc, registry)?;
-        let ids = rows.iter().filter_map(|row| row.get("id").and_then(Value::as_str)).collect::<Vec<_>>();
-        let tally = CommentFeeds::tally(doc, SubjectKind::Engine, &ids);
-        for row in &mut rows {
-            // Every row this file builds has an id; one without it names no subject, so it is told nothing.
-            let id = row.get("id").and_then(Value::as_str).map(str::to_string);
-            if let Some(id) = id.as_deref() {
-                tally.tell(id, row);
-            }
-        }
-        Ok(json!({"ok": true, "engines": rows}))
+        Ok(json!({"ok": true, "engines": Self::rows(doc, registry)?}))
     }
 
     /// Typed rows for dictionary consumers, without serializing and indexing the endpoint answer: every engine of the registry, then every

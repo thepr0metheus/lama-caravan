@@ -128,7 +128,6 @@ fn a_package_by_link_added_before_is_read_as_an_engine_of_the_catalog() {
     assert_eq!(fast["words"]["name"], json!({"en": "Fast engine", "ru": "Быстрый движок"}));
     assert_eq!(fast["added"]["link"], link("v2"));
     assert!(fast["added"].get("package").is_none(), "the page reads the package's row, not its text");
-    assert!(EngineCatalog::knows(&doc, &registry, "fast-engine").unwrap(), "its comments have a subject");
     let linked = EngineAdds::linked(&doc, &registry).unwrap();
     assert_eq!(linked.plan("fast-engine").map(rules::EnginePlan::version), Some("v2"), "its assemblies start as before");
 }

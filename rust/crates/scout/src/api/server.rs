@@ -310,7 +310,7 @@ mod tests {
     #[test]
     fn every_row_has_its_handler_and_every_handler_its_row() {
         let rows = RouteRow::table().unwrap();
-        assert_eq!(rows.len(), 67);
+        assert_eq!(rows.len(), 65);
         let of = |kinds: &[RouteKind]| -> BTreeSet<String> {
             rows.iter().filter(|row| kinds.contains(&row.kind())).map(RouteRow::path).collect()
         };
@@ -340,11 +340,11 @@ mod tests {
         );
     }
 
-    /// #715: the scout installs nothing since 2.80.0, looks at no repository and makes no copy. The seven doors of that are in no table,
-    /// and a path no table holds is answered 404 (`get`, `post`), behind the token as before: a controller of before that still asks one
-    /// is told the scout has no such door, and nothing runs.
+    /// #715: the scout installs nothing since 2.80.0, looks at no repository and makes no copy; #760: it tries no version since 2.81.0.
+    /// The nine doors of that are in no table, and a path no table holds is answered 404 (`get`, `post`), behind the token as before: a
+    /// controller of before that still asks one is told the scout has no such door, and nothing runs.
     #[test]
-    fn the_doors_of_an_install_a_look_and_a_copy_are_in_no_table() {
+    fn the_doors_of_an_install_a_look_a_copy_and_a_trial_are_in_no_table() {
         let gone = [
             ("POST", "/api/engines/install"),
             ("GET", "/api/engines/install-status"),
@@ -353,6 +353,8 @@ mod tests {
             ("GET", "/api/engines/copy-status"),
             ("GET", "/api/engines/copy-piece"),
             ("POST", "/api/engines/copy-done"),
+            ("POST", "/api/engines/trial"),
+            ("GET", "/api/engines/trial-status"),
         ];
         let rows = RouteRow::table().unwrap();
         let handled: BTreeSet<&str> = Handlers::GETS
@@ -365,12 +367,9 @@ mod tests {
             assert!(!rows.iter().any(|row| row.path() == path), "{method} {path}: no row");
             assert!(!handled.contains(path), "{method} {path}: no handler");
         }
-        for (method, path) in
-            [("POST", "/api/engines/trial"), ("GET", "/api/engines/trial-status"), ("POST", "/api/engines/uninstall")]
-        {
-            assert!(rows.iter().any(|row| row.method() == method && row.path() == path), "negative: {method} {path} stays");
-            assert!(handled.contains(path), "negative: {method} {path} keeps its handler");
-        }
+        let (method, path) = ("POST", "/api/engines/uninstall");
+        assert!(rows.iter().any(|row| row.method() == method && row.path() == path), "negative: {method} {path} stays");
+        assert!(handled.contains(path), "negative: {method} {path} keeps its handler");
     }
 
     /// Issue #763: the controller hands a machine's refusal on to a page, which says it in its own language.

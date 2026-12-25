@@ -85,11 +85,6 @@ impl HostProcesses {
         Self { home: home.display().to_string(), ..self }
     }
 
-    /// The folder of the scout these questions are asked for: the mark of whose a process is (`HOME_ENV`).
-    pub fn scout_home(&self) -> &str {
-        &self.home
-    }
-
     fn of(&self, pid: i64, file: &str) -> PathBuf {
         self.proc_root.join(pid.to_string()).join(file)
     }
@@ -195,20 +190,6 @@ impl HostProcesses {
                 (cell, roots)
             })
             .collect()
-    }
-
-    /// The processes this scout started that carry the mark `name` in their environment: what a trial of a scout before this one left
-    /// running (#223). Nothing where `/proc` does not say.
-    pub fn marked(&self, name: &str) -> Vec<i64> {
-        let me = i64::from(std::process::id());
-        let Ok(entries) = fs::read_dir(&self.proc_root) else {
-            return Vec::new();
-        };
-        let pids = entries.flatten().filter_map(|entry| entry.file_name().to_str()?.parse::<i64>().ok());
-        let theirs = |pid: &i64| *pid != me && self.own_environment(*pid).is_some_and(|raw| Self::value_in(&raw, name).is_some());
-        let mut found: Vec<i64> = pids.filter(theirs).collect();
-        found.sort_unstable();
-        found
     }
 
     /// When the machine booted, in epoch seconds (`btime` of `/proc/stat`); `None` when it does not say.

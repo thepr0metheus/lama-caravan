@@ -7,7 +7,7 @@
 //
 // An engine is one tile with all its IDs in it (issue #748, the owner's «2 · Движок и его версии» of 22.12.2026; a card an ID until then): the
 // grid puts the IDs together (`tiles`), the page draws the tile (`tile` of `html`; engine-tile.js) and says there what it refuses on its own —
-// the owner's block of an engine for a model, the machine's trial gate, an engine the registry lacks; the grid decides nothing of it. The search
+// the owner's block of an engine for a model, the machine's gate, an engine the registry lacks; the grid decides nothing of it. The search
 // typed into the grid (`typed`) hides the IDs it does not find in place, by the rule the drawing hides them by (`wordsAttr`), and a tile left
 // with none goes with them, by the styles alone (launch-engine.css). A machine is handed in by its id (`host`), which its versions are found by;
 // the words name it as the board does (HostWords.nameOf, #736).

@@ -240,7 +240,7 @@ pub fn basalt_pack_at(path: &Path, kv: &Value, sections: &[(&str, u64)]) {
 }
 
 /// A package's table of models as the runner registry reads it (#437): the file its engine.toml declares (`[models] table`), the one an
-/// import, a trial and the library read — a test reads that file, not a copy of its own.
+/// import and the library read — a test reads that file, not a copy of its own.
 pub struct PackageTable;
 
 impl PackageTable {

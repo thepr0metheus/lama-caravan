@@ -172,9 +172,6 @@ fn transfer_uses_actual_card() {
     case.slot()["onDemandCard"] = json!(1);
     case.host()["computeApps"] = json!([{"pid":60,"gpuUuid":"GPU-1"}]);
     assert_eq!(case.check(200)["expected"]["runningCard"], 1);
-    case.host()["engineTrial"] = json!({"tag":"test", "running":true});
-    assert_eq!(case.check(409)["key"], "onDemandCardsTrial");
-    case.host()["engineTrial"] = Value::Null;
     case.host()["computeApps"][0]["gpuUuid"] = json!("GPU-0");
     case.check(409);
     case.host()["computeApps"] = json!([]);

@@ -110,6 +110,36 @@ mod cases {
         assert_eq!(both.status, 409, "two aliases write --ctx-size: {}", both.message);
     }
 
+    /// A page says a refused value in its reader's words, with the alias by its name before them (`errorWords`, static/js/i18n.js): every way a value can be
+    /// refused carries a key, and the name rides beside what the key's own words say (#760). A sentence without a key reached the reader in English.
+    #[test]
+    fn a_refused_value_is_said_by_a_key_and_the_name_of_its_alias() {
+        let mut aliases = aliases();
+        let file = AliasTemplate::File { extensions: vec![".gguf".to_string()] };
+        let bounded = AliasTemplate::Number { integer: false, min: Some(1.0), max: Some(9.0), unit: None };
+        aliases.push(alias("draft", None, file, said(&["--draft", "{v}"])));
+        aliases.push(alias("top", None, bounded, said(&["--top", "{v}"])));
+        let cases = [
+            ("kv-cache", json!("q5_1"), "trainChoices", json!({"word": "q5_1", "choices": "f16, q8_0, q4_0"})),
+            ("kv-cache", json!(true), "bvNotChoice", json!({})),
+            ("context", json!("many"), "bvNotNumber", json!({})),
+            ("context", json!("1.5"), "bvNotInteger", json!({})),
+            ("top", json!("0.5"), "trainMinimum", json!({"value": "0.5", "limit": "1"})),
+            ("top", json!("9.5"), "trainMaximum", json!({"value": "9.5", "limit": "9"})),
+            ("jinja", json!("yes"), "bvNotSwitch", json!({})),
+            ("draft", json!("x/y.bin"), "bvFileExtension", json!({"ext": ".gguf"})),
+            ("temperature", json!("x".repeat(161)), "bvTextLength", json!({"n": "160"})),
+        ];
+        for (id, value, key, mut params) in cases {
+            let refused = values(json!({id: value})).check(&aliases, E).unwrap_err();
+            let name = format!("Alias {id}");
+            assert!(refused.message.starts_with(&format!("{name} ({id}): ")), "{}", refused.message);
+            params["inputAlias"] = json!(name);
+            let said = refused.said.unwrap();
+            assert_eq!((said.key, json!(said.params)), (key, params), "{id}");
+        }
+    }
+
     #[test]
     fn fields_translate_to_values_and_a_field_one_value_cannot_say_is_refused() {
         let registry = registry();

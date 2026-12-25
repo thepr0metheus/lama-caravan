@@ -9,7 +9,7 @@ engine and a quant stand there, the lock makes the launch movable: the Place nod
 builder decides nothing a cell decides: the engine step is the grid of the engine IDs (issue #720, the owner's variant Б: engine-id-grid.js),
 the marks of the model — ran, marked, each with its icon — put first (model-fits.js), and no file is refused for its name or kind: the engine reads the file at
 its start and says what it says in the assembly's log; what refuses a card is what the controller refuses too — no engine in the registry, the
-owner's block of the engine for the model, the machine's trial of the engine's version (#223, the gate the board tells it). Which engines take
+owner's block of the engine for the model, the machine's gate of the engine (#223, #760, as the board tells it). Which engines take
 no file of the library is RunnerOffer's (runner-offer.js): such a card says so and is not refused. The locked assembly is a cell that is not made
 yet: no cellId and no port, laid on the map under the builder's own key (2026-11-08: a cell is named when it is made and holds a port only
 while it runs). What the path says beside its switches is decided in launch-path-state.js and pinned by scripts/test_js_launch_path.py.
@@ -94,8 +94,8 @@ const out = {};
 // The page's timers are the harness's and do not keep node alive: a wait is node's own.
 const pause = (await import("node:timers/promises")).setTimeout;
 
-// The registry as the board's builder tells it, and the machine's trial gate of an engine's version (#223; engine-trial-gate.js
-// TrialGate.takes is pinned on its own): it holds nothing back here, a scenario that closes it says so. No rule of which file an engine
+// The registry as the board's builder tells it, and the machine's gate of an engine (#223, #760; engine-gate.js
+// EngineGate.takes is pinned on its own): it holds nothing back here, a scenario that closes it says so. No rule of which file an engine
 // takes (issue #720): an engine ID is refused by no file's name — PQ2_0 is a file like another under llama.cpp.
 // llama.cpp's row says the fields of its roles as the program does (contract/controller.json `roleFields`): a card of a build on fields
 // is named by its window field, read by the role (#651 step 5.4c).
@@ -941,11 +941,10 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   out.anyFile = { ordered, reversed, quants, picked: N.b.picked.quant, state: N.b.state() };
   setState({ runners: [], models: [], artifacts: [] });
 }
-// The machine's trial gate of an engine's version (#223) refuses an ID, saying why in its engine's tile: the controller refuses that start
-// too. Its button is shut and it is not picked.
+// The machine's gate of an engine (#223, #760) refuses an ID, saying why in its engine's tile. Its button is shut and it is not picked.
 {
   const G2 = page();
-  const closed = { rows: ROWS, gate: (row) => (row.id === "strata" ? { ok: false, reason: "Strata v0.2.33 failed its trial here" } : { ok: true }) };
+  const closed = { rows: ROWS, gate: (row) => (row.id === "strata" ? { ok: false, reason: "Strata is held back here" } : { ok: true }) };
   const html = G2.draw(LINE, { runners: closed });
   out.gated = { card: cardsOf(html, "engine").find(([key]) => key === "E4"), tile: tilesOf(html).find(([engine]) => engine === "strata"),
                 pick: G2.b.pick("engine", "E4"), picked: G2.b.picked.engine };
@@ -1730,7 +1729,7 @@ const sentBy = async (L, deps) => {
   const plan = new P.MachinePlan();
   plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } });
   if (L.b.assembly.fixed) {
-    // The trial gate's actual E34 launch, through the same builder and admission as the rack.
+    // The gate's actual E34 launch (contract/engine_gate.json), through the same builder and admission as the rack.
     const {MachineTrain}=await import("../static/js/machine-train.js");
     const config=async one=>LaunchConfig.of(one,deps);
     for(const legacy of [true,false]){
@@ -1853,18 +1852,17 @@ const sentBy = async (L, deps) => {
   PAGE_ALIASES.PAGE.data = ON_FIELDS;
   setState({ runners: [], models: [], artifacts: [] });
 }
-// Issue #721, the trial gate (20.12.2026): a machine as the live caravan said it — PolyStrata's version installed whole and never tried,
-// its engine ID starting by its own `{commands}` line with a reviewed adapter —, the gate the controller builds of it (`TrialGate::annotate`)
-// and the ID's row of GET /api/aliases, all three from contract/trial_gate.json, which the program is held to as well
-// (rust/crates/admin/tests/contract.rs). The window asks the machine's gate as the board wires it (machine-lane.js: TrialGate.takes over the
-// machine's record). Never tried, or its trial refused, the ID's card is open and says no refusal and nothing of the trial — as no card of
-// the window does —, and the window goes through the Quant, Settings and Place steps to the body of the save; its trial failed, the card
-// is dim and says so.
+// Issues #721 and #760, the gate: a machine as the live caravan said it — PolyStrata's version installed whole, its engine ID starting by its
+// own `{commands}` line with a reviewed adapter —, the gate the controller builds of it (`EngineGate::annotate`) and the ID's row of
+// GET /api/aliases, all three from contract/engine_gate.json, which the program is held to as well (rust/crates/admin/tests/contract.rs).
+// The window asks the machine's gate as the board wires it (machine-lane.js: EngineGate.takes over the machine's record). While an engine ID
+// names the engine, the ID's card is open and says no refusal, its package added by link or not, and the window goes through the Quant,
+// Settings and Place steps to the body of the save. The ID gone from the caravan while the page still shows it, the card is dim and says so.
 {
   const { setState } = await import("../static/js/state.js");
   const { LaunchConfig } = await import("../static/js/launch-config.js");
-  const { TrialGate } = await import("../static/js/engine-trial-gate.js");
-  const TG = JSON.parse((await import("node:fs")).readFileSync(new URL("../contract/trial_gate.json", import.meta.url), "utf8"));
+  const { EngineGate } = await import("../static/js/engine-gate.js");
+  const TG = JSON.parse((await import("node:fs")).readFileSync(new URL("../contract/engine_gate.json", import.meta.url), "utf8"));
   const ID = TG.idRow;
   // The Temperature alias has a command on the ID, as the aliases of the live one have: its line takes them (`{commands}`).
   const aliases = ON_FIELDS.aliases.map((alias) => (alias.id === "temperature" ? { ...alias, commands: { ...alias.commands, [ID.number]: { words: ["--temp", "{v}"] } } } : alias));
@@ -1874,12 +1872,12 @@ const sentBy = async (L, deps) => {
   const G = page({ admin: true });
   const choice = '<div class="machine-pick" data-machine-panel="new" data-machine-own data-t="machine-pick" data-t-id="new"></div>';
   let host = null;
-  const draw = () => G.draw(OWN, { runners: { rows: ROWS, gate: (row) => TrialGate.takes(host, row, { ok: true }) }, choice, on: true });
-  const onCase = (gateCase) => { host = { ...TG.record, engineGate: gateCase.gate }; return draw(); };
+  const draw = () => G.draw(OWN, { runners: { rows: ROWS, gate: (row) => EngineGate.takes(host, row, { ok: true }) }, choice, on: true });
+  const onCase = (gateCase) => { host = { ...TG.record, ...(gateCase.gate ? { engineGate: gateCase.gate } : {}) }; return draw(); };
   const verdict = () => { const card = G.b.engines().find((one) => one.key === ID.number); return card ? [card.ok, card.blockable, card.refusal] : null; };
   const faceOf = (html) => unescape((html.match(new RegExp(`<button[^>]*data-build-key="${ID.number}"[\\s\\S]*?</button>`)) || [""])[0]);
   await G.b.readOnce();
-  const cases = TG.cases.map((gateCase) => { const html = onCase(gateCase); return { say: gateCase.say, gate: gateCase.gate.polystrata, card: verdict(), face: faceOf(html) }; });
+  const cases = TG.cases.map((gateCase) => { const html = onCase(gateCase); return { say: gateCase.say, gate: gateCase.gate, card: verdict(), face: faceOf(html) }; });
   const html = onCase(TG.cases[0]);
   const stages = [];
   G.click(G.card("engine", ID.number));
@@ -1891,7 +1889,7 @@ const sentBy = async (L, deps) => {
   const placed = draw();
   stages.push(stageOf(placed));
   const deps = { ...LaunchConfig.deps(), runners: () => ROWS, rowOf: () => null, artifactOf: () => null, defaults: () => ({}) };
-  out.trialGate = { cases, tile: tilesOf(html).find(([engine]) => engine === ID.engine),
+  out.gate = { cases, tile: tilesOf(html).find(([engine]) => engine === ID.engine),
                     stages, picked: { ...G.b.picked }, state: G.b.state(), cargo: /data-machine-pick="new"/.test(cargo(placed)), sent: await sentBy(G, deps) };
   PAGE_ALIASES.PAGE.data = ON_FIELDS;
   setState({ runners: [], models: [], artifacts: [] });
@@ -2981,27 +2979,24 @@ def section_own_line_sent(ol):
           f"!1202 находка 1 negative: строка без roleFields (контроллер до правки) — план по-прежнему отказывает словами (получено {kept['old']})")
 
 
-def section_trial_gate(got):
-    """Issue #721, the trial gate: the live machine of contract/trial_gate.json, its gate as the controller builds it, its engine ID with
+def section_gate(got):
+    """Issues #721 and #760, the gate: the live machine of contract/engine_gate.json, its gate as the controller builds it, its engine ID with
     its own line as GET /api/aliases says it — the window offers the ID and goes to the body of the save."""
-    tg = got["trialGate"]
-    untried, refused, failed = tg["cases"]
-    check(untried["gate"] == {"offered": True, "trial": "untried", "version": "v0.2.20-poly.15"} and untried["card"] == [True, False, ""],
-          "#721: версия движка со своей строкой установлена целиком, пробного запуска не было — ворота контроллера пускают, айдишник E34 "
-          f"открыт, причины нет (получено {untried['gate']}, {untried['card']})")
-    face = untried["face"]
-    words = ["added by link", "has no trial run yet", "trial", "Launch is not connected", "does not run this file", "adapter",
-             "refuses a start", "Blocked for this model"]
+    tg = got["gate"]
+    alone, linked, gone, other = tg["cases"]
+    for open_case in (alone, linked, other):
+        check(open_case["gate"] is None and open_case["card"] == [True, False, ""],
+              f"#721, #760: {open_case['say']} — айдишник E34 открыт, причины нет (получено {open_case['gate']}, {open_case['card']})")
+    face = alone["face"]
+    words = ["added by link", "Launch is not connected", "does not run this file", "adapter", "refuses a start", "Blocked for this model"]
     check(face and not [word for word in words if word in face] and 'aria-disabled' not in face,
-          "#721: на кнопке E34 и в её подсказке нет слов отказа, «добавлен по ссылке» и слов о пробном запуске — как у Strata и Basalt "
+          "#721: на кнопке E34 и в её подсказке нет слов отказа и «добавлен по ссылке» — как у Strata и Basalt "
           f"(получено {face!r})")
     check(tg["tile"] == ["polystrata", "polystrata", "open", "", ["E34"]],
           f"#721: плитка движка E34 открыта и причины не называет — как у любого другого без отметки (получено {tg['tile']!r})")
-    check(refused["gate"]["offered"] is True and refused["gate"]["trial"] == "refused" and refused["card"] == [True, False, ""],
-          f"#721: пробный запуск отказан — это не провал: айдишник E34 открыт (получено {refused['gate']}, {refused['card']})")
-    check(failed["gate"]["offered"] is False and failed["card"][:2] == [False, False]
-          and "failed on this machine" in failed["card"][2] and "exit code 3" in failed["card"][2],
-          f"#721 negative: пробный запуск версии провален — айдишник E34 закрыт и говорит причину (получено {failed['gate']}, {failed['card']})")
+    check(gone["gate"] == {"polystrata": {"offered": False, "version": "v0.2.20-poly.15"}} and gone["card"][:2] == [False, False]
+          and "is added by link and has no engine ID" in gone["card"][2] and "v0.2.20-poly.15" in gone["card"][2],
+          f"#760 negative: пакет по ссылке остался без айдишника — кнопка закрыта и говорит причину (получено {gone['gate']}, {gone['card']})")
     check(tg["stages"] == ["quant", "params", "place"] and tg["picked"].get("engine") == "E34" and tg["picked"].get("quant") == Q4
           and tg["state"] == "whole" and tg["cargo"],
           "#721: окно проходит шаги «Квант», «Настройки», «Место»: сборка целая, её карточку несут на линию "
@@ -3045,9 +3040,9 @@ def main():
           "issue #720: файл Qwen4 #484 под llama.cpp берётся — ни один движок не отвергает файл по имени или виду; "
           f"сборка целая (получено {af['quants']}, {af['picked']!r}, {af['state']!r})")
     gd = got["gated"]
-    check(gd["card"] == ["E4", "dim", "E4 · Strata v0.2.33 · not marked · Strata v0.2.33 failed its trial here"]
-          and gd["tile"] == ["strata", "Strata", "refused", "Strata v0.2.33 failed its trial here", ["E4"]] and gd["pick"] is False and gd["picked"] == "",
-          "#223 остаётся: пробный пуск машины отказывает айдишнику — его кнопка закрыта, причина стоит в плитке движка и в подсказке, "
+    check(gd["card"] == ["E4", "dim", "E4 · Strata v0.2.33 · not marked · Strata is held back here"]
+          and gd["tile"] == ["strata", "Strata", "refused", "Strata is held back here", ["E4"]] and gd["pick"] is False and gd["picked"] == "",
+          "#223, #760: ворота машины отказывают движку айдишника — кнопка айдишника закрыта, причина стоит в плитке движка и в подсказке, "
           f"выбрать его нельзя (получено {gd})")
     st = got["star"]
     check(len(st["first"]) == 4 and all(to == "on" and model == "Zeta-GGUF" for _, model, to in st["first"]),
@@ -3083,7 +3078,7 @@ def main():
     section_distinct(got)
     section_follows_pick(got)
     section_own_line(got)
-    section_trial_gate(got)
+    section_gate(got)
     kb = got["keptBuild"]
     check(kb["values"] == {"u-window": "16384"} and kb["laid"]["values"] == {"u-window": "8192"}
           and kb["laid"]["config"] == {"RUNNER": "llama-server", "MODEL_FILE": "m.gguf", "DEVICE": "CUDA1"}

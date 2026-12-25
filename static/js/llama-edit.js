@@ -17,6 +17,7 @@ import { NewCellDefaults } from "./cell-defaults.js";
 import { CellConfig, ModelCompanions, Qwen4Build } from "./cell-config.js";
 import { EngineBoxes } from "./engine-boxes.js";
 import { FieldSlots } from "./field-slots.js";
+import { FormFields } from "./form-fields.js";
 import { CellDraft, CellFields } from "./cell-plan.js";
 import {
   maybeAutofillModelHelpersPfx,
@@ -38,7 +39,7 @@ import { RunnerOffer } from "./runner-offer.js";
 import { currentComputeMode, refreshAsidePanels, refreshComputeTarget } from "./memory.js";
 import { CardPin } from "./placement.js";
 import { formCell, formMachine, formOnControllerMachine, topologyHost } from "./remote-cells.js";
-import { TrialGate } from "./engine-trial-gate.js";
+import { EngineGate } from "./engine-gate.js";
 import { state, topology, ui } from "./state.js";
 import { $, api, escapeHtml } from "./utils.js";
 import { PackageFields } from "./package-fields.js";
@@ -381,6 +382,9 @@ export function usesLlamaConfig(runner) {
   return row?.llamaConfig === true || runner === "llama-server";
 }
 
+/** Whether the page itself draws the variables of a start (ENV) for `runner`: for a typed command, and for vLLM, whose start is put right by them. */
+export const takesVariables = (runner) => cellKindOf(runner) === "command" || runner === "vllm";
+
 // The VRAM, in GB, that a start of this runner takes whatever its model files weigh: the registry's fixed plan
 // (runner.py vram_plan — GR00T's measured policy, the voice servers' measured engines). 0 when the runner has no
 // fixed figure. The form's estimate bar and the stopped cell's chip both read it here: the chip once sized
@@ -405,9 +409,8 @@ export function effectiveRunnerId(pfx) {
 /** The carrier and architecture of a library model, by what the packages declare (issue #440: the page wrote four kinds of its own): a
  *  folder a package's table of models names is of the kind its package names first (`artifacts`), a file of an ending a package declares
  *  (`formats`) of that package's kind; a GGUF by its header; a checkpoint by its folder. `declared` says a package declared it
- *  so, and such a kind is read only by the runners that name it (runnerAvailability). The program's copy: ModelKinds::of_row
- *  (rust/crates/admin/src/domain/trial_models.rs), one table of cases for both (contract/model_artifact_kinds.json). A remote path absent
- *  from the library can still be entered manually. */
+ *  so, and such a kind is read only by the runners that name it (runnerAvailability). Held to a table of cases
+ *  (contract/model_artifact_kinds.json). A remote path absent from the library can still be entered manually. */
 class ModelArtifact {
   /** The words of `formats` that declare no ending of one file: the library's own GGUF, any file at all, a checkpoint's folder. */
   static UNDECLARED = ["gguf", "*", "safetensors"];
@@ -427,7 +430,7 @@ class ModelArtifact {
 
   /** The kind a package declares for what lies at `path`, or null where none does: the package whose table names the folder, else the
    *  first in the registry's order that declares the file's ending — its first kind. A package that declares the ending and names no kind
-   *  of its own (`*`) makes the file's kind not known, as the program reads it (`RunnerRegistry::format_kind`): nothing refuses it. */
+   *  of its own (`*`) makes the file's kind not known: nothing refuses it. */
   static declaredAt(runners, path) {
     const tabled = ModelTable.owning(runners, path);
     if (tabled) return ModelArtifact.ofTable(tabled.runner);
@@ -670,11 +673,10 @@ export function renderRunnerTabs(pfx) {
   // good at (`words.benefits`, else benefitsKey) and what it costs (`words.minus`, else minusKey) — both the runner's own words, from the registry.
   // A runner that says editorTab: false has no tab: an engine cell (Ollama, LM
   // Studio) is made on the reserve step, choosing the engine and its model.
-  // The machine the form plans on holds an engine back from a new assembly by the trial of its version there (issue #223, TrialGate);
-  // the tab the form is on stays its own.
+  // The machine the form plans on may hold an engine back from a new assembly (issue #760, EngineGate); the tab the form is on stays its own.
   const host = topologyHost(formMachine(pfx));
   const offers = runnerRegistry().filter((row) => row.editorTab !== false).map((r) => {
-    const avail = TrialGate.takes(host, r, runnerAvailability(r, pfx), r.id === current);
+    const avail = EngineGate.takes(host, r, runnerAvailability(r, pfx), r.id === current);
     return { id: r.id, row: r, avail, preferred: avail.preferred };
   }).sort(RunnerOffer.byPreference);
   // A missing build disables every tab that could show the picker. Keep its editing context across
@@ -687,7 +689,7 @@ export function renderRunnerTabs(pfx) {
     const label = EngineMark.from(r).html() + " " + escapeHtml(EngineWords.label(r, lang, t));
     const tipParts = [EngineWords.line(r, "benefits", lang, t), EngineWords.line(r, "minus", lang, t)];
     if (!avail.ok) tipParts.unshift(avail.reason || t(avail.reasonKey));
-    else if (TrialGate.words(host, r)) tipParts.unshift(TrialGate.words(host, r));
+    else if (EngineGate.words(host, r)) tipParts.unshift(EngineGate.words(host, r));
     const tip = tipParts.filter(Boolean).join("\n\n");
     return `<button type="button" class="cell-kind-btn${r.id === current ? " is-active" : ""}"` +
       ` data-t="cell-remote-runner-tab" data-t-id="${escapeHtml(r.id)}"` +
@@ -712,7 +714,7 @@ export function applyCellKindUI(pfx, config) {
   const kindEl = $(pfx + "CELL_KIND");
   if (!node || !kindEl) return;
   const runner = effectiveRunnerId(pfx);
-  const isCommand = cellKindOf(runner) === "command";
+  const form = FormFields.of(runner), isCommand = form.command;
   // Does this runner read anything from the shared picker? It is the runner's
   // own declaration (sharedPicker in the registry), not a list maintained here:
   // "ignored" means the field is dead weight for it. A new cell inherits the
@@ -721,8 +723,7 @@ export function applyCellKindUI(pfx, config) {
   // with its size, its chips and its HF link, directly above a runner that
   // cannot load it. Dimming was not enough: a dimmed model card is still a
   // model card. Runners that ignore the picker do not get one.
-  const row = runnerRegistry().find((r) => r.id === runner);
-  const _rmeta = row || {};
+  const { row } = form, _rmeta = row || {};
   const ignoresPicker = (_rmeta.sharedPicker || (isCommand ? "ignored" : "source")) === "ignored";
   if (config || !ignoresPicker) delete node.dataset.pickerRunner;
   const modelField = $(pfx + "MODEL_FILE")?.closest(".field");
@@ -757,7 +758,7 @@ export function applyCellKindUI(pfx, config) {
   const isGr00t = runner === "gr00t";
   // Every runner that is not llama.cpp's own: the registry says (llamaConfig), not a chain of ids that each new
   // runner had to be added to — and a runner left out of it showed llama.cpp's flags on a cell that has none.
-  const nonLlama = !usesLlamaConfig(runner);
+  const nonLlama = !form.tabs;
   // Use inline display, not the [hidden] attr: .field has a stylesheet `display`
   // rule that would otherwise keep the command fields visible in llama mode.
   const llamaFields = $(pfx + "llamaFields");
@@ -767,9 +768,8 @@ export function applyCellKindUI(pfx, config) {
   const vllmFields = $(pfx + "vllmFields");
   if (vllmFields) vllmFields.style.display = isVllm ? "" : "none";
   PackageFields.at(pfx)?.show(row, runner, config, !!formCell(pfx));
-  const start = CellConfig.packageStart(row);
   const envFields = $(pfx + "envFields");
-  if (envFields) envFields.style.display = (isCommand || isVllm || (start && !start.unreadable)) ? "" : "none";
+  if (envFields) envFields.style.display = form.variables ? "" : "none";
   // The whisper size is picked in the SHARED model picker on every form —
   // the container stays as the hidden carrier of the WHISPER_MODEL value.
   const whisperFields = $(pfx + "whisperFields");

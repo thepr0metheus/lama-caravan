@@ -1,5 +1,5 @@
 //! The versions on this machine's own folders: each laid by the test with its mark, as an agent's install leaves it (#715), listed,
-//! weighed against the cells and the trial that run, and removed alone.
+//! weighed against the cells that run, and removed alone.
 
 use super::*;
 use crate::tests::TestFolder;
@@ -35,11 +35,11 @@ fn every_version_of_an_engine_removed_one_by_one_leaves_its_folder_and_what_is_n
     };
     assert_eq!(tags(&installs.installed()), ["sample@v1", "sample@v2", "sample@v3", "single@1.0"]);
     for (version, folder) in &three {
-        let removed = installs.uninstall("sample", version, &[], None).unwrap();
+        let removed = installs.uninstall("sample", version, &[]).unwrap();
         assert_eq!(removed["removed"], json!(folder.display().to_string()));
         assert!(!folder.exists(), "{version}: its folder goes");
     }
-    let removed = installs.uninstall("single", "1.0", &[], None).unwrap();
+    let removed = installs.uninstall("single", "1.0", &[]).unwrap();
     assert_eq!(removed["installed"], json!([]), "the list said back names no version of either: {removed}");
     assert!(!one.exists());
     assert_eq!(installs.installed(), json!([]), "nor does the report's");
@@ -49,10 +49,10 @@ fn every_version_of_an_engine_removed_one_by_one_leaves_its_folder_and_what_is_n
     };
     assert_eq!(left("sample"), ["owners-notes"], "the folder with no mark stands");
     assert!(left("single").is_empty(), "the engine's folder stays, empty: the removal takes the version alone");
-    let refused = installs.uninstall("sample", "owners-notes", &[], None).unwrap_err();
+    let refused = installs.uninstall("sample", "owners-notes", &[]).unwrap_err();
     assert_eq!(refused.status, 409, "a folder with no mark is nobody's version: {}", refused.message);
     assert!(unmarked.is_dir());
-    assert_eq!(installs.uninstall("sample", "v1", &[], None).unwrap_err().status, 404, "a version removed is no more");
+    assert_eq!(installs.uninstall("sample", "v1", &[]).unwrap_err().status, 404, "a version removed is no more");
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn the_watch_looks_again_and_its_first_pass_looks_at_nothing() {
 }
 
 #[test]
-fn a_cell_or_a_trial_on_a_version_keeps_it_and_a_folder_not_the_installers_is_left_alone() {
+fn a_cell_on_a_version_keeps_it_and_a_folder_not_the_installers_is_left_alone() {
     let test = TestFolder::new("install-kept");
     let installs = EngineInstalls::new(&test.path.join("engines"));
     let folder = test.path.join("engines/sample/v1");
@@ -83,7 +83,7 @@ fn a_cell_or_a_trial_on_a_version_keeps_it_and_a_folder_not_the_installers_is_le
     std::fs::create_dir_all(test.path.join("engines/vllm/bin")).unwrap();
     installs.look();
     assert_eq!(installs.installed(), json!([]), "folders with no mark are nobody's versions");
-    let refused = installs.uninstall("sample", "v1", &[], None).err().unwrap();
+    let refused = installs.uninstall("sample", "v1", &[]).err().unwrap();
     assert_eq!((refused.status, refused.message.ends_with("is not the installer's: it is not removed here")), (409, true));
     EngineShelf::write_mark(&folder, &json!({"engine": "sample", "version": "v1", "state": "installed"})).unwrap();
     let cell = RunningCell {
@@ -91,12 +91,10 @@ fn a_cell_or_a_trial_on_a_version_keeps_it_and_a_folder_not_the_installers_is_le
         model: "held.gguf".to_string(),
         command_lines: vec![format!("{}/venv/bin/python server.py --port 22007", folder.display())],
     };
-    let refused = installs.uninstall("sample", "v1", &[cell], None).err().unwrap();
+    let refused = installs.uninstall("sample", "v1", &[cell]).err().unwrap();
     assert_eq!((refused.status, refused.message.as_str()), (409, "the cell c22007 (held.gguf) runs on sample@v1: stop it first"));
-    let refused = installs.uninstall("sample", "v1", &[], Some("sample@v1")).err().unwrap();
-    assert_eq!((refused.status, refused.message.as_str()), (409, "the trial of sample@v1 is running: it ends first"));
     assert!(folder.is_dir());
-    let refused = installs.uninstall("..", "v1", &[], None).err().unwrap();
+    let refused = installs.uninstall("..", "v1", &[]).err().unwrap();
     assert_eq!(refused.status, 400, "a word that leaves the shelf");
 }
 

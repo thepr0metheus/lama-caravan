@@ -58,7 +58,7 @@ impl Handlers {
     ];
 
     /// The GETs asked with a query.
-    pub const QUERIES: [(&'static str, QueryHandler); 4] = [
+    pub const QUERIES: [(&'static str, QueryHandler); 3] = [
         ("/api/llama-node/log", |scout, query| {
             Ok(scout.cells.log(
                 query.get("cell").map(String::as_str),
@@ -71,11 +71,10 @@ impl Handlers {
             let said = |key: &str| query.get(key).map(String::as_str);
             Ok(Self::ok_with(&scout.cells.keeper.look_at_library(said("path"), said("formats"))?))
         }),
-        ("/api/engines/trial-status", |scout, query| Ok(scout.engine_trials.status_since(Self::since(query)?))),
     ];
 
     /// The POSTs behind the token.
-    pub const POSTS: [(&'static str, PostHandler); 35] = [
+    pub const POSTS: [(&'static str, PostHandler); 34] = [
         ("/api/heartbeat", |scout, _| Ok((scout.heartbeat.once()?, 200))),
         ("/api/unpair", |scout, _| Ok((scout.heartbeat.unpair()?, 200))),
         ("/api/scout/update", |scout, body| {
@@ -163,7 +162,6 @@ impl Handlers {
         ("/api/engines/start", |scout, body| Self::server(scout, "start", body)),
         ("/api/engines/stop", |scout, body| Self::server(scout, "stop", body)),
         ("/api/engines/keep-at-boot", |scout, body| Self::keep_at_boot(scout, body)),
-        ("/api/engines/trial", |scout, body| Ok((scout.engine_trials.start(&body()?)?, 200))),
         ("/api/engines/uninstall", Self::uninstall_engine),
     ];
 
@@ -264,20 +262,11 @@ impl Handlers {
         ))
     }
 
-    /// The count of lines a reader has, `since`: 0 when not said, refused when it is no count.
-    fn since(query: &Query) -> Result<u64, AppError> {
-        match query.get("since").map(String::as_str).filter(|said| !said.is_empty()) {
-            Some(said) => said.parse().map_err(|_| AppError::new(format!("since is a count of lines: {said}"))),
-            None => Ok(0),
-        }
-    }
-
     /// One installed version removed, weighed against the cells that run now.
     fn uninstall_engine(scout: &Arc<Scout>, body: BodyReader<'_>) -> Result<(Value, u16), AppError> {
         let fields = body()?;
         let (engine, version) = (Coerce::text(fields.get("engine")), Coerce::text(fields.get("version")));
-        let trying = scout.engine_trials.running_tag();
-        Ok((scout.engine_installs.uninstall(&engine, &version, &scout.running_cells(), trying.as_deref())?, 200))
+        Ok((scout.engine_installs.uninstall(&engine, &version, &scout.running_cells())?, 200))
     }
 
     fn keep_at_boot(scout: &Arc<Scout>, body: BodyReader<'_>) -> Result<(Value, u16), AppError> {

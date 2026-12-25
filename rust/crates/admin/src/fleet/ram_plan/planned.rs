@@ -14,7 +14,7 @@ pub enum PlannedCell {
     /// The asker names it by its id: the cell form that edits it, a start of it. An edited setting makes another assembly, never another
     /// cell (issue #376: a cell with its window changed was weighed against its own running copy, a bound of 3825 MiB for 50995).
     Named(String),
-    /// The asker names none — a new cell's form, the launch builder, an agent's draft, a trial: the kept cell of the config's very
+    /// The asker names none — a new cell's form, the launch builder, an agent's draft: the kept cell of the config's very
     /// assembly on the machine, the one a start of that assembly runs (issue #110), else none. Of an asker that names no engine ID
     /// either: the assembly on the first ID of its engine, which a save keeps such a build on.
     Unnamed,

@@ -31,7 +31,8 @@ export const ROWS = () => ({
   command: { name: "Own command", facts: { jobs: [], added: false }, bare: [["E25", 0]], versions: [], builds: [] },
 });
 
-/** The engines, in the order the controller names them. The versions stand in no order: the page compares them. */
+/** The engines, in the order the controller names them. The versions stand in no order: the page compares them. `registry` of one: what its row in the registry
+ *  says besides its id. */
 export const ENGINES = () => ({
   basalt: { name: "Basalt", versions: [version("0.10.0", [["E21"]], 371872202), version("0.6.0", [["E22"]], 304998969), version("0.8.0", [["E33"]], 364250841)],
             builds: [...builds("E33", ["north-7b", "harbor-12b", "harbor-12b"], { run: ["north-7b", "harbor-12b"] }), ...builds("E21", ["ember-30b", "delta-4b"])] },
@@ -52,7 +53,7 @@ export class MadeUpCaravan {
 
   /** `role`: who looks; `engines`: a caravan of one's own. */
   constructor({ role = "admin", engines = ENGINES() } = {}) {
-    Object.assign(this, { role, engines, calls: [], refuse: {}, lost: {}, woken: {}, same: {}, refused: {}, stuck: {}, grouped: [], nowhere: [], silent: [], others: [], cells: [], beside: [], order: [], offered: [], warned: [], cut: [], next: 60, now: 1766484240 });
+    Object.assign(this, { role, engines, calls: [], refuse: {}, lost: {}, woken: {}, same: {}, refused: {}, stuck: {}, bareLines: [], grouped: [], nowhere: [], silent: [], others: [], cells: [], beside: [], order: [], offered: [], warned: [], cut: [], next: 60, now: 1766484240 });
     for (const one of Object.values(this.engines)) {
       Object.assign(one, { last: null, removal: null, hidden: null, stamp: 0, going: "" });
       // `began`: the version its last run began on, `proved`: the one its last run that got ready began on; null where none was heard.
@@ -217,7 +218,8 @@ export class MadeUpCaravan {
     const one = this.engines[engine], builds = one.builds.filter((build) => this.on(one, build.on).version !== to.version).map((build) => ({
       cellId: build.cellId, hostId: MadeUpCaravan.HOST.hostId, name: build.name, from: { number: build.on, rowId: `r-${build.on}`, version: this.on(one, build.on).version }, running: build.run,
       cardFit: this.cardOf(build.name), lost: this.lost[build.name] || [], woken: this.woken[build.name] || [], same: this.same[build.name] || null, refused: this.refused[build.name] || null }));
-    return { ok: true, engine, to, builds };
+    // `bareLines`: the engine IDs whose own start line writes no setting.
+    return { ok: true, engine, to, takesSettings: !this.bareLines.includes(to.number), builds };
   }
 
   move({ engine, to, newest, builds: asked }) {
@@ -277,8 +279,8 @@ export class MadeUpCaravan {
       "/api/engine-ids/put": () => this.put(body), "/api/engine-ids/remove": () => this.gone(body), "/api/engine-ids/order": () => { this.order = body.order; return this.ids(); },
       "/api/engine-ids/preview": () => this.asked(body), "/api/engine-ids/install-brief": () => { const linkFits = body.link.startsWith("https://github.com/"); return { ok: true, linkFits, text: linkFits ? "Install it." : "" }; },
       "/api/engine-ids/adapter/file": () => ({ ok: true, content: "#!/bin/sh", executable: true }),
-      "/api/state": () => ({ runners: Object.entries(this.engines).map(([id, one]) => ({ id, engineCell: !!one.cell })), config: {}, artifacts: [], models: [], paths: {} }),
-      "/api/engines/installed": () => ({ ok: true, machines: this.others && [{ ...MadeUpCaravan.HOST, online: true, cells: true, scoutVersion: "2.86.0", uses: {}, trials: {},
+      "/api/state": () => ({ runners: Object.entries(this.engines).map(([id, one]) => ({ id, engineCell: !!one.cell, ...one.registry })), config: {}, artifacts: [], models: [], paths: {} }),
+      "/api/engines/installed": () => ({ ok: true, machines: this.others && [{ ...MadeUpCaravan.HOST, online: true, cells: true, scoutVersion: "2.86.0", uses: {},
         installed: Object.entries(this.engines).flatMap(([engine, one]) => one.versions.filter((each) => each.bytes).map((each) => ({ engine, version: each.version, state: each.state, sizeBytes: each.bytes,
           source: each.source, error: each.error }))) }, ...this.others] }),
       "/api/engine-ids": () => this.ids(), "/api/engine-moves": () => this.state(), "/api/weight-endings": () => ({ ok: true, endings: [], warnings: [], formats: [], changed: null }),

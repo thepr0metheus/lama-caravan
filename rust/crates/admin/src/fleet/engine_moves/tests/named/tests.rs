@@ -106,6 +106,38 @@ fn a_build_that_names_the_folder_itself_needs_the_version() {
     assert_eq!((&said["named"], &said["builds"][0]["cellId"]), (&json!([]), &json!(GUEST)));
 }
 
+/// A build may name the folder in a field that its form shows nobody: a word of its fields of before, once its engine ID starts builds from their settings
+/// (#760). So each field is said with whether a build there keeps it, and each build with its engine: which fields the form of an engine has is the page's
+/// to know. A build of an engine with no engine ID keeps every field.
+#[test]
+fn a_field_that_builds_on_the_engine_id_keep_no_more_is_said_so() {
+    let line = |own: &str| format!("{{home}}/serve --port {{port}} --model {{model}} {{commands}}{own}");
+    let on =
+        |number: &str, field: &str| json!({"engineId": number, "config": {"RUNNER": "sierra", field: format!("{FOLDER}/x")}});
+    let bare = |runner: &str, field: &str| json!({"config": {"RUNNER": runner, field: format!("{FOLDER}/x")}});
+    let cases = [
+        ("no-own-words", on("E2", "EXTRA_ARGS"), "", ("EXTRA_ARGS", false, "sierra")),
+        ("own-words", on("E2", "EXTRA_ARGS"), " {extra}", ("EXTRA_ARGS", true, "sierra")),
+        ("template", on("E2", "CHAT_TEMPLATE_FILE"), " {extra}", ("CHAT_TEMPLATE_FILE", false, "sierra")),
+        ("variables", on("E2", "ENV"), "", ("ENV", true, "sierra")),
+        ("model", on("E2", "MODEL_FILE"), "", ("MODEL_FILE", true, "sierra")),
+        ("no-engine-id", bare("llama-server", "CHAT_TEMPLATE_FILE"), "", ("CHAT_TEMPLATE_FILE", true, "llama-server")),
+        ("typed", bare("custom", "COMMAND"), "", ("COMMAND", true, "custom")),
+    ];
+    for (case, slot, own, (field, kept, engine)) in cases {
+        let yard = with_guest(&format!("named-kept-{case}"), &slot);
+        yard.app.admin.saving(|doc| doc["engineIds"]["ids"][1]["launch"]["command"] = json!(line(own)));
+        let said = &yard.version("0.6.0")["named"][0];
+        assert_eq!(said["places"], json!([{"kind": "field", "name": field, "kept": kept}]), "{case}");
+        let guest = json!([{"cellId": GUEST, "name": "Guest", "hostId": "box", "running": false, "engine": engine}]);
+        assert_eq!(said["builds"], guest, "{case}");
+    }
+    // Only a field is kept or not: a value stands in the settings, and a command on /params.
+    let valued = json!({"engineId": "E2", "config": {"RUNNER": "sierra"}, "values": {"u-kv": format!("{FOLDER}/x")}});
+    let said = with_guest("named-kept-value", &valued).version("0.6.0")["named"][0]["places"].clone();
+    assert_eq!(said, json!([{"kind": "value", "name": "KV kind"}]));
+}
+
 /// The start line of another engine ID — of the engine's newer version too, copied from the old one with the path in it. Every build on that ID starts by
 /// it, and the ID itself needs the folder while none is on it: the next one put there would not start.
 #[test]

@@ -42,7 +42,7 @@ import { IconSnapshot } from "./_icon_snapshot.mjs";
 IconSnapshot.useNames();
 const { LANG_KEY } = await import("../static/js/i18n-data.js");
 localStorage.setItem(LANG_KEY, "ru");
-const { initLanguage } = await import("../static/js/i18n.js");
+const { initLanguage, t: words } = await import("../static/js/i18n.js");
 await initLanguage();
 const { setState, setTopology } = await import("../static/js/state.js");
 const { MachineBuild } = await import("../static/js/machine-build.js");
@@ -90,7 +90,7 @@ const saved = ({ number = "E33", runnerId = "basalt", runner = "Basalt", ownLine
 const noted = (note) => ENGINES.map((row) => (row.id === "basalt" ? { ...row, note } : row));
 
 /** The block of a new build, its «Engine ID» step shown: `pick` the ID picked, `warnings` the engines blocked for a model (null: not read), `refused`
- *  the machine's trial gate by engine, `look` what the person does before the block is drawn. */
+ *  the machine's gate by engine, `look` what the person does before the block is drawn. */
 const MARKED = { E33: { source: "auto", at: RAN }, E22: { source: "manual", at: null } };
 const opened = ({ pick = "", marks = MARKED, marksState = "read", ids = IDS, idsAsking = false, warnings = {}, read = "read", refused = {}, admin = true, rated = true, files = LINE.files, rows = ENGINES,
                  catalog = ENGINES, editing = null, starting = false, look = () => {} } = {}) => {
@@ -110,7 +110,7 @@ const opened = ({ pick = "", marks = MARKED, marksState = "read", ids = IDS, ids
   return { b, drawn };
 };
 const draft = (over) => opened(over).drawn();
-const TRIAL = "Пробный запуск Basalt 0.8.0 на этой машине не прошёл: нет памяти. Новым сборкам здесь этот движок не предлагается: повторите пробный запуск на /engines.";
+const HELD = words("engineGateLinked", { engine: "Basalt", version: "0.8.0" });
 const unreviewed = (number) => IDS.map((row) => (row.number === number ? { ...row, ownLine: { refusal: "unreviewed", modelField: "MODEL_FILE" } } : row));
 const boxed = (over = {}) => ({ model: "basalt", field: "engineNote", draft: "проверил на", ...over });
 const E34 = { number: "E34", runnerId: "lineengine", runner: "", ownLine: { refusal: null, modelField: "MODEL_FILE" }, marks: {} };
@@ -214,7 +214,7 @@ const DRAFTS = {
   blocked: () => draft({ warnings: { "Zeta-GGUF": { "llama-server": true } } }),
   blockedViewer: () => draft({ warnings: { "Zeta-GGUF": { "llama-server": true } }, admin: false }),
   // What else cannot be taken: a whole engine, one ID of several.
-  refused: () => draft({ refused: { basalt: TRIAL } }),
+  refused: () => draft({ refused: { basalt: HELD } }),
   refusedOne: () => draft({ ids: unreviewed("E33") }),
   viewer: () => draft({ admin: false }),
   locked: () => draft({ pick: "E33", look: (b) => b.assembly.fix({ fields: {} }) }),
@@ -609,10 +609,10 @@ class Draft:
         assert (blocked.words[1], blocked.state) == ("заблокирован для модели", "blocked") and "is-blocked" in blocked.node["class"].split(), (blocked.words, blocked.node.attrs)
         assert blocked.buttons["E3"]["aria-label"] == "E3 · llama.cpp v1.1.1 · LLM · не отмечен · заблокирован для модели", blocked.buttons["E3"].attrs
         assert [tile.state for tile in self.tiles("blocked").values() if tile is not blocked and tile.name != "llama.cpp"] == ["open"] * 5
-        trial = self.at["refused"].stage.says
+        held = self.at["refused"].stage.says
         refused = self.tiles("refused")["Basalt"]
         why = refused.words[1]
-        assert why.startswith("Пробный запуск Basalt 0.8.0 на этой машине не прошёл") and trial.count(why) == 1 and refused.state == "refused", ("once on the tile, with no number: it is the engine's", refused.words)
+        assert why.startswith("Basalt добавлен по ссылке, и айдишника у него нет: версия 0.8.0") and held.count(why) == 1 and refused.state == "refused", ("once on the tile, with no number: it is the engine's", refused.words)
         assert refused.menu["note"] == why and refused.buttons["E21"]["aria-label"].endswith(why) and refused.buttons["E21"]["title"].endswith(why), refused.menu
         one = self.tiles("refusedOne")["Basalt"]
         said = "E33: Переходник ждёт проверки другим агентом. До отметки о проверке сборка на этом айдишнике не стартует."

@@ -21,7 +21,7 @@ use crate::cloud::pools::PoolDesk;
 use crate::cloud::schedules::ModelScheduleDesk;
 use crate::common::cloud_file::AccountModelJobs;
 use crate::domain::build_fields::BuildFields;
-use crate::domain::trial_gate::TrialGate;
+use crate::domain::engine_gate::EngineGate;
 use crate::fleet::engine_outputs::EngineOutputs;
 use crate::fleet::machine_models::MachineOutputs;
 use crate::fleet::on_demand::OnDemandSwitch;
@@ -199,10 +199,10 @@ impl<'app> TopologyState<'app> {
         out
     }
 
-    /// The machines of the picture, each with what it offers a new assembly of each engine by the trial of its version there (#223,
-    /// `TrialGate`): the form's runner tabs and the machine's launch builder read it.
+    /// The machines of the picture, each with the engines it does not offer a new assembly (`EngineGate`, #760): the form's runner tabs and
+    /// the machine's launch builder read it.
     fn gated(&self, mut hosts: Vec<Value>) -> Vec<Value> {
-        self.app.admin.read(|doc| TrialGate::annotate(doc, &self.app.runners, &mut hosts));
+        self.app.admin.read(|doc| EngineGate::annotate(doc, &self.app.runners, &mut hosts));
         hosts
     }
 

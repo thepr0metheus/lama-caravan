@@ -51,8 +51,6 @@ pub struct Report {
     pub entry_models: Arc<MachineModels>,
     /// The engines installed from their packages.
     pub engine_installs: Arc<EngineInstalls>,
-    /// Their trials (#223): the last one's verdict rides every report.
-    pub engine_trials: Arc<crate::runtimes::trials::EngineTrials>,
     /// The homes of before that still stand on the machine (#422).
     pub homes_before: Arc<StandingHomes>,
     /// The clocks.
@@ -61,7 +59,7 @@ pub struct Report {
 
 impl Report {
     /// The version this scout reports: the floor a controller checks what it can ask against. It stands still, a release is named by its commit.
-    pub const VERSION: &'static str = "2.80.0";
+    pub const VERSION: &'static str = "2.81.0";
     const DEFAULT_PORT: i64 = 8092;
 
     /// How hot each part of the machine is (2.68.0, #340): every sensor that reads, each part once; `[]` where none reads, and then
@@ -128,11 +126,9 @@ impl Report {
         out.insert("llamaBinaryMtime".to_string(), json!(self.builds.binary_mtime()));
         out.insert("llamaUpdate".to_string(), self.builds.status_slim());
         // The engines installed from their packages, each version with its folder, size and commit: `null` before the first look, which is
-        // not knowing yet and no empty shelf. No install job beside it since 2.80.0: the scout installs nothing (#715).
+        // not knowing yet and no empty shelf. No install job beside it since 2.80.0 (#715), no trial of a version since 2.81.0 (#760): the
+        // scout runs neither.
         out.insert("installedEngines".to_string(), self.engine_installs.installed());
-        // The trial it runs or ran last (#223), its verdict once it ended: the controller keeps the verdict from the report, whether or not
-        // a page watched the trial.
-        out.insert("engineTrial".to_string(), self.engine_trials.status_slim());
         // The homes of before that still stand here (2.71.0, #422): `[{engine, path}]`, `[]` for none — what the owner looks at before a
         // start may no longer run on one (plan #383).
         out.insert("homesBefore".to_string(), self.homes_before.standing());
@@ -211,7 +207,7 @@ impl Report {
 
     /// The wire body from a snapshot, so the projection can be pinned without reading a machine.
     pub(crate) fn heartbeat_body(state: &Map<String, Value>, port: &str) -> Value {
-        const KEPT: [&str; 32] = [
+        const KEPT: [&str; 31] = [
             "host",
             "gpus",
             "gpuError",
@@ -230,7 +226,6 @@ impl Report {
             "llamaUpdate",
             "llamaSuspect",
             "installedEngines",
-            "engineTrial",
             "homesBefore",
             "telemetry",
             "scoutVersion",
@@ -428,14 +423,14 @@ mod tests {
         assert_eq!(said().get("ownRamBytes"), None, "negative: what does not run holds nothing to say");
     }
 
-    /// #715: a scout of 2.80.0 runs no install, so its report says the versions it found (`installedEngines`) and its trial
-    /// (`engineTrial`), and no install job: whatever a state of before held, the heartbeat carries none.
+    /// #715, #760: a scout of 2.81.0 installs no version and tries none, so its report says the versions it found (`installedEngines`)
+    /// and neither job: whatever a state of before held, the heartbeat carries none.
     #[test]
-    fn the_heartbeat_says_the_versions_and_the_trial_and_no_install_job() {
+    fn the_heartbeat_says_the_versions_and_no_install_or_trial_of_one() {
         let state = json!({"installedEngines": [], "engineTrial": {"running": false}, "engineInstall": {"running": false}});
         let body = Report::heartbeat_body(state.as_object().unwrap(), "8092");
-        assert_eq!((body.get("installedEngines"), body.get("engineTrial")), (Some(&json!([])), Some(&json!({"running": false}))));
-        assert!(body.get("engineInstall").is_none(), "no install job: {body}");
-        assert_eq!(Report::VERSION, "2.80.0", "the scout that installs nothing");
+        assert_eq!(body.get("installedEngines"), Some(&json!([])));
+        assert!(body.get("engineInstall").is_none() && body.get("engineTrial").is_none(), "neither job: {body}");
+        assert_eq!(Report::VERSION, "2.81.0", "the scout that installs nothing and tries nothing");
     }
 }

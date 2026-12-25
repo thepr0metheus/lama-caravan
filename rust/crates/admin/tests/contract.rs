@@ -13,11 +13,11 @@ use admin::config::draft_file::Speculation;
 use admin::domain::aliases::BuildRoles;
 use admin::domain::assembly::AssemblyFields;
 use admin::domain::build_fields::BuildFields;
+use admin::domain::model_architecture::ModelArchitecture;
 use admin::domain::own_code::OwnCode;
 use admin::domain::runner::{
     FolderRule, ModelGive, PackageShelf, PageName, PageSpec, RunCards, RunnerDefaults, RunnerRegistry, RunnerRow, StrataRunner,
 };
-use admin::domain::trial_models::ModelKinds;
 use admin::fleet::cell_talk::TalkMode;
 use admin::fleet::remote_cells::TokenRates;
 use admin::models::defaults::ModelDefaults;
@@ -1370,35 +1370,21 @@ fn expert_weights_the_engine_keeps_in_ram() {
     }
 }
 
-/// The kind of a model of the library, as the runner tabs read it and as a trial picks its model (#223): one table for the page's
-/// `artifactKind` and the program's `ModelKinds::of_row`, and the smallest model of a kind.
+/// The engines that claim the architecture of a model of the library, the shape of its header with it (#484, #546): the page puts their
+/// tabs first (`ModelArtifact.declaredBy`), and by them the program keeps a file with no window of its own a model
+/// (`ModelListing::refuses_alone`) and knows the folders of a checkpoint. A speech header names no architecture to claim.
 #[test]
-fn the_kind_of_a_model_of_the_library_and_the_smallest_of_a_kind() {
+fn the_engines_that_claim_the_architecture_of_a_model() {
     let data = table("model_artifact_kinds");
     let registry = registry();
-    let kinds = ModelKinds::of(&registry);
-    for row in rows(&data, "cases") {
-        let model = &row["row"];
-        assert_eq!(json!(kinds.of_row(model)), row["kind"], "{}: {}", row["name"], row["why"]);
-        if row.get("engines").is_some() {
-            for engine in rows(&data, "testEngines") {
-                let engine = text(engine);
-                let takes = kinds.takes(model, engine, registry.get(engine).row().artifacts);
-                assert_eq!(takes, row["engines"].as_array().unwrap().contains(&json!(engine)), "{}: {engine}", row["name"]);
-            }
-            if row["kind"] != ModelKinds::ASR_GGUF {
-                assert_eq!(json!(kinds.evidence(model)), row["preferred"], "{}", row["name"]);
-            }
-        }
-    }
-    for row in rows(&data, "notTrialModels") {
-        assert_eq!(kinds.of_row(&row["row"]), None, "{}: {}", row["name"], row["why"]);
-    }
-    let library = data["smallestCompatibleCarrier"]["rows"].as_array().unwrap();
-    for ask in rows(&data["smallestCompatibleCarrier"], "asks") {
-        let wanted: Vec<&str> = ask["kinds"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-        let found = kinds.smallest(library, text(&ask["engine"]), &wanted).map(|row| row["path"].clone());
-        assert_eq!(found.unwrap_or(Value::Null), ask["path"], "{}", ask["why"]);
+    for case in rows(&data, "cases") {
+        let header = &case["row"]["ggufMeta"];
+        let gguf = header["architecture"].as_str().filter(|_| header.get("sttVariant").is_none());
+        let said = gguf
+            .map(|name| ModelArchitecture::Gguf(name, header))
+            .or_else(|| case["row"]["arch"].as_str().map(ModelArchitecture::Safetensors));
+        let claimants = said.map(|architecture| json!(registry.arch_claimants(architecture)));
+        assert_eq!(claimants.as_ref(), case.get("claimants"), "{}: {}", case["name"], case["why"]);
     }
 }
 
@@ -1447,43 +1433,42 @@ fn train_placement_contract() {
     }
 }
 
-/// The gate of new assemblies on a machine by the trial of the version they would start on (#223), as the board reads it (`engineGate`
-/// of GET /api/topology), held to the build window's test (scripts/test_js_machine_build.py) by contract/trial_gate.json: an engine an
-/// engine ID names is offered until its version's trial fails, as an engine of the program's — one the ID starts by its own line (#721),
-/// and one with no line of its own (#760). The table keeps the first one's row of GET /api/aliases as well (`idRow`), which the
-/// window offers the ID by: the window's test reads the machine, its gate and the ID as the controller says them.
+/// The gate of new assemblies (#223, #760) as the board reads it (`engineGate` of a machine of GET /api/topology), held to the build
+/// window's test (scripts/test_js_machine_build.py) by contract/engine_gate.json: a package added by link is held back once no engine ID
+/// names it, and nothing else is — not the engine of an ID that starts by its own line (#721), nor one with no line and no package. The
+/// table keeps the first one's row of GET /api/aliases as well (`idRow`), which the window offers the ID by: the window's test reads the
+/// machine, its gate and the ID as the controller says them.
 #[test]
-fn the_gate_of_new_assemblies_by_the_trial_of_the_version_they_start_on() {
+fn the_gate_of_new_assemblies_holds_a_package_by_link_no_engine_id_names() {
     use admin::domain::aliases::Aliases;
-    use admin::domain::engine_trials::EngineTrials;
-    use admin::domain::trial_gate::TrialGate;
+    use admin::domain::engine_gate::EngineGate;
     use admin::store::base::Document;
-    use rules::TrialVerdict;
     let registry = registry();
-    // The controller's data of the table: its machine, its engine IDs, and the verdicts `trials` kept for the machine.
-    let doc_of = |data: &Value, trials: &Value| {
+    // The controller's data of a case: the table's machine, its engine IDs but those gone in the case, its package where a link added it.
+    let doc_of = |data: &Value, added: bool, without: &[Value]| {
         let mut doc = Document::new();
         doc.insert("topology".into(), json!({"hosts": {"box": data["record"]}}));
-        doc.insert("engineIds".into(), data["engineIds"].clone());
-        for said in trials.as_array().unwrap() {
-            let verdict = TrialVerdict::read(said).unwrap();
-            let at = said["startedAt"].as_i64().unwrap();
-            EngineTrials::keep(&mut doc, "box", &verdict, EngineTrials::record(&verdict, None, "x", at)).unwrap();
+        let mut ids = data["engineIds"].clone();
+        ids["ids"].as_array_mut().unwrap().retain(|id| !without.contains(&id["number"]));
+        doc.insert("engineIds".into(), ids);
+        if added {
+            doc.insert("addedEngines".into(), data["addedEngines"].clone());
         }
         doc
     };
     let gate_of = |data: &Value, case: &Value| {
+        let doc = doc_of(data, case["added"].as_bool().unwrap(), case["without"].as_array().unwrap());
         let mut hosts = vec![data["record"].clone()];
-        TrialGate::annotate(&doc_of(data, &case["trials"]), &registry, &mut hosts);
+        EngineGate::annotate(&doc, &registry, &mut hosts);
         hosts.remove(0)["engineGate"].clone()
     };
     let id_row = |data: &Value| {
-        let listed = Aliases::list(&doc_of(data, &json!([])), &registry).unwrap();
+        let listed = Aliases::list(&doc_of(data, false, &[]), &registry).unwrap();
         listed["engineIds"].as_array().unwrap().iter().find(|row| row["launch"].is_object()).cloned().unwrap()
     };
-    let mut data = table("trial_gate");
+    let mut data = table("engine_gate");
     if writing() {
-        data = TableFile::named("trial_gate").rewrite(|data| {
+        data = TableFile::named("engine_gate").rewrite(|data| {
             let read: &Value = data;
             let gates: Vec<Value> = rows(read, "cases").iter().map(|case| gate_of(read, case)).collect();
             let row = id_row(read);

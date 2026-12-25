@@ -1,5 +1,5 @@
 {
- "why": "One table of cases for the gate of new assemblies by the trial of the version they would start on (#223): rust/crates/admin/src/domain/trial_gate.rs builds it (TrialGate::annotate, `engineGate` of a machine of GET /api/topology), and the build window reads it as the board wires it (static/js/engine-trial-gate.js TrialGate.takes over the machine's record, static/js/machine-lane.js; scripts/test_js_machine_build.py). `record` is a machine as the live caravan said it on 2026-12-20: PolyStrata's version installed whole, with no trial of it, and a version of an engine the program's code does not describe (`linked`: no package a runner takes, no line of its own), named by an engine ID alone. `engineIds` is the stored table of engine IDs: PolyStrata's ID starts by its own line (#719), with a reviewed adapter; the ID of `linked` has no line. `idRow` is that ID's row of GET /api/aliases, which the window offers the ID by (`ownLine`, #721). Each case keeps its trials (`trials`, verdicts a scout says) and the gate the controller builds of them (`gate`): an engine an engine ID names is offered until its version's trial fails, as an engine of the program's (#721, #760). The one kind that waits for a pass, a package added by link that no engine ID names, is pinned beside the rule (rust/crates/admin/src/domain/trial_gate/tests.rs).",
+ "why": "One table of cases for the gate of new assemblies (#223, #760): rust/crates/admin/src/domain/engine_gate.rs builds it (EngineGate::annotate, `engineGate` of a machine of GET /api/topology), and the build window reads it as the board wires it (static/js/engine-gate.js EngineGate.takes over the machine's record, static/js/machine-lane.js; scripts/test_js_machine_build.py). The rule is one, the same on every machine: a package added by link that no engine ID names is not offered. `record` is a machine as the live caravan said it on 2026-12-20: PolyStrata's version installed whole, and a version of an engine the program's code does not describe (`linked`: no package, no line of its own). `engineIds` is the stored table of engine IDs: PolyStrata's ID starts by its own line (#719), with a reviewed adapter; the ID of `linked` has no line. `idRow` is PolyStrata's row of GET /api/aliases, which the window offers the ID by (`ownLine`, #721). `addedEngines` is PolyStrata's package as a link once added it. Each case says whether that package is in the data (`added`), which of the IDs are gone from it (`without`), and the gate the controller builds (`gate`, null for a machine with no key of it). What else the rule holds and does not is pinned beside it (rust/crates/admin/src/domain/engine_gate/tests.rs).",
  "record": {
   "id": "box",
   "installedEngines": [
@@ -223,78 +223,53 @@
    "MEMORY_CEILING_GB"
   ]
  },
+ "addedEngines": {
+  "polystrata": {
+   "from": "link",
+   "by": "owner",
+   "at": 1797465600,
+   "agreed": [],
+   "package": "format = 1\n\n[engine]\nid = \"polystrata\"\njobs = [\"llm\"]\n\n[words.name]\nen = \"PolyStrata\"\n\n[words.about]\nen = \"A fork.\"\n\n[source.git]\nurl = \"https://example.org/polystrata.git\"\ntag = \"v0.2.20-poly.15\"\ncommit = \"d729601e0ee36f772df3b39a35c6ef296f0e8745\"\n\n[license]\nspdx = \"MIT\"\n\n[[install]]\nrun = \"make\"\n",
+   "link": {
+    "url": "https://example.org/polystrata",
+    "tag": "v0.2.20-poly.15",
+    "commit": "d729601e0ee36f772df3b39a35c6ef296f0e8745"
+   }
+  }
+ },
  "cases": [
   {
-   "say": "no trial of either version yet: both engines are offered, PolyStrata by its own line and the other by its engine ID alone, and both say they have no trial run yet",
-   "trials": [],
+   "say": "no package was added by link: every engine is offered, whatever versions stand on the machine",
+   "added": false,
+   "without": [],
+   "gate": null
+  },
+  {
+   "say": "the package is added by link and its engine ID names it: offered as an engine of the program's",
+   "added": true,
+   "without": [],
+   "gate": null
+  },
+  {
+   "say": "the package is added by link and its engine ID is gone: held back until it has one",
+   "added": true,
+   "without": [
+    "E34"
+   ],
    "gate": {
-    "linked": {
-     "offered": true,
-     "trial": "untried",
-     "version": "v1"
-    },
     "polystrata": {
-     "offered": true,
-     "trial": "untried",
+     "offered": false,
      "version": "v0.2.20-poly.15"
     }
    }
   },
   {
-   "say": "a trial of PolyStrata's version refused: no pass, and no failure either — its own line stays offered",
-   "trials": [
-    {
-     "engine": "polystrata",
-     "version": "v0.2.20-poly.15",
-     "job": "",
-     "model": "",
-     "state": "refused",
-     "why": "polystrata is added by link, and nothing starts it: its package says no start line ([start]) and its cells are not llama.cpp's (`cell.llama_config`)",
-     "startedAt": 1797476400,
-     "endedAt": 1797476400
-    }
+   "say": "the engine ID of an engine without a package is gone: nothing offers it to a new assembly, and there is nothing to hold back",
+   "added": true,
+   "without": [
+    "E35"
    ],
-   "gate": {
-    "linked": {
-     "offered": true,
-     "trial": "untried",
-     "version": "v1"
-    },
-    "polystrata": {
-     "offered": true,
-     "trial": "refused",
-     "version": "v0.2.20-poly.15",
-     "why": "polystrata is added by link, and nothing starts it: its package says no start line ([start]) and its cells are not llama.cpp's (`cell.llama_config`)"
-    }
-   }
-  },
-  {
-   "say": "the trial of PolyStrata's version failed: held back, with the reason",
-   "trials": [
-    {
-     "engine": "polystrata",
-     "version": "v0.2.20-poly.15",
-     "job": "llm",
-     "model": "m",
-     "state": "failed",
-     "why": "the engine ended before it answered its health: exit code 3",
-     "startedAt": 1797480000,
-     "endedAt": 1797480060
-    }
-   ],
-   "gate": {
-    "linked": {
-     "offered": true,
-     "trial": "untried",
-     "version": "v1"
-    },
-    "polystrata": {
-     "offered": false,
-     "trial": "failed",
-     "version": "v0.2.20-poly.15",
-     "why": "the engine ended before it answered its health: exit code 3"
-    }
-   }
+   "gate": null
   }
  ]
 }

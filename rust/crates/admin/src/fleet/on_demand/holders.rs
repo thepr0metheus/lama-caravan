@@ -155,8 +155,7 @@ impl GroupRules<'_, '_> {
         let holders: Vec<CardHolder> =
             self.holders(group).into_iter().filter(|holder| Some(holder.cell.as_str()) != stopped).collect();
         if holders.is_empty() {
-            // No assembly holds them; a trial of an engine may (#361, `trials.rs`).
-            return self.trial_clear(group);
+            return Ok(());
         }
         let held = CardHolder::all_words(&holders);
         let words = format!(
@@ -166,11 +165,10 @@ impl GroupRules<'_, '_> {
         Err(AppError::with_status(words, 409).said("onDemandCardsHeld", [("group", group.id.clone()), ("held", held)]))
     }
 
-    /// The groups of machine `host` switched on, in the order they were made: each holds its cards for its own assemblies (#317, #333).
-    /// The one reading of that fact for both who could take such a card: the start of another assembly is refused on them (`lets_start`),
-    /// and a trial of an engine is told them and runs on none (#345, `EngineTrialRuns::plan`). A record that does not read holds nothing
-    /// here: the list says it, with why.
-    pub(super) fn holding(&self, host: &str) -> Vec<OnDemandGroup> {
+    /// The groups of machine `host` switched on, in the order they were made: each holds its cards for its own assemblies (#317, #333), and
+    /// the start of another assembly is refused on them (`lets_start`). A record that does not read holds nothing here: the list says it,
+    /// with why.
+    fn holding(&self, host: &str) -> Vec<OnDemandGroup> {
         self.of_machine(host).into_iter().filter(|group| group.on).collect()
     }
 

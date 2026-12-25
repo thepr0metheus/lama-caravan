@@ -383,29 +383,19 @@ mod cases {
         assert!(!RouteAccess::viewer_may("POST", "/api/engine-catalog/put"));
     }
 
-    /// The board's list of engines answers with the number of comments of each engine (#339), and the rows the dictionary reads —
-    /// `rows`, what the launch sets and the model marks go through — are drawn without paying for a reading of comments.
+    /// The comments on engines are gone (#760), and a data file of before may still keep them, whole or not: the list of engines is the
+    /// same with them and without them.
     #[test]
-    fn the_list_says_the_comments_and_the_dictionary_rows_do_not_read_them() {
+    fn the_comments_a_data_file_still_keeps_change_nothing_in_the_list() {
         let registry = registry();
-        let mut doc = Document::new();
-        doc.insert(
-            "comments".into(),
+        let without = EngineCatalog::list(&Document::new(), &registry).unwrap();
+        for kept in [
             json!({"engine": {"llama-server": [{"id": "cmt-00000001", "author": "alice", "createdAt": 1, "text": "ok", "pinned": false}]}}),
-        );
-        let list = EngineCatalog::list(&doc, &registry).unwrap();
-        let engines = list["engines"].as_array().unwrap();
-        let llama = engines.iter().find(|row| row["id"] == "llama-server").unwrap();
-        assert_eq!(llama["comments"], json!(1), "an engine with a comment says one");
-        assert!(
-            engines.iter().any(|row| row["comments"] == json!(0)),
-            "an engine without comments says nought, and the key is on its row"
-        );
-        let rows = EngineCatalog::rows(&doc, &registry).unwrap();
-        assert!(
-            rows.iter().all(|row| row.get("comments").is_none()),
-            "a row the dictionary reads is not drawn with a reading of comments: {rows:?}"
-        );
+            json!("not a table"),
+        ] {
+            let doc = Document::from_iter([("comments".to_string(), kept)]);
+            assert_eq!(EngineCatalog::list(&doc, &registry).unwrap(), without);
+        }
     }
 
     /// Issue #452: /models and the machine's page draw a model's engine marks and their toggles by the rows `mark_rows` gives

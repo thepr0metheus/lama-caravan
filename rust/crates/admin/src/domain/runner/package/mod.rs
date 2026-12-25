@@ -5,8 +5,8 @@
 //! words, its jobs, its licence, its plan — is read into owned data (`PackageFacts`), without the row's leak: a package added by link
 //! (`LinkRules`) is read so, as often as it is asked about. The files its cells fetch (`[assets]`, #229) are read with the row: the
 //! catalog's alone, compiled in with it (build.rs). Its start line (`[start]`, #397) is held to its rules (start_rules.rs) and read into
-//! the row, where the line's one reader takes it (`StartLine`, runner/start_line.rs, #398). `MemoryPlan` reads what a start and a trial
-//! take from the package's memory rule (#409).
+//! the row, where the line's one reader takes it (`StartLine`, runner/start_line.rs, #398). `MemoryPlan` reads what a start takes from
+//! the package's memory rule (#409).
 //!
 //! Strict on purpose: a field or a capability the format does not know is refused by name, never passed over, and a refusal names the
 //! file and the place, `engines/whisper/engine.toml: server.heath: a field the format does not know`.

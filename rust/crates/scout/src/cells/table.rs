@@ -11,12 +11,11 @@ use crate::errors::{AppError, PyRepr};
 use crate::models::files::SplitGguf;
 use crate::models::keeper::CellsInUse;
 use crate::models::{Caller, Wanted};
-use crate::process::{CellProcess, MemoryScope, ProcessParts};
+use crate::process::{CellProcess, ProcessParts};
 use os::clock::Clock;
 use rules::{CellId, Coerce, ScopeSizing};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
-use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -329,16 +328,6 @@ impl CellTable {
     /// The rule of split files.
     pub fn splits(&self) -> &SplitGguf {
         &self.splits
-    }
-
-    /// The memory scope the cells run in: what a trial of an engine runs in too (#223).
-    pub fn scope(&self) -> Arc<MemoryScope> {
-        Arc::clone(&self.parts.scope)
-    }
-
-    /// The kernel's word on the machine's memory, as the cells' starts read it.
-    pub fn meminfo(&self) -> &Path {
-        &self.parts.meminfo
     }
 }
 

@@ -101,7 +101,7 @@ version = "0.5.5"
 # other flag or config key; the `.basalt` format and the config stay version 2. Its archive unpacks into one top folder,
 # basalt-v0.6.0-linux-x64, of the same layout — bin/basalt, serve/, a requirements.txt that still pins pillow 12.3.0 —, so the steps
 # below serve it. Its SHA-256 is GitHub's digest of the release asset, and the archive downloaded on 2026-11-29 hashed to it. No machine
-# of the caravan ran it yet, and there is no trial run (#223): the pin stays 0.5.5.
+# of the caravan ran it yet: the pin stays 0.5.5.
 [[newer]]
 version = "0.6.0"
 date = 2026-11-28

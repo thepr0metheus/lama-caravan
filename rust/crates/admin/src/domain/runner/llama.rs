@@ -161,10 +161,6 @@ impl Runner for LlamaServerRunner {
         Some(LlamaTree::server(llama_home))
     }
 
-    fn version_exec(&self, home: &str) -> Option<String> {
-        Some(format!("exec {}", LlamaTree::server(home)))
-    }
-
     /// What a start of llama.cpp's own server cannot run with, refused before the scout is asked. A file is not refused by the words of
     /// its name (#720): a model of PrismML's tensor types tried here fails its load, and the memory of the failed loads says so (#155).
     fn preflight_start(&self, config: &BuildFields, _model: &str) -> Result<(), AppError> {
@@ -229,11 +225,6 @@ impl Runner for PrismRunner {
     /// Preview only: the scout records the immutable installed release path.
     fn server_binary(&self, _llama_home: &str) -> Option<String> {
         Some(format!("{}/{}", self.folder(), PrismTree::SERVER))
-    }
-
-    /// The release's server in its top folder of the version folder at `home`, its own libraries first (`rules::PrismTree`).
-    fn version_exec(&self, home: &str) -> Option<String> {
-        Some(PrismTree::exec(home))
     }
 
     fn preflight_start(&self, config: &BuildFields, model: &str) -> Result<(), AppError> {
@@ -304,10 +295,6 @@ impl Runner for LlamaForkRunner {
     /// A linked fork may not support the native runners’ implicit switches (#324).
     fn own_switches(&self) -> OwnSwitches {
         OwnSwitches::Named(Vec::new())
-    }
-
-    fn version_exec(&self, home: &str) -> Option<String> {
-        Some(format!("exec {}", LlamaTree::server(home)))
     }
 
     fn preflight_start(&self, config: &BuildFields, model: &str) -> Result<(), AppError> {

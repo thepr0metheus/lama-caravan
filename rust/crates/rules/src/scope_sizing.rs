@@ -63,8 +63,8 @@ impl ScopeSizing {
     /// The words a start of this sizing is refused with on a machine bounded as `bound` measured it, or `None` where it may start:
     /// a need past the machine's bound (`NeedFit::refusal_words`, issue #203 step A3b), or a cell that promises nothing on a machine
     /// with less free than such a cell is given at least (`ScopeCeiling::free_refusal_words`, issue #316). A cell whose operator named
-    /// a figure is held to that figure and refused by its need alone (issue #192). The one call the start, the restart and the
-    /// trial refuse by, so the three cannot refuse by two rules.
+    /// a figure is held to that figure and refused by its need alone (issue #192). The one call the start and the restart
+    /// refuse by, so the two cannot refuse by two rules.
     pub fn refusal(&self, bound: &ScopeBound) -> Option<String> {
         if let Some(words) = bound.weigh(&self.need).refusal_words() {
             return Some(words);

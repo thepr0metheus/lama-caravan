@@ -39,8 +39,7 @@ api = "openai"
 token_context = true
 
 # On the cards alone (#414): the torch of this package is the build of CUDA 13, and vllm serve takes its model to the cards tensor
-# parallel names. A trial with no card that has room would be refused in words, never started on the processor; the page reads the same
-# word off the registry's row (`gpuOnly`) where it names vLLM by its id today. The cards a start lands on are the ones the field of
+# parallel names. The page reads the word off the registry's row (`gpuOnly`). The cards a start lands on are the ones the field of
 # tensor-parallel counts (#411): one — the card the ENV pins, else card 0 —, or the first cards of the machine.
 [devices]
 gpu_only = true

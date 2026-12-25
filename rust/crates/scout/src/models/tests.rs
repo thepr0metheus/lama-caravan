@@ -1453,28 +1453,6 @@ fn weighed(name: &str, budget: i64, live: &[&str]) -> Rig {
     rig
 }
 
-/// Issue #311: a trial finds its model in the library this machine mounts (`libraryHere`) — the controller reads it at a path of its own —
-/// and a file of another size there is another model, refused as before.
-#[test]
-fn a_trial_reads_its_model_where_this_machine_mounts_the_library() {
-    use crate::runtimes::trials::TrialModels;
-    let rig = Rig::new("trial-library");
-    let library = rig.folder.path.join("nas/models");
-    let file = library.join(A);
-    fs::create_dir_all(file.parent().unwrap()).unwrap();
-    fs::write(&file, b"abcd").unwrap();
-    let hint = json!({"path": "/data/models/m/a/q.gguf", "size": 4});
-    assert_eq!(TrialModels::held(&*rig.models, A, Some(&hint)), None, "negative: no library known here, no copy: not held");
-    rig.state.change(|doc| doc.insert("libraryHere".to_string(), json!(library.display().to_string())));
-    assert_eq!(
-        TrialModels::held(&*rig.models, A, Some(&hint)),
-        Some(library.join(A)),
-        "read where this machine mounts the library"
-    );
-    let other = json!({"path": "/data/models/m/a/q.gguf", "size": 5});
-    assert_eq!(TrialModels::held(&*rig.models, A, Some(&other)), None, "negative: another size is another model");
-}
-
 /// Issue #308: a running cell's file that lies on another shelf takes none of this shelf's room. Basalt's 106 GiB on the SSD cache weighed
 /// against the model cache's 100 GiB, and every trim deleted every model there while Basalt ran — 20.5 GB of gemma at a scout's restart.
 #[test]

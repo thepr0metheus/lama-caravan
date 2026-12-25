@@ -32,7 +32,6 @@ use crate::paths::ScoutPaths;
 use crate::process::LogPatterns;
 use crate::report::Report;
 use crate::runtimes::homes_before::StandingHomes;
-use crate::runtimes::trials::{EngineTrials, TrialParts};
 use crate::runtimes::{BackgroundJob, builds::LlamaBuilds, installs::EngineInstalls, installs::RunningCell, vllm::VllmVenv};
 use crate::saved_configs::SavedConfigs;
 use crate::state::ScoutState;
@@ -59,8 +58,6 @@ pub struct Scout {
     pub vllm: VllmVenv,
     /// The engines installed from their packages, `~/engines/<id>/<version>`.
     pub engine_installs: Arc<EngineInstalls>,
-    /// Their trial runs (#223).
-    pub engine_trials: Arc<EngineTrials>,
     /// The saved launches.
     pub configs: SavedConfigs,
     /// What starts with the machine.
@@ -169,7 +166,6 @@ impl Scout {
         let engine_installs = Arc::new(EngineInstalls::new(&base.paths.home.join("engines")));
         // Looked at once before the first report: a report says what is installed from the scout's start, never "not looked yet".
         engine_installs.look();
-        let engine_trials = Arc::new(EngineTrials::new(TrialParts::of_cells(&cells, engine_installs.shelf())));
         let suspect = Arc::new(CrashSuspect::new(Arc::clone(&base.state), Arc::clone(&builds), Arc::clone(&base.clock)));
         let telemetry =
             Arc::new(Telemetry::new(Arc::clone(&base.machine), Arc::clone(&base.clock), base.paths.proc_root.join("stat")));
@@ -202,7 +198,6 @@ impl Scout {
             driver: Arc::clone(&driver),
             entry_models: Arc::clone(&entry_models),
             engine_installs: Arc::clone(&engine_installs),
-            engine_trials: Arc::clone(&engine_trials),
             homes_before: Arc::new(StandingHomes::new(base.paths.home.clone(), engine_installs.shelf())),
             clock: Arc::clone(&base.clock),
         });
@@ -248,7 +243,6 @@ impl Scout {
             cells,
             builds,
             engine_installs,
-            engine_trials,
             autostart,
             suspect,
             telemetry,
@@ -300,7 +294,6 @@ impl Scout {
             ("the llama.cpp build", self.builds.status()),
             ("the vLLM update", self.vllm.job_status()),
             ("the driver's install", self.driver_install.status()),
-            ("the trial of an engine", self.engine_trials.status()),
         ];
         Running {
             work: OwnUpdate::mid_work(&self.cells.views(), &jobs, self.cells.models.relocation.under_way()),
@@ -354,7 +347,6 @@ impl Scout {
             }
         });
         EngineInstalls::watch(&self.engine_installs, EngineInstalls::LOOK_EVERY);
-        self.engine_trials.sweep();
         let scout = Arc::clone(self);
         Ticking::in_background("build-flags", Duration::from_secs(60), move || scout.read_engine_help());
         // The cells' logs: thirty days, and what still lies in the cache's folder comes over. Each day: a machine runs for months.

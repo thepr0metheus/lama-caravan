@@ -26,8 +26,7 @@ impl<'a> FieldFileRows<'a> {
     /// The row of one: its runner and its word, as a row of a table's folder says them; its format, its file's ending, as every row's
     /// (#435); its size and its time, its folder's, which a start brings whole. What it does goes by its name, as for a GGUF whose
     /// header no one read. Nothing goes with it: no projector, no draft — a start of a build refuses a draft layer — and no llama.cpp
-    /// settings of its family. It is no GGUF and says no header (`ggufMeta`). A trial takes none (`ModelKinds::of_row`): its format is
-    /// no package's (epic #527).
+    /// settings of its family. It is no GGUF and says no header (`ggufMeta`).
     fn row(&self, file: &FieldFile) -> Value {
         let (size, mtime) = ModelArtifacts::folder_weight(&self.root.join(file.folder));
         let mut family = ModelListing::detect_family(&file.path);

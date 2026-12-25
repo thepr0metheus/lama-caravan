@@ -1052,8 +1052,7 @@ PINS += [
      '["zeta-pack","omega-word","","safetensors","",true]',
      'вид файла — тот, что называет пакет, заявивший его окончание (`formats`, в любом регистре), вид папки — тот, что называет пакет, '
      'чья таблица моделей её называет (`table`): слово пакета, а не страницы (#440); negative: окончание, которого не заявил никто, и путь '
-     'внутри папки таблицы — не заявка; пакет заявил окончание, но вида не назвал (`*`) — вид не известен, как у программы '
-     '(RunnerRegistry::format_kind), и никого не запрещает'),
+     'внутри папки таблицы — не заявка; пакет заявил окончание, но вида не назвал (`*`) — вид не известен и никого не запрещает'),
     ('declared_kind_read_only_by_its_readers', _RUNNERS,
      '(() => { const row = (id) => st.state.runners.find((r) => r.id === id); const ok = (path) => ["basalt", "whisper", "vllm", "custom", "voice-clone", "llama-server"]'
      '.map((id) => le.runnerAvailability(row(id), "tr-", path).ok); return [ok("faster-whisper-small/Systran/default"), ok("m/a/q/pack.basalt")]; })()',
@@ -1544,8 +1543,9 @@ PINS.append(('basalt_container_owner', _REG,
     '["basalt",true,false]',
     'Basalt owns its container; a wildcard vLLM catalog does not claim that format'))
 
-# The kind of a model of the library: one table for the runner tabs and the program's trial of an engine (#223), which picks its model
-# by the same kinds (rust/crates/admin/src/domain/trial_models.rs, contract/model_artifact_kinds.json).
+# The kind of a model of the library, by which the runner tabs offer an engine: the page's own rule, held to a table of cases
+# (contract/model_artifact_kinds.json). Which engines claim the model's architecture is the program's question too, and both are held
+# to the same `claimants` (rust/crates/admin/tests/contract.rs).
 _MODEL_KINDS = Contract.table("model_artifact_kinds")
 for _case in _MODEL_KINDS["cases"]:
     _row = json.dumps([_case["row"]])
@@ -1554,6 +1554,13 @@ for _case in _MODEL_KINDS["cases"]:
                  f'le.artifactKind({json.dumps(_case["row"]["path"])})',
                  json.dumps(_case["kind"]),
                  _case["why"]))
+
+    if "claimants" in _case:
+        PINS.append((f'claims_{_case["name"]}',
+                     _REG + f' const [file] = {_row};',
+                     'st.state.runners.filter((row) => le.runnerAvailability(row, "", file.path, () => file).preferred).map((row) => row.id).sort()',
+                     json.dumps(_case["claimants"]),
+                     _case["why"]))
 
     if "wildcardRefusal" in _case:
         _key = _case["wildcardRefusal"]
@@ -1578,10 +1585,9 @@ for _case in _MODEL_KINDS["cases"]:
                      json.dumps([_case["engines"]] * 2), _case["why"] + " при любом порядке реестра"))
 
 # #562: a Qwen4 build is a row of the models list by its `.strata` file (#554), which says its runner. No package declares that ending and
-# no table of the registry names the path, so the row's `runner` is all there is. The row is the table's own (`notTrialModels`): the one the
-# program's trial of an engine is held to take none of (rust/crates/admin/tests/contract.rs).
-_BUILD_ROW = next(case["row"] for case in _MODEL_KINDS["notTrialModels"] if case["name"] == "strata_qwen4_build")
-_VISION = next(case["row"]["path"] for case in _MODEL_KINDS["notTrialModels"] if case["name"] == "strata_vision_file")
+# no table of the registry names the path, so the row's `runner` is all there is. The row is the table's own (`strataFiles`).
+_BUILD_ROW = next(case["row"] for case in _MODEL_KINDS["strataFiles"] if case["name"] == "strata_qwen4_build")
+_VISION = next(case["row"]["path"] for case in _MODEL_KINDS["strataFiles"] if case["name"] == "strata_vision_file")
 _BUILD_PAGE = _REG + f' st.state.models = [{json.dumps(_BUILD_ROW)}]; st.state.artifacts = []; const BUILD = {json.dumps(_BUILD_ROW["path"])};'
 _PICKER_RETURN = _BUILD_PAGE + r"""
 const missing = BUILD.replace("compact", "balanced").replace("Compact", "Balanced");
@@ -2104,6 +2110,41 @@ PINS += [
      '(() => { try { le.renderCommandCellPreview("tr-"); return [hist.innerHTML.includes("cmd-history-empty"), hist.innerHTML.includes(' + json.dumps(_said("cmdHistoryEmpty"), ensure_ascii=False) + ')]; } finally { letGo(); } })()',
      json.dumps([True, True]),
      "positive: a history with no record says so in words, not with an empty box"),
+]
+
+# Which fields the form shows (FormFields, form-fields.js, #760): the window of /engines tells a person that a field is not in the form, so the class must
+# answer what the form does. Asked of every engine of the catalog: the form puts its panels away by the program's own code, and a field stands there while
+# nothing around it in the markup of static/index.html is put away. Only the fields a path can be typed in: the window names no other.
+_HIDDEN = set(re.findall(r'<input\b(?=[^>]*type="hidden")[^>]*\bid="tr-([A-Z_]+)"', (ROOT / "static/index.html").read_text(encoding="utf-8")))
+_TYPED = ["COMMAND", "WORKDIR", "HEALTH_PATH", "ENV", "EXTRA_ARGS", "SSL_KEY_FILE", "MODEL_NAME", "MODEL_FILE", "MMPROJ_FILE", "CHAT_TEMPLATE_FILE",
+          "SPEC_DRAFT_MODEL_FILE", "VLLM_MODEL", "STRATA_ENGRAM_FILE", "STRATA_META_FILE", "GR00T_BACKBONE", "LLAMA_MODELS_DIR"]
+#: The tabs of llama.cpp are drawn by the page: their fields stand in one box of the markup.
+_AROUND_TYPED = {field: _AROUND.get("tr-" + field) or _AROUND["tr-dynamicFields"] + ["tr-dynamicFields"] for field in _TYPED if field not in _HIDDEN}
+_SHOWN_PAGE = (
+    _RUNNERS + ' const { FormFields } = await import(pathToFileURL(process.env.JS_ROOT + "/form-fields.js").href);'
+    f' const around = {json.dumps(_AROUND_TYPED)}, drafts = {json.dumps({box: _AROUND[box] + [box] for box in ("tr-strataDraftPicker", "tr-draftPicker")})}, typed = {json.dumps(_TYPED)};'
+    ' globalThis.__shown = (runner) => { const box = () => ({ value: "", dataset: {}, style: { display: "", removeProperty() {}, setProperty() {} }, prepend() {}, append() {}, after() {}, before() {},'
+    ' querySelector: () => null, querySelectorAll: () => [], closest: () => null });'
+    ' const boxes = Object.fromEntries([...new Set(Object.values(around).concat(Object.values(drafts)).flat())].map((id) => [id, box()])), picker = box(), draft = box();'
+    ' boxes["tr-strataDraftPicker"].append = (node) => { node.parentElement = boxes["tr-strataDraftPicker"]; }; boxes["tr-chatTemplatePanel"].before = (node) => { node.parentElement = null; };'
+    ' F({ ...boxes, cellEditor: box(), "tr-CELL_KIND": box(), "tr-RUNNER": { ...box(), value: runner }, "tr-draftPicker": draft, "tr-MODEL_FILE": { ...box(), closest: () => ({ ...picker, classList: { remove() {} } }) } });'
+    ' try { le.applyCellKindUI("tr-"); } catch (e) {}'
+    ' const stands = (ids) => ids.every((id) => boxes[id].style.display !== "none"), row = st.state.runners.find((one) => one.id === runner);'
+    ' const inForm = (field) => field === "MODEL_FILE" ? picker.style.display !== "none" && !["aim", "carrier"].includes(row?.sharedPicker)'
+    ' : field === "SPEC_DRAFT_MODEL_FILE" ? stands(drafts[draft.parentElement ? "tr-strataDraftPicker" : "tr-draftPicker"].filter((id) => id !== "tr-draftPicker")) : !!around[field] && stands(around[field]);'
+    ' const form = FormFields.of(runner); return typed.map((field) => [field, inForm(field), form.shows(field)]); };'
+    ' const all = Object.fromEntries([...st.state.runners.map((row) => row.id), "nobody-knows"].map((id) => [id, __shown(id)]));')
+_LLAMA_SHOWN = ["EXTRA_ARGS", "SSL_KEY_FILE", "MODEL_NAME", "MODEL_FILE", "MMPROJ_FILE", "CHAT_TEMPLATE_FILE", "SPEC_DRAFT_MODEL_FILE"]
+PINS += [
+    ('fields_the_form_shows_by_its_markup', _SHOWN_PAGE,
+     '[Object.entries(all).flatMap(([id, fields]) => fields.filter(([, there, said]) => there !== said).map(([field, there]) => [id, field, there])), Object.keys(all).length,'
+     ' Object.fromEntries(["llama-server", "custom", "vllm", "strata", "strata-ds", "basalt", "gr00t", "whisper", "nobody-knows"].map((id) => [id, all[id].filter(([, there]) => there).map(([field]) => field)]))]',
+     json.dumps([[], len(Contract.table("controller")["runners"]) + 1,
+                 {"llama-server": _LLAMA_SHOWN, "custom": ["COMMAND", "WORKDIR", "HEALTH_PATH", "ENV", "MODEL_NAME"], "vllm": ["ENV", "MODEL_NAME", "VLLM_MODEL"],
+                  "strata": ["MODEL_NAME", "MODEL_FILE", "SPEC_DRAFT_MODEL_FILE"], "strata-ds": ["MODEL_NAME", "MODEL_FILE", "STRATA_ENGRAM_FILE", "STRATA_META_FILE"],
+                  "basalt": ["MODEL_NAME", "MODEL_FILE"], "gr00t": ["MODEL_NAME", "MODEL_FILE", "GR00T_BACKBONE"], "whisper": ["MODEL_NAME"], "nobody-knows": ["MODEL_NAME", "MODEL_FILE"]}]),
+     '#760: у каждого движка каталога и у движка вне реестра FormFields говорит о поле то же, что форма: поле стоит, пока ничто вокруг него в разметке не спрятано. '
+     'negative: папка моделей, спрятанная от человека, не поле формы; у DeepSeek в Strata нет выбора черновика, у llama.cpp нет переменных'),
 ]
 
 

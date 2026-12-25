@@ -228,8 +228,7 @@ alias ID or an engine field. One class answers, `domain/aliases/role_values.rs`:
   values the view as well. The machine page's plan places those roles in the values it saves with the build (`PlannedBuild.laid`); a
   save of the fields alone translates none of them, and a build on values it changes goes back onto its fields until the move
   (`BuildSave::decide`, the review's finding 1 on !1149). The card layout (the main card, the experts in RAM), the table of n-grams, the
-  agent's plan and the load mode the RAM plan weighs write so. An engine trial is no build: it sets the window, the requests at once and Jinja by its
-  package's own carriers, as a set does (`SetFields::apply`), since a carrier may be an argument word that no field holds.
+  agent's plan and the load mode the RAM plan weighs write so.
 
 A role no alias holds:
 

@@ -250,15 +250,12 @@ fn the_catalog_s_rows_are_the_frozen_rows_field_for_field() {
 }
 
 /// Issue #435: the formats of one weight file are the packages' words — the catalog's basalt declares its pack, a package added by link
-/// one of its own — and a file of one is the kind its declaring package names first. The program writes no ending but GGUF's: the same
-/// catalog with basalt's package declaring another ending moves the pack's kind to that ending, and leaves `.basalt` no format at all.
+/// one of its own. The program writes no ending but GGUF's: the same catalog with basalt's package declaring another ending has that
+/// ending for a format, and leaves `.basalt` no format at all.
 #[test]
-fn the_formats_of_one_weight_file_and_their_kinds_are_the_packages_words() {
-    let kinds = crate::domain::trial_models::ModelKinds::of;
-    let model = |path: &str| serde_json::json!({"path": path, "kind": "model"});
+fn the_formats_of_one_weight_file_are_the_packages_words() {
     let registry = RunnerRegistry::new(&defaults()).unwrap();
     assert_eq!(registry.weight_formats().declared(), ["basalt"], "the catalog: basalt's pack; GGUF is the library's own");
-    assert_eq!((registry.format_kind("basalt"), registry.format_kind("pack")), (Some("basalt"), None));
     let renamed: Vec<(&str, String)> = PackageShelf::BUILT_IN
         .iter()
         .map(|(id, text)| {
@@ -274,18 +271,10 @@ fn the_formats_of_one_weight_file_and_their_kinds_are_the_packages_words() {
         .collect();
     let texts: Vec<(&str, &str)> = renamed.iter().map(|(id, text)| (*id, text.as_str())).collect();
     let moved = RunnerRegistry::with(&defaults(), PackageShelf::of(&texts).unwrap()).unwrap();
-    assert_eq!(moved.weight_formats().declared(), ["pack"]);
-    assert_eq!(
-        (moved.format_kind("pack"), moved.format_kind("basalt")),
-        (Some("basalt"), None),
-        "the word, not a name of the program's"
-    );
-    assert_eq!(kinds(&moved).of_row(&model("m/a/q/x.pack")), Some("basalt"));
-    assert_eq!(kinds(&moved).of_row(&model("m/a/q/x.basalt")), None, "negative: an ending no package declares is of no kind");
+    assert_eq!(moved.weight_formats().declared(), ["pack"], "the word, not a name of the program's: `.basalt` is no format now");
     let fork = LINKED_FORK.replace("formats = [\"gguf\"]", "formats = [\"gguf\", \"tile\"]");
     registry.linked(vec![("sierra-fork".to_string(), fork)]);
     assert_eq!(registry.weight_formats().declared(), ["basalt", "tile"], "the catalog's first, then those added by link");
-    assert_eq!(registry.format_kind("tile"), Some("llm-gguf"), "the kind its package names first");
     registry.linked(Vec::new());
     assert_eq!(registry.weight_formats().declared(), ["basalt"], "negative: the package taken away takes its format with it");
 }

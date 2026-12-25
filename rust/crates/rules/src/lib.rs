@@ -34,7 +34,6 @@ pub mod effort_fit;
 pub mod engine_home;
 pub mod engine_icon;
 pub mod engine_install;
-pub mod engine_trial;
 pub mod entry_models;
 pub mod entry_refusal;
 pub mod entry_socket;
@@ -111,10 +110,6 @@ pub use effort_fit::{EffortFit, EffortLesson, EffortSwap};
 pub use engine_home::{EngineHome, EngineHomeFacts};
 pub use engine_install::{
     EngineFolder, EngineNeeds, EnginePlan, EngineSource, FetchFile, InstallStep, PinForms, PlanRefusal, Release,
-};
-pub use engine_trial::{
-    TrialAsk, TrialCache, TrialDevices, TrialExpect, TrialFigures, TrialHeldCard, TrialOn, TrialPlan, TrialStart, TrialState,
-    TrialVerdict, TrialWav,
 };
 pub use entry_models::{EntryModels, Pick};
 pub use entry_refusal::EntryRefusal;

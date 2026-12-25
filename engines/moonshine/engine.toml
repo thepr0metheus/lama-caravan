@@ -33,8 +33,7 @@ command = "bash $HOME/run_moonshine.sh {port} {MOONSHINE_MODEL}"
 health = "/health"
 default_health_path = "/health"
 
-# On the processor alone (#414): moonshine-voice runs its ONNX models on the CPU. A trial runs it there whatever room a card has, and
-# says so; before, it took a card with room and named a card the engine never computed on.
+# On the processor alone (#414): moonshine-voice runs its ONNX models on the CPU, whatever room a card has.
 [devices]
 cpu_only = true
 

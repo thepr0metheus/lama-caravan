@@ -37,10 +37,10 @@ impl ScoutStart<'_> {
     ) -> Result<(), AppError> {
         let host = self.host_record(body);
         let host_id = Coerce::text(body.get("hostId"));
-        // The cell this start starts, by the id it names, set aside as the form sets it aside; a trial names none (`trial_start`).
+        // The cell this start starts, by the id it names, set aside as the form sets it aside.
         let cell = PlannedCell::asked(body);
         let promise = CellRamPlan::promise(self.app, config, found, Some(&host), Some(gpus));
-        let ram = if !self.trying && self.app.runners.for_config(config).row().llama_config && Train::requested(body) {
+        let ram = if self.app.runners.for_config(config).row().llama_config && Train::requested(body) {
             Some(Train::prepare(self.app, body, &host_id)?.launch_ram(promise)?)
         } else {
             CellRamPlan::carried(self.app, config, found, promise, &host_id, Some(&host), &cell)

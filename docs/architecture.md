@@ -164,7 +164,7 @@ for any of them.
 | `secrets/provider-secrets.json` | controller and proxy, both through `files::CredentialVault` | both | API keys / OAuth tokens, mode 0600. The proxy writes when it renews a token, under the same per-account lock. |
 | `state/model-catalog.json` | controller | proxy, controller | Provider model lists (10 min TTL), endpoint circuit-breaker state, cached codex client version. |
 | `state/subscription-resets.json` | controller | proxy, controller | When each account's limits were last reset by hand. |
-| `state/admin.json` | controller | controller | Persistent admin state: topology store, pricing, HF token/favorites, starred fields, the comments on engines (`comments`, issue #226: kept by the engine's id, untouched when the engine is removed or reinstalled). |
+| `state/admin.json` | controller | controller | Persistent admin state: topology store, pricing, HF token/favorites, starred fields. Sections nobody reads any more stay in it as they were (`comments`, `engineTrials`: docs/engine-packages.md, «Что ушло с #760»). |
 | `state/auth.json` | controller | controller | Accounts, sessions and the fleet token, mode 0600. An `auth.db` of the Python controller beside it is read once, at the first start, and stays as it was. A fresh controller answers only its public routes until the first user exists. |
 | `state/token-history.json` | controller | controller | Token-rate history (14 d). |
 | `state/monitor-history.json`, `state/incident-log.jsonl` | controller | controller | The monitor's samples and the incidents. |

@@ -245,7 +245,7 @@ impl EngineIds {
     }
 
     /// Exact version chosen for `(host_id, engine)` across `host_id`'s assemblies (or the first engine ID of `engine` when the host keeps
-    /// no assembly of `engine` yet). Used by machine-wide readers (`standing`, `uses`, `TrialGate`, `EngineStanding`, `ParamAgent`).
+    /// no assembly of `engine` yet). Used by machine-wide readers (`standing`, `uses`, `EngineStanding`, `ParamAgent`).
     pub fn host_exact_version(
         doc: &Document,
         registry: &RunnerRegistry,

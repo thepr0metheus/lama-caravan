@@ -178,35 +178,6 @@ impl Commands for NoTools {
     }
 }
 
-/// A user systemd that makes scopes, as the cells' probe asks it: it reads a limit inside one.
-pub struct ScopesHere;
-
-impl Commands for ScopesHere {
-    fn run(&self, argv: &[&str], _timeout: std::time::Duration) -> Result<crate::commands::Ran, crate::commands::NoAnswer> {
-        match argv.first() {
-            Some(&"systemd-run") => {
-                Ok(crate::commands::Ran { code: Some(0), stdout: "4294967296\n".to_string(), stderr: String::new() })
-            }
-            _ => Err(crate::commands::NoAnswer::NotFound),
-        }
-    }
-}
-
-impl ScopesHere {
-    /// The `systemd-run` of a test whose machine makes scopes: it keeps what it was asked in `$HOME/systemd-run.args`, then runs the
-    /// command after `--`, as the real one does once its scope is made. Written into `bin`, which the test puts first on its `PATH`.
-    pub const SYSTEMD_RUN: &'static str = "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/systemd-run.args\"\nwhile [ \"$#\" -gt 0 ] && [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n";
-
-    /// Writes that `systemd-run` into `bin`, ready to run.
-    pub fn write_into(bin: &std::path::Path) {
-        std::fs::create_dir_all(bin).unwrap();
-        std::fs::write(bin.join("systemd-run"), Self::SYSTEMD_RUN).unwrap();
-        let mut permissions = std::fs::metadata(bin.join("systemd-run")).unwrap().permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
-        std::fs::set_permissions(bin.join("systemd-run"), permissions).unwrap();
-    }
-}
-
 /// An HTTP server that answers what the test says: one request on a connection, the answer's bytes as they are, and then it closes. So an answer can be cut
 /// anywhere. It stands in for the controller.
 pub struct StandIn {

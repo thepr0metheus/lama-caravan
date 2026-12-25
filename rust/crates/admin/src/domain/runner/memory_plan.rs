@@ -1,4 +1,4 @@
-//! The package's memory rule, shared by the start, the browser and a version's trial.
+//! The package's memory rule, shared by the start and the browser.
 
 use super::{CardsField, LauncherSpec};
 use crate::domain::aliases::BuildRoles;
@@ -25,12 +25,12 @@ pub enum MemoryRule {
     },
     /// A share of each card it lands on, which the engine takes at its start whatever its model (#411).
     Share(CardShare),
-    /// What the version's trial measured.
+    /// By no figure of the caravan's: the package says that its engine is to be measured, and a start reserves nothing by it.
     Measure,
 }
 
 impl MemoryRule {
-    /// Its word in the package and the trial's record.
+    /// Its word in the package.
     pub fn word(self) -> &'static str {
         match self {
             Self::Gguf => "gguf",
@@ -219,11 +219,6 @@ impl<'a> MemoryPlan<'a> {
     /// The package's rule, including the GGUF rule implied by llama.cpp's settings.
     pub fn rule(self) -> Option<MemoryRule> {
         self.rule
-    }
-
-    /// The fixed figure a trial asks for. A legacy launcher figure of zero meant the trial estimated from the model.
-    pub fn trial_mib(self) -> Option<i64> {
-        self.fixed_mib().or(self.launcher_mib.filter(|mib| *mib > 0))
     }
 
     fn fixed_mib(self) -> Option<i64> {

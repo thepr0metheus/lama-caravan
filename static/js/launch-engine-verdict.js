@@ -5,7 +5,7 @@ import { RunnerOffer } from "./runner-offer.js";
 /** What the build window says of one engine ID (issue #720, the owner's variant Б; #721): whether it may be picked, and why not. An ID is refused
  *  only by what the controller refuses as well, each saying why: an engine the registry lacks and no line of its ID starts, a line the controller
  *  refuses a start by now (own-line.js OwnLine), the owner's block of the engine for this model (unread: not known to be allowed), and the
- *  machine's trial gate of its version (#223). None is refused for the model's file: the engine finds out at its start, and its log says it (the
+ *  machine's gate of the engine (#223, #760). None is refused for the model's file: the engine finds out at its start, and its log says it (the
  *  dropped refusals of #720). */
 export class LaunchEngineVerdict {
   /** @param builder the build window (machine-build.js MachineBuild): its registry rows, the owner's choices. */
@@ -30,7 +30,7 @@ export class LaunchEngineVerdict {
     const row = runner || line?.row() || null;
     const choice = row ? b.engineState(b.model, card.runner) : "";
     const gate = row ? b.drawn.runners.gate(row) : { ok: false };
-    // The machine's trial gate says why in its own words (#223).
+    // The machine's gate says why in its own words (engine-gate.js).
     const refusal = !row ? t("engineGroupNoLaunch") : line && !line.starts ? line.why() : gate.ok ? "" : gate.reason || t(gate.reasonKey || "machineBuildCannotRun");
     // The owner's block of an engine for a model is kept by the registry's engines (domain/runner_presets.rs): one the registry has no
     // row of is never blocked, and its tile offers no block (`blockable`). An engine that takes no file of the library (RunnerOffer: its own

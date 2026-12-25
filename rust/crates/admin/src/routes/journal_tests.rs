@@ -560,6 +560,6 @@ mod cases {
         let mut changes = changes;
         changes.sort_unstable();
         assert_eq!(changes, kept, "the routes that change something, and the routes the journal keeps, are one list");
-        assert_eq!(kept.len(), 12, "two downloads of a model, six of engines, four of moves of their builds");
+        assert_eq!(kept.len(), 11, "two downloads of a model, five of engines, four of moves of their builds");
     }
 }

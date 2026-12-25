@@ -1,8 +1,8 @@
 //! The versions of engines on this machine, each in a folder of its own, `~/engines/<id>/<version>`, with its mark (issue #222,
 //! docs/engine-packages.md): what the scout lists in every report, and removes one by one, its folder and nothing else, never while a cell
-//! or a trial runs on it. The scout installs none since 2.80.0 (#715): an agent installs a version by the words of the window «Поставить
-//! движок» (#714) and writes its mark; the scout's install, its look at a repository before a package was added by link (#224) and the
-//! caravan's copy of a version on the NAS (#225) are gone, their doors with them.
+//! runs on it. The scout installs none since 2.80.0 (#715) and tries none since 2.81.0 (#760): an agent installs a version by the words of
+//! the window «Поставить движок» (#714) and writes its mark; the scout's install, its look at a repository before a package was added by
+//! link (#224) and the caravan's copy of a version on the NAS (#225) are gone, their doors with them.
 
 mod shelf;
 #[cfg(test)]
@@ -76,15 +76,8 @@ impl EngineInstalls {
     }
 
     /// Removes the folder of `engine`'s `version` and nothing else. Refused: words that name no folder (400), no such version here (404),
-    /// a folder that is not the installer's, its trial running (`trying`, the tag of the trial that runs), a cell of `running` on it (409,
-    /// by its name).
-    pub fn uninstall(
-        &self,
-        engine: &str,
-        version: &str,
-        running: &[RunningCell],
-        trying: Option<&str>,
-    ) -> Result<Value, AppError> {
+    /// a folder that is not the installer's, a cell of `running` on it (409, by its name).
+    pub fn uninstall(&self, engine: &str, version: &str, running: &[RunningCell]) -> Result<Value, AppError> {
         if !EngineFolder::holds(engine) || !EngineFolder::holds(version) {
             return Err(AppError::new(format!("engine and version name an install: {engine:?}, {version:?}")));
         }
@@ -97,9 +90,6 @@ impl EngineInstalls {
             } else {
                 AppError::with_status(format!("no install of {tag} on this machine"), 404)
             });
-        }
-        if trying == Some(tag.as_str()) {
-            return Err(AppError::with_status(format!("the trial of {tag} is running: it ends first"), 409));
         }
         if let Some(cell) = running.iter().find(|cell| cell.runs_in(&folder)) {
             let model = if cell.model.is_empty() { String::new() } else { format!(" ({})", cell.model) };
@@ -141,7 +131,7 @@ impl EngineInstalls {
         self.shelf.listing()
     }
 
-    /// The shelf: what a trial reads a version's folder and its mark off.
+    /// The shelf: what the homes of before are told from a version by (`StandingHomes`).
     pub fn shelf(&self) -> Arc<EngineShelf> {
         Arc::clone(&self.shelf)
     }

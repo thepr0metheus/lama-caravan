@@ -708,6 +708,14 @@ class Scenarios:
             ("GET", "/api/llamacpp/update-status"),
             ("POST", "/api/llamacpp/update"),
             ("POST", "/api/llamacpp/restore"),
+            # The trial runs of an engine's versions and the comments on engines left with #760.
+            ("POST", "/api/engines/trial"),
+            ("GET", "/api/engines/trial-status"),
+            ("GET", "/api/comments"),
+            ("POST", "/api/comments/add"),
+            ("POST", "/api/comments/edit"),
+            ("POST", "/api/comments/pin"),
+            ("POST", "/api/comments/remove"),
         ):
             status, _, raw = self.ask(name, method, path, {} if method == "POST" else None)
             assert status == 404, (method, path, status, raw)

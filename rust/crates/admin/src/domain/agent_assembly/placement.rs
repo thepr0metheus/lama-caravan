@@ -1,7 +1,7 @@
 //! Where a draft runs, written as its runner's own fields (issue #288): the cards the agent named by UUID, by the numbers the machine's
 //! report gives them, or the processor. The page's planner places a cell the same way (`ComputeFields`, `CardPin`, static/js/placement.js):
 //! llama.cpp by `DEVICE` and its layers, a runner that loads on one card by the card its ENV pins. An engine its package puts on the
-//! processor alone is placed there by an ENV that shows it no card, as its trial is (#414, #520). What the controller cannot write for a
+//! processor alone is placed there by an ENV that shows it no card (#414, #520). What the controller cannot write for a
 //! runner is refused by name, never guessed, and every written placement is read back by the runner's own reading (`Runner::cards`):
 //! a placement the start would read otherwise is no placement of the draft's.
 
@@ -34,7 +34,7 @@ impl<'a> DraftPlacement<'a> {
     /// The fields that place the draft, or the reason the controller cannot place this runner so: `placement_cpu_unsupported` for a
     /// runner the controller does not put on the processor, `placement_cards_unsupported` for more than one card of a runner other than
     /// llama.cpp's. A runner other than llama.cpp's goes on the processor only where its package says its engine computes there alone
-    /// (`devices.cpu_only`, issue #520): its ENV then shows it no card, as its trial is shown none (#414); of any other the controller
+    /// (`devices.cpu_only`, #414, issue #520): its ENV then shows it no card; of any other the controller
     /// does not know how its engine is kept off a card, and says so.
     pub fn fields(&self) -> Result<BuildFields, &'static str> {
         let row = self.runner.row();
@@ -126,7 +126,7 @@ mod tests {
     }
 
     /// Issue #520: an engine its package says computes on the processor alone (`devices.cpu_only`, moonshine) is placed there by an ENV
-    /// that shows it no card, as its trial is (#414), and its runner reads that back as the processor, on a machine with cards (`placed`)
+    /// that shows it no card, and its runner reads that back as the processor, on a machine with cards (`placed`)
     /// and on one without; without that pin its settings say nowhere. An engine whose package does not say so is still refused the
     /// processor: the controller writes none for it.
     #[test]

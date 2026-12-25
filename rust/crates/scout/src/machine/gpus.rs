@@ -109,8 +109,7 @@ impl GpuProbe {
         Self::apps_read(commands).unwrap_or_default()
     }
 
-    /// The same, and none where `nvidia-smi` did not answer: a trial weighs a card it read (#223), and a card it could not read is not
-    /// one its engine left empty.
+    /// The same, and none where `nvidia-smi` did not answer: a card that could not be read is not one a cell left empty.
     pub fn apps_read(commands: &dyn Commands) -> Option<Vec<Value>> {
         let ran = commands.run(&["nvidia-smi", Self::APPS_QUERY, Self::FORMAT], Self::TIMEOUT).ok()?;
         ran.ok().then(|| ran.stdout.lines().filter_map(Self::app).collect())

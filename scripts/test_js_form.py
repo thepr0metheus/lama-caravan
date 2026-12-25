@@ -1234,8 +1234,8 @@ out.ctxNative.applyNothing = [m.applyCtxNative("te-"), globalThis.__fields["te-C
 }
 """ + emit("out")
 
-# The build's row as the shared table of kinds says it (#554, #562): the program's trial of an engine is held to take none of it.
-BUILD_ROW = next(case["row"] for case in Contract.table("model_artifact_kinds")["notTrialModels"] if case["name"] == "strata_qwen4_build")
+# The build's row as the table of kinds says it (#554, #562).
+BUILD_ROW = next(case["row"] for case in Contract.table("model_artifact_kinds")["strataFiles"] if case["name"] == "strata_qwen4_build")
 
 node = find_node()
 if node is None:

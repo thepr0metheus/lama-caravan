@@ -1,6 +1,6 @@
 //! Where a `llama.cpp` tree keeps its server: the build of before (the update job's checkout, `~/llama.cpp`) and a version folder its
 //! package installs (`~/engines/llama-server/<version>`, engines/llama-server/engine.toml) alike — a checkout with its build in `build/`.
-//! One fact for the controller, which names the server of a tree (`LlamaServerRunner::server_binary`) and starts a version's trial on it,
+//! One fact for the controller, which names the server of a tree (`LlamaServerRunner::server_binary`),
 //! and for the scout, which runs and reads it (`LlamaServers`). It is the engine's own fact, named in the program because the package
 //! format has no field for where a version's server lies in its folder: the start line (`start.command`, #229) will say it, and this goes
 //! with it.
@@ -19,12 +19,6 @@ impl PrismTree {
     pub const TOP_PREFIX: &'static str = "llama-";
     /// The server, in the top folder: llama.cpp's own server, by its own name.
     pub const SERVER: &'static str = LlamaTree::SERVER_NAME;
-
-    /// The shell words that start the server of the version folder at `home` — a path, or a shell's word for one: into the release's
-    /// top folder, its own libraries first on the loader's path, the server exec'd.
-    pub fn exec(home: &str) -> String {
-        format!("cd {}/{} && LD_LIBRARY_PATH=\"$PWD\" exec ./{}", home.trim_end_matches('/'), Self::TOP, Self::SERVER)
-    }
 }
 
 impl LlamaTree {
@@ -59,14 +53,6 @@ mod tests {
             LlamaTree::server("{{ENGINE_HOME}}"),
             "{{ENGINE_HOME}}/build/bin/llama-server",
             "a mark for a home is a home too"
-        );
-    }
-
-    #[test]
-    fn prism_s_server_starts_in_the_release_s_top_folder_with_its_own_libraries() {
-        assert_eq!(
-            super::PrismTree::exec("{{ENGINE_HOME}}/"),
-            "cd {{ENGINE_HOME}}/llama-* && LD_LIBRARY_PATH=\"$PWD\" exec ./llama-server"
         );
     }
 }

@@ -26,10 +26,10 @@ holds the clock, the machine's tools and the environment, and a test says each.
 | `main.rs`, `startup.rs` | The program's start: what it refuses to start without, then what it does before it listens. |
 | `app.rs` | `App`: the controller's parts, made once and handed to every route. |
 | `paths.rs` | Every path and port, read from the environment once. |
-| `routes/` | What the controller answers, by topic: `auth`, `cells`, `cloud`, `comments`, `fleet`, `health`, `hf`, `models`, `pages`, `pools`, `proxies`, `system`, `topology`. `openapi.json` describes it. |
+| `routes/` | What the controller answers, by topic: `auth`, `cells`, `cloud`, `fleet`, `health`, `hf`, `models`, `pages`, `pools`, `proxies`, `system`, `topology`. `openapi.json` describes it. |
 | `web/` | The board's server: `server.rs` (listener, sign-in guard), `table.rs` (route tables), `exchange.rs` (one request and its answer), `access.rs` (who may call what), `parsed.rs`, `gzip.rs`, the two pages of the sign-in. |
 | `store/` | The documents on disk: `admin.rs`, `topology.rs`, `cell_ids.rs` (the slots keyed by their cells' ids, moved once by content), `auth.rs` and `auth/`, `proxies.rs`, `cached.rs`, `turn.rs` (the writers' turn of a file: the clients', the pools'), `base.rs`, `sqlite.rs`. |
-| `domain/` | What the records are: `runner/` (a runner as an object, one file per family), `comments/` (the feeds of comments on a subject), `client.rs`, `client_proxy.rs`, `host.rs`, `engine.rs`, `driver_outlook.rs`. |
+| `domain/` | What the records are: `runner/` (a runner as an object, one file per family), `client.rs`, `client_proxy.rs`, `host.rs`, `engine.rs`, `driver_outlook.rs`. |
 | `config/` | A cell's launch config: `fields.rs`, `text.rs`, `builder.rs`, `args.rs` and `args/`, `extra.rs`, `shell.rs`, `draft_file.rs`. |
 | `fleet/` | The machines with a scout and their cells: `scout.rs`, `scout_pairing.rs`, `scout_poll.rs`, `scout_scan.rs`, `scout_bundle.rs`, `reports.rs` and `reports/`, `clients.rs`, `server_cells.rs` and `server_cells/`, `start.rs`, `launch.rs`, `launch_files.rs`, `cell_ops.rs`, `cell_outputs.rs`, `cell_schedule.rs`, `cell_assets.rs`, `cell_talk.rs` and `cell_talk/`, `cell_doorway.rs`, `cell_live.rs`, `cell_page.rs`, `both_ways.rs`, `cell_words.rs`, `remote_cells.rs`, `llama_metrics.rs`, `llama_node.rs`, `machine_cells.rs`, `machine_models.rs`, `machine_rows.rs`, `machine_scout.rs`, `controller_machine.rs`, `model_cache.rs` and `model_cache/`, `model_card.rs`, `on_demand.rs` and `on_demand/`, `engine_actions.rs`, `engine_cells.rs`, `engine_outputs.rs`, `gpu_driver.rs`, `host_power.rs`, `host_telemetry.rs`, `default_cells_retired.rs`, `listen_address_retired.rs`, `backups.rs`, `terminal.rs`. |
 | `models/` | What is on the disk and in the libraries, what the headers say, where models come from: `listing.rs`, `model_list.rs`, `headers.rs`, `gguf_header.rs`, `memory.rs`, `library_headers.rs`, `locator.rs`, `stores.rs` and `stores/`, `store_probe.rs` and `store_probe/`, `moves/`, `gc.rs`, `model_code.rs`, `folder.rs`, `checkpoints.rs`, `model_tables.rs` and `model_tables/`, `walk.rs`, `hf.rs` and `hf/`, `hub.rs`, `downloads.rs` and `downloads/`, `verify.rs` and `verify/`, `staging.rs`, `watch.rs`, `notes.rs`. |
@@ -262,50 +262,6 @@ The page has one copy of the word (`NewCellDefaults.MODELS_ROOT`, `static/js/cel
 Owns: the runner table and format requirements.
 Key functions: `runner_id`, `uses_command_path`, `build_vllm_command`, `build_whisper_command`,
 `effective_command`, `effective_health_path`.
-
-## `domain/comments/`, `routes/comments.rs`
-
-Comments on the caravan's subjects (issue #226, epic #220): a feed per subject — who wrote it, when, the words, what it is about,
-a pin. One part for every kind of subject: `SubjectKind` has one variant now, `engine`; a model's feed joins it later as a second
-variant, by the owner's word, with the same store, routes and rights. The engine's own note (`engineCatalog.groups.<id>.note`,
-issue #52) stays what it was, the admin's short caption; the feed stands beside it.
-
-Where: the admin document, `comments.<kind>.<subject id>`, a list oldest first, each comment
-`{id, author, createdAt, editedAt?, text, version?, machine?, pinned}`. Not a file of its own, because the owner's other texts live
-in that document (`topology.modelNotes`, `modelComments`, the engine notes), a settings export carries them together, and the
-document already goes to its file whole through a temporary one (`Store::keep`, `AtomicFile`): a write is never half done, it comes
-with the writer's pass (5 s) and on the way out like every operator's change. A comment is a few hundred bytes against a document of
-737 KB, and the limits bound what one subject can add: `Comment::LIMIT`, 4000 characters (the longest owner text the caravan keeps,
-a model's recommended launch parameters: room for a command line or a few lines of a log), and `CommentFeeds::MOST`, 100 comments a
-feed. Should the section ever weigh as much as the rest of the document, it moves to a file of its own beside it: the rule of
-writing to the NAS's disks keeps rare and frequent changes apart.
-
-The key is the subject's permanent id, read by its kind's own rule (`EngineCatalog::identity`), and nothing that removes or
-reinstalls an engine touches the section. An engine taken out of the catalog keeps its comments: its feed reads them with
-`known: false`, refuses a new one (404) and lets their authors and the admins change or take away the kept ones; back in the
-catalog under the same id, the engine has its feed whole again.
-
-Who: any account reads a feed; every account but a viewer writes — the guard's rule, `RouteAccess::role_may`, which the guard asks
-of every request and the feed asks to tell its reader whether it may (`mayAdd`, and `mayChange` on each comment); a comment is
-changed, pinned or taken away by its author or an admin (`Reader`). With today's two roles every account that writes is an admin, so
-the author's half of the rule waits for a third role. The author is the session's account; a body's `author` is never read.
-
-Absence is said, not drawn: a comment never edited has no `editedAt`, a label not said is no key, an emptied feed is no key (an
-emptied section goes with it), and a subject the caravan does not know reads as `known: false` with no comments, not as an engine
-nobody wrote about. A feed this version cannot read whole — a field it does not know, a moment that is not whole, words with edges,
-one id twice — refuses every reading and write of that feed with 500, so nothing rewrites it without what it could not read; the
-other feeds stay readable. Only a change is an edit: the same words and labels set no new `editedAt`, and a pin is no edit.
-
-Since #760 no page shows a feed: the engines' comments left /engines with the card they stood in. The feeds, their count in the
-catalogue's rows and the routes stay.
-
-Routes: `GET /api/comments?kind=&subject=`, `POST /api/comments/add`, `/edit`, `/remove`, `/pin`; each write answers the feed as
-the GET does, with `comment`, the id it touched. Tests: `domain/comments/tests.rs`; `routes/comments_tests.rs`, through the whole
-server with real sessions of an admin and a viewer (`web::server::ServedOnce`); `tests/contract.rs`, which holds the roles
-`/openapi.json` names to `RouteAccess`.
-Owns: `comments` in `admin.json`.
-Key names: `SubjectKind`, `Subject`, `Comment`, `CommentLabels`, `LabelsAsked`, `CommentId`, `CommentFeeds`, `Reader`,
-`CommentRoutes`, `RouteAccess::role_may`.
 
 ## `fleet/launch.rs`
 
@@ -1611,7 +1567,7 @@ document goes without `workFolder`, and the shelf answers for the model cache, i
 one place, `ScoutStart::work_disk`, before the start goes one of its two ways: by the line its runner writes, or by the line an engine ID says itself
 (issue #756). Until then only the runner's way said it, and a group refused every build on an ID with a line of its own. A start by such a line reads
 no `cell.work_folder` of its engine's package: those words are about the line the runner writes. So outside a group it says no `workFolder` and stays as
-it was, and in a group it says it for the group. A trial says it for no group. `let_work_go(host, cell)` →
+it was, and in a group it says it for the group. `let_work_go(host, cell)` →
 `POST /api/llama-node/cache/work/let-go` takes the word back and deletes nothing. The ask may cost old copies, as a start's own may: they go where the
 files do not fit beside them, and they are gone though the wait is cancelled or the group refuses the assembly after all. The ask comes when the assembly joins the group
 (`OnDemandGroups::hold_copies`, before anything of the change is written) and is taken back when it leaves, so the operator hears «this disk

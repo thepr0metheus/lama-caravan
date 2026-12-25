@@ -148,7 +148,7 @@ export class MachineBuild {
     // The tab of its Power node each saved assembly shows, by the same id: the one pressed last for it (`tabOf`, issue #676).
     this.tabs = new Map();
     // What the last drawing showed — the model's line, the board's word on each cell, the engines it was told (`runners`: the
-    // registry's rows and `gate(row)`, the machine's trial gate of an engine's version, #223) and the cell inspected, if any — so that a
+    // registry's rows and `gate(row)`, the machine's gate of an engine, #223, #760) and the cell inspected, if any — so that a
     // press acts on the cards it was pressed on, not on a list worked out again since.
     this.drawn = { line: null, cells: new Map(), runners: null, inspection: null };
     // What `bind` gives: the page's ways to read, to choose, to draw, and its plan.
@@ -677,8 +677,8 @@ export class MachineBuild {
   }
 
   /** Whether the cards standing in the steps make a launch: an engine ID and a file, the engine ID's card one that may be picked now —
-   *  asked again here and not guessed from the pick: the owner's block put on its engine since, or the machine's trial gate closed on its
-   *  version, takes the launch apart (issue #168: «there is nothing to start» is said before the start, not by it). The file's card is
+   *  asked again here and not guessed from the pick: the owner's block put on its engine since, or the machine's gate closed on its
+   *  engine, takes the launch apart (issue #168: «there is nothing to start» is said before the start, not by it). The file's card is
    *  asked again the same way (`quants`, with the engine ID standing now): an ID of its own line takes the files of the weight formats it
    *  declares alone (#721), so a file picked for another ID stays picked, its card dim and saying why, and makes no launch until a file
    *  that ID reads, or an ID that reads the file, stands (the review of !1202, finding 3). A file the step shows no card of is judged by

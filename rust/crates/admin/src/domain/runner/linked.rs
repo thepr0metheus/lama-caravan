@@ -1,7 +1,7 @@
 //! The packages added by link, as the registry takes them (#224): the texts the controller's data holds (`EngineAdds`), each read once,
 //! and read again only when those texts change. Each is an engine of the catalog's list, with its words, its jobs, its licence and its
 //! plan, so /params gives it a column and a machine installs it. A package a runner starts is a runner too — a tab of the cell form, a
-//! start, a trial —, by the rule a package of the catalog no class takes goes by (`PackageRunners::of`): one whose cells are llama.cpp's
+//! start —, by the rule a package of the catalog no class takes goes by (`PackageRunners::of`): one whose cells are llama.cpp's
 //! (`cell.llama_config`, #322) is a fork of llama.cpp, started as llama.cpp's own server is, from its version folder (`LlamaForkRunner`);
 //! one that says its start line (`[start]`, #398) starts by that line, which runs what its install laid in its version folder
 //! (`PackageRunner`). A package of neither starts nothing. A stored package that no longer reads (a format the release after it holds
@@ -191,7 +191,7 @@ pub(crate) mod tests {
     }
 
     /// Issue #322: a package added by link whose cells are llama.cpp's is a runner — the registry finds it by its id, the cell form gets
-    /// its row, a trial and a start run its server from its version folder laid out as llama.cpp's tree; a package of no such cells starts
+    /// its row, a start runs its server from its version folder laid out as llama.cpp's tree; a package of no such cells starts
     /// nothing yet, and an engine taken away leaves no runner behind.
     #[test]
     fn a_package_added_by_link_whose_cells_are_llama_cpp_s_is_a_runner_of_its_own() {
@@ -205,8 +205,8 @@ pub(crate) mod tests {
         assert_eq!(runner.row().id, "sierra-fork", "found by its id, not the stand-in");
         assert!(runner.row().llama_config, "its cells are llama.cpp's");
         assert_eq!(
-            runner.version_exec("/v"),
-            Some("exec /v/build/bin/llama-server".to_string()),
+            runner.server_binary(""),
+            Some("$CARAVAN_ENGINE_HOME/build/bin/llama-server".to_string()),
             "llama.cpp's tree in its version folder"
         );
         assert_eq!(
@@ -291,5 +291,34 @@ pub(crate) mod tests {
         assert!(!registry.knows("sierra-serve"), "negative: the same package with no start line starts nothing");
         registry.linked(Vec::new());
         assert!(!registry.knows("sierra-serve"), "negative: taken away, no runner left to find");
+    }
+
+    /// Issue #760: a package a link once added may still say `[trial]`, the section the format had while the caravan tried versions. It is
+    /// the same engine as without it, whatever the section says: its facts, its row and its line. One letter off, the section is one the
+    /// format never knew, and the package does not read.
+    #[test]
+    fn a_stored_package_that_still_says_a_trial_is_the_same_engine() {
+        let engine = |section: &str| {
+            let registry =
+                RunnerRegistry::new(&super::super::RunnerDefaults { models_dir: "/m".into(), home: "/home/u".into() }).unwrap();
+            let text = SERVE.replace("[start]\n", &format!("{section}[start]\n"));
+            let facts = registry.linked(vec![("sierra-serve".to_string(), text)]).get("sierra-serve").unwrap().reading.clone()?;
+            let runner = registry.get("sierra-serve");
+            let config: crate::domain::build_fields::BuildFields = serde_json::from_value(
+                serde_json::json!({"RUNNER": "sierra-serve", "MODEL_FILE": "m/q.gguf", "CTX_SIZE": "8192"}),
+            )
+            .unwrap();
+            Ok::<_, PackageRefusal>((facts, runner.as_json(), runner.command(&config).unwrap()))
+        };
+        let plain = engine("").unwrap();
+        for section in [
+            "[trial]\ncontext_field = \"CTX_SIZE\"\nparallel_field = \"PARALLEL\"\n\n",
+            "[trial]\ncontext_field = 7\nseconds = 900\n\n",
+            "[trial]\n\n",
+        ] {
+            assert_eq!(engine(section).unwrap(), plain, "{section}");
+        }
+        let refused = engine("[trials]\n\n").unwrap_err();
+        assert_eq!(refused.at, "trials", "negative: a section the format never knew: {refused}");
     }
 }

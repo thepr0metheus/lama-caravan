@@ -10,7 +10,7 @@ use super::walk::{RelPath, Walker};
 use super::watch::ModelWatch;
 use crate::app::App;
 use crate::common::draft::DraftFile;
-use crate::domain::trial_models::ModelArchitecture;
+use crate::domain::model_architecture::ModelArchitecture;
 mod field_files;
 mod sisters;
 use crate::domain::build_fields::BuildFields;

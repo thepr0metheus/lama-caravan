@@ -339,7 +339,7 @@ impl Machine {
         Self::processes_of(self.commands.as_ref())
     }
 
-    /// The same table, asked through `commands`: what a trial weighs its engine's tree by (#223), as a cell's is weighed.
+    /// The same table, asked through `commands`: what a cell's tree is weighed by.
     pub fn processes_of(commands: &dyn Commands) -> Option<BTreeMap<i64, Value>> {
         let ran = commands.run(&["ps", "-A", "-o", "pid=,ppid=,rss=,comm="], Self::SMI_TIMEOUT).ok().filter(|ran| ran.ok())?;
         Some(ran.stdout.lines().filter_map(Self::process_row).collect())

@@ -250,11 +250,6 @@ impl Runner for VllmRunner {
         true
     }
 
-    /// Required limits and switches for a version trial, independent of owner aliases.
-    fn trial_roles(&self) -> &'static [rules::AliasRole] {
-        &[rules::AliasRole::Context, rules::AliasRole::Parallel]
-    }
-
     /// The service part of its line (`service_words`), the head of its line of fields. A build that names no model says an empty model
     /// word there, as that line did, and its start refuses it before its scout is asked (`preflight_start`): the line block reads which
     /// words the model makes by emptying it (`CellCommand::token_owners`).

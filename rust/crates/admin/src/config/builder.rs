@@ -110,7 +110,7 @@ pub struct CellCommand<'app> {
 impl<'app> CellCommand<'app> {
     const MODEL_FILE_FIELDS: [&'static str; 3] = ["MODEL_FILE", "MMPROJ_FILE", "SPEC_DRAFT_MODEL_FILE"];
     /// Where the arguments for a scout's machine put the model's path, the projector's and the draft's: its scout fills them with the
-    /// files it fetched (the scout's `SentArgs`), a trial's line with the model where its scout's line finds the library.
+    /// files it fetched (the scout's `SentArgs`).
     pub const MODEL_MARK: &'static str = "{{MODEL_PATH}}";
     /// The projector's.
     pub const PROJECTOR_MARK: &'static str = "{{MMPROJ_PATH}}";

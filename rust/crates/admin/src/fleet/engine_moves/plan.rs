@@ -176,6 +176,8 @@ impl PlannedMove {
 /// What a move of an engine's builds to one of its engine IDs does.
 pub(super) struct MovePlan {
     to: IdSeen,
+    /// Whether the start line of that engine ID writes settings at all (`BuildOn::line_writes`): where it writes none, that is why each build loses its own.
+    takes: bool,
     moves: Vec<PlannedMove>,
 }
 
@@ -214,7 +216,7 @@ impl MovePlan {
                 Err(why) => PlannedMove { before, turned: Vec::new(), same: None, fit: Value::Null, slot: Err(why) },
             });
         }
-        Ok(Self { to: to.clone(), moves })
+        Ok(Self { to: to.clone(), takes: BuildOn::line_writes(Some(&target), app.runners.get(engine)), moves })
     }
 
     /// The row builds go to: the one the asker saw, of the version they saw, ready to start them.
@@ -308,10 +310,10 @@ impl MovePlan {
         }
     }
 
-    /// `{engine, to, builds}`: what the window shows.
+    /// `{engine, to, takesSettings, builds}`: what the window shows.
     pub(super) fn json(&self, engine: &str) -> Value {
         let builds: Vec<Value> = self.moves.iter().map(PlannedMove::json).collect();
-        json!({"ok": true, "engine": engine, "to": self.to.json(), "builds": builds})
+        json!({"ok": true, "engine": engine, "to": self.to.json(), "takesSettings": self.takes, "builds": builds})
     }
 
     /// The moves of `asked`, each as its asker saw it: one that is not refuses them all.

@@ -173,11 +173,6 @@ impl Runner for StrataDeepSeekRunner {
         true
     }
 
-    /// Required limits and switches for a version trial, independent of owner aliases.
-    fn trial_roles(&self) -> &'static [rules::AliasRole] {
-        &[AliasRole::Context]
-    }
-
     /// The service part of the line of a set on values: the words its line begins with (`head_words`), the name the server answers by,
     /// and `--` in front of the own words. A conversation cache Strata does not take is refused, as the line of fields refuses it.
     fn command_service(&self, config: &BuildFields) -> Result<ServiceText, AppError> {

@@ -278,7 +278,7 @@ const COMPACT: &str = "Qwen4-35B-A3B-Strata/strata-engine/compact";
 /// Issue #529: the folder of a Qwen4-35B-A3B build is one model of Strata, whatever it holds — the build's `.strata` file, its PLE table
 /// (a GGUF), its Loop file (a safetensors) and its tokenizer's folder —, by the table Strata's runner carries beside its package
 /// (`engines/strata/qwen4_files.json`): its model field names a file, so the package declares no table of words, and the field reads
-/// none. Told no table, the walk made the folder a safetensors checkpoint by its Loop file, a row the form offers vLLM and a trial takes.
+/// none. Told no table, the walk made the folder a safetensors checkpoint by its Loop file, a row the form offers vLLM.
 /// The other `.strata` files of the repository — Ultra, the MTP draft, the picture encoder — make no model of their folder.
 #[test]
 fn a_qwen4_build_s_folder_is_one_model_of_strata_by_the_table_its_runner_carries() {

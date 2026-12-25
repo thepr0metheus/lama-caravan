@@ -2,7 +2,7 @@
 
 mod basalt;
 mod engines;
-use super::trial_models::ModelArchitecture;
+use super::model_architecture::ModelArchitecture;
 use crate::domain::build_fields::Field;
 mod launcher;
 mod line_texts;
@@ -94,8 +94,8 @@ pub struct RunnerRow {
     pub api: &'static str,
     /// When a cell of this runner cannot run on the CPU.
     pub gpu_only: bool,
-    /// When its engine computes on the processor alone (`devices.cpu_only`, #414): a trial runs it there, whatever room a card has. The
-    /// format refuses it beside `gpu_only`, `one_card`, `auto_device` and the way its cards are picked.
+    /// When its engine computes on the processor alone (`devices.cpu_only`, #414). The format refuses it beside `gpu_only`, `one_card`,
+    /// `auto_device` and the way its cards are picked.
     pub cpu_only: bool,
     /// When a cell runs on ONE card, the one its ENV pins.
     pub one_card: bool,
@@ -364,7 +364,7 @@ pub trait Runner: Send + Sync {
     /// The table of the folders of the library this runner's cells read (#437): its package's table of models (`models.table`), or the
     /// one its runner carries beside the package where its model field names a file, not a word of a table (Strata's Qwen4 builds,
     /// #529). The library's walk names each folder of it one model of this runner, and /hf's rows of a repository it lists read it; the
-    /// model field, its picker, a start and a trial read the package's alone (`RunnerRow::table`). None for a runner of no table.
+    /// model field, its picker and a start read the package's alone (`RunnerRow::table`). None for a runner of no table.
     fn library_table(&self) -> Option<&'static ModelTable> {
         self.row().table.map(|table| table.models)
     }
@@ -395,15 +395,6 @@ pub trait Runner: Send + Sync {
     /// its runner's word, never by its id written into the program (`check_engine_names.py`).
     fn starts_from_commands(&self) -> bool {
         self.row().llama_config
-    }
-
-    /// Required limits and switches for a version trial, independent of owner aliases.
-    fn trial_roles(&self) -> &'static [rules::AliasRole] {
-        if self.row().llama_config {
-            &[AliasRole::Context, AliasRole::Parallel, AliasRole::Jinja, AliasRole::LoadMode]
-        } else {
-            &[]
-        }
     }
 
     /// The service part of the line of a build on values, for a runner whose cell starts by a command line and whose builds start from
@@ -491,12 +482,6 @@ pub trait Runner: Send + Sync {
     /// Which switches the start of a `llama.cpp`-like runner adds by itself where a field says nothing (#324): every one, but a fork's.
     fn own_switches(&self) -> OwnSwitches {
         OwnSwitches::Every
-    }
-
-    /// The shell words that start the server of a version folder of this runner's package at `home`, `exec` included, as a trial of the
-    /// version runs it (#223, #229); `None` for a runner whose cell starts by a command line, or whose server lies in no version folder.
-    fn version_exec(&self, _home: &str) -> Option<String> {
-        None
     }
 
     /// The variables a start gives its process from what it weighed of the machine's memory (#327): `ram`, the start's promise with its
@@ -980,11 +965,6 @@ impl RunnerRegistry {
         self.all().chain(added)
     }
 
-    /// Every runner as `runners_with` reads them, by the reading last made of the packages added by link.
-    pub fn all_with_linked(&self) -> impl Iterator<Item = &dyn Runner> {
-        self.runners_with(&self.linked.last())
-    }
-
     /// Writes beside a runner's row what its package says (`package_facts`), its words and its jobs; nothing for a runner of no package.
     fn say_package(&self, linked: &LinkedPackages, id: &str, row: &mut Value) {
         if let Some(facts) = self.package_facts(linked, id) {
@@ -999,7 +979,7 @@ impl RunnerRegistry {
         self.catalog_facts(id).or_else(|| linked.get(id).and_then(|package| package.reading.as_ref().ok()))
     }
 
-    /// The program's own runners, the catalog's, in the editor's order. With those of the packages added by link: `all_with_linked`.
+    /// The program's own runners, the catalog's, in the editor's order. With those of the packages added by link: `runners_with`.
     pub fn all(&self) -> impl Iterator<Item = &dyn Runner> {
         self.runners.iter().map(Box::as_ref)
     }
@@ -1039,15 +1019,6 @@ impl RunnerRegistry {
                 .chain(spoken.iter().map(String::as_str))
                 .chain(id_formats.iter().map(String::as_str)),
         )
-    }
-
-    /// The kind a file of the declared format `format` is: the kind the first package that declares it names first (`models.artifacts`),
-    /// in the registry's order. None for a format no package declares, and for
-    /// one whose package names no kind (`*`, the default row's): such a file is of no kind a trial asks for.
-    pub fn format_kind(&self, format: &str) -> Option<&'static str> {
-        let linked = self.linked.last();
-        let owner = self.rows_with(&linked).find(|row| row.formats.contains(&format));
-        owner.and_then(|row| row.artifacts.first().copied()).filter(|kind| *kind != WeightFormats::ANY)
     }
 
     /// The rows of the runners `runners_with` reads.

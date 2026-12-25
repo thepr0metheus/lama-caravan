@@ -23,13 +23,12 @@ impl FormIdRow {
         if let Some(line) = row.zip(runner).and_then(|(row, runner)| OwnLine::of(row, runner)) {
             Coerce::put(item, "ownLine", line.form());
             Coerce::put(item, "fromCommands", json!(line.keeps_values()));
-            Coerce::put(item, "serviceFields", json!(ServiceFields::of_line(&line)));
-            return;
+        } else {
+            // Whether a build on the ID starts from its values, which the build form edits, or from its fields (#651 step 5).
+            Coerce::put(item, "fromCommands", json!(runner.is_some_and(|runner| runner.starts_from_commands())));
         }
-        // Whether a build on the ID starts from its values, which the build form edits, or from its fields (#651 step 5).
-        Coerce::put(item, "fromCommands", json!(runner.is_some_and(|runner| runner.starts_from_commands())));
         // The fields such a build keeps beside its values, which its form shows with them (#651 step 5, P5); null where its builds
         // start from their fields, and for a command-only ID.
-        Coerce::put(item, "serviceFields", json!(runner.and_then(ServiceFields::of)));
+        Coerce::put(item, "serviceFields", json!(runner.and_then(|runner| ServiceFields::on(row, runner))));
     }
 }

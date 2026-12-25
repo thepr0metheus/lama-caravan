@@ -692,7 +692,7 @@ PINS = [
           lacks: langs.map((code) => said(code, "modelDiskNoRoom", { need: 60, free: 31, reserve: 20, missing: 29 }).match(/[^.。]*[.。]$/)[0].trim()),
           holders: langs.map((code) => said(code, "machineHolders", { count: 2 })),
           page: t("onDemandReading") }; })()''',
-     '''{"count": 199, "missing": [], "mismatched": [],
+     '''{"count": 197, "missing": [], "mismatched": [],
         "machine": {"modelDiskNoRoom": "free,missing,need,reserve", "modelLibrarySilent": "", "modelFileNotInLibrary": "file", "modelFolderNotListed": "file",
           "modelFileNotOurs": "file", "modelFolderMoving": ""},
         "requests": [["0 requests", "1 request", "3 requests"], ["0 запросов", "1 запрос", "3 запроса"],

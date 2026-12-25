@@ -17,9 +17,9 @@ pub struct HostFigures;
 impl HostFigures {
     /// The record's own: when it was heard and the moments it says of itself, the processes on its cards, how hot each of its parts runs (#340: a record read from the file
     /// says none until the next report, not knowing and not a cold machine), the scout's counters of its watch, a build's progress, the
-    /// crashes of the last quarter of an hour, an engine's trial as it goes. No record holds an install job since #715
+    /// crashes of the last quarter of an hour. No record holds an install job since #715, nor an engine's trial since #760
     /// (`HostReport::of`).
-    const RECORD: [&'static str; 10] = [
+    const RECORD: [&'static str; 9] = [
         "lastSeen",
         "gpusReadAt",
         "time",
@@ -29,7 +29,6 @@ impl HostFigures {
         "telemetry",
         "llamaUpdate",
         "llamaSuspect",
-        "engineTrial",
     ];
     /// Of each card: what of it is used, how hot and how hungry it runs.
     const CARD: [&'static str; 5] = ["memoryUsedMiB", "memoryFreeMiB", "utilizationGpuPct", "temperatureC", "powerDrawW"];
@@ -179,7 +178,6 @@ mod tests {
             "buildFlags": {"llama-server": {"state": "failed", "error": "e", "at": at}},
             "llamaUpdate": {"running": false, "lastLine": format!("{at}")}, "scoutVersion": "2.48.0", "autostart": ["c1"],
             "llamaSuspect": {"suspect": false}, "telemetry": {"watchedSeconds": at},
-            "engineTrial": {"running": busy > 0, "lastLine": format!("{at}"), "verdict": null},
             "entryModels": [{"id": "m", "state": "running", "slots": 2, "busy": busy, "copies": [{"id": "c1", "port": 22004, "state": "running", "slots": 2, "busy": busy}]}],
             "modelCache": {"keep": 1, "off": false, "dir": "/c", "dirChosen": true, "managedBytes": at, "disk": {"freeBytes": at},
                            "foreign": {"files": 0}, "work": {"dir": "/w", "chosen": true, "bytes": at, "inventory": []},
@@ -246,7 +244,6 @@ mod tests {
             "telemetry",
             "llamaUpdate",
             "llamaSuspect",
-            "engineTrial",
         ] {
             assert!(kept.get(gone).is_none(), "negative: {gone} is a figure");
         }

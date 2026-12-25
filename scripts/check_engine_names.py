@@ -266,7 +266,7 @@ STILL_NAMED = [
                "they are read (#380 closed as not needed 06.12.2026)",
                at=("still starting",)),
     StillNamed("rust/crates/scout/src/report.rs", "prism", Why.PRISM_BEFORE, at=("self.cells.prism.facts()",)),
-    StillNamed("rust/crates/scout/src/routes.json", "llama-server prism strata vllm whisper", Why.API),
+    StillNamed("rust/crates/scout/src/routes.json", "llama-server prism strata vllm", Why.API),
     StillNamed("rust/crates/scout/src/runtimes/build_flags.rs", "prism strata strata-ds vllm", Why.HELP),
     StillNamed("rust/crates/scout/src/runtimes/llama_servers.rs", "llama-server", Why.VERSIONS_BY_ID,
                at=('ENGINE: &\'static str = "llama-server"',)),
@@ -274,9 +274,6 @@ STILL_NAMED = [
     StillNamed("rust/crates/scout/src/runtimes/mod.rs", "vllm", Why.VLLM_BEFORE, at=("pub mod vllm;",)),
     StillNamed("rust/crates/scout/src/runtimes/prism.rs", "prism", Why.PRISM_BEFORE),
     StillNamed("rust/crates/scout/src/runtimes/prism_versions.rs", "prism", Why.VERSIONS_BY_ID, at=('ENGINE: &\'static str = "prism"',)),
-    StillNamed("rust/crates/scout/src/runtimes/trials/caches.rs", "vllm whisper",
-               "the caches the engines' own tools fill under their names (~/.cache/whisper, ~/.cache/vllm), measured by a trial: the "
-               "format cannot name an engine's caches (#386)", at=('"whisper",', '"vllm",')),
     StillNamed("rust/crates/scout/src/runtimes/vllm.rs", "vllm", Why.VLLM_BEFORE),
     StillNamed("rust/crates/scout/src/scout.rs", "prism vllm",
                "the scout's parts: the vLLM venv of before and PrismML's runtime of before are parts of their own, and they stay in the "
@@ -375,8 +372,6 @@ HOMONYMS = [
             at=("(tts|whisper|embed",)),
     Homonym("rust/crates/admin/src/common/model_jobs.rs", "translate", JOB,
             at=('"tts", "translate", "speech-translate"', '("translate", "translate"),')),
-    Homonym("rust/crates/rules/src/engine_trial/ask.rs", "translate", JOB,
-            at=('"tts", "translate"]', '"translate" => Some("translate")', '"translate" => Self {', 'path: "/v1/translate"')),
     Homonym("rust/crates/rules/src/model_kind.rs", "translate", JOB, at=('Work { job: "translate"',)),
     Homonym("static/js/form.js", "translate", JOB, at=('translate: "model-job-translate"',)),
     Homonym("static/js/i18n.js", "translate", "the page's function translate (i18n-data.js), imported by its name",

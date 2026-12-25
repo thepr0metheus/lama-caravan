@@ -159,7 +159,15 @@ impl Told<'_> {
         });
         let named = self.names.of_version(&self.pins, engine, version);
         let named = named.iter().map(|one| {
-            let builds: Vec<Value> = one.builds.iter().map(|one| build(one)).collect();
+            let builds: Vec<Value> = one
+                .builds
+                .iter()
+                .map(|one| {
+                    let mut said = build(one);
+                    Coerce::put(&mut said, "engine", json!(one.engine));
+                    said
+                })
+                .collect();
             let places: Vec<Value> = one.places.iter().map(|place| place.json()).collect();
             json!({"number": one.row.map(|row| &row.number), "builds": builds, "places": places})
         });

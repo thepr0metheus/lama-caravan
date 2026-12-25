@@ -3,7 +3,6 @@
 
 use super::super::gguf_header::GgufHeader;
 use super::*;
-use crate::domain::trial_models::ModelKinds;
 use crate::tests::{TestApp, TestFolder};
 use rules::model_table::TableModel;
 use std::sync::Arc;
@@ -702,8 +701,7 @@ fn put_build(stand: &Stand, word: &str) -> &'static TableModel {
 /// ending no package declares: the walk of the library never found it, and the form's model field said «⚠ not found» of a saved
 /// build. Its PLE table, a GGUF of the build's folder, stood in the list as a model of its own wherever its header was not read. The
 /// build is one model of the listing, by the file its runner's field names, with its runner and its word, sized by its folder; no
-/// projector or draft goes with it, since a start of a build refuses a draft layer. A trial still takes no build: a version of Strata
-/// without the Qwen4 program would fail it, and the caravan would close that version for Flash-Next too (epic #527).
+/// projector or draft goes with it, since a start of a build refuses a draft layer.
 #[test]
 fn a_whole_qwen4_build_is_one_model_of_the_listing_by_the_file_its_field_names() {
     let stand = Stand::new("qwen4-build");
@@ -726,7 +724,6 @@ fn a_whole_qwen4_build_is_one_model_of_the_listing_by_the_file_its_field_names()
         "nothing goes with a build"
     );
     assert_eq!(row["capability"], json!("text"));
-    assert_eq!(ModelKinds::of(&stand.app.runners).of_row(row), None, "negative: a trial takes no build");
 }
 
 /// Issue #554, the other side: the listing names a build only whole, and nothing else changes. A build a file short is no model (its

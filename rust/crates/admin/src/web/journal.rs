@@ -24,15 +24,9 @@ impl Journalled {
     /// A model this caravan did not have yet: the /hf page's own download, and its resume.
     const RESUME: &'static str = "/api/hf/download/resume";
     const MODELS: [&'static str; 2] = ["/api/hf/download", Self::RESUME];
-    /// The engines: an engine added to the caravan, a version tried, a cell started and stopped and unloaded and deleted.
-    const ENGINES: [&'static str; 6] = [
-        "/api/engines/add",
-        "/api/engines/delete",
-        "/api/engines/start",
-        "/api/engines/stop",
-        "/api/engines/trial",
-        "/api/engines/unload",
-    ];
+    /// The engines: an engine added to the caravan, a cell started and stopped and unloaded and deleted.
+    const ENGINES: [&'static str; 5] =
+        ["/api/engines/add", "/api/engines/delete", "/api/engines/start", "/api/engines/stop", "/api/engines/unload"];
 
     /// The builds of an engine put on another version, put back, its versions taken away, a line of the strip put away with the way back it held
     /// (#760).

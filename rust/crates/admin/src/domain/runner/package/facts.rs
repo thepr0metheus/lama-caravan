@@ -113,8 +113,6 @@ pub struct PackageFacts {
     pub license: Option<String>,
     /// What it says of the licences of the models it runs.
     pub license_models: Option<String>,
-    /// Validated window and concurrency fields for a linked package's version trial.
-    pub trial: Option<(String, String)>,
     /// The plan a scout installs it from; none for a package that says no source.
     pub plan: Option<EnginePlan>,
     /// The repository the engine is made in (`engine.repository`), whatever the package installs it from; none where it says none.
@@ -124,7 +122,7 @@ pub struct PackageFacts {
     pub frozen: Option<String>,
     /// The versions its authors published past the pinned one (`[[newer]]`), in the package's order; none said is none.
     pub newer: Vec<NewerVersion>,
-    /// How what a version takes is weighed (`[memory]`); none where the package says no rule, and the trial's figure stands for it.
+    /// How what a version takes is weighed (`[memory]`); none where the package says no rule.
     pub memory: Option<MemoryRule>,
 }
 
@@ -151,16 +149,6 @@ impl PackageFacts {
     /// it by this one rule (#451).
     pub(crate) fn say_jobs(&self, row: &mut Value) {
         Coerce::put(row, "jobs", json!(crate::common::model_jobs::ModelJobs::of_words(&self.jobs)));
-    }
-
-    /// The words of a package that says not what its engine does.
-    const JOBS_UNSAID: &'static str = "the package says not what the engine does: a trial asks it nothing";
-
-    /// What a package lacks where it says not what its engine does (`engine.jobs` empty, which a package added by link may), in words:
-    /// the gap /engines writes in that field, and the refusal of the engine's trial, which has nothing to ask it (#451) — one sentence in
-    /// both places, not an empty list of jobs. None for a package that says its jobs.
-    pub fn jobs_unsaid(&self) -> Option<&'static str> {
-        self.jobs.is_empty().then_some(Self::JOBS_UNSAID)
     }
 
     /// The facts of `doc`, a package of the engine `id` held to the format already, with its `plan`.
@@ -190,7 +178,6 @@ impl PackageFacts {
                 .collect(),
             license: text("license", "spdx"),
             license_models: text("license", "models"),
-            trial: text("trial", "context_field").zip(text("trial", "parallel_field")),
             plan,
             repository: text("engine", "repository"),
             frozen: text("frozen", "why"),

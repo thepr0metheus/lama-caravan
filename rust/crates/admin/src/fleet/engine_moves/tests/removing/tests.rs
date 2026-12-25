@@ -199,13 +199,17 @@ fn any_one_version_nobody_needs_goes() {
     assert_eq!((numbers(&yard), scout.has()), (Vec::new(), Vec::new()));
 }
 
-/// The machine's own refusal — a trial of the version runs there — keeps that version whole, its engine ID with it, and says the machine's words. The
+/// The machine's own refusal — a cell the controller does not keep runs there on the version — keeps that version whole, its engine ID with it, and says the machine's words. The
 /// next version of the list goes.
 #[test]
 fn a_version_its_machine_does_not_let_go_stays_whole_and_the_next_one_goes() {
     let yard = Yard::new("removal-refused");
     let scout = Scout::at(&yard, "Box", &["0.6.0", "0.8.0", "0.10.0"]);
-    scout.refuses.lock().unwrap().insert("0.8.0".to_string(), "a trial of sierra@0.8.0 runs: wait for its end".to_string());
+    scout
+        .refuses
+        .lock()
+        .unwrap()
+        .insert("0.8.0".to_string(), "the cell c22007 (held.gguf) runs on sierra@0.8.0: stop it first".to_string());
     yard.moved(&[NIGHT, DAY, DAWN]);
     let said = removed(&yard, &["0.8.0", "0.6.0"]);
     assert_eq!(said["done"], json!([{"version": "0.6.0", "bytes": 300}]));
@@ -214,7 +218,7 @@ fn a_version_its_machine_does_not_let_go_stays_whole_and_the_next_one_goes() {
         (left["version"].clone(), left["state"].clone(), left["bytes"].clone()),
         (json!("0.8.0"), json!("refused"), json!(300))
     );
-    let words = "a trial of sierra@0.8.0 runs: wait for its end";
+    let words = "the cell c22007 (held.gguf) runs on sierra@0.8.0: stop it first";
     assert_eq!(
         left["why"],
         json!({"error": format!("Box: {words}"), "key": "engineMachineRefused", "params": {"host": "Box", "why": words}})

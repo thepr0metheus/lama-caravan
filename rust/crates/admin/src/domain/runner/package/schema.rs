@@ -54,6 +54,8 @@ impl Vocabularies {
 pub(super) struct PackageSchema {
     root: Node,
     protected: Vec<String>,
+    /// The sections the format said once and no longer knows (`skipped`): a package kept from then may still say one.
+    skipped: Vec<String>,
     format: i64,
 }
 
@@ -70,7 +72,8 @@ impl PackageSchema {
     /// The format a table describes.
     pub(super) fn of(table: &Value) -> Result<Self, String> {
         let format = table.get("format").and_then(Value::as_i64).ok_or("no format")?;
-        Ok(Self { root: Self::node(table, "")?, format, protected: Self::words(table, "protected_fields") })
+        let (protected, skipped) = (Self::words(table, "protected_fields"), Self::words(table, "skipped"));
+        Ok(Self { root: Self::node(table, "")?, format, protected, skipped })
     }
 
     fn node(said: &Value, at: &str) -> Result<Node, String> {
@@ -138,9 +141,16 @@ impl PackageSchema {
         if doc.contains_key("meanings") {
             return Err(PackageRefusal::at("meanings", Why::Unknown, PackageRefusal::UPDATE_MEMORY));
         }
-        Holding { words }.table(&self.root, doc, "")?;
-        Self::bindings(doc)?;
-        self.declarations(doc)
+        // A section the format once said is passed over with whatever stands in it: no refusal for it, and nothing reads it. Mirrored by
+        // PackageFormat.check.
+        let said: Table = doc
+            .iter()
+            .filter(|(name, _)| !self.skipped.contains(*name))
+            .map(|(name, part)| (name.clone(), part.clone()))
+            .collect();
+        Holding { words }.table(&self.root, &said, "")?;
+        Self::bindings(&said)?;
+        self.declarations(&said)
     }
 
     /// Keep user input separate from service, placement and model fields. Mirrored by PackageFormat.declarations.
@@ -181,15 +191,12 @@ impl PackageSchema {
         Ok(())
     }
 
-    /// Trial fields must each reach the linked start unconditionally. Mirrored by PackageFormat.trial.
+    /// The fields the memory rule and the cards take must each reach the package's own start line, once and unconditionally. Mirrored by
+    /// PackageFormat.bindings.
     fn bindings(doc: &Table) -> Result<(), PackageRefusal> {
-        let trial = doc.get("trial").and_then(Toml::as_table);
         let start = doc.get("start").and_then(Toml::as_table);
         let head = start.and_then(|s| s.get("command")).and_then(Toml::as_str);
         let own = head.is_some_and(|head| !head.contains("{commands}"));
-        if trial.is_some() && !own {
-            return Err(PackageRefusal::at("trial", Why::Start, "trial requires the package's own start line"));
-        }
         let mut bindings = Vec::new();
 
         for (section, key, rule, wants, required) in [
@@ -208,11 +215,6 @@ impl PackageSchema {
                 bindings.push((at, field));
             } else if applies && required {
                 return Err(PackageRefusal::at(at, Why::Required, "update the engine package"));
-            }
-        }
-        for (key, value) in trial.into_iter().flatten() {
-            if let Some(field) = value.as_str() {
-                bindings.push((format!("trial.{key}"), field));
             }
         }
         let Some(head) = head else { return Ok(()) };

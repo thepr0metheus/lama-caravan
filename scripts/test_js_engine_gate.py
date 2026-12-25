@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
-"""What a machine holds a new assembly of an engine back by (issue #223): the verdict on the trial of the engine's version, as the controller
-says it on each machine of the board (`engineGate`), read by engine-trial-gate.js TrialGate and never made up. A failed trial holds a catalog
-engine back, an engine added by link waits for a pass, a version never tried is offered and says so, the runner a form is on stays its own.
+"""What a machine holds a new assembly of an engine back by (issues #223, #760), as the controller says it on each machine of the board
+(`engineGate`), read by engine-gate.js EngineGate and never made up. One rule: a package added by link that no engine ID names is not offered.
+Nothing else is: the controller names no other engine, and the runner a form is on stays its own.
 And, read off the source by the shape of a call and never by a name a page gives its own local, that the form's runner tabs and the machine's
-launch builder both ask TrialGate (issue #489: read by letters, that last check reddened a rename).
-
-The page of the engines runs no trial and shows none since #760, so the pins of the trial's cell, of its button and of the job that ran it went
-with the card they stood in.
+launch builder both ask EngineGate (issue #489: read by letters, that last check reddened a rename).
 
 Each rule with its negative. i18n and dialogs are stubbed: the words are English as the table says them.
 
-Run: python3 scripts/test_js_engine_trial_gate.py
+Run: python3 scripts/test_js_engine_gate.py
 """
 import os
 import re
@@ -29,7 +26,7 @@ import './_js_globals.mjs';
 import assert from 'node:assert/strict';
 const {translate}=await import('../static/js/i18n-data.js');
 globalThis.__stubReturns={'i18n.t':(key,vars={})=>translate('en',key,vars)};
-const {TrialGate}=await import('../static/js/engine-trial-gate.js');
+const {EngineGate}=await import('../static/js/engine-gate.js');
 const say=(key,vars={})=>translate('en',key,vars);
 const pass=[];
 const pin=(cond,why)=>{assert.ok(cond,why);pass.push(why);};
@@ -37,43 +34,33 @@ const pin=(cond,why)=>{assert.ok(cond,why);pass.push(why);};
 // ── The gate of a new assembly, as the controller says it on each machine of the board.
 const BASALT={id:'basalt',labelKey:'runnerBasalt'};
 const LINKED={id:'linked'};
-const host={id:'box',engineGate:{
-  basalt:{offered:false,trial:'failed',version:'0.5.5',why:'the engine ended before it answered its health: exit code 3'},
-  strata:{offered:true,trial:'untried',version:'v0.2.19'},
-  moonshine:{offered:true,trial:'refused',version:'0.1.6',why:'no trial model for moonshine-lang in the library: a trial downloads none'},
-  linked:{offered:false,trial:'untried',version:'v1'},
-  gr00t:{offered:true,trial:'unreadable',version:'1.0',why:'a record of a later caravan'},
-  vllm:{offered:true,trial:'dreamt',version:'1.0',why:'a record of a later caravan'},
-  whisper:{offered:true,trial:'passed',version:'1.0'}}};
+const host={id:'box',engineGate:{linked:{offered:false,version:'v1'},unsaid:{offered:false}}};
 {
-  const held=TrialGate.takes(host,BASALT,{ok:true});
-  pin(held.ok===false&&held.reason===say('trialGateFailed',{engine:'Basalt',version:'0.5.5',why:'the engine ended before it answered its health: exit code 3'}),
-    'a failed trial holds the engine back from a new assembly, in the gate\'s words');
-  pin(TrialGate.takes(host,BASALT,{ok:true},true).ok===true,'the runner the form is already on stays its own: nothing running or saved is touched');
-  pin(TrialGate.takes(host,{id:'strata'},{ok:true}).ok===true&&TrialGate.words(host,{id:'strata',labelKey:'runnerStrata'})
-    ===say('trialGateUntried',{engine:'Strata',version:'v0.2.19'}),'a version never tried is offered, and says it has no trial run yet');
-  pin(TrialGate.takes(host,{id:'moonshine'},{ok:true}).ok===true&&TrialGate.words(host,{id:'moonshine'})
-    ===say('trialGateRefused',{engine:'moonshine',version:'0.1.6',why:'no trial model for moonshine-lang in the library: a trial downloads none'}),
-    'a refused trial offers the engine and says why it was refused');
-  pin(TrialGate.takes(host,{id:'gr00t'},{ok:true}).ok===true&&['gr00t','vllm'].every((id)=>TrialGate.words(host,{id})===say('trialGateUnreadable',{engine:id,version:'1.0',why:'a record of a later caravan'})),
-    'a record that does not read, and one of a state this page does not know: offered, and said so');
-  pin(TrialGate.takes(host,LINKED,{ok:true}).ok===false&&TrialGate.words(host,LINKED)===say('trialGateLinked',{engine:'linked',version:'v1',why:'—'}),
-    'a package added by link that no engine ID names waits for a pass');
-  pin(TrialGate.takes(host,{id:'whisper'},{ok:true}).ok===true&&TrialGate.words(host,{id:'whisper'})==='','a version that passed: offered, nothing to say');
+  const held=EngineGate.takes(host,LINKED,{ok:true});
+  pin(held.ok===false&&held.reason===say('engineGateLinked',{engine:'linked',version:'v1'})&&held.reason.includes('has no engine ID'),
+    'a package added by link that no engine ID names is held back from a new assembly, in the gate\'s words');
+  pin(EngineGate.takes(host,LINKED,{ok:true},true).ok===true&&EngineGate.words(host,LINKED)===held.reason,
+    'the runner the form is already on stays its own, and its tab still says why the engine is not offered');
+  pin(EngineGate.takes(host,{id:'unsaid'},{ok:true}).reason===say('engineGateLinked',{engine:'unsaid',version:'—'}),
+    'a package that names no version the controller could read: a dash in its place, never a made-up one');
+  pin(EngineGate.takes(host,BASALT,{ok:true}).ok===true&&EngineGate.words(host,BASALT)==='','negative: an engine the controller holds nothing against is offered, with nothing to say');
   const own={ok:false,reasonKey:'runnerNeedsGguf'};
-  pin(TrialGate.takes(host,BASALT,own)===own,'negative: a runner its own rule holds back keeps its own reason');
-  pin(TrialGate.takes({id:'old'},BASALT,{ok:true}).ok===true&&TrialGate.words({id:'old'},BASALT)==='',
-    'negative: a machine the controller names no gate on offers as before — nothing is held back by a guess');
-  pin(TrialGate.takes(null,BASALT,{ok:true}).ok===true,'negative: a form that plans on no machine has no gate');
-  const broken={id:'box',engineGateError:'the stored trials of the engines are unreadable: not a table of machines'};
-  pin(TrialGate.takes(broken,BASALT,{ok:true}).ok===true&&TrialGate.words(broken,BASALT)
-    ===say('trialGateUnread',{why:'the stored trials of the engines are unreadable: not a table of machines'}),
-    'trials that do not read are said, and offer as before');
-  pin(TrialGate.of({engineGate:{basalt:{trial:'failed'}}},'basalt')===null,'negative: a gate with no answer of offered or not is no gate');
+  pin(EngineGate.takes(host,LINKED,own)===own,'negative: a runner its own rule holds back keeps its own reason');
+  pin(EngineGate.takes({id:'old'},LINKED,{ok:true}).ok===true&&EngineGate.words({id:'old'},LINKED)==='',
+    'negative: a machine the controller names no gate on offers every engine — nothing is held back by a guess');
+  pin(EngineGate.takes(null,LINKED,{ok:true}).ok===true,'negative: a form that plans on no machine has no gate');
+  const broken={id:'box',engineGateError:'stored engineIds is unreadable: not an object'};
+  pin(EngineGate.takes(broken,LINKED,{ok:true}).ok===true&&EngineGate.words(broken,LINKED)
+    ===say('engineGateUnread',{why:'stored engineIds is unreadable: not an object'}),
+    'engine IDs that do not read are said, and hold nothing back');
+  pin(EngineGate.of({engineGate:{linked:{version:'v1'}}},'linked')===null,'negative: a gate with no answer of offered or not is no gate');
+  const before={id:'box',engineGate:{basalt:{offered:true,version:'0.5.5'}}};
+  pin(EngineGate.takes(before,BASALT,{ok:true}).ok===true&&EngineGate.words(before,BASALT)==='',
+    'an engine the release before offered in so many words is offered, and nothing is said of it');
 }
 
 for (const why of pass) console.log("  ok  " + why);
-console.log(`js engine trial gate OK: ${pass.length} pins`);
+console.log(`js engine gate OK: ${pass.length} pins`);
 '''
 
 
@@ -90,7 +77,7 @@ BUILDERS_RULE = re.compile(rf"gate\s*:\s*\(\s*({NAME})\s*\)\s*=>\s*$")
 
 
 class Ask(NamedTuple):
-    """One ask of the trial gate, read off a page: where it stands, and the arguments the page gives it."""
+    """One ask of the gate, read off a page: where it stands, and the arguments the page gives it."""
 
     at: int
     args: tuple
@@ -304,7 +291,7 @@ class JsSource:
         """Whether the gate is asked by a machine record: `topologyHost(…)`, in the call or in the name the call uses for it.
         `through` names which machine, as `formMachine` names the one the form plans on. This is not a wider or narrower formality:
         the gate reads `engineGate` off the machine and offers every engine for anything that is not a machine, so a wiring that
-        lost `topologyHost` keeps its call and stops holding anything back (#223 is what an engine offered without a trial costs)."""
+        lost `topologyHost` keeps its call and stops holding anything back."""
         host = JsSource(self.meaning(ask.args[0]) if ask.args else "")
         asked = host.calls("topologyHost")
         if not asked or not asked[0].args:
@@ -320,7 +307,7 @@ class JsSource:
 
 
 class Wiring:
-    """The pages a trial of an engine's version reaches, read by what they do, not by how they spell it (issue #489).
+    """The pages the gate reaches, read by what they do, not by how they spell it (issue #489).
 
     The check used to search the pages for the letters of one call, local names and all. Renaming `r` to `row` — the same page,
     behaviour unchanged to the byte — reddened the main pipeline, and the next reader learns to keep a name that says nothing
@@ -344,19 +331,19 @@ class Wiring:
     def form_asks_by_the_machine_it_plans_on(self):
         """llama-edit.js: the runner tabs ask the gate by the machine the form plans on, weigh the engine they ask about, and tell
         the gate which tab the form is already on."""
-        asked = self.edit.calls("TrialGate.takes")
+        asked = self.edit.calls("EngineGate.takes")
         if not asked or not all(self.edit.asks_by_the_machine(one, through="formMachine") and one.weighs("runnerAvailability")
                                 and one.keeps_the_tab() for one in asked):
-            return ("llama-edit.js: the runner tabs must ask TrialGate by the machine the form plans on "
+            return ("llama-edit.js: the runner tabs must ask EngineGate by the machine the form plans on "
                     "(topologyHost of formMachine), weighing the same runner, the current tab kept")
         return ""
 
     def builder_asks_by_the_machine_of_the_page(self):
         """machine-lane.js (the machine's page, cut out of topology-nodes.js in #687): the rule the board hands the launch builder asks the
         gate by the machine of the page, about the engine's row the builder asks of (issue #720: no file is weighed beside it)."""
-        asked = self.nodes.calls("TrialGate.takes")
+        asked = self.nodes.calls("EngineGate.takes")
         if not asked or not all(self.nodes.asks_by_the_machine(one) and self.nodes.handed_to_the_builder(one) for one in asked):
-            return "machine-lane.js: the launch builder's engines must ask TrialGate by the machine of the page"
+            return "machine-lane.js: the launch builder's engines must ask EngineGate by the machine of the page"
         return ""
 
     def card_says_the_gates_words(self):
@@ -374,15 +361,15 @@ class Wiring:
 def main():
     problems = Wiring().problems()
     if problems:
-        print("js engine trial gate FAILED (wiring):")
+        print("js engine gate FAILED (wiring):")
         for line in problems:
             print("  - " + line)
         raise SystemExit(1)
-    print("  ok  the form's runner tabs and the machine's launch builder both ask TrialGate; the builder says its words")
+    print("  ok  the form's runner tabs and the machine's launch builder both ask EngineGate; the builder says its words")
     node = find_node()
     if not node:
         raise SystemExit("node required")
-    probe = ROOT / "scripts" / ".probe_engine_trial_gate.tmp.mjs"
+    probe = ROOT / "scripts" / ".probe_engine_gate.tmp.mjs"
     probe.write_text(PROBE)
     try:
         result = subprocess.run(probe_args(node, ROOT / "scripts" / "_js_harness.mjs", probe), cwd=ROOT,

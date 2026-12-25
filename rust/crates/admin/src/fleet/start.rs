@@ -6,7 +6,6 @@ use super::on_demand::OnDemandGroups;
 use super::reports::FleetReads;
 use super::scout::ScoutCall;
 use super::server_cells::{BuildSave, ServerCells};
-use super::trial_line::ServerTrialLine;
 use crate::app::App;
 use crate::config::builder::{CellCommand, FoundFiles};
 use crate::config::text::ConfigText;
@@ -20,7 +19,7 @@ use crate::domain::runner::RunnerRow;
 use crate::models::checkpoints::ModelCheckpoints;
 use crate::models::model_list::ModelList;
 use crate::store::topology::Topology;
-use rules::{AppError, Coerce, TrialStart};
+use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -63,9 +62,6 @@ impl ScoutCellConfig {
 /// The starts of this controller.
 pub struct ScoutStart<'app> {
     app: &'app App,
-    /// Whether the start is a trial's (#223): it names no cell, and its line runs on the version the trial fills in.
-    trying: bool,
-    trial: Option<super::engine_trials::TrialCommands>,
     /// The group whose shelf this payload is asked of, when it is asked of a shelf and not sent to a start (issue #303). An assembly the
     /// operator is putting into a group is not in the document yet while the shelf is asked, and whether its files belong to the fast disk is
     /// read from the document; said here, that one rule — which starts keep their files on the shelf — stays in `work_disk` and is not
@@ -76,39 +72,13 @@ pub struct ScoutStart<'app> {
 impl<'app> ScoutStart<'app> {
     /// The starts of `app`.
     pub fn of(app: &'app App) -> Self {
-        Self { app, trying: false, trial: None, of_group: None }
+        Self { app, of_group: None }
     }
 
     /// The payload of a start of an assembly `group` is being asked to hold on its machine's shelf (issue #303): the same payload its first
     /// start will carry, with the one fact the document does not hold yet — that this assembly belongs to that group.
     pub fn of_group(app: &'app App, group: &str) -> Self {
-        Self { app, trying: false, trial: None, of_group: Some(group.to_string()) }
-    }
-
-    /// What the trial of a version starts (#223): the payload a cell of `body.config` would start with on the machine `body.hostId`, as
-    /// a cell's start builds it — its line, its health, its model files and where the controller reads them —, with no cell's name, and
-    /// with the version's folder where the line names the engine's home (`TrialPlan::HOME_MARK`), which the machine's scout fills in,
-    /// and what such a start promises of the machine's memory (`ram`), which the scout weighs as a cell's before the engine starts. An
-    /// engine whose cell starts no command line (`llama.cpp`'s own server) is tried by a line of the same start (`ServerTrialLine`).
-    /// Refused as such a start is.
-    pub fn trial_start(app: &'app App, body: &Value, job: &str) -> Result<TrialStart, AppError> {
-        let config = body.get("config").map_or_else(BuildFields::new, BuildFields::of_value);
-        let trial = super::engine_trials::TrialCommands::of(&app.runners, app.runners.for_config(&config).row().id, job)?;
-        let payload = Self { app, trying: true, trial, of_group: None }.payload(body)?;
-        if payload.get("cellKind").and_then(Value::as_str) != Some("command") {
-            let config = payload.get("config").map_or_else(BuildFields::new, BuildFields::of_value);
-            return ServerTrialLine::of(app.runners.for_config(&config), &config, &payload);
-        }
-        let env = payload.get("env").and_then(Value::as_object).into_iter().flatten();
-        Ok(TrialStart {
-            shell_line: Coerce::text(payload.get("shellLine")),
-            command: Coerce::text(payload.get("command")),
-            env: env.map(|(name, value)| (name.clone(), Coerce::text(Some(value)))).collect(),
-            health_path: Coerce::text(payload.get("healthPath")),
-            files: Coerce::list(payload.get("modelFiles")).iter().map(|file| Coerce::text(Some(file))).collect(),
-            in_place: payload.get("inPlace").and_then(Value::as_object).cloned().unwrap_or_default(), // absent-ok: a start of no file reads none in place.
-            ram: payload.get("ram").and_then(Value::as_object).cloned(),
-        })
+        Self { app, of_group: Some(group.to_string()) }
     }
 
     pub(crate) fn host_record(&self, body: &Value) -> Value {
@@ -168,11 +138,9 @@ impl<'app> ScoutStart<'app> {
         self.app.admin.read(|doc| EngineAdds::linked(doc, &self.app.runners))?;
         let models_dir = self.app.models_dir().to_string_lossy().into_owned();
         let mut cell = ScoutCellConfig::new(body.get("config"), &models_dir);
-        if !self.trying {
-            self.app.admin.read(|doc| EngineIds::align_start_config(doc, &self.app.runners, body, &mut cell.sent))?;
-        }
+        self.app.admin.read(|doc| EngineIds::align_start_config(doc, &self.app.runners, body, &mut cell.sent))?;
         let model_path = Coerce::stripped(body.get("modelPath"));
-        let id = if self.trying { Value::Null } else { json!(ServerCells::asked_id(body)?) };
+        let id = json!(ServerCells::asked_id(body)?);
         self.needs_scout(body, Self::LEASES_PORTS, "holds a port for every cell; a cell now gets one when it starts")?;
         self.needs_scout(body, Self::OPENS_ITS_CELLS, "has no door to its cells, which listen on its loopback now")?;
         let range = &self.app.paths.cell_ports;
@@ -248,11 +216,7 @@ impl<'app> ScoutStart<'app> {
     /// reading for the line and for what the start reserves. The scout is handed the fields alone (`ScoutCellConfig::sent`).
     fn weighed(&self, body: &Value, config: &BuildFields) -> Result<BuildFields, AppError> {
         let mut weighed = config.clone();
-        if let Some(trial) = &self.trial {
-            trial.aliases.roles.lay(&mut weighed, &trial.values, &trial.engine);
-        } else {
-            self.app.admin.read(|doc| EngineIds::project_values(doc, &self.app.runners, body, &mut weighed))?;
-        }
+        self.app.admin.read(|doc| EngineIds::project_values(doc, &self.app.runners, body, &mut weighed))?;
         Ok(weighed)
     }
 
@@ -762,37 +726,6 @@ mod tests {
             None,
             "negative: chosen, and a cell of no group still asks nothing of it"
         );
-    }
-
-    /// A trial names no cell and knows no group (#223): asked by the settings of an assembly a group holds, on an engine ID's own line, it
-    /// says nothing of the group's shelf, as before issue #756, while the start of that assembly does.
-    #[test]
-    fn a_trial_of_an_engine_id_s_own_line_asks_nothing_of_the_group_s_shelf() {
-        let folder = TestFolder::new("start-trial-of-group");
-        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
-        let line = json!({"command": "serve --host {host} --port {port} --model {model}", "health": "/health"});
-        let said = json!({"engine": "lineengine", "version": {"kind": "exact", "value": "v1"}, "launch": line});
-        let config = json!({"RUNNER": "lineengine", "MODEL_FILE": "m/q.gguf"});
-        let number = app.admin.saving(|doc| {
-            let record = json!({"name": "box", "modelCache": {"keep": 1, "work": {"dir": "/mnt/nvme", "chosen": true}}});
-            Topology::of(doc).hosts().insert("h".to_string(), PinsHeld::in_record(&app.runners, record));
-            let number = EngineIds::put(doc, &app.runners, &said).unwrap()["engineId"]["number"].clone();
-            Topology::of(doc).put_slot("c22100", json!({"hostId": "h", "engineId": number, "values": {}, "config": config}));
-            doc["topology"][OnDemandGroups::SECTION] = json!({"g7": {"id": "g7", "hostId": "h", "cards": [0], "cellIds": ["c22100"],
-                "sliceMinutes": 5, "waitSeconds": 10, "createdAt": 1, "on": true}});
-            number
-        });
-        let body = json!({"values": {}, "hostId": "h", "cellId": "c22100", "engineId": number, "modelPath": "m/q.gguf", "config": config});
-        let asked = |trying: bool| ScoutStart { app: &app, trying, trial: None, of_group: None }.payload(&body).unwrap();
-        assert_eq!(asked(false)["workFolder"], true, "the start of the group's assembly");
-        assert_eq!(asked(true).get("workFolder"), None, "negative: a trial by the same settings");
-        for trying in [false, true] {
-            let line = Coerce::text(asked(trying).get("shellLine"));
-            assert!(
-                line.contains("; export CUDA_DEVICE_ORDER=\"PCI_BUS_ID\"; exec serve "),
-                "one line, its cards the board's (#762): {line}"
-            );
-        }
     }
 
     /// The speculation switch of the cell form and of the new-cell wizard writes "none" when it is off (static/js/cell-plan.js

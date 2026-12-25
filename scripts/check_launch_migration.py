@@ -17,7 +17,6 @@ class LaunchMigration:
         r"LegacyFields\s*::\s*comparison_kinds": {"domain/runner/start_line/migration/on_fields.rs"},
         r"LegacyFields\s*::\s*pairs": {"domain/aliases/migration/fields_to_values.rs", "domain/aliases/holders.rs",
                                       "domain/aliases/migrate_row.rs"},
-        r"(?:\.|::)\s*legacy_embedding": {"fleet/engine_trials/model_work.rs"},
         r"\b(?:runner|runners\.for_config\([^;]*?\))\s*\.\s*(?:command|prepare)": {BEFORE},
         r"BuildRoles\s*::\s*before": {"domain/runner/basalt.rs", "domain/runner/strata/migration/line.rs",
                                     "domain/runner/strata/on_values.rs", "domain/runner/strata_ds/migration.rs", "domain/runner/strata_ds.rs"},

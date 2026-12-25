@@ -1,6 +1,6 @@
 //! The packages' tables of models (`models.table`, #437; docs/engine-packages.md «Таблица моделей») over this controller's library: the
 //! folder a table names and whose it is, what a cell's model field picks and the folders a start hands its scout, which words are whole
-//! on this disk, and the rows the pickers, a trial and the clean-up read. One reading for every package, and no engine named: a runner's
+//! on this disk, and the rows the pickers and the clean-up read. One reading for every package, and no engine named: a runner's
 //! table is the one its package declares. What a table says is `rules::model_table`, what makes a folder whole `rules::whole_folder`;
 //! the files are read off the disk here (`DiskFolder`).
 //!
@@ -206,35 +206,6 @@ impl<'a> ModelTables<'a> {
         let Some(asset) = row.table else { return Vec::new() };
         let whole = |model: &&'static TableModel| TableSelection::listed(row.id, asset.models, model).whole_in(root);
         asset.models.rows.iter().filter(whole).map(|model| model.word.clone()).collect()
-    }
-
-    /// The rows a trial of `row` picks its model from (#223, #351, #437): each word of its table whose folders are whole in the library,
-    /// as a row of the library with its runner and its word; none for a runner of no table. The words of why there is none: a trial
-    /// downloads none.
-    pub(crate) fn trial_rows(row: &RunnerRow, root: &Path) -> Option<Result<Vec<Value>, String>> {
-        let table = row.table?.models;
-        let (mut rows, mut flaws) = (Vec::new(), Vec::new());
-        for model in &table.rows {
-            let selection = TableSelection::listed(row.id, table, model);
-            let folder = root.join(selection.folder());
-            match selection.offer(root) {
-                Ok(Some(_)) => {
-                    let (size, _) = ModelArtifacts::folder_weight(&folder);
-                    let kind = row.artifacts.first();
-                    rows.push(
-                        json!({"path": selection.folder(), "kind": kind, "size": size, "runner": row.id, "word": model.word}),
-                    );
-                }
-                Ok(None) => flaws.push(format!("{}: {} is missing", model.word, folder.display())),
-                Err(error) => flaws.push(error.message),
-            }
-        }
-        Some(if rows.is_empty() {
-            let kinds = row.artifacts.join(", ");
-            Err(format!("no trial model for {kinds} in the library: {}; a trial downloads none", flaws.join("; ")))
-        } else {
-            Ok(rows)
-        })
     }
 }
 

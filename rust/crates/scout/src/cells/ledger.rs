@@ -87,7 +87,7 @@ impl MemoryFigures {
 }
 
 impl<'a> MemoryLedger<'a> {
-    /// Left for the system and the other cells' own growth: never promised. A cell or a trial whose engine promises nothing keeps
+    /// Left for the system and the other cells' own growth: never promised. A cell whose engine promises nothing keeps
     /// the bound's own reserve free (`rules::ScopeBound::RESERVE_MIB`, issue #316), the same two GiB.
     pub const HEADROOM_MIB: f64 = 2048.0;
     /// The part of the machine's memory all the promises together may be.

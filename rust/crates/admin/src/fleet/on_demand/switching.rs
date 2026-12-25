@@ -9,7 +9,6 @@ use super::admission::{GroupRules, Kept};
 use super::pending::Pending;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::start_refusal::StartRefusal;
-use crate::paths::HostIds;
 use crate::store::base::Document;
 use crate::store::topology::Topology;
 use plumbing::log::Log;
@@ -88,7 +87,7 @@ impl OnDemandGroups<'_> {
     }
 
     /// The groups kept before issue #333, which say no switch, switched by what holds their cards, as #333 made a group: on where nothing
-    /// does, off where an assembly of no group or a trial of an engine does (#361). Not off as a group made since issue #460 is: one kept
+    /// does, off where an assembly of no group does. Not off as a group made since issue #460 is: one kept
     /// from before worked as a group switched on, and read off it would stop its own assembly on its card — the Basalt of the first group.
     /// Read on where its cards are held, it would refuse the start of an assembly of no group on cards it never held against it. Once, at
     /// the switch's first pass after an update. The ids it switched on, and those it switched off.
@@ -134,25 +133,13 @@ impl OnDemandGroups<'_> {
     }
 
     /// The journal's line of the groups kept before their switch and switched now: those `on`, those `off`, and for each of these what
-    /// holds its cards, in the words of its refusal (`why`, in the order of `off`) — an assembly, or a trial of an engine (#361). None
-    /// where none was switched.
+    /// holds its cards, in the words of its refusal (`why`, in the order of `off`). None where none was switched.
     pub(super) fn settled_line(on: &[String], off: &[String], why: &[String]) -> Option<String> {
         if on.is_empty() && off.is_empty() {
             return None;
         }
         let held = if why.is_empty() { String::new() } else { format!(" — {}", why.join("; ")) };
         Some(format!("[on-demand] groups kept before their switch: on {on:?}, off {off:?}{held}"))
-    }
-
-    /// The groups of machine `host_id` switched on, each with the cards it holds for its own assemblies (`GroupRules::holding`): the cards
-    /// a trial of an engine there runs on none of (#345). None where no group of the machine is on.
-    pub fn holding(&self, host_id: &str) -> Vec<OnDemandGroup> {
-        self.app.admin.read(|doc| self.holding_in(doc, host_id))
-    }
-
-    /// The same, read off `doc`: for a reading under a lock its caller holds — a trial handed reads them with its mark (#361).
-    pub fn holding_in(&self, doc: &Document, host_id: &str) -> Vec<OnDemandGroup> {
-        GroupRules::of(self.app, doc).holding(&HostIds::canonical(host_id))
     }
 
     /// Whether the assembly `cell` of `slot` may start now: the rules of the groups switched on and off (`GroupRules::lets_start`). A

@@ -1,6 +1,6 @@
 //! The 35 system roles an alias may hold (`contract/alias_roles.json`, issue #648 step 3, plan #627 step B12).
 //!
-//! A role names what Caravan's own rules do with an alias's value — weighing memory, picking the context window for a start or a trial,
+//! A role names what Caravan's own rules do with an alias's value — weighing memory, picking the context window for a start,
 //! laying cards, or checking trust in a model's code. One role is held by at most one alias, and one alias holds at most one role. The
 //! table is built into the program (`include_str!`) and held equal to `AliasRole::ALL` by `rules/tests/contract.rs` and
 //! `scripts/check_alias_roles.py`.

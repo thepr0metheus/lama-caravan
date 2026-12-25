@@ -2626,7 +2626,7 @@ the mark or that there is none, that the machine lacks the version, why it canno
 `fit-grid-empty` stands where the grid shows nothing (`data-t-state` = `none` — no engine ID with an engine, with the link `fit-grid-engines` to
 /engines —, `host` — none whose version is on this machine, with `fit-grid-reset` «Show all · N» and the link —, or `filter` — none under the
 filter or found by the search, with `fit-grid-reset`; where the filter draws tiles it waits `hidden` for a search that finds none). No ID is
-refused for the model's file any more: an ID is dim only for an engine the registry lacks, a line the controller refuses or the machine's trial gate, and `blocked` for the
+refused for the model's file any more: an ID is dim only for an engine the registry lacks, a line the controller refuses or the machine's gate, and `blocked` for the
 owner's block of the engine for the model. The Settings node (issue #752) is the room `machine-build-settings`
 (`data-t-state` = `open`, or `shut` once the assembly is locked or on its way), made of the same parts as a saved assembly's step. Over its card stand a `machine-build-fact` each for `set` (`data-t-state` = `none` while no set is taken),
 `starts` — with how many values the launch starts, whose they are in the tip — and `ceiling`, the memory ceiling of the launch being built (issue #207; `data-t-state` = `asking` while the controller counts it, `known` with the whole sentence in the tip, `memory` where the machine has not told of its memory,

@@ -124,8 +124,7 @@ impl RouteAccess {
     }
 
     /// Whether an account of `role` may call `method path` once its session is good: a viewer what `viewer_may` lets it, any other
-    /// account every route a session reaches. The guard asks it of each request, and an answer that tells its reader whether it may
-    /// write asks the same (issue #226), so the two cannot part.
+    /// account every route a session reaches. The guard asks it of each request.
     pub fn role_may(role: &str, method: &str, path: &str) -> bool {
         match Self::kind(method, path) {
             Access::Admin => role == "admin",
@@ -171,10 +170,10 @@ mod tests {
     fn a_role_may_what_the_table_lets_it() {
         assert!(RouteAccess::role_may("viewer", "GET", "/board"));
         assert!(RouteAccess::role_may("viewer", "POST", "/api/auth/logout"));
-        assert!(!RouteAccess::role_may("viewer", "POST", "/api/comments/add"), "negative: a viewer writes nothing");
+        assert!(!RouteAccess::role_may("viewer", "POST", "/api/aliases/put"), "negative: a viewer writes nothing");
         assert!(!RouteAccess::role_may("viewer", "GET", "/api/agent-proxies/raw"), "negative: nor reads the clients' keys");
         assert!(!RouteAccess::role_may("viewer", "GET", "/api/cell-talk/message"), "negative: nor another's talk with a model");
-        assert!(RouteAccess::role_may("admin", "POST", "/api/comments/add"));
+        assert!(RouteAccess::role_may("admin", "POST", "/api/aliases/put"));
         assert!(RouteAccess::role_may("admin", "GET", "/api/agent-proxies/raw"));
     }
 }

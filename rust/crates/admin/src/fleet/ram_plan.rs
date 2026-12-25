@@ -623,6 +623,39 @@ mod tests {
         assert_eq!(said["needVsBound"], json!({"said": "needUnweighed"}));
     }
 
+    /// Issue #760: the room of a machine is counted of its builds alone. A machine's record of before may still say the trial of a version
+    /// (`engineTrial`): the plan is the same with that word and without it, and a build that runs narrows the room by its promise, as before.
+    #[test]
+    fn the_word_of_a_trial_in_a_machine_s_record_takes_nothing_of_its_room() {
+        let folder = TestFolder::new("ram-plan-old-trial");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+        std::fs::create_dir_all(app.models_dir().join("m")).unwrap();
+        std::fs::File::create(app.models_dir().join("m/q.gguf")).unwrap().set_len(48 * 1024 * 1024 * 1024).unwrap();
+        app.admin.saving(|doc| {
+            crate::tests::OwnerAliases::put(doc, &app.runners);
+            Topology::of(doc).put_slot(
+                "c22030",
+                json!({"hostId": "h", "values": {"cpu-offload": "6", "tensor-parallel": "2"}, "config": {"RUNNER": "vllm", "VLLM_MODEL": "x/y"}}),
+            );
+        });
+        let config = json!({"MODEL_FILE": "m/q.gguf", "DEVICE": "CUDA0", "N_GPU_LAYERS": "auto", "CACHE_RAM": "0"});
+        let plan = |running: bool, trial: Option<Value>| {
+            let mut record = json!({"name": "box", "gpus": [{"index": 0, "memoryFreeMiB": 2048}],
+                "cpu": {"ram": {"totalGb": 100.0, "usedGb": 40.0}}, "llamaNodes": [{"id": "c22030", "running": running}]});
+            if let Some(trial) = trial {
+                record["engineTrial"] = trial;
+            }
+            app.admin.saving(|doc| Topology::of(doc).hosts().insert("h".to_string(), record));
+            form(&app, &config, "h", &PlannedCell::Unnamed)
+        };
+        for (running, bound) in [(false, 59_392), (true, 47_104)] {
+            let without = plan(running, None);
+            assert_eq!(without["needVsBound"]["boundMiB"], bound, "a build that runs ({running}) takes the 12 GiB it promised");
+            let tried = json!({"running": true, "tag": "vllm@0.30.0", "on": {"card": 0}});
+            assert_eq!(plan(running, Some(tried)), without, "the word of a trial, a build running: {running}");
+        }
+    }
+
     /// The Basalt cell of issue #376 as its machine reported it on 2026-12-01: the cell held 44 GiB in its scope, and its machine's
     /// report said 7.8 of 62.6 GiB stood free. A case, not a source.
     struct LiveBasalt;

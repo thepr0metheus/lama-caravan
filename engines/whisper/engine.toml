@@ -34,8 +34,7 @@ command = "bash \"$HOME/run_whisper.sh\" {port} {WHISPER_MODEL} {model}"
 health = "/health"
 default_health_path = "/health"
 
-# On one card alone (#414): whisper_server.py loads its model on CUDA (`device="cuda"`) and has no processor's way. A trial with no card
-# that has room is refused in words, never started on the processor, where it failed on CUDA's error.
+# On one card alone (#414): whisper_server.py loads its model on CUDA (`device="cuda"`) and has no processor's way.
 [devices]
 gpu_only = true
 one_card = true

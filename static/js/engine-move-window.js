@@ -25,7 +25,7 @@ export class EngineMoveWindow extends EngineTicksWindow {
   open(engine, last = null) {
     this.engine = engine;
     const { newest } = this.ages, to = this.fit(last) || { version: newest, id: EngineAges.target(newest) };
-    Object.assign(this, { to: EngineMoveWindow.asked(to), plan: null, ticks: new Set(), hand: new Map(), tried: false, query: "" });
+    Object.assign(this, { to: EngineMoveWindow.asked(to), plan: null, takes: true, ticks: new Set(), hand: new Map(), tried: false, query: "" });
     this.show(engine, { title: IsolatedWords.text("engineMoveWinTitle", { engine: this.engineName }), hook: "engine-move", closeHook: "engine-move-close" });
     return this.bar ? null : this.read();
   }
@@ -57,10 +57,11 @@ export class EngineMoveWindow extends EngineTicksWindow {
   async read(kept = null) {
     const mine = ++this.token, into = { version: this.to.version, ids: [this.to] };
     this.reading = true; this.repaint();
-    let plan = null, error = null;
-    try { plan = (await this.moves.preview(this.engine, this.to)).builds; } catch (refusal) { error = refusal; }
+    // Whether the version's start line writes settings at all. A caravan put back to the release before, under a page that is open still, says nothing of it.
+    let plan = null, takes = true, error = null;
+    try { ({ builds: plan, takesSettings: takes = true } = await this.moves.preview(this.engine, this.to)); } catch (refusal) { error = refusal; }
     if (mine !== this.token) return;
-    this.reading = false;
+    this.reading = false; this.takes = takes;
     // Without it the window has nothing to say: it stays till another version is chosen.
     if (error) this.answer = new PressAnswer({ error });
     // A caravan put back to the release before, under a page that is open still, says nothing of `woken`.
@@ -198,7 +199,10 @@ export class EngineMoveWindow extends EngineTicksWindow {
 
   /** Why a person looks at the build before it goes: each setting it loses, the build it would be the same as, no card for it in its group, what holds it. */
   whys({ lost, same, cardFit, refused }) {
-    const version = this.short(this.to.version), says = lost.map((one) => this.settingHtml(one.known ? "engineMoveNotTaken" : "engineMoveWinNoCommand", one));
+    const version = this.short(this.to.version);
+    // A start line that writes no setting is the one reason for all of them, whatever command a setting has there.
+    const says = this.takes || !lost.length ? lost.map((one) => this.settingHtml(one.known ? "engineMoveNotTaken" : "engineMoveWinNoCommand", one))
+      : [IsolatedWords.html("engineMoveWinNoSettings", { version, names: lost.map((one) => one.name) })];
     if (same) says.push(IsolatedWords.html(same.stands ? "engineMoveWinSame" : "engineMoveWinTwin", { version, name: same.name || same.cellId }));
     if (EngineMoveWindow.nowhere({ cardFit })) says.push(escapeHtml(t("engineMoveWinNoCard", { why: OnDemandTalk.missed(cardFit) })));
     if (refused) says.push(escapeHtml(this.words.why(refused)));

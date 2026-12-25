@@ -3,11 +3,11 @@
 //! of P5 in `fleet/launch_lines.rs`), and a form that showed one would draw a word nothing reads as a setting of the build.
 
 use super::{CaravanValues, OwnWords};
-use crate::domain::engine_ids::OwnLine;
+use crate::domain::engine_ids::{EngineIdRow, OwnLine};
 use crate::domain::runner::{CardsBy, Runner, RunnerRow};
 use rules::NAMED_HIGH_FIELD;
 
-/// The fields of the builds on values of one runner (`serviceFields` of an engine ID's row of `GET /api/aliases`).
+/// The fields of the builds on values of one engine ID (`serviceFields` of its row of `GET /api/aliases`).
 pub struct ServiceFields;
 
 impl ServiceFields {
@@ -18,6 +18,12 @@ impl ServiceFields {
     /// health is asked at (`Runner::health_path`); the ceiling of its memory (`NAMED_HIGH_FIELD`).
     const CARAVAN: [&'static str; 9] =
         ["RUNNER", "CELL_KIND", "MODEL_NAME", "ALIAS", "ENV", "WORKDIR", "LLAMA_MODELS_DIR", "HEALTH_PATH", NAMED_HIGH_FIELD];
+
+    /// The fields of the builds on values of engine ID `row`, of `runner`: by its own line where it has one, else by its runner. None where such builds
+    /// start from their fields.
+    pub fn on(row: Option<&EngineIdRow>, runner: &dyn Runner) -> Option<Vec<&'static str>> {
+        row.and_then(|row| OwnLine::of(row, runner)).map_or_else(|| Self::of(runner), |line| Self::of_line(&line))
+    }
 
     /// The fields of the builds on values of `runner`, each once: its model's field and files (`RunnerRow::model_field`, `model_files`),
     /// the field its cards are named in, the fields of its service part (`Runner::service_fields`), the fields the caravan computes its

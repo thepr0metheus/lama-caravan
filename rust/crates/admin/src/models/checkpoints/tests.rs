@@ -527,7 +527,7 @@ fn a_part_of_a_file_is_given_as_it_is_asked() {
     assert_eq!(ranged("../part.gguf", "bytes=0-0").status, 403, "a span opens no door");
 }
 
-/// Issue #529: a Qwen4-35B-A3B build's folder is no checkpoint the form offers or a trial takes, though its Loop file is a safetensors:
+/// Issue #529: a Qwen4-35B-A3B build's folder is no checkpoint the form offers, though its Loop file is a safetensors:
 /// it is one model of Strata by the table Strata's runner carries (`engines/strata/qwen4_files.json`), a folder of listed files, which
 /// a page would take for a checkpoint: it knows a table's folder only by the `table` of its runner's row (#440), and this table is in
 /// none. The clean-up lists it whole, as Strata's build `compact`,

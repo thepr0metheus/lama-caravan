@@ -728,7 +728,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
   the builder used to dim a file the picked engine would not read (`runnerAvailability`, `runners.takes`, issue #168), and the owner dropped
   that refusal — the marks of the engine IDs a model is marked for order the cards instead (model-fits.js), and the engine finds out at its
   start, its log saying why. A card is refused only for what the controller refuses as well: an engine the registry lacks, the owner's block
-  of the engine for the model, the machine's trial gate of the version (#223); a launch whose engine card is refused is not whole — the state
+  of the engine for the model, the machine's gate of the engine (#223, #760); a launch whose engine card is refused is not whole — the state
   line sends the operator back to the engine, the lock says «choose engine ID and quant», the map gets no launch to lay: «there is nothing to
   start» is said before the start, not by it. What the shelf offers is what the server lists, by the one rule of the models disk: a Hugging Face
   cache is ONE card, named by the repository it holds (`LibraryPath.cacheRepo`), and none of its housekeeping is a card — the `snapshots` and
@@ -2359,8 +2359,8 @@ engine and its version.
 `EngineTile` (engine-tile.js) draws a tile: the mark and the name, at the right what the engine does, or why its IDs cannot be taken, and a button an
 ID — the number, the version, «✓» and the day of one that started with the model, a dashed frame where the machine lacks the version — with its star
 beside it. A button is called by all of it, its mark or that it has none among the words (`called`: the accessible name and the hover), so what is not
-written on every tile any more is still said. What a page refuses on its own — the owner's block of an engine for a model, the machine's trial gate
-(#223), an engine the registry lacks — is the page's, a method each (`blocked`, `why`, `ownModel`; `BuildTile`, `SettingsTile`, in the module of the
+written on every tile any more is still said. What a page refuses on its own — the owner's block of an engine for a model, the machine's gate
+(#760), an engine the registry lacks — is the page's, a method each (`blocked`, `why`, `ownModel`; `BuildTile`, `SettingsTile`, in the module of the
 class they extend, or the ring of the page's imports would not start: `test_js_boot.py`); the grid decides nothing of it. A search typed into the grid (`typed`) hides the IDs it does not find in place (`wordsAttr`), by the rule the drawing hides them by;
 a tile left with one takes one column, a tile left with none is not there, by the styles alone (launch-engine.css). A star (`star`) is shut while
 its word is on its way, and a shut button lets go of the keyboard: the same star has it back in the drawing after the answer, unless the person has
@@ -2373,7 +2373,7 @@ board does (`HostWords.nameOf`, issue #736). Pinned by `test_js_engine_id_grid.p
 - Owns: its filter and its search, per box.
 - Key exports: `EngineIdGrid`; engine-tile.js `EngineTile`, `BuildTile`, `SettingsTile`; version-order.js `VersionOrder`.
 
-## engines-page.js / engine-id-detail.js / engine-id-versions.js / engine-id-launch-view.js / machine-engines.js / engine-tip.js / engine-id-find.js / engine-edit-window.js / engine-version-window.js / engine-adding.js / engine-installed.js / engine-standing.js / engine-trial-gate.js
+## engines-page.js / engine-id-detail.js / engine-id-versions.js / engine-id-launch-view.js / machine-engines.js / engine-tip.js / engine-id-find.js / engine-edit-window.js / engine-version-window.js / engine-adding.js / engine-installed.js / engine-standing.js / engine-gate.js
 
 `/engines` since issue #760: three blocks from the top — the caravan's incidents (engines-incidents.js), the table «Engine IDs» (engine-ids.js,
 below) and the endings of weights (weight-endings.js, below). The list of engines and the card under the table are gone: what they said of an
@@ -2416,20 +2416,19 @@ engine is in the row of its engine ID, opened.
   `folders(id)` — the versions of an engine, each with its machine, state, error and source. A reading that failed keeps its reason in the words of the page
   (`errorWords`); an answer with no list of machines has no reason to say.
 - `EngineStanding` — `runsAs(node, id)`: what a start of an engine runs as on a machine, for the words of a load that failed (library-lack.js).
-- `TrialGate` (engine-trial-gate.js, issue #223) — what a machine offers a new assembly of an engine, read off the controller's `engineGate`
-  of the board's host (rust `TrialGate`, the one rule): a version whose trial failed is held back, an engine an engine ID names is offered as
-  one of the program's (#721, #760), a package added by link that no ID names waits for a pass, a version never tried is offered — the form's
-  tab says it has no trial run yet, the builder's card says nothing of the trial, as of no engine. The form's runner tabs
-  (`renderRunnerTabs`) and the machine's launch builder (`topology-nodes.js` → `MachineBuild`) ask it, the tab the form is on kept its own;
-  a machine whose gates do not read says so and offers as before.
+- `EngineGate` (engine-gate.js, issues #223 and #760) — which engines a new assembly is not offered, read off the controller's `engineGate` of
+  the board's host (rust `EngineGate`, the one rule, the same on every machine): a package added by link that no engine ID names. No other engine
+  and no version is held back. The form's runner tabs (`renderRunnerTabs`) and the machine's launch builder (`topology-nodes.js` →
+  `MachineBuild`) ask it, the tab the form is on kept its own. In the builder every tile stands on an engine ID, so it shuts one only while the
+  page still shows an ID the caravan no longer has. Where the engine IDs do not read, the form says so and offers everything.
 
 Pinned by `scripts/test_js_engine_ids_table.py` (the table, the search, the tip, the keyboard) and `scripts/test_js_engine_row.py` (the opened row
-and its windows), both over the made-up caravan of the strip's tests, and `scripts/test_js_engine_trial_gate.py`; what an eye and a hand meet is
+and its windows), both over the made-up caravan of the strip's tests, and `scripts/test_js_engine_gate.py`; what an eye and a hand meet is
 `scripts/test_js_engine_rows_chrome.py`, run by hand.
 
 - Owns: `EnginesPage` (the catalogue, who looks); what a person did with the table — the rows they opened, the words of the search — is `EngineIds`'.
 - Key exports: `EnginesPage`, `EngineIdDetail`, `EngineIdVersions`, `EngineIdLaunchView`, `MachineEngines`, `EngineTip`, `EngineIdFind`,
-  `EngineEditWindow`, `EngineVersionWindow`, `EngineAdding`, `EngineInstalled`, `EngineStanding`, `TrialGate`.
+  `EngineEditWindow`, `EngineVersionWindow`, `EngineAdding`, `EngineInstalled`, `EngineStanding`, `EngineGate`.
 
 ## library-folder.js
 
@@ -2913,7 +2912,7 @@ library counts as a model, as any engine since #720; a registry row is never ref
 or its engine cannot be by itself; `unwanted`, that the owner blocked its engine for the model; `blockable`; and `ownModel`, that its engine picks
 its model itself — which is said, and refuses nothing. An ID is refused only by what the controller refuses as well: an engine the registry lacks
 and no line of its ID starts («Launch is not connected»), a line the controller refuses (`OwnLine.why`), the owner's block of the engine for the
-model, the machine's trial gate (#223). While nobody read which engines are blocked no ID may be picked (`unread`): it is no engine's own reason, so
+model, the machine's gate (#223, #760). While nobody read which engines are blocked no ID may be picked (`unread`): it is no engine's own reason, so
 it is said once, over the search. The owner's block is kept by the registry's engines (`domain/runner_presets.rs`): an engine without a row of it
 is never blocked, and its tile's «⋯» offers no block. Pinned by `test_js_machine_build.py` (`section_own_line`; its negative: an ID judged by the
 registry's row alone fails it).
@@ -2943,6 +2942,21 @@ block («Поля сборки» in the window of the build, `#tr-ceilingSlot`, 
   build (rust/crates/rules/src/scope_ceiling.rs). A package whose start line stands alone saves it too: `readConfigForm` and
   `CellConfig.of` read `MEMORY_CEILING_FIELD` on that path (constants.js).
 - Owns: where an input of a tab stands for a given engine. Key exports: `FieldSlots`. Test: scripts/test_js_llama_edit.py, test_js_form.py.
+
+## form-fields.js
+
+Which fields of a build its form shows, by the build's engine (issue #760). A build keeps words in fields its form has no input for: the variables of a
+llama.cpp build, the own words of a build put on an engine whose start line takes none. The window «Удалить старые версии…» of /engines names the field a
+folder's path is typed in and asks a person to take it out, so it says where the form has no such field.
+
+- `FormFields.of(runner)` reads the registry row; `command`, `tabs`, `variables` and `line` say which panels the form shows, and llama-edit.js
+  `applyCellKindUI` puts them away by the same words: the rule is in one place.
+- `shows(field)` tells only the fields a path can be typed in: a typed command with its folder, the variables, the model with the files beside it, the tabs, the
+  fields of a package's own start line. The numbers and the choices of an engine's own panel are not told.
+- Whether a build on the values of its aliases still keeps a field is the controller's to say (`kept` of a place in `GET /api/engine-moves`): it knows the start
+  line of the engine ID. engine-version-need.js `unshown` asks both, and claims nothing of a field where a controller of the release before says neither.
+- Owns: which fields a form shows. Key exports: `FormFields`. Test: scripts/test_js_llama_edit.py (against the markup of static/index.html, for every
+  engine of the catalog), test_js_package_fields.py, test_js_engine_move_windows.py.
 
 ## cell-config.js
 
@@ -4709,7 +4723,7 @@ page just loaded, and a toggle touched for one cell came stated into the next on
   the library holds no architecture for: the board greys what it knows cannot run the file, not what it has not read. A kind a package
   declares — a folder its table of models names, a file of an ending its `formats` declare (`.basalt`) — is the first kind that package
   names (`artifacts`), and only an engine that names that kind runs it: a wildcard has no reader for such a container (issue #440: the
-  page wrote the word `basalt` and three kinds of its own; one table of cases with the program, `contract/model_artifact_kinds.json`).
+  page wrote the word `basalt` and three kinds of its own; its table of cases is `contract/model_artifact_kinds.json`).
   An engine that ignores the shared picker is not judged by the picker's model.
 - `renderCellPreviews(pfx)` draws the controller's launch preview for the selected runner, the Strata draft note and the Loop
   switch of a Qwen4 build (`syncLoopSwitch`). Call it after writing fields the preview reads. `scripts/test_js_cell_previews.py` pins a
@@ -6471,7 +6485,8 @@ A silent job alone leaves the restart buttons for other builds available in the 
   list, and the list keeps room for it (`scroll-padding-top`): a box the keyboard goes back to is not hidden under it.
 - `EngineMoveWindow` — «Move the assemblies of …»: the version (one a build cannot start on stands there with the reason), the builds of older versions, ticked
   but for those a person looks at first — one that loses a setting, one that would be the same as another, one its on-demand group would find no card for
-  (`cardFit` of the preview, said by `OnDemandTalk.missed` as everywhere else), one that cannot go. A setting that begins to act on the new version (`woken`:
+  (`cardFit` of the preview, said by `OnDemandTalk.missed` as everywhere else), one that cannot go. Where the start line of the version writes no setting
+  (`takesSettings` of the preview is false), that is the one reason for all a build loses, said once with their names. A setting that begins to act on the new version (`woken`:
   the old one wrote nothing for it) is said at its build by its name and its value, in a line that warns of nothing: the build loses nothing, and stays ticked.
   What was seen goes with the write; a 409 reads the list again and keeps the ticks of the builds that are what they were. From ten builds on there is a search.
   A box a person set is theirs on whatever version they look at next (`hand`): an emptied one stays empty, a ticked one stands where the same is said of its
@@ -6481,7 +6496,7 @@ A silent job alone leaves the restart buttons for other builds available in the 
   alone ticks. A version that was freed or grew old while the window is open stands without a tick, and a tick goes for good when its row asks more of the person
   (`STATES`): the version is needed, its folder is not whole, builds left it. One with builds, with a running process or named by its folder cannot be ticked,
   and the row says by whom — of a folder named by its path, also where the path is typed (`EngineVersionNeed.PLACES`): a field or a setting of the build, the
-  launch command of the engine ID or the command of a setting. One that builds left and have not started past is left to the person, with a warning. The
+  launch command of the engine ID or the command of a setting. A field that the build's form does not have is said so (`unshown`, form-fields.js). One that builds left and have not started past is left to the person, with a warning. The
   button is the only question.
 - `EngineMovesWords` — a build's name (with its cell where two are called alike), a list of builds, a size, a refusal. A list of words is joined by
   `Listing` (`i18n-data.js`, CLDR) and each word stands in a `<bdi>` (`IsolatedWords`); a word that is a phrase of the page, «dune-8b (the COMMAND field)»,

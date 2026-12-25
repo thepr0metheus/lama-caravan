@@ -14,7 +14,6 @@ pub mod auth;
 pub mod benchmarks;
 pub mod cells;
 pub mod cloud;
-pub mod comments;
 pub mod engine_ids;
 pub mod engine_installs;
 pub mod engine_moves;
@@ -64,7 +63,6 @@ impl AllRoutes {
             runner_presets::RunnerPresetRoutes::ROUTES,
             aliases::AliasRoutes::ROUTES,
             launch_sets::LaunchSetRoutes::ROUTES,
-            comments::CommentRoutes::ROUTES,
             hf::HfRoutes::ROUTES,
             fleet::FleetRoutes::ROUTES,
             engine_ids::EngineIdRoutes::ROUTES,

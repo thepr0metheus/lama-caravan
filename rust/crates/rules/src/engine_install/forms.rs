@@ -1,5 +1,5 @@
-//! The forms a package's pins and words are written in, read once for the package's reader in the controller (`runner::package`), the
-//! trial and the scout's shelf: a commit, a checksum, a pin of one exact version, a step that asks for root, a word that names one folder,
+//! The forms a package's pins and words are written in, read once for the package's reader in the controller (`runner::package`)
+//! and the scout's shelf: a commit, a checksum, a pin of one exact version, a step that asks for root, a word that names one folder,
 //! a release of CUDA or Python. The guard (scripts/check_engine_packages.py) holds the same forms in Python; the
 //! cases of contract/engine_package.json hold the two alike.
 

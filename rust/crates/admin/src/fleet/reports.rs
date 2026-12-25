@@ -1,6 +1,5 @@
 //! What a scout says about its machine, and the machines as the board reads them: the reports.
 
-use super::engine_trials::TrialReports;
 use super::launch_files::LaunchFiles;
 use super::load_failures::LoadFailures;
 use super::machine_models::MachineModels;
@@ -125,7 +124,6 @@ impl<'app> FleetReads<'app> {
         let id = Coerce::text(report.get("id"));
         let rows = ModelList::of(self.app).last();
         let loads = LoadFailures::new(&self.app.runners, rows.as_deref().map(Vec::as_slice), now);
-        let caravan = self.app.running_version();
         // The table is the program's own text: one that does not read is its defect, said with every report it costs a measurement.
         let fields = AssemblyFields::read(&self.app.runners)
             .inspect_err(|error| Log::line(&format!("[runs] {id}: no run measured: {}", error.message)))
@@ -156,8 +154,6 @@ impl<'app> FleetReads<'app> {
             }
             // The memory of the loads reads the versions chosen for the machine and the engines added by link beside the topology.
             loads.follow(doc, &id, &previous, &report);
-            // The verdict of the machine's last trial (#223), kept once, whether or not a page followed the trial.
-            TrialReports::heard(doc, &self.app.runners, (&caravan, now), &id, &report);
             ModelFits::followed(doc, &self.app.runners, &fresh);
             Some(previous)
         });

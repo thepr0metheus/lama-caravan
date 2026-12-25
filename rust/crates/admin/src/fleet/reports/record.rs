@@ -168,7 +168,7 @@ impl HostReport {
     }
 
     /// What the run took to get ready, where its scout measured it (`ready`, issue #301, `RunMeasure`): no word at all from a scout that
-    /// says none, as the trial's job is said (`with_trial`) — the record of every run before keeps the shape it had.
+    /// says none, as a release is said (`with_release`) — the record of every run before keeps the shape it had.
     fn with_ready(mut node: Value, raw: &Value) -> Value {
         if let Some(ready) = RunMeasure::clean(raw.get("ready")) {
             Coerce::put(&mut node, "ready", ready);
@@ -252,10 +252,10 @@ impl HostReport {
     }
 
     /// The report as a record. The engines installed (`installedEngines`, scout 2.56.0, #222) are `null` from a scout that does not say
-    /// them: not knowing what it installed, never "nothing installed". The install job a scout of before 2.80.0 reports (`engineInstall`)
-    /// is kept no more: the caravan installs nothing since #715. The
-    /// trial job and its last verdict (`engineTrial`, 2.61.0, #223), and the homes of before that stand (`homesBefore`, 2.71.0, #422), are
-    /// said only by a scout that says them (`with_trial`, `ReportedHomes::with`).
+    /// them: not knowing what it installed, never "nothing installed". Two jobs an older scout reports are kept no more: of an install
+    /// (`engineInstall`, before 2.80.0) — the caravan installs nothing since #715 — and of a version's trial (`engineTrial`, before
+    /// 2.81.0), for it tries none since #760. The homes of before that stand (`homesBefore`, 2.71.0, #422) are said only by a scout that
+    /// says them (`ReportedHomes::with`).
     pub fn of(payload: &Value, now: i64) -> Result<Value, AppError> {
         let host = payload.get("host").filter(|host| host.is_object());
         let at = |key: &str| host.and_then(|host| host.get(key));
@@ -311,7 +311,7 @@ impl HostReport {
             "modelCache": ModelCacheFacts::clean(payload.get("modelCache")),
             "firstSeen": now, "lastSeen": now,
         });
-        let record = Self::with_temperatures(Self::with_trial(Self::with_release(record, payload), payload), payload);
+        let record = Self::with_temperatures(Self::with_release(record, payload), payload);
         Ok(CardsRead::with(ReportedHomes::with(record, payload), payload))
     }
 
@@ -327,15 +327,6 @@ impl HostReport {
             if let Some(why) = why {
                 fields.insert("temperaturesUnread".to_string(), why);
             }
-        }
-        record
-    }
-
-    /// The trial job a scout says (`engineTrial`, 2.61.0, #223), with its last verdict: no word at all from a scout that says none, as a
-    /// release is not said by a scout that is none — the record of every scout before keeps the shape it had.
-    fn with_trial(mut record: Value, payload: &Value) -> Value {
-        if let (Some(job), Some(fields)) = (payload.get("engineTrial").filter(|said| said.is_object()), record.as_object_mut()) {
-            fields.insert("engineTrial".to_string(), job.clone());
         }
         record
     }
@@ -378,7 +369,6 @@ impl HostReport {
             "llamaBinaryMtime": or_empty("llamaBinaryMtime", json!("")),
             "llamaUpdate": object("llamaUpdate").unwrap_or_else(|| json!({})),
             "installedEngines": list("installedEngines"),
-            "engineTrial": object("engineTrial"),
             "homesBefore": list("homesBefore"),
             "scoutVersion": or_empty("scoutVersion", json!("")),
             "scoutCommit": state.get("scoutCommit"),

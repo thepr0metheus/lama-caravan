@@ -12,6 +12,7 @@ PREAMBLE = r"""
 import "./_js_globals.mjs";
 const le = await import("../static/js/llama-edit.js");
 const { CellConfig } = await import("../static/js/cell-config.js");
+const { FormFields } = await import("../static/js/form-fields.js");
 const { readConfigForm } = await import("../static/js/form.js");
 const { CELL_FORM, submitRemoteLlamaStart } = await import("../static/js/remote-cells.js");
 const { setState, setTopology } = await import("../static/js/state.js");
@@ -70,6 +71,16 @@ PINS = [
     ("no_extra", "await open({ ...row, start: { ...row.start, extra: false } });",
      r'[html().includes(`data-package-field="CTX_SIZE"`), html().includes(`data-package-field="EXTRA_ARGS"`), env()]',
      "[true,false,true]", "без {extra} остаются поля и ENV, EXTRA_ARGS скрыт"),
+    # What the window of /engines asks before it names a field to a person (#760): the fields the form draws, and no other.
+    ("fields_said_as_shown", 'const modelFiles = ["MODEL_FILE", "MMPROJ_FILE", "SPEC_DRAFT_MODEL_FILE"];'
+     ' const drawn = async (start) => { await open({ ...row, modelFiles, start }); const form = FormFields.of(id);'
+     ' return ["CTX_SIZE", "KV_CACHE_DTYPE", "MMPROJ_FILE", "SPEC_DRAFT_MODEL_FILE", "EXTRA_ARGS", "CHAT_TEMPLATE_FILE", "COMMAND", "ENV", "MODEL_FILE"].map((field) => [field,'
+     ' field === "ENV" ? env() : field === "MODEL_FILE" || html().includes(`data-package-field="${field}"`), form.shows(field)]); };',
+     r'await (async () => { const said = [await drawn(row.start), await drawn({ ...row.start, extra: false }), await drawn({ unreadable: "bad start line" })];'
+     r' return [said.flat().filter(([, there, says]) => there !== says), ...said.map((one) => one.filter(([, there]) => there).map(([field]) => field))]; })()',
+     '[[],["CTX_SIZE","KV_CACHE_DTYPE","MMPROJ_FILE","EXTRA_ARGS","ENV","MODEL_FILE"],["CTX_SIZE","KV_CACHE_DTYPE","MMPROJ_FILE","ENV","MODEL_FILE"],["MODEL_FILE"]]',
+     "FormFields говорит о поле пакета то же, что рисует форма: поля строки, свои слова только с {extra}, переменные. negative: строка, которую не прочесть, не рисует "
+     "ни поля; файл, который движок читает, а строка не называет, поля не имеет"),
     ("absent", "await open(null, true);",
      r'[/\[start\]/.test(html()), html().includes("data-package-field"), env()]',
      "[true,false,false]", "сохранённая ячейка без [start] показывает только причину"),

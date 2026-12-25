@@ -33,7 +33,7 @@ impl<'doc> Kept<'doc> {
         Self { doc, groups: OnceCell::new() }
     }
 
-    /// The document itself, for a reader of a fact kept outside the topology: a trial handed to a machine (#361).
+    /// The document itself, for a reader of a fact kept outside the topology: the roles of the aliases, a machine's shown name.
     pub(super) fn doc(&self) -> &'doc Document {
         self.doc
     }

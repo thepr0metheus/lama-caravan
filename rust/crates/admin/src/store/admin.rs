@@ -644,6 +644,36 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), written);
     }
 
+    /// Issues #715 and #760: the installs and the trials of engines' versions and the comments on engines are gone from the caravan, their
+    /// sections are not from its file. The release before reads them again after a rollback, so this one opens a file with them, writes
+    /// it over and leaves each as it stood, a record it could not read among them.
+    #[test]
+    fn the_sections_no_code_reads_any_more_stay_in_the_file_for_the_release_before() {
+        let folder = crate::tests::TestFolder::new("admin-sections-of-before");
+        let path = folder.path.join("admin.json");
+        let record =
+            |state: &str| json!({"verdict": {"engine": "sample", "version": "v1", "state": state, "startedAt": 7}, "keptAt": 9});
+        let of_before = json!({
+            "engineTrials": {"box": {"sample": {"v1": record("passed"), "v0": record("failed"), "odd": "no verdict"}}},
+            "engineTrialsHanded": {"box": {"tag": "sample@v1", "at": 9}},
+            "comments": {"engine": {"sample": [{"id": "a1", "text": "Builds with GCC 14", "at": 5, "pinned": true}]}},
+            "engineInstallers": {"box": "someone"},
+            "engineTrustRequests": [{"engine": "sample", "at": 3}],
+        });
+        let mut before = of_before.clone();
+        before["topology"] = json!({"hosts": {"box": {"id": "box", "name": "Box"}}});
+        std::fs::write(&path, before.to_string()).unwrap();
+        let runners = RunnerRegistry::new(&RunnerDefaults { models_dir: "/m".into(), home: "/h".into() }).unwrap();
+        let on_disk = || serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).unwrap();
+        let store = AdminStore::open(path.clone(), 600, &runners, "20261225-120000");
+        store.saving(|doc| doc["topology"]["hosts"]["box"]["name"] = json!("Bigger box"));
+        assert!(store.save_if_touched(), "the change is written");
+        assert_eq!(on_disk()["topology"]["hosts"]["box"]["name"], "Bigger box");
+        for (section, said) in of_before.as_object().unwrap() {
+            assert_eq!(on_disk()[section], *said, "{section}: as the release before wrote it");
+        }
+    }
+
     #[test]
     fn the_file_before_the_cells_move_is_kept_beside_it_once() {
         let folder = crate::tests::TestFolder::new("admin-before-cell-ids");

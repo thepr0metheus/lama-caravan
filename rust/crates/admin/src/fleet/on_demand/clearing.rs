@@ -3,7 +3,7 @@
 //! heard `onDemandCardsHeld` until the machine's next report, and a switch refused for another reason came after the assembly was stopped.
 //!
 //! A stop is the one step that is not taken back. So whatever would keep the group off once that assembly stops — another one on the
-//! card, a trial of an engine — is refused before it, and nothing is stopped for nothing; the switch is written after it by the same rule
+//! card — is refused before it, and nothing is stopped for nothing; the switch is written after it by the same rule
 //! (`GroupRules::cards_clear_but`), under the document's lock, with the machine's record read again at the stop (`ScoutStart::stop`). The
 //! caravan still never stops an assembly outside a group by itself for a group that is off (#333): this stop is the operator's, named by
 //! the request, as the board's Stop is — its answers are cut as the board's are.

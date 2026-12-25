@@ -12,6 +12,7 @@
 //! the old path in a text is refused, and says the build (`ModelGc::left_behind`).
 
 use super::*;
+use crate::domain::aliases::ServiceFields;
 use crate::domain::build_fields::Field;
 use crate::domain::engine_ids::EngineIds;
 use crate::models::walk::RelPath;
@@ -52,8 +53,9 @@ impl Sought {
 /// Where a text of a start is typed: what a person opens to take a path out of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TextPlace<'doc> {
-    /// A field of the build, by the name its form writes.
-    Field(&'doc str),
+    /// A field of the build, by the name its form writes. `kept`: whether a build on its engine ID keeps the field beside its values (`ServiceFields`); the
+    /// form shows no other. Where builds start from their fields it is so of every field.
+    Field { name: &'doc str, kept: bool },
     /// The value the build gives an alias, by the alias's name.
     Value(&'doc str),
     /// The command of an alias on the engine ID, by the alias's name.
@@ -63,21 +65,20 @@ pub(crate) enum TextPlace<'doc> {
 }
 
 impl<'doc> TextPlace<'doc> {
-    /// The place as a page says it in its own words: `{kind, name}`, no name for the start line.
+    /// The place as a page says it in its own words: `{kind, name}`, no name for the start line, and `kept` of a field.
     pub(crate) fn json(self) -> Value {
-        let kind = match self {
-            Self::Field(_) => "field",
-            Self::Value(_) => "value",
-            Self::Command(_) => "command",
-            Self::Line => "line",
-        };
-        json!({"kind": kind, "name": self.name()})
+        match self {
+            Self::Field { name, kept } => json!({"kind": "field", "name": name, "kept": kept}),
+            Self::Value(name) => json!({"kind": "value", "name": name}),
+            Self::Command(name) => json!({"kind": "command", "name": name}),
+            Self::Line => json!({"kind": "line", "name": null}),
+        }
     }
 
     /// What it is called.
     pub(crate) fn name(self) -> Option<&'doc str> {
         match self {
-            Self::Field(name) | Self::Value(name) | Self::Command(name) => Some(name),
+            Self::Field { name, .. } | Self::Value(name) | Self::Command(name) => Some(name),
             Self::Line => None,
         }
     }
@@ -292,10 +293,15 @@ impl ModelGc<'_> {
     pub(crate) fn said<'doc>(&self, doc: &'doc Document, slot: &'doc Value) -> StartTexts<'doc> {
         let config = slot.get("config").unwrap_or(&Value::Null);
         // absent-ok: a build whose engine ID is gone has no line of its engine's to read; it does not start.
-        let row = EngineIds::slot_target(doc, &self.app.runners, slot).ok().and_then(|(_, _, row)| row);
+        let target = EngineIds::slot_target(doc, &self.app.runners, slot).ok();
+        // An engine with no engine ID has nobody to say which fields its builds keep: their form shows every one.
+        let kept =
+            target.as_ref().and_then(|(engine, _, row)| ServiceFields::on(Some(row.as_ref()?), self.app.runners.get(engine)));
+        let row = target.and_then(|(_, _, row)| row);
+        let place = |name: &'doc str| TextPlace::Field { name, kept: kept.as_ref().is_none_or(|kept| kept.contains(&name)) };
         let (mut own, mut on_id, mut elsewhere) = (Vec::new(), Vec::new(), Vec::new());
         for field in BuildTexts::FIELDS {
-            own.extend(Self::strings(field.in_value(config)).into_iter().map(|text| (TextPlace::Field(field.name()), text)));
+            own.extend(Self::strings(field.in_value(config)).into_iter().map(|text| (place(field.name()), text)));
         }
         for (id, value) in slot.get("values").and_then(Value::as_object).into_iter().flatten() {
             let alias = doc.get("paramEntries").and_then(|aliases| aliases.get(id));
@@ -319,10 +325,10 @@ impl ModelGc<'_> {
         let from_a_root = |text: &&str| text.trim_start().starts_with(['/', '~', '$']);
         // The slot's own word for its model, which a start reads before the field's (`CellOps::scout_start_body`).
         let model_word = slot.get("model").and_then(Value::as_str).filter(from_a_root);
-        own.extend(model_word.map(|text| (TextPlace::Field(Field::MODEL_FILE.name()), text)));
+        own.extend(model_word.map(|text| (place(Field::MODEL_FILE.name()), text)));
         for (field, said) in config.as_object().into_iter().flatten() {
             let of_a_model = files.contains(&field.as_str()) || model == Some(field.as_str());
-            let text = said.as_str().filter(from_a_root).map(|text| (TextPlace::Field(field), text));
+            let text = said.as_str().filter(from_a_root).map(|text| (place(field), text));
             if of_a_model { &mut own } else { &mut beside }.extend(text);
         }
         on_id.extend(row.and_then(|row| row.launch).map(|launch| (TextPlace::Line, Cow::Owned(launch.command))));

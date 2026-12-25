@@ -22,7 +22,7 @@ struct Shelved {
 type HeldFile = (&'static str, &'static str, &'static [u8]);
 
 /// A package's table of models (`models.table`, #437), read when its row is: the file as its folder holds it, which the import of a set
-/// reads (`Runner::weights_table`), and the table it says (`rules::model_table`), which the library, a start and a trial read. A runner
+/// reads (`Runner::weights_table`), and the table it says (`rules::model_table`), which the library and a start read. A runner
 /// of the program may read one beside its package's row the same way (`PackageShelf::held_table`, #529).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TableAsset {

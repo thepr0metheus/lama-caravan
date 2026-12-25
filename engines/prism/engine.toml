@@ -57,7 +57,7 @@ version = "prism-b10743-adfffbe"
 # prism-b12232-f702476 of 2026-11-26, the newest release, offered on /engines beside the pin (#306): fifteen releases came between, the
 # fork following llama.cpp to its build 12232. Its archive of the same platform unpacks into one top folder, llama-prism-b12232-f702476,
 # of the same layout (its server and its ggml), so the step below serves it. Its SHA-256 is GitHub's digest of the release asset. No
-# machine of the caravan ran it yet, and its trial (#223) is the first word on it: the pin stays prism-b10743-adfffbe.
+# machine of the caravan ran it yet: the pin stays prism-b10743-adfffbe.
 [[newer]]
 version = "prism-b12232-f702476"
 date = 2026-11-26

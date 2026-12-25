@@ -1,6 +1,9 @@
 {
- "say": "Формат пакета движка (docs/engine-packages.md): поля, их вид и шаг эпика #220, который их читает. По этой таблице проверяют пакет и программа (rust/crates/admin/src/domain/runner/package/), и гвард scripts/check_engine_packages.py. Случаи внизу держат обоих одинаковыми: случай слоя schema отказывают оба, слоя program — только программа (правило /params, строка запуска, установка), а гвард такой пакет пропускает.",
+ "say": "Формат пакета движка (docs/engine-packages.md): поля, их вид и шаг эпика #220, который их читает. По этой таблице проверяют пакет и программа (rust/crates/admin/src/domain/runner/package/), и гвард scripts/check_engine_packages.py. Случаи внизу держат обоих одинаковыми: случай слоя schema отказывают оба, слоя program — только программа (правило /params, строка запуска, установка), а гвард такой пакет пропускает. `skipped` — разделы, которые формат больше не знает, а сохранённый пакет ещё может говорить: оба читателя пропускают такой раздел, что бы в нём ни стояло, и ничего из него не берут.",
  "format": 1,
+ "skipped": [
+  "trial"
+ ],
  "fields": [
   {
    "name": "format",
@@ -914,30 +917,6 @@
    ]
   },
   {
-   "name": "trial",
-   "type": "table",
-   "fields": [
-    {
-     "name": "context_field",
-     "type": "config-field",
-     "required": true,
-     "step": "#651",
-     "choices": [
-      "CTX_SIZE"
-     ]
-    },
-    {
-     "name": "parallel_field",
-     "type": "config-field",
-     "required": true,
-     "step": "#651",
-     "choices": [
-      "PARALLEL"
-     ]
-    }
-   ]
-  },
-  {
    "name": "start",
    "type": "table",
    "excludes": [
@@ -1212,49 +1191,51 @@
    "layer": "schema"
   },
   {
-   "say": "linked trial rejects missing parallel",
+   "say": "a section the format skips: a package that says it whole, as before, reads",
    "id": "sample",
-   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\n[start]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n",
-   "refused": {
-    "at": "trial.parallel_field",
-    "why": "required"
-   },
-   "layer": "schema"
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\nparallel_field = \"PARALLEL\"\n[start]\nfields = [\"CTX_SIZE\", \"PARALLEL\"]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n",
+   "reads": true
   },
   {
-   "say": "linked trial rejects same field",
+   "say": "a section the format skips: half of what it once said is no refusal",
    "id": "sample",
-   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\nparallel_field = \"CTX_SIZE\"\n[start]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n",
-   "refused": {
-    "at": "trial.parallel_field",
-    "why": "choice"
-   },
-   "layer": "schema"
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\n[start]\nfields = [\"CTX_SIZE\", \"PARALLEL\"]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n",
+   "reads": true
   },
   {
-   "say": "linked trial rejects port",
+   "say": "a section the format skips: one field said twice, or one it never took, is no refusal",
    "id": "sample",
-   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"PORT\"\nparallel_field = \"PARALLEL\"\n[start]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n",
-   "refused": {
-    "at": "trial.context_field",
-    "why": "choice"
-   },
-   "layer": "schema"
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"MODEL_FILE\"\nparallel_field = \"MODEL_FILE\"\n[start]\nfields = [\"CTX_SIZE\", \"PARALLEL\"]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n",
+   "reads": true
   },
   {
-   "say": "linked trial rejects model",
+   "say": "a section the format skips: a field no start line takes is no refusal",
    "id": "sample",
-   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"MODEL_FILE\"\nparallel_field = \"PARALLEL\"\n[start]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n",
-   "refused": {
-    "at": "trial.context_field",
-    "why": "choice"
-   },
-   "layer": "schema"
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\nparallel_field = \"PARALLEL\"\n[start]\nfields = [\"CTX_SIZE\"]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n",
+   "reads": true
   },
   {
-   "say": "linked trial rejects twice",
+   "say": "a section the format skips: beside a start line of alias commands it is no refusal",
    "id": "sample",
-   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\nparallel_field = \"PARALLEL\"\n[start]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n[trial]\n",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\nparallel_field = \"PARALLEL\"\n[start]\ncommand = \"serve {commands} --port {port}\"\n",
+   "reads": true
+  },
+  {
+   "say": "a section the format skips: empty, it is no refusal",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\n[start]\nfields = [\"CTX_SIZE\", \"PARALLEL\"]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n",
+   "reads": true
+  },
+  {
+   "say": "a section the format skips: no table at all, it is no refusal",
+   "id": "sample",
+   "toml": "format = 1\ntrial = \"none\"\n[engine]\nid = \"sample\"\n",
+   "reads": true
+  },
+  {
+   "say": "a section the format skips is still written once: the file is no TOML otherwise",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\nparallel_field = \"PARALLEL\"\n[start]\nfields = [\"CTX_SIZE\", \"PARALLEL\"]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n[trial]\n",
    "refused": {
     "at": "",
     "why": "toml"
@@ -1262,32 +1243,12 @@
    "layer": "schema"
   },
   {
-   "say": "linked trial rejects absent",
+   "say": "a section the format never knew is refused, named, as before",
    "id": "sample",
-   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\nparallel_field = \"PARALLEL\"\n[start]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trials]\ncontext_field = \"CTX_SIZE\"\n[start]\nfields = [\"CTX_SIZE\", \"PARALLEL\"]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n",
    "refused": {
-    "at": "trial.parallel_field",
-    "why": "start"
-   },
-   "layer": "schema"
-  },
-  {
-   "say": "linked trial rejects conditional",
-   "id": "sample",
-   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\nparallel_field = \"PARALLEL\"\n[start]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\nunless = [\"1\"]\n",
-   "refused": {
-    "at": "trial.parallel_field",
-    "why": "start"
-   },
-   "layer": "schema"
-  },
-  {
-   "say": "linked trial rejects commands",
-   "id": "sample",
-   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\nparallel_field = \"PARALLEL\"\n[start]\ncommand = \"serve {commands} --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n",
-   "refused": {
-    "at": "trial",
-    "why": "start"
+    "at": "trials",
+    "why": "unknown"
    },
    "layer": "schema"
   },

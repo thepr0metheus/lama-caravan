@@ -202,12 +202,9 @@ impl BuildValues {
         };
         alias.template.check_input(&scalar, choices).map_err(|mut error| {
             error.message = format!("{} ({id}): {error}", alias.name);
-            if matches!(value, BuildValue::Placed(_)) {
-                if let Some(said) = &mut error.said {
-                    said.params.insert("inputAlias".to_string(), alias.name.clone());
-                }
-            } else {
-                error.said = None;
+            // A page says the refusal in its reader's words, and the alias by its name before them (static/js/i18n.js `errorWords`).
+            if let Some(said) = &mut error.said {
+                said.params.insert("inputAlias".to_string(), alias.name.clone());
             }
             error
         })

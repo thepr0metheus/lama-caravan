@@ -174,7 +174,7 @@ Everything the browser needs to know about a runner it reads from the registry (
 `state.runners`): the words (`labelKey`, `benefitsKey`, `minusKey`, `needsKey`), the model kinds (`artifacts`,
 `stArchs`, `ggufArchs`), the devices (`gpuOnly`, and `oneCard` for a server that runs on one card: on a machine with two cards the form then asks which one;
 `autoDevice` for one that picks its device itself while nothing pins it: the form offers an "auto" tile; `cpuOnly` for one that
-computes on the processor alone, `devices.cpu_only` of its package (#414): its trial runs there, and the page reads the word in #416),
+computes on the processor alone, `devices.cpu_only` of its package (#414, #416)),
 the VRAM figure (`vramPlan`), the launcher and its arguments
 (`launcher`, `launcherArgs`, `folderRule`), and the companion files the runner finds beside its model itself
 (`ownCompanions`, the row's `own_companions`: what its `complete` fills at a save — the form keeps the cell's files
@@ -188,7 +188,7 @@ needs free there, the field of the meaning `vram-reserve` adds what the engine l
 leaves free by itself (#410). For an engine that takes a share of each card at its start whatever its model (vLLM), set
 `rule = "share"` and `share`, the share a start takes where the field of the meaning `gpu-memory` says none (#411). Use `who` and
 `why` for the words in a refusal. For RAM, use `nothing`, `resident`, `free-less` with `ram_reserve_mib`, or `offload`: the GiB the field
-of the meaning `cpu-offload` says stay in memory, of each card the field of `tensor-parallel` counts (#411). The start, trial and
+of the meaning `cpu-offload` says stay in memory, of each card the field of `tensor-parallel` counts (#411). The start and the
 browser read the registry row. A package with
 `cell.llama_config = true` gets the GGUF rule from that field. An engine whose cards a field of its own names (Strata · DeepSeek's
 `STRATA_DEVICES`) says `devices.cards_by = "visible-gpus"` and `devices.cards_field`: the registry row then says where its start lands
