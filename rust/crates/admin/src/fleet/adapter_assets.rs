@@ -4,11 +4,13 @@
 //! placeholder expansion (`{home}`, `{adapter}`, `{model}`, `{host}`, `{port}`, `{name}`, `{extra}`, `{commands}`),
 //! and `shellLine` assembly in one cohesive place.
 
+mod filled_line;
+
 use crate::app::App;
 use crate::config::args::LlamaArgs;
 use crate::config::shell::ShellSplit;
 use crate::config::shown::ShownLine;
-use crate::domain::aliases::{AliasLine, BuildValues, CaravanValues, OwnPlace, ServicePart, ZeroWindow};
+use crate::domain::aliases::{AliasLine, BuildValues, CaravanValues, LineSource, LineUnit, OwnPlace, ServicePart, ZeroWindow};
 use crate::domain::build_fields::{BuildFields, Field};
 use crate::domain::engine_choices::{EnginePins, EngineUse};
 use crate::domain::engine_ids::{
@@ -20,9 +22,23 @@ use crate::domain::runner::MODELS_ROOT;
 use crate::fleet::build_line::BuildLine;
 use crate::fleet::launch::LaunchScript;
 use crate::fleet::start::ScoutStart;
+use filled_line::FilledLine;
 use rules::{AppError, CellDoor, Coerce, CudaCards, EngineHome, EnvField, ShellWord};
 use serde_json::{Map, Value, json};
+
 use std::path::Path;
+
+/// What the line block shows of an engine ID's own line (`/api/llama-command-preview`, #721): its words, and of each whose it is. The words of
+/// `{commands}` are the settings', each named by its alias, the words of `{extra}` the operator's, every other one the line's (#772).
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnLinePreview {
+    /// The words with the variables before them, and their display spelling.
+    pub line: ShownLine,
+    /// The source of each word (`LineSource::word`).
+    pub sources: Vec<&'static str>,
+    /// The ID of the alias whose command said each word, none for any other word (`LineSource::alias`).
+    pub aliases: Vec<Option<String>>,
+}
 
 /// Adapter asset delivery and launch assembly for an `App`.
 pub struct AdapterAssets<'app> {
@@ -36,6 +52,27 @@ impl<'app> AdapterAssets<'app> {
     pub const ADAPTER_ROOT_REL: &'static str = "caravan-adapters";
     /// Refusal message returned before contacting the scout when an adapter lacks review (`LineRefusal::UNREVIEWED`).
     pub const UNREVIEWED_MSG: &'static str = LineRefusal::UNREVIEWED;
+    /// A mask would hide or renumber a card named by the model, draft or tensor placement.
+    fn names_cards(command: &str) -> bool {
+        let words = ShellSplit::words(command);
+        words.iter().enumerate().any(|(index, word)| {
+            let (flag, joined) = word.split_once('=').map_or((word.as_str(), None), |(key, value)| (key, Some(value)));
+            let value = joined.or_else(|| words.get(index + 1).map(String::as_str));
+            match flag {
+                "--device" | "-dev" | "--cards" => true,
+                "--main-gpu" | "-mg" => value.is_some_and(|v| v.parse::<u32>().is_ok()),
+                "--device-draft" | "-devd" | "--spec-draft-device" | "-mmdev" | "--mmproj-device" => {
+                    value.is_some_and(|v| v.split(',').any(|name| CudaCards::named_boards(name).is_some()))
+                }
+                "-ot" | "--override-tensor" | "-otd" | "--override-tensor-draft" | "--spec-draft-override-tensor" => value
+                    .is_some_and(|v| {
+                        v.split(',')
+                            .any(|pair| pair.split_once('=').is_some_and(|(_, buffer)| CudaCards::named_boards(buffer).is_some()))
+                    }),
+                _ => false,
+            }
+        })
+    }
 
     /// Adapter assets bound to `app`.
     pub fn of(app: &'app App) -> Self {
@@ -126,25 +163,33 @@ impl<'app> AdapterAssets<'app> {
 
     /// What the line block shows of a start of `row`'s own line (`/api/llama-command-preview`, #721): the line as the start expands it for
     /// request `body` and build `config` (`build_start`) — the variables it exports, the engine's among them (`engine_env`, #762), then its
-    /// command —, with the version folder the start resolves on the machine `body` names (`engine_home`). Its refusals are the start's
-    /// (`LineRefusal`, `{home}` unresolved); a line that names `{model}` of a build with no model yet shows no words, as the line of a
-    /// build's fields shows none then.
-    pub fn preview(&self, row: &EngineIdRow, body: &Value, config: &BuildFields) -> Result<ShownLine, AppError> {
+    /// command —, with the version folder the start resolves on the machine `body` names (`engine_home`), and whose each word is
+    /// (`FilledLine::sourced`). Its refusals are the start's (`LineRefusal`, `{home}` unresolved); a line that names `{model}` of a build with
+    /// no model yet shows no words, as the line of a build's fields shows none then.
+    pub fn preview(&self, row: &EngineIdRow, body: &Value, config: &BuildFields) -> Result<OwnLinePreview, AppError> {
         let Some(launch) = row.launch.as_ref() else {
             return Err(AppError::with_status("engine id has no custom launch", 500));
         };
         let model = self.app.runners.for_config(config).model_ref(config);
         if launch.uses_model() && model.is_empty() {
-            return Ok(ShownLine::joined(Vec::new()));
+            return Ok(OwnLinePreview { line: ShownLine::joined(Vec::new()), sources: Vec::new(), aliases: Vec::new() });
         }
         let host = ScoutStart::of(self.app).host_record(body);
         let home = self.engine_home(row, &host, &Coerce::text(body.get("hostId")))?;
-        let (command, _, env) = self.build_start(row, launch, body, config, &model, home.as_deref())?;
+        let (filled, env) = self.filled(row, launch, body, config, &model, home.as_deref())?;
         let mut tokens: Vec<String> = env.iter().map(|(name, value)| format!("{name}={}", Coerce::text(Some(value)))).collect();
-        tokens.extend(LaunchScript::env_words(&Self::engine_env(config)));
+        tokens.extend(LaunchScript::env_words(&self.engine_env(&filled.text, config)));
         let before = tokens.len();
-        tokens.extend(ShellSplit::split(&command).map_err(AppError::new)?);
-        Ok(ShownLine::shell(tokens, before, command, false))
+        let mut sources = vec![LineSource::Service; before];
+        for (word, source) in filled.sourced()? {
+            tokens.push(word);
+            sources.push(source);
+        }
+        Ok(OwnLinePreview {
+            line: ShownLine::shell(tokens, before, filled.text, false),
+            sources: sources.iter().map(LineSource::word).collect(),
+            aliases: sources.iter().map(|source| source.alias().map(str::to_string)).collect(),
+        })
     }
 
     /// Relative path `~/caravan-adapters/<engineId>` for `CARAVAN_ADAPTER_DIR`.
@@ -162,6 +207,21 @@ impl<'app> AdapterAssets<'app> {
         model_path: &str,
         home: Option<&str>,
     ) -> Result<(String, String, Map<String, Value>), AppError> {
+        let (filled, env) = self.filled(row, launch, body, config, model_path, home)?;
+        let shell_line = self.shell_line(&filled.text, config, home, launch.adapter.is_some().then_some(&row.number));
+        Ok((filled.text, shell_line, env))
+    }
+
+    /// The line of `launch` with its placeholders filled, and the variables of its folders: what the start runs and the line block shows.
+    fn filled(
+        &self,
+        row: &EngineIdRow,
+        launch: &EngineIdLaunch,
+        body: &Value,
+        config: &BuildFields,
+        model_path: &str,
+        home: Option<&str>,
+    ) -> Result<(FilledLine, Map<String, Value>), AppError> {
         if launch.uses_home() && home.is_none() {
             return Err(AppError::with_status(
                 format!("launch command of {} uses {{home}}, but no version folder is resolved", row.number),
@@ -171,17 +231,15 @@ impl<'app> AdapterAssets<'app> {
         if let Some(refusal) = launch.refusal() {
             return Err(refusal.error(&row.number));
         }
-        let command = self.expand_command(row, launch, body, config, model_path)?;
-        let adapter_dir = Self::adapter_dir_word(&row.number);
+        let filled = self.expand_command(row, launch, body, config, model_path)?;
         let mut env = Map::new();
         if let Some(home_path) = home {
             env.insert(EngineHome::ENV.to_string(), json!(home_path));
         }
         if launch.adapter.is_some() || launch.uses_adapter() {
-            env.insert(Self::ADAPTER_ENV.to_string(), json!(adapter_dir));
+            env.insert(Self::ADAPTER_ENV.to_string(), json!(Self::adapter_dir_word(&row.number)));
         }
-        let shell_line = Self::shell_line(&command, config, home, launch.adapter.is_some().then_some(&row.number));
-        Ok((command, shell_line, env))
+        Ok((filled, env))
     }
 
     fn expand_command(
@@ -191,22 +249,22 @@ impl<'app> AdapterAssets<'app> {
         body: &Value,
         config: &BuildFields,
         model_path: &str,
-    ) -> Result<String, AppError> {
+    ) -> Result<FilledLine, AppError> {
         let model_word = if launch.uses_model() { Self::model_word(model_path)? } else { String::new() };
         let name_word = Self::name_word(body, config);
-        let extra_word = Self::extra_word(config)?;
-        let commands_word = if launch.uses_commands() { self.commands_word(row, body, config)? } else { String::new() };
-        let mut out = String::with_capacity(launch.command.len() + 64);
+        let extra = Self::extra_words(config)?;
+        let commands = if launch.uses_commands() { self.commands(row, body, config)? } else { Vec::new() };
+        let mut out = FilledLine::default();
         let mut rest = launch.command.as_str();
         while !rest.is_empty() {
             if let Some(after) = rest.strip_prefix("${") {
                 if let Some((var, tail)) = after.split_once('}') {
-                    out.push_str("${");
-                    out.push_str(var);
-                    out.push('}');
+                    out.put("${");
+                    out.put(var);
+                    out.put("}");
                     rest = tail;
                 } else {
-                    out.push_str(rest);
+                    out.put(rest);
                     break;
                 }
                 continue;
@@ -214,28 +272,26 @@ impl<'app> AdapterAssets<'app> {
             if let Some(after) = rest.strip_prefix('{')
                 && let Some((key, tail)) = after.split_once('}')
             {
-                let piece = match key {
-                    "home" => "\"$CARAVAN_ENGINE_HOME\"",
-                    "adapter" => "\"$CARAVAN_ADAPTER_DIR\"",
-                    "port" => "\"$PORT\"",
-                    "host" => CellDoor::LISTEN,
-                    "model" => model_word.as_str(),
-                    "name" => name_word.as_str(),
-                    "extra" => extra_word.as_str(),
-                    "commands" => commands_word.as_str(),
-                    _ => "",
-                };
-                out.push_str(piece);
+                match key {
+                    "home" => out.put("\"$CARAVAN_ENGINE_HOME\""),
+                    "adapter" => out.put("\"$CARAVAN_ADAPTER_DIR\""),
+                    "port" => out.put("\"$PORT\""),
+                    "host" => out.put(CellDoor::LISTEN),
+                    "model" => out.put(&model_word),
+                    "name" => out.put(&name_word),
+                    "extra" => out.put_words(&extra),
+                    "commands" => out.put_words(&commands),
+                    _ => {}
+                }
                 rest = tail;
                 continue;
             }
-            let mut chars = rest.chars();
-            if let Some(ch) = chars.next() {
-                out.push(ch);
-            }
-            rest = chars.as_str();
+            let end = rest.char_indices().nth(1).map_or(rest.len(), |(at, _)| at);
+            let (letter, tail) = rest.split_at(end);
+            out.put(letter);
+            rest = tail;
         }
-        Ok(Coerce::strip(&out).to_string())
+        Ok(out.stripped())
     }
 
     fn model_word(model_path: &str) -> Result<String, AppError> {
@@ -266,33 +322,39 @@ impl<'app> AdapterAssets<'app> {
         if chosen.is_empty() { String::new() } else { ShellWord::quote(&chosen) }
     }
 
-    fn extra_word(config: &BuildFields) -> Result<String, AppError> {
+    /// The operator's own words, `{extra}` of a line.
+    fn extra_words(config: &BuildFields) -> Result<Vec<LineUnit>, AppError> {
         let words = ShellSplit::split(&config.word(Field::EXTRA_ARGS)).map_err(AppError::new)?;
-        Ok(words.iter().map(|w| ShellWord::quote(w)).collect::<Vec<_>>().join(" "))
+        Ok(vec![LineUnit::of(LineSource::Own, words)])
     }
 
-    fn commands_word(&self, row: &EngineIdRow, body: &Value, config: &BuildFields) -> Result<String, AppError> {
+    /// The commands of the build's settings, `{commands}` of a line: each with its alias.
+    fn commands(&self, row: &EngineIdRow, body: &Value, config: &BuildFields) -> Result<Vec<LineUnit>, AppError> {
         let Some(values) = BuildValues::stored(body)? else {
-            return Ok(String::new());
+            return Ok(Vec::new());
         };
         let aliases = BuildLine::of(self.app).aliases()?;
         let caravan = CaravanValues::of(config, ZeroWindow::Model(None), false);
         let service = ServicePart { head: Vec::new(), tail: Vec::new(), own: OwnPlace::Last(None) };
         let words = AliasLine::new(&aliases.records, &row.number, &values, &caravan).words(&service, &[])?;
-        let quoted: Vec<String> = words.argv().iter().map(|w| ShellWord::quote(w)).collect();
-        Ok(quoted.join(" "))
+        Ok(words.units().to_vec())
     }
 
-    /// The variables of the engine a line starts, in their order: the numbering of the cards every engine is given (`CudaCards::order`), then
-    /// the build's own `ENV`, which stands later and wins. Of its runner's environment (`Runner::launch_env`) nothing more: the line is the
-    /// ID's own, and which cards its engine sees and where its libraries lie are the line's to say, and the `ENV`'s.
-    fn engine_env(config: &BuildFields) -> Vec<(String, String)> {
-        let mut env = vec![CudaCards::order()];
+    /// The variables of the engine a line starts, in their order: those that put it on the cards of the build's settings (`Runner::cards_env`),
+    /// then the build's own `ENV`, which stands later and wins. A `command` that names its cards itself (`names_cards`) counts the cards of the
+    /// machine, and a mask would take away the one it names: it is given the numbering alone. Of its runner's environment
+    /// (`Runner::launch_env`) nothing more: where its libraries lie is the line's to say, and the `ENV`'s.
+    fn engine_env(&self, command: &str, config: &BuildFields) -> Vec<(String, String)> {
+        let mut env = if Self::names_cards(command) {
+            vec![CudaCards::order()]
+        } else {
+            self.app.runners.for_config(config).cards_env(config)
+        };
         env.extend(EnvField::pairs(config.get(Field::ENV)));
         env
     }
 
-    fn shell_line(command: &str, config: &BuildFields, home: Option<&str>, adapter_id: Option<&str>) -> String {
+    fn shell_line(&self, command: &str, config: &BuildFields, home: Option<&str>, adapter_id: Option<&str>) -> String {
         let mut parts = vec!["set -euo pipefail".to_string(), format!("export PORT={}", LlamaArgs::LEASED_PORT)];
         let models_dir = LaunchScript::shell_path_value(&Coerce::text(config.get(Field::LLAMA_MODELS_DIR)));
         if !models_dir.is_empty() {
@@ -306,7 +368,7 @@ impl<'app> AdapterAssets<'app> {
             let escaped = LaunchScript::shell_path_value(&Self::adapter_dir_word(id));
             parts.push(format!("export {}=\"${{{}:-{escaped}}}\"", Self::ADAPTER_ENV, Self::ADAPTER_ENV));
         }
-        parts.extend(LaunchScript::export_lines(&Self::engine_env(config)));
+        parts.extend(LaunchScript::export_lines(&self.engine_env(command, config)));
         let workdir = LaunchScript::shell_path_value(&Coerce::text(config.get(Field::WORKDIR)));
         if !workdir.is_empty() {
             parts.push(format!("cd \"{workdir}\""));

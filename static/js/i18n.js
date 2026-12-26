@@ -35,6 +35,8 @@ export function errorWords(error) {
   const asItCame = () => String(error?.message ?? said?.error ?? error);
   if (!said || !hasKey(lang, said.key)) return asItCame();
   const params = { ...AliasRoles.namedIn(said.params, t) };
+  // The controller sends refusal parameters as strings. A plural needs a number.
+  if (said.key === "bvTextLength" && /^[0-9]+$/.test(params.n)) params.n = Number(params.n);
   if (said.key === CopyReasons.FOLDER_KEEPS) {
     params.why = CopyReasons.said(said.params, t);
     // The machine names its models for a reason this page has no sentence for: they stand in the machine's own.

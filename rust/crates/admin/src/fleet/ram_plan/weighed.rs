@@ -53,6 +53,13 @@ impl CellRamPlan {
         })
     }
 
+    pub(super) fn partial_estimate(row: &RunnerRow, need: &MemoryNeed, header: &Value) -> bool {
+        (!need.measured() && Self::basalt_weighs(row))
+            || (row.llama_config
+                && header.get("expertPrefixBytes").is_some_and(Value::is_null)
+                && header.get("expertCount").and_then(Value::as_u64) != Some(0))
+    }
+
     /// A partial measurement can prove a shortfall, never a fit.
     pub(super) fn advice_fit(bound: &rules::ScopeBound, need: &MemoryNeed, partial: bool) -> Value {
         let fit = Self::need_vs_bound(bound, Some(need));
@@ -79,18 +86,24 @@ impl CellRamPlan {
             let Some(part) = aliases.roles.holder(role).and_then(|a| a.part.as_ref()) else { continue };
             let bytes = index.as_ref().and_then(|i| i.union(&[part]).get("bytes").and_then(Value::as_u64));
             rules::PartSizes::set(&mut meta, role, bytes);
-            if role == AliasRole::ExpertLayersInRam
-                && let Some(cfg) = config
-                && let Some(limit) = crate::domain::runner::LlamaLayers::of(
-                    cfg,
-                    &BuildRoles::of(app.runners.for_config(cfg).row(), cfg).words(),
-                    &meta,
-                )
-                .prefix()
-                && meta.get("blockCount").and_then(Value::as_u64).is_some()
-            {
-                let size = index.as_ref().and_then(|i| i.selection(&[(part, Some(limit))]).get("bytes").and_then(Value::as_u64));
+            let Some(cfg) = config.filter(|_| role == AliasRole::ExpertLayersInRam) else { continue };
+            let layers = crate::domain::runner::LlamaLayers::of(
+                cfg,
+                &BuildRoles::of(app.runners.for_config(cfg).row(), cfg).words(),
+                &meta,
+            );
+            if layers.selects() && (layers.prefix().is_none() || meta.get("blockCount").and_then(Value::as_u64).is_some()) {
+                let selected = |layers: &crate::domain::runner::LlamaLayers| {
+                    index.as_ref()?.selection(&[(part, Some(layers))]).get("bytes").and_then(Value::as_u64)
+                };
+                let size = selected(&layers);
                 Coerce::put(&mut meta, "expertPrefixBytes", json!(size));
+                if size.is_none() && bytes.is_some() {
+                    let budget = layers.for_reserve();
+                    if budget.selects() {
+                        Coerce::put(&mut meta, "expertReserveBytes", json!(selected(&budget)));
+                    }
+                }
             }
         }
         meta

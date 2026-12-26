@@ -3,7 +3,7 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Slices<'a> {
-    parts: Vec<(&'a AliasPart, Option<u32>)>,
+    parts: Vec<(&'a AliasPart, Option<&'a LlamaLayers>)>,
     total: u64,
     disk: serde_json::Map<String, Value>,
 }
@@ -26,7 +26,12 @@ impl<'a> Slices<'a> {
         bytes
     }
 
-    pub(super) fn insert(&mut self, index: Option<&PartIndex>, part: &'a AliasPart, limit: Option<u32>) -> Option<u64> {
+    pub(super) fn insert(
+        &mut self,
+        index: Option<&PartIndex>,
+        part: &'a AliasPart,
+        limit: Option<&'a LlamaLayers>,
+    ) -> Option<u64> {
         self.parts.push((part, limit));
         let combined = index?.selection(&self.parts).get("bytes")?.as_u64()?;
         let gained = combined.checked_sub(self.total)?;

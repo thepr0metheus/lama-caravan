@@ -37,6 +37,7 @@ struct PeakAsk<'ask> {
     cell: &'ask PlannedCell,
     twin: Option<&'ask str>,
     weigh: bool,
+    destination: Option<i64>,
 }
 
 /// What a peak weighs against.
@@ -56,6 +57,10 @@ impl PeakWarning {
     /// The block for the cell form asked by `body` (`config`, `values`, `engineId`) on machine `host_id`; none where the engine is weighed
     /// by a rule of its own and no run of the assembly was seen to hold anything.
     pub(crate) fn of_form(app: &App, body: &Value, host_id: &str, cell: &PlannedCell) -> Option<Value> {
+        Self::start(app, body, host_id, cell, None)
+    }
+
+    fn start(app: &App, body: &Value, host_id: &str, cell: &PlannedCell, destination: Option<i64>) -> Option<Value> {
         let mut config = BuildFields::of_value(body.get("config").filter(|config| config.is_object())?);
         // The window lays the role words of its values over its fields, to read the build by them (`roleWords`, a view that is never saved):
         // the print a peak is kept by is of what a build saves — its fields and its values — and a view in it is a build no peak was measured on.
@@ -71,14 +76,32 @@ impl PeakWarning {
             }
         };
         let engine = body.get("engineId").map(|said| Coerce::text(Some(said)));
-        let ask =
-            PeakAsk { host_id, config: &config, values, engine_id: engine.as_deref(), cell, twin: twin.as_deref(), weigh: true };
+        let ask = PeakAsk {
+            host_id,
+            config: &config,
+            values,
+            engine_id: engine.as_deref(),
+            cell,
+            twin: twin.as_deref(),
+            weigh: true,
+            destination,
+        };
         Self::block(app, &ask)
     }
 
     /// The block for a start of the saved build `slot` of cell `cell_id`.
     pub(crate) fn of_slot(app: &App, host_id: &str, cell_id: &str, slot: &Value) -> Option<Value> {
-        Self::of_form(app, &Self::slot_body(slot)?, host_id, &PlannedCell::Named(cell_id.to_string()))
+        use crate::fleet::on_demand::OnDemandGroups;
+        let cell = PlannedCell::Named(cell_id.to_string());
+        // A group's placement changes the launch, not the build whose peak was measured. Check the exact launch
+        // so a concurrent edit, or a card left behind by a former group, cannot make another build's peak count.
+        if let Some(card) = slot.get(OnDemandGroups::PLACED).and_then(Value::as_i64) {
+            let saved = app.admin.change(|doc| Topology::of(doc).slot(cell_id));
+            if saved != *slot && OnDemandGroups::of(app).placed_slot(cell_id, &saved) == *slot {
+                return Self::start(app, &Self::slot_body(&saved)?, host_id, &cell, Some(card));
+            }
+        }
+        Self::of_form(app, &Self::slot_body(slot)?, host_id, &cell)
     }
 
     /// What a row of the machine's page says of the build `slot` of cell `cell_id`: the peak as it is kept, with no weighing against the
@@ -96,6 +119,7 @@ impl PeakWarning {
             cell: &cell,
             twin: Some(cell_id),
             weigh: false,
+            destination: None,
         };
         Self::block(app, &ask)
     }
@@ -144,7 +168,7 @@ impl PeakWarning {
     }
 
     fn block(app: &App, ask: &PeakAsk) -> Option<Value> {
-        let PeakAsk { host_id, config, values, engine_id, cell, twin, weigh } = *ask;
+        let PeakAsk { host_id, config, values, engine_id, cell, twin, weigh, destination } = *ask;
         let fields = AssemblyFields::read(&app.runners).ok()?;
         let slot = twin.map(|id| app.admin.change(|doc| Topology::of(doc).slot(id)));
         // The engine ID the form says, else the one the saved build keeps: a window that does not say one asks of the build as it is saved.
@@ -155,10 +179,16 @@ impl PeakWarning {
         let said = slot.as_ref().map(|slot| PeakKeep::against(&fields, host_id, config, values, engine_id, slot));
         let state = said.as_ref().and_then(|said| said.get("state")).and_then(Value::as_str).unwrap_or("unmeasured");
         let peak = said.as_ref().and_then(RunPeak::read).filter(RunPeak::is_read);
-        let Some(peak) = peak else {
+        let Some(mut peak) = peak else {
             return checked.then(|| json!({"state": "unmeasured", "checked": true, "ram": null, "cards": null, "warn": false}));
         };
         let weighed = weigh && checked && state == "measured";
+        if weighed
+            && let Some(card) = destination
+            && let Some([one]) = peak.cards.as_deref_mut()
+        {
+            one.card = card;
+        }
         let host = CellRamPlan::heard(app, host_id);
         let mut warn = false;
         // What the plan of the saved build says of the memory, for the row of a page to mark a peak above it (I3): the figure of the cell
@@ -452,6 +482,28 @@ mod tests {
         };
         assert_eq!(running(true), json!(20_000));
         assert_eq!(running(false), json!(500), "negative: a copy the report does not say runs frees nothing");
+    }
+
+    #[test]
+    fn a_group_move_checks_the_destination_card_on_restart() {
+        let folder = TestFolder::new("peak-moved");
+        let config = json!({"RUNNER":"llama-server","MODEL_FILE":"m.gguf","DEVICE":"CUDA0"});
+        let app = rig(&folder, &config, None);
+        let id = poly(&app);
+        adopt(&app, &id);
+        heard(&app, 4242, 1000, 10_000);
+        let slot = app.admin.change(|doc| {
+            doc["topology"]["hosts"]["box"]["gpus"].as_array_mut().unwrap().push(json!({"index":1,"memoryFreeMiB":11023}));
+            doc["topology"]["onDemandGroups"]["g"] = json!({"id":"g","hostId":"box","sliceMinutes":1,"waitSeconds":10,"createdAt":100,"cards":[1],"cellIds":[CELL],"on":true});
+            doc["topology"]["serverSlots"][CELL]["onDemandCard"] = json!(1);
+            doc["topology"]["serverSlots"][CELL].clone()
+        });
+        let start = crate::fleet::on_demand::OnDemandGroups::of(&app).placed_slot(CELL, &slot);
+        assert_eq!(start["config"]["DEVICE"], "CUDA1");
+        let block = PeakWarning::of_slot(&app, "box", CELL, &start).unwrap();
+        assert_eq!(block["warn"], true, "{block}");
+        assert_eq!(block["cards"][0], json!({"card":1,"mib":10000,"at":4000,"needMiB":11024,"freeMiB":11023,"fit":"above"}));
+        assert_eq!(ask(&app, &config, Some(&id)).unwrap()["cards"][0]["card"], 0);
     }
 
     #[test]

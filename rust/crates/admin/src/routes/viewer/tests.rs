@@ -186,7 +186,7 @@ fn an_administrator_reads_every_secret_where_it_stands() {
             "alias-comment alias-value base-parameter base-password base-path cell-note client-id command command-flag command-word crash-reason \
              crash-tail engine-note env env-tail extra field-key field-of-tomorrow health-path history history-env install-words last-error \
              last-error-alone launch-health launch-line line-alone line-of-a-stranger line-that-fell link-name model-comment model-note model-params \
-             noted-value odd-password odd-state odd-tail offered-word outside-download outside-model outside-server role-value script-extra script-key set-value \
+             noted-value odd-password odd-state odd-tail offered-word outside-download outside-model outside-server role-value run-path script-extra script-key set-value \
              source-password token-password",
         ),
         ("/api/state", "script-extra script-key"),
@@ -198,7 +198,7 @@ fn an_administrator_reads_every_secret_where_it_stands() {
             "/api/topology",
             "alias-value base-parameter base-password base-path cell-note client-id command command-flag crash-reason crash-tail env env-tail extra \
              field-key field-of-tomorrow health-path history history-env install-words last-error last-error-alone line-alone line-of-a-stranger \
-             line-that-fell model-note odd-password odd-state odd-tail outside-download outside-model outside-server role-value source-password \
+             line-that-fell model-note odd-password odd-state odd-tail outside-download outside-model outside-server role-value run-path source-password \
              starting-tail token-password",
         ),
     ];
@@ -232,7 +232,7 @@ fn a_viewer_loses_what_may_hold_a_key_and_nothing_beside_it() {
     // What the computer the test runs on does now moves by itself.
     let own = |place: &String| ["cpu.", "gpu.", "memory."].iter().any(|part| place.starts_with(part));
     lost.get_mut("/api/state").unwrap().retain(|place| !own(place));
-    let told: [(&str, &[&str]); 21] = [
+    let told: [(&str, &[&str]); 22] = [
         (
             "/api/agent-proxy-logs",
             &[
@@ -272,6 +272,7 @@ fn a_viewer_loses_what_may_hold_a_key_and_nothing_beside_it() {
         ("/api/engines/installed", &["machines.installed.error", "machines.installed.source.git.url"]),
         ("/api/fleet/llama-update-status", &[]),
         ("/api/fleet/vllm/update-status", &[]),
+        ("/api/gpu-driver", &[]),
         ("/api/gpu-driver/update-status", &[]),
         ("/api/launch-sets", &["sets.values.u-key"]),
         ("/api/machine-runs", &["runs.name"]),
@@ -331,6 +332,7 @@ fn a_viewer_loses_what_may_hold_a_key_and_nothing_beside_it() {
                 "hosts.llamaNode.modelPath",
                 "hosts.llamaNodes.crash.reason",
                 "hosts.llamaNodes.crash.tail",
+                "hosts.llamaNodes.healthPath",
                 "hosts.llamaNodes.lastError",
                 "hosts.llamaNodes.modelPath",
                 "hosts.llamaNodes.startingTail",

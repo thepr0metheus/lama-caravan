@@ -82,7 +82,7 @@ impl ScoutHands<'_> {
         }
         if running && node.get(MachineModels::LOADING) != Some(&Value::Bool(true)) {
             // Its scout did not see it start, and says neither that it loads nor that it got ready: it took it over after its own restart.
-            let healthy = CellTalk::of(self.app).healthy(cell);
+            let healthy = CellTalk::of(self.app).healthy(cell, Some(node));
             return Some(if healthy { Readiness::Ready(None) } else { Readiness::NotYet });
         }
         if AssemblyRuns::up(node) {
@@ -186,8 +186,9 @@ mod tests {
             let number = app.admin.saving(|doc| EngineIds::put(doc, &app.runners, &said).unwrap()["engineId"]["number"].clone());
             slot = json!({"hostId": "hotel", "engineId": number, "config": {"RUNNER": "lineengine", "MODEL_FILE": "a.gguf"}});
         }
-        let door = format!("/api/cell/c1{}", line.unwrap_or("/health"));
         for (said, health, word) in looks {
+            let target = said["nodes"][1]["healthPath"].as_str().or(line).unwrap_or("/health");
+            let door = format!("/api/cell/c1{target}");
             let (status, health, door) = (said.clone(), *health, door.clone());
             let scout = StandIn::serving_at_once(move |request| {
                 let path = request.split_whitespace().nth(1).unwrap_or_default().to_string();
@@ -197,8 +198,16 @@ mod tests {
                 assert_eq!(path, door, "nothing else is asked");
                 StandIn::answer(&format!("{health} Said"), "", b"{}")
             });
+            // The group's direct reply may precede the report the board keeps.
+            let mut previous = said["nodes"].clone();
+            if let Some(node) = previous.get_mut(1) {
+                Coerce::take(node, "healthPath");
+                if let Some(listening) = node.get("listening").and_then(Value::as_bool) {
+                    node["listening"] = json!(!listening);
+                }
+            }
             app.admin.change(|doc| {
-                doc["topology"]["hosts"]["hotel"] = json!({"agentUrl": scout.address(), "llamaNodes": said["nodes"]});
+                doc["topology"]["hosts"]["hotel"] = json!({"agentUrl": scout.address(), "llamaNodes": previous});
                 doc["topology"]["serverSlots"]["c1"] = slot.clone();
             });
             assert_eq!(ScoutHands { app: &app }.readiness("hotel", "c1"), *word, "{said}, health {health}");
@@ -209,6 +218,18 @@ mod tests {
         let mut node = json!({"id": "c1", "running": false, "phase": "", "lastError": ""});
         Coerce::extend(&mut node, fields);
         json!({"ok": true, "nodes": [{"id": "c0", "running": true, "phase": "running", "ready": {"at": 1}}, node], "stopped": []})
+    }
+
+    #[test]
+    fn a_recovered_run_keeps_its_address_after_the_engine_changed() {
+        let node = of_node(&json!({"running":true,"adopted":true,"listening":true,"healthPath":"/original"}));
+        looked_on("recovered", Some("/changed"), &[(node, 200, Readiness::Ready(None))]);
+        let port = |up: bool| of_node(&json!({"running":true,"adopted":true,"listening":up,"healthPath":""}));
+        looked_on(
+            "recovered-port",
+            Some("/changed"),
+            &[(port(false), 200, Readiness::NotYet), (port(true), 503, Readiness::Ready(None))],
+        );
     }
 
     /// Each word of a scout on a start, as its `/api/llama-node/status` says it. A machine that is silent, and one that names no run, are two

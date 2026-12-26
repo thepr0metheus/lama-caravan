@@ -67,8 +67,20 @@ impl<'app> TopologyServer<'app> {
         // A cell no build keeps is asked as one with no settings: at `/health`, llama.cpp's.
         let slot = row.slot.unwrap_or(&Value::Null);
         let runners = &self.app.runners;
-        let path = self.app.admin.read(|doc| EngineIds::health_path(doc, runners, &RunEngine::slot_of_run(doc, runners, slot)));
-        let body = way.filter(|_| is_command && row.running).map(|way| remote.command_cell_health(way, &path, listening));
+        let path = row.node.get("healthPath").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| {
+            self.app.admin.read(|doc| EngineIds::health_path(doc, runners, &RunEngine::slot_of_run(doc, runners, slot)))
+        });
+        let loading =
+            row.running && row.node.get(crate::fleet::machine_models::MachineModels::LOADING) == Some(&Value::Bool(true));
+        let mut body =
+            way.filter(|_| is_command && row.running).map(|way| remote.command_cell_health(way, &path, listening, loading));
+        // A first 200 may precede the scout's own probe. Never replace a failure or actual progress.
+        if loading
+            && is_command
+            && body.as_ref().is_none_or(|answer| matches!(answer["status"].as_str(), Some("ok" | "down" | "unknown")))
+        {
+            body = Some(json!({"status":"loading"}));
+        }
         let phase = Coerce::text(body.as_ref().and_then(|health| health.get("status")));
         let word = if is_command {
             match phase.as_str() {
@@ -78,6 +90,8 @@ impl<'app> TopologyServer<'app> {
                 "down" => Some("down".to_string()),
                 _ => None,
             }
+        } else if loading {
+            Some("loading".to_string())
         } else if row.running {
             way.map(|way| remote.llama_health(way, &path))
         } else {

@@ -35,7 +35,7 @@ impl ViewerSight {
     pub const MARK: &'static str = "‹hidden›";
     /// The answers that tell the settings of a build, its lines or its log's words. Those with another server's words in them are named beside the rule
     /// for these (`OthersWords`).
-    const ANSWERS: [&'static str; 12] = [
+    const ANSWERS: [&'static str; 13] = [
         "/api/topology",
         "/api/state",
         "/api/topology/client-llama/configs",
@@ -48,6 +48,7 @@ impl ViewerSight {
         "/api/engines/installed",
         "/api/engine-catalog",
         "/api/model-notes",
+        "/api/gpu-driver",
     ];
     /// Words a person may have entered in the book or the launch the participant came from.
     const NOMINATION_WORDS: [&'static str; 9] =
@@ -109,6 +110,7 @@ impl ViewerSight {
             return Some(seen);
         }
         Some(match (holder, name) {
+            (_, "healthPath") => Self::closed(said),
             // Which answers are kept, and under which lock: no page of a viewer opens one.
             ("", "answers") if self.nominations => return None,
             _ if self.nominations && Self::NOMINATION_WORDS.contains(&name) => Self::open(said),

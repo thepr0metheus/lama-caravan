@@ -2939,6 +2939,7 @@ export default {
   accountOnlyReads: "您的账户是查看者（只读）：不能更改任何内容。",
   onlyAdminSees: "只有管理员可以查看",
   hiddenValue: "已隐藏",
+  noteHiddenMark: "请删除备注中的隐藏值标记。",
   hiddenSentBack: "未保存：字段“{field}”中是标记，而不是密钥。请刷新页面。如果标记仍在，请输入密钥。",
   cellPrevAttempt: "上次尝试失败：",
   dlgStartModel: "启动“{model}”？模型将加载到内存中。",

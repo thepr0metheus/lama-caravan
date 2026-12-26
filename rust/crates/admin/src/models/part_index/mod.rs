@@ -6,7 +6,7 @@ pub(super) use catalog::CatalogParts;
 pub(crate) mod tests;
 
 use super::{basalt_header::BasaltHeader, gguf_header::GgufHeader, model_list::ModelList};
-use crate::{app::App, domain::aliases::AliasPart};
+use crate::{app::App, domain::aliases::AliasPart, domain::runner::LlamaLayers};
 use rules::AppError;
 use serde_json::{Value, json};
 use source::Source;
@@ -95,11 +95,11 @@ impl PartIndex {
 
     /// --n-cpu-moe selects the first block numbers, not the first tensors in file order.
     /// An empty prefix of a measured expert set is a known zero. An unnumbered match is unknown.
-    pub(crate) fn selection(&self, parts: &[(&AliasPart, Option<u32>)]) -> Value {
+    pub(crate) fn selection(&self, parts: &[(&AliasPart, Option<&LlamaLayers>)]) -> Value {
         Self::weigh(&self.pieces, parts)
     }
 
-    fn weigh(spans: &[(String, u64, Option<u64>)], parts: &[(&AliasPart, Option<u32>)]) -> Value {
+    fn weigh(spans: &[(String, u64, Option<u64>)], parts: &[(&AliasPart, Option<&LlamaLayers>)]) -> Value {
         let mut pieces = 0;
         let mut matched = false;
         let mut total = Some(0_u64);
@@ -111,11 +111,9 @@ impl PartIndex {
                     continue;
                 }
                 matched = true;
-                if let Some(limit) = limit {
-                    let block =
-                        name.strip_prefix("blk.").and_then(|s| s.split_once('.')).and_then(|(n, _)| n.parse::<u32>().ok());
-                    let Some(block) = block.filter(|_| start.is_none()) else { return Value::Null };
-                    selected |= block < limit;
+                if let Some(layers) = limit {
+                    let Some(on_host) = layers.in_ram(name).filter(|_| start.is_none()) else { return Value::Null };
+                    selected |= on_host;
                 } else {
                     selected = true;
                 }

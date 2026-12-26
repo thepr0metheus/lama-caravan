@@ -50,6 +50,12 @@ impl Cells {
         let loads = self.loading(cell);
         let mut view = self.status_of(cell, look);
         view.insert("id".to_string(), json!(cell.id));
+        if view.get("running") == Some(&Value::Bool(true))
+            && let Some(pid) = view.get("pid").and_then(Value::as_i64)
+            && let Some(path) = self.records.run_health(&cell.id, pid)
+        {
+            view.insert("healthPath".to_string(), json!(path));
+        }
         Self::with_ready(cell, &mut view);
         Self::with_peak(cell, &mut view);
         // Beside `running`, which stays the word a request is sent by (issue #751); no word at all of a run that does not load, nor of one that

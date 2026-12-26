@@ -21,6 +21,7 @@ use crate::store::topology::Topology;
 use crate::tests::{HandClock, OwnerAliases, PinsHeld, StandIn, TestApp, TestFolder};
 use crate::topology::server::TopologyServer;
 use crate::web::server::ServedOnce;
+use rules::Coerce;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -695,13 +696,22 @@ fn a_build_on_its_own_line_loads_for_its_group_its_page_and_the_board_until_the_
             let card = TopologyServer::of(&app).state()["llamaServers"][0].clone();
             let talk = CellTalk::of(&app);
             let board = [card["phase"].clone(), card["status"]["phase"].clone(), card["modelReady"].clone()];
-            (talk.healthy(CELL), talk.answers(CELL), board)
+            (talk.healthy(CELL, None), talk.answers(CELL), board)
         };
         assert_eq!(said(), (false, false, [json!(on_its_way), json!(on_its_way), json!(false)]), "{engine}: it loads");
         loaded.store(true, Ordering::SeqCst);
         // The board remembers what llama.cpp's server said for 3 s.
         clock.pass(4);
         assert_eq!(said(), (true, true, [json!("running"), json!("running"), json!(true)]), "{engine}: it is ready");
+        app.admin.change(|doc| {
+            Topology::of(doc).hosts().get_mut("box").unwrap()["llamaNodes"][0]["healthPath"] = json!("/original");
+        });
+        clock.pass(4);
+        let (healthy, _, board) = said();
+        assert!(
+            !healthy && board[2] == false && CellTalk::of(&app).health_path(CELL).unwrap() == "/original",
+            "the process still uses its original address: {engine} {board:?}"
+        );
     }
 }
 
@@ -721,8 +731,8 @@ fn line_of(app: &App, number: &str, config: &Value) -> String {
 
 /// Issue #762: a card's number says one card on every engine — the board's, which is `nvidia-smi`'s. An engine ID's own line exported the
 /// build's `ENV` alone, so CUDA numbered the cards fastest first: `CUDA_VISIBLE_DEVICES=1` of a build put its model on the RTX 3090 of a
-/// machine whose card 1 is an RTX 5090. The line gives the order every engine is given, before the `ENV`, and it gives nothing else: with the
-/// word taken out it is the line of before, to the letter, whoever its engine's runner is and whatever cards the settings name.
+/// machine whose card 1 is an RTX 5090. The line gives the order every engine is given, before the `ENV`, and where the settings name no card
+/// it gives nothing else: with the word taken out it is the line of before, to the letter, whoever its engine's runner is.
 #[test]
 fn an_own_line_numbers_the_cards_as_the_board_does_and_changes_in_nothing_else() {
     let folder = TestFolder::new("own-line-card-order");
@@ -732,7 +742,7 @@ fn an_own_line_numbers_the_cards_as_the_board_does_and_changes_in_nothing_else()
     let order = "export CUDA_DEVICE_ORDER=\"PCI_BUS_ID\"; ";
     for engine in [ENGINE, "llama-server", "prism", "strata", "vllm"] {
         let number = line_ready_at(&app, engine);
-        let config = json!({"RUNNER": engine, "MODEL_FILE": MODEL, "DEVICE": "CUDA1", "WORKDIR": "~/runs",
+        let config = json!({"RUNNER": engine, "MODEL_FILE": MODEL, "WORKDIR": "~/runs",
             "ENV": "CUDA_VISIBLE_DEVICES=1,LABEL=two words"});
         let line = line_of(&app, &number, &config);
         assert_eq!(line.matches("CUDA_DEVICE_ORDER").count(), 1, "{engine}: said once: {line}");
@@ -755,20 +765,134 @@ fn an_own_line_numbers_the_cards_as_the_board_does_and_changes_in_nothing_else()
     }
 }
 
+/// An engine ID of `engine` with a line that writes what its process sees of the cards: the order, and the cards, `every` where nothing
+/// hides one, nothing where all are hidden. `words`: what stands behind it.
+fn cards_seen_by(app: &App, engine: &str, words: &str) -> String {
+    let version = if app.runners.knows(engine) { json!({"kind": "package"}) } else { json!({"kind": "exact", "value": "v1.0"}) };
+    let command = format!("printf %s \"$CUDA_DEVICE_ORDER|${{CUDA_VISIBLE_DEVICES-every}}\" {words}");
+    let said = json!({"engine": engine, "version": version, "launch": {"command": Coerce::strip(&command), "health": "/health"}});
+    app.admin.saving(|doc| EngineIds::put(doc, &app.runners, &said).unwrap()["engineId"]["number"].as_str().unwrap().to_string())
+}
+
+/// What the process of the own line of engine ID `number` prints, started by a real shell for a build of `config`.
+fn printed(app: &App, number: &str, config: &Value) -> String {
+    let line = line_of(app, number, config).replace(crate::config::args::LlamaArgs::LEASED_PORT, "22999");
+    let ran = std::process::Command::new("/bin/bash").env_clear().env("HOME", "/h").arg("-c").arg(&line).output().unwrap();
+    assert!(ran.status.success(), "{line}: {}", String::from_utf8_lossy(&ran.stderr));
+    String::from_utf8(ran.stdout).unwrap()
+}
+
+/// Issue #772: the card chosen in the settings of a build is the card its model lies on, by an engine ID's own line too. The page wrote
+/// `DEVICE: CUDA1`, showed card 1 and counted its room; the line had no word for the field, and the model took card 0. The process sees the
+/// cards the settings name, as it does by the engine's own line; the `ENV` of the build stands over them, and an engine whose settings have no
+/// field of cards is pinned by its `ENV` alone.
+#[test]
+fn the_process_of_an_own_line_sees_the_cards_the_settings_of_its_build_name() {
+    let folder = TestFolder::new("own-line-settings-cards");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    let scout = shelf_scout();
+    reported(&app, &scout, true, false);
+    let seen = |engine: &str, settings: Value| {
+        let mut config = json!({"RUNNER": engine, "MODEL_FILE": MODEL});
+        config.as_object_mut().unwrap().extend(settings.as_object().unwrap().clone());
+        printed(&app, &cards_seen_by(&app, engine, ""), &config)
+    };
+    for engine in ["llama-server", "prism"] {
+        assert_eq!(seen(engine, json!({"DEVICE": "CUDA1"})), "PCI_BUS_ID|1", "{engine}: the card of the page");
+        assert_eq!(seen(engine, json!({"DEVICE": "CUDA1,CUDA0"})), "PCI_BUS_ID|1,0", "{engine}: two of them, in their order");
+        assert_eq!(seen(engine, json!({})), "PCI_BUS_ID|every", "negative: {engine}: a build that names none sees every card");
+        assert_eq!(seen(engine, json!({"N_GPU_LAYERS": "0"})), "PCI_BUS_ID|", "{engine}: on the processor it sees no card");
+        let draft = json!({"DEVICE": "CUDA1", "trainLayout": {"draft": 0}});
+        assert_eq!(seen(engine, draft), "PCI_BUS_ID|1,0", "{engine}: the card of its draft beside its own");
+        let pinned = json!({"DEVICE": "CUDA1", "ENV": "CUDA_VISIBLE_DEVICES=0"});
+        assert_eq!(seen(engine, pinned), "PCI_BUS_ID|0", "{engine}: the operator's word wins");
+    }
+    assert_eq!(
+        seen("strata-ds", json!({"STRATA_DEVICES": "CUDA1"})),
+        "PCI_BUS_ID|1",
+        "a package with a field of cards of its own"
+    );
+    assert_eq!(seen("strata-ds", json!({})), "PCI_BUS_ID|every", "negative: which names none");
+    for engine in [ENGINE, "vllm"] {
+        assert_eq!(seen(engine, json!({"DEVICE": "CUDA1"})), "PCI_BUS_ID|every", "negative: {engine}: no field of its settings");
+        assert_eq!(seen(engine, json!({"ENV": "CUDA_VISIBLE_DEVICES=1"})), "PCI_BUS_ID|1", "{engine}: its ENV says the card");
+    }
+}
+
+/// A line that names its cards itself counts the cards of the machine: with a mask over them `--device CUDA1` names no card, and the server
+/// leaves. Such a line is given the numbering alone, as before #772; the same word typed for one build says the same.
+#[test]
+fn an_own_line_that_names_its_cards_itself_is_given_no_mask() {
+    let folder = TestFolder::new("own-line-names-cards");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    let scout = shelf_scout();
+    reported(&app, &scout, true, false);
+    let config = |more: &str| json!({"RUNNER": "llama-server", "MODEL_FILE": MODEL, "DEVICE": "CUDA1", "EXTRA_ARGS": more});
+    let masked = |number: &str, more: &str| line_of(&app, number, &config(more)).contains("export CUDA_VISIBLE_DEVICES=");
+    for words in ["--device CUDA1", "--device=CUDA1", "-dev CUDA1", "--cards 1"] {
+        let number = cards_seen_by(&app, "llama-server", words);
+        let line = line_of(&app, &number, &config(""));
+        let before = concat!(
+            r#"set -euo pipefail; export PORT={{PORT}}; export CARAVAN_ENGINE_HOME="${CARAVAN_ENGINE_HOME:-/home/u/engines/llama-server/v1.1.0}"; "#,
+            r#"export CUDA_DEVICE_ORDER="PCI_BUS_ID"; exec printf %s "$CUDA_DEVICE_ORDER|${CUDA_VISIBLE_DEVICES-every}" "#
+        );
+        assert_eq!(line, format!("{before}{words}"));
+        assert!(!masked(&number, ""), "the line: {words}");
+    }
+    let open = cards_seen_by(&app, "llama-server", "{extra}");
+    assert!(!masked(&open, "--device CUDA1"), "the build's own words, where the line takes them");
+    let mut wrong = Vec::new();
+    for engine in ["llama-server", "prism"] {
+        let line = cards_seen_by(&app, engine, "{extra}");
+        for (device, words) in [
+            ("CUDA1", "--split-mode none --main-gpu 1"),
+            ("CUDA1", "-mg=1"),
+            ("CUDA0", "--device-draft CUDA1"),
+            ("CUDA0", "-devd=CUDA1"),
+            ("CUDA0", "--spec-draft-device=CUDA1"),
+            ("CUDA0", "-ot 'blk.*=CUDA1'"),
+            ("CUDA0", "--override-tensor=blk.*=CPU,other=CUDA1"),
+            ("CUDA0", "--device CUDA1"),
+            ("CUDA0", "-dev=CUDA1"),
+            ("CUDA0", "--cards 1"),
+        ] {
+            let cfg = json!({"RUNNER":engine,"MODEL_FILE":MODEL,"DEVICE":device,"EXTRA_ARGS":words});
+            let direct = cards_seen_by(&app, engine, words);
+            let actual = line_of(&app, &direct, &cfg);
+            let without_selection = json!({"RUNNER":engine,"MODEL_FILE":MODEL,"EXTRA_ARGS":words});
+            if actual != line_of(&app, &direct, &without_selection)
+                || !actual.ends_with(words)
+                || actual.contains("export CUDA_VISIBLE_DEVICES=")
+                || line_of(&app, &line, &cfg).contains("export CUDA_VISIBLE_DEVICES=")
+            {
+                wrong.push((engine, words));
+            }
+        }
+        for words in [
+            "",
+            "--device-draft CPU",
+            "--main-gpu",
+            "-ot .*CUDA1=CPU",
+            "--override-tensor=blk.*=CPU",
+            "--not-device CUDA1",
+            "--main-gpu-test=1",
+            "tag=CUDA1",
+        ] {
+            let cfg = json!({"RUNNER":engine,"MODEL_FILE":MODEL,"DEVICE":"CUDA0","EXTRA_ARGS":words});
+            assert!(line_of(&app, &line, &cfg).contains("export CUDA_VISIBLE_DEVICES=\"0\""), "{engine} {words}");
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
 /// Issue #762: what the operator writes of the order in a build's `ENV` stands, as on every other engine: the process sees that word. A build
 /// that says none, and one that says the caravan's own word, start alike: the line some builds carry as a way round is no harm.
 #[test]
 fn the_process_of_an_own_line_sees_the_operators_order_of_the_cards_over_the_caravans() {
     let folder = TestFolder::new("own-line-card-order-seen");
     let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
-    let number = engine_id(&app, "printf %s|%s \"$CUDA_DEVICE_ORDER\" \"${CUDA_VISIBLE_DEVICES:-every}\"");
-    let seen = |env: &str| {
-        let line = line_of(&app, &number, &json!({"RUNNER": ENGINE, "MODEL_FILE": MODEL, "ENV": env}));
-        let line = line.replace(crate::config::args::LlamaArgs::LEASED_PORT, "22999").replace("printf %s|%s", "printf '%s|%s'");
-        let ran = std::process::Command::new("/bin/bash").env_clear().env("HOME", "/h").arg("-c").arg(&line).output().unwrap();
-        assert!(ran.status.success(), "{line}: {}", String::from_utf8_lossy(&ran.stderr));
-        String::from_utf8(ran.stdout).unwrap()
-    };
+    let number = cards_seen_by(&app, ENGINE, "");
+    let seen = |env: &str| printed(&app, &number, &json!({"RUNNER": ENGINE, "MODEL_FILE": MODEL, "ENV": env}));
     assert_eq!(seen(""), "PCI_BUS_ID|every", "no word of the build's: the board's order");
     assert_eq!(seen("CUDA_VISIBLE_DEVICES=1"), "PCI_BUS_ID|1", "card 1 of the build is card 1 of the board");
     assert_eq!(seen("CUDA_DEVICE_ORDER=PCI_BUS_ID,CUDA_VISIBLE_DEVICES=1"), "PCI_BUS_ID|1", "the line of the way round");
@@ -799,9 +923,22 @@ fn the_line_block_shows_the_variables_an_own_line_starts_with_and_hides_its_keys
     let (words, line, _) = shown("");
     assert_eq!(words, [home, order], "a build that says no variable: {line}");
 
-    let (words, line, answer) = shown("CUDA_VISIBLE_DEVICES=1,VLLM_API_KEY=fake-own-line,LABEL=two words");
+    let (words, line, answer) = shown(
+        "CUDA_VISIBLE_DEVICES=1,VLLM_API_KEY=fake-own-line,HF_TOKEN=fake-own-line,DB_PASSWORD=fake-own-line,LABEL=two words",
+    );
     assert!(line.contains("export VLLM_API_KEY=\"fake-own-line\""), "the start is given the key itself: {line}");
-    assert_eq!(words, [home, order, "CUDA_VISIBLE_DEVICES=\"1\"", "VLLM_API_KEY=\"••••\"", "LABEL=\"two words\""]);
+    assert_eq!(
+        words,
+        [
+            home,
+            order,
+            "CUDA_VISIBLE_DEVICES=\"1\"",
+            "VLLM_API_KEY=\"••••\"",
+            "HF_TOKEN=\"••••\"",
+            "DB_PASSWORD=\"••••\"",
+            "LABEL=\"two words\""
+        ]
+    );
     assert!(!answer.to_string().contains("fake-own-line"), "the key is in no part of the answer: {answer}");
     let command = answer["command"].as_str().unwrap();
     assert!(command.starts_with(&words.join(" ")) && command.contains("/bin/serve --host 127.0.0.1"), "{command}");
@@ -810,6 +947,38 @@ fn the_line_block_shows_the_variables_an_own_line_starts_with_and_hides_its_keys
 
     let (words, line, _) = shown("CUDA_DEVICE_ORDER=FASTEST_FIRST");
     assert_eq!(words, [home, order, "CUDA_DEVICE_ORDER=\"FASTEST_FIRST\""], "the operator's word last, as it wins: {line}");
+}
+
+/// Issue #772: the line block says of each word of an own line whose it is, as it says it of a line the caravan builds: the words of a setting
+/// are its alias's, the operator's own words are theirs, the rest is the line's. The settings show beside each value the words it says in the
+/// command, and on such an engine they showed the alias's pattern with a hole in it.
+#[test]
+fn the_words_of_an_own_line_say_which_setting_said_each_of_them() {
+    let folder = TestFolder::new("own-line-word-sources");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    app.admin.saving(|doc| OwnerAliases::put(doc, &app.runners));
+    // An empty placeholder at its head and a glued one: neither moves the words of the others.
+    let number = engine_id(&app, "{name} {home}/bin/serve --port {port} {commands} --log x --set={commands} {extra}");
+    let context = context_on(&app, &number, &["--ctx-size", "{v}"]);
+    let shown = |values: Value, own: &str| {
+        let config = json!({"RUNNER": ENGINE, "MODEL_FILE": MODEL, "ENV": "LABEL=two words", "EXTRA_ARGS": own});
+        let body = json!({"config": config, "runnerCommand": true, "hostId": "box", "engineId": number, "values": values});
+        let (status, shown) = asked(&app, "/api/llama-command-preview", &body);
+        assert!(status.contains("200") && shown["ok"] == json!(true), "{status}: {shown}");
+        let list = |key: &str| shown[key].as_array().unwrap_or_else(|| panic!("no {key}: {shown}")).clone();
+        let (words, sources, aliases) = (list("tokens"), list("sources"), list("aliases"));
+        assert_eq!((words.len(), words.len()), (sources.len(), aliases.len()), "one of each a word: {shown}");
+        let said = |at: usize| (words[at].clone(), sources[at].clone(), aliases[at].clone());
+        (0..words.len()).map(said).filter(|(_, source, _)| source != "service").collect::<Vec<_>>()
+    };
+    let alias = |word: &str| (json!(word), json!("alias"), json!(context));
+    let own = |word: &str| (json!(word), json!("own"), Value::Null);
+    assert_eq!(
+        shown(json!({context.as_str(): "8192"}), "--verbose 'a b'"),
+        [alias("--ctx-size"), alias("8192"), alias("8192"), own("--verbose"), own("a b")],
+        "a word glued to the line's own letters is the line's"
+    );
+    assert_eq!(shown(json!({}), ""), [], "negative: no value and no own word: every word is the line's");
 }
 
 /// Issue #762: the order of the cards is no setting of a build, so a build measured before its line said it is the build measured. Its slot
@@ -856,4 +1025,127 @@ fn a_build_measured_before_its_own_line_said_the_order_of_the_cards_stays_measur
         (measured(ready(4900, 20_000)), measured(most(4000, 20_100))),
         "a run on the line of now adds to the same peak"
     );
+}
+
+#[test]
+fn the_board_heeds_the_scout_while_a_model_loads() {
+    let card_at = |engine: &str, code: &'static str, raw: &'static [u8]| {
+        let folder = TestFolder::new(&format!("loading-scout-{engine}"));
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+        let scout = StandIn::serving_at_once(move |_| if code.is_empty() { Vec::new() } else { StandIn::answer(code, "", raw) });
+        let number = line_ready_at(&app, engine);
+        app.admin.saving(|doc| {
+            let run = json!({"id": CELL, "running": true, "phase": "running", "healthPath": "/health", "loading": true, "listening": true});
+            let host = json!({"id": "box", "name":"Box", "ip":"127.0.0.1", "agentUrl": scout.address(), "gpus": [], "llamaNodes": [run]});
+            Topology::of(doc).hosts().insert("box".to_string(), host);
+            let config = json!({"RUNNER": engine, "MODEL_FILE": MODEL});
+            Topology::of(doc).put_slot(CELL, json!({"hostId":"box", "engineId":number, "config":config, "values":{}}));
+        });
+        TopologyServer::of(&app).state()["llamaServers"][0].clone()
+    };
+    let mut wrong = Vec::new();
+    let oom = "RuntimeError: CUDA out of memory";
+    for engine in ["whisper", "voice-clone", "strata"] {
+        for (code, raw, error) in [
+            ("500 Internal Server Error", r#"{"error":"RuntimeError: CUDA out of memory"}"#, oom),
+            ("401 Unauthorized", "", "the cell refuses the caravan (HTTP 401 on /health)"),
+            ("404 Not Found", "", "HTTP 404 on /health"),
+            ("404 Not Found", r#"{"error":"no such cell"}"#, "no such cell"),
+            ("409 Conflict", r#"{"error":"no process"}"#, "no process"),
+            ("503 Service Unavailable", r#"{"error":"load failed"}"#, "load failed"),
+            ("", "", ""),
+            ("504 Gateway Timeout", "", ""),
+            ("503 Service Unavailable", "", ""),
+            ("200 OK", "", ""),
+        ] {
+            let card = card_at(engine, code, raw.as_bytes());
+            let expected = if error.is_empty() { json!({"phase":"loading"}) } else { json!({"phase":"broken","error":error}) };
+            if card["status"] != expected || card["modelReady"] != false {
+                wrong.push(json!([engine, code, raw, card["status"], card["modelReady"]]));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+    let llama = card_at("llama-server", "504 Gateway Timeout", b"");
+    assert_eq!(json!([llama["phase"], llama["modelReady"]]), json!(["warming", false]));
+}
+
+#[test]
+fn a_projector_or_draft_card_keeps_its_number_in_both_lines() {
+    let folder = TestFolder::new("own-line-projector-cards");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    reported(&app, &shelf_scout(), true, false);
+    let mut wrong = Vec::new();
+    for engine in ["llama-server", "prism"] {
+        let extra = cards_seen_by(&app, engine, "{extra}");
+        for (key, gpu, cpu) in [
+            ("--device-draft", "CUDA1,RPC[host:port]", "none"),
+            ("-mmdev", "CUDA1", "none"),
+            ("--mmproj-device", "CUDA1", "none"),
+            ("-otd", "blk.*=CUDA1", "blk.*=CPU"),
+            ("--override-tensor-draft", "blk.*=CUDA1", "blk.*=CPU"),
+            ("--spec-draft-override-tensor", "blk.*=CUDA1", "blk.*=CPU"),
+        ] {
+            for join in [" ", "="] {
+                for (value, masked) in [(gpu, false), (cpu, true)] {
+                    let words = if join == " " && value.contains('=') {
+                        format!("{key} '{value}'")
+                    } else {
+                        format!("{key}{join}{value}")
+                    };
+                    let direct = cards_seen_by(&app, engine, &words);
+                    for (device, index) in [("CUDA0", 0), ("CUDA1", 1)] {
+                        for (id, more) in [(&direct, ""), (&extra, words.as_str())] {
+                            let mut config = json!({"RUNNER":engine,"MODEL_FILE":MODEL,"DEVICE":device,"EXTRA_ARGS":more});
+                            let line = line_of(&app, id, &config);
+                            config.as_object_mut().unwrap().remove("DEVICE");
+                            let same = line_of(&app, id, &config);
+                            let mask = format!("export CUDA_VISIBLE_DEVICES=\"{index}\"");
+                            let valid = if masked {
+                                line.contains(&mask)
+                            } else {
+                                line == same && !line.contains("export CUDA_VISIBLE_DEVICES=")
+                            };
+                            if !valid || (more.is_empty() && !line.ends_with(&words)) {
+                                wrong.push((engine, device, words.clone(), more.is_empty()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[test]
+fn a_projector_or_draft_flag_in_the_engine_help_cannot_lose_its_card() {
+    let folder = TestFolder::new("own-line-help-cards");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    reported(&app, &shelf_scout(), true, false);
+    let engine = "llama-server";
+    let id = cards_seen_by(&app, engine, "{extra}");
+    let help = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contract/llama-server-help.txt"));
+    let mut checked = Vec::new();
+    let mut missing = Vec::new();
+    for row in help.lines().filter(|row| row.starts_with('-')) {
+        let arg = if row.contains("=<buffer type>") {
+            "blk.*=CUDA1"
+        } else if row.contains("<dev1,dev2,..>") || row.split_whitespace().any(|v| v == "DEVICE") {
+            "CUDA1"
+        } else {
+            continue;
+        };
+        for flag in
+            row.split(|c: char| c == ',' || c.is_whitespace()).filter(|v| !v.is_empty()).take_while(|v| v.starts_with('-'))
+        {
+            checked.push(flag);
+            let cfg = json!({"RUNNER":engine,"MODEL_FILE":MODEL,"DEVICE":"CUDA0","EXTRA_ARGS":format!("{flag} {arg}")});
+            if line_of(&app, &id, &cfg).contains("export CUDA_VISIBLE_DEVICES=") {
+                missing.push(flag);
+            }
+        }
+    }
+    assert!(checked.len() >= 12, "{checked:?}");
+    assert!(missing.is_empty(), "{missing:?}");
 }

@@ -175,6 +175,9 @@ PINS = [
      '[["1 токен","2 токена","5 токенов","11 токенов","21 токен","22 токена","111 токенов","1,5 токена"],["0 رمز","رمز واحد","رمزان","3 رموز","11 رمزاً","100 رمز","102 رمز"],["1 token","2 tokens"],["1 token","1.000.000 tokens"]]',
      "форма слова — по правилу языка для этого числа: по-русски 1 и 21 — «токен», 2 и 22 — «токена», 5, 11 и 111 — «токенов», дробь — «токена»; по-арабски все шесть форм; "
      "по-испански миллион — своя форма many; negative: число 11 не берёт формы 1, а 111 — формы 11 не по последней цифре"),
+    ("the_limit_in_a_refusal_is_a_count", '',
+     'm.errorWords({ data: { key: "bvTextLength", params: { n: "160" } } })',
+     '"Text of 1 to 160 characters, no control characters."', "the wire sends a string, the sentence takes a number"),
     ("count_needs_a_number", '',
      '[m.t("launchTrained", { n: "131,072" }), m.t("launchTrained"), m.t("launchTrained", { n: NaN }), m.t("gcFreed", { gb: 1234.5 })]',
      '["Trained window: {n, plural, one {# token} other {# tokens}}","Trained window: {n, plural, one {# token} other {# tokens}}","Trained window: {n, plural, one {# token} other {# tokens}}","1234.5 GB freed"]',

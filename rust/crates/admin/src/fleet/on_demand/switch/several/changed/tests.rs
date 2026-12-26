@@ -147,6 +147,44 @@ fn one_gives_back_the_memory_it_holds_now() {
     }
 }
 
+/// A report with the model's own shared pages makes room for NEXT. With only anonymous pages the group waits.
+#[test]
+fn the_reported_shared_pages_make_room_for_the_next_model() {
+    for (own_kib, used_gb, left) in [
+        (23_414_640_i64, 61.5, None),
+        (21_320_384, 61.5, Some(21_844.687_5)),
+        (20_471 * 1024, 60.0, None),
+        (18_478 * 1024, 60.0, Some(21_038.0)),
+    ] {
+        let stand = Stand::crowded(&format!("shared-pages-{own_kib}"), 20_000, 512);
+        stand.takes(ON, 16_000, 20_428);
+        stand.takes(NEXT, 20_000, 22_400);
+        let report = || {
+            stand.says_but(used_gb, |said| {
+                on(said).get_mut("ready").unwrap()["ramMiB"] = json!(20_428);
+                on(said).insert("ramBytes".to_string(), json!(30_000_i64 << 20));
+                on(said).insert("ownRamBytes".to_string(), json!(own_kib << 10));
+            })
+        };
+        report();
+        stand.goes_on(5, &[WAITS]);
+        if let Some(left) = left {
+            // A request may wait for 55 minutes (#761). Another report with the same figures cannot unblock it.
+            for seconds in [0, 54 * 60] {
+                stand.pass(seconds);
+                report();
+                stand.goes_on(1, &[WAITS]);
+                assert!(stand.hands.done().is_empty());
+                let waits = stand.waits(NEXT);
+                assert_eq!(waits["reason"], "no-room");
+                assert_eq!(waits["lacks"], json!([{"of":"ram","needMiB":22400.0,"leftMiB":left}]));
+            }
+        } else {
+            assert_eq!(stand.hands.done(), [format!("stop {ON}"), format!("start {NEXT}")], "{own_kib} KiB");
+        }
+    }
+}
+
 /// The other half of it: 20 GiB of the model's file and 1 GiB of its own give 1 GiB back, for the machine calls the file's place free already. ON was stopped for
 /// 21 GiB, and NEXT had no room after.
 #[test]

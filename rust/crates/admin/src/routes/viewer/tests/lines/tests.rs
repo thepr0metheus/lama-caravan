@@ -194,6 +194,8 @@ fn a_path_a_machine_names_is_told_whole() {
     for cookie in [&admin, &viewer] {
         assert_eq!(named(cookie, kept, spaced), ["a b.gguf", "my maker/a b.gguf"]);
     }
+    let command = "run --path alpha/beta";
+    assert_eq!(named(&admin, strange, command), [command; 2]);
     assert_eq!(named(&admin, strange, spaced), [spaced; 2]);
     assert_eq!(named(&viewer, strange, spaced), [ViewerSight::MARK; 2], "negative: nobody knows it is no line");
 }

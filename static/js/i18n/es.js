@@ -2939,6 +2939,7 @@ export default {
   accountOnlyReads: "Su cuenta es de observador (solo lectura): no puede cambiar nada.",
   onlyAdminSees: "Esto solo lo ve un administrador",
   hiddenValue: "oculto",
+  noteHiddenMark: "Quite de la nota la marca de valor oculto.",
   hiddenSentBack: "No se ha guardado: el campo «{field}» contiene una marca en lugar de una clave. Actualice la página. Si la marca sigue ahí, escriba la clave.",
   cellPrevAttempt: "El intento anterior falló:",
   dlgStartModel: "¿Iniciar “{model}”? El modelo se cargará en memoria.",

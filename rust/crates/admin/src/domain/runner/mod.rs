@@ -588,6 +588,19 @@ pub trait Runner: Send + Sync {
         vec![rules::CudaCards::order()]
     }
 
+    /// The variables that put a process on the cards the settings of a build name, where its line is not this runner's but its engine ID's
+    /// own (#719): the numbering of the board, and the cards of the field the settings name them in. This runner's line says such a field by a
+    /// word of its own; an ID's line has no word for it, and until #772 the page showed card 1 while the model lay on card 0. A card the
+    /// build's `ENV` pins needs nothing here: the line is given the `ENV` whole.
+    fn cards_env(&self, config: &BuildFields) -> Vec<(String, String)> {
+        let mut env = vec![rules::CudaCards::order()];
+        if let Some(RunCards::Named(cards)) = self.row().cards_by.and_then(CardsBy::named_in).map(|field| field.cards(config)) {
+            let seen = cards.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+            env.push(("CUDA_VISIBLE_DEVICES".to_string(), seen));
+        }
+        env
+    }
+
     /// How many of the first parts of a split GGUF named in `field` a start brings, when not every part the name counts: `None` for all of them. The scout copies what it is told (2.44.0).
     fn parts_brought(&self, _field: &str, _value: &str) -> Option<u32> {
         None

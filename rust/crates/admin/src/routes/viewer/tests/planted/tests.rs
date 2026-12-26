@@ -203,7 +203,7 @@ impl Planted {
                "llamaNode": {"id": Self::LINED, "running": false, "phase": "error", "lastError": "zq7-last-error-alone",
                              "modelPath": "HF_TOKEN=zq7-line-alone serve"},
                "llamaNodes": [
-                   {"id": Self::OWN, "port": 22_004, "running": true, "phase": "running", "listening": false, "startingTail": "zq7-starting-tail"},
+                   {"id": Self::OWN, "port": 22_004, "running": true, "phase": "running", "listening": false, "healthPath": "/zq7-run-path", "startingTail": "zq7-starting-tail"},
                    {"id": Self::LINED, "running": false, "phase": "error", "lastError": "zq7-last-error", "crash": crash(3),
                     "modelPath": "HF_TOKEN=zq7-line-that-fell serve"},
                    {"id": Self::STRANGER, "running": false, "phase": "loading", "modelPath": "run --pw a/zq7-line-of-a-stranger"},

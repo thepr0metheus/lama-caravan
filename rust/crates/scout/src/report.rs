@@ -59,7 +59,7 @@ pub struct Report {
 
 impl Report {
     /// The version this scout reports: the floor a controller checks what it can ask against. It stands still, a release is named by its commit.
-    pub const VERSION: &'static str = "2.86.0";
+    pub const VERSION: &'static str = "2.87.0";
     const DEFAULT_PORT: i64 = 8092;
 
     /// How hot each part of the machine is (2.68.0, #340): every sensor that reads, each part once; `[]` where none reads, and then
@@ -437,7 +437,7 @@ mod tests {
         let holds = |pid: i64, mib: i64| {
             let at = proc_root.join(pid.to_string());
             std::fs::create_dir_all(at.join("task/1")).unwrap();
-            let own = format!("Pss_Anon: {} kB\nPss_File: 20971520 kB\nPss_Shmem: 1024 kB\nLocked: 0 kB\n", (mib - 1) * 1024);
+            let own = format!("Pss_Anon: {} kB\nPss_File: 20971520 kB\nPss_Shmem: 1024 kB\nLocked: 0 kB\n", mib * 1024);
             std::fs::write(at.join("smaps_rollup"), own).unwrap();
         };
         holds(pid, 1_024);
@@ -458,6 +458,6 @@ mod tests {
         let body = Report::heartbeat_body(state.as_object().unwrap(), "8092");
         assert_eq!(body.get("installedEngines"), Some(&json!([])));
         assert!(body.get("engineInstall").is_none() && body.get("engineTrial").is_none(), "neither job: {body}");
-        assert_eq!(Report::VERSION, "2.86.0", "the scout that keeps a loading run through a restart");
+        assert_eq!(Report::VERSION, "2.87.0", "the scout that keeps loading state and the health path across a restart");
     }
 }

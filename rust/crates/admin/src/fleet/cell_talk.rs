@@ -88,9 +88,7 @@ impl<'app> CellTalk<'app> {
         Ok((way, cell.config))
     }
 
-    /// The way to cell `id` and the cell as one look at the document found it, refused when it is not running. Its node is the machine's
-    /// own report of the cell: it is what says the cell's modalities, so a picture is carried only as the cell says it reads pictures
-    /// (`attach.rs`); its machine is whose generation the token counters count. One lookup, read by `cell` and by `talk` alike.
+    /// One look at the document for a running cell and its machine. The server itself says whether it reads pictures.
     fn cell_node(&self, id: &str) -> Result<(CellDoorway, RunningCell, bool), AppError> {
         let id = Self::named(id)?;
         let (cell, trial) = self.app.admin.read(|doc| {
@@ -267,6 +265,28 @@ impl<'app> CellTalk<'app> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_checks_the_running_servers_own_answer() {
+        use crate::tests::{HandClock, StandIn, TestApp, TestFolder};
+        let folder = TestFolder::new("vision-props");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+        let scout = StandIn::serving_at_once(|request| {
+            assert_eq!(request.split_whitespace().nth(1), Some("/api/cell/c1/props"));
+            StandIn::answer("200 OK", "", br#"{"modalities":{"vision":false}}"#)
+        });
+        app.admin.change(|doc| {
+            doc["topology"]["hosts"]["box"] =
+                json!({"agentUrl":scout.address(),"llamaNodes":[{"id":"c1","pid":123,"running":true}]});
+            doc["topology"]["serverSlots"]["c1"] = json!({"hostId":"box","config":{"MODEL_FILE":"a.gguf"}});
+        });
+        let talk = CellTalk::of(&app);
+        let mut body = json!({"cellId":"c1","mode":"text-chat","text":"hello"});
+        assert!(talk.request(body.clone()).is_ok());
+        body["attachments"] = json!([{"name":"shot.png","type":"image/png","data":"UklGRg=="}]);
+        let error = talk.request(body).err().unwrap();
+        assert!(error.message.contains("does not read pictures"), "{error:?}");
+    }
 
     #[test]
     fn text_chat_carries_a_required_model_and_keeps_legacy_requests_unchanged() {

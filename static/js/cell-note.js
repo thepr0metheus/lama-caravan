@@ -7,6 +7,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // A cell is known by its id alone: it holds a port only while it runs, so the note is neither kept nor asked for by one, and the question names no port.
 //
 // What is typed and not saved is one thing too, wherever it was typed — in the cell's details or in the question (NoteDrafts, issue #764).
+import { HiddenFields } from "./hidden-fields.js";
 import { appPrompt } from "./dialogs.js";
 import { errorWords, t } from "./i18n.js";
 import { setTopology, topology } from "./state.js";
@@ -55,8 +56,8 @@ export class CellNote {
     const id = String(cellId), cell = String(name || "").trim() || id;
     // The box has one line: a browser would join the lines of a note there without a space between them.
     const shown = NOTE_DRAFTS.shown(id).trim().replace(/\s*\n\s*/g, " ");
-    const typed = await appPrompt(t("cellNotePrompt", { cell, most: String(CellNote.MOST) }),
-      { value: shown, placeholder: t("cellNotePlaceholder"), confirmLabel: t("cellNoteSave") });
+    const typed = await HiddenFields.note(appPrompt(t("cellNotePrompt", { cell, most: String(CellNote.MOST) }),
+      { value: shown, placeholder: t("cellNotePlaceholder"), confirmLabel: t("cellNoteSave") }));
     if (typed === null || typed === undefined) return;
     if (String(typed).trim() !== shown) NOTE_DRAFTS.type(id, typed);
     if (!NOTE_DRAFTS.of(id)) return;

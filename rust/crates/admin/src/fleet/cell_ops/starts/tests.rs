@@ -45,7 +45,7 @@ fn shown(app: &App, number: &str, config: &Value) -> Option<String> {
     let assets = AdapterAssets::of(app);
     let row = assets.launch_row(&body).unwrap().unwrap();
     let line = assets.preview(&row, &body, &BuildFields::of_value(config)).unwrap();
-    model_in(&line.tokens).cloned()
+    model_in(&line.line.tokens).cloned()
 }
 
 /// The build `config` saved on engine ID `number` as the page saves it, into cell `cell` or a new one: its cell.

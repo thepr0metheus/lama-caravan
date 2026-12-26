@@ -18,8 +18,9 @@ impl ShellSplit {
         Ok(words)
     }
 
-    /// The same split, with each decoded word's byte range in the original text. The preview needs both spellings (#670).
-    pub(super) fn scan(text: &str, mut emit: impl FnMut(String, std::ops::Range<usize>)) -> Result<(), String> {
+    /// The same split, with each decoded word's byte range in the original text. The preview needs both spellings (#670), and of an engine ID's
+    /// own line whose word stands where (#772).
+    pub fn scan(text: &str, mut emit: impl FnMut(String, std::ops::Range<usize>)) -> Result<(), String> {
         let mut word = String::new();
         let mut start = 0;
         let mut in_word = false;

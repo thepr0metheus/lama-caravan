@@ -99,7 +99,7 @@ export const optionalToggleFields = ["CPU_STRICT", "KV_OFFLOAD", "MMAP", "FIT", 
 export const defaultOnOptionalToggles = NewCellDefaults.OPTIONAL_ON;
 // Fields whose words are a secret: the form draws them by dots (an input of type password), and so does a copy of one among the
 // Favorites. The key still comes to the page in the build's config — the form saves it back — but no screen shows it in plain text;
-// the line the controller builds says it by dots too (config/shown.rs `ShownLine`, #650).
+// ShownLine masks it in command previews, including the expanded words of an engine ID (#650, #772).
 export const secretFields = ["API_KEY"];
 // Closed value sets rendered as a <datalist> beside the plain input: they stay
 // free text (an unknown future value must remain typeable) while every legal

@@ -20,9 +20,10 @@ impl OwnMemory {
     pub fn read(proc_root: &Path, pids: &[i64]) -> Option<i64> {
         let mut total = None;
         for pid in pids {
-            match fs::read_to_string(proc_root.join(pid.to_string()).join("smaps_rollup")) {
+            let dir = proc_root.join(pid.to_string());
+            match fs::read_to_string(dir.join("smaps_rollup")) {
                 // absent-ok: the first figure starts the sum.
-                Ok(text) => total = Some(total.unwrap_or(0) + Self::of_text(&text)?),
+                Ok(text) => total = Some(total.unwrap_or(0_i64).checked_add(Self::of_process(&text)?)?),
                 Err(error) if error.kind() == ErrorKind::PermissionDenied => return None,
                 Err(_) => {}
             }
@@ -30,15 +31,22 @@ impl OwnMemory {
         total
     }
 
-    /// One process: its own pages and those it shares with others by memory, each by its part of them (`Pss`). A model file mapped and locked in
-    /// memory (`mmap+mlock`) is no free memory either, and `Locked` names no file: the larger of the two is held for certain, and nothing twice.
-    fn of_text(text: &str) -> Option<i64> {
-        let kib = |name: &str| {
-            let said = text.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(':'))?;
-            said.split_whitespace().next()?.parse::<i64>().ok()
-        };
-        let own = kib("Pss_Anon")? + kib("Pss_Shmem")?;
-        Some(own.max(kib("Locked")?) * Self::KIB)
+    /// A dirty page shared by two or more processes contributes at most half a page to each.
+    /// Discount that much per process, even when the other holder may leave with this one.
+    /// Neither clean nor locked pages prove that stopping the cell will free a mapped file.
+    fn of_process(rollup: &str) -> Option<i64> {
+        let mut own = Self::kib(rollup, "Pss_Anon")?;
+        if let (Some(shared), Some(dirty)) = (Self::kib(rollup, "Pss_Shmem"), Self::kib(rollup, "Shared_Dirty")) {
+            own = own.checked_add((shared - dirty / 2).max(0))?;
+        }
+        own.checked_mul(Self::KIB)
+    }
+
+    fn kib(text: &str, name: &str) -> Option<i64> {
+        let said = text.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(':'))?;
+        let mut fields = said.split_whitespace();
+        let amount = fields.next()?.parse::<i64>().ok()?;
+        (amount >= 0 && fields.next()? == "kB").then_some(amount)
     }
 }
 
@@ -93,24 +101,61 @@ mod tests {
         fs::write(at.join("smaps_rollup"), text).unwrap();
     }
 
-    /// The acceptance of #761: 20 GiB of a mapped model file and 1 GiB of its own are 1 GiB. A page two processes share is counted once, by the part of
-    /// it each is said to hold.
+    /// The acceptance of #761: shared memory may still be held by another cell when this one stops.
     #[test]
-    fn a_mapped_model_is_not_a_process_s_own_and_a_shared_page_counts_once() {
+    fn a_mapped_model_and_shared_memory_are_not_promised() {
         let proc_root = TestFolder::new("own-memory");
         says(&proc_root, 100, &Rollup { anon: 900, file: 20_480, shmem: 124, locked: 0 }.text());
-        assert_eq!(OwnMemory::read(&proc_root.path, &[100]), Some(1_024 * MIB));
+        assert_eq!(OwnMemory::read(&proc_root.path, &[100]), Some(900 * MIB));
         says(&proc_root, 101, &Rollup { anon: 3_000, file: 20_480, shmem: 72, locked: 0 }.text());
-        assert_eq!(OwnMemory::read(&proc_root.path, &[100, 101]), Some(4_096 * MIB), "the server and its engine together");
+        assert_eq!(OwnMemory::read(&proc_root.path, &[100, 101]), Some(3_900 * MIB), "the server and its engine together");
     }
 
-    /// A model file held in memory by force (`--load-mode mmap+mlock`) is memory the machine does not call free, and gets back. What is locked of a
-    /// process's own is not counted twice.
     #[test]
-    fn a_model_locked_in_memory_is_given_back_too() {
+    fn a_run_gives_back_its_own_shared_pages() {
+        let root = TestFolder::new("own-memory-rollup");
+        let sample =
+            "Pss_Anon: 21320384 kB\nPss_Shmem: 2094256 kB\nShared_Clean: 21452 kB\nShared_Dirty: 0 kB\nLocked: 2613176 kB\n";
+        says(&root, 100, sample);
+        assert_eq!(OwnMemory::read(&root.path, &[100]), Some(23_414_640 * OwnMemory::KIB));
+    }
+
+    #[test]
+    fn dirty_pages_shared_by_two_or_three_are_not_promised() {
+        let root = TestFolder::new("own-memory-dirty");
+        for (holders, share, extra) in [(2, 1_048_576, 0), (2, 1_560_576, 512_000), (3, 699_050, 0), (3, 1_211_050, 162_474)] {
+            let pids: Vec<_> = (100..100 + holders).collect();
+            for &pid in &pids {
+                let text = format!("Pss_Anon: 4096 kB\nPss_Shmem: {share} kB\nShared_Dirty: 2097152 kB\n");
+                says(&root, pid, &text);
+                assert_eq!(OwnMemory::read(&root.path, &[pid]), Some((4096 + extra) * OwnMemory::KIB), "{share}");
+            }
+            assert_eq!(OwnMemory::read(&root.path, &pids), Some(holders * (4096 + extra) * OwnMemory::KIB));
+        }
+    }
+
+    #[test]
+    fn absent_dirty_pages_are_not_a_zero_reading() {
+        let root = TestFolder::new("own-memory-incomplete");
+        let read = |fields: &str| {
+            says(&root, 100, &format!("Pss_Anon: 1024 kB\n{fields}"));
+            OwnMemory::read(&root.path, &[100])
+        };
+        for dirty in ["", "Shared_Dirty: -1 kB", "Shared_Dirty: 0 MB", "Shared_Dirty: unknown"] {
+            assert_eq!(read(&format!("Pss_Shmem: 512 kB\n{dirty}")), Some(MIB));
+        }
+        assert_eq!(read("Pss_Shmem: 512 kB\nShared_Dirty: 0 kB"), Some(1536 * OwnMemory::KIB));
+        assert_eq!(read("Shared_Dirty: 0 kB"), Some(MIB));
+        assert_eq!(read("Pss_Shmem: 9223372036854775807 kB\nShared_Dirty: 0 kB"), None);
+        assert_eq!(read("Pss_Shmem: 1 kB\nShared_Dirty: 9223372036854775807 kB"), Some(MIB));
+    }
+
+    /// A lock is not evidence of exclusive ownership.
+    #[test]
+    fn a_locked_file_is_not_promised() {
         let proc_root = TestFolder::new("own-memory-locked");
         says(&proc_root, 100, &Rollup { anon: 1_000, file: 18_000, shmem: 0, locked: 18_000 }.text());
-        assert_eq!(OwnMemory::read(&proc_root.path, &[100]), Some(18_000 * MIB));
+        assert_eq!(OwnMemory::read(&proc_root.path, &[100]), Some(1_000 * MIB));
         says(&proc_root, 100, &Rollup { anon: 18_000, file: 300, shmem: 0, locked: 17_000 }.text());
         assert_eq!(OwnMemory::read(&proc_root.path, &[100]), Some(18_000 * MIB), "read without a map and locked: its own once");
     }

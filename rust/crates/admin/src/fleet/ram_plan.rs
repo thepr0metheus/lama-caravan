@@ -110,7 +110,7 @@ impl CellRamPlan {
         let (need, ceiling, need_vs_bound) = match measured.as_ref() {
             None => (None, json!(null), Self::need_vs_bound(&bound, None)),
             Some(said) => {
-                let partial = !said.measured() && Self::basalt_weighs(app.runners.for_config(settings).row());
+                let partial = Self::partial_estimate(app.runners.for_config(settings).row(), said, &header);
                 let fit = Self::advice_fit(&bound, said, partial);
                 let named = ScopeCeiling::named_high_mib(config_fields.as_map());
                 (Some(said.to_json()), Self::ceiling(said, host, named), fit)

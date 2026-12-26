@@ -41,7 +41,7 @@ came by.
 `/openapi.json` is open for the reason `/health` is: it describes the API —
 paths, what each does, who may call it — and holds nothing about the fleet. Accounts have two roles:
 **admin** and **viewer**. The auth guard enforces the viewer's read-only access.
-The viewer can preview a parameter change and end its session. An administrator can save the change.
+A viewer can only POST to `/api/auth/logout`. Previewing or saving a parameter change requires an administrator.
 A viewer reads no key and nothing that may hold one ([below](#who-reads-a-key)).
 Run monitors and test suites as a viewer. Accounts and sessions live in
 one JSON document (`state/auth.json` next to `state/admin.json`, chmod 0600) — no external

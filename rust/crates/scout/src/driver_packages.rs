@@ -64,7 +64,15 @@ impl DriverPackages {
     }
 
     fn by_version(mut rows: Vec<Row>) -> Vec<Row> {
-        rows.sort_by_key(|row| std::cmp::Reverse(DriverFacts::version_key(&row.version)));
+        // apt has one candidate per package. Epochs compare revisions of that package only.
+        rows.sort_by_cached_key(|row| {
+            let version = row
+                .version
+                .split_once(':')
+                .filter(|(n, _)| n.parse::<u64>().is_ok())
+                .map_or(row.version.as_str(), |(_, version)| version);
+            std::cmp::Reverse(DriverFacts::version_key(version))
+        });
         rows
     }
 
@@ -269,6 +277,18 @@ impl DriverPackages {
 mod tests {
     use super::*;
     use crate::tests::{HandClock, TestFolder};
+
+    #[test]
+    fn an_epoch_belongs_to_its_package_only() {
+        let row = |name: &str, version: &str| Row { package: name.into(), version: version.into() };
+        let older = row("driver-550", "550.9");
+        let newer = row("driver-580", "1:580.1-2");
+        let oldest = row("driver-535", "2:535.7");
+        let rows = DriverPackages::by_version(vec![older.clone(), newer.clone(), oldest.clone()]);
+        assert_eq!(rows, [newer.clone(), older, oldest]);
+        let same = row("driver-580-open", "580.1-2");
+        assert_eq!(DriverPackages::by_version(vec![same.clone(), newer.clone()]), [same, newer]);
+    }
 
     #[test]
     fn the_series_is_the_kernels_first_four_numbers() {

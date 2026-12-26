@@ -2417,6 +2417,7 @@ export default {
   accountOnlyReads: "Your account is a viewer (read-only): it can change nothing.",
   onlyAdminSees: "Only an administrator sees this",
   hiddenValue: "hidden",
+  noteHiddenMark: "Remove the hidden value marker from the note.",
   hiddenSentBack: "Not saved: the field “{field}” holds a mark in the place of a key. Refresh the page. If the mark is still there, type the key in.",
   cellPrevAttempt: "Previous attempt failed:",
   dlgStartModel: "Start “{model}”? The model will load into memory.",

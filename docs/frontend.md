@@ -3283,6 +3283,8 @@ opened depended on what the page's DOM happened to hold.
 
 ## own-line.js / launch-engine-verdict.js
 
+The preview of an engine ID’s own command associates each expanded setting with its alias (#772). The settings row shows those words, including repeated arguments.
+
 `OwnLine` — an engine ID that starts by its own line (issue #719), as the controller tells the build window (#721): `ownLine` of the ID's
 row of `GET /api/aliases`, `{refusal, modelField, roleFields}`. `refusal` is the start's own answer (`LineRefusal` of the controller):
 `noAdapter`, `unreviewed`, null while a start on the line goes; a word the page has no words of, and a row that says nothing of

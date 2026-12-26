@@ -291,6 +291,11 @@ fn what_an_installation_prints_is_told_but_for_the_keys_in_it() {
         json!({"running": true, "rc": null, "tag": "v1", "error": format!("no such key: {secret}"), "startedAt": 100,
                "lines": [format!("Cloning https://me:{secret}@host/x.git"), format!("+ pip install --token {secret} vllm"), "it's 12 % done", 3]})
     };
+    let driver = ViewerSight::of("/api/gpu-driver", none.as_object().unwrap()).unwrap();
+    assert_eq!(
+        driver.seen(&json!({"job":{"error":"no such key: sk-fakefake"}})),
+        json!({"job":{"error":"no such key: ‹hidden›"}})
+    );
     for path in ["/api/fleet/llama-update-status", "/api/fleet/vllm/update-status", "/api/gpu-driver/update-status"] {
         let sight = ViewerSight::of(path, none.as_object().unwrap()).unwrap();
         assert_eq!(sight.seen(&printed("sk-fakefake")), printed("‹hidden›"), "{path}");

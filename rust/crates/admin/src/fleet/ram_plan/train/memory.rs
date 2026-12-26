@@ -142,13 +142,12 @@ impl Train<'_> {
         slices: &mut Slices<'a>,
         index: Option<&PartIndex>,
         part: &'a AliasPart,
-        layers: &LlamaLayers,
+        layers: &'a LlamaLayers,
     ) -> Option<u64> {
-        let limit = layers.prefix();
-        if limit.is_some() {
+        if layers.prefix().is_some() {
             self.layers().ok()?;
         }
-        slices.insert(index, part, limit)
+        slices.insert(index, part, layers.selects().then_some(layers))
     }
 
     /// Keep every expert outside the dense fraction, including the ones that stay on GPU.
@@ -167,7 +166,7 @@ impl Train<'_> {
             let fallback = experts.is_none() && rules::PartSizes::read(header, role).and_then(Value::as_u64).is_some();
             return fallback || !layers.needs_experts() || self.header.get("expertCount").and_then(Value::as_u64) == Some(0);
         };
-        if layers.prefix().is_some() {
+        if layers.selects() {
             Coerce::put(header, "expertPrefixBytes", json!(claimed));
         }
         // What is left after all placements stays with the model's layers.

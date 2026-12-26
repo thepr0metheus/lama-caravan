@@ -8,7 +8,7 @@ use crate::config::fields::ConfigFields;
 use crate::config::shown::ShownLine;
 use crate::domain::build_fields::BuildFields;
 use crate::domain::param_favorites::ParamFavorites;
-use crate::fleet::adapter_assets::AdapterAssets;
+use crate::fleet::adapter_assets::{AdapterAssets, OwnLinePreview};
 use crate::fleet::build_line::{BuildLine, LineAliases, ValuesPreview};
 use crate::fleet::cell_assets::CellAssets;
 use crate::fleet::cell_live::CellLive;
@@ -196,8 +196,9 @@ impl CellRoutes {
 
     fn preview_answer(shown: Result<Shown, AppError>, preview: &Preview<'_>) -> Value {
         let (line, owners, extra) = match shown {
-            // An engine ID's own line names no field and no alias as the owner of a word: its words are the line's.
-            Ok(Shown::Line(line)) => (line, Vec::new(), json!({})),
+            // An engine ID's own line names no field as the owner of a word. Whose each word is it says: the page's settings show the words each
+            // of them says in the command (#772).
+            Ok(Shown::Line(shown)) => (shown.line, Vec::new(), json!({"sources": shown.sources, "aliases": shown.aliases})),
             Ok(Shown::Values(shown)) => {
                 (shown.line, shown.owners, json!({"basis": "values", "sources": shown.sources, "aliases": shown.aliases}))
             }
@@ -271,7 +272,7 @@ impl CellRoutes {
 /// What the line block is shown of a build: the line of its values, or the line of its fields — with why, for a build of a moved engine
 /// its save would keep on them —, or the own line of its engine ID, which its start runs (#719, #721).
 enum Shown {
-    Line(ShownLine),
+    Line(OwnLinePreview),
     Values(ValuesPreview),
     Fields { built: ShownLine, config: BuildFields },
 }

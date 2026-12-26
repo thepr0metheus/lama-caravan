@@ -283,7 +283,7 @@ fn a_run_is_asked_for_its_health_where_the_version_it_began_on_says_it() {
     let ready = || {
         // The board remembers what a cell said of its health for 3 s.
         clock.pass(4);
-        (CellTalk::of(&app).healthy(CELL), TopologyServer::of(&app).state()["llamaServers"][0]["modelReady"].clone())
+        (CellTalk::of(&app).healthy(CELL, None), TopologyServer::of(&app).state()["llamaServers"][0]["modelReady"].clone())
     };
     assert_eq!(ready(), (true, json!(true)), "before the move");
     put_on(&app, "E2");

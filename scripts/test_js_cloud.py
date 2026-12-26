@@ -389,7 +389,7 @@ PINS = [
      "адрес, которого человек не менял, не уходит: контроллер оставляет свой"),
     ("save_account_edit_keeps_an_address_told_in_part",
      'const T = TOPO(), of = (baseUrl) => TOPO({ cloudAccounts: T.cloudAccounts.map((a) => (a.id === "bare" ? { ...a, baseUrl } : a)) });'
-     ' st.setTopology(of("http://10.0.0.9:8000")); m.openCloudAccountModal("bare"); st.ui.topologyCloudForm.name = "Home"; st.setTopology(of("http://10.0.0.9:8000/v1"));'
+     ' st.ui.accountRole = "viewer"; st.setTopology(of("http://10.0.0.9:8000")); m.openCloudAccountModal("bare"); st.ui.accountRole = "admin"; st.ui.topologyCloudForm.name = "Home"; st.setTopology(of("http://user:example@10.0.0.9:8000/v1"));'
      ' globalThis.__fetchReply["/api/cloud-accounts/save"] = { ok: true };',
      'await (async () => { await m.saveCloudAccount(); const said = [calls().map((x) => x.body.account)]; globalThis.__fetchCalls.length = 0;'
      ' m.openCloudAccountModal("bare"); st.ui.topologyCloudForm.baseUrl = "http://10.0.0.9:9000/v1"; await m.saveCloudAccount(); return [...said, calls().map((x) => x.body.account)]; })()',

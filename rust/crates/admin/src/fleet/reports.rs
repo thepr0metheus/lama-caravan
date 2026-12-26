@@ -329,6 +329,14 @@ mod tests {
     /// Issue #735: the board's read of the machines took the document as a change. Every reading then marked it changed, and its writer
     /// copied and printed the whole document, 1.4 MB on the NAS, every 5 s under the lock every request waits for.
     #[test]
+    fn a_run_reports_its_own_health_address_even_when_it_has_none() {
+        for path in ["/old", ""] {
+            assert_eq!(HostReport::node(&json!({"healthPath": path}))["healthPath"], path);
+        }
+        assert!(HostReport::node(&json!({})).get("healthPath").is_none());
+    }
+
+    #[test]
     fn the_board_s_read_of_the_machines_changes_nothing() {
         let folder = crate::tests::TestFolder::new("reports-hosts-read");
         let app = crate::tests::TestApp::over(&folder.path, &[]);

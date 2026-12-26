@@ -234,7 +234,27 @@ impl Train<'_> {
         Value::Object(lane)
     }
 
-    fn now(&self, alias: &AliasRecord, old: &[Value]) -> Value {
+    fn now(&self, alias: &AliasRecord, old: &[Value], index: Option<&PartIndex>) -> Value {
+        if alias.role == Some(AliasRole::ExpertLayersInRam)
+            && let Some(part) = &alias.part
+        {
+            let layers = crate::domain::runner::LlamaLayers::of(
+                &self.fields,
+                &self.aliases.roles.words_of(&self.values, &self.id),
+                &self.header,
+            );
+            if layers.typed() {
+                let Some(index) = index else { return Value::Null };
+                let total = index.union(&[part]).get("bytes").and_then(Value::as_u64);
+                let ram = index.selection(&[(part, Some(&layers))]).get("bytes").and_then(Value::as_u64);
+                return match (total, ram, self.model_cards().as_slice()) {
+                    (Some(_), _, []) => Destination::Ram.json(),
+                    (Some(bytes), Some(held), _) if bytes > 0 && held == bytes => Destination::Ram.json(),
+                    (Some(bytes), Some(0), [card]) if bytes > 0 => Destination::Card(*card).json(),
+                    _ => Value::Null,
+                };
+            }
+        }
         if let Some(BuildValue::Placed(p)) = self.values.get(&alias.id) {
             if p.at == Destination::Layers {
                 return match self.model_cards().as_slice() {
@@ -285,7 +305,7 @@ impl Train<'_> {
                 }
                 _ => continue,
             };
-            let now = self.now(alias, &old);
+            let now = self.now(alias, &old, index.as_deref());
             if result.is_none() {
                 rows.push(json!({"aliasId":alias.id,"bytes":size.get("bytes"),"now":now}));
                 continue;

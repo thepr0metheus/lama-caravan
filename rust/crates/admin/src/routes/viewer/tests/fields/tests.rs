@@ -23,22 +23,91 @@ impl ToldFields {
         let mut told = Self::default();
         let viewer = planted.door.sign_in("viewer");
         for target in planted.addresses() {
-            if ViewerSight::of(target.split('?').next().unwrap(), &Document::new()).is_some() {
-                // A refusal is walked too: it has words of its own, and a viewer reads them.
-                let (_, mut answer) = planted.door.get(&viewer, &target);
+            let path = target.split('?').next().unwrap();
+            if Self::reads(path) {
+                // Every address gets a decision, including those that have no answer on this machine.
+                told.0.insert(format!("@{path}"));
+                if path == "/openapi.json" {
+                    continue;
+                } // Its schemas are walked below.
+                let (_, body) = planted.door.ask(&viewer, "GET", &target, "");
+                let Ok(mut answer) = serde_json::from_str(&body) else { continue };
                 Self::but_of_the_computer(&mut answer);
                 told.walk("", &answer);
             }
+        }
+        // A healthy store lacks the mount diagnostics. Include the unmounted case even on a healthy host.
+        if Self::reads("/api/model-stores") {
+            let missing = planted.door.folder.path.join("unmounted");
+            told.walk("mount", &crate::models::stores::MountFacts::at(missing.to_str().unwrap()));
+        }
+        // Walk both forms on every host. An empty image says nothing of its OS and has no package rows.
+        // The live read above still catches new fields on the OS that supplies them.
+        if Self::reads("/api/packages") {
+            told.walk("", &serde_json::json!({"os":null, "packages":[]}));
+            told.walk(
+                "",
+                &serde_json::json!({
+                    "os":{"name":"debian","version":"12","listed":true},
+                    "packages":[{"ecosystem":"Debian:12","name":"a","version":"1.0"}]
+                }),
+            );
         }
         for row in std::fs::read_to_string(Self::KEPT).unwrap().lines() {
             let row: Value = serde_json::from_str(row).unwrap();
             let Some((_, target)) = row["key"].as_str().unwrap().split_once(" · GET ") else { continue };
             let path = target.split(['?', ' ']).next().unwrap();
-            if let Some(sight) = ViewerSight::of(path, &Document::new()).filter(|_| row["said"]["status"] == 200) {
-                told.walk("", &sight.seen(&row["said"]["json"]));
+            if Self::reads(path) && path != "/openapi.json" {
+                let answer = &row["said"]["json"];
+                let seen = ViewerSight::of(path, &Document::new()).map(|sight| sight.seen(answer));
+                told.walk("", seen.as_ref().unwrap_or(answer));
+            }
+        }
+        // A field conditional on the state of a machine may be absent from both samples. Walk the declared
+        // answers too, including optional fields of each referenced type, once per type.
+        let api: Value = serde_json::from_str(include_str!("../../../openapi.json")).unwrap();
+        let mut visited = BTreeSet::new();
+        for (path, verbs) in api["paths"].as_object().unwrap() {
+            if Self::reads(path)
+                && let Some(responses) = verbs["get"]["responses"].as_object()
+            {
+                for response in responses.values() {
+                    told.schema(&api, path, &response["content"]["application/json"]["schema"], &mut visited);
+                }
             }
         }
         told
+    }
+
+    fn reads(path: &str) -> bool {
+        use crate::web::access::{Access, RouteAccess};
+        RouteAccess::viewer_may("GET", path) && RouteAccess::kind("GET", path) != Access::Machine
+    }
+
+    fn schema(&mut self, api: &Value, holder: &str, schema: &Value, visited: &mut BTreeSet<String>) {
+        let Some(row) = schema.as_object() else { return };
+        if let Some(reference) = schema["$ref"].as_str().and_then(|word| word.strip_prefix('#'))
+            && visited.insert(reference.to_string())
+        {
+            self.schema(api, reference.rsplit('/').next().unwrap(), api.pointer(reference).unwrap(), visited);
+        }
+        if let Some(fields) = schema["properties"].as_object() {
+            for (name, field) in fields {
+                self.0.insert(format!("#{holder}/{name}"));
+                self.schema(api, name, field, visited);
+            }
+        }
+        for (key, child) in row {
+            match key.as_str() {
+                "items" | "additionalProperties" => self.schema(api, holder, child, visited),
+                "oneOf" | "allOf" | "anyOf" => {
+                    for part in child.as_array().unwrap() {
+                        self.schema(api, holder, part, visited);
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     /// `answer` without what the computer the test runs on says of itself: another has other fields. The kept answers have these of one computer.
@@ -94,6 +163,8 @@ impl ToldFields {
 #[test]
 fn every_field_a_viewer_reads_words_in_was_decided_on() {
     let told = ToldFields::read(&Planted::new("viewer-told-fields")).0;
+    assert!(told.contains("@/api/gpu-driver/machines"), "a read outside the filtered answers");
+    assert!(told.contains("#DriverState/rebootPendingPackages"), "a field of a machine waiting for a reboot");
     if std::env::var_os(ToldFields::WRITE).is_some() {
         std::fs::write(ToldFields::LIST, told.iter().map(|field| format!("{field}\n")).collect::<String>()).unwrap();
     }

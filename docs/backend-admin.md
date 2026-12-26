@@ -421,7 +421,11 @@ config so block and command never drift. The engine's environment is the runner'
 (`Runner.launch_env`): every engine exports `CUDA_DEVICE_ORDER=PCI_BUS_ID` (`rules::CudaCards::order`), so
 that card N is the card the board and `nvidia-smi` call GPU N — CUDA's own order is fastest first, and on
 a machine with an RTX 3090 and an RTX 5090 `CUDA_VISIBLE_DEVICES=1` once named the other card than the
-board did. The own line of an engine ID (#719) exports that order too, and nothing else of its runner's environment
+board did. The own line of an engine ID (#719) exports that order and the selected cards unless the command names its own cards with
+`--device`, `-dev`, `--cards`, a main GPU (`--main-gpu` or `-mg`), a draft device (`--device-draft`, `--spec-draft-device` or `-devd`)
+or a projector device (`-mmdev`, `--mmproj-device`). A CUDA device in a mixed list also keeps its number.
+This includes CUDA buffers in `-ot`, `--override-tensor`, `-otd`, `--override-tensor-draft` and `--spec-draft-override-tensor` (#772).
+A draft or projector set to `none` and a tensor assigned to `CPU` keep the build's card selection
 (`AdapterAssets::engine_env`, `fleet/adapter_assets.rs`, issue #762): the line block shows it with the build's `ENV` after it. CPU-only llama configs (`N_GPU_LAYERS=0`) add `CUDA_VISIBLE_DEVICES=""`
 because a CUDA build still initializes the backend at `-ngl 0` and can abort on a full GPU; a
 llama config that picks cards (`DEVICE`, such as `CUDA1`) hides the others the same way, for the same
@@ -2932,9 +2936,10 @@ cards and found no process of it there, and `null` would say it did not read the
 waits itself it needs nothing of the card.
 
 **What it gives back of the machine's memory** (issue #761) is what its processes hold for themselves now: `ownRamBytes` of the machine's last report, the
-same one its free memory is read from. The scout asks the kernel for it (`OwnMemory`): `Pss_Anon` and `Pss_Shmem` of `/proc/<pid>/smaps_rollup`, summed over
-every process of the assembly, so a page two of them share counts once. The file a model is mapped from is not in it, for the machine calls its place free
-already (`MemAvailable`); a file locked in memory (`LOAD_MODE` `mmap+mlock`) is not free, and is counted (`Locked`). Before #761 the measurement of its start
+same one its free memory is read from. The scout asks the kernel for it (`OwnMemory`): `Pss_Anon` of `/proc/<pid>/smaps_rollup`, summed over
+every process of the assembly. For each process the scout adds `max(0, Pss_Shmem - Shared_Dirty / 2)` in KiB from that same reading.
+Without either figure only `Pss_Anon` counts. The estimate can be low when processes of the same assembly share dirty pages and leave together.
+Locked pages (`Locked`) may belong to the same file mapped by another process and are never added separately (#772). Before #761 the measurement of its start
 stood here. A model that had grown by 3 GiB since was said to give back too little, and nobody left for the next one; a model whose start had read 20 GiB of
 its file was stopped for 20 GiB that did not come back. The measurement of its start still stands where the report has no such figure — an older scout, a Mac, a
 process the scout may not read — and while the run may load still. The most it ever held (`peak`) never does: the files it read are in it.

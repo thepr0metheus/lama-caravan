@@ -63,7 +63,15 @@ impl<'app> CellTalk<'app> {
         let cell_id = Coerce::text(body.get("cellId"));
         let (way, RunningCell { config, node, host, .. }, trial) = self.cell_node(&cell_id)?;
         let (spec, mut ask) = self.read(&body, mode, &config, trial)?;
-        let reads = if trial { ReadsImages::No } else { ReadsImages::of(node.get("modalities")) };
+        let reads = if trial {
+            ReadsImages::No
+        } else if ask.attachments.iter().any(|item| item.is_image()) && !self.runner_of(&config).row().command_path {
+            let pid = node.get("pid").and_then(Value::as_i64);
+            let answer = RemoteCells::of(self.app).llama_modalities(&way, pid);
+            ReadsImages::of(answer.words.as_ref().or_else(|| node.get("modalities")))
+        } else {
+            ReadsImages::of(node.get("modalities"))
+        };
         ask.attachment_parts = Attachments::parts(&ask.attachments, reads, &cell_id)?;
         let model = self.runner_of(&config).talk_model(&BuildFields::of_value(&config))?;
         let (data, kind) = mode.request(&ask, spec, model.as_deref())?;
@@ -77,15 +85,18 @@ impl<'app> CellTalk<'app> {
     }
 
     /// Whether it is ready by that health, for a run its scout did not see get ready (`RemoteCells::command_cell_ready`, #755).
-    pub fn healthy(&self, id: &str) -> bool {
-        let cells = RemoteCells::of(self.app);
-        self.health_door(id).is_some_and(|(way, path, listening)| cells.command_cell_ready(&way, &path, listening))
+    /// A fresh status returned to the group can be newer than the last machine report.
+    pub(crate) fn healthy(&self, id: &str, run: Option<&Value>) -> bool {
+        let Some((way, path, listening)) = self.health_door(id) else { return false };
+        let target = run.and_then(|node| node.get("healthPath")).and_then(Value::as_str).unwrap_or(&path);
+        let listening = run.and_then(|node| node.get("listening")).and_then(Value::as_bool).or(listening);
+        RemoteCells::of(self.app).command_cell_ready(&way, target, listening)
     }
 
     /// What cell `id`, reported running, says of its health, in one word (`RemoteCells::command_cell_health`); none where it cannot be asked.
     fn health(&self, id: &str) -> Option<String> {
         let (way, path, listening) = self.health_door(id)?;
-        Some(Coerce::text(RemoteCells::of(self.app).command_cell_health(&way, &path, listening).get("status")))
+        Some(Coerce::text(RemoteCells::of(self.app).command_cell_health(&way, &path, listening, false).get("status")))
     }
 
     /// Where the health of cell `id`, reported running, is asked: the way to it, the path, "" where none is said, and whether its machine sees it
@@ -99,6 +110,11 @@ impl<'app> CellTalk<'app> {
     pub(crate) fn health_path(&self, id: &str) -> Result<String, AppError> {
         let id = Self::named(id)?;
         self.app.admin.read(|doc| {
+            if let Ok(cell) = RunningCell::in_doc(doc, &id)
+                && let Some(path) = cell.node.get("healthPath").and_then(Value::as_str)
+            {
+                return Ok(path.to_string());
+            }
             let slot = RunEngine::slot_of_run(doc, &self.app.runners, RunningCell::slot(doc, &id)?);
             Ok(EngineIds::health_path(doc, &self.app.runners, &slot))
         })

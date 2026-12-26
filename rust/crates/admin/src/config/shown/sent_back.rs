@@ -17,6 +17,10 @@ impl SentBack {
     /// Refuses `body`, what somebody saves, where any word of it holds a mark: nothing of it is kept, and the refusal names the field.
     pub fn refuse(body: &Value) -> Result<(), AppError> {
         let Some(field) = Self::field("", body) else { return Ok(()) };
+        if field == "note" {
+            return Err(AppError::new("Remove the hidden value marker from the note.")
+                .said("noteHiddenMark", std::iter::empty::<(&str, &str)>()));
+        }
         let words = format!("{field} holds a mark in the place of a hidden key: read the record again and send the key itself");
         Err(AppError::new(words).said("hiddenSentBack", [("field", field)]))
     }
@@ -56,6 +60,12 @@ mod tests {
                 assert_eq!(refusal.answer()["params"], json!({"field": field}), "{mark}, {body}");
             }
         }
+    }
+
+    #[test]
+    fn a_note_calls_for_an_edit_of_the_text() {
+        let why = SentBack::refuse(&json!({"cellId":"c1","note":"a ‹hidden› line"})).expect_err("mark");
+        assert_eq!(why.answer()["key"], "noteHiddenMark");
     }
 
     #[test]

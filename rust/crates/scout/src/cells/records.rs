@@ -110,6 +110,18 @@ impl CellRecords {
         self.get(id).get(Self::HEALTH_UNSAID) == Some(&Value::Bool(true))
     }
 
+    /// Keep an empty address distinct from an old record with no address. The former means check the port alone.
+    pub(super) fn run_health(&self, id: &str, pid: i64) -> Option<String> {
+        let record = self.get(id);
+        if record.get("pid")?.as_i64()? != pid {
+            return None;
+        }
+        if record.get(Self::HEALTH_UNSAID) == Some(&Value::Bool(true)) {
+            return Some(String::new());
+        }
+        Some(Self::health_path(Some(record.get("healthPath")?)))
+    }
+
     /// After adoption the record still belongs to the original run, even though the scout's memory is new.
     pub(super) fn restart_revoked(&self, id: &str) -> bool {
         self.state.read(|doc| {
@@ -300,6 +312,16 @@ mod tests {
     use rules::MemoryNeed;
     use serde_json::json;
     use std::sync::Arc;
+
+    #[test]
+    fn a_health_address_belongs_to_one_process() {
+        let folder = TestFolder::new("records-health");
+        let records =
+            CellRecords::new(Arc::new(ScoutState::load(&folder.path.join("state.json"), 0)), HandClock::at(1_700_000_000));
+        records.add("c1", NewRecord { kind: "command", pid: 41, health_path: "/original".to_string(), ..NewRecord::default() });
+        assert_eq!(records.run_health("c1", 41).as_deref(), Some("/original"));
+        assert_eq!(records.run_health("c1", 42), None);
+    }
 
     /// A need whose parts are all weighed, the way a start of this release carries it.
     fn measured() -> MemoryNeed {

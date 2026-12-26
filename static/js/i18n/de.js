@@ -2939,6 +2939,7 @@ export default {
   accountOnlyReads: "Ihr Konto ist Viewer (nur Lesen): Es kann nichts ändern.",
   onlyAdminSees: "Das sieht nur ein Admin",
   hiddenValue: "verborgen",
+  noteHiddenMark: "Entfernen Sie die Markierung für den verborgenen Wert aus der Notiz.",
   hiddenSentBack: "Nicht gespeichert: Im Feld „{field}“ steht statt eines Schlüssels eine Markierung. Laden Sie die Seite neu. Steht die Markierung noch da, geben Sie den Schlüssel ein.",
   cellPrevAttempt: "Vorheriger Versuch fehlgeschlagen:",
   dlgStartModel: "„{model}“ starten? Das Modell wird in den Speicher geladen.",

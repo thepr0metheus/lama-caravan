@@ -92,7 +92,8 @@ fn train_review_experts_follow_layer_numbers_not_file_order() {
     assert_eq!(half["need"]["weightsMiB"], 1);
     assert_eq!(half["ram"]["reserveMiB"], 1);
     body["config"]["N_GPU_LAYERS"] = json!("999");
-    for (flag, mib) in [("--cpu-moe", 4), ("-cmoe", 4), ("--n-cpu-moe=2", 4), ("--n-cpu-moe 0", 0)] {
+    // The alias already selected block zero. A later zero appends no rules and cannot undo the earlier one.
+    for (flag, mib) in [("--cpu-moe", 4), ("-cmoe", 4), ("--n-cpu-moe=2", 4), ("--n-cpu-moe 0", 1)] {
         body["config"]["EXTRA_ARGS"] = json!(flag);
         let overridden = plan(&app, &body);
         assert_eq!(overridden["train"]["memory"]["ramWeightsBytes"], mib << 20, "{flag}");
@@ -398,4 +399,143 @@ fn final_train_changed_bytes_count_one_path_per_destination() {
         assert_eq!(train["changes"].as_array().unwrap().len(), 3);
         assert_eq!(train["changedBytes"], amount);
     }
+}
+
+#[test]
+fn typed_experts_follow_the_tensor_override_in_both_plans() {
+    let folder = TestFolder::new("typed-experts");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+    let table = ready(&app);
+    let all = holder(&table, "all-experts-in-ram")["id"].as_str().unwrap();
+    let first = holder(&table, "expert-layers-in-ram")["id"].as_str().unwrap();
+    app.admin.saving(|doc| Topology::of(doc).hosts().get_mut("box").unwrap()["gpus"][1]["memoryFreeMiB"] = json!(16000));
+    let names = (0..40).map(|n| format!("blk.{n}.ffn_up_exps.weight")).collect::<Vec<_>>();
+    let tensors = names.iter().enumerate().map(|(n, name)| (name.as_str(), (n as u64 * 150) << 20)).collect::<Vec<_>>();
+    let meta =
+        [("general.architecture", json!("qwen4exp")), ("qwen4exp.block_count", json!(40)), ("qwen4exp.expert_count", json!(8))];
+    gguf_file(&app.models_dir().join("x.gguf"), &meta, &tensors, 6000 << 20);
+    let mut wrong = Vec::new();
+    for (flags, values, mib) in [
+        ("--cpu-moe -ot 'blk[.](2[5-9]|3[0-9])[.]ffn_.*_exps.*=CUDA0'", json!({}), 6000_u64),
+        ("-ot 'blk[.](2[5-9]|3[0-9])[.]ffn_.*_exps.*=CUDA0' --cpu-moe", json!({}), 3750),
+        ("--cpu-moe --override-tensor=.*_exps.*=CUDA0", json!({}), 6000),
+        ("--override-tensor=.*_exps.*=CUDA0 -cmoe", json!({}), 0),
+        ("--n-cpu-moe 3 -ot blk.1.ffn_up_exps=CUDA0", json!({}), 450),
+        ("-ot blk.1.ffn_up_exps=CUDA0 -ncmoe=3", json!({}), 300),
+        ("-ot blk.1.ffn_up_exps=CPU", json!({}), 150),
+        ("--cpu-moe -ot other=CUDA0", json!({}), 6000),
+        ("-ot .*_exps=CUDA0,.*_exps=CPU", json!({}), 0),
+        ("-ot .*_exps=CPU -ot .*_exps=CUDA0", json!({}), 6000),
+        ("-ot .*_exps=CUDA0", json!({all:true}), 6000),
+        ("-ot .*_exps=CUDA0", json!({first:"3"}), 450),
+    ] {
+        let body = json!({"hostId":"box","config":{"MODEL_FILE":"x.gguf","DEVICE":"CUDA1","N_GPU_LAYERS":"999","FIT":"0","EXTRA_ARGS":flags},"values":values,"train":true});
+        let answer = plan(&app, &body);
+        let form = Train::prepare(&app, &body, "box").unwrap();
+        let plain = CellRamPlan::of(&app, &form.fields.to_value(), "box", &PlannedCell::Unnamed);
+        let got =
+            json!([answer["train"]["memory"]["ramWeightsBytes"], answer["need"]["weightsMiB"], plain["need"]["weightsMiB"]]);
+        if got != json!([mib << 20, mib, mib]) {
+            wrong.push(json!([flags, values, mib, got]));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[test]
+fn typed_expert_words_say_where_the_whole_part_is() {
+    let folder = TestFolder::new("typed-place");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+    let table = ready(&app);
+    let id = holder(&table, "expert-layers-in-ram")["id"].as_str().unwrap();
+    gguf_file(
+        &app.models_dir().join("x.gguf"),
+        &[("general.architecture", json!("qwen4exp")), ("qwen4exp.block_count", json!(2)), ("qwen4exp.expert_count", json!(8))],
+        &[("blk.0.ffn_up_exps.weight", 0), ("blk.1.ffn_up_exps.weight", 128)],
+        256,
+    );
+    for (flags, place) in [
+        ("--cpu-moe", json!("ram")),
+        ("--n-cpu-moe=2", json!("ram")),
+        ("-ncmoe 1", Value::Null),
+        ("-ot '(?=blk).*_exps=CUDA0' --cpu-moe", Value::Null),
+        ("--cpu-moe -ot '(?=blk).*_exps=CUDA0'", json!("ram")),
+        ("-ot .*_exps=CUDA0 --cpu-moe", json!("card")),
+        ("--n-cpu-moe 0", json!("card")),
+    ] {
+        let body = json!({"hostId":"box","config":{"MODEL_FILE":"x.gguf","DEVICE":"CUDA1","N_GPU_LAYERS":"999","FIT":"0","EXTRA_ARGS":flags},"values":{},"train":true});
+        let answer = plan(&app, &body);
+        let row = answer["parts"].as_array().unwrap().iter().find(|r| r["aliasId"] == id).unwrap();
+        assert_eq!(row["now"]["place"], place, "{flags}: {row}");
+    }
+}
+
+#[test]
+fn unknown_placement_keeps_the_expert_budget_in_the_form_and_start() {
+    let folder = TestFolder::new("expert-budget");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+    let table = ready(&app);
+    let id = holder(&table, "expert-layers-in-ram")["id"].as_str().unwrap();
+    app.admin.saving(|doc| {
+        let mut topology = Topology::of(doc);
+        let host = topology.hosts().get_mut("box").unwrap();
+        host["cpu"]["ram"] = json!({"totalGb":64,"usedGb":1});
+        host["gpus"][1]["memoryFreeMiB"] = json!(16000);
+        *host = crate::tests::PinsHeld::in_record(&app.runners, host.clone());
+    });
+    let names = (0..40).map(|n| format!("blk.{n}.ffn_up_exps.weight")).collect::<Vec<_>>();
+    let tensors = names.iter().enumerate().map(|(n, name)| (name.as_str(), (n as u64 * 150) << 20)).collect::<Vec<_>>();
+    let meta =
+        [("general.architecture", json!("qwen4exp")), ("qwen4exp.block_count", json!(40)), ("qwen4exp.expert_count", json!(8))];
+    gguf_file(&app.models_dir().join("x.gguf"), &meta, &tensors, 8000 << 20);
+    let mut wrong = Vec::new();
+    for (flags, measured, amount) in [
+        ("-ot '(?=blk).*_exps=CUDA0' --cpu-moe", None, 8000_u64),
+        ("-ot 'blk.0.ffn_up_exps=CPU_REPACK' --cpu-moe", None, 8000_u64),
+        ("--n-cpu-moe 3 -ot 'blk.30.ffn_up_exps=CPU_REPACK'", None, 450_u64),
+        ("-ot 'blk.*_exps=CPU_REPACK'", None, 0_u64),
+        ("-ot 'blk.0.ffn_up_exps=CPU' -ot 'blk.30.ffn_up_exps=CPU_REPACK'", None, 150),
+        ("--cpu-moe -ot '(?=blk).*_exps=CUDA0'", Some(8000_u64), 8000_u64),
+        ("-ot .*_exps=CUDA0 -ot bad=UNKNOWN", Some(0), 0),
+        ("--n-cpu-moe 3", Some(450), 450),
+    ] {
+        let body = json!({"hostId":"box","config":{"MODEL_FILE":"x.gguf","DEVICE":"CUDA1","N_GPU_LAYERS":"999","FIT":"0","EXTRA_ARGS":flags},"values":{},"train":true});
+        let answer = plan(&app, &body);
+        let train = &answer["train"];
+        let plain = CellRamPlan::of(&app, &train["config"], "box", &PlannedCell::Unnamed);
+        let start = json!({"hostId":"box","cellId":"c22100","modelPath":"x.gguf","config":train["config"],"values":train["values"],"engineId":train["engineId"]});
+        let request = crate::fleet::start::ScoutStart::of(&app).payload(&start).unwrap();
+        let row = answer["parts"].as_array().unwrap().iter().find(|r| r["aliasId"] == id).unwrap();
+        let reserve = (amount != 0).then_some(amount);
+        let fit = if measured.is_some() { "fits" } else { "needUnweighed" };
+        let form = |p: &Value| json!([p["ram"]["reserveMiB"], p["need"]["weightsMiB"], p["needVsBound"]["said"]]);
+        let got = json!([
+            form(&plain),
+            form(&answer),
+            request["ram"]["reserveMiB"],
+            request["ram"]["need"]["weightsMiB"],
+            train["memory"]["ramWeightsBytes"]
+        ]);
+        let want = json!([[reserve, amount, fit], [reserve, amount, fit], reserve, amount, measured.map(|m| m << 20)]);
+        if got != want || (measured.is_none() && !row["now"]["place"].is_null()) {
+            wrong.push(json!([flags, got, want, row["now"]["place"]]));
+        }
+    }
+    app.admin.saving(|doc| Topology::of(doc).hosts().get_mut("box").unwrap()["cpu"]["ram"] = json!({"totalGb":16,"usedGb":1}));
+    gguf_file(&app.models_dir().join("unknown.gguf"), &meta, &[("blk.0.attn.weight", 0)], 8000 << 20);
+    for (file, flags, expected) in [
+        ("x.gguf", "-ot blk.*=CPU_REPACK --cpu-moe", "above"),
+        ("x.gguf", "-ot blk.*=CPU_REPACK", "needUnweighed"),
+        ("unknown.gguf", "-ot blk.*=CPU_REPACK", "needUnweighed"),
+    ] {
+        let config = json!({"MODEL_FILE":file,"DEVICE":"CUDA1","N_GPU_LAYERS":"999","FIT":"0","EXTRA_ARGS":flags});
+        let plain = CellRamPlan::of(&app, &config, "box", &PlannedCell::Unnamed);
+        let preview = plan(&app, &json!({"hostId":"box","config":config,"values":{},"train":true}));
+        for answer in [plain, preview] {
+            if answer["needVsBound"]["said"] != expected {
+                wrong.push(json!([file, answer["needVsBound"]]));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
 }

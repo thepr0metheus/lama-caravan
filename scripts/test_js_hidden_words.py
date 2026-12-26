@@ -37,9 +37,9 @@ const S = await load("state"), {{ BuildLineSources }} = await load("build-values
 const {{ HiddenFields }} = await load("hidden-fields"), {{ SettingRow }} = await load("settings-model"), {{ LaunchSetEditor }} = await load("launch-set-editor");
 const MARK = {json.dumps(MARK)}, SIGN = HiddenWords.SIGN;
 // A field of the page, and what an edit of it comes to: "made", or "stopped" before it is.
-const edits = (value) => {{
+const edits = (value, note) => {{
   let hears; HiddenFields.watch({{ addEventListener: (kind, hand, early) => {{ if (kind === "beforeinput" && early) hears = hand; }} }});
-  let made = "made"; hears({{ target: {{ value }}, preventDefault: () => {{ made = "stopped"; }} }});
+  let made = "made"; hears({{ target: {{ value, matches: (selector) => note === true && selector.includes(".nsd-note-input") }}, preventDefault: () => {{ made = "stopped"; }} }});
   return made;
 }};
 const reset = () => {{}};
@@ -77,6 +77,8 @@ PINS = [
      """await inEach(() => [U.escapeHtml(`HF_TOKEN=${MARK}\\nDEVICE=cuda`), U.escapeHtml(MARK), HiddenWords.fields({ ENV: `A=${MARK}` }).ENV, MARK].map(edits))""",
      json.dumps({lang: ["stopped"] * 4 for lang in HIDDEN}, ensure_ascii=False),
      "поле, где на месте значения стоит слово, не правится: ни в разметке, ни в форме сборки, ни на одном языке"),
+    ("a_mark_pasted_into_a_note_can_be_removed", "", "[edits(MARK, true), edits(MARK)]", '["made","stopped"]',
+     "a note can be corrected, a field with a hidden key stays shut"),
     ("a_field_with_a_value_is_typed_into", "",
      """[...Object.values(await inEach(() => U.escapeHtml(MARK).replace(SIGN, ""))), "", "DEVICE=cuda", undefined].map(edits)""",
      json.dumps(["made"] * 9), "negative: то же слово, набранное человеком, пустое поле, значение и не поле вовсе правятся как прежде"),

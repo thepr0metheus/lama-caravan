@@ -456,6 +456,7 @@ fn a_run_that_gets_ready_while_it_is_looked_at_says_no_load() {
 fn a_run_nobody_asks_its_health_says_no_load() {
     let rig = ReadyRig::new("loads-unasked");
     rig.started_asked_at("");
+    assert_eq!(rig.view()["healthPath"], "");
     assert_eq!(rig.view()["running"], true);
     assert_eq!(rig.view().get("loading"), None, "a command whose start named no address of its health");
     rig.stop();
@@ -467,6 +468,7 @@ fn a_health_address_typed_without_its_slash_is_asked_like_any_other() {
     let rig = ReadyRig::new("no-slash");
     let watch = ReadyWatch::new(Arc::clone(&rig.cells));
     rig.started_asked_at(" health ");
+    assert_eq!(rig.view()["healthPath"], "/health");
     assert_eq!(rig.view().get("loading"), Some(&json!(true)));
     rig.ready.store(true, Ordering::SeqCst);
     rig.clock.pass(3);

@@ -155,8 +155,7 @@ impl HostReport {
             "requestsProcessing": raw.get("requestsProcessing"),
             "noMetrics": raw.get("noMetrics") == Some(&json!(true)),
             "requestsWaiting": raw.get("requestsWaiting"),
-            "ctxMax": ctx_max,
-            "ctxUsed": raw.get("ctxUsed"),
+            "ctxMax": ctx_max, "ctxUsed": raw.get("ctxUsed"),
             "modalities": RemoteCells::normalize_modalities(raw.get("modalities")),
             "firewall": object("firewall"),
             "crash": object("crash"),
@@ -168,9 +167,11 @@ impl HostReport {
         PeakKeep::said_in(AssemblyRuns::said_in(Self::with_ready(node, raw), raw), raw)
     }
 
-    /// What the run took to get ready, where its scout measured it (`ready`, issue #301, `RunMeasure`): no word at all from a scout that
-    /// says none, as a release is said (`with_release`) — the record of every run before keeps the shape it had.
+    /// The run's own health address and first ready time. Older scouts omit them. An empty address checks the listener alone.
     fn with_ready(mut node: Value, raw: &Value) -> Value {
+        if let Some(path) = raw.get("healthPath").and_then(Value::as_str) {
+            Coerce::put(&mut node, "healthPath", json!(path));
+        }
         if let Some(ready) = RunMeasure::clean(raw.get("ready")) {
             Coerce::put(&mut node, "ready", ready);
         }

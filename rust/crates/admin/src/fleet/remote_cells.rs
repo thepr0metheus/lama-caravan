@@ -311,7 +311,7 @@ impl<'app> RemoteCells<'app> {
             // A server of llama.cpp's listens before it loads its model and answers 503 «Loading model» meanwhile: a start under way, not
             // a server that does not answer (issue #141: every start of InferSSD's, a fork of it, read «не отвечает» while it loaded).
             Coerce::put(&mut out, "status", json!("loading"));
-        } else if state == "error" || code >= 500 {
+        } else if state == "error" || matches!(code, 404 | 409) || code >= 500 {
             Coerce::put(&mut out, "status", json!("broken"));
             let said = Coerce::text(data.get("error"));
             let shown = if said.is_empty() { format!("HTTP {code} on {path}") } else { said };
@@ -328,7 +328,7 @@ impl<'app> RemoteCells<'app> {
 
     /// Health and startup progress of a generic command cell. One with no health path is as well as its port: whether it listens, as
     /// its machine's scout sees it on the loopback (`listening`); `unknown` when the scout could not read its listeners.
-    pub fn command_cell_health(&self, way: &CellDoorway, health_path: &str, listening: Option<bool>) -> Value {
+    pub fn command_cell_health(&self, way: &CellDoorway, health_path: &str, listening: Option<bool>, loading: bool) -> Value {
         let Some(path) = Self::health_at(health_path) else {
             let state = match listening {
                 Some(true) => "ok",
@@ -338,6 +338,8 @@ impl<'app> RemoteCells<'app> {
             return json!({"status": state, "downloadedBytes": 0, "totalBytes": 0});
         };
         match self.get(way, &path, 1000) {
+            // Only an empty reply can stand for silence while the scout sees the model loading.
+            Ok((503 | 504, raw)) if loading && raw.trim_ascii().is_empty() => json!({"status":"loading"}),
             Ok((code, raw)) => Self::health_of_answer(code, &raw, &path),
             Err(_) => json!({"status": "down", "downloadedBytes": 0, "totalBytes": 0}),
         }
@@ -536,9 +538,9 @@ mod tests {
         // A scout nobody runs: a cell with no health path is not asked, its scout's word on its port is read.
         let way = CellDoorway::of(&app, &json!({"agentUrl": "http://127.0.0.1:1"}), "c1").unwrap();
         let cells = RemoteCells::of(&app);
-        assert_eq!(cells.command_cell_health(&way, "", Some(true))["status"], "ok");
-        assert_eq!(cells.command_cell_health(&way, "", Some(false))["status"], "down");
-        assert_eq!(cells.command_cell_health(&way, " ", None)["status"], "unknown", "negative: not known is not down");
+        assert_eq!(cells.command_cell_health(&way, "", Some(true), false)["status"], "ok");
+        assert_eq!(cells.command_cell_health(&way, "", Some(false), false)["status"], "down");
+        assert_eq!(cells.command_cell_health(&way, " ", None, false)["status"], "unknown", "negative: not known is not down");
         let ready = [Some(true), Some(false), None].map(|listening| cells.command_cell_ready(&way, "", listening));
         assert_eq!(ready, [true, false, true], "and as ready");
     }
@@ -566,6 +568,9 @@ mod tests {
 
     #[test]
     fn a_cell_says_its_state_in_one_shape() {
+        for code in [404, 409] {
+            assert_eq!(RemoteCells::health_of_answer(code, br#"{"error":"no such cell"}"#, "/h")["status"], "broken");
+        }
         let down = RemoteCells::health_of_answer(401, b"", "/h");
         assert_eq!(down["status"], "broken");
         let loading = RemoteCells::health_of_answer(200, br#"{"status":"downloading","downloadedBytes":5,"totalBytes":9}"#, "/h");

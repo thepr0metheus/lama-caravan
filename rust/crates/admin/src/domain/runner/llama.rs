@@ -108,7 +108,7 @@ impl LlamaServerRunner {
     }
 
     /// The cards the process may see. CPU mode hides them all: a CUDA build of `llama.cpp` still initializes the backend at `-ngl 0`, and ABORTS with "out of memory" when the card is full. A cell on the GPU hides the cards it did not pick, for the same reason.
-    fn cards_env(config: &BuildFields) -> Vec<(String, String)> {
+    fn seen_cards(config: &BuildFields) -> Vec<(String, String)> {
         let mut env = vec![CudaCards::order()];
         let cards = CudaCards::of(config.as_map());
         let extra = (!cards.is_cpu()).then(|| CompanionCards::visible(config)).flatten();
@@ -189,7 +189,11 @@ impl Runner for LlamaServerRunner {
     }
 
     fn launch_env(&self, config: &BuildFields) -> Vec<(String, String)> {
-        Self::cards_env(config)
+        self.cards_env(config)
+    }
+
+    fn cards_env(&self, config: &BuildFields) -> Vec<(String, String)> {
+        Self::seen_cards(config)
     }
 
     fn cards(&self, config: &BuildFields) -> RunCards {
@@ -254,8 +258,12 @@ impl Runner for PrismRunner {
         LlamaServerRunner::moved(self.row(), config, card)
     }
 
+    fn cards_env(&self, config: &BuildFields) -> Vec<(String, String)> {
+        LlamaServerRunner::seen_cards(config)
+    }
+
     fn launch_env(&self, config: &BuildFields) -> Vec<(String, String)> {
-        let mut env = LlamaServerRunner::cards_env(config);
+        let mut env = self.cards_env(config);
         let folder = self.folder();
         env.push(("LD_LIBRARY_PATH".to_string(), folder.clone()));
         env.push(("DYLD_LIBRARY_PATH".to_string(), folder));
@@ -316,7 +324,11 @@ impl Runner for LlamaForkRunner {
     }
 
     fn launch_env(&self, config: &BuildFields) -> Vec<(String, String)> {
-        LlamaServerRunner::cards_env(config)
+        self.cards_env(config)
+    }
+
+    fn cards_env(&self, config: &BuildFields) -> Vec<(String, String)> {
+        LlamaServerRunner::seen_cards(config)
     }
 
     fn cards(&self, config: &BuildFields) -> RunCards {

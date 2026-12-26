@@ -30,7 +30,9 @@ impl ProjectorSwitch {
         if own.adds(Field::OFFLOAD_MMPROJ.name()) {
             return Self { on_card: said, word: Some(if said { Self::ON } else { Self::OFF }) };
         }
-        let on_card = said || config.word(Field::OFFLOAD_MMPROJ).is_empty();
+        let silent =
+            config.get(Field::OFFLOAD_MMPROJ).is_none_or(|v| v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty()));
+        let on_card = said || silent;
         let sees_a_card = !CudaCards::of(config.as_map()).is_cpu();
         Self { on_card, word: (!on_card && sees_a_card).then_some(Self::OFF) }
     }
@@ -62,6 +64,20 @@ mod tests {
     impl ModelHeaders for NoHeaders {
         fn model_header(&self, _config: &BuildFields, _model_path: &str) -> Value {
             json!({})
+        }
+    }
+
+    #[test]
+    fn a_fork_keeps_an_explicit_no_even_when_it_is_not_text() {
+        let place = |value: Value| {
+            let fields = BuildFields::of_value(&json!({"OFFLOAD_MMPROJ":value}));
+            ProjectorSwitch::of(&fields, &OwnSwitches::Named(vec![]))
+        };
+        for value in [json!(false), json!(0), json!("0")] {
+            assert_eq!(place(value).word(), Some("--no-mmproj-offload"));
+        }
+        for value in [Value::Null, json!(""), json!(true), json!(1)] {
+            assert!(place(value).on_card());
         }
     }
 

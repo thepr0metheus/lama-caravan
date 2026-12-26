@@ -31,7 +31,7 @@ from _node import find_node, probe_args  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 LANGS = sorted(p.stem for p in (ROOT / "static" / "js" / "i18n").glob("*.js"))
 KEYS = ["cellNoteChange", "cellNotePrompt", "cellNotePlaceholder", "cellNoteSave", "cellNoteSaved", "cellNoteRemoved", "cellNoteNow", "cellNoteNowNone", "cmdNotSavedYet",
-        "engineMoveBuildGone", "hardwareNoteFailed", "onDemandNoAnswer", "authRoleViewer"]
+        "noteHiddenMark", "engineMoveBuildGone", "hardwareNoteFailed", "onDemandNoAnswer", "authRoleViewer"]
 
 PROBE = r'''
 import "./_js_globals.mjs";
@@ -44,7 +44,7 @@ let typed = null;
 globalThis.__stubReturns = {
   "i18n.t": (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (_, name) => (vars[name] === undefined ? `{${name}}` : vars[name])),
   // As the page words a refusal (i18n.js errorWords): by its key, where the controller names one, else in the controller's own sentence.
-  "i18n.errorWords": (err) => (err?.data?.key ? `words of ${err.data.key}` : String(err?.message)),
+  "i18n.errorWords": (err) => (err?.data?.key ? (en[err.data.key] ?? `words of ${err.data.key}`) : String(err?.message)),
   "dialogs.appPrompt": async (message, opts) => { prompted.push({ message, opts }); return typeof typed === "function" ? typed(opts.value) : typed; },
 };
 const toastEl = { textContent: "", classList: { add() {}, remove() {} } };
@@ -224,6 +224,8 @@ const held = (id) => [NOTE_DRAFTS.shown(id), !!NOTE_DRAFTS.of(id), NOTE_DRAFTS.m
      "typed on while the note is saved: the answer leaves the newer words, and the person's own save is told as nobody else's; negative: a second press meanwhile sends nothing more");
 }
 {
+  eq(CellNote.refused("A", { status: 400, data: { key: "noteHiddenMark", error: "raw" } }),
+     "Not saved: Remove the hidden value marker from the note.", "a note asks for a correction once");
   const refused = async (reply) => {
     reset();
     world({ c22007: "for the coder" });

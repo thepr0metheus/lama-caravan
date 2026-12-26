@@ -15,7 +15,7 @@ pub struct RunningCell {
     pub id: String,
     /// Its slot's config; an empty object for a slot with none.
     pub config: Value,
-    /// The machine's own report of the cell: it says the cell's modalities.
+    /// The machine's report of the cell, including the process ID.
     pub node: Value,
     /// Its machine.
     pub host: Value,
