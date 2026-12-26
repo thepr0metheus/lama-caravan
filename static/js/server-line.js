@@ -33,7 +33,7 @@ export class ServerLine {
   constructor(card) {
     this.card = card;
     const { _isSpeechCell, _isTokenCell, _runner, _scfg, cellRunner, engineName, engineRunner, isCmdCell, jobIds } = card.make;
-    const { _runnerRow, asked, isCpuCell, memory, plannedVramGb } = card.place;
+    const { _runnerRow, asked, isCpuCell, memory, plannedVramGb, ran } = card.place;
     const { canPlay, canStop, code, lack, launchAttrs, playTitle, stopAttrs, stopTitle } = card.controls;
     const {
       cellHostId, hasPendingStart, isBroken, isCtlStopping, isDeleting, isDownloading,
@@ -104,7 +104,7 @@ export class ServerLine {
         key: cellId, name: isReserved ? t("topologyReservedCellLabel") : shownName, window: foldMode !== "full",
         // The model's storage signature, computed once above (issue #16): every display label of the machine's page reads it, so the bars, the
         // rows, the window and the rail head cannot name one model two ways. `name` stays the short board name (the identifier).
-        fullName, fullBase,
+        fullName, fullBase, modelWord: card.label.modelWord,
         requests: RequestReasoning.requestsHtml(CellOutput.of(cellId)?.id, ui.latestSystemMonitor?.latest?.agentProxies?.agents, new CellSpeed(s, running).working),
         group: MachineMap.groupOf(MachineMap.phase(s)), stop: canStop ? stopAttrs : "", stopTitle,
         launch: canPlay ? launchAttrs : "", playTitle, reason: isError ? CellError.blockTitle(s) : "", lack, code,
@@ -126,7 +126,7 @@ export class ServerLine {
         listed: heldRef ? heldRef.listed() : "",
         rating: heldRef ? ModelRating.of(topology?.modelRatings, heldRef.model()) : 0,
         fit: CellFit.facts({ how, bytes: expected ? expected.bytes : held ? held.bytes : null, planned: plannedVramGb > 0 && !isCpuCell, measured: !!held, config: _scfg,
-                             defaults: state.config || {}, row: _runnerRow, cardShare,
+                             defaults: state.config || {}, row: _runnerRow, cardShare, ran: expected && !isCpuCell ? ran : null,
                              mode: new SplitMode(asked.text("SPLIT_MODE")).value === "tensor" ? "tensor" : "layer",
                              models: !engineRunner && usesLlamaConfig(_runner) ? modelsByPath() : null,
                              family: CellWay.family({ runner: _runner, engine: !!engineRunner, row: _runnerRow }),

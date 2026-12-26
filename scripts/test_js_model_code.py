@@ -64,6 +64,7 @@ const { LaunchTarget } = await import("../static/js/launch-target.js");
 const { Page, seen } = await import("./_js_dom.mjs");
 const table = __TABLE__;
 const registry = JSON.parse(readFileSync(new URL("../contract/controller.json", import.meta.url), "utf8")).runners;
+(await import("../static/js/state.js")).setState({ config: {}, runners: registry, models: [], artifacts: [], paths: {} });
 const runner = (id) => registry.find((row) => row.id === id);
 const pass = [];
 const pin = (cond, why) => { assert.ok(cond, why); pass.push(why); };
@@ -257,11 +258,11 @@ eq(built("llama-server", files.needs).refusal({}), "", "negative: an engine that
 // ── the kept cell of the launch: started as the plan's Start saves it (#651 step 5) ──
 {
   const said = [], read = [];
-  const kept = { cellId: "c5e6f7a8b", phase: "stopped", slotConfig: { RUNNER: "llama-server", CTX_SIZE: "8192" }, slotValues: { "u-window": "16384" } };
+  const kept = { cellId: "c5e6f7a8b", phase: "stopped", slotConfig: { MODEL_FILE: files.none, RUNNER: "llama-server", CTX_SIZE: "8192" }, slotValues: { "u-window": "16384" } };
   const reuse = (build) => new LaunchTarget({
     launch: () => ({ host: "box", runner: "llama-server", file: files.none, name: "M", fields: {} }),
     config: async () => ({ config: { RUNNER: "llama-server" }, cacheModels: false }), same: async () => ({ cellId: "c5e6f7a8b" }),
-    map: () => ({ node: { box: 1 }, launch: {}, sameQuestion: () => "start the kept one?" }), seen: (id) => (id === "c5e6f7a8b" ? kept : null),
+    map: () => ({ node: { box: 1 }, launch: {}, cells: new Map([[kept.cellId, { modelWord: files.none }]]), sameQuestion: () => "start the kept one?" }), seen: (id) => (id === "c5e6f7a8b" ? kept : null),
     notify: (words) => said.push(words), build });
   const planned = { refusal: "", asked: (fields, question) => `not written: ${Object.keys(fields)}. ${question}` };
   const got = await reuse(async (server, id) => { read.push([server.slotValues, id]); return planned; }).of({ fields: { MAIN_GPU: "1" } });
@@ -285,7 +286,6 @@ const { LaunchConfig } = await import("../static/js/launch-config.js");
 const { LaunchGroup } = await import("../static/js/launch-target.js");
 const { MachinePlan, MachinePlanStart } = await import("../static/js/machine-plan.js");
 const { OnDemand } = await import("../static/js/on-demand.js");
-(await import("../static/js/state.js")).setState({ config: {}, runners: registry, models: [], artifacts: [], paths: {} });
 const GIB = 2 ** 30;
 const tables = { en };
 for (const id of ["zh", "es", "de", "ru", "ar"]) tables[id] = (await import(`../static/js/i18n/${id}.js`)).default;

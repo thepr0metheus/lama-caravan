@@ -327,7 +327,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`routes` is the whole list of the stored clients, each by its `id`: a client left out is removed,\nand an id no stored client has is refused — a client is made by `POST /api/consumers/create`, which\ngives it its id and key. `routers` replaces the Routing routers and is kept as it is when omitted.\n`revision` is the topology's `proxyRevisions.routes` the list was built from: a list built from an\nolder version is refused with 409 `{error, stale: true, topology}` and nothing is saved, so the page\nbuilds it again from the current topology; without `revision` the save goes through as before. The\nproxy service is started if it is down, never restarted; it re-reads the file itself. Answers\n`{ok, config, monitor}` with the saved config; 400 for an id named twice, a record with no id or no\n`label`, or an id no client has; 500 when the proxy service cannot be started."
+        "description": "`routes` is the whole list of the stored clients, each by its `id`: a client left out is removed,\nand an id no stored client has is refused — a client is made by `POST /api/consumers/create`, which\ngives it its id and key. `routers` is optional. Each router keeps only `id`, `name` and `outputs`.\nOlder clients may send `rules` and `graph`. The controller ignores both.\n`revision` is the topology's `proxyRevisions.routes` the list was built from: a list built from an\nolder version is refused with 409 `{error, stale: true, topology}` and nothing is saved, so the page\nbuilds it again from the current topology; without `revision` the save goes through as before. The\nproxy service is started if it is down, never restarted; it re-reads the file itself. Answers\n`{ok, config, monitor}` with the saved config; 400 for an id named twice, a record with no id or no\n`label`, or an id no client has; 500 when the proxy service cannot be started."
       }
     },
     "/api/agent-proxies/policy": {
@@ -377,7 +377,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "Send the policy keys (`maxSlots`, `cloudFallbackPct`, `priorityPreemptPct`,\n`queueAbortPct`, `preemptGraceSec`, `preemptEnabled`, `stickySlotSec`,\n`loadingModelWaitSec`, `queueYieldSec`, `queueLimitSec`, `clientTimeoutSec`, `clientName`) as the body or under\n`policy`; keys left out retain their saved values and supplied values are clamped.\n`clientName` is the one name every client goes to the cloud providers under, empty for each\nclient's own (up to 120 printable Latin characters, anything else is refused 400).\nAll graph queues share `cloudFallbackPct`, `stickySlotSec` and `loadingModelWaitSec`;\nobsolete node overrides of these fields are ignored. Every local model's queue\nshares `queueYieldSec` — seconds a request waits for a busy model while its pool\nhas a ready row further on, 0 gives way at once (0–3600, and no more than a limit that\nis set: a longer one is cut to it, also when the limit is lowered) — and `queueLimitSec` —\nseconds a request waits with nowhere to go before its client is answered 503,\n0 is no limit (0–3600). `clientTimeoutSec` is how long a client waits for its whole\nanswer when its route says none (60–86400, 3600 unless said): the queue's shares are\nof it, and each request's record says the moment its client gives up on it\n(`clientDeadline`). Queue thresholds are\nrecalculated in the background afterwards. Answers `{ok, config, monitor}` with the\nsaved config."
+        "description": "Send the policy keys (`maxSlots`, `cloudFallbackPct`, `priorityPreemptPct`,\n`queueAbortPct`, `preemptGraceSec`, `preemptEnabled`, `stickySlotSec`,\n`loadingModelWaitSec`, `queueYieldSec`, `queueLimitSec`, `clientTimeoutSec`, `clientName`) as the body or under\n`policy`; keys left out retain their saved values and supplied values are clamped.\n`clientName` is the one name every client goes to the cloud providers under, empty for each\nclient's own (up to 120 printable Latin characters, anything else is refused 400).\nEvery local model's queue\nshares `queueYieldSec` — seconds a request waits for a busy model while its pool\nhas a ready row further on, 0 gives way at once (0–3600, and no more than a limit that\nis set: a longer one is cut to it, also when the limit is lowered) — and `queueLimitSec` —\nseconds a request waits with nowhere to go before its client is answered 503,\n0 is no limit (0–3600). `clientTimeoutSec` is how long a client waits for its whole\nanswer when its route says none (60–86400, 3600 unless said): the queue's shares are\nof it, and each request's record says the moment its client gives up on it\n(`clientDeadline`). Queue thresholds are\nrecalculated in the background afterwards. Answers `{ok, config, monitor}` with the\nsaved config."
       }
     },
     "/api/agent-proxies/raw": {
@@ -513,61 +513,6 @@
         "description": "`routeId` picks the client; only the fields sent change: `label`, `mode` (open, paused\nor drain), `priority` (0-100), `preemptible`, `upstreamType` (llama or cloud; cloud\nneeds `providerId`), `cloudFallbackProviderId`, the overrides `cloudFallbackPct`,\n`priorityPreemptPct`, `queueAbortPct` (null inherits the global policy). `portClosed` is refused with\n410: a client comes in through the entry with its key and has no port of its own; `routerId` with 400:\na client calls a pool or a model by its name.\nAnswers `{ok, config, monitor}`; 404 for no such client, 400 for an invalid value, a `port` in\nplace of `routeId`, or a key the client would share with another; 409 for a client renamed to the\nname another client has (the rule its creation follows)."
       }
     },
-    "/api/agent-proxies/routers": {
-      "post": {
-        "operationId": "post_api_agent_proxies_routers",
-        "summary": "Save the routers, including each Routing graph (nodes and edges)",
-        "tags": [
-          "agent-proxies"
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "routers": {
-                    "description": "Not described yet: the shape of this value is level 2 of the API description."
-                  },
-                  "switchboards": {
-                    "description": "Not described yet: the shape of this value is level 2 of the API description."
-                  },
-                  "revision": {
-                    "description": "Not described yet: the shape of this value is level 2 of the API description."
-                  }
-                },
-                "description": "The fields the handler reads. Not described yet: the shape of this value is level 2 of the API description."
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-caravan-roles": [
-          "admin"
-        ],
-        "description": "`routers` is the full list (the old body key `switchboards` still works): a router\nleft out is dropped and the default router always exists.\n`/api/agent-proxies/switchboards` is the old name of this same route.\nLocal outputs with incoming graph cables receive automatic queue nodes.\nTheir `modelOutputId` names the owner and `modelQueueActive` is derived by\nthe server. Disconnecting the last cable keeps the node settings but sets\nit inactive. Existing direct local queue nodes are adopted with their\nsettings; conflicting policies for one model return 409. `revision` is the\ntopology's `proxyRevisions.routers` the list was built from: a list built from an\nolder version is refused with 409 `{error, stale: true, topology}` and nothing is\nsaved, so the page makes its change again on the current topology; without\n`revision` the save goes through as before. Answers `{ok, config, topology}`;\nnothing restarts, the proxy re-reads the file by itself."
-      }
-    },
     "/api/agent-proxies/stop": {
       "post": {
         "operationId": "post_api_agent_proxies_stop",
@@ -618,61 +563,6 @@
           "admin"
         ],
         "description": "`routeId` stops every in-flight request of that client and `requestId` stops just that\none. It writes stop requests that the proxy picks up, so the answer says what was\nasked to stop, not that it has stopped. Answers `{ok, result: {stopped}, monitor}`;\n404 for an unknown `routeId`, 400 for a `port` in its place."
-      }
-    },
-    "/api/agent-proxies/switchboards": {
-      "post": {
-        "operationId": "post_api_agent_proxies_switchboards",
-        "summary": "Save the routers, including each Routing graph (nodes and edges)",
-        "tags": [
-          "agent-proxies"
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "routers": {
-                    "description": "Not described yet: the shape of this value is level 2 of the API description."
-                  },
-                  "switchboards": {
-                    "description": "Not described yet: the shape of this value is level 2 of the API description."
-                  },
-                  "revision": {
-                    "description": "Not described yet: the shape of this value is level 2 of the API description."
-                  }
-                },
-                "description": "The fields the handler reads. Not described yet: the shape of this value is level 2 of the API description."
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-caravan-roles": [
-          "admin"
-        ],
-        "description": "`routers` is the full list (the old body key `switchboards` still works): a router\nleft out is dropped and the default router always exists.\n`/api/agent-proxies/switchboards` is the old name of this same route.\nLocal outputs with incoming graph cables receive automatic queue nodes.\nTheir `modelOutputId` names the owner and `modelQueueActive` is derived by\nthe server. Disconnecting the last cable keeps the node settings but sets\nit inactive. Existing direct local queue nodes are adopted with their\nsettings; conflicting policies for one model return 409. `revision` is the\ntopology's `proxyRevisions.routers` the list was built from: a list built from an\nolder version is refused with 409 `{error, stale: true, topology}` and nothing is\nsaved, so the page makes its change again on the current topology; without\n`revision` the save goes through as before. Answers `{ok, config, topology}`;\nnothing restarts, the proxy re-reads the file by itself."
       }
     },
     "/api/agent-proxy-entry": {
@@ -14346,7 +14236,7 @@
     "/api/pools/delete": {
       "post": {
         "operationId": "post_api_pools_delete",
-        "summary": "Delete a pool, and say where the cables that lead to it go",
+        "summary": "Delete a pool",
         "tags": [
           "pools"
         ],
@@ -14358,9 +14248,6 @@
                 "type": "object",
                 "properties": {
                   "id": {
-                    "description": "Not described yet: the shape of this value is level 2 of the API description."
-                  },
-                  "resolution": {
                     "description": "Not described yet: the shape of this value is level 2 of the API description."
                   }
                 },
@@ -14392,7 +14279,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`id` is the pool. When cables or rules in Routing lead to it, `resolution` says\nwhere they go: `{moveTo: <another pool's id>}` keeps their roles on that pool, `{cut:\ntrue}` disconnects them; without one the answer is 409. The accounts of its steps\nstay connected; a client of the entry closed to it is closed to it no more (`unclosed`\ncounts them): a new pool under the same id must not be closed to them unasked. Answers\n`{ok, deleted, moved, cut, onto, unclosed, topology}`; 404 for an unknown pool."
+        "description": "Remove the pool named by `id`. Its accounts stay connected. Remove exclusions for this pool\nfrom client records so a new pool with the same id starts without them. Answers\n`{ok, deleted, unclosed, topology}`. `unclosed` counts clients whose exclusions changed.\nAn unknown id returns 404."
       }
     },
     "/api/pools/level": {
@@ -14572,7 +14459,7 @@
     "/api/pools/refs": {
       "get": {
         "operationId": "get_api_pools_refs",
-        "summary": "List everything that references a pool (the delete preflight)",
+        "summary": "List the clients that would lose a pool",
         "tags": [
           "pools"
         ],
@@ -14610,7 +14497,7 @@
           "admin",
           "viewer"
         ],
-        "description": "`id` is the pool. `refs` groups what points at it: `routes` (an agent's own cloud\nroute), `fallbacks`, `edges` (cables), `queueRoles`, `rescueRoles` and `rules`.\n`held` counts the cables and rules that deleting it would strand, and `clients`\nnames the clients of the entry that call it now — every one not closed to it; deleting it\ntakes that model from them; an unknown `id` gives empty lists, not a 404."
+        "description": "For pool `id`, `clients` names the clients that can call it through the entry.\n`refs` lists direct references by `routes` and `fallbacks`. An unknown id gives empty lists."
       }
     },
     "/api/pools/remove-model": {
@@ -18370,7 +18257,7 @@
     "/routing": {
       "get": {
         "operationId": "get_routing",
-        "summary": "Routing page (HTML): the router canvas",
+        "summary": "Routing page with clients, pools and models",
         "tags": [
           "root"
         ],
@@ -18398,7 +18285,7 @@
           "admin",
           "viewer"
         ],
-        "description": "`id` in the query, read by the page and not by the server, picks the router (default\n`router:default`)."
+        "description": "The three columns show client access, the ordered rows of each pool and the available models."
       }
     },
     "/scout/bundle.tar.gz": {

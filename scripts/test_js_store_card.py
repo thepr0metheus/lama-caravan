@@ -31,9 +31,7 @@ def check(cond, msg):
         _fail.append(msg)
 
 
-# The same neighbours the models page stubs: model-stores.js pulls the app in
-# behind it, and canvas.js alone needs a browser (MutationObserver at import).
-STUBS = ("dialogs,dialog-llamas,polling,canvas,topology-dnd,topology-render,charts,cables,cloud,history,favorites,"
+STUBS = ("dialogs,dialog-llamas,polling,topology-dnd,topology-render,charts,cables,cloud,history,favorites,"
          "config-locator,onboarding,onboarding-tours,usage-stats,system-page,memory,command-preview,"
          "llama-edit,remote-cells,topology-nodes,topology-modals,routers,topology-activity,topology-proxies,model-meta,form")
 

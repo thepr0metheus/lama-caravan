@@ -12,7 +12,7 @@ import { state, topology, ui } from "./state.js";
 import { sortedLaneCards, topologyIncidentCause, topologyIncidentForItem, topologyIsQueuedItem } from "./topology-activity.js";
 import { ConsumerCards } from "./consumers.js";
 import { OutputCells } from "./output-cells.js";
-import { agentIsIdle, canvasBoardClients, feedsRouters, isEntryClient } from "./topology-proxies.js";
+import { agentIsIdle, agentChartClients, feedsRouters, isEntryClient } from "./topology-proxies.js";
 import { $, escapeHtml } from "./utils.js";
 export function formatRate(bytesPerSecond) {
   const n = Number(bytesPerSecond || 0);
@@ -380,8 +380,7 @@ export function nodeActivityFilter(nodeId) {
 // order at all: a card named "hotel" holds a port labelled "sierra Hemi proxy",
 // so the strip put it under "s" while the lane had it under "h". Two pictures of
 // one fleet, and the eye cannot carry a row from one to the other. The card
-// order is the reference, and it comes from the same function Routing uses
-// (canvasBoardClients), not from a copy of its rule.
+// order is the reference, and agentChartClients follows it.
 //
 // A port no card names is not dropped — it follows, ordered among its own kind
 // the way it always was. Silently hiding a routed port is exactly absence
@@ -389,7 +388,7 @@ export function nodeActivityFilter(nodeId) {
 export function orderedRouteLabels(proxies) {
   const out = [];
   const push = (label) => { const name = String(label || "").trim(); if (name && !out.includes(name)) out.push(name); };
-  const { rows, unclaimed } = canvasBoardClients(proxies || []);
+  const { rows, unclaimed } = agentChartClients(proxies || []);
   rows.forEach((row) => (row.proxies || []).forEach((p) => push(p.label)));
   const rest = unclaimed.map((p) => ({ name: String(p.label || "").trim(), live: !agentIsIdle([{ proxyId: p.id }]) }));
   sortedLaneCards(rest).forEach((c) => push(c.name));
@@ -433,9 +432,7 @@ export function nodeRouteLabels(nodeId) {
   const node = (topology?.nodes || []).find((n) => String(n.id) === String(nodeId));
   if (!node) return [];
   const endpoints = nodeEndpointSet(node);
-  // Routers whose router outputs are this node's models (its entry's queues, nodeEndpointSet): their routes can
-  // land here even when the route's STATIC upstream says otherwise (the graph
-  // resolves per request) — this is what makes client cards show traffic.
+  // Include clients assigned to a router with an output on this machine.
   const routersTouching = new Set();
   (topology?.routers || []).forEach((r) => {
     if ((r.outputs || []).some((o) => endpoints.has(OutputCells.upstream(o)))) {
@@ -445,8 +442,8 @@ export function nodeRouteLabels(nodeId) {
   const hits = (topology?.proxies || []).filter((p) => {
     if (String(p.upstreamType || "llama") === "cloud") return false;      // cloud routes don't use a GPU
     const direct = endpoints.has(`${p.upstreamHost}:${p.upstreamPort}`);
-    const viaGraph = p.routerId && routersTouching.has(String(p.routerId));
-    return direct || viaGraph;
+    const viaRouter = p.routerId && routersTouching.has(String(p.routerId));
+    return direct || viaRouter;
   });
   return orderedRouteLabels(hits);
 }

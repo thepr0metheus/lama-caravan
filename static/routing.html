@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/css/cables.css">
   <link rel="stylesheet" href="/css/columns.css">
   <link rel="stylesheet" href="/css/topology-board.css">
-  <link rel="stylesheet" href="/css/canvas.css">
+  <link rel="stylesheet" href="/css/board-details.css">
   <link rel="stylesheet" href="/css/modals.css">
   <link rel="stylesheet" href="/css/cards.css">
   <link rel="stylesheet" href="/css/form.css">
@@ -35,56 +35,11 @@
       font-size: 13px;
     }
 
-    /* ── standalone Routing header ── */
-    .rw-head-standalone {
-      background: var(--surface);
-      padding: 10px 18px !important;
-      gap: 14px !important;
-      border-radius: 0 !important;
-    }
-    .rw-back-link {
-      color: var(--muted);
-      text-decoration: none;
-      font-size: 12px;
-      white-space: nowrap;
-      padding: 4px 8px;
-      border-radius: 4px;
-      border: 1px solid var(--border, var(--line));
-      flex-shrink: 0;
-    }
-    .rw-back-link:hover { color: var(--text); }
-    .rw-head-title-group { display: flex; flex-direction: column; gap: 5px; }
-    .rw-head-name { font-weight: 700; font-size: 15px; white-space: nowrap; }
-    .rw-head-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-    .rw-stat-badge { font-size: 11px !important; min-height: 18px !important; padding: 1px 7px !important; font-weight: 500 !important; }
-    .rw-stat-badge strong { font-weight: 700; margin-left: 3px; }
-    .rw-default-chip {
-      font-size: 11px !important; min-height: 18px !important; padding: 1px 8px !important;
-      background: color-mix(in srgb, var(--accent) 12%, var(--panel)) !important;
-      border-color: color-mix(in srgb, var(--accent) 30%, var(--line)) !important;
-      color: var(--accent) !important; font-weight: 500 !important;
-    }
-
     /* ── mount area fills remaining viewport ── */
     #topologyProxies {
       flex: 1 1 auto;
       min-height: 0;
       position: relative;
-    }
-
-    /* Router workspace overlay: position relative to the container, no dim bg */
-    #topologyProxies .router-workspace-overlay {
-      position: absolute !important;
-      background: none !important;
-      backdrop-filter: none !important;
-      padding: 0 !important;
-    }
-    #topologyProxies .router-workspace {
-      width: 100% !important;
-      height: 100% !important;
-      border-radius: 0 !important;
-      box-shadow: none !important;
-      border: none !important;
     }
   </style>
 </head>

@@ -7,17 +7,12 @@ stubs recording their calls, so what's pinned is loading ORDER and WHAT gets
 bound, not what the neighbors do. The board: language before the first
 render, theme, onboarding, the language-change hook = renderAll, the user
 chip (GET /api/auth/me — the chip appears only with sign-in enabled), header
-and modal buttons, document-level keys: Escape closes confirm and cancels
-dragging (the cell editor's dialog went with issue #195 — its Escape and
-Ctrl/⌘+Enter went with it); pointermove clears drag-over and drives the live cable,
-pointerup over a router input rewires the proxy; resize/scroll redraw cables
+and modal buttons, Escape closes confirm, resize/scroll redraw cables
 through rAF only on the board view; the click delegate (cloud); focusout
 resets the delayed render after 60ms; the loader hides
 once the board is populated, or after 15s; a loadState failure hides the
 loader, sets the error state, shows a toast; after loading — stats/pricing/
-route errors and their intervals. Routing: its own language hook
-(renderTopology), a router from ?id= or the default, not found → a message
-and error, found → ui identifiers, a viewport from saved positions, the
+route errors and their intervals. Routing has its own language hook,
 board monitor, ready.
 
 The DOM is auto-created elements by id (index.html has all of them; the
@@ -44,7 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 
-STUBS = ("dialogs,dialog-llamas,cables,canvas,charts,cloud,command-preview,form,llama-edit,memory,model-meta,"
+STUBS = ("dialogs,dialog-llamas,cables,charts,cloud,command-preview,form,llama-edit,memory,model-meta,"
          "onboarding-tours,polling,topology-activity,remote-cells,routers,topology-dnd,topology-render,"
          "usage-stats,history,favorites,config-locator,onboarding,models-page,system-page,topology-nodes,topology-modals,topology-proxies,"
          "scout-add,launch-config,board-heads")
@@ -91,7 +86,7 @@ globalThis.__plHide = () => { globalThis.__hidden += 1; }; globalThis.__hidden =
 // "+ New pool" opens the step window for a pool that does not exist yet (cloud.js POOL_STEPS):
 // an object, so its stand-in is a value that writes the call down with the others.
 globalThis.__seen = new Set();   // on-demand-view.js listens on ACTIVITY_SEEN to update the group list.
-globalThis.__stubValues = { "topology-render.activeView": "topology", "topology-dnd.topologyPointerDrag": null, "polling.LIVE_REFRESH_MS": 1500,
+globalThis.__stubValues = { "topology-render.activeView": "topology", "polling.LIVE_REFRESH_MS": 1500,
   "topology-activity.ACTIVITY_SEEN": globalThis.__seen,
   "cloud.POOL_STEPS": { open: (poolId) => { globalThis.__calls.push(["POOL_STEPS.open", poolId]); } },
   "polling.CHECKOUT_CHIP": { bind: (doc, win) => { globalThis.__calls.push(["CHECKOUT_CHIP.bind", doc === document, win === globalThis]); } },
@@ -107,10 +102,10 @@ const E = (id) => document.getElementById(id);
 const fire = (id, type, ev = {}) => (E(id).listeners[type] || []).forEach((l) => l(ev));
 const docFire = (type, ev = {}) => (docListeners[type] || []).forEach((l) => l.fn(ev));
 const settle = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); };
-const reset = () => { st.setState({ config: {} }); st.setTopology({ proxies: [], clients: [], routers: [{ id: "router:default", outputs: [] }, { id: "router:b", outputs: [] }], assignments: {} }); st.ui.pendingConfirm = null; st.ui.latestSystemMonitor = null; st.ui.topologyRouterDetailId = ""; st.ui.topologyCanvasRouterId = "";
+const reset = () => { st.setState({ config: {} }); st.setTopology({ proxies: [], clients: [], routers: [{ id: "router:default", outputs: [] }, { id: "router:b", outputs: [] }], assignments: {} }); st.ui.pendingConfirm = null; st.ui.latestSystemMonitor = null;
   timers.length = 0; now = 0; globalThis.__hidden = 0; globalThis.__els = {}; globalThis.__missing = new Set(); globalThis.__q = {}; globalThis.__qa = {}; globalThis.__calls = []; delete globalThis.ROUTER_STANDALONE; globalThis.location = { pathname: "/board", search: "", hash: "", href: "http://ctl/board" }; globalThis.window = globalThis;
   for (const k of Object.keys(docListeners)) if (k !== "DOMContentLoaded") delete docListeners[k]; for (const k of Object.keys(winListeners)) delete winListeners[k];
-  document.body.dataset = {}; setv("topology-render.activeView", "topology"); setv("topology-dnd.topologyPointerDrag", null);
+  document.body.dataset = {}; setv("topology-render.activeView", "topology");
   globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = { "/api/auth/me": { enabled: false }, "/api/aliases": NO_IDS };
   bv.AliasCatalogReader.PAGE.data = null; bv.AliasCatalogReader.PAGE.asking = null;
   st.ui.latestOnDemand = {answer: {groups: []}};
@@ -124,10 +119,10 @@ const reset = () => { st.setState({ config: {} }); st.setTopology({ proxies: [],
     "polling.loadState": arec("loadState"), "polling.bindMonitorDrawer": rec("bindMonitorDrawer"), "polling.startTopologyMonitor": rec("startTopologyMonitor"), "polling.scheduleLiveRefresh": (...a) => { globalThis.__liveBeat = a; rec("scheduleLiveRefresh")(...a); }, "polling.refreshRoutingState": rec("refreshRoutingState"),
     "topology-render.renderAll": rec("renderAll"), "topology-render.renderTopology": rec("renderTopology"), "topology-render.setActiveView": rec("setActiveView"), "topology-render.refreshTopology": arec("refreshTopology"), "topology-render.flushPendingTopologyRender": rec("flushPendingTopologyRender"),
     "model-meta.fetchProxyDailyStats": arec("fetchProxyDailyStats"), "model-meta.fetchModelPricing": arec("fetchModelPricing"), "topology-activity.refreshRouteErrBadges": arec("refreshRouteErrBadges"),
-    "cables.drawTopologyCables": rec("drawTopologyCables"), "cables.drawLiveTopologyCable": rec("drawLiveTopologyCable"), "canvas.drawCanvasConnectors": rec("drawCanvasConnectors"), "canvas.canvasOpenPositions": rec("canvasOpenPositions", { "n1": { x: 1 } }), "canvas.canvasInitialView": rec("canvasInitialView", { tx: 5, ty: 6, scale: 1 }), "canvas.cvSetViewport": rec("cvSetViewport"),
+    "cables.drawTopologyCables": rec("drawTopologyCables"),
     "llama-edit.closeConfirmModal": rec("closeConfirmModal"),
     "llama-edit.runnerRegistry": () => [{ id: "llama-server", roleFields: { context: ["CTX_SIZE"], "primary-gpu": ["MAIN_GPU"] } }],
-    "remote-cells.submitRemoteLlamaStart": arec("submitRemoteLlamaStart"), "routers.rebindProxyRouter": arec("rebindProxyRouter"), "topology-dnd.clearTopologyPointerDrag": rec("clearTopologyPointerDrag"), "topology-dnd.topologyRouterInputAtPoint": () => globalThis.__routerAt || null,
+    "remote-cells.submitRemoteLlamaStart": arec("submitRemoteLlamaStart"),
     "usage-stats.openUsageStatsModal": rec("openUsageStatsModal"), "charts.systemSamples": () => [{ t: 1 }], "charts.drawTopologyServerStats": rec("drawTopologyServerStats"),
   };
   globalThis.__routerAt = null; };
@@ -279,7 +274,7 @@ PINS = [
      'await (async () => { const pl = await import(pathToFileURL(process.env.JS_ROOT + "/machine-plan.js").href); const mh = await import(pathToFileURL(process.env.JS_ROOT + "/machine-head.js").href);'
      ' const node = { id: "box", cpu: { ram: { totalGb: 60, usedGb: 10 } }, gpus: [], servers: [{ cellId: "c22001", port: 22101, phase: "starting", slotConfig: { MODEL_FILE: "m.gguf" }, cacheModels: true }] };'
      ' const plan = pl.MACHINE_PLAN; const out = {};'
-     ' const press = async (answer) => { await bootBoard(); plan.clear(); mh.MACHINE_PICK.cells = new Map([["c22001", { name: "m", host: "box", fit: { how: "free", fields: {} } }]]); plan.set("c22001", { how: "free", fields: { DEVICE: "CUDA1" } });'
+     ' const press = async (answer) => { await bootBoard(); plan.clear(); mh.MACHINE_PICK.cells = new Map([["c22001", { name: "m", modelWord: node.servers[0].slotConfig.MODEL_FILE, host: "box", fit: { how: "free", fields: {} } }]]); plan.set("c22001", { how: "free", fields: { DEVICE: "CUDA1" } });'
      '   let room = "none";'
      '   globalThis.__stubReturns["topology-render.machinePageNode"] = () => node; globalThis.__stubReturns["dialogs.appConfirm"] = async (_,opts) => opts.scene === "start" && !("from" in opts);'
      '   globalThis.__stubReturns["remote-cells.cellServiceAction"] = async (id, a) => { globalThis.__calls.push(["act", id, a]); room = plan.room; return answer; };'
@@ -304,7 +299,7 @@ PINS = [
      ' const press = async (values, aliases = ALIASES, since = null) => { await bootBoard(); plan.clear();'
      '   const node = { id: "box", cpu: { ram: { totalGb: 60, usedGb: 10 } }, gpus: [], servers: [{ cellId: "c22001", engineId: "E1", phase: "stopped",'
      '     slotConfig: { MODEL_FILE: "m.gguf", CTX_SIZE: "8192" }, slotValues: values, cacheModels: true }] };'
-     '   mh.MACHINE_PICK.cells = new Map([["c22001", { name: "m", host: "box", fit: { how: "free", fields: {} } }]]);'
+     '   mh.MACHINE_PICK.cells = new Map([["c22001", { name: "m", modelWord: node.servers[0].slotConfig.MODEL_FILE, host: "box", fit: { how: "free", fields: {} } }]]);'
      '   plan.set("c22001", { how: "free", fields: { DEVICE: "CUDA1", MAIN_GPU: "1" } }, { target: "1" });'
      '   globalThis.__fetchReply["/api/aliases"] = aliases;'
      '   globalThis.__stubReturns["topology-render.machinePageNode"] = () => node;'
@@ -350,7 +345,7 @@ PINS = [
      '   onE1(); Object.assign(b, { warnings: blocked ? { Zeta: { "llama-server": true } } : {}, host: "box", model: "Zeta", picked: { engine: "E1", quant: "Zeta/Q4/z.gguf", params: set ? set.key : "" }, held: { engine: { key: "E1", runner: "llama-server", name: "llama.cpp" }, quant: { name: "Q4", sizeGb: 1 }, params: set }, sets: fromSet ? [{ id: "cool", name: "Cool set", source: "owner", values: {} }] : [] });'
      '   b.drawn.runners = { rows: [{id: "llama-server", modelField: "MODEL_FILE"}], gate: () => ({ok:true}) }; b.fix();'
      '   mh.MACHINE_PICK.cellId = "new"; mh.MACHINE_PICK.cells = new Map([["new", { name: "Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }],'
-     '     [KEPT, { name: "Zeta · Q4", fullName: "acme/Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }]]);'
+     '     [KEPT, { name: "Zeta · Q4", modelWord: "Zeta/Q4/z.gguf", fullName: "acme/Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }]]);'
      '   plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } });'
      '   if(evict){ Object.assign(node.servers[0],{pid:21,gpuMem:{0:1024}}); plan.evict=[KEPT]; plan.destination="0"; }'
      '   const aliases=values?onValues():null; if(values)plan.fields.MAIN_GPU="0";'
@@ -520,7 +515,7 @@ PINS = [
      '   onE1(); Object.assign(b, { warnings: {}, host: "box", model: "Zeta", picked: { engine: "E1", quant: "Zeta/Q4/z.gguf", params: "" }, held: { engine: { key: "E1", runner: "llama-server", name: "llama.cpp" }, quant: { name: "Q4", sizeGb: 1 }, params: null } });'
      '   b.drawn.runners = { rows: [{id: "llama-server", modelField: "MODEL_FILE"}], gate: () => ({ok:true}) }; b.fix();'
      '   mh.MACHINE_PICK.cellId = "new"; mh.MACHINE_PICK.cells = new Map([["new", { name: "Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }],'
-     '     ["c3f9a02b1", { name: "Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }]]);'
+     '     ["c3f9a02b1", { name: "Zeta · Q4", modelWord: "Zeta/Q4/z.gguf", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }]]);'
      '   plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } });'
      '   setv("launch-config.LaunchConfig", { caravan: () => ({ state: "values", id: "E1", values: {} }), of: (o) => ({ config: { MODEL_FILE: o.file, RUNNER: o.runner }, cacheModels: true, build:bv.PlannedBuild.onFields({},o.engineId) }) });'
      '   globalThis.__stubReturns["topology-render.machinePageNode"] = () => node; globalThis.__stubReturns["topology-nodes.machinePageView"] = view;'
@@ -546,7 +541,7 @@ PINS = [
      ' const node = { id: "box", cpu: { ram: { totalGb: 60, usedGb: 10 } }, gpus: [],'
      '   servers: [{ cellId: "c22001", phase: "stopped", slotConfig: { MODEL_FILE: "m.gguf" }, cacheModels: true }, { cellId: "c22002", phase: "stopped", slotConfig: { MODEL_FILE: "o.gguf" } }] };'
      ' const plan = pl.MACHINE_PLAN; await bootBoard(); plan.clear();'
-     ' mh.MACHINE_PICK.cells = new Map([["c22001", { name: "m", host: "box", fit: { how: "free", fields: {} } }], ["c22002", { name: "o", host: "box", fit: { how: "free", fields: {} } }]]);'
+     ' mh.MACHINE_PICK.cells = new Map([["c22001", { name: "m", modelWord: node.servers[0].slotConfig.MODEL_FILE, host: "box", fit: { how: "free", fields: {} } }], ["c22002", { name: "o", host: "box", fit: { how: "free", fields: {} } }]]);'
      ' plan.set("c22001", { how: "free", fields: { DEVICE: "CUDA1" } }, { evict: ["c22002"] }); let stopping = true;'
      ' globalThis.__stubReturns["topology-render.machinePageNode"] = () => node;'
      ' globalThis.__stubReturns["topology-nodes.machinePageView"] = (n) => (stopping ? { ...n, servers: n.servers.map((s) => (s.cellId === "c22002" ? { ...s, phase: "stopping" } : s)) } : n);'
@@ -622,16 +617,10 @@ PINS = [
     ("board_confirm_trio", '', 'await (async () => { await bootBoard(); fire("confirmCancel", "click"); let ran = 0; st.ui.pendingConfirm = () => ran++; fire("confirmDelete", "click"); fire("confirmOverlay", "click", { target: { id: "confirmOverlay" } }); fire("confirmOverlay", "click", { target: { id: "inner" } }); return [names().filter((x) => x === "closeConfirmModal").length, ran]; })()', '[2,1]', "общий confirm: отмена и подложка закрывают, содержимое — нет, подтверждение зовёт pendingConfirm"),
     ("escape_priority_confirm_then_nothing", '', 'await (async () => { await bootBoard(); const n0 = names().length; E("confirmOverlay").hidden = false; E("topologyLlamaEditOverlay").hidden = false; docFire("keydown", { key: "Escape" }); const a = names().slice(-1)[0]; E("confirmOverlay").hidden = true; docFire("keydown", { key: "Escape" }); docFire("keydown", { key: "Escape" }); return [a, names().length - n0, E("topologyLlamaEditOverlay").hidden]; })()',
      '["closeConfirmModal",1,false]', "Escape: сначала confirm; negative: дальше ничего не зовётся — диалога настроек сборки больше нет (issue #195), а оверлей прежнего редактора контроллера никто не закрывает (шаг 6.9)"),
-    ("escape_clears_drag", '', 'await (async () => { await bootBoard(); setv("topology-dnd.topologyPointerDrag", { proxyId: "p1" }); docFire("keydown", { key: "Escape" }); return names().includes("clearTopologyPointerDrag"); })()', 'true', "Escape при перетаскивании — снимает перетаскивание"),
     ("ctrl_enter_saves_nothing_since_the_dialog_left", '', 'await (async () => { await bootBoard(); const n0 = names().length; let p = 0; docFire("keydown", { key: "Enter", ctrlKey: true, preventDefault: () => p++ }); await settle(); docFire("keydown", { key: "Enter", metaKey: true, preventDefault: () => p++ }); await settle(); return [p, names().length - n0, names().includes("submitRemoteLlamaStart")]; })()',
      '[0,0,false]', "negative: Ctrl/⌘+Enter больше не сохраняет — экран настроек ушёл (issue #195), «Применить» живёт в подвале вкладки; событие не гасится и ничего не зовёт"),
     ("editor_home_binds_no_escape", '', 'await (async () => { await bootBoard(); return [(E("cellEditorHome").listeners.keydown || []).length, (E("cellEditor").listeners.keydown || []).length, (E("topologyLlamaEditOverlay").listeners.keydown || []).length]; })()', '[0,0,0]',
      "negative: на доме редактора (cellEditorHome), на самом узле и на оверлее прежнего редактора контроллера слушателя Escape нет — диалог ушёл (issue #195), закрывать нечего; вкладка не экран"),
-    ("pointermove_drag_over_and_live_cable", '', 'await (async () => { await bootBoard(); setv("topology-dnd.topologyPointerDrag", { proxyId: "p1" }); const stale = { classList: cls() }; stale.classList.add("drag-over"); globalThis.__qa["[data-topology-router-input]"] = [stale]; const target = { classList: cls(), dataset: { routerId: "router:b" } }; globalThis.__routerAt = target; docFire("pointermove", { clientX: 10, clientY: 20 }); return [stale.classList.has("drag-over"), target.classList.has("drag-over"), globalThis.__calls.find((c) => c[0] === "drawLiveTopologyCable")?.slice(1)]; })()',
-     '[false,true,[10,20]]', "pointermove при перетаскивании: прежние drag-over сняты, вход под курсором подсвечен, живой кабель ведётся к курсору"),
-    ("pointermove_without_drag_is_noop", '', 'await (async () => { await bootBoard(); docFire("pointermove", { clientX: 1, clientY: 1 }); return names().includes("drawLiveTopologyCable"); })()', 'false', "negative: без перетаскивания pointermove ничего не делает"),
-    ("pointerup_rebinds_on_router_input", '', 'await (async () => { await bootBoard(); setv("topology-dnd.topologyPointerDrag", { proxyId: "p1" }); globalThis.__routerAt = { dataset: { routerId: "router:b" } }; docFire("pointerup", { clientX: 1, clientY: 1 }); await settle(); const a = globalThis.__calls.find((c) => c[0] === "rebindProxyRouter"); globalThis.__routerAt = null; globalThis.__calls = []; docFire("pointerup", {}); return [a?.slice(1), names().includes("clearTopologyPointerDrag"), names().includes("rebindProxyRouter")]; })()',
-     '[["p1","router:b"],true,false]', "pointerup над входом роутера перецепляет прокси; мимо входа — только снятие перетаскивания"),
     ("resize_and_scroll_redraw_only_on_board", '', 'await (async () => { await bootBoard(); winListeners.resize[0](); winListeners.scroll[0](); const a = names().filter((x) => x === "drawTopologyCables").length; setv("topology-render.activeView", "system"); winListeners.resize[0](); winListeners.scroll[0](); return [a, names().filter((x) => x === "drawTopologyCables").length]; })()', '[2,2]',
      "resize и scroll перерисовывают кабели на виде доски; на другом виде — нет"),
     ("column_scroll_redraws_cables_on_the_boards_columns_only", '',
@@ -669,10 +658,9 @@ PINS = [
      'await (async () => { await bootBoard(); const bound = [Object.keys(globalThis.__qa["[data-action]"][0].listeners).length, Object.keys(globalThis.__qa["[data-view-tab]"][0].listeners).length]; docFire("focusout"); const before = names().includes("flushPendingTopologyRender"); tick(60); return [bound, before, names().includes("flushPendingTopologyRender")]; })()',
      '[[0,0],false,true]', "negative: кнопки действий одиночного сервера и вкладки вида не связаны — классический вид ушёл; focusout сбрасывает отложенный рендер через 60 мс, не сразу"),
     ("standalone_boot_draws_the_pools_board", 'globalThis.ROUTER_STANDALONE = true; globalThis.location.search = "?id=router:b";',
-     'await (async () => { globalThis.__liveBeat = null; await bootBoard(); const n = names(); const beat = globalThis.__liveBeat; const before = names().filter((x) => x === "refreshRoutingState").length; beat?.[1]?.(); const read = names().filter((x) => x === "refreshRoutingState").length - before; globalThis.__beatSeen = [beat?.[0], read, n.includes("refreshRoutingState")]; return [n.includes("renderAll"), n.includes("bindMonitorDrawer"), st.ui.topologyRouterDetailId || "",'
-     ' st.ui.topologyCanvasRouterId || "", n.includes("cvSetViewport") || n.includes("canvasInitialView") || n.includes("canvasOpenPositions"),'
+     'await (async () => { globalThis.__liveBeat = null; await bootBoard(); const n = names(); const beat = globalThis.__liveBeat; const before = names().filter((x) => x === "refreshRoutingState").length; beat?.[1]?.(); const read = names().filter((x) => x === "refreshRoutingState").length - before; globalThis.__beatSeen = [beat?.[0], read, n.includes("refreshRoutingState")]; return [n.includes("renderAll"), n.includes("bindMonitorDrawer"),'
      ' n.includes("renderTopology"), n.includes("startTopologyMonitor"), globalThis.__hidden, document.body.dataset.tState, calls(), n.includes("fetchModelPricing"), globalThis.__beatSeen]; })()',
-     '[false,false,"","",false,true,true,1,"ready",["/api/auth/me","/health"],true,[1500,1,false]]',
+     '[false,false,true,true,1,"ready",["/api/auth/me","/health"],true,[1500,1,false]]',
      "Маршрутизация (2026-10-12: доска пулов, pool-board.js): без доски и монитор-ящика; рендер, монитор, такт 1,5 с, читающий топологию (1.3.691: подпись «Обслуживает сейчас» стояла до перезагрузки), лоадер спрятан, ready; версия из /health; "
      "цены подгружены; negative: ?id= роутера больше ничего не называет — ни ui-идентификаторов роутера, ни вьюпорта холста"),
     # Issue #754: a tile of a card on Routing switches its group on, so the page can read the groups and the machines again at once, not on their beat;

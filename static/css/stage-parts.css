@@ -101,6 +101,9 @@ button.stage-link { min-height: 0; margin: 0; padding: 0; border: 0; background:
 .model-text-number, .model-text-line > code { padding: 1px 5px; border-radius: var(--ui-r1); background: color-mix(in srgb, var(--ui-text) 7%, transparent); font: 400 var(--ui-fs-fact)/1.5 var(--ui-mono); color: var(--ui-text-dim); }
 .model-text-number { margin-inline-end: 1px; color: var(--ui-muted); }
 .model-text-number > b { font-weight: 600; color: var(--ui-text); }
+/* A sign the eye is spared, kept in the text for whoever copies it (#772): it takes no room, and the number after it stands as far off as after a space. */
+.model-text-unseen { font-size: var(--ui-fs-unseen); }
+.model-text-number > .model-text-unseen + b { margin-inline-start: 1ch; }
 .model-text-number, .model-text-line > code.is-whole { white-space: nowrap; }
 .model-text-command { position: relative; margin-top: 5px; padding: 8px 40px 8px 11px; border-radius: var(--ui-r1); background: var(--code-bg); }
 .model-text-command > code { display: block; font: 400 var(--ui-fs-fact)/1.6 var(--ui-mono); color: var(--code-text); }

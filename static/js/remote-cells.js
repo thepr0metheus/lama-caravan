@@ -4,6 +4,7 @@ import { NewCellDefaults } from "./cell-defaults.js";
 import { CARD_FOLD } from "./card-fold.js";
 import { CellConfigCheck } from "./cell-config-check.js";
 import { CellFields } from "./cell-plan.js";
+import { CellMake } from "./cell-make.js";
 import { CellStop } from "./cell-stop.js";
 import { dirtyOptionalToggles, optionalToggleFields } from "./constants.js";
 import { appConfirm, appConfirmTyped, appPrompt } from "./dialogs.js";
@@ -29,7 +30,6 @@ import {
 } from "./form.js";
 import { errorWords, t } from "./i18n.js";
 import { LastCopy } from "./last-copy.js";
-import { saveRouters } from "./routers.js";
 import {
   applyConfigToForm,
   chooseRunner,
@@ -45,6 +45,7 @@ import {
   wireCellKindToggle,
 } from "./llama-edit.js";
 import { MachinePlanStart } from "./machine-plan.js";
+import { OwnLine } from "./own-line.js";
 import { PeakMark } from "./peak-mark.js";
 import { machineGpuLabel, mountPlacementMap, refreshComputeTarget } from "./memory.js";
 import { startMonitor, TOPOLOGY_PACE } from "./polling.js";
@@ -98,14 +99,16 @@ export const _stoppingCells = new Set();   // cellIds currently being stopped
 // skip the transition. Cleared in cellServiceAction's finally.
 export const _pendingCellActions = new Map();
 
-/**
- * A cell's button as the board draws it (topology-nodes.js, cell-window.js): the cell it acts on, by `data-cell-id` — the
- * board's one address of a cell — and the name the board shows for it (`data-node-cell-model`), which a question about the
- * cell says. A cell the board gives no name is named by its id: it has a port only while it runs, and no question names one.
- */
+/** Questions use the board's name or cell ID. A port lasts only for one run. */
 export class CellButton {
   constructor(el) {
-    this.el = el;
+    // Keep the question and the saved word from one drawing. A live patch can reuse the button while the dialog is open.
+    const data = el?.dataset || {};
+    this.cellId = String(data.cellId || "");
+    this.name = String(data.nodeCellModel || "");
+    this.warning = String(data.nodeCellWarn || "");
+    this.runner = data.nodeCellRunner || cellRunnerId({});
+    this.word = data.nodeCellWord || "";
   }
 
   /** The selector of the button that does `attr` (a data attribute's name) to cell `cellId`. */
@@ -115,29 +118,24 @@ export class CellButton {
     return `[${attr}][data-cell-id="${quoted}"]`;
   }
 
-  get cellId() {
-    return String(this.el?.dataset?.cellId || "");
+  get shown() { return this.name || this.cellId; }
+
+  /** An ordinary start has no plan to check the saved file for it. A failed delta leaves the old board without a
+   *  version (TopologyAsk.landed), so even a matching name on that board gives no permission to start. */
+  async stillNamed() {
+    try { await refreshTopology(); } catch (error) { toast(errorWords(error), "warn"); return false; }
+    if (!topology?.stateVersion) { toast(t("enginesMachinesUnread"), "warn"); return false; }
+    const row = boardCell(this.cellId);
+    if (!row?.slotConfig || cellRunnerId(row.slotConfig) !== this.runner || CellMake.modelWord(row) !== this.word) {
+      toast(t("buildRecoveryChanged"), "warn");
+      return false;
+    }
+    const refused = OwnLine.refusalOf(row);
+    if (refused) { toast(refused, "warn"); return false; }
+    return true;
   }
 
-  /** The board's name for the cell, "" where it shows none. */
-  get name() {
-    return String(this.el?.dataset?.nodeCellModel || "");
-  }
-
-  /** What a question names the cell by: the board's name, else its id. */
-  get shown() {
-    return this.name || this.cellId;
-  }
-
-  /** What the start has to know before its question (`data-node-cell-warn`): the error the last load of its file met with its engine on
-   *  its machine (issue #155, library-lack.js LibraryLack.asked); "" for none. */
-  get warning() {
-    return String(this.el?.dataset?.nodeCellWarn || "");
-  }
-
-  /** The question a start asks, once: what its file's last load met first, where it failed (`warning`), then the start itself.
-   *  `loadsModel`: the cell starts by loading its model (llama.cpp's, an engine's), not by running a command — for a command cell the shown
-   *  name is its command line, so the model's words would promise a load that is not. */
+  /** Ask once, including the last load warning. A command cell shows its command and promises no model load. */
   startQuestion(loadsModel) {
     const asked = !loadsModel ? t("dlgStartCommand", { cell: this.shown })
       : this.name ? t("dlgStartModel", { model: this.name }) : t("dlgStartCell", { cell: this.cellId });
@@ -148,9 +146,7 @@ export class CellButton {
     return this.name ? t("dlgStopModel", { model: this.name }) : t("dlgStopCell", { cell: this.cellId });
   }
 
-  deleteQuestion() {
-    return t("dlgDeleteCell", { cell: this.shown });
-  }
+  deleteQuestion() { return t("dlgDeleteCell", { cell: this.shown }); }
 }
 
 /**
@@ -746,13 +742,14 @@ async function postReserve(hostId, plan, { draw = renderTopology, read = refresh
 // is named by its id alone: a start leases its port on its scout, which
 // answers with it, and nothing here asks for one.
 /** @returns whether the cell was asked to do it: false when the action was refused or failed, the reason already said to the operator. */
-export async function cellServiceAction(cellId, actionName, { force = false } = {}) {
+export async function cellServiceAction(cellId, actionName, { force = false, confirmed = null } = {}) {
   const cellKey = String(cellId || "");
   // A button that names no cell is a board drawn wrong: nothing is sent for it, and the operator hears that nothing was done.
   if (!cellKey) {
     toast(t("cellActionFailed"), "warn");
     return false;
   }
+  if (confirmed && !await confirmed.stillNamed()) return false;
   _pendingCellActions.set(cellKey, actionName);
   _patchCellButtonsBusy(cellKey, actionName);
   if (actionName === "stop") {
@@ -778,7 +775,7 @@ export async function cellServiceAction(cellId, actionName, { force = false } = 
       const need = `${s.basis === "weights" ? "≥" : "≈"} ${engineSizeText(s.needBytes)}`;
       if (await appConfirm(t("cellEngineShort", { model: s.model, need, free: engineSizeText(s.freeBytes) }),
         { confirmLabel: t("cellStartAnyway"), scene: "start" })) {
-        return cellServiceAction(cellKey, actionName, { force: true });
+        return cellServiceAction(cellKey, actionName, { force: true, confirmed });
       }
       return false;
     }
@@ -883,33 +880,16 @@ export async function renameTopologyAgent(clientId, agentId, current) {
   } catch (e) { toast(String(e)); }
 }
 
-// A route's wait budget. Edited HERE, on the client's card: the field used
-// to live only in Routing, while the card showed a different number —
-// from the agent's config — and a client created by hand has no config, so
-// the row didn't exist at all.
-export async function editRouteWait(proxyId, current) {
-  const answer = await appPrompt(t("dlgRouteWait"), {
-    value: current || "",
-    confirmLabel: t("topologySave"),
-  });
-  if (answer === null) return;
-  const text = String(answer).trim();
-  if (text !== "" && !/^\d+$/.test(text)) { toast(t("routeWaitNotANumber")); return; }
-  const val = text === "" ? 0 : Math.max(0, Math.min(86400, parseInt(text, 10)));
+// A model of an engine next to the cells becomes a router output, or stops
+// being one. The server answers with the board it now is.
+export async function setEngineModelExposed(hostId, kind, model, exposed, draw = renderTopology) {
   try {
-    await saveRouters((routers) => {
-      for (const r of routers) {
-        r.graph = r.graph || { nodes: [], edges: [] };
-        r.graph.inputs = r.graph.inputs || {};
-        // Empty means CLEAR its own budget: then whatever's synced from the
-        // client's config takes over again. Zero doesn't mean "wait for
-        // nothing" here.
-        if (val > 0) r.graph.inputs[proxyId] = { ...(r.graph.inputs[proxyId] || {}), clientTimeoutSeconds: val };
-        else if (r.graph.inputs[proxyId]) delete r.graph.inputs[proxyId];
-      }
+    const res = await api("/api/engine-outputs/expose", {
+      method: "POST", body: JSON.stringify({ hostId, kind, model, exposed: !!exposed }),
     });
-    refreshTopology().catch(() => {});
-  } catch (e) { toast(String(e)); }
+    if (res.topology) setTopology(res.topology);
+    draw();
+  } catch (e) { toast(e.message); }
 }
 
 // The model name a port advertises itself under. Empty clears it: then
@@ -1088,11 +1068,11 @@ export function bindServerSlotControls(root) {
       // was ignored once those cells moved to it — step 6.9.)
       // A cell in an engine starts by loading its model into the engine: a
       // model's start, as llama's is, not a command's.
-      const runner = b.dataset.nodeCellRunner || cellRunnerId({});
+      const runner = cell.runner;
       const loadsModel = usesLlamaConfig(runner)
         || runnerRegistry().some((r) => r.id === runner && r.engineCell === true);
       if (!(await appConfirm(cell.startQuestion(loadsModel), { danger: false, confirmLabel: t("dlgStartLabel"), scene: "start" }))) return;
-      cellServiceAction(cell.cellId, "start");
+      return cellServiceAction(cell.cellId, "start", { confirmed: cell });
     }));
   root.querySelectorAll("[data-node-cell-stop]").forEach((b) =>
     b.addEventListener("click", async () => {

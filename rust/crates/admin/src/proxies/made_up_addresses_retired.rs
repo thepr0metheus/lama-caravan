@@ -180,10 +180,7 @@ mod tests {
         );
         assert!(MadeUpAddressesRetired::line(&done).contains("hotel 127.0.0.1:8080"), "{}", MadeUpAddressesRetired::line(&done));
         let written = files(&app);
-        assert!(
-            written.keys().any(|name| name.starts_with("agent-proxies.json.bak-graph-")),
-            "the file with a graph is kept beside it first"
-        );
+        assert!(stored["routers"][0].get("graph").is_none());
         assert_eq!(MadeUpAddressesRetired::migrate(&app).unwrap(), None, "the second start finds nothing to do");
         assert!(files(&app) == written, "and writes no byte");
     }

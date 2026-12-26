@@ -14,7 +14,6 @@ import { CELL_LOG } from "./cell-log.js";
 import { CELL_SETTINGS } from "./cell-settings.js";
 import { ClientLlamaUpdate } from "./client-llama-update.js";
 import { drawTopologyCables, topologyAccentStyle } from "./cables.js";
-import { _cvDrag, bindCanvasInteractions, drawCanvasConnectors } from "./canvas.js";
 import { drawNodeTelemetry, drawTopologyGpuHistory } from "./charts.js";
 import {
   renderPoolStepDialog,
@@ -57,13 +56,13 @@ import {
   startRemoteStartWatch,
   disconnectScout,
   editRouteModel,
-  editRouteWait,
+  setEngineModelExposed,
   setRouteContextPrefer,
   setRouteModelLock,
 } from "./remote-cells.js";
 import { POOL_BOARD } from "./pool-board.js";
 import { PROVIDER_GLANCES } from "./provider-glances.js";
-import { renderTopologyRouterCard, renderTopologyRouterDetail, setEngineModelExposed } from "./routers.js";
+import { renderTopologyRouterCard } from "./routers.js";
 import { SERVER_ORDER } from "./server-order.js";
 import { SETTINGS_HANDS } from "./settings-hands.js";
 import { StageParts } from "./stage-parts.js";
@@ -80,13 +79,11 @@ import {
 } from "./topology-activity.js";
 import {
   bindTopologyDragAndDrop,
-  topologyPointerDrag,
   topologyRouteDetail,
 } from "./topology-dnd.js";
 import {
   recalcQueueThresholds,
   renderTopologyRawConfigModal,
-  renderTopologyScheduleModal,
   topologyQueuePriorityModalOpen,
 } from "./topology-modals.js";
 import {
@@ -234,10 +231,7 @@ export function renderTopology() {
     topologyRouteDetailHtml(),
     // Routing page is the pools' board (pool-board.js; the owner, 2026-10-12): clients, pools
     // and models joined by cables. The main board keeps its router card.
-    window.ROUTER_STANDALONE ? POOL_BOARD.html(topology) : renderTopologyRouterDetail(),
-    renderTopologyScheduleModal(),
-    // Routing layer: a single router. The proxy is the client's
-    // primary/fallback row (left); its handle drags to the router input.
+    window.ROUTER_STANDALONE ? POOL_BOARD.html(topology) : "",
     window.ROUTER_STANDALONE ? ""
       : `<div class="router-stack">${(topology.routers || []).filter((s) => s.id === "router:default").map(renderTopologyRouterCard).join("")}</div>`,
   ].join("");
@@ -294,12 +288,6 @@ export function renderTopology() {
     box.addEventListener("change", () => {
       setRouteContextPrefer(box.dataset.ctxHost, box.dataset.ctxAgent, box.dataset.ctxRole,
                             box.dataset.ctxValue, box.checked);
-    });
-  });
-  document.querySelectorAll("[data-route-wait]").forEach((chip) => {
-    chip.addEventListener("click", (e) => {
-      e.stopPropagation();
-      editRouteWait(chip.dataset.waitProxy, chip.dataset.waitValue);
     });
   });
   document.querySelectorAll("[data-route-model]").forEach((chip) => {
@@ -521,7 +509,6 @@ export function renderTopology() {
   _topologyRenderPending = false;  // a full render satisfies any deferred refresh
   if (topologyRouteDetail?.port || topologyRouteDetail?.clientIp) drawRouteTokenHistory();
   requestAnimationFrame(drawTopologyCables);
-  if (ui.topologyCanvasRouterId) requestAnimationFrame(() => { drawCanvasConnectors(); bindCanvasInteractions(); });
   // Charts are driven by the 1s monitor timer; draw once here for initial render
   drawTopologyGpuHistory();
 }
@@ -577,7 +564,7 @@ export const pressHeld = () => !!document.querySelector?.(":active") && globalTh
 // True while the user is mid-interaction — rebuilding the DOM now would drop an in-progress cable drag or close a proxy form, so we defer the render.
 export function topologyInteractionActive() {
   if (pressHeld()) return true;
-  if (topologyPointerDrag || _cvDrag || POOL_BOARD.busy || MACHINE_DRAG.busy || MACHINE_BUILD.busy || SETTINGS_HANDS.busy) return true;
+  if (POOL_BOARD.busy || MACHINE_DRAG.busy || MACHINE_BUILD.busy || SETTINGS_HANDS.busy) return true;
   // A focused select/text field anywhere on the poll-rebuilt page defers the rebuild too: a full render replaces the DOM under the user's cursor —
   // closing an open dropdown mid-choice (a port-registry router select) or stealing the caret from a text field (cell note). The deferred render
   // lands via flushPendingTopologyRender on focusout. Two fields defer nothing. One in a block the render never replaces (data-survives-render: the

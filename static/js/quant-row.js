@@ -14,6 +14,9 @@
 // /hf with the files ticked, issue #268 — no download is made here).
 import { api } from "./utils.js";
 import { HfQuant } from "./hf-repo-view.js";
+import { LibraryLack } from "./library-lack.js";
+import { MachineSize } from "./machine-size.js";
+import { OwnLine } from "./own-line.js";
 import { LibraryPath } from "./library-path.js";
 import { ModelSources } from "./model-sources.js";
 import { QuantFile } from "./quant-file.js";
@@ -97,6 +100,35 @@ export class QuantRow {
     });
   }
 
+  /** A local file as the list reads it (machine-models.js MachineModels.build), with its quant and weight. No file is
+   *  refused for the engine ID picked (issue #720: the refusals by a file's name or kind went — an engine that cannot read a file says so
+   *  at its start, in its log and in the loads that failed, #155) — but by the weight formats an engine ID of its own line declares (#721,
+   *  own-line.js OwnLine.formatWhy): the operator's word of what that engine reads, where the caravan's code describes no engine. A build the library holds only some parts of (issue #136: one part of
+   *  nine was a card like any other, to be picked, locked and placed, and its start would fail) is dim and refused: under its name, where a
+   *  size stands, how many of its parts lie there — a size it has none — and in its hover where the rest is fetched; so is a file its header
+   *  shows cut short (issue #155). The verdict is the build's own with the engine picked (LibraryLack.of, given the engine's row: the parts
+   *  the list counts and the header the controller read, then a load of it with that engine that failed on this machine the last time, said
+   *  with the engine's name and the version it runs as there, #429), worded by LibraryLack, never worked out again here. A failed load is
+   *  dim too and refuses nothing (`failed`): the operator may pick the file on purpose, and its start asks once, naming the error. A file
+   *  nobody checked or tried is no verdict, and is offered. The owner's block of the engine picked for this model refuses every file. */
+  static card(build, engine, barred) {
+    const file = build.file;
+    const size = Number(build.gb);
+    // The build's own verdict (machine-models.js `build`): parts missing (issue #136), a file cut short or a failed load (issue #155).
+    const lack = LibraryLack.of(build, engine);
+    // An engine ID's own line whose ID declares the weight formats its engine reads is offered the files of those alone (#721).
+    const off = OwnLine.formatWhy(engine, build);
+    // What its folder says of the model's own code (issue #154) rides the card as it was picked: the Settings step and the start read it.
+    // A cache folder is named by what it holds (LibraryPath.cacheRepo), not by the markup of its name (#168).
+    const at = String(file).split("/").pop();
+    return { kind: "quant", key: file, name: new LibraryPath(file).quant() || LibraryPath.cacheRepo(at) || at,
+             sizeGb: size > 0 ? size : 0,
+             customCode: build.customCode ?? null, lack, failed: lack?.state === "failed",
+             detail: lack ? LibraryLack.short(lack) : size > 0 ? MachineSize.compact(size) : "", foreign: off,
+             ok: !off && !LibraryLack.refuses(lack) && !barred,
+             why: off || LibraryLack.words(lack) };
+  }
+
   /** The entry of a file the library holds: its card as it is, called by its folder. Where it is fetched from, whole or the rest of it, is its own
    *  repository (`repo`), and `pick` is the quant as that repository spells it: /hf ticks files by that word, not by the folder's. */
   static held(card, offers) {
@@ -124,16 +156,22 @@ export class QuantRow {
    *  repository's key (`merge`), and its own name is what the two share. That very key first — two authors may have a file of one name. null where the
    *  row has no such file. */
   static find(entries, key) {
-    const name = /^hf:[^:]*:(.*)$/.exec(key)?.[1] ?? new QuantFile(key).key;
-    return (name && (entries.find((entry) => entry.key === key) || entries.find(({ file }) => file.key === name))) || null;
+    const source = /^hf:([^:]*):(.*)$/.exec(key);
+    const name = source?.[2] ?? new QuantFile(key).key;
+    if (!name) return null;
+    const repo = source?.[1] ?? new LibraryPath(key).hfRepo();
+    const matches = entries.filter(({ file }) => file.key === name);
+    return matches.find((entry) => entry.key === key) || matches.find((entry) => entry.repo === repo)
+      || (matches.length === 1 ? matches[0] : null);
   }
 
   /** The entries with what tells each from another of its quant's name: the words their files' names differ by (QuantFile.apart), and the author
    *  where the names are one — two authors' files of one name in one folder. "" for an entry whose quant's name is its own. */
   static toldApart(entries) {
-    const quant = (entry) => String(entry.name).toUpperCase();
+    // Both a shared label and a shared file quant can hide a difference when the folder omits a prefix.
+    const quant = (entry) => entry.pick.toUpperCase();
     return entries.map((entry) => {
-      const group = entries.filter((one) => quant(one) === quant(entry));
+      const group = entries.filter((one) => quant(one) === quant(entry) || one.name.toUpperCase() === entry.name.toUpperCase());
       const double = group.some((one) => one !== entry && one.file.key === entry.file.key);
       const words = QuantFile.apart(group.map((one) => one.file.title))[group.indexOf(entry)];
       return { ...entry, twin: group.length < 2 ? "" : [words, double && ModelSources.author(entry.repo)].filter(Boolean).join(" · ") };
@@ -165,7 +203,11 @@ export class QuantRow {
     const here = new Set((line?.builds || []).map(({ file }) => new QuantFile(file).key));
     const runs = (line?.launches || []).filter((server) => cells.get(String(server.cellId))?.lack?.state === "cached").map(fileOf);
     const held = copies.filter((path) => line && new LibraryPath(path).listed() === line.name && new QuantFile(path).part === 1 && !here.has(new QuantFile(path).key) && offer(path));
-    return [...new Set([...runs, ...held])].map((file) => ({ file, gb: offer(file)?.known ? QuantRow.gb(offer(file).bytes) : null, lack: { state: "cached" }, failures: [], customCode: null }));
+    return [...new Set([...runs, ...held])].map((file) => {
+      const source = offer(file);
+      return { file, format: new QuantFile(file).format || null, gb: source?.known ? QuantRow.gb(source.bytes) : null,
+               lack: { state: "cached" }, failures: [], customCode: null };
+    });
   }
 
   /** Bytes to gigabytes, the library's own rule (the controller's size_gb: bytes / 2^30, rounded to two places) — a file of the hub is weighed by

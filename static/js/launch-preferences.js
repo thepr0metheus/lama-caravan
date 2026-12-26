@@ -1,6 +1,11 @@
+import { AliasRoles } from "./alias-roles.js";
+
 // Personal browser state is separate from shared launch sets. Selecting a set never writes a draft. `groups` — the engine groups a
 // person once moved engines between — is kept in the stored shape only: the build window draws one grid of engine IDs since issue #720,
 // and a browser's stored state with its groups is still read for the drafts and names beside them.
+//
+// What is kept is read a row at a time, as it is asked for (issue #772): a row nobody can read is not handed out, lies there as it was, and takes no other with
+// it. The storage is refused whole only where the whole is not what this page writes.
 export class LaunchPreferences {
   constructor() {
     this.data = { version: 1, order: [], groups: {}, drafts: {}, names: {} };
@@ -32,17 +37,22 @@ export class LaunchPreferences {
   static object(value) { return !!value && typeof value === "object" && !Array.isArray(value); }
 
   static valid(data) {
-    return data?.version === 1 && Array.isArray(data.order) && data.order.every(id => typeof id === "string")
-      && (data.returns === undefined || LaunchPreferences.object(data.returns)
-        && Object.values(data.returns).every(item => LaunchPreferences.object(item) && typeof item.model === "string"
-          && LaunchPreferences.object(item.picked) && ["engine", "quant", "params"].every(key => typeof item.picked[key] === "string")
-          && ["engine", "quant", "params"].includes(item.step)))
-      && ["groups", "drafts", "names"].every(key => LaunchPreferences.object(data[key]))
-      && Object.values(data.groups).every(group => group === "main" || group === "other")
-      && Object.values(data.names).every(name => typeof name === "string")
-      && Object.values(data.drafts).every(draft => LaunchPreferences.object(draft) && LaunchPreferences.object(draft.values)
-        && LaunchPreferences.object(draft.fields) && typeof draft.runner === "string" && typeof draft.baseId === "string"
-        && Object.values(draft.values).every(value => ["string", "boolean"].includes(typeof value) || typeof value === "number" && Number.isFinite(value)));
+    return data?.version === 1 && Array.isArray(data.order) && ["groups", "drafts", "names"].every(key => LaunchPreferences.object(data[key]))
+      && (data.returns === undefined || LaunchPreferences.object(data.returns));
+  }
+
+  /** A draft as the build window keeps it (launch-draft.js). A value of it is a word, a number, a switch, or one of these with its place, as the train left it. */
+  static readable(draft) {
+    return LaunchPreferences.object(draft) && LaunchPreferences.object(draft.values) && LaunchPreferences.object(draft.fields)
+      && typeof draft.runner === "string" && typeof draft.baseId === "string"
+      && Object.values(draft.values).every(value => ["string", "boolean"].includes(typeof value) || Number.isFinite(value) || AliasRoles.placed(value));
+  }
+
+  /** What a person left the page with (machine-build.js `rememberReturn`). */
+  static returnable(selection) {
+    const steps = ["engine", "quant", "params"];
+    return LaunchPreferences.object(selection) && typeof selection.model === "string" && LaunchPreferences.object(selection.picked)
+      && steps.every(key => typeof selection.picked[key] === "string") && steps.includes(selection.step);
   }
 
   pair(model, runner) { return JSON.stringify([String(model), String(runner)]); }
@@ -56,7 +66,7 @@ export class LaunchPreferences {
 
   draft(model, runner) {
     const value = this.data.drafts[this.pair(model, runner)];
-    return value ? structuredClone(value) : null;
+    return LaunchPreferences.readable(value) ? structuredClone(value) : null;
   }
   remember(model, runner, snapshot) {
     this.data.drafts[this.pair(model, runner)] = structuredClone(snapshot);
@@ -72,9 +82,12 @@ export class LaunchPreferences {
     if (!selection) return null;
     delete this.data.returns[String(host)];
     this.save();
-    return structuredClone(selection);
+    return LaunchPreferences.returnable(selection) ? structuredClone(selection) : null;
   }
-  name(model, key) { return this.data.names[this.pair(model, key)] || ""; }
+  name(model, key) {
+    const name = this.data.names[this.pair(model, key)];
+    return typeof name === "string" ? name : "";
+  }
   rename(model, key, name) {
     const id = this.pair(model, key);
     if (name.trim()) this.data.names[id] = name.trim(); else delete this.data.names[id];

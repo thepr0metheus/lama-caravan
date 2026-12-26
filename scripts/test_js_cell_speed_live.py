@@ -28,7 +28,7 @@ from _js_pins import run  # noqa: E402
 from cell_speed_cases import CASES, HELP, LAST, en  # noqa: E402
 
 STUBS = ("topology-modals,cables,routers,charts,cloud,history,dialogs,"
-         "llama-edit,form,favorites,config-locator,onboarding,topology-dnd,canvas,"
+         "llama-edit,form,favorites,config-locator,onboarding,topology-dnd,"
          "usage-stats,dialog-llamas,models-page,system-page,onboarding-tours,memory,command-preview,model-meta,"
          "hf,models,settings,auth,onboarding-strings")
 
@@ -36,8 +36,6 @@ PREAMBLE = r"""
 import "./_js_globals.mjs";
 import { Page } from "./_js_dom.mjs";
 import { pathToFileURL } from "node:url";
-globalThis.__stubValues = { ...(globalThis.__stubValues || {}),
-  "topology-dnd.topologyPointerDrag": null, "canvas._cvDrag": null };
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 st.setState({ config: {} });
 st.setTopology({ proxies: [], clients: [], routers: [], assignments: {} });

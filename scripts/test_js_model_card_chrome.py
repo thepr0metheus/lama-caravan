@@ -134,9 +134,18 @@ const page = window.page = { draw, patch, said, sent, copied, clipboard, made, n
     const at = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
     return [...document.querySelectorAll('[data-t="machine-build-text"][data-t-id="params"] .model-text-line')].map((line) => {
       const code = line.querySelector('[data-t="machine-build-text-command"]'), plate = code?.parentElement, press = plate?.querySelector("button"), look = code && getComputedStyle(code);
-      return { says: line.innerText.replace(/\s+/g, " ").trim(), at: at(line), command: code && { text: code.textContent, rows: Math.round(code.getBoundingClientRect().height / parseFloat(look.lineHeight)),
+      return { says: page.read(line), at: at(line), command: code && { text: code.textContent, rows: Math.round(code.getBoundingClientRect().height / parseFloat(look.lineHeight)),
         cut: code.scrollWidth > code.clientWidth + 1, end: look.textOverflow, at: at(plate), code: at(code), dark: getComputedStyle(plate).backgroundColor, press: { at: at(press), hover: press.title } } };
     });
+  },
+  // The words of a line as an eye reads them: a sign that takes no room is not read, and the room left before a number is a space.
+  read(line) {
+    const signs = [...line.querySelectorAll(".model-text-unseen")].map((el) => [el, el.textContent]);
+    for (const [el] of signs) if (!el.getBoundingClientRect().width) el.textContent = el.nextElementSibling?.tagName === "B" ? "\u2009" : "";
+    for (const [el] of signs) el.style.fontSize = "1px";
+    const says = line.innerText.replace(/\s+/g, " ").trim();
+    for (const [el, sign] of signs) { el.textContent = sign; el.style.fontSize = ""; }
+    return says;
   },
   // Where the first piece of text with these words stands in the element: the letters', not their box's.
   letters(selector, words) {
@@ -183,7 +192,7 @@ class MadeUp:
     COMMAND = ('llama-server --model "$BIRD" --mmproj "$EYES" --ctx-size 20480 --parallel 3 -ngl 777 --spec-type draft-feather --spec-draft-n-max 9'
                ' --cache-type-k q4_0 --cache-type-v q4_0  --temp 1.2 --top-p 0.65 --alias "tern; voice (a, b)" --flash-attn on --jinja')
     LINES = ("Источник: acme/Tern-Voice (карточка), гайд https://www.acme.test/docs/tern-voice.",
-             "Сэмплинг: разговор и пение птиц — temperature 0.3, top_p 0.65; запись голоса — temperature 0.1.",
+             "Сэмплинг: разговор и пение птиц — temperature=0.3, top_p 0.65; запись голоса — temperature 0.1.",
              f"Запуск (пример карточки, одна карта): {COMMAND} (для речи).",
              "Оригинал (не GGUF): нужен vllm новее 0.10, потом vllm serve acme/Tern-Voice --port 8000",
              'Рассуждения: chat_template_kwargs {"enable_thinking": True} либо False; слово <think> лишнее.',
@@ -562,9 +571,10 @@ class CardCases(Cases):
                     assert beside and 0 < press["at"]["left"] - words["right"] < 32, (name, part["id"], "«Добавить» is by the words", press, words)
                     assert press["named"] == f"{word}: Добавить", (name, part["id"], "a screen reader hears which text is added", press)
                 else:
-                    text = part["says"].removeprefix(word).strip()
-                    first = page.eval(f"""page.letters('[data-t="machine-build-text"][data-t-id="{part['id']}"]', {json.dumps(text.split()[0])})""")
-                    assert first["top"] >= caption["bottom"] - 2, (name, part["id"], "the name stands over the text", caption, first)
+                    # The colon after a parameter's name is a separate text node, kept only for copying (#772).
+                    start = part["says"].removeprefix(word).split()[0].removesuffix(":")
+                    first = page.eval(f"""page.letters('[data-t="machine-build-text"][data-t-id="{part['id']}"] .stage-part-body', {json.dumps(start)})""")
+                    assert first and first["top"] >= caption["bottom"] - 2, (name, part["id"], "the name stands over the text", caption, first)
                     assert beside and 0 < press["at"]["left"] - caption["right"] < 24, (name, part["id"], "the pencil is by the name", press, caption)
                     assert press["named"] == press["hover"] == f"{word}: изменить", (name, part["id"], "the pencil says what it changes", press)
 
@@ -781,8 +791,21 @@ class TextCases(Cases):
         assert got[0]["says"] == "Источник acme/Tern-Voice (карточка), гайд acme.test/docs/tern-voice.", ("neither the colon nor the scheme is drawn", got[0])
         assert got[1]["says"] == "Сэмплинг разговор и пение птиц — temperature 0.3 top_p 0.65; запись голоса — temperature 0.1", ("the numbers stand where the text has them", got[1])
         first, second = self.letters("0.3"), self.letters("0.65")
-        assert first["weight"] >= 600 and self.look("temperature 0.3") not in ("rgba(0, 0, 0, 0)", self.look("Сэмплинг")) and "mono" in self.look("temperature 0.3", "fontFamily").lower(), ("a number is on a plate of its own", first, self.look("temperature 0.3"))
+        assert first["weight"] >= 600 and self.look("temperature=0.3") not in ("rgba(0, 0, 0, 0)", self.look("Сэмплинг")) and "mono" in self.look("temperature=0.3", "fontFamily").lower(), ("a number is on a plate of its own", first, self.look("temperature=0.3"))
         assert first["right"] + 6 < self.letters("top_p")["left"] < second["left"], ("two plates do not touch", first, second)
+
+    def taken(self):
+        """A line taken with the mouse is the text that is kept: the signs the eye is spared are in it, and take no room on the screen (#772)."""
+        page = self.page.open()
+        self.show(MadeUp.WRITTEN)
+        at = self.letters("разговор")
+        for count in (1, 2, 3):
+            for kind in ("mousePressed", "mouseReleased"):
+                page.mouse(at["left"] + 9, (at["top"] + at["bottom"]) / 2, kind, button="left", buttons=1 if kind == "mousePressed" else 0, clickCount=count)
+        assert page.eval("getSelection().toString().trim()") == MadeUp.LINES[1], ("three clicks take the line letter for letter", page.eval("getSelection().toString()"))
+        name, number, other, beside = self.letters("temperature"), self.letters("0.3"), self.letters("top_p"), self.letters("0.65")
+        gaps = [number["left"] - name["right"], beside["left"] - other["right"]]
+        assert abs(gaps[0] - gaps[1]) < 1 and gaps[1] > 4, ("a number after «=» stands as far off as one after a space", gaps)
 
     def command(self):
         """The command a value begins with: a dark plate over the line's whole width, its press at the right, what is said of it under it — and the
@@ -931,7 +954,7 @@ class Runner:
     NAME = "model card"
     CASES = {"name": (NameCases, ("desk", "moves", "fits", "still", "survives", "another", "pressed", "tongues", "phone")),
              "card": (CardCases, ("facts", "links", "one_card", "rooms", "rating", "writes", "unread", "keys", "tongues", "phone")),
-             "text": (TextCases, ("marks", "command", "fold", "sight", "links", "kept", "tongues", "phone"))}
+             "text": (TextCases, ("marks", "taken", "command", "fold", "sight", "links", "kept", "tongues", "phone"))}
 
     @staticmethod
     def page():

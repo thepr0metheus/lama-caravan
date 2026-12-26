@@ -319,6 +319,12 @@ pin("tile_words_24", flow("more(22); return line({ 'u-02': 2, 'u-08': 0.7, ...Ob
     "requests 2 · temperature 0.7 · 22 more", "24 значения: видны 2 и «ещё 22»")
 pin("tile_words_switch", flow("more(1); return line({ 'u-01': 262144, 'u-06': true, 'u-13': 1.1, 'u-51': 3 });"), "window 262 144 · Repeat penalty 1.1 · 2 more",
     "чисел хватает — переключатель их места не занимает и тогда, когда на /params он стоит раньше числа: он среди «ещё N»")
+pin("context_from_file", """[Q5, "Loom-30B/acme/other/weights.safetensors"].map(file => {
+        const b = window_({file, line: { builds: [{ file, gb: 3 }], files: [file] }});
+        const row = new LaunchRows(b).rows.find(one => one.id === "u-01");
+        return [b.picked.quant === file, row.auto?.word ?? null];
+    })""", [[True,"1048576"],[True,None]],
+    "The model's window is no automatic argument for a non-GGUF file on this engine.")
 pin("tile_words_edges", """[line({ "u-01": 0 }, { file: "", line: { window: null } }), line({ "u-08": "", "u-01": 8192 }), line({ "u-14": true, "u-08": 0.5 }), line({ "u-08": 7 })]""",
     ["window Auto", "window 8192", "temperature 0.5", "This engine does not accept this value"],
     "окно модели не известно — «авто», а не 0; пустое значение не названо; значение, которого запуск не возьмёт, во второй строке не стоит; не войдёт ни одно — стоит причина")
@@ -355,7 +361,7 @@ pin("tiles_read", flow("""const none = seen(tile(window_(), "draft")), b = edite
 pin("tiles_none", """[seen(tiles(window_({ engine: "" })).body), new SetTiles(window_({ engine: "" })).html()]""", ["", ""], "движок не выбран — наборов нет, и ряда нет")
 pin("tiles_tip", flow("""const b = window_(); return ["maker", "defaults", "set:s-1", "cell:c057f0b21", "draft"].map((key) => tip(b, key));"""),
     ["Recommended by the maker: Temperature: 0.7 · Nucleus: 0.8 · First words: 20 · the rest: the caravan's defaults",
-     "Caravan defaults: Context window: Trained window: 1,048,576 tokens · Parallel requests: 1 · KV cache type: q8_0 · Batch size: 1024 · Micro batch: 1024 · Flash attention: On · KV on the card: On · Chat template: On",
+     "Caravan defaults: Context window: Trained window: 1 048 576 tokens · Parallel requests: 1 · KV cache type: q8_0 · Batch size: 1024 · Micro batch: 1024 · Flash attention: On · KV on the card: On · Chat template: On",
      "262144: Context window: 262 144 · Temperature: 0.6 · Continuous batching: On · the rest: the caravan's defaults",
      "From assembly Q4_K_M · c057f0b21: Context window: 8192 · Temperature: 0.5 · more fields of the assembly: 1", "Draft: no changes"],
     "подсказка плитки называет имя и все значения набора, тысячи отделены; что встанет под набор — тоже сказано")
@@ -527,6 +533,10 @@ pin("line_unsent", flow("""const at = lined(with_("set:s-1")), kept = LaunchConf
         return [asking, said, again, at.line.unsent(at.b.launch()), at.line.unsent(null)];"""),
     [[], ["--spec-type draft: no setting takes it"], ["--spec-type draft: no setting takes it"], [], []],
     "что выбор модели пишет в запуск, а ни одна настройка не берёт, названо; пока спрашивают заново, эти слова стоят; у другого файла свои слова — прежних там нет")
+pin("memory_without_total", flow("""const at = lined(with_("set:s-1"));
+        at.c.memory = { need: { cacheMiB: 2048 } }; at.go(); await settle(8);
+        const { state, tip } = at.line.ceiling(at.b.launch()); return [state, tip.includes("by. What it holds there"), tip.includes("conversation cache")];"""),
+    ["memory", True, True], "A missing memory total and the cache description are separated by one full stop.")
 pin("line_ceilings", """await (async () => { const said = []; for (const memory of [{ ram: { reserveMiB: 40960 }, ceiling: { highMiB: 47104, totalMiB: 65536, measured: true, raised: true, needMiB: 45056 } }, { need: { cacheMiB: 2048 }, ceiling: { highMiB: 47104, totalMiB: 65536 } }, { ram: { reserveMiB: 40960 } }, {}, null])
         { const at = lined(with_("set:s-1")); at.c.memory = memory; at.go(); await settle(8); const { state, text, tip } = at.line.ceiling(at.b.launch()); said.push([state, text, tip.slice(0, 60), tip.split("depends on available RAM").length - 1, tip.split("conversation cache").length - 1]); } return said; })()""",
     [["ceiling", "46 GiB", "memory ceiling 46.0 GB. The machine will let its assembly ho", 0, 0], ["ceiling", "depends on RAM", "The memory ceiling depends on available RAM at launch. Its p", 1, 1],
@@ -737,6 +747,20 @@ pin("finger_scrolls", step('{ key: "set:s-1" }', """const said = [], slide = (id
         d.tile("maker"); await settle(8); const finger = d.doc.finger(slide("u-08")); finger.down("0.3"); finger.up(); await settle(8); return [said, d.b.picked.params, read(d.room, "u-08").slice(0, 2)];"""),
     [[["maker", "from “262144” · changed 1", True], ["draft", "from “262144” · changed 1", True]], "draft", ["0.3", "was 0.7"]],
     "палец пролистал таблицу с ползунка: набор и черновик прежние — и тот черновик, что ждал на своей плитке, пока стоит другой набор, —, страница не перерисована, контроллер ни о чём не спрошен; палец коснулся и поднялся — это правка")
+pin("focus_spaced_text", flow("""adds({ id: "u-41", name: "Label", template: { type: "text" }, commands: both(["--label", "{v}"]) });
+        const d = await Desk.at({ key: "set:s-1", stars: ["u-41"] });
+        d.type("u-41", "100 200"); await settle(4); await d.away();
+        const box = d.box("u-41"); box.focus();
+        const shown = box.value;
+        d.type("u-41", shown + "3"); await settle(4);
+        return [shown, d.b.launch().values["u-41"]];"""),
+    ["100 200", "100 2003"], "Returning to a starred text setting preserves its spaces before the next keystroke.")
+pin("hand_spaced_text", flow("""adds({ id: "u-41", name: "Label", template: { type: "text" }, commands: both(["--label", "{v}"]) });
+        const d = await Desk.at({key:"set:s-1"});
+        d.tab("all"); d.type("u-41", " 100 200 "); await settle(4);
+        d.type("u-01", "100 200"); await settle(4);
+        const values = d.b.launch().values; return [values["u-41"],values["u-01"]];"""),
+    ["100 200", 100200], "A launch preserves spaces inside text and accepts grouped digits in a number.")
 pin("hand_typing", flow("""const d = await Desk.at({ key: "set:s-1" }), box = d.box("u-08"), said = []; for (const word of ["0", "0.", "0.6", "0.60", "0.605", "0.60"]) { d.type("u-08", word); await settle(); said.push([box === d.box("u-08") && d.hand, box.value, read(d.room, "u-08")[1], seen(d.foot.querySelector(".cw-dirty-text"))]); }
         await d.away(); return [said, d.box("u-08").value, d.b.edits];"""),
     [[["u-08 lv-u-08", "0", "was 0.6", "Changed by you: Temperature. The launch takes it without saving too."], ["u-08 lv-u-08", "0.", "was 0.6", "Changed by you: Temperature. The launch takes it without saving too."],

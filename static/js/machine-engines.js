@@ -4,15 +4,14 @@
 // one engine at a time, so the two pages cannot tell two stories; a person who may not write sees it with no button in it.
 //
 // The class reads the picture the board reads (/api/topology), on the board's beat, and has the page drawn by it while such a row stands open. The controls are
-// the board's handlers, told to draw and read here instead of the board (remote-cells.js, routers.js): the switch of the server, a model unloaded, deleted,
+// the board's handlers, told to draw and read here instead of the board (remote-cells.js): the switch of the server, a model unloaded, deleted,
 // given an assembly, taken off the router's outputs.
 import { EngineRowPart } from "./engine-row-part.js";
 import { errorWords, t } from "./i18n.js";
 import { IsolatedWords } from "./isolated-words.js";
 import { runnerRegistry } from "./llama-edit.js";
 import { LIVE_REFRESH_MS, sayMissed, TOPOLOGY_PACE } from "./polling.js";
-import { actOnEngineButton, reserveEngineButton, serveEngineButton } from "./remote-cells.js";
-import { setEngineModelExposed } from "./routers.js";
+import { actOnEngineButton, reserveEngineButton, serveEngineButton, setEngineModelExposed } from "./remote-cells.js";
 import { TOPOLOGY_READINGS, topology } from "./state.js";
 import { TopologyAsk } from "./topology-ask.js";
 import { engineRunnerOf, nodeEngineGroupsHtml } from "./topology-nodes.js";

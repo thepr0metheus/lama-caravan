@@ -14,7 +14,7 @@ import json
 import sys
 
 from _js_pins import run as js_run
-from test_js_topology_nodes import PREAMBLE as BOARD, STUBS
+from test_js_topology_nodes import PREAMBLE as BOARD, STUBS, _RAN_SETUP
 
 PREAMBLE = BOARD + r"""
 import { Page, seen } from "./_js_dom.mjs";
@@ -282,6 +282,67 @@ PINS = [
      '["howto", 0, null, 0]',
      "у сборки, которой ещё нет, вкладок, разговора и фактов нет"),
 ]
+
+
+# Real board readings, including the negative verdict from a past peak on card 1. A move to card 0
+# still needs the engine ID's permission, even if the press comes from an older drawing (#772).
+PREAMBLE += _RAN_SETUP + r"""
+const { SavedTarget } = await j("launch-target.js");
+const { PlannedBuild } = await j("build-values.js");
+const moveStart = async (id, measured, when) => {
+  const peak = measured ? __peak([[1, 31949]]) : undefined;
+  const row = (key, engineId, refusal) => __row(key, measured ? 28 : 10, peak, { engineId,
+    ownLine: { refusal, modelField: "MODEL_FILE", roleFields: {} } });
+  __ran(row("c1", "E1", null), row("c2", "E2", "unreviewed"), row("c3", "E3", "noAdapter"));
+  const node = st.topology.nodes[0], server = node.servers.find(one => one.cellId === id);
+  const refusal = server.ownLine.refusal, why = mh.MACHINE_PICK.cells.get(id).playTitle;
+  if (when !== "refused") {
+    server.ownLine = { ...server.ownLine, refusal: null };
+    m.nodesLaneHtml("h1");
+  }
+  const cells = mh.MACHINE_PICK.cells, cell = cells.get(id), plan = new mp.MachinePlan(), build = new mb.MachineBuild();
+  plan.set(id, mp.CellMove.of(cell.fit).to("0"), { target: "0", evict: ["read", "stop"].includes(when) ? ["c1"] : [] });
+  const map = new mh.MachineMap(node, { cells, plan, chosen: id });
+  build.inspected = id;
+  build.plan = plan;
+  build.html = (_, host, options) => {
+    const power = build.switches(options).power;
+    const button = new Page(options.choice).querySelector("[data-machine-plan-start]");
+    return [!!cell.launch, !button.hasAttribute("disabled"), power.live,
+      button.getAttribute("title") === why, power.words === why, !!map.fit(server).peakShort];
+  };
+  const buttons = new mmods.MachineModels({ map, build }).buildRailHtml(null);
+  const refuse = () => { server.ownLine = { ...server.ownLine, refusal }; };
+  const sent = [], notify = words => sent.push(words === why ? "reason" : words);
+  const saved = new SavedTarget({ map: () => map, file: s => build.fileOf(s), notify,
+    read: async () => { if (when === "read") refuse(); },
+    build: s => PlannedBuild.read({ server: s, row: { id: "my-engine" },
+      reader: { read: async () => { if (when === "building") refuse(); }, data: { unread: 0, roles: [], groups: [], aliases: [],
+        engineIds: [{ number: s.engineId, engine: "my-engine", fromCommands: false, ownLine: s.ownLine }] } } }) });
+  let click;
+  new mp.MachinePlanStart({
+    save: async body => { sent.push(["save", body.config.MODEL_FILE, body.config.ENV]); return { ok: true, cellId: id }; },
+    act: async (key, action) => { sent.push([action, key]); if (when === "stop") refuse(); return action === "stop"; },
+    phase: async () => "stopped",
+  }).bind({ addEventListener: (_, fn) => { click = fn; } }, { plan, target: p => saved.of(p),
+    confirm: async () => { sent.push("ask"); return true; }, notify });
+  if (when === "press") refuse();
+  await click({ target: { closest: sel => sel === "[data-machine-plan-start]" ? {} : null } });
+  return [buttons, sent, plan.busy];
+};
+"""
+for cell in ("c2", "c3"):
+    for measured in (True, False):
+        for when, sent in {
+            "refused": ["reason"], "press": ["reason"], "building": ["reason"], "read": ["ask", "reason"],
+            "stop": ["ask", ["stop", "c1"], "reason"],
+            "allowed": ["ask", ["save", f"{cell}.gguf", "CUDA_VISIBLE_DEVICES=0"], ["start", cell]],
+        }.items():
+            live = when != "refused"
+            name = f"plan_{cell}_{'peak' if measured else 'file'}_{when}"
+            PINS.append((name, "", f'await moveStart("{cell}", {json.dumps(measured)}, "{when}")',
+                         _j([[live, live, live, not live, not live, measured], sent, False]),
+                         f"#772: {name} checks both buttons, the current adapter refusal and every action"))
 
 
 def main():

@@ -37,7 +37,7 @@
 .cw-btn:focus-visible, .cwm-item:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 
 .cwh-menu {
-  position: absolute; top: 50px; right: 56px; z-index: 3; width: 280px; padding: 6px;
+  position: absolute; top: 50px; right: 56px; z-index: 3; --menu-width: 280px; width: var(--menu-width); padding: 6px;
   border-radius: 10px; border: 1px solid var(--line); background: var(--panel);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
   display: flex; flex-direction: column; gap: 2px;
@@ -224,7 +224,7 @@ a.cw-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .cw .llama-err-block .llama-err-hint { font-size: 12px; opacity: 1; }
 .cw .llama-err-block .llama-err-raw { font-size: 11px; opacity: .75; }
 /* A floating agent card is its own layer. Inside its lane card the agent block
-   is drawn transparent and unpadded (canvas.css, .topology-card.agent-card) —
+   is drawn transparent and unpadded (board-details.css, .topology-card.agent-card) —
    right in place, see-through when it floats over the lines below. */
 .fold-slot.peek > .topology-agent.topology-agent {
   background: var(--panel);

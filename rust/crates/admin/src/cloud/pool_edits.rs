@@ -1,12 +1,10 @@
 //! The edits of a pool from the board.
 use super::data::CloudData;
 use super::pools::PoolDesk;
-use super::refs::CloudModelRefs;
 use crate::common::cloud_file::{AccountModelJobs, AddedModels, ModelLevels, UsageLevels};
 use crate::common::cloud_pools::CloudPools;
 use crate::common::cloud_sources::CloudSources;
 use crate::common::stale_copy::StaleCopy;
-use crate::proxies::config::ProxiesConfig;
 use crate::proxies::service::Services;
 use rules::{AppError, ClientDeny, Coerce, EntryModels};
 use serde_json::{Map, Value, json};
@@ -309,61 +307,29 @@ impl PoolDesk<'_> {
         })
     }
 
-    /// A pool deleted. What leads to it moves onto another, is cut, or stops the delete: the operator is asked first. The clients' change
-    /// stands inside the pools' one: no other edit of a pool comes between the two, so the pool the cables move onto is there when this
-    /// one leaves.
-    pub fn delete(&self, pool_id: &str, resolution: Option<&Value>) -> Result<Value, AppError> {
+    /// Clear client exclusions inside the pool change so a new pool with the same id starts free of them.
+    pub fn delete(&self, pool_id: &str) -> Result<Value, AppError> {
         let done = self.cloud().change(|data| {
             let id = Coerce::text(Self::pool_of(data, pool_id)?.get("id"));
-            let (moved, cut, onto, unclosed) = self.let_go(data, &id, resolution)?;
+            let unclosed = self.let_go(&id)?;
             if let Some(pools) = data.get_mut("pools").and_then(Value::as_array_mut) {
                 pools.retain(|row| row.is_object() && Coerce::text(row.get("id")) != id);
             }
-            let onto = if onto.is_empty() { Value::Null } else { json!(onto) };
-            Ok(json!({"deleted": id, "moved": moved, "cut": cut, "onto": onto, "unclosed": unclosed}))
+            Ok(json!({"deleted": id, "unclosed": unclosed}))
         })?;
         // After the change: a machine's report waits for no program's start.
         Services::of(self.app).start_proxy();
         Ok(done)
     }
 
-    /// The clients of pool `id` let go of it, in one change of theirs: how many cables moved onto another pool, how many were cut, that
-    /// other pool, and how many clients were closed to the one that leaves.
-    fn let_go(&self, data: &Value, id: &str, resolution: Option<&Value>) -> Result<(i64, i64, String, i64), AppError> {
-        let (config, empty) = (self.proxies(), json!({}));
-        let answer = resolution.filter(|said| said.is_object()).unwrap_or(&empty);
+    fn let_go(&self, id: &str) -> Result<i64, AppError> {
+        let config = self.proxies();
         config.change(|stored| {
-            let mut payload = config.load_from(stored)?;
-            let held = CloudModelRefs::new(&payload).held(id);
-            let rules = held.get("rules").cloned().unwrap_or_else(|| json!([]));
-            let mut onto = Coerce::stripped(answer.get("moveTo"));
-            let (mut moved, mut cut) = (0, 0);
-            let cables = Coerce::i64_or_zero(held.get("cables"));
-            if cables > 0 || Coerce::truthy(Some(&rules)) {
-                if !onto.is_empty() {
-                    if onto == id {
-                        return Err(AppError::new("move the cables onto another pool"));
-                    }
-                    let output = ProxiesConfig::pool_output(&Self::pool_of(data, &onto)?);
-                    moved = CloudModelRefs::move_onto(&mut payload, id, &onto, Some(&output));
-                } else if Coerce::truthy(answer.get("cut")) {
-                    cut = CloudModelRefs::cut(&mut payload, id);
-                } else {
-                    return Err(AppError::with_status(
-                        format!(
-                            "pool {id}: {cables} cable(s) and rules {} lead to it in Routing — move them onto another pool, or disconnect them",
-                            rules::PyRepr::of_value(&rules)
-                        ),
-                        409,
-                    ));
-                }
-            } else {
-                onto = String::new();
-            }
+            let payload = config.load_from(stored)?;
             let mut routes = payload.get("routes").cloned().unwrap_or_else(|| json!([]));
             let unclosed = Self::unclose(&mut routes, id);
             config.put_routes(stored, &routes, payload.get("routers").cloned())?;
-            Ok((moved, cut, onto, unclosed))
+            Ok(unclosed)
         })
     }
 

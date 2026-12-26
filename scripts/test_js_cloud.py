@@ -13,7 +13,7 @@ The module is loaded FOR REAL (scripts/_js_harness.mjs). `usage-stats`, `pools`,
 the harness's stub turns any export into a function. Since issue #208 the step window's singleton
 (POOL_STEPS) is built in its owner module, not here; cloud.js imports
 it and re-exports it under the same name. DOM-heavy neighbours are stubbed:
-polling, remote-cells, topology-render, dialogs (`appConfirm`), canvas, and others.
+polling, remote-cells, topology-render, dialogs (`appConfirm`), and others.
 
 Run: python3 scripts/test_js_cloud.py
 """
@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 
-STUBS = ("polling,remote-cells,topology-render,dialogs,topology-dnd,canvas,charts,cables,history,favorites,"
+STUBS = ("polling,remote-cells,topology-render,dialogs,topology-dnd,charts,cables,history,favorites,"
          "config-locator,onboarding,onboarding-tours,dialog-llamas,models-page,system-page,memory,"
          "command-preview,llama-edit,topology-nodes,topology-modals,topology-activity,topology-proxies,routers")
 

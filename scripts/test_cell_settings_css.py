@@ -81,6 +81,9 @@ class StepLook:
         for name, selector in cls.CONTROLS.items():
             if selector not in selectors:
                 bad.append(f"no rule styles {name} under the step's root ({selector})")
+        stale = declared(step_css, ".setting-card:has(> .setting-command.is-asking) .sr-line:not(.is-pattern)").get("opacity")
+        if not stale or stale != declared(step_css, ".setting-command.is-asking .setting-command-words").get("opacity"):
+            bad.append("old row words must dim with the pending command")
         star = declared(step_css, cls.CONTROLS["the star"])
         if star.get("background") != "none" or star.get("border") != "0" or CssRules.px(star.get("padding", "")) != 0:
             bad.append("the star is drawn as a button: .settings-room .cws-star needs background: none, border: 0 and padding: 0")
@@ -210,6 +213,8 @@ def main():
             return False
         return any(phrase in line for line in StepLook.problems(step.replace(find, replace, 1), fold.replace(find, replace, 1)))
 
+    check(named(".setting-card:has(> .setting-command.is-asking) .sr-line:not(.is-pattern)", ".unrelated", "old row words"),
+          "negative: only the bottom command dims while the row still looks current")
     check(named(".settings-room .cws-star {", ".cw .cws-star {", "styled in the cell window only"),
           "negative: a control rule hung on the cell window again — outside it the rows draw bare — named")
     check(named(".settings-room .cws-star {", ".settings-room .cws-mark {", "no rule styles the star"),

@@ -76,13 +76,7 @@ impl<'app> BoardProxies<'app> {
         Coerce::put(&mut proxy, "holders", Value::Array(held));
         if let Some(router) = routers.get(&Coerce::text(route.get("routerId"))) {
             let outputs = Coerce::list(router.get("outputs"));
-            let default_id = Coerce::text(router.get("rules").and_then(|rules| rules.get("default")));
-            let out = outputs.iter().find(|out| Coerce::str_of(out.get("id")) == default_id).or_else(|| {
-                outputs.iter().find(|out| {
-                    let kind = Coerce::text(out.get("upstreamType"));
-                    kind != "cloud"
-                })
-            });
+            let out = outputs.iter().find(|out| Coerce::text(out.get("upstreamType")) != "cloud");
             if let Some(out) = out.filter(|out| Coerce::int_or_zero(out.get("upstreamPort")).is_some_and(|port| port != 0)) {
                 let host = Coerce::text(out.get("upstreamHost"));
                 Coerce::put(

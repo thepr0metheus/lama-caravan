@@ -59,7 +59,7 @@ import { ModelPanel } from "./model-panel.js";
 import { ModelQueue } from "./model-queue.js";
 import { ClientNameSettings } from "./client-name-settings.js";
 import { ModelQueueSettings } from "./model-queue-settings.js";
-import { localOutputGroups } from "./routers.js";
+import { machineAt } from "./topology-nodes.js";
 import { ServerOrder } from "./server-order.js";
 import { setTopology, topology, ui } from "./state.js";
 import { OwnClick, StepCarry } from "./step-carry.js";
@@ -216,24 +216,24 @@ export class PoolBoard {
 
   account(id) { return PoolReading.account(this.top, id); }
 
-  // Routing's router: its outputs are the machines' models and the engines', one per `mm:<hash>` and `eng:<id>`, and the
-  // pools', `cb:<pool>` (rust/crates/admin/src/proxies/config/outputs.rs). A cell is no output of its own since 2026-11-07:
-  // it is a copy of its machine's model.
+  // The default router lists the machines' models, the engines' models and the pools.
   router() {
     const routers = this.top?.routers || [];
     return routers.find((r) => r.id === "router:default") || routers[0] || { outputs: [] };
   }
 
-  cells() {
-    return new OutputCells(this.top, this.router());
-  }
+  cells() { return new OutputCells(this.top); }
 
-  // The machines with their local outputs, each named as Routing names a machine: a machine stands in the column by the models
-  // of its entry (1.3.506) and of its engines, by name. Until 2026-11-07 a cell was an output of its own (`srv:<port>`) and
-  // stood here by its port where a pool's row still named it (1.3.655); now it is a copy of its machine's model, and a machine
-  // whose scout lists no models stands here by its engines' models alone, if it has any.
+  // Each machine groups its models and its engines' models. A cell is a copy of a model.
   machines() {
-    return localOutputGroups(this.router().outputs || []);
+    const byMachine = new Map();
+    for (const output of this.router().outputs || []) {
+      if (output.upstreamType === "cloud") continue;
+      const { key, name, address } = machineAt(output.upstreamHost || "127.0.0.1");
+      if (!byMachine.has(key)) byMachine.set(key, { key, name, address, outs: [] });
+      byMachine.get(key).outs.push(output);
+    }
+    return [...byMachine.values()];
   }
 
   output(id) { return PoolReading.output(this.machines(), id); }
@@ -331,7 +331,7 @@ export class PoolBoard {
 
   // What one drawing of the page, or one beat of it, reads of the machines and their models (pool-reading.js).
   reading() {
-    return new PoolReading({ top: this.top, router: this.router(), machines: this.machines(), said: this.onDemand(), heard: this.controllerNow(this.onDemand()?.at), now: this.controllerNow(),
+    return new PoolReading({ top: this.top, machines: this.machines(), said: this.onDemand(), heard: this.controllerNow(this.onDemand()?.at), now: this.controllerNow(),
       queues: this.queues(), slots: (key) => this.slotsOf(key), uses: PoolBoard.uses(this.top?.pools || []), closed: EntryClients.closedBy(ConsumerCards.of(this.top)),
       flow: this.flowNow() });
   }

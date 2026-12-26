@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 
-STUBS = ("polling,canvas,topology-dnd,topology-render,dialogs,charts,cables,cloud,favorites,config-locator,"
+STUBS = ("polling,topology-dnd,topology-render,dialogs,charts,cables,cloud,favorites,config-locator,"
          "onboarding,onboarding-tours,usage-stats,dialog-llamas,models-page,system-page,memory,"
          "command-preview,llama-edit,remote-cells,topology-nodes,routers,topology-activity,topology-proxies")
 

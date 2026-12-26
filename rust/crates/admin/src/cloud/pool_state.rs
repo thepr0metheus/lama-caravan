@@ -96,7 +96,7 @@ impl PoolDesk<'_> {
         let state = self.state_file().unwrap_or_else(|| json!({}));
         let readings = state.get("subscriptionUsage").filter(|said| said.is_object()).cloned().unwrap_or_else(|| json!({}));
         // The picture: while nothing is known of the clients it says no word of theirs, and the board says why (`UnreadLists`).
-        let mut refs = CloudModelRefs::new(&self.proxies().load_from(&self.proxies().read_payload())?);
+        let refs = CloudModelRefs::new(&self.proxies().load_from(&self.proxies().read_payload())?);
         let now = self.app.now();
         let levels = ModelLevels::new(&data);
         let mut out = Vec::new();
@@ -115,7 +115,6 @@ impl PoolDesk<'_> {
             let mut row = pool.clone();
             Coerce::put(&mut row, "steps", Value::Array(steps));
             Coerce::put(&mut row, "inUse", json!(refs.in_use(&id)));
-            Coerce::put(&mut row, "held", refs.held(&id));
             Coerce::put(&mut row, "switchMax", json!(Self::MAX_PCT));
             Coerce::put(&mut row, "revision", json!(Revision::of(Some(&pool))));
             out.push(row);

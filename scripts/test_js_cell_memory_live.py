@@ -39,14 +39,12 @@ from _js_pins import run  # noqa: E402
 from cell_speed_cases import en  # noqa: E402
 
 STUBS = ("topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,"
-         "onboarding,topology-dnd,canvas,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
+         "onboarding,topology-dnd,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
 import { El as Part, Page } from "./_js_dom.mjs";
 import { pathToFileURL } from "node:url";
-globalThis.__stubValues = { ...(globalThis.__stubValues || {}),
-  "topology-dnd.topologyPointerDrag": null, "canvas._cvDrag": null };
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 const STATE = () => ({ config: {}, runners: [], artifacts: [], models: [], paths: {} });
 const TOPO = () => ({ proxies: [], clients: [], routers: [], assignments: {}, llamas: [] });

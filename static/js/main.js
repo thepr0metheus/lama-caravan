@@ -35,8 +35,7 @@ import { AliasCatalogReader, PlannedBuild } from "./build-values.js";
 import { AliasRoles } from "./alias-roles.js";
 import { LaunchGroup, LaunchTarget, SavedTarget } from "./launch-target.js";
 import { MACHINE_DRAG, MachinePlanStart } from "./machine-plan.js";
-import { drawLiveTopologyCable, drawTopologyCables } from "./cables.js";
-import { drawCanvasConnectors } from "./canvas.js";
+import { drawTopologyCables } from "./cables.js";
 import { drawTopologyServerStats, openChartModal, SampleSpan, systemSamples } from "./charts.js";
 import { appConfirm } from "./dialogs.js";
 import { applyLanguage, applyTheme, initLanguage, onLangChange, setupLangSelect, t } from "./i18n.js";
@@ -48,15 +47,9 @@ import { bindMonitorDrawer, CHECKOUT_CHIP, CONTROLLER_SILENCE, formatTps, LIVE_R
 import { refreshRouteErrBadges } from "./topology-activity.js";
 import { CELL_FORM, cellConfigChecked, cellServiceAction, purgeRemoteModelCache } from "./remote-cells.js";
 import { RoomScroll } from "./room-scroll.js";
-import { rebindProxyRouter } from "./routers.js";
 import { mountScoutAdd } from "./scout-add.js";
 import { machinePageView, openIncidentsModal } from "./topology-nodes.js";
 import { state, topology, ui } from "./state.js";
-import {
-  clearTopologyPointerDrag,
-  topologyPointerDrag,
-  topologyRouterInputAtPoint,
-} from "./topology-dnd.js";
 import { activeView, flushPendingTopologyRender, machinePageNode, patchMachinePage, refreshTopology, renderAll, renderTopology, setActiveView } from "./topology-render.js";
 import { openUsageStatsModal, refreshUsageOnReturn } from "./usage-stats.js";
 import { $, api, bindTooltips, markPageState, toast, fillVersionChipFromHealth } from "./utils.js";
@@ -197,7 +190,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Bound once, on the document: the lanes are repainted wholesale. No card
   // floats up while a cable is being dragged across the lane.
   new FoldPeek(CARD_FOLD, {
-    busy: () => !!topologyPointerDrag,
     changed: () => { renderTopology(); requestAnimationFrame(drawTopologyCables); },
   }).bind(document);
   // A cell's log (cell-log.js): read when its tab opens, again by its buttons and its choice of a run.
@@ -358,18 +350,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     return PlannedBuild.read({ server, row: runnerRegistry().find((r) => r.id === runner) || { id: runner }, cell: MACHINE_PICK.shownOf(cellId) });
   };
   const launchTarget = new LaunchTarget({
-    launch: () => MACHINE_BUILD.launch(), config: launchConfig, build: plannedBuild,
+    launch: () => MACHINE_BUILD.launch(), changed: () => MACHINE_BUILD.releaseChanged(), config: launchConfig, build: plannedBuild,
     same: (hostId, config, values = null, engineId = "") => api("/api/topology/server-cell/same-assembly", { method: "POST",
       body: { hostId, config, ...(values ? { values } : {}), ...(engineId ? { engineId } : {}) } }),
     map: (plan) => new MachineMap(machinePageNode(), { cells: MACHINE_PICK.cells, plan, launch: MACHINE_BUILD.server() }),
     seen: (cellId) => (machinePageView(machinePageNode())?.servers || []).find((s) => MachineMap.idOf(s) === String(cellId)) || null,
-    notify: toast,
+    read: () => refreshTopology(), notify: toast,
     // A word typed that its alias's template refuses (the review's Important F on 0558c3771), or a model of its own Python code that the launch
     // does not trust (issue #154; the Power of such a launch is shut before it comes to that, issue #703): said, and nothing saved or started.
     refused: (config) => MACHINE_BUILD.refusal(config),
   });
   const savedTarget = new SavedTarget({
-    map: (plan) => new MachineMap(machinePageNode(), { cells: MACHINE_PICK.cells, plan }), build: plannedBuild, read: () => refreshTopology(), notify: toast,
+    map: (plan) => new MachineMap(machinePageNode(), { cells: MACHINE_PICK.cells, plan }), build: plannedBuild, read: () => refreshTopology(),
+    notify: toast,
   });
   const group = new LaunchGroup({
     demand: ON_DEMAND, match: (plan, notify) => launchTarget.match(plan, notify), redraw: renderTopology,
@@ -484,31 +477,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !$("confirmOverlay").hidden) { closeConfirmModal(); return; }
-    // The cell editor's dialog went with issue #195: its Escape, backdrop and Ctrl+Enter went with it. The editor
-    // stands in the Settings tab now, and the tab's foot carries Apply — no screen of its own to dismiss or submit.
-    if (event.key === "Escape" && topologyPointerDrag) clearTopologyPointerDrag();
-  });
-  document.addEventListener("pointermove", (event) => {
-    if (!topologyPointerDrag) return;
-    document.querySelectorAll("[data-topology-proxy-input]").forEach((target) => target.classList.remove("drag-over"));
-    document.querySelectorAll("[data-topology-llama-input]").forEach((target) => target.classList.remove("drag-over"));
-    document.querySelectorAll("[data-topology-cloud-input]").forEach((target) => target.classList.remove("drag-over"));
-    document.querySelectorAll("[data-topology-router-input]").forEach((target) => target.classList.remove("drag-over"));
-    // route-router / proxy-router → target a router input.
-    topologyRouterInputAtPoint(event.clientX, event.clientY)?.classList.add("drag-over");
-    drawLiveTopologyCable(event.clientX, event.clientY);
-  });
-  document.addEventListener("pointerup", (event) => {
-    if (!topologyPointerDrag) return;
-    const payload = { ...topologyPointerDrag };
-    // route-router / proxy-router: re-bind the proxy to the dropped router
-    const routerEl = topologyRouterInputAtPoint(event.clientX, event.clientY);
-    clearTopologyPointerDrag();
-    if (!routerEl || !payload.proxyId) return;
-    rebindProxyRouter(payload.proxyId, routerEl.dataset.routerId).catch((err) => toast(err.message));
   });
   window.addEventListener("resize", () => {
-    if (activeView === "topology") requestAnimationFrame(() => { drawTopologyCables(); if (ui.topologyCanvasRouterId) drawCanvasConnectors(); });
+    if (activeView === "topology") requestAnimationFrame(drawTopologyCables);
   });
   // The router card is sticky (stays centred on scroll) → redraw cables so they
   // keep tracking it. rAF-throttled; only on the topology view.

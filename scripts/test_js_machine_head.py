@@ -2081,7 +2081,7 @@ const DISK_PANEL = '[data-t="machine-edge-panel"][data-t-id="disk"]';
 const paneRoot = () => {
   const made = { ".machine-main": { scrollTop: 640, written: 0 }, [DISK_PANEL]: { scrollTop: 37, written: 0 }, [PAGE_BODY]: { scrollTop: 300, written: 0 },
                  [LIST]: { scrollTop: 23, written: 0 }, ".launch-model-prose": { scrollTop: 72, written: 0 }, ".launch-stage": { scrollTop: 88, written: 0 },
-                 "[data-build-nodes]": { scrollTop: 61, written: 0 }, "[data-setting-list]": { scrollTop: 54, written: 0 }, "[data-stage-list]": { scrollTop: 58, written: 0 },
+                 "[data-build-nodes]": { scrollTop: 61, scrollLeft: 171, written: 0 }, "[data-setting-list]": { scrollTop: 54, written: 0 }, "[data-stage-list]": { scrollTop: 58, written: 0 },
                  // In a small room the step of the settings scrolls whole, by its own room (#752).
                  "[data-setting-room]": { scrollTop: 45, written: 0 } };
   // The prose of the window that stood under the launch block is gone (issue #104, stage 2): a pane by that name, scrolled, is no pane of the page.
@@ -2099,7 +2099,7 @@ const paneRoot = () => {
   const { root, made } = paneRoot();
   const tops = M.MachinePanes.read(root);
   M.MachinePanes.replace(root, "<new>");
-  out.panes = { tops, drawn: root.drawn, main: made[".machine-main"].scrollTop, side: made[DISK_PANEL].scrollTop, body: made[PAGE_BODY].scrollTop,
+  out.panes = { strip: made["[data-build-nodes]"].scrollLeft, tops, drawn: root.drawn, main: made[".machine-main"].scrollTop, side: made[DISK_PANEL].scrollTop, body: made[PAGE_BODY].scrollTop,
                 list: [made[LIST].scrollTop, made[LIST].props["--legend-scroll"] ?? null], mainFollowed: made[".machine-main"].props["--legend-scroll"] ?? null,
                 description: made[".launch-model-prose"].scrollTop, stage: made[".launch-stage"].scrollTop, nodes: made["[data-build-nodes]"].scrollTop, settings: made["[data-setting-list]"].scrollTop, room: made["[data-setting-room]"].scrollTop, power: made["[data-stage-list]"].scrollTop,
                 noPage: M.MachinePanes.read({ querySelector: () => null }),
@@ -3848,6 +3848,7 @@ def main():
           f"issue #676: полоса состояния машины стоит над путём сборки — патч спрашивает о пути последним и один раз: слова полосы сменились, полоса написана заново, полосы нет (получено {lv['kept']})")
     print("панели страницы машины:")
     pn = got["panes"]
+    check(pn["strip"] == 171, "A new drawing keeps the horizontal position of the phone step strip.")
     check(pn["tops"] == [640, 37, 300, 23, 88, 58, 45, 54, 61] and pn["drawn"] == "<new>" and pn["main"] == 640 and pn["side"] == 37,
           "доска нарисовала страницу заново: панели моделей и диска сохранили свою прокрутку")
     check(pn["body"] == 300,

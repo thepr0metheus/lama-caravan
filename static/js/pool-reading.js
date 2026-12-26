@@ -15,8 +15,7 @@ import { UnreadLists } from "./unread-lists.js";
 export class PoolReading {
   /**
    * @param top the board's topology
-   * @param router the router whose outputs the page draws
-   * @param machines the machines of the Models column, each with its outputs (routers.js localOutputGroups)
+   * @param machines the machines of the Models column, each with its outputs (PoolBoard.machines)
    * @param said the reading of the on-demand groups as the polling holds it (state.js `latestOnDemand`)
    * @param heard the controller's moment that reading was taken at, seconds
    * @param now the controller's moment, seconds; once it does not answer, the one it fell silent at (PoolBoard.controllerNow)
@@ -26,9 +25,9 @@ export class PoolReading {
    * @param closed a refusal's key → the names of the clients whose refusal it is
    * @param flow the cables a request runs through now (PoolFlow.of)
    */
-  constructor({ top, router, machines = [], said = null, heard = Infinity, now = null, queues = new Map(), slots = () => null, uses = new Map(), closed = new Map(), flow = { active: new Set() } }) {
+  constructor({ top, machines = [], said = null, heard = Infinity, now = null, queues = new Map(), slots = () => null, uses = new Map(), closed = new Map(), flow = { active: new Set() } }) {
     Object.assign(this, { top, machines, now, queues, slots, uses, closed, flow });
-    this.cells = new OutputCells(top, router);
+    this.cells = new OutputCells(top);
     this.states = new ModelStates({ cells: this.cells, said, heard, now, waiting: (key) => queues.get(key)?.waiting.length > 0 });
     this.rooms = new Map();
     this.pools = new Map();

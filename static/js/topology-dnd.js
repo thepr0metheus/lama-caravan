@@ -6,7 +6,6 @@ import {
   topologyProxyClass,
   topologyRouteClass,
 } from "./cables.js";
-import { _cvPos, _cvQueueHistData, _cvQueueHistOpen, _cvSchedHistData, _cvSchedHistOpen, _cvView, _fetchQueueHist, _fetchSchedHist, scheduleOutputColor } from "./canvas.js";
 import {
   closeChartModal,
   closeRouteActivityModal,
@@ -33,12 +32,6 @@ import { renameTopologyAgent } from "./remote-cells.js";
 import { openRequestHistory } from "./history.js";
 import { t } from "./i18n.js";
 import { closeConfirmModal } from "./llama-edit.js";
-import {
-  routerById,
-  saveRouters,
-  topologyOutputsFolded,
-  topologyQuietShown,
-} from "./routers.js";
 import { setTopology, topology, ui } from "./state.js";
 import { drawRouteTokenHistory, loadRouteLatency, loadRouteModelCard, loadRouteTokenHistory,
   proxyEffectiveWaitTimeout } from "./topology-activity.js";
@@ -53,14 +46,11 @@ import {
   openRawConfigViewer,
   savePriorityModal,
   saveQueuePriorityModal,
-  scheduleGridToRules,
-  scheduleRulesToGrid,
-  setTopologyProxyRoutePolicy,
   topologyPriorityOrder,
   topologyQueuePriorityEdits,
 } from "./topology-modals.js";
 import { bindIncidentsModal } from "./topology-nodes.js";
-import { flushPendingTopologyRender, renderTopology } from "./topology-render.js";
+import { renderTopology } from "./topology-render.js";
 import {
   fetchUsageStats,
   refreshUsageReading,
@@ -71,12 +61,6 @@ import {
 } from "./usage-stats.js";
 import { $, api, pill, toast } from "./utils.js";
 
-export let topologyPointerDrag = null;
-export let topologyScheduleRouterId = "";         // which router's weekly schedule editor is open
-export let topologySchedulePaintOutput = "";  // output id currently selected for painting ("" = clear)
-export let topologyScheduleGrid = null;       // working [7][24] grid of outputId|"" while editing
-export let _schedulePainting = false;
-export let _schedulePointerUpBound = false;
 // Delete a client from the route detail, asked first: its key stops opening the entry in the same write, and a program that
 // still calls with it is refused from then on. A client is named by its id (2026-11-07), never by a number.
 async function deleteClientRoute(routeId) {
@@ -558,215 +542,6 @@ export function bindTopologyDragAndDrop() {
       if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(event); }
     });
   });
-  document.querySelector("[data-topology-router-close]")?.addEventListener("click", () => {
-    ui.topologyRouterDetailId = ""; ui.topologyCanvasRouterId = ""; ui.topologyRouterNodeCfgId = "";
-    renderTopology();
-  });
-  document.querySelector("[data-topology-router-overlay]")?.addEventListener("click", (event) => {
-    if (event.target === event.currentTarget) { ui.topologyRouterDetailId = ""; ui.topologyCanvasRouterId = ""; ui.topologyRouterNodeCfgId = ""; renderTopology(); }
-  });
-  document.querySelectorAll("[data-router-set-default]").forEach((btn) => {
-    btn.addEventListener("change", () => {
-      const routerId = btn.dataset.routerSetDefault, outId = btn.dataset.outputId;
-      const label = btn.closest("[data-router-out-row]")?.querySelector(".router-out-name")?.textContent?.trim() || outId;
-
-      // Revert the radio immediately — wait for explicit confirmation.
-      const prevDefaultId = (topology?.routers || []).find((s) => s.id === routerId)?.rules?.default || "";
-      btn.checked = false;
-      if (prevDefaultId) {
-        const prevBtn = document.querySelector(`[data-router-set-default="${CSS.escape(routerId)}"][data-output-id="${CSS.escape(prevDefaultId)}"]`);
-        if (prevBtn) prevBtn.checked = true;
-      }
-
-      // Show confirm modal (reuse global #confirmOverlay pattern).
-      $("confirmTitle").textContent = t("dndSetDefaultTitle");
-      $("confirmText").textContent = t("dndSetDefaultText", { label });
-      $("confirmMeta").hidden = true;
-      $("confirmPath").textContent = "";
-      $("confirmDelete").textContent = t("dndSetDefaultOk");
-      $("confirmDelete").classList.remove("danger");
-      ui.pendingConfirm = () => {
-        closeConfirmModal();
-        saveRouters((routers) => {
-          const s = routerById(routers, routerId);
-          // An explicit pick also clears any stashed dormantDefault — the user
-          // decided, the old auto-stashed default must not come back on its own.
-          if (s) { s.rules = s.rules || {}; s.rules.default = outId; delete s.rules.dormantDefault; }
-        }).catch((e) => toast(e.message));
-      };
-      $("confirmOverlay").hidden = false;
-    });
-  });
-  // Queue history toggle.
-  document.querySelectorAll("[data-cv-q-hist-toggle]").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const nodeId = btn.dataset.cvQHistToggle;
-      _cvQueueHistOpen[nodeId] = !_cvQueueHistOpen[nodeId];
-      if (_cvQueueHistOpen[nodeId] && !_cvQueueHistData[nodeId]) {
-        _fetchQueueHist(nodeId);   // async; will call renderTopology() when done
-      } else {
-        renderTopology();
-      }
-    });
-  });
-  document.querySelectorAll("[data-cv-q-hist-refresh]").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      _cvQueueHistData[btn.dataset.cvQHistRefresh] = null;
-      _fetchQueueHist(btn.dataset.cvQHistRefresh);
-    });
-  });
-
-  // Schedule history toggle.
-  document.querySelectorAll("[data-cv-sched-hist-toggle]").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const nodeId = btn.dataset.cvSchedHistToggle;
-      _cvSchedHistOpen[nodeId] = !_cvSchedHistOpen[nodeId];
-      if (_cvSchedHistOpen[nodeId] && !_cvSchedHistData[nodeId]) {
-        _fetchSchedHist(nodeId);
-      } else {
-        renderTopology();
-      }
-    });
-  });
-  document.querySelectorAll("[data-cv-sched-hist-refresh]").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      _cvSchedHistData[btn.dataset.cvSchedHistRefresh] = null;
-      _fetchSchedHist(btn.dataset.cvSchedHistRefresh);
-    });
-  });
-
-  // A machine's group fold on the canvas servers block.
-  document.querySelectorAll("[data-router-group-fold]").forEach((el) => {
-    el.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const key = el.dataset.routerGroupFold;
-      topologyOutputsFolded[key] = !topologyOutputsFolded[key];
-      renderTopology();
-    });
-  });
-  // A machine's stopped cells nothing leads to: listed or folded under their row. A key opens it
-  // too — the row is a button to a screen reader, and it must act like one.
-  document.querySelectorAll("[data-router-quiet-toggle]").forEach((el) => {
-    const toggle = (e) => {
-      e.stopPropagation();
-      const key = el.dataset.routerQuietToggle;
-      topologyQuietShown[key] = !topologyQuietShown[key];
-      renderTopology();
-    };
-    el.addEventListener("click", toggle);
-    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(e); } });
-  });
-  // The unassigned list shuts as a menu does: on a press outside it, or on Escape. The listener
-  // takes itself off on its first press outside, so a list a render replaced leaves none behind.
-  document.querySelectorAll("[data-t='routing-unassigned']").forEach((d) => {
-    d.addEventListener("toggle", () => {
-      if (!d.open) return;
-      const away = (e) => {
-        if (d.contains(e.target)) return;
-        d.open = false;
-        document.removeEventListener("pointerdown", away, true);
-      };
-      document.addEventListener("pointerdown", away, true);
-    });
-    d.addEventListener("keydown", (e) => { if (e.key === "Escape") d.open = false; });
-  });
-  // Left column: attach a port to this router (confirm if it's on another), or
-  // detach (→ unassigned/503). Both via route-policy routerId — no restart.
-  document.querySelectorAll("[data-router-attach]").forEach((el) => {
-    const attach = async () => {
-      const pid = el.dataset.routerAttach;
-      if (el.dataset.confirm) {
-        const p = (topology?.proxies || []).find((x) => x.id === pid);
-        if (!(await appConfirm(t("dlgMoveToRouter", { name: p?.label || pid }), { danger: false, confirmLabel: "OK" }))) return;
-      }
-      setTopologyProxyRoutePolicy(pid, { routerId: ui.topologyRouterDetailId }).catch((e) => toast(e.message));
-    };
-    el.addEventListener("click", attach);
-    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); attach(); } });
-  });
-  // Hover-link: highlight the rule(s)/default and the output row they connect.
-  const routerLinkHi = (outId, on) => {
-    if (!outId) return;
-    document.querySelector(`[data-router-out-row="${CSS.escape(outId)}"]`)?.classList.toggle("link-hi", on);
-    document.querySelectorAll(`[data-router-link-out="${CSS.escape(outId)}"]`).forEach((el) => el.classList.toggle("link-hi", on));
-  };
-  document.querySelectorAll("[data-router-link-out]").forEach((el) => {
-    const out = el.dataset.routerLinkOut;
-    el.addEventListener("mouseenter", () => routerLinkHi(out, true));
-    el.addEventListener("mouseleave", () => routerLinkHi(out, false));
-  });
-  document.querySelectorAll("[data-router-out-row]").forEach((el) => {
-    const out = el.dataset.routerOutRow;
-    el.addEventListener("mouseenter", () => routerLinkHi(out, true));
-    el.addEventListener("mouseleave", () => routerLinkHi(out, false));
-  });
-  // ── Weekly schedule editor ─────────────────────────────────────────────────
-  document.querySelector("[data-router-open-schedule]")?.addEventListener("click", (event) => {
-    const id = event.currentTarget.dataset.routerOpenSchedule;
-    const router = (topology?.routers || []).find((s) => s.id === id);
-    topologyScheduleRouterId = id;
-    topologyScheduleGrid = scheduleRulesToGrid(router);
-    topologySchedulePaintOutput = (router?.outputs || [])[0]?.id || "";
-    renderTopology();
-  });
-  const closeSchedule = () => { topologyScheduleRouterId = ""; topologyScheduleGrid = null; renderTopology(); };
-  document.querySelector("[data-schedule-close]")?.addEventListener("click", closeSchedule);
-  document.querySelector("[data-schedule-cancel]")?.addEventListener("click", closeSchedule);
-  document.querySelector("[data-topology-schedule-overlay]")?.addEventListener("click", (event) => {
-    if (event.target === event.currentTarget) closeSchedule();
-  });
-  document.querySelectorAll("[data-sched-paint]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      topologySchedulePaintOutput = btn.dataset.schedPaint;
-      document.querySelectorAll("[data-sched-paint]").forEach((b) => b.classList.toggle("active", b === btn));
-    });
-  });
-  document.querySelector("[data-schedule-clear]")?.addEventListener("click", () => {
-    if (!topologyScheduleGrid) return;
-    topologyScheduleGrid = topologyScheduleGrid.map((row) => row.map(() => ""));
-    document.querySelectorAll("[data-sched-cell]").forEach((c) => { c.style.background = ""; c.classList.remove("painted"); });
-  });
-  document.querySelector("[data-schedule-save]")?.addEventListener("click", () => {
-    const id = topologyScheduleRouterId;
-    const rules = scheduleGridToRules(topologyScheduleGrid || []);
-    topologyScheduleRouterId = ""; topologyScheduleGrid = null;
-    saveRouters((routers) => {
-      const s = routerById(routers, id);
-      if (s) { s.rules = s.rules || {}; s.rules.schedule = rules; }
-    }).catch((e) => toast(e.message));
-  });
-  const scheduleGrid = document.querySelector("[data-schedule-grid]");
-  if (scheduleGrid) {
-    const routerForPaint = (topology?.routers || []).find((s) => s.id === topologyScheduleRouterId);
-    const paintCell = (cell) => {
-      if (!cell || !topologyScheduleGrid) return;
-      const d = Number(cell.dataset.day), h = Number(cell.dataset.hour);
-      const out = topologySchedulePaintOutput;
-      topologyScheduleGrid[d][h] = out;
-      const bg = out ? scheduleOutputColor(routerForPaint, out) : "";
-      cell.style.background = bg;
-      cell.classList.toggle("painted", !!out);
-    };
-    scheduleGrid.addEventListener("pointerdown", (event) => {
-      const cell = event.target.closest("[data-sched-cell]");
-      if (!cell) return;
-      _schedulePainting = true;
-      paintCell(cell);
-      event.preventDefault();
-    });
-    scheduleGrid.addEventListener("pointerover", (event) => {
-      if (!_schedulePainting) return;
-      paintCell(event.target.closest("[data-sched-cell]"));
-    });
-    if (!_schedulePointerUpBound) {
-      _schedulePointerUpBound = true;
-      document.addEventListener("pointerup", () => { _schedulePainting = false; });
-    }
-  }
   document.querySelectorAll("[data-agent-rename]").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -847,47 +622,10 @@ export function bindTopologyDragAndDrop() {
       editTopologyClientAlias(button.dataset.hostId, button.dataset.currentName).catch((err) => toast(err.message));
     });
   });
-  document.querySelectorAll("[data-topology-proxy-input]").forEach((proxyEl) => {
-    proxyEl.addEventListener("dragover", (event) => {
-      event.preventDefault();
-      proxyEl.classList.add("drag-over");
-      event.dataTransfer.dropEffect = "copy";
-    });
-    proxyEl.addEventListener("dragleave", () => proxyEl.classList.remove("drag-over"));
-    proxyEl.addEventListener("drop", (event) => {
-      event.preventDefault();
-      proxyEl.classList.remove("drag-over");
-      proxyEl.classList.remove("drag-over");
-    });
-  });
   document.querySelectorAll("[data-topology-proxy]").forEach((proxyCard) => {
     proxyCard.addEventListener("mouseenter", () => {
       highlightTopologyCable(topologyProxyClass(proxyCard.dataset.proxyId));
     });
     proxyCard.addEventListener("mouseleave", scheduleClearTopologyCableHighlight);
   });
-}
-
-export function topologyLlamaAtPoint(x, y) {
-  return document.elementFromPoint(x, y)?.closest?.("[data-topology-llama-input]");
-}
-
-export function topologyRouterInputAtPoint(x, y) {
-  return document.elementFromPoint(x, y)?.closest?.("[data-topology-router-input]");
-}
-
-export function topologyCloudAtPoint(x, y) {
-  return document.elementFromPoint(x, y)?.closest?.("[data-topology-cloud-input]");
-}
-
-export function clearTopologyPointerDrag() {
-  topologyPointerDrag?.source?.classList.remove("dragging");
-  topologyPointerDrag = null;
-  document.querySelectorAll("[data-topology-proxy-input]").forEach((target) => target.classList.remove("drag-over"));
-  document.querySelectorAll("[data-topology-llama-input]").forEach((target) => target.classList.remove("drag-over"));
-  document.querySelectorAll("[data-topology-cloud-input]").forEach((target) => target.classList.remove("drag-over"));
-  document.querySelectorAll("[data-topology-router-input]").forEach((target) => target.classList.remove("drag-over"));
-  $("topologyCables")?.querySelector(".topology-cable.live")?.remove();
-  // The drag is over — apply any refresh that was deferred while dragging.
-  flushPendingTopologyRender();
 }

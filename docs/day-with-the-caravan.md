@@ -1,97 +1,61 @@
 # A day with the caravan
 
-A concrete walkthrough of what the caravan does for you over one day, and the
-Routing page that implements it. Names are made up; every mechanism is real.
+The tests finished at four in the morning. By breakfast the coding assistant had
+left a short list of failures and a patch for the first one. At nine I needed
+the desktop GPU for a larger model. I wanted the assistant to keep working.
 
-## The cast
+## The night before
 
-- **Controller** — an Ubuntu box running the LAMA CARAVAN admin (`:7990`) and
-  the proxy with its entry; a scout on the same box runs a llama server cell on
-  its RTX card.
-- **workbench** — a desktop with a 24 GB GPU, runs
-  [caravan-scout](https://github.com/thepr0metheus/caravan-scout); hosts
-  coding agents.
-- **shelf** — an old machine with a 12 GB GPU and scout; no agents, just spare
-  compute.
-- Agents: `coder-1`, `coder-2` (OpenAI-compatible coding agents), `researcher`
-  (long contexts), `secretary` (reads private mail — must stay local).
-- Cloud: one metered API provider as the escape valve.
+I had opened **Routing** from the card on the main board. The desktop and
+a subscription account were on the right, under **Models**. I could see the
+coding model on the desktop and the model I could use on the subscription.
 
-The four are agents of the older kind: each has a proxy port of its own, and one
-router takes the four ports — its schedule, queue and failover nodes are what this
-day shows. A client of the entry is not on a router (since 1.3.497): it has one
-address (`https://caravan-api.example.org/v1`) and a key of its own, its models are
-every pool and every model that runs but what is blocked for it, and a pool's rows decide where a request goes, in their order —
-the local cell first, the metered provider after it ([pools.md](pools.md)).
+In the middle column I created a pool called `work`. I added a row and dragged
+its dot to the desktop model. I added a second row for the subscription model.
+The order mattered. I wanted the proxy to try the desktop first.
 
-## Night (00:00–08:00)
+On the left, under **Clients**, I made a client for the coding assistant.
+I gave it the entry address, its own key and the model name `work`.
+The first request lit up the path through the pool. In the request history
+I could see which model had answered.
 
-The big GPUs are free. The schedule node sends everything local:
+## A private job
 
-- `coder-1`/`coder-2` hammer a coding model on **workbench**; the queue node
-  in front of it admits two requests at a time, the rest wait in line with
-  priorities instead of timing out each other.
-- `researcher` gets the controller's own cell with a huge context window.
+My mail reader also needed a summary of the night’s messages. I gave it a
+separate client key and chose a model running on a smaller machine. I blocked
+the subscription account **and** the `work` pool for this client.
 
-Local tokens cost electricity. The spend chart for the night: ~0 $.
+Why both? Blocking an account prevents the client from asking for its models
+directly. A pool still has all its rows. I checked the list returned by
+`GET /v1/models` with the mail reader’s key. The small machine’s model was
+there. The mixed pool was gone.
 
-## Morning (08:00)
+## The morning switch
 
-People start using the machines. The schedule window flips:
+I let the current answer finish, then stopped the coding assembly on the
+desktop and started the larger model for my research notes. The two assemblies
+were independent. The coding model had no other running copy and belonged to
+no on-demand group.
 
-- `coder-1`/`coder-2` route to the **cloud provider** — the desktop GPU now
-  belongs to its human.
-- `researcher` stays local but moves to **shelf**'s smaller model via a
-  request-size fork: prompts under 8k tokens go to shelf; bigger ones spill to
-  the cloud.
-- `secretary` doesn't participate in any of this: its route has exactly one
-  output — the local cell. Private mail never leaves the LAN.
+The assistant sent its next request to `work` as usual. The proxy passed over
+the stopped model and the second row answered. The mail reader continued on
+the smaller machine. I opened the pool and checked the request history before
+leaving the desktop to the research job.
 
-Nobody edited an agent config. Routing did it.
+## Back at the desk
 
-## During the day
+After lunch I stopped the research assembly and started the coding one again.
+Once it was ready, the next request to `work` went to the first row. I could
+see the change on the board and check the subscription’s usage for the morning.
 
-- A teammate asks for whisper: a **Command cell** on shelf runs
-  `run_whisper.sh $PORT large-v3` — same lifecycle, same board card, same
-  routing as any llama cell.
-- You spot a new GGUF on HuggingFace, download it from `/hf` into the
-  controller's models dir, click the workbench cell in the evening and swap
-  the model — the editor shows it fits in VRAM before you press Start.
-- One route starts throwing errors — the ⚠ badge on its card and the request
-  history point at the culprit in a minute.
+A busy model behaves differently from a stopped one. When all its places are
+taken, a request can wait in the model’s queue. The queue settings in the
+Models column control how long it waits before trying a later row that is
+ready. Two pools using the same model share that queue.
 
-## Routing, which does all this
+One last job was to remove a trial pool I had made the day before. The
+confirmation listed the coding assistant among the clients that would lose
+access. I cancelled, checked its model name, then deleted the trial pool.
+The subscription account was still there, and so was the second row of `work`.
 
-One client, drawn on `/routing` — the same graph serves a port of the older kind:
-
-```text
-                        ┌─────────────┐
- coder-1 (key) ────────►│   QUEUE     │      night 00–08
-                        │ prio, 2 par │   ┌─────────────────► [workbench :8002]
-                        └──────┬──────┘   │
-                               ▼          │
-                        ┌─────────────┐   │  day 08–24   ┌──────────────┐
-                        │  SCHEDULE   ├───┤──────────────►│ REQUEST SIZE │
-                        └─────────────┘   │              └──────┬───────┘
-                                          │               ≤8k   │   >8k
-                                          │                     ▼
-                                          │        [shelf :8003]  [cloud out]
-                                          │
-                                          └── failover (busy/down) ──► [cloud out]
-```
-
-Nodes used: **queue** (admission + priorities), **schedule** (time windows),
-**request-size** fork, **failover** spill. Every edit hot-reloads in ~2 s.
-
-## What the numbers say
-
-Open Usage & spend in the evening:
-
-- tokens per agent per backend — how much stayed local vs went to the cloud;
-- the cloud column is the only one that costs money, and you decided when it
-  is used;
-- request history shows every hop with timings — including the requests the
-  failover node saved when workbench was busy.
-
-That's the pitch: **the same agents, the same API — but the tokens land where
-you told them to.**
+See [Pools](pools.md) for how the proxy picks a row and what a client key can see.

@@ -70,9 +70,9 @@ a card under it can still be pinned; pinned, it is for using, and Esc or a click
 open row; a row's output is cabled by dragging from its dot onto a model on the right. A cable pulled out of the strip comes out
 of its top edge. A click on a row's cable cuts it after one question that names both ends; a client's cables are what it called,
 not links to cut.
-⠿ carries a row to another place (the order is the pool's order); ✕ removes a row or deletes the pool —
-when old cables or rules on a router still lead to the pool, the window asks where they go, onto
-another pool or disconnected. ⧉ (1.3.682) copies a pool: its rows in their order and its settings, right
+⠿ moves a row. When you delete a pool, the confirmation names the pool and lists the clients that will lose it.
+Cancel keeps the pool. Delete pool removes it and leaves the accounts connected.
+⧉ (1.3.682) copies a pool with its rows in order and its settings, right
 under it, named after it with " copy" (" copy 2"… when taken), the name chosen in its field to type over. A pool's name is what
 clients call it by, so no client asks for the copy until it is named.
 

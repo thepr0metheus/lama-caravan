@@ -62,8 +62,9 @@ export class SwitchState {
    * @param reason why a press is not allowed, for the hover, when the line does not say it already
    * @param stops whether a press of the power stops the model; a power that may start is pressed as well, so whoever draws a press called
    *   «Stop» asks this and not whether the switch may be pressed (issue #748)
+   * @param kept the engine beside the build keeps its settings (Ollama, LM Studio): no step of the page changes them (#772)
    */
-  constructor(kind, state, { attrs = "", words = "", action = "", reason = "", retry = null, note = "", stops = false } = {}) {
+  constructor(kind, state, { attrs = "", words = "", action = "", reason = "", retry = null, note = "", stops = false, kept = false } = {}) {
     const known = Object.hasOwn(SwitchState.LOOKS, state);
     const look = SwitchState.LOOKS[known ? state : "unknown"];
     this.kind = kind;
@@ -74,6 +75,7 @@ export class SwitchState {
     this.attrs = String(attrs || "");
     this.live = this.attrs !== "";
     this.stops = stops && this.live;
+    this.kept = kept;
     this.about = String((this.live ? action : reason) || "");
     this.open = this.live || kind === "power" && SwitchState.SHOWN.includes(this.state);
     // Red and white only while a press would start or stop the model: a cover that may not be lifted is grey, with a lock.
@@ -135,10 +137,11 @@ export class SwitchState {
   }
 
   /** The lock of an inspected cell: its assembly is saved, so it is locked; a stopped one's may be released into a draft (issue #49), a
-   *  working one's stays shut and says where its settings are edited. `busy`: an action of its own is being made. */
-  static lockOfCell({ releasable = false, busy = false } = {}) {
-    return new SwitchState("fix", "locked", releasable ? { attrs: "data-build-fix", action: t("launchSafetyRelease") }
-      : { reason: t(busy ? "launchSafetyBusy" : "launchSafetyCellFixed") });
+   *  working one's stays shut and says where its settings are edited, or that its engine keeps them (`kept`). `busy`: an action of its own is
+   *  being made. */
+  static lockOfCell({ releasable = false, busy = false, kept = false } = {}) {
+    return new SwitchState("fix", "locked", releasable ? { attrs: "data-build-fix", action: t("launchSafetyRelease"), kept }
+      : { reason: t(busy ? "launchSafetyBusy" : kept ? "bvShutEngine" : "launchSafetyCellFixed"), kept });
   }
 
   /** The power of the launch being built: it starts only locked, laid on a lane by a plan whose place holds it, by an administrator.
@@ -173,7 +176,7 @@ export class SwitchState {
    *   words), "" while it will: the same no start offered and the same line saying why, the model's lack of a file having the first word
    */
   static powerOfCell({ phase = "", stopping = false, starting = false, busy = false, planned = false, canStart = false, planStart = "",
-                       stop = "", launch = "", stopWhy = "", playWhy = "", where = "", load = null, lacks = "", code = "", retry = null } = {}) {
+                       stop = "", launch = "", stopWhy = "", playWhy = "", where = "", load = null, lacks = "", code = "", line = "", retry = null } = {}) {
     const stopIt = { attrs: stop, action: stopWhy || t("stop"), stops: true };
     if (stopping || phase === "stopping") return new SwitchState("power", "stopping");
     if (phase === "running") return new SwitchState("power", "running", stopIt);
@@ -191,7 +194,7 @@ export class SwitchState {
       return new SwitchState("power", "retry", { ...stopIt, retry, words: SwitchState.retryWords(retry) });
     // A start that failed stays a failure on its lamp; neither it nor a stopped one is offered a start the library cannot feed, nor one the
     // engine will not load until the assembly trusts the model's own code (issue #167: it came back as the controller's refusal in English).
-    const withheld = lacks || code;
+    const withheld = lacks || code || line;
     if (withheld) return new SwitchState("power", phase === "error" ? "failed" : "standing", { words: withheld });
     if (planned) return canStart ? new SwitchState("power", "ready", { attrs: planStart, words: SwitchState.readyWords(where), action: t("start") })
       : new SwitchState("power", "room");

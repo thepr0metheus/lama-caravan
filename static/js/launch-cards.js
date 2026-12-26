@@ -4,7 +4,9 @@ import { AliasCatalog } from "./alias-catalog.js";
 import { AliasRoles } from "./alias-roles.js";
 import { AliasCatalogReader, BuildAliasValues } from "./build-values.js";
 import { SetOnEngine } from "./launch-sets.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
+import { Counting } from "./i18n-data.js";
+import { SettingNumber } from "./settings-scale.js";
 import { LaunchSetNames } from "./launch-set-names.js";
 import { SettingRow } from "./settings-model.js";
 
@@ -37,7 +39,11 @@ export class LaunchCards {
       const alias = catalog?.alias(id) || null, value = values[id];
       const skipped = applied.skipped.find((entry) => entry.id === id);
       const engines = LaunchCards.trainedWindow(value, alias) || SetOnEngine.empty(value);
-      return { id, label: alias?.name || id, value: engines ? builder.defaultWord(alias) : this.value(value, alias), why: skipped ? t(skipped.why) : "" };
+      const words = engines ? builder.defaultWord(alias) : this.value(value, alias);
+      // Count in the page's language (#135), then group the figure as in the setting beside the card (#752).
+      const window = engines && alias?.role === AliasRoles.CONTEXT && builder.trainedWindow();
+      const shown = window > 0 ? words.replace(Counting.of(lang).figure(window), SettingNumber.spaced(window)) : words;
+      return { id, label: alias?.name || id, value: shown, why: skipped ? t(skipped.why) : "" };
     });
   }
 

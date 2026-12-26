@@ -481,7 +481,6 @@ jobs:
           python3 scripts/test_js_topology_dnd.py
           python3 scripts/test_js_data_modules.py
           python3 scripts/test_js_unread_lists.py
-          python3 scripts/test_js_canvas.py
           python3 scripts/test_js_topology_render.py
           python3 scripts/test_js_topology_merge.py
           python3 scripts/test_js_model_list.py

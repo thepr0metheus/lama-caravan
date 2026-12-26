@@ -14,7 +14,7 @@ import sys
 from _js_pins import run as js_run
 
 PREAMBLE = r"""
-import "./_js_globals.mjs";   // the browser globals every other snapshot imports first: the graph below reaches canvas.js, which binds window on import
+import "./_js_globals.mjs";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { El, seen } from "./_js_dom.mjs";

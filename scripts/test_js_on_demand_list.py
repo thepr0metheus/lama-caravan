@@ -1407,7 +1407,7 @@ PINS = [
 
 
 def main():
-    # topology-activity.js drags the whole board's rendering in (canvas.js binds window listeners on import); the view hangs on its
+    # topology-activity.js drags the whole board's rendering in; the view hangs on its
     # ACTIVITY_SEEN set only, a stub's value here.
     code = js_run("js on-demand list", "_js_on_demand_list_probe.mjs", PREAMBLE, PINS, "topology-activity")
     if code == 0:

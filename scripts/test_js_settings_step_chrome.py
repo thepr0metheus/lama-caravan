@@ -4,7 +4,7 @@
 What a row, a field, a tile and the command say is pinned in node: test_js_settings_step.py, test_js_cell_settings.py, test_js_launch_settings_step.py. Here is
 what an eye and a hand meet: how many rows stand in the block of a window and how far the table is scrolled; that no part of a row lies over another at any
 width; that nothing moves when a set is picked, and nothing is taken from under a hand by an answer of the controller or a reading of the board; the slider
-under the mouse and under a finger, and that a finger which scrolls the table from it changes no number; where Tab goes, and that a control with the
+under a pen, the mouse and a finger, and that a finger which scrolls the table from it changes no number; where Tab goes, and that a control with the
 keyboard is never under a head or the command; the menu of a tile, its long name, its way to the path; that the step is the same whichever way it is opened.
 Where the bar of what is not applied stands is test_js_settings_bar_chrome.py's.
 The page is drawn over the real modules and stylesheets of this tree, with made-up models, sets and answers; the mouse, the keys and a finger are Chrome's own.
@@ -625,6 +625,30 @@ class HandsCases(Cases):
         page.eval("page.quiet()")
         assert page.eval("page.view()") == before and self.row("context") == row and not self.look()["foot"], ("all as it was", self.row("context"), row)
 
+    def pen_stroke(self, y, start, *points):
+        self.page.mouse(start, y, "mousePressed", pointerType="pen", button="left", buttons=1, clickCount=1)
+        for x in points:
+            self.page.mouse(x, y, pointerType="pen", button="left", buttons=1)
+        self.page.mouse(points[-1] if points else start, y, "mouseReleased", pointerType="pen", button="left", clickCount=1)
+        self.quiet()
+        return self.row("context")["line"]
+
+    def pen(self):
+        """A pen sets the window on the track and moves the thumb, including a stroke back to the point it started from (#772)."""
+        self.open()
+        self.stands()
+        at = self.slide("context")
+        middle = (at["from"] + at["to"]) / 2
+        tap = self.pen_stroke(at["y"], middle)
+        assert tap == "--ctx-size 32768", ("pen on the track", tap)
+        at = self.slide("context")
+        step = (at["x"] - at["from"]) / 6
+        moved = self.pen_stroke(at["y"], at["x"], *(at["x"] - part * step for part in range(1, 5)))
+        assert moved == "--ctx-size 8192", ("pen moved the thumb", moved)
+        at = self.slide("context")
+        back = self.pen_stroke(at["y"], at["x"], middle, at["x"])
+        assert back == moved, ("pen came back", back)
+
     def finger(self):
         """A finger that scrolls the table from a slider changes no number, whatever stands there and wherever the keyboard is; one that is lifted from the slider, or goes along
         it, does. On a phone and on a tablet."""
@@ -793,6 +817,24 @@ class FreshCases(Cases):
     def taken(self):
         """The key of the set that stands taken, and what the tile of it says."""
         return [[one["id"].removeprefix("params:"), one["says"]] for one in self.look()["tiles"] if one["on"]]
+
+    def gutter(self):
+        """A classic scrollbar takes room even in a browser that usually draws it over the list."""
+        page = self.open(1440, 970)
+        page.eval("""document.head.appendChild(document.createElement("style")).textContent =
+          ".setting-card > .setting-list { scrollbar-width: auto } .setting-list::-webkit-scrollbar { width: 11px }";
+          page.build.sets = page.build.sets.filter(({ id }) => id !== "s-2")""")
+        page.eval("page.fresh('set:s-1')")
+        def geometry():
+            return page.eval("""(() => {
+              const list = document.querySelector(".setting-list");
+              return [list.scrollHeight > list.clientHeight, list.clientWidth, list.firstChild.getBoundingClientRect().width];
+            })()""")
+        long = geometry()
+        page.click(self.tile("cell:c2"))
+        page.eval("page.quiet()")
+        short = geometry()
+        assert long[0] and not short[0] and long[1:] == short[1:], (long, short)
 
     def tiles(self):
         """Six tiles are one row in the block of a large window and two rows of three in that of a small one, all of one size; none of them, taken, moves a tile
@@ -977,8 +1019,8 @@ class FreshCases(Cases):
 class StepRunner(Runner):
     NAME = "settings step"
     CASES = {"table": (TableCases, ("nine", "columns", "kv", "heads", "command")),
-             "hands": (HandsCases, ("ways", "reports", "slider", "finger", "advice", "lists", "star", "search", "fields", "apply", "keys")),
-             "fresh": (FreshCases, ("tiles", "draft", "reports", "ride", "menu", "carried", "finger", "scroll", "ceiling"))}
+             "hands": (HandsCases, ("ways", "reports", "slider", "pen", "finger", "advice", "lists", "star", "search", "fields", "apply", "keys")),
+             "fresh": (FreshCases, ("gutter", "tiles", "draft", "reports", "ride", "menu", "carried", "finger", "scroll", "ceiling"))}
 
     @staticmethod
     def page():

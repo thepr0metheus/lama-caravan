@@ -119,6 +119,17 @@ export class LaunchPath {
  *  assembly's settings it stays by that control (held-control.js, issue #750). Where nothing of that is left — the trust is given, the build is being stopped (issue #748) — it goes to the
  *  node the stage shows, never to the top of the page. In the conversation it stays where it was, the caret with it (cell-chat-page.js, issue #746). */
 export class LaunchKeys {
+  /** Preserve the path through a full drawing, a patch or a restored focus. A phone strip scrolls sideways. */
+  static keepRoom(root) {
+    const nodes = root?.querySelector?.("[data-build-nodes]");
+    const scrollTop = nodes?.scrollTop || 0, scrollLeft = nodes?.scrollLeft || 0;
+    return (part) => {
+      const next = part?.querySelector?.("[data-build-nodes]");
+      if (next && next.scrollTop !== scrollTop) next.scrollTop = scrollTop;
+      if (next && next.scrollLeft !== scrollLeft) next.scrollLeft = scrollLeft;
+    };
+  }
+
   static TRUST = "[data-build-trust]";
   static NODE = "[data-build-nodes] [data-build-step]";
   static TOGGLE = ".launch-safety-toggle";
@@ -170,8 +181,8 @@ export class LaunchKeys {
     const toggle = held.toggle && [...root.querySelectorAll(LaunchKeys.TOGGLE)].find((el) => el.dataset.tId === held.toggle && !el.disabled);
     const el = toggle || (held.trust ? root.querySelector(LaunchKeys.TRUST) : held.hook ? LaunchKeys.pressOf(root, held) : node(`data-build-step="${held.step}"`)) || node('aria-pressed="true"');
     // A node that takes the keyboard is brought into sight in the path's room (room-scroll.js `bring`): right for a key, not for a drawing.
-    const room = el?.closest?.("[data-build-nodes]"), top = room?.scrollTop;
+    const room = el?.closest?.("[data-build-nodes]"), top = room?.scrollTop, left = room?.scrollLeft;
     el?.focus({ preventScroll: true });
-    if (room) room.scrollTop = top;
+    if (room) Object.assign(room, { scrollTop: top, scrollLeft: left });
   }
 }

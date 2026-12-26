@@ -329,8 +329,6 @@
   from { opacity: 0; transform: translateY(10px) scale(0.97); }
 }
 
-/* The delete-confirm dialog must sit above the router-workspace overlay (z-index 60)
-   so cable-delete confirmations are visible from inside the canvas. */
 #confirmOverlay {
   z-index: 100;
   /* The modal's 100% must refer to the viewport inside the padding. An implicit

@@ -13,11 +13,13 @@ export class TrainPlaces {
   /** The fields that say where the model itself computes. The controller's own move of a model lets the places of its parts go too. */
   static MODEL = ["DEVICE", "N_GPU_LAYERS"];
 
-  /** `next` — the record `saved` with a person's change over it, `changed` the names of the fields among it — less the places it has nothing for. */
-  static kept(saved, next, changed) {
+  /** `next` — the record `saved` with a person's change over it — less the places it has nothing for. A change that says what the record says already moves
+   *  nothing: somebody else may have picked the same card a moment before, and chosen the places beside it (#772). */
+  static kept(saved, next) {
     const layout = next.config[TrainPlaces.KEY];
     if (!layout) return next;
-    const other = changed.includes("RUNNER"), moved = other || changed.some((field) => TrainPlaces.MODEL.includes(field));
+    const other = cellRunnerId(saved.config) !== cellRunnerId(next.config);
+    const moved = other || TrainPlaces.MODEL.some((field) => !BuildAliasValues.same(saved.config[field], next.config[field]));
     const was = TrainPlaces.read(saved), now = TrainPlaces.read(next);
     const gone = TrainPlaces.PARTS.filter((part) => Object.hasOwn(layout, part) && (moved || (was.onCard[part] && !now.onCard[part])));
     if (!gone.length && !other) return next;

@@ -16,7 +16,7 @@ import { TalkCell } from "./voice-talk.js";
 export class CellControls {
   constructor(card) {
     const { _scfg, cellRunner, engineRunner, isCmdCell, linkRow } = card.make;
-    const { askedName, cellTitle, nameAttr, shownName } = card.label;
+    const { askedName, cellTitle, modelWord, nameAttr, shownName } = card.label;
     const {
       cellHostId, healthCls, isCellBusy, isCtlStopping, isDeleting, isError,
       isReserved, isStopped, lcActiveStep, lcIdx, phase, retryWait,
@@ -75,8 +75,7 @@ export class CellControls {
     // own-line.js OwnLine) at every reading — none the reading after the adapter is marked as read. The switch withholds that start and
     // says why in the window's words (the review of !1202, finding 4), as for a model's own code; the last refused start (`startRefusal`)
     // is history, the group row's to say, and withholds nothing.
-    const line = OwnLine.of(s);
-    const lineWhy = line && !line.starts ? line.why() : "";
+    const lineWhy = OwnLine.refusalOf(s);
     const startable = (phase === "stopped" || (isError && !retryWait)) && !isCellBusy && !isDeleting;
     const canPlay = startable && !LibraryLack.refuses(lack) && !code?.refused && !lineWhy;
     // What a start needs to know, once: the card's ▶ and the folded line's ▶
@@ -84,6 +83,7 @@ export class CellControls {
     // model in a library asks nothing more: the scout reads it where it is.
     const warned = LibraryLack.asked(lack);
     const launchAttrs = `data-node-cell-launch="${escapeHtml(cellHostId)}" data-cell-id="${escapeHtml(cellId)}" data-node-cell-runner="${escapeHtml(cellRunner)}"${nameAttr}`
+      + (modelWord ? ` data-node-cell-word="${escapeHtml(modelWord)}"` : "")
       + (warned ? ` data-node-cell-warn="${escapeHtml(warned)}"` : "");
     // Why the start is on or off, once: the card's ▶ and the line's switch say it alike — a file the library lacks by its own words, a model
     // whose own code the assembly does not trust, a line the controller refuses now, and a start offered over a load that failed with them

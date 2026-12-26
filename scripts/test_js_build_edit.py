@@ -34,7 +34,7 @@ from _node import find_node, node_search_paths, probe_args  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 STUBS = ("topology-render,topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,"
-         "onboarding,topology-dnd,canvas,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
+         "onboarding,topology-dnd,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
 
 PROBE = r'''
 import "./_js_globals.mjs";
@@ -259,6 +259,13 @@ eq(type(opened(), { config: { RUNNER: "prism" }, engineId: "E3" }).over(), { ...
   eq(Object.hasOwn(type(opened(plain), { config: { MMPROJ_FILE: "" } }).over().config, "trainLayout"), false, "a record with no places gets none");
 }
 eq(layout({ values: { wave: "9216" } }, RECORD, THEIRS)[0], { projector: 1, draft: 0 }, "the places are of the record saved now");
+{
+  // #772: two people make one change, and the first of them chooses the places beside it. The second one's save moves nothing.
+  const card = but(RECORD, { config: { DEVICE: "CUDA0", trainLayout: { projector: 1, draft: 0 } } }), engine = { ...but(RECORD, { config: { RUNNER: "prism", trainLayout: { projector: 1 } } }), engineId: "E3" };
+  eq(type(opened(), { config: { DEVICE: "CUDA0" } }).over(card), card, "the same card somebody else has just picked: the places they chose beside it stay");
+  eq(type(opened(), { config: { RUNNER: "prism" }, engineId: "E3" }).over(engine), engine, "the same engine somebody else has just picked: its places stay");
+  eq(layout({ config: { DEVICE: "CUDA7" } }, RECORD, card), [{}, undefined], "negative: another card than theirs moves the model, and the places go");
+}
 
 const out = { claims: pass.length };
 ''' + emit("out")

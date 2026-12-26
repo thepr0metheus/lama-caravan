@@ -21,7 +21,7 @@ renderGpuUsers and the client caption went with the controller's own cells
 in step 6.9.)
 
 The DOM is the `globalThis.__fields` dict; timers are recorders; stateful
-neighbors (`activeView`, `topologyPointerDrag`, `_nvidiaSmiSource`) go through
+neighbors (`activeView`, `_nvidiaSmiSource`) go through
 __stubValues.
 
 Run: python3 scripts/test_js_polling.py
@@ -38,7 +38,7 @@ from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 
 STUBS = ("charts,dialogs,form,llama-edit,remote-cells,version-chip,topology-activity,topology-dnd,topology-render,"
-         "canvas,cables,cloud,history,favorites,config-locator,onboarding,onboarding-tours,usage-stats,dialog-llamas,"
+         "cables,cloud,history,favorites,config-locator,onboarding,onboarding-tours,usage-stats,dialog-llamas,"
          "models-page,system-page,memory,command-preview,topology-nodes,topology-modals,routers,topology-proxies,model-meta")
 
 PREAMBLE = r"""
@@ -47,7 +47,7 @@ import { pathToFileURL } from "node:url";
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 st.setState({ config: { MODEL_FILE: "keep.gguf" } });
 st.setTopology({ proxies: [], clients: [], routers: [], assignments: {} });
-globalThis.__stubValues = { "topology-render.activeView": "topology", "topology-dnd.topologyPointerDrag": null, "remote-cells._nvidiaSmiSource": "box-a" };
+globalThis.__stubValues = { "topology-render.activeView": "topology", "remote-cells._nvidiaSmiSource": "box-a" };
 globalThis.__timers = []; globalThis.setTimeout = (fn, ms) => { globalThis.__timers.push("timeout:" + ms); return 1; }; globalThis.setInterval = (fn, ms) => { globalThis.__timers.push("interval:" + ms); return 2; }; globalThis.clearTimeout = () => {}; globalThis.clearInterval = () => {};
 // Модульный _monitorSince переживает пины (как в браузере — страницу): ответ на
 // /api/system-monitor?since=N ищется по базовому пути, если точного ключа нет; записанный путь остаётся полным.

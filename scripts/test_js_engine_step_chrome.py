@@ -69,6 +69,16 @@ const words = (el) => el.innerText.replace(/\s+/g, " ").trim();
 const all = (what, from = document) => [...from.querySelectorAll(what)];
 const cut = (el) => el.scrollWidth > el.clientWidth + 1;
 const seen = (el) => el.getClientRects().length > 0;
+/** The signs of `el` in the order an eye meets them from the left, whatever their order in the text; a mark that takes no room is not met. */
+const eyed = (el) => {
+  const met = [], range = document.createRange(), texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let text = texts.nextNode(); text; text = texts.nextNode()) for (let i = 0; i < text.length; i += 1) {
+    range.setStart(text, i); range.setEnd(text, i + 1);
+    const box = range.getBoundingClientRect();
+    if (box.width && text.data[i].trim()) met.push([box.left, text.data[i]]);
+  }
+  return met.sort((a, b) => a[0] - b[0]).map(([, sign]) => sign).join("");
+};
 const [wide, high] = [1, 2].map(() => document.head.appendChild(document.createElement("style")));
 Object.assign(page, {
   wrote,
@@ -90,7 +100,7 @@ Object.assign(page, {
           ids: all(".engine-version-box", tile).filter(seen).map((one) => {
             const press = one.querySelector(".engine-version"), star = one.querySelector(".fit-card-star"), last = [...press.children].at(-1);
             return { key: words(press.querySelector(".eid-number")), at: at(press), says: words(press), ends: at(last).right, on: press.getAttribute("aria-pressed") === "true", shut: press.disabled || press.getAttribute("aria-disabled") === "true",
-                     ...look(press), star: star && { at: at(star), on: star.getAttribute("aria-pressed") === "true" }, cut: all("bdi", press).filter(cut).map(words) };
+                     ...look(press), ran: eyed(press.querySelector(".engine-version-ran") || document.createElement("i")), star: star && { at: at(star), on: star.getAttribute("aria-pressed") === "true" }, cut: all("bdi", press).filter(cut).map(words) };
           }) };
       }),
     };
@@ -141,6 +151,8 @@ class MadeUp:
     own line and two that came by a link; the machine is «Test»."""
 
     RAN = calendar.timegm((time.gmtime().tm_year, 12, 21, 12, 0, 0))   # a day of this year is said with no year
+    #: That day as an eye meets it from the left in each language. An Arabic one is read from the right: 21, the stroke, 12.
+    DAY = {"ru": "21.12", "en": "12/21", "de": "21.12.", "es": "21/12", "zh": "12/21", "ar": "12/21"}
     #: The first has started with an ID and is marked for another, the second has started with one, the third has no mark at all.
     MODEL, ROBOT, PLAIN = "Tern-35B-A3B-Basalt", "tern-robot-3b-GGUF", "Tern-Plain-7B-GGUF"
 
@@ -247,6 +259,64 @@ class SavedCases(Cases):
                     self.page.eval(f"page.saved('{cell}')")
                     stage = self.one_line((width, lang, cell))["stage"]
                     assert stage["holds"] <= stage["high"], (width, lang, cell, "nothing of the step is scrolled for", stage)
+
+    def late_ids(self):
+        """On a direct link the list receives the IDs while the assembly stays mounted."""
+        page = self.open()
+        seen = page.eval("""(async()=>{
+          const {AliasCatalogReader}=await import("/static/js/build-values.js");
+          const reader=AliasCatalogReader.PAGE, data=reader.data;
+          await page.saved("c1");
+          let answer;
+          reader.data=null;reader.asking=new Promise(done=>{answer=()=>{reader.data=data;reader.asking=null;done(data)}});
+          page.build.idsAsked=null;
+          page.draw();
+          const row=document.querySelector('[data-machine-model="Tern-35B-A3B-Basalt"]');
+          const chips=()=>row.querySelectorAll('[data-t="model-fit"]').length;
+          const before=chips();
+          answer();await page.build.idsAsked;
+          return [before, chips(), row.isConnected, !!page.build.train];
+        })()""")
+        assert seen == [0, 2, True, True], seen
+
+    def marks(self):
+        """The check at the end of a phone step never covers the last letters of its caption."""
+        for lang in self.tongues(390, touch=True):
+            self.page.eval("page.saved('c1')")
+            gaps = self.page.eval("""[...document.querySelectorAll('.launch-path-mark:not(:empty)')].map(mark =>
+                mark.getBoundingClientRect().left - mark.parentElement.querySelector('small').getBoundingClientRect().right)""")
+            assert len(gaps) >= 3 and min(gaps) >= 0, (lang, gaps)
+
+    def versions(self):
+        """A second line of versions leaves both actions in sight at the compact stage height."""
+        for lang in self.LANGS:
+            page = self.open(1024, 768, lang=lang)
+            page.eval("page.wide(666)")
+            for count in (3, 4):
+                if count == 4:
+                    page.eval("""page.made.ids.push({...page.made.ids.find(id => id.number === "E21"),
+                                  number: "E35", rowId: "row-35", resolvedVersion: "0.6.0"})""")
+                page.eval("page.saved('c1')")
+                stage = self.step()["stage"]
+                buttons = page.eval("""[...document.querySelectorAll('.stage-acts button')].map(button => {
+                    const r = button.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom];
+                })""")
+                assert page.eval("document.querySelectorAll('.engine-versions li').length") == count, (lang, count)
+                assert len(buttons) == 2 and all(stage["left"] <= x < right <= stage["right"] and stage["top"] <= y < bottom <= stage["bottom"]
+                                                 for x, y, right, bottom in buttons), (lang, count, stage, buttons)
+                assert stage["holds"] <= stage["high"], (lang, count, stage)
+
+    def vertical_swipe(self):
+        """The path scrolls sideways on a phone. A vertical swipe over it still scrolls the page."""
+        page = self.open(390, 600, touch=True)
+        page.eval("page.saved('c1')")
+        strip = "[data-build-nodes]"
+        page.eval("document.querySelector('[data-build-nodes]').scrollIntoView({block:'end'})")
+        x, y = page.middle(strip)
+        for kind, at in (("touchStart", y), *(("touchMove", y - part * 20) for part in range(1, 8)), ("touchEnd", None)):
+            page.chrome.call("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [] if at is None else [{"x": x, "y": at}]})
+            time.sleep(.025)
+        assert page.middle(strip)[1] < y - 50, (y, page.middle(strip))
 
     def card(self):
         """All three parts are in sight in a low block, in every language and state, on the stage of a window of 1440 px: the number of its floor
@@ -400,6 +470,7 @@ class DraftCases(Cases):
                 assert got["list"]["wide"] == 1568 and got["list"]["holds"] <= got["list"]["high"] == 490, (lang, model, "all of them without scrolling", got["list"])
                 assert got["columns"] == 6 and max(tile["at"]["bottom"] for tile in got["tiles"]) <= got["list"]["bottom"], (lang, got["columns"])
                 assert {round(one["at"]["bottom"] - one["at"]["top"]) for one in self.ids(got).values()} == {24}, (lang, "the low versions of the accepted picture")
+                assert {key: one["ran"] for key, one in self.ids(got).items() if one["ran"]} == ({"E33": MadeUp.DAY[lang]} if model == MadeUp.MODEL else {}), (lang, model, "the day of a run reads as its language writes it", {key: one["ran"] for key, one in self.ids(got).items() if one["ran"]})
                 self.filled((lang, model, 1568), got)
                 stood = {key: one["at"] for key, one in self.ids(got).items()}
                 assert {key: one["at"] for key, one in self.ids(self.fresh(model, "E9")).items()} == stood, (lang, model, "a pick moves no tile")
@@ -585,6 +656,11 @@ class DraftCases(Cases):
         page.key("Enter", 13)
         time.sleep(.05)
         assert page.eval(held) == "fit" and [one["key"] for tile in self.grid()["tiles"] for one in tile["ids"]].count("E9") == 1, page.eval(held)
+        # Under that filter a star put out goes with its ID: the keyboard is on the filter, and Tab goes on from there (#772).
+        page.eval("document.querySelector('.fit-card-star[data-fit-set=\"E9\"]').focus()")
+        page.key("Enter", 13)
+        time.sleep(.4)
+        assert page.eval(held) == "fit" and "E9" not in [one["key"] for tile in self.grid()["tiles"] for one in tile["ids"]], page.eval(held)
 
     def blocks(self):
         """An engine blocked by the mouse from its tile, and one that is picked from the row over the tiles; both taken off again."""
@@ -696,6 +772,19 @@ class SettingsCases(DraftCases):
         print("  IDs in sight in the settings, marked and not:", seen)
         assert min(min(both) for both in seen.values()) >= 27, seen
 
+    def pair(self):
+        """Both versions stay legible in a tile even with a star and the mark of the current ID."""
+        for width in (340, 390):
+            page = self.open(width, 852, touch=True)
+            page.eval("""page.made.ids.find(id => id.number === "E2").resolvedVersion = "v1";
+                         page.made.ids.find(id => id.number === "E3").resolvedVersion = "v2-release-candidate";""")
+            self.settle()
+            widths = page.eval("""["E2", "E3"].map(id => {
+                const version = document.querySelector('[data-cell-settings-pick="' + id + '"] .engine-version-of');
+                return [version.clientWidth, version.scrollWidth];
+            })""")
+            assert widths[0][0] == widths[0][1] > 0 and widths[1][0] >= 30, (width, widths)
+
     def tried(self):
         """Another version pressed is a trial: yellow on its tile, compared over the tiles; «Cancel» leaves the build as it was, and nothing was kept."""
         page = self.open()
@@ -722,10 +811,21 @@ class SettingsCases(DraftCases):
         time.sleep(.1)
         assert page.eval("[page.settings.trial, document.activeElement.dataset.cellSettingsPick]") == ["E33", "E33"], page.eval("[page.settings.trial, page.held()]")
 
+    def own_line(self):
+        """The controller offers a ready launch line without a runner in the registry."""
+        page = self.open()
+        got = self.settle()
+        assert not self.ids(got)["E34"]["shut"]
+        page.click(self.press("E34"))
+        assert page.eval("page.settings.trial") == "E34"
+        page.click('[data-cell-settings-take="E34"]')
+        assert page.eval("[page.form.number, page.form.runner(), page.form.read().MODEL_FILE]") == ["E34", "lineengine", MadeUp().rows[2]["path"]]
+
     def refused(self):
         """Why an ID cannot be taken is read whole on its tile, on the stage of every window; it is shut, and a press on it is nothing."""
         for width in (1024, 1432, 1840, 393):
             for lang in self.tongues(width, touch=width == 393):
+                self.page.eval("delete page.made.ids.find(id => id.number === 'E34').ownLine")
                 got = self.settle()
                 tile = self.tile(got, "lineengine")
                 assert tile["state"] == "refused" and tile["whole"] and "lineengine" in tile["says"] and [one["shut"] for one in tile["ids"]] == [True], (width, lang, tile)
@@ -736,9 +836,9 @@ class SettingsCases(DraftCases):
 
 class EngineRunner(Runner):
     NAME = "engine step"
-    CASES = {"saved": (SavedCases, ("row", "card", "presses", "line", "note")),
+    CASES = {"saved": (SavedCases, ("row", "vertical_swipe", "late_ids", "marks", "versions", "card", "presses", "line", "note")),
              "draft": (DraftCases, ("whole", "stands", "row", "fits", "search", "menu", "order", "keys", "starred", "blocks", "carried", "finger", "note")),
-             "settings": (SettingsCases, ("whole", "tried", "order", "keys", "starred", "refused"))}
+             "settings": (SettingsCases, ("whole", "pair", "tried", "order", "keys", "starred", "own_line", "refused"))}
 
     @staticmethod
     def page():

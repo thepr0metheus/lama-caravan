@@ -4,7 +4,7 @@
 A pool is what an agent's cable goes to (the operator, 2026-10-10): an ordered chain of rows,
 each one account with ONE model, or a model of a machine. Routing's board draws the pools (test_js_pool_rows.py,
 test_js_pool_board.py) and asks pools.js for an edit: the pool goes whole (POST /api/pools/save) with only what the pool
-keeps, the order a carry left behind goes the same way, and deleting a pool asks where its cables go. The words of the
+keeps, the order a carry left behind goes the same way, and deleting a pool names the clients that lose it. The words of the
 proxy's reasons are pinned here against the proxy's own source. The step window
 chooses an account — or connects a new one and comes back with it — and ONE of its models, from
 a list that is said to be unread rather than drawn as empty.
@@ -104,7 +104,7 @@ assert.deepEqual([PoolCards.subscription(sub), PoolCards.subscription(key), Pool
   const cards = cardsWith({ confirm: async (msg, opts) => { asked.push([msg, opts.title]); return true; } });
   cards.set({ pools: [POOL(), { ...POOL(), id: "night", name: "Night" }] });
   reply = async (path) => path.startsWith("/api/pools/refs")
-    ? { held: { cables: 0, rules: [] }, refs: {} } : { deleted: "work", topology: { t: 1 } };
+    ? { clients: [] } : { deleted: "work", topology: { t: 1 } };
   calls.length = 0;
   await cards.remove("work");
   assert.deepEqual(calls.map((c) => c[0]), ["/api/pools/refs?id=work", "/api/pools/delete"]);
@@ -114,29 +114,18 @@ assert.deepEqual([PoolCards.subscription(sub), PoolCards.subscription(key), Pool
   assert.ok(!asked[0][0].includes("poolDeleteClients"), "negative: no client calls it — not a word about clients");
   // the clients of the entry that call it by name lose it with it: the window names them first (2026-10-11)
   reply = async (path) => path.startsWith("/api/pools/refs")
-    ? { held: { cables: 0, rules: [] }, refs: {}, clients: ["Hermes", "Bot"] } : { deleted: "work", topology: { t: 1 } };
+    ? { clients: ["Demo", "Bot"] } : { deleted: "work", topology: { t: 1 } };
   asked.length = 0;
   await cards.remove("work");
-  assert.ok(asked[0][0].startsWith('poolDeleteText(name=Work) poolDeleteClients(names=Hermes, Bot)'),
+  assert.ok(asked[0][0].startsWith('poolDeleteText(name=Work) poolDeleteClients(names=Demo, Bot)'),
     "the clients that lose it are named in the question, before anything is deleted");
-  // held: where do the cables go — onto another pool, or disconnected
-  const offered = [];
-  cards.choose = async (msg, opts) => { offered.push([msg, opts.choices]); return "night"; };
-  reply = async (path) => path.startsWith("/api/pools/refs")
-    ? { held: { cables: 2, rules: ["default"] }, refs: {}, clients: ["Hermes"] } : { deleted: "work", moved: 3, onto: "night", topology: { t: 2 } };
-  calls.length = 0;
-  await cards.remove("work");
-  assert.deepEqual(offered[0][1], [{ value: "night", label: "Night" }, { value: PoolCards.CUT, label: "portCloseCut" }]);
-  assert.ok(offered[0][0].includes("portCloseDefault"), "a router's default among them is said");
-  assert.ok(offered[0][0].includes("poolDeleteClients(names=Hermes)"), "the clients are named when Routing holds it too");
-  assert.deepEqual(calls[1][1], { id: "work", resolution: { moveTo: "night" } });
-  assert.equal(notices.at(-1), 'poolDeletedMoved(name=Work,onto=Night,n=3)');
-  cards.choose = async () => PoolCards.CUT;
-  reply = async (path) => path.startsWith("/api/pools/refs") ? { held: { cables: 1, rules: [] } } : { cut: 1, topology: {} };
-  calls.length = 0;
-  await cards.remove("work");
-  assert.deepEqual(calls[1][1], { id: "work", resolution: { cut: true } });
-  cards.choose = async () => null;
+  // A cached answer from the previous release still asks the same question.
+  reply = async () => ({ held: { cables: 1, rules: ["default"] }, clients: ["Demo"] });
+  cards.confirm = async (msg, opts) => {
+    assert.equal(msg, "poolDeleteText(name=Work) poolDeleteClients(names=Demo)");
+    assert.equal(opts.detail, undefined);
+    return false;
+  };
   calls.length = 0;
   assert.equal(await cards.remove("work"), null);
   assert.deepEqual(calls.map((c) => c[0]), ["/api/pools/refs?id=work"], "negative: cancelled — nothing is deleted");
@@ -410,7 +399,7 @@ const dialog = (over = {}) => {
   d.click({ target: inside });
   assert.notEqual(d.form, null, "negative: a click inside the window does not close it");
 }
-console.log("pools UI OK: the words of the proxy's reasons, writes of what the pool keeps, a field saved or left as it is, deletion with its cables, the order a carried step leaves, an edit beside another window's; the step window: accounts, lists read or said unread, search, add and create, connecting a new account");
+console.log("pools UI OK: the words of the proxy's reasons, writes of what the pool keeps, a field saved or left as it is, deletion with affected clients, the order a carried step leaves, an edit beside another window's; the step window: accounts, lists read or said unread, search, add and create, connecting a new account");
 '''
 
 

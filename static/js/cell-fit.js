@@ -35,7 +35,8 @@ const GIB = 2 ** 30;
  *    laid beside it (#578);
  *  - "asks": an engine whose registry row says a share of each card (`vramPlan.share`: vLLM, and any engine linked so, issue #417) —
  *    the share of each card it takes (CardShare, memory.js: the board's builder works them out), its weights cut evenly over them and
- *    the rest of the share its cache.
+ *    the rest of the share its cache. A build of any engine the controller weighs by what its runs held (`ran`, #772) goes this way too: the
+ *    most they held on each card, on the cards they were on.
  * A cell whose size or card nobody knows has no place ("unknown"), and one the machine cannot hold now says "none" — never a
  * guess that it fits.
  */
@@ -70,25 +71,26 @@ export class CellFit {
    * @param row the runner's registry row
    * @param mode the split mode of a llama.cpp cell, "layer" or "tensor"
    * @param cardShare the start of an engine that takes a share of each card (memory.js CardShare), null for any other
+   * @param ran what the runs of a standing build held on the cards, where its engine has no rule of its own (PeakMark.ran); null for any other
    * @param models the library's rows by path (form.js modelsByPath), for a llama.cpp cell's model and projector
    */
   static facts({ how = "", bytes = null, planned = false, measured = false, config = {}, defaults = {}, row = {}, mode = "layer", cardShare = null,
-                 models = null, family = "", caps = null, onCard = "card", asksFor = null, pickCard = false } = {}) {
+                 models = null, family = "", caps = null, onCard = "card", asksFor = null, pickCard = false, ran = null } = {}) {
     const plan = row?.vramPlan || {};
     const fields = CellFields.ofConfig(config, defaults, row);
     const rowOf = (key) => models?.get?.(fields.value(key)) || null;
     // The draft is the cell's own field, as the start sends it: no controller default stands behind it (cell-plan.js CellDraft).
-    const model = models && ["spread", "ram"].includes(how)
+    const model = models && !ran && ["spread", "ram"].includes(how)
       ? CellModel.of({ row: rowOf("MODEL_FILE"), mmprojRow: rowOf("MMPROJ_FILE"), draftRow: models.get?.(fields.text("SPEC_DRAFT_MODEL_FILE")) || null,
                        fields }) : null;
     // A missing batch estimate gives no total to convert to bytes or to place. Keep the original source of the size.
     const known = !!model && model.totalGb !== null && model.weightsGb > 0 && model.layers > 0;
     const offload = String(cardShare?.fields?.offload || "");
     return {
-      how: how === "spread" && known ? "plan" : how,
-      bytes: cardShare ? cardShare.totalGb * GIB : known ? model.totalGb * GIB : bytes,
+      how: ran ? "asks" : how === "spread" && known ? "plan" : how,
+      bytes: ran ? ran.mib * 2 ** 20 : cardShare ? cardShare.totalGb * GIB : known ? model.totalGb * GIB : bytes,
       // An engine that takes a share of its cards says it keeps weights in RAM (the registry's keepsRam) only for the cell that leaves them there.
-      source: cardShare || planned ? "runner" : known ? "plan" : measured ? "runner" : "files", keepsRam: !!row?.keepsRam && (!cardShare || cardShare.ridesGb > 0),
+      source: ran ? "ran" : cardShare || planned ? "runner" : known ? "plan" : measured ? "runner" : "files", keepsRam: !!row?.keepsRam && (!cardShare || cardShare.ridesGb > 0),
       fields: Object.fromEntries([...new Set([...CellFit.FIELDS, offload].filter(Boolean))].map((key) => [key, fields.text(key)])), mode,
       model: known ? model : null,
       split: known ? { weightsGb: model.filesGb, cacheGb: model.kvGb + model.batchGb } : null,
@@ -97,7 +99,7 @@ export class CellFit {
       fileSide: AliasRoles.field(row, AliasRoles.EXPERTS_IN_RAM_GIB) !== "",
       floorMiB: Number(plan.floorMiB || 0), reserve: plan.reserveField ? fields.text(plan.reserveField) : plan.reserveMiB != null ? String(plan.reserveMiB) : "", everyCard: !!plan.everyCard,
       deviceField: plan.deviceField,
-      asks: cardShare ? CellFit.asksOf(cardShare) : [],
+      asks: ran ? ran.asks : cardShare ? CellFit.asksOf(cardShare) : [],
       // What that figure is (issue #147): the share of each card it takes, util of the card whatever the model weighs, and what the model
       // itself weighs (0: not known) — a 1.1 GB model read «needs ≈21.6 GB» as if it were the model's need. And whose it is (issue #417):
       // the engine that takes it and the field its row carries each meaning in, which a move writes and a refusal names.
@@ -161,6 +163,12 @@ export class CellFit {
     return { verdict, cards: [], ramGb: 0, needGb };
   }
 
+  /** The estimate stays short. Only a past run, never an engine requirement, can leave the start open (#712). */
+  shortOfRoom() {
+    const place = this.nowhere("none");
+    return this.facts.source === "ran" && !this.facts.share && !this.facts.ramPlan ? { ...place, peakShort: true } : place;
+  }
+
   /** What the machine's RAM has free, GB, or null when it does not say. */
   static ramFree(node) {
     const ram = node?.cpu?.ram || {};
@@ -174,7 +182,7 @@ export class CellFit {
     const need = this.needGb;
     const free = CellFit.ramFree(node);
     if (!(need > 0) || free === null) return this.nowhere("unknown");
-    if (need > free) return this.nowhere("none");
+    if (need > free) return this.shortOfRoom();
     const split = this.facts.split;
     return { verdict: "ram", cards: [], ramGb: need, needGb: need, ...(split ? { ramWeightsGb: split.weightsGb, ramCacheGb: split.cacheGb } : {}) };
   }
@@ -301,7 +309,7 @@ class CardFit extends CellFit {
     const free = CardRoom.freeMiB(card);
     if (free === null) return this.nowhere("unknown");
     if (need * 1024 <= free) return this.withRam({ verdict: "card", cards: [{ index, gb: need }], ramGb: 0, needGb: need }, node);
-    return this.facts.orRam ? this.inRam(node) : this.nowhere("none");
+    return this.facts.orRam ? this.inRam(node) : this.shortOfRoom();
   }
 }
 
@@ -332,7 +340,7 @@ class AsksFit extends CellFit {
     if (free.some((mib) => mib === null)) return this.nowhere("unknown");
     // Its weights not fitting the share it asks (CardShare.weightsOver) fail its start as surely as a card short of it.
     if (this.facts.over) return this.shared(this.nowhere("none"), "over");
-    if (asks.some((a, i) => free[i] < a.mib)) return this.shared(this.nowhere("none"), "room");
+    if (asks.some((a, i) => free[i] < a.mib)) return this.shared(this.shortOfRoom(), "room");
     // Weights left in RAM (its field of them, vLLM's CPU_OFFLOAD_GB) need the room there: a machine that says how much it has refuses them
     // as a card would.
     const rides = Number(this.facts.ridesGb) || 0;

@@ -795,23 +795,19 @@ export class MachineModels {
       + ` data-t="machine-model-choose" data-t-id="${id}" title="${escapeHtml(t(picked ? "machineModelsHintPicked" : "machineModelsHint"))}">${MachineModels.titleHtml(line)}</button>`;
   }
 
-  /** The engine IDs a model is marked for (issue #720), in their column (issue #92), as the mockup's #final-machine-models draws them: a
-   *  chip a mark — the engine's icon, the ID, the sign of its source —, and «+» that opens the picker under it, said in words while the
-   *  model has no mark; a mark is set and taken off in the picker, by its star. A viewer sees the chips alone. A press marks and picks
-   *  nothing. A file with no folder has no marks to keep, and the table of engine IDs not read offers none it cannot draw: their empty place
-   *  keeps the columns even. */
+  /** One chip per engine ID (#720). The picker edits marks without choosing the model. Viewers see only chips.
+   *  A file without a folder has no marks. A row waiting for IDs keeps its column until the alias reply arrives. */
   enginesHtml(line) {
+    const ids = line.rated ? this.engineIds() : null;
+    if (line.rated && !ids) return `<span class="machine-model-fits" data-fits-pending="${escapeHtml(line.name)}"></span>`;
     const marks = line.rated ? ModelFits.of(this.choice.marks(), line.name) : {};
-    const html = line.rated ? ModelFits.editHtml(line.name, marks, this.engineIds(), this.engineRows, t, { language: lang, day: ModelFits.day(lang),
+    const html = line.rated ? ModelFits.editHtml(line.name, marks, ids, this.engineRows, t, { language: lang, day: ModelFits.day(lang),
       picker: this.choice.fits.picker, hook: "machine-model-fits", editable: this.choice.admin(), compact: true }) : "";
     return `<span class="machine-model-fits">${html}</span>`;
   }
 
-  /** The engine IDs a model can be marked for: the builder's reading of the aliases (machine-build.js `aliasesRead`, asked once while it is
-   *  bound), null while it is not read. */
-  engineIds() {
-    return this.build?.aliasesRead?.()?.data?.engineIds ?? null;
-  }
+  /** The builder's alias reading, null until the reply. */
+  engineIds() { return this.build?.aliasesRead?.()?.data?.engineIds ?? null; }
 
   /** The owner's mark on a model: its two buttons and, once the presses count, their number (issue #180). A file with no folder has no mark
    *  to keep, and its empty place keeps the columns even. */
@@ -910,7 +906,7 @@ export class MachineModels {
     const copies = MachineModels.cachedOn({ copies: files, more: cache.copies?.more, off: cache.off, cacheModels: NewCellDefaults.CACHE_MODELS }, files[0]) ? files : [];
     return this.build.html(this.shownLine(line), String(this.map.node.id ?? ""), { cells: this.map.cells, inspection,
       // A saved assembly's plan line keeps its Start or Restart — the way a working one is moved; the assembly being built starts by its Power.
-      choice: target ? this.map.choiceHtml(target, { start: !!inspection }) : "", canStart: !!planned && place.verdict !== "none",
+      choice: target ? this.map.choiceHtml(target, { start: !!inspection }) : "", canStart: !!planned && this.map.canStart(target, place),
       where: place ? this.map.planWhere(place) : "", on: !!target && this.map.chosen === MachineMap.idOf(target), runners: this.runners,
       place, unweighed: target ? this.map.ramUnweighed(MachineMap.idOf(target)) : false, gb: (value) => MachineMap.gb(value),
       notes: this.notes(), engineRows: this.choice.engineRows, modelFacts: model ? MachineModels.factsOf(model) : [], gpus: this.map.node.gpus, rows: this.libraryRead ? this.rows : null, copies });
@@ -944,6 +940,11 @@ export class MachineModels {
    *  settings panel or a scrolled grid is not written under the operator for a word of the path, and a stage written again keeps its scroll.
    *  The block's own tag changed — another assembly shown, or the state of the one being built — it is written whole. */
   patchBuild(root, bindCellControls) {
+    // A direct assembly link keeps the train mounted. The alias reply fills waiting rows even if the build is unchanged.
+    const waiting = root?.querySelectorAll?.("[data-fits-pending]");
+    if (waiting?.length && this.engineIds()) {
+      for (const slot of waiting) slot.outerHTML = this.enginesHtml({ rated: true, name: slot.dataset.fitsPending });
+    }
     const old = this.build.carry || this.map.plan?.dragging ? null : root?.querySelector?.('[data-t="machine-build"]');
     if (!old || CELL_CHAT.page.halfMade(old)) return;
     // A box of a model text being typed in (issue #186) is written again with the block or the stage, so its caret is asked for before either
@@ -962,8 +963,7 @@ export class MachineModels {
     // The path's nodes scroll in a room of their own: written again — the path alone or the block whole — the room stays where it was (the
     // room of another path was put at its top before this drawing, machine-build.js `leaveRoom`), and the node shown is brought into sight
     // there only when it is another one (`reveal`).
-    const nodesTop = Number(old.querySelector?.("[data-build-nodes]")?.scrollTop) || 0;
-    const keepRoom = (part) => Object.assign(part?.querySelector?.("[data-build-nodes]") || {}, { scrollTop: nodesTop });
+    const keepRoom = LaunchKeys.keepRoom(old);
     // What a stage written again, alone or in its block, is given back: the text typed, the shelf, its presses with the settings' fields (topology-render.js
     // `bindMachinePart`) and, now that it is as long as it was, its scroll — of the same block at the same node (#750).
     const top = Number(LaunchStage.scroller(stage)?.scrollTop) || 0, same = stage?.dataset?.tId === MachineModels.nodeOf(parts?.stage);

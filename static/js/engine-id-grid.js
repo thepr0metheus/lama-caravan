@@ -205,12 +205,16 @@ export class EngineIdGrid {
   /** A star of the grid pressed: the model's mark for that ID set or taken off at the controller (`reading`: ModelFitsReading.press, an administrator's
    *  word), and the grid drawn again (`draw`) in the order the marks put it now, once the answer or a refusal came — the star only marks, it picks
    *  nothing. It is shut meanwhile, and a shut button lets go of the keyboard: the same star has it back in the new drawing, unless the person has
-   *  gone on to something else. Whether a word went. */
+   *  gone on to something else. A star put out under «Fitting» goes with its ID: the filter that took it away has the keyboard then, not the top of
+   *  the page (#772) — a press on it once more changes nothing, where one on the next star would put that out too. Whether a word went. */
   star(node, reading, { editable, draw }) {
     const doc = node.ownerDocument, held = !!doc && doc.activeElement === node, { fitSet } = node.dataset;
     return reading.press(node, { editable, done: () => {
       draw();
-      if (held && doc.activeElement === doc.body) [...doc.querySelectorAll("[data-fit-set]")].find((one) => one.dataset.fitSet === fitSet && this.boxOf(one))?.focus({ preventScroll: true });
+      if (!held || doc.activeElement !== doc.body) return;
+      const drawn = (what) => [...doc.querySelectorAll(what)].filter((one) => this.boxOf(one)), star = drawn("[data-fit-set]").find((one) => one.dataset.fitSet === fitSet);
+      if (star) star.focus({ preventScroll: true });
+      else drawn(`[data-fit-filter="${this.filter}"]`)[0]?.focus();
     } });
   }
 

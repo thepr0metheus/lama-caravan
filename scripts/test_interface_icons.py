@@ -16,7 +16,6 @@ class InterfaceIcons:
     LANGUAGES = (("English", "☕"), ("中文", "🐼"), ("Español", "🥘"), ("Deutsch", "🥨"), ("Русский", "🪆"), ("العربية", "🕌"))
     # Signatures, not whole files. A second icon on the same line must still fail.
     PRESERVED = {
-        "routers.js": ('out.label === `☁ ${pool.name || pool.id}`',),
         "page_shell.html": ('<h1>&#129433; LAMA CARAVAN</h1>',),
         "llama-edit.js": ('id: "llama-server", icon: "🦙"', 'id: "custom", icon: "🛠️"'),
         "engine-mark.js": ('static NEUTRAL = "◌"',),
@@ -99,45 +98,11 @@ assert.ok(note.includes(CaravanIcon.html("note")+" "+encoded) && !note.includes(
 assert.equal(EngineMark.from({icon:name}).html(), encoded);
 assert.match(EngineMark.from({iconImage:"data:image/png;base64,YQ=="}).html(), /<img .*YQ==/);
 assert.throws(() => CaravanIcon.html("constructor"), /Unknown/);
-// No short-name SVG stub here. An escaped SVG in a label must fail even when the icon exists.
-import { Edge, RuleNode, Board, History, _cvQueueHistData, _cvSchedHistData } from "./static/js/canvas.js";
 import { IncidentRows } from "./static/js/charts.js";
-import { ui } from "./static/js/state.js";
-import { t } from "./static/js/i18n.js";
-const router = {outputs:[{id:"test", upstreamType:"engine", label:name}], graph:{
-  nodes:[{id:"q", type:"queue"}, {id:"w", type:"weighted"}, {id:"f", type:"failover"}],
-  edges:["w","f"].flatMap(id => [{id:id+"1", from:"rule:"+id, to:"rule:q"}, {id:id+"2", from:"rule:"+id, to:"out:test"}]),
-}};
-assert.equal(Edge.targetLabel(router, router.graph.edges[0]), "queue");
-assert.equal(Edge.targetLabel(router, router.graph.edges[1]), name);
-for (const id of ["w", "f"]) {
-  ui.topologyRouterNodeCfgId = id;
-  const panel = Board.prototype.renderNodeConfig(router);
-  assert.ok(panel.includes(CaravanIcon.html("queue")) && panel.includes(encoded));
-  assert.doesNotMatch(panel, /&lt;svg|<demo>|(?:title|aria-label)="[^"]*<svg/);
-  assert.ok(panel.includes(CaravanIcon.html("close")) && !panel.includes(CaravanIcon.html("delete")));
-  if (id === "w") assert.ok(panel.includes('title="queue"'));
-  else for (const key of ["serverOrderUp","serverOrderDown"]) {
-    assert.ok(panel.includes('aria-label="' + t(key, {name:"queue"}) + '"'));
-  }
-}
-for (const type of ["requestType", "requestSize", "onError", "queue"]) {
-  const node = RuleNode.from({id:"w", type}, router);
-  const card = node.cardHtml();
-  assert.ok(card.includes(CaravanIcon.html("delete")) && card.includes('title="queue">' + CaravanIcon.html("queue")), type);
-  assert.doesNotMatch(card, /&lt;svg|<demo>/);
-}
-const rows = [{status:200}, {status:503}, {status:200, errorKind:'bad_"<demo>'}].map(item => ({item}));
-_cvQueueHistData.q = _cvSchedHistData.q = {rows, ts:Date.now()};
-for (const body of [History.queueHtml("q"), History.scheduleHtml("q", [], [])]) {
-  assert.equal(body.split('class="sr-only">' + t("cvRequestOk") + '</span>').length, 2);
-  assert.equal(body.split('class="sr-only">' + t("cvRequestFailed") + '</span>').length, 3);
-  assert.doesNotMatch(body, /<demo>/);
-}
 for (const [lang, table] of tables) {
   assert.ok(table.fieldHelp.PAGE_URL.includes(table.pageOpen), lang + " page action");
   for (const value of ["true","false"]) assert.ok(table.fieldHelp.ENABLE_THINKING.includes("enable_thinking=" + value), lang);
-  for (const key of ["cvRequestOk", "cvRequestFailed", "serverOrderUp", "serverOrderDown", "close"]) assert.ok(table[key], lang + key);
+  for (const key of ["serverOrderUp", "serverOrderDown", "close"]) assert.ok(table[key], lang + key);
 }
 const cloudName = "☁ " + name;
 for (const upstreamType of ["cloud", "machine", undefined]) {

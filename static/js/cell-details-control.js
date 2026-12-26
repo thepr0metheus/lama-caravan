@@ -81,10 +81,10 @@ export class CellDetailsControl {
   }
 
   closeMenu(view) {
-    const menu = view?.querySelector(".cwh-menu");
-    if (!menu || menu.hidden) return false;
-    menu.hidden = true;
-    view.querySelector("[data-cell-window-more]")?.setAttribute("aria-expanded", "false");
+    const button = view?.querySelector('[data-cell-window-more][aria-expanded="true"]');
+    if (!button) return false;
+    button.nextElementSibling.hidden = true;
+    button.setAttribute("aria-expanded", "false");
     return true;
   }
 
@@ -107,11 +107,15 @@ export class CellDetailsControl {
       return;
     }
     const id = String(view.dataset.cellId || "");
-    if (target.closest("[data-cell-window-more]")) {
-      const menu = view.querySelector(".cwh-menu");
-      if (menu) {
-        menu.hidden = !menu.hidden;
-        target.closest("button").setAttribute("aria-expanded", String(!menu.hidden));
+    const more = target.closest("[data-cell-window-more]");
+    if (more) {
+      // The path and the Place card each have their own copy of the tools.
+      const menu = more.nextElementSibling;
+      const opening = menu.hidden;
+      this.closeMenu(view);
+      if (opening) {
+        menu.hidden = false;
+        more.setAttribute("aria-expanded", "true");
       }
       return;
     }

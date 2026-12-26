@@ -43,7 +43,8 @@ export class QuantPlace {
   bind(doc) {
     if (this.bound || !doc?.addEventListener) return;
     this.bound = true;
-    for (const name of ["pointermove", "pointerover", "pointerdown"]) doc.addEventListener(name, (e) => this.pointed(e), true);
+    // A redraw alone can fire pointerover beneath a stationary mouse.
+    for (const name of ["pointermove", "pointerdown"]) doc.addEventListener(name, (e) => this.pointed(e), true);
     // Before the builder's own: a press draws the block again at once, and that drawing must know the row was touched.
     doc.addEventListener("click", (e) => this.pressed(e), true);
     doc.addEventListener("keydown", (e) => this.keyed(e));
@@ -65,6 +66,8 @@ export class QuantPlace {
   early(e) {
     const chart = this.row && e.target?.closest?.(QuantPlace.ROW);
     if (!chart) return false;
+    // A press can precede the scroll event for the person's turn.
+    this.recordTurn(this.row.view);
     const at = (places) => places.find(({ box }) => e.clientX >= box.left && e.clientX < box.right && e.clientY >= box.top && e.clientY < box.bottom)?.name;
     const stands = at(QuantPlace.places(chart));
     return this.row.before.some(({ until, places }) => e.timeStamp - until < QuantPlace.SETTLE && at(places) !== stands);
@@ -127,7 +130,14 @@ export class QuantPlace {
   scrolled(view) {
     if (!view?.matches?.(QuantPlace.VIEW)) return;
     QuantPlace.edges(view.closest(QuantPlace.ROW), view);
-    if (this.row?.view === view && Math.abs(view.scrollLeft - this.row.at) > 1) this.row.moved = true;
+    this.recordTurn(view);
+  }
+
+  recordTurn(view) {
+    if (this.row?.view !== view || Math.abs(view.scrollLeft - this.row.at) <= 1) return;
+    this.row.moved = true;
+    // Earlier drawings no longer describe what the person turned the row to.
+    this.row.before = [];
   }
 
   /** Before the block is written again: what stands where, and which bar is to stay where it is. The one under the mouse or with the keyboard, else, in a
@@ -154,6 +164,7 @@ export class QuantPlace {
     const chart = doc?.querySelector?.(QuantPlace.ROW), view = chart?.querySelector(QuantPlace.VIEW);
     if (!view) { this.row = null; return; }
     const stage = chart.dataset.stageKey, was = this.row?.stage === stage ? this.row : null, bars = [...view.querySelectorAll(QuantPlace.BAR)];
+    if (!was) this.mouse = null; // A pointer left on the previous step has not touched this row.
     QuantPlace.arrows(chart);
     QuantPlace.room(chart);
     // Written again, or the same row in a window of another size.

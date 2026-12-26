@@ -80,11 +80,12 @@ export class EngineTile {
             ...this.adds(card), this.shut(card), this.ownModel ? t("machineBuildOwnWeights") : ""].filter(Boolean).join(" · ");
   }
 
-  /** An ID: its button and its star, in the node the search hides. The number and the version read left to right in every language. */
+  /** An ID: its button and its star, in the node the search hides. The number and the version read left to right in every language; the day of a run is a
+   *  run of its own, read the way its language writes it: in Arabic, among them, its figures ran together, «2112/» (#772). */
   versionHtml(card) {
     const called = this.called(card), ran = card.fit?.source === "auto";
     const cls = ["engine-version", card.fit && "is-fit", EngineIdGrid.missing(card, this.host) && "is-off", ...this.looks(card)].filter(Boolean).join(" ");
-    const day = ran && card.fit.at !== null ? ` ${escapeHtml(ModelFits.day(lang)(card.fit.at))}` : "";
+    const day = ran && card.fit.at !== null ? ` <bdi>${escapeHtml(ModelFits.day(lang)(card.fit.at))}</bdi>` : "";
     return `<span class="engine-version-box"${this.grid.wordsAttr(card)}><button type="button" class="${cls}" ${this.attrs(card)} aria-label="${escapeHtml(called)}"`
       + ` title="${escapeHtml(EngineNote.join(called, this.note))}">${EngineIdGrid.labelHtml(card)} <bdi dir="ltr" class="engine-version-of">${escapeHtml(card.version || t("engineIdsNoVersion"))}</bdi>`
       + `${ran ? ` <span class="engine-version-ran">${ModelFits.signHtml("auto")}${day}</span>` : ""}${this.tailHtml(card)}</button>${EngineIdGrid.starHtml(this.model, card, { editable: this.editable, words: t })}</span>`;

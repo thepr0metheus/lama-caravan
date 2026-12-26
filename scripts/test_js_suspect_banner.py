@@ -176,4 +176,4 @@ PINS = [
 
 if __name__ == "__main__":
     sys.exit(run("js suspect-banner", ".probe_js_suspect_banner.tmp.mjs", PREAMBLE, PINS,
-                 stubs="restore-build-window,topology-render,canvas,topology-dnd,topology-modals,cables,routers,cloud,dialogs"))
+                 stubs="restore-build-window,topology-render,topology-dnd,topology-modals,cables,routers,cloud,dialogs"))

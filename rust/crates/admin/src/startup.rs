@@ -26,6 +26,7 @@ use crate::proxies::entry_settings::EntrySettings;
 use crate::proxies::made_up_addresses_retired::MadeUpAddressesRetired;
 use crate::proxies::output_placeholder_retired::OutputPlaceholderRetired;
 use crate::proxies::queue_thresholds::QueueThresholds;
+use crate::proxies::routing_retired::RoutingRetired;
 use crate::proxies::service::Services;
 use crate::release_watch::ReleaseWatch;
 use crate::store::admin::AdminStore;
@@ -213,6 +214,7 @@ impl Startup {
     /// first reading of the file holds none of it.
     fn proxy_migrations(&self) {
         let app = &*self.app;
+        Self::step("proxies: retiring routing rules", || RoutingRetired::migrate(app), RoutingRetired::line);
         Self::step(
             "entry: closing the pools' own ports",
             || PoolPortsRetired::migrate(app),
@@ -422,5 +424,33 @@ mod tests {
             (None, None, json!("lcv1_hotel")),
             "and the client's record loses the 127.0.0.1:8080 it was given, its key kept (issue #126)"
         );
+    }
+
+    #[test]
+    fn old_router_fields_leave_once_before_the_proxy_starts() {
+        use std::os::unix::fs::MetadataExt;
+        let folder = TestFolder::new("old-router-start");
+        let app = TestApp::over(&folder.path, &[]);
+        let path = app.proxies.path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let output = RouterDsl::output(&json!({"id":"cb:p","upstreamType":"cloud","providerId":"p"})).unwrap();
+        let clean = json!({"id":"router:default","name":"Garden","outputs":[output]});
+        let mut old = clean.clone();
+        old["inputs"] = json!([]);
+        old["rules"] = json!({"default":"cb:p","dormantDefault":"mm:gone"});
+        old["graph"] = json!({"nodes":[{"type":"onError","id":"n"}],"edges":[{"from":"rule:n","to":"out:cb:p"}]});
+        std::fs::write(path, json!({"routers":[old],"routes":[]}).to_string()).unwrap();
+        let start = || Startup::of(&app).proxy_migrations();
+        start();
+        let held = || (std::fs::metadata(path).unwrap().ino(), std::fs::read(path).unwrap());
+        let first = held();
+        assert_eq!(app.proxies.payload(Value::Null)["routers"], json!([clean]));
+        start();
+        start();
+        assert_eq!(first, held());
+        std::fs::write(path, "{,").unwrap();
+        let broken = held();
+        start();
+        assert_eq!(held(), broken);
     }
 }

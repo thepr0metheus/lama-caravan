@@ -9,6 +9,7 @@ as they are. Pinned here, each claim with its negative:
   * a line «name (explanation): value»: the three told apart; a colon inside an address, a time or a sentence tells nothing apart;
   * what is marked where it stands: an address, a number with its name, a word of a program — each whole, never a part of a word;
   * the words and the numbers read in the order they were kept in, whatever is marked;
+  * a sign the eye does not see — the «=» of a number, the comma between two, the colon after a name — stands in the text for whoever copies it with the mouse;
   * nothing of a text is markup: it is shown, letter for letter;
   * more than four lines are three and a press that says how many more; whose text is shown whole is kept by the model's name;
   * the press on a command's plate copies the command letter for letter, two spaces in a row and a line break too.
@@ -82,10 +83,17 @@ const COMMANDS = [
   "cmake -B nest; cmake --build nest -j 8|; запуск — nest/bin/tern-cli -m a.gguf",
   "llama-server --help |(все ключи)",
   "tern-cli -m a.gguf -|",
+  "llama-server \\\n  -m a.gguf \\\n  -ngl 99",
+  "docker \\\n  run --rm acme/tern|, порт любой",
+  "CUDA_VISIBLE_DEVICES=0 \\\n  llama-server -m a.gguf",
+  "ternd \\\n serve \\\n \"$MODEL\" --port 1",
+  "llama-server -m a.gguf -ngl 99|…",
+  "llama-server -m a.gguf -ngl 99|… и так далее",
+  "llama-server -m a.gguf |… и так далее",
 ];
 for (const line of COMMANDS) {
   const cut = line.indexOf("|", line.includes("| sh") ? 60 : 0), whole = cut < 0 ? line : line.slice(0, cut) + line.slice(cut + 1);
-  const want = cut < 0 ? [line, ""] : [line.slice(0, cut).trimEnd(), line.slice(cut + 1).replace(/^[\s.,;—-]+/, "")];
+  const want = cut < 0 ? [line, ""] : [line.slice(0, cut).trimEnd(), line.slice(cut + 1).replace(/^[\s.,;…—-]+/, "")];
   const got = LaunchCommand.at(whole);
   assert.deepEqual(got && [got.text, got.after], want, whole);
   assert.ok(whole.startsWith(got.text), "letter for letter, as it is kept");
@@ -103,14 +111,14 @@ const PHRASES = [
   "пакет tern-tts (pip install -U tern-tts, отдельная среда)", "нужна dev-библиотека (sudo apt install libtern-dev), после неё pip install nest/.", "первый файл: llama-cli -m a.gguf -ngl 99",
   "vllm serve не поддерживает звук", "docker run без --gpus карту не видит", "pip install не нужен", "llama-server --jinja обязателен", "llama-server --jinja, --mmproj и -c обязательны",
   "llama-server и llama-cli", "openai/tern-20b --jinja", "tern-tts github.com/acme/tern, ключ --ip", "llama-server >= b10673", "Vllm serve acme/Tern", "can serve 4 users at once", "vllm serve", "vllm serve, потом запросы",
-  "HF_TOKEN=abc", "<bos><|nest>keeper\\n{keeper_words}<nest|>", "\"Answer with a song.\"", "<think> нет", "a-b", "mp4 до 3 часов", "https://acme.test/run.sh --fast",
+  "vllm serve \\\n не поддерживает звук", "llama-server \\", "llama-server…", "HF_TOKEN=abc", "<bos><|nest>keeper\\n{keeper_words}<nest|>", "\"Answer with a song.\"", "<think> нет", "a-b", "mp4 до 3 часов", "https://acme.test/run.sh --fast",
 ];
 for (const line of PHRASES) assert.equal(LaunchCommand.at(line), null, line);
 
 // ── the pieces a text is shown as: what the reader sees, each with its kind ──
 const unescape = (html) => html.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
 const KINDS = [["name", /^<b>/], ["note", /^<i>/], ["link", /^<a /], ["chip", /^<span class="model-text-number">/], ["code", /^<code/]];
-const pieces = (html) => (html.match(/<a [\s\S]*?<\/a>|<span class="model-text-number">[\s\S]*?<\/b><\/span>|<(b|i|code)\b[\s\S]*?<\/\1>|<[^>]*>|[^<]+/g) || [])
+const pieces = (html) => (html.replace(/<span class="model-text-unseen">[^<]*<\/span>(<b>)?/g, (_, number) => (number ? " <b>" : "")).match(/<a [\s\S]*?<\/a>|<span class="model-text-number">[\s\S]*?<\/b><\/span>|<(b|i|code)\b[\s\S]*?<\/\1>|<[^>]*>|[^<]+/g) || [])
   .map((piece) => [(KINDS.find(([, is]) => is.test(piece)) || ["text"])[0], unescape(piece.replace(/<[^>]*>/g, ""))]).filter(([, words]) => words.trim());
 const marked = (text) => pieces(ModelText.marked(text));
 const kinds = (text, kind) => marked(text).filter(([one]) => one === kind).map(([, words]) => words);
@@ -119,7 +127,12 @@ const kinds = (text, kind) => marked(text).filter(([one]) => one === kind).map((
 assert.deepEqual(marked("разговор и пение птиц — temperature 0.3, top_p 0.65; запись голоса — temperature 0.1."),
   [["text", "разговор и пение птиц — "], ["chip", "temperature 0.3"], ["chip", "top_p 0.65"], ["text", "; запись голоса — "], ["chip", "temperature 0.1"]]);
 assert.deepEqual(marked("temperature=1.0, top_p=0.95 (для текста)."), [["chip", "temperature 1.0"], ["chip", "top_p 0.95"], ["text", " (для текста)."]]);
-assert.equal(ModelText.marked("temperature 0.7, top_p 0.8."), '<span class="model-text-number">temperature <b>0.7</b></span> <span class="model-text-number">top_p <b>0.8</b></span>');
+const unseen = (sign) => `<span class="model-text-unseen">${sign}</span>`;
+assert.equal(ModelText.marked("temperature 0.7, top_p = 0.8."),
+  `<span class="model-text-number">temperature <b>0.7</b></span>${unseen(",")} <span class="model-text-number">top_p${unseen(" = ")}<b>0.8</b></span>${unseen(".")}`);
+// What a person takes with the mouse is the text that is kept: the signs the eye is spared stand in it (#772).
+for (const kept of ["temperature=0.7, top_p=0.95", "temperature = 0.3, top_p 0.65; запись голоса — temperature=0.1.", "max_new_tokens=512,  temp 0.6 (для речи).", "do_sample=True, top_k=20."])
+  assert.equal(unescape(ModelText.marked(kept).replace(/<[^>]*>/g, "")), kept, "letter for letter: a number of parameters copied with the mouse");
 assert.deepEqual(kinds("Temperature 1.0, temp 0.6, max_new_tokens=512, audio_top_k=4, reasoning_budget 16384, top_k 20", "chip"),
   ["Temperature 1.0", "temp 0.6", "max_new_tokens 512", "audio_top_k 4", "reasoning_budget 16384", "top_k 20"]);
 for (const plain of ["temperature 0.7-0.9", "temperature 0.7–0.9", "tern_common 1.8.1", "mytemperature 0.7", "Python 3.12", "сборка 20", "top-k 20", "temperature от 0.7", "resample до 16_000", "temperature 0.7b"])
@@ -157,6 +170,9 @@ assert.ok(ModelText.lineHtml("Гайд (https://acme.test/x): читать", 1, 
 for (const plain of ["https://acme.test/x: адрес", "в 10:30 запуск", "Страница acme/Tern-Mini-3B-2507-GGUF настроек почти вовсе не содержит: порядок работы", "Звать её по имени пока нельзя.",
                      "Звук до 30 секунд. Формат: wav", "Слово выбирает голос; рядом лежат образцы: сойка", "{\"enable_thinking\": False}", "Запуск:", "x: y", "a=b: c"])
   assert.ok(!line(plain).some(([kind]) => kind === "name" || kind === "note"), plain);
+
+for (const kept of ["Сэмплинг: temperature=0.7, top_p=0.95.", "Сэмплинг (в описании; карточка): ставить --jinja, temperature = 0.3", "Контекст: 32K токенов."])
+  assert.equal(unescape(ModelText.lineHtml(kept, 1, false).replace(/<[^>]*>/g, "")), kept, "letter for letter: a whole line copied with the mouse, its colon and brackets too (#772)");
 
 // ── a command on its plate, and only there ──
 const plate = (text, short = false) => ModelText.lineHtml(text, 2, short);

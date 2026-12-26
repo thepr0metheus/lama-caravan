@@ -787,6 +787,35 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
                     laid: kept(block("running", "params", rows("4096") + asked("one"), tools("one")), block("running", "params", rows("8192") + asked("two"), tools("two"))) };
   out.powerLeft = drawn(block("running", "power", said("one line")), block("running", "talk", said("another step")), reading, LOG).scroll;
 }
+// A previous run is a forecast, not a veto (#712, #772). Read the plan button and Power from the same drawing.
+{
+  const { MachineMap, CellFit } = await import("../static/js/machine-head.js");
+  const { PeakMark } = await import("../static/js/peak-mark.js");
+  const server = { cellId: "c1", phase: "stopped", slotConfig: { RUNNER: "my-engine", MODEL_FILE: "m.gguf" } };
+  const node = { id: "box", servers: [server], gpus: [24576, 32768].map((memoryTotalMiB, index) => ({ index, memoryTotalMiB, memoryUsedMiB: 0 })) };
+  const buttons = (cards, block = "") => {
+    const ran = cards && PeakMark.of({ checked: true, state: "measured", cards: cards.map(([card, mib]) => ({ card, mib })) }).ran;
+    const fit = CellFit.facts({ how: "card", family: "pinned", bytes: (block === "large" ? 28 : 10) * 2 ** 30, config: server.slotConfig, ran });
+    const plan = new P.MachinePlan(), build = new B.MachineBuild();
+    plan.set("c1", cards?.length === 2 ? { fields: {} } : P.CellMove.of(fit).to("0"), { target: "0" });
+    if (block === "busy") plan.begin(node);
+    if (block === "engine") plan.forecast = { layout: { cards: [0] }, memory: { cards: [{ card: 0, shortGiB: 2 }] } };
+    if (block === "unconfirmed") plan.trainBase = {};
+    const cell = { fullName: "Model", fit, group: "bench", launch: "start", lack: block === "file" ? { state: "absent" } : null };
+    const map = new MachineMap(node, { cells: new Map([["c1", cell]]), plan, chosen: "c1" });
+    build.inspected = "c1";
+    build.plan = plan;
+    build.html = (_, host, options) => {
+      const start = options.choice.match(/<button[^>]*data-machine-plan-start[^>]*>/)?.[0];
+      const power = build.switches(options).power;
+      return [options.place.verdict, !!start && !start.includes("disabled"), power.live, options.choice.includes("machine-pick--bad")];
+    };
+    return new MachineModels({ map, build, runners }).buildRailHtml(null);
+  };
+  const peak = [[1, 31949]];
+  out.peakStart = [buttons(null), buttons(peak), buttons([[0, 20480], [1, 33000]]), buttons([[0, 20480], [1, 10240]]),
+                   buttons(null, "large"), ...["busy", "engine", "unconfirmed", "file"].map(block => buttons(peak, block))];
+}
 // The live patch writes the block a part at a time: the path when its words change, the stage when its content does — a stage that holds
 // the settings panel or a scrolled grid is not written under the operator for a word of the path, and written again it keeps its scroll.
 {
@@ -800,7 +829,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   let stage = node("stage", { dataset: { tId: "engine" }, scrollTop: 77, querySelectorAll: () => [] });
   // The path's room of nodes, scrolled by the operator: a path written again keeps it, and so does a block written whole (the low block,
   // 2026-11-15) — each write a room of its own, as the page's.
-  const oldNodes = { scrollTop: 33 }, writtenNodes = { scrollTop: 0 }, wholeNodes = { scrollTop: 0 };
+  const oldNodes = { scrollTop: 33, scrollLeft: 75 }, writtenNodes = { scrollTop: 0 }, wholeNodes = { scrollTop: 0 };
   let path = node("path", { querySelector: (sel) => (sel === "[data-build-nodes]" ? oldNodes : null) });
   let section = node("section", { querySelector: (sel) => (sel === '[data-t="machine-build-path"]' ? path : sel === "[data-build-stage]" ? stage : null) });
   const written = { stage: { scrollTop: 0, dataset: { tId: "engine" }, querySelectorAll: () => [] },
@@ -830,7 +859,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   build.panel.deps.admin = () => true;
   writes.length = 0;
   models.patchBuild(root, (el) => bindings.push(el));
-  out.patchPath = { writes: writes.map(([w]) => w), bound: bindings.length, nodesTop: writtenNodes.scrollTop };
+  out.patchPath = { writes: writes.map(([w]) => w), bound: bindings.length, nodesTop: writtenNodes.scrollTop, nodesLeft: writtenNodes.scrollLeft };
   // The stage's content changed on the same node: the stage is written again and keeps its scroll.
   writes.length = 0; bindings.length = 0;
   // A note alone: an engine's own name is said by the path too (issue #748), and both would be written.
@@ -868,7 +897,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   root.ownerDocument.activeElement = { matches: (sel) => sel === "[data-build-nodes] [data-build-step]", dataset: { buildStep: "quant" } };
   build.fix();
   models.patchBuild(root, (el) => bindings.push(el));
-  out.patchWhole = { writes: writes.map(([w]) => w), nodesTop: wholeNodes.scrollTop, held };
+  out.patchWhole = { writes: writes.map(([w]) => w), nodesTop: wholeNodes.scrollTop, nodesLeft: wholeNodes.scrollLeft, held };
   section.querySelector = bySelector;
   root.ownerDocument.activeElement = null;
 }
@@ -1440,7 +1469,18 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
     ? { getBoundingClientRect: () => ({ top: ROOM.top + 288 - nodes.scrollTop, bottom: ROOM.top + 348 - nodes.scrollTop }) } : alone(sel));
   R.fire("focusin", { target: power });
   out_.push(["the keyboard on the power, its whole row", null, nodes.scrollTop]);
-  out.reveal = { steps: out_, intoView };
+  room(0);
+  Object.assign(nodes, { scrollLeft: 0, clientWidth: 300, scrollWidth: 900,
+    getBoundingClientRect: () => ({ left: 25, right: 325, top: 100, bottom: 150 }) });
+  step("place");
+  for (const [i, el] of list.entries()) el.getBoundingClientRect = () =>
+    ({ left: 25 + i * 130 - nodes.scrollLeft, right: 145 + i * 130 - nodes.scrollLeft, top: 100, bottom: 150 });
+  const phone = [R.b.reveal(doc), nodes.scrollLeft, nodes.scrollTop];
+  nodes.scrollLeft = 400;
+  phone.push(R.b.reveal(doc), nodes.scrollLeft);
+  R.fire("focusin", { target: list[0] });
+  phone.push(nodes.scrollLeft);
+  out.reveal = { steps: out_, intoView, phone };
 }
 // The Power node's room is higher than the others' (launch-path.css, issue #676). In a window of 1120 × 713 its row, pressed at 620, was drawn at
 // 690–736, under the window's edge at 713: the page moves by what is missing, and by nothing where the row is in sight. A drawing nobody pressed for
@@ -2236,7 +2276,10 @@ def section_room():
     # The floor is the block's own or the one of a step shown in it (`data-t-id`): no press and no state has another.
     floors = [sel.strip() for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", room.css, flags=re.S)) if "--stage-height:" in body]
     of_a_step = r"\.machine-build\.is-path(\.is-cell)?(:has\(\.launch-stage\[data-t-id=\"\w+\"\]\))?"
-    check(not re.search(r"\.is-wide(?![\w-])", room.css) and len(floors) > 3 and all(re.fullmatch(of_a_step, sel) for sel in floors) and sized == [],
+    versions = '.machine-build.is-path.is-cell:has(.launch-stage[data-t-id="engine"] .engine-versions > :nth-child(3))'
+    check(floors.count(versions) == 1 and "--stage-height: 259px" in room.rule(versions),
+          "The saved engine step reserves one more 34 px line from the third version on.")
+    check(not re.search(r"\.is-wide(?![\w-])", room.css) and len(floors) > 4 and all(re.fullmatch(of_a_step, sel) or sel == versions for sel in floors) and sized == [],
           "пол блока не поднимает ничто, кроме шага, который в нём открыт: правила ⤢ (`.is-wide`) нет (#497); negative: ни нажатие, ни состояние блока не задаёт свою высоту — выбор модели "
           f"ничего не двигает (правила высоты: {floors})")
 
@@ -2498,7 +2541,7 @@ def section_stage(got):
           f"кнопки ⤢ нет (#497): блок её не рисует, нажатие на её прежнем месте ничего не перерисовывает и ничего не меняет (получено {wd})")
     check(got["mounted"] is None, "negative: страницы без блока — mounted ничего не делает и не падает")
     check(got["patchSame"] == 0, "живой патч без перемен ничего не пишет")
-    check(got["patchPath"] == {"writes": ["path"], "bound": 1, "nodesTop": 33},
+    check(got["patchPath"] == {"writes": ["path"], "bound": 1, "nodesTop": 33, "nodesLeft": 75},
           f"сменилось слово пути — переписан путь, и только он: сцену с панелью настроек не пишут под рукой; комната узлов, пролистанная "
           f"оператором, осталась на месте (получено {got['patchPath']})")
     check(got["patchStage"]["writes"] == ["stage"] and got["patchStage"]["scroll"] == 77 and got["patchStage"]["bound"] == 1,
@@ -2523,7 +2566,7 @@ def section_stage(got):
     check(got["patchSameBuild"] == [[41, ["focus true"]], 0, 0],
           "#750: блок той же сборки записан целиком (другой человек сменил ей имя) — список настроек стоит, где стоял, каретка в поле второй половины; "
           f"negative: другая сборка и другой шаг начинаются сверху (получено {got['patchSameBuild']})")
-    check(got["patchWhole"] == {"writes": ["section"], "nodesTop": 51, "held": [['[data-build-nodes] [data-build-step][data-build-step="quant"]', ["section"]]]},
+    check(got["patchWhole"] == {"writes": ["section"], "nodesTop": 51, "nodesLeft": 75, "held": [['[data-build-nodes] [data-build-step][data-build-step="quant"]', ["section"]]]},
           f"negative: сменился тег самого блока (фиксация) — блок переписан целиком, и комната узлов того же пути стоит, где её оставил оператор, "
           f"а не у верха; узел, что держал клавиатуру, держит её снова (#703) (получено {got['patchWhole']})")
 
@@ -2740,6 +2783,7 @@ def section_parts_missing(got):
 def section_reveal(got):
     print("низкий блок: узел в поле зрения комнаты узлов, список сверху вниз (владелец, 2026-11-15, заметка 2636 к #104):")
     r = got["reveal"]
+    check(r["phone"] == [True, 340, 0, False, 400, 0], "The phone strip shows the opened step, keeps a manual turn, and follows the keyboard.")
     check(r["steps"] == [["place below", True, 60], ["same again, the operator's scroll kept", False, 0],
                          ["quant above, the nodes before it kept above it", True, 0], ["model above", True, 0],
                          ["none shown, the next one", False, 0], ["one in sight already", False, 0],
@@ -2908,6 +2952,9 @@ def section_cells(got):
 
 def section_own_line(got):
     """Issue #721: an engine ID with its own start line, of an engine the page's registry has no row of."""
+    ready, short, shut = ["card", True, True, False], ["none", True, True, True], ["none", False, False, True]
+    check(got["peakStart"] == [ready, short, short, ["cards", True, True, False], shut, shut, shut, shut, shut],
+          f"#772: moving a build or using two cards keeps both starts available on a peak warning alone ({got['peakStart']})")
     ol = got["ownLine"]
     c = ol["cards"]
     check(c["E5"] == [True, False, ""],

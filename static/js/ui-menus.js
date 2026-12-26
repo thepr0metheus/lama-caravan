@@ -7,10 +7,14 @@
 //
 // Escape that closes a menu is the menu's: no listener after this one sees it, and the cell window's own Escape stands
 // aside while a menu is open over it (card-fold.js, FoldPeek.LAYERS) — a menu over a window closes before the window does.
+// The arrows up and down walk the items of the open list the keyboard is in, from its button too (#772): that is what a list of
+// the role `menu` promises, and an arrow there used to scroll the page.
 
 export class UiMenus {
   static TOGGLE = "[data-ui-menu-toggle]";
   static LIST = ".ui-menu-list";
+  static ITEM = ".ui-menu-item";
+  static ARROWS = { ArrowDown: 1, ArrowUp: -1 };
 
   constructor(doc) {
     this.doc = doc;
@@ -62,7 +66,7 @@ export class UiMenus {
       if (list && !wasOpen) this.show(list, toggle);
       return;
     }
-    const item = target?.closest?.(".ui-menu-item");
+    const item = target?.closest?.(UiMenus.ITEM);
     if (item) {
       // A list over the page goes with the keyboard in it: its button takes that, as after Escape.
       this.closeAll(!!item.closest(UiMenus.LIST)?.popover);
@@ -75,8 +79,21 @@ export class UiMenus {
 
   onKey(e) {
     if (this.doc.querySelector?.("#confirmOverlay:not([hidden])")) return;
+    const by = UiMenus.ARROWS[e.key];
+    if (by && !(e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) && UiMenus.step(e.target, by)) e.preventDefault?.();
     if (e.key !== "Escape") return;
     if (this.closeAll(true)) e.stopImmediatePropagation?.();
+  }
+
+  /** The keyboard goes one item on (`by` 1) or back (-1) in the open list it is in, round its ends; from the list's button, to the first or the last.
+   *  An item that does nothing now is passed by. False where no list is open there. */
+  static step(from, by) {
+    const on = from?.closest?.(UiMenus.ITEM) || from?.closest?.(UiMenus.TOGGLE);
+    const list = on?.closest(".ui-menu")?.querySelector(UiMenus.LIST);
+    if (!list || list.hidden) return false;
+    const items = [...list.querySelectorAll(UiMenus.ITEM)].filter((item) => !item.disabled), at = items.indexOf(on);
+    items.at(at < 0 ? Math.min(by, 0) : (at + by) % items.length)?.focus();
+    return true;
   }
 }
 

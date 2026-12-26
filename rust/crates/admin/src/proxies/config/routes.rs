@@ -205,23 +205,4 @@ impl<'app> ProxiesConfig<'app> {
         }
         Ok(())
     }
-
-    /// Replaces the router list: the UI sends the full array. `revision` is checked against the list as the file holds it in the same
-    /// turn as the write, so a list built from an older one is refused, never written over a newer one.
-    pub fn set_routers(&self, routers: &Value, revision: Option<&Value>) -> Result<Value, AppError> {
-        self.change(|payload| {
-            Self::check_revision(payload, "routers", revision)?;
-            let mut loaded = self.load_from(payload)?;
-            let mut routes = loaded.get("routes").and_then(Value::as_array).cloned();
-            let normalized = Self::normalize_routers(Some(routers), routes.as_mut())?;
-            if let Value::Object(fields) = &mut loaded {
-                fields.insert("routers".to_string(), Value::Array(normalized));
-                if let Some(routes) = routes {
-                    fields.insert("routes".to_string(), Value::Array(routes));
-                }
-            }
-            payload.clone_from(&loaded);
-            Ok(loaded)
-        })
-    }
 }

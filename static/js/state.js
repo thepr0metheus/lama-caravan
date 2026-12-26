@@ -51,9 +51,6 @@ export function setTopology(value) {
 }
 
 export const ui = {
-  topologyRouterDetailId: "",
-  topologyCanvasRouterId: "",
-  topologyRouterNodeCfgId: "",
   topologyCloudModalOpen: false,
   topologyCloudPickerOpen: false,
   topologyCloudForm: null,

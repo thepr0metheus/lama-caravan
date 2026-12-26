@@ -29,10 +29,13 @@ export class ModelText {
         + `${address.replace(/^https?:\/\/(?:www\.)?/, "")}</a>`;
     },
   };
+  /** A sign of the text the eye is spared: it takes no room, and stands in the text for whoever takes it with the mouse, or `temperature=0.7` is copied without its «=» (#772). */
+  static unseen(sign) { return `<span class="model-text-unseen">${sign}</span>`; }
+
   /** A number with the name of its parameter: `temperature 0.7`, `top_p=0.95`. One of a range, of a pair or of a version is not one number. */
   static NUMBER = {
-    is: /([Tt]emperature|temp|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?:\s*=\s*|\s+)(-?\d+(?:[.,]\d+)?)(?![\w%]|[.,]?\d|\s*[–/-]\s*\d)/y,
-    html: ([, name, number]) => `<span class="model-text-number">${name} <b>${number}</b></span>`,
+    is: /([Tt]emperature|temp|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)(\s*=\s*|\s+)(-?\d+(?:[.,]\d+)?)(?![\w%]|[.,]?\d|\s*[–/-]\s*\d)/y,
+    html: ([, name, sign, number]) => `<span class="model-text-number">${name}${sign.includes("=") ? ModelText.unseen(sign) : " "}<b>${number}</b></span>`,
   };
   /** A word of a program, whole: a flag with its number, `$NAME`, `{…}`, `<…>`, a file, a parameter's name. A short one is not broken. */
   static CODE = {
@@ -73,7 +76,7 @@ export class ModelText {
   /** Words of parameters. Numbers one after another stand apart by themselves: the comma between two and the full stop after the last are not drawn. */
   static marked(text) {
     return ModelText.shown(text, [ModelText.LINK, ModelText.NUMBER, ModelText.CODE])
-      .replace(/<\/b><\/span>,\s*(?=<span class="model-text-number">)/g, "</b></span> ").replace(/<\/b><\/span>\.$/, "</b></span>");
+      .replace(/<\/b><\/span>,(?=\s*<span class="model-text-number">)/g, `</b></span>${ModelText.unseen(",")}`).replace(/<\/b><\/span>\.$/, `</b></span>${ModelText.unseen(".")}`);
   }
 
   /** Line number `at` of the parameters; in a shortened text (`short`) its command keeps to one line. */
@@ -81,7 +84,8 @@ export class ModelText {
     const [, name, note, value] = ModelText.NAMED.exec(line) || [];
     if (!name) return `<div class="model-text-line">${ModelText.marked(line)}</div>`;
     const command = LaunchCommand.at(value);
-    return `<div class="model-text-line"><b>${escapeHtml(name)}</b> ${note ? `<i>${ModelText.linked(note)}</i> ` : ""}`
+    const { unseen } = ModelText;
+    return `<div class="model-text-line"><b>${escapeHtml(name)}</b>${note ? ` ${unseen("(")}<i>${ModelText.linked(note)}</i>${unseen("):")} ` : `${unseen(":")} `}`
       + `${command ? ModelText.plateHtml(command.text, name, at, short) + ModelText.marked(command.after) : ModelText.marked(value)}</div>`;
   }
 

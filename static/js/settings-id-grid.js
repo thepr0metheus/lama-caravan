@@ -8,6 +8,7 @@ import { SettingsTile } from "./engine-tile.js";
 import { lang as pageLang, t } from "./i18n.js";
 import { runnerRegistry } from "./llama-edit.js";
 import { ModelFits, ModelFitsReading } from "./model-fits.js";
+import { OwnLine } from "./own-line.js";
 import { RunnerOffer } from "./runner-offer.js";
 import { StageParts } from "./stage-parts.js";
 import { escapeHtml } from "./utils.js";
@@ -42,12 +43,14 @@ export class SettingsIdGrid {
     return this.box;
   }
 
-  /** Whether a build may be put on engine ID `row`: an ID with an engine the registry has, else `why` in words. No ID is refused for the build's
+  /** Whether a build may be put on engine ID `row`: a registered engine or a ready line of its own, else `why` in words. No ID is refused for the build's
    *  model file (the owner's variant Б): the marks order the grid, and the engine says at its start, in the build's log, what it cannot read.
    *  `ownModel`: its engine takes no file of the library (RunnerOffer: its own weights, an engine of its own) — no refusal, the tile says it. */
   static offer(row) {
     if (!row?.engine) return { ok: false, why: t("bvIdNoEngine") };
-    const runner = runnerRegistry().find((one) => one.id === row.engine);
+    const line = OwnLine.of(row);
+    if (line && !line.starts) return { ok: false, why: line.why() };
+    const runner = runnerRegistry().find((one) => one.id === row.engine) || line?.row();
     return runner ? { ok: true, why: "", ownModel: !RunnerOffer.offered(runner) } : { ok: false, why: t("bvIdNoRunner", { engine: row.engine }) };
   }
 

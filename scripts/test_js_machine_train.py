@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 PROBE = r'''
 import "./_js_globals.mjs";
+(await import("../static/js/state.js")).setState({ runners: [] });
 const en = (await import("../static/js/i18n/en.js")).default;
 const say = (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (_, n) => (vars[n] === undefined ? `{${n}}` : vars[n]));
 globalThis.__stubReturns = { "i18n.t": say, "i18n.errorWords": (e) => (e?.key && en[e.key] ? say(e.key, e.params || {}) : String(e?.error || "")) };
@@ -655,8 +656,8 @@ for(const state of ["starting","running","leaving"]){
     const target=new LaunchTarget({launch:()=>launch,config,same:async(host,config,values,engineId)=>{
       assert.deepEqual({config,values,engineId},{config:plan.train.config,values:plan.train.values,engineId:"E1"});
       return {cellId:reuse};
-    },map:()=>({planQuestion:()=>"start",sameQuestion:()=>"reuse",fit:()=>({})}),notify:assert.fail,
-    seen:()=>({phase:"stopped"}),build:async()=>PlannedBuild.onFields({wrong:true})});
+    },map:()=>({cells:new Map([[reuse,{modelWord:"one"}]]),planQuestion:()=>"start",sameQuestion:()=>"reuse",fit:()=>({})}),notify:assert.fail,
+    seen:()=>({phase:"stopped",slotConfig:{MODEL_FILE:"one"}}),build:async()=>PlannedBuild.onFields({wrong:true})});
     const request=await target.of(plan);
     const start=new MachinePlanStart({phase:async()=>"running",save:async body=>{writes.push(body);return {cellId:"c87654321"}},act:async()=>true});
     const saved=plan.snapshot();

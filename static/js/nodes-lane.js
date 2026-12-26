@@ -144,7 +144,7 @@ export class NodesLane {
       // because it opens a phrase; harmless where a script has no case.
       const _roleWord = HostWords.nodeRoleWord(n);
       const _groupName = HostWords.nodeGroupName(n);
-      // A machine's place in the operator's order (server-order.js) — Routing's Servers panel reads
+      // A machine's place in the operator's order (server-order.js) — Routing's Models column reads
       // it — and the controls that move it lead its head.
       const orderKey = ServerOrder.key("node", n.id);
       if (machinePage) {

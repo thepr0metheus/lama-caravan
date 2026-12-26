@@ -1,6 +1,6 @@
 //! `agent-proxies.json`, read and changed. A change is one step in the file's writers' turn (`ProxyStore::change`): the document read,
 //! changed and written at once, so that no change made beside it is written over (issue #107). It goes through one door: a built-in
-//! client kept, the cloud fallback worked out again, the routers re-derived from the routes; the store protects the graph.
+//! client kept, the cloud fallback worked out again, the routers re-derived from the routes.
 
 use super::client_ids::{ClientIds, FormerPorts};
 use super::dsl::RouterDsl;
@@ -16,7 +16,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod checks;
 pub use checks::KeyAudit;
-pub use checks::PortInputs;
 pub use checks::ProxyRevisions;
 
 mod outputs;
@@ -62,7 +61,7 @@ impl<'app> ProxiesConfig<'app> {
     /// takes what it leaves past this door — unless it changed nothing, or the file holds that text already (`ProxyStore::change`). What
     /// `edit` needs of the fleet or of another document is read before the change.
     pub fn change<R>(&self, edit: impl FnOnce(&mut Value) -> Result<R, AppError>) -> Result<R, AppError> {
-        self.app.proxies.change(self, &self.app.stamp(), edit)
+        self.app.proxies.change(self, edit)
     }
 
     /// The same, and `then` is told in the same turn once the file holds the document (`ProxyStore::change_then`).
@@ -71,7 +70,7 @@ impl<'app> ProxiesConfig<'app> {
         edit: impl FnOnce(&mut Value) -> Result<R, AppError>,
         then: impl FnOnce(&R),
     ) -> Result<R, AppError> {
-        self.app.proxies.change_then(self, &self.app.stamp(), edit, then)
+        self.app.proxies.change_then(self, edit, then)
     }
 
     /// The same change, made on the document as it reads normalised (`load_from`), which is what the file then takes: where a writer of
@@ -206,7 +205,7 @@ impl ProxyDoor for ProxiesConfig<'_> {
         }
         if payload.get("routers").is_some() || Coerce::truthy(payload.get("routes")) {
             let mut routes = payload.get("routes").and_then(Value::as_array).cloned();
-            // A router that does not read leaves the routers as they came: the write's safety net is the store's, and it may not refuse.
+            // A router that does not read leaves the routers as they came: older outputs need the startup repairs first.
             if let Ok(routers) = Self::normalize_routers(payload.get("routers"), routes.as_mut())
                 && let Value::Object(fields) = payload
             {

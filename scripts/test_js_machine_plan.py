@@ -59,6 +59,7 @@ def check(cond, msg):
 
 PROBE = r'''
 import "./_js_globals.mjs";
+(await import("../static/js/state.js")).setState({ runners: [] });
 import { readFileSync } from "node:fs";
 const en = (await import("../static/js/i18n/en.js")).default;
 globalThis.__stubReturns = { "i18n.t": (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (_, n) => (vars[n] === undefined ? `{${n}}` : vars[n])), "i18n.errorWords": (error) => String(error?.message || error) };
@@ -769,22 +770,32 @@ const keeps = (s) => s.cellId === "c22009";
     // #750: somebody — an agent, another tab — saves the assembly while its plan is asked about, and once more while a neighbour is stopped for it. Each reading of the
     // board is a row of its own. Its Start keeps their record and lays the place over it; with no record sure under it nothing is stopped, saved or started.
     const { SavedTarget } = await import("../static/js/launch-target.js");
-    const started = async ({ asked = () => {}, stopping = () => {}, unread = false }) => {
+    const { MachineMap } = await import("../static/js/machine-head.js");
+    const started = async ({ beforeDraw = () => {}, building = () => {}, asked = () => {}, stopping = () => {}, unread = false }) => {
       const log = [], presses = [], plan = new P.MachinePlan();
       const board = { id: "box", servers: [server({ "u-window": "16384" }), { cellId: "c22007" }] };
       const save = (values, more = {}) => { board.servers[0] = { ...server(values), ...more }; };
-      const target = new SavedTarget({ build: async (one, cell) => PlannedBuild.of({ server: one, row, catalog, cell }), notify: (words) => log.push(["said", words]),
-        map: () => ({ node: board, cells: new Map([["c22020", {}]]), serverOf: (id) => board.servers.find((one) => one.cellId === id) || null, planQuestion: () => "go?" }),
-        read: async () => { log.push(["read"]); if (unread) throw new Error("no answer"); } });
+      // The name belongs to the last drawing. A new board can arrive before the next drawing (#772).
+      const cells = new Map([["c22020", { fullName: "Maker / Model", modelWord: "m.gguf" }], ["c22007", { fullName: "Neighbour" }]]);
+      beforeDraw(save);
+      const target = new SavedTarget({ build: async (one, cell) => { building(save); return PlannedBuild.of({ server: one, row, catalog, cell }); }, notify: (words) => log.push(["said", words]),
+        map: () => new MachineMap(board, { cells, plan }),
+        read: async () => {
+          log.push(["read"]);
+          if (unread) throw new Error("no answer");
+          const file = board.servers.find(one => one.cellId === "c22020")?.slotConfig.MODEL_FILE;
+          if (file !== "m.gguf") cells.set("c22020", { fullName: file, modelWord: file });
+        }, file: one => one.slotConfig.MODEL_FILE });
       new P.MachinePlanStart({ phase: async (id) => (id === "c22007" ? "stopped" : "starting"), pause: async () => {}, now: () => 0,
         save: async (body) => { log.push(["save", body.config.CTX_SIZE, body.config.DEVICE, body.values, body.cacheModels]); return { ok: true }; },
         act: async (id, action) => { log.push([action, id]); if (action === "stop") stopping(save, board); return true; } })
         .bind({ addEventListener: (type, fn) => presses.push(fn) }, { plan, target: (one) => target.of(one), notify: (words) => log.push(["said", words]),
           confirm: async (question) => { log.push(["ask", question]); asked(save, board); return true; } });
-      plan.set("c22020", { how: "plan", fields: { DEVICE: "CUDA1" } }, { evict: ["c22007"] });
+      plan.set("c22020", { how: "plan", fields: { DEVICE: "CUDA1" } }, { target: "1", evict: ["c22007"] });
       await Promise.all(presses.map((fn) => fn({ target: { closest: (sel) => (sel === "[data-machine-plan-start]" ? {} : null) }, preventDefault() {} })));
       return { log, on: plan.on, busy: plan.busy };
     };
+    const other = { slotConfig: { RUNNER: "llama-server", MODEL_FILE: "other.gguf", CTX_SIZE: "8192" } };
     out.savedSince = {
       nobody: await started({}),
       asked: await started({ asked: (save) => save({ "u-window": "32768" }, { cacheModels: true }) }),
@@ -792,6 +803,11 @@ const keeps = (s) => s.cellId === "c22009";
       onFields: await started({ asked: (save) => save(null) }),
       gone: await started({ asked: (save, board) => { board.servers.shift(); } }),
       unread: await started({ unread: true }),
+      // #772: what they saved is another model. The operator agreed to the one the question named.
+      building: await started({ building: (save) => save({ "u-window": "16384" }, other) }),
+      beforeDraw: await started({ beforeDraw: (save) => save({ "u-window": "16384" }, other) }),
+      otherAsked: await started({ asked: (save) => save({ "u-window": "16384" }, other) }),
+      otherStopping: await started({ stopping: (save) => save({ "u-window": "16384" }, other) }),
     };
   }
   {
@@ -813,7 +829,8 @@ const keeps = (s) => s.cellId === "c22009";
     const said = (values) => JSON.stringify(Object.entries(values || {}).sort());
     // `unread`: the page could not read the aliases and has none kept (AliasCatalogReader.PAGE.data null): the builder's LaunchConfig
     // hands the build no aliases and no values (launch-config.js), whatever the engine ID starts from.
-    const run = async (copies, { unread = false } = {}) => {
+    // `saved`: what somebody saves into the kept copy while the neighbour is stopped for the launch; `lost`: the board cannot be read by then.
+    const run = async (copies, { unread = false, saved = null, lost = false } = {}) => {
       const log = [];
       const copy = (values) => copies.find((one) => said(one.values) === said(values))?.cellId ?? null;
       const plan = new P.MachinePlan();
@@ -825,9 +842,10 @@ const keeps = (s) => s.cellId === "c22009";
         config: async () => ({ config, cacheModels: false, values,
           build: PlannedBuild.made({ config, values, aliases: unread ? null : new BuildAliasValues(catalog, "E1"), row, cell: "M" }) }),
         same: async (hostId, asked, values) => { log.push(["same", values]); return { cellId: copy(values) }; },
-        map: () => ({ node: {}, launch: {}, planQuestion: () => "make it?", sameQuestion: () => "start the kept one?" }),
-        seen: (id) => copies.map((one) => ({ cellId: one.cellId, phase: "stopped", engineId: "E1", slotConfig: config, slotValues: one.values }))
+        map: () => ({ node: {}, launch: {}, cells: new Map([["c22030", { modelWord: "m.gguf" }]]), planQuestion: () => "make it?", sameQuestion: () => "start the kept one?" }),
+        seen: (id) => copies.map((one) => ({ cellId: one.cellId, phase: "stopped", engineId: "E1", slotConfig: one.config || config, slotValues: one.values }))
           .find((one) => one.cellId === id) || null,
+        read: async () => { log.push(["read"]); if (lost) throw new Error("no answer"); },
         notify: (words) => log.push(["said", words]),
         build: (server, id) => PlannedBuild.of({ server, row, catalog, cell: id }) }).of(plan);
       if (!target) return { done: null, log, intact: JSON.stringify(plan.snapshot()) === before };
@@ -837,13 +855,19 @@ const keeps = (s) => s.cellId === "c22009";
           if (!body.cellId && copy(body.values)) throw new Error(`409: ${copy(body.values)} is this assembly already`);
           return { ok: true, cellId: body.cellId || "c3f9a02b1" };
         },
-        act: async (id, a) => { log.push([a, String(id)]); return true; },
+        act: async (id, a) => { log.push([a, String(id)]); if (a === "stop" && saved) copies = saved(copies); return true; },
         phase: async (id) => { log.push(["phase", String(id)]); return id === "c22007" ? "stopped" : "starting"; }, pause: async () => {}, now: () => 0 });
       try { return { done: await start.run({ plan, ...target }), log }; } catch (err) { return { done: String(err.message), log }; }
     };
+    const onCard = [{ cellId: "c22030", values: { "u-window": "8192", "u-main": "1" } }];
     out.copyOnCard = {
-      kept: await run([{ cellId: "c22030", values: { "u-window": "8192", "u-main": "1" } }]),
+      kept: await run(onCard),
       none: await run([]),
+      // #772: the launch is written into the kept copy as the question knew it, never over what somebody saved there while the neighbour was leaving.
+      otherModel: await run(onCard, { saved: ([copy]) => [{ ...copy, config: { ...config, MODEL_FILE: "other.gguf" } }] }),
+      otherWindow: await run(onCard, { saved: ([copy]) => [{ ...copy, values: { ...copy.values, "u-window": "65536" } }] }),
+      gone: await run(onCard, { saved: () => [] }),
+      lost: await run(onCard, { lost: true }),
       // The reader's Important 3 on !1149: a new build while the aliases are not read is refused as a kept one is (PlannedBuild.of),
       // before the question, a stop, a save or a start.
       unread: await run([], { unread: true }),
@@ -878,7 +902,7 @@ const keeps = (s) => s.cellId === "c22009";
           log.push(["same", engine ?? null]);
           return { cellId: engine === kept.engineId && JSON.stringify(said) === JSON.stringify(kept.slotValues) ? kept.cellId : null };
         },
-        map: () => ({ node: {}, launch: {}, planQuestion: () => "make it?", sameQuestion: () => "start the kept one?" }),
+        map: () => ({ node: {}, launch: {}, cells: new Map([["c22030", { modelWord: "m.gguf" }]]), planQuestion: () => "make it?", sameQuestion: () => "start the kept one?" }),
         seen: (id) => (id === kept.cellId ? kept : null),
         notify: (said) => log.push(["said", said]),
         build: (server, id) => PlannedBuild.of({ server, row, catalog, cell: id }) }).of(plan);
@@ -1526,7 +1550,7 @@ def section_start(got):
           f"сохранено и не запущено (получено {refused})")
     since = got["savedSince"]
     ends = lambda window, cache=False: [["save", "8192", "CUDA1", {"u-window": window}, cache], ["start", "c22020"]]  # noqa: E731
-    begins, quiet = [["ask", "go?"], ["read"]], {"on": False, "busy": False}
+    begins, quiet = [["ask", "Stop Neighbour and start Maker / Model on GPU 1?"], ["read"]], {"on": False, "busy": False}
     check(since["nobody"] == {"log": [*begins, ["stop", "c22007"], ["read"], *ends("16384")], **quiet},
           f"#750: старт по плану читает доску после согласия оператора и после остановки соседа (получено {since['nobody']})")
     check(since["asked"] == {"log": [*begins, ["stop", "c22007"], ["read"], *ends("32768", True)], **quiet},
@@ -1541,13 +1565,29 @@ def section_start(got):
           f"#750, negative: сборки на доске больше нет — сказано, ничего не остановлено и не сохранено (получено {since['gone']})")
     check(since["unread"] == {"log": [*begins, ["said", "no answer"]], "on": True, "busy": False},
           f"#750, negative: доска не прочитана — сказано, ничего не остановлено и не сохранено, план цел (получено {since['unread']})")
+    changed = ["said", since["gone"]["log"][2][1]]
+    check(since["building"] == {"log": [changed], "on": True, "busy": False},
+          f"#772: the file changed while reading aliases. No question or actions ({since['building']})")
+    check(since["beforeDraw"] == {"log": [changed], "on": True, "busy": False},
+          f"#772: the name on screen belongs to another file. No question, stop, save or start ({since['beforeDraw']})")
+    check(since["otherAsked"] == {"log": [*begins, changed], "on": True, "busy": False},
+          f"#772: пока оператора спрашивали о модели m.gguf, другой сохранил в сборку other.gguf. Страница говорит, что сборка изменилась. "
+          f"Сосед не остановлен, ничего не сохранено и не запущено, план на месте (получено {since['otherAsked']})")
+    check(since["otherStopping"] == {"log": [*begins, ["stop", "c22007"], ["read"], changed], "on": True, "busy": False},
+          f"#772: другую модель сохранили, пока останавливали соседа: сказано, ничего не сохранено и не запущено (получено {since['otherStopping']})")
     copy = got["copyOnCard"]
     final = {"u-window": "8192", "u-main": "1"}
-    check(copy["kept"]["done"] is True and copy["kept"]["log"] == [["same", final], ["stop", "c22007"], ["phase", "c22007"],
-                                                                   ["save", "c22030", final], ["start", "c22030"], ["phase", "c22030"]],
+    left = [["same", final], ["stop", "c22007"], ["phase", "c22007"], ["read"]]
+    check(copy["kept"]["done"] is True and copy["kept"]["log"] == [*left, ["save", "c22030", final], ["start", "c22030"], ["phase", "c22030"]],
           f"Ревью, Important 1: копию спрашивают по сборке, которую шлёт сохранение, — роли плана уже в значениях. Копия на карте 1 из "
           f"двух названа, план запускает её; negative: вопрос без роли карты не находил копию, сосед стоял зря, сохранение получало 409 "
           f"(получено {copy['kept']})")
+    for name, what in {"otherModel": "другую модель", "otherWindow": "другое окно", "gone": "удалил эту сборку"}.items():
+        check(copy[name]["done"] is False and copy[name]["log"] == [*left, changed],
+              f"#772: старт берёт сборку, которая на машине уже есть. Пока останавливали соседа, другой человек сохранил или сделал: {what}. "
+              f"Чужая правка цела, старт сказал о ней и не начался (получено {copy[name]})")
+    check(copy["lost"]["done"] is False and copy["lost"]["log"] == [*left, ["said", "no answer"]],
+          f"#772, negative: доска не прочитана — сказано, ничего не сохранено и не запущено (получено {copy['lost']})")
     check(copy["unread"]["done"] is None and copy["unread"]["log"] == [["said", copy["unreadWords"]]]
           and copy["unreadWords"].startswith("The aliases could not be read") and copy["unread"]["intact"] is True,
           "Ревью, Important 3: алиасы не прочитаны и кэша нет — новой сборке отказ, как сохранённой (PlannedBuild.of): ни вопроса о копии, "

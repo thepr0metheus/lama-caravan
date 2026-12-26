@@ -39,7 +39,7 @@ from _node import find_node, node_search_paths, probe_args  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 STUBS = ("topology-render,topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,"
-         "onboarding,topology-dnd,canvas,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
+         "onboarding,topology-dnd,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
 
 PROBE = r'''
 import "./_js_globals.mjs";

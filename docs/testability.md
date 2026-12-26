@@ -1739,9 +1739,6 @@ themselves.
 - `route-wait`
 
 **routing**
-- `routing-cable`
-- `routing-cables`
-- `routing-canvas`
 - `routing-consumer-key`
 - `routing-entry`
 - `routing-entry-copy`
@@ -1749,21 +1746,6 @@ themselves.
 - `routing-entry-port`
 - `routing-entry-setup`
 - `routing-entry-why`
-- `routing-fit`
-- `routing-input-wait`
-- `routing-model-queue`
-- `routing-model-queue-toggle`
-- `routing-node`
-- `routing-onerror-same`
-- `routing-out-state`
-- `routing-palette-add`
-- `routing-queue-setting`
-- `routing-queue-settings`
-- `routing-queue-settings-toggle`
-- `routing-quiet-cells`
-- `routing-save-status`
-- `routing-unassigned`
-- `routing-unclaimed`
 
 **run**
 - `run-strip`
@@ -2263,9 +2245,8 @@ as `getByRole('region', { name })` and a keyboard user can jump between them:
 | `/` | Pools, Machines, Clients | the section's own `<h2>` |
 | `/system` | Caravan, Scouts, Models' disk, Card driver, People and sign-ins, Agents, Settings file | the row's own `<h2>` |
 | `/models` | Model files; the side column's `navigation` landmarks Model stores and List filters | their own string (no heading exists) |
-| `/routing` | Routing graph | its own string |
 
-Eight of the eleven are named by `aria-labelledby` pointing at the heading a
+On `/` and `/system`, the regions are named by `aria-labelledby` pointing at the heading a
 sighted user already reads, so the name follows the interface language — under
 `?lang=ru` the region is `Пулы`, not `Pools`. Locate by
 role+name only when the language is pinned; otherwise the `data-t` hook is

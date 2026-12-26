@@ -354,4 +354,4 @@ PINS += INSTALL_PINS
 
 if __name__ == "__main__":
     sys.exit(run("js scout-add", ".probe_js_scout_add.tmp.mjs", PREAMBLE, PINS,
-                 stubs="topology-render,canvas,topology-dnd,topology-modals,cables,routers,cloud,dialogs"))
+                 stubs="topology-render,topology-dnd,topology-modals,cables,routers,cloud,dialogs"))

@@ -50,7 +50,7 @@ impl<'app> PoolDesk<'app> {
             if !CloudPools::legacy(data) {
                 return Ok(None);
             }
-            let mut refs = CloudModelRefs::new(&self.proxies().load()?);
+            let refs = CloudModelRefs::new(&self.proxies().load()?);
             let blocks: Vec<Value> = Coerce::list(data.get("blocks"));
             let id_of = |block: &Value| Coerce::str_of(block.get("id"));
             let keep: BTreeSet<String> = blocks

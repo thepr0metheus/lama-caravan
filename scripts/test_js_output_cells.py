@@ -3,9 +3,7 @@
 
 What a Servers row says of what stands behind it (2026-10-04, after a look at the live Routing): its
 state, in words and never guessed — 24 of 30 rows were stopped and drew the same grey "idle" dot as
-the 6 that ran; its name as the model is named; what it does; and which stopped models nothing leads
-to, so the panel can fold them. The cables into a model that is not serving read the same state
-(canvas.js).
+the 6 that ran.
 
 Since 2026-11-07 (Papyrus caravan-scout-port-lease, step 3) a cell is no output of its own: it holds a
 port only while it runs, and a request reaches it through its machine's model (`mm:`), of which it is a
@@ -32,7 +30,7 @@ from _js_pins import emit  # noqa: E402
 from _contract import Contract  # noqa: E402
 
 STUBS = ("topology-render,topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,"
-         "onboarding,topology-dnd,canvas,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
+         "onboarding,topology-dnd,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
@@ -55,8 +53,8 @@ const MM = (model, hostId = "b", extra = {}) => ({ id: `mm:${model}`, upstreamTy
 const ENG = (kind, hostId = "b", extra = {}) => ({ id: `eng:${kind}`, upstreamType: "engine", hostId, engine: kind, upstreamHost: "10.0.0.9", upstreamPort: 11434, ...extra });
 // A copy of a model as its scout says it: its cell by name, the port it leased while it runs, none while it stands.
 const COPY = (id, port = null, state = port ? "running" : "stopped") => ({ id, port, state, slots: null, busy: null });
-const cells = (nodes, router = {}) => { st.setTopology({ server: { ip: "10.0.0.5" }, nodes, proxies: [], routers: [] });
-  return new OutputCells(st.topology, router); };
+const cells = (nodes) => { st.setTopology({ server: { ip: "10.0.0.5" }, nodes, proxies: [], routers: [] });
+  return new OutputCells(st.topology); };
 const reset = () => { st.setState({ config: {}, runners: [] }); st.setTopology({ nodes: [], proxies: [], routers: [] }); };
 const out = {};
 """
@@ -149,29 +147,6 @@ PINS = [
      '["stopped","en",[],1]',
      "строка говорит слово скаута о модели, а не о ячейке за ней: копия работает, скаут сказал о модели «stopped» — строка stopped; "
      "имя — модели; работы — со слов выхода; negative: ячейка-копия (moonshine) не одалживает строке ни своей фразы, ни значков"),
-    # ── what is reached ──
-    ("reached_outputs",
-     '',
-     '(() => { const c = cells([], { rules: { default: "cb:x", audioOutput: "mm:ear", embeddingsOutput: "mm:emb", failover: ["mm:f"],'
-     ' schedule: [{ output: "mm:s" }], bySource: [{ output: "eng:o" }] },'
-     ' graph: { edges: [{ to: "out:mm:g" }, { to: "rule:q" }, { to: "out:cb:y" }] } });'
-     ' return [[...c.reached()].sort(), [...cells([], {}).reached()]]; })()',
-     '[["cb:x","cb:y","eng:o","mm:ear","mm:emb","mm:f","mm:g","mm:s"],[]]',
-     "к выходу ведёт: канат (ребро out:), выход по умолчанию, выходы аудио и эмбеддингов, старые списки правил; ребро к "
-     "узлу правила — не выход; negative: пустая Маршрутизация — ничего"),
-    # ── the quiet fold ──
-    ("split_folds_stopped_models_nothing_leads_to",
-     '',
-     '(() => { const models = [{ id: "a", state: "running" }, { id: "b", state: "stopped" }, { id: "c", state: "stopped" },'
-     ' { id: "d", state: "stopped" }, { id: "e", state: "failed" }]; const router = { graph: { edges: [{ to: "out:mm:b" }] } };'
-     ' const ids = (r) => [r.shown.map((o) => o.id), r.quiet.map((o) => o.id)];'
-     ' const outs = ["a", "b", "c", "d", "e", "f"].map((x) => MM(x));'
-     ' const both = ids(cells([BOX([], { entryModels: models })], router).split(outs));'
-     ' const one = ids(cells([BOX([], { entryModels: models.filter((x) => x.id !== "d") })], router).split(outs.filter((o) => o.upstreamModel !== "d")));'
-     ' return [both, one]; })()',
-     '[[["mm:a","mm:b","mm:e","mm:f"],["mm:c","mm:d"]],[["mm:a","mm:b","mm:c","mm:e","mm:f"],[]]]',
-     "сворачиваются остановленные модели, к которым ничего не ведёт, — когда их две и больше; остановленная с канатом, "
-     "отказавшая и неизвестная остаются на виду; negative: одна такая — не сворачивается (строка вместо строки ничего не экономит)"),
     # ── a model of a machine's entry (1.3.506) ──
     ("machine_model_from_its_machine",
      '',

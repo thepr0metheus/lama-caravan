@@ -1,4 +1,4 @@
-// The model behind each local row of Routing's Servers panel and of its Models column, and what the row says of it
+// The model behind each local row of Routing's Models column, and what the row says of it
 // (2026-10-04: the operator's points 2, 6 and 7 after a look at the live Routing).
 //
 // A row said only the traffic: one grey dot, "idle", for a cell that serves and for one that is not running at all — 24 of the
@@ -22,9 +22,8 @@ export class OutputCells {
   // The word a row says beside its name (i18n keys). A running row says none — its dot speaks.
   static WORDS = { stopped: "stopped", starting: "starting", stopping: "rtCellStopping", failed: "failed", unknown: "unknown" };
 
-  constructor(topology, router = {}) {
+  constructor(topology) {
     this.nodes = topology?.nodes || [];
-    this.router = router || {};
   }
 
   // The queue a local output's requests stand in, as the proxy names it on each request
@@ -101,30 +100,5 @@ export class OutputCells {
   // The same, as marks.
   marks(out) {
     return this.jobs(out).map((job) => JOB_MARKS[job] || "").join("");
-  }
-
-  // The outputs something of this router leads to: a cable, the default, the fleet-wide audio
-  // and embeddings outputs and the older rule lists. A stopped model among them stays in sight —
-  // it is where requests go.
-  reached() {
-    const rules = this.router.rules || {};
-    const named = [rules.default, rules.audioOutput, rules.embeddingsOutput, ...(rules.failover || []),
-      ...(rules.schedule || []).map((r) => r?.output), ...(rules.bySource || []).map((r) => r?.output)];
-    const ids = new Set(named.filter((id) => id).map(String));
-    for (const e of (this.router.graph?.edges || [])) {
-      const to = String(e?.to || "");
-      if (to.startsWith("out:")) ids.add(to.slice(4));
-    }
-    return ids;
-  }
-
-  // One machine's rows for its group: the ones kept in sight, and the stopped models nothing leads
-  // to, folded under one row while there are two or more of them — a row that hides one row
-  // saves nothing. The order of each part is the order given.
-  split(outs) {
-    const reached = this.reached();
-    const quiet = outs.filter((o) => this.state(o) === "stopped" && !reached.has(String(o.id)));
-    if (quiet.length < 2) return { shown: outs, quiet: [] };
-    return { shown: outs.filter((o) => !quiet.includes(o)), quiet };
   }
 }

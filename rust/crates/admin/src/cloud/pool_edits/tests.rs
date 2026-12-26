@@ -3,6 +3,7 @@ use super::*;
 use crate::common::stale_copy::StaleCopy;
 use crate::fleet::machine_models::MachineOutputs;
 use crate::fleet::machine_rows::MachineRows;
+use crate::proxies::config::ProxiesConfig;
 use crate::tests::{TestApp, TestFolder, put_down};
 use std::collections::BTreeMap;
 use std::os::unix::fs::MetadataExt;
@@ -205,7 +206,7 @@ fn look(app: &crate::app::App) -> (BTreeMap<String, Vec<u8>>, u64) {
     (held.collect(), std::fs::metadata(path).unwrap().ino())
 }
 
-/// The one router, whose requests go to pool `id`.
+/// A previous release named this pool in a router rule.
 fn lead_to(app: &crate::app::App, id: &str) {
     let outputs: Vec<Value> = ["std", "eco"].map(|id| ProxiesConfig::pool_output(&pool_named(app, id))).into();
     let router = json!({"id": "router:default", "name": "Default", "outputs": outputs, "rules": {"default": format!("cb:{id}")}});
@@ -270,7 +271,7 @@ fn a_refused_edit_leaves_both_files_to_the_byte() {
     let desk = PoolDesk::of(&app);
     let new_model = json!({"accountId": "key", "model": "never-added"});
     let pool = |said: Value| desk.save_pool(&said, None);
-    let refusals: [Refused<'_>; 7] = [
+    let refusals: [Refused<'_>; 6] = [
         ("a pool named Eco exists", &|| pool(json!({"id": "std", "name": "Eco"}))),
         // The row's new model is put into Routing's column before the window is looked at.
         ("contextLength must be", &|| {
@@ -280,7 +281,6 @@ fn a_refused_edit_leaves_both_files_to_the_byte() {
         ("pool std has no row r9", &|| desk.connect_row("std", "r9", Some(&new_model), None, None)),
         ("pool std has no step r9", &|| desk.remove_step("std", "r9", None)),
         ("the pools changed", &|| desk.order(Some(&json!(["std"])), None).map(|ids| json!(ids))),
-        ("lead to it in Routing", &|| desk.delete("eco", None)),
     ];
     let files = || (look(&app), std::fs::read(app.proxies.path()).unwrap());
     let before = files();
@@ -289,10 +289,28 @@ fn a_refused_edit_leaves_both_files_to_the_byte() {
         assert!(refusal.message.contains(words), "{words}: {}", refusal.message);
         assert!(files() == before, "{words}: a refusal wrote something");
     }
-    let done = desk.delete("eco", Some(&json!({"moveTo": "std"}))).unwrap();
-    assert_eq!((&done["moved"], &done["onto"]), (&json!(1), &json!("std")), "negative: with an answer the pool goes");
+    let done = desk.delete("eco").unwrap();
+    assert_eq!(done, json!({"deleted":"eco", "unclosed":0}));
     let left = files();
     assert!(left.0.0 != before.0.0 && left.1 != before.1, "negative: and both files say so");
+}
+
+#[test]
+fn a_deleted_pool_leaves_the_clients_deny_lists_and_the_other_pool_stays() {
+    let folder = TestFolder::new("pools-deny");
+    let app = two_pools(&folder);
+    lead_to(&app, "eco");
+    let clients = crate::cloud::consumers::ConsumerDesk::of(&app);
+    for (name, deny) in [("Blue", json!(["pool:eco", "pool:std"])), ("Grey", json!(["pool:eco"]))] {
+        let client = clients.create(Some(&json!(name)), "").unwrap();
+        clients.set_deny(client["routeId"].as_str().unwrap(), Some(&deny)).unwrap();
+    }
+    let desk = PoolDesk::of(&app);
+    let done = desk.delete("eco").unwrap();
+    let stored = desk.proxies().load().unwrap();
+    assert_eq!(stored["routes"][0]["deny"], json!(["pool:std"]));
+    assert_eq!(stored["routes"][1]["deny"], json!([]));
+    assert_eq!(done["unclosed"], 2);
 }
 
 #[test]
@@ -303,7 +321,7 @@ fn no_edit_waits_for_the_proxy_s_start_after_a_delete() {
     std::thread::scope(|scope| {
         // While it is held no proxy starts: a delete that asked for the proxy waits there, as it would for a slow start.
         Services::of(&app).held_for_hand_over(|_, _| {
-            scope.spawn(|| PoolDesk::of(&app).delete("eco", None).unwrap());
+            scope.spawn(|| PoolDesk::of(&app).delete("eco").unwrap());
             scope.spawn(|| {
                 let start = Instant::now();
                 while PoolDesk::ids_of(&CloudData::of(&app).load()).contains("eco") && start.elapsed() < Duration::from_secs(20) {
@@ -319,28 +337,16 @@ fn no_edit_waits_for_the_proxy_s_start_after_a_delete() {
 }
 
 #[test]
-fn of_two_pools_deleted_at_once_each_onto_the_other_one_stays_with_the_cables() {
+fn two_pools_with_old_rules_can_be_deleted_together() {
     let folder = TestFolder::new("pools-two-deletes");
     let app = two_pools(&folder);
-    let document = held(&app);
-    for round in 0..40 {
-        put_down(&app.paths.cloud_providers_file, &document);
-        lead_to(&app, "eco");
-        let gate = std::sync::Barrier::new(2);
-        let away = |id: &str, onto: &str| {
-            gate.wait();
-            PoolDesk::of(&app).delete(id, Some(&json!({"moveTo": onto})))
-        };
-        let gone = std::thread::scope(|scope| {
-            let hands = [("std", "eco"), ("eco", "std")].map(|(id, onto)| scope.spawn(move || away(id, onto)));
-            hands.map(|hand| hand.join().unwrap())
-        });
-        let left = PoolDesk::ids_of(&CloudData::of(&app).load());
-        assert_eq!((gone.iter().filter(|said| said.is_ok()).count(), left.len()), (1, 1), "round {round}: {gone:?}");
-        let leads = ProxiesConfig::of(&app).load().unwrap()["routers"][0]["rules"]["default"].clone();
-        let stays = left.iter().next().unwrap();
-        assert_eq!(leads, json!(format!("cb:{stays}")), "round {round}: the requests go to the pool that stays");
-    }
+    lead_to(&app, "eco");
+    std::thread::scope(|scope| {
+        for id in ["std", "eco"] {
+            scope.spawn(|| PoolDesk::of(&app).delete(id).unwrap());
+        }
+    });
+    assert!(PoolDesk::ids_of(&CloudData::of(&app).load()).is_empty());
 }
 
 // What a page was shown (issue #762): a save made from an older pool or order than the stored one is refused, and says so.
@@ -405,7 +411,7 @@ fn an_edit_made_from_an_older_pool_is_refused_and_writes_nothing_and_one_made_ag
     desk.save_pool(&json!({"id": "std", "name": "Std 3"}), None).unwrap();
     // A pool that is gone: a page takes the board without it, a script is told there is none.
     let seen = shown(&app, "eco");
-    desk.delete("eco", None).unwrap();
+    desk.delete("eco").unwrap();
     let gone = |seen: Option<&Value>| desk.save_pool(&json!({"id": "eco", "name": "Eco 3"}), seen).unwrap_err();
     assert!(StaleCopy::is(&gone(Some(&seen))));
     assert_eq!((gone(None).status, gone(None).message), (404, "unknown pool: eco".to_string()));

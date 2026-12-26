@@ -107,6 +107,15 @@ def problems(sheets):
     for part, flex in ((".launch-quant", None), (".launch-quant-chart", "1 1 0")):
         if step(part).get("min-width") != "0" or step(part).get("flex") != flex:
             bad.append(f"{part} is held at the row's own width and overflows the stage, so the row could never scroll")
+    label = step(".launch-quant-line > span")
+    if label.get("color") != "var(--ui-text-dim)" or any(label.get(key, "transparent") != "transparent" for key in ("background", "background-color")):
+        bad.append("the memory label must stay dim with the bars visible behind it")
+    _, cards = CssRules.split(sheets["launch-quant.css"], "container")
+    phone = "\n".join(text for query, text in cards if query == "stage-card (max-width: 560px)")
+    if declared(phone, ".launch-quant-legend[data-t-state]").get("flex-basis") != "100%" or any(
+        ".launch-quant-legend" in CssRules.subject(sel) and decl.get("display") == "none" for sel, decl in CssRules.rules(phone)
+    ):
+        bad.append("the size legend must keep a visible row on a phone")
     viewport = step(".launch-quant-viewport")
     if viewport.get("overflow-x") != "auto" or viewport.get("min-width") != "0":
         bad.append("the row does not scroll sideways within its room: .launch-quant-viewport overflow-x/min-width")
@@ -169,6 +178,10 @@ def main():
         again = dict(sheets, **{sheet: sheets[sheet].replace(find, replace, 1)})
         return any(phrase in line for line in problems(again))
 
+    check(named("launch-quant.css", ".launch-quant-line > span {", ".launch-quant-line > span { background: red;", "memory label"),
+          "negative: an opaque memory label hides the bars")
+    check(named("launch-quant.css", ".launch-quant-legend[data-t-state] { order: 1;", ".launch-quant-legend[data-t-state] { display: none;", "size legend"),
+          "negative: the phone loses the size legend")
     check(named("machine.css", ".machine-quant-chip.is-top { --quant-tone: var(--ui-band-top); }",
                 ".machine-quant-chip.is-top { --quant-tone: var(--ui-good); }", "colours a band by itself"),
           "negative: the chip takes a band's colour for itself again, as before — named")

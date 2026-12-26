@@ -9,7 +9,7 @@
 // имена читаются из настоящего файла, а тела — пустые функции с меткой __stub.
 // Заглушке можно задать поведение: globalThis.__stubReturns["dialogs.appConfirm"] = async () => true —
 // так снимок проходит подтверждение, которое в браузере ждёт клика.
-// Не-функциональному экспорту можно задать значение: globalThis.__stubValues["canvas.SCHEDULE_WEEKDAYS"] = [...]
+// Не-функциональному экспорту можно задать значение: globalThis.__stubValues["topology-modals.topologyPriorityOrder"] = [...]
 // — задаётся ДО импорта модуля под снимком, заглушка читает его при оценке; потом
 // значение живой привязки меняется через globalThis.__stubSetters["мод.имя"](v).
 //
@@ -58,13 +58,12 @@ export async function load(url, context, next) {
     const body = names.map((n) => {
       const key = base + "." + n;
       const kw = ASYNC.has(key) ? "async " : "";
-      // Не-функциональный экспорт соседа (массив дней недели, Map-кэш) можно задать
-      // значением: globalThis.__stubValues["canvas.SCHEDULE_WEEKDAYS"] = [...] ДО импорта
+      // Не-функциональный экспорт соседа (порядок приоритетов, Map-кэш) можно задать
+      // значением: globalThis.__stubValues["topology-modals.topologyPriorityOrder"] = [...] ДО импорта
       // модуля под снимком — заглушка читает его при своей оценке. Иначе экспорт —
       // функция, и `.indexOf` на ней был бы артефактом харнесса, не поведением.
       // Значение — ЖИВАЯ привязка (`let`) с сеттером в globalThis.__stubSetters[key]:
-      // модуль под снимком видит смену значения между пинами (activeView,
-      // topologyPointerDrag), как видел бы смену переменной настоящего соседа.
+      // модуль под снимком видит смену значения между пинами (activeView), как видел бы смену переменной настоящего соседа.
       return `export let ${n} = (() => { const key = ${JSON.stringify(key)}; if (globalThis.__stubValues && Object.prototype.hasOwnProperty.call(globalThis.__stubValues, key)) return globalThis.__stubValues[key]; const f = ${kw}(...a) => (globalThis.__stubReturns && typeof globalThis.__stubReturns[key] === "function") ? globalThis.__stubReturns[key](...a) : undefined; f.__stub = key; return f; })();
 (globalThis.__stubSetters ||= {})[${JSON.stringify(key)}] = (v) => { ${n} = v; };`;
     }).join("\n");

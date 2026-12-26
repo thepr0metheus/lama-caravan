@@ -10,11 +10,11 @@ use serde_json::{Map, Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-/// What a port's question is answered from. A proxy route that names a router reads its default output: the old graph of rules is drawn nowhere since 1.3.486, and no route of the live caravan reaches it.
+/// The address shown for a legacy port on the board.
 pub struct PortQuestion;
 
 impl PortQuestion {
-    /// Where a question to the port goes: the route itself for a cloud one, else its router's default output laid over it.
+    /// Where a question to the port goes: the route itself for a cloud one, else its router's first output laid over it.
     pub fn answer(route: &Value, config: &Value) -> Value {
         let mut resolved = route.clone();
         if Coerce::text(route.get("upstreamType")) == "cloud" {
@@ -32,9 +32,7 @@ impl PortQuestion {
             return resolved;
         };
         let outputs = Coerce::list(router.get("outputs"));
-        let default_id = Coerce::text(router.get("rules").and_then(|rules| rules.get("default")));
-        let found = outputs.iter().find(|out| Coerce::str_of(out.get("id")) == default_id).or_else(|| outputs.first());
-        let Some(out) = found else {
+        let Some(out) = outputs.first() else {
             Coerce::put(&mut resolved, "unrouted", json!("no output"));
             return resolved;
         };
@@ -224,10 +222,10 @@ mod tests {
     }
 
     #[test]
-    fn a_router_lays_its_default_output_over_the_route() {
+    fn a_router_ignores_the_old_default() {
         let config = json!({"routers": [{"id": "r", "rules": {"default": "b"}, "outputs": [{"id": "a", "upstreamType": "llama"}, {"id": "b", "upstreamType": "engine", "upstreamHost": "h", "upstreamPort": 5}]}]});
         let resolved = PortQuestion::answer(&json!({"routerId": "r"}), &config);
-        assert_eq!(resolved["upstreamType"], "engine");
-        assert_eq!(resolved["routedOutputId"], "b");
+        assert_eq!(resolved["upstreamType"], "llama");
+        assert_eq!(resolved["routedOutputId"], "a");
     }
 }

@@ -76,6 +76,8 @@ const DOTTED = "Zeta-GGUF/acme/Q4/zeta-2.5.Q4.gguf", SECOND = "Zeta-GGUF/beta/Q4
 const found = (entries, key) => QuantRow.find(entries, key)?.key ?? null;
 out.found = {
   came: found(row([card(FOLDER)], {}), "hf:acme/Zeta-GGUF:zeta-ud-q4_k_xl"), cameInParts: found(row([card(PARTED)], {}), "hf:acme/Zeta-GGUF:zeta-q6_k"), cameDotted: found(row([card(DOTTED)], {}), "hf:acme/Zeta-GGUF:zeta-2.5.q4"),
+  neither: found(row([card(LIB), card(SECOND)], {}), "hf:gamma/Zeta-GGUF:zeta-q4_k_m"),
+  twoAuthors: found(row([card(LIB), card(SECOND)], {}), "hf:beta/Zeta-GGUF:zeta-q4_k_m"),
   fromAnother: found(row([card(SECOND)], {}), "hf:acme/Zeta-GGUF:zeta-q4_k_m"), went: found(row([], TOLD), FOLDER), wentDotted: found(row([], TOLD), DOTTED),
   itself: [LIB, SECOND].map((path) => found(row([card(LIB), card(SECOND)], {}), path)), still: found(row([], TOLD), "hf:acme/Zeta-GGUF:zeta-q8_0"),
   none: ["", null, "hf:acme/Zeta-GGUF:zeta-q2_k", "Zeta-GGUF/acme/Q2_K/Zeta-Q2_K.gguf"].map((key) => found(row([card(LIB)], TOLD), key)),
@@ -105,7 +107,10 @@ out.headlessNone = [QuantRow.headless(null, "Zeta-GGUF"), QuantRow.headless(rows
     const row = new QuantRow({ ask: async () => { if (!files) throw new Error("no answer"); return { ok: true, files }; } });
     row.ensure(["acme/Zeta-GGUF"]);
     await flush();
-    return row.copied({ ...line, ...over }, { cells, copies, ...drawn }, (server) => server.runs).map((one) => [one.file, one.gb, one.lack.state]);
+    const builds = row.copied({ ...line, ...over }, { cells, copies, ...drawn }, (server) => server.runs);
+    if (!out.formats) out.formats = builds.map((build) => ["gguf", "safetensors"].map((format) =>
+      QuantRow.card(build, { ownLine: true, weightFormats: [format] }, false).ok));
+    return builds.map((one) => [one.file, one.gb, one.lack.state]);
   };
   out.copied = { answered: await said(hub), refused: await said(null), noBuilds: await said(hub, { launches: [] }), noCopies: await said(hub, { launches: [] }, { copies: [] }), untold: await said(hub, { launches: [] }, { copies: undefined }),
                  noModel: new QuantRow().copied(null, { cells: new Map(), copies }, () => "") };
@@ -114,6 +119,9 @@ out.headlessNone = [QuantRow.headless(null, "Zeta-GGUF"), QuantRow.headless(rows
 // ── what tells two files apart ──
 out.apart = [["Zeta-26B-A4B-it-NVFP4", "Zeta-31B-it-NVFP4"], ["Zeta-Preview-Q4_K_M", "Zeta-Preview-AD-Q4_K_M"], ["zeta-B8", "Zeta-DVQ-B8"], ["Zeta-Q4", "Zeta-Q4"], ["Zeta-a-Q4", "Zeta-b-Q4", "Zeta-c-d-Q4"], ["Zeta-Q4"]]
   .map((titles) => QuantFile.apart(titles));
+out.sameFolder = row([card(LIB), card("Zeta-GGUF/beta/Q4_K_M/Zeta-UD-Q4_K_M.gguf")], {}).map((one) => [one.name, one.twin]);
+out.prefixed = row([card("Zeta-GGUF/acme/Q4_K_M/Zeta-26B-A4B-UD-Q4_K_M.gguf")],
+  { "acme/Zeta-GGUF": [file("Zeta-31B-UD-Q4_K_M.gguf", "UD-Q4_K_M")] }).map((one) => [one.name, one.twin]);
 out.twins = row([card("Zeta-GGUF/acme/NVFP4/Zeta-26B-A4B-NVFP4.basalt"), card("Zeta-GGUF/acme/NVFP4/Zeta-31B-NVFP4.basalt"), card(LIB)], {}).map((one) => [one.name, one.twin]);
 // Two authors' files of one name are told apart by the authors: nothing else differs.
 out.twinAuthors = row([card(LIB), card("Zeta-GGUF/beta/Q4_K_M/Zeta-Q4_K_M.gguf")], {}).map((one) => [one.name, one.twin]);
@@ -190,7 +198,7 @@ class Row:
     def found(self):
         lib = "Zeta-GGUF/{}/Zeta-Q4_K_M.gguf".format
         assert self.got["found"] == {"came": "Zeta-GGUF/acme/Q4_K_XL/Zeta-UD-Q4_K_XL.gguf", "cameInParts": "Zeta-GGUF/acme/Q6_K/Zeta-Q6_K-00001-of-00002.gguf", "cameDotted": "Zeta-GGUF/acme/Q4/zeta-2.5.Q4.gguf",
-                                     "fromAnother": lib("beta/Q4_K_M"), "went": "hf:acme/Zeta-GGUF:zeta-ud-q4_k_xl", "wentDotted": "hf:acme/Zeta-GGUF:zeta-2.5.q4",
+                                     "neither": None, "twoAuthors": lib("beta/Q4_K_M"), "fromAnother": lib("beta/Q4_K_M"), "went": "hf:acme/Zeta-GGUF:zeta-ud-q4_k_xl", "wentDotted": "hf:acme/Zeta-GGUF:zeta-2.5.q4",
                                      "itself": [lib("acme/Q4_K_M"), lib("beta/Q4_K_M")], "still": "hf:acme/Zeta-GGUF:zeta-q8_0", "none": [None] * 4}, self.got["found"]
 
     def apart(self):
@@ -208,12 +216,15 @@ class Row:
         """A copy of the machine's own stands beside the library's files, once a file whatever its parts; what is not known to be a file of the model is not
         said to be one. Its size is the hub's, for the library has none."""
         run, copy, parted = "Zeta-GGUF/acme/Q3_K_L/Zeta-Q3_K_L.gguf", "Zeta-GGUF/acme/Q8_0/Zeta-Q8_0.gguf", "Zeta-GGUF/acme/Q6_K/Zeta-Q6_K-00001-of-00002.gguf"
+        assert self.got["formats"] == [[True, False]] * 3, self.got["formats"]
         assert self.got["copied"] == {"answered": [[run, None, "cached"], [copy, 8, "cached"], [parted, 6, "cached"]], "refused": [[run, None, "cached"]],
                                       "noBuilds": [[copy, 8, "cached"], [parted, 6, "cached"]], "noCopies": [], "untold": [], "noModel": []}, self.got["copied"]
 
     def words(self):
         """What tells the files of one quant apart; a file whose name is the shared words alone has nothing over it."""
         assert self.got["apart"] == [["26B-A4B", "31B"], ["", "AD"], ["", "DVQ"], ["", ""], ["a", "b", "c-d"], [""]], self.got["apart"]
+        assert self.got["sameFolder"] == [["Q4_K_M", ""], ["Q4_K_M", "UD"]], self.got["sameFolder"]
+        assert self.got["prefixed"] == [["Q4_K_M", "26B-A4B"], ["UD-Q4_K_M", "31B"]], self.got["prefixed"]
         assert self.got["twins"] == [["NVFP4", "26B-A4B"], ["NVFP4", "31B"], ["Q4_K_M", ""]], self.got["twins"]
         assert self.got["twinAuthors"] == [["Q4_K_M", "acme"], ["Q4_K_M", "beta"]], self.got["twinAuthors"]
 

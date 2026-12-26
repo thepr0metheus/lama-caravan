@@ -3,6 +3,7 @@
 use super::*;
 use crate::fleet::engine_moves::EngineMoves;
 use crate::fleet::on_demand::OnDemandGroups;
+use crate::proxies::routing_retired::RoutingRetired;
 use crate::store::auth::AuthStore;
 use net::Base64Std;
 use plumbing::Log;
@@ -101,6 +102,7 @@ impl<'app> SettingsBundle<'app> {
             }
         }
         if name == Self::PROXIES {
+            RoutingRetired::retire(&mut incoming);
             let held = current.get("routes").and_then(Value::as_array);
             for route in incoming.get_mut("routes").and_then(Value::as_array_mut).into_iter().flatten() {
                 if route.get("apiKey").and_then(Value::as_str) != Some(Self::REDACTED) {

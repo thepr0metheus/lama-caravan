@@ -27,7 +27,7 @@ from _js_pins import emit  # noqa: E402
 
 # The module's own neighbours (dialogs, the board's render) and the heavy modules the
 # i18n chain would pull in through form.js (the canvas wires a MutationObserver at import).
-STUBS = ("dialogs,topology-render,polling,remote-cells,topology-dnd,canvas,charts,cables,history,favorites,"
+STUBS = ("dialogs,topology-render,polling,remote-cells,topology-dnd,charts,cables,history,favorites,"
          "config-locator,onboarding,onboarding-tours,dialog-llamas,models-page,system-page,memory,"
          "command-preview,llama-edit,topology-nodes,topology-modals,topology-activity,topology-proxies,routers,cloud")
 

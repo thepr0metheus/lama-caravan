@@ -1,3 +1,4 @@
+import { InPlace } from "./in-place.js";
 import { HeldControl } from "./held-control.js";
 import { t } from "./i18n.js";
 import { Icon } from "./ui-parts.js";
@@ -72,7 +73,9 @@ export class SettingsBar {
    *  buttons stays there, or in the bar's place: the next Tab goes on from beside the buttons (#750). */
   static paint(doc, slot, html) {
     const held = HeldControl.in(doc);
-    slot.innerHTML = html;
+    // A reply can land between pointerdown and click. Preserve the button under the hand.
+    if (html && slot.firstElementChild) InPlace.write(slot.firstElementChild, html);
+    else slot.innerHTML = html;
     if (held?.bar) held.back(doc);
     SettingsBar.keep(doc);
   }

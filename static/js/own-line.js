@@ -15,6 +15,11 @@ export class OwnLine {
     return said && typeof said === "object" && !Array.isArray(said) ? new OwnLine(idRow, said) : null;
   }
 
+  /** Ordinary and planned starts obey the current row, never the outcome of a past attempt. */
+  static refusalOf(server) {
+    return OwnLine.of(server)?.why() || "";
+  }
+
   /** The line's row (`row`) of engine ID `number` of engine `engine` in the page's aliases `data`; null where that ID has no line of its
    *  own, or the aliases are not read. */
   static rowOf(data, number, engine) {

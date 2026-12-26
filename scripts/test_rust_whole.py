@@ -798,8 +798,8 @@ class Whole:
         kept = lambda: (self.boards_cell() or {}).get("slotConfig")  # noqa: E731
         self.check.that(until(lambda: kept() == self.kept, 15), f"the cell's settings did not outlive the scout: {kept()} against {self.kept}")
         self.check.that((self.boards_cell() or {}).get("phase") in ("stopped", ""), f"the cell did not stand as it stood: {self.boards_cell()}")
-        # A router's default that named the machine's model waited (`dormantDefault`) while the machine was gone: it comes back once the
-        # new scout lists the model again — a beat brings it the cells, the next one its models — and a board read rewrites the outputs.
+        # A machine's model returns to the router outputs after the scout reports its cells, then its models.
+        # Reading the board synchronizes the outputs with that report.
         moved = lambda: [place for place in self.differences(self.documents_kept, self.documents()) if not place.startswith(".topology.machineSettings")]  # noqa: E731
         def settled():
             SlowClient(self.scout.port).post("/api/heartbeat", b"{}", {"X-Caravan-Token": self.scout.token()})

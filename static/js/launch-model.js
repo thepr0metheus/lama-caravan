@@ -12,10 +12,14 @@ export class LaunchModel {
     const field = row?.modelField;
     const fail = () => { throw new Error(t("launchModelBinding", { engine: row?.id || config.RUNNER })); };
     if (!field || row.sharedPicker === "ignored" || row.editorTab === false) return fail();
+    const word = LaunchModel.word(row, file);
+    if (!word) return fail();
+    return { ...config, RUNNER: row.id, [field]: word };
+  }
+
+  /** The model the save and the check of a matched copy must agree on. An unknown folder has no word. */
+  static word(row, file) {
     const table = ModelTable.of(row);
-    if (!table) return { ...config, RUNNER: row.id, [field]: file };
-    const entry = table.at(file);
-    if (!entry) return fail();
-    return { ...config, RUNNER: row.id, [field]: entry.word };
+    return table ? table.at(file)?.word : file;
   }
 }

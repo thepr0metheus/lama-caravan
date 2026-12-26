@@ -1,14 +1,11 @@
-//! Router and graph normalization. What goes into the proxy's document goes through here, on its way in and on its way out.
+//! Client and router normalization. What goes into the proxy's document goes through here, on its way in and on its way out.
 
-use super::queues::ModelQueues;
 use crate::common::entry::{ClientFields, ClientNameWord};
 use crate::common::misc::SharedQueuePolicy;
 use crate::common::model_kinds::ModelFacts;
 use rules::{AppError, Coerce, OnDemandMark, RouteId};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, BTreeSet};
-
-mod graph;
+use std::collections::BTreeMap;
 
 /// `str(value or "").strip()`, what this file reads most.
 struct Word;
@@ -29,10 +26,6 @@ pub struct RouterDsl;
 impl RouterDsl {
     /// The router every route falls to.
     pub const DEFAULT_ROUTER_ID: &'static str = "router:default";
-    const NODE_TYPES: [&'static str; 9] =
-        ["byModel", "schedule", "weighted", "roundRobin", "failover", "queue", "requestType", "requestSize", "onError"];
-    const WEEKDAYS: [&'static str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-
     fn bad_int(value: Option<&Value>) -> AppError {
         AppError::with_status(format!("invalid literal for int(): {}", Coerce::str_of(value)), 500)
     }
@@ -146,60 +139,10 @@ impl RouterDsl {
     pub fn router(router: &Value) -> Result<Value, AppError> {
         let raw_outputs = router.get("outputs").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
         let outputs = raw_outputs.iter().map(Self::output).collect::<Result<Vec<_>, _>>()?;
-        let out_ids: BTreeSet<String> = outputs.iter().map(|row| Coerce::text(row.get("id"))).collect();
         let router_id = Word::of(router.get("id"));
         let router_id = if router_id.is_empty() { Self::DEFAULT_ROUTER_ID.to_string() } else { router_id };
-        let empty = json!({});
-        let rules = router.get("rules").filter(|rules| rules.is_object()).unwrap_or(&empty);
-        let mut default_out = Word::of(rules.get("default"));
-        if !out_ids.contains(&default_out) {
-            default_out = outputs.first().map_or_else(String::new, |row| Coerce::text(row.get("id")));
-        }
-        let rows = |key: &str| rules.get(key).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-        let schedule: Vec<Value> = rows("schedule").iter().filter_map(|rule| Self::schedule_rule(rule, &out_ids)).collect();
-        let by_source: Vec<Value> = rows("bySource").iter().filter_map(|rule| Self::by_source_rule(rule, &out_ids)).collect();
-        let mut failover: Vec<String> = Vec::new();
-        for said in rows("failover") {
-            let id = Coerce::str_of(Some(said));
-            if out_ids.contains(&id) && !failover.contains(&id) {
-                failover.push(id);
-            }
-        }
-        let mut rule_out = Map::new();
-        rule_out.insert("default".to_string(), json!(default_out));
-        rule_out.insert("schedule".to_string(), json!(schedule));
-        rule_out.insert("bySource".to_string(), json!(by_source));
-        rule_out.insert("failover".to_string(), json!(failover));
-        for key in ["audioOutput", "embeddingsOutput"] {
-            let said = Coerce::text(rules.get(key));
-            if out_ids.contains(&said) {
-                rule_out.insert(key.to_string(), json!(said));
-            }
-        }
-        if !Word::of(rules.get("dormantDefault")).is_empty() {
-            rule_out.insert("dormantDefault".to_string(), json!(Coerce::text(rules.get("dormantDefault"))));
-        }
-        let graph = Self::graph(router.get("graph"), &out_ids);
         let name = Word::cut(router.get("name"), 80);
-        Ok(
-            json!({"id": router_id, "name": if name.is_empty() { "Default" } else { name.as_str() }, "outputs": outputs, "rules": rule_out, "graph": ModelQueues::new(graph, &outputs, &router_id).reconcile()?}),
-        )
-    }
-
-    /// A time-window rule.
-    fn schedule_rule(rule: &Value, out_ids: &BTreeSet<String>) -> Option<Value> {
-        rule.as_object()?;
-        let output = Word::of(rule.get("output"));
-        out_ids.contains(&output).then(|| json!({"days": Self::days(rule.get("days")), "from": Self::hhmm(rule.get("from"), "00:00"), "to": Self::hhmm(rule.get("to"), "23:59"), "output": output}))
-    }
-
-    /// A source-pin rule.
-    fn by_source_rule(rule: &Value, out_ids: &BTreeSet<String>) -> Option<Value> {
-        rule.as_object()?;
-        let output = Word::of(rule.get("output"));
-        let (proxy, client) = (Word::of(rule.get("proxyId")), Word::of(rule.get("clientId")));
-        (out_ids.contains(&output) && !(proxy.is_empty() && client.is_empty()))
-            .then(|| json!({"proxyId": proxy, "clientId": client, "output": output}))
+        Ok(json!({"id": router_id, "name": if name.is_empty() { "Default" } else { name.as_str() }, "outputs": outputs}))
     }
 
     /// One client's record, or a refusal. A client is known by its id and has no number: it comes in through the entry with its key
@@ -412,17 +355,12 @@ mod tests {
         let edges = json!([{"id": "e1", "from": "in:client-a", "to": "out:o1"}]);
         let none = RouterDsl::router(&json!({"id": "r", "rules": {"default": "o1"}, "graph": {"edges": edges}})).unwrap();
         assert_eq!(none["outputs"], json!([]), "issue #114: no output is made up for it, no «llama :8080»");
-        assert_eq!(none["rules"]["default"], json!(""), "and it falls to none");
-        assert_eq!(none["graph"]["edges"], json!([]), "a cable to an output it has not leads nowhere, and goes");
+        assert_eq!(none, json!({"id":"r","name":"Default","outputs":[]}));
         let machine =
             json!({"id": "mm:a", "upstreamType": "machine", "upstreamModel": "m", "upstreamHost": "h", "upstreamPort": 8092});
         let one = RouterDsl::router(&json!({"id": "r", "outputs": [machine], "graph": {"edges": edges}})).unwrap();
         let ids: Vec<String> = one["outputs"].as_array().unwrap().iter().map(|out| Coerce::text(out.get("id"))).collect();
-        assert_eq!(
-            (ids, one["rules"]["default"].clone()),
-            (vec!["mm:a".to_string()], json!("mm:a")),
-            "negative: a router with an output keeps it, and falls to it"
-        );
+        assert_eq!(ids, ["mm:a"]);
     }
 
     #[test]
@@ -475,12 +413,5 @@ mod tests {
         assert_eq!(policy.get("queueYieldSec"), Some(&json!(10)));
         assert_eq!(policy.get("preemptEnabled"), Some(&json!(false)));
         assert_eq!(policy.get("clientName"), Some(&json!("")));
-    }
-
-    #[test]
-    fn a_time_of_a_rule_is_clamped() {
-        assert_eq!(RouterDsl::hhmm(Some(&json!(" 25:70 ")), "00:00"), "23:59");
-        assert_eq!(RouterDsl::hhmm(Some(&json!("9:05")), "00:00"), "09:05");
-        assert_eq!(RouterDsl::hhmm(Some(&json!("x")), "01:00"), "01:00");
     }
 }

@@ -34,7 +34,7 @@ holds the clock, the machine's tools and the environment, and a test says each.
 | `fleet/` | The machines with a scout and their cells: `scout.rs`, `scout_pairing.rs`, `scout_poll.rs`, `scout_scan.rs`, `scout_bundle.rs`, `reports.rs` and `reports/`, `clients.rs`, `server_cells.rs` and `server_cells/`, `start.rs`, `launch.rs`, `launch_files.rs`, `cell_ops.rs`, `cell_outputs.rs`, `cell_answer.rs`, `cell_assets.rs`, `cell_talk.rs` and `cell_talk/`, `cell_doorway.rs`, `cell_live.rs`, `cell_page.rs`, `both_ways.rs`, `cell_words.rs`, `remote_cells.rs`, `llama_metrics.rs`, `llama_node.rs`, `machine_cells.rs`, `machine_models.rs`, `machine_rows.rs`, `machine_runs.rs`, `machine_scout.rs`, `controller_machine.rs`, `model_cache.rs` and `model_cache/`, `model_card.rs`, `on_demand.rs` and `on_demand/`, `engine_actions.rs`, `engine_cells.rs`, `engine_outputs.rs`, `gpu_driver.rs`, `host_power.rs`, `host_telemetry.rs`, `default_cells_retired.rs`, `listen_address_retired.rs`, `listening.rs`, `backups.rs`, `terminal.rs`. |
 | `models/` | What is on the disk and in the libraries, what the headers say, where models come from: `listing.rs`, `model_list.rs`, `headers.rs`, `gguf_header.rs`, `memory.rs`, `library_headers.rs`, `locator.rs`, `stores.rs` and `stores/`, `store_probe.rs` and `store_probe/`, `moves/`, `gc.rs`, `model_code.rs`, `folder.rs`, `checkpoints.rs`, `model_tables.rs` and `model_tables/`, `walk.rs`, `hf.rs` and `hf/`, `hub.rs`, `downloads.rs` and `downloads/`, `verify.rs` and `verify/`, `staging.rs`, `watch.rs`, `notes.rs`. |
 | `cloud/` | The cloud accounts, their pools and clients: `data.rs`, `presets.rs`, `oauth.rs` and `oauth/`, `api.rs`, `call.rs`, `catalog.rs`, `subscription.rs`, `reports.rs`, `pricing.rs`, `spend.rs`, `usage_stats.rs`, `upstream_errors.rs`, `resets.rs`, `pools.rs`, `pool_edits.rs` and `pool_edits/`, `pool_state.rs`, `pool_ports.rs`, `refs.rs`, `consumers.rs`, `entry_move.rs`, `misses.rs`, `board_providers.rs`. |
-| `proxies/` | The proxy's document and the proxy itself: `config.rs` and `config/`, `dsl.rs` and `dsl/`, `output_refs.rs`, `queues.rs`, `queue_thresholds.rs`, `entry_settings.rs`, `as_consumer.rs`, `ops.rs`, `stats.rs` and `stats/`, `latency.rs`, `token_history.rs`, `service.rs` and `service/`. |
+| `proxies/` | The proxy's document and the proxy itself: `config.rs` and `config/`, `dsl.rs`, `routing_retired.rs`, `queue_thresholds.rs`, `entry_settings.rs`, `as_consumer.rs`, `ops.rs`, `stats.rs` and `stats/`, `latency.rs`, `token_history.rs`, `service.rs` and `service/`. |
 | `topology/` | The board's picture of the fleet: `mod.rs`, `nodes.rs`, `server.rs` and `server/`, `assignments.rs`, `board_proxy.rs`, `unread.rs` (the lists whose file does not read), `windows.rs`. |
 | `monitoring/` | The system monitor: `sampler.rs`, `machine.rs`, `activity.rs`, `incidents.rs`. |
 | `benchmarks/` | Model quality metadata (`mod.rs`, `quality.rs`, `tables.rs`) and public readings for nominations in `nominations.rs`, `naming.rs`, `refresh.rs`. |
@@ -226,7 +226,7 @@ refused with 400, never trimmed into a shorter one — and answers `{ok, order, 
 hand-edited document as the keys that are keys, once each; anything else there is no order at all.
 Reading writes nothing. GET /api/topology carries `layout` (`ServerOrder(section=…).layout()`, read
 from the same document as the rest of the answer); the board places its cards by it
-(static/js/server-order.js), and Routing's Servers panel follows.
+(static/js/server-order.js), and Routing's Models column follows.
 Owns: `topology.layout` in `admin.json`. Key functions: `ServerOrder.save`, `keys`, `revision`,
 `layout`; `SERVER_ORDER` is the route's instance (`POST /api/topology/server-order`).
 
@@ -1436,13 +1436,12 @@ colors; everything else is dropped. Produces either HTML spans or plain text of 
 Owns: —.
 Key functions: `terminal_frame_to_html`, `terminal_frame_to_text`.
 
-## `proxies/dsl.rs`, `proxies/dsl/graph.rs`
+## `proxies/dsl.rs` and `proxies/routing_retired.rs`
 
-Router/graph normalization — pure validation, no file I/O. The proxy decides by no graph since
-2026-11-02: the routes keep theirs, for the board and for a way back, and a client's pool's rows decide. Defines the default router
-(`router:default`) that always exists. A router with no outputs keeps none and falls to none (`rules.default` empty; issue #114):
-until then it was given a made-up one, `o1` «llama :8080» on `127.0.0.1:8080`, that nothing stood behind — the file held it,
-every save answered with it, and the proxy took it for a server of the controller's own and asked it for `/slots` every 10 s.
+`RouterDsl::router` validates the outputs and keeps just `id`, `name` and `outputs`. The default router
+is `router:default`. An empty list of outputs stays empty (#114).
+Previously the controller supplied a made-up output, `o1` «llama :8080» on `127.0.0.1:8080`, with no server behind it.
+The proxy treated it as a server of the controller and asked it for `/slots` every 10 s.
 `OutputPlaceholderRetired` (`proxies/output_placeholder_retired.rs`) takes it out of a file written before, at the start before the
 proxy starts (`startup.rs`, `proxy_migrations`), in the file's writers' turn; the board's card says the absence in words
 (`routerOutputsState`, routers.js). No address is made up either (issue #126): an output needs its id, one a request is sent to —
@@ -1453,20 +1452,11 @@ and says none. A client's record keeps no address (`RouterDsl::route`): a client
 (`proxies/made_up_addresses_retired.rs`) clears a file written before, beside the placeholder's step: a client's record loses the
 address it held and keeps everything else, a pool's output loses the address it never had, and an output the normalizer refuses
 leaves with its reason in the log.
-`normalize_router` validates outputs (llama or cloud; cloud outputs carry
-`accountId` and have unlimited concurrency), legacy rules (`default`, `schedule`, `bySource`,
-`failover` chain, fleet-wide `audioOutput`/`embeddingsOutput` short-circuits) and the optional
-n8n-style DAG (node types byModel / schedule / weighted / roundRobin / failover / queue /
-requestType; edges reference `in:<proxy>` / `rule:<node>` / `out:<output>`, an edge to an output of a kind
-it knows — `srv:`, `cb:`, `eng:`, `mm:` — kept even while that output is not there; no output is named `srv:<port>` since
-2026-11-07, and such an edge of before leads nowhere). Garbage in a graph is dropped, never
-raised — a malformed graph degrades to legacy rules. Router `inputs` are never trusted from disk;
-they are derived from the routes.
-Owns: `DEFAULT_ROUTER_ID`, `ROUTER_NODE_TYPES`.
-Key functions: `normalize_router`, `normalize_router_output`, `normalize_router_graph`,
-`normalize_schedule_rule`, `normalize_by_source_rule`, `normalize_agent_proxy_route`,
-`normalize_agent_proxy_policy`, `recompute_cloud_fallback_eligibility` (keeps ↑☁ flags consistent
-with graph connections).
+
+`RoutingRetired` removes obsolete router fields (`rules`, `graph` and derived `inputs`) from older client files.
+It runs before the proxy starts, in the same writer queue as other changes to this file. It leaves the outputs
+alone, logs the number of changed routers and skips the write on subsequent starts. An unreadable file
+is left in place. Settings import applies the same cleanup to the incoming document (#774).
 
 ## `fleet/engine_actions.rs`
 
@@ -2008,21 +1998,15 @@ or the board tick's save of the outputs wrote its copy over a router saved in th
 a change needs of the fleet or another document is read before its turn; a change asked inside another is
 refused, not left to wait for itself. A change that changes nothing, or whose text the file holds already,
 writes nothing and keeps no copy; a file that is there and does not read is refused, not written over. The
-door recomputes cloud-fallback eligibility, re-normalizes routers against the routes and keeps a built-in
-client; the store enforces graph protection — whenever the on-disk file has router-graph nodes it
-snapshots an autobackup (`agent-proxies.json.bak-graph-<stamp>`) before every write, and if the
-incoming payload would lose a non-empty graph it restores the old graph into the new payload. The
-newest 20 of those copies are kept (`ProxyStore.backups_kept`) and older ones are removed on the
-next write — there was no limit, and a copy per save left 13 678 of them beside the file (2026-09-20). Reads
-migrate the legacy pre-rename schema (`switchboards`/`sb:default` → routers) idempotently.
+controller normalizes the routers and clients, keeps the built-in clients and updates the cloud fallback marks.
+The startup cleanup and a settings import both use the file's writer queue.
 `sync_router_outputs` auto-derives every router's outputs: one per engine model the operator made an output, one
 `mm:<hash>` per model of each machine's entry (`MachineOutputs`), and one `cb:<pool id>` per pool
-(`pool_output`: a pool is in Routing for as long as it is; with a one-time migration from legacy
-`cloud:<accountId>` outputs), keeping `rules.default` pointed at a local output. A machine's model output
+(`pool_output`). If the cloud file has not been read yet, the existing pool outputs stay in place (#769). A machine’s model output
 carries what its model does (1.3.502, `ModelKind.cell_facts`, common/model_kinds.rs) from its copies' cells: its
 `jobs` by the record rule (`model_jobs.cell_jobs`, the twin of the board's `cellJobs`), a chat
 cell's `inputs` by llama.cpp's own `/props`, the `languages` and `maxAudioMs` it says on its health
-path, the `contextLength` it serves — each only when known, kept by `normalize_router_output`
+path, the `contextLength` it serves — each only when known, kept by `RouterDsl::output`
 through `ModelKind.clean_facts`. Until 2026-11-07 a cell that stood still carried `stopped: true` (`STANDING_PHASES`, 1.3.645) and a
 pool passed its row by; a cell is no output now, and a machine's model none of whose copies runs says so by its state. A read of the board shows the outputs
 as they follow the board and saves nothing (issue #85, `topology.RouterOutputs.shown`). They are saved
@@ -2033,47 +2017,13 @@ report that came during it (`scout_poll.Rerun`), so a cell its machine started b
 report; and by a tick once anything else they are made of has changed (`BoardWatch::pass`, #769). The proxy tells the entry's clients a model's kind from them, and
 counts a cell's window in its pool's; the topology build marks each pool with its `kind`
 (`annotate_pool_kinds`: jobs and a chat's inputs, `{"mixed": true}`, or None) for Routing.
-`save_agent_proxy_config` validates + dedupes routes by port, refuses a NEW port outside the proxy
-range the firewall lets in (`proxy_ports` in `paths.rs`, 400 before anything is written; a port
-already in the file keeps working) and writes. It never restarts the proxy: the proxy reads the
-file live, and a restart cut every request in flight. The caravan never
-runs ufw: the operator opens the range once (`check_firewall_untouched.py`). The allocators
-(`_next_agent_port`, `next_free_proxy_port`) stop at the range's ceiling with a 500 that names it. `set_routers` and the policy setters write the same way.
-`ProxyRevisions` names the version of `routes` and `routers` as stored (a digest per list, read
-by `topology_state` from the same reading it draws from, `proxyRevisions` in `/api/topology`).
-`save_agent_proxy_config(..., revision)` and `set_routers(..., revision)` check it in the same turn
-as the write and refuse a list built from an older version (`StaleCopy`, 409): a tab left open
-since the morning saved its copy over the afternoon's and put back a deleted port's cable on the
-NAS (2026-10-08). No version given — a script's save — passes; every writer, a background one too,
-takes the same turn (issue #107).
-Owns: `agent-proxies.json` and its `.bak-graph-*` autobackups; `DEFAULT_AGENT_PROXY_ROUTES`.
-Key functions: `read_agent_proxy_payload`, `write_agent_proxy_payload`, `load_agent_proxy_config`,
-`save_agent_proxy_config`, `normalize_routers` (default router always exists, orphan routes
-re-pointed — `""` stays deliberately unassigned, a client of the entry whose router is gone goes free, inputs derived; through `PortInputs` a graph keeps
-no cable and no wait budget of a port no route has, on every read and write and before the graph
-is normalised, so a model's queue does not count such a cable — the graph names a port by its
-number, and a stale page once wrote a deleted port's cable back for the next port of that number;
-an unassigned port keeps its cables, unassigning deletes nothing), `sync_router_outputs`,
-`set_agent_proxy_policy`, `set_agent_proxy_route_policy`
-(label/mode/priority/preemptible/upstream/routerId/threshold overrides), `set_routers`,
-`remap_router_output_refs` (a cell moved to another port) and `swap_router_output_refs` (two cells
-swapped ports, one pass) — both rewrite through `proxies/output_refs.rs`.
 
-## `proxies/output_refs.rs`
-
-`RouterOutputRefs` — every place a router names one of its outputs, in one table: the rules
-(`default`, the `dormantDefault` kept while its output is away, `audioOutput`, `embeddingsOutput`),
-the rule lists (`schedule`, `bySource`), `failover`, and graph edges whose end is `out:<output id>`.
-`rewrite(new_id_of)` changes them in place — an edge keeps its id, so the roles a queue or a 🛟
-backup node holds by edge id stay — and returns how many places changed; `rules_naming` and
-`edges_touching` read the same table, and `drop` removes every place naming an output (a pool
-deleted with its cables disconnected; the default goes too, and the router's save takes
-its first output). Remap, swap, the legacy cloud-output upgrade, the list of what
-points at a pool (`cloud/refs.rs`) and the move of a pool's cables all go through it: four
-copies of the list had drifted, and the legacy upgrade never looked at the reserve default, audio
-or embeddings.
-Owns: —.
-Key names: `RouterOutputRefs`.
+`POST /api/agent-proxies/config` uses `ProxiesConfig::save`. `ProxyRevisions` reports the version of the
+stored client list as `proxyRevisions.routes` in the topology. The controller checks a supplied revision
+in the same turn as the write. If another writer changed the list, the request gets 409 and the current
+topology. Older clients can omit the revision and can still send a `routers` list. Each router passes
+through `RouterDsl::router`, so an old copy cannot restore retired settings. The proxy reads the file
+without a restart.
 
 ## `cloud/data.rs`, `cloud/presets.rs`, `common/cloud_file.rs`, `common/cloud_sources.rs`
 
@@ -2111,7 +2061,7 @@ renames a model (`fleet/machine_rows.rs`, `fleet/cell_outputs.rs`), the rewrites
 by itself: of 1000 edits by two hands beside the machines' reports 57 were lost, and 41 of 510 reports. Everyone was answered «saved».
 
 - **Two turns, one order.** The pools' turn is the outer one, the clients' (`agent-proxies.json`) the inner one. A change that touches both files takes
-  the pools' first and the clients' inside it: a pool deleted with its cables, the one rewrite of old clients at the start. The other way round is refused
+  the pools' first and the clients' inside it: a pool deleted with its client exclusions, the one rewrite of old clients at the start. The other way round is refused
   with 500, not waited for: two threads that take the two in opposite orders would wait for each other for good. The refusal is `WritersTurn::take`'s, and
   no caller that holds the clients' turn asks for the pools'.
 - **In the turn there is no network and no program started.** A pool's delete starts the proxy after its turn. A machine's report waits for nothing but
@@ -2399,15 +2349,12 @@ version of the pool the page drew, `order` the order it drew (`### How the pools
 one window's level of one step, `stop` or `switch` (`LEVELS`; 0 lifts it; only a subscription's step
 takes one — elsewhere it would be a setting that does nothing). The switch is kept at or above the
 stop (`CloudPools.levels`): a stop raised past it takes it along. A subscription's new step starts with
-10% of each window as both (`UsageReserve.NEW_STEP`). `delete(pool, resolution)`: when cables
-or rules lead to it, `resolution` says where they go: `{moveTo}` another pool (`CloudModelRewire`) or
-`{cut: true}`; without one, 409. `remove_account` takes an account's steps out of every pool. `state()` is every pool as the board draws it: each
+10% of each window as both (`UsageReserve.NEW_STEP`). `delete(pool_id)` removes the pool and clears client exclusions for its id.
+`remove_account` takes an account's steps out of every pool. `state()` is every pool as the board draws it: each
 step with the levels its subscription has reached now — the proxy's last reading, judged by the rule
-the proxy enforces (`stopReached`, `switchReached`) — what holds it in Routing (`held`,
-`inUse`) and the levels' ceiling; `runtime()` is the proxy's word on each pool while the proxy is
+the proxy enforces (`stopReached`, `switchReached`) — the client references (`inUse`) and the levels' ceiling; `runtime()` is the proxy's word on each pool while the proxy is
 alive to say it, and `next` in it is which row of each takes the next request (`NextRow`, rust/crates/admin/src/cloud/next_row.rs, #754). `migrate()` rewrites a file of the old form once (stamped `pools-of-steps-2026-10`):
-a model block in Routing or pointed at becomes a pool with the block's id — so its `cb:<id>`
-cables and rules stay — its steps the members of the subscription pool it belonged to, or its
+an exposed model block or one a client still names becomes a pool with the block's id. Its rows are the members of the subscription pool it belonged to, or its
 one account, each with the block's model and the account's reserve as its levels; the other blocks
 were copies of a provider's list and go. `clone_test` keeps the legacy routing-test aliases.
 
@@ -2436,22 +2383,12 @@ Key names: `PoolDesk` (`create`, `add_step`, `add_row`, `connect_row`, `remove_s
 
 ## `cloud/refs.rs`
 
-`CloudModelRefs` — everything that points at a pool, from one snapshot of `agent-proxies.json`: an
-agent's own cloud route (`providerId`), ↑☁ fallbacks (`cloudFallbackProviderId`),
-graph cables with the queue's (admit/spill) and a 🛟 backup node's (main/backup) roles, and every rule
-including `dormantDefault`. `of(pool)` feeds the delete confirm (`GET /api/pools/refs`), `in_use(pool)`
-is what the board reads. `held(pool)` counts what would stop reaching it if it went — cables and the
-rules default, schedule, by source, failover, audio, embeddings; not a stashed `dormantDefault`, which
-waits for its output by design — and `cut(pool)` drops them all, in the routers of the snapshot,
-through `proxies/output_refs.rs`. The same preflight names the clients of the entry cabled to the pool
-(`EntryModels.callers`, the entry's own reading asked the other way round), and `PoolDesk.delete`
-takes their cable away (`uncabled`): pool ids come from their names, and a later pool of the same
-name would have opened to them unasked. `CloudModelRewire(cfg).move(from, to, output)` — a pool's deletion with
-`{moveTo}`: everything that pointed at one pool points at another, through `proxies/output_refs.rs` (edges keep
-their ids, so a queue's and a 🛟 backup's roles stay) plus the ↑☁ fallbacks; the other pool's router
-output goes into every router first, because saving a router drops a rule naming an output it lacks.
-Owns: —.
-Key names: `CloudModelRefs`, `CloudModelRewire`.
+`CloudModelRefs` reads direct references (`providerId`) and cloud fallbacks (`cloudFallbackProviderId`)
+from one snapshot of the client list. `GET /api/pools/refs` returns these as `refs.routes` and
+`refs.fallbacks`. Its separate `clients` list names the clients that can call the pool through the entry.
+The board uses those names in the delete confirmation. `POST /api/pools/delete` takes the pool id.
+`PoolDesk::delete` clears exclusions for that id before removing the pool, so a new pool with the same
+name starts with no inherited exclusions. Accounts stay connected.
 
 ## `cloud/pool_ports.rs`
 
@@ -2895,8 +2832,7 @@ carries the inventory of before (#422, `domain/before_inventory.rs`): `homesBefo
 machine (`ReportedHomes`, scout 2.71.0; `[]` for none, no field from a scout before), and `cellsWithoutVersion`, the assemblies saved for the
 machine whose start names no version of their package (`VersionlessCells`, `EngineUse::Before`), only where there is one. `topology_state`
 pulls it together and writes nothing (issue #85): it says a board is watched (`refresh_hosts`, `BoardWatch`),
-resolves each proxy's *actual*
-upstream through its router's default output (the route's own upstreamPort is a legacy placeholder),
+shows the address of the router's first non-cloud output when that output has a nonzero port (`BoardProxies`),
 shows the router outputs as they follow the available providers (`RouterOutputs.shown`; `RouterOutputs.sync`
 saves them once, via a fresh read-modify-write to avoid clobbering concurrent edits, from a write, a report,
 the start and the tick that follows changes), and returns servers, nodes, proxies, routers, policy,
@@ -3551,8 +3487,8 @@ tool to ask with), and `StoreProbe::CHILD_FLAG`, a look inside a store as a chil
 `Startup::run`: a data folder this process cannot write stops the start; then the proxy and its watchdog, the
 one-shot migrations (a step that fails says so and the rest go on; the last retires the models' default cells,
 `fleet/default_cells_retired.rs`), the built-in clients, the pools' rows of the machines, and the background threads: the first walk of the models folder, the board's first read over the
-journal, the monitor sampler loop (1s cadence), a one-shot bootstrap that recomputes cloud-fallback eligibility
-from current graph connections (writing `agent-proxies.json` only when something changed), the 6-hour threshold
+journal, the monitor sampler loop (1s cadence), a one-shot refresh of the clients' cloud fallback marks
+(writing `agent-proxies.json` only when something changed), the 6-hour threshold
 refresh loop, a minute's giving back of freed memory, the GPU driver's watch and the machines'
 power-off schedules (`HostPower::start_thread`); then moves of models left unfinished go on. Last the controller listens to the machines (`Listening::begin`, `fleet/listening.rs`: the
 journal of the assemblies' runs is told how long nobody did and is read, and every scout is asked for its report), and only then the release watch starts: a
@@ -3576,8 +3512,7 @@ Key names: `Program`, `Startup`.
   file + a rename); never write shared JSON files directly.
 - **Paths.** Every path and env-driven constant comes from `AdminPaths` (`paths.rs`), read once.
 - **File ownership.** The controller writes `agent-proxies.json` — always through
-  `ProxiesConfig::change`, one read-modify-write in the file's writers' turn (normalizes, protects the
-  router graph, fires the `.bak-graph` autobackup, writes nothing when the text did not change); a
+  the file's writer queue. `ProxiesConfig::change` normalizes the document and skips an unchanged write. A
   settings import replaces it in the same turn (`ProxyStore::replace`). It only *reads* `state/agent-proxy-state.json` and `logs/proxy-events/*.jsonl`; the
   proxy owns those. The credential document has one writer in both programs,
   `files::CredentialVault`.

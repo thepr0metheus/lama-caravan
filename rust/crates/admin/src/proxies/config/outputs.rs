@@ -22,8 +22,7 @@ impl<'app> ProxiesConfig<'app> {
     }
 
     /// Outputs are AUTO-derived from the available providers; whether anything changed. While nobody has read the `pools` they are those the routers
-    /// hold: out of an empty list the routers would lose them, and one whose default is a pool would get a machine's model for it, all of it saved in
-    /// the clients' file (issue #769).
+    /// hold. An unread file must not remove the pools from the clients’ file (issue #769).
     pub fn sync_router_outputs(
         routers: &mut [Value],
         pools: Option<&[Value]>,
@@ -33,38 +32,10 @@ impl<'app> ProxiesConfig<'app> {
         let cloud = pools.map_or_else(|| Self::pools_held(routers), |pools| pools.iter().map(Self::pool_output).collect());
         let raw = engine_outputs.iter().cloned().chain(machine_outputs.iter().cloned()).chain(cloud);
         let desired = raw.map(|row| RouterDsl::output(&row)).collect::<Result<Vec<_>, _>>()?;
-        let ids: BTreeSet<String> = desired.iter().map(|row| Coerce::text(row.get("id"))).collect();
         let mut changed = false;
         for router in routers.iter_mut().filter(|router| router.is_object()) {
             if router.get("outputs").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) != desired.as_slice() {
                 router["outputs"] = Value::Array(desired.clone());
-                changed = true;
-            }
-            let Value::Object(fields) = router else {
-                continue;
-            };
-            let rules = fields.entry("rules".to_string()).or_insert_with(|| json!({}));
-            let Value::Object(rules) = rules else {
-                continue;
-            };
-            let dormant = Coerce::text(rules.get("dormantDefault"));
-            if !dormant.is_empty() && ids.contains(&dormant) {
-                rules.insert("default".to_string(), json!(dormant));
-                rules.shift_remove("dormantDefault");
-                changed = true;
-            }
-            if !rules.get("default").and_then(Value::as_str).is_some_and(|said| ids.contains(said)) {
-                let old = Coerce::text(rules.get("default"));
-                if ["srv:", "cb:", "eng:", "mm:"].iter().any(|kind| old.starts_with(kind))
-                    && !Coerce::truthy(rules.get("dormantDefault"))
-                {
-                    rules.insert("dormantDefault".to_string(), json!(old));
-                }
-                let local = desired
-                    .iter()
-                    .find(|row| row.get("upstreamType").and_then(Value::as_str) != Some("cloud"))
-                    .or_else(|| desired.first());
-                rules.insert("default".to_string(), json!(local.map_or_else(String::new, |row| Coerce::text(row.get("id")))));
                 changed = true;
             }
         }
@@ -73,11 +44,9 @@ impl<'app> ProxiesConfig<'app> {
 
     /// The router list, kept consistent with the proxy routes.
     pub fn normalize_routers(raw: Option<&Value>, routes: Option<&mut Vec<Value>>) -> Result<Vec<Value>, AppError> {
-        let ports = routes.as_deref().map(|routes| PortInputs::new(routes));
         let mut by_id: Vec<(String, Value)> = Vec::new();
         for router in raw.and_then(Value::as_array).into_iter().flatten() {
-            let cut = ports.as_ref().map_or_else(|| router.clone(), |ports| ports.forget_absent(router));
-            let row = RouterDsl::router(&cut)?;
+            let row = RouterDsl::router(router)?;
             let id = Coerce::text(row.get("id"));
             if !by_id.iter().any(|(said, _)| *said == id) {
                 by_id.push((id, row));
@@ -88,8 +57,6 @@ impl<'app> ProxiesConfig<'app> {
             by_id.push((default_id.to_string(), RouterDsl::router(&json!({"id": default_id, "name": "Default"}))?));
         }
         let known: BTreeSet<String> = by_id.iter().map(|(id, _)| id.clone()).collect();
-        let empty: Vec<Value> = Vec::new();
-        let mut derived_routes = empty;
         if let Some(routes) = routes {
             for route in routes.iter_mut().filter(|route| route.is_object()) {
                 if route.get("kind").and_then(Value::as_str) == Some("consumer") {
@@ -102,26 +69,9 @@ impl<'app> ProxiesConfig<'app> {
                     route["routerId"] = json!(default_id);
                 }
             }
-            derived_routes.clone_from(routes);
         }
-        let derived = PortInputs::new(&derived_routes);
-        let mut first = Vec::with_capacity(by_id.len());
-        let mut rest = Vec::with_capacity(by_id.len());
-        for pair in by_id {
-            if pair.0 == default_id {
-                first.push(pair);
-            } else {
-                rest.push(pair);
-            }
-        }
-        first.extend(rest);
-        let mut ordered = Vec::with_capacity(first.len());
-        for (id, mut router) in first {
-            if let Value::Object(fields) = &mut router {
-                fields.insert("inputs".to_string(), json!(derived.of_router(&id)));
-            }
-            ordered.push(router);
-        }
+        by_id.sort_by_key(|(id, _)| id != default_id);
+        let ordered = by_id.into_iter().map(|(_, router)| router).collect();
         Ok(ordered)
     }
 }

@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Snapshot of static/js/topology-modals.js — the board's modals and their write paths.
 
-What's worth pinning by value here. The schedule grid: rules → [7][24] →
-rules (the first rule wins, a window crossing midnight, merging adjacent
-hours and days that share a window). Priorities: a level from its index, a
+Priorities: a level from its index, a
 shade from its level, ordering in the modal (by priority, then by port),
 writing only the CHANGED levels and zeroing out cleared ones. Queue:
 percentages from edits layered over policy, per-proxy overrides (null =
@@ -15,11 +13,6 @@ references. Logs: a row summary and parsed details.
 doesn't exist in that function — a ReferenceError after the save had already
 gone through; the snapshot pinned this as-is first, and the next commit
 fixed it and rewrote the pin.
-
-The module is real (scripts/_js_harness.mjs). The open-modal flags live in
-`topology-dnd` (a stub) — set via globalThis.__stubValues BEFORE import; the
-weekday constants come from `canvas` the same way, so `indexOf` runs on an
-array, not on a stub function.
 
 Run: python3 scripts/test_js_topology_modals.py
 """
@@ -34,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 
-STUBS = ("canvas,polling,topology-dnd,topology-render,dialogs,charts,cables,cloud,history,favorites,config-locator,"
+STUBS = ("polling,topology-dnd,topology-render,dialogs,charts,cables,cloud,history,favorites,config-locator,"
          "onboarding,onboarding-tours,usage-stats,dialog-llamas,models-page,system-page,memory,"
          "command-preview,llama-edit,remote-cells,topology-nodes")
 
@@ -48,10 +41,7 @@ st.setState({ config: {} });
 st.setTopology({ proxies: [], clients: [], routers: [], assignments: {} });
 // Флаги «модал открыт» — экспортные let соседа topology-dnd; заглушка получает их значением.
 globalThis.__stubValues = {
-  "canvas.SCHEDULE_WEEKDAYS": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
-  "canvas.SCHEDULE_DAY_LABELS": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
   "topology-dnd.topologyLlamaDetailOpen": true, "topology-dnd.topologyGpuModalOpen": true,
-  "topology-dnd.topologyScheduleRouterId": "router:sched", "topology-dnd.topologySchedulePaintOutput": "", "topology-dnd.topologyScheduleGrid": null,
 };
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/topology-modals.js").href);
 const toastEl = () => ({ textContent: "", classList: { add() {}, remove() {} } });
@@ -63,21 +53,15 @@ const PROXIES = () => [
   { id: "ctl:proxy:23005", label: "plain", upstreamHost: "127.0.0.1", upstreamPort: 22005, cloudFallbackProviderId: "cb:terra" },
   { id: "ctl:proxy:23007", label: "cloudy", upstreamType: "cloud", providerId: "cb:terra" },
 ];
-const ROUTER = () => ({ id: "router:sched", name: "sched", outputs: [{ id: "srv:22001", label: "a" }, { id: "cb:terra", label: "☁ terra" }],
-  rules: { default: "srv:22001", schedule: [{ days: ["mon", "tue"], from: "09:00", to: "17:59", output: "cb:terra" }] } });
-const TOPO = (extra = {}) => ({ proxies: PROXIES(), clients: [{ id: "box-a", name: "Box A", agents: [{ id: "hotel", name: "Hotel" }] }], routers: [ROUTER()], assignments: {}, proxyPolicy: { cloudFallbackPct: 20, priorityPreemptPct: 50, queueAbortPct: 85, preemptGraceSec: 20 }, ...extra });
+const TOPO = (extra = {}) => ({ proxies: PROXIES(), clients: [{ id: "box-a", name: "Box A", agents: [{ id: "hotel", name: "Hotel" }] }], routers: [], assignments: {}, proxyPolicy: { cloudFallbackPct: 20, priorityPreemptPct: 50, queueAbortPct: 85, preemptGraceSec: 20 }, ...extra });
 const reset = () => {
   st.setState({ config: {} }); st.setTopology(TOPO()); st.ui.latestSystemMonitor = null;
   m.closeQueuePriorityModal(); m.closePriorityModal(); m.closeRawConfigViewer();
+  globalThis.__stubReturns = { "polling.formatTps": (v) => `${v} t/s`, "dialogs.appPrompt": async () => null };
   globalThis.__fields = { toast: toastEl() };
   globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = {};
-  globalThis.__stubReturns = { "canvas.scheduleOutputColor": (r, id) => (id ? "#123456" : ""), "polling.formatTps": (v) => `${v} t/s`, "dialogs.appPrompt": async () => null,
-    // An output's caption names its cell (output-cells.js), found by its machine through
-    // topology-nodes, stubbed here: no machine of the fleet is known, so a caption keeps its label.
-    "topology-nodes.machineAt": (a) => ({ key: String(a), name: String(a), address: String(a) }) };
 };
 reset();
-const G = (spec) => { const g = Array.from({ length: 7 }, () => Array(24).fill("")); for (const [d, from, to, out] of spec) for (let h = from; h <= to; h++) g[d][h] = out; return g; };
 const out = {};
 """
 
@@ -87,43 +71,6 @@ PINS = [
      "оттенок: 1 → 220, 10 → 22; мусор и выход за края — зажаты"),
     ("level_by_index", '', '[m.priorityLevelForIndex(0), m.priorityLevelForIndex(9), m.priorityLevelForIndex(12)]', '[10,1,1]', "уровень: первый в списке — 10, десятый — 1, дальше — 1"),
     ("fmt_sec", '', '[m._fmtSec(0), m._fmtSec(59), m._fmtSec(60), m._fmtSec(90), m._fmtSec(undefined)]', '["0s","59s","1m","1m 30s","0s"]', "секунды: 0s / 59s / 1m / 1m 30s; пусто — 0s"),
-    # ── schedule: rules → grid ──
-    ("rules_to_grid_window", '',
-     '(g => [g[0][8], g[0][9], g[0][17], g[0][18], g[1][9], g[2][9]])(m.scheduleRulesToGrid(ROUTER()))',
-     '["","cb:terra","cb:terra","","cb:terra",""]', "окно 09:00–17:59 по пн/вт: часы 9..17 закрашены, 8 и 18 — нет, среда пуста"),
-    ("rules_to_grid_no_days_means_all", '',
-     '(g => g.map((d) => d[12]))(m.scheduleRulesToGrid({ rules: { schedule: [{ from: "12:00", to: "12:59", output: "x" }] } }))',
-     '["x","x","x","x","x","x","x"]', "правило без дней — все семь"),
-    ("rules_to_grid_wraps_midnight", '',
-     '(g => [g[4][21], g[4][22], g[4][23], g[4][0], g[4][5], g[4][6]])(m.scheduleRulesToGrid({ rules: { schedule: [{ days: ["fri"], from: "22:00", to: "05:59", output: "n" }] } }))',
-     '["","n","n","n","n",""]', "окно через полночь: 22..23 и 0..5 того же дня"),
-    ("rules_to_grid_first_rule_wins", '',
-     '(g => [g[0][10], g[0][14]])(m.scheduleRulesToGrid({ rules: { schedule: [{ days: ["mon"], from: "09:00", to: "11:59", output: "first" }, { days: ["mon"], from: "10:00", to: "15:59", output: "second" }] } }))',
-     '["first","second"]', "пересечение: первое правило побеждает (семантика движка), второе берёт остаток"),
-    ("rules_to_grid_skips_garbage", '',
-     '(g => g.flat().filter(Boolean).length)(m.scheduleRulesToGrid({ rules: { schedule: [{ days: ["mon"], from: "xx", to: "12:59", output: "a" }, { days: ["someday"], from: "09:00", to: "12:59", output: "b" }] } }))',
-     '0', "negative: нечисловой час и неизвестный день — правило пропущено без исключения"),
-    ("rules_to_grid_null_router", '', 'm.scheduleRulesToGrid(null).flat().filter(Boolean).length', '0', "negative: без роутера — пустая сетка"),
-    # ── schedule: grid → rules ──
-    ("grid_to_rules_merges_hours_and_days", '',
-     'm.scheduleGridToRules(G([[0, 9, 17, "a"], [1, 9, 17, "a"], [2, 0, 23, "b"]]))',
-     '[{"days":["mon","tue"],"from":"09:00","to":"17:59","output":"a"},{"days":["wed"],"from":"00:00","to":"23:59","output":"b"}]',
-     "соседние часы склеены в окно, дни с одинаковым окном — в одно правило"),
-    ("grid_to_rules_two_runs_same_day", '',
-     'm.scheduleGridToRules(G([[0, 9, 10, "a"], [0, 14, 15, "a"]]))',
-     '[{"days":["mon"],"from":"09:00","to":"10:59","output":"a"},{"days":["mon"],"from":"14:00","to":"15:59","output":"a"}]',
-     "два отрезка в один день — два правила, не одно склеенное"),
-    ("grid_to_rules_empty", '', 'm.scheduleGridToRules(G([]))', '[]', "negative: пустая сетка — ни одного правила"),
-    ("schedule_round_trip", '',
-     '(r => m.scheduleGridToRules(m.scheduleRulesToGrid({ rules: { schedule: r } })))([{ days: ["mon", "tue"], from: "09:00", to: "17:59", output: "cb:terra" }])',
-     '[{"days":["mon","tue"],"from":"09:00","to":"17:59","output":"cb:terra"}]', "правила → сетка → правила: каноническое правило возвращается тем же"),
-    # ── schedule: the modal ──
-    ("schedule_modal_cells_and_palette", '',
-     '(h => [(h.match(/data-sched-cell="1"/g) || []).length, (h.match(/sched-cell painted/g) || []).length, (h.match(/data-sched-paint="/g) || []).length, (h.match(/sched-cell painted"[^>]*background:#123456/g) || []).length])(m.renderTopologyScheduleModal())',
-     '[168,18,3,18]', "7×24 клеток; закрашены 2 дня × 9 часов; палитра = выходы + ластик; цвет из canvas на каждой закрашенной"),
-    ("schedule_modal_router_missing", 'st.setTopology(TOPO({ routers: [] }));', 'm.renderTopologyScheduleModal()', '""', "negative: роутер модала не найден — пустая строка"),
-    # ── client details ──
-    # ── agent config ──
     # ── queue and priorities: rendering ──
     ("queue_modal_closed", '', 'm.renderTopologyQueuePriorityModal()', '""', "negative: модал очереди закрыт — пусто"),
     ("queue_modal_policy_and_edits", 'm.openQueuePriorityModal(); m.topologyQueuePriorityEdits.cloudFallbackPct = 30;',
@@ -169,9 +116,7 @@ PINS = [
      'await (async () => { try { await m.savePriorityModal(); } catch (e) {} return calls().map((x) => x.body); })()',
      '[{"routeId":"ctl:proxy:23001","priority":0},{"routeId":"ctl:proxy:23003","priority":10}]', "снятый с приоритета получает 0, оставшийся — новый уровень"),
     # ── other write paths ──
-    ("route_policy_patch_known_proxy", '', 'await (async () => { await m.setTopologyProxyRoutePolicy("ctl:proxy:23005", { priority: 4 }); return [calls()[0].path, calls()[0].body, toastText()]; })()',
-     '["/api/agent-proxies/route-policy",{"routeId":"ctl:proxy:23005","priority":4},"proxy policy updated"]', "патч политики маршрута: id клиента плюс патч"),
-    ("route_policy_unknown_proxy_noop", '', 'await (async () => { await m.setTopologyProxyRoutePolicy("ctl:proxy:29999", { priority: 4 }); await m.stopTopologyProxy("ctl:proxy:29999"); return calls().length; })()', '0', "negative: неизвестный прокси — ни запроса"),
+    ("stop_unknown_proxy_noop", '', 'await (async () => { await m.stopTopologyProxy("ctl:proxy:29999"); return calls().length; })()', '0', "negative: неизвестный прокси — ни запроса"),
     ("stop_proxy", '', 'await (async () => { await m.stopTopologyProxy("ctl:proxy:23001"); return [calls()[0].path, calls()[0].body, toastText()]; })()', '["/api/agent-proxies/stop",{"routeId":"ctl:proxy:23001"},"stop requested"]', "остановка клиента: его id на провод, тост"),
     ("alias_saved_trimmed", 'globalThis.__stubReturns["dialogs.appPrompt"] = async () => "  Box Alpha "; globalThis.__fetchReply["/api/topology/client-alias"] = { ok: true, topology: TOPO({ clients: [] }) };',
      'await (async () => { await m.editTopologyClientAlias("box-a", "Box A"); return [calls()[0].path, calls()[0].body, toastText(), st.topology.clients.length]; })()',
@@ -208,7 +153,7 @@ def check(cond, msg):
 
 
 def main():
-    if len(PINS) < 40:
+    if len(PINS) < 31:
         print(f"js topology-modals FAILED: всего {len(PINS)} пинов — снимок урезан")
         return 1
     node = find_node()

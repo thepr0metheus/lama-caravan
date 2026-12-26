@@ -18,9 +18,9 @@ an output's dot onto a pool or a model, and cut by a click after one question;
 "+ row", "+ New pool", a row's removal, a pool's new name; the drawing held while
 the pointer holds something. Strings come from en.js.
 
-The renderer, the routers' grouping of outputs, the usage readings and the
-dialogs are stubs (`machineAt` and `localOutputGroups` given the simplest real
-shape); the controller is a stand-in passed to the class.
+The renderer, machine lookup (`machineAt`), usage readings and dialogs are
+stubs. The board groups the outputs itself. The controller is a stand-in
+passed to the class.
 
 Run: python3 scripts/test_js_pool_board.py
 """
@@ -43,7 +43,7 @@ COLUMN = Contract.table("media_reader_board")["column"]
 #: The body the save door takes, from the same table (`save`): the pool under `pool`, said once in `PoolCards.body`.
 SAVE = Contract.table("media_reader_board")["save"]
 
-STUBS = ("dialogs,topology-render,consumer-access,polling,remote-cells,topology-dnd,canvas,charts,cables,history,"
+STUBS = ("dialogs,topology-render,consumer-access,polling,remote-cells,topology-dnd,charts,cables,history,"
          "favorites,config-locator,onboarding,onboarding-tours,dialog-llamas,models-page,system-page,"
          "memory,command-preview,llama-edit,topology-nodes,topology-modals,topology-activity,topology-proxies,routers,"
          "cloud,usage-stats")
@@ -62,17 +62,6 @@ globalThis.__stubValues = { "usage-stats.subscriptionUsageCache": globalThis.__u
   "usage-stats.READING_LANDED": globalThis.__landed, "topology-activity.ACTIVITY_SEEN": globalThis.__seen };
 globalThis.__stubReturns = {
   "topology-nodes.machineAt": (address) => ({ key: address === "10.0.0.5" ? "box" : address, name: address === "10.0.0.5" ? "Box" : address, address }),
-  "routers.localOutputGroups": (outs) => {
-    const groups = new Map();
-    for (const o of outs || []) {
-      if (String(o.upstreamType || "llama") === "cloud") continue;
-      const key = o.upstreamHost === "10.0.0.5" ? "box" : o.upstreamHost;
-      if (!groups.has(key)) groups.set(key, { key, name: key === "box" ? "Box" : key, address: o.upstreamHost, outs: [] });
-      groups.get(key).outs.push(o);
-    }
-    return [...groups.values()];
-  },
-  "routers.machineLabelHtml": (g) => String(g.name),
   "cloud.cloudAccountIconHtml": (a) => `<i>${a.id}</i>`,
   // With a model's step it draws the model's levels on the bars, without one the account's limits alone.
   "usage-stats.subscriptionUsageHtml": (owner, { step } = {}) => (step
@@ -308,6 +297,15 @@ const out = {};
 """
 
 PINS = [
+    ("local_groups_by_machine",
+     '',
+     '(() => { const b = new m.PoolBoard(); b.top = { routers: [{ outputs: ['
+     ' { id:"mm:a", upstreamHost:"10.0.0.5" }, { id:"mm:b", upstreamHost:"10.0.0.9" },'
+     ' { id:"eng:c", upstreamHost:"10.0.0.5", upstreamType:"engine" }, { id:"cb:d", upstreamType:"cloud" }'
+     ' ] }] }; return b.machines().map(g => [g.name, g.outs.map(o => o.id)]); })()',
+     '[["Box",["mm:a","eng:c"]],["10.0.0.9",["mm:b"]]]',
+     "Выходы машины и движка стоят вместе, облако в список машин не входит"),
+
     # ── the rules, as values ──
     ("key_and_uses",
      '',

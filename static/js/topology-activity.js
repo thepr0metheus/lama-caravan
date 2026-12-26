@@ -1,7 +1,6 @@
 import { CaravanIcon } from "./caravan-icons.js";
 import { CardFigures } from "./card-figures.js";
 import { drawTopologyCables, topologyProxyClass } from "./cables.js";
-import { drawCanvasConnectors, syncQueueNodesLive } from "./canvas.js";
 import { CellOutput } from "./cell-output.js";
 import { CellSlots } from "./cell-slots.js";
 import { attachTokenChartHover, drawMetricChart, drawTopologyGpuHistory } from "./charts.js";
@@ -283,7 +282,7 @@ export function refreshTopologyActivityState() {
       const activity = topologyProxyActivity(proxy);
       setTopologyActivityClass(row, activity);
     });
-    document.querySelectorAll("[data-topology-proxy-input], [data-topology-proxy-output]").forEach((handle) => {
+    document.querySelectorAll("[data-topology-proxy-output]").forEach((handle) => {
       const proxy = (topology.proxies || []).find((item) => item.id === handle.dataset.proxyId);
       setTopologyActivityClass(handle, topologyProxyActivity(proxy));
     });
@@ -322,12 +321,10 @@ export function refreshTopologyActivityState() {
     // Router→server cables are per-output (only the output actually serving a
     // request animates) — redraw them when activity changes.
     drawTopologyCables();
-    if (ui.topologyCanvasRouterId) drawCanvasConnectors();
   }
 
   // Runtime panel (slots/queue) — HTML cache handles skipping when output unchanged
   updateTopologyRuntimePanels();
-  syncQueueNodesLive();   // canvas queue node cards — re-patch their live now/waiting region
   updateTopologyServerStats();
   // Charts always redraw — new sample every second
   drawTopologyGpuHistory();
@@ -378,7 +375,7 @@ export function topologyAgentProxyRows() {
 // How lively the monitor's requests that `matches(item, routeId)` are: "active" while one is served
 // (a queued one is not served yet), "recent" for 8 s after one finished, else "idle". `routeId` is
 // the id of the client the request came from — the item's own, else its row's (the rows are keyed by it).
-// One reading for a router's output (routers.js) and for a client's cable to a pool (cables.js).
+// One reading for the cables on the main board (cables.js).
 // The stage of a cloud request (issue #45): prefill until its first byte, decode after; "" when it says nothing.
 export function topologyItemStage(item) {
   if (!item || item.phase === "queued") return "";
@@ -439,7 +436,6 @@ export function topologyQueueRuntime(item) {
   const leftMs = Math.max(0, timeoutSec * 1000 - queuedMs);
   const position = queue.position;
   // cloudAt: seconds from queue start when overflow fires (backend thresholds).
-  // Used to show per-client overflow countdown in the queue node card.
   const cloudAt = Number(queue.thresholds?.cloudAt || 0);
   return {
     queuedMs,
@@ -684,8 +680,6 @@ export function topologyRuntimePanelHtml(group = "") {
   const tpsHtml = gen > 0
     ? `<span class="slots-head-tps" title="${escapeHtml(t("tpsLastHelp"))}"><span class="slots-head-tps-lbl">${escapeHtml(t("tpsLastLabel"))}</span> ${escapeHtml(gen.toFixed(1))} t/s</span>`
     : "";
-  // The queue lane moved to the Router canvas (queue nodes). This classic panel now
-  // shows live SLOTS only.
   return `
     <div class="topology-runtime-panel llama" data-topology-runtime-panel="${escapeHtml(group)}">
       <div class="topology-runtime-slots-head">
@@ -1345,9 +1339,7 @@ export function topologyProxyActivity(proxyOrId) {
 // was drawn at render alone, so an alarm that aged out (topologyAlarmIsOver) left the card red until the
 // next render, with the clients' own cards already calm (found live 2026-10-13, after a test refusal).
 export function topologyRouterActivity(router) {
-  const clients = (topology?.proxies || []).filter((p) => String(p.kind || "") === "consumer");
-  const ids = new Set((router?.inputs || []).map(String));
-  const feeding = [...clients, ...(topology?.proxies || []).filter((p) => ids.has(String(p.id)) && String(p.kind || "") !== "consumer")];
+  const feeding = (topology?.proxies || []).filter((p) => p.kind === "consumer" || (router?.id && p.routerId === router.id));
   const acts = feeding.map(topologyProxyActivity);
   return acts.find((a) => a.state === "active") || acts.find((a) => a.state === "error")
     || acts.find((a) => a.state === "recent") || { state: "idle", title: "" };
@@ -1461,7 +1453,7 @@ export function proxyEffectiveWaitTimeout(proxy) {
 // budget used to be read from the agent's OpenClaw config instead, so the chip
 // and this line could name two different numbers for one route.
 export function topologyRouteTimeoutHtml(route, activity) {
-  const timeoutSec = routeWaitSec(route).sec;
+  const timeoutSec = routeWaitSec(route);
   if (!timeoutSec) return "";
   const item = activity?.item;
   const totalMs = timeoutSec * 1000;
@@ -1541,21 +1533,10 @@ export async function refreshRouteErrBadges() {
 // default, and a window honestly published under the upstream's name never
 // reaches it at all. A dash means "the upstream's name", not "empty" — those
 // are different claims.
-// This route's wait budget: how long a client is willing to wait its turn in
-// the queue. The setting used to live ONLY in Routing, while the card on
-// the main page showed a different number — from the agent's config — and a
-// client created by hand has no config at all, so the row never showed up
-// once. One fact, two places, different answers. It's edited here now, and
-// Routing only displays it.
 export function routeWaitSec(route) {
   const pid = String(route?.proxyId || "");
-  const routers = topology?.routers || [];
-  for (const r of routers) {
-    const own = Number(r?.graph?.inputs?.[pid]?.clientTimeoutSeconds || 0);
-    if (own > 0) return { sec: own, own: true };
-  }
   const proxy = (topology?.proxies || []).find((p) => String(p.id) === pid);
-  return { sec: Number(proxy?.clientTimeoutSeconds || 0), own: false };
+  return Number(proxy?.clientTimeoutSeconds || 0);
 }
 
 // Who ACTUALLY calls this port. The record says who the port was issued to,
@@ -1600,16 +1581,11 @@ export function routeCallerHtml(route) {
                                   : t("routeCallerTip"))}">← ${escapeHtml(top)}${escapeHtml(more)}</span>`;
 }
 
-export function routeWaitChipHtml(client, agent, role, route) {
+export function routeWaitChipHtml(route) {
   if (!route) return "";
-  const { sec, own } = routeWaitSec(route);
-  return `<button type="button" class="route-wait-chip${own ? " set" : ""}"
-    data-route-wait="1" data-wait-host="${escapeHtml(client?.id || "")}"
-    data-wait-agent="${escapeHtml(agent?.id || "")}" data-wait-role="${escapeHtml(role)}"
-    data-wait-proxy="${escapeHtml(String(route.proxyId || ""))}"
-    data-wait-value="${escapeHtml(own ? String(sec) : "")}"
-    data-t="route-wait" title="${escapeHtml(own ? t("routeWaitOwnTip") : t("routeWaitPortTip"))}"
-    >${CaravanIcon.html("queue")} ${escapeHtml(sec ? t("routeWaitLabel", { sec: String(sec) }) : t("routeWaitUnset"))}</button>`;
+  const sec = routeWaitSec(route);
+  return `<span class="route-wait-chip" data-t="route-wait" title="${escapeHtml(t("routeWaitPortTip"))}"
+    >${CaravanIcon.html("queue")} ${escapeHtml(sec ? t("routeWaitLabel", { sec: String(sec) }) : t("routeWaitUnset"))}</span>`;
 }
 
 export function routeModelChipHtml(client, agent, role, route) {
@@ -1788,7 +1764,7 @@ export function topologyAgentRouteRow(client, agent, role, route, usage = "confi
       ${handle}
       <span class="route-role-label">${routeStateBadgeHtml(route, usage)}${escapeHtml(role)}${routeErrBadgeHtml(routeId)}</span>
       <div class="route-settings">${routeModelChipHtml(client, agent, role, route)}${
-        routeWaitChipHtml(client, agent, role, route)}</div>
+        routeWaitChipHtml(route)}</div>
       ${routeContextLineHtml(client, agent, role, route)}
       ${timeoutHtml}
       ${incident ? `<small class="topology-incident-line ${incident.kind === "failed" ? "failed" : ""}">${escapeHtml(`${incident.title}: ${incident.summary}`)}</small>` : ""}

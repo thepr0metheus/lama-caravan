@@ -98,12 +98,14 @@ export class LaunchSettingsPanel {
   // ── a value ─────────────────────────────────────────────────────────────────────────────────────────
 
   /** A word typed into a field, or put into it by the hand beside it (settings-hands.js). */
-  input(box) { if (box?.matches?.("[data-launch-value]")) this.say(box.dataset.launchValue, SettingNumber.bare(box.value)); }
+  input(box) { if (box?.matches?.("[data-launch-value]")) this.say(box.dataset.launchValue, box.value.trim()); }
 
   /** Setting `id` said as `word`, typed or pressed among its words: a change of the launch at once. A placed value keeps its place. */
   say(id, word) {
     const { builder } = this, alias = builder.launchAliases()?.catalog.alias(id), was = builder.application().values[id];
-    if (alias) builder.edit(id, AliasRoles.placed(was) ? BuildAliasValues.edit(was, word) : AliasSettings.value(alias, word, { llama: !!builder.row(builder.runner)?.llamaConfig }));
+    if (!alias) return;
+    const value = alias.template?.type === "number" ? SettingNumber.bare(word) : word;
+    builder.edit(id, AliasRoles.placed(was) ? BuildAliasValues.edit(was, value) : AliasSettings.value(alias, value, { llama: !!builder.row(builder.runner)?.llamaConfig }));
   }
 
   /** The change let go: the set it was made over stands again. */

@@ -23,7 +23,18 @@ class SlideTouch {
   get answers() { return this.word !== null && !this.stops; }
 
   /** The finger is somewhere else: as far along the slider as across it, or farther, or not. */
-  go({ clientX, clientY }) { this.along = Math.abs(clientX - this.x) >= Math.abs(clientY - this.y); }
+  go({ clientX, clientY, pointerType }) {
+    this.along = Math.abs(clientX - this.x) >= Math.abs(clientY - this.y);
+    // Chrome moves a styled range at a pen press but not on the drag that follows (#772). Follow the pen between the two positions of
+    // the centre of the thumb. The range clamps the value at its ends; the field takes the same step as for a finger.
+    if (pointerType !== "pen" || !this.along || (clientX === this.x && this.word === null)) return;
+    const { range } = this, rect = range.getBoundingClientRect();
+    const thumb = parseFloat(getComputedStyle(range).getPropertyValue("--sf-thumb"));
+    if (!(rect.width > thumb)) return;
+    const at = (clientX - rect.left - thumb / 2) / (rect.width - thumb);
+    range.value = Number(range.min) + at * (Number(range.max) - Number(range.min));
+    range.dispatchEvent(new Event("input", { bubbles: true }));
+  }
 
   /** The slider has followed the finger to `word`. The first time is the touch itself; the next one along the slider draws it, and so do all after it. */
   moved(word) {
@@ -49,9 +60,9 @@ export class SettingsHands {
     this.finger = false;
     // The fingers that are on a slider now, each by the browser's number of it.
     this.touches = new Map();
-    // The browser took the last gesture to scroll by it; when something scrolled last.
+    // The browser took the last gesture to scroll by it; when each part of the page scrolled last, and the page itself.
     this.thrown = false;
-    this.rolled = -Infinity;
+    this.rolled = new WeakMap();
     this.due = null;
     this.lit = null;
   }
@@ -83,13 +94,28 @@ export class SettingsHands {
     for (const type of ["pointerup", "pointercancel"]) doc.addEventListener(type, (e) => this.release(e), true);
     doc.addEventListener("scroll", (e) => this.roll(e), true);
     doc.addEventListener("mousedown", (e) => this.echo(e), true);
+    doc.defaultView?.addEventListener?.("pagehide", () => this.leave());
+  }
+
+  /** The page goes from under the fingers, and nobody tells it that they are lifted: kept by the browser for «Back», it would wait for them with its drawing for ever
+   *  (#772). What they had not said is dropped, as when the browser takes a gesture; nothing they threw flies on when the page is back. */
+  leave() {
+    for (const pointerId of [...this.touches.keys()]) this.release({ type: "pointercancel", pointerId });
+    this.thrown = false;
   }
 
   /** Something scrolled. A page that had no time to say so before the finger came says it now — of what the slider stands in: the command goes to the words of
    *  the row under a finger by itself (`light`). */
   roll({ target, timeStamp }) {
-    this.rolled = timeStamp;
+    this.rolled.set(target, timeStamp);
     for (const touch of this.touches.values()) touch.stops ||= touch.thrown && target.contains(touch.range);
+  }
+
+  /** When what the slider stands in scrolled last: a part of the page, or the page itself. Another part that flies on, as the row of the steps, is none of its (#772). */
+  rolledUnder(range) {
+    let last = this.rolled.get(this.doc) ?? -Infinity;
+    for (let part = range; part; part = part.parentElement) last = Math.max(last, this.rolled.get(part) ?? -Infinity);
+    return last;
   }
 
   /** The mouse went down. A slider under it takes the keyboard, in the browsers too that give it to none by a press: with it the page waits with its drawing.
@@ -100,7 +126,7 @@ export class SettingsHands {
     const range = e.target?.closest?.("[data-setting-slide]"), { thrown } = this;
     if (!range) return;
     if (!this.finger) return range.focus({ preventScroll: true });
-    const stops = thrown && e.timeStamp - this.rolled < SettingsHands.STILL;
+    const stops = thrown && e.timeStamp - this.rolledUnder(range) < SettingsHands.STILL;
     this.touches.set(e.pointerId, new SlideTouch(range, SettingsHands.boxOf(SettingsHands.rowOf(range)).value, { thrown, stops }, e));
   }
 
@@ -119,8 +145,9 @@ export class SettingsHands {
     setTimeout(() => this.settle());
   }
 
-  /** After a finger the browser may make up a mouse, for the pages that know no fingers. The finger has said its own by then: that mouse moves no slider. */
-  echo(e) { if (this.finger && e.target?.closest?.("[data-setting-slide]")) e.preventDefault(); }
+  /** After a finger the browser may make up a mouse, for the pages that know no fingers. The finger has said its own by then: that mouse moves no slider. The mouse of a
+   *  pen that is still down is no such one: a computer moves the slider under the pen by it (#772). */
+  echo(e) { if (this.finger && !this.pressed && e.target?.closest?.("[data-setting-slide]")) e.preventDefault(); }
 
   // ── the hands beside a box ──────────────────────────────────────────────────────────────────────────
 
@@ -227,7 +254,7 @@ export class SettingsHands {
     const row = SettingsHands.rowOf(target);
     this.light(target);
     if (!row) return;
-    if (target === SettingsHands.boxOf(row) && row.classList.contains("is-main")) {
+    if (target === SettingsHands.boxOf(row) && row.classList.contains("is-main") && row.dataset.settingType === "number") {
       const bare = SettingNumber.bare(target.value);
       if (bare !== target.value) target.value = bare;
     }

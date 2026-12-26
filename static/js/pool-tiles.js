@@ -164,7 +164,7 @@ export class MachineTiles {
   static FOLDED = { off: "pbTileMoreOff", idle: "pbTileMoreIdle", lost: "pbTileMoreLost" };
 
   /**
-   * @param group the machine as the column names it, with its outputs (routers.js localOutputGroups)
+   * @param group the machine as the column names it, with its outputs (PoolBoard.machines)
    * @param reading what this drawing of the page reads (PoolReading)
    * @param page what is the page's own: `switches` the groups' presses (GroupSwitches), `entryName` (ModelRow)
    * @param open whether every model of the last tile is shown

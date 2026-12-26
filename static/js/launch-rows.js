@@ -1,6 +1,7 @@
 import { AliasLineWords, BuildAliasValues } from "./build-values.js";
 import { t } from "./i18n.js";
 import { LaunchCards } from "./launch-cards.js";
+import { QuantFile } from "./quant-file.js";
 import { SettingRow } from "./settings-model.js";
 
 // What a new build starts with, setting by setting, and whose each value is (issue #752): the person's change, the set taken, or the caravan. The values are
@@ -13,6 +14,9 @@ export class LaunchRows {
     const { params: card } = builder.held, draft = card?.source === "draft", taken = draft ? builder.draft.base() : { card, values: card?.values };
     const { exact, skipped, values } = builder.application();
     Object.assign(this, { builder, line, editable, skipped, aliases: builder.launchAliases() });
+    // A sibling GGUF can give the model a window without giving this file a context argument.
+    const file = builder.picked.quant;
+    this.window = !file || new QuantFile(file).format === "gguf" ? builder.trainedWindow() : 0;
     // The settings changed over the set the draft grew from, each with the value before.
     this.before = draft ? builder.draft.before : new Map();
     this.own = BuildAliasValues.stored(values);
@@ -29,7 +33,7 @@ export class LaunchRows {
     // An engine ID that starts from its fields takes no value of an alias, and nothing comes to one by itself.
     if (!aliases.fromCommands) return new SettingRow({ alias, command: aliases.command(alias), state: "unheld" });
     const untaken = !builder.takes(alias), barred = untaken && !changed ? "launchNotForModel" : "";
-    const auto = AliasLineWords.auto(alias, { window: builder.trainedWindow(), llama: !!builder.row(builder.runner)?.llamaConfig });
+    const auto = AliasLineWords.auto(alias, { window: this.window, llama: !!builder.row(builder.runner)?.llamaConfig });
     const said = Object.hasOwn(own, id) && !untaken ? own[id] : under[id], value = said === "" || (auto?.zero && said === "0") ? undefined : said;
     const refused = value === undefined ? null : aliases.refusal(alias, value);
     // A value of the set that does not go is no value of the row (`lost`); one the person typed stays in its field, with why.

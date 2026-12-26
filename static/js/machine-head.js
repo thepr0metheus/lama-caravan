@@ -25,6 +25,7 @@ import { lang as pageLang, t } from "./i18n.js";
 import { CellCall } from "./cell-call.js";
 import { MachineBuildsList } from "./machine-builds-list.js";
 import { LastStop } from "./last-stop.js";
+import { OwnLine } from "./own-line.js";
 import { LibraryLack } from "./library-lack.js";
 import { ModelCacheLine } from "./model-cache.js";
 import { SwitchState } from "./launch-switch-state.js";
@@ -963,10 +964,7 @@ export class MachineMap {
                       series: this.seriesFor(MachineMap.idOf(server)) } : null;
   }
 
-  /** Whether the dashes on the lanes take room from what the machine says: a plan in hand — laid by a drop, a handle or a start — is a
-   *  start the operator is making, and its lane says what will be left after it. The dashes of a cell that only stands and is chosen are
-   *  a look at where it would go (issue #50): nothing holds that memory and nothing is bringing it, so «свободно» stays the machine's own
-   *  figure, and an assembly stopped a minute ago keeps no new one off an empty card (issue #163). */
+  /** Only a plan claims memory on the lanes. Selecting a stopped cell just previews its placement (#50, #163). */
   claimsRoom(ghost) {
     return !!this.plan && !!ghost && this.plan.cellId === ghost.cellId;
   }
@@ -979,6 +977,14 @@ export class MachineMap {
     const room = this.plan?.cellId === cellId && this.plan.room ? this.plan.room : this.node;
     const place = CellFit.of(this.factsOf(cellId)).place(room);
     return server?.virtual && this.plan?.cellId === cellId && place.verdict !== "none" ? { ...place, verdict: "unknown" } : place;
+  }
+
+  /** Start and Power share this decision. The warning on the map remains even when the operator can try the move. */
+  canStart(server, place) {
+    if (OwnLine.refusalOf(server)) return false;
+    if (!place.peakShort) return place.verdict !== "none";
+    const cell = this.cells.get(MachineMap.idOf(server));
+    return !LibraryLack.refuses(cell?.lack) && !cell?.code?.refused && !this.plan.checking && !this.plan.trainBase;
   }
 
   /** The dashed blocks of one lane, each naming the cell it is a plan of (the rack's hover and its note find them by that). */
@@ -1273,7 +1279,7 @@ export class MachineMap {
     return [held, ram.piece && ram.gb === null ? t("machineMemRamUnmeasured") : ""].filter(Boolean).join(" · ");
   }
 
-  /** What a stopped cell weighs, and by what: its files, its cache and its buffers (the plan), what its runner takes, or its
+  /** What a stopped cell weighs, and by what: its files, its cache and its buffers (the plan), what its runner takes, what its runs held, or its
    *  files alone — and then it says the cache is not counted. A start that sizes itself to its card's free memory (a Strata Flash-Next
    *  pack) says so instead of a figure, and one that keeps a share of RAM too (the registry's keepsRam) says what is known of that share
    *  before it runs: the figure its start reserves, the rule it is taken by, or that nobody knows. */
@@ -1287,7 +1293,7 @@ export class MachineMap {
    *  figures say it alike. */
   static sizeOf(fit = {}) {
     const bytes = CardRoom.said(fit.bytes);
-    const words = { plan: "machineSizeExact", runner: "machineSizePlanned", files: "machineSizeFiles" };
+    const words = { plan: "machineSizeExact", runner: "machineSizePlanned", ran: "machineSizeRan", files: "machineSizeFiles" };
     const size = fit.how === "free" ? CellMemory.freeWords(fit.everyCard, fit.fields?.[fit.deviceField]) : !(bytes > 0) ? t("machineSizeUnknown")
       : t(words[fit.source] || words.files, { gb: MachineMap.gb(bytes / GIB) });
     // A speculative draft's own cache is in no figure here, nor a draft the library has not (cell-plan.js CellDraft): said beside the
@@ -1378,8 +1384,7 @@ export class MachineMap {
     return target === "ram" ? "RAM" : /^\d+$/.test(target || "") ? `GPU ${target}` : "";
   }
 
-  /** A plan in words, beside where it lays the cell: who gives way, what changes. Where it would go by the same words as ever only for a cell that
-   *  works: the second line of a standing cell's row says that already, and a working one's says what it does now. */
+  /** The plan names changes and neighbours giving way. A standing cell's row already says where it would go. */
   planWords(server) {
     const plan = this.plan;
     if (plan.train || plan.forecast) return [t("trainForecast"), this.fitSaid(server),
@@ -1428,12 +1433,7 @@ export class MachineMap {
     return t("machineBuildSameRuns", { id: String(sameId), cell: this.fullNamed(sameId) });
   }
 
-  /** The last line of a cell's row, shown while it is chosen (the owner, 2026-11-02: "remove that strip, and give its data and its functions to the row
-   *  below it, taking nothing from the row"): with a plan in hand, where the plan lays it, what that changes and the plan's Start and Cancel;
-   *  a failed cell's whole reason, which is too long for its row's second line. The GPU/RAM pills that stood here are gone (issue #20, the
-   *  owner, 2026-11-12): a cell is laid across cards by dragging it on the map. Every cell has one, written anew by the live
-   *  patch when a plan changes: nothing here is bound at a drawing. A saved assembly starts and stops by its power switch in the launch block
-   *  (issue #50, #87, #104), and the plan's Start is the only one this line carries; in the block the line stands in the Place node. */
+  /** The live patch rewrites the plan here. Power on the saved assembly follows the same start rule. */
   choiceHtml(server, { start: showStart = true } = {}) {
     const cellId = MachineMap.idOf(server);
     const id = escapeHtml(cellId);
@@ -1451,7 +1451,7 @@ export class MachineMap {
     // A plan that moves a part of the model (issue #504) says where the part goes, not where the assembly lies: that stays as it is.
     const where = plan.part ? plan.part.where : this.planWhere(place);
     const tone = none ? "bad" : MachineMap.fitTone(place.verdict) === "good" ? "good" : "busy";
-    const start = new Button({ kind: "main", text: t(plan.moved ? "machinePlanRestart" : "machinePlanStart"), disabled: none || plan.busy,
+    const start = new Button({ kind: "main", text: t(plan.moved ? "machinePlanRestart" : "machinePlanStart"), title: OwnLine.refusalOf(server), disabled: !this.canStart(server, place) || plan.busy,
                                attrs: `data-machine-plan-start="${id}" data-t="machine-plan-start" data-t-id="${id}"` }).html();
     const cancel = new Button({ kind: "plain", text: t("machinePlanCancel"), disabled: plan.busy,
                                 attrs: `data-machine-plan-cancel="${id}" data-t="machine-plan-cancel" data-t-id="${id}"` }).html();
@@ -2461,9 +2461,8 @@ export class MachinePanes {
   static replace(root, html, placed = () => {}) {
     MACHINE_BUILD.train?.remember(root);
     const builds = MachineBuildsPanel.remember(root.querySelector?.(".machine-builds"));
-    const tops = MachinePanes.read(root);
-    const lefts = MachinePanes.readStrips(root);
-    const typing = MachinePanes.typing(root), held = new HeldPress(root);
+    const tops = MachinePanes.read(root), lefts = MachinePanes.readStrips(root);
+    const keepRoom = LaunchKeys.keepRoom(root), typing = MachinePanes.typing(root), held = new HeldPress(root);
     const open = root.querySelector?.(MachineDrawer.OPEN);
     root.innerHTML = html;
     placed();
@@ -2472,6 +2471,7 @@ export class MachinePanes {
     LAUNCH_SAFETY_MOTION.settle(root, root?.ownerDocument);
     MachinePanes.write(root, tops);
     MachinePanes.writeStrips(root, lefts);
+    keepRoom(root);
     // The list beside the rack scrolled back to where it was: its open row's part goes with it now, not at the scroll's event a frame later.
     MachinePick.follow(root?.querySelector?.("[data-machine-legend]"));
     const tab = open?.dataset?.open && !typing?.drawer ? root.querySelector(`#${open.id}`) : null;

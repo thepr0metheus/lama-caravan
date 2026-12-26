@@ -60,7 +60,7 @@ const { LibraryPath } = await import("../static/js/library-path.js");
 const NAME = "Zeta-GGUF", REPO = "acme/Zeta-GGUF", OTHER = "beta/Zeta-GGUF", GIB = 2 ** 30;
 const GPUS = [{ index: 0, name: "NVIDIA GeForce RTX 3090", memoryTotalMiB: 24576 }, { index: 1, name: "NVIDIA GeForce RTX 5090", memoryTotalMiB: 32607 }];
 const engine = (id, labelKey, icon) => ({ id, labelKey, icon, editorTab: true, sharedPicker: "source", registered: true, package: "catalog", name: null, jobs: ["llm"] });
-const ENGINES = [engine("llama-server", "runnerLlama", "🦙"), engine("basalt", "runnerBasalt", "🌋")];
+const ENGINES = [engine("llama-server", "runnerLlama", "🦙"), engine("basalt", "runnerBasalt", "🌋"), { ...engine("ollama", "engineOllama", "🟠"), engineCell: true }];
 const id = (number, engine, resolvedVersion, over = {}) => ({ number, rowId: `row-${number}`, name: null, engine, version: null, resolvedVersion, place: null, assemblies: 1, commands: 3,
   missingMachines: [], commandOffers: 0, reservedFlags: [], fromCommands: true, serviceFields: [], ...over });
 // E90 starts by its own line and says which files it reads.
@@ -129,6 +129,7 @@ const at = (quant) => `${NAME}/acme/${quant}/Zeta-${quant}.gguf`;
 const back = (b) => { b.quantView = `hf:${REPO}:zeta-ud-q8_k_xl`; b.quantViewName = "UD-Q8_K_XL"; };
 // The same file once /hf has put it into the library: its folder is called by the quant without the maker's prefix. Whole, and the first of its two parts.
 const CAME = mine("UD-Q8_K_XL", 33.5, { folder: "Q8_K_XL" }), CAME_PART = mine("UD-Q8_K_XL", 16.7, { folder: "Q8_K_XL", name: "Zeta-UD-Q8_K_XL-00001-of-00002.gguf", parts: 2, partsFound: 1 });
+const CAME_WHOLE = { ...CAME_PART, sizeGb: 33.5, partsFound: 2 };
 const IN_PARTS = [...THERE.filter(({ quant }) => quant !== "UD-Q8_K_XL"), far("UD-Q8_K_XL", 16.7, CAME_PART.path.split("/").at(-1)), far("UD-Q8_K_XL", 16.8, "Zeta-UD-Q8_K_XL-00002-of-00002.gguf")];
 /** No way through /hf: the page stands open, the file is looked at, and the library has it at its next reading. */
 const comes = (row) => (b, drawn, library) => { press("UD-Q8_K_XL")(b, drawn); library([...MINE, row]); };
@@ -185,6 +186,11 @@ const DRAFTS = {
   comes: { look: comes(CAME) }, comesPart: { hub: { [REPO]: IN_PARTS }, look: comes(CAME_PART) },
   // The other way: a part of a file is looked at, and is deleted from the library.
   goes: { rows: [...MINE, CAME_PART], hub: { [REPO]: IN_PARTS }, look: (b, drawn, library) => { press("Q8_K_XL")(b, drawn); library(MINE); } },
+  // The file picked is deleted from the library, before the launch is locked and after it; one of its two parts is; the library is read anew and has not answered.
+  pickedGone: { engineId: "E3", look: (b, drawn, library) => { press("Q5_K_M")(b, drawn); library([MINE[0]]); } },
+  lockedGone: { engineId: "E3", look: (b, drawn, library) => { press("Q5_K_M")(b, drawn); if (!b.fix()) throw new Error("it is not locked"); b.step = "quant"; library([MINE[0]]); } },
+  pickedLess: { engineId: "E3", rows: [...MINE, CAME_WHOLE], hub: { [REPO]: IN_PARTS }, look: (b, drawn, library) => { press("Q8_K_XL")(b, drawn); library([...MINE, CAME_PART]); } },
+  pickedUnread: { engineId: "E3", look: (b, drawn, library) => { press("Q5_K_M")(b, drawn); library(null); } },
 };
 
 /** The block of a saved build of the model that runs `file`, its «Quant» step shown. What the library lacks of it, and the states of the build, are told as
@@ -225,8 +231,10 @@ const SAVED = {
   starting: { phase: "loading" }, stopping: { motion: "stop" }, stopped: STILL, broken: { phase: "broken" }, retry: { phase: "error", retry: 2 }, failed: { phase: "error", stop: false, launch: true },
   unknown: { phase: "cooking" }, reserved: { phase: "reserved", stop: false }, failedPlanned: { phase: "error", stop: false, launch: true, planned: { fits: true } }, startMade: { ...STILL, busy: true },
   noStop: { stop: false }, unknownNoStop: { phase: "cooking", stop: false }, viewer: { stop: false, admin: false }, viewerStopped: { phase: "stopped", stop: false, admin: false },
+  insideFailed: { runnerId: "ollama", phase: "error", stop: false, launch: true }, insideReserved: { runnerId: "ollama", phase: "reserved", stop: false }, insideRunning: { runnerId: "ollama" },
   // Its file: as the machine mounts the library; the second of two of one quant's name; gone; gone while Hugging Face is asked, or was not reached; nowhere; a copy of the machine's own.
   mounted: { file: `/mnt/library/${Q4}` },
+  authors: { rows: [MINE[0], mine("Q4_K_M", 18, { author: "beta" })], file: `/mnt/library/${NAME}/beta/Q4_K_M/Zeta-Q4_K_M.gguf` },
   twin: { rows: [mine("NVFP4", 17, { name: "Zeta-26B-A4B-NVFP4.gguf" }), mine("NVFP4", 21, { name: "Zeta-31B-NVFP4.gguf" })], hub: { [REPO]: [] }, file: `${NAME}/acme/NVFP4/Zeta-31B-NVFP4.gguf` },
   gone: { ...STILL, file: at("Q8_0") },
   goneAsking: { ...STILL, file: at("Q8_0"), hub: {} },
@@ -275,6 +283,172 @@ const out = { draft: {}, saved: {}, langs: {} };
 for (const [name, over] of Object.entries(DRAFTS)) out.draft[name] = await draft(over);
 for (const [name, over] of Object.entries(SAVED)) out.saved[name] = (await kept(over)).drawn();
 out.hands = await hands();
+// A neighbour can take time to stop. What does the page send if the file goes away in the meantime? (#772)
+const { MachinePlan, MachinePlanStart } = await import("../static/js/machine-plan.js");
+const { LaunchTarget, LaunchGroup } = await import("../static/js/launch-target.js");
+const { PlannedBuild } = await import("../static/js/build-values.js");
+const { MachineMap } = await import("../static/js/machine-head.js");
+const { DraftTrain } = await import("../static/js/place-preview.js");
+out.stops = [];
+for (const reuse of [false, true]) for (const during of ["gone", "changed", "unread", "cached", "present"]) {
+  let reload, click;
+  const { b, drawn } = await opened({ engineId: "E3", copies: during === "cached" ? [at("Q5_K_M")] : [],
+    look: (build, draw, library) => { press("Q5_K_M")(build, draw); reload = library; } });
+  if (!b.fix()) throw Error("the file was not locked");
+  const plan = b.plan = new MachinePlan(), log = [];
+  plan.set("new", { how: "plan", fields: { DEVICE: "CUDA1" } }, { evict: ["neighbour"] });
+  const config = PlannedBuild.onFields({ ...MachineBuild.config(b.launch()), DEVICE: "CUDA1" }, "E3").config;
+  plan.forecast = { config, values: null, engineId: "E3", layout: { cards: [1], primary: 1 }, memory: { cards: [{ card: 1 }] } };
+  const target = new LaunchTarget({
+    launch: () => b.launch(), changed: () => b.releaseChanged(), notify: words => log.push(words),
+    config: async launch => ({ config: MachineBuild.config(launch), build: PlannedBuild.onFields(MachineBuild.config(launch), "E3") }),
+    same: async () => ({ cellId: reuse ? "copy" : null }), seen: () => ({ cellId: "copy", phase: "stopped", engineId: "E3", slotConfig: config }),
+    map: p => new MachineMap({ gpus: GPUS }, { cells: new Map([["copy", { fullName: "Zeta Q5", modelWord: config.MODEL_FILE }]]), launch: b.server(), plan: p }),
+    build: server => PlannedBuild.onFields(server.slotConfig, "E3"), read: async () => { drawn(); },
+  });
+  const group = new LaunchGroup({ match: p => target.match(p), redraw: drawn, demand: {
+    admin: () => true, read: () => ({ answer: { groups: [] } }), groups: () => ({ forHost: () => [] }), refresh: async () => true } });
+  const start = new MachinePlanStart({
+    save: async body => { log.push("save"); return { ok: true, cellId: body.cellId || "created" }; },
+    act: async (id, action) => {
+      log.push(action);
+      if (action === "stop") {
+        if (during === "changed") b.assembly.current.fields.CTX_SIZE = "8192";
+        else if (during !== "present") reload(during === "unread" ? null : [MINE[0]]);
+        drawn();
+      }
+      return true;
+    }, phase: async id => id === "neighbour" ? "stopped" : "starting",
+  });
+  start.bind({ addEventListener: (_, fn) => { click = fn; } }, { plan, target: async p => group.allow(p, await target.of(p)),
+    confirm: async () => true, notify: words => log.push(words), redraw: drawn });
+  await click({ target: { closest: sel => sel === "[data-machine-plan-start]" ? {} : null } });
+  out.stops.push({ reuse, during, log, busy: plan.busy, fixed: b.assembly.fixed });
+}
+
+// The board can be newer than its last drawing. A question about a copy must name the file that will actually start.
+// A package may keep a word for a folder. Use the same registry and configuration as the page.
+const { LaunchConfig } = await import("../static/js/launch-config.js");
+const { CellMake } = await import("../static/js/cell-make.js");
+const { CellName } = await import("../static/js/cell-name.js");
+const { readFileSync } = await import("node:fs");
+const registry = JSON.parse(readFileSync(new URL("../contract/controller.json", import.meta.url))).runners;
+setState({ config: {}, runners: registry, models: [], artifacts: [], paths: {} });
+out.catalog = [];
+for (const runner of ["whisper", "moonshine", "translate"]) {
+  const row = registry.find(r => r.id === runner);
+  const entry = runner === "whisper" ? row.table.rows.find(e => e.word === "large-v3") : row.table.rows[0];
+  const draft = { host: "box", runner, file: entry.path, engineId: "E5" };
+  const config = LaunchConfig.of(draft).config;
+  if (config[row.modelField] !== entry.word || entry.path === entry.word) throw Error("wrong model fixture");
+  for (const when of ["same", "label", "record", "confirm", "unmatched", "read", "cancel"]) {
+    const plan = new MachinePlan(), log = [], id = "c22020";
+    plan.set("new", { how: "card", fields: {} }, { target: "0" });
+    const copy = { cellId: id, phase: "stopped", engineId: draft.engineId, slotConfig: config };
+    const node = { id: draft.host, gpus: GPUS, servers: [copy] };
+    const cells = new Map([[id, { fullName: new CellName(copy).shown, modelWord: CellMake.modelWord(copy) }]]);
+    const other = row.table.rows.find(e => e.word !== entry.word);
+    const change = () => {
+      copy.slotConfig = { ...config, [row.modelField]: other.word };
+      cells.set(id, { fullName: other.label, modelWord: other.word });
+    };
+    if (when === "label") cells.set(id, { fullName: other.label, modelWord: other.word });
+    if (when === "record") change();
+    let click, exists = true;
+    const target = new LaunchTarget({
+      launch: () => draft, config: async l => LaunchConfig.of(l), notify: text => log.push(text),
+      same: async () => ({ cellId: exists ? id : null }), seen: () => copy,
+      map: p => new MachineMap(node, { cells, plan: p, launch: { cellId: "new", phase: "stopped", virtual: true } }),
+      build: s => PlannedBuild.onFields(s.slotConfig, s.engineId), read: async () => { if (when === "read") change(); },
+    });
+    const group = new LaunchGroup({ match: p => target.match(p), redraw: () => {}, demand: {
+      admin: () => true, read: () => ({ answer: { groups: [] } }), groups: () => ({ forHost: () => [] }), refresh: async () => true } });
+    const start = new MachinePlanStart({
+      save: async body => { log.push(["save", body.cellId, body.config[row.modelField]]); return { ok: true, cellId: id }; },
+      act: async (key, action) => { log.push([action, key]); return true; }, phase: async () => "starting",
+    });
+    start.bind({ addEventListener: (_, fn) => { click = fn; } }, { plan, target: async p => {
+      const found = await target.of(p);
+      return found && group.allow(p, found);
+    }, confirm: async q => {
+      log.push(q);
+      if (when === "confirm") change();
+      if (when === "unmatched") exists = false;
+      return when !== "cancel";
+    } });
+    await click({ target: { closest: sel => sel === "[data-machine-plan-start]" ? {} : null } });
+    out.catalog.push({ runner, when, log, word: entry.word, name: entry.label, file: entry.path });
+  }
+}
+setState({ runners: ENGINES, models: [], artifacts: [] });
+
+out.copies = [];
+for (const stop of [false, true]) for (const when of ["fresh", "late", "missing", "different", "building", "read", "refused", "refusedAfterRead", "stop", "deleted"]) {
+  if (!stop && ["stop", "deleted"].includes(when)) continue;
+  const { b } = await opened({ engineId: "E3", look: press("Q5_K_M") });
+  if (!b.fix()) throw Error("the file was not locked");
+  const plan = b.plan = new MachinePlan(), log = [], id = "c22020", neighbour = "c22007";
+  plan.set("new", { how: "plan", fields: { DEVICE: "CUDA1" } }, { target: "1", evict: stop ? [neighbour] : [] });
+  const config = PlannedBuild.onFields({ ...MachineBuild.config(b.launch()), DEVICE: "CUDA1" }, "E3").config;
+  plan.forecast = { config, values: null, engineId: "E3", layout: { cards: [1], primary: 1 }, ramShortGiB: 0,
+    memory: { cards: [{ card: 1, totalBytes: 20 * GIB, freeMiB: 26000, shortGiB: 0 }] } };
+  const copy = { cellId: id, phase: "stopped", engineId: "E3", slotConfig: config };
+  const node = { id: b.launch().host, gpus: GPUS, servers: [copy, { cellId: neighbour, phase: "running", pid: 125 }] };
+  b.trainNode = () => node;
+  b.admin = () => true;
+  const owner = new DraftTrain(b, b.launch());
+  const train = { local: owner, current: { train: plan.forecast }, dirty: new Set(), report: 1, latest: 1,
+    ready: p => owner.ready(train, p), refresh: async () => { train.report = train.latest; } };
+  const current = { fullName: "Zeta Q5", modelWord: config.MODEL_FILE };
+  const cells = new Map([[id, current], [neighbour, { fullName: "Neighbour" }]]);
+  const change = () => {
+    copy.slotConfig = { ...config, MODEL_FILE: "other.gguf" };
+    cells.set(id, { fullName: "Other", modelWord: "other.gguf" });
+  };
+  if (when === "late") cells.set(id, { fullName: "old.gguf", modelWord: "old.gguf" });
+  if (when === "missing") cells.delete(id);
+  if (when === "different") change();
+  const refuse = () => { copy.ownLine = { refusal: "noAdapter", modelField: "MODEL_FILE" }; };
+  if (when === "refused") refuse();
+  const target = new LaunchTarget({
+    launch: () => b.launch(), changed: () => b.releaseChanged(), notify: words => log.push(words),
+    config: async launch => ({ config: MachineBuild.config(launch), build: PlannedBuild.onFields(MachineBuild.config(launch), "E3") }),
+    same: async (host, fields) => {
+      if (fields.MODEL_FILE !== config.MODEL_FILE) throw Error("wrong proposal");
+      return { cellId: id };
+    },
+    seen: () => node.servers[0], map: p => new MachineMap(node, { cells, plan: p, launch: b.server() }),
+    build: async server => {
+      const kept = PlannedBuild.onFields(server.slotConfig, "E3");
+      if (when === "building") change();
+      return kept;
+    },
+    read: async () => { cells.set(id, current); if (when === "read") change(); if (when === "refusedAfterRead") refuse(); log.push("read"); },
+  });
+  const group = new LaunchGroup({ match: p => target.match(p), redraw: () => {}, demand: {
+    admin: () => true, read: () => ({ answer: { groups: [] } }), groups: () => ({ forHost: () => [] }), refresh: async () => true } });
+  const start = new MachinePlanStart({
+    save: async body => { log.push(["save", body.config.MODEL_FILE]); return { ok: true, cellId: id }; },
+    act: async (key, action) => {
+      log.push([action, key]);
+      if (action === "stop" && when === "stop") change();
+      if (action === "stop" && when === "deleted") node.servers = [];
+      return true;
+    }, phase: async key => key === id ? "starting" : "stopped",
+  });
+  let click;
+  start.bind({ addEventListener: (_, fn) => { click = fn; } }, { plan, target: async p => {
+    const key = p.key();
+    if (!train.ready(p)) throw Error("preflight");
+    const found = await target.of(p);
+    if (!found || !train.ready(p) || p.key() !== key) return null;
+    const allowed = await group.allow(p, found);
+    return { ...allowed, verify: async () => train.ready(p) && await allowed.verify() && train.local === owner && owner.verifyStops(train, p) };
+  }, confirm: async q => { log.push(q); return true; }, notify: words => log.push(words) });
+  await click({ target: { closest: sel => sel === "[data-machine-plan-start]" ? {} : null } });
+  out.copies.push({ stop, when, log, busy: plan.busy || start.asking, file: config.MODEL_FILE });
+}
+
 {
   // A stopped build that runs a copy of the machine's own is released into a draft: it keeps its file, though Hugging Face has not answered whose the name is.
   const { b, drawn } = await kept(SAVED.copyAsking);
@@ -361,7 +535,7 @@ class Draft:
     """What the step says of a new build, scene by scene."""
 
     #: The library is not read: there is no card.
-    UNREAD = ("libraryUnread", "returnedUnread")
+    UNREAD = ("libraryUnread", "returnedUnread", "pickedUnread")
     #: The file looked at has come to the machine, whole or in part, by every way it may.
     CAME, PART = ("came", "cameAsking", "comes"), ("camePart", "camePartAsking", "comesPart")
     SIGNS = ["размер в ГиБ ⟦done⟧ на машине ⟦download⟧ скачать"]
@@ -406,6 +580,9 @@ class Draft:
         **dict.fromkeys(CAME, [("Квант", "Q8_K_XL"), ("Размер", "33,5 ГиБ"), ("Бит на вес", "8,5"), ("Качество", "почти без потерь"), ("От F16", "≈53 %"), ("Файл на машине", "⟦done⟧ Zeta-UD-Q8_K_XL.gguf")]),
         **dict.fromkeys(PART, [("Квант", "Q8_K_XL"), ("Бит на вес", "8,5"), ("Качество", "почти без потерь"), ("От F16", "≈53 %"), ("Файл", "1 из 2 частей")]),
         "goes": [("Квант", "UD-Q8_K_XL"), ("Размер", "33,5 ГиБ"), ("Бит на вес", "8,5"), ("Качество", "почти без потерь"), ("От F16", "≈53 %"), ("Файл", "нет на машине")],
+        **dict.fromkeys(("pickedGone", "lockedGone"), [("Квант", "Q5_K_M"), ("Файл", "нет на машине")]),
+        "pickedLess": [("Квант", "Q8_K_XL"), ("Бит на вес", "8,5"), ("Качество", "почти без потерь"), ("От F16", "≈53 %"), ("Файл", "1 из 2 частей")],
+        "pickedUnread": [("Квант", "Q5_K_M"), ("На машине", "читаем…")],
     }
     #: The card's first line of each scene: the quant it speaks of, its words, its press.
     LINES = {
@@ -436,6 +613,8 @@ class Draft:
         **dict.fromkeys(CAME, ("Q8_K_XL", "Файл уже на машине. Выберите его.", "")),
         **dict.fromkeys(PART, ("Q8_K_XL", "в библиотеке 1 из 2 частей, запустить нельзя", "⟦download⟧ Докачать")),
         "goes": ("UD-Q8_K_XL", "Файла нет на машине. Кнопка откроет /hf.", "⟦download⟧ Скачать"),
+        **dict.fromkeys(("pickedGone", "lockedGone"), ("Q5_K_M", "нет на машине", "")),
+        "pickedLess": ("Q8_K_XL", "в библиотеке 1 из 2 частей, запустить нельзя", "⟦download⟧ Докачать"),
         "parts": ("IQ3_S", "в библиотеке 1 из 2 частей, запустить нельзя", "⟦download⟧ Докачать"),
         "cut": ("Q6_K", "файл обрезан, запустить нельзя", "⟦download⟧ Скачать заново"),
         "failed": ("Q4_K_M", "не загрузился в прошлый раз: out of memory (llama.cpp v1.1.1, 21.12). Запустить можно.", ""),
@@ -460,6 +639,9 @@ class Draft:
                "partly": ["Hugging Face не ответил о beta/Zeta-GGUF, видны не все файлы."]}
 
     def __init__(self, got):
+        self.stops = got["stops"]
+        self.catalog = got["catalog"]
+        self.copies = got["copies"]
         self.html = got["draft"]
         self.at = {name: Step(html) for name, html in self.html.items() if name not in self.UNREAD}
         self.hands_said, self.langs = got["hands"], got["langs"]
@@ -526,6 +708,66 @@ class Draft:
         only = ("fresh", "viewed", "parts", "cut", "none", "returned", "goes", *self.CAME, *self.PART)
         assert {name: said[name] for name in only} == dict.fromkeys(only, "Выбрать квант"), said
         assert (said["picked"], said["failed"].split(" · ")[0], said["twins"].split(" · ")[0]) == ("Q5_K_M · 20 ГиБ", "Q4_K_M", "NVFP4") or said["picked"].startswith("Q5_K_M"), said
+
+    def catalog_question(self):
+        assert len(self.catalog) == 21
+        for row in self.catalog:
+            log, when = row["log"], row["when"]
+            if when in ("label", "record"):
+                assert len(log) == 1 and "изменилась" in log[0], row
+                continue
+            assert f'c22020 ({row["name"]})' in log[0], row
+            if when == "same":
+                assert log[1:] == [["save", "c22020", row["word"]], ["start", "c22020"]], row
+            elif when == "cancel":
+                assert len(log) == 1, row
+            else:
+                assert len(log) == 2 and "изменилась" in log[1], row
+
+    def copy_question(self):
+        assert len(self.copies) == 18
+        for row in self.copies:
+            log, when = row["log"], row["when"]
+            assert not row["busy"], row
+            if when.startswith("refused"):
+                assert isinstance(log[-1], str) and "переходник" in log[-1], row
+                if when == "refused":
+                    assert len(log) == 1, row
+                else:
+                    assert "c22020 (Zeta Q5)" in log[0] and log[1:-1] == ["read"], row
+                continue
+            if when in ("late", "missing", "different", "building"):
+                assert len(log) == 1 and "изменилась" in log[0], row
+                continue
+            assert "c22020 (Zeta Q5)" in log[0] and ("Neighbour" in log[0]) == row["stop"], row
+            reads = ["read"]
+            if row["stop"] and when != "read":
+                reads += [["stop", "c22007"], "read"]
+            if when == "fresh":
+                assert log[1:] == reads + [["save", row["file"]], ["start", "c22020"]], row
+            else:
+                assert log[1:-1] == reads and "изменилась" in log[-1], row
+
+    def during_stop(self):
+        assert len(self.stops) == 10
+        for row in self.stops:
+            assert not row["busy"], row
+            if row["during"] in ("gone", "changed"):
+                assert not row["fixed"] and len(row["log"]) == 2 and row["log"][0] == "stop", row
+                assert ("нет в библиотеке" if row["during"] == "gone" else "изменилась") in row["log"][1], row
+            else:
+                assert row["log"] == ["stop", "save", "start"], row
+
+    def gone(self):
+        """A file deleted since it was picked, or a part of it, is no quant of a launch (#772): the path says what is wrong with it and asks for a quant, there is nothing to lock, and a
+        lock that stood is off, so that another file may be picked. While the library is not read nobody knows, and the pick stands."""
+        at = {name: Tree.of(self.html[name]) for name in ("picked", "pickedGone", "lockedGone", "pickedLess", "pickedUnread")}
+        said = {name: (page.one("machine-build-step", "quant").tags("strong")[0].says, page.one("machine-build-step", "quant")["data-t-state"], page.one("machine-build-phase").says,
+                       page.one("launch-safety-toggle", "new:fix")["data-t-state"], page.one("launch-safety-toggle", "new:fix").shut) for name, page in at.items()}
+        first, second, third = (f"Собирается шаг {n} из 3 · {what}" for n, what in ((1, "выберите айдишник движка"), (2, "выберите квант"), (3, "настройки по желанию")))
+        assert said == {"picked": ("Q5_K_M · 20,2 ГиБ", "done", first, "missing", True),
+                        "pickedGone": ("Q5_K_M · нет на машине", "bad", second, "missing", True), "lockedGone": ("Q5_K_M · нет на машине", "bad", second, "missing", True),
+                        "pickedLess": ("Q8_K_XL · 1 из 2 частей", "bad", second, "missing", True), "pickedUnread": ("Q5_K_M · 20,2 ГиБ", "done", third, "lockable", False)}, said
 
     def pressed(self):
         """What may be pressed: a whole file is picked, one that is not here or not whole is looked at, one the engine cannot take is neither."""
@@ -640,6 +882,8 @@ class Saved:
         for name, want in self.OWN.items():
             step = self.at[name]
             assert step.own == ([want] if want else []), (name, step.own)
+        own = [one["data-t-id"] for one in self.at["authors"].bars if one["aria-current"] == "true"]
+        assert own == ["quant:Zeta-GGUF/beta/Q4_K_M/Zeta-Q4_K_M.gguf"], ("the saved path distinguishes two authors' files of one name", own)
         assert [one.name for one in self.at["twin"].bars if one["aria-current"] == "true"][0].endswith("Zeta-31B-NVFP4.gguf"), "of two files of one name, the build's"
         assert "is-absent" in self.at["gone"].bar("Q8_0")["class"].split() and "is-own" in self.at["gone"].bar("Q8_0")["class"].split(), "a red frame (launch-quant.css)"
         for name, step in self.at.items():

@@ -1,4 +1,5 @@
 import { BoardEngines } from "./board-engines.js";
+import { CellMake } from "./cell-make.js";
 import { CellName } from "./cell-name.js";
 import { t } from "./i18n.js";
 import { OwnLine } from "./own-line.js";
@@ -10,7 +11,7 @@ import { escapeHtml } from "./utils.js";
 /** How the cell is named and found: its name, its library path, its storage signature and the name its buttons carry. */
 export class CellLabel {
   constructor(card) {
-    const { _runner, _scfg, engineRunner, isCmdCell, linkRow, vllmArt } = card.make;
+    const { _runner, engineRunner, isCmdCell, linkRow, vllmArt } = card.make;
     const { cellId, named, picks } = card;
     const { isReserved } = card.life;
     const shownName = named.shown;
@@ -29,7 +30,7 @@ export class CellLabel {
     const line = OwnLine.of(card.s);
     // The settings' own word of the model: one in every state of the cell. The record's `modelPath` is not — it is this word while the cell
     // stands and the file's place on that disk once it is started.
-    const modelWord = String(_scfg[line ? line.row().modelField : linkRow?.modelField || "MODEL_FILE"] ?? "").trim();
+    const modelWord = CellMake.modelWord(card.s, linkRow);
     const libraryRef = line ? new LibraryPath(modelWord) : named.tableRef
       || (engineRunner || isCmdCell || isReserved || !(usesLlamaConfig(_runner) || linkRow?.sharedPicker === "source") ? null
         : new LibraryPath(modelWord));

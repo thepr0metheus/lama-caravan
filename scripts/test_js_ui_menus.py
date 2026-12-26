@@ -8,6 +8,7 @@ click of a double press on the button shuts it: the list may have come up under 
 Escape with nothing open is nobody's, binding twice listens once. And the cell window stands aside for an open menu
 (card-fold.js, FoldPeek.LAYERS): Escape closes the menu over a window before the window. A list that stands over the page (Menu
 `over`, issue #748) is in the browser's top layer exactly while it is open, and an item chosen there leaves the keyboard on the button.
+The arrows up and down walk the items of an open list, round its ends and past an item that does nothing now, from the button as well (#772).
 
 Run: python3 scripts/test_js_ui_menus.py
 """
@@ -40,6 +41,7 @@ const out = {};
 class El {
   constructor(name, { cls = [], attrs = {}, parent = null } = {}) {
     this.name = name; this.cls = cls; this.attrs = { ...attrs }; this.parent = parent; this.kids = []; this.hidden = false; this.focused = false;
+    this.disabled = Object.hasOwn(attrs, "disabled");
     if (parent) parent.kids.push(this);
   }
   matches(sel) {
@@ -51,7 +53,8 @@ class El {
   }
   closest(sel) { for (let n = this; n; n = n.parent) if (n.matches?.(sel)) return n; return null; }
   all() { return [this, ...this.kids.flatMap((k) => k.all())]; }
-  querySelector(sel) { return this.all().slice(1).find((n) => n.matches(sel)) || null; }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) { return this.all().slice(1).filter((n) => n.matches(sel)); }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   hasAttribute(k) { return Object.hasOwn(this.attrs, k); }
   focus() { this.focused = true; }
@@ -126,6 +129,28 @@ fresh(); click(top.toggle); click(outside); out.topOutside = taken();
 click(top.toggle); click(a.toggle); out.topOther = taken();
 click(top.toggle); key("Escape"); out.topEscape = taken();
 a.toggle.focused = false; click(a.toggle); click(a.item); out.plainItem = [state().a, a.toggle.focused];
+// The arrows (#772): a list of four items under a menu, the second of them does nothing now, a line stands between the last two.
+const walk = menu("walk");
+new El("item-walk-off", { cls: ["ui-menu-item"], attrs: { disabled: "" }, parent: walk.list });
+new El("item-walk-2", { cls: ["ui-menu-item"], parent: walk.list });
+new El("line-walk", { cls: ["ui-menu-sep"], parent: walk.list });
+new El("item-walk-3", { cls: ["ui-menu-item"], parent: walk.list });
+// One press where the keyboard stands: [who has it afterwards, was the browser's own scroll of the page called off].
+const arrow = (from, key, held = {}) => {
+  const all = page.all();
+  for (const n of all) n.focused = false;
+  const e = { key, target: from, kept: false, preventDefault() { this.kept = true; }, stopImmediatePropagation() {}, ...held };
+  listeners.keydown.forEach((fn) => fn(e));
+  return [all.find((n) => n.focused)?.name || "stays", e.kept];
+};
+const named = (name) => page.all().find((n) => n.name === name);
+out.arrowsShut = arrow(walk.toggle, "ArrowDown");
+click(walk.toggle);
+out.arrows = { fromButton: arrow(walk.toggle, "ArrowDown"), upFromButton: arrow(walk.toggle, "ArrowUp"), down: arrow(walk.item, "ArrowDown"), line: arrow(named("item-walk-2"), "ArrowDown"),
+  round: arrow(named("item-walk-3"), "ArrowDown"), up: arrow(named("item-walk-2"), "ArrowUp"), roundUp: arrow(walk.item, "ArrowUp") };
+out.arrowsNot = { held: arrow(walk.item, "ArrowDown", { altKey: true }), across: arrow(walk.item, "ArrowRight"), outside: arrow(outside, "ArrowDown") };
+out.arrowsOpen = !walk.list.hidden;
+click(outside);
 ''' + emit("out")
 
 
@@ -137,7 +162,7 @@ def main():
     probe = ROOT / "scripts" / ".probe_ui_menus.tmp.mjs"
     probe.write_text(PROBE, encoding="utf-8")
     try:
-        env = {**os.environ, "JS_ROOT": str(ROOT / "static" / "js"), "JS_STUBS": "i18n,topology-render,cables,canvas,polling,state",
+        env = {**os.environ, "JS_ROOT": str(ROOT / "static" / "js"), "JS_STUBS": "i18n,topology-render,cables,polling,state",
                "LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8", "TZ": "UTC"}
         proc = subprocess.run(probe_args(node, ROOT / "scripts" / "_js_harness.mjs", probe), capture_output=True, text=True, cwd=ROOT,
                               env=env, timeout=90)
@@ -179,13 +204,21 @@ def main():
     check(got["topEscape"] == [False, False, "false", ["show", "hide"], True], "Escape — слой убран, клавиатура на кнопке")
     check(got["plainItem"] == [False, False], "negative: у обычного меню выбранный пункт клавиатуру не переносит")
 
+    # Стрелки (#772): где клавиатура после нажатия и отменил ли список прокрутку страницы этой клавишей.
+    check(got["arrows"] == {"fromButton": ["item-walk", True], "upFromButton": ["item-walk-3", True], "down": ["item-walk-2", True], "line": ["item-walk-3", True],
+                            "round": ["item-walk", True], "up": ["item-walk", True], "roundUp": ["item-walk-3", True]} and got["arrowsOpen"],
+          f"стрелки ходят по пунктам открытого списка: с кнопки, мимо недоступного пункта и черты, по кругу; список открыт: {got['arrows']}")
+    check(got["arrowsShut"] == ["stays", False], "negative: список закрыт — стрелка на кнопке «⋯» листает страницу, как везде")
+    check(got["arrowsNot"] == {"held": ["stays", False], "across": ["stays", False], "outside": ["stays", False]},
+          "negative: стрелка с Alt, стрелка вбок и стрелка вне меню — не меню")
+
     print()
     if _fail:
         print(f"js ui-menus FAILED ({len(_fail)}):")
         for msg in _fail:
             print("  - " + msg)
         return 1
-    print("js ui-menus OK: открыть, закрыть кнопкой, Escape, щелчком мимо и пунктом; одно открыто; слой над окном")
+    print("js ui-menus OK: открыть, закрыть кнопкой, Escape, щелчком мимо и пунктом; одно открыто; слой над окном; стрелки по пунктам")
     return 0
 
 

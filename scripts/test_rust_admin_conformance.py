@@ -715,6 +715,9 @@ class Scenarios:
             ("GET", "/api/runner-presets/fields"),
             ("POST", "/api/runner-presets/put"),
             ("POST", "/api/runner-presets/remove"),
+            # The two names for the routing editor left with #774. Keep checking both empty requests.
+            ("POST", "/api/agent-proxies/routers"),
+            ("POST", "/api/agent-proxies/switchboards"),
             # A llama.cpp build on the controller's machine left with #428: its reading, its update, its archive and their job.
             ("GET", "/api/llamacpp"),
             ("GET", "/api/llamacpp/builds"),
@@ -1013,7 +1016,18 @@ class Scenarios:
                     body = {"ids": [row.get("id") for row in held.get("pools", [])]}
                 self.ask(name, "POST", path, body)
         self.ask(name, "POST", "/api/agent-proxies/config", {"routes": [], "revision": "stale"})
-        self.ask(name, "POST", "/api/agent-proxies/routers", {"routers": [], "revision": "stale"})
+        # A previous page can still submit its routers with the clients. Neither retired editor accepts writes.
+        for removed in ("routers", "switchboards"):
+            status, _, _ = self.ask(name, "POST", "/api/agent-proxies/" + removed, {"routers": []})
+            assert status == 404, (removed, status)
+        config = self.program.folder / "data" / "config" / "agent-proxies.json"
+        routes = json.loads(config.read_text())["routes"]
+        old = {"id": "router:default", "name": "Garden", "outputs": [{"id": "cb:p", "upstreamType": "cloud", "providerId": "p"}],
+               "graph": {"nodes": [{"id": "n", "type": "onError"}]}, "rules": {"default": "cb:p"}}
+        status, _, raw = self.ask(name, "POST", "/api/agent-proxies/config", {"routes": routes, "routers": [old]})
+        assert status == 200, status
+        saved = json.loads(raw)["config"]["routers"][0]
+        assert set(saved) == {"id", "name", "outputs"} and saved["name"] == "Garden" and saved["outputs"][0]["id"] == "cb:p"
         self.ask(name, "GET", "/api/topology")
 
     def entry_probes(self, name, hermes):

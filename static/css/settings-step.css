@@ -11,7 +11,7 @@
 .setting-card > * { flex: none; }
 /* A row brought in sight stops short of the head of its group, which stands over the rows, and of the edge. The rows are held at their place by the page
    itself (settings-paint.js): the browser's own anchoring would move them a second time. */
-.setting-card > .setting-list { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; scroll-padding: 27px 0 8px; scrollbar-width: thin; }
+.setting-card > .setting-list { flex: 0 1 auto; min-height: 0; overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; overflow-anchor: none; scroll-padding: 27px 0 8px; scrollbar-width: thin; }
 
 /* ── the row of facts, the search, what is done with the settings as a whole ──
    One line where the words of the language leave room for all of it; else the facts stand in one of their own over the search, and on a phone in two. The
@@ -176,12 +176,12 @@ button.sn-advice:hover { color: var(--ui-text); }
 .sf-either.is-list > .ui-seg { position: absolute; width: max-content; visibility: hidden; }
 
 /* A slider: its line is filled up to the hand; a hand on no value is hollow. */
-.settings-room .sf-slide { --sf-hand: var(--ui-act-strong); flex: 1 1 40px; min-width: 34px; width: 100%; height: 18px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--ui-r1); background: none; appearance: none; cursor: pointer; }
+.settings-room .sf-slide { --sf-thumb: 12px; --sf-hand: var(--ui-act-strong); flex: 1 1 40px; min-width: 34px; width: 100%; height: 18px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--ui-r1); background: none; appearance: none; cursor: pointer; }
 .sf-slide::-webkit-slider-runnable-track { height: 4px; border-radius: var(--ui-r1); background: linear-gradient(90deg, var(--sf-hand) var(--sf-at), color-mix(in srgb, var(--ui-muted) 28%, transparent) var(--sf-at)); }
-.sf-slide::-webkit-slider-thumb { box-sizing: border-box; width: 12px; height: 12px; margin-top: -4px; border: 2px solid var(--ui-well); border-radius: 50%; background: var(--ui-text); box-shadow: 0 0 0 1px var(--sf-hand); appearance: none; }
+.sf-slide::-webkit-slider-thumb { box-sizing: border-box; width: var(--sf-thumb); height: var(--sf-thumb); margin-top: -4px; border: 2px solid var(--ui-well); border-radius: 50%; background: var(--ui-text); box-shadow: 0 0 0 1px var(--sf-hand); appearance: none; }
 .sf-slide.is-unset::-webkit-slider-thumb { background: var(--ui-well); box-shadow: 0 0 0 1px var(--ui-muted); }
 .sf-slide::-moz-range-track { height: 4px; border-radius: var(--ui-r1); background: linear-gradient(90deg, var(--sf-hand) var(--sf-at), color-mix(in srgb, var(--ui-muted) 28%, transparent) var(--sf-at)); }
-.sf-slide::-moz-range-thumb { box-sizing: border-box; width: 12px; height: 12px; border: 2px solid var(--ui-well); border-radius: 50%; background: var(--ui-text); box-shadow: 0 0 0 1px var(--sf-hand); }
+.sf-slide::-moz-range-thumb { box-sizing: border-box; width: var(--sf-thumb); height: var(--sf-thumb); border: 2px solid var(--ui-well); border-radius: 50%; background: var(--ui-text); box-shadow: 0 0 0 1px var(--sf-hand); }
 .sf-slide.is-unset::-moz-range-thumb { background: var(--ui-well); box-shadow: 0 0 0 1px var(--ui-muted); }
 .sf-nudge { display: inline-flex; gap: var(--ui-s1); }
 .sf-nudge > button { display: grid; place-items: center; width: 26px; height: 22px; min-height: 0; margin: 0; padding: 0; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r1); background: var(--ui-well); color: var(--ui-text-dim); }
@@ -262,6 +262,7 @@ button.sn-advice:hover { color: var(--ui-text); }
 /* A line scrolled to the words lit in it is not cut by «…»: a browser finds the place of the «…» as if nothing were scrolled and paints nothing after it, so the words
    it was scrolled to were an empty block of colour. */
 .setting-command-words:has(> .is-lit) { text-overflow: clip; }
+.setting-card:has(> .setting-command.is-asking) .sr-line:not(.is-pattern),
 .setting-command.is-asking .setting-command-words { opacity: .55; }
 .setting-command-gap { flex: 1 1 0; min-width: 0; color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.45 var(--ui-font); overflow-wrap: anywhere; }
 .setting-command.is-open > .setting-command-row { align-items: flex-start; }

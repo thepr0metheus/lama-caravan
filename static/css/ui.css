@@ -76,6 +76,7 @@
   --ui-fs-fact: 12px;
   --ui-fs-label: 11px;
   --ui-fs-caption: 10px;
+  --ui-fs-unseen: 0; /* Punctuation kept for copying without taking space on the line. */
   /* Space, radii and the three heights of a button. */
   --ui-s1: 4px;
   --ui-s2: 8px;

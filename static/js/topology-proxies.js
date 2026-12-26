@@ -1,6 +1,5 @@
 import { CaravanIcon } from "./caravan-icons.js";
 // Agent cards and the proxy routes' registry. A client has no port of its own (2026-11-07): the form that gave one left.
-import { _cvProxyToAgent } from "./canvas.js";
 import { t } from "./i18n.js";
 import { topology } from "./state.js";
 import { CARD_FOLD, CardFold } from "./card-fold.js";
@@ -23,15 +22,6 @@ import {
   sortedTopologyClients,
 } from "./topology-activity.js";
 import { escapeHtml } from "./utils.js";
-
-// True if the proxy's agent was manually deleted (tombstoned) — not in client.agents anymore.
-export function _cvProxyIsTombstoned(p) {
-  const info = _cvProxyToAgent().get(String(p.id));
-  if (!info?.agentId || !info?.hostId) return false;
-  const client = (topology?.clients || []).find((c) => c.id === info.hostId);
-  if (!client || !(client.agents?.length)) return false;
-  return !client.agents.some((a) => a.id === info.agentId);
-}
 
 // `fold` asks for the lane's folding (card-fold.js): a quiet agent becomes its
 // header and one line per route, and the full card floats open on hover.
@@ -111,7 +101,7 @@ export function topologyAgentCard(client, agent, routeMap, { fold = false } = {}
     // No number: an agent is pointed at no port of its own any more (2026-11-07).
     return {
       role, port: "", address: routeAddressTip(route), face: routeStateFace(usage),
-      model, locked: !!model && !route.modelNameAuto, waitSec: routeWaitSec(route).sec,
+      model, locked: !!model && !route.modelNameAuto, waitSec: routeWaitSec(route),
       limit: Number(route.contextLength || 0) > 0 ? Number(route.contextLength) : 0,
       errBadge: routeErrBadgeHtml(routeRowClient(route)), anchor: routeHandleHtml(client, agent, role, route, usage),
     };
@@ -195,15 +185,8 @@ export function clientNeedsCaption(agentCount) {
   return agentCount !== 1;
 }
 
-// Routing clients come from the SOURCE OF TRUTH — the main board — not from the
-// list of ports. Routing used to enumerate routes, so it held rows the main
-// board never had (a host with a port number for a name, an app's label) — two
-// pictures of one fleet, and the screen could not say which one was true.
-//
-// A port wired into the graph but owned by nobody on the main board is NOT
-// hidden: it comes back separately, so Routing says it out loud. Silently
-// dropping a routed input is exactly absence rendered as normality.
-export function canvasBoardClients(proxies) {
+// Charts follow the order of the agent cards. Return ports no card claims separately so their traffic still shows up.
+export function agentChartClients(proxies) {
   const byId = new Map();
   for (const p of proxies || []) byId.set(String(p.id), p);
   const rows = [];
@@ -280,9 +263,7 @@ export function topologyServerUpstreamHost(s, node) {
   return (s && s.clientIp) || (node && node.ip) || "127.0.0.1";
 }
 
-// A client of the entry (kind "consumer", 2026-10-12) never feeds a router: its one cable leads
-// to a pool, and the pool's rows decide — the same rule the server's normalizer keeps
-// (rust/crates/admin/src/proxies/dsl.rs), which clears its router binding on every save.
+// A client of the entry can use all models its key allows. Its routerId stays empty.
 export function feedsRouters(proxy) {
   return String(proxy.kind || "") !== "consumer";
 }

@@ -4,7 +4,6 @@ import { CableFlow } from "./cable-flow.js";
 import { PoolReach } from "./provider-glances.js";
 import { state, topology } from "./state.js";
 import { topologyItemsActivity, topologyProxyActivity, topologyStateHealthClasses } from "./topology-activity.js";
-import { topologyPointerDrag } from "./topology-dnd.js";
 import { isEntryClient, topologyBoardAssignmentsForHost, topologyRouteUsage } from "./topology-proxies.js";
 import { t } from "./i18n.js";
 import { $, escapeHtml } from "./utils.js";
@@ -101,19 +100,6 @@ export function scheduleClearTopologyCableHighlight() {
 export function topologySvgText(point, text, className = "topology-cable-label") {
   if (!point || !text) return "";
   return `<text class="${className}" x="${point.x}" y="${point.y}">${escapeHtml(text)}</text>`;
-}
-
-export function drawLiveTopologyCable(toClientX, toClientY) {
-  const svg = $("topologyCables");
-  const board = topologyBoardRect();
-  const source = topologyPointerDrag?.source;
-  if (!svg || !board || !source) return;
-  const from = topologyPointFor(source, "center");
-  const to = { x: toClientX - board.left, y: toClientY - board.top };
-  const previous = svg.querySelector(".topology-cable.live");
-  previous?.remove();
-  if (!from) return;
-  svg.insertAdjacentHTML("beforeend", topologySvgPath(from, to, "topology-cable live"));
 }
 
 // The end of a cable on a card that has no dot of its own: a machine's head, a provider's. The head has the class

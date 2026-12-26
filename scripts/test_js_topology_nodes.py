@@ -69,7 +69,7 @@ def en(key, **kw):
 
 
 STUBS = ("topology-render,topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,"
-         "onboarding,topology-dnd,canvas,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
+         "onboarding,topology-dnd,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
@@ -100,7 +100,7 @@ st.setTopology({ proxies: [], clients: [], routers: [], assignments: {}, llamas:
 Date.now = () => 1_700_000_100_000;
 const rc = await import(pathToFileURL(process.env.JS_ROOT + "/remote-cells.js").href);
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/topology-nodes.js").href);
-const { CellName } = await import(pathToFileURL(process.env.JS_ROOT + "/cell-name.js").href);
+const { CellName, CellWay, LaunchFacts } = await import(pathToFileURL(process.env.JS_ROOT + "/cell-name.js").href);
 const cf = await import(pathToFileURL(process.env.JS_ROOT + "/card-fold.js").href);
 const { currentComputeMode } = await import(pathToFileURL(process.env.JS_ROOT + "/memory.js").href);
 const mh = await import(pathToFileURL(process.env.JS_ROOT + "/machine-head.js").href);
@@ -272,7 +272,7 @@ PINS = [
     ('card_anchor_stopped_configured_full',
      '',
      'norm(m.nodeServerCardHtml(node, mk({ phase: "stopped" })))',
-     '"<article class=\\"node-server configured-cell\\" data-t=\\"cell-card\\" data-t-id=\\"c22001\\" aria-label=\\"Assembly a\\" data-topology-llama=\\"1\\" data-cell-id=\\"c22001\\" data-llama-host=\\"10.0.0.5\\" > <span class=\\"topology-handle server-input \\" data-topology-llama-input=\\"1\\" data-cell-id=\\"c22001\\" data-llama-host=\\"10.0.0.5\\" title=\\"Proxy upstream target\\"></span> <div class=\\"node-ctrl-row\\"> <button class=\\"node-action-btn ok\\" type=\\"button\\" data-t=\\"cell-start\\" data-t-id=\\"c22001\\" data-node-cell-launch=\\"h1\\" data-cell-id=\\"c22001\\" data-node-cell-runner=\\"llama-server\\" data-node-cell-model=\\"a\\" title=\\"Start server\\">⟦start⟧<span class=\\"nab-lbl\\">Start</span></button><button class=\\"node-action-btn muted\\" type=\\"button\\" disabled title=\\"Server not running\\">⟦stop⟧<span class=\\"nab-lbl\\">Stop</span></button><button class=\\"node-action-btn muted\\" type=\\"button\\" disabled title=\\"Autostart needs scout 2.4 or newer on this machine\\">⟦boot-off⟧<span class=\\"nab-lbl\\">Autostart</span></button><button class=\\"node-action-btn del\\" type=\\"button\\" data-t=\\"cell-delete\\" data-t-id=\\"c22001\\" data-node-slot-del=\\"c22001\\" data-cell-id=\\"c22001\\" data-node-cell-model=\\"a\\" title=\\"Remove assembly\\">⟦delete⟧<span class=\\"nab-lbl\\">Delete</span></button> </div> <div class=\\"node-server-lc\\"><span class=\\"lc-node done lc-done\\"><span class=\\"lc-dot\\"></span><span class=\\"lc-lbl\\">reserved</span></span><span class=\\"lc-rail done\\"></span><button class=\\"lc-node lc-cfg-btn active lc-configured\\" type=\\"button\\" data-t=\\"cell-configure\\" data-t-id=\\"c22001\\" aria-label=\\"Configure: a\\" data-node-cell-start=\\"h1\\" data-cell-id=\\"c22001\\" data-node-role=\\"host\\" title=\\"Configure\\"><span class=\\"lc-dot\\"></span><span class=\\"lc-lbl\\">configured</span></button><span class=\\"lc-rail future\\"></span><span class=\\"lc-node future lc-future\\"><span class=\\"lc-dot\\"></span><span class=\\"lc-lbl\\">starting</span></span><span class=\\"lc-rail future\\"></span><span class=\\"lc-node future lc-future\\"><span class=\\"lc-dot\\"></span><span class=\\"lc-lbl\\">running</span></span></div> <div class=\\"node-server-body\\"> <div class=\\"node-model-block\\" role=\\"button\\" tabindex=\\"0\\" data-node-detail=\\"c22001\\" data-cell-id=\\"c22001\\" title=\\"Open full model info\\"> <div class=\\"node-model-ident\\"> <strong class=\\"node-model-name\\" title=\\"a.gguf\\"><span>a</span></strong> </div> <div class=\\"node-model-row2\\"><span class=\\"model-chips\\"><span class=\\"mbadge mbadge-job node-job-chip\\" data-t=\\"cell-job-llm\\">⟦text⟧ LLM</span><span class=\\"mbadge mbadge-cmd node-runner-chip\\">🦙 llama.cpp</span><span class=\\"mbadge mbadge-gpu\\" title=\\"Configured to launch on the GPU — the actual device shows once running.\\">⟦gpu⟧ GPU</span><span class=\\"mbadge mbadge-mem-unknown\\" data-t=\\"cell-ram\\" data-t-state=\\"idle\\" title=\\"Not running: it holds nothing now, and nothing says how much it will.\\">RAM —</span><span class=\\"mbadge mbadge-mem-unknown\\" data-t=\\"cell-gpu\\" data-t-state=\\"idle\\" title=\\"Not running: it holds nothing now, and nothing says how much it will.\\">GPU —</span></span></div> </div> <div class=\\"topology-runtime-panel llama\\" data-topology-runtime-panel=\\"__cell__:c22001\\"> <div class=\\"topology-runtime-slots-head\\"> <strong>Slots <span class=\\"topology-muted\\">1</span></strong> </div> <div class=\\"topology-runtime-slots slot-chips-row\\"><span class=\\"slot-chip idle\\" title=\\"Slot 1\\"></span></div> </div> </div> </article>"',
+     '"<article class=\\"node-server configured-cell\\" data-t=\\"cell-card\\" data-t-id=\\"c22001\\" aria-label=\\"Assembly a\\" data-topology-llama=\\"1\\" data-cell-id=\\"c22001\\" data-llama-host=\\"10.0.0.5\\" > <span class=\\"topology-handle server-input \\" data-topology-llama-input=\\"1\\" data-cell-id=\\"c22001\\" data-llama-host=\\"10.0.0.5\\" title=\\"Proxy upstream target\\"></span> <div class=\\"node-ctrl-row\\"> <button class=\\"node-action-btn ok\\" type=\\"button\\" data-t=\\"cell-start\\" data-t-id=\\"c22001\\" data-node-cell-launch=\\"h1\\" data-cell-id=\\"c22001\\" data-node-cell-runner=\\"llama-server\\" data-node-cell-model=\\"a\\" data-node-cell-word=\\"a.gguf\\" title=\\"Start server\\">⟦start⟧<span class=\\"nab-lbl\\">Start</span></button><button class=\\"node-action-btn muted\\" type=\\"button\\" disabled title=\\"Server not running\\">⟦stop⟧<span class=\\"nab-lbl\\">Stop</span></button><button class=\\"node-action-btn muted\\" type=\\"button\\" disabled title=\\"Autostart needs scout 2.4 or newer on this machine\\">⟦boot-off⟧<span class=\\"nab-lbl\\">Autostart</span></button><button class=\\"node-action-btn del\\" type=\\"button\\" data-t=\\"cell-delete\\" data-t-id=\\"c22001\\" data-node-slot-del=\\"c22001\\" data-cell-id=\\"c22001\\" data-node-cell-model=\\"a\\" title=\\"Remove assembly\\">⟦delete⟧<span class=\\"nab-lbl\\">Delete</span></button> </div> <div class=\\"node-server-lc\\"><span class=\\"lc-node done lc-done\\"><span class=\\"lc-dot\\"></span><span class=\\"lc-lbl\\">reserved</span></span><span class=\\"lc-rail done\\"></span><button class=\\"lc-node lc-cfg-btn active lc-configured\\" type=\\"button\\" data-t=\\"cell-configure\\" data-t-id=\\"c22001\\" aria-label=\\"Configure: a\\" data-node-cell-start=\\"h1\\" data-cell-id=\\"c22001\\" data-node-role=\\"host\\" title=\\"Configure\\"><span class=\\"lc-dot\\"></span><span class=\\"lc-lbl\\">configured</span></button><span class=\\"lc-rail future\\"></span><span class=\\"lc-node future lc-future\\"><span class=\\"lc-dot\\"></span><span class=\\"lc-lbl\\">starting</span></span><span class=\\"lc-rail future\\"></span><span class=\\"lc-node future lc-future\\"><span class=\\"lc-dot\\"></span><span class=\\"lc-lbl\\">running</span></span></div> <div class=\\"node-server-body\\"> <div class=\\"node-model-block\\" role=\\"button\\" tabindex=\\"0\\" data-node-detail=\\"c22001\\" data-cell-id=\\"c22001\\" title=\\"Open full model info\\"> <div class=\\"node-model-ident\\"> <strong class=\\"node-model-name\\" title=\\"a.gguf\\"><span>a</span></strong> </div> <div class=\\"node-model-row2\\"><span class=\\"model-chips\\"><span class=\\"mbadge mbadge-job node-job-chip\\" data-t=\\"cell-job-llm\\">⟦text⟧ LLM</span><span class=\\"mbadge mbadge-cmd node-runner-chip\\">🦙 llama.cpp</span><span class=\\"mbadge mbadge-gpu\\" title=\\"Configured to launch on the GPU — the actual device shows once running.\\">⟦gpu⟧ GPU</span><span class=\\"mbadge mbadge-mem-unknown\\" data-t=\\"cell-ram\\" data-t-state=\\"idle\\" title=\\"Not running: it holds nothing now, and nothing says how much it will.\\">RAM —</span><span class=\\"mbadge mbadge-mem-unknown\\" data-t=\\"cell-gpu\\" data-t-state=\\"idle\\" title=\\"Not running: it holds nothing now, and nothing says how much it will.\\">GPU —</span></span></div> </div> <div class=\\"topology-runtime-panel llama\\" data-topology-runtime-panel=\\"__cell__:c22001\\"> <div class=\\"topology-runtime-slots-head\\"> <strong>Slots <span class=\\"topology-muted\\">1</span></strong> </div> <div class=\\"topology-runtime-slots slot-chips-row\\"><span class=\\"slot-chip idle\\" title=\\"Slot 1\\"></span></div> </div> </div> </article>"',
      'positive: Якорь: полная карточка остановленной сконфигурированной ячейки (Start активен, ⟦settings⟧ configure активна); ячейка названа своим именем — data-t-id, data-cell-id у карточки, ручки и каждой кнопки, aria-label по имени модели; кнопки смены порта и «:22001» нет (2026-11-08)'),
     ('card_anchor_running_full',
      '',
@@ -408,7 +408,7 @@ PINS = [
     ('card_error_controls_start_not_stop',
      'const CTRL = (h) => (norm(h).match(/<div class="node-ctrl-row"> (.*?) <\\/div>/) || [null, null])[1];',
      'CTRL(m.nodeServerCardHtml(node, mk({ phase: "error" })))',
-     '"<button class=\\"node-action-btn ok\\" type=\\"button\\" data-t=\\"cell-start\\" data-t-id=\\"c22001\\" data-node-cell-launch=\\"h1\\" data-cell-id=\\"c22001\\" data-node-cell-runner=\\"llama-server\\" data-node-cell-model=\\"a\\" title=\\"Start server\\">⟦start⟧<span class=\\"nab-lbl\\">Start</span></button><button class=\\"node-action-btn muted\\" type=\\"button\\" disabled title=\\"Server not running\\">⟦stop⟧<span class=\\"nab-lbl\\">Stop</span></button><button class=\\"node-action-btn muted\\" type=\\"button\\" disabled title=\\"Autostart needs scout 2.4 or newer on this machine\\">⟦boot-off⟧<span class=\\"nab-lbl\\">Autostart</span></button><button class=\\"node-action-btn del\\" type=\\"button\\" data-t=\\"cell-delete\\" data-t-id=\\"c22001\\" data-node-slot-del=\\"c22001\\" data-cell-id=\\"c22001\\" data-node-cell-model=\\"a\\" title=\\"Remove assembly\\">⟦delete⟧<span class=\\"nab-lbl\\">Delete</span></button>"',
+     '"<button class=\\"node-action-btn ok\\" type=\\"button\\" data-t=\\"cell-start\\" data-t-id=\\"c22001\\" data-node-cell-launch=\\"h1\\" data-cell-id=\\"c22001\\" data-node-cell-runner=\\"llama-server\\" data-node-cell-model=\\"a\\" data-node-cell-word=\\"a.gguf\\" title=\\"Start server\\">⟦start⟧<span class=\\"nab-lbl\\">Start</span></button><button class=\\"node-action-btn muted\\" type=\\"button\\" disabled title=\\"Server not running\\">⟦stop⟧<span class=\\"nab-lbl\\">Stop</span></button><button class=\\"node-action-btn muted\\" type=\\"button\\" disabled title=\\"Autostart needs scout 2.4 or newer on this machine\\">⟦boot-off⟧<span class=\\"nab-lbl\\">Autostart</span></button><button class=\\"node-action-btn del\\" type=\\"button\\" data-t=\\"cell-delete\\" data-t-id=\\"c22001\\" data-node-slot-del=\\"c22001\\" data-cell-id=\\"c22001\\" data-node-cell-model=\\"a\\" title=\\"Remove assembly\\">⟦delete⟧<span class=\\"nab-lbl\\">Delete</span></button>"',
      'negative: контраст к broken: error ведёт себя как stopped — Start и Delete активны, Stop заблокирован'),
     # Issue #162: the scout's watchdog brings a crashed assembly back. In the gap between a death and the restart the scout had already
     # scheduled, the topology calls the cell `error`, and the card offered «Start» with no Stop — so the operator pressed Start over a start
@@ -2797,7 +2797,7 @@ PINS = [
      "positive: без fold карточка та же до байта — снимки выше и детальные виды не меняются"),
     ("fold_stopped_line",
      "",
-     "(h => [(h.match(/data-fold-mode=\"([a-z]+)\"/) || [])[1] || (h.startsWith(\"<article\") ? \"card\" : \"?\"), (h.match(/data-topology-llama-input/g) || []).length, h.indexOf(\"data-topology-llama-input\") < h.indexOf('data-t=\"cell-window\"'), /<button type=\"button\" class=\"fr-switch\" role=\"switch\" aria-checked=\"false\" data-node-cell-launch=\"h1\" data-cell-id=\"c22001\" data-node-cell-runner=\"llama-server\" data-node-cell-model=\"a\" data-t=\"cell-row-start\" data-t-id=\"c22001\"/.test(h), (h.match(/<span class=\"fr-name\">([^<]*)</) || [])[1], /data-node-cell-launch=\"h1\" data-cell-id=\"c22001\" data-node-cell-runner=\"llama-server\" data-node-cell-model=\"a\" data-t=\"cell-window-action\" data-t-id=\"c22001\" data-t-state=\"start\"/.test(h), h.includes('data-t=\"fold-pin\"')])(norm(m.nodeServerCardHtml(node, mk({ phase: \"stopped\" }), { fold: true })))",
+     "(h => [(h.match(/data-fold-mode=\"([a-z]+)\"/) || [])[1] || (h.startsWith(\"<article\") ? \"card\" : \"?\"), (h.match(/data-topology-llama-input/g) || []).length, h.indexOf(\"data-topology-llama-input\") < h.indexOf('data-t=\"cell-window\"'), /<button type=\"button\" class=\"fr-switch\" role=\"switch\" aria-checked=\"false\" data-node-cell-launch=\"h1\" data-cell-id=\"c22001\" data-node-cell-runner=\"llama-server\" data-node-cell-model=\"a\" data-node-cell-word=\"a.gguf\" data-t=\"cell-row-start\" data-t-id=\"c22001\"/.test(h), (h.match(/<span class=\"fr-name\">([^<]*)</) || [])[1], /data-node-cell-launch=\"h1\" data-cell-id=\"c22001\" data-node-cell-runner=\"llama-server\" data-node-cell-model=\"a\" data-node-cell-word=\"a.gguf\" data-t=\"cell-window-action\" data-t-id=\"c22001\" data-t-state=\"start\"/.test(h), h.includes('data-t=\"fold-pin\"')])(norm(m.nodeServerCardHtml(node, mk({ phase: \"stopped\" }), { fold: true })))",
      '["line", 1, false, true, "a", false, false]',
      "positive: стоящая в свёрнутой ленте — строка; ручка каната одна и на строке, в окне её нет; выключенный тумблер строки несёт те же data-node-cell-*, что главная кнопка окна «Запустить», — с именем модели для вопроса; ⟦pin⟧ у ячейки нет — она открывается окном"),
     ("fold_running_line",
@@ -3096,14 +3096,19 @@ PINS = [
      "[false,false]",
      "negative: кнопки «Добавить модель» в шапке страницы машины нет — она удалена вместе с визардом (issue #11), и при резерве тоже"),
     # ── the launch builder (machine-build.js): how a cell is laid, by its runner, for a cell of the list and a launch alike ──
+    ("card_module_exports",
+     "",
+     '["CellWay", "LaidRow", "LaunchFacts"].filter(name => name in m)',
+     "[]",
+     "the board does not publish the cell name module's helpers"),
     ("cellway_rules",
      "",
-     "[m.CellWay.how({ runner: \"llama-server\" }), m.CellWay.how({ runner: \"x\", engine: true }), m.CellWay.how({ runner: \"x\", cpu: true }),"
-     " m.CellWay.how({ runner: \"x-share\", row: { vramPlan: { share: 0.5 } } }),"
-     " m.CellWay.how({ runner: \"strata\", row: { vramPlan: { takesFree: true } } }), m.CellWay.how({ runner: \"whisper\" }), m.CellWay.how({ runner: \"vllm\" }),"
-     " m.CellWay.family({ runner: \"llama-server\" }), m.CellWay.family({ runner: \"x-share\", row: { vramPlan: { share: 0.5 } } }), m.CellWay.family({ runner: \"whisper\" }),"
-     " m.CellWay.family({ runner: \"x\", engine: true }), m.CellWay.family({ runner: \"vllm\" }),"
-     " m.CellWay.onCard({ vramPlan: { takesFree: true } }), m.CellWay.onCard({})]",
+     "[CellWay.how({ runner: \"llama-server\" }), CellWay.how({ runner: \"x\", engine: true }), CellWay.how({ runner: \"x\", cpu: true }),"
+     " CellWay.how({ runner: \"x-share\", row: { vramPlan: { share: 0.5 } } }),"
+     " CellWay.how({ runner: \"strata\", row: { vramPlan: { takesFree: true } } }), CellWay.how({ runner: \"whisper\" }), CellWay.how({ runner: \"vllm\" }),"
+     " CellWay.family({ runner: \"llama-server\" }), CellWay.family({ runner: \"x-share\", row: { vramPlan: { share: 0.5 } } }), CellWay.family({ runner: \"whisper\" }),"
+     " CellWay.family({ runner: \"x\", engine: true }), CellWay.family({ runner: \"vllm\" }),"
+     " CellWay.onCard({ vramPlan: { takesFree: true } }), CellWay.onCard({})]",
      "[\"spread\",\"\",\"ram\",\"asks\",\"free\",\"card\",\"card\",\"llama\",\"share\",\"pinned\",\"\",\"pinned\",\"free\",\"card\"]",
      "как ячейка ложится по раннеру — одно правило для ячеек списка и собранного запуска; доля каждой карты и её семья — по правилу строки "
      "(vramPlan.share), а не по id (issue #417); negative: у ячейки движка — никак; id «vllm» без правила строки — обычная карта"),
@@ -3471,9 +3476,9 @@ PINS = [
       r' { ...mk({ phase: "reserved", slotConfig: { RUNNER: "llama-server" } }), cellId: "c22005", port: null }] }] });',
       '(h => { const f = (p) => mh.MACHINE_PICK.cells.get(p) || {}; const said = (s) => (String(s || "").match(/data-node-cell-model="([^"]*)"/) || [0, null])[1];'
       ' const board = norm(m.nodeServerCardHtml(st.topology.nodes[0], st.topology.nodes[0].servers[0], {}));'
-      ' return [said(f("c22001").launch), said(f("c22001").details?.moreHtml()), said(f("c22002").stop), said(f("c22005").details?.moreHtml()),'
+      ' return [f("c22001").launch.includes(`data-node-cell-word="${LAID}"`), said(f("c22001").launch), said(f("c22001").details?.moreHtml()), said(f("c22002").stop), said(f("c22005").details?.moreHtml()),'
       ' [...board.matchAll(/data-node-cell-model="([^"]*)"/g)].map((x) => x[1])]; })(norm(m.nodesLaneHtml("h1")))',
-      json.dumps(["lmstudio-community/Hermes-4-70B-GGUF · Q4_K_M", "lmstudio-community/Hermes-4-70B-GGUF · Q4_K_M",
+      json.dumps([True, "lmstudio-community/Hermes-4-70B-GGUF · Q4_K_M", "lmstudio-community/Hermes-4-70B-GGUF · Q4_K_M",
                   "lmstudio-community/Hermes-4-70B-GGUF · Q4_K_M", "a", ["a", "a"]], ensure_ascii=False),
       "issue #102: на странице машины старт, удаление (⋯ окна) и стоп ячейки спрашивают её именем, которым её показывает страница — подписью "
       "хранилища (производитель/модель · квант); negative: на доске те же кнопки — именем карточки («a»), как и было; ячейка без модели "
@@ -3620,7 +3625,7 @@ PINS = [
      ("machinepage_launch_named_as_its_cell",
       r'st.setState({ config: {}, runners: [{ id: "llama-server", sharedPicker: "source", modelField: "MODEL_FILE", llamaConfig: true }, { id: "basalt", modelField: "MODEL_FILE" }], artifacts: [], models: [], paths: {} });'
       r' const LAID = "Hermes-4-70B-GGUF/lmstudio-community/Q4_K_M/Hermes-4-70B-Q4_K_M.gguf";'
-      r' const of = (runner, file, name) => m.LaunchFacts.of({ host: "h1", runner, file, name, sizeGb: 0, fields: {} }, node);',
+      r' const of = (runner, file, name) => LaunchFacts.of({ host: "h1", runner, file, name, sizeGb: 0, fields: {} }, node);',
       '[of("llama-server", LAID, "Hermes-4-70B-GGUF · Q4_K_M").fullName, of("llama-server", LAID, "Hermes-4-70B-GGUF · Q4_K_M").listed,'
       ' of("llama-server", "a.gguf", "a").fullName, of("basalt", LAID, "Hermes · Q4_K_M").fullName, of("llama-server", "/home/u/x.gguf", "x").fullName]',
       json.dumps(["lmstudio-community/Hermes-4-70B-GGUF · Q4_K_M", "", "a.gguf", "Hermes · Q4_K_M", "x"], ensure_ascii=False),
@@ -3631,7 +3636,7 @@ PINS = [
      ("machinepage_launch_picks_its_card",
       r'st.setState({ config: {}, runners: [{ id: "llama-server", sharedPicker: "source", modelField: "MODEL_FILE", llamaConfig: true }], artifacts: [], models: [], paths: {} });'
       r' st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, servers: [{ ...mk({ phase: "stopped" }) }] }] });',
-      '(h => [m.LaunchFacts.of({ host: "h1", runner: "llama-server", file: "a.gguf", name: "a", sizeGb: 1, fields: {} }, node).fit.pickCard,'
+      '(h => [LaunchFacts.of({ host: "h1", runner: "llama-server", file: "a.gguf", name: "a", sizeGb: 1, fields: {} }, node).fit.pickCard,'
       ' mh.MACHINE_PICK.cells.get("c22001")?.fit?.pickCard, mh.MACHINE_PICK.cells.get("c22001")?.fit?.file])(norm(m.nodesLaneHtml("h1")))',
       json.dumps([True, False, "a.gguf"]),
       "issue #100: сборка, которой ещё нет, ложится по умолчанию туда, где влезает лучше (pickCard); negative: ячейка, которая есть, — нет: "
@@ -3693,7 +3698,7 @@ PINS = [
      ' st.setState({ ...st.state, runners: [row], artifacts: [{ path: file, sizeGb: 8, kvPerToken: 1048576, contextLength: 4096 }] });'
      ' const stopped = mk({ phase: "stopped", slotConfig: { RUNNER: row.id, [row.modelField]: file, ...fields } });'
      ' st.setTopology({ ...st.topology, nodes: [{ ...machine, servers: [stopped] }] }); m.nodesLaneHtml("h1");'
-     ' const launch = m.LaunchFacts.of({ runner: row.id, file, sizeGb: 8, fields }, machine);'
+     ' const launch = LaunchFacts.of({ runner: row.id, file, sizeGb: 8, fields }, machine);'
      ' const cells = new Map(mh.MACHINE_PICK.cells); cells.set(launch.key, launch);'
      ' const move = server => { const plan = new mp.MachinePlan(); const id = server.cellId;'
      ' return ["1","2","0"].map(target => { plan.set(id, mp.CellMove.of(cells.get(id).fit).to(target), { target });'
@@ -3710,7 +3715,7 @@ PINS = [
      'st.setState({ ...st.state, runners: [' + _VLLM_ROW + '], models: [{ path: "a.gguf", sizeGb: 8, kvPerToken: 1048576, contextLength: 4096 }],'
      ' artifacts: [{ path: "folder", sizeGb: 8 }] });'
      ' const machine = { ...node, gpus: [{ ...node.gpus[0], memoryUsedMiB: 0 }] };'
-     ' const read = (file, value, sizeGb) => { const f = m.LaunchFacts.of({ runner: "vllm", file, sizeGb,'
+     ' const read = (file, value, sizeGb) => { const f = LaunchFacts.of({ runner: "vllm", file, sizeGb,'
      ' fields: { VLLM_MODEL: value, GPU_MEMORY_UTILIZATION: "0.5" } }, node).fit;'
      ' return [f.share.weightsGb, f.over, mh.CellFit.of(f).place(machine).share.weightsGb]; };',
      '[read("a.gguf","folder",8), read("folder","a.gguf",8), read("","/models/a.gguf/",8), read("missing","",0), read("a.gguf","",0)]',
@@ -5732,6 +5737,40 @@ _BUILD_UNKNOWN = ["card", "card", "unsized", [["1", "0.0"]], _en("machineSizeUnk
 _PACK = ["free", "free", "free", [["1", "31.4"]], _en("machineSizeFree") + _RAM, _en("machineFitCard").replace("{index}", "1")]
 _IDLE = ["idle", _esc(_en("cellMemIdleTitle")), "GPU —"]
 
+# Issue #772: a build whose engine has no rule of its own for its memory (the controller says it by `peak.checked`: an engine ID's own line is one) is weighed by what its runs
+# held on the cards, as the check of its start is, not by the size of its file.
+_RAN_SETUP = r"""
+  globalThis.__peak = (cards, more = {}) => ({ state: "measured", checked: true, ram: { mib: 60000, at: 1700000000 }, cards: cards.map(([card, mib]) => ({ card, mib, at: 1700000000 })), warn: false, ...more });
+  globalThis.__row = (id, gib, peak, more = {}) => ({ ...mk({ phase: "stopped", slotConfig: { RUNNER: "my-engine", MODEL_FILE: `${id}.gguf` }, model: `${id}.gguf`, ...more }), cellId: id, modelSizeBytes: gib * 2 ** 30, peak });
+  globalThis.__ran = (...servers) => { st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, cpu: { ram: { totalGb: 128, usedGb: 8 } },
+    gpus: [{ index: 0, name: "RTX", memoryTotalMiB: 24576, memoryUsedMiB: 0 }, { index: 1, name: "RTX", memoryTotalMiB: 32768, memoryUsedMiB: 668 }], servers }] }); m.nodesLaneHtml("h1"); };
+  globalThis.__laid = (id, move = {}) => { const f = { ...mh.MACHINE_PICK.cells.get(id).fit, ...move }, p = mh.CellFit.of(f).place(st.topology.nodes[0]);
+    return [p.verdict, p.cards.map((c) => [c.index, c.gb.toFixed(1)]), mh.MachineMap.sizeOf(f)]; };
+"""
+_RAN_SIZE = _en("machineSizeRan").replace("{gb}", "31.2")
+_FILE_SIZE = _en("machineSizeFiles").replace("{gb}", "47.2")
+PINS += [
+    ("own_line_laid_by_what_its_runs_held",
+     _RAN_SETUP + r' __ran(__row("c1", 47.2, __peak([[1, 31949]])), __row("c2", 5, __peak([[0, 20480], [1, 10240]])), __row("c3", 20, __peak([[1, 33000]])));',
+     r'(() => { const box = st.topology.nodes[0], badge = (at) => (norm(drawPair(box, box.servers[at], { fold: true })).match(/data-t="cell-gpu" data-t-state="(\w+)" title="([^"]*)">([^<]*)</) || []).slice(1);'
+     r' const away = mp.CellMove.of(mh.MACHINE_PICK.cells.get("c1").fit).to("0"); return [__laid("c1"), badge(0), __laid("c2"), __laid("c3").slice(0, 2), away.how, __laid("c1", away).slice(0, 2), mh.MACHINE_PICK.cells.get("c1").modelWord]; })()',
+     json.dumps([["card", [["1", "31.2"]], _RAN_SIZE], ["expected", _esc(_RAN_SIZE), "GPU ≈31.2G"], ["cards", [["0", "20.0"], ["1", "10.0"]], _en("machineSizeRan").replace("{gb}", "30.0")],
+                 ["none", []], "card", ["none", []], "c1.gguf"], ensure_ascii=False),
+     "defect-history (#772): сборка со своей строкой запуска, файл 47,2 ГиБ, прошлые запуски держали на карте 1 31,2 ГиБ, свободно 31,3: лежит на карте 1 своим замером, и размер, и значок говорят о замере, а не о файле; "
+     "держала две карты — лежит на обеих; файл 20 ГиБ, а держала 32,2 — «сейчас не влезет»; перенос на карту 0 несёт тот же замер, и 24 ГиБ его не вмещают"),
+    ("own_line_with_no_figure_of_its_runs",
+     _RAN_SETUP + r' __ran(...[["c1", __peak([[1, 31949]], { state: "stale" })], ["c2", __peak([[1, 31949]], { checked: false })], ["c3", { state: "unmeasured", checked: true, ram: null, cards: null, warn: false }],'
+     r' ["c4", __peak([])], ["c5", __peak([[1, 0]])], ["c6", undefined]].map(([id, peak]) => __row(id, 47.2, peak)));',
+     r'["c1", "c2", "c3", "c4", "c5", "c6"].map((id) => __laid(id))',
+     json.dumps([["none", [], _FILE_SIZE]] * 6, ensure_ascii=False),
+     "negative (#772): замер от прежних настроек, у движка своё правило памяти, замера нет, запуск не держал карт или держал ноль, контроллер о замере молчит — размер по файлу, как раньше"),
+    ("own_line_at_work_weighs_what_it_holds",
+     _RAN_SETUP + r' __ran({ ...__row("c1", 47.2, __peak([[1, 31949]]), { phase: "running", pid: 7 }), port: 22001, gpuIndexes: [1], gpuMem: { 1: 20480 } });',
+     r'__laid("c1").slice(1)',
+     json.dumps([[["0", "20.0"]], _en("machineSizePlanned").replace("{gb}", "20.0")], ensure_ascii=False),
+     "negative (#772): работающая сборка весит столько, сколько держит сейчас, а не свой пик"),
+]
+
 PINS += [
     ("reserve_follows_saved_values",
      _QWEN4_SETUP,
@@ -5792,7 +5831,7 @@ PINS += [
      json.dumps([_BUILD_UNKNOWN, ["c22001"]], ensure_ascii=False),
      "negative (#574): план не называет карту (окно вне таблицы) — «неизвестно», и вопрос не повторяется"),
     ("qwen4_launch_being_built_is_laid_by_the_figure",
-     _QWEN4_SETUP + r' globalThis.__launch = (file) => __said(m.LaunchFacts.of({ runner: "strata", file, fields: {}, name: "q", sizeGb: 20 }, st.topology.nodes[0]).fit);',
+     _QWEN4_SETUP + r' globalThis.__launch = (file) => __said(LaunchFacts.of({ runner: "strata", file, fields: {}, name: "q", sizeGb: 20 }, st.topology.nodes[0]).fit);',
      r'await (async () => { const before = __launch("Q/Qwen4-35B-A3B-Compact.strata"); await __wait(); const after = __launch("Q/Qwen4-35B-A3B-Compact.strata");'
      r' const pack = __launch("U/k.gguf"); await __wait(); return [before.slice(2, 5), after.slice(0, 4), pack.slice(0, 3), __asked()]; })()',
      json.dumps([["unsized", [["0", "0.0"]], _BUILD_UNKNOWN[4]], ["card", "card", "card", [["1", "13.1"]]], ["free", "free", "free"], [""]],
@@ -5861,7 +5900,7 @@ PINS += [
      json.dumps([True, _en("machineNoteRamUnknown"), [], _en("machineSizeFree") + _RAM], ensure_ascii=False),
      "negative (#578): пак Flash-Next той же машины — как раньше: доля ОЗУ «не известно»"),
     ("qwen4_launch_being_built_says_its_ram_share",
-     _QWEN4_SETUP + r' globalThis.__launch = () => mh.MachineMap.sizeOf(m.LaunchFacts.of({ runner: "strata", file: "Q/Qwen4-35B-A3B-Compact.strata", fields: {}, name: "q", sizeGb: 20 }, st.topology.nodes[0]).fit);',
+     _QWEN4_SETUP + r' globalThis.__launch = () => mh.MachineMap.sizeOf(LaunchFacts.of({ runner: "strata", file: "Q/Qwen4-35B-A3B-Compact.strata", fields: {}, name: "q", sizeGb: 20 }, st.topology.nodes[0]).fit);',
      r'await (async () => { const before = __launch(); await __wait(); return [before, __launch()]; })()',
      json.dumps([_en("machineSizeUnknown") + _RAM, _SIZE + _SHARE], ensure_ascii=False),
      "(#578) собираемый запуск сборки Qwen4: до ответа «не известно», после — доля ОЗУ из ответа"),

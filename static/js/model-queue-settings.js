@@ -5,7 +5,7 @@
 // this waiting period"). The rule is the proxy's
 // (rust/crates/rules/src/model_queue.rs, ModelQueuePolicy); FIELDS is its copy — names, defaults and bounds — held to it by
 // contract/controller.json. A button in the head of the Models column says the queue's two and opens the fields under it;
-// the strip of a model says them in words. Saved as the old queue line saved its fields (queue-settings.js): the proxy's policy.
+// the strip of a model says them in words. Saved in the proxy's policy.
 import { t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
 import { QueueTime } from "./model-queue.js";

@@ -12,10 +12,10 @@ export class RoomScroll {
     return Math.max(0, Math.min(box.top + at, box.bottom + at - (room.bottom - room.top)));
   }
 
-  /** The room `nodes` scrolled to `top`, unless it stands there already. True when it scrolled. */
-  static scroll(nodes, top) {
-    if (Math.abs(top - nodes.scrollTop) < 1) return false;
-    nodes.scrollTop = top;
+  /** The room `nodes` scrolled to `position`, unless it stands there already. True when it scrolled. */
+  static scroll(nodes, position, axis = "scrollTop") {
+    if (Math.abs(position - nodes[axis]) < 1) return false;
+    nodes[axis] = position;
     return true;
   }
 
@@ -47,10 +47,13 @@ export class RoomScroll {
   /** Two nodes of the path in sight within its own room, `nodes` (machine-build.js `reveal`): `waits` so far as `shown` stays in sight beside it,
    *  `shown` in any case; either may be none. True when it scrolled. */
   static bringBoth(nodes, shown, waits) {
-    const room = nodes.getBoundingClientRect?.();
+    // Project the horizontal phone strip onto the same axis as the vertical path.
+    const strip = nodes?.scrollWidth > nodes?.clientWidth;
+    const along = (box) => strip && box ? { top: box.left, bottom: box.right } : box;
+    const room = along(nodes?.getBoundingClientRect?.());
     if (!room) return false;
-    const [shownBox, waitsBox] = [RoomScroll.boxOf(shown), RoomScroll.boxOf(waits)];
-    const now = nodes.scrollTop;
+    const [shownBox, waitsBox] = [shown, waits].map((node) => along(RoomScroll.boxOf(node)));
+    const now = strip ? nodes.scrollLeft : nodes.scrollTop;
     // A box as it would stand with the room scrolled to `top`.
     const at = (box, top) => ({ top: box.top - (top - now), bottom: box.bottom - (top - now) });
     let top = now;
@@ -59,7 +62,7 @@ export class RoomScroll {
       if (!shownBox || RoomScroll.sight(room, at(shownBox, there), there) === there) top = there;
     }
     if (shownBox) top = RoomScroll.sight(room, at(shownBox, top), top);
-    return RoomScroll.scroll(nodes, top);
+    return RoomScroll.scroll(nodes, top, strip ? "scrollLeft" : "scrollTop");
   }
 }
 

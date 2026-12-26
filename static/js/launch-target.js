@@ -1,9 +1,13 @@
 // What the plan's Start does with the launch built under the map (machine-build.js): the config a start keeps of it, and the controller's
 // word on which saved assembly that config is (issue #110, #122). The decision is here; the cell form, the controller and the words to the
 // operator are handed in.
+import { CellMake } from "./cell-make.js";
 import { PlannedBuild } from "./build-values.js";
 import { errorWords, lang, t } from "./i18n.js";
+import { LaunchModel } from "./launch-model.js";
+import { runnerRegistry } from "./llama-edit.js";
 import { MachineMap } from "./machine-head.js";
+import { OwnLine } from "./own-line.js";
 import { OnDemand } from "./on-demand.js";
 import { MachinePlanStart } from "./machine-plan.js";
 
@@ -25,6 +29,7 @@ import { MachinePlanStart } from "./machine-plan.js";
 export class LaunchTarget {
   /**
    * @param launch () → the launch built under the map (MachineBuild.launch), null while it is not whole
+   * @param changed () → release a changed draft and say why it cannot start
    * @param config (launch) → {config, cacheModels, values, build}: what a start keeps of it — the cell form's config, its exact settings
    *   kept, the form's checks passed (main.js `launchConfig`) —, the values by alias ID it is saved with where its engine ID starts from
    *   them, null else, and the build the plan's Start saves (build-values.js PlannedBuild.made, #651 step 5.4c); or null; a refusal is
@@ -40,9 +45,15 @@ export class LaunchTarget {
    * @param refused (config) → why a start of the launch with this config is refused before anything is saved, in words; "" for none
    * @param build (server, cellId) → the kept cell as the plan's Start saves it (build-values.js PlannedBuild, #651 step 5: its values kept,
    *   the plan's roles placed in them), at once or as a promise; its `refusal` is said, and nothing starts
+   * @param read () → the board read anew: what `seen` goes by from then on
    */
-  constructor({ launch, config, same, map, seen, notify, refused = () => "", build = null }) {
-    Object.assign(this, { launch, config, same, map, seen, notify, refused, build });
+  constructor({ launch, changed, config, same, map, seen, notify, refused = () => "", build = null, read }) {
+    Object.assign(this, { launch, changed, config, same, map, seen, notify, refused, build, read });
+  }
+
+  /** A kept record as a start of the launch goes by it: saved or started by somebody meanwhile, it is another. null for none. */
+  static recordOf(kept) {
+    return kept && [MachineMap.phase(kept), kept.slotConfig, kept.slotValues, kept.engineId, kept.cacheModels];
   }
 
   /** The controller determines assembly identity. Keep the inputs and saved state of that reading only to
@@ -50,6 +61,7 @@ export class LaunchTarget {
   async match(plan, notify = this.notify) {
     const launch = this.launch();
     if (!launch) return null;
+    const draft = JSON.stringify(launch);
     let filled;
     try { filled = await this.config(launch); } catch (error) { notify(String(error?.message || error)); return null; }
     if (!filled) return null;
@@ -75,12 +87,12 @@ export class LaunchTarget {
     if (answer === null) return null;
     const sameId = String(answer.cellId ?? "").trim();
     const kept = sameId ? this.seen(sameId) : null;
-    const matchKey = JSON.stringify([laid.config, laid.values, laid.engineId, launch.set, filled.cacheModels,
-      kept && [MachineMap.phase(kept), kept.slotConfig, kept.slotValues, kept.engineId, kept.cacheModels]]);
-    return { launch, filled, sameId, kept, matchKey };
+    const known = JSON.stringify(LaunchTarget.recordOf(kept));
+    const matchKey = JSON.stringify([laid.config, laid.values, laid.engineId, launch.set, filled.cacheModels, known]);
+    return { launch, draft, filled, sameId, kept, matchKey, known };
   }
 
-  /** What the plan's Start needs (MachinePlanStart.bind `target`): {makeOn, config, build | reuse, build; cacheModels, setProvenance,
+  /** What the plan's Start needs (MachinePlanStart.bind `target`): {makeOn, config, build | reuse, build, anew; cacheModels, setProvenance,
    *  room, question}, or null when nothing starts, the reason said. The launch made on the machine goes with the build the builder placed
    *  its values in (#651 step 5.4c), the plan's roles laid in them as in a kept one's, and what the plan leaves unwritten said before the
    *  question; a launch on fields with its config alone. A matched cell keeps its values unless a complete train proposal replaces them.
@@ -92,22 +104,53 @@ export class LaunchTarget {
     if (!match) return null;
     const { launch, filled, sameId, kept } = match;
     const made = filled.build || null;
-    const where = this.map(plan);
     const setProvenance = launch.set || null;
     if (!sameId) {
+      const where = this.map(plan);
       const question = where.planQuestion(where.launch);
-      return { makeOn: launch.host, matchKey: match.matchKey, build: made, config: filled.config, cacheModels: filled.cacheModels, setProvenance, room: where.node,
-               question: made ? made.asked(plan.launchFields ?? plan.fields, question) : question };
+      const target = { makeOn: launch.host, matchKey: match.matchKey, build: made, config: filled.config, cacheModels: filled.cacheModels, setProvenance, room: where.node,
+                       question: made ? made.asked(plan.launchFields ?? plan.fields, question) : question };
+      target.anew = () => this.anew(target, match, plan);
+      return target;
     }
     if (!kept) { this.notify(t("machineBuildSameUnseen", { id: sameId })); return null; }
-    if (!MachinePlanStart.letGo(MachineMap.phase(kept))) { this.notify(where.sameRuns(sameId)); return null; }
+    if (!MachinePlanStart.letGo(MachineMap.phase(kept))) { this.notify(this.map(plan).sameRuns(sameId)); return null; }
     let build;
     try { build = await this.build(kept, sameId); } catch (error) { this.notify(String(error?.message || error)); return null; }
     if (build.refusal) { this.notify(build.refusal); return null; }
+    // The match, the record and the name on the last drawing must still name one file after the alias read.
+    const fresh = this.map(plan);
+    if (!this.sameRecord(match, fresh)) return null;
     // Reuse the record, not its old placement. The proposal is the assembly we just matched.
     if (plan.forecast || plan.train) build = made;
-    return { reuse: sameId, matchKey: match.matchKey, host: launch.host, where: where.planWhere?.(where.fit(where.launch)), build, cacheModels: kept.cacheModels, setProvenance, room: where.node,
-             question: build.asked(plan.launchFields ?? plan.fields, where.sameQuestion(where.launch, sameId)) };
+    const target = { reuse: sameId, matchKey: match.matchKey, host: launch.host, where: fresh.planWhere?.(fresh.fit(fresh.launch)), build, cacheModels: kept.cacheModels, setProvenance, room: fresh.node,
+                     question: build.asked(plan.launchFields ?? plan.fields, fresh.sameQuestion(fresh.launch, sameId)) };
+    target.anew = () => this.anew(target, match, plan);
+    target.changed = () => this.notify(t("buildRecoveryChanged"));
+    return target;
+  }
+
+  /** A neighbour can take time to leave. Check the draft after the last read, even when there is no kept record (#772).
+   *  MachineBuild.launch returns null for a file known to be gone, but keeps an unread library distinct from an empty one. */
+  async anew(target, match, plan) {
+    if (target.reuse) {
+      try { await this.read(); } catch (error) { this.notify(errorWords(error)); return null; }
+    }
+    if (JSON.stringify(this.launch()) !== match.draft) {
+      this.notify(this.changed?.() || t("buildRecoveryChanged"));
+      return null;
+    }
+    return !target.reuse || this.sameRecord(match, this.map(plan)) ? target : null;
+  }
+
+  sameRecord({ sameId: id, known, launch }, where) {
+    const server = this.seen(id);
+    const reason = OwnLine.refusalOf(server);
+    if (reason) { this.notify(reason); return false; }
+    const word = LaunchModel.word(runnerRegistry().find(row => row.id === launch.runner), launch.file);
+    if (word && JSON.stringify(LaunchTarget.recordOf(server)) === known && SavedTarget.matches(where, id, server, word)) return true;
+    this.notify(t("buildRecoveryChanged"));
+    return false;
   }
 
   /** The controller's answer, or null when there is none to go by — said. An answer that names no `cellId` at all is not the controller's
@@ -139,20 +182,31 @@ export class SavedTarget {
     Object.assign(this, { map, build, read, notify });
   }
 
-  /** {build, cacheModels, room, question, anew}, or null when nothing starts: the machine has no such assembly, or the plan cannot be laid over it, the reason said. */
-  async of(plan) {
-    const where = this.map(plan), server = where.serverOf(plan.cellId);
-    if (!server || !where.cells.has(plan.cellId)) return null;
-    const build = await this.build(server, plan.cellId);
-    if (build.refusal) { this.notify(build.refusal); return null; }
-    return { build, cacheModels: server.cacheModels, room: where.node, question: build.asked(plan.fields, where.planQuestion(server)), anew: () => this.anew(plan) };
+  /** The board can advance before the drawing. A missing drawing cannot authorize a start either (#772). */
+  static matches(where, id, server, file) {
+    return !!server && CellMake.modelWord(server) === file && where.cells.get(id)?.modelWord === file;
   }
 
-  /** The same of the record the board holds by now. A board that cannot be read lets nothing start, and one with no such assembly any more. */
-  async anew(plan) {
+  async of(plan, asked) {
+    const id = plan.cellId, server = this.map(plan).serverOf(id);
+    if (!server && asked === undefined) return null;
+    const file = server && CellMake.modelWord(server);
+    if (!server || (asked !== undefined && asked !== file)) { this.notify(t("buildRecoveryChanged")); return null; }
+    const build = await this.build(server, id);
+    const where = this.map(plan), current = where.serverOf(id);
+    const reason = OwnLine.refusalOf(current) || build.refusal;
+    if (reason) { this.notify(reason); return null; }
+    if (!SavedTarget.matches(where, id, current, file)) {
+      this.notify(t("buildRecoveryChanged"));
+      return null;
+    }
+    return { build, cacheModels: server.cacheModels, room: where.node, question: build.asked(plan.fields, where.planQuestion(current)),
+             anew: () => this.anew(plan, file) };
+  }
+
+  async anew(plan, asked) {
     try { await this.read(); } catch (error) { this.notify(errorWords(error)); return null; }
-    if (!this.map(plan).serverOf(plan.cellId)) { this.notify(t("buildRecoveryChanged")); return null; }
-    return this.of(plan);
+    return this.of(plan, asked);
   }
 }
 
@@ -220,9 +274,10 @@ export class LaunchGroup {
     const match = await this.match(plan);
     const fresh = !target.reuse || await this.demand.refresh();
     const now = this.status(target);
-    if (key !== plan.key() || !fresh || !this.demand.admin() || !match || match.launch.host !== (target.host || target.makeOn)
-        || match.sameId !== (target.reuse || "") || match.matchKey !== target.matchKey
+    const changed = match && (match.sameId !== (target.reuse || "") || match.matchKey !== target.matchKey);
+    if (key !== plan.key() || !fresh || !this.demand.admin() || !match || match.launch.host !== (target.host || target.makeOn) || changed
         || (now && !now.key) || now?.key !== expected?.key) {
+      if (changed) target.changed?.();
       this.previewKey = null;
       this.redraw();
       return false;

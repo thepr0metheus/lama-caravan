@@ -18,6 +18,8 @@
    headless Chrome on a stage 738 px wide, a window of 1440 px (scripts/test_js_engine_step_chrome.py). It was 202 px, measured for the lock row, the
    engine's card and the note's one line that stood here before. */
 .machine-build.is-path.is-cell:has(.launch-stage[data-t-id="engine"]) { --stage-height: 225px; }
+/* Three or more versions can need a second line on a 666 px stage: another 28 px plus the 6 px gap. */
+.machine-build.is-path.is-cell:has(.launch-stage[data-t-id="engine"] .engine-versions > :nth-child(3)) { --stage-height: 259px; }
 /* A saved assembly's Place node is one dense card (issue #281, the owner's variant B «Плотная карточка»: the card's header, parts, presses,
    volume and service line) with the table of the assembly's parts under it. It was the card's 189 px; on 2026-12-06 the owner raised it for the
    table (issue #504, epic #500: «Поднять ради таблицы»): the table is where a part is taken to be carried onto a lane, so it stands in sight
@@ -290,6 +292,15 @@
 .machine-build.is-path.is-cell { position: relative; }
 .machine-build.is-cell .launch-path-tools { position: static; }
 .machine-build.is-cell .cwh-menu { top: auto; right: auto; bottom: 44px; inset-inline-start: var(--ui-s3); z-index: 50; }
+/* Keep the Place menu at its own button even inside the scrolling stage. */
+@supports (position-anchor: --place-tools) {
+  .launch-place-more [data-cell-window-more][aria-expanded="true"] { anchor-name: --place-tools; }
+  .machine-build.is-cell .launch-place-more .cwh-menu {
+    position: fixed; position-anchor: --place-tools; inset: auto;
+    left: clamp(var(--ui-s2), anchor(left), 100vw - var(--menu-width) - var(--ui-s2));
+    top: anchor(bottom); position-try-fallbacks: flip-block;
+  }
+}
 .launch-path-number[title] { cursor: help; }
 .launch-path-foot .cell-details-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 /* Its Power node (issue #676): its facts stay over what scrolls, and one thing scrolls, the list under them — what is to be known of the assembly,
@@ -353,11 +364,12 @@
      eyes at once, under the facts (issue #676) — 590 px in German, the longest; measured in headless Chrome, 393 px wide. */
   .machine-build.is-path.is-cell:has(.launch-stage[data-t-id="power"]) { --stage-height: 600px; }
   .cw-chat-wait { max-width: 100%; }
-  .launch-path-nodes { overflow-x: auto; overflow-y: hidden; }
+  .launch-path-nodes { overflow-x: auto; overflow-y: hidden; overscroll-behavior-y: auto; }
   .launch-path-rail { flex-direction: row; align-items: stretch; border-inline-start: none; margin-inline-start: 0; padding-inline-start: 0; }
   .launch-path-node { flex: none; flex-direction: column; align-items: flex-start; gap: 1px; max-width: 132px; padding: 4px var(--ui-s2); }
   .launch-path-dot { display: none; }
-  .launch-path-words { flex: none; }
+  .launch-path-words { flex: none; max-width: 100%; }
+  .launch-path-words:has(+ .launch-path-mark:not(:empty)) small { margin-inline-end: 18px; }
   .launch-path-words strong { -webkit-line-clamp: 1; line-clamp: 1; }
   .launch-path-mark { position: absolute; inset-inline-end: 6px; top: 4px; width: auto; }
   .launch-path-switch { flex: none; }

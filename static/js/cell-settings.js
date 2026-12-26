@@ -674,21 +674,18 @@ export class CellSettings {
     return true;
   }
 
-  /** What engine ID `row` makes of the values the build keeps (reading `reading`): one reading for the trial's words, its asking and
-   *  «Взять». `refused`: the values the ID does not take, each with its alias — the alias's template or the closed list of its command on
-   *  the ID refuses it, as the controller's save would (`BuildValues::check`). `lost`: the values that write into the line now and have no
-   *  command on the ID — they stay with their alias and leave the line (the mockup's «Значения сборки остаются при алиасах»). `kept`: the
-   *  values the build keeps after «Взять», every one but the refused; null on an ID whose engine starts every build by its fields, and
-   *  where the build keeps none — the form holds no values there. A value of an alias the page does not know stays as it is: the
-   *  controller decides it. */
+  /** Trial, confirmation and Apply share the same reading. The controller rejects `refused` values (BuildValues::check).
+   *  The `lost` ones stay with their aliases but leave the command. `kept` includes unknown values for the controller to decide,
+   *  or is null when the build holds none or the engine starts from fields. */
   static onId(reading, row) {
     const next = new BuildAliasValues(reading.catalog, row.number);
     const said = reading.kept || {};
     const known = BuildAliasValues.inOrder(reading.catalog, reading.catalog.aliases.filter((alias) => Object.hasOwn(said, alias.id)));
     const refused = known.filter((alias) => next.refusal(alias, said[alias.id])).map((alias) => ({ alias, value: said[alias.id] }));
-    const lost = (reading.held ? reading.rows : []).filter((one) => one.value !== undefined && !next.command(one.alias))
-      .map((one) => ({ alias: one.alias, value: one.value }));
     const out = new Set(refused.map((one) => one.alias.id));
+    const lost = (reading.held ? reading.rows : [])
+      .filter((one) => one.value !== undefined && !out.has(one.alias.id) && !next.command(one.alias))
+      .map((one) => ({ alias: one.alias, value: one.value }));
     const kept = row.fromCommands === true && reading.kept
       ? Object.fromEntries(Object.entries(reading.kept).filter(([id]) => !out.has(id))) : null;
     return { kept, refused, lost };
@@ -869,6 +866,7 @@ export class CellSettings {
       if (picked && field === "RUNNER") continue;
       if (!names.includes(field)) names.push(field);
     }
+    for (const part of this.edit.removedPlaces()) names.push(`${t("pathNodePlace")} · ${part === "projector" ? t("partProjector") : t("partDraft")}`);
     if (this.edit.mine.cache) names.push(t("cacheModelsTitle"));
     return names;
   }

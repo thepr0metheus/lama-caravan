@@ -261,6 +261,9 @@ HANDS = '''(() => {
   const make = () => table(rowsOf(store, { "u-01": { auto: AUTO, line: ["--ctx-size", "262144"] } }), { view, starred: [] });
   const doc = page(make().html());
   const room = doc.querySelector("[data-setting-room]");
+  const gone = [];   // what the window tells of the page as it goes
+  doc.defaultView = { addEventListener: (type, said) => { if (type === "pagehide") gone.push(said); } };
+  const away = () => gone.forEach((said) => said({ type: "pagehide", persisted: true }));
   let draws = 0;
   const draw = () => { draws += 1; SettingsPaint.write(doc, room, `<div data-setting-room><div data-setting-list>${make().html()}</div></div>`); };
   const hands = new SettingsHands(); hands.join({ tableOf: (el) => (room.contains(el) ? { view, draw } : null) }); hands.bind(doc);
@@ -268,7 +271,7 @@ HANDS = '''(() => {
   const box = (id) => doc.hit(`[data-setting-row="${id}"] .sr-field input`);
   const press = (selector) => { const el = doc.hit(selector); el.focus(); return doc.fire("click", { target: el }); };
   const finger = (id, pointerType, pointerId, timeStamp) => doc.finger(`[data-setting-row="${id}"] [data-setting-slide]`, { pointerType, pointerId, timeStamp });
-  return { doc, view, heard, store, box, press, finger, hands, draw, draws: () => draws, room, make };
+  return { doc, view, heard, store, box, press, finger, hands, draw, draws: () => draws, room, make, away };
 })()'''
 PINS += [
     pin("slide", f'''(() => {{ const s = {HANDS}; const range = s.doc.hit('[data-setting-row="u-01"] [data-setting-slide]'); range.focus(); range.value = "4.9"; s.doc.fire("input", {{ target: range }}); const after = [range.value, s.box("u-01").value, s.doc.activeElement === range];
@@ -298,15 +301,23 @@ PINS += [
         [[1, 1, "0.7", True], [1, 1, None, True]], "ползунок уже вели, и тут браузер забрал жест: вернулось слово, которое стояло до касания, а пустое поле снова пустое"),
     pin("a_drawing_under_a_finger", "(() => { const s = " + HANDS + """; const f = s.finger("u-08"), was = f.range.value; f.down("1.9"); s.draw(); const under = f.range.value === was; f.up(); return [under, s.heard]; })()""",
         [True, [["u-08", "1.9"]]], "таблицу нарисовали заново, пока палец стоял на ползунке: ползунок вернулся на место, а число — то, на которое палец встал"),
-    pin("a_finger_stops_the_table", "(() => { const of = (id, { before = 'pointercancel', at, late = null, line = null, ways = () => {} }) => { const s = " + HANDS + """; const f = s.finger(id), was = [s.box(id).value, f.range.value].join(), aside = s.doc.createElement("div"), roll = (timeStamp, target = s.room) => s.doc.fire("scroll", { target, timeStamp });
-        s.doc.fire("pointerdown", { type: "pointerdown", target: s.room, pointerId: 9, pointerType: "touch", timeStamp: 100 }); s.doc.fire(before, { type: before, target: s.room, pointerId: 9, pointerType: "touch" }); roll(at); f.down("1.2"); if (late) roll(late); if (line) roll(line, aside); ways(f); f.up(); s.doc.fire("click", { target: f.range });
+    pin("a_finger_stops_the_table", "(() => { const of = (id, { before = 'pointercancel', at, on = 'room', other = null, late = null, line = null, ways = () => {} }) => { const s = " + HANDS + """; const f = s.finger(id), was = [s.box(id).value, f.range.value].join(), aside = s.doc.body.appendChild(s.doc.createElement("div")), roll = (timeStamp, target = s[on]) => s.doc.fire("scroll", { target, timeStamp });
+        s.doc.fire("pointerdown", { type: "pointerdown", target: s.room, pointerId: 9, pointerType: "touch", timeStamp: 100 }); s.doc.fire(before, { type: before, target: s.room, pointerId: 9, pointerType: "touch" }); if (at) roll(at); if (other) roll(other, aside); f.down("1.2"); if (late) roll(late); if (line) roll(line, aside); ways(f); f.up(); s.doc.fire("click", { target: f.range });
         return [s.heard.map(([, word]) => word), [s.box(id).value, f.range.value].join() === was, (f.down("1.8"), f.up(), s.heard.at(-1)?.[1])]; };
-        return { flies: [of("u-08", { at: 990 }), of("u-01", { at: 801 }), of("u-08", { at: 1010 }), of("u-08", { at: 300, late: 1040 }), of("u-08", { at: 990, line: 1040 })], stands: [of("u-08", { at: 800 }), of("u-08", { at: 300, line: 1040 }), of("u-08", { at: 990, before: "pointerup" }), of("u-08", { at: 300, before: "pointerup", late: 1040 })], along: of("u-08", { at: 990, ways: (f) => f.go(20, 3, "1.6") }) }; })()""",
-        {"flies": [[[], True, "1.8"], [[], True, "16384"], [[], True, "1.8"], [[], True, "1.8"], [[], True, "1.8"]], "stands": [[["1.2"], False, "1.8"]] * 4, "along": [["1.6"], False, "1.8"]},
-        "палец бросил таблицу, она летит, другой палец её остановил и попал на ползунок: число и пустое поле прежние, и после «click» тоже, а следующее касание — уже ответ; таблица простояла 0,2 с, едет не она, а строка команды, или сдвинула её сама страница — касание меняет число; остановил и пошёл вдоль — тоже"),
+        return { flies: [of("u-08", { at: 990 }), of("u-01", { at: 801 }), of("u-08", { at: 1010 }), of("u-08", { at: 300, late: 1040 }), of("u-08", { at: 990, line: 1040 })], stands: [of("u-08", { at: 800 }), of("u-08", { at: 300, line: 1040 }), of("u-08", { at: 990, before: "pointerup" }), of("u-08", { at: 300, before: "pointerup", late: 1040 }), of("u-08", { other: 990 }), of("u-08", { at: 300, other: 990 })],
+          page: [of("u-08", { at: 990, on: "doc" }), of("u-08", { at: 300, late: 1040, on: "doc" })], along: of("u-08", { at: 990, ways: (f) => f.go(20, 3, "1.6") }) }; })()""",
+        {"flies": [[[], True, "1.8"], [[], True, "16384"], [[], True, "1.8"], [[], True, "1.8"], [[], True, "1.8"]], "stands": [[["1.2"], False, "1.8"]] * 6, "page": [[[], True, "1.8"]] * 2, "along": [["1.6"], False, "1.8"]},
+        "палец бросил таблицу, она летит, другой палец её остановил и попал на ползунок: число и пустое поле прежние, и после «click» тоже, а следующее касание — уже ответ; так же, когда летит вся страница; таблица простояла 0,2 с, едет не она, "
+        "а строка команды или ряд шагов, который бросили до касания (#772), или сдвинула её сама страница — касание меняет число; остановил и пошёл вдоль — тоже"),
     pin("a_mouse_made_up_of_a_finger", "(() => { const s = " + HANDS + """; const range = s.finger("u-08").range, field = s.box("u-03"), told = (kind, target) => { let stopped = false; s.doc.fire("pointerdown", { type: "pointerdown", target, pointerId: 1, pointerType: kind }); s.doc.fire("pointerup", { type: "pointerup", target, pointerId: 1 });
         s.doc.fire("mousedown", { target, preventDefault: () => { stopped = true; } }); return stopped; }; return [told("touch", range), told("pen", range), told("mouse", range), told(undefined, range), told("touch", field)]; })()""",
         [True, True, False, False, False], "после пальца браузер досылает мышь: ползунок она не двигает; настоящая мышь двигает, а поле под пальцем работает как всегда"),
+    pin("a_pen_of_a_computer", "(() => { const s = " + HANDS + """; const f = s.finger("u-08", "pen"), was = s.box("u-08").value; f.down(); let stopped = false; s.doc.fire("mousedown", { target: f.range, preventDefault: () => { stopped = true; } });
+        const goes = (to) => { if (stopped) return; f.range.value = to; s.doc.fire("input", { target: f.range }); }; goes("1.9"); const down = [...s.heard]; f.up(); s.doc.fire("click", { target: f.range }); return [was, stopped, down, s.heard, s.box("u-08").value]; })()""",
+        ["0.7", False, [], [["u-08", "1.9"]], "1.9"], "перо на компьютере двигает ползунок мышью, которую браузер шлёт, пока перо ещё стоит (#772): её никто не отменяет, и число — то, на которое перо встало, когда его подняли"),
+    pin("a_finger_leaves_with_the_page", "(() => { const s = " + HANDS + """; const drawn = s.finger("u-08", "touch", 1), put = s.finger("u-01", "touch", 2), was = [s.box("u-08").value, drawn.range.value, put.range.value].join(); drawn.down("1.2"); drawn.go(16, 5, "1.4"); put.down("4.9"); const busy = [s.hands.busy]; s.away(); busy.push(s.hands.busy);
+        const back = [s.box("u-08").value, drawn.range.value, put.range.value].join() === was, said = s.heard.length; drawn.up(); put.up(); return [busy, back, s.heard.length - said, s.store["u-08"], s.store["u-01"] ?? null]; })()""",
+        [[True, False], True, 0, "0.7", None], "палец держали на ползунке, а страница ушла: о том, что его подняли, браузер ей не скажет (#772); страницу вернули кнопкой «назад» — доску больше никто не держит, а числа те, что были до касания"),
     pin("two_fingers", "(() => { const s = " + HANDS + """; const one = s.finger("u-08", "touch", 1), two = s.finger("u-01", "touch", 2), busy = [s.hands.busy]; one.down("1.9"); two.down("4.9"); busy.push(s.hands.busy); two.taken(); busy.push(s.hands.busy); one.up(); busy.push(s.hands.busy); return [s.heard, busy]; })()""",
         [[["u-08", "1.9"]], [False, True, True, False]], "два пальца на двух ползунках: каждый отвечает за свой; пока хоть один на ползунке, страница ждёт с перерисовкой"),
     pin("a_mouse_draws", "(() => { const s = " + HANDS + """; const f = s.finger("u-08", "mouse"), said = []; f.down("1.2"); said.push(s.heard.at(-1), s.doc.activeElement === f.range, s.hands.busy); f.go(2, -40, "1.4"); said.push(s.heard.at(-1)); f.taken(); return [...said, s.heard.length]; })()""",

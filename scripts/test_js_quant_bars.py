@@ -147,8 +147,20 @@ const again = (did, next = KEYS, key = "f12", over = {}) => {
 const over = (one, was, key, into = 20) => person(one)("pointermove", { clientX: placed(was, key) + into });
 const MORE = KEYS.flatMap((key) => [`new-${key}`, key]);
 const move = (one, was, px) => { was.view.scrollLeft = px; one.scrolled(was.view); };
+// The engine tile used to be at the spot where a bar now stands. The pointer never moved over the row.
+const fromTile = () => {
+  const one = new QuantPlace(), hand = person(one), was = row(KEYS, { whole: ["f12"] });
+  hand("pointermove", { clientX: 510 });
+  hand("pointerdown", { clientX: 510 });
+  one.mounted(was.doc);
+  clock += 4000;
+  const now = rewritten(one, was, row(MORE, { whole: ["f12"] }));
+  return placed(now, "f12");
+};
 out.again = {
+  fromTile: fromTile(),
   // Hugging Face answers: as many files again among the ones that are drawn.
+  still: again((one, was) => person(one)("pointerover", { clientX: placed(was, "f14") + 20 }), MORE),
   answered: again(() => {}, MORE), under: again((one, was) => over(one, was, "f14"), MORE, "f14"), keyboard: again((_, was) => { was.bars[9].over = ":focus"; }, MORE, "f9"),
   moved: again((one, was) => move(one, was, 700), MORE, "f17"), gone: again((one, was) => move(one, was, 700), ["x", "f12", "y"]),
   // Turned in the very frame the block is written again: the page has not told of it yet. And the file in the middle is no more: the row stands where it stood.
@@ -190,7 +202,7 @@ out.again = {
 }
 /** Four files here, a row that is whole; the hub answers, and it is whole again: the bars go to other places. `at` ms after that a hand presses at the window's `x`, `up` ms long. */
 const FOUR = ["f1", "f2", "f3", "f4"], EIGHT = ["a", "f1", "b", "f2", "c", "f3", "d", "f4"];
-const pressing = (at, { event = {}, x = 170, y = 300, next = row(EIGHT), begun = null, up = 0 } = {}) => {
+const pressing = (at, { event = {}, x = 170, y = 300, next = row(EIGHT), turn = null, begun = null, up = 0 } = {}) => {
   const one = new QuantPlace(), hand = person(one), was = row(FOUR);
   clock = 1000;
   one.mounted(was.doc);
@@ -199,6 +211,7 @@ const pressing = (at, { event = {}, x = 170, y = 300, next = row(EIGHT), begun =
   if (begun !== null) hand("pointerdown", { clientX: x, clientY: y, target: target(was), ...event });
   clock = 2000;
   rewritten(one, was, next);
+  if (turn) turn(one, next);
   clock = 2000 + at;
   const down = begun === null && hand("pointerdown", { clientX: x, clientY: y, target: target(next), ...event });
   clock += up;
@@ -207,6 +220,9 @@ const pressing = (at, { event = {}, x = 170, y = 300, next = row(EIGHT), begun =
 };
 out.hand = {
   // x 170 is on f2 before, on f1 after it; 110 is on f1, then on «a».
+  scrolled: pressing(5, { next: row(KEYS), turn: (one, now) => move(one, now, 400) }),
+  beforeScrollEvent: pressing(5, { next: row(KEYS), turn: (_, now) => { now.view.scrollLeft = 400; } }),
+  automatic: pressing(5, { turn: (one, now) => one.scrolled(now.view) }),
   atOnce: pressing(5), late: pressing(501), just: pressing(499), heardLate: pressing(900, { event: { timeStamp: 2005 } }), finger: pressing(5, { event: { pointerType: "touch" } }), keyboard: pressing(5, { event: { detail: 0 } })[1],
   begunBefore: pressing(5, { begun: true })[1], long: pressing(400, { up: 300 }), same: pressing(5, { next: row(FOUR) }), nobody: pressing(5, { x: 620 }),
   // The same file, whose bar ends higher now: near its end the link under it stands, and leads to /hf. One that ends lower is still there.
@@ -354,6 +370,9 @@ class Bars:
         for scene in ("mixed", "saved"):
             row = self.rows[scene].one("launch-quant-row")
             assert [arrow.name for arrow in row.all("launch-quant-arrow")] == ["листать к худшим", "листать к лучшим"] and row["dir"] == "ltr", row
+        # The larger card sets the scale above the clipped BF16 bar's neighbour, with room for the label and the chart margin.
+        heights = [line["style"] for line in self.rows["mixed"].all("launch-quant-line")]
+        assert heights == ["bottom:65.5%", "bottom:86.8%"], heights
         assert [line.says for line in self.rows["mixed"].all("launch-quant-line")] == ["RTX 3090 · 24,0 ГиБ", "RTX 5090 · 31,8 ГиБ"], self.rows["mixed"].all("launch-quant-line")
         assert [line["title"] for line in self.rows["mixed"].all("launch-quant-line")] == ["RTX 3090 · 24,0 ГиБ", "RTX 5090 · 31,8 ГиБ"], "words with no room are in the hover"
 
@@ -386,6 +405,8 @@ class Bars:
         """Drawn again, the row keeps what the person has: the bar under the mouse, the one with the keyboard, the ones in sight. Nobody touched it: it
         opens by its rule in the longer row. A bar the new row has not is no place to keep; another build's row is another row."""
         got = self.got["again"]
+        assert got["fromTile"] == got["answered"][1], ("the engine tile does not hold a bar", got["fromTile"])
+        assert got["still"] == got["answered"], ("the row appeared under a resting pointer", got)
         assert got["answered"][1] == got["tapped"][1] == 140 + 243, ("the first one here stands in the middle again; a finger that has gone holds nothing", got)
         for name in ("under", "keyboard", "moved", "untold", "without"):
             before, now, _ = got[name]
@@ -405,7 +426,8 @@ class Bars:
         link under a bar begins, also where the same file's bar ends higher now; no arrow turns the row. The keyboard's press is taken at once."""
         got = self.got["hand"]
         taken, refused = [True, True, True, 0], [False, False, False, 0]
-        kept = ("atOnce", "just", "heardLate", "finger", "link", "links", "long")
+        assert got["scrolled"] == got["beforeScrollEvent"] == taken, got
+        kept = ("automatic", "atOnce", "just", "heardLate", "finger", "link", "links", "long")
         assert {name: got[name] for name in kept} == dict.fromkeys(kept, refused), got
         assert {name: got[name] for name in ("late", "same", "nobody", "lower")} == dict.fromkeys(("late", "same", "nobody", "lower"), taken), got
         assert got["keyboard"] is True and got["begunBefore"] is False and got["twice"] == [False, True] and got["arrows"] == {"came": 0, "stood": 1}, got

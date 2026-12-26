@@ -54,6 +54,9 @@ const cell = (over) => face(SwitchState.powerOfCell({ stop, launch, planStart, s
   assert.deepEqual(face(SwitchState.lockOfCell({ releasable: false })),
     { kind: 'fix', state: 'locked', label: 'Lock assembly', on: true, live: false, open: false, armed: false, lamp: 'on', words: 'locked', why: 'locked\nThis assembly is saved. Edit it in Settings.', attrs: '' });
   assert.equal(SwitchState.lockOfCell({ releasable: false, busy: true }).why, 'locked\nWait for the current action');
+  // A build inside an engine next to it (#772): the engine keeps its settings, and the lock sends nobody to edit them here.
+  assert.equal(SwitchState.lockOfCell({ kept: true }).why, "locked\nThe engine keeps this assembly's settings. They cannot be changed here.");
+  assert.equal(SwitchState.lockOfCell({ kept: true, releasable: true }).why, SwitchState.lockOfCell({ releasable: true }).why);
 
   // The power of the launch being built, in the order a start needs things: an administrator, the lock, a lane, room there.
   const draft = (over) => face(SwitchState.powerOfDraft({ admin: true, fixed: true, planned: true, canStart: true, start: 'data-machine-plan-start="new"', where: 'GPU 1', ...over }));

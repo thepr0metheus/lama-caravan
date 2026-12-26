@@ -8,7 +8,7 @@ client_disconnected > preempting > degraded > active > slow > recent >
 queued — a state priority order, where nothing lower overrides something
 higher), filtering by node (a request counts toward the node that actually
 SERVED it, the cloud never lights up a GPU), a node's route captions (direct
-ones and ones through the router graph), the incident list (saved ones —
+ones and ones through a router output), the incident list (saved ones —
 with a 24h cutoff and no fallback; otherwise derived from samples with
 dedup), rendering the incident panel through a dict-based DOM, buckets by
 canvas width, the sparkline, token speeds with their fallback paths, formats.
@@ -30,7 +30,7 @@ from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 from cell_speed_cases import HELP, LAST  # noqa: E402
 
-STUBS = ("polling,canvas,topology-dnd,topology-render,dialogs,cloud,cables,history,favorites,config-locator,"
+STUBS = ("polling,topology-dnd,topology-render,dialogs,cloud,cables,history,favorites,config-locator,"
          "onboarding,onboarding-tours,usage-stats,dialog-llamas,models-page,system-page,memory,"
          "command-preview,llama-edit,remote-cells,topology-nodes,topology-modals,routers")
 
@@ -63,7 +63,7 @@ const NODES = () => [
 const PROXIES = () => [
   { id: "p1", port: 23001, label: "hotel", upstreamHost: "127.0.0.1", upstreamPort: 22001 },
   { id: "p2", port: 23003, label: "scout", upstreamHost: "10.0.0.5", upstreamPort: 22011 },
-  { id: "p3", port: 23005, label: "graphy", upstreamHost: "127.0.0.1", upstreamPort: 8080, routerId: "router:a" },
+  { id: "p3", port: 23005, label: "garden", upstreamHost: "127.0.0.1", upstreamPort: 8080, routerId: "router:a" },
   { id: "p4", port: 23007, label: "cloudy", upstreamType: "cloud", providerId: "cb:terra", upstreamHost: "10.0.0.5", upstreamPort: 22011 },
   { id: "p5", port: 23009, label: "", upstreamHost: "10.0.0.5", upstreamPort: 22011 },
 ];
@@ -163,8 +163,8 @@ PINS = [
      "без порта, с нулём или строкой вместо числа — конца не даёт: ни «:null», ни «:0», и loopback машины контроллера — тоже"),
     ("activity_filter", '', '[Object.keys(m.nodeActivityFilter("box-a")), [...m.nodeActivityFilter("box-a").endpoints], [...m.nodeActivityFilter("box-c").endpoints].length, m.nodeActivityFilter("ghost")]',
      '[["endpoints"],["10.0.0.5:22011","10.0.0.5:8092/gemma"],4,null]', "фильтр узла — только концы его работающих ячеек (у машины контроллера и loopback) и очереди его моделей; стоящая ячейка — ни при чём; неизвестный узел — null"),
-    ("node_route_labels_direct_and_via_graph", '', '[m.nodeRouteLabels("box-a"), m.nodeRouteLabels("box-c"), m.nodeRouteLabels("box-b"), m.nodeRouteLabels("ghost")]',
-     '[["graphy","scout"],["hotel"],[],[]]', "подписи: прямой upstream и через выход роутера — модель входа этой машины (mm:); облако и пустая подпись не считаются; узел без ячеек — пусто; без трафика все тихие — по имени (порядок лейна), а не по порядку конфига"),
+    ("node_route_labels_direct_and_via_output", '', '[m.nodeRouteLabels("box-a"), m.nodeRouteLabels("box-c"), m.nodeRouteLabels("box-b"), m.nodeRouteLabels("ghost")]',
+     '[["garden","scout"],["hotel"],[],[]]', "подписи: прямой upstream и через выход роутера — модель входа этой машины (mm:); облако и пустая подпись не считаются; узел без ячеек — пусто; без трафика все тихие — по имени (порядок лейна), а не по порядку конфига"),
     ("ordered_route_labels_live_first_then_name", 'st.setTopology({ ...st.topology, proxies: [{ id: "skynet:proxy:1", port: 1, label: "zeta", lastRequestAt: Date.now() / 1000 - 60 }, { id: "skynet:proxy:2", port: 2, label: "alpha", lastRequestAt: Date.now() / 1000 - 3600 * 13 }, { id: "skynet:proxy:3", port: 3, label: "Mid", lastRequestAt: Date.now() / 1000 - 3600 }, { id: "skynet:proxy:4", port: 4, label: "" }, { id: "skynet:proxy:5", port: 5, label: "alpha" }, { id: "skynet:proxy:6", port: 6, label: "beta" }] });',
      'm.orderedRouteLabels(st.topology.proxies)', '["Mid","zeta","alpha","beta"]',
      "строки трафика — как карточки клиентов: живые (запрос за 12 ч: Mid, zeta) первыми по имени без учёта регистра, тихие (alpha 13 ч, beta никогда) после; пустая подпись без строки, одноимённые — одна строка"),

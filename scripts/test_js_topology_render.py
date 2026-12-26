@@ -30,7 +30,7 @@ from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 
 STUBS = ("topology-modals,cables,routers,charts,cloud,history,dialogs,"
-         "llama-edit,form,favorites,config-locator,onboarding,topology-dnd,canvas,"
+         "llama-edit,form,favorites,config-locator,onboarding,topology-dnd,"
          "usage-stats,dialog-llamas,models-page,system-page,onboarding-tours,memory,command-preview,model-meta,"
          "polling,charts,hf,models,settings,auth,onboarding-strings")
 
@@ -41,10 +41,6 @@ const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 st.setState({ config: {} });
 st.setTopology({ proxies: [], clients: [], routers: [], assignments: {} });
 Date.now = () => 1_700_000_100_000;
-// No drag is under way: a stubbed non-function export is a (truthy) stub, and
-// topologyInteractionActive() read every board as mid-drag.
-globalThis.__stubValues = { ...(globalThis.__stubValues || {}),
-  "topology-dnd.topologyPointerDrag": null, "canvas._cvDrag": null };
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/topology-render.js").href);
 const reset = () => { st.setState({ config: {} });
   st.setTopology({ proxies: [], clients: [], routers: [], assignments: {} }); };
@@ -721,7 +717,7 @@ PINS += [
 ]
 
 # Model servers is one list of machines and cloud providers in the operator's order
-# (server-order.js, 2026-10-04). Routing's Servers panel is built in that order, so
+# (server-order.js, 2026-10-04). Routing's Models column is built in that order, so
 # the order is structure; the board must not be rebuilt under a card in the air. The
 # order is module state that outlives a pin: each pin starts it empty and leaves it so.
 _SO_FRESH = ('globalThis.__so = (await import(pathToFileURL(process.env.JS_ROOT + "/server-order.js").href)).SERVER_ORDER;'

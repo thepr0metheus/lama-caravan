@@ -92,6 +92,6 @@ export class LaunchLine {
       : t({ ceiling: "launchCeilingFree", asking: "launchCeilingAsks", none: "launchCeilingUnweighed" }[line.state] || "launchCeilingUnknown");
     // The tip is the whole of it, each thing once: a title may begin with the very words of the short line.
     const short = (line.said ?? [line.text]).filter((words) => !line.title.includes(words)).join(" · ");
-    return { state: line.state, text, tip: [short, line.title].filter(Boolean).join(". ") };
+    return { state: line.state, text, tip: [short, line.title].filter(Boolean).join(/[.。]$/.test(short) ? " " : ". ") };
   }
 }

@@ -29,7 +29,7 @@ revalidates every load and gets a 304 when unchanged, so a new release is picked
 `/js/<name>` and `/css/<name>` are prefix routes; adding a module is just adding a file.
 
 CSS is 10 cascade-ordered files under `static/css/`, linked in this exact order on every page:
-`base`, `topology-board`, `canvas`, `modals`, `cards`, `form`, `monitor`, `nodes`, `hf`,
+`base`, `topology-board`, `board-details`, `modals`, `cards`, `form`, `monitor`, `nodes`, `hf`,
 `onboarding` (models/system skip `hf`, the only page-specific slice) — plus `hf-page.css`,
 linked last and only on `/hf`: the page's own layout, written for it rather than sliced. They are
 **contiguous slices** of the old `styles.css` — class families interleave heavily, so regrouping
@@ -63,29 +63,24 @@ ui.usageStatsModalOpen = true;            // fine — property write on an impor
 ```
 
 This bug class actually shipped once: after the module split, fourteen sites still rebound imports
-(`topology = ...` in topology-dnd/cloud/routers, `state = ...` in llama-edit, `_cvPos`/`_cvView`,
+(`topology = ...` in topology-dnd/cloud, `state = ...` in llama-edit,
 `_topologyRenderPending`) and were fixed in commit `9de2510` by converting them to setters. The
 repo audit for this greps for `importedName =` assignments — keep it clean.
 
 Setters that exist for exactly this reason:
 
 - `setState()` / `setTopology()` — `state.js`.
-- `cvSetViewport(pos, view)` — `canvas.js`; rebinds the module-local `_cvPos` (node positions) and
-  `_cvView` (pan/zoom transform) for foreign writers (`main.js`, `topology-dnd.js`).
 - `markTopologyRenderPending()` — `topology-render.js`; foreign modules (model-meta, remote-cells)
   defer a render during user interaction through it.
 
-The `ui` object (also in `state.js`) holds ~20 flags historically rebound from several features:
-modal open/close flags (`usageStatsModalOpen`, `topologyCloudModalOpen`, `topologyProxyFormOpen`,
-...), the canvas router ids (`topologyCanvasRouterId`, `topologyRouterDetailId`), usage-stats
+The `ui` object in `state.js` holds modal flags (`usageStatsModalOpen`, `topologyCloudModalOpen`), usage-stats
 scope/days/edits, `pendingConfirm`, `latestSystemMonitor`, and the per-tick fingerprint cache
 (`_lastActivityFingerprint`). Property writes need no setters. **New
 flags written from more than one module go here.**
 
 Everything else follows one convention: module-local mutable state lives in the module of its
 **only writer** and is exported for readers. Examples: `activeView` / `_lastStructureFingerprint`
-in topology-render, the `_cv*` canvas state in canvas, the pending-op Sets in remote-cells, the
-monitor timers in polling, the drag state and several modal flags owned by topology-dnd, the
+in topology-render, the pending-operation Sets in remote-cells, the monitor timers in polling, the
 history filters in history, the account window's busy flag in cloud.
 
 ## Render & polling pipeline
@@ -100,7 +95,7 @@ history filters in history, the account window's busy flag in cloud.
   (`bindTopologyDragAndDrop()`) and per-render buttons. A full rebuild resets CSS animations and
   drops an in-progress drag, so it must not run on every background tick.
 - `refreshTopology()` — `GET /api/topology?since=<the version the page holds>` with `If-None-Match` (`TopologyAsk`, topology-ask.js, issue #85): a 304 keeps the copy, a set of changes is laid over it in one place (`TopologyMerge.apply`, topology-merge.js), a whole picture is taken as it is — the rest of the page always gets a whole picture → `TOPOLOGY_READINGS.land()` (a reading older than what the page holds is dropped: `state.js`) → `applyTopologyUpdate()`, which decides:
-  1. user mid-interaction (`topologyPointerDrag`, proxy form open, canvas drag, a text field or a select with the
+  1. user mid-interaction (carrying a card or a pool row, using a text field or a select with the
      keyboard, a press still down) → set `_topologyRenderPending` and do nothing; `flushPendingTopologyRender()` runs when the
      interaction ends. Two fields put nothing off: one in a block no drawing replaces (`data-survives-render`), and the
      field of a conversation with a model, which the drawing gives back as it was (`CellChatPage.keeps`, cell-chat-page.js).
@@ -188,21 +183,7 @@ both shapes.
 
 - `/api/config` and `/api/action` return `{state}` → `setState()` + `renderAll()`.
 - `/api/topology/assignments` returns a full `topology` → applied immediately.
-- `/api/agent-proxies/routers` (`saveRouters()`) deep-copies `topology.routers`, runs the mutator,
-  POSTs, and applies the returned topology snapshot guarded by `if (data.topology)` — if a
-  response arrives without one, the change simply lands on the next poll tick.
-- `/api/agent-proxies/config` (proxy-port form) returns `{ok, config, monitor}`
-  with **no** topology — callers either `await refreshTopology()` explicitly
-  (`saveTopologyProxyForm()`) or rely on the next poll.
-- Both send the version of the list they were built from (`topology.proxyRevisions.routers` /
-  `.routes`). A list built from an older version than the controller's is refused with 409, `stale`
-  and the current topology (`isStaleCopy(err)` in `utils.js`; `api()` errors carry `status` and the
-  whole answer as `data`): `saveRouters` runs its mutator again on that topology and
-  `saveProxyRoutes(build)` builds the list again, once, with the toast `staleCopyRetried`; a second
-  refusal goes to the caller. A tab left open since the morning wrote its copy over the
-  afternoon's with its first click — on the NAS it put back a deleted port's cable (2026-10-08).
-  The port form of a port deleted in another tab saves nothing (`staleCopyPortGone`): saving
-  would bring the port back.
+- The client configuration API accepts a version of the client list (`proxyRevisions.routes`). A stale write returns 409.
 - An edit of a pool (`/api/pools/…`) goes the same way by `PoolEdits` (pool-edits.js, issue #762): with the version of the pool
   it was made from, one at a time, and once more on the board a 409 brings. Where it can be made no more, the toast
   `staleCopyNotSaved` says that nothing was saved.
@@ -271,7 +252,6 @@ editor `scripts/check_cell_form_text.py` finds it.
   Inside a translated sentence, `[[name|plain wording]]` supplies a drawing for `t(key, vars, true)` and words for
   `t(key, vars)`. Only the former returns HTML. It escapes substitutions once and never reads icon names from them.
   Keep native options, titles, inputs and accessible names plain. The separate `[[name]]` form is for local tour markup only.
-  A routing target carries a plain label and, for a rule, its type. Only the renderer adds the rule drawing.
   Run `python3 scripts/test_interface_icons.py` to check the sources, masks, languages and real renderers. Text-only unit
   probes can use `scripts/_icon_snapshot.mjs` to pin names. The board recording keeps the complete SVG markup.
 - Key exports: `t` (a face over `translate` in i18n-data.js), `fieldHelp`, `labelWithTip`, `helpTip`,
@@ -429,7 +409,8 @@ on its button, and that Escape the menu's: `stopImmediatePropagation`, so no lis
 it, and when one of its items is chosen (the item's own listener, the board's, runs too: the menu only steps aside). One menu is
 open at a time. An open menu is a layer over a cell's window (`FoldPeek.LAYERS`, card-fold.js), so Escape over a window closes
 the menu first. A list that stands over the page (`popover`) is taken to the browser's top layer when it opens; an item chosen in it gives the
-keyboard back to its button, as Escape does. Pinned by `scripts/test_js_ui_menus.py`.
+keyboard back to its button, as Escape does. The arrows up and down walk the items of the open list the keyboard is in, round its ends
+and past an item that does nothing now; from the button they go to its first or last item (#772). Pinned by `scripts/test_js_ui_menus.py`.
 
 - Owns: `UI_MENUS` (whether it is bound).
 - Key exports: `UiMenus`, `UI_MENUS`.
@@ -666,7 +647,20 @@ The head of a machine's page — variant В «Карта памяти» of the s
   and starts the cell; a step that fails says so and the plan stays, as a plan for a cell that stands once those that gave way are
   gone (`act` answers whether the cell was asked: `cellServiceAction` says its own reason and returns false, 1.3.696). Of a saved
   assembly it saves the record the board holds, with the plan's fields over it (launch-target.js `SavedTarget`, #750): the board is read
-  after the operator's word, and once more when others had to let go. A board that cannot be read right after that word lets nothing stop or start; where the
+  after the operator's word, and once more when others had to let go. After reading aliases, both a direct start and reuse of a
+  matched assembly check the board and the displayed name against the file being confirmed. For a table of models the saved
+  identifier is the table word for that folder, by the same rule as the save (`LaunchModel.word`). If the controller no longer
+  finds the confirmed copy, the page explains why it cancelled the start. A stale or missing name
+  cancels the question before any stop. Both paths check again after confirmation and after a stop (#772). For a draft, both a new save and reuse
+  check the locked launch again after the wait. A changed draft or a file known to be missing releases the lock and cancels the save.
+  Without a plan, Power and the card's Start share the same question. Its button carries the saved model word with the
+  display name (`data-node-cell-word`, #772). `CellButton` keeps both from the press. After each confirmation, including
+  “Start anyway”, the page reads the board again. A missing record, a changed runner or model, an engine refusal or an
+  unconfirmed reading cancels the start. The check ends before the action request reaches the controller.
+  A previous peak alone can warn that the placement will not fit, but both Start and Power remain available (#712).
+  A current engine refusal disables both. Direct starts and reuse check the record again after confirmation
+  before stopping neighbours and again before saving if a stop was needed (#772).
+  A board that cannot be read right after that word lets nothing stop or start; where the
   second reading does not come, those that gave way have stopped already, and only this assembly does not start. While a start
   carries a plan out, the plan is drawn on the machine the operator was shown (`MachinePlan.begin`): a stop reaches the topology before
   the cards' next reading does. It goes when the topology shows the start, at most after `SEEN_MS`. The right column of the page is as
@@ -1057,7 +1051,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   is changed
   (stage-change.js `StageChange`, the Quant step's too: the step hands in the heading, the two switches say the rest). Its words are
   the state's: stopped — release the lock, the assembly opens as a draft; running, starting, stopping, not answering, waiting for a retry, state
-  unknown — what has to end first; failed, or a place kept for one — that it is changed in «Settings». «Stop» stands only where the power switch's
+  unknown — what has to end first; failed, or a place kept for one — that it is changed in «Settings», or, where the engine beside it keeps its
+  settings (Ollama, LM Studio: `SwitchState.kept`), that they cannot be changed here (#772). «Stop» stands only where the power switch's
   press stops (`power.stops`): the same press starts an assembly that failed or is ready.
 
   A new launch's card (`EngineStage.draftHtml`) is a line and the tiles. The line is one line high whatever it says, the first of these that is so:
@@ -1355,9 +1350,7 @@ its loop is seamless, and its pack is never the colour of the llama carrying it.
 The entry point for both board pages. On `DOMContentLoaded` it applies language/theme, then either
 runs `initRouterStandalonePage()` (when `window.ROUTER_STANDALONE` is set — Routing page: it reads
 the topology, draws the pools' board, pool-board.js, and starts the monitor) or wires the full
-board: modal buttons, the Escape keymap (confirm and drag; the cell editor's dialog Escape and Ctrl+Enter
-went with the dialog, issue #195), the global `pointermove`/`pointerup` handlers
-that drive cable drags (hit-testing via topology-dnd), resize/scroll/ResizeObserver cable
+board: modal buttons, Escape to dismiss a confirmation, resize/scroll/ResizeObserver cable
 redraws, then `loadState()` and the 60 s / 24 h stats intervals. The cell editor's own form
 listeners are bound by remote-cells.js when the form is first filled; the classic form's and the controller cell
 editor's went with the controller's own cells in step 6.9, and the «Assembly settings» dialog's buttons and keys
@@ -3956,9 +3949,8 @@ port, `/props` and `/v1/props` on a cell's. `MODEL_CARD_LINK_TIPS` gives each qu
 On the route row, the model's window figure (🪟) is a button: it opens that window on the Model card.
 A port's address is the controller's (the row's `endpoint`, ConsumerAddress): where the ports have
 no door it is empty, and `routeAddressTip` says why instead of a bare ":23001".
-`keepAgentCardOpen` holds an agent's card open after a port is given (CardFold.hold). The wait chip
-says whose number it shows: the route's own, or the port's (`routeWaitPortTip`) — it claimed a sync
-from the client's config that no code does any more.
+The read-only wait time on an agent card comes from the client's `clientTimeoutSeconds`.
+`routeWaitSec` looks up the client by id. A missing or zero value appears as a dash.
 Under the token history, the Details tab shows the caravan's own time on the port over the same
 range (`routeLatencyHtml`, `GET /api/agent-proxy-latency`): its work before the model, the
 connection with the share of kept connections, the processor, and the model's first bytes on a row
@@ -4002,17 +3994,9 @@ with the same classes still repaints, because its title and incident line are it
 
 ## topology-proxies.js
 
-Agent cards in the clients lane (every agent of a client its own card, with its primary/fallback
-routes) and the proxy-port registry: the route form (render/read/save via `/api/agent-proxies/config`), route
-sorting, connect actions (proxy→llama, proxy→cloud), the per-group cloud-fallback toggle.
-Stateless — its open/editing flags live in `ui` (`topologyProxyFormOpen`, `topologyProxyEditingId`).
-
-- Owns: nothing mutable.
-- Key exports: `topologyAgentCard`, `clientLaneAgentCards`, `topologyAssignmentsForHost`, `renderTopologyProxyForm`, `saveTopologyProxyForm`, `saveProxyRoutes` (every whole-list port save: the form, a move to a llama server — sent with `topology.proxyRevisions.routes`, built again once on a stale refusal), `sortedTopologyRoutes`, `feedsRouters` (a client of the entry never feeds a router — it calls the pools and the models by their names, since 2026-10-12: the route rebuild sends it unbound, and Routing never counts it as a client), `isEntryClient` (kind `consumer`: free until a router takes it — the rebuild sends its binding as it is, and an absent one free, never the default Routing).
-- A route rebuild (`topologyProxyRoutes`) keeps an explicit empty binding — a port detached from every
-  Routing on purpose — and only a port with no binding at all gets the default. The port form changes
-  only what it shows (`PROXY_FORM_FIELDS`: name, port, upstream address, mode, key); the rest of an
-  edited route — Routing, owner and role, window, wait budget, upstream kind, on/off — stays as it was.
+Each agent card shows its primary and fallback routes. `topologyAssignmentsForHost` collects the assignments
+and `sortedTopologyRoutes` orders them. The activity charts use `agentChartClients` to follow the same order,
+including traffic from ports that no card claims. Clients of the entry call pools and models by name.
 - An agent card makes no claim about whether the agent runs: no report says so any more (the
   scout knows hardware only). Every agent carries its ✕ (`agent-remove`); the dialog names the
   ports it leaves free (`savedAgentPorts` in remote-cells.js).
@@ -4814,148 +4798,23 @@ to the bounds of the policy kept by then, and the page is drawn by the answer to
 
 ## server-order.js
 
-The server cards — the machines and the cloud accounts — are one list in the operator's order (2026-10-04;
-until then the machines always stood above the cloud). Since 2026-10-11 the main board shows the
-machines apart, under Machines (board-view.js), and since 2026-10-12 the pools stand in Routing
-(pool-board.js) in their own order: the main board has no list under Pools, and nothing binds this
-class on it any more. The column of the pools' cards went with their code (#772). `ServerOrder`
-keeps that order and places by it. The order lives on the controller (`POST
-/api/topology/server-order`, read back as `topology.layout` — `serverOrder` and `serverOrderRev`,
-`rust/crates/admin/src/board_layout.rs`), so every browser and account sees the same board.
-
-A card alone has nowhere to go: `apply` hides its ↑ ↓ (`.server-order`) — two dead arrows in the
-corner of the only card read as a broken control (2026-10-08).
-
-- One rule places everything: `rank(key)` is a card's index in the stored order, and a card the order
-  does not name stands after the named ones, in the order the lanes draw it (the machines as their
-  scouts came, then the cloud). Nothing stored — every card ranks the same, and the board looks as it
-  did before. The machines' cards and Routing's Servers groups (`renderServersBlockHtml`, routers.js)
-  are both placed by it (the keys are `node:<machine>` and `cloud:<account>`).
-- A card's place is its inline `order` (`attrs(key)` — `data-server-card` and `style="order:N"`, stamped by the
-  renderers; `apply()` moves the cards a new order names without a repaint). Named deviation: Tab and a
-  screen reader follow the DOM, not the order on screen.
-- A card moves by the ↑ and ↓ buttons first in its head (`controls(key, name)`), one place a click,
-  and the page scrolls with the card so the button stays under the pointer for the next click. There
-  is no drag: the operator could not reach a place a screen away (neither a wheel nor a trackpad
-  scrolls while the browser drags) and said the arrows are enough (2026-10-04). `apply()` disables the
-  first card's ↑ and the last card's ↓. A step saves
-  the whole list as it will stand. A save shows the order at once and sends it; while one is on its
-  way the newest order waits for it; a refusal (a viewer account) is said in a toast and the cards go
-  back to what the controller holds. The revision keeps a poll that left before a save from putting
-  the old order back.
-- The order is part of the board's structure fingerprint, so a new order rebuilds Routing's
-  panel.
-- Owns: `SERVER_ORDER` (held order and revision, the order on screen ahead of the controller).
-- Key exports: `ServerOrder` (`key`, `clean`, `moved`, `stepped`, `rank`, `sorted`, `attrs`, `controls`,
-  `apply`, `save`, `step`, `bind`), `SERVER_ORDER`.
+Routing stores the order of the Models column on the controller (`POST /api/topology/server-order`).
+`ServerOrder` puts machines and accounts in that order. It keeps the relative positions of cards
+outside the current view when the operator moves a card. Pool rows have their own order.
+The board redraws the columns when the order of machines, clients or pools changes in another window.
 
 ## topology-dnd.js
 
-The one big delegated pointer/click router for the whole board. `bindTopologyDragAndDrop()` is
-**re-bound onto the fresh DOM after every `renderTopology()`** and wires every click target:
-modal open/close, registry edits, schedule-grid painting, cloud/usage/history modals, canvas
-hand-offs, and the cable drag start points. The hit-testing helpers (`topologyLlamaAtPoint`,
-`topologyRouterInputAtPoint`, `topologyCloudAtPoint`) are consumed by `main.js`'s global
-pointermove/pointerup. A route row opens the route window; its 🪟 button opens it on the Model card
-and asks the port when no card is there yet. The row answers only its own keys: Enter on a button
-inside it is that button's click.
-
-- Owns: the drag state `topologyPointerDrag` (+ `clearTopologyPointerDrag`), the schedule-paint state (`topologyScheduleRouterId`, `topologySchedulePaintOutput`, `topologyScheduleGrid`, `_schedulePainting`), and several modal flags: `topologyProxySummaryOpen`, `topologyRouteDetail`. (The flags of the controller's own server's detail and GPU-logs modals went in step 6.9.)
-- Key exports: `bindTopologyDragAndDrop`, `clearTopologyPointerDrag`, `topologyLlamaAtPoint`, `topologyRouterInputAtPoint`, `topologyCloudAtPoint`.
-
-**Router canvas**
-
-## canvas.js
-
-The router workspace: the CLIENTS panel on the left, the canvas of rule nodes in the middle, the
-SERVERS panel on the right. The two panels (`InputsBlock.panelHtml()`, `ServersBlock.panelHtml()`,
-both from `canvasPanels(router)`) are `<aside class="rw-side">` panes as tall as the board, each
-with a head that stays, a body that scrolls by itself (`.rw-side-body`) and, for CLIENTS, a foot
-with the embeddings slot. The heads (SERVERS' with its queue line, `.rw-side-top`) and the palette
-share the board grid's first row (subgrid), as tall as the tallest of them, so the rows of both
-panels start where the canvas starts: a client's dot beside the palette stood above the canvas, and
-the canvas cut its cable off at its edge (2026-10-04). They are not nodes of the canvas — they neither pan nor zoom — and keep
-their old `routing-node` hooks (`inputs:block`, `outputs:block`). The canvas (`canvasNodes(router)`)
-holds only the rule nodes. A rule node's place has one home: the router's graph on the server
-(`graph.nodes[].x/y`), where every drop is saved. The browser's old copy (`cvpos:<router>` in
-localStorage) won on every open and undid the operator's drags on reload; `canvasOpenPositions` drops
-it, and `_cvPos` holds only a drop whose save has not landed yet (the operator chose the server,
-2026-10-04). An overlap nudge on open is drawn only. The canvas pans/zooms via `_cvView`
-(foreign writers must use `cvSetViewport`; a router opens at `canvasInitialView(routerId)` — its rule
-nodes' corner 24 px in from the canvas's own), draws
-connectors, renders queue and schedule node bodies with history panes, and paints weekly schedule
-grids. Queue-node live stats are computed from `ui.latestSystemMonitor` — this is what the
-standalone Routing's 1 s poll drives.
-
-**Cables across the panels.** A port of a panel is a dot, a child of the panel itself (not of its
-scrolling body, which would clip the half that sticks out over the border and carry the dot away
-with its row): `PanelPorts` places it from its row's rectangle and clamps it into the body's visible
-span, so a row scrolled out of sight keeps its cables, ending at the panel's edge with the dot dimmed
-(`.clamped`). CLIENTS' dots are on its right border (`.cv-port.out[data-cv-ref="in:…"]`, cables leave
-to the right); SERVERS' in-ports on its left (`[data-cv-out-port="out:…"]`); and each model's overflow
-port is a dot there too (`.cv-port.out[data-cv-node="rule:…"][data-cv-qrole="spill"]`, level with its
-lane's line), whose cable leaves to the LEFT (`dir: -1` on the anchor), round into the canvas and back
-to its target. The panels stand outside the canvas's world, so a dot's anchor is its place on the
-screen carried through the view (`Board.panelPoint`); pan and zoom therefore redraw the cables
-(`drawConnectors({ sync: false })` — the dots themselves did not move), a scroll of a panel redraws
-once per frame (`scheduleDraw`), and the handlers that reach into the panels (the dot drag, the lane
-toggle, the embeddings select) are bound on the workspace around all three (`[data-cv-cols]`), not on
-the world. `Board.curve` is the one formula for a cable's cubic, drawn or dragged. The cables lie
-under the nodes; where one runs under a node it does not touch, that stretch is drawn again above
-the nodes, dashed (`Board.underRuns`, the `[data-cv-over]` layer) — a client's cable passing beneath
-the backup node came out at the node's exit and read as the node's own (2026-10-08). The embeddings
-slot, unset, is red only when a client asked for /v1/embeddings in the last 7 days
-(`topology.embeddingsCalledAt`); otherwise it is grey, with the reason in its tip.
-
-`ModelQueueNode` draws an active local model's queue as a lane immediately below
-its output row inside `ServersBlock` — a rail on the left, one line, no box. The
-line holds the slot meter (pips, `running/slots`, how many wait or `idle`) on the
-left and the overflow target on the right; a click on the line
-opens the live lists and the history under it, in place (`ModelQueueNode.toggle`,
-one delegated listener in `Board.bind()`; the rows below move, so the dots and cables are
-placed again). What the lane is doing is `data-t-state` — `idle`,
-`running` or `waiting` — and the rail's colour keys on that same attribute. A dead
-or unlisted overflow target is flagged with a ⚠ on the line itself, not only inside
-the opened lane. Open lanes are remembered in `ModelQueueNode.open` (queue node ids),
-so a render does not shut them. Queue ownership and activation come from the
-server's `ModelQueues` normalization (`modelOutputId`, `modelQueueActive`). The
-palette does not create queues. Main is a fixed internal edge, omitted from the
-canvas cables and from the lane (the model's own row is right above it); overflow
-remains an editable role cable. An inactive queue keeps its routing and capacity
-but has no lane. Old local queues retain their ids and overflow paths.
-`QueueNode.liveParts()` is the one place the live region is computed — the meter, the
-lists and the state — and `liveHtml()` (a queue node card), the lane's builder and
-`QueueNode.syncLive()` (the background tick) all read it.
-The three operator settings are global and appear once, as a line at the head of
-the SERVERS panel (`QueueSettings`, below).
-
-**⤢ Show all** (`routing-fit`) stands in the viewport's lower right corner: `Board.fitAll()` measures
-the rule nodes as they are drawn (`Board.boxOf` of their offsets) and `Board.fitView(box, w, h)`
-centres that box with 32 px around it — never zoomed in past 1:1, never out past the wheel's 0.35. The
-view changes in place, so the next render keeps it. **A cable into a cell that is not serving** —
-stopped, starting, failed or unknown (`OutputCells.state`, output-cells.js) — gets `cv-cable-down`
-after its role classes and is drawn broken and faint; only a direct `out:` cable knows its output.
-**A 🛟 node whose main and backup end on one output** shows a ⚠ line (`OnErrorNode.sameExitHtml`,
-`routing-onerror-same`): one cable in both roles, two cables into one output, or two chains the proxy
-resolved to one model. An end nobody can name (a rule node with no report yet) says nothing.
-
-- Owns: the `_cv*` family — viewport (`_cvView`, `_cvPos`), drag (`_cvDrag`), queue/schedule history panes and caches, schedule paint state, agent-map caches.
-- Key exports: `cvSetViewport`, `canvasOpenPositions`, `canvasInitialView`, `drawCanvasConnectors`, `bindCanvasInteractions`, `queueNodeLiveStats`, `syncQueueNodesLive`.
-
-The clients panel (`InputsBlock`) lists the ports that feed this Routing. A client of the entry is
-none of them: since 2026-10-12 it calls the pools and the models by their names, and no router decides for it.
-`InputsBlock.portName` names a client by its name — the history panes said `:05`, the tail of its
-record number, which it never called.
+`bindTopologyDragAndDrop()` binds the board's controls after each render. A click or Enter on the
+Routing card opens `/routing` in this tab. The buttons and help inside a card have their own actions.
+The same module binds the account windows, request details, priority controls and cable highlighting.
 
 ## output-cells.js
 
-`OutputCells` answers, for Routing's SERVERS panel and its cables, what stands behind a local
-output (2026-10-04, after a look at the live Routing: 24 of 30 rows were stopped and drew the same
-grey "idle" dot as the six that ran). A local output is a machine's model (`mm:<hash>`, reached through the machine's entry)
-or an engine's model (`eng:<id>`): a cell is no output of its own since 2026-11-08 (Papyrus `caravan-scout-port-lease`), and
-nothing here finds a cell by a port.
+`OutputCells` looks up the model behind a local row in the Models column. The output identifies
+a machine's model (`mm:<hash>`) or an engine's model (`eng:<id>`). A machine model can have several copies.
 - `upstream(out)` — the proxy's queue group of an output, as it stamps its requests: `host:port/model` for a machine's model,
-  `host:port` for an engine — the one rule the Routing canvas counts a queue by.
+  `host:port` for an engine.
 - `nodeAt(out)` — the machine the output names (`hostId`); null when the board has none of that id.
 - `modelOf(out)` / `copies(out)` — the machine's model as its scout last said it (`entryModels`), and its cells.
 - `state(out)` — `running | stopped | starting | failed | unknown` from the scout's word on the model (an engine's model from
@@ -4964,127 +4823,24 @@ nothing here finds a cell by a port.
   (issue #751): its scout says `loading: true` beside `running`, and its lamp is amber with the word beside it until it can answer.
   Of two copies the one that answers makes the model `running`. An older scout sends no such word.
 - `name(out)` — the model's name, an engine's label (else "model · engine"), else the output's label; never a port, and ""
-  when nothing names it. `topologyRouterOutputLabel` (routers.js) reads it, so every caption of an output reads the same.
+  when nothing names it.
 - `marks(out)` / `jobs(out)` — what the model does, as the cell card's chips draw it.
-- `reached()` / `split(outs)` — what something of Routing leads to (a cable, the default, the audio
-  and embeddings outputs, the older rule lists), and a machine's rows split into the shown ones and the
-  stopped models nothing leads to, folded while there are two or more of them.
-
-## queue-settings.js
-
-`QueueSettings` owns the single editor for all queue timings. It is a line under the
-Servers head — "overflow at 20% · reserve 0s · Loading wait 60s" (`summary()`, the
-fields' own labels) — and its pencil opens the three fields in place (`editing`
-survives a render; the panel's dots and the cables are placed again when it changes height). It
-reads `topology.proxyPolicy`, sends one field to the policy endpoint, uses the saved
-response as its state and unlocks controls on every exit. Queue cards use its
-values for spill markers and reservation bars; no node owns timing overrides.
 
 ## routers.js
 
-Routing's card on the main board (`renderTopologyRouterCard`, 2026-10-12): the clients' cables come
-into it on its left; from its output on its right, cables go to the machines and the cloud providers its
-pools lead to (cables.js). It is small (the owner, 2026-10-13: "without listing everything inside"): its name,
-a help tip, and "Clients 6 · Pools 11" — how many clients there are, every one of which goes on to Routing since 1.3.675 (it was
-"4/6", the clients with a cable of all, 1.3.669), and how many pools there are. It
-does not name the pools: they stand in Routing, which a click on the card opens. It lights while a
-client's request runs. A router with no outputs — no pool, no model on a machine — says so in words in place of the pools'
-count (issue #114; `routerOutputsState`, `data-t-state` of `board-routing-counts`): "no outputs: requests have nowhere to go"
-while the entry calls nothing at all (`topology.entryModels` read and empty), else "no outputs" — the entry may still call a
-subscription's own model, or its list was not read. Until then the controller kept such a router with a made-up output, «llama
-:8080»; a router whose outputs are no list says nothing and keeps the count. The words, longer than the counts in some languages,
-wrap on a narrow card (`.router-meta.no-outputs`) rather than run past its edge; the counts keep their one line. The caravan's two model pages are in the bar of every page (1.3.617; the owner, 2026-10-24: "move them
-into the row where the language switches"): 📦 Models (the models on the disks and in the libraries) and 🤗 Hugging Face (to
-download more), the first two pills of the bar's row, from its one template (scripts/gen_header.py, `BAR_PAGES`), each opening
-in this tab (2026-10-17); on its own page a link is lit (`aria-current="page"`). They had four homes: two wide buttons in the
-head of Machines (1.3.540), the same two on each machine's caravan strip, a "🤗 HF" link in the bar of /models and a "📦 on disk"
-one in the bar of /hf; before those, the board's tools and Routing's card (1.3.537–539). A model belongs to the caravan, not to a
-machine or a page. /hf, which does not load the shared dictionary, names the Models link from its own table with the shared
-word. `scripts/test_header_model_pages.py` keeps the pair in every bar, one link each per page, drawn nowhere else.
-After them stand 🔀 Routing and 🖥 Machines ▾ (1.3.684; the owner, 2026-10-29: "buttons to /routing and to all the connected machines, by a
-drop-down list is fine"). The button opens the machines, each a link to its page, the one a machine's page shows lit and one that does not
-answer said so (`static/js/header-machines.js`, `HeaderMachines`, started by each page's own script). The list is the controller's, read when
-the button is pressed by `GET /api/machines`, so a page nobody opens the list on asks nothing; reading, no machines, a refusal and an answer with
-no list each say what they are. On /hf the words come from its own table, the same keys with the same words: /hf words every icon of the bar by the keys
-the bar itself names — its label and its hover (issue #106: a list of its own named three of the eight, and five had no hover) — and
-`scripts/check_i18n_calls.py` holds the table to every key the bar of hf.html names, with the shared words, language by language. The row
-holds the words only while the bar holds them on one line (issue #76, the owner's variant В of 2026-11-14; `static/js/header-fit.js`, `HeaderFit`,
-started by each page's own script): the bar is laid out with the words and read — its grid's tracks against the room inside it — and otherwise it
-keeps only the icons, each naming its page in its hover: its label, then what the page is for (`data-title-i18n` with two keys apart by a space,
-joined by `static/js/title-words.js`, `TitleWords`, on /hf too). It reads again on a resize, a language changed, the fonts come and anything in the bar
-changing (the account's name, the version, the brook's button come after the page is drawn) — at once, not at an animation frame, which a tab in
-the background never draws. Until it has read, or with no script, the bar shows the icons: the state that fits. Until then the words went below a
-width fixed once (1900 px, issue #10), and the four pages that joined the bar after that measurement made it up to 186 px wider than the window
-between 1900 and ~2181 px (measured on the stand: 2086 px of document on 1900 and 1956). The acronym under the brand stays on one line (issue #10).
-On the grid, `HeaderFit` measures the compact row too (#693). If the account, the brook and the other actions still do not fit beside
-the brand and title, the actions get the full second row. Each update measures a single row again so the actions can move back.
-Below 1280 px (1430 on the main board) flex layout wraps the groups as needed. On a phone (720 px and down) the actions wrap among
-themselves, the acronym goes and the bar does not stick: it is `static` there, and lies under the tabs at the window's edge and the panels they
-open. While a list of it is open the bar is `relative` and stands over the page and those tabs (#772; under a static bar five of the six
-languages lay under the page's buttons). Until the fold a phone drew every page 880–1200 px wide and cut the bar's end off. A flex
-bar keeps only the icons, and `HeaderFit` tells it by its display, not by its columns: Chrome answers the columns of an element that is no grid
-as they were given, `1fr auto 1fr`, and until 2026-11-15 those read as two tracks of 1 px that fit any room — the folded bar kept its words, and
-a machine's page 1101 px wide stood 1447 px wide. A grid's tracks are read as px laid out or not at all. The page's own name in the middle gives way
-last (issue #120): with the icons it ends in an ellipsis where the bar leaves it no room (cards.css), its whole words in its hover and its name
-for a reader (`HeaderFit` writes both from the name's text, which nothing cuts, as `TitleWords.apply` writes an icon's); with the words it stays
-whole, so the reading sees the words against a whole name. A machine's page is named after its machine, and one of 31 letters stood the bar 52 px wider than a 1280-px window (72 in
-Russian): the middle column took the whole name and nothing in the bar could give. The main board's bar has the board's width and keeps its grid
-until the board folds. Every menu of the bar — the two lists of machines, the account's, the language's: whatever a button with `aria-haspopup`
-opens — hangs from the end of its button, toward the page's middle, at every width (`scripts/test_pages_fit_phone_css.py`). The lists of machines
-hung from their start until issue #120: at the end of the bar they ran off the window, on the hardware map at 1280 px by 33 and 80 px; with a
-machine of 31 letters by 67 and 114 there, and the machines' by 28 on every page with no tour, at every width (measured on the stand).
-The heads of Clients and Machines start on one line, and a title is as far from its first row of buttons in one column as in the
-other (1.3.540: the Machines head had a margin over it, from the days it stood under the pools in one column);
-`scripts/test_board_heads.py` reads the stylesheets and names a margin over one of them. The router detail popover and the router's
-outputs below were the old Routing's: no page draws them since Routing became the pools' board
-(pool-board.js). The Servers
-panel in Routing (`renderServersBlockHtml`; the old right-rail panel that drew the same list was
-dropped on 2026-09-27, nothing called it): local llama servers plus the pools, each routable target
-carrying one shared default radio. The groups — a machine's, a pool's — stand in the order of the
-server cards (server-order.js), one list with no Local and Cloud headings;
-a kind with no group says so after them ("no pools"). A pool is one output, `cb:<pool id>`, on the
-Routing for as long as the pool is (`rust/crates/admin/src/proxies/config/outputs.rs`, `pool_output`): there is nothing
-to tick and nothing to fold. Its row says the pool's name and how many
-steps it has — "steps: 3", their names in order in the hint (`_poolMarks`) — and a ⚠ when a request
-to it cannot be served as drawn: no step enabled (it is refused, "add one"), or an enabled step whose
-model its provider no longer lists. An output whose pool the page does not know keeps its row, after
-the known ones, so no cable loses its end.
-`saveRouters(mutator)` deep-copies `topology.routers`, applies the mutation, POSTs to
-`/api/agent-proxies/routers` with the version it copied (`topology.proxyRevisions.routers`),
-applies the returned topology when present and re-renders — with a marching-ants "saving"
-indicator (`_setRoutersSaving`) since the workspace auto-persists. Refused as an old copy (409,
-`stale`), it takes the topology from the answer and runs the mutator again on it, once.
-`rebindProxyRouter()` is the drop handler for dragging a proxy onto a router. The local outputs
-are grouped by the machine that serves them — `localOutputGroups()`, one grouping (the old panel
-and the Servers block each held a copy) — and each group is named by
-`machineAt()` (topology-nodes.js): Routing named the controller's machine by the controller's
-old display name and every other machine by its bare address.
-A local row says its cell (output-cells.js): a serving cell's dot is its traffic; a cell that is not
-serving has a ring instead and its state in words at the row's end (`routing-out-state`); the name is the
-model's own, led by its job marks, and no row says a port. A machine's stopped models that nothing
-leads to stand under one row, "N stopped, no cables" (`routing-quiet-cells`, folded until opened —
-`topologyQuietShown`), which names their outputs (`data-cv-group-outs`) so a cable that comes to one
-before the next render still has an end. The head's "N unassigned" badge counts only ports that can feed a router
-(`feedsRouters`: a client of the entry cannot — it calls the pools and the models by their names). It
-is a `<details>` (`routing-unassigned`) whose list names the ports and binds one on a click.
-`topologyOutputActivity(out, router)` — an output's traffic: with the router, only the requests its own
-ports brought (`router.inputs`) count. A pool also serves the entry's clients directly, and their
-requests carry the pool's id too: until 2026-10-11 Routing's cable to that pool, and its dot on the
-Routing, lit for traffic that never passed Routing.
+`renderTopologyRouterCard` draws the Routing card on the main board. It counts clients and pools.
+`routerOutputsState` distinguishes an empty list of outputs from an unread list. The activity light
+follows requests from clients of the entry and any older client assigned to this router.
 
-- Owns: `_routersSaving` counter, `topologyOutputsFolded`, `topologyQuietShown`.
-- Key exports: `saveRouters`, `renderTopologyRouterCard`, `renderTopologyRouterDetail`, `renderServersBlockHtml`, `localOutputGroups`, `rebindProxyRouter`, `routerById`.
+`PoolBoard.machines` groups local outputs by machine for the Models column. `setEngineModelExposed`
+in remote-cells.js handles the model switch shared by the board and the Engines page.
 
 **Modals & panels**
-
-Routing's "not on this router" list (`rw-unassigned`) holds ports only: a client of the entry feeds
-no router (`feedsRouters`, the server's normalizer keeps the same rule).
 
 ## topology-modals.js
 
 The detail/config modal renderers: the client detail, the raw-config viewer, the priority and
-queue-priority modals (threshold timelines, per-proxy edits), and the weekly schedule modal with
-grid↔rules conversion. Renderers return HTML strings that `renderTopology()` injects;
+queue-priority modals (threshold timelines, per-proxy edits). `renderTopology()` inserts their HTML and
 topology-dnd wires their buttons.
 
 - Owns: the modal flags and edit buffers: `topologyPriorityModalOpen`, `topologyQueuePriorityEdits`, `topologyRawConfig*`, `topologyAgentConfig*`, `queueThresholds`, `topologyClientDetailFor`.
@@ -5527,8 +5283,7 @@ reading and works out nothing of its own; `POOL_BOARD` is the page's one board, 
   what each client had and what it sees now, the sets that went with their pools, and the pools that became twins of
   their model — one row named as that model, which every client now calls straight by the same name — each ticked to
   be deleted (the owner: "delete them"; `moveKept` holds the unticked, `paintMoveButton` says how many go). "Delete
-  ticked" deletes them one by one (`answerMove`, `POST /api/pools/delete` — a pool cables or rules hold stays, the toast
-  says why) and "Keep all" deletes nothing; either marks the move seen (`POST /api/entry-move/seen`), and the window
+  ticked" deletes them one by one (`answerMove`, `POST /api/pools/delete` — a failed deletion is reported) and "Keep all" deletes nothing; either marks the move seen (`POST /api/entry-move/seen`), and the window
   does not come back. Esc does not close it: it waits for its answer.
 - **What a model does** (1.3.502) — beside a pool's name
   (`PoolParts.kindHtml`), the controller's word on what the pool's rows do together (`pool.kind`,
@@ -5600,10 +5355,10 @@ reading and works out nothing of its own; `POOL_BOARD` is the page's one board, 
   left edge. The pools that use a model are its strip's route. Each machine: a monitor, its name (its address in the hover)
   and under it the count of its models by what they do, then a tile for each of its video cards with the models that belong to it, and last the tile of
   the models that do not come up by themselves (pool-tiles.js, issue #754: the owner's choice of 2026-12-22, «Плитки карт»). Each model
-  (`localOutputGroups` of the router's outputs) is a line — the mark of what it does, the marks of its jobs (every job in the hover),
+  (grouped by machine in `PoolBoard.machines`) is a line — the mark of what it does, the marks of its jobs (every job in the hover),
   its name (an engine's model its port too, `PoolParts.enginePort`), and at the right the memory it takes. A machine whose entry lists its models (scout
   2.28+) stands by them, by name, with no port (1.3.655, step 3 of the owner's plan: the pools' rows name the machines'
-  models): its cells are their copies, and no cell stands on the card by itself since 2026-11-08 (`PoolBoard.machines`, `localOutputGroups`).
+  models): its cells are their copies, and no cell stands on the card by itself since 2026-11-08.
   A machine with no entry stands by its cells, as before. A row, the panel and the history find a cell off the card all the same (`PoolReading.output`). Subscriptions are added on the main board
   (provider-glances.js), so the column's head has no ＋: an account's own "＋ model" adds its models; it stands in the
   account's head, quiet until the card is pointed at (a card with no model shows it at rest).
@@ -6068,7 +5823,7 @@ a route's line in place of its port number: the key's last four characters (`key
 "entry only", or "no key"; and when the consumer last called. A client has no port of its own
 (the owner, 2026-11-02): the ways to give a key to one, close it and open it again left with them. `entryHtml(topology.entry)` is the panel's line with the
 entry's address and a copy button, or "The entry is off". `copyEntry` copies it. The address is the controller's (`ConsumerAddress`),
-never built here. canvas.js draws the lines and binds the clicks in one document listener.
+never built here. The client cards use the same access details as the Clients column.
 The entry is set up here (2026-10-08; it was settable only through the API, and "The entry is off"
 led nowhere): `setupEntry` asks the public address (the board's own name with `-api` offered,
 `suggestedAddress`), then the port (23999 offered; empty turns the entry off), and calls
@@ -6081,9 +5836,7 @@ refuses while a client of the entry exists and names it; the board does not coun
 "No address" is two cases: the entry is off, or it listens where only this machine reaches it and has no public
 name (`data-t-state="nameless"`). "no key" is red only where the ports have no door
 (`topology.portsReachable === false`): elsewhere an open port without a key is how consumers have
-always called. A port no client claims keeps its row (`InputsBlock.unclaimedRow`): its dot draws the
-cable the proxy still routes by, and ✎ opens its window, where it is deleted. A client's wait budget
-stands at the end of its name's line.
+always called.
 
 - Owns: nothing (the instance `CONSUMER_ACCESS` holds only its collaborators).
 - Key exports: `ConsumerAccess`, `CONSUMER_ACCESS`.
@@ -6299,7 +6052,7 @@ live-refresh chain (every `LIVE_REFRESH_MS`, 1.5 s — the board's topology; it 
 `refreshRoutingState`, and whether the controller answers at all, `CONTROLLER_SILENCE`); the checkout chip read again when the page comes back into view (`CheckoutChip`); the
 hover-driven monitor drawer (nvidia-smi with a localStorage-persisted interval, routable to a
 remote client); and the 1 s system/topology monitors that feed `ui.latestSystemMonitor` (which in
-turn drives activity classes, runtime panels and Routing queue nodes). A partial monitor answer
+turn drives activity classes, runtime panels and the activity charts). A partial monitor answer
 is appended to the samples, the incidents and the scouts' rows (`hosts`); the controller's own
 token-speed series (`tokenGenSamples`) went with its cells in step 6.9.
 
@@ -6849,8 +6602,8 @@ See [the selected behavior](launch-safety.md), `scripts/test_js_launch_safety.py
 ## Invariants for contributors
 
 1. **Never rebind an imported binding** — it throws `TypeError` at runtime under ES modules.
-   Rebind through the owning module's setter: `setState`/`setTopology` (state.js), `cvSetViewport`
-   (canvas.js), `markTopologyRenderPending` (topology-render.js). Before shipping, audit for
+   Rebind through the owning module’s setter, such as `setState` or `setTopology` in state.js, or
+   `markTopologyRenderPending` in topology-render.js. Before shipping, audit for
    `importedName =` assignments (the check that caught the fourteen sites fixed in `9de2510`).
 2. **New cross-feature flags go into `ui`** in state.js — property writes need no setters. A
    mutable that is written by exactly one module stays a module-local exported `let` there.

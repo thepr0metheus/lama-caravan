@@ -12,12 +12,12 @@ export class StageChange {
                    unknown: "stageChangeUnknown" };
 
   /** The words, and why the lock is shut where it is: a stopped build is released into a draft; one that works, or may, is stopped first; one the
-   *  lock never comes off by itself — it failed to start, it is a place kept for one — is changed in its settings. */
+   *  lock never comes off by itself — it failed to start, it is a place kept for one — is changed in its settings, unless its engine keeps them. */
   static said({ fix, power }) {
     if (fix.live) return { words: t("stageChangeReady"), why: fix.why };
     const waits = StageChange.WAITS[power.state];
     if (waits) return { words: t(waits), why: [t(waits), fix.about].filter(Boolean).join("\n") };
-    const words = t(power.state === "failed" ? "stageChangeFailed" : "stageChangeInSettings", { step: t("machineBuildParams") });
+    const words = t(fix.kept ? "bvShutEngine" : power.state === "failed" ? "stageChangeFailed" : "stageChangeInSettings", { step: t("machineBuildParams") });
     return { words, why: words };
   }
 

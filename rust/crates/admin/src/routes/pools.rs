@@ -45,11 +45,11 @@ impl PoolRoutes {
     fn refs(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
         let pool_id = Asked::word(h, "id");
         let config = ProxiesConfig::of(app).load()?;
-        let mut refs = CloudModelRefs::new(&config);
+        let refs = CloudModelRefs::new(&config);
         let cloud = CloudData::of(app);
         let routes: &[Value] = config.get("routes").and_then(Value::as_array).map_or(&[], Vec::as_slice);
         let clients = cloud.board_names(&cloud.known()?)?.callers(routes, &pool_id);
-        h.ok(&json!({"ok": true, "refs": refs.of(&pool_id), "held": refs.held(&pool_id), "clients": clients}));
+        h.ok(&json!({"ok": true, "refs": refs.of(&pool_id), "clients": clients}));
         Ok(())
     }
 
@@ -167,7 +167,7 @@ impl PoolRoutes {
     }
 
     fn delete(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        let done = PoolDesk::of(app).delete(&Coerce::text(body.get("id")), body.get("resolution"))?;
+        let done = PoolDesk::of(app).delete(&Coerce::text(body.get("id")))?;
         Asked::send_with_board(app, h, Asked::ok_with(done))
     }
 

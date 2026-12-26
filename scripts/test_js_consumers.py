@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 
-STUBS = ("dialogs,topology-render,consumer-access,polling,remote-cells,topology-dnd,canvas,charts,cables,history,"
+STUBS = ("dialogs,topology-render,consumer-access,polling,remote-cells,topology-dnd,charts,cables,history,"
          "favorites,config-locator,onboarding,onboarding-tours,dialog-llamas,models-page,system-page,"
          "memory,command-preview,llama-edit,topology-nodes,topology-modals,topology-activity,topology-proxies,routers,cloud")
 

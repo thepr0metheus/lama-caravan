@@ -40,17 +40,22 @@ export class LaunchCommand {
     return named ? null : { text, after };
   }
 
-  /** The word a command that begins at word `at` is known by — the one after its program —, or 0: none begins there. */
+  /** The word a command that begins at word `at` is known by — the one after its program —, or 0: none begins there. A `\\` that breaks its line is no word of it: the
+   *  words on the next line go on (#772). */
   static known(words, at) {
-    while (LaunchCommand.BEFORE.test(words[at]?.text)) at += 1;
-    const [program = "", next = "", third = "", fourth = ""] = words.slice(at, at + 4).map((word) => word.text.replace(/[.;:…]+$/, ""));
+    const own = words.map((word, i) => i).filter((i) => i >= at && words[i].text !== "\\");
+    while (LaunchCommand.BEFORE.test(words[own[0]]?.text)) own.shift();
+    const [program = "", next = "", third = "", fourth = ""] = own.slice(0, 4).map((i) => LaunchCommand.bare(words[i].text));
     const { FLAG, FILE, NAME } = LaunchCommand, word = next.replace(/,$/, "");
     const runs = LaunchCommand.PROGRAMS.get(program.split("/").pop().replace(/[\d.]+$/, "")), plain = runs?.length === 0, name = !runs && NAME.test(program);
     // What a server is told to serve: a file or a repository, `<model>`, `"$MODEL"`, or a name with a flag after it.
     const serves = next === "serve" && /^[a-z][\w.-]*$/.test(program) && (FILE.test(third) || /^[<"'$]/.test(third) || FLAG.test(third) || FLAG.test(fourth));
     const is = serves || runs?.includes(word) || ((plain || name) && FLAG.test(next)) || ((plain || (name && FLAG.test(third))) && FILE.test(word));
-    return is ? at + 1 : 0;
+    return is ? own[1] : 0;
   }
+
+  /** A word without the signs its sentence goes on or ends with: `99…` is the number 99 (#772). */
+  static bare(word) { return word.replace(/[.;:…]+$/, ""); }
 
   /** Where the command known by word `at` ends in the value. */
   static end(words, at) {
@@ -69,6 +74,6 @@ export class LaunchCommand {
   static phrase(words, at) {
     const text = words[at]?.text ?? "";
     if (text === "-") return LaunchCommand.phrase(words, at + 1);
-    return text.startsWith("(") || (/[^\x00-\x7f]/.test(text.replace(LaunchCommand.HELD, "")) && !/^[.~]{0,2}\/|\.[A-Za-z]\w*$/.test(text));
+    return text.startsWith("(") || (/[^\x00-\x7f]/.test(LaunchCommand.bare(text.replace(LaunchCommand.HELD, ""))) && !/^[.~]{0,2}\/|\.[A-Za-z]\w*$/.test(text));
   }
 }

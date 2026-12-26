@@ -3,6 +3,7 @@ import { CellDraft, CellFields } from "./cell-plan.js";
 import { EngineWords } from "./engine-words.js";
 import { lang, t } from "./i18n.js";
 import { runnerJobs, runnerRegistry } from "./llama-edit.js";
+import { OwnLine } from "./own-line.js";
 import { cellJobs, cellRunnerId, windowInSound } from "./model-jobs.js";
 
 /** What the cell is made of: its settings, its runner, what it does (jobs), the engine it runs in, the vLLM and command facts of its name. */
@@ -14,6 +15,13 @@ export class CellMake {
     const config = s.slotConfig || {};
     const row = runnerRegistry().find((r) => r.id === cellRunnerId(config)) || null;
     return CellDraft.drafts(CellFields.ofConfig({ ...config, SPEC_TYPE: s.specType ?? "" }, {}, row), s.specDraft ?? "");
+  }
+
+  /** The model behind a displayed name, also read from the fresh record before asking about a start.
+   *  The engine ID can name its own field even without a registry entry. */
+  static modelWord(server, row = runnerRegistry().find(r => r.id === cellRunnerId(server.slotConfig || {}))) {
+    const line = OwnLine.of(server);
+    return String(server.slotConfig?.[line ? line.row().modelField : row?.modelField || "MODEL_FILE"] ?? "").trim();
   }
 
   constructor(card) {

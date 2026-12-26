@@ -59,6 +59,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_ci_program_scripts import ProgramScripts  # noqa: E402
+from check_proxy_id_namespace import NAMESPACE as PROXY_NAMESPACE  # noqa: E402
 
 #: The programs a guard may be told of: built in the tree, read from the copy by an absolute path.
 PROGRAM_PATHS = {name: str(Path(value).resolve()) for name, value in os.environ.items()
@@ -1749,8 +1750,12 @@ BREAKAGES = {
         ([], "static/js/machine-heat.js", "return Array.isArray(this.node.temperatures) ? this.node.temperatures : null;",
          "return Array.isArray(this.node.sensors) ? this.node.sensors : null;"),
     ],
-    "check_proxy_id_namespace": ([], "rust/crates/admin/src/domain/client_proxy.rs",
-                                 'pub const PROXY_ID_PREFIX: &str = "skynet:proxy:";', 'pub const PROXY_ID_PREFIX: &str = "controller:proxy:";'),
+    "check_proxy_id_namespace": [
+        ([], "rust/crates/admin/src/domain/client_proxy.rs",
+         f'pub const PROXY_ID_PREFIX: &str = "{PROXY_NAMESPACE}:proxy:";',
+         f'pub const PROXY_ID_PREFIX: &str = "{prefix}:proxy:";')
+        for prefix in ("controller", "in", "out", "rule")
+    ],
     # `grep -q` on a pipe under pipefail: a machine with two cards read "no NVIDIA GPU" (2026-11-02). The scout's installer reads ufw's
     # state through such a pipe.
     "check_shell_pipes": (
@@ -2051,8 +2056,8 @@ BREAKAGES = {
         ([], "rust/crates/admin/src/fleet/backups.rs", "    pub fn of(app: &'app App) -> Self {",
          "    pub fn of(app: &'app App) -> Self {\n        if RunnerRegistry::runner_id(&app.config()) == \"vllm\" {}"),
         # The same in the page, as a key a table looks the engine up by: an identifier that is the id, not a string.
-        ([], "static/js/canvas.js", "export const board = new Board();",
-         "export const board = new Board();\nconst ICONS = { whisper: \"mic\" };"),
+        ([], "static/js/card-fold.js", "export const CARD_FOLD = new CardFold();",
+         "export const CARD_FOLD = new CardFold();\nconst ICONS = { whisper: \"mic\" };"),
         # An excused file names one engine more than its entry says.
         ([], "rust/crates/scout/src/cells/probe.rs", 'const STRATA_READ: &\'static str = "strata:prompt_tokens_read";',
          'const STRATA_READ: &\'static str = "strata:prompt_tokens_read";\n    const WORDS: &\'static str = "whisper:words_total";'),
@@ -2091,10 +2096,10 @@ BREAKAGES = {
         # would count it among the ones there is nothing left to melt (#363). Within the tree alone the entry excuses the code: red only
         # for the empty reason.
         ([], [
-            ("static/js/canvas.js", "export const board = new Board();",
-             "export const board = new Board();\nconst ICONS = { whisper: \"mic\" };"),
+            ("static/js/card-fold.js", "export const CARD_FOLD = new CardFold();",
+             "export const CARD_FOLD = new CardFold();\nconst ICONS = { whisper: \"mic\" };"),
             ("scripts/check_engine_names.py", "STILL_NAMED = [\n",
-             'STILL_NAMED = [\n    StillNamed("static/js/canvas.js", "whisper", "навсегда:  "),\n'),
+             'STILL_NAMED = [\n    StillNamed("static/js/card-fold.js", "whisper", "навсегда:  "),\n'),
         ]),
         # And HOMONYMS melt alike: a word written anew as a homonym, with the line it excuses — a branch on the engine would pass so.
         (["--base-file", str(ROOT / "scripts" / "check_engine_names.py")], [
@@ -2305,12 +2310,12 @@ BREAKAGES = {
         # The same in a server that lives in its package's folder (#229): the guard reads it there.
         ([], "engines/lfm-audio/lfm_audio_server.py", "    def handle(self, body, headers, path):", "    def handle_work(self, body, headers, path):"),
         # Logic creeps back into a class module as a fat top-level function.
-        ([], "static/js/canvas.js", "export const board = new Board();",
-         "export const board = new Board();\nfunction strayLogic(a) {\n  if (a) {\n    return 1;\n  }\n  return 2;\n}"),
+        ([], "static/js/card-fold.js", "export const CARD_FOLD = new CardFold();",
+         "export const CARD_FOLD = new CardFold();\nfunction strayLogic(a) {\n  if (a) {\n    return 1;\n  }\n  return 2;\n}"),
         # The ratchet: a module that is already class-based stays on the list —
         # the list lies and rule 3 stops watching it.
         ([], "scripts/check_oop_contract.py", '    "cables.js": "scripts/test_js_cables.py",',
-         '    "cables.js": "scripts/test_js_cables.py",\n    "canvas.js": "scripts/test_js_canvas.py",'),
+         '    "cables.js": "scripts/test_js_cables.py",\n    "card-fold.js": "scripts/test_js_card_fold.py",'),
         # A reason that names a snapshot which does not pin this module.
         ([], "scripts/check_oop_contract.py", '    "cables.js": "scripts/test_js_cables.py",', '    "cables.js": "scripts/test_js_charts.py",'),
         # A snapshot that stopped loading its module — the name is still in its prose, where it always was.

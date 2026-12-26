@@ -64,7 +64,7 @@ def ru(key, **kw):
 
 
 STUBS = ("topology-render,topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,"
-         "onboarding,topology-dnd,canvas,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
+         "onboarding,topology-dnd,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
@@ -494,12 +494,91 @@ PINS = [
      'await (async () => { await rc.cellServiceAction("c22001", "boot"); return ({ calls: calls(), toast: toastText(), pending: rc._pendingCellActions.get("c22001") ?? null, stopping: [...rc._stoppingCells] }); })()',
      '{"calls": [{"path": "/api/topology/server-cell/action", "method": "POST", "body": "{\\"cellId\\":\\"c22001\\",\\"action\\":\\"boot\\"}"}], "toast": "", "pending": null, "stopping": []}',
      'positive: cellServiceAction: boot идёт по ветке start — pending снят сразу'),
+    ('csa_confirmed_model',
+     'globalThis.__withLlama();',
+     r'''await (async () => {
+       document.body ||= {}; document.body.dataset ||= { vramHoverBound: "1" };
+       const results = {}, id = "c22001", file = "tulip-5b.gguf", other = "iris-7b.gguf";
+       const board = model => st.setTopology({ ...st.topology, stateVersion: "read", nodes: [{ id: "h1", servers: model ? [
+         { cellId: id, phase: "stopped", model, slotConfig: { RUNNER: "llama-server", MODEL_FILE: model } }] : [] }] });
+       for (const when of ["same", "before", "during", "redrawn", "deleted", "runner", "refused", "offline", "unconfirmed", "cancel"]) {
+         F({}); globalThis.__fetchCalls.length = 0;
+         board(file);
+         const events = [], dataset = { nodeCellLaunch: "h1", cellId: id, nodeCellRunner: "llama-server", nodeCellModel: file, nodeCellWord: file };
+         let click, saved = when === "before" ? other : file;
+         const btn = { dataset, addEventListener: (_, fn) => { click = fn; } };
+         rc.bindServerSlotControls({ querySelectorAll: sel => sel === "[data-node-cell-launch]" ? [btn] : [] });
+         globalThis.__stubReturns["dialogs.appConfirm"] = async text => {
+           events.push(text);
+           if (when === "during" || when === "redrawn") saved = other;
+           if (when === "redrawn") { dataset.nodeCellWord = other; dataset.nodeCellModel = other; board(other); }
+           if (when === "deleted") saved = null;
+           return when !== "cancel";
+         };
+         globalThis.__stubReturns["topology-render.refreshTopology"] = async () => {
+           if (calls().length) return;
+           events.push("read");
+           if (when === "offline") throw Error("offline");
+           board(saved);
+           if (when === "runner") rc.boardCell(id).slotConfig.RUNNER = "other";
+           if (when === "refused") rc.boardCell(id).ownLine = { refusal: "noAdapter", modelField: "MODEL_FILE" };
+           if (when === "unconfirmed") delete st.topology.stateVersion;
+         };
+         globalThis.__fetchReply["/api/topology/server-cell/action"] = ({body}) => {
+           events.push([JSON.parse(body).action, JSON.parse(body).cellId, saved]);
+           return { ok: true };
+         };
+         await click();
+         for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
+         results[when] = [events, calls().length, toastText()];
+       }
+       return results;
+     })()''',
+     json.dumps({when: [[en("dlgStartModel", model="tulip-5b.gguf")] + ([] if when == "cancel" else ["read"])
+                        + ([["start", "c22001", "tulip-5b.gguf"]] if when == "same" else []),
+                        int(when == "same"), "" if when in ("same", "cancel") else "⟦warn⟧ " + {
+                            "offline": "offline", "unconfirmed": en("enginesMachinesUnread"), "refused": en("engineIdLineNoAdapter")
+                        }.get(when, en("buildRecoveryChanged"))]
+                 for when in ["same", "before", "during", "redrawn", "deleted", "runner", "refused", "offline", "unconfirmed", "cancel"]}, ensure_ascii=False),
+     '#772: ordinary Power checks the model after confirmation, before any action, even if the button was repainted'),
+    ('csa_confirmed_model_short',
+     'globalThis.__withLlama();',
+     r'''await (async () => {
+       document.body ||= {}; document.body.dataset ||= { vramHoverBound: "1" };
+       const id = "c22001", file = "tulip-5b.gguf", log = [];
+       let click, saved = file, again = false;
+       const btn = { dataset: { cellId: id, nodeCellRunner: "llama-server", nodeCellModel: file, nodeCellWord: file },
+                     addEventListener: (_, fn) => { click = fn; } };
+       rc.bindServerSlotControls({ querySelectorAll: sel => sel === "[data-node-cell-launch]" ? [btn] : [] });
+       globalThis.__stubReturns["dialogs.appConfirm"] = async () => {
+         if (again) saved = "iris-7b.gguf";
+         log.push("confirm");
+         return true;
+       };
+       globalThis.__stubReturns["topology-render.refreshTopology"] = async () => {
+         log.push(saved);
+         st.setTopology({ stateVersion: "current", nodes: [{ id: "h1", servers: [
+           { cellId: id, phase: "stopped", slotConfig: { RUNNER: "llama-server", MODEL_FILE: saved } }] }] });
+       };
+       globalThis.__fetchReply["/api/topology/server-cell/action"] = ({body}) => {
+         if (JSON.parse(body).force) { log.push("force"); return { ok: true }; }
+         again = true;
+         log.push("short");
+         return { short: { model: file, needBytes: 45097156608, freeBytes: 1048576000, basis: "weights" } };
+       };
+       await click();
+       return [log, calls().length, toastText()];
+     })()''',
+     json.dumps([["confirm", "tulip-5b.gguf", "short", "confirm", "iris-7b.gguf"], 1, "⟦warn⟧ " + en("buildRecoveryChanged")], ensure_ascii=False),
+     '#772: when the controller asks to start anyway the second confirmation cannot authorize another model'),
     ('csa_library_model_starts_like_any',
      'globalThis.__asked = []; globalThis.__stubReturns["dialogs.appConfirm"] = async (text) => { globalThis.__asked.push(text); return true; };'
      ' globalThis.__fetchReply["/api/topology/server-cell/action"] = { ok: true, bringing: { id: "mv-1" } };',
      r'''await (async () => {
+       st.setTopology({ stateVersion: "current", nodes: [{ id: "h1", servers: [
+         { cellId: "c22001", slotConfig: { RUNNER: "llama-server", MODEL_FILE: "one.gguf" } }] }] });
        const handlers = [];
-       const btn = { dataset: { nodeCellLaunch: "h1", cellId: "c22001", nodeCellRunner: "llama-server",
+       const btn = { dataset: { nodeCellLaunch: "h1", cellId: "c22001", nodeCellWord: "one.gguf", nodeCellRunner: "llama-server",
                                 nodeCellLibrary: "NAS", nodeCellLibraryFiles: "model, mmproj" },
                      addEventListener: (ev, fn) => handlers.push(fn) };
        const root = { querySelectorAll: (sel) => (sel === "[data-node-cell-launch]" ? [btn] : []) };
@@ -539,7 +618,11 @@ PINS = [
      'globalThis.__asked = []; globalThis.__stubReturns["dialogs.appConfirm"] = async (text) => { globalThis.__asked.push(text); return true; };'
      ' st.setState({ config: {}, runners: [{ id: "llama-server" }], artifacts: [], models: [], paths: {} });',
      r'''await (async () => {
+       const word = "openbmb/MiniCPM-o-4_5/F16/model.gguf";
+       st.setTopology({ stateVersion: "current", nodes: [{ id: "h1", servers: [
+         { cellId: "c22001", slotConfig: { RUNNER: "llama-server", MODEL_FILE: word } }] }] });
        const press = async (dataset) => {
+         dataset.nodeCellWord = word;
          const handlers = [];
          const btn = { dataset, addEventListener: (ev, fn) => handlers.push(fn) };
          const root = { querySelectorAll: (q) => (q === "[data-node-cell-launch]" ? [btn] : []) };
@@ -839,17 +922,6 @@ PINS = [
      'await (async () => { await rc.renameTopologyAgent("box-a", "ag1", "old"); return JSON.parse(calls()[0].body).name; })()',
      '""',
      'as-is: пробелы — это СНЯТИЕ псевдонима, а не отмена (в отличие от имени нового клиента входа, где пробелы = отмена: consumers.js); расхождение зафиксировано'),
-    ('route_wait_clamped_silently',
-     'globalThis.__stubReturns["dialogs.appPrompt"] = async () => "999999";'
-     ' st.setTopology({ proxies: [], clients: [], routers: [{ id: "r1", graph: { nodes: [], edges: [], inputs: {} } }], assignments: {}, nodes: [] });',
-     'await (async () => { await rc.editRouteWait("p1", 30); return { saved: (globalThis.__stubCalls || []).length, toast: toastText() }; })()',
-     '{"saved": 0, "toast": ""}',
-     'as-is: 999999 обрезается до 86400 БЕЗ единого слова оператору — он видит не то число, которое ввёл (saveRouters под заглушкой, сюда пинится молчание)'),
-    ('route_wait_not_a_number_refused',
-     'globalThis.__stubReturns["dialogs.appPrompt"] = async () => "30s";',
-     'await (async () => { await rc.editRouteWait("p1", 30); return { calls: calls(), toast: toastText() }; })()',
-     '{"calls": [], "toast": "Enter a number of seconds, or leave it empty to use the port\'s own wait budget."}',
-     'negative: не-число отвергается с объяснением и без записи'),
     ('route_model_lock_carries_the_name',
      '',
      'await (async () => { await rc.setRouteModelLock("h1", "ag1", "primary", "  gpt-5.4-mini  ", false); return calls(); })()',

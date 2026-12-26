@@ -42,8 +42,6 @@ impl ProxyRoutes {
             ("/api/agent-proxies/policy", Self::policy),
             ("/api/agent-proxies/route-policy", Self::route_policy),
             ("/api/agent-proxies/route-delete", Self::route_delete),
-            ("/api/agent-proxies/routers", Self::routers),
-            ("/api/agent-proxies/switchboards", Self::routers),
             ("/api/agent-proxies/stop", Self::stop),
             ("/api/queue-thresholds/recalc", Self::recalc),
             ("/api/agent-proxy-entry", Self::set_entry),
@@ -221,19 +219,6 @@ impl ProxyRoutes {
     fn route_delete(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         let result = ProxiesConfig::of(app).delete_route(&Self::route_in(&body)?)?;
         Asked::send_with_fresh_board(app, h, json!({"ok": true, "result": result}))
-    }
-
-    fn routers(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        let said = body
-            .get("routers")
-            .filter(|routers| Coerce::truthy(Some(*routers)))
-            .or_else(|| body.get("switchboards").filter(|routers| Coerce::truthy(Some(*routers))));
-        let empty = json!([]);
-        let saved = ProxiesConfig::of(app).set_routers(said.unwrap_or(&empty), body.get("revision"));
-        if let Some(config) = Asked::saved_or_stale(app, h, saved)? {
-            Asked::send_with_board(app, h, json!({"ok": true, "config": config}))?;
-        }
-        Ok(())
     }
 
     fn stop(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {

@@ -6,7 +6,7 @@ The caravan refuses a picture no row can read, and — when the board names a re
 for the row that serves the request and cannot read it itself (the owner, 2026-11-06: "даже если к модели без визора попал
 запрос — как-то это обработать и послать на описание модели с виженом"). The board writes one shared `reader` in
 `cloud-providers.json`, not one per pool, and the save checks the reader rule. [The reading](#the-reading) below is what
-happens to such a request. The describe node, published metadata for read routes and a persisted cache are a **future
+happens to such a request. Per-destination reader settings, published metadata for read routes and a persisted cache are a **future
 design**, and the sections that say so are not a deployed feature.
 
 A chat endpoint alone does not promise that its model can see an image. Sending a picture to a text-only model can produce an answer that sounds as if the model saw it. The entry must not silently turn that into a successful-looking request.
@@ -179,11 +179,11 @@ The page reads the fact (`ReaderBlock.bypassOn`) and never works it out of the n
 page and the door both run) and `contract/entry_models.json` (`media`), held by `scripts/check_media_reader_board.py` rules 9 and 12, with breakages in
 `scripts/test_guards_fail.py`.
 
-## Future: an explicit describe node
+## Future: reader settings for individual destinations
 
-The operator may place a **describe** node in the routing graph. It has two distinct cables: a **reader** cable to an image-capable model or pool, and an **onward** cable to the text model or pool that will answer the client. The operator chooses both; the caravan never guesses a reader. Validate incomplete, missing, incompatible or cyclic routes visibly rather than treating them as working routes. The node is an explicit conversion, not an invisible fallback attached to every text model.
+The operator would choose both the image reader and the text model or pool that receives the description. Show a reason when either destination is missing or incompatible, or when a choice would cause a cycle.
 
-For a request entering that node, preserve the order and position of every message and part. The reader describes each image; replace that image at its original position with a marked text description, and send the resulting request onward only after all required descriptions succeed. Preserve the other text and request semantics. A native vision route without this node keeps the original image. No reader, failed reader, unreadable image, cancellation or incomplete description must yield a fabricated caption or silently drop an image: fail the request with a visible reason. A caption is a lossy interpretation, not the image itself.
+Preserve every message and part in order. Replace each image in place with its marked description. Forward the request only after every description succeeds. If a reader is missing, fails or cannot finish, report the reason. Never invent a caption or silently drop an image. A model with native vision keeps the original image.
 
 The replacement text must identify its origin and be escaped as data, for example:
 
@@ -207,8 +207,8 @@ Account for the reader and the onward request separately: record reader identity
 
 ## Future: Routing and published metadata
 
-Routing must show the describe node, both cable endpoints, incomplete wiring and active work; its details must identify the reader and onward destination. Operators need to add, connect, inspect and remove it without mistaking an unwired node for a working path. The client-facing metadata may promise image input for a route through this node only when the configured path is valid and the reader and onward destinations support their respective work. Unknown or missing capability stays unknown, not a positive promise. Metadata must make the conversion visible: image input is described for a text model, not native vision. Any wording and interaction are future UI work, not a current control.
+Show the operator the reader, the destination and the work in progress. Let the operator inspect, change and remove the setting. Explain incomplete settings. Advertise image support to clients only when the reader can describe the image and the destination can use the description. Identify the conversion in the metadata. Leave unknown capabilities unknown.
 
-## Acceptance before shipping the future node
+## Acceptance before shipping per-destination settings
 
 Exercise native pass-through, known text-only refusal and unknown promises; multiple images and their positions; cache hit and each key component changing; reader and onward failures, cancellation and queue release; separate usage with absent usage; escaped hostile captions; invalid and cyclic wiring; and UI/metadata for complete, incomplete and unknown routes. Tests must also show that a failed caption is never forwarded as a successful one.

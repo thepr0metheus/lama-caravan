@@ -75,7 +75,7 @@ assert.deepEqual(b.launch().values,{context:8192,temperature:.6});
 assert.deepEqual(b.launch().under,UNDER,'#651 R2: the caravan\'s defaults by role, in the aliases that hold the roles on E1');
 // Issue #205: the launch carries the mark of the set it was taken from — its id and the name the controller keeps now.
 assert.deepEqual(b.launch().set,{id:'s-test',name:'Portable'});
-assert.ok(LaunchCards.rows({values:{context:0}},b)[0].value.startsWith('Trained window:'));
+assert.equal(LaunchCards.rows({values:{context:0}},b)[0].value, 'Trained window: 131 072 tokens');
 const of=(one,...asked)=>asked.map((id)=>whose(one)[id]);
 assert.deepEqual(of(b,'context','temperature','parallel'),['set','set','caravan'],'#752: whose each value is: the set\'s, or the caravan\'s where the set says nothing');
 b.edit('context',32768);
@@ -425,6 +425,24 @@ const denied=new LaunchPreferences();assert.equal(denied.attach('private',()=>{t
 const quota=new LaunchPreferences();quota.attach('quota',()=>({getItem:()=>null,setItem:()=>{throw Error('full')}}));
 assert.equal(quota.remember('Model','llama-server',{values:{context:5000},fields:{},runner:'llama-server',baseId:''}),false);
 assert.equal(quota.state,'failed');assert.equal(quota.draft('Model','llama-server').values.context,5000);
+// Issue #772: a draft made of a saved build keeps a value with its place, as the train left it, and is read again like any other. A row nobody can read takes no
+// other with it and does not shut the storage: it lies there as it was.
+{
+  const key='caravan.launch.v1:dora',rowsOf=()=>JSON.parse(storage.rows.get(key)),opened=()=>{const one=new LaunchPreferences();return [one,one.attach('dora',()=>storage)];};
+  const experts={place:'ram',value:'30'},whole={values:{experts,context:5000},fields:{},omitted:[],runner:'llama-server',whole:true,baseId:'',base:{key:'cell:c1',values:{experts}}};
+  const back={model:'Model',picked:{engine:'E1',quant:'',params:''},step:'quant'},[first]=opened();
+  assert.equal(first.remember('Model','llama-server',whole)&&first.rename('Model','set:a','Mine')&&first.returnTo('box',back),true);
+  const [second,read]=opened();
+  assert.deepEqual([read,second.draft('Model','llama-server')],[true,whole],'a value with its place is a value of a draft');
+  const rows=rowsOf(),bad={drafts:second.pair('Bad','llama-server'),names:second.pair('Bad','set:a')};
+  rows.drafts[bad.drafts]={...whole,values:{context:null}};rows.names[bad.names]=7;rows.returns.gone={model:7};
+  storage.rows.set(key,JSON.stringify(rows));
+  const [third,again]=opened();
+  assert.deepEqual([again,third.draft('Model','llama-server'),third.name('Model','set:a'),third.draft('Bad','llama-server'),third.name('Bad','set:a'),third.takeReturn('gone')],
+    [true,whole,'Mine',null,'',null],'one row nobody can read: the others are there, and it is not handed out');
+  assert.deepEqual([third.remember('Other','llama-server',whole),Object.keys(rowsOf().drafts).length,rowsOf().drafts[bad.drafts],third.takeReturn('box')],
+    [true,3,{...whole,values:{context:null}},back],'a new draft is kept beside them, and nothing of the browser is lost');
+}
 // An incompatible choice binds the explicit file; a runner's default model must never take its place.
 const registry=JSON.parse(readFileSync(new URL('../contract/controller.json',import.meta.url),'utf8')).runners;
 for(const id of ['llama-server','strata','transcribe','gr00t','vllm']) {

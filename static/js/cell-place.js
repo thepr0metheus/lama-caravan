@@ -7,7 +7,9 @@ import { t } from "./i18n.js";
 import { _envDeviceState, runnerRegistry } from "./llama-edit.js";
 import { CellFit } from "./machine-head.js";
 import { runnerDefaultDevice } from "./memory.js";
+import { MachineSize } from "./machine-size.js";
 import { ON_DEMAND } from "./on-demand-view.js";
+import { PeakMark } from "./peak-mark.js";
 import { CardPin } from "./placement.js";
 import { state } from "./state.js";
 import { escapeHtml } from "./utils.js";
@@ -64,6 +66,8 @@ export class CellPlace {
     // left for the way back. Its window, slots, cache, threads and batches below, and the split its bench lays it by.
     const asked = CellFields.ofConfig(_scfg, {}, _runnerRow);
     const plannedVramGb = Number(_runnerRow.vramPlan?.fixedMiB || 0) / 1024;
+    // A build whose engine has no rule of its own — an engine ID's own line is one — takes what its runs held, whatever its file weighs (#772).
+    const ran = engineRunner ? null : PeakMark.of(s.peak)?.ran ?? null;
     // One truth for the chip AND the card accent (.cpu-cell → blue instead of
     // green/amber): running with no GPU memory AND no GPU pin, or stopped with
     // CPU pinned in the config. The pin has to count — measuring VRAM alone
@@ -98,7 +102,7 @@ export class CellPlace {
                         limitWhy: _measured.limitWhy,
                         ramBytes: engineVram !== null && engineTotal !== null ? Math.max(0, engineTotal - engineVram) : null })
       : CellMemory.of({ live: CellMemory.holds(phase), phase, reserved: isReserved, cpu: isCpuCell, ..._measured,
-                        plannedGb: plannedVramGb, plannedTitle: laid.words, ramReserveMiB: _runnerRow.ramPlan?.fixedMiB,
+                        plannedGb: ran ? ran.mib / 1024 : plannedVramGb, plannedTitle: ran ? t("machineSizeRan", { gb: MachineSize.tenth(ran.mib / 1024) }) : laid.words, ramReserveMiB: _runnerRow.ramPlan?.fixedMiB,
                         fileBytes: laid.build ? 0 : Number(s.modelSizeBytes) || 0,
                         takesFree, everyCard: !!_runnerRow.vramPlan?.everyCard, devices: _scfg[_runnerRow.vramPlan?.deviceField],
                         freeBytes: freePlace?.verdict === "free" ? freePlace.needGb * 2 ** 30 : null });
@@ -116,6 +120,6 @@ export class CellPlace {
                   : { kind: "dev", icon: CaravanIcon.html("settings"), word: "auto", tip: t("topologyDeviceAutoHint") })
               : null));
     const deviceChip = device ? mbadge(device.kind, `${device.icon} ${escapeHtml(device.word)}`, device.tip) : "";
-    Object.assign(this, { _runnerRow, _vramClaim, asked, deviceChip, isCpuCell, memBadge, memory, plannedVramGb });
+    Object.assign(this, { _runnerRow, _vramClaim, asked, deviceChip, isCpuCell, memBadge, memory, plannedVramGb, ran });
   }
 }

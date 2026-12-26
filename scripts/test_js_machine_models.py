@@ -608,7 +608,16 @@ pin(!row(html, "loose.gguf").includes("data-t=\"model-fit") && row(html, "loose.
     "negative: a file straight in the library has no folder to keep a mark by: no chips, its place kept");
 AliasCatalogReader.PAGE.data = null;
 pin(!list().html().includes('data-t="model-fit'), "negative: the table of engine IDs not read — no chip drawn, no picker offered that could not be filled");
-AliasCatalogReader.PAGE.data = { engineIds: ENGINE_IDS };
+{
+  const { Page } = await import("./_js_dom.mjs");
+  const models = list(), page = new Page(models.listHtml());
+  const line = page.hit('[data-machine-model="Zeta-GGUF"]');
+  const chips = () => line.querySelectorAll('[data-t="model-fit"]').length;
+  eq(chips(), 0, "No chips until engine IDs arrive.");
+  AliasCatalogReader.PAGE.data = { engineIds: ENGINE_IDS };
+  models.patchBuild(page.body, () => {});
+  eq(chips(), 2, "An alias reply fills the row without replacing the assembly.");
+}
 
 // Issue #92, the owner's variant В: a table — a head over each column, the rows on the same grid, sorted by a column.
 {

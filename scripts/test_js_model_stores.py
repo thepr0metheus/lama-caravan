@@ -77,10 +77,7 @@ def en(key, **kw):
     return text
 
 
-# The same neighbours the models page stubs: the real i18n.js and utils.js pull
-# the rest of the app in behind them, and canvas.js alone needs a browser
-# (MutationObserver at import time).
-STUBS = ("dialogs,dialog-llamas,polling,canvas,topology-dnd,topology-render,charts,cables,cloud,history,favorites,"
+STUBS = ("dialogs,dialog-llamas,polling,topology-dnd,topology-render,charts,cables,cloud,history,favorites,"
          "config-locator,onboarding,onboarding-tours,usage-stats,system-page,memory,command-preview,"
          "llama-edit,remote-cells,topology-nodes,topology-modals,routers,topology-activity,topology-proxies,model-meta,form")
 

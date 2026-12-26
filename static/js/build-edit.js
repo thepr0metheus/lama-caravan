@@ -76,6 +76,14 @@ export class BuildEdit {
   /** Whether the form holds values for an assembly that kept none: a save puts it onto them. */
   get onto() { return this.base.values === null && this.now.values !== null; }
 
+  /** Compare the stored layout with the exact record Apply would save, including the effects of a new engine. */
+  removedPlaces() {
+    const layout = this.record?.config[TrainPlaces.KEY];
+    if (!layout || !this.pending) return [];
+    const next = this.over().config[TrainPlaces.KEY] || {};
+    return TrainPlaces.PARTS.filter((part) => Object.hasOwn(layout, part) && !Object.hasOwn(next, part));
+  }
+
   get pending() { return BuildEdit.any(this.mine); }
 
   /** The same change for a save on its way: what is typed or read after it is not in it. */
@@ -98,7 +106,7 @@ export class BuildEdit {
     // The values let go with an engine that starts from fields are none to send.
     const values = !mine.basis && !mine.values.length ? saved.values : now.values === null ? null : BuildEdit.laid(saved.values, mine.values, typed);
     return TrainPlaces.kept(saved, { config: BuildEdit.laid(saved.config, fields, now.config), values,
-      engineId: mine.id ? now.engineId : saved.engineId, cacheModels: mine.cache ? now.cacheModels : saved.cacheModels }, fields);
+      engineId: mine.id ? now.engineId : saved.engineId, cacheModels: mine.cache ? now.cacheModels : saved.cacheModels });
   }
 
   /** What the form will read of `saved`: what it read of the record, with the words of what differs. The train's places are a list, and no field of it. */

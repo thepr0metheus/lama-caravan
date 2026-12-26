@@ -48,25 +48,6 @@ fn ids(rows: &Value) -> Vec<String> {
     rows.as_array().unwrap().iter().map(|row| Coerce::text(row.get("id"))).collect()
 }
 
-/// One router's graph given a node, as the board saves it: the whole list sent with the version it was read at, made again on the
-/// current list when it is refused as stale.
-fn add_node(config: &ProxiesConfig<'_>, at: usize, step: usize) {
-    for _ in 0..10_000 {
-        let reading = config.read_payload();
-        let revision = ProxyRevisions::of(&reading)["routers"].clone();
-        let mut routers = config.load_from(&reading).unwrap()["routers"].clone();
-        let row = routers.as_array_mut().unwrap().iter_mut().find(|row| row["id"] == json!(format!("r{at}"))).unwrap();
-        let node = json!({"id": format!("n{at}-{step}"), "type": "failover", "x": step, "y": at});
-        row["graph"]["nodes"].as_array_mut().unwrap().push(node);
-        match config.set_routers(&routers, Some(&revision)) {
-            Ok(_) => return,
-            Err(refusal) if StaleCopy::is(&refusal) => {}
-            Err(refusal) => panic!("router r{at}, step {step}: {}", refusal.message),
-        }
-    }
-    panic!("router r{at}, step {step}: never saved");
-}
-
 /// The pools the outputs follow at `step`: one, then two, in turn.
 fn pools(step: usize) -> Value {
     let all = [json!({"id": "proton", "name": "Proton"}), json!({"id": "sierra", "name": "Sierra"})];
@@ -80,9 +61,6 @@ fn changes_made_at_once_all_reach_the_file() {
     let app = app_with(&folder, &json!({"routes": [hotel()], "routers": routers, "entry": {"port": 23999}}));
     let config = &ProxiesConfig::of(&app);
     std::thread::scope(|scope| {
-        for at in 0..ROUTERS {
-            scope.spawn(move || (0..STEPS).for_each(|step| add_node(config, at, step)));
-        }
         scope.spawn(|| {
             (0..STEPS).for_each(|step| RouterOutputs::sync(&app, &FleetCells::default(), &[], Some(&pools(step))).unwrap())
         });
@@ -100,8 +78,6 @@ fn changes_made_at_once_all_reach_the_file() {
     let stored = config.load().unwrap();
     for at in 0..ROUTERS {
         let row = router(&stored, &format!("r{at}"));
-        let wanted: Vec<String> = (0..STEPS).map(|step| format!("n{at}-{step}")).collect();
-        assert_eq!(ids(&row["graph"]["nodes"]), wanted, "router r{at} keeps every node it was saved with");
         assert_eq!(ids(&row["outputs"]), ["cb:proton", "cb:sierra"], "and the outputs of the last rewrite");
     }
     let labels: BTreeSet<String> =
@@ -199,7 +175,7 @@ fn a_model_started_while_nobody_has_read_the_pools_is_in_the_clients_file_at_onc
     machine_says(&app, "running");
     assert_eq!(filed(&app), ["runs", "cb:proton"], "the pool stays, though nobody knows of it");
     let stored = ProxiesConfig::of(&app).load().unwrap();
-    assert_eq!(router(&stored, "r0")["rules"]["default"], "cb:proton", "and the router's requests go to it as before");
+    assert!(router(&stored, "r0").get("rules").is_none());
     RouterOutputs::make_good(&app);
     put("sierra");
     RouterOutputs::make_good(&app);
@@ -253,8 +229,6 @@ fn writers_that_change_nothing_write_no_byte_and_keep_no_copy() {
     RouterOutputs::sync(&app, &FleetCells::default(), &[], Some(&pools(0))).unwrap();
     let before = look(&app);
     RouterOutputs::sync(&app, &FleetCells::default(), &[], Some(&pools(0))).unwrap();
-    let reading = config.read_payload();
-    config.set_routers(&config.load_from(&reading).unwrap()["routers"], ProxyRevisions::of(&reading).get("routers")).unwrap();
     config.set_policy(&json!({})).unwrap();
     config.set_route_policy("client-hotel", &json!({})).unwrap();
     config.change(|_| Ok(())).unwrap();
@@ -264,10 +238,7 @@ fn writers_that_change_nothing_write_no_byte_and_keep_no_copy() {
     config.set_route_policy("client-hotel", &json!({"label": "hotel two"})).unwrap();
     let renamed = look(&app);
     assert_ne!(renamed.1, before.1, "negative: a client renamed is written");
-    assert!(
-        renamed.0.keys().any(|name| name.contains(".bak-graph-")),
-        "negative: and the file with a graph is kept beside it first"
-    );
+    assert_eq!(renamed.0.len(), before.0.len());
 }
 
 #[test]
@@ -277,11 +248,7 @@ fn a_watched_board_s_tick_on_a_fleet_with_no_outputs_writes_nothing() {
     let config = ProxiesConfig::of(&app);
     config.set_policy(&json!({})).unwrap();
     let stored = config.read_payload();
-    assert_eq!(
-        (router(&stored, "r0")["outputs"].clone(), router(&stored, "r0")["rules"]["default"].clone()),
-        (json!([]), json!("")),
-        "a router with nothing to call is stored with no output and falls to none: none is made up for it (issue #114)"
-    );
+    assert_eq!(router(&stored, "r0"), &json!({"id":"r0","name":"Default","outputs":[]}));
     app.board_watch.seen(app.now());
     let before = look(&app);
     (0..3).for_each(|_| BoardWatch::pass(&app));
@@ -308,16 +275,6 @@ fn a_version_is_of_the_stored_list() {
 }
 
 #[test]
-fn cables_of_a_port_nobody_has_go() {
-    let inputs = PortInputs::new(&[json!({"id": "client-1", "routerId": "r"})]);
-    let router = json!({"graph": {"edges": [{"from": "in:client-1", "to": "out:x"}, {"from": "in:client-2", "to": "out:x"}, {"from": "rule:a", "to": "out:x"}], "inputs": {"client-1": {}, "client-2": {}}}});
-    let cut = inputs.forget_absent(&router);
-    assert_eq!(cut.get("graph").unwrap().get("edges").unwrap().as_array().unwrap().len(), 2);
-    assert_eq!(cut.get("graph").unwrap().get("inputs"), Some(&json!({"client-1": {}})));
-    assert_eq!(inputs.of_router("r"), ["client-1"]);
-}
-
-#[test]
 fn keys_the_entry_cannot_tell_apart_are_refused() {
     let words = KeyAudit::enforce(&[json!({"apiKey": "abcdef", "label": "b"}), json!({"apiKey": "abcdef", "label": "a"})])
         .unwrap_err()
@@ -328,4 +285,23 @@ fn keys_the_entry_cannot_tell_apart_are_refused() {
         "client c has no key — it would have no way in; give it a key first"
     );
     assert!(KeyAudit::enforce(&[json!({"apiKey": "k", "label": "a"})]).is_ok());
+}
+
+#[test]
+fn old_router_fields_are_ignored_on_config_save_and_on_read() {
+    let folder = TestFolder::new("old-router-save");
+    let app = app_with(&folder, &json!({"routes": [hotel()]}));
+    let config = ProxiesConfig::of(&app);
+    let output = RouterDsl::output(&json!({"id":"cb:p", "upstreamType":"cloud","providerId":"p"})).unwrap();
+    let wanted = json!({"id":"router:default","name":"Garden","outputs":[output]});
+    let mut posted = wanted.clone();
+    posted["graph"] = json!({"nodes":[{"id":"n","type":"onError"}]});
+    posted["rules"] = json!({"default":"cb:p","schedule":[{},{}],"bySource":[],"failover":["cb:p"]});
+    let saved = config.save(json!([hotel()]), Some(json!([posted])), None).unwrap();
+    for data in [saved, config.read_payload(), config.load().unwrap(), TopologyState::of(&app).state(false).unwrap()] {
+        let row = router(&data, "router:default");
+        assert_eq!(row.as_object().unwrap().len(), 3, "{row}");
+        assert_eq!(row["name"], "Garden");
+    }
+    assert_eq!(config.read_payload()["routers"], json!([wanted]));
 }

@@ -15,7 +15,8 @@ Pinned, in a real Chrome over the real modules and stylesheets (the page of scri
   * a press as quick as a hand's pins it too (#750). The panel slides out from under the tab for 150 ms, and it lay over the tab's left half
     meanwhile: the press met the panel, which did nothing, or began on the tab and ended on the panel, which closed it. So every part of the tab is
     pressed at several moments of the slide, held still there, and let go a few pixels off it; a finger pins and closes; text selected in a pinned
-    panel and let go over its tab leaves it open; a press on the shade beside it closes it.
+    panel and let go over its tab leaves it open; a press on the shade beside it closes it;
+  * every language is met at the end of its row, even where the list opens over the first tab at 1440 px (#772).
 
 Needs Google Chrome (or Chromium): without one it prints «SKIPPED: Chrome not found». CI's images have none
 (scripts/check_ci_coverage.py EXEMPT).
@@ -23,6 +24,7 @@ Needs Google Chrome (or Chromium): without one it prints «SKIPPED: Chrome not f
 Run: python3 scripts/test_js_machine_edge_drawers.py
 """
 import http.server
+import json
 import sys
 import tempfile
 import threading
@@ -118,14 +120,39 @@ class EdgeDrawerTest:
             self.expect(f"{tab}: a finger on the tab {'pins' if want else 'closes'} the panel, not {self.state(tab)!r}", self.state(tab) == want)
         c.call("Emulation.setTouchEmulationEnabled", {"enabled": False})
 
-    def run(self, tab):
-        c = self.c
-        c.call("Emulation.setDeviceMetricsOverride", dict(width=self.width, height=900, deviceScaleFactor=1, mobile=False))
+    def come_up(self):
+        self.c.call("Emulation.setDeviceMetricsOverride", dict(width=self.width, height=900, deviceScaleFactor=1, mobile=False))
         for _ in range(100):
-            if c.eval("!!window.problem || !!window.draw"):
+            if self.c.eval("!!window.problem || !!window.draw"):
                 break
             time.sleep(.1)
-        assert c.eval("!!window.draw"), c.eval("window.problem")
+        assert self.c.eval("!!window.draw"), self.c.eval("window.problem")
+
+    def languages(self):
+        """Use the board itself: its monitor tab is a sibling of the bar, outside the machine's stacking context."""
+        c, page = self.c, (ROOT / "static/index.html").read_text(encoding="utf-8")
+        self.come_up()
+        board = page[page.index('<header class="topbar"'):page.rindex("</aside>") + len("</aside>")].replace('src="/favicon.svg', 'src="/static/favicon.svg')
+        expected = c.eval(f"""Promise.all([import('/static/js/i18n.js'), import('/static/js/i18n-data.js')]).then(([i18n, {{ LANGS }}]) => {{
+          document.documentElement.dataset.boardView = "main";
+          document.body.innerHTML = {json.dumps(board)};
+          i18n.applyLanguage(); i18n.setupLangSelect();
+          document.getElementById("langTrigger").scrollIntoView({{inline: "end", block: "nearest"}});
+          return LANGS.map(item => item.code); }})""")
+        c.click("#langTrigger")
+        menu, tab = self.box("#langMenu"), self.box(".monitor-drawer .edge-label")
+        # In narrower windows the list can end just short of the tab.
+        if self.width == 1440:
+            self.expect(f"the list of languages {menu} overlaps the first tab {tab}",
+                        menu and tab and menu[2] > tab[0] + 2 and menu[3] > tab[1] + 2 and menu[0] < tab[2] and menu[1] < tab[3])
+        met = c.eval("""[...document.querySelectorAll('#langMenu .lang-option')].map((row) => { const r = row.getBoundingClientRect();
+          return document.elementFromPoint(r.right - 1, (r.top + r.bottom) / 2)?.closest('.lang-option')?.dataset.lang; })""")
+        self.expect(f"every language is met at the end of its row: expected {expected}, got {met}", expected and met == expected)
+        return self.problems
+
+    def run(self, tab):
+        c = self.c
+        self.come_up()
         said = c.eval("setLang('ru').then(draw).then(() => document.querySelector('#machine-edge-models .edge-label').textContent)")
         self.expect(f"the page speaks Russian: the first tab says «Модели», not {said!r}", said == "Модели")
         name = f"#machine-edge-{tab}"
@@ -193,6 +220,9 @@ class Runner:
                         chrome.open(BoardPage.machine_url(server))
                         problems += EdgeDrawerTest(chrome, width).run(tab)
                         chrome.call("Page.close")
+                    chrome.open(BoardPage.machine_url(server))
+                    problems += EdgeDrawerTest(chrome, width).languages()
+                    chrome.call("Page.close")
             except RuntimeError as error:
                 problems.append(str(error))
             finally:
@@ -202,7 +232,7 @@ class Runner:
             print("machine edge drawers FAILED:\n  - " + "\n  - ".join(problems))
             return 1
         print("machine edge drawers OK: at 1440, 1024 and 390 px each of the three panels opens beside its tab at the drawer's top, "
-              "stays open and in place while the pointer walks to a row and while the page scrolls, and a press on any part of the tab pins it")
+              "stays open and in place while the pointer walks to a row and while the page scrolls, and a press on any part of the tab pins it; the languages lie over the tabs")
         return 0
 
 

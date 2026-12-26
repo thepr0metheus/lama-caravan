@@ -1,4 +1,3 @@
-import { MachineSize } from "./machine-size.js";
 import { CaravanIcon } from "./caravan-icons.js";
 import { MachineTrain } from "./machine-train.js";
 import { AliasCatalog } from "./alias-catalog.js";
@@ -150,7 +149,7 @@ export class MachineBuild {
     // What the last drawing showed — the model's line, the board's word on each cell, the engines it was told (`runners`: the
     // registry's rows and `gate(row)`, the machine's gate of an engine, #223, #760) and the cell inspected, if any — so that a
     // press acts on the cards it was pressed on, not on a list worked out again since.
-    this.drawn = { line: null, cells: new Map(), runners: null, inspection: null };
+    this.drawn = { line: null, cells: new Map(), runners: null, inspection: null, rows: null };
     // What `bind` gives: the page's ways to read, to choose, to draw, and its plan.
     this.doc = null;
     this.ask = async () => null;
@@ -248,17 +247,22 @@ export class MachineBuild {
     this.inspected = "";
   }
 
+  /** What stands in each step now: what is picked, less a file the library lacks by now (`quantLacks`). */
+  standing() { return { ...this.picked, quant: this.quantLacks() ? "" : this.picked.quant }; }
+
   /** The step the stage goes to once a card is put: the first of the engine and the quant still missing, else the settings — which a launch
    *  may go without, so the stage stays there with them. */
   nextStep() {
-    return ["engine", "quant"].find((kind) => !this.picked[kind]) || "params";
+    const standing = this.standing();
+    return ["engine", "quant"].find((kind) => !standing[kind]) || "params";
   }
 
   /** The step still to choose, framed on the path (issue #88, the owner's variant Б): the first of the three with nothing in its place, the
    *  settings too — "" once all three are chosen. Not `nextStep`, which is where the stage goes and stays on the settings, chosen or not. Once
    *  the assembly is locked no step of the three is to choose: the place is, while no plan lays it (`pathView`). */
   upcoming() {
-    return MachineBuild.COLUMNS.find((kind) => !this.picked[kind]) || "";
+    const standing = this.standing();
+    return MachineBuild.COLUMNS.find((kind) => !standing[kind]) || "";
   }
 
   // ── what each step offers ────────────────────────────────────────────────────────────────────────────
@@ -320,39 +324,26 @@ export class MachineBuild {
     this.changed();
   }
 
-  /** The model's builds as the list reads them (machine-models.js MachineModels.build), each by its quant and what it weighs. No file is
-   *  refused for the engine ID picked (issue #720: the refusals by a file's name or kind went — an engine that cannot read a file says so
-   *  at its start, in its log and in the loads that failed, #155) — but by the weight formats an engine ID of its own line declares (#721,
-   *  own-line.js OwnLine.formatWhy): the operator's word of what that engine reads, where the caravan's code describes no engine. A build the library holds only some parts of (issue #136: one part of
-   *  nine was a card like any other, to be picked, locked and placed, and its start would fail) is dim and refused: under its name, where a
-   *  size stands, how many of its parts lie there — a size it has none — and in its hover where the rest is fetched; so is a file its header
-   *  shows cut short (issue #155). The verdict is the build's own with the engine picked (LibraryLack.of, given the engine's row: the parts
-   *  the list counts and the header the controller read, then a load of it with that engine that failed on this machine the last time, said
-   *  with the engine's name and the version it runs as there, #429), worded by LibraryLack, never worked out again here. A failed load is
-   *  dim too and refuses nothing (`failed`): the operator may pick the file on purpose, and its start asks once, naming the error. A file
-   *  nobody checked or tried is no verdict, and is offered. The owner's block of the engine picked for this model refuses every file. A split
-   *  file whose first part is not here is one of parts missing too, though the list knows no build of it (QuantRow.headless, issue #749); and one
-   *  the library lacks is offered where the machine starts from a copy of its own (QuantRow.copied).
-   *  `line`, `engine` and `barred`: another model's and engine's, a saved build's, which no later block takes apart. */
+  /** The model's files, including split files missing their first part and copies only the machine has. A saved build takes its
+   *  own line and engine, with no later block applied to it. */
   quants(line = this.drawn.line, engine = this.engineRow(), barred = this.barred(engine)) {
-    return [...(line?.builds || []), ...QuantRow.headless(this.drawn.rows, line?.name), ...this.quantRow.copied(line, this.drawn, (server) => this.fileOf(server))].map((build) => {
-      const file = build.file;
-      const size = Number(build.gb);
-      // The build's own verdict (machine-models.js `build`): parts missing (issue #136), a file cut short or a failed load (issue #155).
-      const lack = LibraryLack.of(build, engine);
-      // An engine ID's own line whose ID declares the weight formats its engine reads is offered the files of those alone (#721).
-      const off = OwnLine.formatWhy(engine, build);
-      // What its folder says of the model's own code (issue #154) rides the card as it was picked: the Settings step and the start read it.
-      // A cache folder is named by what it holds (LibraryPath.cacheRepo), not by the markup of its name (#168).
-      const at = String(file).split("/").pop();
-      return { kind: "quant", key: file, name: new LibraryPath(file).quant() || LibraryPath.cacheRepo(at) || at,
-               sizeGb: size > 0 ? size : 0,
-               customCode: build.customCode ?? null, lack, failed: lack?.state === "failed",
-               detail: lack ? LibraryLack.short(lack) : size > 0 ? MachineSize.compact(size) : "", foreign: off,
-               ok: !off && !LibraryLack.refuses(lack) && !barred,
-               why: off || LibraryLack.words(lack) };
-    });
+    return [...(line?.builds || []), ...QuantRow.headless(this.drawn.rows, line?.name), ...this.quantRow.copied(line, this.drawn, (server) => this.fileOf(server))]
+      .map((build) => QuantRow.card(build, engine, barred));
   }
+
+  /** The card of the file picked, as the cards are now (`quants`), as `engineCard` is the engine ID's: a file deleted from the library since has none there, and this one
+   *  says so and refuses (#772). While the library is not read, or the last drawing showed no line of this model, nobody looked for the file, and the card is the one
+   *  picked. null while none is picked. */
+  quantCard() {
+    const held = this.picked.quant ? this.held.quant : null;
+    if (!held) return null;
+    const card = this.quants().find((one) => one.key === this.picked.quant);
+    if (card || this.drawn.rows === null || this.drawn.line?.name !== this.model) return card || held;
+    return { ...held, lack: { state: "absent" }, detail: t("quantRowNotHere"), ok: false };
+  }
+
+  /** Whether the file picked is not in the library any more, or not whole. */
+  quantLacks() { return LibraryLack.refuses(this.quantCard()?.lack); }
 
   /** The whole row of the quant step (issue #263): the model's files that are here (`quants`) and the ones its repositories have but the
    *  machine lacks, merged and ordered worst-first by the one table of bits. The hub is asked for the model's repositories as the step is
@@ -681,12 +672,11 @@ export class MachineBuild {
    *  engine, takes the launch apart (issue #168: «there is nothing to start» is said before the start, not by it). The file's card is
    *  asked again the same way (`quants`, with the engine ID standing now): an ID of its own line takes the files of the weight formats it
    *  declares alone (#721), so a file picked for another ID stays picked, its card dim and saying why, and makes no launch until a file
-   *  that ID reads, or an ID that reads the file, stands (the review of !1202, finding 3). A file the step shows no card of is judged by
-   *  none here: no other refusal of a file by its engine was ever the window's (issue #720). The lock, the state line, the start list and
-   *  the switch all read this one answer. */
+   *  that ID reads, or an ID that reads the file, stands (the review of !1202, finding 3). So does a file the library holds no more, or not whole
+   *  (#772): its start made an assembly that failed on the machine. No other refusal of a file by its engine was ever the window's (issue #720).
+   *  The lock, the state line, the start list and the switch all read this one answer. */
   whole() {
-    if (!this.picked.quant || !this.engineCard()?.ok) return false;
-    return this.quants().find((card) => card.key === this.picked.quant)?.ok !== false;
+    return !!this.picked.quant && !!this.engineCard()?.ok && this.quantCard()?.ok !== false;
   }
 
   /** What the builder is at, as its drawing says (`data-t-state`): "none" — no model picked, so nothing can stand in its places yet;
@@ -715,14 +705,13 @@ export class MachineBuild {
   launch() {
     if (!this.whole() || !this.host) return null;
     if (this.assembly.fixed) return this.assembly.read();
-    const quant = this.held.quant || {};
+    // The verdict its quant's card says now goes with it: a file that did not load last time is started on purpose, its start asking once.
+    const quant = this.quantCard() || {}, { lack = null } = quant;
     // A file that lies straight in the library has no quant's folder: its card is named by the file, which is the model's name too, and
     // "x · x" was the name the start was asked about (seen on the stand).
     const build = String(quant.name || "");
     const { fields, exact } = this.settings();
     const { values, under } = this.launchValues();
-    // The verdict its quant's card says now (`quants`): a file that did not load last time is started on purpose, its start asking once.
-    const lack = this.quants().find((card) => card.key === this.picked.quant)?.lack || null;
     return { host: this.host, runner: this.runner, engineId: this.picked.engine, file: this.picked.quant,
              name: build && build !== this.model ? `${this.model} · ${build}` : this.model,
              sizeGb: Number(quant.sizeGb) || 0, fields, exact, values, under, laid: this.laid(values, under), lack, set: this.setMark() };
@@ -808,7 +797,7 @@ export class MachineBuild {
     const placed = planned && !this.starting();
     const trust = placed ? this.trust.wanted() : null;
     const group = placed && !waiting && !trust ? this.launchGroup?.preview(this.plan, this.launch(), where) : null;
-    return { trust, group, absent: this.everPicked ? null : this.absent, model: !!this.drawn.line, whole: this.whole(), picked: { ...this.picked }, fixed: this.assembly.fixed,
+    return { trust, group, absent: this.everPicked ? null : this.absent, model: !!this.drawn.line, whole: this.whole(), picked: this.standing(), fixed: this.assembly.fixed,
              planned, uncertainty, canStart: !!canStart && !waiting, admin: !!this.panel.deps.admin?.(),
              busy: this.starting(), where: String(where || ""), estimate: String(estimate || "") };
   }
@@ -823,13 +812,13 @@ export class MachineBuild {
       const load = ModelLoad.now(server);
       return {
         // A stopped assembly's lock may be released into an editable draft (issue #49); a working cell keeps its cover shut.
-        fix: SwitchState.lockOfCell({ releasable: this.releasable(inspection), busy }),
+        fix: SwitchState.lockOfCell({ releasable: this.releasable(inspection), busy, kept: this.row(cellRunnerId(server?.slotConfig))?.engineCell === true }),
         // The board's word of a stop or a start asked of it rides its facts (topology-nodes.js `motion`): a stop holds "stopping…" until the
         // topology says the cell let go (remote-cells.js CellStopHold), so the switch never flips back on in between (issue #87).
         // A model the library lacks (issue #149) offers no start, a plan's neither: the switch says why (machine-models.js `inspection`). A file
         // that did not load last time (issue #155) refuses nothing: its start is offered, and asks once, naming the error.
         power: SwitchState.powerOfCell({ phase: MachineMap.phase(server), stopping: cell.motion === "stop", starting: cell.motion === "start", busy,
-          planned: !!this.plan?.on && this.plan.cellId === id, canStart, planStart: `data-machine-plan-start="${escapeHtml(id)}"`,
+          planned: !!this.plan?.on && this.plan.cellId === id, canStart, line: OwnLine.refusalOf(server), planStart: `data-machine-plan-start="${escapeHtml(id)}"`,
           stop: cell.stop || "", launch: cell.launch || "", stopWhy: cell.stopTitle || "", playWhy: cell.playTitle || "", where,
           load: load ? { pct: load.pct, left: ModelCopy.left(load) } : null,
           // What the scout's watchdog owes this cell (issue #162): while a restart is owed, the press the switch offers is Stop, not Start.
@@ -866,14 +855,14 @@ export class MachineBuild {
   nodeValues(facts) {
     const line = this.drawn.line;
     const value = (kind) => (this.picked[kind] && this.held[kind] ? MachineBuild.named(this.held[kind], this) : t(MachineBuild.EMPTY[kind]));
-    const quant = this.picked.quant ? this.held.quant : null;
-    const missing = ["engine", "quant"].find((kind) => !this.picked[kind]);
+    const quant = this.quantCard(), lacks = this.quantLacks();
+    const missing = ["engine", "quant"].find((kind) => !facts.picked[kind]);
     const next = !line ? "" : missing || (facts.fixed ? (facts.planned ? "" : "place") : this.picked.params ? "" : "params");
     return {
       model: { words: line ? String(line.name) : t("pathModelNone"), done: !!line },
       engine: this.picked.engine ? this.engineStep({ runner: value("engine"), runnerId: this.runner }, { engineId: this.picked.engine })
         : { words: value("engine"), next: next === "engine" },
-      quant: { words: quant ? [MachineBuild.named(quant, this), quant.detail].filter(Boolean).join(" · ") : t(MachineBuild.EMPTY.quant), done: !!quant, next: next === "quant" },
+      quant: { words: quant ? [MachineBuild.named(quant, this), quant.detail].filter(Boolean).join(" · ") : t(MachineBuild.EMPTY.quant), done: !!quant && !lacks, bad: lacks, next: next === "quant" },
       params: { words: value("params"), line: !!this.picked.params, done: !!this.picked.params, next: next === "params" },
       place: !facts.fixed ? { words: t("pathPlaceAfterLock"), dim: true }
         : !facts.planned ? { words: t("pathPlaceDrag"), next: next === "place" }
@@ -983,7 +972,7 @@ export class MachineBuild {
   leaveRoom(doc = this.doc) {
     if (!this.revealed.path || this.revealed.path === this.pathKey()) return;
     const nodes = doc?.querySelector?.("[data-build-nodes]");
-    if (nodes) nodes.scrollTop = 0;
+    if (nodes) Object.assign(nodes, { scrollTop: 0, scrollLeft: 0 });
   }
 
   /** Another node shown than the last drawing showed: the stage drawn now starts at its top. The page keeps a scrolled stage where it was
@@ -1016,6 +1005,11 @@ export class MachineBuild {
     // A model that is not picked any more, or no model, takes what was picked for it away.
     this.follow(line, host);
     this.restore();
+    // A locked launch whose file is gone since is none (`whole`): its lock is off, so that another file may be picked, and the map, drawn before this, lets it go.
+    if (this.assembly.fixed && !this.starting() && this.quantLacks()) {
+      this.assembly.release();
+      queueMicrotask(() => this.redraw());
+    }
     const title = escapeHtml(t("machineBuildTitle"));
     const said = { choice, on, canStart, where, place, unweighed, gb, notes, engineRows: EngineNote.rows(engineRows, this.engineCatalog), modelFacts };
     const view = inspection ? this.cellView({ inspection, ...said }) : this.pathView(said);
@@ -1104,7 +1098,7 @@ export class MachineBuild {
     // A node the keyboard reaches is in sight in the path's room (`bring`), as the node the stage shows is.
     doc.addEventListener("focusin", (e) => {
       const node = e.target?.closest?.("[data-build-nodes] [data-build-step]");
-      if (node) RoomScroll.bring(node.closest("[data-build-nodes]"), node);
+      if (node) RoomScroll.bringBoth(node.closest("[data-build-nodes]"), node, null);
     });
     doc.addEventListener("pointerdown", (e) => this.down(e));
     doc.addEventListener("pointermove", (e) => this.moving(e));
@@ -1186,23 +1180,29 @@ export class MachineBuild {
     return undefined;
   }
 
-  /** Whether the launch's start is being made now: then it stays as it was asked. */
-  starting() {
-    return !!(this.plan?.busy && this.plan.cellId === MachineBuild.KEY);
+  releaseDraft() {
+    this.assembly.release();
+    if (this.plan?.cellId === MachineBuild.KEY) this.plan.clear();
+    // Release the rack choice taken by fix() as well (#171).
+    this.unchoose(MachineBuild.KEY);
   }
 
-  /** Fixing only makes a launch movable. Its power switch still needs an explicit, valid placement plan. Locked, the stage shows the place,
-   *  where the assembly is carried onto a lane; released, it stays on the node it showed. While a cell is inspected the switch is that cell's
-   *  lock: a stopped one's may be released into an editable draft (issue #49), a running one's stays shut. */
+  /** The confirmed draft went away while its start waited. Keep the picks editable, but discard their obsolete placement. */
+  releaseChanged() {
+    const lack = this.quantCard()?.lack;
+    this.releaseDraft();
+    return LibraryLack.refuses(lack) ? LibraryLack.words(lack) : t("buildRecoveryChanged");
+  }
+
+  /** The draft stays locked until its start ends. */
+  starting() { return !!(this.plan?.busy && this.plan.cellId === MachineBuild.KEY); }
+
+  /** Locking permits placement. Power still needs a plan. Only a stopped inspected cell can become a draft (#49). */
   fix() {
     if (this.starting()) return false;
     if (this.inspected) return this.releaseInspected();
     if (this.assembly.fixed) {
-      this.assembly.release();
-      if (this.plan?.cellId === MachineBuild.KEY) this.plan.clear();
-      // The launch is no longer a fixed assembly on the rack: its choice goes with it (issue #171). `fix` took that choice when it locked
-      // the launch; nothing else is asked to notice the lock coming off.
-      this.unchoose(MachineBuild.KEY);
+      this.releaseDraft();
     } else {
       if (!this.assembly.fix(this.launch())) return false;
       this.step = "place";

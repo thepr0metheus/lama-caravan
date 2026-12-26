@@ -144,6 +144,22 @@ fn a_secret_neither_the_file_nor_the_caravan_holds_is_named() {
     assert_eq!(desk.preview_import(&whole).unwrap()["emptied"], json!(["admin-state.hfToken"]));
 }
 
+#[test]
+fn old_router_fields_are_not_restored_by_a_settings_import() {
+    let (_folder, app) = caravan("old-router-import");
+    let desk = SettingsBundle::of(&app);
+    let router = json!({"id":"r","name":"Garden","outputs":[{"id":"cb:p"}]});
+    let mut old = router.clone();
+    old["graph"] = json!({"nodes":[{"id":"n"}]});
+    old["rules"] = json!({"default":"cb:p"});
+    old["inputs"] = json!([]);
+    let file = bundle(json!({"agent-proxies":part(json!({"routers":[old]}))}));
+    desk.apply(&file, "").unwrap();
+    assert_eq!(app.proxies.payload(Value::Null)["routers"], json!([router]));
+    let preview = desk.preview_import(&file).unwrap();
+    assert!(preview["changes"].as_array().unwrap().iter().any(|row| row["name"] == "agent-proxies" && row["action"] == "same"));
+}
+
 /// What goes on with the engines' builds is of now, not of the file's day (issue #772): today's restarts and removal of versions stay as they stand, and the
 /// file's own are not brought. The last move and the hidden offer come with the file, as the builds they speak of do.
 #[test]

@@ -5,8 +5,7 @@
 //! which reads the file, took it for a server of the controller's own: its places watch asked 127.0.0.1:8080 for `/slots` every 10 s,
 //! and a pool's row naming `o1` would have sent its requests there. The normalizer gives a router with no outputs none now
 //! (`RouterDsl::router`); this takes the one stored before out of the file, at the start, in the file's writers' turn
-//! (`ProxiesConfig::change`). What named it — the default, a rule, a cable — goes with it through the document's door, which keeps
-//! only what names an output the router has. Run at every start, it finds nothing to do after the first: nothing writes it any more.
+//! (`ProxiesConfig::change`). Run at every start, it finds nothing to do after the first: nothing writes it any more.
 
 use super::config::ProxiesConfig;
 use crate::app::App;
@@ -103,21 +102,13 @@ mod tests {
         let stored = ProxiesConfig::of(&app).read_payload();
         let retired = router(&stored, "router:default");
         assert_eq!(retired["outputs"], json!([]), "the router with no outputs is stored with none");
-        assert_eq!(retired["rules"]["default"], json!(""), "the default that named it goes, through the door");
-        assert_eq!(retired["graph"]["edges"], json!([]), "and so does the cable to it");
-        assert_eq!(retired["graph"]["nodes"][0]["id"], json!("n1"), "the node the cable left stays");
+        assert!(retired.get("rules").is_none() && retired.get("graph").is_none());
         assert_eq!(
             router(&stored, "r-other")["outputs"][0]["upstreamHost"],
             json!("10.0.0.5"),
             "negative: somebody's output stays"
         );
-        assert_eq!(router(&stored, "r-other")["rules"]["default"], json!("o1"), "negative: and so does its default");
         let written = files(&app);
-        assert!(
-            written.keys().any(|name| name.starts_with("agent-proxies.json.bak-graph-")),
-            "the file with a graph is kept beside it before the write: {:?}",
-            written.keys().collect::<Vec<_>>()
-        );
         assert_eq!(OutputPlaceholderRetired::migrate(&app).unwrap(), None, "the second start finds nothing to do");
         assert!(files(&app) == written, "and writes no byte");
     }

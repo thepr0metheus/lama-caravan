@@ -690,13 +690,6 @@
   }
 }
 
-/* The cable in the hand, as Routing's. */
-.topology-cable.live {
-  stroke: var(--cable-lit);
-  stroke-width: var(--cable-lit-width);
-  stroke-dasharray: 6 4;
-}
-
 .topology-cable.hovered {
   stroke: var(--cable-lit);
   stroke-width: 2px;

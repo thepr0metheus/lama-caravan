@@ -58,12 +58,10 @@ Below it: `rust/crates/rules` (the entry's models, pools, limits, translation fo
 output), `rust/crates/files` (the settings as read, the journal, the credential document, a file replaced whole),
 `rust/crates/net` (TLS, kept connections, dialing), `rust/crates/wire` (HTTP on a socket), `rust/crates/os`.
 
-What left with the Python and has no home in Rust, by the owner's word of 2026-11-02 and because no client used it (all
-the routes on the live caravan were clients of the entry, with their ports closed and no graph nodes): a route's own
-port and its listener, and with them `GET /v1/models`, `/props` and every other answer on a port; the router graph
-(`byModel`, `schedule`, `weighted`, `roundRobin`, `failover`, `queue` nodes, 🛟 `onError` backup nodes) and the idle probe
-that served it; a queue's spill and the fallback to the cloud; priority preemption; sticky slots. The key of a route that
-is no client of the entry gets a 403.
+The entry authenticates the key and looks up the requested name. A client can call a pool or
+a model it has access to. The proxy reads router outputs through `rust/crates/rules/src/router_outputs.rs`.
+For a pool, it tries rows in the order set on the Routing page. A key that does not belong to
+a client of the entry gets a 403.
 
 ## Request lifecycle
 
@@ -778,7 +776,7 @@ consumer's name once it is known (`rust/crates/rules/src/entry_refusal.rs`).
   itself, not through the DSM's proxy, such a request is journaled under the
   client `routing-probe`, and the client's errors list leaves it out.
 - **An agent of the old kind**, with its port's key, gets a 403 since 2026-11-02
-  (`entry:not-a-consumer`): the graph that served it left with the Python. It takes a key of a client.
+  (`entry:not-a-consumer`). The entry requires a client key.
 
 A streamed answer carries `X-Accel-Buffering: no`
 (`ClientSide::open_stream`), so the DSM's nginx passes the tokens on

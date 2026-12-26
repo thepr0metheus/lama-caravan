@@ -53,7 +53,6 @@ globalThis.setInterval = ((real) => (fn, ms, ...rest) => {
 })(globalThis.setInterval);
 globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
 globalThis.matchMedia = () => ({ matches: false, addEventListener: noop, removeEventListener: noop });
-// canvas.js вешает MutationObserver на document при ИМПОРТЕ (перепривязка доски после перерисовки);
 // снимок не наблюдает — класс-no-op. Тест, которому наблюдатель нужен живым, задаёт свой поверх
 // (test_js_onboarding_tours.py) или убирает этот (test_js_remote_cells.py).
 globalThis.MutationObserver = class { observe() {} disconnect() {} takeRecords() { return []; } };

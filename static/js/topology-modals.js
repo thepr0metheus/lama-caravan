@@ -1,8 +1,7 @@
 import { CaravanIcon } from "./caravan-icons.js";
-// Detail/config modals: client detail, logs, priorities, schedule.
-import { SCHEDULE_DAY_LABELS, SCHEDULE_WEEKDAYS, scheduleOutputColor } from "./canvas.js";
+// Detail/config modals: client detail, logs, priorities.
 import { appPrompt } from "./dialogs.js";
-import { badge, option } from "./form.js";
+import { badge } from "./form.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { RequestReasoning } from "./request-reasoning.js";
@@ -12,14 +11,8 @@ import {
   topologyCrownSvg,
 } from "./model-meta.js";
 import { formatTps } from "./polling.js";
-import { topologyRouterOutputLabel } from "./routers.js";
 import { setTopology, state, topology, ui } from "./state.js";
 import { proxyEffectiveWaitTimeout } from "./topology-activity.js";
-import {
-  topologyScheduleGrid,
-  topologySchedulePaintOutput,
-  topologyScheduleRouterId,
-} from "./topology-dnd.js";
 import { topologyProxyOwner } from "./topology-proxies.js";
 import { refreshTopology, renderTopology } from "./topology-render.js";
 import { $, api, escapeHtml, pill, toast } from "./utils.js";
@@ -585,17 +578,6 @@ export async function openTopologyLogs() {
   renderTopology();
 }
 
-export async function setTopologyProxyRoutePolicy(proxyId, patch) {
-  const proxy = (topology?.proxies || []).find((row) => row.id === proxyId);
-  if (!proxy) return;
-  await api("/api/agent-proxies/route-policy", {
-    method: "POST",
-    body: JSON.stringify({ routeId: proxy.id, ...patch }),
-  });
-  await refreshTopology();
-  toast("proxy policy updated");
-}
-
 export async function stopTopologyProxy(proxyId) {
   const proxy = (topology?.proxies || []).find((row) => row.id === proxyId);
   if (!proxy) return;
@@ -618,98 +600,6 @@ export async function editTopologyClientAlias(hostId, currentName) {
   setTopology(data.topology);
   renderTopology();
   toast(name.trim() ? "client name saved" : "client name reset");
-}
-
-// rules.schedule → [7][24] grid of outputId. First matching rule wins (engine
-// semantics), so earlier rules are not overwritten by later ones.
-export function scheduleRulesToGrid(router) {
-  const grid = Array.from({ length: 7 }, () => Array(24).fill(""));
-  for (const r of (router?.rules?.schedule || [])) {
-    const days = (r.days && r.days.length) ? r.days : SCHEDULE_WEEKDAYS;
-    const fromH = parseInt(String(r.from || "00:00"), 10);
-    const toH = parseInt(String(r.to || "23:59"), 10);
-    if (isNaN(fromH) || isNaN(toH)) continue;
-    for (const day of days) {
-      const d = SCHEDULE_WEEKDAYS.indexOf(String(day).toLowerCase());
-      if (d < 0) continue;
-      for (let h = 0; h < 24; h++) {
-        const inWindow = fromH <= toH ? (h >= fromH && h <= toH) : (h >= fromH || h <= toH);
-        if (inWindow && !grid[d][h]) grid[d][h] = r.output;
-      }
-    }
-  }
-  return grid;
-}
-
-// [7][24] grid → rules.schedule. Merges consecutive hours per day, then merges
-// days that share an identical from/to/output window into one rule.
-export function scheduleGridToRules(grid) {
-  const perDay = [];
-  for (let d = 0; d < 7; d++) {
-    let h = 0;
-    while (h < 24) {
-      const out = grid[d][h];
-      if (!out) { h++; continue; }
-      let e = h;
-      while (e + 1 < 24 && grid[d][e + 1] === out) e++;
-      perDay.push({ day: SCHEDULE_WEEKDAYS[d], from: `${String(h).padStart(2, "0")}:00`, to: `${String(e).padStart(2, "0")}:59`, output: out });
-      h = e + 1;
-    }
-  }
-  const merged = new Map();
-  for (const r of perDay) {
-    const k = `${r.from}|${r.to}|${r.output}`;
-    if (!merged.has(k)) merged.set(k, { days: [], from: r.from, to: r.to, output: r.output });
-    merged.get(k).days.push(r.day);
-  }
-  return [...merged.values()];
-}
-
-export function renderTopologyScheduleModal() {
-  if (!topologyScheduleRouterId) return "";
-  const router = (topology?.routers || []).find((s) => s.id === topologyScheduleRouterId);
-  if (!router) return "";
-  const grid = topologyScheduleGrid || scheduleRulesToGrid(router);
-  const outputs = router.outputs || [];
-
-  const palette = [
-    `<button class="sched-swatch ${topologySchedulePaintOutput === "" ? "active" : ""}" type="button" data-sched-paint="" title="${escapeHtml(t("schedEraseTitle"))}"><i class="sched-clear"></i>${escapeHtml(t("schedClearBtn"))}</button>`,
-    ...outputs.map((o) => `<button class="sched-swatch ${topologySchedulePaintOutput === o.id ? "active" : ""}" type="button" data-sched-paint="${escapeHtml(o.id)}"><i style="background:${scheduleOutputColor(router, o.id)}"></i>${escapeHtml(topologyRouterOutputLabel(o))}</button>`),
-  ].join("");
-
-  const header = `<div class="sched-corner"></div>` + Array.from({ length: 24 }, (_, h) =>
-    `<div class="sched-hour">${h % 3 === 0 ? h : ""}</div>`).join("");
-
-  const rows = SCHEDULE_DAY_LABELS.map((dl, d) => {
-    const cells = Array.from({ length: 24 }, (_, h) => {
-      const out = grid[d][h];
-      const bg = out ? scheduleOutputColor(router, out) : "";
-      return `<div class="sched-cell ${out ? "painted" : ""}" data-sched-cell="1" data-day="${d}" data-hour="${h}" style="${bg ? `background:${bg}` : ""}"></div>`;
-    }).join("");
-    return `<div class="sched-day">${dl}</div>${cells}`;
-  }).join("");
-
-  return `
-    <div class="topology-policy-overlay" data-topology-schedule-overlay>
-      <div class="topology-policy-modal schedule-modal">
-        <div class="topology-policy-head">
-          <strong>${CaravanIcon.html("schedule")} Schedule — ${escapeHtml(t("topologyRouterTitle"))}</strong>
-          <button class="icon-action compact" type="button" data-schedule-close aria-label="Close" title="Close">${CaravanIcon.html("close")}</button>
-        </div>
-        <div class="sched-hint">${escapeHtml(t("schedPaintHint"))}</div>
-        <div class="schedule-palette">${palette}</div>
-        <div class="schedule-grid" data-schedule-grid>
-          ${header}
-          ${rows}
-        </div>
-        <div class="schedule-actions">
-          <button class="mini-link" type="button" data-schedule-clear>Clear all</button>
-          <span class="spacer"></span>
-          <button class="mini-link" type="button" data-schedule-cancel>Cancel</button>
-          <button class="primary-mini-action" type="button" data-schedule-save>Save</button>
-        </div>
-      </div>
-    </div>`;
 }
 
 export async function fetchQueueThresholds() {

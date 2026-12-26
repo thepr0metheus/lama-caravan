@@ -10,7 +10,6 @@ import { ControllerSilence, PollPace } from "./poll-pace.js";
 import { _nvidiaSmiSource } from "./remote-cells.js";
 import { setState, state, topology, ui } from "./state.js";
 import { proxyTelemetrySummary, refreshTopologyActivityState } from "./topology-activity.js";
-import { topologyPointerDrag } from "./topology-dnd.js";
 import { activeView, applyTopologyUpdate, patchMachinePage, pressHeld, refreshTopology, renderAll } from "./topology-render.js";
 import { $, api, escapeHtml, toast } from "./utils.js";
 import { VersionChip } from "./version-chip.js";
@@ -269,7 +268,7 @@ export function bindMonitorDrawer() {
 
 export function renderSystemMonitor(data) {
   ui.latestSystemMonitor = data;
-  if (activeView === "topology" && topology && !topologyPointerDrag) {
+  if (activeView === "topology" && topology) {
     refreshTopologyActivityState();
   }
 }
@@ -470,7 +469,7 @@ export async function refreshTopologyMonitor() {
   // Of a controller that does not answer nothing comes to draw the page by: it says so by its own beat.
   if (window.ROUTER_STANDALONE && CONTROLLER_SILENCE.since !== null) refreshTopologyActivityState();
   try {
-    await monitorBeat(() => { if (topology && !topologyPointerDrag) refreshTopologyActivityState(); });
+    await monitorBeat(() => { if (topology) refreshTopologyActivityState(); });
   } catch (err) {
     // Topology can keep the last telemetry snapshot; the drawer shows monitor errors.
   }

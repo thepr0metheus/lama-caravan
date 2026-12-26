@@ -16,8 +16,7 @@ accent by key, apply status with the priority "assignment > client > stored".
 
 The DOM is the `globalThis.__q` selector dict (querySelector by exact string)
 and `globalThis.__fields` for svg; CSS.escape is the identity function. The
-module is real, as are routers/topology-activity/topology-proxies;
-`topology-dnd.topologyPointerDrag` is set via __stubValues before import.
+module is real, as are topology-activity and topology-proxies.
 
 Run: python3 scripts/test_js_cables.py
 """
@@ -32,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 
-STUBS = ("topology-dnd,canvas,polling,topology-render,dialogs,charts,cloud,history,favorites,config-locator,"
+STUBS = ("topology-dnd,polling,topology-render,dialogs,charts,cloud,history,favorites,config-locator,"
          "onboarding,onboarding-tours,usage-stats,dialog-llamas,models-page,system-page,memory,"
          "command-preview,llama-edit,remote-cells,topology-nodes,topology-modals")
 
@@ -43,8 +42,6 @@ const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 st.setState({ config: {} });
 st.setTopology({ proxies: [], clients: [], routers: [], assignments: {} });
 const R = (left, top, width = 40, height = 20) => ({ getBoundingClientRect: () => ({ left, top, width, height, right: left + width, bottom: top + height }) });
-const LIVE_SRC = R(100, 100);
-globalThis.__stubValues = { "topology-dnd.topologyPointerDrag": { source: LIVE_SRC } };
 globalThis.CSS = { escape: (s) => String(s) };
 globalThis.__q = {};
 document.querySelector = (s) => (Object.prototype.hasOwnProperty.call(globalThis.__q, s) ? globalThis.__q[s] : null);
@@ -161,7 +158,6 @@ PINS = [
      "negative: к карточкам пулов кабеля нет — их на главной доске нет"),
     ("draw_client_cable_lit_by_any_of_its_requests",
      'st.topology.proxies.push({ id: "ctl:proxy:23050", kind: "consumer", label: "Hermes", routerId: "", deny: [] });'
-     ' st.topology.routers[0].inputs = ["ctl:proxy:23001"];'
      ' globalThis.__q[\'[data-topology-proxy-output][data-proxy-id="ctl:proxy:23050"]\'] = R(100, 260); globalThis.__q[SEL.cloud("luna")] = R(700, 300);'
      ' st.ui.latestSystemMonitor = { latest: { agentProxies: { agents: { "ctl:proxy:23050": { routeId: "ctl:proxy:23050", recent: [],'
      ' active: [{ phase: "running", upstreamType: "llama", providerId: "" }] },'
@@ -190,7 +186,6 @@ PINS = [
      '["topology-cable consumer idle proxy-ctl-proxy-23059","topology-cable consumer idle proxy-ctl-proxy-23058"]',
      "встроенный клиент — кабель к Маршрутизации, как у любого клиента, и клиент с тем же именем без поля builtin — тоже: кабель не по виду клиента"),
     ("draw_no_routing_cable_to_a_busy_pool",
-     'st.topology.routers[0].inputs = ["ctl:proxy:23001"];'
      ' st.ui.latestSystemMonitor = { latest: { agentProxies: { agents: { "ctl:proxy:23001": { routeId: "ctl:proxy:23001", recent: [],'
      ' active: [{ phase: "running", routeId: "ctl:proxy:23001", upstreamType: "cloud", providerId: "terra" }] } } } } };',
      '(() => { m.drawTopologyCables(); return paths().filter((c) => c.startsWith("topology-cable router")); })()',
@@ -303,9 +298,6 @@ PINS = [
      '[[],0]',
      "negative: у движка нет строки модели на доске — кабель не цепляется к ячейке на том же порту; строка модели живёт на карточке "
      "машины, а её главная доска не рисует целиком (2026-10-11) — кабель убран, не записан потерянным"),
-    ("live_cable_replaces_previous", '', '(() => { const prev = { removed: 0, remove() { this.removed += 1; } }; svg().live = prev; m.drawLiveTopologyCable(300, 250); return [prev.removed, paths(), svg().innerHTML.includes("M 120 110 C")]; })()',
-     '[1,["topology-cable live"],true]', "живой кабель при перетаскивании: прежний удалён, новый от центра точки источника к курсору"),
-    ("live_cable_without_board", 'delete globalThis.__q[SEL.board];', '(() => { m.drawLiveTopologyCable(300, 250); return svg().innerHTML; })()', '""', "negative: без доски живой кабель не рисуется"),
     # ── the drops on a cable that carries a request now (1.3.549; the owner, 2026-10-14: the way an active connection is shown stays,
     #    dashes or a drop — on the main board, and in Routing too) ──
     ("twin_of_a_cable", '', 'm.topologySvgPath({ x: 1, y: 2 }, { x: 3, y: 4 }, "topology-cable consumer activity-active proxy-x route-a-b-primary", "t")',

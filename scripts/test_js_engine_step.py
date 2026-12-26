@@ -54,7 +54,8 @@ const { CellDetails } = await import("../static/js/cell-details.js");
 // engines (/api/aliases), the marks (/api/model-fits), the engines' notes (/api/model-notes).
 const engine = (id, labelKey, icon, jobs, over = {}) => ({ id, labelKey, icon, editorTab: true, sharedPicker: "source", registered: true, package: "catalog", name: null, jobs, ...over });
 const ENGINES = [engine("llama-server", "runnerLlama", "🦙", ["llm"]), engine("basalt", "runnerBasalt", "🌋", ["llm"]), engine("gr00t", "runnerGr00t", "🦾", ["robot-policy"]),
-  engine("inferssd", "runnerInferssd", "💽", ["llm"], { noteKey: "runnerInferssdNote" }), engine("custom", "runnerCustom", "", [], { sharedPicker: "ignored" })];
+  engine("inferssd", "runnerInferssd", "💽", ["llm"], { noteKey: "runnerInferssdNote" }), engine("custom", "runnerCustom", "", [], { sharedPicker: "ignored" }),
+  engine("ollama", "engineOllama", "🟠", ["llm"], { editorTab: false, engineCell: true, sharedPicker: "ignored" })];
 const FAR = [{ hostId: "box", name: "studio" }];
 const id = (number, engine, resolvedVersion, over = {}) => ({ number, rowId: `row-${number}`, name: null, engine, version: null, resolvedVersion, place: null, assemblies: 1, commands: 3,
   missingMachines: [], commandOffers: 0, reservedFlags: [], fromCommands: true, serviceFields: [], ...over });
@@ -113,6 +114,7 @@ const draft = (over) => opened(over).drawn();
 const HELD = words("engineGateLinked", { engine: "Basalt", version: "0.8.0" });
 const unreviewed = (number) => IDS.map((row) => (row.number === number ? { ...row, ownLine: { refusal: "unreviewed", modelField: "MODEL_FILE" } } : row));
 const boxed = (over = {}) => ({ model: "basalt", field: "engineNote", draft: "проверил на", ...over });
+const INSIDE = { number: "", runnerId: "ollama", runner: "Ollama", marks: {} };
 const E34 = { number: "E34", runnerId: "lineengine", runner: "", ownLine: { refusal: null, modelField: "MODEL_FILE" }, marks: {} };
 // An engine the registry lacks has its note with its entry of the engines' catalog alone (engine_catalog.rs): an entry is there once somebody wrote one.
 const LISTED = [...ENGINES, { id: "lineengine", name: "LineEngine", icon: "", registered: false, arguments: false, note: "Ставил сам.", comments: 0 }];
@@ -165,6 +167,10 @@ const SCENES = {
   unknownNoStop: () => saved({ phase: "cooking", stop: false }),
   viewer: () => saved({ stop: false, admin: false }),
   viewerStopped: () => saved({ phase: "stopped", stop: false, admin: false }),
+  // Its model runs inside an engine next to it, which keeps its settings (#772): the page has no step to change them in.
+  insideFailed: () => saved({ ...INSIDE, phase: "error", stop: false, launch: true }),
+  insideReserved: () => saved({ ...INSIDE, phase: "reserved", stop: false }),
+  insideRunning: () => saved(INSIDE),
   // The marks.
   marked: () => saved({ number: "E22" }),
   unmarked: () => saved({ marks: {} }),
@@ -333,10 +339,14 @@ class Saved:
         "unknownNoStop": ("состояние сборки неизвестно: остановите её, потом снимите фиксацию", False, False),
         "viewer": ("сначала остановите сборку, потом снимите фиксацию", False, False),
         "viewerStopped": ("снимите фиксацию, сборка откроется черновиком", False, True),
+        "insideFailed": ("Настройки этой сборки держит движок. Менять их здесь нельзя.", False, False),
+        "insideReserved": ("Настройки этой сборки держит движок. Менять их здесь нельзя.", False, False),
+        "insideRunning": ("сначала остановите сборку, потом снимите фиксацию", True, False),
     }
 
-    #: What the lock itself says while it is shut: that the saved build is edited in its settings, or that its start is being made.
-    SAVED, LOCK = "Сборка сохранена. Изменить её можно во вкладке «Настройки».", {"startMade": "Дождитесь завершения текущего действия"}
+    #: What the lock itself says while it is shut: that the saved build is edited in its settings, that its engine keeps them, or that its start is being made.
+    SAVED, LOCK = "Сборка сохранена. Изменить её можно во вкладке «Настройки».", {"startMade": "Дождитесь завершения текущего действия",
+                                                                                 "insideRunning": "Настройки этой сборки держит движок. Менять их здесь нельзя."}
 
     def __init__(self, scenes, marks):
         self.at = {name: Step(html) for name, html in scenes.items()}
@@ -439,7 +449,7 @@ class Saved:
             assert "data-node-cell-launch" not in "".join(" ".join(press.attrs) for press in presses.values()), f"{name}: no press of this part starts the build"
             free = presses["Снять фиксацию"]
             assert free.shut is not frees and ("data-build-fix" in free.attrs) is frees, (name, free.attrs)
-            why = "Снять фиксацию сборки" if frees else words if "«Настройки»" in words else f"{words}\n{self.LOCK.get(name, self.SAVED)}"
+            why = "Снять фиксацию сборки" if frees else f"{words}\n{self.LOCK.get(name, self.SAVED)}" if words.endswith("снимите фиксацию") else words
             assert free["title"].endswith(why), (name, "a shut press says why, an open one what it does", free["title"])
         assert all("тумблер" not in step.stage.says for step in self.at.values()), "the line over the step that named the two switches is gone"
 
@@ -636,9 +646,10 @@ class Draft:
         # A mark nobody read, and one that is never kept, are not «not marked».
         for name in ("marksReading", "marksUnread", "rootFile"):
             assert {one["aria-label"] for one in self.tiles(name)["Basalt"].buttons.values()} == {"E21 · Basalt 0.10.0 · LLM", "E33 · Basalt 0.8.0 · LLM", "E22 · Basalt 0.6.0 · LLM"}, name
-        # The numbers and the versions read left to right on the Arabic page too.
-        assert all([one["dir"] for one in button.tags("bdi")] == ["ltr"] * len(button.tags("bdi")) and button.tags("bdi")[0].says.split()[0] == key for tile in tiles.values() for key, button in tile.buttons.items())
-        assert all([one.says for one in tile.node.all("machine-build-card") if not one.tags("bdi")] == [] for tile in tiles.values())
+        # The numbers and the versions read left to right on the Arabic page too; the day beside them is a run of its own, read the way its language writes it (#772).
+        runs = {key: [(one.says, one["dir"]) for one in button.tags("bdi")] for tile in tiles.values() for key, button in tile.buttons.items()}
+        assert runs.pop("E33") == [("E33", "ltr"), ("0.8.0", "ltr"), ("21.12", "")], runs
+        assert runs and all(len(said) == 2 and said[0][0].split()[0] == key and {way for _, way in said} == {"ltr"} for key, said in runs.items()), runs
 
     def shut(self):
         """What cannot be taken is shut and says why; what can stays open."""

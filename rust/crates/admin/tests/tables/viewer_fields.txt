@@ -484,9 +484,6 @@ gpus.temperatureC
 gpus.utilizationGpuPct
 gpus.uuid
 gpus.vendor
-graph.edges
-graph.inputs
-graph.nodes
 groups.admits
 groups.createdAt
 groups.heldBy
@@ -497,7 +494,6 @@ groups.labelKey
 groups.transfers
 held.error
 held.key
-held.rules
 heldBy.barred
 heldBy.cards
 heldBy.cellId
@@ -916,7 +912,6 @@ proxies.role
 proxies.routerId
 proxies.upstreamType
 proxyPolicy.clientName
-proxyRevisions.routers
 proxyRevisions.routes
 queue.id
 queue.path
@@ -1012,7 +1007,6 @@ roleWords.context
 roles.holder
 roles.id
 routers.id
-routers.inputs
 routers.name
 routers.outputs
 routes.id
@@ -1031,10 +1025,6 @@ rows.requestId
 rows.route
 rows.time
 rows.word
-rules.bySource
-rules.default
-rules.failover
-rules.schedule
 run.card
 run.revision
 run.state

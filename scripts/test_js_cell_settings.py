@@ -837,11 +837,24 @@ PINS += [
         "на кнопке айдишника — номер, версия, сколько у него настроек, у нынешнего «сейчас»; читалке экрана то же словами"),
     pin("id_current", flow('''const d = await Desk.at("c1"); d.press("[data-cell-settings-picker]"); const calls = d.form.calls.length, no = [d.tab.pickId("E6", d.doc), d.tab.pickId("E9", d.doc)]; d.press('[data-cell-settings-pick="E1"]'); return [no, !!d.room.querySelector(".setting-picker"), trial(d.room), d.form.calls.length - calls, bar(d).words];'''),
         [[False, False], False, None, 0, ""], "айдишник, на котором сборка, закрывает список; negative: айдишник без движка и несуществующий не выбираются"),
+    pin("trial_refused_once", one('''const row = {number:"E8",engine:"llama-server",fromCommands:true};
+        const aliases = ["Experts","Threads"].map((name,place) => ({id:name,name,place,template:{type:"number"},commands:{}}));
+        const kept = {Experts:{place:"ram",value:"40"},Threads:"4"};
+        const reading = {catalog:{aliases,groups:[],engineId:()=>row},held:true,kept,rows:aliases.map(alias=>({alias,value:kept[alias.id]}))};
+        const result = CellSettings.onId(reading, row);
+        return [result.lost.map(one=>one.alias.id), result.refused.map(one=>one.alias.id), result.kept];'''),
+        [["Threads"], ["Experts"], {"Threads": "4"}], "Taking the ID drops a refused placement and keeps only the other unbound value."),
     pin("trial_of_its_engine", flow('''const d = await Desk.at("c1"); d.press("[data-cell-settings-picker]"); const calls = d.form.calls.length; d.press('[data-cell-settings-pick="E5"]'); const unknown = trial(d.room); await tick(); const asked = d.bases.map(({ config, engineId, values }) => [engineId, config.RUNNER, values]); d.bases[0].resolve("values"); await tick();
         const picker = d.room.querySelector(".setting-picker"); return [[unknown.state, unknown.words.slice(0, 2)], asked, trial(d.room), picker.firstElementChild.classes.includes("cws-trial"), [idOf(d.room, "E5").words, idOf(d.room, "E1").words], d.form.calls.length - calls, bar(d).words];'''),
         [["unknown", ["If you take E5 · trial", LOOK]], [["E5", "llama-server", OF_C1]], TRIED_E5, True, ["E5 · probe b9000 5 trial", f"E1 v1.1.0 {N_ON['E1']} now"], 0, ""],
         "айдишник сначала пробуют: пока контроллер не сказал, на чём сохранение оставит сборку, проба строку не обещает; спрошен он один раз — о значениях, которые «Взять» оставит; потом — какие значения уйдут из команды, какого "
         "айдишник не берёт, какие советы не запишет; слова и кнопки стоят над плитками; negative: форма не тронута, правок нет"),
+    pin("take_own_line", flow('''const id = { number:"E10", engine:"outside", fromCommands:true, aliasFields:{}, ownLine:{modelField:"MODEL_FILE",refusal:null} };
+        const d = await Desk.at("c1", {answer: withId(id)}); d.press("[data-cell-settings-picker]");
+        const shut = idOf(d.room,"E10").shut, refused = why => SettingsIdGrid.offer({...id, ownLine:{...id.ownLine,refusal:why}}).ok;
+        if (!shut) { d.press('[data-cell-settings-pick="E10"]'); await tick(); d.press('[data-cell-settings-take="E10"]'); }
+        return [shut,d.form.engineId(),d.form.runner(),refused("noAdapter"),refused("unreviewed"),refused("unknown")];'''),
+        [False,"E10","outside",False,False,False], "Settings can take a ready engine ID with its own line and no registry row. An unready line stays shut."),
     pin("take_of_its_engine", flow('''const d = await Desk.at("c1"); d.press("[data-cell-settings-picker]").press('[data-cell-settings-pick="E5"]'); await tick(); d.bases[0].resolve("values"); await tick(); const calls = d.form.calls.length; d.press('[data-cell-settings-take="E5"]'); const said = [d.form.calls.slice(calls), bar(d).words, !!d.room.querySelector(".setting-picker"), facts(d.room)];
         d.tab_("all"); d.yes = false; return [said, ids(d.room), d.room.querySelectorAll(".is-missed").map((one) => seen(one.querySelector(".sr-note"))), hides(d.room).only, await d.tab.open("c2", d.doc), d.tab.key];'''),
         [[[["pick", "E5", "llama-server"], ["values", OF_C1]], "Not applied: Engine ID E5, Top-p.", False, ["Engine ID E5 · probe · llama.cpp b9000", "Set 4 of 5"]], ["context", "parallel", "kv-cache", "flash-attention", "threads"],
@@ -872,6 +885,10 @@ PINS += [
     pin("marks_starred", flow(MARKS + '''const press = async (id) => { d.press(`[data-fit-set="${id}"]`); const held = d.doc.querySelector(`[data-fit-set="${id}"]`)?.disabled; await tick(); return [held, order(d.room)]; }; const on = await press("E1"), off = await press("E2"); d.admin = false; d.tab.paint(d.doc); return [on, off, posts, trial(d.room), d.form.of("pick").length, marks(d.room), d.room.querySelectorAll("span.fit-card-star.is-on").length];'''),
         [[True, ["E4", "E5", "E1", "E2", "E10", "E3"]], [True, ["E4", "E5", "E1", "E10", "E2", "E3"]], [["/api/model-fits", {"model": "m", "engineId": "E1", "fit": True}], ["/api/model-fits", {"model": "m", "engineId": "E2", "fit": False}]], None, 0, [], 2],
         "звезда ставит и снимает отметку модели, кнопка ждёт ответа; negative: сама она ничего не выбирает и не пробует; зритель видит горящие звёзды и нажать их не может"),
+    pin("marks_star_gone", flow(MARKS + '''const out = async (id, filter) => { d.press(`[data-fit-filter="${filter}"]`); d.doc.hit(`[data-fit-set="${id}"]`).focus(); d.press(`[data-fit-set="${id}"]`); await tick(); const { fitSet, fitFilter } = d.doc.activeElement.dataset; return [order(d.room).length, order(d.room).includes(id), fitSet || (fitFilter ? `filter ${fitFilter}` : "page")]; };
+        return [await out("E2", "fit"), await out("E4", "fit"), await out("E1", "all")];'''),
+        [[1, False, "filter fit"], [0, False, "filter fit"], [6, True, "E1"]],
+        "#772: погашенная звезда ушла из «Подходят» вместе со своим айдишником — клавиатура на фильтре, который его убрал, а не вверху страницы; negative: под «Все» звезда на месте, и клавиатура на ней"),
     pin("marks_of_no_model", flow(MARKS + '''d.press('[data-cell-settings-pick="E3"]'); const tried = trial(d.room)?.words[0]; d.press("[data-cell-settings-trial-cancel]"); d.form.fields.MODEL_FILE = ""; d.tab.paint(d.doc); const bare = [order(d.room), marks(d.room), filters(d.room), idOf(d.room, "E5").called.includes("not marked")]; STUBS["llama-edit.runnerRegistry"] = () => [...REGISTRY, { id: "ghost", editorTab: false }]; d.tab.paint(d.doc);
         const own = [idOf(d.room, "E10").shut, tiles(d.room).find(([, name]) => name === "ghost").slice(2, 4), idOf(d.room, "E10").called.split(" · ").at(-1)]; STUBS["llama-edit.runnerRegistry"] = () => [...REGISTRY, { id: "ghost", sharedPicker: "ignored" }]; return [tried, bare, own, SettingsIdGrid.offer({ engine: "ghost" }), SettingsIdGrid.offer({ engine: "vllm" })];'''),
         ["If you take E3 · trial", [["E5", "E1", "E10", "E2", "E3", "E4"], [], ["All 6 (on)", "Fitting 0", "On h1 3"], False], [False, ["open", "own model"], "This engine uses its own model selection, not a file from this library."],
@@ -952,6 +969,14 @@ PINS += [
          {"words": "Not applied: a, b, c.", "presses": ["Discard", "Apply"], "tip": "Not applied: a, b, c."}, {"words": "Not applied: a. Not a number.", "presses": ["Discard", "Apply (shut)"], "tip": "Not applied: a. Not a number."},
          {"words": "Saving…", "presses": ["Discard (shut)", "Apply (shut)"], "tip": "Saving…"}, {"words": "", "presses": [], "tip": None}],
         "нижняя строка называет 3 изменения и сколько ещё, целиком и в подсказке; у работающей модели — что начнёт действовать после перезапуска; у отказа вместо этого — причина; negative: ничего не изменено — строки нет"),
+    pin("bar_parts", one('''const saved={...BuildEdit.NOTHING,config:{DEVICE:"CUDA0",trainLayout:{projector:0,draft:1}}};
+        const read={...saved,config:{DEVICE:"CUDA0"}};
+        const tab=new CellSettings({aliases:{data:null}}); tab.change=new BuildEdit(saved,read);
+        tab.edit.now={...read,config:{DEVICE:"CUDA1"}};
+        const moved=tab.changedNames("c1");
+        tab.edit.now={...read,config:{...read.config,THREADS:"4"}};
+        return [moved,tab.changedNames("c1")];'''),
+        [["DEVICE","Place · projector","Place · draft"],["THREADS"]], "The bar names the companion placements a save clears, only when it clears them."),
     pin("bar_order", flow('''const d = await Desk.at("c2"), said = []; d.tab_("all"); for (const [id, word] of [["flash-attention", "1"], ["batch", "512"], ["temperature", "0.5"], ["parallel", "3"], ["context", "65536"]]) { id === "flash-attention" ? d.word(id, word) : d.type(id, word); said.push(bar(d).words); } return [said, new CellSettingsStep(d.tab, "c2").inOrder(["a-gone", "batch", "context"])];'''),
         [[f"Not applied: {names}." for names in ("Flash attention", "Flash attention, Batch size", "Temperature, Flash attention, Batch size", "Parallel requests, Temperature, Flash attention and 1 more", "Context window, Parallel requests, Temperature and 2 more")], ["context", "batch", "a-gone"]],
         "имена изменённых настроек стоят в порядке таблицы, а не их ID: сначала «Главное», потом остальные; окно контекста — первым, значение без строки на этом айдишнике — последним"),
@@ -962,6 +987,14 @@ PINS += [
         "значения вернули — ждать нечего; модель перезапустили — строки нет"),
     pin("saved_stopped", flow('''const d = await Desk.at("c2"); d.read(); d.type("context", "65536"); await d.tab.apply(d.doc); const saved = bar(d); d.type("context", "4096"); const again = bar(d).words; d.press("[data-cell-window-discard]"); return [saved, again, bar(d).words];'''),
         [{"words": "Saved.", "presses": []}, "Not applied: Context window.", "Saved."], "модель стоит: «Сохранено.», и о перезапуске ни слова"),
+    pin("bar_keeps_press", one('''const d=new Desk(), document=d.doc;
+        const slot=d.foot;
+        const paint = (text, busy=false) => SettingsBar.paint(document,slot,SettingsBar.html("c1",[text],{busy}));
+        paint("Threads"); const discard=slot.querySelector("[data-cell-window-discard]"); paint("Batch");
+        const kept=discard===slot.querySelector("[data-cell-window-discard]");
+        paint("Batch",true);
+        return [kept,slot.querySelector("[data-cell-window-apply]").hasAttribute("disabled"),slot.textContent.includes("Batch")];'''),
+        [True,True,True], "A new answer updates the bar and its disabled state without replacing the button being pressed."),
     pin("bar_not_redrawn", flow('''const d = new Desk(); d.catalog.data.sets = []; d.run.c2 = { phase: "running", pid: 41, startedAt: 1000 }; d.read(); d.bind().show("c2"); await tick(); d.type("context", "65536"); const slot = d.foot, button = slot.querySelector("[data-cell-window-apply]"); d.read(); return [slot.querySelector("[data-cell-window-apply]") === button];'''),
         [True], "чтение доски не перерисовывает нижнюю строку с кнопками: кнопка под рукой остаётся той же"),
 ]
@@ -1089,6 +1122,15 @@ PINS += [
         "контроллер отказал: сказано отчего — и сборка названа, как её зовёт блок, а без имени — своим ID —, набранное на месте, кнопку можно нажать снова"),
     pin("note_from_a_blank_line", flow('''const d = await NoteDesk.at({}); d.writes("\\n<b>two</b>"); return /<textarea[^>]*>\\n\\n&lt;b&gt;two&lt;\\/b&gt;<\\/textarea>/.test(d.tab.html("c1"));'''), True,
         "boundary: текст с пустой первой строкой и с разметкой остаётся как набран — первый перевод строки после тега поля браузер съедает, поэтому пишется ещё один"),
+    pin("two_more_menus", one('''const tools = new CellDetails({key:"c1",name:"Sample"}).moreHtml();
+        const page = new Page(`<section data-cell-details-live data-cell-id="c1"><div class="path">${tools}</div><div class="card">${tools}</div></section>`);
+        CELL_DETAILS.bound = false; CELL_DETAILS.bind(page);
+        const state=()=>[".path",".card"].map(parent=>[page.hit(parent+" .cwh-menu").hidden,page.hit(parent+" button").getAttribute("aria-expanded")]);
+        page.press(".card [data-cell-window-more]"); const card=state();
+        page.press(".path [data-cell-window-more]"); const path=state();
+        page.press(".path [data-cell-window-more]"); return [card,path,state()];'''),
+        [[[True,"false"],[False,"true"]],[[False,"true"],[True,"false"]],[[True,"false"],[True,"false"]]],
+        "Each more button opens its own menu, closes the other and toggles its own expanded state."),
     pin("note_from_the_list", flow('''const page = new Page(`<section data-cell-details-live data-cell-id="c1">${new CellDetails({ key: "c1", name: "gemma" }).moreHtml()}</section>`), asked = [], { edit } = CellNote;
         const list = () => [page.hit(".cwh-menu").hidden, page.hit("[data-cell-window-more]").getAttribute("aria-expanded")]; CELL_DETAILS.bound = false; CELL_DETAILS.bind(page); CellNote.bind(page.body, () => {});
         CellNote.edit = (id, refresh, { name }) => { asked.push([id, name]); }; try { page.press("[data-cell-window-more]"); const open = list(); page.press("[data-cell-note]"); return [open, list(), asked]; } finally { CellNote.edit = edit; }'''),

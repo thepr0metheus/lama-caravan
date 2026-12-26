@@ -205,4 +205,4 @@ PINS = [
 
 if __name__ == "__main__":
     sys.exit(run("js scout-release", ".probe_js_scout_release.tmp.mjs", PREAMBLE, PINS,
-                 stubs="topology-render,canvas,topology-dnd,topology-modals,cables,routers,cloud,dialogs"))
+                 stubs="topology-render,topology-dnd,topology-modals,cables,routers,cloud,dialogs"))

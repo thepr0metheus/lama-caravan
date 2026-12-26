@@ -9,8 +9,8 @@ import { api, escapeHtml, toast } from "./utils.js";
  * them, always: two lanes, one above the other. Since 2026-10-04 the cards stand in one
  * list in the operator's order — a machine below the subscription pool, or between two
  * providers. The order is kept on the controller (POST /api/topology/server-order, read
- * back as topology.layout), so every browser and account sees the same board, and the
- * Routing's Servers panel follows it.
+ * back as topology.layout), so every browser and account sees the same board, and
+ * Routing's Models column follows it.
  *
  * A card's place is its CSS `order`. A card the stored list names stands at
  * its index; a card it does not name — a new machine, a new provider, every card while

@@ -254,6 +254,7 @@ export class Page {
   }
   /** What has the keyboard: a control that went, was shut or stands in a part put away has lost it to the page, as in the browser. */
   get activeElement() { return this.holds && this.body.contains(this.holds) && !this.holds.disabled && !this.holds.closest("[hidden]") ? this.holds : this.body; }
+  contains(node) { return node === this || this.body.contains(node); }
   createElement(tag) { return new El(tag, {}, this); }
   querySelector(selector) { return this.body.querySelector(selector); }
   querySelectorAll(selector) { return this.body.querySelectorAll(selector); }

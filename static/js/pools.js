@@ -1,16 +1,11 @@
-// What is done to the pools (the operator, 2026-10-10). A pool is what an agent's cable goes to: an
-// ordered chain of rows, each one account at a provider with ONE model — on a ChatGPT subscription
-// with its own switch levels on the 5H and WEEKLY windows — or a model of a machine. The proxy takes
-// the first row that fits and goes on to the next one for limits only: the row's own level, 429, 402,
-// 401 (rust/crates/proxy/src/pool_steps/mod.rs). A 500 or a timeout is the backup node's work, not the
-// pool's. Another model is another pool. Nothing picks a row by hand (the operator, 2026-10-11).
+// A pool is an ordered list of rows. A row names an account and a model or a machine's model.
+// The proxy chooses which row to ask (rust/crates/proxy/src/pool_steps/mod.rs).
 //
 // Routing's board (pool-board.js) draws the pools, and asks here for an edit of one: the pool saved with
 // other fields, the order a carry left behind, the pool's deletion. The words of the proxy's reasons are
 // here too. Until 2026-10-12 the pools stood on the main board as cards of their own, which this class
 // drew: it keeps their name, and the cards went with the lane they stood in (issue #772).
-import { CloudRefWords } from "./cloud-ref-words.js";
-import { appConfirm, appConfirmChoice } from "./dialogs.js";
+import { appConfirm } from "./dialogs.js";
 import { t } from "./i18n.js";
 import { PoolEdits } from "./pool-edits.js";
 import { api, toast } from "./utils.js";
@@ -52,14 +47,10 @@ export class PoolCards {
     tried: ["poolTried", "reserve"],
   };
 
-  // The answer "disconnect them" among the pools a deletion offers: no pool has this id.
-  static CUT = "__cut__";
-
-  constructor({ call = api, notify = toast, confirm = appConfirm, choose = appConfirmChoice, apply = () => {}, read = () => {} } = {}) {
+  constructor({ call = api, notify = toast, confirm = appConfirm, apply = () => {}, read = () => {} } = {}) {
     this.call = call;
     this.notify = notify;
     this.confirm = confirm;
-    this.choose = choose;
     this.apply = apply;           // the controller's answer → the board
     this.read = read;             // the newest the page was told → `set()`: an edit is made from it, whatever the last drawing showed
     this.pools = [];
@@ -153,9 +144,7 @@ export class PoolCards {
     });
   }
 
-  // "Delete pool": what leads to it in Routing is the controller's reading, not a list kept
-  // here; when the controller cannot say, the pool stays. With nothing leading to it the question
-  // is plain; with cables or rules it asks where they go — onto another pool, or disconnected.
+  // Ask the controller which clients will lose the pool before offering deletion.
   async remove(poolId) {
     const pool = this.stored(poolId);
     if (!pool) return null;
@@ -166,34 +155,19 @@ export class PoolCards {
       this.notify(err.message);
       return null;
     }
-    const held = answer?.held;
-    if (!held) {
+    if (!Array.isArray(answer?.clients)) {
       this.notify(t("poolDeleteUnknown"));
       return null;
     }
     const name = pool.name || pool.id;
     // The clients of the entry that call it by name lose it with it (2026-10-11): the controller names
     // them — the same reading its entry routes by — and the window says so before it is too late.
-    const clients = (answer.clients || []).map(String);
+    const clients = answer.clients.map(String);
     const clientsLine = clients.length ? t("poolDeleteClients", { names: clients.join(", ") }) : "";
-    const opts = { title: t("poolDelete"), danger: true, confirmLabel: t("poolDelete"), detail: CloudRefWords.detail(CloudRefWords.lines(answer.refs || {})) };
-    const rules = held.rules || [];
-    let resolution = null;
-    if (!held.cables && !rules.length) {
-      if (!(await this.confirm([t("poolDeleteText", { name }), clientsLine].filter(Boolean).join(" "), opts))) return null;
-    } else {
-      const others = this.pools.filter((p) => p.id !== poolId);
-      const text = [t("poolDeleteHeld", { name, cables: String(held.cables), rules: String(rules.length) }),
-        rules.includes("default") ? t("portCloseDefault") : "", clientsLine].filter(Boolean).join(" ");
-      const choice = await this.choose(text, { ...opts, list: others.length > 3, choiceLabel: t("portCloseChoiceLabel"),
-        choices: [...others.map((p) => ({ value: p.id, label: p.name || p.id })), { value: PoolCards.CUT, label: t("portCloseCut") }] });
-      if (!choice) return null;
-      resolution = choice === PoolCards.CUT ? { cut: true } : { moveTo: choice };
-    }
-    const res = await this.edits.send("/api/pools/delete", () => ({ id: poolId, ...(resolution ? { resolution } : {}) }));
-    if (!res) return null;
-    this.notify(res.onto ? t("poolDeletedMoved", { name, onto: this.stored(res.onto)?.name || res.onto, n: String(res.moved ?? 0) })
-      : res.cut ? t("poolDeletedCut", { name, n: String(res.cut) }) : t("poolDeleted", { name }));
+    const text = [t("poolDeleteText", { name }), clientsLine].filter(Boolean).join(" ");
+    if (!(await this.confirm(text, { title: t("poolDelete"), danger: true, confirmLabel: t("poolDelete") }))) return null;
+    const res = await this.edits.send("/api/pools/delete", () => ({ id: poolId }));
+    if (res) this.notify(t("poolDeleted", { name }));
     return res;
   }
 }

@@ -222,6 +222,34 @@ fn the_window_shows_saves_and_starts_a_build_on_an_engine_id_with_its_own_line()
     assert_eq!((&payload["adapterAssets"]["engineId"], &payload["healthPath"]), (&json!(number), &json!("/health")), "{payload}");
 }
 
+#[test]
+fn a_kept_build_switches_to_an_engine_id_with_its_own_line() {
+    let folder = TestFolder::new("kept-build-to-own-line");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    app.admin.saving(|doc| OwnerAliases::put(doc, &app.runners));
+    let number = engine_id(&app, LINE);
+    adapter(&app, &number, true);
+    let context = context_on(&app, &number, &["--ctx-size", "{v}"]);
+    let file = "Org/M-GGUF/Q4_K_M/m.gguf";
+    let save = "/api/topology/server-cell/save-config";
+    let first = json!({"hostId": "box", "config": {"RUNNER": "llama-server", "MODEL_FILE": file}, "values": {}});
+    let (status, made) = asked(&app, save, &first);
+    assert!(status.contains("200"), "{status}: {made}");
+    let cell = made["cellId"].as_str().unwrap();
+    let values = json!({context.as_str(): "8192"});
+    let next = json!({"cellId": cell, "engineId": number, "config": {"RUNNER": ENGINE, "MODEL_FILE": file}, "values": values});
+    let (status, changed) = asked(&app, save, &next);
+    assert!(status.contains("200"), "{status}: {changed}");
+    let slot = app.admin.change(|doc| Topology::of(doc).slot(cell));
+    assert_eq!(slot["engineId"], number);
+    assert_eq!(slot["values"], values);
+    assert_eq!(slot["config"]["RUNNER"], ENGINE);
+    assert_eq!(slot["config"]["MODEL_FILE"], file);
+    let body = CellOps::of(&app).scout_start_body("box", cell, &slot, true).unwrap();
+    let payload = ScoutStart::of(&app).payload(&body).unwrap();
+    assert!(payload["shellLine"].as_str().unwrap().contains("--ctx-size 8192"));
+}
+
 /// The review of !1202, finding 2: the line of the Settings step, asked as the window asks it — the launch's config and values, the engine
 /// ID the window picked, the machine it is built for — is the line of that ID, run from the folder of that ID's version on that machine:
 /// of two IDs of one engine each its own. Either refusal of the line is said as the start says it, and the words of the build's values

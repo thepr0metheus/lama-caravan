@@ -148,7 +148,7 @@ def check_lang_wiring() -> list:
     problems = []
     src = (ROOT / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
     for m in re.finditer(r'^import .*? from "\./([\w-]+)\.js";', src, re.M):
-        if m.group(1) in ("topology-render", "canvas", "polling", "models-page",
+        if m.group(1) in ("topology-render", "polling", "models-page",
                           "system-page", "main"):
             problems.append(
                 f"i18n.js imports ./{m.group(1)}.js — a shared module must not "

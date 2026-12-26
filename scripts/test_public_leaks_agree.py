@@ -87,7 +87,7 @@ CASES = [
      "the controller's old id in backticks is prose: a page writes it as the string the code compares"),
     # What the code still reads under that name, and so the one way past the rule for it (FLEET_ALLOW): ids an older
     # controller wrote into saved configs and stores.
-    ("static/js/canvas.js", f'const input = "{GPU_MACHINE}:proxy:23001";', True,
+    ("static/js/card-fold.js", f'const input = "{GPU_MACHINE}:proxy:23001";', True,
      "the proxy id namespace saved configs hold (scripts/check_proxy_id_namespace.py)"),
     ("rust/crates/admin/src/proxies/output_placeholder_retired.rs", f'"target": "{GPU_MACHINE}:llama-server:8080",', True,
      "the old server id an older controller wrote"),

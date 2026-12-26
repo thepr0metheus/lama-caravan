@@ -66,6 +66,14 @@ export class PeakMark {
     return this.said.warn === true;
   }
 
+  /** What a start of the build is weighed by where its engine has no rule of its own for its memory (`checked`, the controller's word; #772): the most its runs held on
+   *  each card, with the settings it has now. `{mib, asks: [{index, mib, weightsMib: null}]}` — a card each, as CellFit lays them —, or null: the engine has a rule, or no
+   *  such run held a card. The RAM of a peak is no part of it: the kernel counts the pages of the model file there too (build-usage.js). */
+  get ran() {
+    const held = this.checked && this.kind === "peak" ? (this.cards ?? []).filter((card) => card.mib > 0) : [];
+    return held.length ? { mib: held.reduce((sum, card) => sum + card.mib, 0), asks: held.map(({ card, mib }) => ({ index: String(card), mib, weightsMib: null })) } : null;
+  }
+
   /** What a press of «forget» leaves: no figure, and its engine's «unknown» where it has no rule. A peak the controller said it
    *  forgot is no peak until the next run (`forget-peak`). */
   static forgotten(block) {

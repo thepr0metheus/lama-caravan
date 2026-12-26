@@ -90,7 +90,7 @@ ROW_Q5_LIB = ('<div class="mdl-file mdl-file-lib mdl-row" data-t="models-library
               '⟦library⟧ NAS</span></span><span class="mdl-c-size here"><span class="mdl-dim">—</span></span><span class="mdl-c-size lib">5.00 GB</span>'
               '<span class="mdl-c-age">20d</span><span class="mdl-c-go"></span></div>')
 
-STUBS = ("dialogs,dialog-llamas,polling,canvas,topology-dnd,topology-render,charts,cables,cloud,history,favorites,"
+STUBS = ("dialogs,dialog-llamas,polling,topology-dnd,topology-render,charts,cables,cloud,history,favorites,"
          "config-locator,onboarding,onboarding-tours,usage-stats,system-page,memory,command-preview,"
          "llama-edit,remote-cells,topology-nodes,topology-modals,routers,topology-activity,topology-proxies,model-meta,form,"
          "model-stores,model-moves")
