@@ -130,15 +130,17 @@ impl OnDemandSwitch<'_> {
         if let Some(silence) = &view.silence {
             return OnDemandState::Silent(silence.words());
         }
+        // Before the first pass after a restart the report alone speaks, including its loading flag (#772).
+        let serving = cell.up && !cell.loading;
         let Some(swap) = swap else {
-            return if cell.up { OnDemandState::Open } else { OnDemandState::Held };
+            return if serving { OnDemandState::Open } else { OnDemandState::Held };
         };
         let failed = swap.failed.contains_key(&cell.cell) && !swap.reported_ready(view, cell);
         if failed {
             return swap.refusal(view, cell, now).map_or(OnDemandState::Held, |refusal| OnDemandState::Failed(refusal.words));
         }
         let heard = view.reported_at.is_some_and(|at| at > swap.settled_at);
-        let there = if heard { cell.up && !cell.loading } else { swap.holds(&cell.cell).is_some() };
+        let there = if heard { serving } else { swap.holds(&cell.cell).is_some() };
         if there && !swap.moves(&cell.cell) { OnDemandState::Open } else { OnDemandState::Held }
     }
 

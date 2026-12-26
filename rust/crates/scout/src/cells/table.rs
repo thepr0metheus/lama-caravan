@@ -56,6 +56,22 @@ pub struct CellFacts {
     pub peak: Option<PeakNote>,
 }
 
+impl CellFacts {
+    /// The measurement of the run names no card, and a look taken after it did (`PeakWatch`): it names those cards from now on, and that is
+    /// said. `nvidia-smi` leaves a process out of its list for a moment, and a model that «needs no card» was put beside a neighbour that had
+    /// the card (#772). A run no look ever names on a card is one that needs none.
+    pub(super) fn cards_named_since(&mut self) -> Option<&ReadyNote> {
+        let peak = self.peak.as_ref()?;
+        let ready = self.ready.as_mut().filter(|note| note.pid == peak.pid)?;
+        if ready.figures.vram_mib.as_ref().is_some_and(|cards| !cards.is_empty()) {
+            return None;
+        }
+        let cards = peak.figures.cards.as_ref()?;
+        ready.figures.vram_mib = Some(cards.iter().map(|card| (card.card, card.figure.mib)).collect());
+        Some(ready)
+    }
+}
+
 /// Permission to repeat this run. The watchdog asks over HTTP without the lock, then checks the run again
 /// and holds this separate lock through its decision. A stop drops the entire cell, a new launch replaces the run.
 #[derive(Default)]
@@ -151,8 +167,8 @@ impl Cell {
         self.process.status().get("running") == Some(&Value::Bool(true))
     }
 
-    /// Whether this scout launched the run it has now, and the run has not answered its health (`ReadyNote`). False for no run, and for
-    /// one adopted after a restart: it was up before this scout came.
+    /// Whether the run it has now still loads: its launch is known, and it has not answered its health (`ReadyNote`). False for no run, and for
+    /// one adopted with no word that it loads: it was up before this scout came.
     pub(super) fn unanswered(&self) -> bool {
         self.process.own_run().is_some_and(|(pid, _)| !self.answered(pid))
     }
@@ -306,8 +322,8 @@ impl CellTable {
     }
 
     /// Whether a cell of this scout of this name is on its way up and does not hold what it promised yet (issue #316): its files
-    /// are still coming (`LOADING`), or this scout launched its run and the run has not answered its health (`ReadyNote`). The
-    /// machine's figures do not count its pages yet. A run this scout adopted after a restart was up before this scout came.
+    /// are still coming (`LOADING`), or its run was launched and has not answered its health (`Cell::unanswered`). The machine's figures do
+    /// not count its pages yet.
     pub fn coming(&self, id: &str) -> bool {
         let Some(cell) = self.find(id) else {
             return false;

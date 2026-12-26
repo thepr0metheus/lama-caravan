@@ -22,8 +22,9 @@ pub struct Drain {
 }
 
 impl Drain {
-    /// How often the keeper is looked for.
-    pub const TURN: Duration = Duration::from_secs(2);
+    /// How often the keeper is looked for. One system call each time, and the proxy of the next controller waits for this one's port: it stood in the way for up
+    /// to two seconds (#772).
+    pub const TURN: Duration = Duration::from_millis(250);
     /// The longest it stays for a request: past any client's patience, it is holding nobody's answer.
     pub const LONGEST_SECONDS: f64 = 7200.0;
     /// Why it leaves when the controller says so.
@@ -109,6 +110,12 @@ mod tests {
         assert_eq!(Drain::kept_by(None).why_leave(), None, "nobody said they keep it: nobody to lose");
         assert_eq!(Drain::kept_by(Some(parent)).why_leave(), None);
         assert_eq!(Drain::kept_by(Some(parent + 1)).why_leave(), Some("the controller that keeps it is gone"));
+    }
+
+    /// Issue #772 (Н070). A test cannot lose its parent: that the door closes then, `scripts/test_rust_alone.py` sees with the programs running.
+    #[test]
+    fn a_keeper_that_is_gone_is_missed_soon() {
+        assert!(Drain::TURN <= Duration::from_millis(250), "{:?}", Drain::TURN);
     }
 
     #[test]

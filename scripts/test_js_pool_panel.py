@@ -304,6 +304,13 @@ PINS = [
         const said = await tell(fell, {}); return [said.slice(0, 2), said[2] === I.t("onDemandWhyFailed", { why: I.t("llamaErrUnknown") }), await says(fell, {})]; })()''',
      json.dumps([["again", "Не встаёт: новый запрос попробует запустить её снова"], True, ["не встаёт: следующий запрос попробует запустить её снова", "не встаёт: запрос дойдёт сюда, если строка 2 не ответит"]], ensure_ascii=False),
      "Упала, и машина её сама не поднимает: в группе для неё нет места (#755). Её поднимет запрос; причина — от чего она упала, без слов машины о группе"),
+    ("a_model_whose_fall_and_next_start_have_two_reasons", "",
+     '''(async () => { const died = "illegal instruction", why = "no such file or directory", say = (crash, error) => tell({ word: "failed", crash: { count: 1, gaveUp: true, reason: died, ...crash }, error }, {});
+        const said = [await say({ startFailed: why }, `${died} \u2014 not restarting it, its last start failed: ${why}`), await say({ refused: { error: why } }, `${died} \u2014 not restarting it: ${why}`), await say({}, why)];
+        return said.map((words) => ["llamaErrGeneric", "llamaErrNotFound"].find((key) => words[2] === I.t("onDemandWhyFailed", { why: I.t(key) }))); })()''',
+     '["llamaErrGeneric", "llamaErrGeneric", "llamaErrNotFound"]',
+     "issue #772: упала от одного, а следующий её пуск не создал процесса из-за другого — причина по-прежнему та, от которой она упала; так же с отказом группы (#755). "
+     "negative: машина назвала одну причину — её и говорим"),
     ("a_fallen_model_whose_groups_nobody_read", "",
      '''(async () => { const fell = { word: "failed", crash: { count: 3, gaveUp: true, tail: "ggml: cudaErrorOutOfMemory" }, error: "failed to allocate buffer" }, said = await tell(fell, null, {}, { said: null });
         return [said.slice(0, 2), said[2] === I.t("onDemandWhyFailed", { why: I.t("llamaErrOOM") }), said[3], await says(fell, null, {}, { said: null, next: [TAKES(1), TAKES(2), TAKES(2, { r1: "unavailable" }), UNKNOWN("not_counted")] })]; })()''',

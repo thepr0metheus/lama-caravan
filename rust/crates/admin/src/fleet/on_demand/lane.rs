@@ -1,5 +1,6 @@
 //! One card of an on-demand group (issue #317): who is on it, and where its swap stands. What moves it is `switch.rs` and the steps beside it.
 
+use super::stopping::Stopping;
 use rules::YieldWhy;
 use serde_json::Value;
 
@@ -72,6 +73,10 @@ pub struct Lane {
     pub left_at: Option<f64>,
     /// Since when the machine names no run of the start it took; none while it names one (`awaiting.rs`, issue #755).
     pub(super) gone_since: Option<f64>,
+    /// The stop its swap waits for (issue #772).
+    pub(super) stopping: Option<Stopping>,
+    /// Those of its drain that stopped already, in their order: another's stop is still under way.
+    pub(super) stopped: Vec<String>,
 }
 
 impl Default for Lane {
@@ -84,6 +89,8 @@ impl Default for Lane {
             note: None,
             left_at: None,
             gone_since: None,
+            stopping: None,
+            stopped: Vec::new(),
         }
     }
 }

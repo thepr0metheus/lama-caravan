@@ -58,15 +58,52 @@ impl CellRecords {
         Self { state, clock }
     }
 
+    /// The record of the cell `id` in the state's document; none where it has none.
+    fn record_in<'doc>(doc: &'doc mut Map<String, Value>, id: &str) -> Option<&'doc mut Map<String, Value>> {
+        doc.get_mut(Self::KEY)?.get_mut(id)?.as_object_mut()
+    }
+
     /// A move revokes only this process, including after adoption. The caller removes autostart in the same write.
     pub(super) fn revoke_restart(doc: &mut Map<String, Value>, id: &str) {
-        if let Some(record) = doc.get_mut(Self::KEY).and_then(|cells| cells.get_mut(id)).and_then(Value::as_object_mut) {
+        if let Some(record) = Self::record_in(doc, id) {
             record.insert(Self::REVOKED.to_string(), Value::Bool(true));
         }
     }
 
     const REVOKED: &'static str = "restartRevoked";
     const HEALTH_UNSAID: &'static str = "healthUnsaid";
+    /// The run whose server has not answered its health yet, `{pid, at}`: its process and the moment of its launch (#772). It outlives the
+    /// scout that launched it, so that the next one goes on waiting for the answer. It names its process itself: a record pointed at another
+    /// one says nothing of that one's load.
+    const UNANSWERED: &'static str = "unanswered";
+
+    /// When the run of `pid` was launched, where `record` says that it had not answered its health; none where it answered, where the word
+    /// is of another process, and in a record of a scout that wrote no such word.
+    pub(super) fn unanswered(record: &Map<String, Value>, pid: i64) -> Option<f64> {
+        let said = record.get(Self::UNANSWERED)?;
+        let launched = said.get("at").and_then(Value::as_f64)?;
+        (said.get("pid").and_then(Value::as_i64) == Some(pid)).then_some(launched)
+    }
+
+    /// End only the load that was asked. A new run may have taken the old one's place while it answered.
+    pub(super) fn answered(&self, id: &str, pid: i64) {
+        if self.get(id).contains_key(Self::UNANSWERED) {
+            self.state.change(|doc| {
+                if let Some(record) = Self::record_in(doc, id)
+                    && Self::unanswered(record, pid).is_some()
+                {
+                    record.remove(Self::UNANSWERED);
+                }
+            });
+        }
+    }
+
+    /// `record` is of the run of `pid`, launched at `at`, whose first answer is waited for: of no run whose health has no address.
+    fn waited_for(record: &mut Map<String, Value>, (pid, at): (i64, f64)) {
+        if record.get(Self::HEALTH_UNSAID) != Some(&Value::Bool(true)) {
+            record.insert(Self::UNANSWERED.to_string(), json!({"pid": pid, "at": at}));
+        }
+    }
 
     /// Whether the run of cell `id` was started with no address of its health: whether it is ready, nobody can say.
     pub(super) fn health_unsaid(&self, id: &str) -> bool {
@@ -86,11 +123,31 @@ impl CellRecords {
         let mut restart = cell.restart();
         restart.run += 1;
         restart.revoked = false;
-        self.add(&cell.id, new);
+        self.write(&cell.id, new, cell.process.own_run().filter(|(pid, _)| !cell.answered(*pid)));
+    }
+
+    /// The process of `cell` was launched again as it ran: the record says the process that runs now, and that it has not answered yet.
+    /// It kept the one that fell until 2026-12-25, and a scout restarted in that load took the run for one that was up (#772).
+    pub(super) fn relaunched(&self, cell: &Cell) {
+        let Some((pid, at)) = cell.process.own_run() else {
+            return;
+        };
+        self.state.change(|doc| {
+            if let Some(record) = Self::record_in(doc, &cell.id) {
+                record.insert("pid".to_string(), json!(pid));
+                record.insert("startedAt".to_string(), json!(at as i64));
+                Self::waited_for(record, (pid, at));
+            }
+        });
     }
 
     /// Writes one down.
     pub fn add(&self, id: &str, new: NewRecord) {
+        self.write(id, new, None);
+    }
+
+    /// Writes one down, `unheard` its run with the moment of its launch while nobody heard it answer.
+    fn write(&self, id: &str, new: NewRecord, unheard: Option<(i64, f64)>) {
         let mut record = Map::new();
         record.insert("id".to_string(), json!(id));
         record.insert("port".to_string(), json!(new.port));
@@ -122,6 +179,9 @@ impl CellRecords {
         // of every record this release did not write (issue #189).
         if new.ram_need.keeps_parts() {
             record.insert("ramNeed".to_string(), new.ram_need.to_json());
+        }
+        if let Some(run) = unheard {
+            Self::waited_for(&mut record, run);
         }
         self.state.change(|doc| {
             let cells = doc.entry(Self::KEY.to_string()).or_insert_with(|| json!({}));
@@ -184,8 +244,7 @@ impl CellRecords {
     /// The record's process was found again under another pid.
     pub fn repoint(&self, id: &str, pid: i64) {
         self.state.change(|doc| {
-            let record = doc.get_mut(Self::KEY).and_then(|cells| cells.get_mut(id)).and_then(Value::as_object_mut);
-            if let Some(record) = record {
+            if let Some(record) = Self::record_in(doc, id) {
                 record.insert("pid".to_string(), json!(pid));
             }
         });
@@ -222,8 +281,7 @@ impl CellRecords {
         let started = processes.started_at(pid);
         if started != 0 {
             self.state.change(|doc| {
-                let record = doc.get_mut(Self::KEY).and_then(|cells| cells.get_mut(id)).and_then(Value::as_object_mut);
-                if let Some(record) = record {
+                if let Some(record) = Self::record_in(doc, id) {
                     record.insert("startedAt".to_string(), json!(started));
                 }
             });
@@ -254,6 +312,22 @@ mod tests {
             placed: false,
             cache_mib: Some(0.),
         }
+    }
+
+    /// A health check started before a restart must not clear the new process's load (#772).
+    #[test]
+    fn only_the_process_asked_can_end_its_load() {
+        let folder = TestFolder::new("records-answered");
+        let records =
+            CellRecords::new(Arc::new(ScoutState::load(&folder.path.join("state.json"), 0)), HandClock::at(1_700_000_000));
+        let launched = |pid| records.write("c1", NewRecord { pid, ..NewRecord::default() }, Some((pid, 10.0)));
+        launched(1);
+        let answer = || records.answered("c1", 1);
+        launched(2);
+        answer();
+        assert_eq!(CellRecords::unanswered(&records.get("c1"), 2), Some(10.0));
+        records.answered("c1", 2);
+        assert_eq!(CellRecords::unanswered(&records.get("c1"), 2), None);
     }
 
     /// Issue #189: the scope of a restart is sized by what the start will hold, so a record keeps the need beside the promise — and

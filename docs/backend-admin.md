@@ -2657,6 +2657,8 @@ erases the slot's last refusal of a start (`StartRefusal::erase`, issue #346): o
 start it owes (`crash.retryTry`), and while its watchdog, which looks every 2 s, has not looked at the fall yet (`just_fell`: `crashed`, and neither
 `retryTry` nor `gaveUp`). A start that came to no process crashed nowhere, and nobody owes it another. The groups wait for that start (`on_demand/hands.rs`),
 and the cell's row says the moment before the watchdog's look as `justFell`: Routing says then that the model comes up, not that nobody starts it.
+The cause of the fall stays in `crash.reason`. If the next start fails before it makes a process, `crash.startFailed` says why separately.
+The controller keeps the first cause for the group and hides both messages from read-only accounts (#772).
 
 ## `fleet/machine_runs.rs`, `domain/machine_runs.rs`, `domain/run_record.rs`, `domain/run_lines.rs`, `store/run_journal.rs`, `store/json_lines.rs`
 
@@ -2964,7 +2966,7 @@ resident never got the card. Now:
   (`CellView::elsewhere`, issue #755);
 - right before the first stop the place is weighed once more, by the machine's last word (`GroupSwap::has_room`, issue #755). Another group of the
   machine may have taken its memory since, or the settings of the next one changed. Too little, and nobody stops: the rule gives the card anew;
-- where one does not stop (`GroupSwap::unstopped`), the next one does not start, the swap rests for 30 s (`PAUSE`), those that stopped come
+- where one does not stop (`GroupSwap::unstopped`), the next one does not start, the swap rests for 30 s from the answer (`PAUSE`), those that stopped come
   back by the ordinary rules, and the one that stayed is asked first the next time.
 
 **While the clients' file does not take the marks nobody swaps** (issue #769). The proxy goes by the marks in `agent-proxies.json`. Broken by a hand, the file kept those of
@@ -3053,12 +3055,18 @@ then. A new request to it is refused at once, one that waits in its queue hears 
 the mark stayed `held`, and a request waited for as long as the pool's patience let it. The group asks a silent machine nothing and moves no card of it.
 Silence is no failure of a model: it writes down no failed start and forgets none, and the minutes of it do not count against a start under way
 (`GroupSwap::unheard`). The machine's next report puts the marks back, with nobody's help. A group switched off says that it is off, as ever.
+It also waits for the machine to report again before asking it to stop an assembly that was leaving the card (#772).
 
 **A start or a restart past the group** (`by_hand.rs`): the board's button, an agent. `cell_ops/starts.rs` tells the group
 before the stop, and until a report names the new run the assembly is on its way onto its card (`CellView::coming`). So a restarted
 assembly keeps its card, and the one that waits waits for it by the ordinary rule. It ends too where the machine refuses the start, or where a
 report of 10 s after it names neither a run nor a start. Each such start has a mark of its own: of two asked in the same second the machine takes one,
 and the refusal of the other ends nothing of it (issue #755).
+
+**A restart during a load** (#772). Until a run answers its health check, the scout keeps its process ID and launch time in the cell's record.
+A new scout that finds the same process still loading continues the measurement from that launch. A run already answering when found has no
+measured load time. An old record without this information keeps its old meaning. Even before the first pass of the switch, a loading run
+stays held. The proxy waits for it.
 
 **A start the machine makes, whoever asked it** (`awaiting.rs`, issue #755). Once the machine took a start, the group asks it for a word a second
 (`CardHands::readiness`). A start the group did not ask — the machine's own after a fall, a person's, an agent's — is waited for the same way from
@@ -3089,7 +3097,8 @@ the proxy reads says it for the long one alone: a program hears `Retry-After` th
 `OnDemandGroups::lets_back` goes over the pass on copies, with one request of the assembly more: where the group would start it for that request now, on a card nobody
 leaves for it, the machine may; the answer keeps that card for it until a report names the run, as a start by hand does. Else the start is refused (`onDemandStartAfterFall`), the
 machine says so beside the reason of the fall (`crash.refused`), and owes no try more: a request brings the assembly in its turn. A boot asks without `fell`
-and is not refused by this rule, for the last report is of before the machine went down.
+and is not refused by this rule, for the last report is of before the machine went down. The scout allows 5 s to connect and, after a fall,
+45 s for the controller to answer. At boot the answer still has 5 s (#772).
 
 **What the list says** (`waits.rs`, `place.rs`, `marks.rs`). `GET /api/on-demand/groups` answers `place` for each assembly whose card is
 occupied: which card, who `leaves` it and the first moment each may, `at` — the moment of the last of them —, and `why` nobody does. It is the
@@ -3178,9 +3187,12 @@ A restart takes no assembly turn. Once it owns its place it never waits for the 
 `Waited` — it was no assembly of the group yet —, or `Read`, a refusal somebody closed. An assembly that is deleted leaves its group too, and the machine of
 that group is told, not the one the assembly stood on last.
 
-Two places still ask a machine under the groups' lock. «Stop it and switch on» (`clearing.rs`) does it on purpose: the assembly it stops may join no group
-meanwhile. The switch asks the machines of its own swaps (`hands.rs`).
-Tests: `copies/`, `copies/waits/`, `switch/leaving/`.
+A stop can take 40 s. «Stop it and switch on» (`clearing.rs`) keeps the turn of the assembly and the group but releases the groups' lock
+while the machine stops it. The switch asks for its own stops on separate threads (`stopping.rs`). A later pass reads the result.
+The run stays held even if the waiting request leaves, the group is switched off and on, or the next assembly leaves the group.
+The switch still starts a run (10 s) and asks whether it is ready (5 s) under the groups' lock. It also polls machines synchronously
+at the end of the tick, after releasing that lock (`OnDemandSwitch::tick`).
+Tests: `copies/`, `copies/waits/`, `switch/leaving/`, `switch/delayed/`.
 
 ## `fleet/on_demand/page_talk.rs`, `fleet/on_demand/page_messages.rs`, `fleet/on_demand/message_number.rs`, `fleet/on_demand/message_end.rs`
 

@@ -1,12 +1,13 @@
-//! When a cell's run got ready, and what it held then (issue #301, epic #299 «On-demand models»): the scout that launched a run asks its
-//! health once a second until the first healthy answer, and measures the run there — the seconds since its process was launched, the
+//! When a cell's run got ready, and what it held then (issue #301, epic #299 «On-demand models»): the scout asks the health of a run it
+//! launched once a second until the first healthy answer, and measures the run there — the seconds since its process was launched, the
 //! memory each card held for its processes (`nvidia-smi`'s compute apps, by the board's numbers of the cards) and the machine's memory
 //! they held (`ps`). The run's view says it (`ready`, `rules::RunReady`), the controller keeps the last one with the assembly, and an
 //! on-demand group plans by it: the room and the time an assembly takes are what its last run took, never a formula of its engine.
 //!
-//! Only a run this scout launched is measured: one adopted after a restart was launched by another scout, at a moment nobody here saw,
-//! and may have got ready long before — not measured is what it is. A reading that did not come is no reading: a machine whose
-//! `nvidia-smi` or `ps` did not answer measures no card, which is not an empty card, and `ps` alone no memory, which is not 0.
+//! A run loads through a restart of the scout: until its first answer its record says when it was launched (`CellRecords::unanswered`,
+//! #772), and the scout that takes it over goes on asking and measures it. A run that answered while no scout looked is not measured: how
+//! long it took nobody saw. A reading that did not come is no reading: a machine whose `nvidia-smi` or `ps` did not answer measures no
+//! card, which is not an empty card, and `ps` alone no memory, which is not 0.
 
 use crate::cells::Cells;
 use crate::cells::records::CellRecords;
@@ -33,10 +34,10 @@ pub struct ReadyNote {
 }
 
 impl Cells {
-    /// Whether the run of `cell` still loads: this scout launched it, and its server has not answered its health yet (issue #751). A run
-    /// nobody asks says no load — one adopted after a restart, a command whose start named no address of its health —: it may answer for
-    /// hours, and would load for ever. One a stop takes down before its first answer loads until its process is gone (#755): said neither to load
-    /// nor to be ready, it would read as one that was up before this scout came, and get requests.
+    /// Whether the run of `cell` still loads: its launch is known, and its server has not answered its health yet (issue #751). A run
+    /// nobody asks says no load — one adopted with no word of its launch, a command whose start named no address of its health —: it may
+    /// answer for hours, and would load for ever. One a stop takes down before its first answer loads until its process is gone (#755): said
+    /// neither to load nor to be ready, it would read as one that was up before this scout came, and get requests.
     pub fn loading(&self, cell: &Cell) -> bool {
         cell.process.launched_pid().is_some_and(|pid| !cell.answered(pid)) && !self.records.health_unsaid(&cell.id)
     }
@@ -66,8 +67,8 @@ impl ReadyWatch {
         Ticking::in_background("ready", Self::EVERY, move || watch.tick());
     }
 
-    /// One pass: each cell whose run this scout launched, that holds its port and has no note of this run yet, is asked its health; the
-    /// first healthy answer notes the run with what it holds at that answer.
+    /// One pass: each cell whose run still loads (`CellProcess::own_run`), that holds its port and has no note of this run yet, is asked its
+    /// health; the first healthy answer notes the run with what it holds at that answer.
     pub fn tick(&self) {
         for (id, cell) in self.cells.table.all() {
             let Some((pid, launched)) = cell.process.own_run() else {
@@ -89,6 +90,10 @@ impl ReadyWatch {
                 figures.json()
             ));
             cell.facts().ready = Some(ReadyNote { pid, figures });
+            self.cells.records.answered(&id, pid);
+            // What it said of itself while it loaded is not what it says now: how many requests it takes at once was kept empty for half a
+            // minute, and the proxy let them in one by one (#772).
+            self.cells.probe.forget(port);
         }
     }
 

@@ -13,7 +13,7 @@ import { CELL_SETTINGS } from "./cell-settings.js";
 import { CellSlots } from "./cell-slots.js";
 import { CellSpeed } from "./cell-speed.js";
 import { modelsByPath } from "./form.js";
-import { errorWords, t } from "./i18n.js";
+import { t } from "./i18n.js";
 import { runnerRegistry, usesLlamaConfig } from "./llama-edit.js";
 import { CellFit, MachineMap } from "./machine-head.js";
 import { CardShare, runnerDeviceCaps, ServedModel } from "./memory.js";
@@ -185,7 +185,7 @@ export class ServerLine {
     // Right-hand details reuse the same cell facts and server actions as the left summary.
     const enginePort = engineRunner ? String(_scfg.ENGINE_PORT || "").trim() : "";
     // A failed start in words, once: the band's second line and the log's entry.
-    const failure = isError ? CellError.classify(s.lastError, s.crash?.tail) : null;
+    const failure = isError ? CellError.fell(s) : null;
     // The facts of its Power step (launch-cell-stage.js, issue #676): speed, window, what the cell holds with its ceiling, slots. A cell that
     // stands, comes or failed has none: it has no figure of now, and its state is said in words. Only a cell that generates tokens says a
     // speed — an embedding server returns vectors and a transcriber text from sound, neither says one; another cell gets the fact when a
@@ -211,7 +211,7 @@ export class ServerLine {
                   raw: prevSaid.hidden ? "" : String(prevErr.tail || prevErr.detail || "") } : null,
       crash ? { tone: "bad", title: t("cellCrashedChip", { count: String(crash.count) }),
                 detail: t("cwCrashDetail", { at: String(crash.at || "?"), reason: String(crash.reason || "?") }),
-                hint: crash.refused ? errorWords(crash.refused) : "", raw: CellError.lines(crash.tail) } : null,
+                hint: CellError.stillDown(crash), raw: CellError.lines(crash.tail) } : null,
       // Issue #162: what the scout means to do next — which start, and how soon. Said while it is owed; nothing owed is nothing said.
       retryWait ? { tone: "bad", title: t("cwLogRetry"), detail: t("launchRetryTry", { n: String(retryWait.try) }) } : null,
     ].filter(Boolean);

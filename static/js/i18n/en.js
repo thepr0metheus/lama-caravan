@@ -1608,6 +1608,7 @@ export default {
   audioWindowChipTitle: "Longest audio this model was trained on — anything longer is split at the quiet points and rejoined.",
   cellCrashedChip: "{count}×",
   cellCrashedTip: "This assembly crashed {count} time(s) since it was last started by hand. Last one at {at}: {reason}",
+  cellStartFailed: "The start after that failed: {error}",
   cellSourceStaleChip: "old server",
   cellSourceStaleTip: "The running process is older than the assembly server the controller ships. The file next to it is already current — restart the assembly to pick it up.",
   cellLaunchFilesLine: "Files: {files}",

@@ -450,6 +450,6 @@ fn transfer_distinguishes_a_quiet_scout_row_from_a_pending_stop() {
         .entry(FROM.into())
         .or_default()
         .evicting
-        .insert(LLAMA.into(), super::super::evict::Eviction { seen: 900., asked: Some(990.) });
+        .insert(LLAMA.into(), super::super::evict::Eviction { asked: Some(990.), ..super::super::evict::Eviction::seen(900.) });
     case.check(409);
 }

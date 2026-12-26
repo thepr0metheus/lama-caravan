@@ -4,6 +4,7 @@
 #![allow(clippy::panic, reason = "a test may stop where it found something wrong")]
 
 use super::*;
+use crate::cells::records::CellRecords;
 use crate::starts::turn::tests::{CELL, MODEL, TurnRig};
 use crate::tests::StandIn;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -107,7 +108,8 @@ fn the_watchdog_brings_no_second_run_beside_a_start_under_way() {
 }
 
 /// An attempt that came to no process — its file did not come — is one of the watchdog's like any other (the reader's Minor 8 on !1234): the
-/// next is owed, by its own number, and after the last of them the cell stays down.
+/// next is owed, by its own number, and after the last of them the cell stays down. Why the attempt failed is said beside what the cell died
+/// of, and never in its place (#772).
 #[test]
 fn an_attempt_that_came_to_no_process_is_one_of_the_attempts() {
     let (request, answer) = channel::<Value>();
@@ -126,10 +128,14 @@ fn an_attempt_that_came_to_no_process_is_one_of_the_attempts() {
         fallen.watchdog.tick();
         let note = fallen.note().unwrap();
         assert_eq!(fallen.owed(), next, "the next start is owed, or none any more: {note}");
-        assert!(note["reason"].as_str().unwrap().contains("gone.gguf"), "why this one failed: {note}");
+        assert!(note["startFailed"].as_str().unwrap().contains("gone.gguf"), "why this one failed: {note}");
+        assert!(note["reason"].as_str().unwrap().contains("CUDA out of memory"), "what it died of: {note}");
         assert_eq!(note["count"], 1, "it fell once: a start of no process is no fall: {note}");
     }
     assert_eq!(fallen.note().unwrap()["gaveUp"], true, "it stays down");
+    let view = fallen.rig.cells().view(&fallen.cell);
+    let said = view["lastError"].as_str().unwrap();
+    assert!(said.contains("CUDA out of memory") && said.contains("gone.gguf"), "both on its card: {said}");
     fallen.rig.clock.pass(60);
     fallen.watchdog.tick();
     assert_eq!(fallen.owed(), Value::Null, "negative: and is not tried again");
@@ -186,7 +192,31 @@ fn an_attempt_its_machine_has_no_memory_for_is_one_of_the_attempts() {
     fallen.attempt();
     let note = fallen.note().unwrap();
     assert_eq!((&note["retryTry"], &note["failedInRow"], &note["count"]), (&json!(3), &json!(2), &json!(1)), "{note}");
-    assert!(!note["reason"].as_str().unwrap().contains("CUDA out of memory"), "why this one failed: {note}");
+    assert!(note["reason"].as_str().unwrap().contains("CUDA out of memory"), "what it died of: {note}");
+    let why = note["startFailed"].as_str().unwrap();
+    let view = fallen.rig.cells().view(&fallen.cell);
+    let said = view["lastError"].as_str().unwrap();
+    assert!(said.contains("CUDA out of memory") && said.contains(why), "both on its card while a start is owed: {said}");
+    request.send(fallen.rig.command()).unwrap();
+    std::fs::remove_file(fallen.rig.path("meminfo")).unwrap();
+    fallen.attempt();
+    assert_eq!(fallen.note().unwrap().get("startFailed"), None, "negative: the next one made its process");
+}
+
+/// Issue #772 (Н006): the process of a fallen cell launched again as it ran is another process, and the record went on naming the one that fell: a
+/// scout restarted in that load took the run for one that was up.
+#[test]
+fn a_run_launched_again_is_the_one_its_record_says() {
+    let fallen = Fallen::new("record", |_| StandIn::answer("200 OK", br#"{"ok": false, "error": "no such address here"}"#));
+    let record = || fallen.rig.cells().records.get(CELL);
+    let fell = record()["pid"].clone();
+    fallen.rig.clock.pass(100);
+    fallen.attempt();
+    let (pid, launched) = fallen.cell.process.own_run().unwrap();
+    assert_ne!(fell, json!(pid));
+    let said = record();
+    assert_eq!((&said["pid"], &said["startedAt"]), (&json!(pid), &json!(launched as i64)), "{said:?}");
+    assert_eq!(CellRecords::unanswered(&said, pid), None, "negative: nobody can ask a command of no health address");
 }
 
 /// The controller refuses the watchdog's start: the cell says what it died of and why nobody starts it by itself, and not that it fell too often. It is

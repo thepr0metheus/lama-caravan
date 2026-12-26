@@ -21,7 +21,11 @@ class LateReport(GroupTransfer):
         self.key = self.w.ask("POST", "/api/consumers/create", {"name": "Late"})[1]["key"]
         sample, taken, revision = self.capture(a, b, enabled)
         self.require(until(lambda: self.commands() == ["start", "stop"], 10), self.commands())
+        # A logged request is not its answer. The list now answers during the stop (#772). Wait for the scout to
+        # drop the process and the switch to consume the reply, without a heartbeat that could replace our sample.
+        finished = until(lambda: not self.nodes() and self.member(b)["run"]["state"] != "leaving", 10)
         after = self.member(b)["run"]
+        self.require(finished and self.commands() == ["start", "stop"], (after, self.commands(), self.events()))
         self.note("stop accepted", run=after, commands=self.commands(), events=self.events())
         self.require(not self.nodes() and self.events()[-1]["event"] == "terminate", self.events())
         # lastSeen has whole seconds. Cross the receipt second to exercise the freshness test.

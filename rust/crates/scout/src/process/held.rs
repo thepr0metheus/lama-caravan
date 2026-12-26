@@ -19,14 +19,26 @@ pub(super) enum Held {
     Stopping(i64),
 }
 
+impl Held {
+    /// The process that runs now, whoever launched it; none for one a stop is taking down, one that ended, and none at all.
+    pub(super) fn runs(&mut self) -> Option<i64> {
+        match self {
+            Self::Child(child) => matches!(child.try_wait(), Ok(None)).then(|| i64::from(child.id())),
+            Self::Adopted(pid) => Signals::alive(*pid).then_some(*pid),
+            Self::Nothing | Self::Stopping(_) => None,
+        }
+    }
+}
+
 /// What a process's state is made of.
 #[derive(Debug, Default)]
 pub(super) struct Inner {
     pub(super) held: Held,
     pub(super) config: Map<String, Value>,
     pub(super) started_at: i64,
-    /// The moment this scout launched the process, epoch seconds as fine as its clock says them; none for a process it adopted, whose
-    /// launch was another scout's, and for none at all. What a run took to get ready is counted from it (`ReadyWatch`, issue #301).
+    /// The moment a scout of this machine launched the process, epoch seconds as fine as its clock says them: this scout, or the one before
+    /// it, of a run taken over while it loads (`CellRecords::unanswered`). None for a process adopted with no such word, whose launch nobody
+    /// knows, and for none at all. What a run took to get ready is counted from it (`ReadyWatch`, issue #301).
     pub(super) launched_at: Option<f64>,
     pub(super) last_error: String,
     pub(super) log_path: Option<PathBuf>,
@@ -38,12 +50,7 @@ pub(super) struct Inner {
 impl Inner {
     /// Whether its process runs now.
     pub(super) fn is_running(&mut self) -> bool {
-        match &mut self.held {
-            Held::Child(child) => matches!(child.try_wait(), Ok(None)),
-            Held::Adopted(pid) => Signals::alive(*pid),
-            Held::Stopping(_) => true,
-            Held::Nothing => false,
-        }
+        matches!(self.held, Held::Stopping(_)) || self.held.runs().is_some()
     }
 
     /// The row of a process that runs.

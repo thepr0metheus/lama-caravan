@@ -19,6 +19,17 @@ struct Said {
     at: f64,
 }
 
+impl Said {
+    /// Seconds a number stands.
+    const NUMBER: f64 = 5.0;
+    /// Seconds the lack of one does. A model that loads says none, and says it the moment it is up (#772).
+    const NONE: f64 = 1.0;
+
+    fn stands(&self, now: f64) -> bool {
+        now - self.at < if self.places.is_some() { Self::NUMBER } else { Self::NONE }
+    }
+}
+
 /// The server's word on a model's places, kept a few seconds: a request's admission must not cost an HTTP call each. A question
 /// that fails keeps the last number known: its latency flaps under load, and "unknown" every other second would read as a
 /// model that lost its places.
@@ -28,8 +39,6 @@ pub struct MachinePlaces {
 }
 
 impl MachinePlaces {
-    /// Seconds a number stands.
-    const TTL: f64 = 5.0;
     /// How long a server is given to answer on a request's way.
     const TIMEOUT: Duration = Duration::from_millis(800);
     /// How long it is given by the watch, with nobody waiting: `/slots` of a server at work can take longer.
@@ -47,12 +56,18 @@ impl MachinePlaces {
         self.asked_within(output, Self::TIMEOUT)
     }
 
+    /// The same for a request that waits, and looks again four times a second: by the last number said, which the watch keeps fresh
+    /// (`PlacesWatch`), so that the wait costs no question. While none was said, it is asked for.
+    pub fn awaited(&self, output: &MachineOutput) -> Option<u32> {
+        self.last(output).or_else(|| self.of(output))
+    }
+
     fn asked_within(&self, output: &MachineOutput, patience: Duration) -> Option<u32> {
         let group = output.group();
         let now = self.clock.epoch();
         {
             let said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(kept) = said.get(&group).filter(|kept| now - kept.at < Self::TTL) {
+            if let Some(kept) = said.get(&group).filter(|kept| kept.stands(now)) {
                 return kept.places;
             }
         }
@@ -248,10 +263,10 @@ mod tests {
         let (clock, places) = at(100.0);
         let output = cell.output("llama");
         assert_eq!(places.of(&output), Some(1));
-        *clock.0.lock().unwrap() = 100.0 + MachinePlaces::TTL - 0.5;
+        *clock.0.lock().unwrap() = 100.0 + Said::NUMBER - 0.5;
         assert_eq!(places.of(&output), Some(1));
         assert_eq!(cell.questions().len(), 1, "no second question while it stands");
-        *clock.0.lock().unwrap() = 100.0 + MachinePlaces::TTL;
+        *clock.0.lock().unwrap() = 100.0 + Said::NUMBER;
         *cell.answer.lock().unwrap() = Some(Asked::ok("[{}, {}]"));
         assert_eq!(places.of(&output), Some(2));
         assert_eq!(cell.questions().len(), 2, "asked again at its end");
@@ -268,6 +283,33 @@ mod tests {
         *cell.answer.lock().unwrap() = None;
         assert_eq!(places.asked_within(&output, Duration::from_millis(100)), Some(2));
         assert_eq!(places.totals(), json!({output.group(): 2}));
+    }
+
+    /// Issue #772 (Н013): a model that loads says no number. That was kept as long as a number is, and by those who wait for the whole of their wait.
+    #[test]
+    fn one_who_waits_asks_only_while_nothing_was_said() {
+        let refuses = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let cell = Asked::server(refuses);
+        let (clock, places) = at(100.0);
+        let output = cell.output("llama");
+        let later = |seconds: f64| *clock.0.lock().unwrap() += seconds;
+        assert_eq!((places.awaited(&output), places.awaited(&output)), (None, None));
+        assert_eq!(cell.questions().len(), 1, "four looks a second are not four questions");
+        *cell.answer.lock().unwrap() = Some(Asked::ok("[{}, {}, {}, {}]"));
+        later(Said::NONE);
+        assert_eq!(places.awaited(&output), Some(4), "it is up, and known to be within a second");
+        *cell.answer.lock().unwrap() = Some(Asked::ok("[{}]"));
+        later(60.0);
+        assert_eq!(
+            (places.awaited(&output), cell.questions().len()),
+            (Some(4), 2),
+            "negative: a number once said costs the wait no question"
+        );
+        assert_eq!(
+            (places.of(&output), places.awaited(&output)),
+            (Some(1), Some(1)),
+            "and is the last one, whoever asked for it"
+        );
     }
 
     #[test]

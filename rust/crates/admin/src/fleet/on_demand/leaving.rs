@@ -18,7 +18,6 @@ use crate::app::App;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::engine_moves::{EngineMoves, PersonsWord};
 use crate::fleet::server_cells::ServerCells;
-use crate::fleet::start::ScoutStart;
 use crate::store::base::Document;
 use crate::store::topology::Topology;
 use plumbing::log::Log;
@@ -222,11 +221,9 @@ impl Leaving {
                 return json!({"sent": false, "why": format!("{cell} was no assembly of the group: nothing was stopped")});
             }
         };
-        let said = ScoutStart::of(app).stop(&json!({"hostId": host, "cellId": cell}));
         let mut answer = json!({"sent": true, "hostId": host});
-        match said {
-            Ok(said) if Coerce::truthy(said.get("ok")) => Coerce::put(&mut answer, "ok", json!(true)),
-            Ok(said) => Coerce::extend(&mut answer, &json!({"ok": false, "error": ScoutHands::refusal(&said)})),
+        match (ScoutHands { app }).stop_on(host, cell) {
+            Ok(()) => Coerce::put(&mut answer, "ok", json!(true)),
             Err(error) => Coerce::extend(&mut answer, &json!({"ok": false, "error": error.message})),
         }
         answer

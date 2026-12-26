@@ -16,9 +16,15 @@ impl Lane {
         self.left_at = Some(now);
     }
 
-    /// Lets go of the swap under way with nothing said of it: the rule gives the card anew.
+    /// Lets go of the swap under way with nothing said of it: the rule gives the card anew. But for one whose stop is under way: its machine stops it
+    /// all the same, and it stays held until then.
     pub(super) fn settle(&mut self) {
-        (self.phase, self.began, self.idle, self.gone_since) = (SwapPhase::Steady, None, None, None);
+        (self.idle, self.gone_since) = (None, None);
+        self.stopped.clear();
+        (self.phase, self.began) = match &self.stopping {
+            Some(stop) => (SwapPhase::Leaving { from: stop.cell.clone(), since: stop.asked_at }, self.began),
+            None => (SwapPhase::Steady, None),
+        };
     }
 
     /// Whether a run left the card within the minute before `since`: a start is asked again that long (`OnDemandSwitch::TRIES`).
@@ -46,28 +52,8 @@ impl GroupSwap {
         for card in view.group.cards() {
             self.lanes.entry(*card).or_default();
         }
-        let fresh = view.reported_at.is_some_and(|at| at > self.settled_at);
-        if fresh {
-            for cell in view.cells.iter().filter(|cell| cell.up) {
-                let Some(card) = cell.card else {
-                    continue;
-                };
-                let lane = self.lanes.entry(card).or_default();
-                if !lane.moving().contains(&cell.cell.as_str()) {
-                    // A run that began after its place was kept is another one, started again past the switch: its turn begins anew.
-                    let again =
-                        |since: f64| cell.started_at.is_some_and(|at| at as f64 > since + HostReport::STEADY_SECONDS as f64);
-                    if lane.held(&cell.cell).is_some_and(again) {
-                        lane.leave(&cell.cell, now);
-                    }
-                    lane.keep(&cell.cell, now);
-                }
-            }
-            let up =
-                |card: u32, cell: &str| view.cells.iter().any(|view| view.up && view.card == Some(card) && view.cell == cell);
-            for (card, lane) in &mut self.lanes {
-                lane.keep_only(|on| up(*card, on), now);
-            }
+        if view.reported_at.is_some_and(|at| at > self.settled_at) {
+            self.reported_holders(view, now);
         }
         let held = view.held_cards();
         for (card, lane) in &mut self.lanes {
@@ -76,6 +62,8 @@ impl GroupSwap {
             if held.contains(card) {
                 lane.left_at = Some(now);
             }
+            // The stop of one that is gone is no longer the group's to wait for.
+            lane.stopping = lane.stopping.take().filter(|stop| !gone(&stop.cell));
             if lane.moving().iter().any(|cell| gone(cell)) {
                 lane.settle();
             }
@@ -100,6 +88,28 @@ impl GroupSwap {
                 lane.began = Some(now);
                 lane.phase = SwapPhase::Leaving { from, since: now };
             }
+        }
+    }
+
+    /// Keep the runs the machine names on each card in a report newer than the last swap.
+    fn reported_holders(&mut self, view: &GroupView, now: f64) {
+        for cell in view.cells.iter().filter(|cell| cell.up) {
+            let Some(card) = cell.card else {
+                continue;
+            };
+            let lane = self.lanes.entry(card).or_default();
+            if !lane.moving().contains(&cell.cell.as_str()) {
+                // A run that began after its place was kept is another one, started again past the switch: its turn begins anew.
+                let again = |since: f64| cell.started_at.is_some_and(|at| at as f64 > since + HostReport::STEADY_SECONDS as f64);
+                if lane.held(&cell.cell).is_some_and(again) {
+                    lane.leave(&cell.cell, now);
+                }
+                lane.keep(&cell.cell, now);
+            }
+        }
+        let up = |card: u32, cell: &str| view.cells.iter().any(|view| view.up && view.card == Some(card) && view.cell == cell);
+        for (card, lane) in &mut self.lanes {
+            lane.keep_only(|on| up(*card, on), now);
         }
     }
 

@@ -68,6 +68,17 @@ impl RunMeasure {
     /// of this machine says none. One rule for whoever follows a new run: its measurement (`follow`), and the mark of the model it ran on
     /// its engine ID (`ModelFits::followed`, #720), which a report saying the same run again must not put back once somebody took it off.
     pub fn fresh(topology: &mut Topology, host: &str, report: &Value) -> Vec<(String, RunReady)> {
+        Self::said(topology, host, report, |ready, kept| kept.is_none_or(|kept| kept.at != ready.at))
+    }
+
+    /// The runs a `report` of machine `host` says got ready, by cell, each in a slot of this machine and as `wanted` has it, given what the
+    /// slot keeps.
+    fn said(
+        topology: &mut Topology,
+        host: &str,
+        report: &Value,
+        wanted: impl Fn(&RunReady, Option<RunReady>) -> bool,
+    ) -> Vec<(String, RunReady)> {
         let host = HostIds::canonical(host);
         AssemblyRuns::nodes(report)
             .into_iter()
@@ -75,10 +86,16 @@ impl RunMeasure {
                 let ready = node.get("ready").and_then(RunReady::read)?;
                 let slot = topology.find_slot(&cell)?;
                 let here = HostIds::canonical(&Coerce::stripped(slot.get("hostId"))) == host;
-                let new = Self::kept(slot).is_none_or(|kept| kept.at != ready.at);
-                (here && new).then_some((cell, ready))
+                (here && wanted(&ready, Self::kept(slot))).then_some((cell, ready))
             })
             .collect()
+    }
+
+    /// Whether `ready` is the measurement `kept` said again with the cards that one named none of: `nvidia-smi` had left the run's process
+    /// out at its first answer, and a later look of its scout named it (#772).
+    fn names_its_cards(ready: &RunReady, kept: Option<RunReady>) -> bool {
+        let named = |run: &RunReady| run.vram_mib.as_ref().is_some_and(|cards| !cards.is_empty());
+        kept.is_some_and(|kept| kept.at == ready.at && !named(&kept)) && named(ready)
     }
 
     /// The print of what a run of the slot as it stands weighs by: the one a run's measurement or peak is kept with.
@@ -126,10 +143,16 @@ impl RunMeasure {
     }
 
     /// Keeps, in the slots of machine `host`, the measurement each node of its `report` says of its run: a run measured for the first
-    /// time here (`fresh`) is kept with the print of its slot as it stands; one kept already (the same moment) is left as it was. A node of
-    /// a cell that is no slot of this machine keeps nothing, as a run of it is no run of an assembly here.
+    /// time here (`fresh`) is kept with the print of its slot as it stands; one kept already (the same moment) is left as it was, but for
+    /// the cards it named none of (`names_its_cards`). A node of a cell that is no slot of this machine keeps nothing, as a run of it is no
+    /// run of an assembly here.
     pub fn follow(topology: &mut Topology, fields: &AssemblyFields, host: &str, report: &Value) {
         let host = HostIds::canonical(host);
+        for (cell, ready) in Self::said(topology, &host, report, Self::names_its_cards) {
+            if let Some(record) = topology.find_slot(&cell).and_then(|slot| slot.get_mut(Self::FIELD)) {
+                Coerce::extend(record, &ready.json());
+            }
+        }
         for (cell, ready) in Self::fresh(topology, &host, report) {
             let Some(slot) = topology.find_slot(&cell) else {
                 continue;
@@ -338,6 +361,49 @@ mod tests {
         let broken = json!({"at": 1_050, "healthSeconds": 3.5, "vramMiB": [{"card": 0}], "ramMiB": 1});
         FleetReads::of(&app).record(&report("c3f9a02b1", Some(broken)), false).unwrap();
         assert_eq!(said(&app, "c3f9a02b1")["at"], json!(1_040), "negative: a measurement that does not read is no measurement");
+    }
+
+    /// Issue #772 (Н046): the measurement of a run that named no card is said again with its cards, once its scout saw them. Kept as it was said first, it made a
+    /// model that holds a whole card one that needs none.
+    #[test]
+    fn a_measurement_said_again_with_its_cards_is_completed_and_not_made_anew() {
+        let folder = TestFolder::new("measure-completed");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000));
+        let kept = |cell: &str| app.admin.change(|doc| Topology::of(doc).slot(cell)["lastRun"].clone());
+        let cards = json!([{"card": 1, "mib": 32_412}]);
+        for (cell, first) in [("c3f9a02b1", json!([])), ("c3f9a02b2", Value::Null)] {
+            ServerCells::of(&app).fixture_slot("box", cell, Some(&json!({"MODEL_FILE": "m.gguf"})), None, None).unwrap();
+            let tell = |at: i64, vram: &Value| {
+                let ready = json!({"at": at, "healthSeconds": 42.6, "vramMiB": vram, "ramMiB": 2_048});
+                FleetReads::of(&app).record(&report(cell, Some(ready)), false).unwrap();
+            };
+            tell(1_040, &first);
+            let was = kept(cell);
+            tell(1_040, &first);
+            assert_eq!(kept(cell), was, "{first}: negative: the same word changes nothing");
+            tell(1_040, &cards);
+            let mut whole = was.clone();
+            Coerce::put(&mut whole, "vramMiB", cards.clone());
+            assert_eq!(kept(cell), whole, "{first}: the cards, and all the rest as it was");
+            tell(1_040, &json!([{"card": 0, "mib": 1}]));
+            tell(1_040, &first);
+            assert_eq!(kept(cell), whole, "{first}: negative: cards once named are the measurement");
+        }
+        // Settings changed since the run make it the measurement of the assembly as it was, whenever its cards are named.
+        let ready = |vram: Value| json!({"at": 1_200, "healthSeconds": 42.6, "vramMiB": vram, "ramMiB": 2_048});
+        FleetReads::of(&app).record(&report("c3f9a02b1", Some(ready(json!([])))), false).unwrap();
+        app.admin.saving(|doc| {
+            let mut topology = Topology::of(doc);
+            let slot = topology.find_slot("c3f9a02b1").unwrap();
+            Coerce::put(slot, "config", json!({"MODEL_FILE": "m.gguf", "CTX_SIZE": "8192"}));
+        });
+        FleetReads::of(&app).record(&report("c3f9a02b1", Some(ready(cards.clone()))), false).unwrap();
+        let word = said(&app, "c3f9a02b1");
+        assert_eq!(
+            (&word["state"], &word["vramMiB"]),
+            (&json!("stale"), &cards),
+            "negative: it is not the run of the settings after it"
+        );
     }
 
     #[test]

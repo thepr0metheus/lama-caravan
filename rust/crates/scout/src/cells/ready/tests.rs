@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::cells::CellsParts;
+use crate::cells::peak::PeakWatch;
 use crate::commands::{Commands, NoAnswer, Ran};
 use crate::config::ScoutConfig;
 use crate::http_client::HttpClient;
@@ -71,6 +72,9 @@ impl Commands for Tools {
             ["ps", "-A", "-o", "pid=,ppid=,rss=,comm="] => {
                 ran(run.map_or_else(String::new, |pid| format!("{pid} 1 20480 sleep\n")))
             }
+            ["ps", "-p", asked, "-o", "command="] if run.is_some_and(|pid| pid.to_string() == *asked) => {
+                ran("sleep 30\n".to_string())
+            }
             ["nvidia-smi", ..] if self.no_cards.load(Ordering::SeqCst) => Err(NoAnswer::NotFound),
             ["nvidia-smi", query, ..] if query.starts_with("--query-compute-apps") => {
                 let used = self.used_mib.load(Ordering::SeqCst);
@@ -95,6 +99,8 @@ type Happening = Option<Box<dyn Fn() + Send>>;
 pub(crate) struct ReadyRig {
     pub(crate) folder: TestFolder,
     pub(crate) cells: Arc<Cells>,
+    /// The cells of the scouts before this one (`next_scout`), the first of them first.
+    before: Vec<Arc<Cells>>,
     pub(crate) clock: Arc<HandClock>,
     pub(crate) tools: Arc<Tools>,
     ready: Arc<AtomicBool>,
@@ -116,17 +122,23 @@ impl ReadyRig {
                 happens();
             }
             if says.load(Ordering::SeqCst) {
-                StandIn::answer("200 OK", b"{\"status\": \"ok\"}")
+                StandIn::answer("200 OK", b"{\"status\": \"ok\", \"total_slots\": 4}")
             } else {
                 StandIn::answer("503 Service Unavailable", b"{\"error\": \"Loading model\"}")
             }
         });
         let said = json!({"modelsBasePath": folder.path.join("cache")});
         std::fs::write(folder.path.join("config.json"), said.to_string()).unwrap();
-        let config = Arc::new(ScoutConfig::load(&folder.path.join("config.json")).unwrap());
         let tools = Arc::new(Tools::default());
         tools.used_mib.store(31_000, Ordering::SeqCst);
         let clock = HandClock::at(1_000);
+        let cells = Self::cells_in(&folder, &tools, &clock);
+        Self { folder, cells, before: Vec::new(), clock, tools, ready, at_metrics, server }
+    }
+
+    /// The cells of a scout that starts on this machine: what the one before it wrote down, and no run held yet.
+    fn cells_in(folder: &TestFolder, tools: &Arc<Tools>, clock: &Arc<HandClock>) -> Arc<Cells> {
+        let config = Arc::new(ScoutConfig::load(&folder.path.join("config.json")).unwrap());
         let (commands, clocks): (Arc<dyn Commands>, Arc<dyn Clock>) = (tools.clone(), clock.clone());
         let paths = ScoutPaths {
             root: folder.path.clone(),
@@ -151,7 +163,14 @@ impl ReadyRig {
         });
         // The kernel's groups of the test's own, where a test lays the scope of its run (`PeakWatch` reads `memory.peak` there).
         cells.processes = cells.processes.clone().groups_under(folder.path.join("cgroup"));
-        Self { folder, cells: Arc::new(cells), clock, tools, ready, at_metrics, server }
+        Arc::new(cells)
+    }
+
+    /// The scout starts again, and the run goes on: the next one finds it by its record, as a scout that updated itself does.
+    fn next_scout(&mut self) {
+        let next = Self::cells_in(&self.folder, &self.tools, &self.clock);
+        next.adopt_survivors();
+        self.before.push(std::mem::replace(&mut self.cells, next));
     }
 
     /// The server's port: the one the start leases.
@@ -187,7 +206,10 @@ impl ReadyRig {
     }
 
     pub(crate) fn stop(&self) {
-        self.cells.table.at(CELL).process.stop();
+        // The scout that launched the run first: until its parent has waited for it, a process that ended is one that runs to the others.
+        for cells in self.before.iter().chain([&self.cells]) {
+            cells.table.at(CELL).process.stop();
+        }
     }
 }
 
@@ -248,7 +270,7 @@ fn a_run_this_scout_did_not_launch_is_not_measured() {
     let mut survivor = std::process::Command::new("sleep").arg("30").spawn().unwrap();
     let found = i64::from(survivor.id());
     assert_ne!(found, pid);
-    cell.process.adopt(found, serde_json::Map::new(), None, 900, launch);
+    cell.process.adopt(found, serde_json::Map::new(), None, 900, launch, None);
     *rig.tools.run.lock().unwrap() = Some(found);
     rig.ready.store(true, Ordering::SeqCst);
     watch.tick();
@@ -263,6 +285,117 @@ fn a_run_this_scout_did_not_launch_is_not_measured() {
     drop(survivor.kill());
     drop(survivor.wait());
     cell.process.stop();
+}
+
+/// Issue #772 (Н006, Н055): a scout that updated itself or fell in the minutes of a load came back and said the run was up. It got requests it
+/// refused, and what its load took nobody measured.
+#[test]
+fn a_run_taken_over_as_it_loads_goes_on_loading_and_is_measured() {
+    let mut rig = ReadyRig::new("taken-over");
+    let pid = rig.started();
+    let said = |rig: &ReadyRig| {
+        let view = rig.view();
+        (view["running"].clone(), view["phase"].clone(), view.get("loading").cloned())
+    };
+    rig.clock.pass(10);
+    rig.next_scout();
+    assert_eq!(rig.cells.table.at(CELL).process.own_run(), Some((pid, 1_000.0)), "the same run, launched when it was");
+    assert_eq!(said(&rig), (json!(true), json!("running"), Some(json!(true))), "it loads");
+    assert!(rig.cells.table.coming(CELL), "and the memory it promised is still to be taken");
+    let record = rig.cells.records.get(CELL);
+    assert_eq!(CellRecords::unanswered(&record, pid + 1), None, "negative: the word is of this process and of no other");
+    rig.next_scout();
+    assert_eq!(said(&rig).2, Some(json!(true)), "one more restart in the same load changes nothing");
+    rig.clock.pass(32);
+    rig.ready.store(true, Ordering::SeqCst);
+    ReadyWatch::new(Arc::clone(&rig.cells)).tick();
+    assert_eq!(
+        rig.view()["ready"],
+        json!({"at": 1_042, "healthSeconds": 42.0, "vramMiB": [{"card": 1, "mib": 31_000}], "ramMiB": 20}),
+        "its whole load, from its launch by the first scout"
+    );
+    rig.next_scout();
+    assert_eq!(said(&rig), (json!(true), json!("running"), None), "negative: it answered, and no scout after that waits for it");
+    rig.stop();
+}
+
+/// The other half of it: a run that got ready while no scout looked is up. A record of a scout that kept no such word says nothing of a load.
+#[test]
+fn a_run_that_answered_unseen_or_whose_record_says_nothing_is_up_and_not_measured() {
+    for answered in [true, false] {
+        let mut rig = ReadyRig::new(&format!("unseen-{answered}"));
+        let pid = rig.started();
+        rig.clock.pass(10);
+        if answered {
+            rig.ready.store(true, Ordering::SeqCst);
+        } else {
+            rig.cells.records.answered(CELL, pid);
+        }
+        rig.next_scout();
+        let view = rig.view();
+        assert_eq!((&view["running"], view.get("loading")), (&json!(true), None), "answered: {answered}");
+        assert_eq!(CellRecords::unanswered(&rig.cells.records.get(CELL), pid), None, "answered: {answered}: nobody waits for it");
+        rig.ready.store(true, Ordering::SeqCst);
+        ReadyWatch::new(Arc::clone(&rig.cells)).tick();
+        assert_eq!(rig.view().get("ready"), None, "answered: {answered}: negative: how long it took nobody saw");
+        rig.stop();
+    }
+}
+
+/// Issue #772 (Н013): a server that loads answers nothing about itself, and that silence was kept for half a minute. A model of four places was given its
+/// requests one by one all that time.
+#[test]
+fn how_many_requests_it_takes_at_once_is_known_as_soon_as_it_is_ready() {
+    let rig = ReadyRig::new("places");
+    let watch = ReadyWatch::new(Arc::clone(&rig.cells));
+    rig.started();
+    let places = || rig.cells.probe.slots_total(rig.port());
+    assert_eq!(places(), None, "it loads, and says nothing of itself");
+    rig.ready.store(true, Ordering::SeqCst);
+    assert_eq!(places(), None, "negative: what was heard is kept while nothing is known to have changed");
+    watch.tick();
+    assert_eq!(places(), Some(4), "the clock stands still, and it is asked again");
+    rig.stop();
+}
+
+/// Issue #772 (Н046): `nvidia-smi` left the run out of its list at its first answer, or did not answer. «Holds no card» was its measurement until its next
+/// start, and its group put it beside a model that had the whole card.
+#[test]
+fn a_measurement_that_named_no_card_is_completed_by_the_first_look_that_names_one() {
+    for unread in [false, true] {
+        let rig = ReadyRig::new(&format!("completed-{unread}"));
+        let (ready, peak) = (ReadyWatch::new(Arc::clone(&rig.cells)), PeakWatch::new(Arc::clone(&rig.cells)));
+        let holds = |mib: i64| rig.tools.used_mib.store(mib, Ordering::SeqCst);
+        let look = || {
+            rig.clock.pass(PeakWatch::EVERY.as_secs());
+            peak.tick();
+            rig.view()["ready"]["vramMiB"].clone()
+        };
+        rig.started();
+        holds(0);
+        rig.tools.no_cards.store(unread, Ordering::SeqCst);
+        rig.clock.pass(42);
+        rig.ready.store(true, Ordering::SeqCst);
+        ready.tick();
+        let first = if unread { Value::Null } else { json!([]) };
+        assert_eq!(rig.view()["ready"]["vramMiB"], first, "unread: {unread}");
+        assert_eq!(look(), first, "unread: {unread}: negative: a run no look names on a card is one that needs none");
+        rig.tools.no_cards.store(false, Ordering::SeqCst);
+        holds(31_000);
+        look();
+        assert_eq!(
+            rig.view()["ready"],
+            json!({"at": 1_042, "healthSeconds": 42.0, "vramMiB": [{"card": 1, "mib": 31_000}], "ramMiB": 20}),
+            "unread: {unread}: the same measurement, its card named"
+        );
+        holds(32_000);
+        assert_eq!(
+            look(),
+            json!([{"card": 1, "mib": 31_000}]),
+            "unread: {unread}: negative: a card once named stays as it was measured"
+        );
+        rig.stop();
+    }
 }
 
 /// Issue #751: the board drew a model green from the moment it had a process, minutes before it could answer. The word stands beside

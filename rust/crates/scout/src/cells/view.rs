@@ -124,7 +124,10 @@ impl Cells {
                 status.insert("startedAt".to_string(), startup.get("startedAt").cloned().unwrap_or(Value::Null));
             }
             Some("error") => {
-                let error = if Coerce::truthy(startup.get("error")) {
+                let fell = crash.as_ref().filter(|crash| crash.get("startFailed").is_some());
+                let error = if fell.is_some() {
+                    Some(json!(Self::crash_reason(&status, fell)))
+                } else if Coerce::truthy(startup.get("error")) {
                     startup.get("error").cloned()
                 } else {
                     status.get("lastError").cloned()
@@ -140,18 +143,23 @@ impl Cells {
         status
     }
 
-    /// The card's words for a crash: what the cell died of, and why the watchdog stopped trying, where it did: the controller refused it, or
-    /// it fell too often.
+    /// The card's words for a crash: what the cell died of, why the watchdog's last start of it made no process, where it made none (#772), and
+    /// why the watchdog stopped trying, where it did: the controller refused it, or it fell too often.
     fn crash_reason(status: &Map<String, Value>, crash: Option<&Value>) -> String {
         let reason =
             if Coerce::truthy(status.get("lastError")) { Coerce::text(status.get("lastError")) } else { ProcessEnd::how(status) };
-        let Some(crash) = crash.filter(|crash| Coerce::truthy(crash.get("gaveUp"))) else {
+        let failed = crash.and_then(|crash| crash.get("startFailed")).map(|said| Coerce::text(Some(said)));
+        // A note that says neither of these is of the fall before, for up to two seconds: the watchdog has not counted this one yet.
+        let Some(crash) = crash.filter(|crash| Coerce::truthy(crash.get("gaveUp")) || failed.is_some()) else {
             return reason;
         };
         let count = Coerce::text(crash.get("count"));
         let why = if Coerce::truthy(crash.get("reason")) { Coerce::text(crash.get("reason")) } else { reason };
         if let Some(refused) = crash.get("refused") {
             format!("{why} — not restarting it: {}", Coerce::text(refused.get("error")))
+        } else if let Some(failed) = failed {
+            let over = if Coerce::truthy(crash.get("gaveUp")) { "not restarting it, " } else { "" };
+            format!("{why} — {over}its last start failed: {failed}")
         } else if Coerce::truthy(crash.get("neverReady")) {
             format!("never ready in {count} starts — not restarting it: {why}")
         } else {
@@ -305,7 +313,7 @@ Rss:                4096 kB
         let cell = rig.cells.table.at(CELL);
         let mut config = Map::new();
         config.insert("modelPath".to_string(), json!(models.join("Qwen4-00001-of-00002.gguf").display().to_string()));
-        cell.process.adopt(pid, config, None, 900, None);
+        cell.process.adopt(pid, config, None, 900, None, None);
         let view = rig.cells.view(&cell);
         drop(run.kill());
         drop(run.wait());
@@ -331,7 +339,7 @@ Rss:                4096 kB
         let rig = TestCells::of(&folder, "http://127.0.0.1:9");
         let mut run = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         let cell = rig.cells.table.at(CELL);
-        cell.process.adopt(i64::from(run.id()), Map::new(), None, 900, None);
+        cell.process.adopt(i64::from(run.id()), Map::new(), None, 900, None, None);
         let view = rig.cells.view(&cell);
         drop(run.kill());
         drop(run.wait());

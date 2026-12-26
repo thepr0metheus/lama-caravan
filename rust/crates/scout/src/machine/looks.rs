@@ -1,7 +1,9 @@
 //! How long an answer about the machine is kept: for a while, and about the cards only as long as the cells' runs stand as they were when it
 //! was asked (issue #751).
 
-use serde_json::Value;
+use rules::Coerce;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 /// An answer kept for a while, and when it was asked: 0 for never.
 #[derive(Debug, Default)]
@@ -68,4 +70,33 @@ pub struct CardsLook {
     pub error: String,
     /// When they were asked, by this machine's clock: a run that was ready by then holds what they say.
     pub at: f64,
+}
+
+impl CardsLook {
+    /// The look at `at`, its two answers put together as of one moment. The processes were asked first: memory one of them gave back before the cards were asked is free of the
+    /// card and still said to be held, and a second model was put into room counted twice (#772). It is taken as held: the next look, five seconds later at most, says it free.
+    pub fn of(apps: Option<Vec<Value>>, mut cards: Vec<Value>, error: String, at: f64) -> Self {
+        // One figure of a process on a card: `nvidia-smi` may name it twice, by its two kinds of work.
+        let mut held: BTreeMap<(String, i64), i64> = BTreeMap::new();
+        for app in apps.iter().flatten() {
+            if let (Some(pid), Some(mib)) = (app.get("pid").and_then(Value::as_i64), app.get("usedMiB").and_then(Value::as_i64)) {
+                let one = held.entry((Coerce::text(app.get("gpuUuid")), pid)).or_default();
+                *one = mib.max(*one);
+            }
+        }
+        for card in &mut cards {
+            let uuid = Coerce::text(card.get("uuid"));
+            let by_processes: i64 = held.iter().filter(|((on, _), _)| *on == uuid).map(|(_, mib)| mib).sum();
+            let figure = |key: &str| card.get(key).and_then(Coerce::int);
+            let (Some(used), Some(free)) = (figure("memoryUsedMiB"), figure("memoryFreeMiB")) else {
+                continue;
+            };
+            let twice = by_processes - used;
+            if twice > 0 {
+                Coerce::put(card, "memoryUsedMiB", json!(by_processes.to_string()));
+                Coerce::put(card, "memoryFreeMiB", json!((free - twice).max(0).to_string()));
+            }
+        }
+        Self { apps, cards, error, at }
+    }
 }

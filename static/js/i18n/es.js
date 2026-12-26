@@ -1608,6 +1608,7 @@ export default {
   audioWindowChipTitle: "Duración máxima de audio para la que se entrenó el modelo; lo más largo se corta en los silencios y se vuelve a unir.",
   cellCrashedChip: "{count}×",
   cellCrashedTip: "Este ensamblaje falló {count} vez(es) desde que se inició manualmente por última vez. Última vez a las {at}: {reason}",
+  cellStartFailed: "El siguiente arranque falló: {error}",
   cellSourceStaleChip: "desactualizado",
   cellSourceStaleTip: "El proceso en ejecución es más antiguo que el servidor de ensamblaje que entrega el controlador. El archivo que está junto a él ya está actualizado: reinicia el ensamblaje para que lo tome.",
   runnerCustomMinus: "− solo se conoce el comando y la ruta health: sin análisis del modelo, estimación de memoria ni presets.",

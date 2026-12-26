@@ -59,7 +59,7 @@ pub struct Report {
 
 impl Report {
     /// The version this scout reports: the floor a controller checks what it can ask against. It stands still, a release is named by its commit.
-    pub const VERSION: &'static str = "2.85.0";
+    pub const VERSION: &'static str = "2.86.0";
     const DEFAULT_PORT: i64 = 8092;
 
     /// How hot each part of the machine is (2.68.0, #340): every sensor that reads, each part once; `[]` where none reads, and then
@@ -374,6 +374,31 @@ mod tests {
         }
     }
 
+    /// Issue #772 (Н092): memory given back while the look is made was said free of the card and held by its process at once, and a second model was put into
+    /// room counted twice.
+    #[test]
+    fn memory_given_back_while_the_cards_are_asked_is_never_said_to_be_free_and_held() {
+        for (at, said) in [("apps", (25_607, 7_000)), ("cards", (16_455, 16_152)), ("links", (16_455, 16_152))] {
+            let rig = ReadyRig::new(&format!("gives-back-at-{at}"));
+            rig.tools.used_mib.store(16_152, Ordering::SeqCst);
+            rig.started();
+            *rig.tools.at_smi.lock().unwrap() = Some(Box::new(move |tools, asked| {
+                if asked == at {
+                    tools.used_mib.store(7_000, Ordering::SeqCst);
+                }
+            }));
+            assert_eq!(card_of(&rig), said, "given back as the {at} are asked");
+            assert_eq!(
+                rig.cells.machine.gpus()[0]["memoryFreeMiB"],
+                "24276",
+                "at {at}: negative: the other card's figures are its own"
+            );
+            rig.clock.pass(5);
+            assert_eq!(card_of(&rig), (25_607, 7_000), "at {at}: the next look says it whole");
+            rig.stop();
+        }
+    }
+
     /// `nvidia-smi` answers one of the two questions and not the other: what it answered stays, and the other is said as ever. The cards say why, in its
     /// words; of the processes the report has none, and the watch over the peaks hears that nobody read them (#712).
     #[test]
@@ -433,6 +458,6 @@ mod tests {
         let body = Report::heartbeat_body(state.as_object().unwrap(), "8092");
         assert_eq!(body.get("installedEngines"), Some(&json!([])));
         assert!(body.get("engineInstall").is_none() && body.get("engineTrial").is_none(), "neither job: {body}");
-        assert_eq!(Report::VERSION, "2.85.0", "the scout that hands no request to a copy that loads while another answers");
+        assert_eq!(Report::VERSION, "2.86.0", "the scout that keeps a loading run through a restart");
     }
 }

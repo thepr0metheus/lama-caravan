@@ -1608,6 +1608,7 @@ export default {
   audioWindowChipTitle: "该模型训练时支持的最长音频——更长的录音会在静音处切分后再拼接。",
   cellCrashedChip: "{count}×",
   cellCrashedTip: "自上次手动启动以来，此组装已崩溃 {count} 次。最近一次在 {at}：{reason}",
+  cellStartFailed: "之后的启动失败：{error}",
   cellSourceStaleChip: "旧版服务",
   cellSourceStaleTip: "正在运行的进程比控制器分发的组装服务程序旧。旁边的文件已是最新——重启该组装即可生效。",
   runnerCustomMinus: "− 系统只知道命令和 health 路径——无模型分析、显存估算或预设。",

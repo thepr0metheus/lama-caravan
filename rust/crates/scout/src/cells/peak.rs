@@ -69,6 +69,15 @@ impl PeakWatch {
                 ));
             }
             facts.peak = figures.is_read().then_some(PeakNote { pid, figures });
+            // Only a look of now completes the measurement: the peak of the looks before it is of a run that was still loading.
+            if sample.cards.is_some()
+                && let Some(ready) = facts.cards_named_since()
+            {
+                Log::line(&format!(
+                    "[ready] {id}: its cards were not named at its first answer, and are now: {}",
+                    ready.figures.json()
+                ));
+            }
         }
     }
 

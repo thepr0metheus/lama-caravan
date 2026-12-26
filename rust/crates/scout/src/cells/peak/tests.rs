@@ -146,7 +146,7 @@ fn a_run_this_scout_did_not_launch_is_watched_too() {
     let mut survivor = std::process::Command::new("sleep").arg("30").spawn().unwrap();
     let found = i64::from(survivor.id());
     assert_ne!(found, pid);
-    cell.process.adopt(found, serde_json::Map::new(), None, 900, launch);
+    cell.process.adopt(found, serde_json::Map::new(), None, 900, launch, None);
     *rig.tools.run.lock().unwrap() = Some(found);
     let scope = lay_scope(&rig, found);
     kernel_says(&scope, 44_000);

@@ -20,11 +20,14 @@ pub struct CrashNote {
     pub count: i64,
     /// When the last one was.
     pub at: String,
-    /// Why, in the log's words.
+    /// Why it fell, in the log's words: until it falls again, whatever comes of the starts after it.
     pub reason: String,
     /// Why nobody but a person or a request starts it again, as the controller refused the watchdog: `{error, key, params}`. Never in place
     /// of `reason`: a card another assembly has now is not what this one died of (#755).
     pub refused: Option<Value>,
+    /// Why the watchdog's last start of it made no process, "" where it made one. Never in place of `reason` either: memory its machine has no
+    /// more is not what it died of (#772).
+    pub start_failed: String,
     /// The log's last lines.
     pub tail: String,
     /// When the restarts were.
@@ -88,6 +91,9 @@ impl CrashNote {
         }
         if let Some(refused) = &self.refused {
             out.insert("refused".to_string(), refused.clone());
+        }
+        if !self.start_failed.is_empty() {
+            out.insert("startFailed".to_string(), json!(self.start_failed));
         }
         Some(Value::Object(out))
     }
@@ -205,7 +211,7 @@ impl Watchdog {
         // absent-ok: a system that cannot place the moment has no time to show.
         note.at = LocalTime::of(now as i64).map_or_else(String::new, |moment| moment.iso_with_zone());
         let how = ProcessEnd::how(status);
-        note.reason = ProcessEnd::reason(status);
+        (note.reason, note.start_failed) = (ProcessEnd::reason(status), String::new());
         // A run that listened got ready, and the starts before it were not "never ready"; one that was watched and never listened was a start that did not take. A run nobody could watch changes nothing.
         let listened = cell.facts().listened.take();
         note.unheard = listened != Some(true);
@@ -232,7 +238,7 @@ impl Watchdog {
         if startup.get("phase").and_then(Value::as_str) != Some("error") {
             return;
         }
-        note.reason = Coerce::first_letters(&Coerce::text(startup.get("error")), ProcessEnd::REASON_LETTERS).to_string();
+        note.start_failed = Coerce::first_letters(&Coerce::text(startup.get("error")), ProcessEnd::REASON_LETTERS).to_string();
         note.unready += 1;
         note.failed_in_row += 1;
         Self::schedule(id, &mut note, now);
@@ -242,6 +248,11 @@ impl Watchdog {
     }
 
     fn schedule(id: &str, note: &mut CrashNote, now: f64) {
+        let why = if note.start_failed.is_empty() {
+            note.reason.clone()
+        } else {
+            format!("{}; its start failed: {}", note.reason, note.start_failed)
+        };
         note.restarts.retain(|at| now - *at < Self::WINDOW_SEC as f64);
         let recent = note.restarts.len();
         // A start that takes minutes to die never fills the window: Strata's load ends in a kill after 4 to 8 minutes, and the cell was restarted without end (2026-10-18). Starts that all died before the
@@ -253,23 +264,19 @@ impl Watchdog {
             note.due = None;
             note.retry = None;
             if note.never_ready {
-                Log::line(&format!(
-                    "[watchdog] {id} never got ready in {} starts — not restarting it: {}",
-                    note.count, note.reason
-                ));
+                Log::line(&format!("[watchdog] {id} never got ready in {} starts — not restarting it: {why}", note.count));
             } else {
                 Log::line(&format!(
-                    "[watchdog] {id} crashed {} times in {} minutes — not restarting it: {}",
+                    "[watchdog] {id} crashed {} times in {} minutes — not restarting it: {why}",
                     recent + 1,
-                    Self::WINDOW_SEC / 60,
-                    note.reason
+                    Self::WINDOW_SEC / 60
                 ));
             }
         } else {
             note.due = Some(now + Self::RESTART_SEC);
             // The operator's own start was the first; every one the watchdog brings adds one, a start that came to no process too.
             note.retry = Some(note.retry.unwrap_or(note.count) + 1);
-            Log::line(&format!("[watchdog] {id} crashed ({}) — restarting in {} s", note.reason, Self::RESTART_SEC));
+            Log::line(&format!("[watchdog] {id} crashed ({why}) — restarting in {} s", Self::RESTART_SEC));
         }
     }
 
@@ -302,7 +309,11 @@ impl Watchdog {
                 said
             }
             _ => match self.cells.turn(cell) {
-                Ok(_turn) => cell.process.relaunch(self.cells.promises_of_others(id)),
+                Ok(_turn) => {
+                    let said = cell.process.relaunch(self.cells.promises_of_others(id));
+                    self.cells.records.relaunched(cell);
+                    said
+                }
                 Err(busy) => busy,
             },
         }
@@ -340,7 +351,7 @@ impl Watchdog {
         }
         cell.facts().listened = None;
         note.restarts.push(now);
-        note.due = None;
+        (note.due, note.start_failed) = (None, String::new());
         if result.get("ok") == Some(&Value::Bool(true)) {
             Log::line(&format!("[watchdog] {id} restarted (pid {})", Coerce::text(result.get("pid"))));
         } else if result.get("refused") == Some(&Value::Bool(true)) {
@@ -354,7 +365,7 @@ impl Watchdog {
             } else {
                 "the restart failed".to_string()
             };
-            note.reason = Coerce::first_letters(&said, ProcessEnd::REASON_LETTERS).to_string();
+            note.start_failed = Coerce::first_letters(&said, ProcessEnd::REASON_LETTERS).to_string();
             note.failed_in_row += 1;
             Self::schedule(id, &mut note, now);
         }

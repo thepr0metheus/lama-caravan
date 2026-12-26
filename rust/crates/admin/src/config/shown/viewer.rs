@@ -140,7 +140,7 @@ impl ViewerSight {
             ("oauthConfig", _) => Self::hidden(said),
             // The words of an engine, as its log and its machine pass them on.
             (_, "commandHistory" | "lastError" | "startingTail")
-            | ("crash", "reason" | "tail")
+            | ("crash", "reason" | "tail" | "startFailed")
             | ("status" | "run" | "waits" | "history" | "startRefusal" | "refused" | "why", "error")
             // An installation ends in the words of the programs it ran, the addresses they went to among them.
             | ("installed" | "installedEngines", "error")

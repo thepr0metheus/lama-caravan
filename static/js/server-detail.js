@@ -3,7 +3,7 @@ import { CELL_DETAILS } from "./cell-details-control.js";
 import { CellError } from "./cell-error.js";
 import { CellMemory } from "./cell-memory.js";
 import { CellNote, NOTE_DRAFTS } from "./cell-note.js";
-import { errorWords, t } from "./i18n.js";
+import { t } from "./i18n.js";
 import { IsolatedWords } from "./isolated-words.js";
 import { MACHINE_BUILD } from "./machine-build.js";
 import { MachineBuildsList } from "./machine-builds-list.js";
@@ -70,10 +70,10 @@ export class ServerDetail {
     return [words, ...cards, service && `<bdi class="nsd-service">${escapeHtml(service)}</bdi>`, fell].filter(Boolean).join(" ");
   }
 
-  /** Why it fell, in the words every place says it in (cell-error.js), why the machine may not bring it back (#755), and what the machine itself said. */
-  static fellHtml({ lastError, crash }) {
-    const { friendly, raw } = CellError.classify(lastError, crash?.tail);
-    return `<p class="nsd-fell"><b>${escapeHtml(friendly)}</b>${crash?.refused ? `<span>${escapeHtml(errorWords(crash.refused))}</span>` : ""}`
+  /** Why it fell and why it is still down, in the words every place says them in (cell-error.js), and what the machine itself said. */
+  static fellHtml(server) {
+    const { friendly, raw } = CellError.fell(server), down = CellError.stillDown(server.crash);
+    return `<p class="nsd-fell"><b>${escapeHtml(friendly)}</b>${down ? `<span>${escapeHtml(down)}</span>` : ""}`
       + `${raw ? `<code dir="ltr">${escapeHtml(raw)}</code>` : ""}</p>`;
   }
 

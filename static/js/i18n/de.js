@@ -1608,6 +1608,7 @@ export default {
   audioWindowChipTitle: "Längste Audiodauer, auf die dieses Modell trainiert wurde — längere Aufnahmen werden an Sprechpausen geteilt und wieder zusammengefügt.",
   cellCrashedChip: "{count}×",
   cellCrashedTip: "Diese Zusammenstellung ist {count}-mal abgestürzt, seit sie zuletzt manuell gestartet wurde. Zuletzt am {at}: {reason}",
+  cellStartFailed: "Der nächste Start ist fehlgeschlagen: {error}",
   cellSourceStaleChip: "veraltet",
   cellSourceStaleTip: "Der laufende Prozess ist älter als der Zusammenstellungs-Server, den der Controller ausliefert. Die Datei daneben ist bereits aktuell — starte die Zusammenstellung neu, um sie zu übernehmen.",
   runnerCustomMinus: "− nur Befehl und Health-Pfad bekannt — keine Modellanalyse, Speicherschätzung oder Presets.",

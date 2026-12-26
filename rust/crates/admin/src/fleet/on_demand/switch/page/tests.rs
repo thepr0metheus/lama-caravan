@@ -131,11 +131,13 @@ impl Machine {
 struct MachineHands<'page>(&'page Page);
 
 impl CardHands for MachineHands<'_> {
-    fn stop(&self, cell: &str) -> Result<(), rules::AppError> {
-        self.0.stand.hands.stop(cell)?;
-        self.0.machine.nodes.lock().unwrap().retain(|node| node["id"] != cell);
-        self.0.heard();
-        Ok(())
+    fn stop(&self, host: &str, cell: &str) -> StopAsked {
+        let stop = self.0.stand.hands.stop(host, cell);
+        if stop.end(0.0).is_some_and(|(said, _)| said.is_ok()) {
+            self.0.machine.nodes.lock().unwrap().retain(|node| node["id"] != cell);
+            self.0.heard();
+        }
+        stop
     }
     fn start(&self, cell: &str) -> Result<(), rules::AppError> {
         self.0.stand.hands.start(cell)

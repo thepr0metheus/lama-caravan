@@ -453,7 +453,7 @@ fn a_failed_group_start_cannot_remove_another_assembly_s_copy() {
 
     let other = rig.cells.table.at(other_id);
     let pid = i64::from(std::process::id());
-    other.process.adopt(pid, json!({"modelPath": copy}).as_object().unwrap().clone(), None, 0, None);
+    other.process.adopt(pid, json!({"modelPath": copy}).as_object().unwrap().clone(), None, 0, None, None);
     assert_eq!(shelf.let_go(other_id), Some(true));
     assert!(matches!(launch.after_corruption(&fetched, &error, &log), Some(None)));
     assert!(rig.cells.table.startup(CELL)["error"].as_str().unwrap().contains("assembly c22102 is using this copy"));

@@ -103,7 +103,7 @@ What happens to one `POST /v1/chat/completions` arriving on the entry:
    headers **immediately**. Then `Admission::wait`:
    - **Capacity.** The queue is partitioned per model: `MachineOutput::group` is `host:port/model` for a
      model of a machine's entry (the port is its scout's) and `host:port` for an engine; a cell is reached through its machine's
-     model since 2026-11-07. `MachinePlaces::of` says how many
+     model since 2026-11-07. `MachinePlaces::awaited` says how many
      requests it takes at once (`places.rs`), the policy's `maxSlots` being the fallback. A request is admitted when
      it is first in its line **and** fewer than that many places are taken (`Seat::try_take`). A place is an object,
      `Slot`: it goes back when it is dropped, on any way out of a request, a thread's panic included.
@@ -328,6 +328,8 @@ entry (`"host:port/model"`, the scout's port), matching the `upstream` field sta
 `GET /v1/models/<name>` for `caravan.slots`, each kept 5 s, with 800 ms of patience on a request's way and last-known-good
 semantics (a flapping probe never clobbers a discovered count back to "auto"). An engine next to the cells (an output of
 kind `engine`: Ollama, LM Studio) has no `/slots` — it is not asked, and its queue group takes the policy's slot count.
+A request that waits takes the last known count on each turn (`MachinePlaces::awaited`). If none is known it asks again after 1 s.
+Once the model answers its health check the scout also forgets any empty count from the load (#772).
 `PlacesWatch` asks every output that can be called and does not stand still, every 10 s on a thread of its own, with
 3 s of patience, so that the board can say an idle model's places: an idle model's strip said "0 of ?" (the owner,
 2026-10-26). The numbers go to the state file as `slotTotals`; the board finds a model's by its output's `slotGroup`
@@ -676,7 +678,7 @@ without one — by hand, or by a controller of before — it binds the port itse
 Many proxies may take from one socket, so `serve` waits for a connection 200 ms at a time and takes it without
 waiting (another may have taken it first), and starts a thread for each. `Drain` says when to leave: the
 controller's SIGTERM, which `main` holds back in every thread for one that waits for it (`leave_when_told`), or a
-parent other than the process named by `CARAVAN_PROXY_KEEPER`, looked at every 2 s. Then this process takes no new
+parent other than the process named by `CARAVAN_PROXY_KEEPER`, looked at every 250 ms (#772). Then this process takes no new
 connection, lets its hold of the socket go — the controller's stays open for the next proxy — and answers what it
 has to the last byte, for two hours at the most ([operations.md](operations.md#deploy)). Started by hand, with no
 keeper named, it has nobody to lose. The controller moves or closes the entry by replacing this process. The

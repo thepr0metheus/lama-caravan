@@ -12,7 +12,6 @@ use super::OnDemandGroups;
 use super::admission::GroupRules;
 use super::hands::ScoutHands;
 use crate::fleet::engine_moves::{EngineMoves, PersonsWord};
-use crate::fleet::start::ScoutStart;
 use plumbing::log::Log;
 use rules::{AppError, CellId, Coerce};
 use serde_json::{Value, json};
@@ -41,37 +40,33 @@ impl OnDemandGroups<'_> {
     /// group would stay off once it stopped; refused whole where the machine does not stop it; and after the stop only where something
     /// came onto the card since, the words saying the stop that was made.
     pub(super) fn stop_and_switch_on(&self, id: &str, cell: &str) -> Result<Value, AppError> {
-        // A request that would take the same assembly into a group waits: it is not taken in while its stop is under way.
-        let _membership = self.app.on_demand.membership();
-        EngineMoves::of(self.app).reserved(id)?;
-        let (host, holds) = self.app.admin.read(|doc| {
-            let rules = GroupRules::of(self.app, doc);
-            let group = rules.kept.group(id)?;
-            let holds = rules.holders(&group).iter().any(|holder| holder.cell == cell);
-            if !group.on {
-                rules.cards_clear_but(&group, holds.then_some(cell))?;
-            }
-            Ok::<_, AppError>((group.host, holds))
-        })?;
+        // A request that would take the same assembly into a group waits for its turn: it is not taken in while its stop is under way. The lock of the
+        // groups is let go of meanwhile (issue #772): a machine has 40 s to answer a stop, and the other groups wait for no machine.
+        let _turn = self.app.on_demand.turns.take(&[cell.to_string(), id.to_string()]);
+        let (host, holds) = self.may_clear(id, cell)?;
         let stopped = if holds {
             self.stop_holder(id, &host, cell)?
         } else {
             json!({"sent": false, "why": format!("{cell} holds no card of the on-demand group {id}: nothing was stopped")})
         };
+        let stays_off = |mut refused: AppError| {
+            if holds {
+                refused.message = format!("{cell} stopped on {host}, and the group stays off: {}", refused.message);
+            }
+            refused
+        };
+        let _membership = self.app.on_demand.membership();
+        let available = EngineMoves::of(self.app).reserved(id);
         let (group, switched) = self.app.admin.saving(|doc| {
             // The operator's own stop of it, as the board's is: it was made, whatever becomes of the switch.
             if holds {
                 EngineMoves::heard(doc, &[cell.to_string()], PersonsWord::Stop);
             }
+            available.map_err(stays_off)?;
             let rules = GroupRules::of(self.app, &*doc);
             let mut group = rules.kept.group(id)?;
             if !group.on {
-                rules.cards_clear_but(&group, holds.then_some(cell)).map_err(|mut refused| {
-                    if holds {
-                        refused.message = format!("{cell} stopped on {host}, and the group stays off: {}", refused.message);
-                    }
-                    refused
-                })?;
+                rules.cards_clear_but(&group, holds.then_some(cell)).map_err(stays_off)?;
             }
             let switched = !group.on;
             group.on = true;
@@ -89,12 +84,26 @@ impl OnDemandGroups<'_> {
         Ok(answer)
     }
 
+    /// The machine of the group `id`, and whether the assembly `cell` holds a card of it. Refused where the group would stay off once `cell` stopped.
+    fn may_clear(&self, id: &str, cell: &str) -> Result<(String, bool), AppError> {
+        let _membership = self.app.on_demand.membership();
+        EngineMoves::of(self.app).reserved(id)?;
+        self.app.admin.read(|doc| {
+            let rules = GroupRules::of(self.app, doc);
+            let group = rules.kept.group(id)?;
+            let holds = rules.holders(&group).iter().any(|holder| holder.cell == cell);
+            if !group.on {
+                rules.cards_clear_but(&group, holds.then_some(cell))?;
+            }
+            Ok((group.host, holds))
+        })
+    }
+
     /// The stop of `cell`, which holds the card of the group `id`, asked of its machine `host`: `{sent: true, hostId, ok: true}`, or the
     /// refusal of the whole request in the machine's words — the group is left as it was.
     fn stop_holder(&self, id: &str, host: &str, cell: &str) -> Result<Value, AppError> {
-        let words = match ScoutStart::of(self.app).stop(&json!({"hostId": host, "cellId": cell})) {
-            Ok(said) if Coerce::truthy(said.get("ok")) => return Ok(json!({"sent": true, "hostId": host, "ok": true})),
-            Ok(said) => ScoutHands::refusal(&said),
+        let words = match (ScoutHands { app: self.app }).stop_on(host, cell) {
+            Ok(()) => return Ok(json!({"sent": true, "hostId": host, "ok": true})),
             Err(error) if crate::fleet::scout::ScoutCall::wrong_machine(&error) => return Err(error),
             Err(error) => error.message,
         };

@@ -174,6 +174,10 @@ impl<'app> TopologyServer<'app> {
         if let Some(refused) = note.get("refused").filter(|said| said.is_object()) {
             Coerce::put(&mut out, "refused", refused.clone());
         }
+        // Why the last start its machine made of it came to no process (#772): no cause of the fall either.
+        if let Some(failed) = note.get("startFailed").and_then(Value::as_str).filter(|said| !said.is_empty()) {
+            Coerce::put(&mut out, "startFailed", json!(Coerce::first_letters(failed, 300)));
+        }
         // What the scout's watchdog owes this cell: which start it is bringing (issue #162). The board cannot count these itself — the scout
         // brings a cell back while nobody is looking — and a row without them draws a cell that is on its way back as a dead end with a
         // «Start» on it. Said by the key being here: no `retryTry` is no start owed.

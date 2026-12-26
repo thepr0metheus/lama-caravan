@@ -600,7 +600,10 @@ def a_killed_controller_takes_its_proxy_along(raw, program, proxy_program, check
         check.that(until(lambda: listening(port)), f"the proxy does not listen on the entry's port {port}")
         caravan.process.kill()
         caravan.process.wait(5)
+        killed = time.time()
         check.that(until(lambda: not listening(port), 8), "the proxy of a killed controller holds the entry's port")
+        # The next controller's proxy waits for this port (issue #772): a look every 250 ms, and a loaded machine gets the rest of the second.
+        check.that(time.time() - killed < 1.2, f"it held the port for {time.time() - killed:.1f} s")
         said = raw / "data" / "logs" / "rust-proxy.log"
         check.that(until(lambda: "this version ends" in said.read_text(errors="replace"), 8), "the proxy of a killed controller did not end")
         check.that("the controller that keeps it is gone" in said.read_text(errors="replace"), "the proxy does not say why it left")

@@ -5529,6 +5529,20 @@ PINS += [
      "упавшая сборка говорит в «Состоянии», отчего она упала: причину словами читателя (их даёт CellError, и строку лога, которая называет её точнее, он читает тоже), и слова самой машины "
      "без разметки. Группа не дала машине поднять модель — сказано и это; отказ без ключа — словами контроллера. Причины в логе нет — так и сказано. "
      "negative: стоит, работает, запускают, удаляют — о прошлом падении ни слова"),
+    # Issue #772 (Н050): why the start after a fall made no process stood in the place of what the assembly died of, and the cause was nowhere on the page.
+    ("a_start_that_failed_after_a_fall_is_said_beside_its_cause",
+     _DETAIL + ' const died = "illegal instruction", why = "no such file <m>", crash = { count: 1, at: "T1", reason: died, tail: "L1", startFailed: why };'
+     ' const row = mk({ phase: "error", lastError: `${died} — its last start failed: ${why}`, crash }), words = (html) => norm(html).replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim(); board([row]);'
+     ' const lone = (one) => (/<span class="mbadge mbadge-crashed" title="([^"]*)"/.exec(m.nodeServerCardHtml(node, mk({ phase: "error", lastError: died, crash: { ...crash, ...one } }))) || [])[1]?.split("\\n\\n").slice(1);'
+     ' const { CellError } = await import(pathToFileURL(process.env.JS_ROOT + "/cell-error.js").href), refused = { error: "no place for it" };',
+     '[words(ServerDetail.rows("c22001")[0].html), lone({}), lone({ startFailed: undefined }), lone({ refused }), norm(drawDetails(node, row)).split('
+     + json.dumps(_en("cellStartFailed").replace("{error}", "no such file &lt;m&gt;")) + ').length - 1,'
+     ' CellError.fell(row).friendly, CellError.fell({ ...row, crash: { ...crash, reason: "" } }).friendly]',
+     json.dumps([
+         " ".join([_en("pathPhaseError"), _en("llamaErrGeneric"), _en("cellStartFailed").replace("{error}", "no such file &lt;m&gt;"), "illegal instruction"]),
+         [_en("cellStartFailed").replace("{error}", "no such file &lt;m&gt;"), "L1"], ["L1"], ["no place for it", "L1"], 2, _en("llamaErrGeneric"), _en("llamaErrNotFound")]),
+     "issue #772: сборка упала, а следующий её пуск не создал процесса. Причина падения названа по ней самой, причина неудачного пуска стоит рядом: в «Состоянии», в подсказке чипа падений и в журнале. "
+     "negative: следующий пуск удался — о нём ни слова; группа отказала — сказан отказ группы; причины падения машина не назвала — разбирается то, что она сказала"),
     # Issue #764: the board draws a card anew when its fingerprint moves. A word of a failure the fingerprint does not know stays the last one's on the page.
     ("a_failure_and_its_fingerprint_move_together",
      _DETAIL + ' const { CellError } = await import(pathToFileURL(process.env.JS_ROOT + "/cell-error.js").href);'
@@ -5536,11 +5550,11 @@ PINS += [
      ' const both = (was, now) => { const a = mk({ model: "", ...was }), b = mk({ model: "", ...was, ...now }); return [says(a) !== says(b), CellError.fingerprint(a) !== CellError.fingerprint(b)]; };'
      ' const crash = { count: 1, at: "T1", reason: "r1", tail: "l1", kind: "gpu-oom" }, fell = { phase: "error", lastError: "out of memory", crash }, fallen = (over) => both(fell, { crash: { ...crash, ...over } });'
      ' const raised = { phase: "warming", crash: { ...crash, retryTry: 2 }, status: { phase: "warming", lastError: { detail: "d1", tail: "t1" } } }, before = (over) => both(raised, { status: { phase: "warming", lastError: { ...raised.status.lastError, ...over } } });'
-     ' globalThis.__both = { why: both(fell, { lastError: "died of SIGSEGV" }), count: fallen({ count: 2 }), at: fallen({ at: "T2" }), reason: fallen({ reason: "r2" }), tail: fallen({ tail: "l2" }), refused: fallen({ refused: { error: "no place" } }),'
+     ' globalThis.__both = { why: both(fell, { lastError: "died of SIGSEGV" }), count: fallen({ count: 2 }), at: fallen({ at: "T2" }), reason: fallen({ reason: "r2" }), tail: fallen({ tail: "l2" }), refused: fallen({ refused: { error: "no place" } }), startFailed: fallen({ startFailed: "no memory" }),'
      ' retry: fallen({ retryTry: 2 }), attempt: both(raised, { crash: { ...crash, retryTry: 3 } }), detail: before({ detail: "out of memory" }), lines: before({ tail: "t2" }), broken: both({ phase: "broken", status: { phase: "broken", error: "e1" } }, { status: { phase: "broken", error: "e2" } }),'
      ' runs: both({ phase: "running", crash }, { crash: null }), kind: fallen({ kind: "gpu-hang" }), gaveUp: fallen({ gaveUp: true }), inRow: fallen({ failedInRow: 4 }), note: both({ ...raised, phase: "starting" }, { status: { ...raised.status, progressNote: "loading 7 of 9" } }), same: fallen({}) };',
      '__both',
-     json.dumps({**{name: [True, True] for name in ("why", "count", "at", "reason", "tail", "refused", "retry", "attempt", "detail", "lines", "broken", "runs")},
+     json.dumps({**{name: [True, True] for name in ("why", "count", "at", "reason", "tail", "refused", "startFailed", "retry", "attempt", "detail", "lines", "broken", "runs")},
                  **{name: [False, False] for name in ("kind", "gaveUp", "inRow")}, "note": [True, False], "same": [False, False]}),
      "issue #764: каждое слово о сбое, которое видно в карточке, в строке, на шаге «Питание», в журнале и в «Подробностях сборки», двигает отпечаток доски: причина, её время, счёт, строки лога, отказ "
      "поднимать дальше, номер следующей попытки, чем кончилась прежняя, слова сломанной сборки, удачный запуск. negative: чего страница не говорит, отпечаток не двигает. Ход запуска меняется "

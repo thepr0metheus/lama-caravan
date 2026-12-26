@@ -3,6 +3,7 @@
 //! in the test's hand. Each rule of the swap is held here with the step that breaks it.
 
 use super::*;
+use crate::fleet::on_demand::stopping::StopAsked;
 use crate::fleet::on_demand::{OnDemandGroups, Readiness};
 use crate::fleet::reports::FleetReads;
 use crate::fleet::server_cells::ServerCells;
@@ -24,6 +25,7 @@ struct Asked {
     refusal: Mutex<Option<rules::AppError>>,
     starts: Mutex<VecDeque<Result<(), String>>>,
     stops: Mutex<VecDeque<Result<(), String>>>,
+    delayed: Mutex<Option<StopAsked>>,
     ready: Mutex<Option<Readiness>>,
     /// The cells whose last start was refused: their machine names no run of theirs, unless the test says another word (`ready`).
     refused: Mutex<BTreeSet<String>>,
@@ -36,9 +38,12 @@ struct Asked {
 struct TestHands(Arc<Asked>);
 
 impl CardHands for TestHands {
-    fn stop(&self, cell: &str) -> Result<(), rules::AppError> {
+    fn stop(&self, _host: &str, cell: &str) -> StopAsked {
         self.0.done.lock().unwrap().push(format!("stop {cell}"));
-        self.0.stops.lock().unwrap().pop_front().unwrap_or(Ok(())).map_err(rules::AppError::new)
+        if let Some(stop) = self.0.delayed.lock().unwrap().take() {
+            return stop;
+        }
+        StopAsked::over(self.0.stops.lock().unwrap().pop_front().unwrap_or(Ok(())).map_err(rules::AppError::new))
     }
 
     fn start(&self, cell: &str) -> Result<(), rules::AppError> {
@@ -2287,6 +2292,8 @@ fn train_repeat_pair_rechecks_new_occupants_before_the_next_tick() {
 #[path = "transfer/tests.rs"]
 mod transfers;
 
+#[path = "delayed/tests.rs"]
+mod delayed;
 #[path = "leaving/tests.rs"]
 mod leaving;
 #[path = "page/tests.rs"]

@@ -2,6 +2,7 @@
 //! start one, ask whether it is ready, and write the marks to the proxy. A parameter of the switch, so that its steps are tested with
 //! hands of the test's own and no machine (`switch_tests.rs`); the switch on a running controller has the scout's (`ScoutHands`).
 
+use super::stopping::StopAsked;
 use crate::app::App;
 use crate::fleet::cell_ops::CellOps;
 use crate::fleet::cell_talk::CellTalk;
@@ -9,6 +10,7 @@ use crate::fleet::machine_models::MachineModels;
 use crate::fleet::reports::FleetReads;
 use crate::fleet::scout::{ScoutCall, UnderWay};
 use crate::fleet::server_cells::AssemblyRuns;
+use crate::fleet::start::ScoutStart;
 use crate::topology::RouterOutputs;
 use rules::{AppError, Coerce};
 use serde_json::{Value, json};
@@ -38,8 +40,8 @@ pub enum Readiness {
 
 /// The switch's hands.
 pub trait CardHands: Send + Sync {
-    /// Stops the assembly `cell`; the machine's words where it did not.
-    fn stop(&self, cell: &str) -> Result<(), AppError>;
+    /// Asks machine `host` to stop the assembly `cell`: what became of it is read off the answer, at this pass or at a later one.
+    fn stop(&self, host: &str, cell: &str) -> StopAsked;
     /// Starts the assembly `cell`; the machine's words where it refused.
     fn start(&self, cell: &str) -> Result<(), AppError>;
     /// What machine `host` says now of the start of `cell`.
@@ -71,7 +73,7 @@ impl ScoutHands<'_> {
         let crash = |key: &str| node.get("crash").and_then(|crash| crash.get(key));
         let words = AssemblyRuns::why_failed(node);
         if AssemblyRuns::falls(node) >= Self::FALLS {
-            // The words of the last fall: the start after it says none of its own.
+            // Only the fall. A retry that made no process has its own words in crash.startFailed (#772).
             let fell = Coerce::stripped(crash("reason"));
             return Some(Readiness::FellAgain(said(if fell.is_empty() { words } else { fell })));
         }
@@ -99,10 +101,17 @@ impl ScoutHands<'_> {
     }
 
     /// The words of an action the machine refused: its own, else the answer whole.
-    pub(super) fn refusal(said: &Value) -> String {
+    fn refusal(said: &Value) -> String {
         let error = said.get("result").and_then(|result| result.get("error")).filter(|error| Coerce::truthy(Some(*error)));
         let short = said.get("short").filter(|short| Coerce::truthy(Some(*short)));
         error.or(short).map_or_else(|| said.to_string(), |words| Coerce::str_of(Some(words)))
+    }
+
+    /// Stops `cell` on machine `host`, the one its caller read under its lock: a move of the assembly a moment later sends no stop after it. Waits for the
+    /// machine, up to 40 s.
+    pub(super) fn stop_on(&self, host: &str, cell: &str) -> Result<(), AppError> {
+        let said = ScoutStart::of(self.app).stop(&json!({"hostId": host, "cellId": cell}))?;
+        if Coerce::truthy(said.get("ok")) { Ok(()) } else { Err(AppError::new(Self::refusal(&said))) }
     }
 
     /// The full refusal for a caller that can display a translated reason.
@@ -118,8 +127,9 @@ impl ScoutHands<'_> {
 }
 
 impl CardHands for ScoutHands<'_> {
-    fn stop(&self, cell: &str) -> Result<(), AppError> {
-        self.act(cell, "stop")
+    fn stop(&self, host: &str, cell: &str) -> StopAsked {
+        let (host, cell) = (host.to_string(), cell.to_string());
+        StopAsked::on_its_way(self.app, move |app| ScoutHands { app }.stop_on(&host, &cell))
     }
 
     fn start(&self, cell: &str) -> Result<(), AppError> {
@@ -255,6 +265,12 @@ mod tests {
                 (of_node(&dead), 503, Readiness::NotYet),
                 (with(&dead, json!({"count": 1, "failedInRow": 1, "retryTry": 2, "reason": reason})), 503, Readiness::NotYet),
                 (with(&third, json!({"count": 1, "failedInRow": 1, "retryTry": 2, "reason": reason})), 503, Readiness::NotYet),
+                // A failed retry is not the cause of the fall (#772).
+                (
+                    with(&dead, json!({"count": 1, "failedInRow": 2, "reason": reason, "startFailed": "no file"})),
+                    503,
+                    again.clone(),
+                ),
                 (with(&dead, json!({"count": 2, "failedInRow": 2, "retryTry": 3, "reason": reason})), 503, again.clone()),
                 (with(&third, json!({"count": 2, "failedInRow": 2, "retryTry": 3, "reason": reason})), 503, again.clone()),
                 (with(&dead, json!({"count": 9, "failedInRow": 1, "retryTry": 10, "reason": reason})), 503, Readiness::NotYet),

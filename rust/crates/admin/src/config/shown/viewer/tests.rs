@@ -178,7 +178,7 @@ fn a_value_is_told_where_no_command_of_its_alias_gives_a_secret() {
 fn an_engine_s_words_are_marked_and_what_the_board_counts_by_stays() {
     let row = json!({
         "phase": "error", "lastError": "fake", "startingTail": "fake", "commandHistory": [{"command": "fake", "env": "", "ts": 100}],
-        "crash": {"count": 3, "at": "t", "kind": "memory", "reason": "fake", "tail": "fake", "refused": {"error": "fake", "key": "k", "params": {"cell": "c1", "error": "fake"}}},
+        "crash": {"count": 3, "at": "t", "kind": "memory", "reason": "fake", "tail": "fake", "startFailed": "fake", "refused": {"error": "fake", "key": "k", "params": {"cell": "c1", "error": "fake"}}},
         "status": {"phase": "starting", "progressNote": "n", "lastError": {"detail": "fake", "tail": ""}},
         "startRefusal": {"error": "fake", "key": "bvNotNumber", "params": {"value": "fake", "alias": "u-ctx"}, "at": 5},
         "ownLine": {"refusal": null}, "loadFailures": [{"file": "a.gguf", "error": "missing tensor", "line": "fake"}],
@@ -188,7 +188,7 @@ fn an_engine_s_words_are_marked_and_what_the_board_counts_by_stays() {
         sight().seen(&json!({"cells": {"box": [row]}}))["cells"]["box"][0],
         json!({
             "phase": "error", "lastError": "‹hidden›", "startingTail": "‹hidden›", "commandHistory": [{"command": "‹hidden›", "env": "", "ts": 100}],
-            "crash": {"count": 3, "at": "t", "kind": "memory", "reason": "‹hidden›", "tail": "‹hidden›",
+            "crash": {"count": 3, "at": "t", "kind": "memory", "reason": "‹hidden›", "tail": "‹hidden›", "startFailed": "‹hidden›",
                       "refused": {"error": "‹hidden›", "key": "k", "params": {"cell": "c1", "error": "‹hidden›"}}},
             "status": {"phase": "starting", "progressNote": "n", "lastError": {"detail": "‹hidden›", "tail": ""}},
             "startRefusal": {"error": "‹hidden›", "key": "bvNotNumber", "params": {"value": "‹hidden›", "alias": "u-ctx"}, "at": 5},

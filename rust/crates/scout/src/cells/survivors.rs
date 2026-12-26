@@ -119,9 +119,23 @@ impl Cells {
         Log::line(&format!("[llama-node] {id} ended while no scout watched it — it stands failed: {reason}"));
     }
 
+    /// When the run of `pid` was launched, where it still loads: the scout before this one left it unheard (`CellRecords::unanswered`), and it
+    /// does not answer its health now either. One that answers got ready while no scout looked: what that took nobody saw.
+    fn still_loading(&self, id: &str, pid: i64, record: &Map<String, Value>) -> Option<f64> {
+        let launched = CellRecords::unanswered(record, pid)?;
+        let path = CellRecords::health_path(record.get("healthPath"));
+        if CellRecords::port_of(record).is_some_and(|port| self.healthy(port, Duration::from_secs(1), 1, &path)) {
+            self.records.answered(id, pid);
+            return None;
+        }
+        Some(launched)
+    }
+
     /// Holds a process this scout started and had lost track of as the cell `id`, on the port its record says, or its mark when the record says none: the start-up adoption, the reconcile pass and
-    /// a start that finds its cell already running all end here.
+    /// a start that finds its cell already running all end here. A run taken over while it loads goes on loading here, and is measured at its first answer (#772): drawn as one that was up, it would get
+    /// requests it refuses.
     pub fn take_over(&self, id: &str, pid: i64, record: &Map<String, Value>) {
+        let launched = self.still_loading(id, pid, record);
         let cell = self.table.at(id);
         self.table.hold(&cell, CellRecords::port_of(record).or_else(|| self.processes.port_said(pid)));
         let log = Coerce::truthy(record.get("log")).then(|| PathBuf::from(Coerce::text(record.get("log"))));
@@ -147,7 +161,7 @@ impl Cells {
         let config = record.get("cfg").and_then(Value::as_object).cloned().unwrap_or_default();
         // absent-ok: `int(... or 0)`: a record of no start time is said started now by `adopt`.
         let started = Coerce::int_or_zero(record.get("startedAt")).unwrap_or(0);
-        cell.process.adopt(pid, config, log, started, launch);
+        cell.process.adopt(pid, config, log, started, launch, launched);
         {
             let mut facts = cell.facts();
             facts.cache_models = Coerce::truthy(record.get("cacheModels"));
@@ -155,7 +169,8 @@ impl Cells {
             facts.ram_sizing = sizing;
         }
         self.table.say(id, &json!({"phase": "running", "error": ""}));
-        Log::line(&format!("[llama-node] adopted running cell {id} on {} (pid {pid})", cell.called()));
+        let load = if launched.is_some() { ", still loading" } else { "" };
+        Log::line(&format!("[llama-node] adopted running cell {id} on {} (pid {pid}{load})", cell.called()));
     }
 
     /// The process a scout started for the cell `id` that no cell of this scout holds: found by its mark, listening or still loading. 0 when there is none, or when this scout's own cell of that name is held.

@@ -133,26 +133,30 @@ fn a_run_stopped_as_it_loads_is_said_to_load_until_it_is_gone() {
     }
 }
 
-/// One held again after a restart of the scout may have answered for days: it is said to load neither before its stop nor in it.
+/// One held again after a restart of the scout may have answered for days: it is said to load neither before its stop nor in it. One taken over while it
+/// loads (#772) is said to load in both.
 #[test]
-fn a_run_held_again_is_not_said_to_load_as_it_is_stopped() {
-    let rig = TurnRig::new("stopped-held-again");
-    let mut run = std::process::Command::new("sh").arg("-c").arg(rig.slow_to_leave()).spawn().unwrap();
-    let cell = rig.cells().table.at(CELL);
-    cell.process.adopt(i64::from(run.id()), serde_json::Map::new(), None, 900, None);
-    rig.comes("hears");
-    let up = (json!(true), None, false);
-    let before = said(&rig, &cell);
-    std::thread::scope(|scope| {
-        let stopping = scope.spawn(|| rig.cells().stop(Some(CELL)));
-        rig.comes("heard");
-        let taken_down = said(&rig, &cell);
-        rig.let_go();
-        // Its parent is this test: until it is waited for, the stop sees a process still.
-        run.wait().unwrap();
-        assert_eq!((before, taken_down), (up.clone(), up));
-        assert_eq!(stopping.join().unwrap()["ok"], true);
-    });
+fn a_run_held_again_is_said_to_load_as_it_is_stopped_only_if_it_does() {
+    for launched in [None, Some(900.0)] {
+        let rig = TurnRig::new(&format!("stopped-held-again-{}", launched.is_some()));
+        let mut run = std::process::Command::new("sh").arg("-c").arg(rig.slow_to_leave()).spawn().unwrap();
+        let cell = rig.cells().table.at(CELL);
+        cell.process.adopt(i64::from(run.id()), serde_json::Map::new(), None, 900, None, launched);
+        rig.comes("hears");
+        let up = (json!(true), launched.map(|_| json!(true)), false);
+        let before = said(&rig, &cell);
+        std::thread::scope(|scope| {
+            let stopping = scope.spawn(|| rig.cells().stop(Some(CELL)));
+            rig.comes("heard");
+            let taken_down = said(&rig, &cell);
+            rig.let_go();
+            // Its parent is this test: until it is waited for, the stop sees a process still.
+            run.wait().unwrap();
+            assert_eq!((before, taken_down), (up.clone(), up), "launched: {launched:?}");
+            assert_eq!(stopping.join().unwrap()["ok"], true);
+        });
+        assert_eq!(said(&rig, &cell), (json!(false), None, false), "launched: {launched:?}: it is gone");
+    }
 }
 
 /// What the machine says of the run of `cell`: whether it runs, whether it loads, and whether it says when it got ready.

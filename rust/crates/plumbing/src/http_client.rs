@@ -201,6 +201,20 @@ impl HttpClient {
         Ok(HttpAsked { stream: self.sent(method, url, fields, body, &turns)?, method: method.to_string() })
     }
 
+    /// A JSON answer to a GET of one that may think it over: `timeout` holds for the connection, as in `ask`, and `patience` for the answer.
+    /// Nobody there is known at once, and somebody busy is heard out (issue #772).
+    pub fn json_patiently(
+        &self,
+        url: &str,
+        fields: &[(&str, String)],
+        timeout: Duration,
+        patience: Duration,
+    ) -> Result<Value, HttpError> {
+        let asked = self.send("GET", url, fields, &[], timeout)?;
+        asked.stream.set_read_timeout(Some(patience))?;
+        Self::refused_from(asked.answer()?, 400)?.json()
+    }
+
     /// A GET whose asker may change their mind while it waits: it ends at the first look that says not to go on, with the answer half way or
     /// not begun, and as `ask` does otherwise. A name's look-up is the one wait it cannot break off.
     pub fn get_in_turns<'a>(

@@ -700,6 +700,11 @@ mod tests {
         let note = json!({"count": 1, "reason": "CUDA error: out of memory", "gaveUp": true, "refused": refused});
         let said = TopologyServer::crash_note(Some(&note)).unwrap();
         assert_eq!((&said["reason"], &said["refused"]), (&json!("CUDA error: out of memory"), &refused));
+        // Issue #772: so does why the start after the fall came to no process.
+        assert!(said.get("startFailed").is_none(), "negative: no start of it failed");
+        let note = json!({"count": 2, "reason": "CUDA error: out of memory", "startFailed": "no model file"});
+        let said = TopologyServer::crash_note(Some(&note)).unwrap();
+        assert_eq!((&said["reason"], &said["startFailed"]), (&json!("CUDA error: out of memory"), &json!("no model file")));
     }
 
     #[test]

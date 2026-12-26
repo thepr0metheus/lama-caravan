@@ -13,8 +13,8 @@ use std::time::Duration;
 struct Writing<'stand>(&'stand Stand);
 
 impl CardHands for Writing<'_> {
-    fn stop(&self, cell: &str) -> Result<(), rules::AppError> {
-        self.0.hands.stop(cell)
+    fn stop(&self, host: &str, cell: &str) -> StopAsked {
+        self.0.hands.stop(host, cell)
     }
     fn start(&self, cell: &str) -> Result<(), rules::AppError> {
         self.0.hands.start(cell)

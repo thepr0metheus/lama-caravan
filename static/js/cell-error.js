@@ -1,6 +1,6 @@
 import { CaravanIcon } from "./caravan-icons.js";
 import { HiddenWords } from "./hidden-words.js";
-import { t } from "./i18n.js";
+import { errorWords, t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
 
 /** What a failed or broken cell says: the words of a start's death (`classify`), the hover of the block and the blocks themselves. */
@@ -93,6 +93,22 @@ export class CellError {
     return { friendly: t("llamaErrGeneric"), hint: "", raw };
   }
 
+  /** What the cell died of, in the words of `classify`: of the cause alone. The scout writes behind it why it raises the cell no more, or why the start after
+   *  the fall made no process, and words of a cause read off either would name another one (#755, #772). */
+  static fell({ lastError, crash }) {
+    const cause = ((crash?.refused || crash?.startFailed) && crash.reason) || lastError;
+    const result = CellError.classify(cause, crash?.tail);
+    return result.hidden || crash?.startFailed || HiddenWords.is(lastError) ? result : { ...result, raw: lastError };
+  }
+
+  /** Why the cell is still down, beside what it died of: its group refused to raise it (#755), or the start after the fall made no process (#772). "" where
+   *  its machine said neither. */
+  static stillDown(crash) {
+    if (crash?.refused) return errorWords(crash.refused);
+    if (HiddenWords.is(crash?.startFailed)) return t("onlyAdminSees");
+    return crash?.startFailed ? t("cellStartFailed", { error: crash.startFailed }) : "";
+  }
+
   /** `lines` a process wrote, as this reader has them: themselves, or who sees them. */
   static lines(lines) { return HiddenWords.is(lines) ? t("onlyAdminSees") : String(lines || ""); }
 
@@ -106,11 +122,11 @@ export class CellError {
   }
 
   /** Every word the pages say of a failure of the cell `s`, as one key: what it died of and the last lines of that run, how many times it fell and when, why its machine
-   *  does not start it again and which start it owes, what the attempt before died of, a broken cell's own words. A page drawn once draws the cell anew when the key moves
+   *  does not start it again, why its last start made no process and which start it owes, what the attempt before died of, a broken cell's own words. A page drawn once draws the cell anew when the key moves
    *  (topology-render.js `topologyStructureParts`, issue #764), so a figure that moves with every reading of a machine has no place in it. */
   static fingerprint({ lastError, crash, status }) {
-    const { count, at, reason, tail, refused, retryTry } = crash || {};
-    return JSON.stringify([lastError || "", count, at, reason, tail, refused, retryTry, status?.lastError, status?.error]);
+    const { count, at, reason, tail, refused, startFailed, retryTry } = crash || {};
+    return JSON.stringify([lastError || "", count, at, reason, tail, refused, startFailed, retryTry, status?.lastError, status?.error]);
   }
 
   constructor(card) {
@@ -120,7 +136,7 @@ export class CellError {
     // (card-fold.js cellFailed) shows it FIRST in its window, over the card, and the card inside leaves it out. A broken
     // cell (a live process around a dead engine) says its own health body, whole — the card's status row cuts it at 140.
     const errorBlockHtml = isError ? (() => {
-      const err = CellError.classify(s.lastError, s.crash?.tail);
+      const err = CellError.fell(s);
       return `<div class="topology-remote-unreachable llama-err-block" title="${escapeHtml(CellError.blockTitle(s))}">
           <span class="llama-err-icon">${CaravanIcon.html("warn")}</span>
           <span class="llama-err-body">

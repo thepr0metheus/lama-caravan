@@ -264,19 +264,19 @@ impl<'app> OnDemandSwitch<'app> {
             self.evict(view, demand, swap, now);
         }
         let on = view.group.on;
-        let silent = on && view.silence.is_some();
+        let silent = view.silence.is_some();
         let cards: Vec<u32> = swap.lanes.keys().copied().collect();
         for card in cards {
             let ours = view.group.cards().contains(&card);
             match swap.lanes.entry(card).or_default().phase.clone() {
-                _ if silent => swap.unheard(card, now),
+                _ if silent && on => swap.unheard(card, now),
                 phase if on && !may && phase.asks() => {}
                 SwapPhase::Steady if on => {}
                 SwapPhase::Steady => self.off(view, swap, card, now),
                 SwapPhase::Draining { from, since, .. } if !on => Self::off_as_it_drains(view, swap, card, from, since),
                 // Another group may have planned a start while this lane was draining.
-                SwapPhase::Draining { .. } if beside.any() => {}
-                SwapPhase::Draining { .. } => self.draining(view, demand, swap, card, beside, now),
+                SwapPhase::Draining { .. } if beside.any() && !swap.stops_on(card) => {}
+                SwapPhase::Draining { .. } => self.draining(view, demand, swap, card, beside),
                 SwapPhase::Starting { to, asked: true, .. } if !on => {
                     Log::line(&format!("[on-demand] {}: switched off while {to} starts on GPU {card} — it stops", view.group.id));
                     let lane = swap.lanes.entry(card).or_default();
@@ -298,7 +298,9 @@ impl<'app> OnDemandSwitch<'app> {
                     swap.idle_refused.insert(to.clone());
                 }
                 SwapPhase::Starting { .. } => self.starting(view, swap, card, beside, now),
-                SwapPhase::Leaving { from, .. } if on && ours && !swap.idle_refused.contains(&from) => {
+                // A machine that is silent is asked nothing, whether the group is on or off (#772): its stop took 40 s of every minute.
+                SwapPhase::Leaving { .. } if silent => {}
+                SwapPhase::Leaving { from, .. } if on && ours && !swap.idle_refused.contains(&from) && !swap.stops_on(card) => {
                     Log::line(&format!("[on-demand] {}: switched on again — {from} keeps GPU {card}", view.group.id));
                     let lane = swap.lanes.entry(card).or_default();
                     lane.phase = SwapPhase::Steady;
@@ -315,9 +317,16 @@ impl<'app> OnDemandSwitch<'app> {
     /// The group switched off while `from` end their answers for another: they give the card to none, and leave one by one (`off`).
     fn off_as_it_drains(view: &GroupView, swap: &mut GroupSwap, card: u32, from: Vec<String>, since: f64) {
         Log::line(&format!("[on-demand] {}: switched off — {} gives GPU {card} to none", view.group.id, from.join(", ")));
-        let first = from.into_iter().next();
+        let lane = swap.lanes.entry(card).or_default();
+        // Finish the stop already sent. The others leave one by one, except those that have stopped.
+        let first = lane
+            .stopping
+            .as_ref()
+            .map(|stop| stop.cell.clone())
+            .or_else(|| from.into_iter().find(|cell| !lane.stopped.contains(cell)));
+        lane.stopped.clear();
         let leaving = first.map_or(SwapPhase::Steady, |from| SwapPhase::Leaving { from, since });
-        swap.lanes.entry(card).or_default().phase = leaving;
+        lane.phase = leaving;
     }
 
     /// What holds the group's cards apart from its own assemblies, said in the journal when it changes (issue #333).

@@ -74,34 +74,47 @@ pub enum SavedStart {
     NotKnown,
 }
 
+/// How long the controller is waited for.
+#[derive(Debug, Clone, Copy)]
+struct Waits {
+    /// Until it takes the question, and for its answer at the machine's boot. A start must not wait long for a controller that is not there:
+    /// the machine boots, or a cell is down.
+    taken: Duration,
+    /// For its answer about a cell that fell, once it took the question. It is there, and what it is busy with may be the change of models on
+    /// that very card: a stop takes up to 40 s. Its silence of 5 s was read as its absence, and the fallen model came up on a card another
+    /// one had by then: both ran out of its memory (#772).
+    after_fall: Duration,
+}
+
 /// The asking.
 pub struct SavedStarts {
     config: Arc<ScoutConfig>,
     http: Arc<HttpClient>,
     known: KnownCells,
+    waits: Waits,
 }
 
 impl SavedStarts {
-    /// A start must not wait long for a controller that is not there: the machine boots, or a cell is down.
-    const TIMEOUT: Duration = Duration::from_secs(5);
+    /// As long as the controller is waited for (`Waits`).
+    const WAITS: Waits = Waits { taken: Duration::from_secs(5), after_fall: Duration::from_secs(45) };
 
     /// The asking of this scout's controller.
     pub fn new(config: Arc<ScoutConfig>, http: Arc<HttpClient>, known: KnownCells) -> Self {
-        Self { config, http, known }
+        Self { config, http, known, waits: Self::WAITS }
     }
 
     /// What the controller says of the cell `id`, which its machine starts at its boot.
     pub fn of(&self, id: &str) -> SavedStart {
-        self.asked(id, "")
+        self.asked(id, "", self.waits.taken)
     }
 
     /// What it says of the cell `id`, which fell and which the watchdog would bring back: said to it, for a card of a group may be another
     /// assembly's by now, and a boot finds it empty (issue #755).
     pub fn after_fall(&self, id: &str) -> SavedStart {
-        self.asked(id, "&fell=1")
+        self.asked(id, "&fell=1", self.waits.after_fall)
     }
 
-    fn asked(&self, id: &str, why: &str) -> SavedStart {
+    fn asked(&self, id: &str, why: &str, patience: Duration) -> SavedStart {
         let controller = self.config.text("controllerUrl");
         let controller = controller.trim_end_matches('/');
         if controller.is_empty() {
@@ -117,7 +130,7 @@ impl SavedStarts {
         if !token.is_empty() {
             fields.push(("X-Caravan-Token", token));
         }
-        let Ok(said) = self.http.json("GET", &url, &fields, &[], Self::TIMEOUT) else {
+        let Ok(said) = self.http.json_patiently(&url, &fields, self.waits.taken, patience) else {
             return self.unheard(id);
         };
         if said.get("refused") == Some(&Value::Bool(true)) {
@@ -299,6 +312,31 @@ mod tests {
             let decided = nobody.unheard(id);
             assert_eq!(state.holds() - before, 1, "{id}, {what}: one hold of the state decides, and it decided {decided:?}");
         }
+    }
+
+    /// Issue #772 (Н065): the controller was busy with a stop on the group's card for up to 40 s, and the machine waited 5 s for its word on a
+    /// fallen model: unheard, the model came up on the card given to another one. A controller that took the question is heard out; one that
+    /// is not there is not waited for, and a machine that boots waits for neither.
+    #[test]
+    fn a_controller_busy_with_a_change_of_models_is_heard_out_after_a_fall() {
+        assert_eq!(SavedStarts::WAITS.taken, Duration::from_secs(5));
+        assert_eq!(SavedStarts::WAITS.after_fall, Duration::from_secs(45));
+        let folder = TestFolder::new("saved-busy");
+        let taken = "this card has another assembly";
+        let busy = StandIn::serving(move |_| {
+            std::thread::sleep(Duration::from_millis(600));
+            StandIn::answer("200 OK", json!({"ok": false, "refused": true, "error": taken}).to_string().as_bytes())
+        });
+        let waits = Waits { taken: Duration::from_millis(150), after_fall: Duration::from_secs(20) };
+        let asking = |controller: &str| SavedStarts { waits, ..asking(&folder, controller) };
+        assert_eq!(
+            asking(busy.address()).after_fall("c3f9a02b1"),
+            SavedStart::Refused(StartRefused::words(taken.to_string())),
+            "its word came late, and it is its word"
+        );
+        assert_eq!(asking(busy.address()).of("c3f9a02b1"), SavedStart::NotKnown, "negative: a boot does not wait for it");
+        let nobody = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap();
+        assert_eq!(asking(&format!("http://{nobody}")).after_fall("c3f9a02b1"), SavedStart::NotKnown, "negative: nobody there");
     }
 
     #[test]

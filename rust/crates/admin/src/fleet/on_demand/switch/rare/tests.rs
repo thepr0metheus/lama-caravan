@@ -244,8 +244,8 @@ fn a_mark_somebody_else_wrote_is_put_right() {
 fn a_write_that_comes_right_after_the_pass_s_own_is_put_right_too() {
     struct Overtaken<'app>(&'app App, Arc<Mutex<usize>>);
     impl CardHands for Overtaken<'_> {
-        fn stop(&self, _: &str) -> Result<(), rules::AppError> {
-            Ok(())
+        fn stop(&self, _: &str, _: &str) -> StopAsked {
+            StopAsked::over(Ok(()))
         }
         fn start(&self, _: &str) -> Result<(), rules::AppError> {
             Ok(())
@@ -275,6 +275,9 @@ fn a_run_that_loads_opens_once_it_is_ready() {
     let stand = Stand::measured_pair("loads-for-nobody", 1_000.0);
     for (up, ready, state) in [(5, None, rules::OnDemandState::Held), (9, Some(1), rules::OnDemandState::Open)] {
         stand.says(&[Run(NEXT, 71, up, ready)], 20_000, 0);
+        // Immediately after a controller restart there is no swap yet (#772).
+        stand.app.on_demand.swaps().clear();
+        assert_eq!(stand.mark(NEXT), state, "before the first pass, up for {up} s");
         stand.seconds(1, &[]);
         assert_eq!(stand.mark(NEXT), state, "up for {up} s");
     }

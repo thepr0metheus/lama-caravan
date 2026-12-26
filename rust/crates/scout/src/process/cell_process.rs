@@ -74,6 +74,7 @@ impl CellProcess {
     }
 
     /// Re-attaches to a server that survived a scout's restart: managed by pid, liveness by a signal of nothing, stop by SIGTERM and SIGKILL.
+    /// `launched_at`: when the scout before launched it, for a run that still loads (`Inner::launched_at`).
     pub fn adopt(
         &self,
         pid: i64,
@@ -81,6 +82,7 @@ impl CellProcess {
         log_path: Option<PathBuf>,
         started_at: i64,
         launch: Option<Value>,
+        launched_at: Option<f64>,
     ) -> Value {
         let now = self.now();
         let _one_change = self.one_change();
@@ -88,7 +90,7 @@ impl CellProcess {
         inner.held = Held::Adopted(pid);
         inner.config = config;
         inner.started_at = if started_at != 0 { started_at } else { now };
-        inner.launched_at = None;
+        inner.launched_at = launched_at;
         inner.last_error = String::new();
         inner.log_path = log_path;
         inner.exit_info = None;
@@ -308,36 +310,25 @@ impl CellProcess {
         inner.exit_info = None;
     }
 
-    /// The run this scout launched and that runs now: its process's pid and the moment of its launch (`Inner::launched_at`); none for a
-    /// process it adopted, one being stopped, and none at all.
+    /// The run that runs now and the moment of its launch, where this scout knows it (`Inner::launched_at`): of a run it launched, and of
+    /// one it took over still loading. None for a process it adopted with no word of its launch, one being stopped, and none at all.
     pub fn own_run(&self) -> Option<(i64, f64)> {
         let mut inner = self.inner();
         let launched = inner.launched_at?;
-        let Held::Child(child) = &mut inner.held else {
-            return None;
-        };
-        matches!(child.try_wait(), Ok(None)).then(|| (i64::from(child.id()), launched))
+        inner.held.runs().map(|pid| (pid, launched))
     }
 
-    /// The process of the run this scout launched, until it is gone: of one being stopped too (#755).
+    /// The process of such a run (`own_run`), until it is gone: of one being stopped too (#755).
     pub fn launched_pid(&self) -> Option<i64> {
         let mut inner = self.inner();
         inner.launched_at?;
-        match &mut inner.held {
-            Held::Child(child) => matches!(child.try_wait(), Ok(None)).then(|| i64::from(child.id())),
-            Held::Stopping(pid) => Some(*pid),
-            Held::Adopted(_) | Held::Nothing => None,
-        }
+        if let Held::Stopping(pid) = &inner.held { Some(*pid) } else { inner.held.runs() }
     }
 
     /// The process of the run that runs now, launched by this scout or held again after a restart; none for one being stopped, and
     /// none at all.
     pub fn running_pid(&self) -> Option<i64> {
-        match &mut self.inner().held {
-            Held::Child(child) => matches!(child.try_wait(), Ok(None)).then(|| i64::from(child.id())),
-            Held::Adopted(pid) => Signals::alive(*pid).then_some(*pid),
-            Held::Nothing | Held::Stopping(_) => None,
-        }
+        self.inner().held.runs()
     }
 
     /// The log this process writes: a log of nothing before its first start.

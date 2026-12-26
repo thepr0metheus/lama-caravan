@@ -16,7 +16,8 @@ pub struct Admission<'a> {
     record: &'a RequestRecord,
     output: &'a MachineOutput,
     leave: QueueLeave,
-    places: u32,
+    /// How many requests it takes at once while its server says no number.
+    unsaid: u32,
     client_timeout: i64,
 }
 
@@ -48,7 +49,7 @@ impl<'a> Admission<'a> {
             record,
             output,
             leave,
-            places: Self::places_of(proxy.places.of(output), policy),
+            unsaid: Self::places_of(None, policy),
             client_timeout: policy.queue.client_timeout(record.route.client_timeout_seconds).max(10),
         }
     }
@@ -106,11 +107,19 @@ impl<'a> Admission<'a> {
         })
     }
 
+    /// How many requests the model takes at once, as it is known now: read anew at each look, as the model may have been loading when the request
+    /// came. By the word of that moment, four requests to a model of four places went one by one (#772).
+    fn places(&self) -> u32 {
+        self.proxy.places.awaited(self.output).map_or(self.unsaid, |said| said.max(1))
+    }
+
     /// Waits until a place is taken: the place, and how long it took in milliseconds; or how the request ended meanwhile. `way_on` says
     /// whether the pool still has a row ready now, when the patience is over.
     pub fn wait(&self, client: &mut ClientSide, way_on: &dyn Fn() -> bool) -> Result<(Slot<'a>, i64), Ending> {
         let queue = &self.proxy.queue;
         let group = self.output.group();
+        // Asked as the request comes: the last number said may be of the run before.
+        self.proxy.places.of(self.output);
         let (started, entry) = {
             let started = self.proxy.clock.epoch();
             (started, self.entry(started))
@@ -155,7 +164,7 @@ impl<'a> Admission<'a> {
             }
             // A held request asks for no place at all: a place taken and given back would wake every other waiter, and they the next.
             let moving = turn.as_ref().is_some_and(|mark| mark.group == OnDemandMark::MOVE);
-            let slot = if held { None } else { seat.try_take(self.places) };
+            let slot = if held { None } else { seat.try_take(self.places()) };
             if let Some(slot) = slot {
                 self.proxy.board.update_active(&self.record.route.id, &self.record.id, json!({"slotAt": Self::thousandths(now)}));
                 self.note("admitted", Some(entry), json!({"queuedMs": elapsed_ms}));
@@ -464,6 +473,50 @@ mod tests {
         let over = json!({"group": "g1", "state": "failed", "why": "CUDA error: out of memory", "retryAt": 1_000});
         let Err(Ending::Blocked { wait: left, .. }) = wait("over", &over, None, 10.0).0 else { panic!("it was let in") };
         assert_eq!(left, None, "negative: that moment is over, and the group is about to say so");
+    }
+
+    /// Issue #772 (Н013): requests that came while the model loaded waited on by the one place the policy gives a model of no number, though it said
+    /// four by then.
+    #[test]
+    fn a_request_that_waits_takes_a_place_its_model_says_later() {
+        let (proxy, file) = proxy("places-later", &Value::Null);
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mut machine = output(&proxy);
+        machine.upstream_host = "127.0.0.1".to_string();
+        machine.upstream_port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let (policy, group) = (Policy::read(None), machine.group());
+        let first = proxy.queue.enter("r0", &group).try_take(1).unwrap();
+        let (record, mut client, _near) = waiting(&proxy);
+        let leave = QueueLeave { after: Some(20.0), to: LeaveTo::Refuse, limit: Some(20.0) };
+        let admission = Admission::new(&proxy, &record, &machine, &policy, leave);
+        std::thread::scope(|scope| {
+            let (done, waiting) = std::sync::mpsc::channel::<()>();
+            let answers = scope.spawn(move || {
+                let mut said = 0;
+                while waiting.recv_timeout(Duration::from_millis(5)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                    let (mut stream, _) = match listener.accept() {
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
+                        other => other.unwrap(),
+                    };
+                    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                    std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut String::new()).unwrap();
+                    let slots = if said == 0 { "null" } else { "4" };
+                    let body = format!(r#"{{"caravan": {{"slots": {slots}}}}}"#);
+                    let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                    std::io::Write::write_all(&mut stream, format!("{head}{body}").as_bytes()).unwrap();
+                    said += 1;
+                }
+                said
+            });
+            let place = admission.wait(&mut client, &|| false).ok();
+            drop(done);
+            assert_eq!(answers.join().unwrap(), 2, "it waited while no number was said and asked again");
+            assert!(place.is_some(), "the second request got a place");
+            assert_eq!(proxy.queue.taken(&group), 2, "it stands beside the first, which is still answered");
+        });
+        drop(first);
+        drop(std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()));
     }
 
     #[test]

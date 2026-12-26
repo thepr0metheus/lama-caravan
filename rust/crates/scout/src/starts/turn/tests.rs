@@ -242,7 +242,7 @@ fn a_start_whose_process_comes_between_two_looks_is_under_way() {
         let second = scope.spawn(|| rig.cells().turn(&cell).err());
         // It looks as far as it can while the phase is kept from it. One slower than this finds the process at its first look.
         std::thread::sleep(Duration::from_millis(200));
-        cell.process.adopt(i64::from(run.id()), serde_json::Map::new(), None, 900, None);
+        cell.process.adopt(i64::from(run.id()), serde_json::Map::new(), None, 900, None, None);
         facts.startup.insert("phase".to_string(), json!("running"));
         drop(facts);
         second.join().unwrap()

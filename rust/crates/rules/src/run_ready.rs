@@ -18,7 +18,7 @@ pub struct RunReady {
     /// Seconds from the launch of its process to that answer.
     pub health_seconds: f64,
     /// What its processes held on each card then, `(the board's number of the card, MiB)`, in the order of the numbers; none where the
-    /// cards could not be read.
+    /// cards could not be read. Where that look named no card and a later one did, what that one named: the same measurement, said again.
     pub vram_mib: Option<Vec<(i64, i64)>>,
     /// What its processes held of the machine's memory then, MiB (their resident memory, as `ps` says it); none where `ps` did not answer.
     pub ram_mib: Option<i64>,

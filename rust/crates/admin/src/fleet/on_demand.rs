@@ -67,6 +67,7 @@ mod shelf;
 pub mod silence;
 mod starting;
 mod stopped;
+mod stopping;
 mod swap;
 mod switch;
 mod switching;

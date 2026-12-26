@@ -113,7 +113,8 @@ impl Machine {
     /// The last look at the cards and the processes on them, taken again after 5 s, so polling `/api/state` does not spawn `nvidia-smi` on every
     /// request, and at once when a cell's run came, got ready or went since (`OfRuns`). The runs are asked before the cards: a change during the look
     /// ends it. The processes are asked before the cards too: what one takes between the two answers is gone from the card and not yet said to be
-    /// held, so the next model waits for the next look; the other way round it was promised that memory (issue #761).
+    /// held, so the next model waits for the next look; the other way round it was promised that memory (issue #761). What one gives back between them
+    /// is said as held (`CardsLook::of`).
     pub fn look(&self) -> CardsLook {
         let (runs, now) = (self.runs(), self.clock.epoch());
         if let Some(kept) = self.answers().cards.fresh(&runs, now, Self::CARDS_LAST) {
@@ -121,7 +122,7 @@ impl Machine {
         }
         let apps = GpuProbe::apps_read(self.commands.as_ref());
         let (cards, error) = GpuProbe::reading(self.commands.as_ref(), self.linux);
-        let look = CardsLook { apps, cards, error, at: now };
+        let look = CardsLook::of(apps, cards, error, now);
         // Kept from its end: an `nvidia-smi` that hangs takes its 5 s for each question, and a look kept from its beginning would be over by then.
         let over = self.clock.epoch();
         self.answers().cards.keep(look.clone(), runs, over);

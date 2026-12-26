@@ -52,6 +52,11 @@ const inEach = async (say) => {{
 """
 
 PINS = [
+    ("a_failed_restart_keeps_both_messages_private", 'const { CellError } = await load("cell-error");',
+     """Object.values(await inEach(() => {
+        const crash = { reason: MARK, tail: MARK, startFailed: MARK }, said = CellError.fell({ lastError: MARK, crash });
+        return [said.friendly === I.t("onlyAdminSees"), said.raw, CellError.stillDown(crash) === I.t("onlyAdminSees")];
+     }))""", json.dumps([[True, "", True]] * len(HIDDEN)), "A failed restart and the original crash have the same visibility (#772)."),
     ("the_two_sides_hold_one_mark", "", "[HiddenWords.MARK, SIGN, /[\\s,=]/.test(HiddenWords.MARK + SIGN)]", json.dumps([MARK, SIGN, False], ensure_ascii=False),
      "пометка страницы и знак за её словом — те же, что у контроллера; negative: в них нет знаков, по которым страница режет переменные и слова команды"),
     ("the_word_is_the_reader_s", "", "await inEach(() => U.escapeHtml(`run ${MARK} & ${MARK}`))",

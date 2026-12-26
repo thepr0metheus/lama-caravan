@@ -12,53 +12,70 @@
 //! journal says each stop, and why.
 
 use super::demand::Demand;
-use super::holders::CardHolder;
+use super::stopping::StopAsked;
 use super::switch::{GroupSwap, OnDemandSwitch};
 use super::view::GroupView;
 use crate::fleet::scout::ScoutCall;
 use plumbing::log::Log;
 
 /// What the switch keeps of an assembly of no group it stops on the group's cards, between its passes.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct Eviction {
     /// When the switch first saw it to stop: its mark went to the proxy at that pass.
     pub seen: f64,
-    /// When its stop was last asked; none before the first.
+    /// When its stop was last asked, or ended where it did; none before the first.
     pub asked: Option<f64>,
+    /// The stop its machine has not answered yet, and who it is in the words of the journal.
+    pub(super) stop: Option<(StopAsked, String)>,
+}
+
+impl Eviction {
+    /// One first seen at `now`.
+    pub(super) fn seen(now: f64) -> Self {
+        Self { seen: now, asked: None, stop: None }
+    }
 }
 
 impl OnDemandSwitch<'_> {
     /// The assemblies of no group the controller stops on the group's cards (`CardHolder::stopping`), each once its answers end.
     pub(super) fn evict(&self, view: &GroupView, demand: &Demand, swap: &mut GroupSwap, now: f64) {
         let stopping = |cell: &str| view.held_by.iter().any(|holder| holder.stopping && holder.cell == cell);
-        swap.evicting.retain(|cell, _| stopping(cell));
+        // A report may take it off the card before its stop is answered: how that ended is said all the same.
+        swap.evicting.retain(|cell, eviction| stopping(cell) || eviction.stop.is_some());
         let heard = view.reported_at.filter(|_| GroupView::current_report(self.app, view.reported_at, now));
         for holder in view.held_by.iter().filter(|holder| holder.stopping) {
-            let eviction = swap.evicting.entry(holder.cell.clone()).or_insert(Eviction { seen: now, asked: None });
+            let eviction = swap.evicting.entry(holder.cell.clone()).or_insert_with(|| Eviction::seen(now));
             let anew = |at: f64| eviction.asked.is_none_or(|asked| at > asked && now >= asked + Self::PAUSE);
             let answers = demand.of_output(&holder.output).running;
-            if !heard.is_some_and(anew) || !self.app.outputs.heard(eviction.seen, demand.at) || answers > 0 {
+            let waits = eviction.stop.is_some() || !self.app.outputs.heard(eviction.seen, demand.at) || answers > 0;
+            if waits || !heard.is_some_and(anew) {
                 continue;
             }
             eviction.asked = Some(now);
-            self.stop_holder(view, holder);
+            eviction.stop = Some((self.hands.stop(&view.group.host, &holder.cell), holder.words()));
+        }
+        for eviction in swap.evicting.values_mut() {
+            self.evicted(view, eviction);
         }
     }
 
-    /// The stop of `holder` asked of its machine, and said in the journal.
-    fn stop_holder(&self, view: &GroupView, holder: &CardHolder) {
-        match self.hands.stop(&holder.cell) {
+    /// The stop of `eviction`, where its machine answered it, said in the journal. The rest before the next one counts from its end.
+    fn evicted(&self, view: &GroupView, eviction: &mut Eviction) {
+        let Some(((said, at), who)) = eviction.stop.as_ref().and_then(|(stop, who)| Some((stop.end(self.app.now())?, who)))
+        else {
+            return;
+        };
+        let group = &view.group.id;
+        match said {
             Ok(()) => Log::line(&format!(
-                "[on-demand] {}: {} stopped — an assembly outside the group on the group's cards alone, which came there past its rule",
-                view.group.id,
-                holder.words()
+                "[on-demand] {group}: {who} stopped — an assembly outside the group on the group's cards alone, which came there past its rule"
             )),
             Err(why) if ScoutCall::wrong_machine(&why) => {}
             Err(words) => Log::line(&format!(
-                "[on-demand] {}: {} did not stop: {words} — asked again once its machine reports it there anew",
-                view.group.id,
-                holder.words()
+                "[on-demand] {group}: {who} did not stop: {words} — asked again once its machine reports it there anew"
             )),
         }
+        eviction.asked = Some(at);
+        eviction.stop = None;
     }
 }

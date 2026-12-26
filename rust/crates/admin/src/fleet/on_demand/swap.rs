@@ -12,12 +12,13 @@
 //! its work on the group's card at once (issue #454, `OnDemandSwitch::move_on`).
 
 use super::beside::MachineStarts;
+use super::stopping::Stopped;
 use super::switch::{GroupSwap, OnDemandSwitch, SwapPhase};
 use super::view::{CellView, GroupView};
 use crate::fleet::scout::ScoutCall;
 use plumbing::log::Log;
 use rules::on_demand::Room;
-use rules::{Coerce, ScopeBound};
+use rules::{AppError, Coerce, ScopeBound};
 use serde_json::{Value, json};
 
 impl OnDemandSwitch<'_> {
@@ -44,10 +45,55 @@ impl OnDemandSwitch<'_> {
         swap: &mut GroupSwap,
         card: u32,
         beside: &MachineStarts,
-        now: f64,
     ) {
-        let Some(SwapPhase::Draining { mut from, to, why, since }) = swap.lanes.get(&card).map(|lane| lane.phase.clone()) else {
+        if !swap.stops_on(card) && !self.may_all_stop(view, demand, swap, card, beside) {
             return;
+        }
+        let Some(SwapPhase::Draining { from, to, why, .. }) = swap.lanes.get(&card).map(|lane| lane.phase.clone()) else {
+            return;
+        };
+        for cell in &from {
+            if swap.lanes.get(&card).is_some_and(|lane| lane.stopped.contains(cell)) {
+                continue;
+            }
+            // Its machine has not answered yet: the next pass goes on from here.
+            let Some(stop) = self.stopped(view, swap, card, cell) else {
+                return;
+            };
+            if let Err(words) = &stop.said {
+                return self.unstopped(view, swap, card, (&stop, words), &to);
+            }
+            swap.note(card, json!({"stopAskedAt": stop.asked.asked_at, "stoppedAt": stop.at}));
+            swap.settled_at = stop.at;
+            swap.yielded.insert(cell.clone(), (card, stop.at));
+            let lane = swap.lanes.entry(card).or_default();
+            lane.leave(cell, stop.at);
+            lane.stopped.push(cell.clone());
+        }
+        Log::line(&format!("[on-demand] {}: {} stopped on GPU {card} for {to} ({why:?})", view.group.id, from.join(", ")));
+        let stopped_at = swap.settled_at;
+        let pair = from.iter().chain([&to]).filter_map(|cell| view.cell(cell)).any(|cell| cell.mover.pair.is_some());
+        let lane = swap.lanes.entry(card).or_default();
+        lane.stopped.clear();
+        if pair {
+            return lane.settle();
+        }
+        let next_try = stopped_at + Self::AFTER_STOP;
+        lane.phase = SwapPhase::Starting { to, from, since: stopped_at, tries: 0, waiting_vram: false, next_try, asked: false };
+    }
+
+    /// Whether those that leave card `card` may be asked to stop now, in the order they are asked. The hold is let go of where nobody has to leave any
+    /// more.
+    fn may_all_stop(
+        &self,
+        view: &GroupView,
+        demand: &super::demand::Demand,
+        swap: &mut GroupSwap,
+        card: u32,
+        beside: &MachineStarts,
+    ) -> bool {
+        let Some(SwapPhase::Draining { mut from, to, why, since }) = swap.lanes.get(&card).map(|lane| lane.phase.clone()) else {
+            return false;
         };
         let leaving: Vec<&CellView> = from.iter().filter_map(|cell| view.cell(cell)).collect();
         // A person started one of them again meanwhile, and it leaves by the rule once it is loaded; or the next one, on another card (#755); or
@@ -56,10 +102,10 @@ impl OnDemandSwitch<'_> {
         let waits = |next: &&CellView| !next.elsewhere(card) && demand.of_cell(next).waiting > 0;
         let Some(next) = view.cell(&to).filter(waits).filter(|_| !again) else {
             swap.lanes.entry(card).or_default().settle();
-            return;
+            return false;
         };
         if !self.app.outputs.heard(since, demand.at) || leaving.iter().any(|cell| demand.of_cell(cell).running > 0) {
-            return;
+            return false;
         }
         let pair = leaving.iter().chain([&next]).any(|cell| cell.mover.pair.is_some());
         if !pair && !swap.has_room(view, card, next, &from, beside) {
@@ -69,55 +115,32 @@ impl OnDemandSwitch<'_> {
                 from.join(", ")
             ));
             swap.lanes.entry(card).or_default().settle();
-            return;
+            return false;
         }
         // One that did not stop before is asked first: while it stays, the others need not go.
         from.sort_by_key(|cell| !swap.unstopped.contains_key(cell));
-        let mut gone: Vec<String> = Vec::new();
-        for cell in &from {
-            if let Err(words) = self.hands.stop(cell) {
-                return self.unstopped(view, swap, card, (&gone, cell, &to), &words, now);
-            }
-            let stopped_at = self.app.now();
-            swap.note(card, json!({"stopAskedAt": now, "stoppedAt": stopped_at}));
-            swap.settled_at = stopped_at;
-            swap.yielded.insert(cell.clone(), (card, stopped_at));
-            swap.lanes.entry(card).or_default().leave(cell, stopped_at);
-            gone.push(cell.clone());
-        }
-        Log::line(&format!("[on-demand] {}: {} stopped on GPU {card} for {to} ({why:?})", view.group.id, from.join(", ")));
-        let stopped_at = swap.settled_at;
-        let lane = swap.lanes.entry(card).or_default();
-        if pair {
-            return lane.settle();
-        }
-        let next_try = stopped_at + Self::AFTER_STOP;
-        lane.phase = SwapPhase::Starting { to, from, since: stopped_at, tries: 0, waiting_vram: false, next_try, asked: false };
+        swap.lanes.entry(card).or_default().phase = SwapPhase::Draining { from, to, why, since };
+        true
     }
 
-    /// `cell` did not stop for `to`: nobody else is stopped, and the card stays with those on it. Those of `gone` stopped before it: they come
-    /// back by the ordinary rules, and the journal says what they left for.
-    fn unstopped(
-        &self,
-        view: &GroupView,
-        swap: &mut GroupSwap,
-        card: u32,
-        (gone, cell, to): (&[String], &str, &str),
-        words: &rules::AppError,
-        now: f64,
-    ) {
+    /// One did not stop for `to`, in these `words`: nobody else is stopped, and the card stays with those on it. Those that stopped before it come back
+    /// by the ordinary rules, and the journal says what they left for. The rest of 30 s counts from the end of the stop: a machine may take longer than
+    /// that to say no.
+    fn unstopped(&self, view: &GroupView, swap: &mut GroupSwap, card: u32, (stop, words): (&Stopped, &AppError), to: &str) {
+        let cell = &stop.asked.cell;
         if !ScoutCall::wrong_machine(words) {
             Log::line(&format!("[on-demand] {}: {cell} did not stop for {to}: {words} — GPU {card} stays its", view.group.id));
         }
-        swap.unstopped.insert(cell.to_string(), view.cell(cell).and_then(|cell| cell.pid));
+        swap.unstopped.insert(cell.clone(), stop.asked.pid);
+        let gone = std::mem::take(&mut swap.lanes.entry(card).or_default().stopped);
         if !gone.is_empty() {
             let error = format!("{cell} did not stop: {words}");
-            swap.note(card, Self::from_words(gone));
-            swap.note(card, json!({"to": to, "failedAt": self.app.now(), "error": error}));
+            swap.note(card, Self::from_words(&gone));
+            swap.note(card, json!({"to": to, "failedAt": stop.at, "error": error}));
             swap.close(card);
         }
         swap.lanes.entry(card).or_default().settle();
-        swap.pause_until = now + Self::PAUSE;
+        swap.pause_until = stop.at + Self::PAUSE;
     }
 
     /// Who left, as the journal says it: `from` the first of them, as ever, and `fromAll` where they were several (issue #751).
@@ -141,42 +164,53 @@ impl OnDemandSwitch<'_> {
         (from, since): (&str, f64),
         now: f64,
     ) {
-        let running = view.cell(from).map(|cell| demand.of_cell(cell).running);
-        if !self.app.outputs.heard(since, demand.at) || running.is_some_and(|running| running > 0) || now < swap.pause_until {
-            return;
-        }
         let departing = view.cell(from).filter(|c| c.card == Some(card));
-        if departing.is_some_and(|cell| cell.unconfirmed) {
-            return;
-        }
         let transfer = departing.and_then(|c| c.transfer_running);
-        if let Some(up) = transfer
-            && !self.may_finish_stop(view, swap, card, up, since, now)
-        {
-            return;
+        // One asked to stop is asked nothing more until its machine answered.
+        let under_way = swap.stops_on(card);
+        if !under_way {
+            let running = view.cell(from).map(|cell| demand.of_cell(cell).running);
+            if !self.app.outputs.heard(since, demand.at) || running.is_some_and(|running| running > 0) || now < swap.pause_until {
+                return;
+            }
+            if departing.is_some_and(|cell| cell.unconfirmed) {
+                return;
+            }
+            if let Some(up) = transfer
+                && !self.may_finish_stop(view, swap, card, up, since, now)
+            {
+                return;
+            }
         }
-        if transfer != Some(false) {
-            if let Err(words) = self.hands.stop(from) {
-                if !ScoutCall::wrong_machine(&words) {
+        if under_way || transfer != Some(false) {
+            let Some(stop) = self.stopped(view, swap, card, from) else {
+                return;
+            };
+            if let Err(words) = &stop.said {
+                if !ScoutCall::wrong_machine(words) {
                     Log::line(&format!("[on-demand] {}: {from} did not stop on GPU {card}: {words}", view.group.id));
                 }
                 if transfer.is_some() {
-                    swap.note(card, json!({"from":from,"stopAskedAt":now,"error":words.message}));
+                    swap.note(card, json!({"from":from,"stopAskedAt":stop.asked.asked_at,"error":words.message}));
                 }
-                swap.pause_until = now + Self::PAUSE;
+                // From the end of the stop: a machine may take longer than the rest to say no.
+                swap.pause_until = stop.at + Self::PAUSE;
                 return;
             }
-            if transfer == Some(true)
-                && let Some(pid) = departing.and_then(|cell| cell.pid)
+            if transfer.is_some()
+                && let Some(pid) = stop.asked.pid
             {
-                self.app.on_demand.stops.remember(&view.group.host, from, pid, self.app.now());
+                self.app.on_demand.stops.remember(&view.group.host, from, pid, stop.at);
             }
-            swap.note(card, json!({"stopAskedAt": now}));
+            swap.note(card, json!({"stopAskedAt": stop.asked.asked_at}));
         }
+        self.left(view, swap, card, from, transfer.is_some(), now);
+    }
+
+    /// Finish the departure once the run is gone. When the group moved to another card its work goes on there.
+    fn left(&self, view: &GroupView, swap: &mut GroupSwap, card: u32, from: &str, transfer: bool, now: f64) {
         swap.note(card, json!({"from": from, "to": null, "off": true, "stoppedAt": self.app.now()}));
-        if transfer.is_some()
-            && let Some(note) = swap.lanes.get_mut(&card).and_then(|lane| lane.note.as_mut())
-        {
+        if transfer && let Some(note) = swap.lanes.get_mut(&card).and_then(|lane| lane.note.as_mut()) {
             Coerce::take(note, "error");
         }
         swap.close(card);
